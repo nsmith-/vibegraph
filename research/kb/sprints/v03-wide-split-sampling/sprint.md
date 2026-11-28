@@ -1,0 +1,211 @@
+---
+type: Sprint
+title: "Sprint M: the first v0.3 sprint, wide-split sampling and CMS production output, with a v0.2.4 patch"
+description: "Wide-split sampling (the γ+4j under-training, the floor and survey schedule, one MLM matrix element per point) and CMS production output (stored unweighting maxima, flat unit weights), plus two silent fixes backported as v0.2.4."
+status: draft
+active: true
+tags: [v0.3, v0.2.4, sampling, multichannel, mlm, unweighting, cms-gridpacks, simshop, sprint-m]
+generated: {by: claude-code/claude-opus-5-5, at: 2026-11-29}
+sources:
+  - {id: split, resource: "../../decisions/v03-branch-after-v023.md", title: "The v0.3 line splits from main at the v0.2.3 tag"}
+  - {id: branches, resource: "../../tooling/release-branches.md", title: "Release branches and backports"}
+  - {id: l, resource: "../v023-orders-majorana-timeouts/closeout.md", title: "Sprint L record"}
+---
+## Goal and scope
+
+v0.2.3 is tagged at e4102398, and `release/v0.2` is cut there. `main` is
+v0.3 development. The user set this sprint's scope on 2026-11-29:
+
+- **Theme 1, wide-split sampling.** The sampler work the 2026-11-23 decision
+  schedules first after the split, plus the γ+4j under-training found after
+  the v0.2.3 tag. It fixes simshop's MLM production timeouts and the CMS 4-jet
+  deficit.
+- **Theme 3, CMS production output.** Stored unweighting maxima and flat unit
+  weights, the two high items on how `generate` writes CMS samples.
+- **Two silent wrong answers, fixed on main and backported** to
+  `release/v0.2` as v0.2.4: artifacts blind to UFO-reader changes, and the
+  squared order an amplitude-order `==`/`>` implies.
+
+Out of scope, by the same ruling: lane batching (and its `Real`-mask design
+session), and physics coverage (Majorana decay chains, the complex-mass
+scheme, 7-gluon helicity memory).
+
+The decision record's rule that lane prerequisites land "before the split"
+no longer applies: the split happened without them. Lane work now lands on
+`main` whenever it is scheduled, and the MLM one-matrix-element change below
+still has to land before it.
+
+## Exit criteria
+
+- Every claimed item's `closes_when` holds, with its oracle measured on the PR
+  head, not inferred.
+- v0.3 may change sampler draw order. Every banked σ line that a PR's change
+  can reach is re-read under the multi-seed criterion (≥5 seeds, unweighted
+  mean, spread and seed χ²/dof), and the `banked` reference is re-recorded in
+  the same PR, with old and new values in its description. Lines a change
+  cannot reach stay bit for bit.
+- Cards 232 and 252 read within 2σ of MadGraph per multiplicity over 5 seeds
+  (`sampler-under-trains-thousand-channel-multiplicities`), and the 4-jet known
+  issue is re-measured.
+- v0.2.4 is tagged on `release/v0.2` with the two backports, after its own CI
+  and the non-publishing dispatch.
+- Whether sprint M ends with a v0.3.0 tag is an open decision (below).
+
+## Sessions
+
+Two sprint sessions and the validator, as in sprint L
+([session roles](../../workflow/session-roles.md)):
+
+- **`vg-sprint-M-sampler`** (performance-dev, Opus): PRs S1–S5, in order.
+- **`vg-sprint-M-output`** (feature-dev, Opus): PRs O1–O4.
+- **`vg-validator`**: every multi-seed ladder (≥10-seed cost × variance), the
+  cards 232/252 gates, campaign-card timings and batch runs. Requests go through
+  `vg-router` to `vg-planner`, naming branch, head SHA, cards, seeds and the
+  expected answer. Batch time is approved by the user.
+
+Each sprint container runs fmt, clippy, the hermetic suite and the touched
+banked targets, one heavy job at a time. Every PR is based on `main`; none is
+stacked. The two sessions touch different code (S: `budget.rs`, `proton.rs`,
+the MLM integrand; O: the artifact, `generate`, the UFO reader and orders), so
+`vg-planner` merges them independently, checking that no merge lands under a
+`banked` run in flight.
+
+## Sampler PRs (vg-sprint-M-sampler)
+
+### S1: measurement before change (`sprintm-sampler-diagnostics`)
+
+| Item | Pri |
+|---|---|
+| `vegas-chi2-per-dof-overflows-on-wide-splits` | medium |
+| `convergence-report-lacks-iteration-split` | low |
+| `survey-and-trained-estimates-not-compared` | medium |
+
+The later PRs are judged by these numbers, so they land first.
+- A run-level χ²/dof across kept iterations, from each kept iteration's own
+  total, replacing the mean of per-channel values.
+- A per-iteration record: each kept iteration's own σ ± δσ, per-channel points,
+  accepted points and floors, and the floor-bound count. State which count the
+  channel `neval` field carries.
+- Each multiplicity's α-survey estimate beside its trained σ, with a warning
+  when they differ beyond their combined errors. Its test is a constructed
+  integrand whose trained grids miss a region the survey sampled.
+- Output only: σ and grids are bit for bit against main.
+
+### S2: one MLM matrix element per point (`sprintm-mlm-one-term`)
+
+| Item | Pri |
+|---|---|
+| `mlm-every-group-matrix-element-evaluated-per-point` | medium |
+| `mlm-matrix-element-evaluated-twice-per-group` | low |
+
+Lands before any lane work (decision 2026-11-23). The estimator stays unbiased;
+the MLM σ and dump gates pass; cost × variance on `pp_to_ll_0j2j_mlm` against
+the per-group sum is recorded over ≥10 seeds. If the per-group sum wins, the
+measurement goes in the MLM cost concept and the item closes that way.
+
+### S3: the floor and warm-up schedule on wide splits (`sprintm-floor-schedule`)
+
+| Item | Pri |
+|---|---|
+| `target-runs-pay-six-channel-floor-iterations` | high |
+
+The warning first (minimum wall time the stop rule implies, after warm-up 1).
+Then a schedule change for wide splits, judged on the MLM σ rows and a
+1068-channel GJ or TT card, with cost × variance over ≥10 seeds.
+
+### S4: the α-survey budget (`sprintm-survey-budget`)
+
+| Item | Pri |
+|---|---|
+| `alpha-survey-spends-240k-points-per-part` | medium |
+| `adapt-survey-bounds-untested-at-hundreds-of-channels` | low |
+
+Budget survey points across parts with a per-part floor, and make the 40000
+cap channel-count-aware if the n_survey ∈ {10k, 40k, 160k, 640k} experiment
+says so. It also explains card 232's equal 25% survey split (recorded in the
+4-jet item).
+
+### S5: the γ+4j under-training (`sprintm-wide-split-training`)
+
+| Item | Pri |
+|---|---|
+| `sampler-under-trains-thousand-channel-multiplicities` | high |
+| `four-jet-photon-cards-confidently-low-at-campaign-budget` | high |
+
+After S1–S4, which may already move it. The candidate levers, in the order the
+data weight them: an accepted-point floor that scales with channel count,
+re-allocation during training, survey sizing, forward-jet channel coverage.
+Judged per multiplicity against each gridpack's own `results.dat` survey, over
+5 seeds on `vg-validator`. `channel-inverse-map-missing` is in scope only if a
+coverage fix needs it.
+
+## Output PRs (vg-sprint-M-output)
+
+### O1: artifacts notice UFO-reader changes (`sprintm-ufo-reader-version`), backported
+
+| Item | Pri |
+|---|---|
+| `artifact-version-blind-to-ufo-reader-changes` | high |
+
+A model-reader version folded into the artifact compatibility check, with a
+known-answer test on an edited toy UFO; a mutation that reverts #178's spelling
+fix without a bump fails it. Backported to `release/v0.2` (the format version
+there is 25, and the v0.2.x reader has to keep reading v0.2.3 artifacts unless
+the reader version says otherwise).
+
+### O2: implied squared orders (`sprintm-implied-squared-orders`), backported
+
+| Item | Pri |
+|---|---|
+| `amplitude-order-equality-implied-squared-order-unset` | high |
+
+Reproduce MadGraph's derived squared-order defaults for `==` and `>`, or refuse
+the case by name; a test pins `p p > t t~ QED==0` against MadGraph's derived
+orders. Backported.
+
+### O3: unweighting maxima recorded at integrate (`sprintm-stored-maxima`)
+
+| Item | Pri |
+|---|---|
+| `integrate-records-unweighting-maxima` | high |
+
+`integrate` records each channel's unweighting maximum; `generate` uses it
+without scanning unless asked; a changed truncation is re-derived or refused by
+name; a statistical gate compares stored-maxima samples with fresh-scan ones
+(σ̂ pull, overweight share). This is an artifact format bump on v0.3.
+
+### O4: flat unit weights (`sprintm-uniform-weight`)
+
+| Item | Pri |
+|---|---|
+| `uniform-unit-weight-cms-samples` | high |
+
+After O3, on the same maxima. One weight across all parts and flavour channels,
+selected per gridpack and recorded in `gridpack.json`; σ and per-channel shares
+agree with the buffered sample statistically; the efficiency cost per extra
+factor of scan points is measured.
+
+### Stretch
+
+`cms-gridpack-export-command` (low), if O3 and O4 land early.
+
+## v0.2.4
+
+O1 and O2 are cherry-picked with `-x` from their squash commits on `main` into
+PRs against `release/v0.2`
+([release branches](../../tooling/release-branches.md)). v0.2.4's notes list
+only those two fixes. The `release/v*` ruleset (user step,
+`release-v02-branch-dry-run-and-ruleset`) should be active before the first
+backport PR.
+
+## Open decisions for the user
+
+1. **v0.3.0 at the end of sprint M?** simshop and the batch campaign stay on
+   v0.2.x until a v0.3 release exists, and the sampler fixes are v0.3-only. A
+   v0.3.0 without lanes would bring them the timeout and 4-jet fixes now; the
+   alternative is to wait for lane batching.
+2. **Validation gates from the 4-jet investigation.** `vg-validator`
+   recommends gating the replay of MadGraph's events through cuts, MLM records
+   and `<totfact>` (high value, seconds per card, needs a committed small LHE),
+   and an |M|² replay against standalone (moderate). Filed as items either way;
+   in this sprint only if asked.
