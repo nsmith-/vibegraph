@@ -292,3 +292,8 @@ harness found.
 On card 232 the α-survey gives each of the four multiplicities exactly 25.0% of
 its budget, including γ+1j, whose survey mean is 0; card 252 split
 0.5 / 20.6 / 51.6 / 27.3%. Not traced.
+
+The user ended the investigation here on 2026-11-28: the deficit is sampling,
+and the fix is design work in
+[sampler-under-trains-thousand-channel-multiplicities](../performance/sampler-under-trains-thousand-channel-multiplicities.md).
+This item closes when that fix re-measures both cards.
