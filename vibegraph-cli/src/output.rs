@@ -348,6 +348,9 @@ pub(crate) struct IntegrateResult {
     /// The enumeration version of the build that enumerated the artifact's
     /// diagrams: the number a build reads an artifact's diagrams as valid by.
     pub(crate) enumeration_version: u32,
+    /// The model-reader version of the build that read the artifact's embedded
+    /// model from its UFO: the number a build reads that model as valid by.
+    pub(crate) model_reader_version: u32,
     /// The vibegraph release (crate version) the artifact records as its
     /// writer; `null` for a format-24 artifact, which records none.
     pub(crate) writer_version: Option<String>,

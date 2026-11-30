@@ -80,6 +80,10 @@ pub(crate) enum ArtifactReason {
     /// The diagrams were enumerated by another enumeration version than this
     /// build's: integrate again from the cards.
     EnumerationVersion { found: u32, expected: u32 },
+    /// The embedded model was read from its UFO by another model-reader
+    /// version than this build's: integrate (or enumerate) again from the
+    /// cards.
+    ModelReaderVersion { found: u32, expected: u32 },
     /// The file's format version is not one this build reads.
     FormatVersion {
         found: u32,
@@ -125,6 +129,12 @@ impl From<&ArtifactError> for ArtifactReason {
                     expected: *expected,
                 }
             }
+            ArtifactError::ModelReaderVersion { found, expected } => {
+                ArtifactReason::ModelReaderVersion {
+                    found: *found,
+                    expected: *expected,
+                }
+            }
             ArtifactError::ModelDigestMismatch {
                 recorded, embedded, ..
             } => ArtifactReason::ModelDigest {
@@ -163,6 +173,12 @@ impl From<&DiagramArtifactError> for ArtifactReason {
             },
             DiagramArtifactError::EnumerationVersion { found, expected } => {
                 ArtifactReason::EnumerationVersion {
+                    found: *found,
+                    expected: *expected,
+                }
+            }
+            DiagramArtifactError::ModelReaderVersion { found, expected } => {
+                ArtifactReason::ModelReaderVersion {
                     found: *found,
                     expected: *expected,
                 }
