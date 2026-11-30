@@ -35,7 +35,8 @@ use vibegraph::artifact::IntegrateArtifact;
 use vibegraph::diagrams::{parse_proc_card, ParsingOptions, SupportedCard};
 use vibegraph::generate::{
     check_collider_energy, check_process, generate, reads_parton_densities, sample_pull,
-    GenerateAssets, GenerateError, GenerateOptions, OutputEncoding, Strategy as SampleStrategy,
+    GenerateAssets, GenerateError, GenerateOptions, MaximaSource, OutputEncoding,
+    Strategy as SampleStrategy,
 };
 use vibegraph::lhef::write::InputsRead;
 use vibegraph::pdf::select::load_recorded;
@@ -194,6 +195,13 @@ pub(crate) struct GenerateArgs {
         value_parser = parse_excess_share
     )]
     pub(crate) max_truncation: f64,
+
+    /// Scan for the maxima even where the artifact stores some `integrate`
+    /// scanned under the same `--scan-points` and `--max-truncation`. Without it
+    /// those stored maxima are read and no scan runs; a different budget or
+    /// truncation scans anyway, and the log says which.
+    #[arg(long)]
+    pub(crate) rescan: bool,
 
     /// MadGraph reweight card: every event also carries its weight under each
     /// `launch` block's parameters, as an LHEF `<rwgt>` block.
@@ -591,6 +599,7 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         strategy: args.strategy.into(),
         scan_points: args.scan_points,
         max_rule: max_rule(args),
+        rescan: args.rescan,
         reweight,
         out: args.out.clone(),
         encoding,
@@ -599,7 +608,8 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
     };
     let mut sample = phase::start(PhaseName::Generate);
     sample.size("channels", artifact.channels.len());
-    let summary = generate(&artifact, &assets, &settings, &options).map_err(cli_error)?;
+    let generated = generate(&artifact, &assets, &settings, &options).map_err(cli_error)?;
+    let summary = &generated.sample;
     sample.size("events_written", summary.written as usize);
     sample.end();
     // The command's result: the path a caller pipes this to learn, at any
@@ -622,6 +632,11 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
             summary.sample_sigma_err_pb,
             &artifact,
         ),
+        maxima: match generated.maxima {
+            MaximaSource::Stored => "stored",
+            MaximaSource::Scanned => "scanned",
+        },
+        overweight_share: generated.overweight_share,
     });
     Ok(())
 }

@@ -515,7 +515,12 @@ kinds, bumps the version.
   `ranking_path` and the document under `ranking` instead. `generate`'s carries `events_written`,
   `events_drawn`, the `output` file, the `artifact` it read, the sample's own
   `sample_sigma` ± `sample_sigma_err`, the integration's `integration_sigma` ±
-  `integration_sigma_err`, and the `pull` between them. `enumerate`'s carries
+  `integration_sigma_err`, the `pull` between them, `maxima` (`stored` when
+  the unweighting maxima `integrate` stored were read, `scanned` when this
+  run scanned the frozen grids: a different `--scan-points` or
+  `--max-truncation`, `--rescan`, or an artifact older than format 27) and
+  `overweight_share` (the share of the sample's cross section carried by
+  events above their channel's maximum). `enumerate`'s carries
   the `artifact` and `summary_path` it wrote, with the `parameters_path` and
   `param_card_path` of the files described under
   [reporting a model's parameters](#reporting-a-models-parameters), the `svg_dir` (`null` when
