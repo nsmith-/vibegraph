@@ -185,6 +185,20 @@ selected per gridpack and recorded in `gridpack.json`; σ and per-channel shares
 agree with the buffered sample statistically; the efficiency cost per extra
 factor of scan points is measured.
 
+### O5: scale choice 3 at hadron beams (`sprintm-hadron-scale-3`), proposed 2026-11-30
+
+| Item | Pri |
+|---|---|
+| `hadron-beam-scale-choice-3-refused` | high |
+
+Proposed for this sprint, pending the user's decision. A pp squared-order card
+with no run card gets `dynamical_scale_choice = 3` from the #168 defaults and is
+then refused at hadron beams (measured: `p p > t t~ QED^2==2`). MadGraph7 makes
+HT/2 its default. The oracle is a banked MadEvent 3.7.1 pp row selecting
+choice 3, regenerated on `vg-validator`, plus a per-event `SCALUP` replay in
+`validate_scales`. Independent of O1–O4. A backport to v0.2.4 is a candidate,
+since v0.2.3 advertises the defaults that select it.
+
 ### Stretch
 
 `cms-gridpack-export-command` (low), if O3 and O4 land early.
@@ -204,7 +218,9 @@ backport PR.
    v0.2.x until a v0.3 release exists, and the sampler fixes are v0.3-only. A
    v0.3.0 without lanes would bring them the timeout and 4-jet fixes now; the
    alternative is to wait for lane batching.
-2. **Validation gates from the 4-jet investigation.** `vg-validator`
+2. **O5 and its backport.** Whether scale choice 3 at hadron beams joins this
+   sprint, and whether it goes to v0.2.4 with O1 and O2.
+3. **Validation gates from the 4-jet investigation.** `vg-validator`
    recommends gating the replay of MadGraph's events through cuts, MLM records
    and `<totfact>` (high value, seconds per card, needs a committed small LHE),
    and an |M|² replay against standalone (moderate). Filed as items either way;
