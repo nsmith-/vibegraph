@@ -16,13 +16,13 @@ use thiserror::Error;
 
 use crate::amplitude_probe::SetProbe;
 use crate::diagrams::artifact::{diagram_set_digest, ENUMERATION_VERSION};
-use crate::ufo::reader_version::MODEL_READER_VERSION;
 use crate::diagrams::DiagramSet;
 use crate::generate::GenerateSettings;
 use crate::phasespace::maps::MapChoices;
 use crate::runcard::RunCard;
 use crate::ufo::identity::{model_digest, ModelIdentity};
 use crate::ufo::loaded::{LoadedModel, ModelNaming};
+use crate::ufo::reader_version::MODEL_READER_VERSION;
 use crate::ufo::{ParsedModel, UfoError};
 use crate::vegas::{GridRule, VegasGrid};
 

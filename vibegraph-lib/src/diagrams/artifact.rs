@@ -29,11 +29,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::{enumerate_lines_in, DiagramError, DiagramSet, EnumerationPool, SupportedCard};
+use crate::artifact::UNRECORDED_MODEL_READER_VERSION;
 use crate::config::{process_facts, ProcessFactsError};
 use crate::runcard::process_defaults::ProcessFacts;
 use crate::ufo::identity::{digest_bytes, model_digest, ModelIdentity};
 use crate::ufo::loaded::{LoadedModel, ModelNaming};
-use crate::artifact::UNRECORDED_MODEL_READER_VERSION;
 use crate::ufo::reader_version::MODEL_READER_VERSION;
 use crate::ufo::{ParsedModel, UfoError};
 

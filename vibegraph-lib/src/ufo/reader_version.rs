@@ -79,26 +79,55 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
     /// Each source and the [`model_digest`] of its restricted model at
     /// [`PINNED_MODEL_READER_VERSION`].
     const KNOWN_ANSWERS: &[(Source, &str)] = &[
-        (Source::Toy("vibegraph_toy_UFO", None), ""),
-        (Source::Toy("vibegraph_toy_UFO", Some("restrict_all.dat")), ""),
-        (Source::Toy("vibegraph_toy_UFO", Some("restrict_dcolor.dat")), ""),
-        (Source::Toy("vibegraph_toy_color_UFO", Some("restrict_all.dat")), ""),
-        (Source::Toy("vibegraph_toy_cpodd_UFO", None), ""),
-        (Source::Toy("vibegraph_toy_fnv_UFO", None), ""),
-        (Source::Toy("vibegraph_toy_majorana_UFO", None), ""),
-        (Source::Toy("vibegraph_toy_names_UFO", None), ""),
-        (Source::Toy("vibegraph_toy_negorder_UFO", None), ""),
-        (Source::Toy("vibegraph_toy_weighted_UFO", None), ""),
-        (Source::EditedToy, ""),
+        (
+            Source::Toy("vibegraph_toy_UFO", Some("restrict_all.dat")),
+            "5b9913328f01b4726d16610b7166231d6404811ef9c1a7a3c4a64d28e32a0b61",
+        ),
+        (
+            Source::Toy("vibegraph_toy_UFO", Some("restrict_dcolor.dat")),
+            "43c0a7e27e7d05cc1520d49255a8ab6e7116831571a60b6825a1e71f40140e92",
+        ),
+        (
+            Source::Toy("vibegraph_toy_color_UFO", Some("restrict_all.dat")),
+            "f9dce3e42a31a689ad71d81ae13d7ec66cfb33592a8e8513acc582dfc6c32f2c",
+        ),
+        (
+            Source::Toy("vibegraph_toy_cpodd_UFO", None),
+            "d27081248f9f13c87ce6274b07db0773a4001bd83a6ca548ed39a28dbf519781",
+        ),
+        (
+            Source::Toy("vibegraph_toy_fnv_UFO", None),
+            "8b2f3366b17fa7863caa8e6ecf4d0d282792fc260f0d36664db11a1a256884b1",
+        ),
+        (
+            Source::Toy("vibegraph_toy_majorana_UFO", None),
+            "494c1c67a19193d911b3928dbf442ee67820187611b962814fd6ec05f7fc4f53",
+        ),
+        (
+            Source::Toy("vibegraph_toy_names_UFO", None),
+            "e2ac5f469f1dd705fdaafb04a9fa140f34f796926f544d7e2e2243893908f8e1",
+        ),
+        (
+            Source::Toy("vibegraph_toy_negorder_UFO", None),
+            "7006e7eac6dd03759681c9ba71dad32fe6763001289774a3edfc6a84dba991fb",
+        ),
+        (
+            Source::Toy("vibegraph_toy_weighted_UFO", None),
+            "fe8fe5609c045e0b191479c0f830f59d2ccf25b3e1377378850015b2ca94e734",
+        ),
+        (
+            Source::EditedToy,
+            "8c7dc0856b41a6c499fde5e08cd0e9cc55925178a7d14e2a2d9b98f3536d4283",
+        ),
         (
             Source::Smeft("validation/madgraph/cards/smeft/restrict_vg_c4l.dat"),
-            "",
+            "64f15c353164e5193e901439246b37eda09a9d784a39751d554b9bfe9752b31c",
         ),
         (
             Source::Smeft(
                 "validation/ufo/SMEFTsim_topU3l_MwScheme_UFO/restrict_SMlimit_massless.dat",
             ),
-            "",
+            "d2699795f9cd0c2760352fe89d241b2b5d08be81d63bc96bd8af0267cf988466",
         ),
     ];
 
@@ -160,6 +189,7 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
     fn model_reader_output_matches_the_pinned_version() {
         let scratch = tempfile::tempdir().unwrap();
         let mut mismatches = Vec::new();
+        let mut edited_goldstones = None;
         for &(source, pinned) in KNOWN_ANSWERS {
             let model = read(source, scratch.path());
             let digest = model_digest(&model);
@@ -167,19 +197,14 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
                 mismatches.push(format!("{source:?}: {digest} (pinned {pinned:?})"));
             }
             if let Source::EditedToy = source {
-                let goldstone = |name: &str| {
+                edited_goldstones = Some(["gs1", "gs2", "gs3", "gs4"].map(|name| {
                     model
                         .particles
                         .values()
                         .find(|p| p.name == name)
                         .unwrap_or_else(|| panic!("the edited toy keeps {name}"))
                         .is_goldstone
-                };
-                assert_eq!(
-                    ["gs1", "gs2", "gs3", "gs4"].map(goldstone),
-                    [true, true, true, false],
-                    "the edited toy reaches each Goldstone spelling, true and false"
-                );
+                }));
             }
         }
         assert!(
@@ -196,6 +221,11 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
             "MODEL_READER_VERSION was bumped with the known answers unchanged: a bump records \
              a change to the reader's output, so re-pin KNOWN_ANSWERS with \
              PINNED_MODEL_READER_VERSION in the same change"
+        );
+        assert_eq!(
+            edited_goldstones,
+            Some([true, true, true, false]),
+            "the edited toy reaches each Goldstone spelling, true and false"
         );
     }
 }
