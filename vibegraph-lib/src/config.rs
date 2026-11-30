@@ -15,6 +15,8 @@ use thiserror::Error;
 use tracing::{debug, info, info_span, trace};
 
 use crate::diagrams::check::SupportedProcess;
+use crate::diagrams::resolve::ResolveError;
+use crate::diagrams::squared::SquaredRequest;
 use crate::diagrams::CouplingOp;
 use crate::diagrams::{
     generate_from_proc_card_in, DiagramError, DiagramSet, EnumerationPool, LineSets, ModelImport,
@@ -328,8 +330,12 @@ pub(crate) fn set_interference_facts(
     parsed: &SupportedCard,
     sets: &[DiagramSet],
     model: &UFOModel,
-) -> Result<(), ColorAlgebraError> {
-    facts.interference = parsed.processes.iter().any(prints_squared_orders);
+) -> Result<(), ProcessFactsError> {
+    let mut interference = false;
+    for p in &parsed.processes {
+        interference |= prints_squared_orders(p, model).map_err(DiagramError::from)?;
+    }
+    facts.interference = interference;
     facts.interference_single_color = facts.interference && single_color(sets, model)?;
     Ok(())
 }
@@ -358,13 +364,14 @@ fn bounds_qcd_at_zero(p: &SupportedProcess) -> bool {
 }
 
 /// Whether a process line's MadGraph process string prints a `^2`, which is what
-/// sets the run card's interference defaults (`banner.py:4972-4977`): a
-/// squared-order constraint on any order but `WEIGHTED`, which
-/// `ProcessDefinition.nice_string` leaves out.
-fn prints_squared_orders(p: &SupportedProcess) -> bool {
-    p.squared_orders
-        .iter()
-        .any(|s| s.alias || s.name != "WEIGHTED")
+/// sets the run card's interference defaults (`banner.py:4972-4977`, which
+/// reads the `Process` objects of the generated matrix elements): a
+/// squared-order constraint on an order but `WEIGHTED`, other than one an
+/// amplitude `==` or `>` implies
+/// ([`SquaredRequest::prints_in_process_string`]).
+fn prints_squared_orders(p: &SupportedProcess, model: &UFOModel) -> Result<bool, ResolveError> {
+    Ok(SquaredRequest::resolve(&p.squared_orders, model)?
+        .is_some_and(|request| request.prints_in_process_string(&p.orders, model)))
 }
 
 /// Whether some subprocess uses a coupling of a vertex that emits a gluon among
@@ -948,6 +955,53 @@ mod tests {
         assert_eq!(rc.int("ickkw"), 0);
         assert_eq!(rc.float("xqcut"), 30.0);
         assert_eq!(rc.int("dynamical_scale_choice"), 3);
+    }
+
+    /// With no run card, a `p p > t t~` line with amplitude `==` or `>`
+    /// constraints gets MadGraph's interference defaults (`dynamical_scale_choice
+    /// = 3`, `use_syst = F`, `systematics_program = none`, `sde_strategy = 2`)
+    /// exactly when its process string prints a `^2`: never for the squared
+    /// order an amplitude `==` or `>` implies, nor for a written one equal to
+    /// it in value and type; always for one that differs. Each whole card is
+    /// compared with the one MadGraph 3.7.1 wrote for it, so the defaults are
+    /// pinned by MadGraph's own output rather than by a reading of its source.
+    ///
+    /// Cannot detect a difference in which diagrams the implied squared order
+    /// keeps: an amplitude `==`/`>` already bounds every diagram, so its implied
+    /// squared order selects every term, and the cards say nothing about terms.
+    #[test]
+    fn absent_card_on_amplitude_order_constraints_is_madgraphs_card() {
+        for (process, fixture, interference) in [
+            ("p p > t t~ QED==0", "pp_ttx_qed_eq0", false),
+            ("p p > t t~ QED>0", "pp_ttx_qed_gt0", false),
+            ("p p > t t~ QED^2==0", "pp_ttx_qed2_eq0", true),
+            (
+                "p p > t t~ QED==0 QED^2==0",
+                "pp_ttx_qed_eq0_qed2_eq0",
+                false,
+            ),
+            ("p p > t t~ QED>0 QED^2>0", "pp_ttx_qed_gt0_qed2_gt0", false),
+            (
+                "p p > t t~ QED==0 QED^2<=0",
+                "pp_ttx_qed_eq0_qed2_le0",
+                true,
+            ),
+            (
+                "p p > t t~ QCD==2 QCD^2==4",
+                "pp_ttx_qcd_eq2_qcd2_eq4",
+                false,
+            ),
+        ] {
+            let rc = run_card_for(&config(), &format!("import model sm\ngenerate {process}\n"));
+            assert_eq!(differences(&rc, &madgraph_card(fixture)), [], "{process}");
+            let (scale, syst) = if interference { (3, false) } else { (-1, true) };
+            assert_eq!(rc.int("dynamical_scale_choice"), scale, "{process}");
+            assert_eq!(
+                rc.get("use_syst"),
+                Some(&ParamValue::Bool(syst)),
+                "{process}"
+            );
+        }
     }
 
     /// The load error of an absent card for `proc_card`.
