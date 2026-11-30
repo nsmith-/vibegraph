@@ -18,7 +18,7 @@ sources:
   `combine_kept` χ²/dof, which is formed against each iteration's own σᵢ.
   `budget.rs`'s module doc explains why that statistic is meaningless under
   Pareto-tail weights. Related:
-  [vegas-chi2-per-dof-overflows-on-wide-splits](../performance/vegas-chi2-per-dof-overflows-on-wide-splits.md).
+  `vegas-chi2-per-dof-overflows-on-wide-splits` (fixed by sprint M S1).
 - **Per seed:** the same statistic one level up. The quiet seeds' errors are
   correct for what they drew, but read against a mean that one tail seed
   raised.

@@ -218,7 +218,7 @@ MadEvent's events.
 - **The row.** A MadEvent 3.7.1 run of `p p > a j` + 0–2 jets, MLM-matched,
   with card 252's cuts (HT window, `draj`, `pta`, `ptj = xqcut` through
   `auto_ptj_mjj`) and `use_syst = T`, generated on `vg-validator` with a seed
-  record. It goes into a new `refdata-14` bundle; publishing the bundle's
+  record. It goes into a new `refdata-15` bundle (`refdata-14` carries O5's rows, so v0.2.4 is not held behind O6); publishing the bundle's
   release asset waits for the user's confirmation.
 - **The replay.** A cut-acceptance check over every banked event of the MLM
   rows (each event passes vibegraph's compiled cuts), non-vacuous by a cut
@@ -248,3 +248,8 @@ backport PR.
 - 2026-11-30: O5 joins with a backport; v0.3.0 is tagged at the end of the
   sprint without lanes; O6 joins at γ + 0–2 jets. The |M|² replay at gridpack
   events (`gridpack-event-amplitude-replay-missing`) stays in the backlog.
+- 2026-11-30 (planner): O5's two MadEvent rows (`pp_to_ttx_dsc3`,
+  `pp_to_zj_dsc3`) go into `refdata-14` and O6's row into `refdata-15`, so the
+  v0.2.4 backport of O5 is not held behind O6. The run reads its `.mg5` scripts
+  from a named commit on O5's branch. S1's `result.chi2_per_dof` changes
+  meaning, so it bumps the result schema version.
