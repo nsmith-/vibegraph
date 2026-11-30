@@ -1857,10 +1857,13 @@ fn banked_hadronic_runs_clear_the_factorisation_floor() {
         reachable.push(name.clone());
 
         let choice = compiled_at_its_beams(&card);
-        let channels = channels_for(&name, &run);
+        // A closed form or a fixed scale reads no merge graph; handing it
+        // channels would replay the clustering instead of the card's scale.
+        let channels =
+            matches!(coverage(&name), Coverage::Clustered).then(|| channels_for(&name, &run));
         let mut run_min = f64::INFINITY;
         for event in parse_events(&run).iter() {
-            let mu = replay(&choice, Some(&channels), event).mu;
+            let mu = replay(&choice, channels.as_ref(), event).mu;
             for beam in &beams {
                 run_min = run_min.min(mu.0[1 + beam]);
             }
