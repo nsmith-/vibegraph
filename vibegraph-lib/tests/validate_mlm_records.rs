@@ -32,15 +32,16 @@
 //!
 //! # What is gated
 //!
-//! The `<rscale>` power on every row, and every field on
-//! `pp_to_llj_xqcut_only`, the row that clusters without matching. On the
-//! matched rows the rest is reported: the replay clusters this crate's own
-//! forests at momenta rebuilt from eleven printed digits and a channel chosen
-//! by the header, and the measured disagreements (a few units in the eighth
-//! digit of an emission scale, ties between a chain's scales, and on
-//! `pp_to_ttx_0j1j_mlm` a seeding scale on about 9% of the events) are not yet
-//! told apart from that. The record rule itself is gated on MadEvent's own
-//! clustering inputs by `validate_mlm_dumps`.
+//! Every field on every row, on this crate's own forests, judged on the best
+//! candidate: a printed field within [`FIELD_UNITS`] units of its last digit,
+//! `<totfact>` within [`TOTFACT_AGREEMENT`], and the number of events missing
+//! either equal to the count pinned in [`KNOWN_MISSES`] (zero where none is).
+//! The replay clusters at momenta rebuilt from eleven printed digits, which
+//! moves an emission scale and the chain fractions after it by up to five
+//! units of the eighth digit (measured: none between five and a hundred on
+//! any row), so the tolerance is ten. The record rule itself is gated on
+//! MadEvent's own clustering inputs by `validate_mlm_dumps`; the replay on
+//! MadGraph's generated forests is informational.
 //!
 //! # The forests
 //!
@@ -93,7 +94,7 @@ use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
 use vibegraph::validation::mlm_replay::{
     best_candidate, leg_class, relative as rel, tightened_cuts, with_card_value, Candidate,
-    CutReplay,
+    CutReplay, Deviation,
 };
 
 mod common;
@@ -114,6 +115,9 @@ const ROWS: [&str; 4] = [
 /// densities amplify that by their slope in `x`: measured up to 1.9e-7 on the
 /// unmatched row, where every other field agrees.
 const TOTFACT_AGREEMENT: f64 = 1e-6;
+
+/// A printed field agrees within this many units of its last digit.
+const FIELD_UNITS: f64 = 10.0;
 
 /// `unwgt.f` writes `AQCDUP` as `g²/4/3.1415926`, `π` truncated.
 #[allow(clippy::approx_constant)]
@@ -426,6 +430,8 @@ struct Outcome {
     candidates: usize,
     /// Per field: whether the best candidate's record agrees with MadEvent's.
     fields: Vec<(&'static str, bool)>,
+    /// Per field: how far the best candidate's record is from MadEvent's.
+    deviations: Vec<(&'static str, Deviation)>,
     /// The best candidate's `<totfact>` relative deviation.
     totfact: f64,
     /// Candidates disagreeing among themselves on any printed field.
@@ -591,22 +597,18 @@ fn compare_event(
         } else {
             seen = Some(printed);
         }
-        candidates.push((Candidate::compare(&full, &theirs), lines));
+        candidates.push((Candidate::compare(&full, &theirs, FIELD_UNITS), lines));
     }
     out.candidates = candidates.len();
     let comparisons: Vec<Candidate> = candidates.iter().map(|(c, _)| c.clone()).collect();
     if let Some(best) = best_candidate(&comparisons) {
         let (chosen, lines) = &candidates[best];
         out.split = comparisons.iter().any(|c| c.fields != chosen.fields);
-        if chosen
-            .fields
-            .iter()
-            .any(|(f, ok)| !ok && !f.ends_with(" x"))
-            || chosen.totfact > 1e-5
-        {
+        if chosen.fields.iter().any(|(_, ok)| !ok) || chosen.totfact > TOTFACT_AGREEMENT {
             out.shown = Some((lines.clone(), theirs.lines()));
         }
         out.fields = chosen.fields.clone();
+        out.deviations = chosen.deviations.clone();
         out.totfact = chosen.totfact;
     }
     Some(out)
@@ -662,9 +664,15 @@ fn tabulate(
         .collect();
 
     let mut fields: BTreeMap<&'static str, (usize, usize)> = BTreeMap::new();
+    // Per field: events off by more than one unit, structurally, and the
+    // worst finite difference in units and relatively; and a histogram of
+    // the finite differences over 1, 2, 5, 10, 100 units.
+    let mut spread: BTreeMap<&'static str, (usize, usize, f64, f64, [usize; 6])> = BTreeMap::new();
     let (mut compared, mut no_candidate, mut ambiguous, mut no_set) = (0, 0, 0, 0);
     let mut split = 0usize;
     let mut worst_totfact = 0.0f64;
+    // `<totfact>`'s relative deviations over 1e-7, 1e-6, 1e-5, 1e-4, 1e-2.
+    let mut totfact_bins = [0usize; 6];
     let mut totfact_ok = 0usize;
     let mut shown: Vec<String> = Vec::new();
     for outcome in &outcomes {
@@ -686,6 +694,21 @@ fn tabulate(
                 theirs[1..6].join(" ")
             ));
         }
+        for (field, d) in &o.deviations {
+            let e = spread.entry(field).or_insert((0, 0, 0.0, 0.0, [0; 6]));
+            if d.units.is_infinite() {
+                e.1 += 1;
+                continue;
+            }
+            e.0 += usize::from(!d.within(1.0));
+            e.2 = e.2.max(d.units);
+            e.3 = e.3.max(d.relative);
+            let bin = [1.0, 2.0, 5.0, 10.0, 100.0]
+                .iter()
+                .position(|&edge| d.within(edge))
+                .unwrap_or(5);
+            e.4[bin] += 1;
+        }
         for (field, ok) in &o.fields {
             let entry = fields.entry(field).or_insert((0, 0));
             entry.0 += usize::from(*ok);
@@ -693,6 +716,11 @@ fn tabulate(
         }
         worst_totfact = worst_totfact.max(o.totfact);
         totfact_ok += usize::from(o.totfact <= TOTFACT_AGREEMENT);
+        let bin = [1e-7, 1e-6, 1e-5, 1e-4, 1e-2]
+            .iter()
+            .position(|&edge| o.totfact <= edge)
+            .unwrap_or(5);
+        totfact_bins[bin] += 1;
     }
     println!(
         "\n{name}, {forests}: {} events, {} subprocesses; {compared} compared, {no_candidate} \
@@ -708,24 +736,53 @@ fn tabulate(
     // Gated: the QCD power on every row, and every field on the row that
     // clusters without matching. The matched rows' other fields are
     // informational (see the module documentation).
-    let unmatched = row.choice.rewgt_settings().is_none();
+    let pinned = |field: &str| {
+        KNOWN_MISSES
+            .iter()
+            .find(|(r, f, _)| *r == name && *f == field)
+            .map_or(0, |(_, _, n)| *n)
+    };
     for (field, (ok, n)) in &fields {
-        let gated = gate && (unmatched || *field == "<rscale> power");
+        let expected = pinned(field);
         println!(
             "  {field:<36} {ok:>6}/{n}{}",
-            if gated { "" } else { "  (info)" }
+            match (gate, expected) {
+                (false, _) => "  (info)".to_string(),
+                (true, 0) => String::new(),
+                (true, k) => format!("  ({k} pinned)"),
+            }
         );
-        if gated && ok != n {
-            failures.push(format!("{name}: {field} {ok}/{n}"));
+        if gate && n - ok != expected {
+            failures.push(format!(
+                "{name}: {field} {ok}/{n}, {expected} misses pinned"
+            ));
         }
     }
     println!(
+        "  {:<36} {:>6} {:>6} {:>9} {:>9}  units <=1/2/5/10/100/more",
+        "field", "> 1u", "struct", "worst u", "worst rel"
+    );
+    for (field, (over, structural, units, relative, bins)) in &spread {
+        println!("  {field:<36} {over:>6} {structural:>6} {units:>9.1} {relative:>9.2e}  {bins:?}");
+    }
+    println!(
+        "  {:<36} relative <=1e-7/1e-6/1e-5/1e-4/1e-2/more {totfact_bins:?}",
+        "<totfact>"
+    );
+    let expected = pinned("<totfact>");
+    println!(
         "  {:<36} {totfact_ok:>6}/{compared}  worst {worst_totfact:.2e}{}",
         "<totfact>",
-        if gate && unmatched { "" } else { "  (info)" }
+        match (gate, expected) {
+            (false, _) => "  (info)".to_string(),
+            (true, 0) => String::new(),
+            (true, k) => format!("  ({k} pinned)"),
+        }
     );
-    if gate && unmatched && totfact_ok != compared {
-        failures.push(format!("{name}: <totfact> {totfact_ok}/{compared}"));
+    if gate && compared - totfact_ok != expected {
+        failures.push(format!(
+            "{name}: <totfact> {totfact_ok}/{compared}, {expected} misses pinned"
+        ));
     }
     if gate && compared * 10 < file.events.len() * 9 {
         failures.push(format!(
@@ -734,6 +791,29 @@ fn tabulate(
         ));
     }
 }
+
+/// Per row and field, the events this crate's record is known to miss
+/// MadEvent's on, beyond [`FIELD_UNITS`] (or [`TOTFACT_AGREEMENT`]); every
+/// other field of every row is gated at zero misses.
+///
+/// * `pp_to_ttx_0j1j_mlm`, beam 2's chain scale: on 9% of the events
+///   MadEvent seeds the unclustered beam's chain at the emission scale where
+///   this crate seeds it at `μF`, more than a hundred units of the last digit
+///   off (none between ten and a hundred).
+/// * `pp_to_ttx_0j1j_mlm`, `<totfact>`: off by more than 1e-4 on the events
+///   above and on as many again whose printed fields all agree, so through a
+///   density the record does not print (none between 1e-6 and 1e-4).
+/// * `pp_to_ll_0j2j_mlm`, beam 1's chain on one event: this crate writes a
+///   second entry at the same fraction and scale as the first (`2`, then
+///   `21`), a step MadEvent leaves out; `<totfact>` agrees, the step's
+///   density ratio being one.
+const KNOWN_MISSES: &[(&str, &str, usize)] = &[
+    ("pp_to_ttx_0j1j_mlm", "<pdfrwt beam=2> q", 892),
+    ("pp_to_ttx_0j1j_mlm", "<totfact>", 2320),
+    ("pp_to_ll_0j2j_mlm", "<pdfrwt beam=1> count and codes", 1),
+    ("pp_to_ll_0j2j_mlm", "<pdfrwt beam=1> x", 1),
+    ("pp_to_ll_0j2j_mlm", "<pdfrwt beam=1> q", 1),
+];
 
 /// Per row, the chain heads that are not the written flavour of their leg,
 /// counted per beam over the banked file: MadEvent's slot left by another

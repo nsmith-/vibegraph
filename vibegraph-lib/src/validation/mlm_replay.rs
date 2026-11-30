@@ -16,15 +16,22 @@ use crate::lhef::record::{LheEvent, STATUS_INCOMING, STATUS_OUTGOING};
 use crate::runcard::{RunCard, RunCardError};
 use crate::systematics::record::LoRecord;
 
-/// Whether two values printed at `E15.8` are equal or one unit of the last
-/// digit apart.
-pub fn within_one_unit(a: f64, b: f64) -> bool {
+/// The difference of two values printed at `E15.8`, in units of the last
+/// printed digit of the larger: zero when they are equal, one when they are
+/// adjacent printed values.
+pub fn printed_units(a: f64, b: f64) -> f64 {
     if a == b {
-        return true;
+        return 0.0;
     }
     let scale = a.abs().max(b.abs());
     let unit = 10f64.powi(scale.log10().floor() as i32 - 7);
-    (a - b).abs() <= unit * (1.0 + 1e-6)
+    (a - b).abs() / unit
+}
+
+/// Whether two values printed at `E15.8` are equal or one unit of the last
+/// digit apart.
+pub fn within_one_unit(a: f64, b: f64) -> bool {
+    printed_units(a, b) <= 1.0 + 1e-6
 }
 
 /// `|a − b| / max(|a|, |b|)`, zero when the two are equal.
@@ -36,35 +43,87 @@ pub fn relative(a: f64, b: f64) -> f64 {
     }
 }
 
+/// How far one field of a rebuilt record is from MadEvent's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Deviation {
+    /// The worst difference over the field's values in units of the last
+    /// printed digit ([`printed_units`]); infinite where a count, a code or
+    /// the beam order differs.
+    pub units: f64,
+    /// The worst relative difference over the field's values; infinite
+    /// where `units` is.
+    pub relative: f64,
+}
+
+impl Deviation {
+    const EXACT: Deviation = Deviation {
+        units: 0.0,
+        relative: 0.0,
+    };
+    const STRUCTURAL: Deviation = Deviation {
+        units: f64::INFINITY,
+        relative: f64::INFINITY,
+    };
+
+    fn of(pairs: impl IntoIterator<Item = (f64, f64)>) -> Self {
+        pairs
+            .into_iter()
+            .fold(Deviation::EXACT, |worst, (a, b)| Deviation {
+                units: worst.units.max(printed_units(a, b)),
+                relative: worst.relative.max(relative(a, b)),
+            })
+    }
+
+    fn same(equal: bool) -> Self {
+        if equal {
+            Deviation::EXACT
+        } else {
+            Deviation::STRUCTURAL
+        }
+    }
+
+    /// Whether the field agrees to within `units` of the last printed digit.
+    pub fn within(&self, units: f64) -> bool {
+        self.units <= units * (1.0 + 1e-6)
+    }
+}
+
 /// Each compared field of a rebuilt record (`ours`, as written) against
-/// MadEvent's (`theirs`), in a fixed order: whether it agrees at the printed
-/// digits. `<totfact>` is not among them; it is compared relatively.
-pub fn record_fields(ours: &LoRecord, theirs: &LoRecord) -> Vec<(&'static str, bool)> {
+/// MadEvent's (`theirs`), in a fixed order, with how far it is off.
+/// `<totfact>` is not among them; it is compared relatively.
+pub fn record_deviations(ours: &LoRecord, theirs: &LoRecord) -> Vec<(&'static str, Deviation)> {
     let power = |r: &LoRecord| i64::from(r.n_qcd) - r.emission_scales.len() as i64;
     let chain = |beam: usize, field: usize| {
         let (a, b) = (&ours.beams[beam].entries, &theirs.beams[beam].entries);
-        a.len() == b.len()
-            && a.iter().zip(b).all(|(p, q)| match field {
-                0 => p.0 == q.0,
-                1 => within_one_unit(p.1, q.1),
-                _ => within_one_unit(p.2, q.2),
-            })
+        if a.len() != b.len() {
+            return Deviation::STRUCTURAL;
+        }
+        match field {
+            0 => Deviation::same(a.iter().zip(b).all(|(p, q)| p.0 == q.0)),
+            1 => Deviation::of(a.iter().zip(b).map(|(p, q)| (p.1, q.1))),
+            _ => Deviation::of(a.iter().zip(b).map(|(p, q)| (p.2, q.2))),
+        }
+    };
+    let emissions = if ours.emission_scales.len() == theirs.emission_scales.len() {
+        Deviation::of(
+            ours.emission_scales
+                .iter()
+                .copied()
+                .zip(theirs.emission_scales.iter().copied()),
+        )
+    } else {
+        Deviation::STRUCTURAL
     };
     vec![
-        ("<rscale> power", power(ours) == power(theirs)),
-        ("<rscale> scale", within_one_unit(ours.mu_r, theirs.mu_r)),
         (
-            "<asrwt> count and scales",
-            ours.emission_scales.len() == theirs.emission_scales.len()
-                && ours
-                    .emission_scales
-                    .iter()
-                    .zip(&theirs.emission_scales)
-                    .all(|(a, b)| within_one_unit(*a, *b)),
+            "<rscale> power",
+            Deviation::same(power(ours) == power(theirs)),
         ),
+        ("<rscale> scale", Deviation::of([(ours.mu_r, theirs.mu_r)])),
+        ("<asrwt> count and scales", emissions),
         (
             "<pdfrwt> beam labels in order",
-            ours.beam_order == theirs.beam_order,
+            Deviation::same(ours.beam_order == theirs.beam_order),
         ),
         ("<pdfrwt beam=1> count and codes", chain(0, 0)),
         ("<pdfrwt beam=1> x", chain(0, 1)),
@@ -75,20 +134,37 @@ pub fn record_fields(ours: &LoRecord, theirs: &LoRecord) -> Vec<(&'static str, b
     ]
 }
 
+/// [`record_deviations`] read at one unit of the last printed digit: whether
+/// each field agrees.
+pub fn record_fields(ours: &LoRecord, theirs: &LoRecord) -> Vec<(&'static str, bool)> {
+    record_deviations(ours, theirs)
+        .into_iter()
+        .map(|(f, d)| (f, d.within(1.0)))
+        .collect()
+}
+
 /// One candidate configuration's rebuilt record against MadEvent's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidate {
-    /// [`record_fields`] of the candidate's record.
+    /// [`record_deviations`] of the candidate's record, as written.
+    pub deviations: Vec<(&'static str, Deviation)>,
+    /// Per field, whether it agrees within the tolerance it was compared at.
     pub fields: Vec<(&'static str, bool)>,
     /// `<totfact>`'s relative deviation from MadEvent's.
     pub totfact: f64,
 }
 
 impl Candidate {
-    /// Compare `ours`, the candidate's full-precision record, with `theirs`.
-    pub fn compare(ours: &LoRecord, theirs: &LoRecord) -> Self {
+    /// Compare `ours`, the candidate's full-precision record, with `theirs`,
+    /// a printed field agreeing within `units` of its last digit.
+    pub fn compare(ours: &LoRecord, theirs: &LoRecord, units: f64) -> Self {
+        let deviations = record_deviations(&ours.as_written(), theirs);
         Candidate {
-            fields: record_fields(&ours.as_written(), theirs),
+            fields: deviations
+                .iter()
+                .map(|(f, d)| (*f, d.within(units)))
+                .collect(),
+            deviations,
             totfact: relative(ours.tot_fact, theirs.tot_fact),
         }
     }
@@ -379,7 +455,7 @@ mod tests {
         let theirs = theirs();
         // The rebuilt values carry more digits than the record prints.
         let ours = candidate(24.317_120_3, 812.503_112);
-        let c = Candidate::compare(&ours, &theirs);
+        let c = Candidate::compare(&ours, &theirs, 1.0);
         assert!(c.fields.iter().all(|(_, ok)| *ok), "{:?}", c.fields);
         assert!(c.totfact < 1e-8, "{}", c.totfact);
         assert_eq!(best_candidate(&[c]), Some(0));
@@ -396,7 +472,7 @@ mod tests {
     #[test]
     fn an_emission_scale_off_by_fourteen_percent_fails_its_fields() {
         let theirs = theirs();
-        let c = Candidate::compare(&candidate(24.317_12 * 1.14, 812.503_11), &theirs);
+        let c = Candidate::compare(&candidate(24.317_12 * 1.14, 812.503_11), &theirs, 1.0);
         let failed: Vec<&str> = c
             .fields
             .iter()
@@ -413,18 +489,49 @@ mod tests {
         );
     }
 
+    /// A deviation is measured in units of each value's own last printed
+    /// digit; a chain one entry longer than MadEvent's is structural, which
+    /// no tolerance accepts.
+    #[test]
+    fn deviations_count_printed_units_and_a_longer_chain_is_structural() {
+        assert_eq!(printed_units(0.243_171_20e2, 0.243_171_25e2).round(), 5.0);
+        let theirs = theirs();
+        let five = candidate(24.317_125, 812.503_11);
+        let c = Candidate::compare(&five, &theirs, 10.0);
+        assert!(c.fields.iter().all(|(_, ok)| *ok), "{:?}", c.fields);
+        let worst = c
+            .deviations
+            .iter()
+            .map(|(_, d)| d.units)
+            .fold(0.0, f64::max);
+        assert!((worst - 5.0).abs() < 1e-3, "{worst}");
+        assert!(!Candidate::compare(&five, &theirs, 4.0)
+            .fields
+            .iter()
+            .all(|(_, ok)| *ok));
+
+        let mut longer = theirs.clone();
+        let head = longer.beams[0].entries[0];
+        longer.beams[0].entries.push((21, head.1, head.2));
+        let d = record_deviations(&longer, &theirs);
+        let of = |f: &str| d.iter().find(|(n, _)| *n == f).unwrap().1;
+        assert!(of("<pdfrwt beam=1> count and codes").units.is_infinite());
+        assert!(!of("<pdfrwt beam=1> x").within(1e9));
+        assert!(of("<pdfrwt beam=2> x").within(0.0));
+    }
+
     /// Card 252's 20 000-event sample held an event with an exact candidate
     /// and one 14% off; the event is judged on the exact one, wherever it
     /// sits among the candidates.
     #[test]
     fn of_two_candidates_the_event_is_judged_on_the_one_that_agrees() {
         let theirs = theirs();
-        let exact = Candidate::compare(&candidate(24.317_12, 812.503_11), &theirs);
-        let off = Candidate::compare(&candidate(24.317_12 * 1.14, 900.0), &theirs);
+        let exact = Candidate::compare(&candidate(24.317_12, 812.503_11), &theirs, 1.0);
+        let off = Candidate::compare(&candidate(24.317_12 * 1.14, 900.0), &theirs, 1.0);
         assert_eq!(best_candidate(&[off.clone(), exact.clone()]), Some(1));
         assert_eq!(best_candidate(&[exact.clone(), off.clone()]), Some(0));
         // A tie on the fields goes to the smaller `<totfact>` deviation.
-        let close = Candidate::compare(&candidate(24.317_12, 812.6), &theirs);
+        let close = Candidate::compare(&candidate(24.317_12, 812.6), &theirs, 1.0);
         assert_eq!(best_candidate(&[close, exact]), Some(1));
         assert_eq!(best_candidate(&[]), None);
     }
