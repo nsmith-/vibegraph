@@ -83,6 +83,16 @@ use vibegraph::ufo::EvaluatedModel;
 
 mod common;
 
+/// The prescription generation compiles from `card`: at two hadron beams the
+/// closed forms the proton path honours, otherwise the fixed-beam ones.
+fn compiled_at_its_beams(card: &RunCard) -> ScaleChoice {
+    let closed = if card.lpp1 != 0 && card.lpp2 != 0 {
+        ClosedForms::HadronBeams
+    } else {
+        ClosedForms::FixedBeams
+    };
+    ScaleChoice::from_run_card_for(card, closed).expect("compiled")
+}
 fn output_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/madgraph/output")
 }
@@ -872,8 +882,7 @@ fn banked_events_reproduce_every_printed_scale() {
             continue;
         }
         let card = run_card(run);
-        let choice =
-            ScaleChoice::from_run_card_for(&card, ClosedForms::FixedBeams).expect("compiled");
+        let choice = compiled_at_its_beams(&card);
         let events = parse_events(run);
         let channels = match coverage(name) {
             // A fixed scale reads no kinematics, so the replay hands it no
@@ -1104,8 +1113,7 @@ fn banked_events_reproduce_aqcdup_from_the_computed_scale() {
             awaiting.push(name.clone());
             continue;
         }
-        let choice =
-            ScaleChoice::from_run_card_for(&card, ClosedForms::FixedBeams).expect("compiled");
+        let choice = compiled_at_its_beams(&card);
         let params = ParamCard::from_file(&run.join("Cards/param_card.dat")).expect("param card");
 
         let a_s = alpha_s_mz(name, &params);
@@ -1848,7 +1856,7 @@ fn banked_hadronic_runs_clear_the_factorisation_floor() {
         }
         reachable.push(name.clone());
 
-        let choice = ScaleChoice::from_run_card(&card).expect("compiled");
+        let choice = compiled_at_its_beams(&card);
         let channels = channels_for(&name, &run);
         let mut run_min = f64::INFINITY;
         for event in parse_events(&run).iter() {

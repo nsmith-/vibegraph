@@ -399,6 +399,9 @@ enum ScaleShape {
     /// Recomputed on every event by the kT clustering, over channel forests
     /// derived from the process's own diagrams.
     PerEvent,
+    /// Recomputed on every event from a closed form of the final-state
+    /// momenta (`dynamical_scale_choice` 1 to 4), reading no merge graph.
+    ClosedForm,
 }
 
 /// [`run_seed_mapped`] with the scale prescription's expected shape under the
@@ -528,6 +531,16 @@ fn assert_scale_report(report: &RunningCouplingReport, shape: ScaleShape, expect
                 .channels
                 .expect("the clustering branch was given no channel forests");
             assert!(channels > 0, "the clustering branch has no channels");
+        }
+        ScaleShape::ClosedForm => {
+            assert!(
+                report.constant_scales.is_none(),
+                "the dynamical run card collapsed to a constant scale: {report:?}"
+            );
+            assert!(
+                report.channels.is_none(),
+                "the closed-form scale was handed channel forests: {report:?}"
+            );
         }
     }
     assert_eq!(
@@ -3014,6 +3027,7 @@ fn probe_jj_channel_partition() {
                 match arm.shape {
                     ScaleShape::PerEvent => ScaleShape::PerEvent,
                     ScaleShape::FixedAtMz => ScaleShape::FixedAtMz,
+                    ScaleShape::ClosedForm => ScaleShape::ClosedForm,
                 },
             ));
         }
@@ -3764,7 +3778,13 @@ const RECARDED_MAX_CHI2_PER_DOF: f64 = 4.0;
 /// what `validate_scales` replays all four runs' 10000 events for, field by
 /// field, and what `validate_kt_cluster` reproduces the merge sequences behind
 /// for two of them.
-fn measure_recarded_sigma(run: &str, process: &str, neval: usize, ladder_note: &str) {
+fn measure_recarded_sigma(
+    run: &str,
+    process: &str,
+    neval: usize,
+    ladder_note: &str,
+    shape: ScaleShape,
+) {
     if !dyn_run_present("recarded_rows_sigma_vs_mg", run) {
         return;
     }
@@ -3809,7 +3829,7 @@ fn measure_recarded_sigma(run: &str, process: &str, neval: usize, ladder_note: &
             expect_alpha_s,
             &mut summary,
             true,
-            ScaleShape::PerEvent,
+            shape,
         );
         eprintln!(
             "[{run} seed {seed}] vibegraph σ = {sigma:.6e} ± {err:.3e} pb | rel = {:+.4}",
@@ -3875,7 +3895,7 @@ fn measure_recarded_sigma(run: &str, process: &str, neval: usize, ladder_note: &
 #[test]
 fn sigma_bb_recarded_vs_mg() {
     let (run, process, neval, ladder_note) = RECARDED_ROWS[0];
-    measure_recarded_sigma(run, process, neval, ladder_note);
+    measure_recarded_sigma(run, process, neval, ladder_note, ScaleShape::PerEvent);
 }
 
 /// The explicit-`QCD=2` spelling of the row above, on its own banked run: the
@@ -3883,7 +3903,7 @@ fn sigma_bb_recarded_vs_mg() {
 #[test]
 fn sigma_bb_qcd2_recarded_vs_mg() {
     let (run, process, neval, ladder_note) = RECARDED_ROWS[1];
-    measure_recarded_sigma(run, process, neval, ladder_note);
+    measure_recarded_sigma(run, process, neval, ladder_note, ScaleShape::PerEvent);
 }
 
 /// `pp_to_llj_dyn`'s card with `mmll` back at 0 — the low lepton-pair-mass
@@ -3892,7 +3912,7 @@ fn sigma_bb_qcd2_recarded_vs_mg() {
 #[test]
 fn sigma_llj_recarded_vs_mg() {
     let (run, process, neval, ladder_note) = RECARDED_ROWS[2];
-    measure_recarded_sigma(run, process, neval, ladder_note);
+    measure_recarded_sigma(run, process, neval, ladder_note, ScaleShape::PerEvent);
 }
 
 /// The only banked row whose `scalefact` is not 1: Drell-Yan with every
@@ -3900,7 +3920,7 @@ fn sigma_llj_recarded_vs_mg() {
 #[test]
 fn sigma_ll_scalefact2_recarded_vs_mg() {
     let (run, process, neval, ladder_note) = RECARDED_ROWS[3];
-    measure_recarded_sigma(run, process, neval, ladder_note);
+    measure_recarded_sigma(run, process, neval, ladder_note, ScaleShape::PerEvent);
 }
 
 // ───────────── the HT-binned rows ──────────────────────────────────────────────
@@ -3947,6 +3967,7 @@ fn measure_ht_sigma(gate: &str, index: usize) {
         process,
         neval,
         "the lowest rung of the seed policy's budget ladder",
+        ScaleShape::PerEvent,
     );
 }
 
@@ -3993,6 +4014,7 @@ fn measure_closed_form_sigma(gate: &str, index: usize) {
         process,
         neval,
         "the lowest rung of the seed policy's budget ladder",
+        ScaleShape::ClosedForm,
     );
 }
 
