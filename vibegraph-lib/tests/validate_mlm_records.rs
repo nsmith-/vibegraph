@@ -22,9 +22,11 @@
 //! The channel is searched: the event is clustered in each of its
 //! subprocess's configurations, and the configurations whose scales reproduce
 //! the event's header (`SCALUP` and `AQCDUP` at their printed digits) and,
-//! under matching, its `<scales pt_clust_N>` line are the candidates. An event
-//! passes a field when every candidate's record agrees with MadEvent's there;
-//! one with no candidate is reported, not compared. The momentum fractions are
+//! under matching, its `<scales pt_clust_N>` line are the candidates. MadEvent
+//! clustered the event in one of them, so the event is judged on the best one
+//! ([`best_candidate`]: the most agreeing fields, then the closest
+//! `<totfact>`), and the events whose candidates disagree on a field are
+//! counted alongside; one with no candidate is reported, not compared. The momentum fractions are
 //! read off the record's first chain entries: the written energies are
 //! MadEvent's `xbk·ebeam` only to about 2e-7.
 //!
@@ -89,6 +91,10 @@ use vibegraph::systematics::record::{LoRecord, RecordInputs};
 use vibegraph::ufo::particles::ParticleId;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
+use vibegraph::validation::mlm_replay::{
+    best_candidate, leg_class, relative as rel, tightened_cuts, with_card_value, Candidate,
+    CutReplay,
+};
 
 mod common;
 
@@ -118,25 +124,6 @@ const HEADER_AGREEMENT: f64 = 1e-6;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
-
-/// Whether two values printed at `E15.8` are equal or one unit of the last
-/// digit apart.
-fn within_one_unit(a: f64, b: f64) -> bool {
-    if a == b {
-        return true;
-    }
-    let scale = a.abs().max(b.abs());
-    let unit = 10f64.powi(scale.log10().floor() as i32 - 7);
-    (a - b).abs() <= unit * (1.0 + 1e-6)
-}
-
-fn rel(a: f64, b: f64) -> f64 {
-    if a == b {
-        0.0
-    } else {
-        (a - b).abs() / a.abs().max(b.abs())
-    }
 }
 
 /// `pt_clust_N="v"` of an event's `<scales>` line, as `(N, v)`.
@@ -437,50 +424,17 @@ impl Generated {
 struct Outcome {
     /// Configurations whose scales reproduce the header.
     candidates: usize,
-    /// Per field: whether every candidate's record agrees with MadEvent's.
+    /// Per field: whether the best candidate's record agrees with MadEvent's.
     fields: Vec<(&'static str, bool)>,
-    /// `<totfact>`'s worst relative deviation over the candidates.
+    /// The best candidate's `<totfact>` relative deviation.
     totfact: f64,
     /// Candidates disagreeing among themselves on any printed field.
     ambiguous: bool,
-    /// The first candidate's record and MadEvent's, where a field differs.
+    /// Candidates disagreeing on whether some field agrees with MadEvent's:
+    /// the events the best-candidate rule decides.
+    split: bool,
+    /// The best candidate's record and MadEvent's, where a field differs.
     shown: Option<(Vec<String>, Vec<String>)>,
-}
-
-fn record_fields(ours: &LoRecord, theirs: &LoRecord) -> Vec<(&'static str, bool)> {
-    let power = |r: &LoRecord| r.n_qcd as i64 - r.emission_scales.len() as i64;
-    let chain = |beam: usize, field: usize| {
-        let (a, b) = (&ours.beams[beam].entries, &theirs.beams[beam].entries);
-        a.len() == b.len()
-            && a.iter().zip(b).all(|(p, q)| match field {
-                0 => p.0 == q.0,
-                1 => within_one_unit(p.1, q.1),
-                _ => within_one_unit(p.2, q.2),
-            })
-    };
-    vec![
-        ("<rscale> power", power(ours) == power(theirs)),
-        ("<rscale> scale", within_one_unit(ours.mu_r, theirs.mu_r)),
-        (
-            "<asrwt> count and scales",
-            ours.emission_scales.len() == theirs.emission_scales.len()
-                && ours
-                    .emission_scales
-                    .iter()
-                    .zip(&theirs.emission_scales)
-                    .all(|(a, b)| within_one_unit(*a, *b)),
-        ),
-        (
-            "<pdfrwt> beam labels in order",
-            ours.beam_order == theirs.beam_order,
-        ),
-        ("<pdfrwt beam=1> count and codes", chain(0, 0)),
-        ("<pdfrwt beam=1> x", chain(0, 1)),
-        ("<pdfrwt beam=1> q", chain(0, 2)),
-        ("<pdfrwt beam=2> count and codes", chain(1, 0)),
-        ("<pdfrwt beam=2> x", chain(1, 1)),
-        ("<pdfrwt beam=2> q", chain(1, 2)),
-    ]
 }
 
 fn compare_event(
@@ -546,6 +500,7 @@ fn compare_event(
 
     let mut out = Outcome::default();
     let mut seen: Option<Vec<String>> = None;
+    let mut candidates: Vec<(Candidate, Vec<String>)> = Vec::new();
     for config in 1..=set.configs.len() {
         if !set.contributes[iproc - 1][config - 1] {
             continue;
@@ -636,22 +591,23 @@ fn compare_event(
         } else {
             seen = Some(printed);
         }
-        out.candidates += 1;
-        let fields = record_fields(&ours, &theirs);
-        if out.shown.is_none()
-            && (fields.iter().any(|(f, ok)| !ok && !f.ends_with(" x"))
-                || rel(full.tot_fact, theirs.tot_fact) > 1e-5)
+        candidates.push((Candidate::compare(&full, &theirs), lines));
+    }
+    out.candidates = candidates.len();
+    let comparisons: Vec<Candidate> = candidates.iter().map(|(c, _)| c.clone()).collect();
+    if let Some(best) = best_candidate(&comparisons) {
+        let (chosen, lines) = &candidates[best];
+        out.split = comparisons.iter().any(|c| c.fields != chosen.fields);
+        if chosen
+            .fields
+            .iter()
+            .any(|(f, ok)| !ok && !f.ends_with(" x"))
+            || chosen.totfact > 1e-5
         {
-            out.shown = Some((ours.lines(), theirs.lines()));
+            out.shown = Some((lines.clone(), theirs.lines()));
         }
-        if out.fields.is_empty() {
-            out.fields = fields;
-        } else {
-            for (into, (_, ok)) in out.fields.iter_mut().zip(fields) {
-                into.1 &= ok;
-            }
-        }
-        out.totfact = out.totfact.max(rel(full.tot_fact, theirs.tot_fact));
+        out.fields = chosen.fields.clone();
+        out.totfact = chosen.totfact;
     }
     Some(out)
 }
@@ -707,6 +663,7 @@ fn tabulate(
 
     let mut fields: BTreeMap<&'static str, (usize, usize)> = BTreeMap::new();
     let (mut compared, mut no_candidate, mut ambiguous, mut no_set) = (0, 0, 0, 0);
+    let mut split = 0usize;
     let mut worst_totfact = 0.0f64;
     let mut totfact_ok = 0usize;
     let mut shown: Vec<String> = Vec::new();
@@ -721,6 +678,7 @@ fn tabulate(
         }
         compared += 1;
         ambiguous += usize::from(o.ambiguous);
+        split += usize::from(o.split);
         if let (Some((ours, theirs)), true) = (&o.shown, shown.len() < 6) {
             shown.push(format!(
                 "  differs:\n    ours   {}\n    theirs {}",
@@ -739,7 +697,8 @@ fn tabulate(
     println!(
         "\n{name}, {forests}: {} events, {} subprocesses; {compared} compared, {no_candidate} \
          with no configuration reproducing the header, {no_set} without a record or a \
-         subprocess; {ambiguous} with candidates disagreeing among themselves",
+         subprocess; {ambiguous} with candidates disagreeing among themselves, {split} of \
+         them on whether a field agrees (judged on the best candidate)",
         file.events.len(),
         sets.len()
     );
@@ -971,6 +930,85 @@ fn the_mgrwt_record_is_madevents_on_every_banked_mlm_event() {
             false,
             &mut failures,
         );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Every banked MLM event passes the cuts this crate compiles from the run
+/// card MadEvent ran, at the written lab-frame momenta where generation
+/// applies them; and each active cut, tightened on its own (a minimum raised
+/// by half, a maximum lowered by a fifth), rejects some of them. A cut this
+/// crate reads wrongly or not at all fails the first or goes unnamed by the
+/// second.
+///
+/// What this cannot see: a cut whose tightened value no banked event lies
+/// beyond on the cut's own observable (the counts are printed per cut), and a
+/// cut wrong only near its threshold by less than the written momenta's
+/// eleven digits. The clustering veto is the record replay's, not this one's.
+#[test]
+fn every_banked_mlm_event_passes_the_compiled_cuts_and_each_cut_is_named() {
+    let mut failures = Vec::new();
+    for name in ROWS {
+        let text = banked_text(name);
+        let file = LheFile::parse(&text).expect("the banked file parses");
+        let card_text = banner_card(&text);
+        let row = Row::load(name, &card_text);
+        let mass = |pdg: i32| {
+            let id = row
+                .model
+                .particle_id(&row.name_of(i64::from(pdg).abs()))
+                .expect("in the model");
+            row.evaluated.mass(id)
+        };
+        let mut replay = CutReplay::new(row.card.clone(), mass);
+        let rejected = replay
+            .rejected(&file.events)
+            .unwrap_or_else(|e| panic!("{name}: the card's cuts compile: {e}"));
+        println!(
+            "\n{name}: {} events, {} rejected by the card's own cuts",
+            file.events.len(),
+            rejected.len()
+        );
+        if !rejected.is_empty() {
+            failures.push(format!(
+                "{name}: the card's own cuts reject {} events (first: event {})",
+                rejected.len(),
+                rejected[0]
+            ));
+        }
+        // The most legs of each class any one event carries.
+        let mut present: Vec<char> = Vec::new();
+        for event in &file.events {
+            let mut classes: Vec<char> = event
+                .particles
+                .iter()
+                .filter(|p| p.status == STATUS_OUTGOING)
+                .filter_map(|p| leg_class(p.pdg, row.card.maxjetflavor))
+                .collect();
+            classes.sort_unstable();
+            for c in ['a', 'b', 'j', 'l'] {
+                let have = present.iter().filter(|&&x| x == c).count();
+                let here = classes.iter().filter(|&&x| x == c).count();
+                present.extend(std::iter::repeat_n(c, here.saturating_sub(have)));
+            }
+        }
+        let tightened = tightened_cuts(&row.card, &present);
+        assert!(!tightened.is_empty(), "{name}: no active cut to tighten");
+        for (key, value) in tightened {
+            let mutated = with_card_value(&card_text, key, value);
+            let mut replay = CutReplay::parse(&mutated, mass)
+                .unwrap_or_else(|e| panic!("{name}: {key} = {value}: {e}"));
+            let n = replay
+                .rejected(&file.events)
+                .unwrap_or_else(|e| panic!("{name}: {key} = {value} compiles: {e}"))
+                .len();
+            println!("  {key:<8} -> {value:<10} rejects {n:>6}");
+            if n == 0 {
+                failures.push(format!(
+                    "{name}: {key} tightened to {value} rejects no event"
+                ));
+            }
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
