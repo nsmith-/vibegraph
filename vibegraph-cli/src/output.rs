@@ -404,6 +404,12 @@ pub(crate) struct GenerateResult {
     pub(crate) integration_sigma_err: f64,
     /// `(sample − integration) / √(err_sample² + err_integration²)`.
     pub(crate) pull: f64,
+    /// Where the unweighting maxima came from: `stored` when read from the
+    /// artifact, `scanned` when this run scanned the frozen grids.
+    pub(crate) maxima: &'static str,
+    /// The share of the sample's cross section carried by events above their
+    /// channel's maximum.
+    pub(crate) overweight_share: f64,
 }
 
 #[cfg(test)]

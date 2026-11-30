@@ -35,7 +35,7 @@ use vibegraph::amplitude_probe;
 use vibegraph::artifact::{
     channel_map_digest, ChannelGrid, ChannelKey, ChannelMember, ChannelSampler, ConfigShare,
     EmbeddedModel, IntegrateArtifact, MovedParam, MultiplicityTotal, PdfInput, RunInputs,
-    FORMAT_VERSION,
+    StoredMaxima, FORMAT_VERSION,
 };
 use vibegraph::config::{process_facts, GlobalConfig, LoadRunCardError};
 use vibegraph::config_share;
@@ -46,13 +46,14 @@ use vibegraph::diagrams::{
     enumerate_lines_in, forbidden_onshell_ids, generate_from_proc_card_in, parse_proc_card,
     DiagramSet, ParsingOptions, SupportedCard,
 };
-use vibegraph::generate::refuse_single_particle_et;
+use vibegraph::generate::{refuse_single_particle_et, scan_maxima, GenerateAssets};
 use vibegraph::hadronic::{
     compile_classes, compile_subprocesses_with, initial_spin_color_average, process_external_legs,
     refuse_polarized_frame, subprocess_diagrams, ChannelIntegration, FixedBeamIntegrand,
     InitialState, Observable,
 };
 use vibegraph::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
+use vibegraph::lhef::write::InputsRead;
 use vibegraph::multiplicity::{
     multiplicity_groups_of_with, multiplicity_maps, refuse_exchanged_beam_orderings,
     refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
@@ -76,7 +77,7 @@ use vibegraph::ufo::bind::{bind_card_under, IgnoredBecause};
 use vibegraph::ufo::loaded::LoadedModel;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
-use vibegraph::unweight::ChannelIntegrand;
+use vibegraph::unweight::{ChannelIntegrand, MaxRule, ScanBudget};
 use vibegraph::vegas::{BinWeight, Chi2PerDof, GridRule, VegasResult};
 use vibegraph::widths::{resolved_card_text, ComputedWidth};
 
@@ -881,6 +882,64 @@ pub(crate) fn measurement(observable: Observable, value: f64, error: f64) -> Str
     fmt_si_measured(value * base, error * base, unit)
 }
 
+/// What the stored unweighting maxima's scan seed is derived from the
+/// integration seed by.
+const MAXIMA_SCAN_SEED_OFFSET: u64 = 0x5CA7_1A7E;
+
+/// The scan budget the stored maxima are scanned under: `generate`'s default
+/// `--scan-points`, so a default generation reads them.
+const STORED_SCAN_BUDGET: ScanBudget = ScanBudget::IntegrationShare;
+
+/// Scan every channel's unweighting maximum on the artifact's frozen grids, as
+/// `generate` would under its default `--scan-points` and `--max-truncation`,
+/// so that every generation asking for those reads them instead of scanning.
+/// The scan's wall time is logged: `integrate` pays it once, where each
+/// `generate` job would pay it again.
+fn scan_stored_maxima(
+    artifact: &IntegrateArtifact,
+    parsed: &SupportedCard,
+    model: &UFOModel,
+    evaluated: &EvaluatedModel,
+    densities: Option<&(PdfSet, PdfMember)>,
+    seed: u64,
+) -> Result<StoredMaxima, CliError> {
+    let clock = std::time::Instant::now();
+    let inputs = InputsRead {
+        pdf: None,
+        grid_sha256: String::new(),
+        systematics: Vec::new(),
+    };
+    let assets = GenerateAssets {
+        card: parsed,
+        model,
+        evaluated,
+        pdf: densities.map(|(set, member)| (set, member)),
+        inputs: &inputs,
+        systematics: None,
+    };
+    let maxima = scan_maxima(
+        artifact,
+        &assets,
+        &artifact.generate,
+        STORED_SCAN_BUDGET,
+        MaxRule::default(),
+        seed ^ MAXIMA_SCAN_SEED_OFFSET,
+    )
+    .map_err(|e| {
+        err(
+            ErrorKind::Run,
+            format!("cannot scan the unweighting maxima: {e}"),
+        )
+    })?;
+    tracing::info!(
+        "maxima:   scanned for generate in {:.2} s ({} channels, scan seed {})",
+        clock.elapsed().as_secs_f64(),
+        maxima.channels.len(),
+        maxima.seed
+    );
+    Ok(maxima)
+}
+
 /// The metadata printed and banked for a completed run, independent of beam mode.
 struct RunOutput {
     process: String,
@@ -908,6 +967,9 @@ struct RunOutput {
     multiplicities: Vec<MultiplicityTotal>,
     /// Every integrated evaluator's configuration shares.
     configurations: Vec<ConfigShare>,
+    /// The parton densities' set and member, at proton beams: the unweighting
+    /// scan reads them again.
+    densities: Option<(PdfSet, PdfMember)>,
 }
 
 /// Convert one channel's integration into the artifact record, with its term's
@@ -1273,11 +1335,12 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     report_configurations(&output.configurations, sigma_pb, observable);
 
     let bank = phase::start(PhaseName::Bank);
-    let artifact = IntegrateArtifact {
+    let mut artifact = IntegrateArtifact {
         format_version: FORMAT_VERSION,
         enumeration_version: ENUMERATION_VERSION,
         model_reader_version: vibegraph::ufo::reader_version::MODEL_READER_VERSION,
         writer_version: Some(vibegraph::artifact::WRITER_VERSION.to_string()),
+        stored_maxima: None,
         process: output.process,
         proc_card,
         model: model_id,
@@ -1309,6 +1372,14 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         amplitude_probe,
         configurations: output.configurations,
     };
+    artifact.stored_maxima = Some(scan_stored_maxima(
+        &artifact,
+        &parsed,
+        &model,
+        &evaluated,
+        output.densities.as_ref(),
+        seed,
+    )?);
 
     std::fs::create_dir_all(&args.out).map_err(|e| {
         err(
@@ -1606,7 +1677,7 @@ fn integrate_proton(
     } = loaded;
     tracing::debug!(tier = tier.name(), dir = %set.dir().display(), "PDF set located");
 
-    integrate_hadronic(
+    let output = integrate_hadronic(
         args,
         parsed,
         sets,
@@ -1620,7 +1691,11 @@ fn integrate_proton(
         process,
         seed,
         systematics,
-    )
+    )?;
+    Ok(output.map(|output| RunOutput {
+        densities: Some((set, member)),
+        ..output
+    }))
 }
 
 /// Proton beams over an arbitrary process (`lpp = 1`): the proc card's enumeration
@@ -1786,6 +1861,7 @@ fn integrate_hadronic(
         .collect();
     configurations_phase.end();
     Ok(Some(RunOutput {
+        densities: None,
         process,
         observable: Observable::CrossSection,
         pdf: pdf_input,
@@ -2022,6 +2098,7 @@ fn integrate_fixed_energy(
     );
     configurations_phase.end();
     Ok(Some(RunOutput {
+        densities: None,
         process,
         observable: initial.observable(),
         pdf: PdfInput::None,
