@@ -1862,11 +1862,25 @@ fn banked_hadronic_runs_clear_the_factorisation_floor() {
         let channels =
             matches!(coverage(&name), Coverage::Clustered).then(|| channels_for(&name, &run));
         let mut run_min = f64::INFINITY;
-        for event in parse_events(&run).iter() {
+        let mut written_min = f64::INFINITY;
+        let events = parse_events(&run);
+        for event in &events {
             let mu = replay(&choice, channels.as_ref(), event).mu;
             for beam in &beams {
                 run_min = run_min.min(mu.0[1 + beam]);
             }
+            written_min = written_min.min(event.scalup);
+        }
+        // On a closed-form row `SCALUP` is the factorisation scale itself, so
+        // the replayed minimum is the file's: a replay that read another scale
+        // (the clustering, say) clears the floor all the same and is caught
+        // only here. `SCALUP` prints seven significant digits.
+        if matches!(coverage(&name), Coverage::ClosedForm(_)) {
+            assert!(
+                (run_min / written_min - 1.0).abs() < 1e-6,
+                "{name}: replayed minimum mu_F {run_min:.6} GeV is not the banked file's \
+                 minimum SCALUP {written_min:.6} GeV"
+            );
         }
         assert!(
             run_min * run_min > FLOOR,
