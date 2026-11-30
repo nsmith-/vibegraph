@@ -1337,6 +1337,10 @@ fn check_channel_maps(artifact: &IntegrateArtifact, keys: &[String]) -> Result<(
 /// assets it was integrated against; the channel selection weights are
 /// *installed* from the artifact rather than re-surveyed, because a survey
 /// reproduces them only by accident and `alpha_j` enters every channel's weight.
+// The settings, options and parsed densities are each the caller's, and the
+// stage says how far to run; bundling them would only move the list one level
+// out.
+#[allow(clippy::too_many_arguments)]
 fn generate_proton_sample(
     artifact: &IntegrateArtifact,
     assets: &GenerateAssets<'_>,
