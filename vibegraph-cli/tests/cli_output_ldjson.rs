@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 use serde_json::Value;
 use vibegraph::artifact::{ChannelKey, IntegrateArtifact, FORMAT_VERSION};
 
-const SCHEMA_VERSION: u64 = 1;
+const SCHEMA_VERSION: u64 = 2;
 const PROCESS: &str = "e+ e- > mu+ mu-";
 const EBEAM: f64 = 45.6;
 
@@ -49,12 +49,24 @@ fn objects(output: &Output) -> Vec<Value> {
 /// writer's release, which is what `inspect` prints for them: the artifact does
 /// not record them. The run's
 /// own object must carry a value for each of them but the target, which a
-/// fixed budget does not have.
+/// fixed budget does not have. Its per-iteration record and its surveys are
+/// emptied likewise: the run's must record every iteration it drew.
 fn without_run_outcome(result: &Value) -> Value {
     let mut result = result.clone();
     for field in ["stop_reason", "rel_err_quoted", "rel_err_scaled"] {
         assert!(!result[field].is_null(), "{field}: {result}");
     }
+    let iterations = result["iterations"]
+        .as_array()
+        .expect("an iterations array");
+    assert!(!iterations.is_empty(), "{result}");
+    assert!(
+        iterations.iter().any(|i| i["kept"] == true),
+        "no kept iteration: {result}"
+    );
+    result["iterations"] = Value::Array(Vec::new());
+    assert!(result["surveys"].is_array(), "{result}");
+    result["surveys"] = Value::Array(Vec::new());
     assert_eq!(
         result["vibegraph_version"],
         env!("VIBEGRAPH_VERSION"),

@@ -1390,6 +1390,28 @@ pub(crate) fn combine_iterations(
     }
 }
 
+/// The χ²/dof of `iterations`' `(integral, variance)` pairs about `center`:
+/// `Σ (Iᵢ − center)²/σᵢ²` over `n − 1`, formed over the iterations that quote a
+/// positive finite variance only.
+///
+/// An iteration of zero variance — on a wide channel split, an allocation every
+/// point of which the cuts rejected — carries no error bar to measure its
+/// deviation against, so it is left out and the degrees of freedom shrink with
+/// it, rather than dividing by a floored stand-in that makes the sum
+/// arbitrarily large. `None` when fewer than two iterations remain.
+///
+/// `center` is the estimate the iterations are tested against: the reported
+/// one, whatever rule combined them.
+pub(crate) fn chi2_per_dof_about(iterations: &[(f64, f64)], center: f64) -> Option<f64> {
+    let (sum, n) = iterations
+        .iter()
+        .filter(|&&(_, v)| v > 0.0 && v.is_finite())
+        .fold((0.0_f64, 0_usize), |(s, n), &(i, v)| {
+            (s + (i - center).powi(2) / v, n + 1)
+        });
+    (n > 1).then(|| sum / (n - 1) as f64)
+}
+
 /// A one-grid integrator: [`VegasGrid::new`] and [`VegasGrid::adapt`] behind a
 /// single owner, for callers that never serialize or reuse the grid.
 pub struct Vegas {
