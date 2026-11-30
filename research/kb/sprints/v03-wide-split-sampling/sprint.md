@@ -22,9 +22,10 @@ v0.3 development. The user set this sprint's scope on 2026-11-29:
   deficit.
 - **Theme 3, CMS production output.** Stored unweighting maxima and flat unit
   weights, the two high items on how `generate` writes CMS samples.
-- **Two silent wrong answers, fixed on main and backported** to
-  `release/v0.2` as v0.2.4: artifacts blind to UFO-reader changes, and the
-  squared order an amplitude-order `==`/`>` implies.
+- **Two silent wrong answers and one refusal, fixed on main and backported**
+  to `release/v0.2` as v0.2.4: artifacts blind to UFO-reader changes, the
+  squared order an amplitude-order `==`/`>` implies, and scale choice 3 at
+  hadron beams (added 2026-11-30).
 
 Out of scope, by the same ruling: lane batching (and its `Real`-mask design
 session), and physics coverage (Majorana decay chains, the complex-mass
@@ -49,7 +50,10 @@ still has to land before it.
   issue is re-measured.
 - v0.2.4 is tagged on `release/v0.2` with the two backports, after its own CI
   and the non-publishing dispatch.
-- Whether sprint M ends with a v0.3.0 tag is an open decision (below).
+- v0.3.0 is tagged on `main` at the end of the sprint, without lane batching
+  (user ruling 2026-11-30), so simshop and the batch campaign get the sampler
+  and output changes. Its notes list the v0.3 format changes (stored maxima,
+  the UFO-reader version) under Upgrading.
 
 ## Sessions
 
@@ -57,7 +61,7 @@ Two sprint sessions and the validator, as in sprint L
 ([session roles](../../workflow/session-roles.md)):
 
 - **`vg-sprint-M-sampler`** (performance-dev, Opus): PRs S1–S5, in order.
-- **`vg-sprint-M-output`** (feature-dev, Opus): PRs O1–O4.
+- **`vg-sprint-M-output`** (feature-dev, Opus): PRs O1–O5.
 - **`vg-validator`**: every multi-seed ladder (≥10-seed cost × variance), the
   cards 232/252 gates, campaign-card timings and batch runs. Requests go through
   `vg-router` to `vg-planner`, naming branch, head SHA, cards, seeds and the
@@ -185,19 +189,19 @@ selected per gridpack and recorded in `gridpack.json`; σ and per-channel shares
 agree with the buffered sample statistically; the efficiency cost per extra
 factor of scan points is measured.
 
-### O5: scale choice 3 at hadron beams (`sprintm-hadron-scale-3`), proposed 2026-11-30
+### O5: scale choice 3 at hadron beams (`sprintm-hadron-scale-3`), backported
 
 | Item | Pri |
 |---|---|
 | `hadron-beam-scale-choice-3-refused` | high |
 
-Proposed for this sprint, pending the user's decision. A pp squared-order card
+Added by the user on 2026-11-30, with a backport to v0.2.4. A pp squared-order card
 with no run card gets `dynamical_scale_choice = 3` from the #168 defaults and is
 then refused at hadron beams (measured: `p p > t t~ QED^2==2`). MadGraph7 makes
 HT/2 its default. The oracle is a banked MadEvent 3.7.1 pp row selecting
 choice 3, regenerated on `vg-validator`, plus a per-event `SCALUP` replay in
-`validate_scales`. Independent of O1–O4. A backport to v0.2.4 is a candidate,
-since v0.2.3 advertises the defaults that select it.
+`validate_scales`. Independent of O1–O4. Backported, since v0.2.3 advertises
+the defaults that select it.
 
 ### Stretch
 
@@ -205,23 +209,18 @@ since v0.2.3 advertises the defaults that select it.
 
 ## v0.2.4
 
-O1 and O2 are cherry-picked with `-x` from their squash commits on `main` into
+O1, O2 and O5 are cherry-picked with `-x` from their squash commits on `main` into
 PRs against `release/v0.2`
 ([release branches](../../tooling/release-branches.md)). v0.2.4's notes list
-only those two fixes. The `release/v*` ruleset (user step,
+only those three fixes. The `release/v*` ruleset (user step,
 `release-v02-branch-dry-run-and-ruleset`) should be active before the first
 backport PR.
 
 ## Open decisions for the user
 
-1. **v0.3.0 at the end of sprint M?** simshop and the batch campaign stay on
-   v0.2.x until a v0.3 release exists, and the sampler fixes are v0.3-only. A
-   v0.3.0 without lanes would bring them the timeout and 4-jet fixes now; the
-   alternative is to wait for lane batching.
-2. **O5 and its backport.** Whether scale choice 3 at hadron beams joins this
-   sprint, and whether it goes to v0.2.4 with O1 and O2.
-3. **Validation gates from the 4-jet investigation.** `vg-validator`
+1. **Validation gates from the 4-jet investigation.** `vg-validator`
    recommends gating the replay of MadGraph's events through cuts, MLM records
    and `<totfact>` (high value, seconds per card, needs a committed small LHE),
-   and an |M|² replay against standalone (moderate). Filed as items either way;
-   in this sprint only if asked.
+   and an |M|² replay against standalone (moderate). Filed as
+   `gridpack-event-replay-gate-missing` and
+   `gridpack-event-amplitude-replay-missing`; in this sprint only if asked.
