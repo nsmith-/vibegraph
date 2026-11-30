@@ -14,6 +14,7 @@ pub mod lorentz;
 pub mod names;
 pub mod parameters;
 pub mod particles;
+pub mod reader_version;
 pub(crate) mod propagators;
 pub mod report;
 pub mod slha;

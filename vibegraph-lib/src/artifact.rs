@@ -16,6 +16,7 @@ use thiserror::Error;
 
 use crate::amplitude_probe::SetProbe;
 use crate::diagrams::artifact::{diagram_set_digest, ENUMERATION_VERSION};
+use crate::ufo::reader_version::MODEL_READER_VERSION;
 use crate::diagrams::DiagramSet;
 use crate::generate::GenerateSettings;
 use crate::phasespace::maps::MapChoices;
@@ -124,7 +125,15 @@ use crate::vegas::{GridRule, VegasGrid};
 /// bit for bit between a branch and main. The only change is that one trailing
 /// field: a version-24 file is read as it always was, with no writer recorded,
 /// and a version-24 reader refuses a version-25 file by its version.
-pub const FORMAT_VERSION: u32 = 25;
+///
+/// `26` records the [`MODEL_READER_VERSION`] of the build that read the
+/// embedded model ([`IntegrateArtifact::model_reader_version`]), third, after
+/// the enumeration version, and a reader refuses any other. A version-24 or
+/// version-25 file records none and is read as reader version
+/// [`UNRECORDED_MODEL_READER_VERSION`]: every such file that passes the
+/// enumeration-version check was written by a build reading UFOs as version 1
+/// does. A version-25 reader refuses a version-26 file by its version.
+pub const FORMAT_VERSION: u32 = 26;
 
 /// The release recorded as the writer of an artifact this build writes.
 pub const WRITER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -134,6 +143,14 @@ pub(crate) const OLDEST_READABLE_VERSION: u32 = 24;
 
 /// The last format version that records no writer.
 const WRITERLESS_VERSION: u32 = 24;
+
+/// The last format version that records no model-reader version.
+const READERLESS_VERSION: u32 = 25;
+
+/// The [`MODEL_READER_VERSION`] a file of format [`READERLESS_VERSION`] or
+/// older is read as: the reader of every build that wrote such a file and
+/// enumerated as [`ENUMERATION_VERSION`] 4.
+pub(crate) const UNRECORDED_MODEL_READER_VERSION: u32 = 1;
 
 const ZSTD_LEVEL: i32 = 19;
 
@@ -189,6 +206,13 @@ pub enum ArtifactError {
          `vibegraph integrate`)"
     )]
     EnumerationVersion { found: u32, expected: u32 },
+    #[error(
+        "the model embedded in the artifact was read from its UFO by model-reader version \
+         {found}, but this build reads models as version {expected}: the same model directory \
+         may now read as different particles, parameters, couplings or vertices (integrate \
+         again from the proc card with `vibegraph integrate`)"
+    )]
+    ModelReaderVersion { found: u32, expected: u32 },
     #[error("cannot rebuild the model embedded in the artifact: {0}")]
     Model(#[from] UfoError),
     /// The recorded proc card cannot be read back into the squared-order
@@ -592,6 +616,9 @@ pub struct IntegrateArtifact {
     /// [`sets`](Self::sets). Second, so it is checked before the body is
     /// decoded.
     pub enumeration_version: u32,
+    /// The [`MODEL_READER_VERSION`] of the build that read the embedded model
+    /// from its UFO. Third, so it is checked before the body is decoded.
+    pub model_reader_version: u32,
     /// The process string this artifact was integrated for (`"p p > e+ e-"`).
     pub process: String,
     /// The proc card the run was integrated from, as its text: the process
@@ -749,8 +776,9 @@ impl IntegrateArtifact {
     /// The format version is read from the payload's prefix before the body is
     /// decoded, so a file written by another schema version is refused by name —
     /// never misread into whatever the current field order happens to accept —
-    /// and then the enumeration version, so a file whose sets another
-    /// enumeration produced is refused by name before anything reads them.
+    /// and then the enumeration and model-reader versions, so a file whose
+    /// sets another enumeration produced, or whose model another reader read,
+    /// is refused by name before anything reads them.
     pub fn read_from_path(path: &Path) -> Result<Self, ArtifactError> {
         Self::read_hashed(path).map(|(artifact, _)| artifact)
     }
@@ -773,6 +801,19 @@ impl IntegrateArtifact {
                     return Err(ArtifactError::EnumerationVersion {
                         found: enumeration_version,
                         expected: ENUMERATION_VERSION,
+                    });
+                }
+                if version <= READERLESS_VERSION {
+                    // The reader version's place, after the format and
+                    // enumeration versions' eight bytes.
+                    raw.splice(8..8, UNRECORDED_MODEL_READER_VERSION.to_le_bytes());
+                }
+                let (_, _, model_reader_version): (u32, u32, u32) =
+                    bincode::deserialize(&raw).map_err(ArtifactError::Decode)?;
+                if model_reader_version != MODEL_READER_VERSION {
+                    return Err(ArtifactError::ModelReaderVersion {
+                        found: model_reader_version,
+                        expected: MODEL_READER_VERSION,
                     });
                 }
                 if version == WRITERLESS_VERSION {
@@ -879,6 +920,7 @@ mod tests {
         IntegrateArtifact {
             format_version: FORMAT_VERSION,
             enumeration_version: ENUMERATION_VERSION,
+            model_reader_version: MODEL_READER_VERSION,
             writer_version: Some(WRITER_VERSION.to_string()),
             process: "p p > e+ e-".to_string(),
             proc_card: "import model sm\ngenerate p p > e+ e-\n".to_string(),
@@ -1127,7 +1169,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 22,
                     oldest: 24,
-                    expected: 25
+                    expected: 26
                 }
             ),
             "{err}"
@@ -1140,8 +1182,8 @@ mod tests {
 
     /// A version-23 file is refused by its version, with the re-integrate
     /// remedy. The payload is version 23's real shape: the current encoding
-    /// with the enumeration version's four bytes removed, which is exactly
-    /// version 23's field order.
+    /// with the enumeration and model-reader versions' eight bytes removed,
+    /// which is exactly version 23's field order.
     #[test]
     fn a_version_23_artifact_is_refused() {
         let a = sample_artifact();
@@ -1151,8 +1193,13 @@ mod tests {
             ENUMERATION_VERSION.to_le_bytes(),
             "the enumeration version is the second field"
         );
+        assert_eq!(
+            current[8..12],
+            MODEL_READER_VERSION.to_le_bytes(),
+            "the model-reader version is the third field"
+        );
         let mut raw = 23u32.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[8..]);
+        raw.extend_from_slice(&current[12..]);
 
         let dir = scratch_dir("v23");
         let path = dir.join("v23.bin.zst");
@@ -1164,7 +1211,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 23,
                     oldest: 24,
-                    expected: 25
+                    expected: 26
                 }
             ),
             "{err}"
@@ -1216,6 +1263,66 @@ mod tests {
         let path = dir.join("same.bin.zst");
         sample_artifact().write_to_path(&path, true).unwrap();
         IntegrateArtifact::read_from_path(&path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An artifact recording another model-reader version is refused on read by
+    /// name, naming both versions and the remedy, although its embedded model
+    /// digests to the identity it records: the digest is taken over the model
+    /// as its writer read it.
+    ///
+    /// Cannot detect a reader change made without bumping
+    /// [`MODEL_READER_VERSION`]; the known-answer test in
+    /// [`crate::ufo::reader_version`] is what sees that.
+    #[test]
+    fn another_model_reader_version_is_refused_by_name() {
+        let dir = scratch_dir("reader");
+        for version in [MODEL_READER_VERSION - 1, MODEL_READER_VERSION + 1] {
+            let mut a = sample_artifact();
+            a.model_reader_version = version;
+            let path = dir.join(format!("r{version}.bin.zst"));
+            a.write_to_path(&path, true).unwrap();
+            let err = IntegrateArtifact::read_from_path(&path)
+                .expect_err("another model-reader version must be refused");
+            assert!(
+                matches!(
+                    err,
+                    ArtifactError::ModelReaderVersion { found, expected }
+                        if found == version && expected == MODEL_READER_VERSION
+                ),
+                "{err}"
+            );
+            let message = err.to_string();
+            assert!(
+                message.contains(&format!("model-reader version {version}")),
+                "{message}"
+            );
+            assert!(message.contains("`vibegraph integrate`"), "{message}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A version-25 file, which records no model-reader version, is read as
+    /// [`UNRECORDED_MODEL_READER_VERSION`]: the payload is version 25's real
+    /// shape, this build's encoding with the reader version's four bytes
+    /// removed, and it reads back to the same artifact but for the version.
+    #[test]
+    fn a_version_25_artifact_is_read_as_reader_version_1() {
+        let a = sample_artifact();
+        let current = bincode::serialize(&a).unwrap();
+        let mut raw = READERLESS_VERSION.to_le_bytes().to_vec();
+        raw.extend_from_slice(&current[4..8]);
+        raw.extend_from_slice(&current[12..]);
+
+        let dir = scratch_dir("v25");
+        let path = dir.join("v25.bin.zst");
+        std::fs::write(&path, zstd::encode_all(raw.as_slice(), ZSTD_LEVEL).unwrap()).unwrap();
+        let b = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(b.format_version, READERLESS_VERSION);
+        assert_eq!(b.model_reader_version, UNRECORDED_MODEL_READER_VERSION);
+        let mut restamped = b.clone();
+        restamped.format_version = FORMAT_VERSION;
+        assert_eq!(bincode::serialize(&restamped).unwrap(), current);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1595,7 +1702,7 @@ mod tests {
                     ArtifactError::UnsupportedVersion {
                         found,
                         oldest: 24,
-                        expected: 25
+                        expected: 26
                     } if found == version
                 ),
                 "{err}"
@@ -1636,7 +1743,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 16,
                     oldest: 24,
-                    expected: 25
+                    expected: 26
                 }
             ),
             "{err}"
@@ -1675,7 +1782,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 17,
                     oldest: 24,
-                    expected: 25
+                    expected: 26
                 }
             ),
             "{err}"
@@ -1791,7 +1898,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 18,
                     oldest: 24,
-                    expected: 25
+                    expected: 26
                 }
             ),
             "{err}"
@@ -1879,7 +1986,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 19,
                     oldest: 24,
-                    expected: 25
+                    expected: 26
                 }
             ),
             "{err}"
@@ -1901,10 +2008,10 @@ mod tests {
         let raw = v21_bytes(&a, 21);
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[8..raw.len() + 4],
+            current[12..raw.len() + 8],
             raw[4..],
             "version 21's fields after the format version are a prefix of this build's after \
-             the enumeration version"
+             the model-reader version"
         );
         assert!(current.len() > raw.len());
 
@@ -1918,7 +2025,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 21,
                     oldest: 24,
-                    expected: 25
+                    expected: 26
                 }
             ),
             "{err}"
