@@ -3967,6 +3967,51 @@ fn sigma_bb_iht_window_vs_mg() {
     measure_ht_sigma("sigma_bb_iht_window_vs_mg", 1);
 }
 
+// ───────────── the closed-form scale rows ──────────────────────────────────────
+
+/// The two rows whose run card selects `dynamical_scale_choice = 3` at proton
+/// beams, each with the process its `.mg5` script generates and the points an
+/// iteration its gate integrates at.
+///
+/// Half the sum of the final-state transverse masses is the scale vibegraph's
+/// own squared-order defaults select and the one MadGraph7's default maps onto.
+/// `pp_to_ttx_dsc3` has equal final-state masses, so every event's scale is
+/// either top's own transverse mass and a scale built from one leg reads the
+/// same; `pp_to_zj_dsc3` (an on-shell Z beside a jet, `ptj = 20`) has unequal
+/// ones, which is what pins the sum over legs. `validate_scales` replays the
+/// scale of every banked event of both; these cells add the flux, the parton
+/// densities and `αs` taken at that scale over the whole phase space.
+const CLOSED_FORM_SCALE_ROWS: &[(&str, &str, usize)] = &[
+    ("pp_to_ttx_dsc3", "p p > t t~", 75_000),
+    ("pp_to_zj_dsc3", "p p > z j", 75_000),
+];
+
+fn measure_closed_form_sigma(gate: &str, index: usize) {
+    let (run, process, neval) = CLOSED_FORM_SCALE_ROWS[index];
+    if !seed_record_banked(gate, run) {
+        return;
+    }
+    measure_recarded_sigma(
+        run,
+        process,
+        neval,
+        "the lowest rung of the seed policy's budget ladder",
+    );
+}
+
+/// σ(p p → t t̄) at `dynamical_scale_choice = 3` against the row's seed record.
+#[test]
+fn sigma_ttx_half_sum_mt_vs_mg() {
+    measure_closed_form_sigma("sigma_ttx_half_sum_mt_vs_mg", 0);
+}
+
+/// σ(p p → Z j) at `dynamical_scale_choice = 3`, `ptj = 20`, against the row's
+/// seed record: unequal final-state masses, so the scale is a sum over legs.
+#[test]
+fn sigma_zj_half_sum_mt_vs_mg() {
+    measure_closed_form_sigma("sigma_zj_half_sum_mt_vs_mg", 1);
+}
+
 /// The budget ladder behind the four re-carded rows' tolerances.
 ///
 /// A seed sweep alone cannot separate agreement from this crate's convergence:

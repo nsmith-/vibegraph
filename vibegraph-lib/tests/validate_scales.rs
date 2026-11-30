@@ -132,7 +132,11 @@ fn coverage(run: &str) -> Coverage {
 /// scale is a function of the record alone. That makes them the one family here
 /// with no channel ambiguity to resolve: every event is answered by the first
 /// and only candidate, and a miss cannot be a wrong channel.
-const CLOSED_FORM_RUNS: &[(&str, i64)] = &[("gg_to_gg_cg", 3)];
+const CLOSED_FORM_RUNS: &[(&str, i64)] = &[
+    ("gg_to_gg_cg", 3),
+    ("pp_to_ttx_dsc3", 3),
+    ("pp_to_zj_dsc3", 3),
+];
 
 /// Every run whose scales come out of the clustering, replayed event by event.
 const CLUSTERED_RUNS: &[&str] = &[
@@ -272,6 +276,8 @@ const GRID_ALPHA_S_RUNS: &[&str] = &[
     "pp_to_llj",
     "pp_to_llj_dyn",
     "pp_to_llj_fixed",
+    "pp_to_ttx_dsc3",
+    "pp_to_zj_dsc3",
 ];
 
 /// The runs whose scales are run-card constants. `pp_to_llj_fixed` is the same
@@ -1786,6 +1792,8 @@ const FLOOR_REACHABLE_RUNS: &[&str] = &[
     "pp_to_ll_scalefact2",
     "pp_to_llj",
     "pp_to_llj_dyn",
+    "pp_to_ttx_dsc3",
+    "pp_to_zj_dsc3",
 ];
 
 /// `reweight.f` drops an event whose factorisation scale fell below 2 GeV on a

@@ -753,6 +753,36 @@ integrals = { tier = "banked", mode = "gate", note = "sigma over five seeds at 7
 samples = { tier = "uncovered", note = "no sample comparison is planned" }
 
 [[process]]
+key = "pp_to_ttx_dsc3"
+process = "p p > t t~"
+script = "validation/madgraph/scripts/pp_to_ttx_dsc3.mg5"
+bundled = false
+class = "multi-channel"
+n_final = 2
+rationale = "dynamical_scale_choice = 3 (half the sum of the final-state transverse masses) at proton beams, the scale vibegraph's own squared-order defaults select and the one MadGraph7's half-transverse-mass default maps onto. Both final-state legs have the top mass, so a scale built from one leg alone reads the same here; pp_to_zj_dsc3 is the row that pins the sum over legs."
+artifacts = ["output/pp_to_ttx_dsc3", "output/pp_to_ttx_dsc3/Events/run_01/unweighted_events.lhe.gz"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "the row exists for its scale prescription; the t t~ subprocesses are enumerated as on pp_to_ttx_0j1j_mlm's zero-jet part" }
+amplitudes = { tier = "covered-by", rows = ["gg_to_ttx"] }
+integrals = { tier = "banked", mode = "gate", note = "sigma over five seeds at 75000 x 10 against the row's seed record under the seed policy, gated as the HT rows are: |pull| < 3 and |rel| < 0.005 together, seeds' chi2/dof < 4. MadEvent 3.7.1 seed record output/seeded_sigma/pp_to_ttx_dsc3: 1x seeds 513.01, 513.33, 512.93, 512.70, 513.65 pb and 4x 513.17, 512.95 pb, mean 513.12, sd 0.37. validate_scales replays SCALUP, <rscale> and <pdfrwt> on all 10000 banked events. Blind to a scale built from one leg's transverse mass alone, which the equal masses make identical." }
+samples = { tier = "uncovered", note = "no sample comparison is planned; the scale's per-event value is what validate_scales pins" }
+
+[[process]]
+key = "pp_to_zj_dsc3"
+process = "p p > z j"
+script = "validation/madgraph/scripts/pp_to_zj_dsc3.mg5"
+bundled = false
+class = "multi-channel"
+n_final = 2
+rationale = "dynamical_scale_choice = 3 at proton beams with unequal final-state masses: an on-shell Z beside a massless jet (ptj = 20), so half the sum of transverse masses, (m_T,Z + p_T,j) / 2, differs from either leg's own m_T and the sum over legs is pinned. MadEvent's own record rejects every event under m_T(Z) alone, m_T(j) alone, max m_T and the unhalved sum, and 9939 of 10000 under sqrt(s-hat)/2."
+artifacts = ["output/pp_to_zj_dsc3", "output/pp_to_zj_dsc3/Events/run_01/unweighted_events.lhe.gz"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "the row exists for its scale prescription" }
+amplitudes = { tier = "uncovered", note = "no banked q q~ > z g or q g > z q parton row" }
+integrals = { tier = "banked", mode = "gate", note = "sigma over five seeds at 75000 x 10 against the row's seed record under the seed policy, gated as the HT rows are: |pull| < 3 and |rel| < 0.005 together, seeds' chi2/dof < 4. MadEvent 3.7.1 seed record output/seeded_sigma/pp_to_zj_dsc3: 1x seeds 12005, 12017, 12033, 12013, 12009 pb and 4x 12028, 12020 pb, mean 12015, sd 10.8. validate_scales replays SCALUP, <rscale> and <pdfrwt> on all 10000 banked events." }
+samples = { tier = "uncovered", note = "no sample comparison is planned; the scale's per-event value is what validate_scales pins" }
+
+[[process]]
 key = "pp_to_ll_scalefact2"
 process = "p p > l+ l-"
 script = "validation/madgraph/scripts/pp_to_ll_scalefact2.mg5"
