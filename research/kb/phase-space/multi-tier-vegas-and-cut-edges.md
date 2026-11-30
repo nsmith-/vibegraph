@@ -19,8 +19,8 @@ sources:
 
 Draft for a design session. Code is cited at `origin/main` = `2ad97207` unless a
 line says otherwise. The paused absolute-coordinate work is cited at
-`origin/vegas-absolute-grid-coords-p1-wip` = `3b23d875` (code) and its report
-`a7361630` (`sessions/P1-report.md`).
+tag `archive/vegas-absolute-grid-coords-p1-wip`: `3b23d875` (code) and its report
+`a7361630` (`sessions/P1-report.md`), the tagged commit.
 
 Labels: **[code]** read in the source at the cited line; **[kb]** stated in the
 knowledge bundle; **[paper]** a paper or external codebase read for this note;
