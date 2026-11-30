@@ -136,11 +136,11 @@ schema = 1
 # the reference runs means a new `n`, a new archive and a new pin here.
 
 [refdata]
-version = 13
-archive = "vibegraph-refdata-13.tar.zst"
-url = "https://github.com/nsmith-/vibegraph/releases/download/refdata-13/vibegraph-refdata-13.tar.zst"
-sha256 = "5a99624aa283d306814afb5a7bb42d3678487b198dba685f16b886626015eb5d"
-size_bytes = 344699459
+version = 14
+archive = "vibegraph-refdata-14.tar.zst"
+url = "https://github.com/nsmith-/vibegraph/releases/download/refdata-14/vibegraph-refdata-14.tar.zst"
+sha256 = "8224eb23fafdecb077c7175ce7e7683983740c4b0926bfb76a3ccd1549d5969c"
+size_bytes = 359223184
 unpacks_to = "validation/madgraph/output"
 # Every run in this bundle is MadGraph 3.7.1's except the six that measure a
 # 3.5.7 defect (the `ee_to_mumu_tata_qcd0` window/anti-window/control runs and
@@ -756,7 +756,6 @@ samples = { tier = "uncovered", note = "no sample comparison is planned" }
 key = "pp_to_ttx_dsc3"
 process = "p p > t t~"
 script = "validation/madgraph/scripts/pp_to_ttx_dsc3.mg5"
-bundled = false
 class = "multi-channel"
 n_final = 2
 rationale = "dynamical_scale_choice = 3 (half the sum of the final-state transverse masses) at proton beams, the scale vibegraph's own squared-order defaults select and the one MadGraph7's half-transverse-mass default maps onto. Both final-state legs have the top mass, so a scale built from one leg alone reads the same here; pp_to_zj_dsc3 is the row that pins the sum over legs."
@@ -771,7 +770,6 @@ samples = { tier = "uncovered", note = "no sample comparison is planned; the sca
 key = "pp_to_zj_dsc3"
 process = "p p > z j"
 script = "validation/madgraph/scripts/pp_to_zj_dsc3.mg5"
-bundled = false
 class = "multi-channel"
 n_final = 2
 rationale = "dynamical_scale_choice = 3 at proton beams with unequal final-state masses: an on-shell Z beside a massless jet (ptj = 20), so half the sum of transverse masses, (m_T,Z + p_T,j) / 2, differs from either leg's own m_T and the sum over legs is pinned. MadEvent's own record rejects every event under m_T(Z) alone, m_T(j) alone, max m_T and the unhalved sum, and 9939 of 10000 under sqrt(s-hat)/2."
