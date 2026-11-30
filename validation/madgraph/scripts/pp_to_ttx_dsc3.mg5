@@ -1,0 +1,24 @@
+# MadGraph5 batch script: p p > t t~ at LO with dynamical_scale_choice = 3.
+#
+# Why this exact process:
+#   - Choice 3 (half the sum of the final-state transverse masses) at hadron
+#     beams. It is the scale vibegraph's own squared-order defaults select, and
+#     the one MadGraph7's half-transverse-mass default maps onto. This is the
+#     process those defaults were measured to refuse (`p p > t t~ QED^2==2`
+#     with no run card), at its unconstrained coupling orders.
+#   - use_syst writes <mgrwt>/<rscale> and <pdfrwt>, so validate_scales can
+#     replay muR and each beam's muF per event, not only SCALUP.
+#
+# Blind spot: the two final-state legs have equal masses, so each event's
+# scale equals either top's own transverse mass, and a scale built from one
+# leg alone reads the same. pp_to_zj_dsc3 pins the sum over legs.
+generate p p > t t~
+output pp_to_ttx_dsc3 -nojpeg
+launch
+  set ebeam1 6500
+  set ebeam2 6500
+  set pdlabel lhapdf
+  set lhaid 247000
+  set dynamical_scale_choice 3
+  set use_syst True
+  done
