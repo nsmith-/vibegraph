@@ -28,7 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::check::{SquaredOrder, SupportedCard};
+use super::check::{AmplitudeOrder, SquaredOrder, SupportedCard};
 use super::parse::CouplingOp;
 use super::resolve::{check_order_name, ResolveError};
 use super::{Diagram, DiagramError, DiagramSet};
@@ -38,6 +38,17 @@ use crate::ufo::UFOModel;
 /// The order name MadGraph's `WEIGHTED` is: every coupling order weighted by its
 /// hierarchy.
 const WEIGHTED: &str = "WEIGHTED";
+
+/// An order name as `extract_process` stores it: `QED` and `EW` stand for each
+/// other where the model defines only one of them.
+fn model_order_name<'a>(name: &'a str, model: &UFOModel) -> &'a str {
+    let known = |n: &str| model.order_hierarchy.contains_key(n);
+    match name {
+        "QED" if !known("QED") && known("EW") => "EW",
+        "EW" if !known("EW") && known("QED") => "QED",
+        name => name,
+    }
+}
 
 /// The comparison a squared-order constraint makes. MadGraph reads a squared
 /// `=` as `<=` (`madgraph_interface.py:4936-4939`).
@@ -240,12 +251,7 @@ impl SquaredRequest {
                 };
                 (base.to_owned(), 2 * o.value)
             } else {
-                let base = match o.name.as_str() {
-                    "QED" if !known("QED") && known("EW") => "EW",
-                    "EW" if !known("EW") && known("QED") => "QED",
-                    name => name,
-                };
-                (base.to_owned(), o.value)
+                (model_order_name(&o.name, model).to_owned(), o.value)
             };
             if order != WEIGHTED {
                 check_order_name(model, &order)?;
@@ -279,6 +285,43 @@ impl SquaredRequest {
     /// The constraints, aliases resolved, a negative value still unresolved.
     pub(crate) fn constraints(&self) -> &[SquaredConstraint] {
         &self.constraints
+    }
+
+    /// Whether MadGraph's process string for a line with these constraints and
+    /// the amplitude constraints `amplitude` prints a `^2`: some constraint on
+    /// an order but `WEIGHTED` other than the one an amplitude `==` or `>` on
+    /// the same order implies. `Process.nice_string` (`base_objects.py:3242-3254`)
+    /// leaves out a squared order whose value is twice the amplitude
+    /// constraint's and whose type is the same, which is the squared order
+    /// `extract_process` derives from that constraint
+    /// (`madgraph_interface.py:4955-4966`). So `QED==0 QED^2==0` prints none,
+    /// and `QED==0 QED^2<=0` prints `QED^2<=0`.
+    pub(crate) fn prints_in_process_string(
+        &self,
+        amplitude: &[AmplitudeOrder],
+        model: &UFOModel,
+    ) -> bool {
+        // `extract_process`'s `constrained_orders`: the leftmost `==` or `>` on
+        // an order, as its right-to-left strip of the line leaves it, as the
+        // squared order it implies.
+        let mut implied: Vec<SquaredConstraint> = Vec::new();
+        for o in amplitude.iter().rev() {
+            if !matches!(o.op, CouplingOp::ExactEq | CouplingOp::Gt) {
+                continue;
+            }
+            let c = SquaredConstraint {
+                order: model_order_name(&o.name, model).to_owned(),
+                op: SquaredOp::of(o.op),
+                value: 2 * o.value,
+            };
+            match implied.iter_mut().find(|k| k.order == c.order) {
+                Some(k) => *k = c,
+                None => implied.push(c),
+            }
+        }
+        self.constraints
+            .iter()
+            .any(|c| c.order != WEIGHTED && !implied.contains(c))
     }
 
     /// The amplitude-level bounds MadGraph assumes when a line has squared orders
