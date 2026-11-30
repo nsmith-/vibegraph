@@ -62,7 +62,16 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// Adding a field to any object keeps it, so a reader ignores fields it does
 /// not know; removing, renaming or re-meaning a field, or adding or removing an
 /// [`ErrorKind`], bumps it.
-pub(crate) const SCHEMA_VERSION: u32 = 1;
+///
+/// Version 2 re-means every χ²/dof the stream carries: the `integrate` and
+/// `inspect` result's `chi2_per_dof`, each multiplicity's and each channel's,
+/// and the VEGAS progress records'. A run's or a part's value is the χ²/dof
+/// of each kept iteration's own total about the reported σ; a channel's is
+/// its own iterations' about its term. Both leave out iterations that quote
+/// no variance. In version 1 the run's value was the mean of the channels'
+/// values, each formed over variances floored at the smallest positive
+/// double, and it overflowed on wide channel splits.
+pub(crate) const SCHEMA_VERSION: u32 = 2;
 
 /// How one run formats its logs, progress and result.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

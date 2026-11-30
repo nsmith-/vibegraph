@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 use serde_json::Value;
 use vibegraph::artifact::{ChannelKey, IntegrateArtifact, FORMAT_VERSION};
 
-const SCHEMA_VERSION: u64 = 1;
+const SCHEMA_VERSION: u64 = 2;
 const PROCESS: &str = "e+ e- > mu+ mu-";
 const EBEAM: f64 = 45.6;
 
