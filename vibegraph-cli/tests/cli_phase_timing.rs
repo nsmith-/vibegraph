@@ -88,7 +88,7 @@ fn assert_paired_in_order(objects: &[Value], expected: &[&str]) {
         assert_eq!(start["phase"], *name, "{start}");
         assert_eq!(end["phase"], *name, "{end}");
         assert_eq!(end["outcome"], "ok", "{end}");
-        assert_eq!(start["schema_version"], 1);
+        assert_eq!(start["schema_version"], 2);
         let t0 = start["elapsed_s"].as_f64().unwrap();
         let t1 = end["elapsed_s"].as_f64().unwrap();
         assert!(t0 >= last && t1 >= t0, "{start} {end}");

@@ -1090,7 +1090,7 @@ fn mixed_mass_runs(
         }
         let mut sum = MultiplicitySum::new(parts);
         sum.adapt_alphas(seed, DY_ADAPT_SURVEY, DY_ADAPT_ITERS, 0.5);
-        let (per_channel, total, report) = sum.adapt_grids_budget(
+        let (per_channel, total, _) = sum.adapt_grids_budget(
             Budget::Fixed {
                 neval: DY_NEVAL,
                 niter: DY_NITER,
@@ -1099,10 +1099,7 @@ fn mixed_mass_runs(
             seed,
             &StopSignal::default(),
         );
-        for (runs, part) in part_runs
-            .iter_mut()
-            .zip(sum.part_results(&per_channel, report.iterations))
-        {
+        for (runs, part) in part_runs.iter_mut().zip(sum.part_results(&per_channel)) {
             runs.push(SeedResult {
                 seed,
                 sigma_pb: part.integral * GEV2_TO_PB,
@@ -5747,7 +5744,7 @@ fn mlm_mixed_sigma_row(row: &str, alpha_s: &[bool], seeds: &[u64], mode: &'stati
             MIXED_ADAPT_ITERS,
             MIXED_ADAPT_DAMPING,
         );
-        let (per_channel, result, convergence) = integ.adapt_grids_budget(
+        let (per_channel, result, _) = integ.adapt_grids_budget(
             Budget::Fixed {
                 neval: MIXED_NEVAL,
                 niter: MIXED_NITER,
@@ -5764,7 +5761,7 @@ fn mlm_mixed_sigma_row(row: &str, alpha_s: &[bool], seeds: &[u64], mode: &'stati
                 ids[k]
             );
         }
-        let results = integ.part_results(&per_channel, convergence.iterations);
+        let results = integ.part_results(&per_channel);
         let line: Vec<String> = results
             .iter()
             .zip(&ids)

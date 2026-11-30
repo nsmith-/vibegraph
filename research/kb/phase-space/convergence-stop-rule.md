@@ -123,14 +123,42 @@ projection and the log line ("consistency-scaled") changed.
 
 ## Wide splits: what the stop reads, and what it still cannot do
 
-- **The reported χ²/dof overflows by design.** `combine_kept` floors each
-  iteration variance at `f64::MIN_POSITIVE`, so on hundreds of channels the
-  reported per-channel χ²/dof reaches ~1e250. It is passed through as a report,
-  not a statistic. The stop does **not** consume it: when it did, a
-  579-channel target was unsatisfiable and always burned its cap.[^n32-s7][^n32-s54]
-  `a_wide_split_with_empty_iterations_still_converges` pins both halves: the
-  reported χ²/dof exceeds 1e100 while the run meets its target
-  ([backlog](../backlog/performance/vegas-chi2-per-dof-overflows-on-wide-splits.md)).
+- **The reported χ²/dof leaves zero-variance iterations out.** `combine_kept`
+  floors each iteration variance at `f64::MIN_POSITIVE` for the estimate, and
+  until sprint M the χ²/dof was formed over those floored values, so on hundreds
+  of channels the per-channel value reached ~1e250 and the run's reported value,
+  the mean of the channels', overflowed with it. The stop never consumed it:
+  when it did, a 579-channel target was unsatisfiable and always burned its
+  cap.[^n32-s7][^n32-s54] The reported statistic is now formed by
+  `chi2_per_dof_about` over the iterations that quote a positive variance, with
+  the degrees of freedom reduced to match. The run's value (log line, progress
+  records, result, artifact, each multiplicity) is the run-level χ² of each
+  kept iteration's own total `Σⱼ Iⱼₖ ± (Σⱼ σ²ⱼₖ)^½` about the reported σ̂,
+  whatever the combination rule. It is no longer a mean of per-channel values.
+  The `integrate` result carries those per-iteration totals in its
+  `iterations` array, with each iteration's per-channel points, accepted
+  points and floors. `a_wide_split_with_empty_iterations_still_converges` pins
+  three things: zero-variance kept iterations occur, every reported χ²/dof is
+  finite, and the run meets its target.
+- **The run-level statistic is calibrated on light-tailed cards.** Calibration
+  sweeps (sprint M S1, 2026-11-30, release build at 2ded31f) ran
+  `--fixed-budget --neval 20000`:
+  - e+e- → uūg (4 channels), 100 seeds at K = 4 and 100 at K = 10, read mean
+    0.974 and 1.007, medians 0.716 and 0.921 against χ²_{K−1}/(K−1)'s 0.786
+    and 0.928;
+  - e+e- → μ+μ-e+e- (34 channels), 40 seeds, read mean 1.109.
+
+  Per iteration index, the quoted variance matches the across-seed scatter of
+  the iteration's own total (ratio 0.87–1.10). Iterations of one seed are
+  uncorrelated (mean pairwise correlation −0.02 to 0.00). An iteration's
+  deviation and its own quoted variance correlate at +0.3 to +0.8, the own-σ
+  heavy-tail effect
+  ([chi2-per-own-sigma-misreads-heavy-tails](../backlog/validation/chi2-per-own-sigma-misreads-heavy-tails.md)).
+  On e+e- → uūggg with jet cuts (96 channels, 20 seeds), the quoted variance
+  is understated by 1.10–1.44 and the statistic reads high (mean 1.47).
+  At the default warm-up of 2, `--niter 6` keeps K = 4 iterations, so a single
+  run's value follows χ²₃/3: median 0.79, p10 0.19. Readings of 0.1–0.4 are
+  unremarkable one at a time.
 - **Few-accepted-point iterations still inflate the factor.** On the `2 → 6`
   rows a channel iteration with one to three accepted points has a tiny but
   positive variance; there are no all-points-cut iterations. Under the χ²

@@ -446,7 +446,7 @@ fn the_extras_leave_the_existing_fields_and_order_alone() {
             .cloned()
             .collect();
         keys_by_stage.entry(stage).or_default().extend(keys);
-        assert_eq!(o["schema_version"], 1);
+        assert_eq!(o["schema_version"], 2);
         for k in ["timestamp", "level", "target", "fields", "kind"] {
             assert!(o.get(k).is_some(), "{o}");
         }

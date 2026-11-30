@@ -80,14 +80,14 @@ use vibegraph::unweight::ChannelIntegrand;
 use vibegraph::vegas::{BinWeight, Chi2PerDof, GridRule, VegasResult};
 use vibegraph::widths::{resolved_card_text, ComputedWidth};
 
-use vibegraph::budget::{BlockAllocation, Budget, ConvergenceReport, StopReason};
+use vibegraph::budget::{BlockAllocation, Budget, ConvergenceReport, StopReason, SurveyEstimate};
 
 use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
 use crate::output::{
     self, ChannelKeyObject, ChannelResult, CheckResult, ConfigurationResult, IntegrateResult,
-    ModelRef, MuF, MultiplicityResult,
+    IterationResult, ModelRef, MuF, MultiplicityResult, SurveyResult,
 };
 use crate::parallel::ParallelArgs;
 use crate::phase::{self, Phase, PhaseName};
@@ -906,6 +906,9 @@ struct RunOutput {
     census: PointCensus,
     /// Each final-state phase space's total, at proton beams.
     multiplicities: Vec<MultiplicityTotal>,
+    /// Each final-state phase space's α-survey estimate, in part order; empty
+    /// for fixed-energy beams and decays.
+    surveys: Vec<Option<SurveyEstimate>>,
     /// Every integrated evaluator's configuration shares.
     configurations: Vec<ConfigShare>,
 }
@@ -1325,10 +1328,22 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         &artifact,
         &out_path,
         observable,
-        Some(conv),
+        Some(RunRecord {
+            convergence: conv,
+            surveys: &output.surveys,
+        }),
     )?);
 
     Ok(())
+}
+
+/// What a run measured that its artifact does not record: how the integration
+/// spent its iterations, and each part's α-survey estimate.
+pub(crate) struct RunRecord<'a> {
+    pub(crate) convergence: &'a ConvergenceReport,
+    /// Per multiplicity part, in part order; empty where nothing was surveyed
+    /// per part.
+    pub(crate) surveys: &'a [Option<SurveyEstimate>],
 }
 
 /// What a saved integration of `observable` measured, as the `result` object
@@ -1338,8 +1353,10 @@ pub(crate) fn result_object(
     artifact: &IntegrateArtifact,
     path: &Path,
     observable: Observable,
-    run: Option<&ConvergenceReport>,
+    record: Option<RunRecord<'_>>,
 ) -> Result<IntegrateResult, CliError> {
+    let run = record.as_ref().map(|r| r.convergence);
+    let unit = observable.per_natural_unit();
     Ok(IntegrateResult {
         process: artifact.process.clone(),
         model: ModelRef {
@@ -1357,6 +1374,28 @@ pub(crate) fn result_object(
         target_rel: run.and_then(|r| r.target_rel),
         rel_err_quoted: run.map(|r| r.achieved_rel),
         rel_err_scaled: run.map(|r| r.scaled_rel),
+        iterations: run
+            .map(|r| {
+                r.per_iteration
+                    .iter()
+                    .map(|i| IterationResult::of(i, unit))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        surveys: record
+            .as_ref()
+            .map(|r| {
+                r.surveys
+                    .iter()
+                    .zip(&artifact.multiplicities)
+                    .filter_map(|(survey, part)| {
+                        survey
+                            .as_ref()
+                            .map(|s| SurveyResult::of(s, part.final_state, unit))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         multiplicities: artifact
             .multiplicities
             .iter()
@@ -1761,10 +1800,11 @@ fn integrate_hadronic(
     end_vegas(vegas, &convergence);
     let configurations_phase = phase::start(PhaseName::Configurations);
     let census = integ.census();
-    let multiplicities = multiplicity_totals(&integ, &groups, &per_channel, convergence.iterations);
+    let multiplicities = multiplicity_totals(&integ, &per_channel, &groups);
     if multiplicities.len() > 1 {
         report_multiplicities(&multiplicities);
     }
+    let surveys = compare_surveys(&integ, &multiplicities);
     let (configurations, members) = config_share::hadronic(
         sets,
         &groups,
@@ -1800,6 +1840,7 @@ fn integrate_hadronic(
         convergence,
         census,
         multiplicities,
+        surveys,
         configurations,
     }))
 }
@@ -1852,13 +1893,12 @@ fn refuse_sampled_fault(fault: Option<&SampledPointFault>) -> Result<(), CliErro
 /// Each part's own cross section, from its channels' terms.
 fn multiplicity_totals(
     integ: &MultiplicitySum<'_>,
-    groups: &[FlavorGroups],
     per_channel: &[ChannelIntegration],
-    niter: usize,
+    groups: &[FlavorGroups],
 ) -> Vec<MultiplicityTotal> {
     let unit = Observable::CrossSection.per_natural_unit();
     integ
-        .part_results(per_channel, niter)
+        .part_results(per_channel)
         .iter()
         .enumerate()
         .map(|(k, part)| MultiplicityTotal {
@@ -1891,6 +1931,52 @@ fn report_multiplicities(parts: &[MultiplicityTotal]) {
     for part in parts {
         info!("{}", multiplicity_line(part));
     }
+}
+
+/// Each part's α-survey estimate, set against its trained cross section: said
+/// for every part, and warned on where the two differ by more than their
+/// combined errors. The survey drew on untrained grids, so a trained σ well
+/// below it is the signature of grids that adapted away from a region the
+/// survey reached.
+fn compare_surveys(
+    integ: &MultiplicitySum<'_>,
+    parts: &[MultiplicityTotal],
+) -> Vec<Option<SurveyEstimate>> {
+    let unit = Observable::CrossSection.per_natural_unit();
+    integ
+        .parts()
+        .iter()
+        .zip(parts)
+        .map(|(p, part)| {
+            let survey = p.survey_estimate()?;
+            let trained = VegasResult {
+                integral: part.sigma_pb / unit,
+                std_dev: part.sigma_err_pb / unit,
+                chi2_per_dof: None,
+            };
+            let line = format!(
+                "{} outgoing legs: α-survey {} over {} iterations, trained {}",
+                part.final_state,
+                measurement(
+                    Observable::CrossSection,
+                    survey.integral * unit,
+                    survey.std_dev * unit
+                ),
+                survey.iterations.len(),
+                measurement(Observable::CrossSection, part.sigma_pb, part.sigma_err_pb),
+            );
+            match survey.pull(&trained) {
+                Some(pull) if survey.disagrees_with(&trained) => warn!(
+                    "{line}: they differ by {pull:+.2} combined standard deviations; a trained \
+                     σ below its survey can be grids that adapted away from a region the survey \
+                     sampled"
+                ),
+                Some(pull) => info!("{line} (pull {pull:+.2})"),
+                None => info!("{line}"),
+            }
+            Some(survey)
+        })
+        .collect()
 }
 
 /// Fixed-energy partonic beams (`lpp = 0`), or a `1 → n` decay at rest:
@@ -2051,6 +2137,7 @@ fn integrate_fixed_energy(
         convergence,
         census,
         multiplicities: Vec::new(),
+        surveys: Vec::new(),
         configurations,
     }))
 }

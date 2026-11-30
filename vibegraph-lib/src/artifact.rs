@@ -457,7 +457,9 @@ pub struct ChannelGrid {
     pub key: ChannelKey,
     /// The channel selection weight `αⱼ` its term carries.
     pub alpha: f64,
-    /// Evaluations per iteration this channel received.
+    /// Points this channel drew in the run's last iteration — drawn, not
+    /// accepted: the allocation that iteration's floor and split set. Earlier
+    /// iterations' allocations are in the run's per-iteration record.
     pub neval: usize,
     /// The grid trained on this channel's term, over the channel's own
     /// coordinates (no channel-selection coordinate).
@@ -570,8 +572,9 @@ pub struct MultiplicityTotal {
     /// errors in quadrature.
     pub sigma_pb: f64,
     pub sigma_err_pb: f64,
-    /// The part's χ²/dof over the iterations that entered it, `None` where
-    /// fewer than two did.
+    /// The part's χ²/dof: its own iteration totals over the iterations that
+    /// entered it, tested against its cross section, each iteration whose
+    /// total quotes no variance left out; `None` where fewer than two remain.
     pub chi2_per_dof: Option<f64>,
 }
 
