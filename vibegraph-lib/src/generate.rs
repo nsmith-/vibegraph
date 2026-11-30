@@ -25,7 +25,7 @@ use thiserror::Error;
 use tracing::{info, warn};
 
 use crate::amplitude_probe::{self, ProbeError, PROBE_REL_TOL};
-use crate::artifact::{channel_map_digest, IntegrateArtifact};
+use crate::artifact::{channel_map_digest, IntegrateArtifact, StoredMaxima, StoredScanBudget};
 use crate::cuts::{Cuts, ForcedResonances};
 use crate::diagrams::{forbidden_onshell_ids, DiagramSet, SupportedCard};
 use crate::hadronic::{
@@ -55,7 +55,9 @@ use crate::runcard::{BeamMode, EventNorm};
 use crate::systematics::plan::{ResolvedPdfs, Writer as SystematicsWriter};
 use crate::systematics::request::{DynScale, VariationRequest};
 use crate::ufo::{EvaluatedModel, UFOModel};
-use crate::unweight::{MaxRule, NoUsableWeight, ScanBudget, UnweightStats, Unweighter};
+use crate::unweight::{
+    ChannelIntegrand, MaxRule, NoUsableWeight, ScanBudget, UnweightStats, Unweighter,
+};
 
 use source::{
     ordering_slot, report_resonances, FlavorRecords, MemberCodes, PartRecords, ProtonSampleSource,
@@ -65,6 +67,13 @@ use source::{
 /// Seed offsets, so the weight scan, the event generation and a strategy's own
 /// draws never share a stream with each other or with the integration.
 const SCAN_SEED_OFFSET: u64 = 0x5CA7_0000;
+
+/// The seed a generation at `seed` scans its frozen grids on. The map is its
+/// own inverse, so `scan_seed(stored.seed)` is the generation seed whose scan
+/// reproduces stored maxima ([`StoredMaxima::seed`]).
+pub fn scan_seed(seed: u64) -> u64 {
+    seed ^ SCAN_SEED_OFFSET
+}
 const GEN_SEED_OFFSET: u64 = 0xE7E7_0000;
 const ROUNDING_SEED_OFFSET: u64 = 0x524E_4400;
 /// Trials one event may cost before the source gives up. Sized well above the
@@ -156,6 +165,9 @@ pub struct GenerateOptions<'a> {
     pub scan_points: ScanBudget,
     /// The rule each channel's maximum is read off its scan with.
     pub max_rule: MaxRule,
+    /// Scan for the maxima even where the artifact stores some under the same
+    /// budget and rule ([`IntegrateArtifact::stored_maxima`]).
+    pub rescan: bool,
     /// The reweighting hypotheses, resolved against the model, and how to
     /// evaluate them; `None` writes no `<rwgt>` block.
     pub reweight: Option<(Vec<Launch>, ReweightOptions)>,
@@ -411,7 +423,94 @@ pub fn generate(
     assets: &GenerateAssets<'_>,
     settings: &GenerateSettings,
     options: &GenerateOptions<'_>,
-) -> Result<EmitSummary, GenerateError> {
+) -> Result<GenerateSummary, GenerateError> {
+    match run(artifact, assets, settings, options, Stage::Sample)? {
+        Generated::Sample(summary) => Ok(summary),
+        Generated::Maxima(_) => unreachable!("a sampling run returns its sample"),
+    }
+}
+
+/// Every channel's unweighting maximum, scanned on `artifact`'s frozen grids
+/// exactly as [`generate`] scans them: the same integrand built from the
+/// artifact, the same budget and rule, on `seed` itself.
+///
+/// What `integrate` stores ([`IntegrateArtifact::stored_maxima`]). A
+/// generation whose scan seed is `seed`, under the same budget and rule,
+/// reproduces these maxima bit for bit, whatever its thread count: each
+/// channel's scan is a function of its own streams alone.
+pub fn scan_maxima(
+    artifact: &IntegrateArtifact,
+    assets: &GenerateAssets<'_>,
+    settings: &GenerateSettings,
+    budget: ScanBudget,
+    rule: MaxRule,
+    seed: u64,
+) -> Result<StoredMaxima, GenerateError> {
+    // The scan reads no systematics, reweighting or output setting; switching
+    // them off keeps the run from building what only a sample needs.
+    let mut settings = settings.clone();
+    settings.systematics.enabled = false;
+    settings.systematics.request = None;
+    let options = GenerateOptions {
+        seed,
+        strategy: Strategy::Buffer,
+        scan_points: budget,
+        max_rule: rule,
+        rescan: true,
+        reweight: None,
+        out: PathBuf::new(),
+        encoding: OutputEncoding::Plain,
+        artifact_label: String::new(),
+        on_scan: None,
+    };
+    match run(artifact, assets, &settings, &options, Stage::ScanOnly)? {
+        Generated::Maxima(maxima) => Ok(maxima),
+        Generated::Sample(_) => unreachable!("a scan-only run returns its maxima"),
+    }
+}
+
+/// What a generation wrote, where its unweighting maxima came from, and how
+/// much of its sample's cross section sat above them.
+#[derive(Debug, Clone)]
+pub struct GenerateSummary {
+    pub sample: EmitSummary,
+    pub maxima: MaximaSource,
+    /// The share of the accept/reject cross section carried by overweight
+    /// events ([`UnweightStats::overweight_weight_share`]).
+    pub overweight_share: f64,
+}
+
+/// Where a generation's unweighting maxima came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MaximaSource {
+    /// Read from the artifact ([`IntegrateArtifact::stored_maxima`]).
+    Stored,
+    /// Scanned on the frozen grids by this run.
+    Scanned,
+}
+
+/// How far a run goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// Scan (or read the stored maxima) and write the sample.
+    Sample,
+    /// Scan on the options' seed itself, and stop with the maxima.
+    ScanOnly,
+}
+
+/// What a run produced, by [`Stage`].
+enum Generated {
+    Sample(GenerateSummary),
+    Maxima(StoredMaxima),
+}
+
+fn run(
+    artifact: &IntegrateArtifact,
+    assets: &GenerateAssets<'_>,
+    settings: &GenerateSettings,
+    options: &GenerateOptions<'_>,
+    stage: Stage,
+) -> Result<Generated, GenerateError> {
     refuse_rounding_off_average(options.strategy, settings.event_norm)?;
     refuse_signed_matrix_elements(&artifact.sets, assets.model)?;
     check_collider_energy(artifact, assets.card)?;
@@ -435,9 +534,18 @@ pub fn generate(
                  generate with",
             ));
         };
-        generate_proton_sample(artifact, assets, settings, options, set, pdf, precompiled)
+        generate_proton_sample(
+            artifact,
+            assets,
+            settings,
+            options,
+            set,
+            pdf,
+            precompiled,
+            stage,
+        )
     } else {
-        generate_sample(artifact, assets, settings, options, precompiled)
+        generate_sample(artifact, assets, settings, options, precompiled, stage)
     }
 }
 
@@ -501,7 +609,8 @@ fn generate_sample(
     settings: &GenerateSettings,
     options: &GenerateOptions<'_>,
     precompiled: Vec<Option<AmplitudeEvaluator>>,
-) -> Result<EmitSummary, GenerateError> {
+    stage: Stage,
+) -> Result<Generated, GenerateError> {
     let GenerateAssets {
         card: parsed,
         model,
@@ -644,25 +753,11 @@ fn generate_sample(
     };
     let observable = initial.observable();
 
-    let rule = options.max_rule;
-    let scan = Unweighter::try_scan_with(
-        &integ,
-        artifact
-            .channels
-            .iter()
-            .map(|c| (&c.grid, options.scan_points.draws_for(c.neval))),
-        options.seed ^ SCAN_SEED_OFFSET,
-        rule,
-    )?;
+    let (scan, maxima) = maxima_for(&integ, artifact, options, stage, observable)?;
     refuse_sampled_fault(integ.fault())?;
-    report_scan(
-        &scan,
-        artifact,
-        options.scan_points,
-        rule,
-        observable,
-        options.on_scan,
-    );
+    if stage == Stage::ScanOnly {
+        return Ok(Generated::Maxima(stored_maxima(&scan, options)));
+    }
 
     let alpha_qed = evaluated
         .param_values
@@ -729,7 +824,11 @@ fn generate_sample(
         settings.event_norm,
         observable,
     );
-    Ok(summary)
+    Ok(Generated::Sample(GenerateSummary {
+        overweight_share: source.stats().overweight_weight_share(),
+        sample: summary,
+        maxima,
+    }))
 }
 
 /// Compile and plan the reweighting of `sets`, the run's concrete subprocesses in
@@ -807,6 +906,169 @@ fn declared_reweights(plan: Option<&ReweightPlan>) -> Vec<(String, String)> {
 ///
 /// The draw count and the rule are both printed because between them they set the
 /// maxima every overweight number the run goes on to print is measured against.
+/// `budget` as an artifact records it.
+fn stored_budget(budget: ScanBudget) -> StoredScanBudget {
+    match budget {
+        ScanBudget::PerChannel(n) => StoredScanBudget::PerChannel(n as u64),
+        ScanBudget::IntegrationShare => StoredScanBudget::IntegrationShare,
+    }
+}
+
+/// A scan's maxima with the recipe `options` ran it under, on the options'
+/// seed itself ([`Stage::ScanOnly`]).
+fn stored_maxima(scan: &Unweighter, options: &GenerateOptions<'_>) -> StoredMaxima {
+    StoredMaxima {
+        budget: stored_budget(options.scan_points),
+        excess_share: options.max_rule.excess_share(),
+        seed: options.seed,
+        channels: scan.stored_channels(),
+    }
+}
+
+/// How a budget reads in the log.
+fn describe_budget(budget: StoredScanBudget) -> String {
+    match budget {
+        StoredScanBudget::PerChannel(n) => format!("{n} scan points per channel"),
+        StoredScanBudget::IntegrationShare => {
+            "each channel's share of the integration budget".to_string()
+        }
+    }
+}
+
+/// Why the artifact's stored maxima cannot stand in for this run's scan, or
+/// `None` where they can: the budget and the rule must be the ones asked for,
+/// and the maxima must cover the artifact's channels.
+fn stored_maxima_mismatch(
+    stored: &StoredMaxima,
+    artifact: &IntegrateArtifact,
+    options: &GenerateOptions<'_>,
+) -> Option<String> {
+    let asked = stored_budget(options.scan_points);
+    if stored.budget != asked {
+        return Some(format!(
+            "--scan-points asks for {}, the stored maxima were scanned on {}",
+            describe_budget(asked),
+            describe_budget(stored.budget)
+        ));
+    }
+    let share = options.max_rule.excess_share();
+    if stored.excess_share != share {
+        return Some(format!(
+            "--max-truncation asks for {share}, the stored maxima were truncated at {}",
+            stored.excess_share
+        ));
+    }
+    if stored.channels.len() != artifact.channels.len() {
+        return Some(format!(
+            "the stored maxima cover {} channels, the artifact has {}",
+            stored.channels.len(),
+            artifact.channels.len()
+        ));
+    }
+    None
+}
+
+/// The run's unweighter: the artifact's stored maxima where they were scanned
+/// under the budget and rule this run asks for and no rescan is asked for,
+/// a scan of the frozen grids otherwise. Either way the log says which, and
+/// on a scan why the stored maxima were not used.
+///
+/// A [`Stage::ScanOnly`] run always scans, on the options' seed itself; a
+/// sampling run scans on a seed derived from the generation seed.
+fn maxima_for<I: ChannelIntegrand + Sync>(
+    integ: &I,
+    artifact: &IntegrateArtifact,
+    options: &GenerateOptions<'_>,
+    stage: Stage,
+    observable: Observable,
+) -> Result<(Unweighter, MaximaSource), GenerateError> {
+    let rule = options.max_rule;
+    let seed = match stage {
+        Stage::ScanOnly => options.seed,
+        Stage::Sample => scan_seed(options.seed),
+    };
+    if stage == Stage::Sample {
+        let why = match &artifact.stored_maxima {
+            None => Some(format!(
+                "the artifact stores no maxima (format version {})",
+                artifact.format_version
+            )),
+            Some(_) if options.rescan => Some("--rescan asks for a scan".to_string()),
+            Some(stored) => stored_maxima_mismatch(stored, artifact, options),
+        };
+        match (&artifact.stored_maxima, why) {
+            (Some(stored), None) => {
+                let scan = Unweighter::from_stored(
+                    integ,
+                    artifact.channels.iter().map(|c| &c.grid),
+                    &stored.channels,
+                    seed,
+                )?;
+                info!(
+                    "maxima:   stored by integrate: {}, {}, scan seed {}; not scanned",
+                    describe_budget(stored.budget),
+                    describe_rule(rule),
+                    stored.seed
+                );
+                report_efficiency(&scan, artifact, rule, observable, options.on_scan);
+                return Ok((scan, MaximaSource::Stored));
+            }
+            (_, Some(why)) => info!("scan:     not reading stored maxima: {why}"),
+            (None, None) => unreachable!("no stored maxima always gives a reason"),
+        }
+    }
+    let scan = Unweighter::try_scan_with(
+        integ,
+        artifact
+            .channels
+            .iter()
+            .map(|c| (&c.grid, options.scan_points.draws_for(c.neval))),
+        seed,
+        rule,
+    )?;
+    report_scan(
+        &scan,
+        artifact,
+        options.scan_points,
+        rule,
+        observable,
+        options.on_scan,
+    );
+    Ok((scan, MaximaSource::Scanned))
+}
+
+/// How a maximum rule reads in the log.
+fn describe_rule(rule: MaxRule) -> String {
+    match rule {
+        MaxRule::Extremum => "the largest weight seen".to_string(),
+        MaxRule::Truncated { excess_share } => format!("truncated at {excess_share}"),
+    }
+}
+
+/// The predicted efficiency and the maxima's truncation, for maxima a scan
+/// did not produce in this run.
+fn report_efficiency(
+    scan: &Unweighter,
+    artifact: &IntegrateArtifact,
+    rule: MaxRule,
+    observable: Observable,
+    on_scan: Option<&(dyn Fn(f64) + Sync)>,
+) {
+    let unit = observable.per_natural_unit();
+    let efficiency = artifact.sigma_pb / (scan.total_w_max() * unit);
+    if let Some(observe) = on_scan {
+        observe(efficiency);
+    }
+    info!(
+        "maxima:   sum w_max {:.6e}, predicted efficiency {efficiency:.4e}, \
+         summing to {:.4} of the summed largest weight ({})",
+        scan.total_w_max() * unit,
+        scan.total_w_max() / scan.total_w_peak(),
+        describe_rule(rule),
+    );
+    warn_on_empty_channels(scan, artifact);
+}
+
 fn report_scan(
     scan: &Unweighter,
     artifact: &IntegrateArtifact,
@@ -1075,6 +1337,10 @@ fn check_channel_maps(artifact: &IntegrateArtifact, keys: &[String]) -> Result<(
 /// assets it was integrated against; the channel selection weights are
 /// *installed* from the artifact rather than re-surveyed, because a survey
 /// reproduces them only by accident and `alpha_j` enters every channel's weight.
+// The settings, options and parsed densities are each the caller's, and the
+// stage says how far to run; bundling them would only move the list one level
+// out.
+#[allow(clippy::too_many_arguments)]
 fn generate_proton_sample(
     artifact: &IntegrateArtifact,
     assets: &GenerateAssets<'_>,
@@ -1083,7 +1349,8 @@ fn generate_proton_sample(
     set: &PdfSet,
     pdf: &PdfMember,
     precompiled: Vec<Option<AmplitudeEvaluator>>,
-) -> Result<EmitSummary, GenerateError> {
+    stage: Stage,
+) -> Result<Generated, GenerateError> {
     let GenerateAssets {
         card: parsed,
         model,
@@ -1215,25 +1482,11 @@ fn generate_proton_sample(
         .enabled
         .then(|| RecordFill::new(&groups, model, pdf));
 
-    let rule = options.max_rule;
-    let scan = Unweighter::try_scan_with(
-        &integ,
-        artifact
-            .channels
-            .iter()
-            .map(|c| (&c.grid, options.scan_points.draws_for(c.neval))),
-        options.seed ^ SCAN_SEED_OFFSET,
-        rule,
-    )?;
+    let (scan, maxima) = maxima_for(&integ, artifact, options, stage, Observable::CrossSection)?;
     refuse_sampled_fault(integ.fault())?;
-    report_scan(
-        &scan,
-        artifact,
-        options.scan_points,
-        rule,
-        Observable::CrossSection,
-        options.on_scan,
-    );
+    if stage == Stage::ScanOnly {
+        return Ok(Generated::Maxima(stored_maxima(&scan, options)));
+    }
 
     let alpha_qed = evaluated
         .param_values
@@ -1308,7 +1561,11 @@ fn generate_proton_sample(
         Observable::CrossSection,
     );
     report_heaviest(artifact, &integ, source.stats());
-    Ok(summary)
+    Ok(Generated::Sample(GenerateSummary {
+        overweight_share: source.stats().overweight_weight_share(),
+        sample: summary,
+        maxima,
+    }))
 }
 
 /// Name the channel the heaviest overweight trial was drawn in and, at debug
@@ -2539,6 +2796,7 @@ mod tests {
             enumeration_version: crate::diagrams::artifact::ENUMERATION_VERSION,
             model_reader_version: crate::ufo::reader_version::MODEL_READER_VERSION,
             writer_version: Some(crate::artifact::WRITER_VERSION.to_string()),
+            stored_maxima: None,
             process: "u u~ > e+ e-".to_string(),
             proc_card: text.to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),
@@ -2733,6 +2991,7 @@ mod tests {
             strategy: Strategy::Buffer,
             scan_points: ScanBudget::PerChannel(10),
             max_rule: MaxRule::Extremum,
+            rescan: false,
             reweight: None,
             out: out.clone(),
             encoding: OutputEncoding::Plain,

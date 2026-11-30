@@ -50,6 +50,7 @@
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tracing::trace;
 
@@ -147,10 +148,42 @@ impl Drop for GroupScope {
     }
 }
 
+static MUTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether progress reports are being dropped ([`mute`]).
+fn muted() -> bool {
+    MUTED.load(Ordering::Relaxed)
+}
+
+/// Drop every progress report, from every thread, until the returned guard
+/// drops: for work a command runs on another command's behalf, such as
+/// `integrate` scanning the unweighting maxima through `generate`'s path, whose
+/// own stages would otherwise restart the stream's positions and group counts.
+pub fn mute() -> MuteGuard {
+    MuteGuard {
+        previous: MUTED.swap(true, Ordering::Relaxed),
+    }
+}
+
+/// Restores the reporting [`mute`] replaced when dropped.
+#[must_use = "progress is muted until the guard drops"]
+pub struct MuteGuard {
+    previous: bool,
+}
+
+impl Drop for MuteGuard {
+    fn drop(&mut self) {
+        MUTED.store(self.previous, Ordering::Relaxed);
+    }
+}
+
 /// `done` of `total` units of `stage` finished, under the thread's [`Group`]
 /// when it is in one.
 #[inline]
 pub fn step(stage: &'static str, done: u64, total: Option<u64>) {
+    if muted() {
+        return;
+    }
     trace!(
         target: TARGET,
         stage,
@@ -193,6 +226,9 @@ pub fn enumeration(
     subprocesses: u64,
     diagrams: u64,
 ) {
+    if muted() {
+        return;
+    }
     trace!(
         target: TARGET,
         stage = stage::ENUMERATE,
@@ -215,6 +251,9 @@ pub fn enumeration(
 /// of them.
 #[inline]
 pub fn vegas_iteration(done: u64, total: Option<u64>, sigma: f64, err: f64, chi2: Option<f64>) {
+    if muted() {
+        return;
+    }
     trace!(target: TARGET, stage = stage::VEGAS, done, total, sigma, err, chi2);
 }
 
@@ -227,6 +266,9 @@ pub fn vegas_iteration(done: u64, total: Option<u64>, sigma: f64, err: f64, chi2
 /// driving a bar off the generic pair needs no special case for this stage.
 #[inline]
 pub fn unweighting(accepted: u64, requested: u64) {
+    if muted() {
+        return;
+    }
     trace!(
         target: TARGET,
         stage = stage::UNWEIGHT,
@@ -241,6 +283,9 @@ pub fn unweighting(accepted: u64, requested: u64) {
 /// work rather than over the run.
 #[inline]
 pub fn eval_rate(stage: &'static str, done: u64, total: Option<u64>, ns_per_eval: f64) {
+    if muted() {
+        return;
+    }
     trace!(target: TARGET, stage, done, total, ns_per_eval);
 }
 
