@@ -9,6 +9,8 @@
 #   pp_to_llj_mlm_alps2   pp_to_llj_mlm with alpsfact = 2 and use_syst = F
 #   pp_to_ll_0j2j_mlm     p p > e+ e- @0, + j @1, + j j @2, ickkw = 1, xqcut = 20
 #   pp_to_ttx_0j1j_mlm    p p > t t~ @0, + j @1, ickkw = 1, xqcut = 30
+#   pp_to_aj_0j2j_mlm     p p > a j @0, + j @1, + j j @2, ickkw = 1, xqcut = 10,
+#                         a photon-jet HT window and separation (sm-no_b_mass)
 #
 # Each row runs over its seeds (ten by default: the gates reading these are
 # expected to be tighter than 0.3%, and the seed policy in
@@ -89,7 +91,7 @@ if command -v lhapdf-config >/dev/null 2>&1; then
 fi
 export LHAPDF_DATA_PATH
 
-ALL_ROWS=(pp_to_llj_mlm pp_to_llj_xqcut_only pp_to_llj_mlm_alps2 pp_to_ll_0j2j_mlm pp_to_ttx_0j1j_mlm)
+ALL_ROWS=(pp_to_llj_mlm pp_to_llj_xqcut_only pp_to_llj_mlm_alps2 pp_to_ll_0j2j_mlm pp_to_ttx_0j1j_mlm pp_to_aj_0j2j_mlm)
 SELECTED="${ROWS:-${ALL_ROWS[*]}}"
 
 die() { printf '!!! %s\n' "$*" >&2; exit 1; }

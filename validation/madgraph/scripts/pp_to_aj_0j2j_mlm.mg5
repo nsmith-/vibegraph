@@ -1,0 +1,57 @@
+# MadGraph5 batch script: MLM-matched photon + jets with up to two extra jets.
+# built-by: validation/madgraph/gen_mlm_references.sh
+#
+# p p > a j (@0), + j (@1), + j j (@2): CMS's GJets-4Jets card 252
+# (dRGJ-0p2, HT 40-70) cut down to its first three multiplicities. It is the
+# only MLM row with a photon, a jet-HT window, a photon-jet separation and
+# five-flavour jets, so it is the row whose events vibegraph's cut replay
+# reads every one of those cuts on, and the matching path on a photon card.
+#
+# Card 252's cuts and matching, as its gridpack's run card sets them:
+#   pta = 10, etaj = etaa = -1 (no rapidity cut), draj = 0.2,
+#   htjmin = 40, htjmax = 70, ptj = 0 with auto_ptj_mjj = True and
+#   xqcut = 10 (so ptj = mmjj = xqcut), ickkw = 1,
+#   maxjetflavor = asrwgtflavor = 5, the dynamical kT-clustering scale,
+#   use_syst = T with systematics_program = none. The rest of its cut
+#   lines (drjj, ihtmin/ihtmax, ptgmin, epsgamma) are MadGraph's defaults.
+#   Its lepton separations (dral, drjl) do not appear on a photon card.
+# Where it departs from card 252, it is for this bank's own conventions:
+#   * 13 TeV and lhaid 247000 (NNPDF23_lo_as_0130_qed), the beams and density
+#     of every proton row, rather than 13.6 TeV and lhaid 325300, which the
+#     bank does not fetch;
+#   * the model is sm-no_b_mass with its default param card, which the pinned
+#     MadGraph tree carries, rather than CMS's sm-ckm_no_b_mass and the
+#     gridpack's own param card. The massless b is what puts b and b~ in p and
+#     j, which maxjetflavor = 5 needs;
+#   * up to two extra jets rather than three: vibegraph's sampler under-trains
+#     the gamma + 4-jet multiplicity, and this row measures cuts, scales and
+#     the matching record, not that.
+import model sm-no_b_mass
+generate p p > a j @0
+add process p p > a j j @1
+add process p p > a j j j @2
+output pp_to_aj_0j2j_mlm -nojpeg
+launch
+  set ebeam1 6500
+  set ebeam2 6500
+  set fixed_ren_scale False
+  set fixed_fac_scale False
+  set dynamical_scale_choice -1
+  set pdlabel lhapdf
+  set lhaid 247000
+  set ickkw 1
+  set xqcut 10
+  set auto_ptj_mjj True
+  set ptj 0
+  set pta 10
+  set etaj -1
+  set etaa -1
+  set draj 0.2
+  set htjmin 40
+  set htjmax 70
+  set maxjetflavor 5
+  set asrwgtflavor 5
+  set vector_size 1
+  set use_syst True
+  set systematics_program none
+  done
