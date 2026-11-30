@@ -675,7 +675,10 @@ fn tabulate(
     let mut totfact_bins = [0usize; 6];
     let mut totfact_ok = 0usize;
     let mut shown: Vec<String> = Vec::new();
-    for outcome in &outcomes {
+    // The events (indices into the file) each field misses on, and those
+    // `<totfact>` misses on, for joining against other per-event oracles.
+    let mut missed: BTreeMap<&'static str, Vec<usize>> = BTreeMap::new();
+    for (index, outcome) in outcomes.iter().enumerate() {
         let Some(o) = outcome else {
             no_set += 1;
             continue;
@@ -685,6 +688,14 @@ fn tabulate(
             continue;
         }
         compared += 1;
+        for (field, ok) in &o.fields {
+            if !ok {
+                missed.entry(field).or_default().push(index);
+            }
+        }
+        if o.totfact > TOTFACT_AGREEMENT {
+            missed.entry("<totfact>").or_default().push(index);
+        }
         ambiguous += usize::from(o.ambiguous);
         split += usize::from(o.split);
         if let (Some((ours, theirs)), true) = (&o.shown, shown.len() < 6) {
@@ -779,6 +790,9 @@ fn tabulate(
             (true, k) => format!("  ({k} pinned)"),
         }
     );
+    for (field, events) in &missed {
+        println!("  {field} misses on events {events:?}");
+    }
     if gate && compared - totfact_ok != expected {
         failures.push(format!(
             "{name}: <totfact> {totfact_ok}/{compared}, {expected} misses pinned"
