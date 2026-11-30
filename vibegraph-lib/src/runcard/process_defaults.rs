@@ -46,9 +46,11 @@
 //!   and reads back at 0.4 there, a value that then cuts nothing; zeroing it
 //!   is exact wherever it is read.
 //! - **Interference** (`:4969-4991`, the `^2` syntax): see
-//!   [`ProcessFacts::interference`]. Reproduced for squared-order constraints
-//!   written on the card; MadGraph also prints the squared order an amplitude
-//!   `==` or `>` implies, which is not reproduced.
+//!   [`ProcessFacts::interference`]. Reproduced. The test is whether the
+//!   process string of a generated `Process` prints a `^2`, which it does not
+//!   for the squared order an amplitude `==` or `>` implies, nor for a written
+//!   one equal to it in value and type (`p p > t t~ QED==0` and
+//!   `QED==0 QED^2==0` keep the plain defaults; `QED==0 QED^2<=0` does not).
 //! - **`sde_strategy`** (`:4993-5014`, `:5055-5059`): see
 //!   [`ProcessFacts::qcd_free_single_color`]. Reproduced.
 //! - **Polarized-frame display** (`:5026-5040`): display only; `me_frame` keeps
@@ -104,7 +106,8 @@ pub struct ProcessFacts {
     /// `sde_strategy = 1`.
     pub onshell_veto: bool,
     /// Some process line carries a squared-order constraint on an order other
-    /// than `WEIGHTED`, which MadGraph's process string prints with `^2`: its
+    /// than `WEIGHTED`, other than one its amplitude `==` or `>` implies, which
+    /// MadGraph's process string prints with `^2`: its
     /// interference defaults, `use_syst = F`, `systematics_program = none`,
     /// `dynamical_scale_choice = 3` and `sde_strategy = 2`
     /// (`banner.py:4969-4988`). Not serialized: a diagram artifact's reader

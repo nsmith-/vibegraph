@@ -404,7 +404,7 @@ impl DiagramArtifact {
         crate::diagrams::squared::annotate_sets(&mut artifact.sets, &card, &model.model)?;
         if let Some(facts) = artifact.process_facts.as_mut() {
             crate::config::set_interference_facts(facts, &card, &artifact.sets, &model.model)
-                .map_err(|e| DiagramArtifactError::Facts(e.into()))?;
+                .map_err(DiagramArtifactError::Facts)?;
         }
         Ok((artifact, model))
     }
