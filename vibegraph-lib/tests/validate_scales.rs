@@ -866,7 +866,8 @@ fn banked_events_reproduce_every_printed_scale() {
             continue;
         }
         let card = run_card(run);
-        let choice = ScaleChoice::from_run_card_for(&card, ClosedForms::Honour).expect("compiled");
+        let choice =
+            ScaleChoice::from_run_card_for(&card, ClosedForms::FixedBeams).expect("compiled");
         let events = parse_events(run);
         let channels = match coverage(name) {
             // A fixed scale reads no kinematics, so the replay hands it no
@@ -1097,7 +1098,8 @@ fn banked_events_reproduce_aqcdup_from_the_computed_scale() {
             awaiting.push(name.clone());
             continue;
         }
-        let choice = ScaleChoice::from_run_card_for(&card, ClosedForms::Honour).expect("compiled");
+        let choice =
+            ScaleChoice::from_run_card_for(&card, ClosedForms::FixedBeams).expect("compiled");
         let params = ParamCard::from_file(&run.join("Cards/param_card.dat")).expect("param card");
 
         let a_s = alpha_s_mz(name, &params);

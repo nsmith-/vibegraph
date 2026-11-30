@@ -2863,10 +2863,10 @@ impl<'a> ProtonIntegrand<'a> {
             // with it. At hadron beams that is the set's own tabulation wherever
             // `pdlabel` delegates the running to it.
             evaluated.alpha_s().is_some() || awareness.depends_on_alpha_s,
-            // No banked hadron-beam run selects one of `setscales.f`'s closed
-            // forms, so a scale taken under one here would feed the parton
+            // The closed forms honoured here are the ones a banked hadron-beam
+            // run checks; a scale taken under any other would feed the parton
             // densities with nothing on the other side of it.
-            ClosedForms::Refuse,
+            ClosedForms::HadronBeams,
         )?;
         // Every pooled sampling channel has to name a channel of its own group's
         // forests: that pairing is the whole of how a drawn channel reaches the
