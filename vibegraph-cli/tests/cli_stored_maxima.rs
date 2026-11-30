@@ -78,8 +78,8 @@ fn generate(
     assert!(run.status.success(), "{}", common::stderr_of(&run));
     let result: Value = common::stdout_of(&run)
         .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .last()
+        .rev()
+        .find_map(|l| serde_json::from_str::<Value>(l).ok())
         .expect("a result object");
     assert_eq!(result["kind"], "result", "{result}");
     (run, result)

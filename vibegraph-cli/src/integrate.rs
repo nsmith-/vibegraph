@@ -904,6 +904,9 @@ fn scan_stored_maxima(
     seed: u64,
 ) -> Result<StoredMaxima, CliError> {
     let clock = std::time::Instant::now();
+    // The scan runs `generate`'s stages, whose progress would restart this
+    // run's positions and group counts.
+    let _quiet = progress::mute();
     let inputs = InputsRead {
         pdf: None,
         grid_sha256: String::new(),
