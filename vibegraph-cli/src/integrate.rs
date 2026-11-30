@@ -1276,6 +1276,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     let artifact = IntegrateArtifact {
         format_version: FORMAT_VERSION,
         enumeration_version: ENUMERATION_VERSION,
+        model_reader_version: vibegraph::ufo::reader_version::MODEL_READER_VERSION,
         writer_version: Some(vibegraph::artifact::WRITER_VERSION.to_string()),
         process: output.process,
         proc_card,
@@ -1384,6 +1385,7 @@ pub(crate) fn result_object(
         artifact: path.display().to_string(),
         format_version: artifact.format_version,
         enumeration_version: artifact.enumeration_version,
+        model_reader_version: artifact.model_reader_version,
         writer_version: artifact.writer_version.clone(),
         vibegraph_version: run.is_some().then_some(env!("VIBEGRAPH_VERSION")),
         diagram_set_digest: artifact.diagram_set_digest.clone(),

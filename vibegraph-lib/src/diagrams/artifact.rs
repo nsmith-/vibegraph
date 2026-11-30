@@ -29,10 +29,12 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::{enumerate_lines_in, DiagramError, DiagramSet, EnumerationPool, SupportedCard};
+use crate::artifact::UNRECORDED_MODEL_READER_VERSION;
 use crate::config::{process_facts, ProcessFactsError};
 use crate::runcard::process_defaults::ProcessFacts;
 use crate::ufo::identity::{digest_bytes, model_digest, ModelIdentity};
 use crate::ufo::loaded::{LoadedModel, ModelNaming};
+use crate::ufo::reader_version::MODEL_READER_VERSION;
 use crate::ufo::{ParsedModel, UfoError};
 
 /// The version of what enumeration computes, recorded in every artifact that
@@ -93,7 +95,16 @@ pub const ENUMERATION_VERSION: u32 = 4;
 ///
 /// `3`: adds the [`ENUMERATION_VERSION`] of the writing build, after the
 /// format version.
-pub const DIAGRAM_FORMAT_VERSION: u32 = 3;
+///
+/// `4`: adds the [`MODEL_READER_VERSION`] of the writing build, after the
+/// enumeration version. A version-3 file records none and is read as reader
+/// version [`UNRECORDED_MODEL_READER_VERSION`], the reader of every build that
+/// wrote a version-3 file at [`ENUMERATION_VERSION`] 4. A build writing
+/// version 3 refuses a version-4 file by its version.
+pub const DIAGRAM_FORMAT_VERSION: u32 = 4;
+
+/// The last diagram format version that records no model-reader version.
+const READERLESS_DIAGRAM_VERSION: u32 = 3;
 
 /// The oldest schema version [`DiagramArtifact::read_from_path`] decodes.
 ///
@@ -101,7 +112,9 @@ pub const DIAGRAM_FORMAT_VERSION: u32 = 3;
 /// alone (a decay-chain line's facts come from its core, enumerated without
 /// the decays), so it is refused with the remedy rather than read. A version-2
 /// file does not say which enumeration produced its sets, and only enumerating
-/// the card again could tell, so it is refused the same way.
+/// the card again could tell, so it is refused the same way. A version-3 file
+/// is read, with its model-reader version taken as
+/// [`UNRECORDED_MODEL_READER_VERSION`].
 pub const OLDEST_READABLE_DIAGRAM_VERSION: u32 = 3;
 
 const ZSTD_LEVEL: i32 = 19;
@@ -158,6 +171,13 @@ pub enum DiagramArtifactError {
          `vibegraph enumerate`)"
     )]
     EnumerationVersion { found: u32, expected: u32 },
+    #[error(
+        "the model embedded in the diagram artifact was read from its UFO by model-reader \
+         version {found}, but this build reads models as version {expected}: the same model \
+         directory may now read as different particles, parameters, couplings or vertices \
+         (enumerate the proc card again with `vibegraph enumerate`)"
+    )]
+    ModelReaderVersion { found: u32, expected: u32 },
     #[error("cannot rebuild the model embedded in the diagram artifact: {0}")]
     Model(#[from] UfoError),
     #[error("proc card has no process")]
@@ -186,6 +206,10 @@ pub struct DiagramArtifact {
     /// The [`ENUMERATION_VERSION`] of the build that enumerated the sets.
     /// Second, so it is checked before the body is decoded.
     pub enumeration_version: u32,
+    /// The [`MODEL_READER_VERSION`] of the build that read
+    /// [`parsed_model`](Self::parsed_model) from its UFO. Third, so it is
+    /// checked before the body is decoded.
+    pub model_reader_version: u32,
     /// The proc card's text, verbatim.
     pub proc_card: String,
     /// The card's canonical process string ([`SupportedCard::process_string`]).
@@ -244,6 +268,7 @@ impl DiagramArtifact {
         Ok(DiagramArtifact {
             format_version: DIAGRAM_FORMAT_VERSION,
             enumeration_version: ENUMERATION_VERSION,
+            model_reader_version: MODEL_READER_VERSION,
             proc_card: proc_card.to_string(),
             process,
             model: model.identity.clone(),
@@ -256,21 +281,19 @@ impl DiagramArtifact {
     }
 
     /// Serialize and write to `path`, refusing to overwrite an existing file
-    /// unless `force` is set, and refusing a
-    /// [`format_version`](Self::format_version) that
-    /// [`read_from_path`](Self::read_from_path) would refuse.
+    /// unless `force` is set, and refusing any
+    /// [`format_version`](Self::format_version) but
+    /// [`DIAGRAM_FORMAT_VERSION`].
     pub fn write_to_path(&self, path: &Path, force: bool) -> Result<(), DiagramArtifactError> {
         let encoded = self.encode()?;
         Self::write_encoded(&encoded, path, force)
     }
 
-    /// The bytes [`write_to_path`](Self::write_to_path) writes, refusing a
-    /// [`format_version`](Self::format_version) that
-    /// [`read_from_path`](Self::read_from_path) would refuse.
+    /// The bytes [`write_to_path`](Self::write_to_path) writes, refusing any
+    /// [`format_version`](Self::format_version) but
+    /// [`DIAGRAM_FORMAT_VERSION`], the only layout this struct serializes.
     pub fn encode(&self) -> Result<Vec<u8>, DiagramArtifactError> {
-        if !(OLDEST_READABLE_DIAGRAM_VERSION..=DIAGRAM_FORMAT_VERSION)
-            .contains(&self.format_version)
-        {
+        if self.format_version != DIAGRAM_FORMAT_VERSION {
             return Err(DiagramArtifactError::UnwritableVersion {
                 found: self.format_version,
                 oldest: OLDEST_READABLE_DIAGRAM_VERSION,
@@ -303,8 +326,9 @@ impl DiagramArtifact {
     ///
     /// The format version is read from the payload's prefix before the body is
     /// decoded, so a file written by another schema version is refused by name,
-    /// and then the enumeration version, so a file another enumeration wrote is
-    /// refused by name before its sets are read.
+    /// and then the enumeration and model-reader versions, so a file another
+    /// enumeration or another reader wrote is refused by name before its sets
+    /// and model are read.
     /// The embedded model is refused unless it digests to the recorded identity,
     /// and the sets unless they digest to the recorded
     /// [`diagram_set_digest`](Self::diagram_set_digest).
@@ -313,17 +337,31 @@ impl DiagramArtifact {
             path: path.display().to_string(),
             source,
         })?;
-        let raw = zstd::decode_all(compressed.as_slice()).map_err(DiagramArtifactError::Zstd)?;
+        let mut raw =
+            zstd::decode_all(compressed.as_slice()).map_err(DiagramArtifactError::Zstd)?;
         let header: VersionHeader =
             bincode::deserialize(&raw).map_err(DiagramArtifactError::Decode)?;
         let artifact: Self = match header.format_version {
-            DIAGRAM_FORMAT_VERSION => {
+            version @ OLDEST_READABLE_DIAGRAM_VERSION..=DIAGRAM_FORMAT_VERSION => {
                 let (_, enumeration_version): (u32, u32) =
                     bincode::deserialize(&raw).map_err(DiagramArtifactError::Decode)?;
                 if enumeration_version != ENUMERATION_VERSION {
                     return Err(DiagramArtifactError::EnumerationVersion {
                         found: enumeration_version,
                         expected: ENUMERATION_VERSION,
+                    });
+                }
+                if version == READERLESS_DIAGRAM_VERSION {
+                    // The reader version's place, after the format and
+                    // enumeration versions' eight bytes.
+                    raw.splice(8..8, UNRECORDED_MODEL_READER_VERSION.to_le_bytes());
+                }
+                let (_, _, model_reader_version): (u32, u32, u32) =
+                    bincode::deserialize(&raw).map_err(DiagramArtifactError::Decode)?;
+                if model_reader_version != MODEL_READER_VERSION {
+                    return Err(DiagramArtifactError::ModelReaderVersion {
+                        found: model_reader_version,
+                        expected: MODEL_READER_VERSION,
                     });
                 }
                 bincode::deserialize(&raw).map_err(DiagramArtifactError::Decode)?
@@ -591,7 +629,7 @@ mod tests {
                 "{err}"
             );
             let message = err.to_string();
-            assert!(message.contains("3..=3"), "{message}");
+            assert!(message.contains("3..=4"), "{message}");
             assert!(message.contains("vibegraph enumerate"), "{message}");
 
             assert!(matches!(
@@ -646,7 +684,7 @@ mod tests {
                 DiagramArtifactError::UnsupportedVersion {
                     found: 1,
                     oldest: 3,
-                    expected: 3
+                    expected: 4
                 }
             ),
             "{err}"
@@ -661,8 +699,9 @@ mod tests {
     /// is refused by its version with the remedy: it does not say which
     /// enumeration produced its sets.
     ///
-    /// The version-2 bytes are the current encoding with the enumeration
-    /// version's four bytes removed, which is exactly version 2's field order.
+    /// The version-2 bytes are the current encoding with the enumeration and
+    /// model-reader versions' eight bytes removed, which is exactly version 2's
+    /// field order.
     #[test]
     fn a_version_2_artifact_is_refused_by_name() {
         let dir = scratch();
@@ -674,8 +713,13 @@ mod tests {
             ENUMERATION_VERSION.to_le_bytes(),
             "the enumeration version is the second field"
         );
+        assert_eq!(
+            current[8..12],
+            MODEL_READER_VERSION.to_le_bytes(),
+            "the model-reader version is the third field"
+        );
         let mut v2 = 2u32.to_le_bytes().to_vec();
-        v2.extend_from_slice(&current[8..]);
+        v2.extend_from_slice(&current[12..]);
         std::fs::write(&path, zstd::encode_all(v2.as_slice(), ZSTD_LEVEL).unwrap()).unwrap();
         let err = DiagramArtifact::read_from_path(&path)
             .err()
@@ -686,12 +730,73 @@ mod tests {
                 DiagramArtifactError::UnsupportedVersion {
                     found: 2,
                     oldest: 3,
-                    expected: 3
+                    expected: 4
                 }
             ),
             "{err}"
         );
         assert!(err.to_string().contains("vibegraph enumerate"), "{err}");
+    }
+
+    /// A file in the real version-3 shape (this build's encoding with the
+    /// model-reader version's four bytes removed) reads back to the same
+    /// artifact, with the model-reader version taken as
+    /// [`UNRECORDED_MODEL_READER_VERSION`].
+    #[test]
+    fn a_version_3_artifact_is_read_as_reader_version_1() {
+        let dir = scratch();
+        let path = dir.path().join("v3.bin.zst");
+        let artifact = enumerate(DECAY_CHAIN, EnumerationPool::Serial);
+        let current = bincode::serialize(&artifact).unwrap();
+        let mut v3 = READERLESS_DIAGRAM_VERSION.to_le_bytes().to_vec();
+        v3.extend_from_slice(&current[4..8]);
+        v3.extend_from_slice(&current[12..]);
+        std::fs::write(&path, zstd::encode_all(v3.as_slice(), ZSTD_LEVEL).unwrap()).unwrap();
+        let (read, _) = DiagramArtifact::read_from_path(&path).unwrap();
+        assert_eq!(read.format_version, READERLESS_DIAGRAM_VERSION);
+        assert_eq!(read.model_reader_version, UNRECORDED_MODEL_READER_VERSION);
+        assert_eq!(read.diagram_set_digest, artifact.diagram_set_digest);
+        assert_eq!(read.model, artifact.model);
+        assert!(matches!(
+            read.write_to_path(&dir.path().join("w.bin.zst"), true),
+            Err(DiagramArtifactError::UnwritableVersion { found: 3, .. })
+        ));
+    }
+
+    /// An artifact recording another model-reader version is refused by name,
+    /// naming both versions and the remedy, although its embedded model
+    /// digests to the identity it records.
+    ///
+    /// Cannot detect a reader change made without bumping
+    /// [`MODEL_READER_VERSION`]; the known-answer test in
+    /// [`crate::ufo::reader_version`] is what sees that.
+    #[test]
+    fn another_model_reader_version_is_refused_by_name() {
+        let dir = scratch();
+        let artifact = enumerate(DECAY_CHAIN, EnumerationPool::Serial);
+        for version in [MODEL_READER_VERSION - 1, MODEL_READER_VERSION + 1] {
+            let mut other = artifact.clone();
+            other.model_reader_version = version;
+            let path = dir.path().join(format!("r{version}.bin.zst"));
+            other.write_to_path(&path, false).unwrap();
+            let err = DiagramArtifact::read_from_path(&path)
+                .err()
+                .expect("another model-reader version must be refused");
+            assert!(
+                matches!(
+                    err,
+                    DiagramArtifactError::ModelReaderVersion { found, expected }
+                        if found == version && expected == MODEL_READER_VERSION
+                ),
+                "{err}"
+            );
+            let message = err.to_string();
+            assert!(
+                message.contains(&format!("model-reader version {version}")),
+                "{message}"
+            );
+            assert!(message.contains("vibegraph enumerate"), "{message}");
+        }
     }
 
     /// An artifact recording another enumeration version is refused by name,

@@ -100,7 +100,9 @@ committed file or test consumes a banked integrate artifact: every test writes
 its own with `vibegraph integrate`. So raising the floor breaks only users'
 files, and they are told to regenerate.
 
-The integrate artifact's floor is its current version, 24. No file older
+The integrate artifact's floor is 24; its current version is 26, and 24 and
+25 are read by inserting the fields they lack (no writer at 24, no
+model-reader version at 24 or 25). No file older
 than 13 records a proc card, so `generate`, which takes none, has nothing to
 replay from one; 13 records no PDF checksums; 14 holds grids trained under
 channel maps that 15 builds differently for the same keys, and no channel-map
@@ -114,8 +116,9 @@ went with the versions they served, so rules 5–7 have no live instance in it;
 the examples above are their history.
 
 The diagram artifact (`DiagramArtifact`, `diagrams/artifact.rs`) follows the
-same rules with a version sequence of its own. Its floor is its current
-version, 3. Version 3 added the enumeration version, and a version-2 file is
+same rules with a version sequence of its own. Its floor is 3 and its current
+version 4; a version-3 file is read with its model-reader version inserted.
+Version 3 added the enumeration version, and a version-2 file is
 refused for the same reason as an integrate artifact at 23
 (`a_version_2_artifact_is_refused_by_name`). Version 2 added the process facts MadGraph's default run card
 reads (`ProcessFacts`), so `integrate` can build that card without
@@ -135,6 +138,23 @@ says how to decode the bytes; the enumeration version says whether the
 decoded diagrams are what this build would enumerate, which no schema change
 marks. Bumping it changes no struct, so no file needs an upgrade path: it is
 refused with the remedy to enumerate or integrate again.
+
+**Nor is the model-reader version.** Both artifacts embed the restricted model
+as the writing build read it from its UFO, and their model digest is taken over
+those embedded bytes, so a change to how the reader interprets a UFO directory
+leaves an old file agreeing with itself on every digest and on the integrate
+artifact's amplitude probe. Integrate format 26 and diagram format 4 therefore
+record `MODEL_READER_VERSION` (`ufo/reader_version.rs`) third, after the
+enumeration version, and refuse another by name. Files of the formats before it
+are read as reader version 1, which is sound only because the reader's output
+did not move between the enumeration-version-4 bump and the field's
+introduction: the known-answer digests replayed at both commits equal the pinned
+ones. The known-answer test `model_reader_output_matches_the_pinned_version`
+digests the restricted models of the authored toy UFOs, a copy of
+`vibegraph_toy_UFO` the test edits to add each Goldstone-flag spelling, and
+SMEFTsim under two restrict cards; reverting the `GoldstoneBoson` spelling
+fails it on the edited toy alone. It cannot see a reader change that moves none
+of those models.
 
 The interned SM model blob (`ufo/sm_assets/sm_parsed.bin.zst`) is a build input,
 not a run artifact, and carries no version. It is regenerated from the pinned

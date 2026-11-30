@@ -1,5 +1,6 @@
 //! Artifact provenance on the `--output-ldjson` stream: the integrate and
-//! inspect results name the enumeration version of the artifact they report,
+//! inspect results name the enumeration and model-reader versions of the
+//! artifact they report,
 //! and every `artifact` refusal carries a stable `reason`.
 //!
 //! The refusing artifacts are built by editing the bytes of a real artifact
@@ -14,6 +15,7 @@ use std::process::Output;
 use serde_json::{json, Value};
 use vibegraph::artifact::{IntegrateArtifact, FORMAT_VERSION};
 use vibegraph::diagrams::artifact::ENUMERATION_VERSION;
+use vibegraph::ufo::reader_version::MODEL_READER_VERSION;
 
 const PROCESS: &str = "e+ e- > mu+ mu-";
 const EBEAM: f64 = 45.6;
@@ -160,7 +162,7 @@ fn an_enumeration_version_2_artifact_is_refused_by_reason() {
 #[test]
 fn an_unreadable_format_version_is_refused_by_reason() {
     let f = fixture();
-    let newer = edited(&f, "f26.bin.zst", |raw| {
+    let newer = edited(&f, "f27.bin.zst", |raw| {
         raw[0..4].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
     });
     let expected = json!({"kind": "format_version", "found": FORMAT_VERSION + 1,
@@ -177,22 +179,64 @@ fn an_unreadable_format_version_is_refused_by_reason() {
     );
 }
 
-/// A new artifact is format 25 and records the release that wrote it, which
-/// `integrate` and `inspect` both report.
+/// A new artifact is format 26 and records the release that wrote it and the
+/// model-reader version that read its model, which `integrate` and `inspect`
+/// both report.
 #[test]
 fn a_new_artifact_records_its_writer() {
     let f = fixture();
-    assert_eq!(FORMAT_VERSION, 25);
-    assert_eq!(f.artifact.format_version, 25);
+    assert_eq!(FORMAT_VERSION, 26);
+    assert_eq!(f.artifact.format_version, 26);
+    assert_eq!(f.artifact.model_reader_version, MODEL_READER_VERSION);
     assert_eq!(
         f.artifact.writer_version.as_deref(),
         Some(env!("CARGO_PKG_VERSION"))
     );
     for result in [f.integrate.clone(), inspect(&f, &f.artifact_path)] {
-        assert_eq!(result["format_version"], json!(25));
+        assert_eq!(result["format_version"], json!(26));
         assert_eq!(result["writer_version"], json!(env!("CARGO_PKG_VERSION")));
         assert_eq!(result["enumeration_version"], json!(ENUMERATION_VERSION));
+        assert_eq!(result["model_reader_version"], json!(MODEL_READER_VERSION));
     }
+}
+
+/// A format-25 artifact, made by removing the model-reader version from a
+/// fresh one and stamping the old version, loads as model-reader version 1:
+/// the same cross section, and `generate` reads it.
+#[test]
+fn a_format_25_artifact_loads_as_model_reader_version_1() {
+    let f = fixture();
+    let old = edited(&f, "f25.bin.zst", |raw| {
+        raw.drain(8..12);
+        raw[0..4].copy_from_slice(&25u32.to_le_bytes());
+    });
+    let loaded = IntegrateArtifact::read_from_path(&old).unwrap();
+    assert_eq!(loaded.format_version, 25);
+    assert_eq!(loaded.model_reader_version, 1);
+    assert_eq!(loaded.writer_version, f.artifact.writer_version);
+    assert_eq!(loaded.sigma_pb.to_bits(), f.artifact.sigma_pb.to_bits());
+
+    let inspected = inspect(&f, &old);
+    assert_eq!(inspected["kind"], "result", "{inspected}");
+    assert_eq!(inspected["format_version"], json!(25));
+    assert_eq!(inspected["model_reader_version"], json!(1));
+    assert_eq!(inspected["sigma"], f.integrate["sigma"]);
+    assert_eq!(generate(&f, &old)["kind"], "result");
+}
+
+/// An artifact whose model another model-reader version read is refused with
+/// both versions, by `inspect` and by `generate`.
+#[test]
+fn another_model_reader_version_is_refused_by_reason() {
+    let f = fixture();
+    let found = MODEL_READER_VERSION + 1;
+    let other = edited(&f, "r.bin.zst", |raw| {
+        raw[8..12].copy_from_slice(&found.to_le_bytes());
+    });
+    let expected = json!({"kind": "model_reader_version", "found": found,
+                          "expected": MODEL_READER_VERSION});
+    assert_eq!(reason_of(&inspect(&f, &other)), &expected);
+    assert_eq!(reason_of(&generate(&f, &other)), &expected);
 }
 
 /// A format-24 artifact, made by removing the writer field from a fresh one and
@@ -204,6 +248,7 @@ fn a_format_24_artifact_loads_unchanged_with_no_writer() {
     let writer = f.artifact.writer_version.clone().unwrap();
     let old = edited(&f, "f24.bin.zst", |raw| {
         raw.truncate(raw.len() - (1 + 8 + writer.len()));
+        raw.drain(8..12);
         raw[0..4].copy_from_slice(&24u32.to_le_bytes());
     });
     let loaded = IntegrateArtifact::read_from_path(&old).unwrap();
@@ -271,7 +316,8 @@ fn other_refusals_name_unreadable_or_carry_no_reason() {
 }
 
 /// A diagram artifact `integrate` reads carries its reason too: one whose
-/// diagrams another enumeration version wrote is refused with both versions.
+/// diagrams another enumeration version wrote, or whose model another
+/// model-reader version read, is refused with both versions.
 #[test]
 fn a_diagram_artifact_refusal_carries_its_reason() {
     let tmp = tempfile::tempdir().unwrap();
@@ -292,24 +338,34 @@ fn a_diagram_artifact_refusal_carries_its_reason() {
         common::stderr_of(&enumerated)
     );
     let path = dir.join("d").join("diagrams.bin.zst");
-    let mut raw = zstd::decode_all(std::fs::read(&path).unwrap().as_slice()).unwrap();
-    raw[4..8].copy_from_slice(&2u32.to_le_bytes());
-    std::fs::write(&path, zstd::encode_all(raw.as_slice(), 3).unwrap()).unwrap();
-    let refused = common::vibegraph(dir, dir)
-        .arg("integrate")
-        .arg(&path)
-        .args([
-            "--run-card",
-            "run_card.dat",
-            "--out",
-            "out",
-            "--output-ldjson",
-        ])
-        .output()
-        .expect("spawn vibegraph");
+    let original = zstd::decode_all(std::fs::read(&path).unwrap().as_slice()).unwrap();
+    let refusal = |edit: &dyn Fn(&mut Vec<u8>)| {
+        let mut raw = original.clone();
+        edit(&mut raw);
+        std::fs::write(&path, zstd::encode_all(raw.as_slice(), 3).unwrap()).unwrap();
+        let refused = common::vibegraph(dir, dir)
+            .arg("integrate")
+            .arg(&path)
+            .args([
+                "--run-card",
+                "run_card.dat",
+                "--out",
+                "out",
+                "--output-ldjson",
+            ])
+            .output()
+            .expect("spawn vibegraph");
+        reason_of(&last_object(&refused)).clone()
+    };
     assert_eq!(
-        reason_of(&last_object(&refused)),
-        &json!({"kind": "enumeration_version", "found": 2,
-                "expected": ENUMERATION_VERSION})
+        refusal(&|raw| raw[4..8].copy_from_slice(&2u32.to_le_bytes())),
+        json!({"kind": "enumeration_version", "found": 2,
+               "expected": ENUMERATION_VERSION})
+    );
+    let found = MODEL_READER_VERSION + 1;
+    assert_eq!(
+        refusal(&|raw| raw[8..12].copy_from_slice(&found.to_le_bytes())),
+        json!({"kind": "model_reader_version", "found": found,
+               "expected": MODEL_READER_VERSION})
     );
 }
