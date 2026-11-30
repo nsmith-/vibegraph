@@ -499,7 +499,9 @@ kinds, bumps the version.
   `channels` (each channel's `key`, `alpha`, `neval` and σ), the `artifact`
   path and its `format_version`, its `enumeration_version` (the enumeration
   that produced the diagrams it banks, which a build must share to read it),
-  `writer_version` (the vibegraph release, the crate version, that wrote the
+  its `model_reader_version` (how the UFO reader read the model it embeds,
+  which a build must also share to read it; `1` for a format-24 or format-25
+  artifact, which predates the field), `writer_version` (the vibegraph release, the crate version, that wrote the
   artifact; `null` for a format-24 artifact, which predates the field, records
   no writer and is still read as before; a commit hash is not recorded, so two
   builds of one source write the same bytes), `vibegraph_version` (the full
@@ -526,6 +528,8 @@ kinds, bumps the version.
   also carries `reason`, an object tagged by `kind`, so a caller never parses
   the message: `enumeration_version` (`found`, `expected`: the diagrams were
   enumerated by another version, so integrate again from the cards),
+  `model_reader_version` (`found`, `expected`: the embedded model was read
+  from its UFO by another reader version, so integrate again from the cards),
   `format_version` (`found`, `oldest`, `expected`), `model_digest`
   (`recorded`, `embedded`) and `diagram_set_digest` (`recorded`, `computed`),
   both a corrupt or edited file, `collider_energy` (`recorded`, `rebuilt`,

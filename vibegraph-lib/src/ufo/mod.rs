@@ -15,6 +15,7 @@ pub mod names;
 pub mod parameters;
 pub mod particles;
 pub(crate) mod propagators;
+pub mod reader_version;
 pub mod report;
 pub mod slha;
 pub mod sm;
