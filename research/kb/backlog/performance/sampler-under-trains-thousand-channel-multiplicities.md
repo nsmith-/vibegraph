@@ -39,7 +39,7 @@ A fix is judged on σ per multiplicity against MadGraph's per-multiplicity
 survey (in each gridpack's `SubProcesses/P*/G*/results.dat`), not on the total
 alone, and over at least 5 seeds read by unweighted mean. The reported
 χ²/dof cannot serve
-([vegas-chi2-per-dof-overflows-on-wide-splits](vegas-chi2-per-dof-overflows-on-wide-splits.md)),
+(`vegas-chi2-per-dof-overflows-on-wide-splits`, fixed by sprint M S1),
 and a check of the survey against the trained estimate
-([survey-and-trained-estimates-not-compared](../feature/survey-and-trained-estimates-not-compared.md))
+(`survey-and-trained-estimates-not-compared`, added by sprint M S1)
 would have flagged these cards at run time.

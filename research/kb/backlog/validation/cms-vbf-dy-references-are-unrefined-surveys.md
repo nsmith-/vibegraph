@@ -12,7 +12,7 @@ tags: [cms, vbf, drell-yan, reference, madgraph, seed-policy]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-31}
 ---
 The CERN host read MadGraph's own convergence record from the tarballs
-(branch `vbf-dy-spine-inputs`, 3e3b5d37, `mg_channels.csv`). All three ran
+(tag `archive/vbf-dy-spine-inputs`, 3e3b5d37, `mg_channels.csv`). All three ran
 `survey pilotrun --accuracy=0.01 --points=2000 --iterations=8` with no refine
 and `iseed = 0`. VBFto2L_Bin-MLL-4to50's τ part is not converged: its dominant
 channel holds 82% of the part, is still rising, and has χ²/dof 5.24.
