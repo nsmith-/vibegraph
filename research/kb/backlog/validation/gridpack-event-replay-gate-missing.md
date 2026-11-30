@@ -1,11 +1,11 @@
 ---
 type: Backlog Item
-title: "No gate replays a CMS gridpack's own MadGraph events through vibegraph's cuts, MLM records and αs/PDF factor"
-description: "The 4-jet investigation's scratch replay found zero disagreements on cards 232 and 252 in seconds and each cut mutation was caught; no committed gate keeps that oracle running."
+title: "No banked row replays a photon + jets MLM sample through vibegraph's cuts, and the MLM record replay gates no matched row"
+description: "validate_mlm_records rebuilds MLM records on DY and tt̄ rows only, never checks cut acceptance, and fails a field when any candidate disagrees; the 4-jet replay showed all three matter."
 area: validation
 state: open
 priority: medium
-closes_when: "A gate replays a committed small LHE (about 2000 events) from at least one MLM-matched CMS gridpack, with its run and param cards, through the production cuts, the MLM clustering veto and the <totfact> path, reporting the best-matching candidate configuration per event; it passes on the committed sample, and a cut mutation (e.g. htjmax) and a reverted scale fix each make it fail."
+closes_when: "A banked MadEvent 3.7.1 row of p p > a j + 0–2 jets, MLM-matched with card 252's cuts and use_syst = T, is in a published refdata bundle; validate_mlm_records checks every banked MLM event against vibegraph's compiled cuts, with one mutation per cut that rejects events and is named; and a field passes on the best-matching candidate configuration, with the matched rows that then agree gated."
 blocked_by: []
 opened: 2026-11-29
 tags: [validation, mlm, cuts, scales, cms, gridpack, per-event, oracle]
@@ -33,3 +33,12 @@ Two things to settle when it is built:
   2000 events on 2 cores, so the sample is generated once and committed.
 
 The saved harness is in `vg-validator`'s scratchpad (`harness-4jet/`).
+
+## Scope set by the user (2026-11-30)
+
+The committed sample is a banked reference row, not a gridpack's events:
+`validate_mlm_records` already replays the banked MLM rows (`pp_to_llj_mlm`,
+`pp_to_ll_0j2j_mlm`, `pp_to_ttx_0j1j_mlm`, `pp_to_llj_xqcut_only`), and the
+bundle holds MadGraph 3.7.1 runs only. The new row is γ + 0–2 jets, which
+covers every cut and the matching path on a photon card at the cost of the
+existing 0–2-jet rows. Sprint M's PR O6.

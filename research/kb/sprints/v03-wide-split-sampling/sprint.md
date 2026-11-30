@@ -61,7 +61,8 @@ Two sprint sessions and the validator, as in sprint L
 ([session roles](../../workflow/session-roles.md)):
 
 - **`vg-sprint-M-sampler`** (performance-dev, Opus): PRs S1–S5, in order.
-- **`vg-sprint-M-output`** (feature-dev, Opus): PRs O1–O5.
+- **`vg-sprint-M-output`** (feature-dev, Opus): PRs O1–O5, then O6
+  (validation-dev).
 - **`vg-validator`**: every multi-seed ladder (≥10-seed cost × variance), the
   cards 232/252 gates, campaign-card timings and batch runs. Requests go through
   `vg-router` to `vg-planner`, naming branch, head SHA, cards, seeds and the
@@ -203,6 +204,30 @@ choice 3, regenerated on `vg-validator`, plus a per-event `SCALUP` replay in
 `validate_scales`. Independent of O1–O4. Backported, since v0.2.3 advertises
 the defaults that select it.
 
+### O6: a banked γ + jets MLM row and a cut-acceptance replay (`sprintm-gamma-jets-banked-row`)
+
+| Item | Pri |
+|---|---|
+| `gridpack-event-replay-gate-missing` | medium |
+
+Added by the user on 2026-11-30, at γ + 0–2 jets. `validate_mlm_records`
+already replays the banked MadEvent MLM samples through vibegraph's clustering,
+scales and `<totfact>`, but no banked row has a photon, an HT window or a
+photon–jet ΔR cut, and the test never asks whether vibegraph's cuts accept
+MadEvent's events.
+- **The row.** A MadEvent 3.7.1 run of `p p > a j` + 0–2 jets, MLM-matched,
+  with card 252's cuts (HT window, `draj`, `pta`, `ptj = xqcut` through
+  `auto_ptj_mjj`) and `use_syst = T`, generated on `vg-validator` with a seed
+  record. It goes into a new `refdata-14` bundle; publishing the bundle's
+  release asset waits for the user's confirmation.
+- **The replay.** A cut-acceptance check over every banked event of the MLM
+  rows (each event passes vibegraph's compiled cuts), non-vacuous by a cut
+  mutation per cut that rejects events and is named as the rejector.
+- **The candidate rule.** An event's field passes when the best-matching
+  candidate configuration agrees, not every candidate. Matched rows whose
+  fields then agree move from reported to gated.
+- Integrals and samples for the new row follow the existing MLM rows' modes.
+
 ### Stretch
 
 `cms-gridpack-export-command` (low), if O3 and O4 land early.
@@ -216,11 +241,10 @@ only those three fixes. The `release/v*` ruleset (user step,
 `release-v02-branch-dry-run-and-ruleset`) should be active before the first
 backport PR.
 
-## Open decisions for the user
+## Decisions
 
-1. **Validation gates from the 4-jet investigation.** `vg-validator`
-   recommends gating the replay of MadGraph's events through cuts, MLM records
-   and `<totfact>` (high value, seconds per card, needs a committed small LHE),
-   and an |M|² replay against standalone (moderate). Filed as
-   `gridpack-event-replay-gate-missing` and
-   `gridpack-event-amplitude-replay-missing`; in this sprint only if asked.
+- 2026-11-29: scope (themes 1 and 3), two sessions plus `vg-validator`, and the
+  v0.2.4 backports of O1 and O2.
+- 2026-11-30: O5 joins with a backport; v0.3.0 is tagged at the end of the
+  sprint without lanes; O6 joins at γ + 0–2 jets. The |M|² replay at gridpack
+  events (`gridpack-event-amplitude-replay-missing`) stays in the backlog.
