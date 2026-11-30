@@ -103,13 +103,13 @@ use std::time::Instant;
 
 use tracing::{debug, info, info_span, warn};
 
-use crate::hadronic::{combine_channels, ChannelIntegration, VEGAS_NBINS};
+use crate::hadronic::{combine_channels, iteration_totals, ChannelIntegration, VEGAS_NBINS};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
-    adapt_blocks_iteration, combine_iterations, BlockIteration, BlockPlan, Chi2PerDof,
-    IterationCombination, VegasGrid, VegasResult, SHARE_TILE,
+    adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, BlockIteration, BlockPlan,
+    Chi2PerDof, IterationCombination, VegasGrid, VegasResult, SHARE_TILE,
 };
 
 /// Floor on the points a channel gets through the cuts in one iteration.
@@ -408,6 +408,132 @@ pub struct ConvergenceReport {
     /// equal and falls towards one as a single weight comes to dominate; zero
     /// with no nonzero point.
     pub effective_points: f64,
+    /// Every iteration the run drew, warm-up included, in order.
+    pub per_iteration: Vec<IterationRecord>,
+}
+
+/// One iteration of a multichannel run as it was drawn: its own total, and
+/// where its points went.
+#[derive(Debug, Clone, PartialEq)]
+pub struct IterationRecord {
+    /// Whether the iteration entered the combined estimate (it is past the
+    /// warm-up).
+    pub kept: bool,
+    /// The iteration's own total `Σⱼ Iⱼ` over the channels, in the integrand's
+    /// units: one estimate from this iteration's points alone, not the running
+    /// combination the `iteration N` log line reports.
+    pub integral: f64,
+    /// `(Σⱼ σ²ⱼ)^½`, the error of [`integral`](Self::integral) as the iteration
+    /// quotes it.
+    pub std_dev: f64,
+    /// Points the iteration drew, over all channels.
+    pub points: u64,
+    /// Points of [`points`](Self::points) that passed the cuts.
+    pub accepted: u64,
+    /// Points each channel drew, in channel order.
+    pub channel_points: Vec<usize>,
+    /// Points each channel got through the cuts, in channel order.
+    pub channel_accepted: Vec<usize>,
+    /// Each channel's floor this iteration, in drawn points: the accepted-point
+    /// floor its acceptance so far set ([`floor_for_acceptance`]). Empty for a
+    /// single channel, which has no floor.
+    pub channel_floors: Vec<usize>,
+    /// Channels whose α share was at or under their floor.
+    pub floor_bound_channels: usize,
+    /// Channels whose floor was held at [`floor_for_acceptance`]'s cap.
+    pub floor_capped_channels: usize,
+    /// Wall time per drawn point, in nanoseconds.
+    pub ns_per_eval: f64,
+}
+
+impl IterationRecord {
+    fn of(
+        kept: bool,
+        plans: &[BlockPlan],
+        outcomes: &[BlockIteration],
+        floors: &[usize],
+        floor_bound_channels: usize,
+        floor_capped_channels: usize,
+        ns_per_eval: f64,
+    ) -> Self {
+        let channel_points: Vec<usize> = plans.iter().map(|p| p.neval).collect();
+        let channel_accepted: Vec<usize> = outcomes.iter().map(|o| o.accepted).collect();
+        IterationRecord {
+            kept,
+            integral: outcomes.iter().map(|o| o.integral).sum(),
+            std_dev: outcomes.iter().map(|o| o.variance).sum::<f64>().sqrt(),
+            points: channel_points.iter().map(|&n| n as u64).sum(),
+            accepted: channel_accepted.iter().map(|&n| n as u64).sum(),
+            channel_points,
+            channel_accepted,
+            channel_floors: floors.to_vec(),
+            floor_bound_channels,
+            floor_capped_channels,
+            ns_per_eval,
+        }
+    }
+}
+
+/// One α-survey iteration's estimate of the integral: the mean of the mixture
+/// estimator `f/g` over its points and that mean's standard error.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurveyIteration {
+    pub integral: f64,
+    pub std_dev: f64,
+    /// Points the iteration drew.
+    pub points: usize,
+}
+
+/// A part's α-survey estimate of its integral, pooled over the survey's
+/// iterations.
+///
+/// The selection weights change between survey iterations, so each iteration
+/// samples a different mixture; each is unbiased under its own, and the pooled
+/// value is their plain mean, `Σ Iᵢ / n ± (Σ σᵢ²)^½ / n`. The survey draws on
+/// untrained grids, so its estimate is independent of what the grids later
+/// learn: a trained σ that falls well below it is the signature of grids that
+/// adapted away from a region the survey sampled. Its error is a sample spread
+/// of a heavy-tailed estimator and is more often understated than not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurveyEstimate {
+    /// Every survey iteration, in order; the last is the one the budget split
+    /// across parts reads.
+    pub iterations: Vec<SurveyIteration>,
+    pub integral: f64,
+    pub std_dev: f64,
+}
+
+impl SurveyEstimate {
+    /// The pooled estimate over `iterations`, or `None` for a survey that drew
+    /// nothing.
+    pub fn pooled(iterations: Vec<SurveyIteration>) -> Option<Self> {
+        if iterations.is_empty() {
+            return None;
+        }
+        let n = iterations.len() as f64;
+        let integral = iterations.iter().map(|i| i.integral).sum::<f64>() / n;
+        let variance: f64 = iterations.iter().map(|i| i.std_dev * i.std_dev).sum();
+        Some(SurveyEstimate {
+            iterations,
+            integral,
+            std_dev: variance.sqrt() / n,
+        })
+    }
+
+    /// `(trained − survey) / (δ²_trained + δ²_survey)^½`: the trained estimate's
+    /// distance from the survey's in their combined errors. `None` where the
+    /// combined error is zero or not finite.
+    pub fn pull(&self, trained: &VegasResult) -> Option<f64> {
+        let combined = (trained.std_dev.powi(2) + self.std_dev.powi(2)).sqrt();
+        (combined > 0.0 && combined.is_finite())
+            .then(|| (trained.integral - self.integral) / combined)
+    }
+
+    /// Whether the trained estimate differs from the survey's by more than
+    /// their combined errors.
+    pub fn disagrees_with(&self, trained: &VegasResult) -> bool {
+        self.pull(trained).is_some_and(|p| p.abs() > 1.0)
+    }
 }
 
 /// The weight `rule` gives a kept iteration of quoted variance `variance` in a
@@ -574,16 +700,21 @@ impl ChannelHistory {
     }
 
     /// [`ChannelHistory::combine`] over an arbitrary set of this channel's
-    /// iterations. Every quoted variance is floored at [`f64::MIN_POSITIVE`],
-    /// which is what keeps a zero-variance iteration from dividing the χ² sum by
-    /// nothing; the floor makes that term enormous instead of undefined, so a
-    /// caller that cares about the difference filters before it calls.
+    /// iterations. Every quoted variance is floored at [`f64::MIN_POSITIVE`]
+    /// before the estimate is combined, so an inverse-variance weight stays
+    /// finite. The χ²/dof is not formed over the floored values: it is
+    /// [`chi2_per_dof_about`] the combined estimate, which leaves the
+    /// zero-variance iterations out with their degrees of freedom.
     fn combine_kept(kept: &[(f64, f64)], rule: IterationCombination) -> VegasResult {
         let pairs: Vec<(f64, f64)> = kept
             .iter()
             .map(|&(i, v)| (i, v.max(f64::MIN_POSITIVE)))
             .collect();
-        combine_iterations(&pairs, rule)
+        let combined = combine_iterations(&pairs, rule);
+        VegasResult {
+            chi2_per_dof: chi2_per_dof_about(kept, combined.integral),
+            ..combined
+        }
     }
 
     /// The iteration-consistency scale factor the stopping test widens this
@@ -824,6 +955,8 @@ where
     let mut capped_reported = false;
     let mut raised_reported = false;
     let mut iteration = 0_usize;
+    let mut floors: Vec<usize> = Vec::new();
+    let mut records: Vec<IterationRecord> = Vec::new();
 
     let reason = loop {
         // The floors are denominated in accepted points, so each channel's own
@@ -838,7 +971,9 @@ where
             floor_bound_channels = split.floor_bound;
             report_reallocation(&current, &split.points);
             current = split.points;
+            floors = split.floors;
             report_floor_correction(
+                iteration + 1,
                 alphas.len(),
                 alpha_total,
                 current.iter().sum(),
@@ -888,6 +1023,17 @@ where
 
         let ns_per_eval = started.elapsed().as_nanos() as f64 / iteration_points.max(1) as f64;
         iteration += 1;
+        let record = IterationRecord::of(
+            keep,
+            &plans,
+            &outcomes,
+            &floors,
+            floor_bound_channels,
+            floor_capped_channels,
+            ns_per_eval,
+        );
+        report_iteration_total(iteration, &record);
+        records.push(record);
 
         // Before the warm-up is over no iteration has been kept, and a combined
         // estimate over nothing is not a number.
@@ -974,9 +1120,18 @@ where
             grid,
             result: c.combine(),
             shares: c.combine_shares(),
+            kept: c.kept.clone(),
         })
         .collect();
-    let total = combine_channels(&per_channel, iteration);
+    let total = combine_channels(&per_channel);
+    if floor_capped_channels > 0 {
+        info!(
+            "{floor_capped_channels} of {} channels were held at the {}-point floor cap in the \
+             last iteration",
+            alphas.len(),
+            MIN_CHANNEL_NEVAL * MAX_FLOOR_ACCEPTANCE_SCALE,
+        );
+    }
     let achieved_rel = rel_of(&total);
     let report = ConvergenceReport {
         stop: reason,
@@ -1007,6 +1162,7 @@ where
         kept_points: channels.iter().map(|c| c.kept_points).sum(),
         nonzero_points: channels.iter().map(|c| c.kept_nonzero).sum(),
         effective_points: effective_points(&channels),
+        per_iteration: records,
     };
     (per_channel, total, report)
 }
@@ -1072,6 +1228,8 @@ fn report_split(ndims: &[usize], by_alpha: &[usize], neval: usize, allocation: B
 struct IterationSplit {
     /// Points each channel draws this iteration.
     points: Vec<usize>,
+    /// Each channel's accepted-point floor this iteration, in drawn points.
+    floors: Vec<usize>,
     /// Channels whose floor is held at [`floor_for_acceptance`]'s cap.
     capped: usize,
     /// Channels whose α share is at or under their floor.
@@ -1123,6 +1281,7 @@ fn allocate_iteration(
     };
     IterationSplit {
         points,
+        floors,
         capped,
         floor_bound,
     }
@@ -1231,21 +1390,18 @@ impl Budget {
 
 /// The combined estimate over every channel's kept iterations, as it stands.
 ///
-/// The same sum the run's own result is formed from: terms add, their variances
-/// add, and the reported χ²/dof is the mean of the channels' own, undefined
-/// unless every channel's is.
+/// The same sum the run's own result is formed from ([`combine_channels`]):
+/// terms add, their variances add, and the χ²/dof is the run-level statistic of
+/// the kept iterations' own totals about that sum.
 fn running_estimate(channels: &[ChannelHistory]) -> VegasResult {
     let terms: Vec<VegasResult> = channels.iter().map(|c| c.combine()).collect();
     let integral: f64 = terms.iter().map(|t| t.integral).sum();
     let variance: f64 = terms.iter().map(|t| t.std_dev * t.std_dev).sum();
-    let chi2_per_dof = (!terms.is_empty())
-        .then(|| terms.iter().map(|t| t.chi2_per_dof).sum::<Option<f64>>())
-        .flatten()
-        .map(|sum| sum / terms.len() as f64);
+    let totals = iteration_totals(channels.iter().map(|c| c.kept.as_slice()));
     VegasResult {
         integral,
         std_dev: variance.sqrt(),
-        chi2_per_dof,
+        chi2_per_dof: chi2_per_dof_about(&totals, integral),
     }
 }
 
@@ -1295,6 +1451,22 @@ where
             }
         },
     )
+}
+
+/// Say one iteration's own total and where its points went, beside the running
+/// combination the `iteration N` line reports.
+fn report_iteration_total(iteration: usize, record: &IterationRecord) {
+    info!(
+        "iteration {iteration} own total: {:.6e} ± {:.6e}{}, {} of {} points accepted, \
+         {} channels floor-bound, {} at the floor cap",
+        record.integral,
+        record.std_dev,
+        if record.kept { "" } else { " (warm-up)" },
+        record.accepted,
+        record.points,
+        record.floor_bound_channels,
+        record.floor_capped_channels,
+    );
 }
 
 /// A run stopped at the operator's request, said with what it had spent and
@@ -1358,6 +1530,7 @@ fn report_reallocation(before: &[usize], after: &[usize]) {
 /// channels the run is knowingly buying fewer than [`MIN_CHANNEL_NEVAL`] accepted
 /// points, which is the promise the floor exists to make.
 fn report_floor_correction(
+    iteration: usize,
     channels: usize,
     uncorrected: usize,
     corrected: usize,
@@ -1376,10 +1549,11 @@ fn report_floor_correction(
     if capped > 0 && !*capped_reported {
         *capped_reported = true;
         warn!(
-            "{capped} of {channels} channels accept less than one point in \
-             {MAX_FLOOR_ACCEPTANCE_SCALE}, so their allocation is held at the \
+            "at iteration {iteration}, {capped} of {channels} channels accept less than one \
+             point in {MAX_FLOOR_ACCEPTANCE_SCALE}, so their allocation is held at the \
              {}-point cap and they cover their own region with fewer than \
-             {MIN_CHANNEL_NEVAL} accepted points an iteration",
+             {MIN_CHANNEL_NEVAL} accepted points an iteration (said once; the count at \
+             every iteration is in the run's per-iteration record)",
             MIN_CHANNEL_NEVAL * MAX_FLOOR_ACCEPTANCE_SCALE,
         );
     }
@@ -1925,10 +2099,31 @@ mod tests {
         let mixed: Vec<(f64, f64)> = empty.iter().chain(&fired).copied().collect();
         let h = history(&mixed);
 
-        let reported = h.combine().chi2_per_dof.expect("eight kept iterations");
+        // Every quoted variance floored, as the combination floors them for the
+        // estimate: the statistic over those is the pathology.
+        let floored: Vec<(f64, f64)> = mixed
+            .iter()
+            .map(|&(i, v)| (i, v.max(f64::MIN_POSITIVE)))
+            .collect();
+        let pathological = combine_iterations(&floored, IterationCombination::Unweighted)
+            .chi2_per_dof
+            .expect("eight kept iterations");
         assert!(
-            reported > 1.0e200 && reported.is_finite(),
-            "the pathology this guards against did not reproduce: χ²/dof {reported}"
+            pathological > 1.0e200,
+            "the pathology this guards against did not reproduce: χ²/dof {pathological}"
+        );
+        // The reported statistic leaves the six empty iterations out with their
+        // degrees of freedom: the two that fired, about the reported mean, over
+        // one degree of freedom.
+        let reported = h
+            .combine()
+            .chi2_per_dof
+            .expect("two iterations quote a variance");
+        let center: f64 = 2.3e-9 / 8.0;
+        let expected = ((1.0e-9 - center).powi(2) + (1.3e-9 - center).powi(2)) / 1.0e-21;
+        assert!(
+            (reported / expected - 1.0).abs() < 1e-12,
+            "χ²/dof {reported} vs {expected}"
         );
 
         let mean = 2.3e-9 / 8.0;
@@ -1940,6 +2135,260 @@ mod tests {
             "the widened error {} exceeds the term {mean}",
             widened.sqrt()
         );
+    }
+
+    /// A channel with one zero-variance iteration among three that measured
+    /// one: the χ²/dof is formed over those three, about the reported mean of
+    /// all four, with two degrees of freedom.
+    #[test]
+    fn a_zero_variance_iteration_drops_out_of_the_channel_chi2() {
+        let h = history(&[(1.0, 0.01), (1.2, 0.01), (0.0, 0.0), (0.9, 0.01)]);
+        let term = h.combine();
+        assert!((term.integral - 0.775).abs() < 1e-15);
+        let expected =
+            ((1.0_f64 - 0.775).powi(2) + (1.2_f64 - 0.775).powi(2) + (0.9_f64 - 0.775).powi(2))
+                / 0.01
+                / 2.0;
+        let chi2 = term
+            .chi2_per_dof
+            .expect("three iterations quote a variance");
+        assert!(
+            (chi2 / expected - 1.0).abs() < 1e-12,
+            "{chi2} vs {expected}"
+        );
+
+        let one_left = history(&[(1.0, 0.01), (0.0, 0.0), (0.0, 0.0)]);
+        assert_eq!(one_left.combine().chi2_per_dof, None);
+    }
+
+    /// Two channels' kept iterations: the run-level χ²/dof is each iteration's
+    /// own total (integrals and variances summed over the channels) against
+    /// the summed estimate, whatever single channel's iteration measured no
+    /// variance; an iteration whose total quotes none is left out.
+    #[test]
+    fn the_run_chi2_tests_each_iterations_own_total() {
+        let a = history(&[(1.0, 0.04), (1.1, 0.04), (0.9, 0.04), (0.0, 0.0)]);
+        let b = history(&[(0.5, 0.0), (0.6, 0.01), (0.4, 0.01), (0.0, 0.0)]);
+        let channels = [a, b];
+        let run = running_estimate(&channels);
+        assert!((run.integral - 1.125).abs() < 1e-15, "{}", run.integral);
+        let totals = [(1.5, 0.04), (1.7, 0.05), (1.3, 0.05)];
+        let expected = totals
+            .iter()
+            .map(|&(i, v)| (i - 1.125_f64).powi(2) / v)
+            .sum::<f64>()
+            / 2.0;
+        let chi2 = run.chi2_per_dof.expect("three totals quote a variance");
+        assert!(
+            (chi2 / expected - 1.0).abs() < 1e-12,
+            "{chi2} vs {expected}"
+        );
+        // The mean of the channels' own values, which channel b's zero-variance
+        // iteration would have set at ~1e300, is not what is reported.
+        assert!(chi2 < 100.0, "{chi2}");
+    }
+
+    /// Under the inverse-variance combination the reported estimate is not the
+    /// mean of the iteration totals, and the statistic is about the reported
+    /// estimate.
+    #[test]
+    fn the_run_chi2_is_about_the_reported_estimate_under_inverse_variance() {
+        let weighted = |kept: &[(f64, f64)]| ChannelHistory {
+            kept: kept.to_vec(),
+            ..ChannelHistory::new(1.0, IterationCombination::InverseVariance)
+        };
+        let channels = [
+            weighted(&[(1.0, 0.01), (2.0, 0.04), (1.5, 0.02)]),
+            weighted(&[(0.3, 0.001), (0.6, 0.004), (0.5, 0.002)]),
+        ];
+        let run = running_estimate(&channels);
+        let reported: f64 = channels.iter().map(|c| c.combine().integral).sum();
+        assert_eq!(run.integral, reported);
+        let totals = [(1.3, 0.011), (2.6, 0.044), (2.0, 0.022)];
+        let mean_of_totals = totals.iter().map(|t| t.0).sum::<f64>() / 3.0;
+        assert!(
+            (reported - mean_of_totals).abs() > 0.1,
+            "the construction does not separate the two centres"
+        );
+        let expected = totals
+            .iter()
+            .map(|&(i, v)| (i - reported).powi(2) / v)
+            .sum::<f64>()
+            / 2.0;
+        let chi2 = run.chi2_per_dof.expect("three totals");
+        assert!(
+            (chi2 / expected - 1.0).abs() < 1e-12,
+            "{chi2} vs {expected}"
+        );
+    }
+
+    /// The per-iteration record accounts for the run: its kept totals average
+    /// to the reported estimate, and its per-channel points and accepted points
+    /// sum to the report's per-channel counts.
+    #[test]
+    fn the_iteration_record_accounts_for_the_run() {
+        let integrand = toy(vec![0.0, 1.0, 3.0]);
+        let (per_channel, total, report) = integrate_channels(
+            &integrand,
+            &integrand.alphas,
+            0.5,
+            IterationCombination::Unweighted,
+            Budget::Fixed {
+                neval: 6_000,
+                niter: 5,
+            },
+            BlockAllocation::Neyman,
+            11,
+            &StopSignal::default(),
+        );
+        let records = &report.per_iteration;
+        assert_eq!(records.len(), report.iterations);
+        let kept: Vec<&IterationRecord> = records.iter().filter(|r| r.kept).collect();
+        assert_eq!(kept.len(), report.kept_iterations);
+        assert!(
+            records.iter().take_while(|r| !r.kept).count() > 0,
+            "no warm-up"
+        );
+        let mean = kept.iter().map(|r| r.integral).sum::<f64>() / kept.len() as f64;
+        assert!(
+            (mean / total.integral - 1.0).abs() < 1e-12,
+            "{mean} vs {}",
+            total.integral
+        );
+        let expected = chi2_per_dof_about(
+            &kept
+                .iter()
+                .map(|r| (r.integral, r.std_dev * r.std_dev))
+                .collect::<Vec<_>>(),
+            total.integral,
+        );
+        let (got, want) = (total.chi2_per_dof.unwrap(), expected.unwrap());
+        assert!((got / want - 1.0).abs() < 1e-12, "{got} vs {want}");
+        assert_eq!(records.iter().map(|r| r.points).sum::<u64>(), report.points);
+        for j in 0..3 {
+            let drawn: u64 = records.iter().map(|r| r.channel_points[j] as u64).sum();
+            let accepted: u64 = records.iter().map(|r| r.channel_accepted[j] as u64).sum();
+            assert_eq!(drawn, report.channel_points[j], "channel {j}");
+            assert_eq!(accepted, report.channel_accepted[j], "channel {j}");
+            assert_eq!(
+                records.last().unwrap().channel_points[j],
+                per_channel[j].neval
+            );
+            assert_eq!(records[0].channel_floors[j], MIN_CHANNEL_NEVAL);
+        }
+        assert_eq!(
+            records.last().unwrap().floor_bound_channels,
+            report.floor_bound_channels
+        );
+    }
+
+    /// A peak VEGAS adapts to, plus (when `spike`) a box of the same integral
+    /// on `[0.9, 0.9 + 2·10⁻⁵)` that a trained grid concentrated on the peak
+    /// all but never reaches. Each part integrates to one.
+    struct MissedRegion {
+        spike: bool,
+    }
+
+    const SPIKE_WIDTH: f64 = 2.0e-5;
+
+    impl MissedRegion {
+        fn value(&self, u: f64) -> f64 {
+            let sigma = 0.01;
+            let peak = (-(u - 0.2).powi(2) / (2.0 * sigma * sigma)).exp()
+                / (sigma * (2.0 * std::f64::consts::PI).sqrt());
+            let box_ = if self.spike && (0.9..0.9 + SPIKE_WIDTH).contains(&u) {
+                1.0 / SPIKE_WIDTH
+            } else {
+                0.0
+            };
+            peak + box_
+        }
+    }
+
+    impl ChannelIntegrand for MissedRegion {
+        fn channel_count(&self) -> usize {
+            1
+        }
+        fn channel_grid_ndim(&self, _channel: usize) -> usize {
+            1
+        }
+        fn value_in_channel(&self, _channel: usize, u: &[f64]) -> f64 {
+            self.value(u[0])
+        }
+    }
+
+    /// A survey that samples `f` uniformly, as an α-survey on untrained grids
+    /// samples its mixture: four iterations of `points` each.
+    fn uniform_survey(f: &MissedRegion, points: usize) -> SurveyEstimate {
+        let iterations = (0..4)
+            .map(|it| {
+                let mut stream = SubStream::new(5, 900 + it, 0);
+                let (mut sum, mut sum_sq) = (0.0, 0.0);
+                for _ in 0..points {
+                    let w = f.value(stream.uniforms::<f64>(1)[0]);
+                    sum += w;
+                    sum_sq += w * w;
+                }
+                let n = points as f64;
+                let mean = sum / n;
+                SurveyIteration {
+                    integral: mean,
+                    std_dev: ((sum_sq / n - mean * mean).max(0.0) / n).sqrt(),
+                    points,
+                }
+            })
+            .collect();
+        SurveyEstimate::pooled(iterations).expect("four iterations")
+    }
+
+    /// Trained grids that adapted to the peak and away from the spike report
+    /// about half the integral with a small error; the survey, which drew
+    /// uniformly, reached the spike and reads about all of it. The comparison
+    /// flags the drop, and with the spike removed the two agree and it is
+    /// silent.
+    #[test]
+    fn a_survey_flags_trained_grids_that_miss_a_region_it_sampled() {
+        let trained = |f: &MissedRegion| {
+            integrate_channels(
+                f,
+                &[1.0],
+                1.5,
+                IterationCombination::Unweighted,
+                Budget::Fixed {
+                    neval: 5_000,
+                    niter: 6,
+                },
+                BlockAllocation::ByAlpha,
+                3,
+                &StopSignal::default(),
+            )
+            .1
+        };
+
+        let missed = MissedRegion { spike: true };
+        let survey = uniform_survey(&missed, 250_000);
+        let result = trained(&missed);
+        assert!(
+            (survey.integral - 2.0).abs() < 3.0 * survey.std_dev,
+            "the survey did not reach the spike: {} ± {}",
+            survey.integral,
+            survey.std_dev
+        );
+        assert!(
+            (result.integral - 1.0).abs() < 0.05,
+            "the trained grids found the spike: {} ± {}",
+            result.integral,
+            result.std_dev
+        );
+        let pull = survey.pull(&result).expect("finite errors");
+        assert!(survey.disagrees_with(&result), "pull {pull}");
+        assert!(pull < -2.0, "pull {pull}");
+
+        let clean = MissedRegion { spike: false };
+        let survey = uniform_survey(&clean, 250_000);
+        let result = trained(&clean);
+        let pull = survey.pull(&result).expect("finite errors");
+        assert!(!survey.disagrees_with(&result), "pull {pull}");
     }
 
     /// A per-iteration χ² factor, the comparison the spike test below is read
@@ -2029,8 +2478,9 @@ mod tests {
     }
 
     /// End to end on a split wide enough to produce the degenerate iterations by
-    /// itself: the reported χ²/dof still overflows — that pass-through is what the
-    /// report is for — while the stopping test reads a finite number and the run
+    /// itself: zero-variance kept iterations occur, every reported χ²/dof — each
+    /// channel's and the run's — is finite rather than the overflow a floored
+    /// variance gave, and the stopping test reads a finite number and the run
     /// reaches the accuracy it was asked for instead of burning its cap.
     #[test]
     fn a_wide_split_with_empty_iterations_still_converges() {
@@ -2059,14 +2509,17 @@ mod tests {
             0xC0FFEE,
             &StopSignal::default(),
         );
+        assert!(
+            report.zero_variance_iterations > 0,
+            "no channel produced the degenerate iterations this test exists for"
+        );
         let worst = per_channel
             .iter()
             .filter_map(|c| c.result.chi2_per_dof)
             .fold(0.0_f64, f64::max);
-        assert!(
-            worst > 1.0e100,
-            "no channel produced the degenerate χ²/dof this test exists for (worst {worst})"
-        );
+        assert!(worst < 1.0e3, "a channel's χ²/dof is {worst}");
+        let run = total.chi2_per_dof.expect("kept iterations quote variances");
+        assert!(run.is_finite() && run < 1.0e2, "run χ²/dof {run}");
         assert_eq!(report.stop, StopReason::TargetMet);
         assert!(
             report.scaled_rel.is_finite() && report.scaled_rel <= target_rel,

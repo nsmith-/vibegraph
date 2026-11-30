@@ -256,7 +256,8 @@ pub(crate) struct ChannelResult {
     pub(crate) key: ChannelKeyObject,
     /// The channel selection weight its term carries.
     pub(crate) alpha: f64,
-    /// Evaluations per iteration the channel received.
+    /// Points the channel drew in the run's last iteration: drawn, not
+    /// accepted.
     pub(crate) neval: usize,
     pub(crate) sigma: f64,
     pub(crate) sigma_err: f64,
@@ -302,6 +303,97 @@ pub(crate) struct MultiplicityResult {
     pub(crate) chi2_per_dof: Option<f64>,
 }
 
+/// One iteration of a run ([`vibegraph::budget::IterationRecord`]), its
+/// total in the result's unit.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct IterationResult {
+    /// Whether the iteration entered the result (it is past the warm-up).
+    pub(crate) kept: bool,
+    /// This iteration's own estimate from its points alone, not the running
+    /// combination.
+    pub(crate) sigma: f64,
+    pub(crate) sigma_err: f64,
+    /// Points drawn, and of those the ones the cuts passed, over all channels.
+    pub(crate) points: u64,
+    pub(crate) accepted: u64,
+    /// Per channel, in the result's channel order: points drawn, points the
+    /// cuts passed, and the floor (in drawn points) the allocation held it to.
+    /// `channel_floors` is empty for a single-channel run.
+    pub(crate) channel_points: Vec<usize>,
+    pub(crate) channel_accepted: Vec<usize>,
+    pub(crate) channel_floors: Vec<usize>,
+    /// Channels whose α share was at or under their floor, and channels whose
+    /// floor was held at its cap.
+    pub(crate) floor_bound_channels: usize,
+    pub(crate) floor_capped_channels: usize,
+    pub(crate) ns_per_eval: f64,
+}
+
+impl IterationResult {
+    /// `record` with its total scaled by `unit` (the result's unit per natural
+    /// unit).
+    pub(crate) fn of(record: &vibegraph::budget::IterationRecord, unit: f64) -> Self {
+        IterationResult {
+            kept: record.kept,
+            sigma: record.integral * unit,
+            sigma_err: record.std_dev * unit,
+            points: record.points,
+            accepted: record.accepted,
+            channel_points: record.channel_points.clone(),
+            channel_accepted: record.channel_accepted.clone(),
+            channel_floors: record.channel_floors.clone(),
+            floor_bound_channels: record.floor_bound_channels,
+            floor_capped_channels: record.floor_capped_channels,
+            ns_per_eval: record.ns_per_eval,
+        }
+    }
+}
+
+/// One final-state phase space's α-survey estimate
+/// ([`vibegraph::budget::SurveyEstimate`]).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct SurveyResult {
+    /// Outgoing legs of the part, as in `multiplicities`.
+    pub(crate) final_state: usize,
+    /// The pooled estimate: the plain mean of the survey iterations'.
+    pub(crate) sigma: f64,
+    pub(crate) sigma_err: f64,
+    /// Every survey iteration's own estimate, in order. The selection weights
+    /// change between survey iterations, and each is unbiased under the
+    /// mixture it drew from; the last is the one the budget split read.
+    pub(crate) iterations: Vec<SurveyIterationResult>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct SurveyIterationResult {
+    pub(crate) sigma: f64,
+    pub(crate) sigma_err: f64,
+    pub(crate) points: usize,
+}
+
+impl SurveyResult {
+    pub(crate) fn of(
+        survey: &vibegraph::budget::SurveyEstimate,
+        final_state: usize,
+        unit: f64,
+    ) -> Self {
+        SurveyResult {
+            final_state,
+            sigma: survey.integral * unit,
+            sigma_err: survey.std_dev * unit,
+            iterations: survey
+                .iterations
+                .iter()
+                .map(|i| SurveyIterationResult {
+                    sigma: i.integral * unit,
+                    sigma_err: i.std_dev * unit,
+                    points: i.points,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// `integrate`'s final object, and `inspect`'s for the artifact it reads.
 ///
 /// Every field but `observable` and `unit` is read from the artifact. Those two
@@ -336,6 +428,14 @@ pub(crate) struct IntegrateResult {
     /// `Δσ/σ` after each channel's variance is widened by its consistency
     /// factor: the number compared with `target_rel`. `null` from `inspect`.
     pub(crate) rel_err_scaled: Option<f64>,
+    /// Every iteration the run drew, warm-up included, in order: each one's
+    /// own total and where its points went. Empty from `inspect`: the
+    /// artifact does not record it.
+    pub(crate) iterations: Vec<IterationResult>,
+    /// Each final-state phase space's α-survey estimate at proton beams, in
+    /// part order, beside the trained `multiplicities`. Empty from `inspect`,
+    /// for fixed-energy beams and for decays.
+    pub(crate) surveys: Vec<SurveyResult>,
     /// Each final-state phase space's total at proton beams, in part order;
     /// empty for fixed-energy beams and decays.
     pub(crate) multiplicities: Vec<MultiplicityResult>,

@@ -123,14 +123,23 @@ projection and the log line ("consistency-scaled") changed.
 
 ## Wide splits: what the stop reads, and what it still cannot do
 
-- **The reported χ²/dof overflows by design.** `combine_kept` floors each
-  iteration variance at `f64::MIN_POSITIVE`, so on hundreds of channels the
-  reported per-channel χ²/dof reaches ~1e250. It is passed through as a report,
-  not a statistic. The stop does **not** consume it: when it did, a
-  579-channel target was unsatisfiable and always burned its cap.[^n32-s7][^n32-s54]
-  `a_wide_split_with_empty_iterations_still_converges` pins both halves: the
-  reported χ²/dof exceeds 1e100 while the run meets its target
-  ([backlog](../backlog/performance/vegas-chi2-per-dof-overflows-on-wide-splits.md)).
+- **The reported χ²/dof leaves zero-variance iterations out.** `combine_kept`
+  floors each iteration variance at `f64::MIN_POSITIVE` for the estimate, and
+  until sprint M the χ²/dof was formed over those floored values, so on hundreds
+  of channels the per-channel value reached ~1e250 and the run's reported value,
+  the mean of the channels', overflowed with it. The stop never consumed it:
+  when it did, a 579-channel target was unsatisfiable and always burned its
+  cap.[^n32-s7][^n32-s54] The reported statistic is now formed by
+  `chi2_per_dof_about` over the iterations that quote a positive variance, with
+  the degrees of freedom reduced to match. The run's value (log line, progress
+  records, result, artifact, each multiplicity) is the run-level χ² of each
+  kept iteration's own total `Σⱼ Iⱼₖ ± (Σⱼ σ²ⱼₖ)^½` about the reported σ̂,
+  whatever the combination rule. It is no longer a mean of per-channel values.
+  The `integrate` result carries those per-iteration totals in its
+  `iterations` array, with each iteration's per-channel points, accepted
+  points and floors. `a_wide_split_with_empty_iterations_still_converges` pins
+  three things: zero-variance kept iterations occur, every reported χ²/dof is
+  finite, and the run meets its target.
 - **Few-accepted-point iterations still inflate the factor.** On the `2 → 6`
   rows a channel iteration with one to three accepted points has a tiny but
   positive variance; there are no all-points-cut iterations. Under the χ²

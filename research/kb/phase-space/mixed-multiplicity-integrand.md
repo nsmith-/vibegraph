@@ -66,6 +66,20 @@ iteration. The floors and the re-split are
 [phase-space/channel-budget-allocation](channel-budget-allocation.md); the
 matched two-jet part's heavy tail is what this split does not yet price.
 
+The survey also gives each part an independent estimate of its σ. That
+estimate is drawn on untrained grids, so it is unbiased however the grids later
+adapt. `integrate` pools each part's survey iterations by a plain mean (the
+selection weights change between iterations, and each iteration is unbiased
+under its own mixture) and sets the result beside the part's trained σ. It
+warns when the two differ by more than their combined errors and records both
+in the result's `surveys` array, with every survey iteration's own value. A
+trained σ well below its survey is the signature of grids that adapted away
+from a region the survey sampled, for example γ+4j on CMS card 252. The survey
+error is the sample spread of a heavy-tailed estimator and is more often
+understated than not, so the warning is a prompt to look, not a gate.
+`a_survey_flags_trained_grids_that_miss_a_region_it_sampled` pins it on a
+constructed integrand.
+
 ## Channels
 
 Each part builds its channels as a single-multiplicity proton run does,
