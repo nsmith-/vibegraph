@@ -813,10 +813,15 @@ fn tabulate(
 /// * `pp_to_ttx_0j1j_mlm`, beam 2's chain scale: on 9% of the events
 ///   MadEvent seeds the unclustered beam's chain at the emission scale where
 ///   this crate seeds it at `μF`, more than a hundred units of the last digit
-///   off (none between ten and a hundred).
-/// * `pp_to_ttx_0j1j_mlm`, `<totfact>`: off by more than 1e-4 on the events
-///   above and on as many again whose printed fields all agree, so through a
-///   density the record does not print (none between 1e-6 and 1e-4).
+///   off (none between ten and a hundred). It is not a limit of this replay:
+///   on each of these events every contributing configuration clusters, and
+///   none, whether or not it reproduces the header, gives MadEvent's seed.
+///   It is not MadEvent's unpermuted first call either, which moves no
+///   first-call scale on this row. The cause is open.
+/// * `pp_to_ttx_0j1j_mlm`, `<totfact>`: off by more than 1e-4 (most by more
+///   than 1e-2) on every event above and on 1428 more whose printed fields
+///   all agree, so through a density the record does not print (none between
+///   1e-6 and 1e-4).
 /// * `pp_to_ll_0j2j_mlm`, beam 1's chain on one event: this crate writes a
 ///   second entry at the same fraction and scale as the first (`2`, then
 ///   `21`), a step MadEvent leaves out; `<totfact>` agrees, the step's
