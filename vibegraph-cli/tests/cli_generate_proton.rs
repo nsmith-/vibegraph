@@ -1302,6 +1302,82 @@ fn a_mixed_multiplicity_card_is_integrated_and_sampled_as_a_sum() {
         (f - expected).abs() < 5.0 * sd,
         "@0's share {f} against the integration's {expected} ± {sd}"
     );
+
+    // `--strategy unit` on the same sum: one weight for every event, the
+    // integration's total σ under `IDWTUP = -4`, each multiplicity's share of
+    // the file the sample's own, and the copies the result reports the file's.
+    let unit_lhe = dir.join("unit.lhe");
+    let unit = common::vibegraph_ambient()
+        .arg("generate")
+        .arg(&artifact_path)
+        .pdf_data_path(pdf_dir())
+        .args(["--seed", SEED, "--nevents", &nevents.to_string()])
+        .args(["--strategy", "unit", "--output-ldjson"])
+        .arg("-o")
+        .arg(&unit_lhe)
+        .output()
+        .expect("spawn vibegraph");
+    assert!(
+        unit.status.success(),
+        "generate --strategy unit failed:\n{}",
+        common::stderr_of(&unit)
+    );
+    let result: serde_json::Value =
+        serde_json::from_str(common::stdout_of(&unit).lines().last().unwrap_or_default())
+            .expect("the result object is the last line");
+    assert_eq!(result["strategy"], "unit", "{result}");
+    let file = LheFile::parse(&std::fs::read_to_string(&unit_lhe).unwrap()).expect("parses");
+    assert_eq!(
+        file.init.weight_strategy,
+        WeightStrategy::MeanCrossSectionPb
+    );
+    let written = file.events.len();
+    assert!(written >= nevents);
+    assert_eq!(result["events_written"].as_u64(), Some(written as u64));
+    for event in &file.events {
+        assert!(
+            (event.weight / artifact.sigma_pb - 1.0).abs() < 1e-7,
+            "XWGTUP {} against the integration's {} pb",
+            event.weight,
+            artifact.sigma_pb
+        );
+    }
+    let declared: f64 = file.init.processes.iter().map(|p| p.xsec_pb).sum();
+    assert!(
+        (declared / artifact.sigma_pb - 1.0).abs() < 1e-6,
+        "XSECUP {declared}"
+    );
+    // Copies follow the event they repeat, so a record equal to the one before
+    // it is a copy: the result's share is the file's.
+    let copies = file
+        .events
+        .windows(2)
+        .filter(|w| w[0].particles == w[1].particles)
+        .count();
+    let share = result["duplicate_share"]
+        .as_f64()
+        .expect("a duplicate share");
+    assert!(
+        (share * written as f64 - copies as f64).abs() < 0.5,
+        "duplicate share {share} of {written} records against {copies} repeated records"
+    );
+    let unit_count = file.events.iter().filter(|e| e.process_id == 0).count();
+    let f = unit_count as f64 / written as f64;
+    let sd = (expected * (1.0 - expected) / written as f64).sqrt();
+    eprintln!(
+        "unit: @0 carries {f:.4} of {written} records and {expected:.4} of σ (sd {sd:.4}); \
+         {copies} copies"
+    );
+    assert!(
+        (f - expected).abs() < 5.0 * sd,
+        "unit: @0's share {f} against the integration's {expected} ± {sd}"
+    );
+    let xsec0 = file.init.processes[0].xsec_pb;
+    assert!(
+        (xsec0 / (artifact.sigma_pb * f) - 1.0).abs() < 1e-6,
+        "@0 declares {xsec0} pb, the file's share of σ is {}",
+        artifact.sigma_pb * f
+    );
 }
 
 /// The matched single-multiplicity card M0 banked its MLM reference with

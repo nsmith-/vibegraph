@@ -519,6 +519,12 @@ pub(crate) struct GenerateResult {
     /// The share of the sample's cross section carried by events above their
     /// channel's maximum.
     pub(crate) overweight_share: f64,
+    /// The `--strategy` the file was written with.
+    pub(crate) strategy: &'static str,
+    /// The share of the written records that are copies of an event already
+    /// written, the overweight tail of a strategy that writes it as copies;
+    /// `0` under `buffer`.
+    pub(crate) duplicate_share: f64,
 }
 
 #[cfg(test)]

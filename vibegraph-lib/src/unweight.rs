@@ -93,6 +93,10 @@ pub enum ScanBudget {
     PerChannel(usize),
     /// Each channel scans on the points the integration spent on it per iteration.
     IntegrationShare,
+    /// Each channel scans on this many times the points the integration spent
+    /// on it per iteration: [`IntegrationShare`](Self::IntegrationShare) with
+    /// the budget raised uniformly, which keeps the allocation's shape.
+    ScaledShare(usize),
 }
 
 impl ScanBudget {
@@ -102,6 +106,7 @@ impl ScanBudget {
         match self {
             ScanBudget::PerChannel(n) => n,
             ScanBudget::IntegrationShare => channel_neval,
+            ScanBudget::ScaledShare(k) => k * channel_neval,
         }
     }
 
@@ -798,6 +803,24 @@ impl Unweighter {
         self.channels.iter().map(|c| c.w_max).collect()
     }
 
+    /// Multiply every channel's maximum by `factor`, a safety factor `≥ 1`
+    /// over the scanned or stored estimate.
+    ///
+    /// The channels stay drawn `∝ w_maxⱼ`, so the sample stays unbiased; what
+    /// moves is the trade between acceptance, which falls as `1/factor`, and the
+    /// share of the cross section left above the maxima, which falls with the
+    /// tail of each channel's weight distribution beyond `factor·w_maxⱼ`.
+    pub fn scale_maxima(&mut self, factor: f64) {
+        assert!(factor >= 1.0, "a safety factor below one: {factor}");
+        for c in &mut self.channels {
+            c.w_max *= factor;
+        }
+        for w in &mut self.select_weights {
+            *w *= factor;
+        }
+        self.total_w_max *= factor;
+    }
+
     /// The largest channel's share of `Σⱼ w_maxⱼ` — the predictor of how much a
     /// per-channel split buys over one global maximum. At `1` the mixture is
     /// effectively a single channel and there is nothing to gain.
@@ -1053,6 +1076,44 @@ mod tests {
         uw.total_w_max() * ((sum2 / n - mean * mean) / (n - 1.0)).sqrt()
     }
 
+    /// A safety factor `s` on the maxima: every `w_maxⱼ` and their sum move by
+    /// exactly `s`, the acceptance falls by about `s`, fewer trials land above the
+    /// maxima, and the sample's cross section stays the integral. A factor
+    /// applied to the sum alone would leave the acceptance where it was; one
+    /// applied to the maxima but not the selection weights would bias σ.
+    #[test]
+    fn a_safety_factor_scales_the_maxima_and_divides_the_acceptance() {
+        let integ = PowerChannels {
+            sigma: vec![1.0, 1.0],
+            power: vec![1.0, 3.0],
+        };
+        let rule = MaxRule::truncated(0.05).expect("a share below one");
+        let (_, mut plain) = scan_of_with(&integ, 200, 0x5AFE, rule);
+        let (_, mut safe) = scan_of_with(&integ, 200, 0x5AFE, rule);
+        safe.scale_maxima(2.0);
+        for (a, b) in plain.w_max().iter().zip(safe.w_max()) {
+            assert_eq!(b, 2.0 * a);
+        }
+        assert_eq!(safe.total_w_max(), 2.0 * plain.total_w_max());
+
+        let n = 400_000;
+        let err_plain = trials_with_error(&mut plain, &integ, &mut ChaCha8Rng::seed_from_u64(1), n);
+        let err_safe = trials_with_error(&mut safe, &integ, &mut ChaCha8Rng::seed_from_u64(1), n);
+        // Acceptance is `E[min(r, 1)]`: halving every `r` halves it except where
+        // `r > 1`, which the unscaled pass accepts at one rather than `r`, so
+        // the ratio is a half raised by the unscaled pass's overweight mass.
+        let ratio = safe.stats().efficiency() / plain.stats().efficiency();
+        assert!(ratio > 0.5 && ratio < 0.6, "acceptance ratio {ratio}");
+        assert!(
+            safe.stats().overweight_weight_share() < plain.stats().overweight_weight_share(),
+            "the factor left as much above the maxima: {} against {}",
+            safe.stats().overweight_weight_share(),
+            plain.stats().overweight_weight_share()
+        );
+        assert_within_error(plain.sigma_from_events(), 2.0, err_plain, "unscaled σ");
+        assert_within_error(safe.sigma_from_events(), 2.0, err_safe, "scaled σ");
+    }
+
     /// Asserts an estimate is within five of the run's own standard errors of the
     /// exact cross section.
     fn assert_within_error(got: f64, sigma: f64, err: f64, what: &str) {
@@ -1220,6 +1281,7 @@ mod tests {
         let nevals = [10usize, 200, 3_000];
         assert_eq!(ScanBudget::IntegrationShare.total_draws(nevals), 3_210);
         assert_eq!(ScanBudget::PerChannel(500).total_draws(nevals), 1_500);
+        assert_eq!(ScanBudget::ScaledShare(4).total_draws(nevals), 4 * 3_210);
     }
 
     /// The mechanism that makes the scan's budget a question of its own: how many

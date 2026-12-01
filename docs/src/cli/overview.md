@@ -520,7 +520,10 @@ kinds, bumps the version.
   run scanned the frozen grids: a different `--scan-points` or
   `--max-truncation`, `--rescan`, or an artifact older than format 27) and
   `overweight_share` (the share of the sample's cross section carried by
-  events above their channel's maximum). `enumerate`'s carries
+  events above their channel's maximum), the `strategy` the file was written
+  with, and `duplicate_share` (the share of the written records that repeat an
+  event already written: the overweight tail under `stochastic-rounding` and
+  `unit`, `0` under `buffer`). `enumerate`'s carries
   the `artifact` and `summary_path` it wrote, with the `parameters_path` and
   `param_card_path` of the files described under
   [reporting a model's parameters](#reporting-a-models-parameters), the `svg_dir` (`null` when
