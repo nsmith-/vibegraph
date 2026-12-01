@@ -123,6 +123,21 @@ projection and the log line ("consistency-scaled") changed.
 
 ## Wide splits: what the stop reads, and what it still cannot do
 
+- **The minimum wall time is said after the first iteration.** The stop rule
+  cannot fire before iteration `max(--min-iters, warm-up + 2)`, which is 6 by
+  default. Every iteration spends at least each channel's accepted-point floor.
+  After iteration 1, a `--target-rel` run says how long that minimum takes:
+  - the bound is the next iteration's allocation (floors included), times the
+    iterations still required, times iteration 1's ns/eval;
+  - it is logged as a warning where the floor, not `--neval`, sets the
+    iteration's size, and as information otherwise;
+  - it is recorded as the result's `min_wall_s_lower_bound`.
+
+  It is a lower bound: once the grids move points into the region the cuts
+  pass, a point costs more (1.2–4× on the CMS cards of the item
+  `target-runs-pay-six-channel-floor-iterations`). The result also records
+  `first_iteration_below_target`. Where that is earlier than the stop, the run
+  logs that the stop rule's minimum, not the target, set its length.
 - **The reported χ²/dof leaves zero-variance iterations out.** `combine_kept`
   floors each iteration variance at `f64::MIN_POSITIVE` for the estimate, and
   until sprint M the χ²/dof was formed over those floored values, so on hundreds
