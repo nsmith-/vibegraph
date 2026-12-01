@@ -399,6 +399,9 @@ enum ScaleShape {
     /// Recomputed on every event by the kT clustering, over channel forests
     /// derived from the process's own diagrams.
     PerEvent,
+    /// Recomputed on every event from a closed form of the final-state
+    /// momenta (`dynamical_scale_choice` 1 to 4), reading no merge graph.
+    ClosedForm,
 }
 
 /// [`run_seed_mapped`] with the scale prescription's expected shape under the
@@ -528,6 +531,16 @@ fn assert_scale_report(report: &RunningCouplingReport, shape: ScaleShape, expect
                 .channels
                 .expect("the clustering branch was given no channel forests");
             assert!(channels > 0, "the clustering branch has no channels");
+        }
+        ScaleShape::ClosedForm => {
+            assert!(
+                report.constant_scales.is_none(),
+                "the dynamical run card collapsed to a constant scale: {report:?}"
+            );
+            assert!(
+                report.channels.is_none(),
+                "the closed-form scale was handed channel forests: {report:?}"
+            );
         }
     }
     assert_eq!(
@@ -3014,6 +3027,7 @@ fn probe_jj_channel_partition() {
                 match arm.shape {
                     ScaleShape::PerEvent => ScaleShape::PerEvent,
                     ScaleShape::FixedAtMz => ScaleShape::FixedAtMz,
+                    ScaleShape::ClosedForm => ScaleShape::ClosedForm,
                 },
             ));
         }
@@ -3764,7 +3778,13 @@ const RECARDED_MAX_CHI2_PER_DOF: f64 = 4.0;
 /// what `validate_scales` replays all four runs' 10000 events for, field by
 /// field, and what `validate_kt_cluster` reproduces the merge sequences behind
 /// for two of them.
-fn measure_recarded_sigma(run: &str, process: &str, neval: usize, ladder_note: &str) {
+fn measure_recarded_sigma(
+    run: &str,
+    process: &str,
+    neval: usize,
+    ladder_note: &str,
+    shape: ScaleShape,
+) {
     if !dyn_run_present("recarded_rows_sigma_vs_mg", run) {
         return;
     }
@@ -3809,7 +3829,7 @@ fn measure_recarded_sigma(run: &str, process: &str, neval: usize, ladder_note: &
             expect_alpha_s,
             &mut summary,
             true,
-            ScaleShape::PerEvent,
+            shape,
         );
         eprintln!(
             "[{run} seed {seed}] vibegraph σ = {sigma:.6e} ± {err:.3e} pb | rel = {:+.4}",
@@ -3875,7 +3895,7 @@ fn measure_recarded_sigma(run: &str, process: &str, neval: usize, ladder_note: &
 #[test]
 fn sigma_bb_recarded_vs_mg() {
     let (run, process, neval, ladder_note) = RECARDED_ROWS[0];
-    measure_recarded_sigma(run, process, neval, ladder_note);
+    measure_recarded_sigma(run, process, neval, ladder_note, ScaleShape::PerEvent);
 }
 
 /// The explicit-`QCD=2` spelling of the row above, on its own banked run: the
@@ -3883,7 +3903,7 @@ fn sigma_bb_recarded_vs_mg() {
 #[test]
 fn sigma_bb_qcd2_recarded_vs_mg() {
     let (run, process, neval, ladder_note) = RECARDED_ROWS[1];
-    measure_recarded_sigma(run, process, neval, ladder_note);
+    measure_recarded_sigma(run, process, neval, ladder_note, ScaleShape::PerEvent);
 }
 
 /// `pp_to_llj_dyn`'s card with `mmll` back at 0 — the low lepton-pair-mass
@@ -3892,7 +3912,7 @@ fn sigma_bb_qcd2_recarded_vs_mg() {
 #[test]
 fn sigma_llj_recarded_vs_mg() {
     let (run, process, neval, ladder_note) = RECARDED_ROWS[2];
-    measure_recarded_sigma(run, process, neval, ladder_note);
+    measure_recarded_sigma(run, process, neval, ladder_note, ScaleShape::PerEvent);
 }
 
 /// The only banked row whose `scalefact` is not 1: Drell-Yan with every
@@ -3900,7 +3920,7 @@ fn sigma_llj_recarded_vs_mg() {
 #[test]
 fn sigma_ll_scalefact2_recarded_vs_mg() {
     let (run, process, neval, ladder_note) = RECARDED_ROWS[3];
-    measure_recarded_sigma(run, process, neval, ladder_note);
+    measure_recarded_sigma(run, process, neval, ladder_note, ScaleShape::PerEvent);
 }
 
 // ───────────── the HT-binned rows ──────────────────────────────────────────────
@@ -3947,6 +3967,7 @@ fn measure_ht_sigma(gate: &str, index: usize) {
         process,
         neval,
         "the lowest rung of the seed policy's budget ladder",
+        ScaleShape::PerEvent,
     );
 }
 
@@ -3962,6 +3983,52 @@ fn sigma_jj_ht_window_vs_mg() {
 #[test]
 fn sigma_bb_iht_window_vs_mg() {
     measure_ht_sigma("sigma_bb_iht_window_vs_mg", 1);
+}
+
+// ───────────── the closed-form scale rows ──────────────────────────────────────
+
+/// The two rows whose run card selects `dynamical_scale_choice = 3` at proton
+/// beams, each with the process its `.mg5` script generates and the points an
+/// iteration its gate integrates at.
+///
+/// Half the sum of the final-state transverse masses is the scale vibegraph's
+/// own squared-order defaults select and the one MadGraph7's default maps onto.
+/// `pp_to_ttx_dsc3` has equal final-state masses, so every event's scale is
+/// either top's own transverse mass and a scale built from one leg reads the
+/// same; `pp_to_zj_dsc3` (an on-shell Z beside a jet, `ptj = 20`) has unequal
+/// ones, which is what pins the sum over legs. `validate_scales` replays the
+/// scale of every banked event of both; these cells add the flux, the parton
+/// densities and `αs` taken at that scale over the whole phase space.
+const CLOSED_FORM_SCALE_ROWS: &[(&str, &str, usize)] = &[
+    ("pp_to_ttx_dsc3", "p p > t t~", 75_000),
+    ("pp_to_zj_dsc3", "p p > z j", 75_000),
+];
+
+fn measure_closed_form_sigma(gate: &str, index: usize) {
+    let (run, process, neval) = CLOSED_FORM_SCALE_ROWS[index];
+    if !seed_record_banked(gate, run) {
+        return;
+    }
+    measure_recarded_sigma(
+        run,
+        process,
+        neval,
+        "the lowest rung of the seed policy's budget ladder",
+        ScaleShape::ClosedForm,
+    );
+}
+
+/// σ(p p → t t̄) at `dynamical_scale_choice = 3` against the row's seed record.
+#[test]
+fn sigma_ttx_half_sum_mt_vs_mg() {
+    measure_closed_form_sigma("sigma_ttx_half_sum_mt_vs_mg", 0);
+}
+
+/// σ(p p → Z j) at `dynamical_scale_choice = 3`, `ptj = 20`, against the row's
+/// seed record: unequal final-state masses, so the scale is a sum over legs.
+#[test]
+fn sigma_zj_half_sum_mt_vs_mg() {
+    measure_closed_form_sigma("sigma_zj_half_sum_mt_vs_mg", 1);
 }
 
 /// The budget ladder behind the four re-carded rows' tolerances.

@@ -2687,7 +2687,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             card,
             None,
             needs_alpha_s,
-            ClosedForms::Honour,
+            ClosedForms::FixedBeams,
         )?;
         if source.constant_scales().is_none() {
             self.probe_scale(&source)?;
@@ -5275,7 +5275,7 @@ mod tests {
             &card,
             None,
             true,
-            ClosedForms::Honour,
+            ClosedForms::FixedBeams,
         )
         .expect("the clustering scale compiles");
         let channels = &source.channels().expect("channel forests")[0];
@@ -5354,7 +5354,7 @@ mod tests {
                 card,
                 None,
                 true,
-                ClosedForms::Honour,
+                ClosedForms::FixedBeams,
             )
         };
         let weights_for =

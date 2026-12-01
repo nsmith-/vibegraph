@@ -83,6 +83,16 @@ use vibegraph::ufo::EvaluatedModel;
 
 mod common;
 
+/// The prescription generation compiles from `card`: at two hadron beams the
+/// closed forms the proton path honours, otherwise the fixed-beam ones.
+fn compiled_at_its_beams(card: &RunCard) -> ScaleChoice {
+    let closed = if card.lpp1 != 0 && card.lpp2 != 0 {
+        ClosedForms::HadronBeams
+    } else {
+        ClosedForms::FixedBeams
+    };
+    ScaleChoice::from_run_card_for(card, closed).expect("compiled")
+}
 fn output_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/madgraph/output")
 }
@@ -132,7 +142,11 @@ fn coverage(run: &str) -> Coverage {
 /// scale is a function of the record alone. That makes them the one family here
 /// with no channel ambiguity to resolve: every event is answered by the first
 /// and only candidate, and a miss cannot be a wrong channel.
-const CLOSED_FORM_RUNS: &[(&str, i64)] = &[("gg_to_gg_cg", 3)];
+const CLOSED_FORM_RUNS: &[(&str, i64)] = &[
+    ("gg_to_gg_cg", 3),
+    ("pp_to_ttx_dsc3", 3),
+    ("pp_to_zj_dsc3", 3),
+];
 
 /// Every run whose scales come out of the clustering, replayed event by event.
 const CLUSTERED_RUNS: &[&str] = &[
@@ -272,6 +286,8 @@ const GRID_ALPHA_S_RUNS: &[&str] = &[
     "pp_to_llj",
     "pp_to_llj_dyn",
     "pp_to_llj_fixed",
+    "pp_to_ttx_dsc3",
+    "pp_to_zj_dsc3",
 ];
 
 /// The runs whose scales are run-card constants. `pp_to_llj_fixed` is the same
@@ -866,7 +882,7 @@ fn banked_events_reproduce_every_printed_scale() {
             continue;
         }
         let card = run_card(run);
-        let choice = ScaleChoice::from_run_card_for(&card, ClosedForms::Honour).expect("compiled");
+        let choice = compiled_at_its_beams(&card);
         let events = parse_events(run);
         let channels = match coverage(name) {
             // A fixed scale reads no kinematics, so the replay hands it no
@@ -1097,7 +1113,7 @@ fn banked_events_reproduce_aqcdup_from_the_computed_scale() {
             awaiting.push(name.clone());
             continue;
         }
-        let choice = ScaleChoice::from_run_card_for(&card, ClosedForms::Honour).expect("compiled");
+        let choice = compiled_at_its_beams(&card);
         let params = ParamCard::from_file(&run.join("Cards/param_card.dat")).expect("param card");
 
         let a_s = alpha_s_mz(name, &params);
@@ -1784,6 +1800,8 @@ const FLOOR_REACHABLE_RUNS: &[&str] = &[
     "pp_to_ll_scalefact2",
     "pp_to_llj",
     "pp_to_llj_dyn",
+    "pp_to_ttx_dsc3",
+    "pp_to_zj_dsc3",
 ];
 
 /// `reweight.f` drops an event whose factorisation scale fell below 2 GeV on a
@@ -1838,14 +1856,31 @@ fn banked_hadronic_runs_clear_the_factorisation_floor() {
         }
         reachable.push(name.clone());
 
-        let choice = ScaleChoice::from_run_card(&card).expect("compiled");
-        let channels = channels_for(&name, &run);
+        let choice = compiled_at_its_beams(&card);
+        // A closed form or a fixed scale reads no merge graph; handing it
+        // channels would replay the clustering instead of the card's scale.
+        let channels =
+            matches!(coverage(&name), Coverage::Clustered).then(|| channels_for(&name, &run));
         let mut run_min = f64::INFINITY;
-        for event in parse_events(&run).iter() {
-            let mu = replay(&choice, Some(&channels), event).mu;
+        let mut written_min = f64::INFINITY;
+        let events = parse_events(&run);
+        for event in &events {
+            let mu = replay(&choice, channels.as_ref(), event).mu;
             for beam in &beams {
                 run_min = run_min.min(mu.0[1 + beam]);
             }
+            written_min = written_min.min(event.scalup);
+        }
+        // On a closed-form row `SCALUP` is the factorisation scale itself, so
+        // the replayed minimum is the file's: a replay that read another scale
+        // (the clustering, say) clears the floor all the same and is caught
+        // only here. `SCALUP` prints seven significant digits.
+        if matches!(coverage(&name), Coverage::ClosedForm(_)) {
+            assert!(
+                (run_min / written_min - 1.0).abs() < 1e-6,
+                "{name}: replayed minimum mu_F {run_min:.6} GeV is not the banked file's \
+                 minimum SCALUP {written_min:.6} GeV"
+            );
         }
         assert!(
             run_min * run_min > FLOOR,
