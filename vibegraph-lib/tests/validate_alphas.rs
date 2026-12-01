@@ -117,6 +117,8 @@ const GRID_ALPHA_S_RUNS: &[&str] = &[
     "pp_to_llj_mlm_alps2",
     "pp_to_llj_xqcut_only",
     "pp_to_ttx_0j1j_mlm",
+    "pp_to_ttx_dsc3",
+    "pp_to_zj_dsc3",
 ];
 
 /// The declared runs of `list` whose directory is on this machine, sorted.
@@ -402,6 +404,8 @@ const SCALUP_IS_THE_RENORMALISATION_SCALE: &[&str] = &[
     "pp_to_llj_mlm",
     "pp_to_llj_mlm_alps2",
     "pp_to_llj_xqcut_only",
+    "pp_to_ttx_dsc3",
+    "pp_to_zj_dsc3",
     "qqx_to_o8o8_toy_dcolor",
     "tata_to_ttx_tensor4f",
     "ubx_to_epve_ckm_no_b_mass",
