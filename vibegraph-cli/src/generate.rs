@@ -34,8 +34,8 @@ use clap::{Args, ValueEnum};
 use vibegraph::artifact::IntegrateArtifact;
 use vibegraph::diagrams::{parse_proc_card, ParsingOptions, SupportedCard};
 use vibegraph::generate::{
-    check_collider_energy, check_process, generate, reads_parton_densities, sample_pull,
-    GenerateAssets, GenerateError, GenerateOptions, MaximaSource, OutputEncoding,
+    check_collider_energy, check_process, default_max_rule, generate, reads_parton_densities,
+    sample_pull, GenerateAssets, GenerateError, GenerateOptions, MaximaSource, OutputEncoding,
     Strategy as SampleStrategy,
 };
 use vibegraph::lhef::write::InputsRead;
@@ -48,7 +48,7 @@ use vibegraph::systematics::plan::resolve as resolve_systematics;
 use vibegraph::systematics::request::VariationRequest;
 use vibegraph::ufo::bind::bind_recorded;
 use vibegraph::ufo::UFOModel;
-use vibegraph::unweight::{MaxRule, ScanBudget, DEFAULT_EXCESS_SHARE};
+use vibegraph::unweight::{MaxRule, ScanBudget};
 
 use crate::assets;
 use crate::error::{err, pdf_error_kind, systematics_error_kind, CliError, ErrorKind};
@@ -206,14 +206,11 @@ pub(crate) struct GenerateArgs {
     /// Share of each channel's scanned cross section its maximum may leave above
     /// itself. `0` takes the largest weight the scan saw instead; a larger share
     /// lowers the maxima, accepting more trials and giving more of the accepted
-    /// events a weight above one.
-    #[arg(
-        long,
-        value_name = "SHARE",
-        default_value_t = DEFAULT_EXCESS_SHARE,
-        value_parser = parse_excess_share
-    )]
-    pub(crate) max_truncation: f64,
+    /// events a weight above one. Defaults to 0.01, MadGraph's, and to 0.003
+    /// under `--strategy unit`, which writes those events as copies; `integrate`
+    /// stores maxima at 0.01, so a unit run rescans unless this names 0.01.
+    #[arg(long, value_name = "SHARE", value_parser = parse_excess_share)]
+    pub(crate) max_truncation: Option<f64>,
 
     /// Scan for the maxima even where the artifact stores some `integrate`
     /// scanned under the same `--scan-points` and `--max-truncation`. Without it
@@ -325,7 +322,10 @@ fn parse_excess_share(raw: &str) -> Result<f64, String> {
 /// The rule the run reads its maxima off. The share is validated by the parser,
 /// so a run that reached here has one.
 fn max_rule(args: &GenerateArgs) -> MaxRule {
-    MaxRule::truncated(args.max_truncation).expect("--max-truncation is a share below one")
+    match args.max_truncation {
+        Some(share) => MaxRule::truncated(share).expect("--max-truncation is a share below one"),
+        None => default_max_rule(args.strategy.into()),
+    }
 }
 
 /// The reweight card's hypotheses and how to evaluate them, resolved against the
@@ -644,6 +644,7 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         scan_points: args.scan_points,
         max_rule: max_rule(args),
         rescan: args.rescan,
+        max_rule_named: args.max_truncation.is_some(),
         max_scale: args.max_scale,
         reweight,
         out: args.out.clone(),

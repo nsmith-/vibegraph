@@ -122,6 +122,17 @@ impl ScanBudget {
 /// `madgraph/iolibs/template_files/madevent_run_config.inc`).
 pub const DEFAULT_EXCESS_SHARE: f64 = 0.01;
 
+/// The truncation share the unit-weight strategy uses unless one is named.
+///
+/// A unit-weight file writes the share above the maxima as copies of an event,
+/// and each copy costs a downstream chain a full detector simulation while
+/// adding no independent statistic, which dwarfs what the generation saves.
+/// Measured on a 16-channel `e+ e- > u u~ g g` grid and a two-part
+/// `p p > e+ e- (j)` sum, ten scan seeds each: 0.01 leaves 1.29% and 1.02% of
+/// the records copies, 0.003 leaves 0.68% and 0.36%, at 0.72 and 0.63 of the
+/// acceptance.
+pub const UNIT_EXCESS_SHARE: f64 = 0.003;
+
 /// How a channel's maximum weight is read off the weights its frozen scan saw.
 ///
 /// [`Extremum`](Self::Extremum) takes the largest of them — the smallest maximum

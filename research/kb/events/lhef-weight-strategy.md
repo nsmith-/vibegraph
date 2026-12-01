@@ -111,7 +111,16 @@ log. The two levers that lower that share are `integrate`'s scan budget
 (`--scan-points share*K` scans at K times the integration's per-channel budget,
 always rescanning, since integrate stores the K = 1 maxima) and a safety factor
 on every channel's maximum (`--max-scale S`, which divides the acceptance by
-about S).
+about S). The copy share follows the truncation and the safety factor, not the
+scan budget. Measured over ten scan seeds on a 16-channel `e+ e- > u u~ g g`
+grid and a two-part `p p > e+ e- (j)` sum, a truncation of 0.01 leaves 1.29% and
+1.02% of the records as copies, and 0.003 leaves 0.68% and 0.36%, at 0.72 and
+0.63 of the acceptance. `K = 64` steadies the summed maximum from seed to seed,
+but moves the copy share only from 1.29% to 0.95%. A copy costs a full detector
+simulation downstream, which dwarfs the generation, so `unit` truncates at
+0.003 unless `--max-truncation` is named (user decision, 2026-12-01). Since
+`integrate` stores its maxima at 0.01, a default `unit` run rescans, and the
+log names the strategy as the reason.
 
 ## Why an interface that owns the loop
 

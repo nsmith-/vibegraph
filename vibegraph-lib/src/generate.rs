@@ -58,6 +58,7 @@ use crate::systematics::request::{DynScale, VariationRequest};
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::{
     ChannelIntegrand, MaxRule, NoUsableWeight, ScanBudget, UnweightStats, Unweighter,
+    DEFAULT_EXCESS_SHARE, UNIT_EXCESS_SHARE,
 };
 
 use source::{
@@ -131,6 +132,17 @@ pub enum Strategy {
     Unit,
 }
 
+/// The maximum rule a generation uses under `strategy` when none is named:
+/// MadGraph's truncation, or [`UNIT_EXCESS_SHARE`] for [`Strategy::Unit`],
+/// whose overweight tail becomes copies.
+pub fn default_max_rule(strategy: Strategy) -> MaxRule {
+    let share = match strategy {
+        Strategy::Unit => UNIT_EXCESS_SHARE,
+        Strategy::Buffer | Strategy::StochasticRounding => DEFAULT_EXCESS_SHARE,
+    };
+    MaxRule::truncated(share).expect("a share below one")
+}
+
 /// How the event file is encoded on disk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OutputEncoding {
@@ -173,6 +185,9 @@ pub struct GenerateOptions<'a> {
     /// Scan for the maxima even where the artifact stores some under the same
     /// budget and rule ([`IntegrateArtifact::stored_maxima`]).
     pub rescan: bool,
+    /// Whether the caller named [`max_rule`](Self::max_rule), rather than taking
+    /// [`default_max_rule`] for the strategy; only the log reads it.
+    pub max_rule_named: bool,
     /// A safety factor `≥ 1` every channel's maximum is multiplied by, stored
     /// or scanned ([`Unweighter::scale_maxima`]); `1` leaves them as they are.
     pub max_scale: f64,
@@ -465,6 +480,7 @@ pub fn scan_maxima(
         scan_points: budget,
         max_rule: rule,
         rescan: true,
+        max_rule_named: true,
         // Stored maxima are the scan's own; a safety factor is generate's.
         max_scale: 1.0,
         reweight: None,
@@ -992,6 +1008,9 @@ fn stored_maxima_mismatch(
     }
     let share = options.max_rule.excess_share();
     if stored.excess_share != share {
+        if !options.max_rule_named && options.strategy == Strategy::Unit {
+            return Some(format!("unit strategy truncates at {share}"));
+        }
         return Some(format!(
             "--max-truncation asks for {share}, the stored maxima were truncated at {}",
             stored.excess_share
@@ -2281,6 +2300,23 @@ mod tests {
         assert!(!out.exists(), "{why}");
     }
 
+    /// The unit strategy truncates at its own share unless one is named; the
+    /// others keep MadGraph's, the share `integrate` stores maxima at.
+    #[test]
+    fn the_unit_strategy_truncates_deeper_by_default() {
+        assert_eq!(
+            default_max_rule(Strategy::Unit).excess_share(),
+            UNIT_EXCESS_SHARE
+        );
+        for strategy in [Strategy::Buffer, Strategy::StochasticRounding] {
+            assert_eq!(
+                default_max_rule(strategy).excess_share(),
+                DEFAULT_EXCESS_SHARE
+            );
+        }
+        assert!(UNIT_EXCESS_SHARE < DEFAULT_EXCESS_SHARE);
+    }
+
     /// Stochastic rounding is refused on a sum over multiplicities and only there.
     #[test]
     fn stochastic_rounding_is_refused_on_a_sum_over_multiplicities() {
@@ -3047,6 +3083,7 @@ mod tests {
             scan_points: ScanBudget::PerChannel(10),
             max_rule: MaxRule::Extremum,
             rescan: false,
+            max_rule_named: true,
             max_scale: 1.0,
             reweight: None,
             out: out.clone(),

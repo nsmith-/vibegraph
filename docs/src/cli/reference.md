@@ -519,9 +519,7 @@ Options:
           [default: share]
 
       --max-truncation <SHARE>
-          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw instead; a larger share lowers the maxima, accepting more trials and giving more of the accepted events a weight above one
-          
-          [default: 0.01]
+          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw instead; a larger share lowers the maxima, accepting more trials and giving more of the accepted events a weight above one. Defaults to 0.01, MadGraph's, and to 0.003 under `--strategy unit`, which writes those events as copies; `integrate` stores maxima at 0.01, so a unit run rescans unless this names 0.01
 
   -y, --yes
           Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
