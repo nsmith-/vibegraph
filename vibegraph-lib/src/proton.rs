@@ -115,7 +115,10 @@ use thiserror::Error;
 use thread_local::ThreadLocal;
 
 use crate::artifact::ChannelSampler;
-use crate::budget::{integrate_channels, BlockAllocation, Budget, ConvergenceReport, StopSignal};
+use crate::budget::{
+    integrate_channels, BlockAllocation, Budget, ConvergenceReport, StopSignal, SurveyEstimate,
+    SurveyIteration,
+};
 use crate::coupling::alphas::AlphaSSource;
 use crate::coupling::cluster::graph::ChannelSet;
 use crate::coupling::cluster::rewgt::{rewgt, Rewgt, RewgtError, RewgtHistory};
@@ -2216,6 +2219,8 @@ pub struct ProtonIntegrand<'a> {
     /// The mean of the mixture estimator `f/g` over the last α-survey — that
     /// survey's estimate of the cross section — and zero before any survey.
     survey_mean: f64,
+    /// Every iteration of the last α-survey's estimate, in order.
+    survey_iterations: Vec<SurveyIteration>,
     /// The floor every selection weight is raised to after the α survey
     /// ([`floored_alphas`]), or `None` to install the survey's weights as they
     /// came out.
@@ -2627,6 +2632,7 @@ impl<'a> ProtonIntegrand<'a> {
             scale_draw_fallbacks: AtomicU64::new(0),
             fault: OnceLock::new(),
             survey_mean: 0.0,
+            survey_iterations: Vec::new(),
             alpha_floor: Some(DEFAULT_ALPHA_FLOOR),
             vegas_alpha: VEGAS_ALPHA_MAPPED,
             config_weights: None,
@@ -2863,10 +2869,10 @@ impl<'a> ProtonIntegrand<'a> {
             // with it. At hadron beams that is the set's own tabulation wherever
             // `pdlabel` delegates the running to it.
             evaluated.alpha_s().is_some() || awareness.depends_on_alpha_s,
-            // No banked hadron-beam run selects one of `setscales.f`'s closed
-            // forms, so a scale taken under one here would feed the parton
+            // The closed forms honoured here are the ones a banked hadron-beam
+            // run checks; a scale taken under any other would feed the parton
             // densities with nothing on the other side of it.
-            ClosedForms::Refuse,
+            ClosedForms::HadronBeams,
         )?;
         // Every pooled sampling channel has to name a channel of its own group's
         // forests: that pairing is the whole of how a drawn channel reaches the
@@ -4429,9 +4435,16 @@ impl<'a> ProtonIntegrand<'a> {
         );
         let mut trajectory = vec![self.channel_alphas()];
         let mut variance_shares = vec![0.0; self.channel_count()];
+        self.survey_iterations.clear();
         for it in 0..n_iter {
             let (w, mean) = self.survey_variance(seed, ADAPT_STREAM + it as u64, n_survey);
             self.survey_mean = mean;
+            self.survey_iterations.push(survey_iteration(
+                self.combiner.alphas(),
+                &w,
+                mean,
+                n_survey,
+            ));
             variance_shares = w.clone();
             let Some(raw) = kleiss_pittau_step(self.combiner.alphas(), &w, damping) else {
                 tracing::debug!("survey iteration {} carried no variance; stopping", it + 1);
@@ -4565,6 +4578,12 @@ impl<'a> ProtonIntegrand<'a> {
         self.survey_mean
     }
 
+    /// The last α-survey's estimate of this integrand, pooled over its
+    /// iterations ([`SurveyEstimate`]); `None` before any survey.
+    pub fn survey_estimate(&self) -> Option<SurveyEstimate> {
+        SurveyEstimate::pooled(self.survey_iterations.clone())
+    }
+
     /// Run one VEGAS adaptation per channel, returning each channel's trained grid and
     /// term alongside their sum — the primitive a banked integration serialises.
     ///
@@ -4654,6 +4673,21 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
 
 #[cfg(test)]
 mod edge_probe;
+
+/// One α-survey iteration's estimate from what [`ProtonIntegrand::survey_variance`]
+/// returns: `mean` the mean of `f/g` over `points` draws, `shares` the variance
+/// shares `Wⱼ`, and `alphas` the weights the iteration drew with. Since the
+/// mixture density is `g = Σⱼ αⱼ gⱼ`, `Σⱼ αⱼ Wⱼ = E[(f/g)²]`, and the mean's
+/// standard error is `(E[(f/g)²] − mean²)^½ / √points`.
+fn survey_iteration(alphas: &[f64], shares: &[f64], mean: f64, points: usize) -> SurveyIteration {
+    let second: f64 = alphas.iter().zip(shares).map(|(a, w)| a * w).sum();
+    let spread = (second - mean * mean).max(0.0).sqrt();
+    SurveyIteration {
+        integral: mean,
+        std_dev: spread / (points.max(1) as f64).sqrt(),
+        points,
+    }
+}
 
 #[cfg(test)]
 mod tests {

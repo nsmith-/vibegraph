@@ -205,6 +205,7 @@ impl NodeAnalysis {
     }
 
     /// Resolve node `id`'s momentum against a point's external momenta.
+    #[cfg(any(test, debug_assertions, feature = "extended-validation"))]
     pub(crate) fn resolve_mom<F: Real>(
         &self,
         id: NodeId,

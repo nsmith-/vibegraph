@@ -71,7 +71,7 @@ use crate::select::select_index;
 use crate::support::{CensusCell, PointCensus};
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::ChannelIntegrand;
-use crate::vegas::{GridRule, IterationCombination, VegasGrid, VegasResult};
+use crate::vegas::{chi2_per_dof_about, GridRule, IterationCombination, VegasGrid, VegasResult};
 
 type V = LorentzVector<f64>;
 
@@ -2161,7 +2161,8 @@ pub struct ChannelIntegration {
     /// was allocated; a sum over final-state multiplicities scales that share by
     /// its part's ([`MultiplicitySum`](crate::multiplicity::MultiplicitySum)).
     pub alpha: f64,
-    /// Evaluations per iteration this channel actually received.
+    /// Points this channel drew in the run's last iteration (drawn, not
+    /// accepted).
     pub neval: usize,
     /// The grid trained on this channel's term.
     pub grid: VegasGrid,
@@ -2170,6 +2171,11 @@ pub struct ChannelIntegration {
     /// Per share of the integrand ([`ChannelIntegrand::share_count`]), its part
     /// of this term, in the same units; empty for an integrand with none.
     pub shares: Vec<VegasResult>,
+    /// Each kept iteration's own `(integral, variance)` for this term, in
+    /// iteration order: the quoted variance exactly as measured, zero included.
+    /// Every channel of a run keeps the same iterations, so the `k`th entries
+    /// over the channels sum to the run's `k`th iteration total.
+    pub kept: Vec<(f64, f64)>,
 }
 
 /// The uniforms [`FixedBeamIntegrand::select_event`] draws an event's labels from:
@@ -2244,30 +2250,48 @@ pub(crate) fn report_channel_maps(samplers: &[ChannelSampler]) {
     }
 }
 
-/// Sum the per-channel terms: integrals add, errors add in quadrature, and the
-/// χ²/dof is the pooled statistic (`Σ χ²ⱼ` over `Σ dofⱼ`) rather than any single
-/// channel's.
-pub(crate) fn combine_channels(per_channel: &[ChannelIntegration], niter: usize) -> VegasResult {
+/// Sum the per-channel terms: integrals add and errors add in quadrature.
+///
+/// The χ²/dof is the run-level statistic over the kept iterations: each
+/// iteration's own total `Iₖ = Σⱼ Iⱼₖ ± (Σⱼ σ²ⱼₖ)^½` tested against the summed
+/// estimate ([`iteration_totals`], [`chi2_per_dof_about`]). It reads whether the
+/// iterations of the whole sum agree, and no channel whose iteration measured
+/// no variance can set it, as a mean of the channels' own values would.
+pub(crate) fn combine_channels(per_channel: &[ChannelIntegration]) -> VegasResult {
     let integral: f64 = per_channel.iter().map(|c| c.result.integral).sum();
     let variance: f64 = per_channel
         .iter()
         .map(|c| c.result.std_dev * c.result.std_dev)
         .sum();
-    let dof_each = niter.saturating_sub(1);
-    let chi2_per_dof = (dof_each > 0 && !per_channel.is_empty())
-        .then(|| {
-            per_channel
-                .iter()
-                .map(|c| c.result.chi2_per_dof)
-                .sum::<Option<f64>>()
-        })
-        .flatten()
-        .map(|sum| sum / per_channel.len() as f64);
+    let totals = iteration_totals(per_channel.iter().map(|c| c.kept.as_slice()));
     VegasResult {
         integral,
         std_dev: variance.sqrt(),
-        chi2_per_dof,
+        chi2_per_dof: chi2_per_dof_about(&totals, integral),
     }
+}
+
+/// Each kept iteration's own total over `channels`' kept iterations: the
+/// integrals summed and the variances summed, iteration by iteration.
+pub(crate) fn iteration_totals<'k>(
+    channels: impl IntoIterator<Item = &'k [(f64, f64)]>,
+) -> Vec<(f64, f64)> {
+    let mut totals: Vec<(f64, f64)> = Vec::new();
+    for kept in channels {
+        if totals.is_empty() {
+            totals = vec![(0.0, 0.0); kept.len()];
+        }
+        debug_assert_eq!(
+            totals.len(),
+            kept.len(),
+            "every channel keeps every iteration"
+        );
+        for (t, &(i, v)) in totals.iter_mut().zip(kept) {
+            t.0 += i;
+            t.1 += v;
+        }
+    }
+    totals
 }
 
 /// A channel's share `αⱼ · neval` of the per-iteration budget, before any floor.
@@ -2663,7 +2687,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             card,
             None,
             needs_alpha_s,
-            ClosedForms::Honour,
+            ClosedForms::FixedBeams,
         )?;
         if source.constant_scales().is_none() {
             self.probe_scale(&source)?;
@@ -5251,7 +5275,7 @@ mod tests {
             &card,
             None,
             true,
-            ClosedForms::Honour,
+            ClosedForms::FixedBeams,
         )
         .expect("the clustering scale compiles");
         let channels = &source.channels().expect("channel forests")[0];
@@ -5330,7 +5354,7 @@ mod tests {
                 card,
                 None,
                 true,
-                ClosedForms::Honour,
+                ClosedForms::FixedBeams,
             )
         };
         let weights_for =

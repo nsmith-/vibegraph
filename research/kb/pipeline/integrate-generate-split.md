@@ -86,7 +86,9 @@ pub struct GenerateSettings {          // vibegraph-lib, MadGraph-neutral
 
 The library's generation entry point takes `(&IntegrateArtifact, assets,
 &GenerateSettings, &GenerateOptions)`. `GenerateOptions` holds the seed, the
-strategy, the scan budget and the truncation. The entry point never takes a
+strategy, the scan budget and the truncation, and whether to rescan where the
+artifact stores maxima scanned under that budget and truncation
+([unweighting](../events/unweighting.md)). The entry point never takes a
 `RunCard`. It reads the integrate settings from the artifact, the same way the
 integrand reads them at integrate. A front end that refines a grid in passes
 can then call it between passes with new settings, without re-integrating.

@@ -945,19 +945,16 @@ impl<'a> MultiplicitySum<'a> {
     }
 
     /// Each part's cross section from a completed integration's channel terms:
-    /// its terms summed, their errors in quadrature.
-    pub fn part_results(
-        &self,
-        per_channel: &[ChannelIntegration],
-        niter: usize,
-    ) -> Vec<VegasResult> {
+    /// its terms summed, their errors in quadrature, and the χ²/dof of its own
+    /// iteration totals ([`combine_channels`]).
+    pub fn part_results(&self, per_channel: &[ChannelIntegration]) -> Vec<VegasResult> {
         assert_eq!(
             per_channel.len(),
             self.channel_count(),
             "one term per channel"
         );
         (0..self.parts.len())
-            .map(|k| combine_channels(&per_channel[self.offsets[k]..self.offsets[k + 1]], niter))
+            .map(|k| combine_channels(&per_channel[self.offsets[k]..self.offsets[k + 1]]))
             .collect()
     }
 }
@@ -1770,9 +1767,9 @@ mod tests {
             niter: 5,
         };
         let stop = StopSignal::default();
-        let (per_channel, total, report) =
+        let (per_channel, total, _) =
             sum.adapt_grids_budget(budget, BlockAllocation::ByAlpha, 5, &stop);
-        let parts = sum.part_results(&per_channel, report.iterations);
+        let parts = sum.part_results(&per_channel);
         let summed: f64 = parts.iter().map(|p| p.integral).sum();
         assert!((summed / total.integral - 1.0).abs() < 1e-12);
         let (light, tau) = (&parts[0], &parts[1]);
@@ -1828,7 +1825,7 @@ mod tests {
             niter: 5,
         };
         let stop = StopSignal::default();
-        let (per_channel, total, report) =
+        let (per_channel, total, _) =
             sum.adapt_grids_budget(budget, BlockAllocation::ByAlpha, 5, &stop);
         for (c, term) in per_channel.iter().enumerate() {
             assert_eq!(term.grid.ndim(), sum.channel_grid_ndim(c));
@@ -1838,7 +1835,7 @@ mod tests {
             per_channel.iter().map(|c| c.alpha).collect::<Vec<_>>(),
             sum.channel_alphas()
         );
-        let parts = sum.part_results(&per_channel, report.iterations);
+        let parts = sum.part_results(&per_channel);
         let summed: f64 = parts.iter().map(|p| p.integral).sum();
         assert!((summed / total.integral - 1.0).abs() < 1e-12);
 

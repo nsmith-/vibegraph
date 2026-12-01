@@ -1,7 +1,7 @@
 ---
 type: Design Decision
-title: "LHEF weight strategy: Buffer (IDWTUP = −4) or StochasticRounding (+3)"
-description: "σ is the mean XWGTUP at −4, the sum at −3, XSECUP at +3. Buffer writes pb weights normalised to the integration; StochasticRounding streams floor(w)+Bernoulli unit copies."
+title: "LHEF weight strategy: Buffer (IDWTUP = −4), StochasticRounding (+3) or UnitWeight"
+description: "σ is the mean XWGTUP at −4, the sum at −3, XSECUP at +3. Buffer writes pb weights normalised to the integration; StochasticRounding streams floor(w)+Bernoulli unit copies; UnitWeight writes those copies at one weight across all parts."
 status: draft
 verified: [{by: claude-code/claude-opus-5-5, at: 2026-10-09}]
 tags: [events, lhef, idwtup, unweighting, decision]
@@ -19,7 +19,7 @@ sources:
 The unweighting pass hands over events of dimensionless weight `1`, or
 `w/w_max > 1` for a point above its channel's estimated maximum
 ([events/unweighting](unweighting.md)). A file has to represent that tail
-somehow. `--strategy` picks between the two `UnweightStrategy`s in
+somehow. `--strategy` picks between the three `UnweightStrategy`s in
 `vibegraph-lib/src/lhef/emit.rs`; `buffer` is the default.
 
 ## What `IDWTUP` says about σ
@@ -82,6 +82,45 @@ below the `Var = w` of a Poisson resample with the same mean, and exactly zero o
 integer weights; for `w ≤ 1` it degenerates to plain accept/reject, so it only
 touches the tail. It may overshoot `--nevents` by less than one event's
 multiplicity rather than truncate the last copies[^n23-e4].
+
+## `UnitWeight`: one weight across parts (`--strategy unit`)
+
+`UnitWeight` (`lhef/emit.rs`) writes the overweight tail as
+`StochasticRounding` does, as `floor(w) + Bernoulli(frac(w))` copies, but every
+event carries one `XWGTUP` across all parts and processes. It writes that weight
+under the `IDWTUP` the card's `event_norm` names, as `Buffer` does:
+
+| `event_norm` | `IDWTUP` | every `XWGTUP` |
+|---|---|---|
+| `average` | `-4` | σ, the integration's total |
+| `sum` | `-3` | σ / N, N the written events (from a count pass) |
+| `unity` | `-3` | `1` |
+
+It takes a sum over several parts, which `StochasticRounding` refuses. Each
+part's share of the file is the realised sample's, not its integration's. That
+is unbiased, because the accept/reject pass draws every channel of every part
+against one summed maximum ([events/unweighting](unweighting.md)), so a generator
+weight means the same thing in every part. The cost is the share's multinomial
+error, where `Buffer` pins each part to its integration. `XSECUP` per process is
+σ split by the realised share, with that share's sampling error in `XERRUP`.
+
+A copy carries no independent kinematics: it is a record a downstream chain
+processes without gaining a statistic. `EmitSummary::duplicates` counts the
+copies, and `generate` reports them as `duplicate_share` in its result and its
+log. The two levers that lower that share are `integrate`'s scan budget
+(`--scan-points share*K` scans at K times the integration's per-channel budget,
+always rescanning, since integrate stores the K = 1 maxima) and a safety factor
+on every channel's maximum (`--max-scale S`, which divides the acceptance by
+about S). The copy share follows the truncation and the safety factor, not the
+scan budget. Measured over ten scan seeds on a 16-channel `e+ e- > u u~ g g`
+grid and a two-part `p p > e+ e- (j)` sum, a truncation of 0.01 leaves 1.29% and
+1.02% of the records as copies, and 0.003 leaves 0.68% and 0.36%, at 0.72 and
+0.63 of the acceptance. `K = 64` steadies the summed maximum from seed to seed,
+but moves the copy share only from 1.29% to 0.95%. A copy costs a full detector
+simulation downstream, which dwarfs the generation, so `unit` truncates at
+0.003 unless `--max-truncation` is named (user decision, 2026-12-01). Since
+`integrate` stores its maxima at 0.01, a default `unit` run rescans, and the
+log names the strategy as the reason.
 
 ## Why an interface that owns the loop
 

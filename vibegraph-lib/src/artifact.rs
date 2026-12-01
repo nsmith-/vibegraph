@@ -133,7 +133,14 @@ use crate::vegas::{GridRule, VegasGrid};
 /// [`UNRECORDED_MODEL_READER_VERSION`]: every such file that passes the
 /// enumeration-version check was written by a build reading UFOs as version 1
 /// does. A version-25 reader refuses a version-26 file by its version.
-pub const FORMAT_VERSION: u32 = 26;
+///
+/// `27` appends the unweighting maxima `integrate` scanned for every channel
+/// ([`IntegrateArtifact::stored_maxima`]), with the recipe they were scanned
+/// under, so a `generate` that asks for the same recipe reads them instead of
+/// scanning again. The only change is that one trailing field: a version-24,
+/// -25 or -26 file is read with none recorded, and `generate` scans for it as
+/// it always did. A version-26 reader refuses a version-27 file by its version.
+pub const FORMAT_VERSION: u32 = 27;
 
 /// The release recorded as the writer of an artifact this build writes.
 pub const WRITER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -146,6 +153,9 @@ const WRITERLESS_VERSION: u32 = 24;
 
 /// The last format version that records no model-reader version.
 const READERLESS_VERSION: u32 = 25;
+
+/// The last format version that records no unweighting maxima.
+const MAXIMALESS_VERSION: u32 = 26;
 
 /// The [`MODEL_READER_VERSION`] a file of format [`READERLESS_VERSION`] or
 /// older is read as: the reader of every build that wrote such a file and
@@ -457,7 +467,9 @@ pub struct ChannelGrid {
     pub key: ChannelKey,
     /// The channel selection weight `αⱼ` its term carries.
     pub alpha: f64,
-    /// Evaluations per iteration this channel received.
+    /// Points this channel drew in the run's last iteration — drawn, not
+    /// accepted: the allocation that iteration's floor and split set. Earlier
+    /// iterations' allocations are in the run's per-iteration record.
     pub neval: usize,
     /// The grid trained on this channel's term, over the channel's own
     /// coordinates (no channel-selection coordinate).
@@ -570,8 +582,9 @@ pub struct MultiplicityTotal {
     /// errors in quadrature.
     pub sigma_pb: f64,
     pub sigma_err_pb: f64,
-    /// The part's χ²/dof over the iterations that entered it, `None` where
-    /// fewer than two did.
+    /// The part's χ²/dof: its own iteration totals over the iterations that
+    /// entered it, tested against its cross section, each iteration whose
+    /// total quotes no variance left out; `None` where fewer than two remain.
     pub chi2_per_dof: Option<f64>,
 }
 
@@ -708,6 +721,62 @@ pub struct IntegrateArtifact {
     /// version-24 payload decodes by appending the absent value. `None` for a
     /// version-24 file, which records no writer.
     pub writer_version: Option<String>,
+    /// Every channel's unweighting maximum as the run scanned it, with the
+    /// recipe of that scan. Last, so an older payload decodes by appending the
+    /// absent value. `None` for a file of version 26 or older, and for a run
+    /// that stored none.
+    pub stored_maxima: Option<StoredMaxima>,
+}
+
+/// The unweighting maxima `integrate` scanned on its own frozen grids, the scan
+/// `generate` would otherwise repeat in every job.
+///
+/// The scan is `generate`'s own ([`crate::generate::scan_maxima`]): the same
+/// integrand built from the artifact, the same [`Unweighter`](crate::unweight::Unweighter)
+/// scan, on a seed derived from the integration's. So a `generate` scan under
+/// the same budget, rule and seed reproduces these maxima exactly, and a
+/// `generate` asking for the same budget and rule reads them instead. The final
+/// integration iteration's points cannot stand in for the scan: the grid is
+/// refined once more after them, so they were drawn from a grid other than the
+/// frozen one `generate` samples.
+///
+/// One entry per channel, in [`IntegrateArtifact::channels`] order, which
+/// covers every part of a multi-multiplicity run: a part's maxima are its
+/// channels'.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredMaxima {
+    /// The scan budget, as `generate --scan-points` spells it.
+    pub budget: StoredScanBudget,
+    /// The share of each channel's scanned weight left above its maximum: `0`
+    /// for the largest weight seen (`--max-truncation 0`).
+    pub excess_share: f64,
+    /// The seed the scan ran on.
+    pub seed: u64,
+    /// One entry per channel, in channel order.
+    pub channels: Vec<StoredChannelMaximum>,
+}
+
+/// A stored scan's budget: [`ScanBudget`](crate::unweight::ScanBudget) as data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StoredScanBudget {
+    /// Every channel scanned on this many points.
+    PerChannel(u64),
+    /// Each channel scanned on the points the integration spent on it per
+    /// iteration.
+    IntegrationShare,
+}
+
+/// What one channel's stored scan found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredChannelMaximum {
+    /// The maximum the accept/reject pass normalises the channel against.
+    pub w_max: f64,
+    /// The largest weight the scan saw.
+    pub w_peak: f64,
+    /// Scanned points with a non-zero weight.
+    pub nonzero: u64,
+    /// The weight tail's Hill index, where the scan kept enough weights.
+    pub tail_index: Option<f64>,
 }
 
 /// SHA-256 over every channel's
@@ -820,6 +889,10 @@ impl IntegrateArtifact {
                     // The trailing `Option` tag of an absent writer.
                     raw.push(0);
                 }
+                if version <= MAXIMALESS_VERSION {
+                    // The trailing `Option` tag of absent maxima.
+                    raw.push(0);
+                }
                 bincode::deserialize(&raw).map_err(ArtifactError::Decode)?
             }
             found => {
@@ -922,6 +995,7 @@ mod tests {
             enumeration_version: ENUMERATION_VERSION,
             model_reader_version: MODEL_READER_VERSION,
             writer_version: Some(WRITER_VERSION.to_string()),
+            stored_maxima: None,
             process: "p p > e+ e-".to_string(),
             proc_card: "import model sm\ngenerate p p > e+ e-\n".to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),
@@ -1169,7 +1243,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 22,
                     oldest: 24,
-                    expected: 26
+                    expected: 27
                 }
             ),
             "{err}"
@@ -1211,7 +1285,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 23,
                     oldest: 24,
-                    expected: 26
+                    expected: 27
                 }
             ),
             "{err}"
@@ -1304,15 +1378,18 @@ mod tests {
 
     /// A version-25 file, which records no model-reader version, is read as
     /// [`UNRECORDED_MODEL_READER_VERSION`]: the payload is version 25's real
-    /// shape, this build's encoding with the reader version's four bytes
-    /// removed, and it reads back to the same artifact but for the version.
+    /// shape, this build's encoding with the reader version's four bytes and
+    /// the absent maxima's trailing tag removed, and it reads back to the same
+    /// artifact but for the version.
     #[test]
     fn a_version_25_artifact_is_read_as_reader_version_1() {
         let a = sample_artifact();
+        assert!(a.stored_maxima.is_none());
         let current = bincode::serialize(&a).unwrap();
+        assert_eq!(current.last(), Some(&0), "the absent maxima's tag is last");
         let mut raw = READERLESS_VERSION.to_le_bytes().to_vec();
         raw.extend_from_slice(&current[4..8]);
-        raw.extend_from_slice(&current[12..]);
+        raw.extend_from_slice(&current[12..current.len() - 1]);
 
         let dir = scratch_dir("v25");
         let path = dir.join("v25.bin.zst");
@@ -1323,6 +1400,53 @@ mod tests {
         let mut restamped = b.clone();
         restamped.format_version = FORMAT_VERSION;
         assert_eq!(bincode::serialize(&restamped).unwrap(), current);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A version-26 file, which records no maxima, is read with none: the
+    /// payload is version 26's real shape, this build's encoding of an artifact
+    /// without maxima less the trailing tag, and it reads back to the same bytes
+    /// but for the version.
+    #[test]
+    fn a_version_26_artifact_is_read_with_no_stored_maxima() {
+        let a = sample_artifact();
+        let current = bincode::serialize(&a).unwrap();
+        assert_eq!(current.last(), Some(&0), "the absent maxima's tag is last");
+        let mut raw = MAXIMALESS_VERSION.to_le_bytes().to_vec();
+        raw.extend_from_slice(&current[4..current.len() - 1]);
+
+        let dir = scratch_dir("v26");
+        let path = dir.join("v26.bin.zst");
+        std::fs::write(&path, zstd::encode_all(raw.as_slice(), ZSTD_LEVEL).unwrap()).unwrap();
+        let b = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(b.format_version, MAXIMALESS_VERSION);
+        assert_eq!(b.stored_maxima, None);
+        let mut restamped = b.clone();
+        restamped.format_version = FORMAT_VERSION;
+        assert_eq!(bincode::serialize(&restamped).unwrap(), current);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Stored maxima survive the round trip bit for bit, recipe included.
+    #[test]
+    fn stored_maxima_round_trip() {
+        let mut a = sample_artifact();
+        a.stored_maxima = Some(StoredMaxima {
+            budget: StoredScanBudget::PerChannel(20_000),
+            excess_share: 0.01,
+            seed: 0xDEAD_BEEF,
+            channels: vec![StoredChannelMaximum {
+                w_max: 1.25e-3,
+                w_peak: 7.5e-3,
+                nonzero: 19_873,
+                tail_index: Some(2.1),
+            }],
+        });
+        let dir = scratch_dir("maxima");
+        let path = dir.join("maxima.bin.zst");
+        a.write_to_path(&path, true).unwrap();
+        let b = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(b.stored_maxima, a.stored_maxima);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1702,7 +1826,7 @@ mod tests {
                     ArtifactError::UnsupportedVersion {
                         found,
                         oldest: 24,
-                        expected: 26
+                        expected: 27
                     } if found == version
                 ),
                 "{err}"
@@ -1743,7 +1867,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 16,
                     oldest: 24,
-                    expected: 26
+                    expected: 27
                 }
             ),
             "{err}"
@@ -1782,7 +1906,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 17,
                     oldest: 24,
-                    expected: 26
+                    expected: 27
                 }
             ),
             "{err}"
@@ -1898,7 +2022,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 18,
                     oldest: 24,
-                    expected: 26
+                    expected: 27
                 }
             ),
             "{err}"
@@ -1986,7 +2110,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 19,
                     oldest: 24,
-                    expected: 26
+                    expected: 27
                 }
             ),
             "{err}"
@@ -2025,7 +2149,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 21,
                     oldest: 24,
-                    expected: 26
+                    expected: 27
                 }
             ),
             "{err}"

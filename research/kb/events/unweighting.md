@@ -126,6 +126,20 @@ grids the two land on the same overweight-versus-efficiency curve within the
 ±20% over five seeds (`unweight.rs:83`). The scan runs channels in parallel on
 per-channel streams, which moves no number[^n31-i2][^n32-out].
 
+**Stored maxima.** From integrate format 27, `integrate` runs this scan once,
+on its own frozen grids under `generate`'s default recipe (`share`, 1%
+truncation) and a seed derived from the integration seed, and stores each
+channel's maximum with the recipe (`IntegrateArtifact::stored_maxima`). It runs
+`generate`'s own code path up to the scan (`generate::scan_maxima`), so a
+`generate --rescan` on the matching seed writes a byte-identical sample. A
+`generate` asking for the same recipe reads the stored maxima and scans
+nothing; a different `--scan-points` or `--max-truncation`, `--rescan`, or an
+older artifact scans, and the log names which and why. The final integration
+iteration's points cannot serve as the scan: the grid is refined once more
+after them. Every job then shares one draw of the maxima: σ̂ stays unbiased,
+but the overweight share is that draw's, not an average over draws
+(`cli_stored_maxima`).
+
 
 **Where truncation still cannot help.** The ladder cannot step below the top
 of a scan whose single largest weight already exceeds 1% of its sum, which under

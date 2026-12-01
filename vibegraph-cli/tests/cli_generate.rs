@@ -433,13 +433,19 @@ fn a_seed_reproduces_the_sample() {
 fn sum_w_max(notices: &str) -> f64 {
     notices
         .lines()
-        .find_map(|l| l.split("scan:").nth(1))
-        .and_then(|l| l.split("sum w_max ").nth(1))
-        .and_then(|l| l.split(',').next())
-        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter_map(|l| l.split("scan:").nth(1))
+        .find_map(|l| {
+            l.split("sum w_max ")
+                .nth(1)
+                .and_then(|l| l.split(',').next())
+                .and_then(|v| v.trim().parse::<f64>().ok())
+        })
         .unwrap_or_else(|| panic!("no scan line in:\n{notices}"))
 }
 
+/// Every run here passes `--rescan`, so it scans rather than reading the
+/// maxima `integrate` stored: what is under test is the scan's own knobs.
+///
 /// The `w_max` scan's budget is a knob of its own, and its default is the
 /// integration's per-channel allocation — so the default run and an explicit
 /// `--scan-points share` must be the *same bytes*, and a scan on a different
@@ -455,22 +461,34 @@ fn sum_w_max(notices: &str) -> f64 {
 #[test]
 fn the_scan_budget_defaults_to_the_integration_allocation_and_is_otherwise_live() {
     let run = run();
-    let (default_file, _) = run.generate_with(&[], SEED_A, "scan-default.lhe");
-    let (share_file, _) = run.generate_with(&["--scan-points", "share"], SEED_A, "scan-share.lhe");
+    let (default_file, _) = run.generate_with(&["--rescan"], SEED_A, "scan-default.lhe");
+    let (share_file, _) = run.generate_with(
+        &["--rescan", "--scan-points", "share"],
+        SEED_A,
+        "scan-share.lhe",
+    );
     assert_eq!(
         default_file, share_file,
         "`--scan-points share` must be the default, byte for byte"
     );
 
-    let (other_file, _) = run.generate_with(&["--scan-points", "250"], SEED_A, "scan-250.lhe");
+    let (other_file, _) = run.generate_with(
+        &["--rescan", "--scan-points", "250"],
+        SEED_A,
+        "scan-250.lhe",
+    );
     assert_ne!(
         default_file, other_file,
         "a different scan budget produced an identical sample: the flag is inert"
     );
 
-    let (_, long_out) = run.generate_with(&["--max-truncation", "0"], SEED_A, "scan-extremum.lhe");
+    let (_, long_out) = run.generate_with(
+        &["--rescan", "--max-truncation", "0"],
+        SEED_A,
+        "scan-extremum.lhe",
+    );
     let (_, short_out) = run.generate_with(
-        &["--max-truncation", "0", "--scan-points", "250"],
+        &["--rescan", "--max-truncation", "0", "--scan-points", "250"],
         SEED_A,
         "scan-extremum-250.lhe",
     );
@@ -494,21 +512,32 @@ fn the_scan_budget_defaults_to_the_integration_allocation_and_is_otherwise_live(
 #[test]
 fn the_maximum_rule_defaults_to_madgraphs_truncation_and_is_otherwise_live() {
     let run = run();
-    let (default_file, default_out) = run.generate_with(&[], SEED_A, "trunc-default.lhe");
-    let (same_file, _) = run.generate_with(&["--max-truncation", "0.01"], SEED_A, "trunc-1pct.lhe");
+    let (default_file, default_out) = run.generate_with(&["--rescan"], SEED_A, "trunc-default.lhe");
+    let (same_file, _) = run.generate_with(
+        &["--rescan", "--max-truncation", "0.01"],
+        SEED_A,
+        "trunc-1pct.lhe",
+    );
     assert_eq!(
         default_file, same_file,
         "`--max-truncation 0.01` must be the default, byte for byte"
     );
 
-    let (extremum_file, extremum_out) =
-        run.generate_with(&["--max-truncation", "0"], SEED_A, "trunc-0.lhe");
+    let (extremum_file, extremum_out) = run.generate_with(
+        &["--rescan", "--max-truncation", "0"],
+        SEED_A,
+        "trunc-0.lhe",
+    );
     assert_ne!(
         default_file, extremum_file,
         "the extremum rule produced an identical sample: the flag is inert"
     );
 
-    let (_, wide_out) = run.generate_with(&["--max-truncation", "0.05"], SEED_A, "trunc-5pct.lhe");
+    let (_, wide_out) = run.generate_with(
+        &["--rescan", "--max-truncation", "0.05"],
+        SEED_A,
+        "trunc-5pct.lhe",
+    );
     let (extremum, default, wide) = (
         sum_w_max(&extremum_out),
         sum_w_max(&default_out),

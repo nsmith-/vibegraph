@@ -138,20 +138,31 @@ impl DynamicalChoice {
         }
     }
 
-    /// Whether a fixed-beam cross section may be taken under this choice.
+    /// Whether a cross section may be taken under this choice by a caller of
+    /// the kind `closed` names.
     ///
-    /// Choice 3 is measured per event by `gg_to_gg_cg`'s banked run, and choice
-    /// 4 is `√ŝ`, which at fixed beams is the collider energy: a constant of the
-    /// run, checkable by inspection. Choices 1, 2 and 5 have value tests and no
-    /// reference run, so a cross section under one has nothing on the other side
-    /// of it.
-    fn has_fixed_beam_oracle(self) -> bool {
-        matches!(
-            self,
-            DynamicalChoice::Clustered
-                | DynamicalChoice::HalfSumTransverseMass
-                | DynamicalChoice::PartonicEnergy
-        )
+    /// Choice 3 is measured per event by banked runs at both kinds of beams:
+    /// `gg_to_gg_cg` at fixed beams, and `pp_to_ttx_dsc3` and `pp_to_zj_dsc3`
+    /// at proton beams, the second with unequal final-state masses so that the
+    /// sum over legs is pinned. Choice 4 is `√ŝ`, which at fixed beams is the
+    /// collider energy, a constant of the run checkable by inspection; at
+    /// hadron beams it varies per event and no run selects it. Choices 1, 2
+    /// and 5 have value tests and no reference run, so a cross section under
+    /// one has nothing on the other side of it.
+    fn has_oracle(self, closed: ClosedForms) -> bool {
+        match closed {
+            ClosedForms::FixedBeams => matches!(
+                self,
+                DynamicalChoice::Clustered
+                    | DynamicalChoice::HalfSumTransverseMass
+                    | DynamicalChoice::PartonicEnergy
+            ),
+            ClosedForms::HadronBeams => matches!(
+                self,
+                DynamicalChoice::Clustered | DynamicalChoice::HalfSumTransverseMass
+            ),
+            ClosedForms::Refuse => self == DynamicalChoice::Clustered,
+        }
     }
 }
 
@@ -250,29 +261,35 @@ pub enum ScaleError {
     DegenerateKinematics { choice: i64, value: f64 },
     #[error(
         "run card selects dynamical_scale_choice = {choice}: of the closed forms 1-5, only 3 \
-         (measured by a banked run) and 4 (the collider energy) are evaluated, and only at \
-         fixed beams; no reference run selects the others, or any closed form at hadron beams"
+         (measured by banked runs at fixed and at proton beams) and, at fixed beams, 4 (the \
+         collider energy) are evaluated; no reference run selects 1, 2 or 5, or 4 at hadron \
+         beams"
     )]
     UnhonouredScaleChoice { choice: i64 },
 }
 
-/// Whether a caller may take a number under `setscales.f`'s closed-form choices
-/// `1`–`5`.
+/// Which of `setscales.f`'s closed-form choices `1`–`5` a caller may take a
+/// number under: the beams it runs at, each honouring the choices a banked run
+/// checks there.
 ///
 /// The formulas are transcribed and unit-tested either way; what this decides is
-/// whether a *cross section* may be computed under one. Fixed beams honour the
-/// choices something checks: `gg_to_gg_cg`'s banked run picks
-/// `dynamical_scale_choice = 3` for itself and ships a cross section, an event
-/// sample and a per-event `SCALUP` on every one of those events, which is the
-/// oracle that says whether the transcription is right, and choice 4 is the
-/// collider energy there. Choices 1, 2 and 5 are refused at fixed beams too, and
-/// hadron beams refuse every closed form: no banked run selects one, so a scale
-/// taken under it would produce a plausible cross section with nothing on the
-/// other side of it, and [`ScaleError::UnhonouredScaleChoice`] is returned
+/// whether a *cross section* may be computed under one. A choice with no banked
+/// run behind it would produce a plausible cross section with nothing on the
+/// other side of it, so [`ScaleError::UnhonouredScaleChoice`] is returned
 /// rather than a number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClosedForms {
-    Honour,
+    /// Fixed beams: choice 3, which `gg_to_gg_cg`'s banked run selects for
+    /// itself and checks with a cross section, a sample and a per-event
+    /// `SCALUP`, and choice 4, the collider energy there. 1, 2 and 5 are
+    /// refused.
+    FixedBeams,
+    /// Proton beams: choice 3, checked by `pp_to_ttx_dsc3` and `pp_to_zj_dsc3`
+    /// (cross sections over five seeds and the per-event `SCALUP`, `<rscale>`
+    /// and `<pdfrwt>` of every banked event). 1, 2, 4 and 5 are refused: `√ŝ`
+    /// is no constant there, and no banked run selects any of them.
+    HadronBeams,
+    /// Every closed form refused, for a caller with no oracle for any.
     Refuse,
 }
 
@@ -338,7 +355,7 @@ impl ScaleChoice {
         let compiled = Self::compile(card)?;
         let closed_form =
             !compiled.is_fully_fixed() && compiled.choice != DynamicalChoice::Clustered;
-        let honoured = closed == ClosedForms::Honour && compiled.choice.has_fixed_beam_oracle();
+        let honoured = compiled.choice.has_oracle(closed);
         if closed_form && !honoured {
             return Err(ScaleError::UnhonouredScaleChoice {
                 choice: compiled.choice.as_i64(),
@@ -1086,11 +1103,12 @@ mod tests {
     ///
     /// A prescription with no reference run behind it produces a plausible,
     /// smooth, wrong cross section with nothing to notice it by, so it is named
-    /// rather than approximated — which is what hadron beams get, no banked run
-    /// there selecting one. Fixed beams pass [`ClosedForms::Honour`] instead, which
-    /// compiles choice 3 (`gg_to_gg_cg`'s banked run measures it per event) and
-    /// choice 4 (the collider energy there) and still refuses 1, 2 and 5, which
-    /// rest on this module's value tests alone.
+    /// rather than approximated. [`ClosedForms::FixedBeams`] compiles choice 3
+    /// (`gg_to_gg_cg`'s banked run measures it per event) and choice 4 (the
+    /// collider energy there); [`ClosedForms::HadronBeams`] compiles choice 3
+    /// alone (`pp_to_ttx_dsc3` and `pp_to_zj_dsc3`); both refuse 1, 2 and 5,
+    /// which rest on this module's value tests alone, and
+    /// [`ClosedForms::Refuse`] refuses all five.
     ///
     /// The `fully_fixed` half is the accuracy of the gate, not leniency: both
     /// scale entry points short-circuit on `is_fully_fixed` before the choice is
@@ -1105,23 +1123,29 @@ mod tests {
                 Err(ScaleError::UnhonouredScaleChoice { choice }),
                 "choice {choice} on a dynamical card"
             );
-            // The same card at fixed beams: compiled to the card's own choice
-            // where an oracle stands behind it, refused where none does.
-            let at_fixed_beams = ScaleChoice::from_run_card_for(&card(&text), ClosedForms::Honour);
-            if matches!(choice, 3 | 4) {
-                let honoured =
-                    at_fixed_beams.unwrap_or_else(|e| panic!("choice {choice} honoured: {e}"));
-                assert_eq!(honoured.choice().as_i64(), choice);
-                assert!(
-                    !honoured.needs_channels(),
-                    "a closed form reads no channels"
-                );
-            } else {
-                assert_eq!(
-                    at_fixed_beams,
-                    Err(ScaleError::UnhonouredScaleChoice { choice }),
-                    "choice {choice} at fixed beams"
-                );
+            // The same card at fixed and at hadron beams: compiled to the
+            // card's own choice where an oracle stands behind it, refused where
+            // none does.
+            for (closed, honoured_choices) in [
+                (ClosedForms::FixedBeams, &[3, 4][..]),
+                (ClosedForms::HadronBeams, &[3][..]),
+            ] {
+                let compiled = ScaleChoice::from_run_card_for(&card(&text), closed);
+                if honoured_choices.contains(&choice) {
+                    let honoured = compiled
+                        .unwrap_or_else(|e| panic!("choice {choice} honoured at {closed:?}: {e}"));
+                    assert_eq!(honoured.choice().as_i64(), choice);
+                    assert!(
+                        !honoured.needs_channels(),
+                        "a closed form reads no channels"
+                    );
+                } else {
+                    assert_eq!(
+                        compiled,
+                        Err(ScaleError::UnhonouredScaleChoice { choice }),
+                        "choice {choice} at {closed:?}"
+                    );
+                }
             }
 
             // The same choice where every scale is a run-card constant is
@@ -1268,7 +1292,8 @@ mod tests {
         ));
 
         for text in ["1 = ickkw", "20 = xqcut"] {
-            let refused = ScaleChoice::from_run_card_for(&partonic_card(text), ClosedForms::Honour);
+            let refused =
+                ScaleChoice::from_run_card_for(&partonic_card(text), ClosedForms::FixedBeams);
             assert!(
                 matches!(refused, Err(ScaleError::FixedBeamMatching { .. })),
                 "{text} at fixed beams: {refused:?}"

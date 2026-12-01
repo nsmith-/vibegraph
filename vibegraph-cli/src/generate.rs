@@ -34,8 +34,9 @@ use clap::{Args, ValueEnum};
 use vibegraph::artifact::IntegrateArtifact;
 use vibegraph::diagrams::{parse_proc_card, ParsingOptions, SupportedCard};
 use vibegraph::generate::{
-    check_collider_energy, check_process, generate, reads_parton_densities, sample_pull,
-    GenerateAssets, GenerateError, GenerateOptions, OutputEncoding, Strategy as SampleStrategy,
+    check_collider_energy, check_process, default_max_rule, generate, reads_parton_densities,
+    sample_pull, GenerateAssets, GenerateError, GenerateOptions, MaximaSource, OutputEncoding,
+    Strategy as SampleStrategy,
 };
 use vibegraph::lhef::write::InputsRead;
 use vibegraph::pdf::select::load_recorded;
@@ -47,7 +48,7 @@ use vibegraph::systematics::plan::resolve as resolve_systematics;
 use vibegraph::systematics::request::VariationRequest;
 use vibegraph::ufo::bind::bind_recorded;
 use vibegraph::ufo::UFOModel;
-use vibegraph::unweight::{MaxRule, ScanBudget, DEFAULT_EXCESS_SHARE};
+use vibegraph::unweight::{MaxRule, ScanBudget};
 
 use crate::assets;
 use crate::error::{err, pdf_error_kind, systematics_error_kind, CliError, ErrorKind};
@@ -77,6 +78,22 @@ pub(crate) enum Strategy {
     /// Stream, writing each event `floor(w) + Bernoulli(frac(w))` times at unit
     /// weight (`IDWTUP = +3`).
     StochasticRounding,
+    /// One weight for every event across all parts and processes, under the
+    /// `IDWTUP` `--event-norm` names (`average`: `-4`, every weight the cross
+    /// section), each overweight event written `floor(w) + Bernoulli(frac(w))`
+    /// times.
+    Unit,
+}
+
+impl Strategy {
+    /// The name `--strategy` spells it with, as the result records it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Strategy::Buffer => "buffer",
+            Strategy::StochasticRounding => "stochastic-rounding",
+            Strategy::Unit => "unit",
+        }
+    }
 }
 
 impl From<Strategy> for SampleStrategy {
@@ -84,6 +101,7 @@ impl From<Strategy> for SampleStrategy {
         match strategy {
             Strategy::Buffer => SampleStrategy::Buffer,
             Strategy::StochasticRounding => SampleStrategy::StochasticRounding,
+            Strategy::Unit => SampleStrategy::Unit,
         }
     }
 }
@@ -171,13 +189,15 @@ pub(crate) struct GenerateArgs {
     pub(crate) ufo_dir: Option<PathBuf>,
 
     /// Points the frozen `w_max` scan spends on *each* channel, or `share` to give
-    /// every channel the integration's own per-channel budget instead. What the
+    /// every channel the integration's own per-channel budget instead, or
+    /// `share*K` for `K` times that budget (never stored by `integrate`, so it
+    /// always scans). What the
     /// budget buys depends on `--max-truncation`: at zero a larger budget raises
     /// the maxima, trading acceptance for fewer events above them; under a
     /// truncation it sharpens the quantile the maxima converge to.
     #[arg(
         long,
-        value_name = "N|share",
+        value_name = "N|share|share*K",
         default_value = DEFAULT_SCAN_POINTS,
         value_parser = parse_scan_budget
     )]
@@ -186,14 +206,24 @@ pub(crate) struct GenerateArgs {
     /// Share of each channel's scanned cross section its maximum may leave above
     /// itself. `0` takes the largest weight the scan saw instead; a larger share
     /// lowers the maxima, accepting more trials and giving more of the accepted
-    /// events a weight above one.
-    #[arg(
-        long,
-        value_name = "SHARE",
-        default_value_t = DEFAULT_EXCESS_SHARE,
-        value_parser = parse_excess_share
-    )]
-    pub(crate) max_truncation: f64,
+    /// events a weight above one. Defaults to 0.01, MadGraph's, and to 0.003
+    /// under `--strategy unit`, which writes those events as copies; `integrate`
+    /// stores maxima at 0.01, so a unit run rescans unless this names 0.01.
+    #[arg(long, value_name = "SHARE", value_parser = parse_excess_share)]
+    pub(crate) max_truncation: Option<f64>,
+
+    /// Scan for the maxima even where the artifact stores some `integrate`
+    /// scanned under the same `--scan-points` and `--max-truncation`. Without it
+    /// those stored maxima are read and no scan runs; a different budget or
+    /// truncation scans anyway, and the log says which.
+    #[arg(long)]
+    pub(crate) rescan: bool,
+
+    /// Multiply every channel's maximum, stored or scanned, by this safety
+    /// factor. A factor `s` divides the acceptance by `s` and leaves fewer
+    /// events above the maxima, the alternative to writing them as copies.
+    #[arg(long, value_name = "S", default_value_t = 1.0, value_parser = parse_max_scale)]
+    pub(crate) max_scale: f64,
 
     /// MadGraph reweight card: every event also carries its weight under each
     /// `launch` block's parameters, as an LHEF `<rwgt>` block.
@@ -244,11 +274,30 @@ pub(crate) struct GenerateArgs {
     pub(crate) parallel: ThreadArgs,
 }
 
-/// `--scan-points` accepts a per-channel count or the word that ties the scan to
-/// the integration's own per-channel allocation.
+/// `--max-scale` takes a factor of at least one.
+fn parse_max_scale(raw: &str) -> Result<f64, String> {
+    match raw.parse::<f64>() {
+        Ok(s) if s >= 1.0 && s.is_finite() => Ok(s),
+        _ => Err(format!(
+            "--max-scale needs a finite factor of at least 1, not {raw}"
+        )),
+    }
+}
+
+/// `--scan-points` accepts a per-channel count, the word that ties the scan to
+/// the integration's own per-channel allocation, or `share*K` for `K` times it.
 fn parse_scan_budget(raw: &str) -> Result<ScanBudget, String> {
     if raw == "share" {
         return Ok(ScanBudget::IntegrationShare);
+    }
+    if let Some(k) = raw.strip_prefix("share*") {
+        return match k.parse::<usize>() {
+            Ok(1) => Ok(ScanBudget::IntegrationShare),
+            Ok(0) | Err(_) => Err(format!(
+                "`share*K` needs a whole K of at least 1, got `{raw}`"
+            )),
+            Ok(k) => Ok(ScanBudget::ScaledShare(k)),
+        };
     }
     match raw.parse::<usize>() {
         Ok(0) => Err("--scan-points needs at least one point per channel".to_string()),
@@ -273,7 +322,10 @@ fn parse_excess_share(raw: &str) -> Result<f64, String> {
 /// The rule the run reads its maxima off. The share is validated by the parser,
 /// so a run that reached here has one.
 fn max_rule(args: &GenerateArgs) -> MaxRule {
-    MaxRule::truncated(args.max_truncation).expect("--max-truncation is a share below one")
+    match args.max_truncation {
+        Some(share) => MaxRule::truncated(share).expect("--max-truncation is a share below one"),
+        None => default_max_rule(args.strategy.into()),
+    }
 }
 
 /// The reweight card's hypotheses and how to evaluate them, resolved against the
@@ -591,6 +643,9 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         strategy: args.strategy.into(),
         scan_points: args.scan_points,
         max_rule: max_rule(args),
+        rescan: args.rescan,
+        max_rule_named: args.max_truncation.is_some(),
+        max_scale: args.max_scale,
         reweight,
         out: args.out.clone(),
         encoding,
@@ -599,7 +654,8 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
     };
     let mut sample = phase::start(PhaseName::Generate);
     sample.size("channels", artifact.channels.len());
-    let summary = generate(&artifact, &assets, &settings, &options).map_err(cli_error)?;
+    let generated = generate(&artifact, &assets, &settings, &options).map_err(cli_error)?;
+    let summary = &generated.sample;
     sample.size("events_written", summary.written as usize);
     sample.end();
     // The command's result: the path a caller pipes this to learn, at any
@@ -622,6 +678,13 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
             summary.sample_sigma_err_pb,
             &artifact,
         ),
+        maxima: match generated.maxima {
+            MaximaSource::Stored => "stored",
+            MaximaSource::Scanned => "scanned",
+        },
+        overweight_share: generated.overweight_share,
+        strategy: args.strategy.name(),
+        duplicate_share: generated.duplicate_share(),
     });
     Ok(())
 }
@@ -707,6 +770,23 @@ mod tests {
             let why = output_encoding(Path::new(name)).unwrap_err().to_string();
             assert!(why.contains("does not write"), "{name}: {why}");
         }
+    }
+
+    /// `--scan-points share*K` is `K` times the integration's share, `share*1`
+    /// the share itself; `--max-scale` takes a factor of at least one.
+    #[test]
+    fn a_scaled_share_and_a_safety_factor_parse() {
+        assert_eq!(parse_scan_budget("share*4"), Ok(ScanBudget::ScaledShare(4)));
+        assert_eq!(
+            parse_scan_budget("share*1"),
+            Ok(ScanBudget::IntegrationShare)
+        );
+        assert_eq!(parse_scan_budget("share"), Ok(ScanBudget::IntegrationShare));
+        assert!(parse_scan_budget("share*0").is_err());
+        assert!(parse_scan_budget("share*x").is_err());
+        assert_eq!(parse_max_scale("1.5"), Ok(1.5));
+        assert!(parse_max_scale("0.9").is_err());
+        assert!(parse_max_scale("inf").is_err());
     }
 
     /// The CLI names the flag that fixes a rounding refusal; the library's own

@@ -2118,12 +2118,19 @@ fn probe_2to6_density_decomposition() {
 ///   weights as they came out; unset, [`DEFAULT_ALPHA_FLOOR`].
 /// * `VG_2TO6_OUT`: a TSV appended to, one line per finished seed and flushed,
 ///   so a killed run keeps what it measured. Columns: `row sampler alloc neval
-///   niter seed sigma_pb err_pb wall_s points share_floor_bound watch`.
+///   niter seed sigma_pb err_pb wall_s points share_floor_bound watch chi2_per_dof
+///   iterations`.
 ///   `points` is every channel's draws over the run. `share_floor_bound` counts
 ///   the channels whose α share of the last iteration was at or under their
 ///   accepted-point floor — under `alpha` the channels that drew the floor, under
 ///   `neyman` the channels the α split would have left there. `watch` is
 ///   `j:term_pb:err_pb:drawn:accepted` per watched channel, comma-separated.
+///   `chi2_per_dof` is the run-level statistic of the kept iterations' own
+///   totals (`-` where undefined). `iterations` is, per iteration in order and
+///   `;`-separated, `kept:sigma_pb:err_pb:points:accepted:above_floors:floor_bound:capped`:
+///   `kept` is `1` past the warm-up, `sigma_pb ± err_pb` that iteration's own
+///   total, `above_floors` the points drawn beyond the channels' floors, and the
+///   last two the floor-bound and floor-capped channel counts.
 ///   Rerunning with the same path appends, and a file whose header differs is
 ///   refused; remove the file to start over.
 ///
@@ -2169,7 +2176,7 @@ fn probe_2to6_budget_ladder() {
     use vibegraph::budget::{BlockAllocation, Budget, StopSignal};
 
     const TSV_HEADER: &str = "row\tsampler\talloc\tneval\tniter\tseed\tsigma_pb\terr_pb\twall_s\t\
-                              points\tshare_floor_bound\twatch";
+                              points\tshare_floor_bound\twatch\tchi2_per_dof\titerations";
 
     const DEFAULT_NITER: usize = 8;
     const FLAT_RUNGS: [usize; 4] = [100_000, 200_000, 400_000, 800_000];
@@ -2364,50 +2371,86 @@ fn probe_2to6_budget_ladder() {
                     let mut runs: Vec<SeedResult> = Vec::new();
                     for &seed in &seeds {
                         let seed_clock = Stopwatch::start();
-                        let (sigma_pb, sigma_err_pb, points, share_floor_bound, watched) =
-                            with_integrand_parts(
-                                dir,
-                                &entry.process,
-                                seed,
-                                n_survey,
-                                n_adapt,
-                                None,
-                                alpha_floor,
-                                |parts| {
-                                    let integ = parts.integ;
-                                    let (per_channel, total, report) = integ.adapt_grids_budget(
-                                        Budget::Fixed { neval, niter },
-                                        allocation,
-                                        seed,
-                                        &StopSignal::default(),
-                                    );
-                                    let watched: Vec<String> = watch
-                                        .iter()
-                                        .map(|&j| {
-                                            let c = per_channel.get(j).unwrap_or_else(|| {
-                                                panic!(
-                                                    "VG_2TO6_WATCH: channel {j} of {}",
-                                                    per_channel.len()
-                                                )
-                                            });
-                                            format!(
-                                                "{j}:{:.6e}:{:.4e}:{}:{}",
-                                                c.result.integral * GEV2_TO_PB,
-                                                c.result.std_dev * GEV2_TO_PB,
-                                                report.channel_points[j],
-                                                report.channel_accepted[j],
+                        let (
+                            sigma_pb,
+                            sigma_err_pb,
+                            points,
+                            share_floor_bound,
+                            watched,
+                            chi2,
+                            iterations,
+                        ) = with_integrand_parts(
+                            dir,
+                            &entry.process,
+                            seed,
+                            n_survey,
+                            n_adapt,
+                            None,
+                            alpha_floor,
+                            |parts| {
+                                let integ = parts.integ;
+                                let (per_channel, total, report) = integ.adapt_grids_budget(
+                                    Budget::Fixed { neval, niter },
+                                    allocation,
+                                    seed,
+                                    &StopSignal::default(),
+                                );
+                                let watched: Vec<String> = watch
+                                    .iter()
+                                    .map(|&j| {
+                                        let c = per_channel.get(j).unwrap_or_else(|| {
+                                            panic!(
+                                                "VG_2TO6_WATCH: channel {j} of {}",
+                                                per_channel.len()
                                             )
-                                        })
-                                        .collect();
-                                    (
-                                        total.integral * GEV2_TO_PB,
-                                        total.std_dev * GEV2_TO_PB,
-                                        report.points,
-                                        report.floor_bound_channels,
-                                        watched,
-                                    )
-                                },
-                            );
+                                        });
+                                        format!(
+                                            "{j}:{:.6e}:{:.4e}:{}:{}",
+                                            c.result.integral * GEV2_TO_PB,
+                                            c.result.std_dev * GEV2_TO_PB,
+                                            report.channel_points[j],
+                                            report.channel_accepted[j],
+                                        )
+                                    })
+                                    .collect();
+                                let iterations: Vec<String> = report
+                                    .per_iteration
+                                    .iter()
+                                    .map(|r| {
+                                        let above: usize = if r.channel_floors.is_empty() {
+                                            0
+                                        } else {
+                                            r.channel_points
+                                                .iter()
+                                                .zip(&r.channel_floors)
+                                                .map(|(&n, &f)| n.saturating_sub(f))
+                                                .sum()
+                                        };
+                                        format!(
+                                            "{}:{:.6e}:{:.4e}:{}:{}:{above}:{}:{}",
+                                            u8::from(r.kept),
+                                            r.integral * GEV2_TO_PB,
+                                            r.std_dev * GEV2_TO_PB,
+                                            r.points,
+                                            r.accepted,
+                                            r.floor_bound_channels,
+                                            r.floor_capped_channels,
+                                        )
+                                    })
+                                    .collect();
+                                (
+                                    total.integral * GEV2_TO_PB,
+                                    total.std_dev * GEV2_TO_PB,
+                                    report.points,
+                                    report.floor_bound_channels,
+                                    watched,
+                                    total
+                                        .chi2_per_dof
+                                        .map_or("-".to_string(), |c| format!("{c:.4}")),
+                                    iterations,
+                                )
+                            },
+                        );
                         let wall = seed_clock.seconds();
                         eprintln!(
                             "    {label} {alloc} {neval:>9} x {niter} seed {seed:>10}: \
@@ -2421,8 +2464,9 @@ fn probe_2to6_budget_ladder() {
                                 file,
                                 "{dir}\t{sampler}\t{alloc}\t{neval}\t{niter}\t{seed}\t\
                                  {sigma_pb:.9e}\t{sigma_err_pb:.6e}\t{wall:.1}\t{points}\t\
-                                 {share_floor_bound}\t{}",
+                                 {share_floor_bound}\t{}\t{chi2}\t{}",
                                 watched.join(","),
+                                iterations.join(";"),
                             )
                             .and_then(|_| file.flush())
                             .expect("TSV line writable");

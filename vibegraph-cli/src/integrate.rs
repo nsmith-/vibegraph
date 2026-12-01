@@ -35,7 +35,7 @@ use vibegraph::amplitude_probe;
 use vibegraph::artifact::{
     channel_map_digest, ChannelGrid, ChannelKey, ChannelMember, ChannelSampler, ConfigShare,
     EmbeddedModel, IntegrateArtifact, MovedParam, MultiplicityTotal, PdfInput, RunInputs,
-    FORMAT_VERSION,
+    StoredMaxima, FORMAT_VERSION,
 };
 use vibegraph::config::{process_facts, GlobalConfig, LoadRunCardError};
 use vibegraph::config_share;
@@ -46,13 +46,14 @@ use vibegraph::diagrams::{
     enumerate_lines_in, forbidden_onshell_ids, generate_from_proc_card_in, parse_proc_card,
     DiagramSet, ParsingOptions, SupportedCard,
 };
-use vibegraph::generate::refuse_single_particle_et;
+use vibegraph::generate::{refuse_single_particle_et, scan_maxima, GenerateAssets};
 use vibegraph::hadronic::{
     compile_classes, compile_subprocesses_with, initial_spin_color_average, process_external_legs,
     refuse_polarized_frame, subprocess_diagrams, ChannelIntegration, FixedBeamIntegrand,
     InitialState, Observable,
 };
 use vibegraph::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
+use vibegraph::lhef::write::InputsRead;
 use vibegraph::multiplicity::{
     multiplicity_groups_of_with, multiplicity_maps, refuse_exchanged_beam_orderings,
     refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
@@ -76,18 +77,18 @@ use vibegraph::ufo::bind::{bind_card_under, IgnoredBecause};
 use vibegraph::ufo::loaded::LoadedModel;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
-use vibegraph::unweight::ChannelIntegrand;
+use vibegraph::unweight::{ChannelIntegrand, MaxRule, ScanBudget};
 use vibegraph::vegas::{BinWeight, Chi2PerDof, GridRule, VegasResult};
 use vibegraph::widths::{resolved_card_text, ComputedWidth};
 
-use vibegraph::budget::{BlockAllocation, Budget, ConvergenceReport, StopReason};
+use vibegraph::budget::{BlockAllocation, Budget, ConvergenceReport, StopReason, SurveyEstimate};
 
 use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
 use crate::output::{
     self, ChannelKeyObject, ChannelResult, CheckResult, ConfigurationResult, IntegrateResult,
-    ModelRef, MuF, MultiplicityResult,
+    IterationResult, ModelRef, MuF, MultiplicityResult, SurveyResult,
 };
 use crate::parallel::ParallelArgs;
 use crate::phase::{self, Phase, PhaseName};
@@ -814,7 +815,7 @@ impl FactorizationScale {
     /// the clustering does, so the constant cases are read from the fixed
     /// flags alone.
     fn of(card: &RunCard) -> Result<Self, CliError> {
-        let choice = ScaleChoice::from_run_card_for(card, ClosedForms::Honour)
+        let choice = ScaleChoice::from_run_card_for(card, ClosedForms::FixedBeams)
             .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
         Ok(match choice.fixed_factorisation_scales() {
             [Some(a), Some(b)] if a == b => FactorizationScale::Constant(a),
@@ -881,6 +882,67 @@ pub(crate) fn measurement(observable: Observable, value: f64, error: f64) -> Str
     fmt_si_measured(value * base, error * base, unit)
 }
 
+/// What the stored unweighting maxima's scan seed is derived from the
+/// integration seed by.
+const MAXIMA_SCAN_SEED_OFFSET: u64 = 0x5CA7_1A7E;
+
+/// The scan budget the stored maxima are scanned under: `generate`'s default
+/// `--scan-points`, so a default generation reads them.
+const STORED_SCAN_BUDGET: ScanBudget = ScanBudget::IntegrationShare;
+
+/// Scan every channel's unweighting maximum on the artifact's frozen grids, as
+/// `generate` would under its default `--scan-points` and `--max-truncation`,
+/// so that every generation asking for those reads them instead of scanning.
+/// The scan's wall time is logged: `integrate` pays it once, where each
+/// `generate` job would pay it again.
+fn scan_stored_maxima(
+    artifact: &IntegrateArtifact,
+    parsed: &SupportedCard,
+    model: &UFOModel,
+    evaluated: &EvaluatedModel,
+    densities: Option<&(PdfSet, PdfMember)>,
+    seed: u64,
+) -> Result<StoredMaxima, CliError> {
+    let clock = std::time::Instant::now();
+    // The scan runs `generate`'s stages, whose progress would restart this
+    // run's positions and group counts.
+    let _quiet = progress::mute();
+    let inputs = InputsRead {
+        pdf: None,
+        grid_sha256: String::new(),
+        systematics: Vec::new(),
+    };
+    let assets = GenerateAssets {
+        card: parsed,
+        model,
+        evaluated,
+        pdf: densities.map(|(set, member)| (set, member)),
+        inputs: &inputs,
+        systematics: None,
+    };
+    let maxima = scan_maxima(
+        artifact,
+        &assets,
+        &artifact.generate,
+        STORED_SCAN_BUDGET,
+        MaxRule::default(),
+        seed ^ MAXIMA_SCAN_SEED_OFFSET,
+    )
+    .map_err(|e| {
+        err(
+            ErrorKind::Run,
+            format!("cannot scan the unweighting maxima: {e}"),
+        )
+    })?;
+    tracing::info!(
+        "maxima:   scanned for generate in {:.2} s ({} channels, scan seed {})",
+        clock.elapsed().as_secs_f64(),
+        maxima.channels.len(),
+        maxima.seed
+    );
+    Ok(maxima)
+}
+
 /// The metadata printed and banked for a completed run, independent of beam mode.
 struct RunOutput {
     process: String,
@@ -906,8 +968,14 @@ struct RunOutput {
     census: PointCensus,
     /// Each final-state phase space's total, at proton beams.
     multiplicities: Vec<MultiplicityTotal>,
+    /// Each final-state phase space's α-survey estimate, in part order; empty
+    /// for fixed-energy beams and decays.
+    surveys: Vec<Option<SurveyEstimate>>,
     /// Every integrated evaluator's configuration shares.
     configurations: Vec<ConfigShare>,
+    /// The parton densities' set and member, at proton beams: the unweighting
+    /// scan reads them again.
+    densities: Option<(PdfSet, PdfMember)>,
 }
 
 /// Convert one channel's integration into the artifact record, with its term's
@@ -1273,11 +1341,12 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     report_configurations(&output.configurations, sigma_pb, observable);
 
     let bank = phase::start(PhaseName::Bank);
-    let artifact = IntegrateArtifact {
+    let mut artifact = IntegrateArtifact {
         format_version: FORMAT_VERSION,
         enumeration_version: ENUMERATION_VERSION,
         model_reader_version: vibegraph::ufo::reader_version::MODEL_READER_VERSION,
         writer_version: Some(vibegraph::artifact::WRITER_VERSION.to_string()),
+        stored_maxima: None,
         process: output.process,
         proc_card,
         model: model_id,
@@ -1309,6 +1378,14 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         amplitude_probe,
         configurations: output.configurations,
     };
+    artifact.stored_maxima = Some(scan_stored_maxima(
+        &artifact,
+        &parsed,
+        &model,
+        &evaluated,
+        output.densities.as_ref(),
+        seed,
+    )?);
 
     std::fs::create_dir_all(&args.out).map_err(|e| {
         err(
@@ -1325,10 +1402,22 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         &artifact,
         &out_path,
         observable,
-        Some(conv),
+        Some(RunRecord {
+            convergence: conv,
+            surveys: &output.surveys,
+        }),
     )?);
 
     Ok(())
+}
+
+/// What a run measured that its artifact does not record: how the integration
+/// spent its iterations, and each part's α-survey estimate.
+pub(crate) struct RunRecord<'a> {
+    pub(crate) convergence: &'a ConvergenceReport,
+    /// Per multiplicity part, in part order; empty where nothing was surveyed
+    /// per part.
+    pub(crate) surveys: &'a [Option<SurveyEstimate>],
 }
 
 /// What a saved integration of `observable` measured, as the `result` object
@@ -1338,8 +1427,10 @@ pub(crate) fn result_object(
     artifact: &IntegrateArtifact,
     path: &Path,
     observable: Observable,
-    run: Option<&ConvergenceReport>,
+    record: Option<RunRecord<'_>>,
 ) -> Result<IntegrateResult, CliError> {
+    let run = record.as_ref().map(|r| r.convergence);
+    let unit = observable.per_natural_unit();
     Ok(IntegrateResult {
         process: artifact.process.clone(),
         model: ModelRef {
@@ -1357,6 +1448,28 @@ pub(crate) fn result_object(
         target_rel: run.and_then(|r| r.target_rel),
         rel_err_quoted: run.map(|r| r.achieved_rel),
         rel_err_scaled: run.map(|r| r.scaled_rel),
+        iterations: run
+            .map(|r| {
+                r.per_iteration
+                    .iter()
+                    .map(|i| IterationResult::of(i, unit))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        surveys: record
+            .as_ref()
+            .map(|r| {
+                r.surveys
+                    .iter()
+                    .zip(&artifact.multiplicities)
+                    .filter_map(|(survey, part)| {
+                        survey
+                            .as_ref()
+                            .map(|s| SurveyResult::of(s, part.final_state, unit))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         multiplicities: artifact
             .multiplicities
             .iter()
@@ -1606,7 +1719,7 @@ fn integrate_proton(
     } = loaded;
     tracing::debug!(tier = tier.name(), dir = %set.dir().display(), "PDF set located");
 
-    integrate_hadronic(
+    let output = integrate_hadronic(
         args,
         parsed,
         sets,
@@ -1620,7 +1733,11 @@ fn integrate_proton(
         process,
         seed,
         systematics,
-    )
+    )?;
+    Ok(output.map(|output| RunOutput {
+        densities: Some((set, member)),
+        ..output
+    }))
 }
 
 /// Proton beams over an arbitrary process (`lpp = 1`): the proc card's enumeration
@@ -1761,10 +1878,11 @@ fn integrate_hadronic(
     end_vegas(vegas, &convergence);
     let configurations_phase = phase::start(PhaseName::Configurations);
     let census = integ.census();
-    let multiplicities = multiplicity_totals(&integ, &groups, &per_channel, convergence.iterations);
+    let multiplicities = multiplicity_totals(&integ, &per_channel, &groups);
     if multiplicities.len() > 1 {
         report_multiplicities(&multiplicities);
     }
+    let surveys = compare_surveys(&integ, &multiplicities);
     let (configurations, members) = config_share::hadronic(
         sets,
         &groups,
@@ -1786,6 +1904,7 @@ fn integrate_hadronic(
         .collect();
     configurations_phase.end();
     Ok(Some(RunOutput {
+        densities: None,
         process,
         observable: Observable::CrossSection,
         pdf: pdf_input,
@@ -1800,6 +1919,7 @@ fn integrate_hadronic(
         convergence,
         census,
         multiplicities,
+        surveys,
         configurations,
     }))
 }
@@ -1852,13 +1972,12 @@ fn refuse_sampled_fault(fault: Option<&SampledPointFault>) -> Result<(), CliErro
 /// Each part's own cross section, from its channels' terms.
 fn multiplicity_totals(
     integ: &MultiplicitySum<'_>,
-    groups: &[FlavorGroups],
     per_channel: &[ChannelIntegration],
-    niter: usize,
+    groups: &[FlavorGroups],
 ) -> Vec<MultiplicityTotal> {
     let unit = Observable::CrossSection.per_natural_unit();
     integ
-        .part_results(per_channel, niter)
+        .part_results(per_channel)
         .iter()
         .enumerate()
         .map(|(k, part)| MultiplicityTotal {
@@ -1891,6 +2010,52 @@ fn report_multiplicities(parts: &[MultiplicityTotal]) {
     for part in parts {
         info!("{}", multiplicity_line(part));
     }
+}
+
+/// Each part's α-survey estimate, set against its trained cross section: said
+/// for every part, and warned on where the two differ by more than their
+/// combined errors. The survey drew on untrained grids, so a trained σ well
+/// below it is the signature of grids that adapted away from a region the
+/// survey reached.
+fn compare_surveys(
+    integ: &MultiplicitySum<'_>,
+    parts: &[MultiplicityTotal],
+) -> Vec<Option<SurveyEstimate>> {
+    let unit = Observable::CrossSection.per_natural_unit();
+    integ
+        .parts()
+        .iter()
+        .zip(parts)
+        .map(|(p, part)| {
+            let survey = p.survey_estimate()?;
+            let trained = VegasResult {
+                integral: part.sigma_pb / unit,
+                std_dev: part.sigma_err_pb / unit,
+                chi2_per_dof: None,
+            };
+            let line = format!(
+                "{} outgoing legs: α-survey {} over {} iterations, trained {}",
+                part.final_state,
+                measurement(
+                    Observable::CrossSection,
+                    survey.integral * unit,
+                    survey.std_dev * unit
+                ),
+                survey.iterations.len(),
+                measurement(Observable::CrossSection, part.sigma_pb, part.sigma_err_pb),
+            );
+            match survey.pull(&trained) {
+                Some(pull) if survey.disagrees_with(&trained) => warn!(
+                    "{line}: they differ by {pull:+.2} combined standard deviations; a trained \
+                     σ below its survey can be grids that adapted away from a region the survey \
+                     sampled"
+                ),
+                Some(pull) => info!("{line} (pull {pull:+.2})"),
+                None => info!("{line}"),
+            }
+            Some(survey)
+        })
+        .collect()
 }
 
 /// Fixed-energy partonic beams (`lpp = 0`), or a `1 → n` decay at rest:
@@ -2022,6 +2187,7 @@ fn integrate_fixed_energy(
     );
     configurations_phase.end();
     Ok(Some(RunOutput {
+        densities: None,
         process,
         observable: initial.observable(),
         pdf: PdfInput::None,
@@ -2051,6 +2217,7 @@ fn integrate_fixed_energy(
         convergence,
         census,
         multiplicities: Vec::new(),
+        surveys: Vec::new(),
         configurations,
     }))
 }
