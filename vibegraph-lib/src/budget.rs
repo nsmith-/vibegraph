@@ -1527,6 +1527,10 @@ where
     )
 }
 
+/// How far above `--neval` the per-channel floor has to raise an iteration
+/// before [`report_minimum_wall`] says the floor sets its size.
+const FLOOR_SET_MARGIN: f64 = 0.1;
+
 /// What the first iteration of a convergence run measured about the cost of
 /// reaching its earliest stop.
 struct MinimumWall {
@@ -1548,8 +1552,10 @@ struct MinimumWall {
 /// A lower bound, and said as one: a later point costs more than a first
 /// iteration's, since the grids move points into the region the cuts pass and
 /// a point that passes pays for the matrix element. A warning where the
-/// per-channel floor, not `--neval`, sets the iteration's size, since there
-/// neither `--neval` nor `--target-rel` can shorten the run.
+/// per-channel floor, not `--neval`, sets the iteration's size (raises it more
+/// than [`FLOOR_SET_MARGIN`] above `--neval`, so the rounding of the channels'
+/// shares does not count), since there neither `--neval` nor `--target-rel`
+/// can shorten the run.
 fn report_minimum_wall(w: MinimumWall) {
     let MinimumWall {
         channels,
@@ -1561,7 +1567,7 @@ fn report_minimum_wall(w: MinimumWall) {
         seconds,
     } = w;
     let rate = format!("{:.0} ns per point", ns_per_eval);
-    if next_points > neval {
+    if next_points as f64 > neval as f64 * (1.0 + FLOOR_SET_MARGIN) {
         warn!(
             "the stop rule cannot end this run before iteration {earliest}: {remaining} more \
              iterations of {next_points} points, set by the per-channel floor over {channels} \
