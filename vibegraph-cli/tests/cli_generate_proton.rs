@@ -1380,6 +1380,153 @@ fn a_mixed_multiplicity_card_is_integrated_and_sampled_as_a_sum() {
     );
 }
 
+/// `--strategy unit` on a sum whose parts differ by more than an order of
+/// magnitude: `p p > e+ e-` and `p p > e+ e- j` at `ptj = 80`, about 667 and
+/// 25 pb. Every part's share of a unit-weight file is the sample's own, so the
+/// small part's share is where a bias in drawing the parts against one summed
+/// maximum would show: over five seeds its combined share of the written
+/// records must agree with its integration's share of σ, and the sample's own
+/// cross section with the integration, each within four standard errors. The
+/// seeds' shares are also read for their spread: a combination of five seeds is
+/// evidence only if they agree with each other.
+///
+/// What this cannot see: a bias below the combined share's error (about 3% of
+/// the small part's share), and anything `buffer` writes, which pins each part
+/// to its integration instead.
+#[test]
+fn a_unit_weight_sum_takes_a_small_part_at_its_integrated_share() {
+    if !banked_present() {
+        vibegraph::validation::require(
+            "a_unit_weight_sum_takes_a_small_part_at_its_integrated_share",
+            "the banked MadGraph run and the fetched PDF set",
+            RUN,
+        );
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let proc_card = dir.join("proc_card.dat");
+    std::fs::write(
+        &proc_card,
+        "import model sm\ngenerate p p > e+ e- @0\nadd process p p > e+ e- j @1\n",
+    )
+    .unwrap();
+    let banked = std::fs::read_to_string(run_dir().join("Cards/run_card.dat")).unwrap();
+    let card: String = banked
+        .lines()
+        .map(|l| {
+            match l
+                .split('=')
+                .nth(1)
+                .map(|r| r.split('!').next().unwrap_or("").trim())
+            {
+                Some("ptj") => "  80.0 = ptj".to_string(),
+                Some("use_syst") => "  False = use_syst".to_string(),
+                _ => l.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let run_card = dir.join("run_card.dat");
+    std::fs::write(&run_card, card).unwrap();
+    let out = dir.join("out");
+    let integrate = common::vibegraph_ambient()
+        .arg("integrate")
+        .arg(&proc_card)
+        .arg("--run-card")
+        .arg(&run_card)
+        .arg("--out")
+        .arg(&out)
+        .pdf_data_path(pdf_dir())
+        .args(["--seed", SEED])
+        .output()
+        .expect("spawn vibegraph");
+    assert!(
+        integrate.status.success(),
+        "integrate failed:\n{}",
+        common::stderr_of(&integrate)
+    );
+    let artifact = IntegrateArtifact::read_from_path(&out.join("grid.bin.zst")).expect("reload");
+    let parts: Vec<f64> = artifact.multiplicities.iter().map(|p| p.sigma_pb).collect();
+    assert_eq!(parts.len(), 2);
+    assert!(
+        parts[0] > 10.0 * parts[1],
+        "the parts are meant to differ tenfold: {parts:?}"
+    );
+    let expected = parts[1] / artifact.sigma_pb;
+
+    let nevents = 5_000usize;
+    let (mut small, mut total) = (0usize, 0usize);
+    let mut shares = Vec::new();
+    let mut sigmas = Vec::new();
+    for seed in 1..=5u64 {
+        let lhe = dir.join(format!("unit-{seed}.lhe"));
+        let generate = common::vibegraph_ambient()
+            .arg("generate")
+            .arg(out.join("grid.bin.zst"))
+            .pdf_data_path(pdf_dir())
+            .args([
+                "--seed",
+                &seed.to_string(),
+                "--nevents",
+                &nevents.to_string(),
+            ])
+            .args(["--strategy", "unit", "--output-ldjson"])
+            .arg("-o")
+            .arg(&lhe)
+            .output()
+            .expect("spawn vibegraph");
+        assert!(
+            generate.status.success(),
+            "generate failed:\n{}",
+            common::stderr_of(&generate)
+        );
+        let result: serde_json::Value = serde_json::from_str(
+            common::stdout_of(&generate)
+                .lines()
+                .last()
+                .unwrap_or_default(),
+        )
+        .expect("the result object is the last line");
+        let file = LheFile::parse(&std::fs::read_to_string(&lhe).unwrap()).expect("parses");
+        let n = file.events.len();
+        let k = file.events.iter().filter(|e| e.process_id == 1).count();
+        small += k;
+        total += n;
+        shares.push(k as f64 / n as f64);
+        sigmas.push((
+            result["sample_sigma"].as_f64().unwrap(),
+            result["sample_sigma_err"].as_f64().unwrap(),
+        ));
+    }
+    let f = small as f64 / total as f64;
+    let sd = (expected * (1.0 - expected) / total as f64).sqrt();
+    let pull = (f - expected) / sd;
+    // Each seed's share against the expected one, on its own binomial error:
+    // five seeds that disagree with each other are no combination.
+    let chi2: f64 = shares
+        .iter()
+        .map(|s| (s - expected).powi(2) / (expected * (1.0 - expected) / nevents as f64))
+        .sum();
+    eprintln!(
+        "@1: {small} of {total} records, share {f:.5} against the integration's {expected:.5} \
+         (sd {sd:.5}, pull {pull:+.2}); per seed {shares:?}, chi2 {chi2:.2} over 5"
+    );
+    assert!(pull.abs() < 4.0, "@1's share pull {pull:+.2}");
+    assert!(
+        chi2 < 20.5,
+        "the seeds' shares disagree: chi2 {chi2:.2} over 5 (p < 0.001)"
+    );
+    let mean = sigmas.iter().map(|s| s.0).sum::<f64>() / 5.0;
+    let err = (sigmas.iter().map(|s| s.1 * s.1).sum::<f64>()).sqrt() / 5.0;
+    let sigma_pull = (mean - artifact.sigma_pb) / err.hypot(artifact.sigma_err_pb);
+    eprintln!(
+        "sample sigma over five seeds {mean:.3} ± {err:.3} pb against {:.3} ± {:.3} (pull \
+         {sigma_pull:+.2})",
+        artifact.sigma_pb, artifact.sigma_err_pb
+    );
+    assert!(sigma_pull.abs() < 4.0, "sample sigma pull {sigma_pull:+.2}");
+}
+
 /// The matched single-multiplicity card M0 banked its MLM reference with
 /// (`ickkw = 1`, `xqcut = 20`), committed beside its MadGraph script.
 fn matched_card() -> PathBuf {
