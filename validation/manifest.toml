@@ -136,11 +136,11 @@ schema = 1
 # the reference runs means a new `n`, a new archive and a new pin here.
 
 [refdata]
-version = 13
-archive = "vibegraph-refdata-13.tar.zst"
-url = "https://github.com/nsmith-/vibegraph/releases/download/refdata-13/vibegraph-refdata-13.tar.zst"
-sha256 = "5a99624aa283d306814afb5a7bb42d3678487b198dba685f16b886626015eb5d"
-size_bytes = 344699459
+version = 14
+archive = "vibegraph-refdata-14.tar.zst"
+url = "https://github.com/nsmith-/vibegraph/releases/download/refdata-14/vibegraph-refdata-14.tar.zst"
+sha256 = "8224eb23fafdecb077c7175ce7e7683983740c4b0926bfb76a3ccd1549d5969c"
+size_bytes = 359223184
 unpacks_to = "validation/madgraph/output"
 # Every run in this bundle is MadGraph 3.7.1's except the six that measure a
 # 3.5.7 defect (the `ee_to_mumu_tata_qcd0` window/anti-window/control runs and
@@ -751,6 +751,34 @@ diagrams = { tier = "covered-by", rows = ["pp_to_bb"] }
 amplitudes = { tier = "uncovered", note = "as pp_to_bb: no banked b b~ parton row exists" }
 integrals = { tier = "banked", mode = "gate", note = "sigma over five seeds at 75000 x 10 against the row's seed record under the seed policy, gated as the re-carded rows are: |pull| < 3 and |rel| < 0.005 together, seeds' chi2/dof < 4. The window is the final state's only cut, so the cross section moves with whether iht takes the b-class legs (maxjetflavor = 4: outside htj, inside iht; cuts.f:898-906). Measured: 4.844779e3 +- 4.722 pb (5 seeds, chi2/dof 1.66) against the MadGraph seed record output/seeded_sigma/pp_to_bb_iht (4.845030e3 +- 1.644 pb: 20 seeds at the budget and 20 at 4x), pull -0.05, rel -0.0001. The budget ladder, 20 + 20 seeds: 4845.03 pb (seed sd 6.00) at 1x against 4845.63 pb (seed sd 3.01) at 4x, +0.40 sigma, so the row stays at 1x. SCATTER at 20 seeds flags one channel, P1_gg_bbx/G1 (chi2/dof 555 on 19 dof, 0.0% of sigma), not seen at 5 seeds" }
 samples = { tier = "uncovered", note = "no sample comparison is planned" }
+
+[[process]]
+key = "pp_to_ttx_dsc3"
+process = "p p > t t~"
+script = "validation/madgraph/scripts/pp_to_ttx_dsc3.mg5"
+class = "multi-channel"
+n_final = 2
+rationale = "dynamical_scale_choice = 3 (half the sum of the final-state transverse masses) at proton beams, the scale vibegraph's own squared-order defaults select and the one MadGraph7's half-transverse-mass default maps onto. Both final-state legs have the top mass, so a scale built from one leg alone reads the same here; pp_to_zj_dsc3 is the row that pins the sum over legs."
+artifacts = ["output/pp_to_ttx_dsc3", "output/pp_to_ttx_dsc3/Events/run_01/unweighted_events.lhe.gz"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "the row exists for its scale prescription; the t t~ subprocesses are enumerated as on pp_to_ttx_0j1j_mlm's zero-jet part" }
+amplitudes = { tier = "covered-by", rows = ["gg_to_ttx"] }
+integrals = { tier = "banked", mode = "gate", note = "sigma over five seeds at 75000 x 10 against the row's seed record under the seed policy, gated as the HT rows are: |pull| < 3 and |rel| < 0.005 together, seeds' chi2/dof < 4. MadEvent 3.7.1 seed record output/seeded_sigma/pp_to_ttx_dsc3: 1x seeds 513.01, 513.33, 512.93, 512.70, 513.65 pb and 4x 513.17, 512.95 pb, mean 513.12, sd 0.37. validate_scales replays SCALUP, <rscale> and <pdfrwt> on all 10000 banked events. Blind to a scale built from one leg's transverse mass alone, which the equal masses make identical." }
+samples = { tier = "uncovered", note = "no sample comparison is planned; the scale's per-event value is what validate_scales pins" }
+
+[[process]]
+key = "pp_to_zj_dsc3"
+process = "p p > z j"
+script = "validation/madgraph/scripts/pp_to_zj_dsc3.mg5"
+class = "multi-channel"
+n_final = 2
+rationale = "dynamical_scale_choice = 3 at proton beams with unequal final-state masses: an on-shell Z beside a massless jet (ptj = 20), so half the sum of transverse masses, (m_T,Z + p_T,j) / 2, differs from either leg's own m_T and the sum over legs is pinned. MadEvent's own record rejects every event under m_T(Z) alone, m_T(j) alone, max m_T and the unhalved sum, and 9939 of 10000 under sqrt(s-hat)/2."
+artifacts = ["output/pp_to_zj_dsc3", "output/pp_to_zj_dsc3/Events/run_01/unweighted_events.lhe.gz"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "the row exists for its scale prescription" }
+amplitudes = { tier = "uncovered", note = "no banked q q~ > z g or q g > z q parton row" }
+integrals = { tier = "banked", mode = "gate", note = "sigma over five seeds at 75000 x 10 against the row's seed record under the seed policy, gated as the HT rows are: |pull| < 3 and |rel| < 0.005 together, seeds' chi2/dof < 4. MadEvent 3.7.1 seed record output/seeded_sigma/pp_to_zj_dsc3: 1x seeds 12005, 12017, 12033, 12013, 12009 pb and 4x 12028, 12020 pb, mean 12015, sd 10.8. validate_scales replays SCALUP, <rscale> and <pdfrwt> on all 10000 banked events." }
+samples = { tier = "uncovered", note = "no sample comparison is planned; the scale's per-event value is what validate_scales pins" }
 
 [[process]]
 key = "pp_to_ll_scalefact2"
