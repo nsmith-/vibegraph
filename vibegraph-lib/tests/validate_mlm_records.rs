@@ -91,6 +91,7 @@ use vibegraph::runcard::RunCard;
 use vibegraph::systematics::record::{LoRecord, RecordInputs};
 use vibegraph::ufo::particles::ParticleId;
 use vibegraph::ufo::slha::ParamCard;
+use vibegraph::ufo::sm::{sm_model as interned_sm, SMRestrict};
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
 use vibegraph::validation::mlm_replay::{
     best_candidate, leg_class, relative as rel, tightened_cuts, with_card_value, Candidate,
@@ -103,11 +104,12 @@ use common::banked_lhe::{banked_text, banner_card};
 
 /// The rows written with `use_syst = T` whose `<mgrwt>` carries the MLM
 /// terms or the `xqcut` clustering.
-const ROWS: [&str; 4] = [
+const ROWS: [&str; 5] = [
     "pp_to_llj_mlm",
     "pp_to_llj_xqcut_only",
     "pp_to_ttx_0j1j_mlm",
     "pp_to_ll_0j2j_mlm",
+    "pp_to_aj_0j2j_mlm",
 ];
 
 /// `<totfact>` against MadEvent's, relative. The momentum fractions are read
@@ -145,6 +147,24 @@ fn pt_clust(event: &LheEvent) -> Option<Vec<(usize, String)>> {
     Some(out)
 }
 
+/// The SM restriction a row's banked proc card imports (`import model
+/// sm-<restriction>`), the default where it names none: the masses its
+/// clustering and its cuts read are that restriction's.
+fn row_model(name: &str) -> std::sync::Arc<UFOModel> {
+    let card = std::fs::read_to_string(root().join(format!(
+        "validation/madgraph/output/{name}/Cards/proc_card_mg5.dat"
+    )))
+    .unwrap_or_else(|e| panic!("{name}: the banked proc card: {e}"));
+    let suffix = card.lines().find_map(|l| {
+        l.trim()
+            .strip_prefix("import model sm-")
+            .map(|s| s.trim().to_string())
+    });
+    let restrict = SMRestrict::from_suffix(suffix.as_deref())
+        .unwrap_or_else(|| panic!("{name}: no interned SM restriction {suffix:?}"));
+    interned_sm(restrict)
+}
+
 /// One row: its card as MadEvent ran it, the prescription this crate compiles
 /// from it, and the channel forests of each subprocess its events name.
 struct Row {
@@ -163,7 +183,7 @@ impl Row {
         let card = RunCard::parse(banner).unwrap_or_else(|e| panic!("{name}: run card: {e}"));
         let choice = ScaleChoice::from_run_card(&card)
             .unwrap_or_else(|e| panic!("{name}: scale prescription: {e}"));
-        let model = common::sm_model();
+        let model = row_model(name);
         let evaluated = EvaluatedModel::from_model(model.clone());
         let colors = ColorTable::new(
             model.particles.values().map(|p| (p.pdg_code, p.color)),
@@ -441,7 +461,16 @@ struct Outcome {
     split: bool,
     /// The best candidate's record and MadEvent's, where a field differs.
     shown: Option<(Vec<String>, Vec<String>)>,
+    /// The candidates came from momenta with the photon's transverse momentum
+    /// nudged off a clustering tie.
+    nudged: bool,
 }
+
+const PHOTON: i64 = 22;
+
+/// Relative nudges to an outgoing photon's transverse momentum, tried in turn
+/// until some configuration reproduces the header.
+const PHOTON_NUDGES: [f64; 7] = [0.0, -1e-9, 1e-9, -1e-8, 1e-8, -1e-7, 1e-7];
 
 fn compare_event(
     row: &Row,
@@ -507,97 +536,120 @@ fn compare_event(
     let mut out = Outcome::default();
     let mut seen: Option<Vec<String>> = None;
     let mut candidates: Vec<(Candidate, Vec<String>)> = Vec::new();
-    for config in 1..=set.configs.len() {
-        if !set.contributes[iproc - 1][config - 1] {
-            continue;
+    for nudge in PHOTON_NUDGES {
+        if !candidates.is_empty() {
+            break;
         }
-        let input = ClusterInput {
-            set,
-            colors: &row.colors,
-            this_config: config,
-            iproc: *iproc,
-            tables: None,
-        };
-        let Ok(history) = row.choice.cluster_history(
-            &ScaleEvent {
-                incoming: [momenta[0], momenta[1]],
-                outgoing: &momenta[2..],
-            },
-            &input,
-        ) else {
-            continue;
-        };
-        let scales = history.event_scales();
-        if rel(scalup(&scales), event.scale) > HEADER_AGREEMENT
-            || rel(
-                row.alpha_s.eval(scales.mu_r) * TRUNCATED_PI / std::f64::consts::PI,
-                event.alpha_qcd,
-            ) > HEADER_AGREEMENT
-        {
-            continue;
+        if nudge != 0.0 && !legs[2..].contains(&PHOTON) {
+            break;
         }
-        if let Some(printed) = &printed_pt {
-            let Some(record) = history.matched_record(&row.colors) else {
-                continue;
-            };
-            // `pt_clust_N` names the event's line N; the outgoing legs keep
-            // the file's order.
-            let ok = printed.iter().all(|(n, v)| {
-                outgoing
-                    .iter()
-                    .position(|&k| k + 1 == *n)
-                    .is_some_and(|leg| format!("{:.5}", record.ptclus[leg + 2]) == *v)
-            });
-            if !ok {
+        out.nudged = nudge != 0.0;
+        let momenta: Vec<[f64; 4]> = momenta
+            .iter()
+            .zip(&legs)
+            .enumerate()
+            .map(|(k, (&p, &pdg))| {
+                if k < 2 || pdg != PHOTON || nudge == 0.0 {
+                    return p;
+                }
+                let [_, px, py, pz] = p;
+                let (px, py) = (px * (1.0 + nudge), py * (1.0 + nudge));
+                [(px * px + py * py + pz * pz).sqrt(), px, py, pz]
+            })
+            .collect();
+        for config in 1..=set.configs.len() {
+            if !set.contributes[iproc - 1][config - 1] {
                 continue;
             }
-        }
-        let graph = scales.graph.expect("a clustered event");
-        let n_qcd = u32::try_from(set.configs[graph].nqcd).expect("a QCD power");
-        let last = history.second.as_ref().unwrap_or(&history.first);
-        let factor = match (row.choice.rewgt_settings(), history.rewgt_history()) {
-            (Some(settings), Some(h)) => rewgt(
-                &h,
-                &row.colors,
-                &settings,
-                &legs,
+            let input = ClusterInput {
+                set,
+                colors: &row.colors,
+                this_config: config,
+                iproc: *iproc,
+                tables: None,
+            };
+            let Ok(history) = row.choice.cluster_history(
+                &ScaleEvent {
+                    incoming: [momenta[0], momenta[1]],
+                    outgoing: &momenta[2..],
+                },
+                &input,
+            ) else {
+                continue;
+            };
+            let scales = history.event_scales();
+            if rel(scalup(&scales), event.scale) > HEADER_AGREEMENT
+                || rel(
+                    row.alpha_s.eval(scales.mu_r) * TRUNCATED_PI / std::f64::consts::PI,
+                    event.alpha_qcd,
+                ) > HEADER_AGREEMENT
+            {
+                continue;
+            }
+            if let Some(printed) = &printed_pt {
+                let Some(record) = history.matched_record(&row.colors) else {
+                    continue;
+                };
+                // `pt_clust_N` names the event's line N; the outgoing legs keep
+                // the file's order.
+                let ok = printed.iter().all(|(n, v)| {
+                    outgoing
+                        .iter()
+                        .position(|&k| k + 1 == *n)
+                        .is_some_and(|leg| format!("{:.5}", record.ptclus[leg + 2]) == *v)
+                });
+                if !ok {
+                    continue;
+                }
+            }
+            let graph = scales.graph.expect("a clustered event");
+            let n_qcd = u32::try_from(set.configs[graph].nqcd).expect("a QCD power");
+            let last = history.second.as_ref().unwrap_or(&history.first);
+            let factor = match (row.choice.rewgt_settings(), history.rewgt_history()) {
+                (Some(settings), Some(h)) => rewgt(
+                    &h,
+                    &row.colors,
+                    &settings,
+                    &legs,
+                    x,
+                    |q| row.alpha_s.eval(q),
+                    |pdg, x, q2| row.pdf.xfx_q2(pdg as i32, x, q2),
+                )
+                .ok(),
+                _ => None,
+            };
+            if matched && factor.is_none() {
+                continue;
+            }
+            let inputs = RecordInputs {
+                n_qcd,
+                mu_r: last.mu_r,
+                incoming: heads,
                 x,
-                |q| row.alpha_s.eval(q),
-                |pdg, x, q2| row.pdf.xfx_q2(pdg as i32, x, q2),
-            )
-            .ok(),
-            _ => None,
-        };
-        if matched && factor.is_none() {
-            continue;
-        }
-        let inputs = RecordInputs {
-            n_qcd,
-            mu_r: last.mu_r,
-            incoming: heads,
-            x,
-            mu_f: last.q2fact.map(f64::sqrt),
-            labels,
-            asref: if matched {
-                row.alpha_s.eval(history.first.mu_r)
+                mu_f: last.q2fact.map(f64::sqrt),
+                labels,
+                asref: if matched {
+                    row.alpha_s.eval(history.first.mu_r)
+                } else {
+                    0.0
+                },
+                rewgt: factor.as_ref(),
+            };
+            let Ok(full) =
+                LoRecord::fill(&inputs, |pdg, x, q2| row.pdf.try_xfx_q2(pdg as i32, x, q2))
+            else {
+                continue;
+            };
+            let ours = full.as_written();
+            let lines = ours.lines();
+            let printed: Vec<String> = lines[..lines.len() - 2].to_vec();
+            if let Some(first) = &seen {
+                out.ambiguous |= *first != printed;
             } else {
-                0.0
-            },
-            rewgt: factor.as_ref(),
-        };
-        let Ok(full) = LoRecord::fill(&inputs, |pdg, x, q2| row.pdf.try_xfx_q2(pdg as i32, x, q2))
-        else {
-            continue;
-        };
-        let ours = full.as_written();
-        let lines = ours.lines();
-        let printed: Vec<String> = lines[..lines.len() - 2].to_vec();
-        if let Some(first) = &seen {
-            out.ambiguous |= *first != printed;
-        } else {
-            seen = Some(printed);
+                seen = Some(printed);
+            }
+            candidates.push((Candidate::compare(&full, &theirs, FIELD_UNITS), lines));
         }
-        candidates.push((Candidate::compare(&full, &theirs, FIELD_UNITS), lines));
     }
     out.candidates = candidates.len();
     let comparisons: Vec<Candidate> = candidates.iter().map(|(c, _)| c.clone()).collect();
@@ -678,16 +730,36 @@ fn tabulate(
     // The events (indices into the file) each field misses on, and those
     // `<totfact>` misses on, for joining against other per-event oracles.
     let mut missed: BTreeMap<&'static str, Vec<usize>> = BTreeMap::new();
+    // The events no configuration reproduces, by outgoing-leg count and by
+    // whether two outgoing legs share a flavour (where the matrix element may
+    // have read a symmetry permutation of them), against all events so.
+    let mut unmatched: BTreeMap<(usize, bool), (usize, usize)> = BTreeMap::new();
+    let mut nudged = 0usize;
     for (index, outcome) in outcomes.iter().enumerate() {
         let Some(o) = outcome else {
             no_set += 1;
             continue;
         };
+        let event = &file.events[index];
+        let out: Vec<i32> = event
+            .particles
+            .iter()
+            .filter(|p| p.status == STATUS_OUTGOING)
+            .map(|p| p.pdg)
+            .collect();
+        let shared = out
+            .iter()
+            .enumerate()
+            .any(|(i, a)| out[i + 1..].contains(a));
+        let cell = unmatched.entry((out.len(), shared)).or_default();
+        cell.1 += 1;
         if o.candidates == 0 {
             no_candidate += 1;
+            cell.0 += 1;
             continue;
         }
         compared += 1;
+        nudged += usize::from(o.nudged);
         for (field, ok) in &o.fields {
             if !ok {
                 missed.entry(field).or_default().push(index);
@@ -741,8 +813,27 @@ fn tabulate(
         file.events.len(),
         sets.len()
     );
+    if nudged > 0 {
+        println!(
+            "  {nudged} compared only with the photon's transverse momentum nudged off a \
+             clustering tie"
+        );
+    }
     for line in &shown {
         println!("{line}");
+    }
+    if no_candidate > 0 {
+        for ((legs, shared), (n, of)) in &unmatched {
+            println!(
+                "  no configuration reproduces the header: {n} of {of} events with {legs} \
+                 outgoing legs{}",
+                if *shared {
+                    ", two of one flavour"
+                } else {
+                    ", all flavours distinct"
+                }
+            );
+        }
     }
     // Gated: the QCD power on every row, and every field on the row that
     // clusters without matching. The matched rows' other fields are
@@ -837,11 +928,12 @@ const KNOWN_MISSES: &[(&str, &str, usize)] = &[
 /// Per row, the chain heads that are not the written flavour of their leg,
 /// counted per beam over the banked file: MadEvent's slot left by another
 /// point (see `compare_event`), on the rows with symmetry-permuted channels.
-const STALE_HEADS: [(&str, usize); 4] = [
+const STALE_HEADS: [(&str, usize); 5] = [
     ("pp_to_llj_mlm", 0),
     ("pp_to_llj_xqcut_only", 0),
     ("pp_to_ttx_0j1j_mlm", 219),
     ("pp_to_ll_0j2j_mlm", 31),
+    ("pp_to_aj_0j2j_mlm", 0),
 ];
 
 /// Every subprocess of a row's process directories, one entry per
