@@ -48,3 +48,9 @@ The prior deliberately leaves out the matrix element.
 
 The net effect is cost × variance, not cost alone: the discrete draw adds the
 variance that the per-group sum avoids.
+
+**What S2 covers (#241).** The one-group draw already runs for dynamical scale
+choice −1 runs whose scale is clustered in a drawn configuration, through
+`draws_configuration()`. Its prior is the calibrated shared-scale luminosity
+c_g·L_g with a 5% defensive share. This item is the remaining fixed-order case:
+the non-clustering `shared_scale_sum` and the closed-form scale choices.

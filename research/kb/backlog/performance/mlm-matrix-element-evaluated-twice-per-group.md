@@ -19,3 +19,12 @@ move is an overall factor per coupling-order class, so a rescaling of the first
 pass may replace the second. Check whether every term scales the same way
 (mixed QCD/QED orders do not) and what `vetoed_m2` needs. Estimated gain: @2 cost
 ×0.86 (inferred).
+
+
+**Status (2026-12-02).** S2 (#241, squash d93ca1a9) implements this on the
+clustering path. Its cost × variance on `pp_to_ll_0j2j_mlm` over 20 seeds is
+0.38 [0.24, 0.60] of the per-group sum, and the MLM σ gates pass. What remains
+is the dump gate: `validate-mlm-dumps` has not run on the S2 code because the
+MLM dumps were not on the validation host. The enumeration oracle stands in for
+now: the drawn group's scales, rewgt, record and clustering are bit-identical
+to the per-group sum's. The item closes when the dump gate passes on main.
