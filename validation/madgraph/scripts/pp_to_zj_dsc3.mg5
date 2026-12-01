@@ -1,0 +1,22 @@
+# MadGraph5 batch script: p p > z j at LO with dynamical_scale_choice = 3.
+#
+# Why this exact process:
+#   - Choice 3 at hadron beams with unequal final-state masses: the Z stays
+#     on shell as a final-state leg (no decay) beside a massless jet, so half
+#     the sum of transverse masses, (m_T,Z + p_T,j) / 2, differs from either
+#     leg's own m_T. This pins the sum over legs, which pp_to_ttx_dsc3 and
+#     gg_to_gg_cg (equal masses) cannot see.
+#   - ptj = 20 regulates the jet. It is the only cut changed from MadGraph's
+#     shipped defaults, besides the PDF lines every pp row sets.
+#   - use_syst writes <mgrwt>/<rscale> and <pdfrwt> for the per-event replay.
+generate p p > z j
+output pp_to_zj_dsc3 -nojpeg
+launch
+  set ebeam1 6500
+  set ebeam2 6500
+  set pdlabel lhapdf
+  set lhaid 247000
+  set dynamical_scale_choice 3
+  set use_syst True
+  set ptj 20
+  done
