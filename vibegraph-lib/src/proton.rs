@@ -413,29 +413,6 @@ const GROUP_CALIBRATION_DRAWS: usize = 200_000;
 /// a noisy number.
 const GROUP_CALIBRATION_MIN_TERMS: usize = 20;
 
-/// The scales the group draw's prior reads its parton luminosities at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ProposalScales {
-    /// Each group's own clustering in its first configuration: one clustering
-    /// per group.
-    PerGroup,
-    /// The first accepted group's clustering in its first configuration,
-    /// shared by every group: one clustering per point.
-    Shared,
-}
-
-impl ProposalScales {
-    /// The prior `VG_GROUP_PROPOSAL` names (`per-group` or `shared`), per-group
-    /// unset.
-    fn from_env() -> Self {
-        match std::env::var("VG_GROUP_PROPOSAL").as_deref() {
-            Ok("shared") => ProposalScales::Shared,
-            Ok("per-group") | Err(_) => ProposalScales::PerGroup,
-            Ok(other) => panic!("VG_GROUP_PROPOSAL: `{other}` is not per-group or shared"),
-        }
-    }
-}
-
 fn term_luminosity(
     g: &FlavorGroup,
     rows: &[FlavorRow; 2],
@@ -2324,8 +2301,6 @@ pub struct ProtonIntegrand<'a> {
     /// The mean of the mixture estimator `f/g` over the last α-survey — that
     /// survey's estimate of the cross section — and zero before any survey.
     survey_mean: f64,
-    /// The scales the clustering path's group draw reads its prior at.
-    proposal_scales: ProposalScales,
     /// Per flavour group, the factor the group draw's prior is multiplied by
     /// ([`calibrate_group_draw`](Self::calibrate_group_draw)); empty where the
     /// draw is uncalibrated.
@@ -2751,7 +2726,6 @@ impl<'a> ProtonIntegrand<'a> {
             scale_draw_fallbacks: AtomicU64::new(0),
             fault: OnceLock::new(),
             survey_mean: 0.0,
-            proposal_scales: ProposalScales::from_env(),
             group_calibration: Vec::new(),
             #[cfg(test)]
             sum_every_group: AtomicBool::new(false),
@@ -3807,11 +3781,13 @@ impl<'a> ProtonIntegrand<'a> {
 
     /// Each group's raw prior at the point, written into `q`, and the number of
     /// groups the cuts accept: the spin-colour-averaged, symmetry-weighted
-    /// parton luminosity in the orderings its cuts accept, at scales clustered
-    /// without `AMP2` in a group's first configuration ([`ProposalScales`]),
-    /// with no matched reweighting; MadEvent's `SELPROC` is the same
-    /// luminosity. Zero for a group the cuts reject or whose matrix element
-    /// vanishes, and for one whose prior clustering is vetoed.
+    /// parton luminosity in the orderings its cuts accept, with no matched
+    /// reweighting; MadEvent's `SELPROC` is the same luminosity. Every group's
+    /// densities are read at one set of scales, the first accepted group's
+    /// clustered without `AMP2` in its first configuration: one clustering per
+    /// point, where a clustering per group cost more than the draw saved.
+    /// Zero for a group the cuts reject or whose matrix element vanishes, and
+    /// for every group where that one clustering is vetoed.
     ///
     /// Nothing in it reads the sampling channel, so the same uniforms draw the
     /// same group in every channel: a merged channel's value stays the sum of
@@ -3826,27 +3802,17 @@ impl<'a> ProtonIntegrand<'a> {
         q.clear();
         let groups = self.groups.groups();
         let open = |gi: usize| !groups[gi].vanishes() && self.group_passes(sc, gi);
-        let first_configuration = |gi: usize| SampledChannel {
-            group: gi,
-            channel: 0,
-        };
-        let shared = match self.proposal_scales {
-            ProposalScales::PerGroup => None,
-            ProposalScales::Shared => Some(
-                (0..groups.len())
-                    .find(|&gi| open(gi))
-                    .and_then(|gi| self.quiet_scales(sc, cm, first_configuration(gi))),
-            ),
-        };
-        let mut rows: Option<([f64; 2], [FlavorRow; 2])> = None;
-        let mut rows_at = |mu_f: [f64; 2]| match rows {
-            Some((at, r)) if at == mu_f => r,
-            _ => {
-                let r = beam_rows(self.pdf, m.x1, m.x2, mu_f);
-                rows = Some((mu_f, r));
-                r
-            }
-        };
+        let scales = (0..groups.len()).find(|&gi| open(gi)).and_then(|gi| {
+            self.quiet_scales(
+                sc,
+                cm,
+                SampledChannel {
+                    group: gi,
+                    channel: 0,
+                },
+            )
+        });
+        let rows = scales.map(|s| beam_rows(self.pdf, m.x1, m.x2, s.mu_f));
         let mut accepted = 0_usize;
         for (gi, g) in groups.iter().enumerate() {
             if !open(gi) {
@@ -3854,23 +3820,18 @@ impl<'a> ProtonIntegrand<'a> {
                 continue;
             }
             accepted += 1;
-            let scales = match shared {
-                Some(s) => s,
-                None => self.quiet_scales(sc, cm, first_configuration(gi)),
-            };
-            let Some(scales) = scales else {
+            let Some(f) = &rows else {
                 q.push(0.0);
                 continue;
             };
             let [cut_direct, cut_mirrored] = self.group_cut(sc, gi);
-            let f = rows_at(scales.mu_f);
             let direct = if cut_direct {
-                term_luminosity(g, &f, BeamOrdering::Direct, None)
+                term_luminosity(g, f, BeamOrdering::Direct, None)
             } else {
                 0.0
             };
             let mirrored = if cut_mirrored && g.has_mirror() {
-                term_luminosity(g, &f, BeamOrdering::Exchanged, None)
+                term_luminosity(g, f, BeamOrdering::Exchanged, None)
             } else {
                 0.0
             };
@@ -8948,8 +8909,8 @@ mod tests {
     /// ([`per_group_sum_reference`](ProtonIntegrand::per_group_sum_reference)),
     /// to rounding. Each drawn group's scales, matched reweighting factors,
     /// matched record and clustering have to be that sum's for the group, bit
-    /// for bit, and the other groups have to carry none. Both priors are
-    /// checked: what they change is `q`, never the expectation.
+    /// for bit, and the other groups have to carry none. What the prior
+    /// changes is `q`, never the expectation.
     ///
     /// What it cannot see: the variance of the draw, which the cost × variance
     /// ladder measures, and anything about the events `generate` writes.
@@ -8971,13 +8932,12 @@ mod tests {
             .expect("flavour groups");
         assert!(groups.groups().len() > 2, "too few groups to draw among");
         let amps = bind_all(&groups, &evaluated);
-        for prior in [ProposalScales::PerGroup, ProposalScales::Shared] {
+        for prior in ["calibrated shared-scale prior"] {
             let mut integ = ProtonIntegrand::new(&groups, &amps, &evaluated, &pdf, BEAMS, MU_F)
                 .expect("integrand");
             integ
                 .use_run_card_scales(&m, &evaluated, &card, Some(&info))
                 .expect("the matched prescription compiles");
-            integ.proposal_scales = prior;
             let grid = integ.channel_grid_ndim();
             assert_eq!(integ.point_ndim(), grid + 2);
             let mut stream = SubStream::from_stream(0x0DE5_1C, 3);
