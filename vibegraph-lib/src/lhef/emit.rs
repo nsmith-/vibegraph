@@ -16,6 +16,11 @@
 //!   writes an event `floor(w) + Bernoulli(frac(w))` times. The tail is
 //!   represented as multiplicity instead of weight. Each part's share of the file
 //!   is then the realised sample's, so it refuses a plan of several parts.
+//! * [`UnitWeight`] writes the same multiplicities with one `XWGTUP` for every
+//!   event of the file, across every part and process, under the `IDWTUP` the
+//!   card's `event_norm` names. Each part's share of the file is the realised
+//!   sample's, which is unbiased: the pass draws every channel of every part
+//!   against one summed maximum, so a weight means the same thing in every part.
 //!
 //! # Why the `<init>` block decides the shape of this interface
 //!
@@ -195,6 +200,10 @@ pub struct EmitSummary {
     pub sample_sigma_err_pb: f64,
     /// The `XMAXUP` the file declares.
     pub xmax: f64,
+    /// Event records written as a further copy of an event already written:
+    /// `Σ max(k − 1, 0)` over the multiplicities `k` a strategy that writes the
+    /// overweight tail as copies drew. `0` for [`Buffer`].
+    pub duplicates: u64,
     /// The mean generator weight over the events drawn — `1` when nothing went
     /// overweight, and the mean multiplicity a stochastic-rounding pass has to
     /// reproduce.
@@ -657,6 +666,7 @@ impl UnweightStrategy for Buffer {
             sample_sigma_pb,
             sample_sigma_err_pb,
             xmax,
+            duplicates: 0,
             mean_source_weight: if n > 0 { total_weight / n as f64 } else { 0.0 },
         })
     }
@@ -894,39 +904,40 @@ impl StochasticRounding {
     pub fn honours(norm: EventNorm) -> bool {
         norm == EventNorm::Average
     }
+}
 
-    /// Run the pass without writing, returning each process's written-event count
-    /// as its share and the total written.
-    fn count_shares(
-        &self,
-        source: &mut dyn EventSource,
-        plan: &EmitPlan,
-    ) -> Result<(Vec<ProcessShare>, usize), EmitError> {
-        let mut rng = ChaCha8Rng::seed_from_u64(self.seed);
-        rng.set_stream(ROUNDING_STREAM);
-        let mut shares = vec![ProcessShare::default(); plan.process_ids.len()];
-        let mut written = 0usize;
-        let mut drawn = 0usize;
-        while written < plan.nevents {
-            let Some(event) = source.next_event() else {
-                return Err(EmitError::Exhausted {
-                    wanted: plan.nevents,
-                    drawn,
-                });
-            };
-            drawn += 1;
-            let copies = stochastic_multiplicity(event.weight, &mut rng);
-            written += copies as usize;
-            if copies > 0 {
-                // Every written copy carries unit weight, so a process's largest
-                // written weight is one.
-                let slot = process_slot(plan, event.record.process_id)?;
-                shares[slot].weight += copies as f64;
-                shares[slot].max_weight = 1.0;
-            }
+/// Run a rounding pass over `source` without writing, its multiplicities drawn
+/// off `seed` as the writing pass will draw them, and return each process's
+/// written-event count as its share and the total written.
+fn count_written(
+    seed: u64,
+    source: &mut dyn EventSource,
+    plan: &EmitPlan,
+) -> Result<(Vec<ProcessShare>, usize), EmitError> {
+    let mut rng = ChaCha8Rng::seed_from_u64(seed);
+    rng.set_stream(ROUNDING_STREAM);
+    let mut shares = vec![ProcessShare::default(); plan.process_ids.len().max(1)];
+    let mut written = 0usize;
+    let mut drawn = 0usize;
+    while written < plan.nevents {
+        let Some(event) = source.next_event() else {
+            return Err(EmitError::Exhausted {
+                wanted: plan.nevents,
+                drawn,
+            });
+        };
+        drawn += 1;
+        let copies = stochastic_multiplicity(event.weight, &mut rng);
+        written += copies as usize;
+        if copies > 0 {
+            // Every written copy carries the one weight, so a process's largest
+            // written weight is that weight.
+            let slot = process_slot(plan, event.record.process_id)?;
+            shares[slot].weight += copies as f64;
+            shares[slot].max_weight = 1.0;
         }
-        Ok((shares, written))
     }
+    Ok((shares, written))
 }
 
 impl UnweightStrategy for StochasticRounding {
@@ -966,7 +977,7 @@ impl UnweightStrategy for StochasticRounding {
         // source restarted and the rounding stream reseeded, to write it: the two
         // passes are the same sequence, so the shares are the file's own.
         let (shares, counted) = if plan.process_ids.len() > 1 {
-            let counted = self.count_shares(source, plan)?;
+            let counted = count_written(self.seed, source, plan)?;
             source.restart();
             counted
         } else {
@@ -984,6 +995,7 @@ impl UnweightStrategy for StochasticRounding {
 
         let _span = tracing::info_span!("unweight").entered();
         let mut drawn = 0usize;
+        let mut duplicates = 0u64;
         let mut weight_total = 0.0f64;
         let mut weight_sq = 0.0f64;
         progress::unweighting(0, plan.nevents as u64);
@@ -1001,6 +1013,7 @@ impl UnweightStrategy for StochasticRounding {
             // budget: truncating an event's copies mid-way would bias exactly the
             // overweight tail this strategy exists to represent.
             let copies = stochastic_multiplicity(event.weight, &mut rng);
+            duplicates += copies.saturating_sub(1);
             let record = finished_record(&event, 1.0, plan, drawn - 1)?;
             for _ in 0..copies {
                 writer.write_event(&record)?;
@@ -1018,12 +1031,189 @@ impl UnweightStrategy for StochasticRounding {
             sample_sigma_pb,
             sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
             xmax: 1.0,
+            duplicates,
             mean_source_weight: if drawn > 0 {
                 weight_total / drawn as f64
             } else {
                 0.0
             },
         })
+    }
+}
+
+/// Write every event of the file at one `XWGTUP`, across every part and
+/// process, each event `floor(w) + Bernoulli(frac(w))` times as
+/// [`StochasticRounding`] does, so no weight is above the rest.
+///
+/// # The one weight
+///
+/// The accept/reject pass draws every channel of every part against one summed
+/// maximum, so a generator weight is in the same units in every part and each
+/// part's expected share of the written events is its share of the cross
+/// section. The file therefore needs no per-part normalisation: its parts'
+/// shares are the realised sample's, unbiased with a multinomial error, where
+/// [`Buffer`] pins each part to its own integration. That is what lets this
+/// strategy take a sum over several multiplicities or mass parts, which
+/// [`StochasticRounding`] refuses.
+///
+/// The weight follows the card's `event_norm`, as [`Buffer`]'s does, so a
+/// consumer reads the file the way it reads MadEvent's:
+///
+/// | `event_norm` | `IDWTUP` | every `XWGTUP` | σ of the file is |
+/// |---|---|---|---|
+/// | `average` | `-4` | σ | their mean |
+/// | `sum` | `-3` | σ / N | their sum |
+/// | `unity` | `-3` | `1` | — (`XSECUP`) |
+///
+/// with σ the integration's total cross section and N the file's written
+/// events. `XSECUP` per process is σ split by the process's share of the
+/// written events (with the share's sampling error in `XERRUP`), and `XMAXUP`
+/// is the one weight.
+///
+/// # Passes
+///
+/// `average` and `unity` with one process stream in a single pass. Several
+/// processes need their shares in `<init>`, and `sum` needs N, before the first
+/// event: the sample is then counted once and written on a second pass of the
+/// restarted source, the rounding stream reseeded, so the count is the file's.
+///
+/// # What the copies cost
+///
+/// A copy carries no independent kinematics, so a sample of `N` records holds
+/// fewer independent events than `N`; [`EmitSummary::duplicates`] counts the
+/// records that are copies.
+#[derive(Clone, Copy, Debug)]
+pub struct UnitWeight {
+    pub(crate) seed: u64,
+}
+
+impl UnitWeight {
+    pub fn new(seed: u64) -> Self {
+        UnitWeight { seed }
+    }
+}
+
+impl UnweightStrategy for UnitWeight {
+    fn weight_strategy(&self, norm: EventNorm) -> WeightStrategy {
+        norm_rule(norm).idwtup
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "unit weight, one XWGTUP across every part and process (event_norm = average: \
+             IDWTUP = -4, XWGTUP = sigma; sum: IDWTUP = -3, XWGTUP = sigma/N; unity: IDWTUP = -3, \
+             XWGTUP = 1), overweights written floor(w) + Bernoulli(frac(w)) times (seed {})",
+            self.seed
+        )
+    }
+
+    fn emit(
+        &self,
+        source: &mut dyn EventSource,
+        plan: &EmitPlan,
+        sink: &mut dyn Write,
+    ) -> Result<EmitSummary, EmitError> {
+        let norm = plan.event_norm;
+        let parts = plan.part_sigmas();
+        let (shares, counted) = if plan.process_ids.len() > 1 || norm == EventNorm::Sum {
+            let counted = count_written(self.seed, source, plan)?;
+            source.restart();
+            counted
+        } else {
+            (vec![ProcessShare::default()], 0)
+        };
+        let xwgtup = match norm {
+            EventNorm::Average => plan.sigma_pb,
+            EventNorm::Sum => plan.sigma_pb / counted.max(1) as f64,
+            EventNorm::Unity => 1.0,
+        };
+        let init = init_block(
+            plan,
+            self.weight_strategy(norm),
+            shared_processes(plan, plan.sigma_pb, &shares, counted, |_| xwgtup),
+        );
+        let mut writer = begin(sink, &init, plan.header.as_deref(), plan)?;
+
+        let mut rng = ChaCha8Rng::seed_from_u64(self.seed);
+        rng.set_stream(ROUNDING_STREAM);
+
+        let _span = tracing::info_span!("unweight").entered();
+        let mut drawn = 0usize;
+        let mut duplicates = 0u64;
+        let mut weight_total = 0.0f64;
+        let mut weight_sq = 0.0f64;
+        let mut part_written = vec![0u64; parts.len()];
+        progress::unweighting(0, plan.nevents as u64);
+        while writer.events_written() < plan.nevents as u64 {
+            let Some(event) = source.next_event() else {
+                return Err(EmitError::Exhausted {
+                    wanted: plan.nevents,
+                    drawn,
+                });
+            };
+            drawn += 1;
+            weight_total += event.weight;
+            weight_sq += event.weight * event.weight;
+            // Every copy is written before the budget is re-checked, as in
+            // [`StochasticRounding`]: truncating an event's copies would bias
+            // the overweight tail.
+            let copies = stochastic_multiplicity(event.weight, &mut rng);
+            *part_written
+                .get_mut(event.part)
+                .ok_or(EmitError::UndeclaredPart(event.part))? += copies;
+            duplicates += copies.saturating_sub(1);
+            let record = finished_record(&event, xwgtup, plan, drawn - 1)?;
+            for _ in 0..copies {
+                writer.write_event(&record)?;
+            }
+            progress::unweighting(writer.events_written(), plan.nevents as u64);
+        }
+        let written = writer.events_written();
+        writer.finish()?;
+        log_part_shares(&parts, &part_written, plan.sigma_pb, written);
+
+        let sample_sigma_pb = source.sigma_pb();
+        Ok(EmitSummary {
+            drawn,
+            written,
+            xsec_pb: plan.sigma_pb,
+            sample_sigma_pb,
+            sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
+            xmax: xwgtup,
+            duplicates,
+            mean_source_weight: if drawn > 0 {
+                weight_total / drawn as f64
+            } else {
+                0.0
+            },
+        })
+    }
+}
+
+/// Log each part's share of a unit-weight file against its integration: the
+/// file's `σ·nₖ/N` beside `σₖ`, and the pull of the difference on the binomial
+/// error of the share, `σ·√(fₖ(1 − fₖ)/N)` with `fₖ = σₖ/σ`, and the
+/// integration's own errors.
+fn log_part_shares(parts: &[PartSigma], written: &[u64], sigma_pb: f64, total: u64) {
+    if parts.len() < 2 || total == 0 || sigma_pb == 0.0 {
+        return;
+    }
+    let n = total as f64;
+    for (k, (part, &nk)) in parts.iter().zip(written).enumerate() {
+        let file = sigma_pb * nk as f64 / n;
+        let f = part.sigma_pb / sigma_pb;
+        let err = (sigma_pb * sigma_pb * f * (1.0 - f) / n + part.sigma_err_pb.powi(2)).sqrt();
+        let pull = if err > 0.0 {
+            (file - part.sigma_pb) / err
+        } else {
+            0.0
+        };
+        tracing::info!(
+            "part {k}: {nk} of {total} events, the file's {file:.6e} against the integration's \
+             {:.6e} ± {:.6e} (pull {pull:+.2})",
+            part.sigma_pb,
+            part.sigma_err_pb
+        );
     }
 }
 
@@ -1275,6 +1465,184 @@ mod tests {
             "mean multiplicity {observed:.5} vs mean weight {mean_weight:.5}"
         );
         assert!(summary.written >= plan.nevents as u64);
+    }
+
+    /// A source cycling through fixed `(weight, part)` pairs, each event's
+    /// process number its part's plus one, so a file's process entries show
+    /// how its events split between the parts.
+    struct PartedWeights {
+        events: Vec<(f64, usize)>,
+        next: usize,
+        sigma_pb: f64,
+    }
+
+    impl EventSource for PartedWeights {
+        fn next_event(&mut self) -> Option<WeightedEvent> {
+            let (weight, part) = self.events[self.next % self.events.len()];
+            let mut record = record(self.next);
+            record.process_id = part as i32 + 1;
+            self.next += 1;
+            Some(WeightedEvent {
+                record,
+                weight,
+                part,
+                reweights: Vec::new(),
+                lo_record: None,
+            })
+        }
+        fn restart(&mut self) {
+            self.next = 0;
+        }
+        fn sigma_pb(&self) -> f64 {
+            self.sigma_pb
+        }
+    }
+
+    /// Unit weights under each `event_norm`: one `XWGTUP` for every event,
+    /// declared as MadEvent declares it (`average`: `-4` and σ, so the mean is
+    /// σ; `sum`: `-3` and σ/N, so the sum is σ; `unity`: `-3` and one), with
+    /// `XSECUP` and `XMAXUP` matching. The overweight tail is copies, counted as
+    /// duplicates, and the mean multiplicity is the mean generator weight.
+    #[test]
+    fn unit_weight_writes_one_weight_under_each_event_norm() {
+        let weights = vec![1.0, 1.0, 1.0, 2.5, 1.0, 1.0, 8.4, 1.0];
+        let mean_weight = weights.iter().sum::<f64>() / weights.len() as f64;
+        let sigma = 17.25;
+        for norm in [EventNorm::Average, EventNorm::Sum, EventNorm::Unity] {
+            let mut source = FixedWeights::new(weights.clone(), sigma);
+            let mut plan = plan(8000, sigma);
+            plan.event_norm = norm;
+            let (text, summary) = emit_to_string(&UnitWeight::new(4242), &mut source, &plan);
+            let file = LheFile::parse(&text).expect("our own file parses");
+            let n = file.events.len() as f64;
+            assert_eq!(file.events.len() as u64, summary.written);
+            let expected = match norm {
+                EventNorm::Average => sigma,
+                EventNorm::Sum => sigma / n,
+                EventNorm::Unity => 1.0,
+            };
+            let idwtup = match norm {
+                EventNorm::Average => WeightStrategy::MeanCrossSectionPb,
+                _ => WeightStrategy::SumCrossSectionPb,
+            };
+            assert_eq!(file.init.weight_strategy, idwtup, "{norm:?}");
+            for e in &file.events {
+                assert!(
+                    (e.weight / expected - 1.0).abs() < 1e-7,
+                    "{norm:?}: XWGTUP {} against {expected}",
+                    e.weight
+                );
+            }
+            assert!((file.init.processes[0].xsec_pb / sigma - 1.0).abs() < 1e-6);
+            assert!((file.init.processes[0].xmax / expected - 1.0).abs() < 1e-7);
+            if norm == EventNorm::Sum {
+                let total: f64 = file.events.iter().map(|e| e.weight).sum();
+                assert!((total / sigma - 1.0).abs() < 1e-6, "sum {total}");
+            }
+            // Every weight here is at least one, so each drawn event is written
+            // at least once and every further record is a copy.
+            assert_eq!(summary.duplicates, summary.written - summary.drawn as u64);
+            assert!(
+                summary.duplicates > 0,
+                "the 2.5 and 8.4 events were not copied"
+            );
+            let multiplicity = summary.written as f64 / summary.drawn as f64;
+            assert!(
+                (multiplicity / mean_weight - 1.0).abs() < 0.02,
+                "{norm:?}: mean multiplicity {multiplicity} against mean weight {mean_weight}"
+            );
+        }
+    }
+
+    /// A sum over two parts whose cross sections differ tenfold: stochastic
+    /// rounding refuses it, and the unit-weight file takes each part at the
+    /// sample's own share. The source draws part 0 ten times for each part 1
+    /// event, as a pass over one summed maximum does for parts of σ 10 and 1,
+    /// so the process entries (one process per part) carry exactly 10 and 1 of
+    /// the file's 11 pb, every event at the one weight. A writer that pinned
+    /// each part to its integration would also give 10 and 1 here, so the
+    /// parts' integrations are set off by 20% from the sample's shares: the
+    /// file follows the sample, not them.
+    #[test]
+    fn unit_weight_takes_each_part_at_the_samples_own_share() {
+        let mut events = vec![(1.0, 0); 10];
+        events.push((1.0, 1));
+        let sigma = 11.0;
+        let mut plan = plan(11_000, sigma);
+        plan.process_ids = vec![1, 2];
+        plan.parts = vec![
+            PartSigma {
+                sigma_pb: 8.8,
+                sigma_err_pb: 0.01,
+            },
+            PartSigma {
+                sigma_pb: 2.2,
+                sigma_err_pb: 0.01,
+            },
+        ];
+        let source = || PartedWeights {
+            events: events.clone(),
+            next: 0,
+            sigma_pb: sigma,
+        };
+
+        let err = StochasticRounding::new(1)
+            .emit(&mut source(), &plan, &mut Vec::new())
+            .expect_err("stochastic rounding refuses several parts");
+        assert!(matches!(err, EmitError::PartsUnsupported { .. }), "{err}");
+
+        let (text, summary) = emit_to_string(&UnitWeight::new(7), &mut source(), &plan);
+        let file = LheFile::parse(&text).expect("our own file parses");
+        assert_eq!(summary.written, 11_000);
+        assert!(file
+            .events
+            .iter()
+            .all(|e| (e.weight / sigma - 1.0).abs() < 1e-9));
+        let xsec: Vec<f64> = file.init.processes.iter().map(|p| p.xsec_pb).collect();
+        assert!(
+            (xsec[0] - 10.0).abs() < 1e-9 && (xsec[1] - 1.0).abs() < 1e-9,
+            "{xsec:?}"
+        );
+        assert_eq!(summary.duplicates, 0);
+    }
+
+    /// `sum` with several processes runs the count pass and the writing pass
+    /// on the restarted source: the weights sum to σ only if the two passes
+    /// drew the same multiplicities, so a writing pass that did not reseed the
+    /// rounding stream fails it. The same seed writes the same bytes.
+    #[test]
+    fn unit_weight_counts_and_writes_the_same_sample() {
+        let events = vec![(1.0, 0), (2.5, 1), (1.0, 0), (8.4, 0), (1.3, 1)];
+        let sigma = 3.0;
+        let mut plan = plan(5000, sigma);
+        plan.process_ids = vec![1, 2];
+        plan.parts = vec![
+            PartSigma {
+                sigma_pb: 2.0,
+                sigma_err_pb: 0.01,
+            },
+            PartSigma {
+                sigma_pb: 1.0,
+                sigma_err_pb: 0.01,
+            },
+        ];
+        plan.event_norm = EventNorm::Sum;
+        let write = |seed| {
+            let mut source = PartedWeights {
+                events: events.clone(),
+                next: 0,
+                sigma_pb: sigma,
+            };
+            emit_to_string(&UnitWeight::new(seed), &mut source, &plan).0
+        };
+        let text = write(11);
+        let file = LheFile::parse(&text).expect("our own file parses");
+        let total: f64 = file.events.iter().map(|e| e.weight).sum();
+        assert!((total / sigma - 1.0).abs() < 1e-9, "sum {total}");
+        let declared: f64 = file.init.processes.iter().map(|p| p.xsec_pb).sum();
+        assert!((declared / sigma - 1.0).abs() < 1e-9, "XSECUP {declared}");
+        assert_eq!(text, write(11));
+        assert_ne!(text, write(12));
     }
 
     /// The rounding rule is a claim about a distribution, not a formatting

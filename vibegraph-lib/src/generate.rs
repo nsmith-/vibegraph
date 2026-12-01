@@ -36,7 +36,8 @@ use crate::hadronic::{
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use crate::lhef::build::SubprocessRecord;
 use crate::lhef::emit::{
-    Buffer, EmitPlan, EmitSummary, EventSource, PartSigma, StochasticRounding, UnweightStrategy,
+    Buffer, EmitPlan, EmitSummary, EventSource, PartSigma, StochasticRounding, UnitWeight,
+    UnweightStrategy,
 };
 use crate::lhef::resonance::{LineCode, MemberCode, MemberLines, SubprocessResonances};
 use crate::lhef::write::{generator_element, mg_run_card, slha_block, InputsRead};
@@ -57,6 +58,7 @@ use crate::systematics::request::{DynScale, VariationRequest};
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::{
     ChannelIntegrand, MaxRule, NoUsableWeight, ScanBudget, UnweightStats, Unweighter,
+    DEFAULT_EXCESS_SHARE, UNIT_EXCESS_SHARE,
 };
 
 use source::{
@@ -124,6 +126,21 @@ pub enum Strategy {
     /// Stream, writing each event `floor(w) + Bernoulli(frac(w))` times at unit
     /// weight (`IDWTUP = +3`).
     StochasticRounding,
+    /// One `XWGTUP` for every event across all parts and processes, under the
+    /// `IDWTUP` the card's `event_norm` names, the overweight tail written as
+    /// copies ([`UnitWeight`]).
+    Unit,
+}
+
+/// The maximum rule a generation uses under `strategy` when none is named:
+/// MadGraph's truncation, or [`UNIT_EXCESS_SHARE`] for [`Strategy::Unit`],
+/// whose overweight tail becomes copies.
+pub fn default_max_rule(strategy: Strategy) -> MaxRule {
+    let share = match strategy {
+        Strategy::Unit => UNIT_EXCESS_SHARE,
+        Strategy::Buffer | Strategy::StochasticRounding => DEFAULT_EXCESS_SHARE,
+    };
+    MaxRule::truncated(share).expect("a share below one")
 }
 
 /// How the event file is encoded on disk.
@@ -168,6 +185,12 @@ pub struct GenerateOptions<'a> {
     /// Scan for the maxima even where the artifact stores some under the same
     /// budget and rule ([`IntegrateArtifact::stored_maxima`]).
     pub rescan: bool,
+    /// Whether the caller named [`max_rule`](Self::max_rule), rather than taking
+    /// [`default_max_rule`] for the strategy; only the log reads it.
+    pub max_rule_named: bool,
+    /// A safety factor `≥ 1` every channel's maximum is multiplied by, stored
+    /// or scanned ([`Unweighter::scale_maxima`]); `1` leaves them as they are.
+    pub max_scale: f64,
     /// The reweighting hypotheses, resolved against the model, and how to
     /// evaluate them; `None` writes no `<rwgt>` block.
     pub reweight: Option<(Vec<Launch>, ReweightOptions)>,
@@ -457,6 +480,9 @@ pub fn scan_maxima(
         scan_points: budget,
         max_rule: rule,
         rescan: true,
+        max_rule_named: true,
+        // Stored maxima are the scan's own; a safety factor is generate's.
+        max_scale: 1.0,
         reweight: None,
         out: PathBuf::new(),
         encoding: OutputEncoding::Plain,
@@ -478,6 +504,19 @@ pub struct GenerateSummary {
     /// The share of the accept/reject cross section carried by overweight
     /// events ([`UnweightStats::overweight_weight_share`]).
     pub overweight_share: f64,
+}
+
+impl GenerateSummary {
+    /// The share of the written records that are copies of an event already
+    /// written ([`EmitSummary::duplicates`]): records that carry no independent
+    /// kinematics.
+    pub fn duplicate_share(&self) -> f64 {
+        if self.sample.written == 0 {
+            0.0
+        } else {
+            self.sample.duplicates as f64 / self.sample.written as f64
+        }
+    }
 }
 
 /// Where a generation's unweighting maxima came from.
@@ -906,11 +945,13 @@ fn declared_reweights(plan: Option<&ReweightPlan>) -> Vec<(String, String)> {
 ///
 /// The draw count and the rule are both printed because between them they set the
 /// maxima every overweight number the run goes on to print is measured against.
-/// `budget` as an artifact records it.
-fn stored_budget(budget: ScanBudget) -> StoredScanBudget {
+/// `budget` as an artifact records it, or `None` for a budget no artifact
+/// stores (a scaled share: `integrate` scans on the share itself).
+fn stored_budget(budget: ScanBudget) -> Option<StoredScanBudget> {
     match budget {
-        ScanBudget::PerChannel(n) => StoredScanBudget::PerChannel(n as u64),
-        ScanBudget::IntegrationShare => StoredScanBudget::IntegrationShare,
+        ScanBudget::PerChannel(n) => Some(StoredScanBudget::PerChannel(n as u64)),
+        ScanBudget::IntegrationShare => Some(StoredScanBudget::IntegrationShare),
+        ScanBudget::ScaledShare(_) => None,
     }
 }
 
@@ -918,7 +959,8 @@ fn stored_budget(budget: ScanBudget) -> StoredScanBudget {
 /// seed itself ([`Stage::ScanOnly`]).
 fn stored_maxima(scan: &Unweighter, options: &GenerateOptions<'_>) -> StoredMaxima {
     StoredMaxima {
-        budget: stored_budget(options.scan_points),
+        budget: stored_budget(options.scan_points)
+            .expect("integrate stores maxima scanned on a budget an artifact records"),
         excess_share: options.max_rule.excess_share(),
         seed: options.seed,
         channels: scan.stored_channels(),
@@ -926,6 +968,19 @@ fn stored_maxima(scan: &Unweighter, options: &GenerateOptions<'_>) -> StoredMaxi
 }
 
 /// How a budget reads in the log.
+/// How a scan budget reads in the log.
+fn describe_scan_budget(budget: ScanBudget) -> String {
+    match budget {
+        ScanBudget::PerChannel(n) => format!("{n} scan points per channel"),
+        ScanBudget::IntegrationShare => {
+            "each channel's share of the integration budget".to_string()
+        }
+        ScanBudget::ScaledShare(k) => {
+            format!("{k} times each channel's share of the integration budget")
+        }
+    }
+}
+
 fn describe_budget(budget: StoredScanBudget) -> String {
     match budget {
         StoredScanBudget::PerChannel(n) => format!("{n} scan points per channel"),
@@ -944,15 +999,18 @@ fn stored_maxima_mismatch(
     options: &GenerateOptions<'_>,
 ) -> Option<String> {
     let asked = stored_budget(options.scan_points);
-    if stored.budget != asked {
+    if asked != Some(stored.budget) {
         return Some(format!(
             "--scan-points asks for {}, the stored maxima were scanned on {}",
-            describe_budget(asked),
+            describe_scan_budget(options.scan_points),
             describe_budget(stored.budget)
         ));
     }
     let share = options.max_rule.excess_share();
     if stored.excess_share != share {
+        if !options.max_rule_named && options.strategy == Strategy::Unit {
+            return Some(format!("unit strategy truncates at {share}"));
+        }
         return Some(format!(
             "--max-truncation asks for {share}, the stored maxima were truncated at {}",
             stored.excess_share
@@ -1010,6 +1068,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
                     describe_rule(rule),
                     stored.seed
                 );
+                let scan = scaled(scan, options.max_scale);
                 report_efficiency(&scan, artifact, rule, observable, options.on_scan);
                 return Ok((scan, MaximaSource::Stored));
             }
@@ -1026,6 +1085,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
         seed,
         rule,
     )?;
+    let scan = scaled(scan, options.max_scale);
     report_scan(
         &scan,
         artifact,
@@ -1035,6 +1095,15 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
         options.on_scan,
     );
     Ok((scan, MaximaSource::Scanned))
+}
+
+/// `scan` with its maxima multiplied by `factor`, logged when it is not one.
+fn scaled(mut scan: Unweighter, factor: f64) -> Unweighter {
+    if factor != 1.0 {
+        scan.scale_maxima(factor);
+        info!("maxima:   every channel's maximum multiplied by a safety factor of {factor}");
+    }
+    scan
 }
 
 /// How a maximum rule reads in the log.
@@ -1078,12 +1147,7 @@ fn report_scan(
     on_scan: Option<&(dyn Fn(f64) + Sync)>,
 ) {
     let draws = budget.total_draws(artifact.channels.iter().map(|c| c.neval));
-    let per_channel = match budget {
-        ScanBudget::PerChannel(n) => format!("{n} per channel"),
-        ScanBudget::IntegrationShare => {
-            "each channel's share of the integration budget".to_string()
-        }
-    };
+    let per_channel = describe_scan_budget(budget);
     let unit = observable.per_natural_unit();
     let efficiency = artifact.sigma_pb / (scan.total_w_max() * unit);
     if let Some(observe) = on_scan {
@@ -1128,6 +1192,7 @@ fn weight_strategy(options: &GenerateOptions<'_>) -> Box<dyn UnweightStrategy> {
         Strategy::StochasticRounding => {
             Box::new(StochasticRounding::new(options.seed ^ ROUNDING_SEED_OFFSET))
         }
+        Strategy::Unit => Box::new(UnitWeight::new(options.seed ^ ROUNDING_SEED_OFFSET)),
     }
 }
 
@@ -1963,6 +2028,15 @@ fn report(
         stats.overweight_weight_share(),
         stats.ratio_max
     );
+    if summary.duplicates > 0 {
+        info!(
+            "copies:   {} of the {} records written repeat an event already written \
+             (duplicate share {:.3e})",
+            summary.duplicates,
+            summary.written,
+            summary.duplicates as f64 / summary.written as f64
+        );
+    }
     info!(
         "{symbol}:        {sample_sigma:.6} ± {:.6} {unit} from the sample vs {:.6} ± {:.6} \
          {unit} from the integration ({:+.3}%, pull {:+.2})",
@@ -2224,6 +2298,22 @@ mod tests {
         assert!(why.contains("another helicity"), "{why}");
         assert_remedies(&why);
         assert!(!out.exists(), "{why}");
+    }
+
+    /// The unit strategy truncates at its own share unless one is named; the
+    /// others keep MadGraph's, the share `integrate` stores maxima at.
+    #[test]
+    fn the_unit_strategy_truncates_deeper_by_default() {
+        assert_eq!(
+            default_max_rule(Strategy::Unit).excess_share(),
+            UNIT_EXCESS_SHARE
+        );
+        for strategy in [Strategy::Buffer, Strategy::StochasticRounding] {
+            assert_eq!(
+                default_max_rule(strategy).excess_share(),
+                DEFAULT_EXCESS_SHARE
+            );
+        }
     }
 
     /// Stochastic rounding is refused on a sum over multiplicities and only there.
@@ -2992,6 +3082,8 @@ mod tests {
             scan_points: ScanBudget::PerChannel(10),
             max_rule: MaxRule::Extremum,
             rescan: false,
+            max_rule_named: true,
+            max_scale: 1.0,
             reweight: None,
             out: out.clone(),
             encoding: OutputEncoding::Plain,
