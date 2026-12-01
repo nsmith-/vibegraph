@@ -133,6 +133,9 @@ pub const DEFAULT_EXCESS_SHARE: f64 = 0.01;
 /// acceptance.
 pub const UNIT_EXCESS_SHARE: f64 = 0.003;
 
+// The unit strategy truncates deeper than MadGraph, never shallower.
+const _: () = assert!(UNIT_EXCESS_SHARE < DEFAULT_EXCESS_SHARE);
+
 /// How a channel's maximum weight is read off the weights its frozen scan saw.
 ///
 /// [`Extremum`](Self::Extremum) takes the largest of them — the smallest maximum

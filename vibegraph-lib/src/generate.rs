@@ -2314,7 +2314,6 @@ mod tests {
                 DEFAULT_EXCESS_SHARE
             );
         }
-        assert!(UNIT_EXCESS_SHARE < DEFAULT_EXCESS_SHARE);
     }
 
     /// Stochastic rounding is refused on a sum over multiplicities and only there.
