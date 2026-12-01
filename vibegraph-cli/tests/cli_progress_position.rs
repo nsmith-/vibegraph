@@ -257,6 +257,12 @@ fn a_single_group_run_reports_group_one_of_one() {
             }
         }
     }
+    // The unweighting maxima integrate stores are scanned through generate's
+    // stages with progress muted: the stream is integrate's own.
+    assert!(
+        progress(&objects, "weight_scan").is_empty(),
+        "integrate's maxima scan reported progress"
+    );
 }
 
 /// `--check` plans the phases up to the channels, and a run that ends there
@@ -341,6 +347,10 @@ fn a_two_group_proton_run_numbers_its_groups() {
 
     let phases = assert_position_matches_the_phase_records(&objects, true);
     assert_eq!(phases, 10);
+    assert!(
+        progress(&objects, "weight_scan").is_empty(),
+        "integrate's maxima scan reported progress"
+    );
 
     let result = objects.iter().find(|o| o["kind"] == "result").unwrap();
     let parts = result["multiplicities"].as_array().unwrap();

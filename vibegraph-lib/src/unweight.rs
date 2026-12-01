@@ -46,6 +46,7 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
+use crate::artifact::StoredChannelMaximum;
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
 use crate::select::select_index;
@@ -686,6 +687,95 @@ impl Unweighter {
             scale_ndim,
             scale_draw,
         })
+    }
+
+    /// An unweighter over `grids` normalised against maxima a previous scan
+    /// found ([`StoredChannelMaximum`], one per channel in channel order),
+    /// without scanning.
+    ///
+    /// The trailing-uniform streams open on `seed` at their start. A scan would
+    /// have advanced them by its own draws; here no scan drew from them, and the
+    /// stored maxima came from a scan on another seed, so no trailing draw is
+    /// replayed either way.
+    ///
+    /// Refused where the maxima sum to nothing usable ([`NoUsableWeight`]).
+    pub(crate) fn from_stored<'g, I: ChannelIntegrand>(
+        integrand: &I,
+        grids: impl IntoIterator<Item = &'g VegasGrid>,
+        stored: &[StoredChannelMaximum],
+        seed: u64,
+    ) -> Result<Self, NoUsableWeight> {
+        let scale_ndim = integrand.scale_draw_ndim();
+        let grids: Vec<&VegasGrid> = grids.into_iter().collect();
+        assert_eq!(
+            grids.len(),
+            integrand.channel_count(),
+            "one grid per channel is required"
+        );
+        assert_eq!(
+            stored.len(),
+            grids.len(),
+            "one stored maximum per channel is required"
+        );
+        let built: Vec<UnweightChannel> = grids
+            .iter()
+            .zip(stored)
+            .enumerate()
+            .map(|(j, (grid, m))| {
+                let ndim = integrand.channel_grid_ndim(j);
+                assert_eq!(
+                    grid.ndim(),
+                    ndim,
+                    "channel {j}'s grid is over {} coordinates, the integrand's channel over {ndim}",
+                    grid.ndim()
+                );
+                UnweightChannel {
+                    grid: (*grid).clone(),
+                    w_max: m.w_max,
+                    scan: ChannelScan {
+                        w_max: m.w_max,
+                        w_peak: m.w_peak,
+                        nonzero: m.nonzero as usize,
+                        tail_index: m.tail_index,
+                    },
+                }
+            })
+            .collect();
+        let scale_draw: Vec<SubStream> = (0..built.len())
+            .map(|j| SubStream::from_stream(seed, SCALE_DRAW_STREAM_BASE + j as u64))
+            .collect();
+        let widest = grids.iter().map(|g| g.ndim()).max().unwrap_or(0);
+        let select_weights: Vec<f64> = built.iter().map(|c| c.w_max).collect();
+        let total_w_max: f64 = select_weights.iter().sum();
+        if !(total_w_max > 0.0 && total_w_max.is_finite()) {
+            return Err(NoUsableWeight {
+                channels: built.len(),
+                draws: 0,
+                nonzero: built.iter().map(|c| c.scan.nonzero).sum(),
+            });
+        }
+        Ok(Unweighter {
+            channels: built,
+            select_weights,
+            total_w_max,
+            stats: UnweightStats::default(),
+            u: vec![0.0; widest + scale_ndim],
+            scale_ndim,
+            scale_draw,
+        })
+    }
+
+    /// Every channel's scan result, in channel order, as an artifact stores it.
+    pub(crate) fn stored_channels(&self) -> Vec<StoredChannelMaximum> {
+        self.channels
+            .iter()
+            .map(|c| StoredChannelMaximum {
+                w_max: c.scan.w_max,
+                w_peak: c.scan.w_peak,
+                nonzero: c.scan.nonzero as u64,
+                tail_index: c.scan.tail_index,
+            })
+            .collect()
     }
 
     /// `Σⱼ w_maxⱼ` — the unit every accumulated weight ratio is measured in, and

@@ -241,3 +241,41 @@ fn a_hadronic_card_reports_ok_without_sampling_or_an_artifact() {
     }
     assert!(!tmp.path().join("out").exists());
 }
+
+/// A proton-beam card with a squared-order interference constraint and no run
+/// card takes MadGraph's interference defaults, `dynamical_scale_choice = 3`
+/// among them, and that choice is evaluated at hadron beams: the check ends in
+/// `ok`, not in the scale refusal. Needs the fetched PDF set the default card
+/// names, which only the banked layer has.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn an_interference_card_without_a_run_card_reports_ok_at_proton_beams() {
+    use common::PdfDataPath;
+
+    let gate = "an_interference_card_without_a_run_card_reports_ok_at_proton_beams";
+    let pdf_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/pdf");
+    if !pdf_dir.join("NNPDF23_lo_as_0130_qed").is_dir() {
+        vibegraph::validation::require(gate, "the NNPDF23_lo_as_0130_qed set", pdf_dir.display());
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("proc_card.dat"),
+        "import model sm\ngenerate p p > t t~ QED^2==2\n",
+    )
+    .unwrap();
+    let output = common::vibegraph(tmp.path(), tmp.path())
+        .pdf_data_path(&pdf_dir)
+        .arg("--no-network")
+        .arg("integrate")
+        .arg(tmp.path().join("proc_card.dat"))
+        .arg("--out")
+        .arg(tmp.path().join("out"))
+        .args(["--neval", "1000", "-j", "1", "--check", "--output-ldjson"])
+        .output()
+        .expect("spawn vibegraph");
+    let all = objects(&output);
+    let result = all.last().unwrap();
+    assert!(output.status.success(), "{result}");
+    assert_eq!(result["check"], "ok", "{result}");
+    assert!(!tmp.path().join("out").exists());
+}

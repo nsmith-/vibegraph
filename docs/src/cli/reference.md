@@ -525,8 +525,8 @@ Options:
   -y, --yes
           Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
 
-      --reweight-card <REWEIGHT_CARD>
-          MadGraph reweight card: every event also carries its weight under each `launch` block's parameters, as an LHEF `<rwgt>` block
+      --rescan
+          Scan for the maxima even where the artifact stores some `integrate` scanned under the same `--scan-points` and `--max-truncation`. Without it those stored maxima are read and no scan runs; a different budget or truncation scans anyway, and the log says which
 
   -v, --verbose...
           Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
@@ -534,21 +534,24 @@ Options:
   -q, --quiet
           Report only warnings and errors
 
-      --reweight-exact
-          Evaluate every reweighting hypothesis directly, never through a polynomial in the couplings. Slower; for cross-checking
+      --reweight-card <REWEIGHT_CARD>
+          MadGraph reweight card: every event also carries its weight under each `launch` block's parameters, as an LHEF `<rwgt>` block
 
       --log-level <LEVEL>
           Report at this level, instead of counting `-v`s
           
           [possible values: off, error, warn, info, debug, trace]
 
-      --reweight-couplings <NAME,...>
-          Track the amplitude as a polynomial jointly in these external parameters (comma-separated names), so every hypothesis costs a quadratic form rather than an amplitude evaluation: an event costs one evaluation per monomial of the amplitude — `1 + n` for `n` couplings entering at most once per diagram — whatever the number of hypotheses. The card may then move only these, and each must enter every subprocess polynomially
+      --reweight-exact
+          Evaluate every reweighting hypothesis directly, never through a polynomial in the couplings. Slower; for cross-checking
 
       --log-file <PATH>
           Also record every event, at `trace`, to this file.
           
           The file is written whatever the terminal is showing, which is what makes a run reviewable afterwards at a level nobody chose to watch it at.
+
+      --reweight-couplings <NAME,...>
+          Track the amplitude as a polynomial jointly in these external parameters (comma-separated names), so every hypothesis costs a quadratic form rather than an amplitude evaluation: an event costs one evaluation per monomial of the amplitude — `1 + n` for `n` couplings entering at most once per diagram — whatever the number of hypotheses. The card may then move only these, and each must enter every subprocess polynomially
 
       --reweight-helicity <RATIO>
           The ratio each reweighting weight carries: `event`, the ratio in the helicities the event records (MadGraph's `change helicity True`), or `summed`, the helicity-summed one (`change helicity False`). Without the flag the card's `change helicity` line decides, and without that line MadGraph's default, `event`. A flag the card's line contradicts is refused
@@ -557,17 +560,17 @@ Options:
           - summed: `|M_hyp|² / |M_card|²` summed over helicities (`change helicity False`)
           - event:  `|M_hyp(λ)|² / |M_card(λ)|²` in the helicities the event records (`change helicity True`, MadGraph's default)
 
-      --systematics <ARGUMENTS>
-          MadGraph systematics arguments, as one string, replacing the request the artifact recorded (`--mur=0.5,1,2 --pdf=errorset`, or CMS's `--start_id=1001 --pdf=... --together=muf,mur,dyn`): every event carries a weight per scale, PDF and αs variation, as MadGraph's systematics module writes them. Needs an artifact integrated with `use_syst = T`
-
       --tui
           Draw the live status pane even where one would not be drawn by default
 
-  -j, --parallel <N>
-          Worker threads (default: the smallest of the CPUs the process may run on, its cgroup CPU quota and `$OMP_NUM_THREADS`). Results do not depend on it: any thread count produces byte-identical output
-
       --no-tui
           Never draw the live status pane; report in plain lines
+
+      --systematics <ARGUMENTS>
+          MadGraph systematics arguments, as one string, replacing the request the artifact recorded (`--mur=0.5,1,2 --pdf=errorset`, or CMS's `--start_id=1001 --pdf=... --together=muf,mur,dyn`): every event carries a weight per scale, PDF and αs variation, as MadGraph's systematics module writes them. Needs an artifact integrated with `use_syst = T`
+
+  -j, --parallel <N>
+          Worker threads (default: the smallest of the CPUs the process may run on, its cgroup CPU quota and `$OMP_NUM_THREADS`). Results do not depend on it: any thread count produces byte-identical output
 
       --output-ldjson
           Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
