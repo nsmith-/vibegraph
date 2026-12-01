@@ -1318,6 +1318,14 @@ impl<'a> SubprocessProto<'a> {
             ProtoAmplitude::Running(ScaleAwareAmplitude::<f64>::new(self.evaluator(), evaluated));
     }
 
+    /// Whether moving this subprocess to another strong coupling only scales
+    /// its pools by powers of `G` ([`ScaleAwareAmplitude::fallback`] is `None`),
+    /// or it is bound once and nothing moves: either way `|M|²` at a new `αs`
+    /// is a function of `|M|²` at the old one and the diagrams' powers of `G`.
+    pub(crate) fn rescales_by_powers(&self) -> bool {
+        self.scale_aware().is_none_or(|a| a.fallback().is_none())
+    }
+
     fn scale_aware(&self) -> Option<&ScaleAwareAmplitude<'a, f64>> {
         match &self.amp {
             ProtoAmplitude::Fixed(_) => None,
