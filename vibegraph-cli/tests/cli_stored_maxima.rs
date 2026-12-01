@@ -134,6 +134,12 @@ fn generate_reads_the_stored_maxima_and_says_which_path_ran() {
             &["--max-truncation", "0.02"][..],
             "--max-truncation asks for 0.02, the stored maxima were truncated at 0.01",
         ),
+        // The unit strategy truncates at 0.003 unless told otherwise, so it
+        // scans, and says it is the strategy's choice rather than a flag's.
+        (
+            &["--strategy", "unit"][..],
+            "unit strategy truncates at 0.003",
+        ),
     ] {
         let (run, result) = generate(dir, &artifact, 3, 200, extra);
         assert_eq!(result["maxima"], "scanned", "{extra:?}: {result}");
@@ -143,6 +149,21 @@ fn generate_reads_the_stored_maxima_and_says_which_path_ran() {
             "{extra:?}: {log}"
         );
     }
+
+    // Naming MadGraph's truncation reads the stored maxima under unit too.
+    let (run, result) = generate(
+        dir,
+        &artifact,
+        3,
+        200,
+        &["--strategy", "unit", "--max-truncation", "0.01"],
+    );
+    assert_eq!(result["maxima"], "stored", "{result}");
+    assert_eq!(result["strategy"], "unit", "{result}");
+    assert!(
+        !common::stdout_of(&run).contains("\"scan:     "),
+        "a unit run naming 0.01 scanned"
+    );
 }
 
 /// The stored maxima are `generate`'s own scan: a generation whose scan seed
