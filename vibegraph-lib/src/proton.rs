@@ -2305,6 +2305,12 @@ pub struct ProtonIntegrand<'a> {
     /// ([`calibrate_group_draw`](Self::calibrate_group_draw)); empty where the
     /// draw is uncalibrated.
     group_calibration: Vec<f64>,
+    /// Per flavour group, `Some(n)` where its drawn term evaluates one matrix
+    /// element and rescales it to the term's coupling by `(αs/αs₀)ⁿ`, `None`
+    /// where it evaluates the configuration weights and the matrix element in
+    /// two passes ([`single_pass_powers`](Self::single_pass_powers)); empty
+    /// off the clustering path.
+    group_alpha_s_power: Vec<Option<i32>>,
     /// Route the clustering path through every group's term
     /// ([`per_group_sum_reference`](Self::per_group_sum_reference)) rather
     /// than the drawn one, for the tests that check the draw against it.
@@ -2727,6 +2733,7 @@ impl<'a> ProtonIntegrand<'a> {
             fault: OnceLock::new(),
             survey_mean: 0.0,
             group_calibration: Vec::new(),
+            group_alpha_s_power: Vec::new(),
             #[cfg(test)]
             sum_every_group: AtomicBool::new(false),
             survey_iterations: Vec::new(),
@@ -3009,6 +3016,13 @@ impl<'a> ProtonIntegrand<'a> {
         }
         self.scales = source;
         self.reset_scratch();
+        // The powers first: the calibration's terms are formed the way the
+        // run forms them.
+        self.group_alpha_s_power = if self.scales.draws_configuration() {
+            self.single_pass_powers(model)
+        } else {
+            Vec::new()
+        };
         self.group_calibration = if self.scales.draws_configuration() {
             self.calibrate_group_draw()
         } else {
@@ -3671,7 +3685,27 @@ impl<'a> ProtonIntegrand<'a> {
         }
         let [cut_direct, cut_mirrored] = self.group_cut(sc, gi);
         let mirrored = cut_mirrored && g.has_mirror();
-        let drawn = self.scale_channel(sc, cm, self.group_fallback(channel, gi), v);
+        let fallback = self.group_fallback(channel, gi);
+        // One evaluation where the group allows it: the matrix element at the
+        // configuration draw's coupling, the configuration weights read off
+        // the same evaluation, and the term's coupling applied as a power.
+        let single = self.group_alpha_s_power.get(gi).copied().flatten();
+        let (drawn, bound_m2) = match single {
+            Some(n) => {
+                if let Some(alpha_s) = self.amp2_alpha_s {
+                    sub.set_alpha_s(alpha_s);
+                }
+                let m2 = sub.eval_m2(cm);
+                let mut buf = sc.amp2_buf.borrow_mut();
+                let amp2 = &mut buf[..g.evaluator().n_configs()];
+                sub.filled_amp2(amp2);
+                (
+                    self.select_configuration(sc, cm, fallback, v, amp2),
+                    Some((m2, n)),
+                )
+            }
+            None => (self.scale_channel(sc, cm, fallback, v), None),
+        };
         // A term whose factorisation scale fell below the floor carries no
         // weight, and the densities are not read there.
         let Some((scales, history, record)) = self.term_at(sc, cm, drawn) else {
@@ -3702,12 +3736,24 @@ impl<'a> ProtonIntegrand<'a> {
         ];
         let mut term = 0.0;
         if lumi != [0.0, 0.0] {
-            self.apply_scale_to(sc, sub, scales.mu_r);
-            let luminosity = match self.pairing_weights(sc, gi, sub, cm) {
-                Some([w_direct, w_mirrored]) => lumi[0] * w_direct + lumi[1] * w_mirrored,
-                None => lumi[0] + lumi[1],
+            term = match bound_m2 {
+                // No pairing weights and no marked lines on this path.
+                Some((m2, n)) => {
+                    let ratio = match (self.running_alpha_s(sc, scales.mu_r), self.amp2_alpha_s) {
+                        (Some(alpha_s), Some(bound)) => (alpha_s / bound).powi(n),
+                        _ => 1.0,
+                    };
+                    (lumi[0] + lumi[1]) * (m2 * ratio)
+                }
+                None => {
+                    self.apply_scale_to(sc, sub, scales.mu_r);
+                    let luminosity = match self.pairing_weights(sc, gi, sub, cm) {
+                        Some([w_direct, w_mirrored]) => lumi[0] * w_direct + lumi[1] * w_mirrored,
+                        None => lumi[0] + lumi[1],
+                    };
+                    luminosity * vetoed_m2(vetoed_of(&sc.vetoed, gi), sub, cm)
+                }
             };
-            term = luminosity * vetoed_m2(vetoed_of(&sc.vetoed, gi), sub, cm);
         }
         sc.group_scales.borrow_mut()[gi] = [
             cut_direct.then_some(scales),
@@ -3840,6 +3886,53 @@ impl<'a> ProtonIntegrand<'a> {
         accepted
     }
 
+    /// Per flavour group, whether its drawn term can take its configuration
+    /// weights and its matrix element from one evaluation, and the power of
+    /// `αs` that moves that `|M|²` to the term's coupling.
+    ///
+    /// `Some(n)` where every one of these holds, `None` otherwise:
+    /// * the configuration draw reads the group's own `AMP2` (not MadEvent's
+    ///   channel-cut weights), at a known coupling where the coupling runs;
+    /// * the group has no marked lines (no vetoed part-amplitude, whose `|M|²`
+    ///   is another evaluation) and no pairing weights (which read the
+    ///   amplitudes at the term's coupling);
+    /// * moving the coupling only scales its pools by powers of `G`
+    ///   ([`SubprocessProto::rescales_by_powers`]), and every diagram of the
+    ///   group carries the same QCD order `n`, so `|M|² ∝ G²ⁿ ∝ αsⁿ`. A group
+    ///   whose amplitude does not depend on `αs` takes `n = 0`.
+    ///
+    /// Decided per group when the prescription is installed, never per point.
+    fn single_pass_powers(&self, model: &UFOModel) -> Vec<Option<i32>> {
+        self.groups
+            .groups()
+            .iter()
+            .enumerate()
+            .map(|(gi, g)| {
+                if self.config_weights.is_some()
+                    || self.vetoes.get(gi).is_some_and(Option::is_some)
+                    || self.pairings.get(gi).is_some_and(Option::is_some)
+                    || !self.subs[gi].rescales_by_powers()
+                {
+                    return None;
+                }
+                if !self.alpha_s_dependent {
+                    return Some(0);
+                }
+                self.amp2_alpha_s?;
+                let mut orders = g
+                    .diagram_set()
+                    .diagrams
+                    .iter()
+                    .map(|d| crate::coupling::cluster::configs::qcd_order(d, model));
+                let n = orders.next()?;
+                orders
+                    .all(|o| o == n)
+                    .then(|| i32::try_from(n).ok())
+                    .flatten()
+            })
+            .collect()
+    }
+
     /// The group draw's calibration factors: per group, `Σ f_g / Σ p_g` over a
     /// fixed set of [`GROUP_CALIBRATION_POINTS`] cut-passing points, `f_g` the
     /// group's term ([`drawn_group_term`](Self::drawn_group_term)) and `p_g`
@@ -3919,7 +4012,9 @@ impl<'a> ProtonIntegrand<'a> {
             .map(|(gi, pair)| {
                 let factor = CalibrationFactor::of(pair);
                 tracing::debug!(
-                    "group {gi} draw calibration: factor {:.4e} ± {:.1}% over {} nonzero terms{}",
+                    "group {gi} ({}) draw calibration: factor {:.4e} ± {:.1}% over {} nonzero \
+                     terms{}",
+                    self.groups.groups()[gi].diagram_set().label(),
                     factor.ratio,
                     100.0 * factor.rel_error,
                     factor.nonzero,
@@ -4235,6 +4330,20 @@ impl<'a> ProtonIntegrand<'a> {
                 sets[group].channel_cuts(&momenta, self.s_had, amp2);
             }
         }
+        self.select_configuration(sc, cm, fallback, v, amp2)
+    }
+
+    /// The configuration [`scale_channel`](Self::scale_channel) draws from the
+    /// group's configuration weights `amp2`, already filled, with `v`.
+    fn select_configuration(
+        &self,
+        sc: &ProtonScratch<'a>,
+        cm: &[V],
+        fallback: SampledChannel,
+        v: f64,
+        amp2: &mut [f64],
+    ) -> SampledChannel {
+        let group = fallback.group;
         // A configuration whose marked line is on its window rejected this point
         // in MadEvent, so its scale is never clustered there. Where every one of
         // the group's did, the group carries no weight here and any channel serves.
@@ -9125,6 +9234,86 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 20, "too few points with weight");
+    }
+
+    /// Which groups take the drawn term from one evaluation, and that the power
+    /// they rescale by is right.
+    ///
+    /// On the matched `p p → ℓℓj` card every group's diagrams carry QCD order
+    /// one, so every group takes one pass with `n = 1`. On `p p → e⁺e⁻uū` at
+    /// `QED ≤ 4` the quark-initiated groups add electroweak diagrams (order 0)
+    /// to the QCD ones (order 2) and keep two passes, while the gluon-initiated
+    /// ones (order 2 only) take one. For every single-pass group, at points
+    /// that pass the cuts, `|M|²` at the bound coupling times `(αs₁/αs₀)ⁿ` has
+    /// to be the matrix element evaluated at `αs₁`, to rounding.
+    #[test]
+    fn single_pass_groups_rescale_their_matrix_element_by_their_qcd_power() {
+        let m = model();
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        let card = matched_llj_card();
+        let pdf = probe_pdf();
+        let info = probe_alpha_s();
+        for (process, mixed) in [(LLJ, false), ("p p > e+ e- u u~ QCD=2 QED=4", true)] {
+            let groups = derive_flavor_groups(enumerate(process, &m), &m, &evaluated, &card)
+                .expect("groups");
+            let amps = bind_all(&groups, &evaluated);
+            let mut integ = ProtonIntegrand::new(&groups, &amps, &evaluated, &pdf, BEAMS, MU_F)
+                .expect("integrand");
+            integ
+                .use_run_card_scales(&m, &evaluated, &card, Some(&info))
+                .expect("the matched prescription compiles");
+            let powers = integ.group_alpha_s_power.clone();
+            assert_eq!(powers.len(), groups.groups().len());
+            if mixed {
+                assert!(powers.iter().any(Option::is_none), "{process}: {powers:?}");
+                assert!(powers.contains(&Some(2)), "{process}: {powers:?}");
+                for (g, power) in groups.groups().iter().zip(&powers) {
+                    let gluons = g.diagram_set().label().matches(" g").count()
+                        + usize::from(g.diagram_set().label().starts_with("g "));
+                    assert_eq!(
+                        power.is_some(),
+                        gluons > 0,
+                        "{}: {power:?}",
+                        g.diagram_set().label()
+                    );
+                }
+            } else {
+                assert!(
+                    powers.iter().all(|p| *p == Some(1)),
+                    "{process}: {powers:?}"
+                );
+            }
+            let bound = integ.amp2_alpha_s.expect("a running coupling");
+            let moved = 1.37 * bound;
+            let mut stream = SubStream::from_stream(0x0DE5_1E, 7);
+            let mut checked = 0;
+            for trial in 0..40_000 {
+                if checked == 10 {
+                    break;
+                }
+                let u = stream.uniforms::<f64>(integ.point_ndim());
+                if integ.value_in_channel(trial % integ.channel_count(), &u) == 0.0 {
+                    continue;
+                }
+                let sc = integ.scratch();
+                let cm = sc.cm_buf.borrow().clone();
+                for (gi, power) in powers.iter().enumerate() {
+                    let Some(n) = *power else { continue };
+                    let sub = &sc.subs[gi];
+                    sub.set_alpha_s(bound);
+                    let at_bound = sub.eval_m2(&cm);
+                    sub.set_alpha_s(moved);
+                    let direct = sub.eval_m2(&cm);
+                    let rescaled = at_bound * (moved / bound).powi(n);
+                    assert!(
+                        (rescaled - direct).abs() <= 1e-12 * direct.abs(),
+                        "{process} group {gi}: {rescaled:e} against {direct:e}"
+                    );
+                }
+                checked += 1;
+            }
+            assert_eq!(checked, 10, "{process}: too few points with weight");
+        }
     }
 
     /// Under matching every term of a point carries each member's own `rewgt`,
