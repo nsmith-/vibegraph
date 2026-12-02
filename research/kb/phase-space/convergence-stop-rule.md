@@ -133,11 +133,41 @@ projection and the log line ("consistency-scaled") changed.
     iteration's size, and as information otherwise;
   - it is recorded as the result's `min_wall_s_lower_bound`.
 
-  It is a lower bound: once the grids move points into the region the cuts
-  pass, a point costs more (1.2–4× on the CMS cards of the item
-  `target-runs-pay-six-channel-floor-iterations`). The result also records
-  `first_iteration_below_target`. Where that is earlier than the stop, the run
-  logs that the stop rule's minimum, not the target, set its length.
+  It bounds the earliest stop, not the run, and says so: once the grids move
+  points into the region the cuts pass, a point costs more. On the post-S2
+  baseline the six-iteration actuals were 1.5–8× the bound (card 32: 115 s
+  bound, 937.8 s actual; see
+  [the floor-schedule measurement](../performance/target-run-floor-schedule.md)).
+  The result also records `first_iteration_below_target`. Where that is
+  earlier than the stop, the run logs that the stop rule's minimum, not the
+  target, set its length.
+- **The run is projected from its error once two iterations are kept.** From
+  iteration warm-up + 2, and at every kept iteration after it, a `--target-rel`
+  run says where it is heading:
+  - the error of a mean over `k` kept iterations falls as `1/√k`, so the target
+    needs `k·(scaled/target)²` of them, and never fewer than the stop rule's
+    minimum allows;
+  - each remaining iteration is priced at the latest iteration's points and
+    ns/eval, which by then include the grids' move into the accepted region;
+  - the caps leave `--max-iters` iterations, and as many of this size as
+    `--max-points` has room for. Where they end the run first, a warning says so
+    once, with the error the run will stop at, `scaled·√(k/(k + n))` after its
+    `n` reachable iterations;
+  - the result records the first projection as `projected_wall_s`, and whether
+    any projection hit the caps as `projected_cap_hit`.
+
+  The first projection reads the widened error of two kept iterations, whose
+  consistency factor is a one-degree-of-freedom χ², so it scatters: on a toy
+  whose iterations do not improve, 200 seeds ran 0.44–1.35× the first
+  projection's iterations (10th–90th percentile, median 1.00, range
+  0.11–1.94). It overstates more often than it understates; later projections
+  close in. On card 32 (1068 channels), the projection's arithmetic at
+  iteration 4 (quoted error 7.97% standing in for the widened one, which is no
+  smaller) is 2·7.97² ≈ 127 kept iterations, 125 more at iteration 4's
+  201.7 s: about 25 000 s, against the 37 346 s its iterations took to the cap
+  and the 115 s of the earliest-stop bound. The run itself predates the
+  projection; this is the arithmetic on its record, not a projection it
+  logged.
 - **The reported χ²/dof leaves zero-variance iterations out.** `combine_kept`
   floors each iteration variance at `f64::MIN_POSITIVE` for the estimate, and
   until sprint M the χ²/dof was formed over those floored values, so on hundreds
