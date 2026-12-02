@@ -247,6 +247,12 @@ enum Declined {
     /// first call clusters the unpermuted point. The dump names the channel,
     /// both calls' inputs and outputs, and which point each call read.
     MatchedDump,
+    /// An MLM row with no instrumented dump in the bundle, for
+    /// [`Declined::MatchedDump`]'s reasons. `validate_mlm_records` replays its
+    /// record instead: an event's configurations are searched for one that
+    /// reproduces `SCALUP`, `AQCDUP` and the `pt_clust` line, which the printed
+    /// momenta cannot always decide.
+    MatchedRecord,
     /// The run card is refused outright, so there is no prescription and no
     /// `αs` source either.
     RefusedRunCard,
@@ -262,6 +268,7 @@ const DECLINED_RUNS: &[(&str, Declined)] = &[
     ("pp_to_llj_mlm_alps2", Declined::MatchedDump),
     ("pp_to_llj_xqcut_only", Declined::MatchedDump),
     ("pp_to_ttx_0j1j_mlm", Declined::MatchedDump),
+    ("pp_to_aj_0j2j_mlm", Declined::MatchedRecord),
 ];
 
 /// The runs whose `αs` MadGraph reads out of the PDF grid rather than solving
@@ -755,6 +762,13 @@ fn declined_runs_decline_for_the_declared_reason() {
                     "{name} declines because `validate_mlm_dumps` enforces it, but it is \
                      not in {}",
                     dump.display()
+                );
+            }
+            Declined::MatchedRecord => {
+                let card = run_card(run);
+                assert!(
+                    card.int("ickkw") > 0 && card.float("xqcut") > 0.0,
+                    "{name} declines as a matched row, but its card does not match"
                 );
             }
             Declined::RefusedRunCard => {
@@ -1832,7 +1846,9 @@ fn banked_hadronic_runs_clear_the_factorisation_floor() {
         // point; `validate_mlm_dumps` checks that no written event is rejected.
         if matches!(
             coverage(&name),
-            Coverage::Declined(Declined::RefusedRunCard | Declined::MatchedDump)
+            Coverage::Declined(
+                Declined::RefusedRunCard | Declined::MatchedDump | Declined::MatchedRecord
+            )
         ) {
             continue;
         }
