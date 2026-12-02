@@ -952,6 +952,11 @@ where
             .min(budget.max_iters().saturating_sub(1))
     };
 
+    let warmup_floor_divisor = match budget {
+        Budget::Target { .. } => warmup_floor_divisor(),
+        Budget::Fixed { .. } => 1,
+    };
+
     let threads = rayon::current_num_threads();
     let mut current = by_alpha.clone();
     let mut points = 0_u64;
@@ -977,7 +982,12 @@ where
         // was; a floor thereafter is decided by iterations already complete, and
         // never by the draws it is about to size.
         if !single {
-            let split = allocate_iteration(&channels, &shares, allocation, iteration);
+            let divisor = if iteration < warmup {
+                warmup_floor_divisor
+            } else {
+                1
+            };
+            let split = allocate_iteration(&channels, &shares, allocation, iteration, divisor);
             floor_capped_channels = split.capped;
             floor_bound_channels = split.floor_bound;
             report_reallocation(&current, &split.points);
@@ -1117,16 +1127,23 @@ where
         // its stop rule can let it finish in.
         if iteration == 1 {
             if let Some(earliest) = budget.earliest_stop(warmup).filter(|&e| e > 1) {
-                let next: usize = if single {
-                    current.iter().sum()
-                } else {
-                    allocate_iteration(&channels, &shares, allocation, iteration)
-                        .points
-                        .iter()
-                        .sum()
+                let split_points = |divisor: usize| -> usize {
+                    if single {
+                        current.iter().sum()
+                    } else {
+                        allocate_iteration(&channels, &shares, allocation, iteration, divisor)
+                            .points
+                            .iter()
+                            .sum()
+                    }
                 };
+                let next = split_points(1);
                 let remaining = earliest - 1;
-                let seconds = next as f64 * remaining as f64 * ns_per_eval * 1e-9;
+                // Warm-ups still to run are sized at their own floor.
+                let warm_remaining = warmup.saturating_sub(iteration).min(remaining);
+                let remaining_points = warm_remaining * split_points(warmup_floor_divisor)
+                    + (remaining - warm_remaining) * next;
+                let seconds = remaining_points as f64 * ns_per_eval * 1e-9;
                 report_minimum_wall(MinimumWall {
                     channels: alphas.len(),
                     neval,
@@ -1293,6 +1310,33 @@ struct IterationSplit {
     floor_bound: usize,
 }
 
+/// The environment variable that divides the accepted-point floor in the
+/// warm-up iterations of a convergence-target run. A screening switch for the
+/// warm-up schedule on wide channel splits: unset, the warm-ups are floored
+/// like every other iteration.
+pub const WARMUP_FLOOR_DIVISOR_ENV: &str = "VIBEGRAPH_WARMUP_FLOOR_DIVISOR";
+
+/// The warm-up floor divisor [`WARMUP_FLOOR_DIVISOR_ENV`] sets, 1 when it is
+/// unset. A value that is not a positive integer is refused, not ignored, so a
+/// screening run cannot silently measure the default schedule.
+fn warmup_floor_divisor() -> usize {
+    match std::env::var(WARMUP_FLOOR_DIVISOR_ENV) {
+        Err(_) => 1,
+        Ok(v) => {
+            let d: usize = v.parse().ok().filter(|&d| d > 0).unwrap_or_else(|| {
+                panic!("{WARMUP_FLOOR_DIVISOR_ENV}={v:?} is not a positive integer")
+            });
+            if d > 1 {
+                warn!(
+                    "{WARMUP_FLOOR_DIVISOR_ENV}={d}: warm-up iterations are floored at \
+                     1/{d} of the {MIN_CHANNEL_NEVAL}-accepted-point floor"
+                );
+            }
+            d
+        }
+    }
+}
+
 /// Allocate one iteration of a multichannel run: every channel's α share,
 /// floored at the accepted-point floor its own measured acceptance sets, and
 /// under [`BlockAllocation::Neyman`] past the first iteration re-split by the
@@ -1306,10 +1350,11 @@ fn allocate_iteration(
     shares: &[usize],
     allocation: BlockAllocation,
     iteration: usize,
+    floor_divisor: usize,
 ) -> IterationSplit {
     let floors: Vec<usize> = channels
         .iter()
-        .map(|c| floor_for_acceptance(c.acceptance()))
+        .map(|c| (floor_for_acceptance(c.acceptance()) / floor_divisor.max(1)).max(1))
         .collect();
     let capped = channels
         .iter()
@@ -1402,10 +1447,6 @@ impl Budget {
         }
     }
 
-    /// Why the run ends after `iteration` iterations, or `None` if it draws
-    /// another: `scaled` is the widened relative error the stopping test reads,
-    /// `points` the evaluations spent so far and `iteration_points` the size of
-    /// the iteration just drawn.
     /// The first iteration a convergence target may stop a run at: `--min-iters`,
     /// and never before two iterations past the warm-up, so the consistency
     /// factor has a scatter to measure. `None` for a fixed budget.
@@ -1424,6 +1465,10 @@ impl Budget {
         }
     }
 
+    /// Why the run ends after `iteration` iterations, or `None` if it draws
+    /// another: `scaled` is the widened relative error the stopping test reads,
+    /// `points` the evaluations spent so far and `iteration_points` the size of
+    /// the iteration just drawn.
     fn stop(
         &self,
         iteration: usize,
@@ -3006,6 +3051,29 @@ mod tests {
 
     /// The floor's own arithmetic: what a channel must draw for
     /// [`MIN_CHANNEL_NEVAL`] of its points to survive the cuts.
+    /// A warm-up floor divisor divides every channel's floor, the
+    /// acceptance-raised ones included, and a channel whose share is above its
+    /// divided floor keeps its share. Divisor 1 is the ordinary allocation.
+    #[test]
+    fn a_warmup_floor_divisor_divides_each_channels_floor() {
+        let mut low = ChannelHistory::new(0.5, IterationCombination::Unweighted);
+        low.drawn = 1000;
+        low.accepted = 500;
+        let fresh = ChannelHistory::new(0.5, IterationCombination::Unweighted);
+        let channels = [low, fresh];
+        let shares = [100, 300];
+        let full = allocate_iteration(&channels, &shares, BlockAllocation::ByAlpha, 1, 1);
+        assert_eq!(full.floors, vec![2 * MIN_CHANNEL_NEVAL, MIN_CHANNEL_NEVAL]);
+        assert_eq!(full.points, full.floors);
+        let quarter = allocate_iteration(&channels, &shares, BlockAllocation::ByAlpha, 1, 4);
+        assert_eq!(
+            quarter.floors,
+            vec![2 * MIN_CHANNEL_NEVAL / 4, MIN_CHANNEL_NEVAL / 4]
+        );
+        assert_eq!(quarter.points, vec![2 * MIN_CHANNEL_NEVAL / 4, 300]);
+        assert_eq!(quarter.floor_bound, 1);
+    }
+
     #[test]
     fn the_floor_is_denominated_in_accepted_points() {
         let cap = MIN_CHANNEL_NEVAL * MAX_FLOOR_ACCEPTANCE_SCALE;
