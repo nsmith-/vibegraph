@@ -817,6 +817,11 @@ impl<'a> MultiplicitySum<'a> {
     /// floor of [`set_alpha_floor`](Self::set_alpha_floor)), and split the budget
     /// across the parts by what the final surveys measured.
     ///
+    /// `n_survey` is one survey's points per iteration, split across the parts
+    /// by their channel counts under per-part floors ([`part_survey_points`]),
+    /// so a card with many parts surveys about one survey's worth, not one per
+    /// part. A single part surveys all `n_survey`.
+    ///
     /// For independent terms estimated from `nₖ` points each, the summed variance
     /// `Σ sₖ²/nₖ` is least at `nₖ ∝ sₖ`, so a part's share is `∝ sₖ`, the standard
     /// deviation of its mixture's per-point estimator `f/g`: `√(E[(f/g)²] − σₖ²)`,
@@ -840,16 +845,36 @@ impl<'a> MultiplicitySum<'a> {
                 .map(|p| (p.groups().process_ids(), final_state_count(p)))
                 .collect::<Vec<_>>(),
         );
+        let points = part_survey_points(
+            n_survey,
+            &self
+                .parts
+                .iter()
+                .map(|p| p.channel_count())
+                .collect::<Vec<_>>(),
+        );
+        if self.parts.len() > 1 {
+            for (k, (p, &n)) in self.parts.iter().zip(&points).enumerate() {
+                tracing::info!(
+                    "{} outgoing legs: surveying {} channels at {n} points per iteration \
+                     ({:.0} per channel)",
+                    self.final_state_count(k),
+                    p.channel_count(),
+                    n as f64 / p.channel_count().max(1) as f64,
+                );
+            }
+        }
         let adaptations: Vec<AlphaAdaptation<f64>> = self
             .parts
             .iter_mut()
             .zip(numbered)
-            .map(|(p, group)| {
+            .zip(&points)
+            .map(|((p, group), &n)| {
                 let _group = progress::enter_group(Group {
                     channels: Some(p.channel_count() as u64),
                     ..group
                 });
-                p.adapt_alphas(seed, n_survey, n_iter, damping)
+                p.adapt_alphas(seed, n, n_iter, damping)
             })
             .collect();
         if self.parts.len() > 1 {
@@ -1027,6 +1052,53 @@ fn survey_sd(adaptation: &AlphaAdaptation<f64>, mean: f64) -> f64 {
     (second - mean * mean).max(0.0).sqrt()
 }
 
+/// The per-part survey floor: no part is surveyed on fewer points per
+/// iteration than this, or than one survey's `n_survey` where that is smaller.
+pub const PART_SURVEY_FLOOR: usize = 10_000;
+
+/// The survey floor for a part of at least [`WIDE_PART_CHANNELS`] channels.
+///
+/// It is the α-survey cap, and the measured reason a wide part keeps it: on the
+/// 579- and 615-channel `2 → 6` rows a 10 000-point survey gave a five-seed
+/// `sd/σ` of `0.52%` and `0.39%` against `0.21%` and `0.21%` at 40 000, while
+/// points above 40 000 bought nothing σ could see (the measurement is recorded
+/// on the CLI's `MIN_ADAPT_SURVEY`, and in note 34, Wave 1 S1 Part B).
+pub const WIDE_PART_SURVEY_FLOOR: usize = 40_000;
+
+/// Channels from which a part is wide enough to be held at
+/// [`WIDE_PART_SURVEY_FLOOR`]: below the 579 channels where the lower floor
+/// was measured to be worse.
+pub const WIDE_PART_CHANNELS: usize = 500;
+
+/// Points per survey iteration for each part, from one survey's `n_survey`
+/// and the parts' channel counts.
+///
+/// Part `k` of `cₖ` channels gets `max(round(n_survey · cₖ/C), min(Fₖ,
+/// n_survey))`, `C = Σcₖ` and `Fₖ` [`WIDE_PART_SURVEY_FLOOR`] at
+/// `cₖ ≥` [`WIDE_PART_CHANNELS`], else [`PART_SURVEY_FLOOR`]. So a single part
+/// gets `n_survey` exactly, no part gets more than `n_survey`, every part gets
+/// at least the smaller of its floor and `n_survey`, and a part the size of
+/// the measured rows keeps the points a card of that one part would survey.
+pub fn part_survey_points(n_survey: usize, channels: &[usize]) -> Vec<usize> {
+    let total: usize = channels.iter().sum();
+    channels
+        .iter()
+        .map(|&c| {
+            let floor = if c >= WIDE_PART_CHANNELS {
+                WIDE_PART_SURVEY_FLOOR
+            } else {
+                PART_SURVEY_FLOOR
+            };
+            let share = if total > 0 {
+                (n_survey as f64 * c as f64 / total as f64).round() as usize
+            } else {
+                n_survey
+            };
+            share.max(floor.min(n_survey))
+        })
+        .collect()
+}
+
 /// `x` normalised to sum to one, or equal shares where it carries nothing
 /// usable.
 fn normalised_or_uniform(x: &[f64]) -> Vec<f64> {
@@ -1040,6 +1112,43 @@ fn normalised_or_uniform(x: &[f64]) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+    /// A single part surveys all of `n_survey`; no part gets more than
+    /// `n_survey`; each gets at least the smaller of its floor and `n_survey`,
+    /// the wide floor from `WIDE_PART_CHANNELS` channels; and the rest of a
+    /// part's points are its channel share.
+    #[test]
+    fn the_survey_is_split_across_parts_by_channels_under_floors() {
+        for n in [10_000, 25_000, 40_000] {
+            for c in [1, 3, 499, 500, 945, 1068] {
+                assert_eq!(part_survey_points(n, &[c]), vec![n], "{n} {c}");
+            }
+        }
+        // Card 232's parts.
+        assert_eq!(
+            part_survey_points(40_000, &[3, 15, 105, 945]),
+            vec![10_000, 10_000, 10_000, 40_000]
+        );
+        // The wide floor starts at 500 channels, and never exceeds n_survey.
+        assert_eq!(
+            part_survey_points(40_000, &[499, 500, 4_001]),
+            vec![10_000, 40_000, 40_000]
+        );
+        assert_eq!(
+            part_survey_points(20_000, &[600, 600]),
+            vec![20_000, 20_000]
+        );
+        // A part's channel share above its floor is what it gets.
+        assert_eq!(
+            part_survey_points(40_000, &[100, 300]),
+            vec![10_000, 30_000]
+        );
+        for n in [10_000, 40_000] {
+            for p in part_survey_points(n, &[1, 2, 7, 3_000, 40]) {
+                assert!((PART_SURVEY_FLOOR.min(n)..=n).contains(&p), "{p}");
+            }
+        }
+    }
+
     /// Groups with distinct tags are named by them; groups whose tags
     /// coincide fall back to their leg counts, so the names tell the groups
     /// apart wherever the tags can.
