@@ -1450,6 +1450,8 @@ pub(crate) fn result_object(
         rel_err_scaled: run.map(|r| r.scaled_rel),
         min_wall_s_lower_bound: run.and_then(|r| r.min_wall_s_lower_bound),
         first_iteration_below_target: run.and_then(|r| r.first_iteration_below_target),
+        projected_wall_s: run.and_then(|r| r.projected_wall_s),
+        projected_cap_hit: run.and_then(|r| r.projected_cap_hit),
         iterations: run
             .map(|r| {
                 r.per_iteration

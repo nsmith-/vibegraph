@@ -412,9 +412,21 @@ pub struct ConvergenceReport {
     pub per_iteration: Vec<IterationRecord>,
     /// For a convergence target, the least wall time (s) the run could have
     /// finished in as its first iteration measured it ([`report_minimum_wall`]):
-    /// a lower bound. `None` for a fixed budget, and for a run that stopped
-    /// before its first iteration ended.
+    /// the earliest stop the stop rule allows, priced at the first iteration's
+    /// rate, and a lower bound. `None` for a fixed budget, and for a run that
+    /// stopped before its first iteration ended.
     pub min_wall_s_lower_bound: Option<f64>,
+    /// For a convergence target, the wall time (s) still to run that the first
+    /// projection ([`Budget::projection`]) estimated, at the first iteration
+    /// with two kept iterations behind it. `None` for a fixed budget and for a
+    /// run that stopped before that iteration.
+    pub projected_wall_s: Option<f64>,
+    /// The iterations still to run that the same projection estimated.
+    pub projected_iterations: Option<usize>,
+    /// For a convergence target, whether any projection put the target beyond
+    /// `--max-iters` or `--max-points`. `None` for a fixed budget and for a run
+    /// that stopped before its first projection.
+    pub projected_cap_hit: Option<bool>,
     /// For a convergence target, the first iteration whose widened error met the
     /// target; earlier than the iteration the run stopped at where the stop
     /// rule's minimum iteration count held it.
@@ -968,6 +980,9 @@ where
     let mut records: Vec<IterationRecord> = Vec::new();
     let mut min_wall_s_lower_bound: Option<f64> = None;
     let mut first_iteration_below_target: Option<usize> = None;
+    let mut projected_wall_s: Option<f64> = None;
+    let mut projected_iterations: Option<usize> = None;
+    let mut projected_cap_hit: Option<bool> = None;
 
     let reason = loop {
         // The floors are denominated in accepted points, so each channel's own
@@ -1140,6 +1155,22 @@ where
             }
         }
 
+        if let Some(p) = scaled.and_then(|rel| {
+            budget.projection(
+                iteration,
+                warmup,
+                rel,
+                points,
+                iteration_points,
+                ns_per_eval,
+            )
+        }) {
+            report_projection(&p, iteration, projected_cap_hit == Some(true));
+            projected_wall_s.get_or_insert(p.seconds);
+            projected_iterations.get_or_insert(p.remaining);
+            projected_cap_hit = Some(projected_cap_hit == Some(true) || p.cap_hit);
+        }
+
         // A budget that has run out on this very iteration keeps its own reason:
         // the run reached the end it was given, and was not cut short of it.
         if let Some(end) = budget.stop(iteration, warmup, scaled, points, iteration_points) {
@@ -1220,6 +1251,9 @@ where
         per_iteration: records,
         min_wall_s_lower_bound,
         first_iteration_below_target,
+        projected_wall_s,
+        projected_iterations,
+        projected_cap_hit,
     };
     (per_channel, total, report)
 }
@@ -1402,10 +1436,6 @@ impl Budget {
         }
     }
 
-    /// Why the run ends after `iteration` iterations, or `None` if it draws
-    /// another: `scaled` is the widened relative error the stopping test reads,
-    /// `points` the evaluations spent so far and `iteration_points` the size of
-    /// the iteration just drawn.
     /// The first iteration a convergence target may stop a run at: `--min-iters`,
     /// and never before two iterations past the warm-up, so the consistency
     /// factor has a scatter to measure. `None` for a fixed budget.
@@ -1416,6 +1446,70 @@ impl Budget {
         }
     }
 
+    /// Where a convergence run is heading after `iteration` iterations, from how
+    /// fast its widened error `scaled` is shrinking; `None` for a fixed budget,
+    /// before two iterations have been kept, once the stop rule fires on this
+    /// iteration, or on an error that is not finite.
+    ///
+    /// The error of a mean over `k` kept iterations falls as `1/√k`, so the
+    /// target needs `k·(scaled/target)²` of them; the stop rule's own minimum
+    /// can ask for more. Each remaining iteration is priced at this one's
+    /// points and rate, by now measured on grids that have moved their points
+    /// into the region the cuts pass. The caps allow `--max-iters` iterations,
+    /// and as many more of this iteration's size as `--max-points` has room for
+    /// (the stop test is prospective, so an iteration is drawn only if it
+    /// fits). A run the caps end first stops at about `scaled·√(k/(k + n))`
+    /// after its `n` reachable iterations.
+    fn projection(
+        &self,
+        iteration: usize,
+        warmup: usize,
+        scaled: f64,
+        points: u64,
+        iteration_points: usize,
+        ns_per_eval: f64,
+    ) -> Option<Projection> {
+        let Budget::Target {
+            target_rel,
+            max_iters,
+            max_points,
+            ..
+        } = *self
+        else {
+            return None;
+        };
+        let kept = iteration.checked_sub(warmup).filter(|&k| k >= 2)?;
+        if !scaled.is_finite() {
+            return None;
+        }
+        let earliest = self.earliest_stop(warmup)?;
+        let met = scaled <= target_rel;
+        if met && iteration >= earliest {
+            return None;
+        }
+        let to_target = if met {
+            0
+        } else {
+            let needed = (kept as f64 * (scaled / target_rel).powi(2)).ceil();
+            (needed as usize).saturating_sub(kept).max(1)
+        };
+        let remaining = to_target.max(earliest.saturating_sub(iteration));
+        let by_points = max_points.saturating_sub(points) / iteration_points.max(1) as u64;
+        let reachable = max_iters
+            .saturating_sub(iteration)
+            .min(usize::try_from(by_points).unwrap_or(usize::MAX));
+        let cap_hit = remaining > reachable;
+        Some(Projection {
+            remaining,
+            seconds: remaining as f64 * iteration_points as f64 * ns_per_eval * 1e-9,
+            cap_hit,
+            reachable,
+            rel_at_cap: scaled * (kept as f64 / (kept + reachable) as f64).sqrt(),
+            scaled,
+            target_rel,
+        })
+    }
+
     /// The convergence target, `None` for a fixed budget.
     fn target_rel(&self) -> Option<f64> {
         match *self {
@@ -1424,6 +1518,10 @@ impl Budget {
         }
     }
 
+    /// Why the run ends after `iteration` iterations, or `None` if it draws
+    /// another: `scaled` is the widened relative error the stopping test reads,
+    /// `points` the evaluations spent so far and `iteration_points` the size of
+    /// the iteration just drawn.
     fn stop(
         &self,
         iteration: usize,
@@ -1531,6 +1629,58 @@ where
 /// before [`report_minimum_wall`] says the floor sets its size.
 const FLOOR_SET_MARGIN: f64 = 0.1;
 
+/// Where a convergence run is heading, from [`Budget::projection`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Projection {
+    /// Iterations still to run before the stop rule fires on the target.
+    remaining: usize,
+    /// Their wall time (s) at the latest iteration's points and rate.
+    seconds: f64,
+    /// Whether `--max-iters` or `--max-points` ends the run first.
+    cap_hit: bool,
+    /// Iterations the caps leave room for.
+    reachable: usize,
+    /// The widened error the run would stop at if the caps end it.
+    rel_at_cap: f64,
+    scaled: f64,
+    target_rel: f64,
+}
+
+/// Say where a convergence run is heading after `iteration`: information every
+/// kept iteration, and a warning the first time the caps would end it short
+/// of the target, which is the line a campaign can act on.
+fn report_projection(p: &Projection, iteration: usize, cap_hit_reported: bool) {
+    let Projection {
+        remaining,
+        seconds,
+        cap_hit,
+        reachable,
+        rel_at_cap,
+        scaled,
+        target_rel,
+    } = *p;
+    if cap_hit && !cap_hit_reported {
+        warn!(
+            "at iteration {iteration} the widened error is {:.3}% against the {:.3}% target; \
+             at the rate it is shrinking the target needs about {remaining} more iterations \
+             (about {seconds:.0} s), but --max-iters and --max-points leave room for \
+             {reachable}, so this run will end at its cap at about {:.3}%, not at the target",
+            scaled * 100.0,
+            target_rel * 100.0,
+            rel_at_cap * 100.0,
+        );
+    } else {
+        info!(
+            "at iteration {iteration} the widened error is {:.3}% against the {:.3}% target: \
+             about {remaining} more iterations, about {seconds:.0} s at this iteration's \
+             points and rate{}",
+            scaled * 100.0,
+            target_rel * 100.0,
+            if cap_hit { ", beyond the caps" } else { "" },
+        );
+    }
+}
+
 /// What the first iteration of a convergence run measured about the cost of
 /// reaching its earliest stop.
 struct MinimumWall {
@@ -1569,18 +1719,19 @@ fn report_minimum_wall(w: MinimumWall) {
     let rate = format!("{:.0} ns per point", ns_per_eval);
     if next_points as f64 > neval as f64 * (1.0 + FLOOR_SET_MARGIN) {
         warn!(
-            "the stop rule cannot end this run before iteration {earliest}: {remaining} more \
+            "the earliest stop the stop rule allows is iteration {earliest}: {remaining} more \
              iterations of {next_points} points, set by the per-channel floor over {channels} \
              channels rather than by --neval {neval}, at the first iteration's {rate}, take at \
-             least {seconds:.0} s. A lower bound: points cost more once the grids move them \
-             into the region the cuts pass"
+             least {seconds:.0} s. A lower bound on the earliest stop, not a projection of the \
+             run: points cost more once the grids move them into the region the cuts pass, \
+             and the run is projected from its error once two iterations are kept"
         );
     } else {
         info!(
-            "the stop rule cannot end this run before iteration {earliest}: {remaining} more \
+            "the earliest stop the stop rule allows is iteration {earliest}: {remaining} more \
              iterations of {next_points} points at the first iteration's {rate} take at least \
-             {seconds:.0} s (a lower bound: points cost more once the grids move them into the \
-             region the cuts pass)"
+             {seconds:.0} s (a lower bound on the earliest stop, not a projection of the run: \
+             points cost more once the grids move them into the region the cuts pass)"
         );
     }
 }
@@ -1879,6 +2030,30 @@ mod tests {
             }
             if u[0] < self.width {
                 self.alphas[channel] * 1.5 / self.width
+            } else {
+                0.0
+            }
+        }
+    }
+
+    /// A single channel that is `1` on a fraction `width` of each of many teeth
+    /// along `u₀` and zero elsewhere: structure far finer than a grid bin, so
+    /// every bin sees the same mean, the grid has nothing to adapt to, and each
+    /// iteration's error is the same as the last's.
+    struct Comb {
+        width: f64,
+    }
+
+    impl ChannelIntegrand for Comb {
+        fn channel_count(&self) -> usize {
+            1
+        }
+        fn channel_grid_ndim(&self, _channel: usize) -> usize {
+            1
+        }
+        fn value_in_channel(&self, _channel: usize, u: &[f64]) -> f64 {
+            if (u[0] * 9_973.0).fract() < self.width {
+                1.0
             } else {
                 0.0
             }
@@ -2607,6 +2782,152 @@ mod tests {
             channels[1].stop_scale(),
             chi2_scale(&channels[1])
         );
+    }
+
+    fn target(target_rel: f64, max_iters: usize, max_points: u64) -> Budget {
+        Budget::Target {
+            target_rel,
+            neval: 1_000,
+            min_iters: 6,
+            max_iters,
+            max_points,
+        }
+    }
+
+    /// The target needs `k·(scaled/target)²` kept iterations, each priced at
+    /// this iteration's points and rate; the caps leave `--max-iters` and as
+    /// many iterations of this size as `--max-points` has room for, and a run
+    /// they end stops at `scaled·√(k/(k + n))`.
+    #[test]
+    fn a_projection_scales_the_kept_iterations_by_the_squared_error_ratio() {
+        let w = DEFAULT_WARMUP_ITERS;
+        let (it, ip, ns) = (w + 2, 1_000_000, 50_000.0);
+        let p = target(0.01, 1_000, u64::MAX)
+            .projection(it, w, 0.08, 6_000_000, ip, ns)
+            .expect("two kept iterations");
+        assert_eq!(p.remaining, 2 * 64 - 2);
+        assert!((p.seconds - 126.0 * 1.0e6 * 5.0e4 * 1e-9).abs() < 1e-9);
+        assert!(!p.cap_hit);
+
+        let p = target(0.01, it + 30, u64::MAX)
+            .projection(it, w, 0.08, 6_000_000, ip, ns)
+            .unwrap();
+        assert!(p.cap_hit);
+        assert_eq!(p.reachable, 30);
+        assert!((p.rel_at_cap - 0.08 * (2.0_f64 / 32.0).sqrt()).abs() < 1e-15);
+
+        // --max-points leaves room for ten more iterations of this size, not
+        // eleven: the stop test is prospective.
+        let points = 6_000_000;
+        let p = target(0.01, 1_000, points + 10 * ip as u64 + ip as u64 / 2)
+            .projection(it, w, 0.08, points, ip, ns)
+            .unwrap();
+        assert_eq!(p.reachable, 10);
+        assert!(p.cap_hit);
+    }
+
+    /// A run already at its target before the stop rule's minimum is projected
+    /// to that minimum; one the stop fires on, a fixed budget, a run with fewer
+    /// than two kept iterations and an error that is not finite get none.
+    #[test]
+    fn a_projection_runs_to_the_earliest_stop_and_no_further() {
+        let w = DEFAULT_WARMUP_ITERS;
+        let b = target(0.01, 1_000, u64::MAX);
+        let p = b.projection(w + 2, w, 0.005, 0, 1_000, 1.0).unwrap();
+        assert_eq!(p.remaining, 6 - (w + 2));
+        assert!(!p.cap_hit);
+        assert_eq!(b.projection(6, w, 0.005, 0, 1_000, 1.0), None);
+        assert_eq!(b.projection(w + 1, w, 0.5, 0, 1_000, 1.0), None);
+        assert_eq!(b.projection(w + 2, w, f64::INFINITY, 0, 1_000, 1.0), None);
+        let fixed = Budget::Fixed {
+            neval: 1_000,
+            niter: 10,
+        };
+        assert_eq!(fixed.projection(w + 2, w, 0.5, 0, 1_000, 1.0), None);
+        // Just above the target still needs an iteration.
+        let p = b.projection(8, w, 0.010_000_1, 0, 1_000, 1.0).unwrap();
+        assert_eq!(p.remaining, 1);
+    }
+
+    /// End to end on an integrand whose iterations do not improve (each
+    /// iteration's error is the same, so the mean's falls as `1/√k`): the first
+    /// projection lands within a factor of two of where the run stops, its wall
+    /// time is that many iterations at the projecting iteration's points and
+    /// rate, and a run capped short of the target says so before it ends.
+    ///
+    /// The factor of two is the first projection's own scatter, not slack: it
+    /// reads the widened error of two kept iterations, whose consistency factor
+    /// is a one-degree-of-freedom χ². Over seeds 0–199 of this run the
+    /// iterations actually run over those projected had median 1.00, 10th and
+    /// 90th percentiles 0.44 and 1.35, and range 0.11–1.94: an early
+    /// projection overstates more often than it understates, and later ones,
+    /// refreshed every kept iteration, close in.
+    #[test]
+    fn a_target_run_projects_where_its_error_will_meet_the_target() {
+        let run = |max_iters: usize, seed: u64| {
+            integrate_channels(
+                &Comb { width: 0.3 },
+                &[1.0],
+                1.5,
+                IterationCombination::Unweighted,
+                Budget::Target {
+                    target_rel: 0.008,
+                    neval: 2_000,
+                    min_iters: 6,
+                    max_iters,
+                    max_points: u64::MAX,
+                },
+                BlockAllocation::ByAlpha,
+                seed,
+                &StopSignal::default(),
+            )
+            .2
+        };
+        let report = run(200, 0x5EED);
+        assert_eq!(report.stop, StopReason::TargetMet);
+        let at = DEFAULT_WARMUP_ITERS + 2;
+        let projected = report.projected_iterations.expect("two kept iterations");
+        let actual = report.iterations - at;
+        let ratio = actual as f64 / projected as f64;
+        assert!(
+            (0.5..=2.0).contains(&ratio),
+            "projected {projected} more iterations, ran {actual}"
+        );
+        let r = &report.per_iteration[at - 1];
+        let want = projected as f64 * r.points as f64 * r.ns_per_eval * 1e-9;
+        let got = report.projected_wall_s.unwrap();
+        assert!((got / want - 1.0).abs() < 1e-12, "{got} against {want}");
+        assert_eq!(report.projected_cap_hit, Some(false));
+
+        let capped = run(at + 2, 0x5EED);
+        assert_eq!(capped.stop, StopReason::MaxIters);
+        assert_eq!(capped.projected_cap_hit, Some(true));
+
+        // A first projection that overstates (this seed's is 78 more iterations
+        // against the 18 it runs) can warn of a cap the run then finishes
+        // inside: the field records that a projection hit the cap, not only
+        // the last one.
+        let warned = run(at + 40, 18);
+        assert_eq!(warned.stop, StopReason::TargetMet);
+        assert!(warned.projected_iterations.unwrap() > 40);
+        assert_eq!(warned.projected_cap_hit, Some(true));
+
+        let fixed = integrate_channels(
+            &Comb { width: 0.3 },
+            &[1.0],
+            1.5,
+            IterationCombination::Unweighted,
+            Budget::Fixed {
+                neval: 2_000,
+                niter: 6,
+            },
+            BlockAllocation::ByAlpha,
+            1,
+            &StopSignal::default(),
+        )
+        .2;
+        assert_eq!(fixed.projected_wall_s, None);
+        assert_eq!(fixed.projected_cap_hit, None);
     }
 
     /// A convergence run's minimum wall time is its second iteration's points,
