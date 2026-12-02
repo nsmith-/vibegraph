@@ -80,6 +80,8 @@ fn without_run_outcome(result: &Value) -> Value {
         "vibegraph_version",
         "min_wall_s_lower_bound",
         "first_iteration_below_target",
+        "projected_wall_s",
+        "projected_cap_hit",
     ] {
         result[field] = Value::Null;
     }
