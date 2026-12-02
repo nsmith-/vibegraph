@@ -853,12 +853,37 @@ impl<'a> MultiplicitySum<'a> {
             })
             .collect();
         if self.parts.len() > 1 {
+            let means: Vec<f64> = self.parts.iter().map(|p| p.survey_mean()).collect();
             let sd: Vec<f64> = adaptations
                 .iter()
-                .zip(&self.parts)
-                .map(|(a, p)| survey_sd(a, p.survey_mean()))
+                .zip(&means)
+                .map(|(a, &mean)| survey_sd(a, mean))
                 .collect();
-            self.budget_shares = normalised_or_uniform(&sd);
+            let split = part_budget_shares(&means, &sd);
+            for &k in &split.dead {
+                tracing::info!(
+                    "{} outgoing legs (masses {:?} GeV): the survey found nothing in this \
+                     part (mean and spread both zero), so it takes no share of the budget \
+                     beyond its {} channels' accepted-point floors",
+                    self.final_state_count(k),
+                    self.parts[k].groups().groups()[0].final_masses(),
+                    self.parts[k].channel_count(),
+                );
+            }
+            if !split.unusable.is_empty() {
+                tracing::warn!(
+                    "the survey measured no usable spread for {} (a part with a nonzero mean \
+                     and a zero or non-finite spread), so every part takes an equal share of \
+                     the budget",
+                    split
+                        .unusable
+                        .iter()
+                        .map(|&k| format!("{} outgoing legs", self.final_state_count(k)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+            self.budget_shares = split.shares;
             for (k, share) in self.budget_shares.iter().enumerate() {
                 tracing::info!(
                     "{} outgoing legs (masses {:?} GeV): {} channels, survey mean {:.3e}, \
@@ -1027,19 +1052,136 @@ fn survey_sd(adaptation: &AlphaAdaptation<f64>, mean: f64) -> f64 {
     (second - mean * mean).max(0.0).sqrt()
 }
 
-/// `x` normalised to sum to one, or equal shares where it carries nothing
-/// usable.
-fn normalised_or_uniform(x: &[f64]) -> Vec<f64> {
-    let sum: f64 = x.iter().sum();
-    if sum > 0.0 && sum.is_finite() && x.iter().all(|&v| v > 0.0) {
-        x.iter().map(|&v| v / sum).collect()
+/// How the budget is split across parts, from each part's survey.
+#[derive(Debug, Clone, PartialEq)]
+struct PartShares {
+    /// Each part's share, summing to one.
+    shares: Vec<f64>,
+    /// Parts whose survey found nothing: mean and spread both exactly zero.
+    dead: Vec<usize>,
+    /// Live parts whose spread was zero or not finite.
+    unusable: Vec<usize>,
+}
+
+/// Each part's share of the budget, `∝ sₖ` over the parts the survey found
+/// something in.
+///
+/// A part whose survey mean and spread are both exactly zero drew no point
+/// the integrand did not reject: it takes share 0, and its channels are left
+/// to the accepted-point floor, which every channel is allocated whatever its
+/// share, so a part the survey missed is still sampled. Where every part is
+/// dead the shares are equal. A live part with a zero or non-finite spread
+/// gives no usable ranking, and then every part, dead ones included, takes an
+/// equal share.
+fn part_budget_shares(means: &[f64], sd: &[f64]) -> PartShares {
+    let n = sd.len();
+    let dead: Vec<usize> = (0..n)
+        .filter(|&k| means[k] == 0.0 && sd[k] == 0.0)
+        .collect();
+    let live = |k: &usize| !dead.contains(k);
+    let unusable: Vec<usize> = (0..n)
+        .filter(live)
+        .filter(|&k| !(sd[k] > 0.0 && sd[k].is_finite()))
+        .collect();
+    let total: f64 = (0..n).filter(live).map(|k| sd[k]).sum();
+    let shares = if dead.len() == n || !unusable.is_empty() || !(total > 0.0 && total.is_finite()) {
+        vec![1.0 / n as f64; n]
     } else {
-        vec![1.0 / x.len() as f64; x.len()]
+        (0..n)
+            .map(|k| if live(&k) { sd[k] / total } else { 0.0 })
+            .collect()
+    };
+    PartShares {
+        shares,
+        dead,
+        unusable,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    /// A part whose survey found nothing (mean and spread both exactly zero)
+    /// takes share 0 and the others are normalised over the live parts alone;
+    /// with every part dead the shares are equal; a live part with no usable
+    /// spread sends every part, dead ones included, to an equal share; and with
+    /// no dead part the shares are the spreads normalised, as before.
+    #[test]
+    fn a_part_the_survey_found_nothing_in_takes_no_share() {
+        let split = part_budget_shares(&[0.0, 2.0, 5.0, 0.0], &[0.0, 1.0, 3.0, 0.0]);
+        assert_eq!(split.shares, vec![0.0, 0.25, 0.75, 0.0]);
+        assert_eq!(split.dead, vec![0, 3]);
+        assert!(split.unusable.is_empty());
+
+        let split = part_budget_shares(&[0.0; 3], &[0.0; 3]);
+        assert_eq!(split.shares, vec![1.0 / 3.0; 3]);
+        assert_eq!(split.dead, vec![0, 1, 2]);
+
+        // A nonzero mean with a zero spread is not a dead part.
+        let split = part_budget_shares(&[0.0, 2.0, 5.0], &[0.0, 0.0, 3.0]);
+        assert_eq!(split.shares, vec![1.0 / 3.0; 3]);
+        assert_eq!(split.dead, vec![0]);
+        assert_eq!(split.unusable, vec![1]);
+        let split = part_budget_shares(&[1.0, 2.0], &[f64::INFINITY, 3.0]);
+        assert_eq!(split.shares, vec![0.5; 2]);
+        assert_eq!(split.unusable, vec![0]);
+
+        let sd = [0.3, 1.7, 0.9];
+        let split = part_budget_shares(&[1.0, 1.0, 1.0], &sd);
+        let total: f64 = sd.iter().sum();
+        assert_eq!(
+            split.shares,
+            sd.iter().map(|&v| v / total).collect::<Vec<_>>()
+        );
+    }
+
+    /// A part at share 0 is still sampled: each of its channels is allocated the
+    /// accepted-point floor every iteration, whatever the split, so a part the
+    /// survey missed cannot be starved to nothing.
+    #[test]
+    fn a_zero_share_part_still_draws_the_floor_in_every_channel() {
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(model.clone());
+        let pdf = pdf();
+        let groups = part_groups(TWO_MULTIPLICITIES, &model, &evaluated);
+        let amps: Vec<_> = groups.iter().map(|g| bind_all(g, &evaluated)).collect();
+        let mut sum = MultiplicitySum::new(
+            groups
+                .iter()
+                .zip(&amps)
+                .map(|(g, a)| part(g, a, &evaluated, &pdf))
+                .collect(),
+        );
+        sum.budget_shares = vec![1.0, 0.0];
+        let dead = sum.offsets()[1]..sum.offsets()[2];
+        assert!(!dead.is_empty());
+        assert!(sum.allocation_alphas()[dead.clone()]
+            .iter()
+            .all(|&a| a == 0.0));
+        for allocation in [BlockAllocation::ByAlpha, BlockAllocation::Neyman] {
+            let (per_channel, _, report) = sum.adapt_grids_budget(
+                Budget::Fixed {
+                    neval: 4_000,
+                    niter: 3,
+                },
+                allocation,
+                3,
+                &StopSignal::default(),
+            );
+            for c in dead.clone() {
+                assert!(
+                    per_channel[c].neval >= MIN_CHANNEL_NEVAL,
+                    "{allocation:?}: channel {c} drew {}",
+                    per_channel[c].neval
+                );
+                assert!(
+                    report.channel_points[c] >= 3 * MIN_CHANNEL_NEVAL as u64,
+                    "{allocation:?}: channel {c} drew {} over the run",
+                    report.channel_points[c]
+                );
+            }
+        }
+    }
+
     /// Groups with distinct tags are named by them; groups whose tags
     /// coincide fall back to their leg counts, so the names tell the groups
     /// apart wherever the tags can.
@@ -1057,7 +1199,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::budget::StopSignal;
+    use crate::budget::{StopSignal, MIN_CHANNEL_NEVAL};
     use crate::diagrams::{
         generate_from_proc_card, parse_proc_card, EnumerationPool, ParsingOptions,
     };
