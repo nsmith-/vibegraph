@@ -190,9 +190,9 @@ first iteration.
 - The part split and the Neyman re-split read quoted spreads that heavy tails
   understate (backlog item above).
 - The α survey is iteration-limited on wide splits
-  ([backlog](../backlog/performance/alpha-survey-iteration-limited-on-wide-splits.md)),
-  and the adapt-survey bounds are untested at hundreds of channels
-  ([backlog](../backlog/performance/adapt-survey-bounds-untested-at-hundreds-of-channels.md)).
+  ([backlog](../backlog/performance/alpha-survey-iteration-limited-on-wide-splits.md)).
+  Its point bounds are measured at 579–615 channels, not yet at 1068
+  ([multichannel](multichannel.md)).
 
 Time-to-accuracy against MadGraph, which these rules feed, is
 [performance/integration-vs-madgraph](../performance/integration-vs-madgraph.md).

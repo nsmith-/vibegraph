@@ -106,8 +106,19 @@ Measured over `n_survey ∈ {10k, 40k, 160k, 640k}` with the survey seed swept,
 `α` is iteration-limited (independent surveys land 0.15–0.74 apart in L1 at
 every budget, with the six iterations binding, σ indifferent):[^n34-s1]
 [α survey iteration-limited](../backlog/performance/alpha-survey-iteration-limited-on-wide-splits.md),
-[survey bounds untested at hundreds of channels](../backlog/performance/adapt-survey-bounds-untested-at-hundreds-of-channels.md),
 [alternating α and grid training](../backlog/feature/alpha-grid-alternation-unstudied.md).
+That experiment ran on the 579- and 615-channel `2 → 6` rows with `pp_to_llj`
+as control, so the cap is measured at hundreds of channels; a 1068-channel
+hadronic card is not yet measured.
+
+A card of several parts (multiplicities, or mass splits) surveys one survey's
+points, not one per part (`part_survey_points` in `multiplicity.rs`): part `k`
+of `cₖ` channels gets `max(round(n_survey · cₖ/C), min(Fₖ, n_survey))` per
+iteration, `Fₖ` 40 000 from 500 channels (below the 579 where 10 000 was
+measured worse) and 10 000 otherwise. A single part surveys `n_survey`
+exactly, and no part more. On `pp_to_ll_0j2j_mlm` (3 parts, `--target-rel
+0.01`, seeds 1–5) the survey fell from 1.79 s to 0.92 s with σ unchanged
+(1067.95, sd 6.42, against 1067.53, sd 4.34).
 
 Two measurement rules came out of this:
 
