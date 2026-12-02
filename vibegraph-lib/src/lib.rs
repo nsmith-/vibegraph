@@ -29,8 +29,9 @@ mod test_capture;
 pub mod ufo;
 pub mod unweight;
 // Test support for the banked validation layer, shared by the integration tests
-// of both crates; absent from a default build.
-#[cfg(feature = "extended-validation")]
+// of both crates; absent from a default build. Its rules that need no banked
+// input are also compiled under `test`, so the hermetic layer pins them.
+#[cfg(any(test, feature = "extended-validation"))]
 pub mod validation;
 pub mod vegas;
 pub mod widths;

@@ -75,7 +75,8 @@ vg_say ">>> selecting banked files under $WORK_AREA"
     # The matched rows' channel forests and process characteristics, which
     # validate_mlm_dumps parses beside the per-event dumps.
     case "$proc" in
-      pp_to_llj_mlm|pp_to_llj_mlm_alps2|pp_to_llj_xqcut_only|pp_to_ll_0j2j_mlm|pp_to_ttx_0j1j_mlm)
+      pp_to_llj_mlm|pp_to_llj_mlm_alps2|pp_to_llj_xqcut_only|pp_to_ll_0j2j_mlm|pp_to_ttx_0j1j_mlm|\
+        pp_to_aj_0j2j_mlm)
         find "$proc/SubProcesses" -maxdepth 2 -type f \
           \( -name nexternal.inc -o -name configs.inc -o -name config_nqcd.inc \
              -o -name config_subproc_map.inc \) 2>/dev/null || true ;;

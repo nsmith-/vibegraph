@@ -21,6 +21,8 @@
 //!
 //! `validation/manifest.toml` describes the layers and the per-process coverage.
 
+pub mod mlm_replay;
+#[cfg(feature = "extended-validation")]
 pub mod samples;
 
 /// Fail a banked gate whose declared input is absent, naming the input and what
