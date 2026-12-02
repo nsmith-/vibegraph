@@ -449,6 +449,14 @@ pub(crate) struct IntegrateResult {
     /// the target; `null` where none did, for a fixed budget and from
     /// `inspect`.
     pub(crate) first_iteration_below_target: Option<usize>,
+    /// For a convergence target, the wall time (s) still to run that the run
+    /// first projected from its error's rate of shrinking, at the first
+    /// iteration with two kept iterations behind it; `null` for a fixed budget,
+    /// a run that stopped before then, and from `inspect`.
+    pub(crate) projected_wall_s: Option<f64>,
+    /// For a convergence target, whether any projection put the target beyond
+    /// `--max-iters` or `--max-points`; `null` where `projected_wall_s` is.
+    pub(crate) projected_cap_hit: Option<bool>,
     /// Each final-state phase space's α-survey estimate at proton beams, in
     /// part order, beside the trained `multiplicities`. Empty from `inspect`,
     /// for fixed-energy beams and for decays.
