@@ -410,6 +410,15 @@ pub struct ConvergenceReport {
     pub effective_points: f64,
     /// Every iteration the run drew, warm-up included, in order.
     pub per_iteration: Vec<IterationRecord>,
+    /// For a convergence target, the least wall time (s) the run could have
+    /// finished in as its first iteration measured it ([`report_minimum_wall`]):
+    /// a lower bound. `None` for a fixed budget, and for a run that stopped
+    /// before its first iteration ended.
+    pub min_wall_s_lower_bound: Option<f64>,
+    /// For a convergence target, the first iteration whose widened error met the
+    /// target; earlier than the iteration the run stopped at where the stop
+    /// rule's minimum iteration count held it.
+    pub first_iteration_below_target: Option<usize>,
 }
 
 /// One iteration of a multichannel run as it was drawn: its own total, and
@@ -957,6 +966,8 @@ where
     let mut iteration = 0_usize;
     let mut floors: Vec<usize> = Vec::new();
     let mut records: Vec<IterationRecord> = Vec::new();
+    let mut min_wall_s_lower_bound: Option<f64> = None;
+    let mut first_iteration_below_target: Option<usize> = None;
 
     let reason = loop {
         // The floors are denominated in accepted points, so each channel's own
@@ -1094,9 +1105,53 @@ where
             constant = false;
         }
 
+        if first_iteration_below_target.is_none()
+            && scaled
+                .zip(budget.target_rel())
+                .is_some_and(|(rel, target)| rel <= target)
+        {
+            first_iteration_below_target = Some(iteration);
+        }
+        // After the first iteration a convergence run knows what its next
+        // iteration costs and how fast a point is evaluated: the least wall time
+        // its stop rule can let it finish in.
+        if iteration == 1 {
+            if let Some(earliest) = budget.earliest_stop(warmup).filter(|&e| e > 1) {
+                let next: usize = if single {
+                    current.iter().sum()
+                } else {
+                    allocate_iteration(&channels, &shares, allocation, iteration)
+                        .points
+                        .iter()
+                        .sum()
+                };
+                let remaining = earliest - 1;
+                let seconds = next as f64 * remaining as f64 * ns_per_eval * 1e-9;
+                report_minimum_wall(MinimumWall {
+                    channels: alphas.len(),
+                    neval,
+                    next_points: next,
+                    remaining,
+                    earliest,
+                    ns_per_eval,
+                    seconds,
+                });
+                min_wall_s_lower_bound = Some(seconds);
+            }
+        }
+
         // A budget that has run out on this very iteration keeps its own reason:
         // the run reached the end it was given, and was not cut short of it.
         if let Some(end) = budget.stop(iteration, warmup, scaled, points, iteration_points) {
+            if let (StopReason::TargetMet, Some(first)) = (end, first_iteration_below_target) {
+                if first < iteration {
+                    info!(
+                        "the run met its target at iteration {first} and ran to iteration \
+                         {iteration}, the first the stop rule allows (--min-iters, and two \
+                         iterations past the warm-up)"
+                    );
+                }
+            }
             break end;
         }
         if stop.requested() {
@@ -1163,6 +1218,8 @@ where
         nonzero_points: channels.iter().map(|c| c.kept_nonzero).sum(),
         effective_points: effective_points(&channels),
         per_iteration: records,
+        min_wall_s_lower_bound,
+        first_iteration_below_target,
     };
     (per_channel, total, report)
 }
@@ -1349,6 +1406,24 @@ impl Budget {
     /// another: `scaled` is the widened relative error the stopping test reads,
     /// `points` the evaluations spent so far and `iteration_points` the size of
     /// the iteration just drawn.
+    /// The first iteration a convergence target may stop a run at: `--min-iters`,
+    /// and never before two iterations past the warm-up, so the consistency
+    /// factor has a scatter to measure. `None` for a fixed budget.
+    fn earliest_stop(&self, warmup: usize) -> Option<usize> {
+        match *self {
+            Budget::Fixed { .. } => None,
+            Budget::Target { min_iters, .. } => Some(min_iters.max(warmup + 2)),
+        }
+    }
+
+    /// The convergence target, `None` for a fixed budget.
+    fn target_rel(&self) -> Option<f64> {
+        match *self {
+            Budget::Fixed { .. } => None,
+            Budget::Target { target_rel, .. } => Some(target_rel),
+        }
+    }
+
     fn stop(
         &self,
         iteration: usize,
@@ -1361,12 +1436,11 @@ impl Budget {
             Budget::Fixed { niter, .. } => (iteration >= niter).then_some(StopReason::Budget),
             Budget::Target {
                 target_rel,
-                min_iters,
                 max_iters,
                 max_points,
                 ..
             } => {
-                let met = iteration >= min_iters.max(warmup + 2)
+                let met = self.earliest_stop(warmup).is_some_and(|e| iteration >= e)
                     && scaled.is_some_and(|rel| rel <= target_rel);
                 if met {
                     Some(StopReason::TargetMet)
@@ -1451,6 +1525,64 @@ where
             }
         },
     )
+}
+
+/// How far above `--neval` the per-channel floor has to raise an iteration
+/// before [`report_minimum_wall`] says the floor sets its size.
+const FLOOR_SET_MARGIN: f64 = 0.1;
+
+/// What the first iteration of a convergence run measured about the cost of
+/// reaching its earliest stop.
+struct MinimumWall {
+    channels: usize,
+    neval: usize,
+    /// Points the next iteration is allocated, floors included.
+    next_points: usize,
+    /// Iterations still to run before the stop rule may fire.
+    remaining: usize,
+    earliest: usize,
+    ns_per_eval: f64,
+    seconds: f64,
+}
+
+/// Say the least wall time the stop rule lets a convergence run finish in: the
+/// next iteration's points, times the iterations still required, times what a
+/// point cost in the first iteration.
+///
+/// A lower bound, and said as one: a later point costs more than a first
+/// iteration's, since the grids move points into the region the cuts pass and
+/// a point that passes pays for the matrix element. A warning where the
+/// per-channel floor, not `--neval`, sets the iteration's size (raises it more
+/// than [`FLOOR_SET_MARGIN`] above `--neval`, so the rounding of the channels'
+/// shares does not count), since there neither `--neval` nor `--target-rel`
+/// can shorten the run.
+fn report_minimum_wall(w: MinimumWall) {
+    let MinimumWall {
+        channels,
+        neval,
+        next_points,
+        remaining,
+        earliest,
+        ns_per_eval,
+        seconds,
+    } = w;
+    let rate = format!("{:.0} ns per point", ns_per_eval);
+    if next_points as f64 > neval as f64 * (1.0 + FLOOR_SET_MARGIN) {
+        warn!(
+            "the stop rule cannot end this run before iteration {earliest}: {remaining} more \
+             iterations of {next_points} points, set by the per-channel floor over {channels} \
+             channels rather than by --neval {neval}, at the first iteration's {rate}, take at \
+             least {seconds:.0} s. A lower bound: points cost more once the grids move them \
+             into the region the cuts pass"
+        );
+    } else {
+        info!(
+            "the stop rule cannot end this run before iteration {earliest}: {remaining} more \
+             iterations of {next_points} points at the first iteration's {rate} take at least \
+             {seconds:.0} s (a lower bound: points cost more once the grids move them into the \
+             region the cuts pass)"
+        );
+    }
 }
 
 /// Say one iteration's own total and where its points went, beside the running
@@ -2475,6 +2607,65 @@ mod tests {
             channels[1].stop_scale(),
             chi2_scale(&channels[1])
         );
+    }
+
+    /// A convergence run's minimum wall time is its second iteration's points,
+    /// as the run then drew them, times the iterations its stop rule still
+    /// required after the first, times the first iteration's cost per point;
+    /// and the run reports the first iteration that met its target. A fixed
+    /// budget reports neither.
+    #[test]
+    fn a_target_run_reports_the_minimum_wall_its_stop_rule_implies() {
+        let channels = 40;
+        let epsilon = 1.0e-5;
+        let mut alphas = vec![epsilon; channels];
+        alphas[0] = 1.0 - epsilon * (channels - 1) as f64;
+        let integ = SparseTail {
+            alphas: alphas.clone(),
+            width: 6.0e-4,
+        };
+        let min_iters = 6;
+        let run = |budget: Budget| {
+            integrate_channels(
+                &integ,
+                &alphas,
+                1.5,
+                IterationCombination::Unweighted,
+                budget,
+                BlockAllocation::ByAlpha,
+                0xC0FFEE,
+                &StopSignal::default(),
+            )
+            .2
+        };
+        let report = run(Budget::Target {
+            target_rel: 0.5,
+            neval: 4_000,
+            min_iters,
+            max_iters: 40,
+            max_points: 200_000_000,
+        });
+        assert_eq!(report.stop, StopReason::TargetMet);
+        // A target this loose is met as soon as any iteration is kept, so the
+        // stop rule's minimum is what ended the run.
+        assert_eq!(report.iterations, min_iters);
+        let first = report.first_iteration_below_target.expect("met");
+        assert!(first < min_iters, "first below target at {first}");
+        let records = &report.per_iteration;
+        let next_points = records[1].points as f64;
+        let earliest = min_iters.max(DEFAULT_WARMUP_ITERS + 2);
+        let want = next_points * (earliest - 1) as f64 * records[0].ns_per_eval * 1e-9;
+        let got = report.min_wall_s_lower_bound.expect("a convergence run");
+        assert!((got / want - 1.0).abs() < 1e-12, "{got} against {want}");
+        // The floor, not the request, set the iteration's size here.
+        assert!(records[1].points > 4_000);
+
+        let fixed = run(Budget::Fixed {
+            neval: 4_000,
+            niter: 4,
+        });
+        assert_eq!(fixed.min_wall_s_lower_bound, None);
+        assert_eq!(fixed.first_iteration_below_target, None);
     }
 
     /// End to end on a split wide enough to produce the degenerate iterations by

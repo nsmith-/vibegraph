@@ -441,6 +441,14 @@ pub(crate) struct IntegrateResult {
     /// own total and where its points went. Empty from `inspect`: the
     /// artifact does not record it.
     pub(crate) iterations: Vec<IterationResult>,
+    /// For a convergence target, the least wall time (s) the stop rule let the
+    /// run finish in, as its first iteration measured it: a lower bound.
+    /// `null` for a fixed budget and from `inspect`.
+    pub(crate) min_wall_s_lower_bound: Option<f64>,
+    /// For a convergence target, the first iteration whose widened error met
+    /// the target; `null` where none did, for a fixed budget and from
+    /// `inspect`.
+    pub(crate) first_iteration_below_target: Option<usize>,
     /// Each final-state phase space's α-survey estimate at proton beams, in
     /// part order, beside the trained `multiplicities`. Empty from `inspect`,
     /// for fixed-energy beams and for decays.
