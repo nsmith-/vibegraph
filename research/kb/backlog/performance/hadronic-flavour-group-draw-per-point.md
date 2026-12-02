@@ -12,15 +12,14 @@ tags: [performance, flavour-groups, sampling, pdf, madgraph7-comparison]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-11-30}
 sources:
   - {id: mg7-prior, resource: "https://github.com/MadGraphTeam/MadGraph7/blob/7fedffe/madspace/src/phasespace/integrand.cpp#L889-L1000", title: "madspace integrand: PDF prior for adaptive flavour sampling"}
-  - {id: mlm-item, resource: "mlm-every-group-matrix-element-evaluated-per-point.md", title: "The MLM special case"}
   - {id: channel-set, resource: "../../phase-space/channel-set.md", title: "Channels merged by map identity"}
 ---
 `ProtonIntegrand::shared_scale_sum` (`proton.rs`) reads the two PDF rows once
 per point, then calls `group_term` for every flavour group, so the matrix-element
 cost grows with the group count. Grids are already shared exactly across groups
 by map identity ([channel-set](../../phase-space/channel-set.md)). The matched
-case is a separate item, because its configuration draw needs AMP2:
-[mlm-every-group-matrix-element-evaluated-per-point](mlm-every-group-matrix-element-evaluated-per-point.md).
+case was a separate item, because its configuration draw needs AMP2:
+`mlm-every-group-matrix-element-evaluated-per-point` (closed by S2, #241).
 A one-term draw built there should be reusable here.
 
 **The observation (unattributed).** `p p > l+ l- l+ l- j j QCD=0` at 13 TeV has

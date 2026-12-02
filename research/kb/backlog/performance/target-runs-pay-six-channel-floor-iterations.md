@@ -23,8 +23,8 @@ Lower bounds on the wall needed, from the measured rates: 32 2454 s, 25
 running only for `--min-iters`.
 
 Per-point cost is the other factor:
-[`mlm-every-group-matrix-element-evaluated-per-point`](../performance/mlm-every-group-matrix-element-evaluated-per-point.md),
-[`mlm-matrix-element-evaluated-twice-per-group`](../performance/mlm-matrix-element-evaluated-twice-per-group.md). Related:
+`mlm-every-group-matrix-element-evaluated-per-point` (closed by S2, #241),
+`mlm-matrix-element-evaluated-twice-per-group` (closed by S2, #241). Related:
 [`niter-3-campaigns-have-no-chi2-check`](../validation/niter-3-campaigns-have-no-chi2-check.md). Evidence:
 [L-T2 report](../../sprints/v023-orders-majorana-timeouts/sessions/L-T2-report.md), [phase sample](../../sprints/v023-orders-majorana-timeouts/v022-1009-phase-sample.md).
 
