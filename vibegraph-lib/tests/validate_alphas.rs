@@ -100,6 +100,7 @@ fn banked_runs() -> Vec<(String, PathBuf)> {
 /// validates. [`resolve`] asserts the classification both ways, so a run that
 /// changed source shows up as a failure rather than as a quiet reclassification.
 const GRID_ALPHA_S_RUNS: &[&str] = &[
+    "pp_to_aj_0j2j_mlm",
     "pp_to_bb",
     "pp_to_bb_iht",
     "pp_to_bb_fixed",
