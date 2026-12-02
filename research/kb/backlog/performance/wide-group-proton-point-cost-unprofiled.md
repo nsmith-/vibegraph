@@ -17,5 +17,5 @@ about 6.3 against 2.7 ms wall at 4 threads: ~9 ms CPU per point that does
 not scale with helicities. 528 subprocesses group into 496 flavour groups,
 so the |M|² grouping barely merges anything there.
 
-Related: [`mlm-every-group-matrix-element-evaluated-per-point`](../performance/mlm-every-group-matrix-element-evaluated-per-point.md).
+Related: `mlm-every-group-matrix-element-evaluated-per-point` (closed by S2, #241).
 Evidence: [L-T2 report](../../sprints/v023-orders-majorana-timeouts/sessions/L-T2-report.md), [phase sample](../../sprints/v023-orders-majorana-timeouts/v022-1009-phase-sample.md).

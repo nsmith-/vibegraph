@@ -36,14 +36,47 @@ seed. The tops are on shell. The replay fills the record by the same rule as
 `sigma_ttx_0j1j_mlm_vs_madevent` passes, so any σ effect is within that gate;
 its size per multiplicity is not measured.
 
-**Open lead.** The jcentral/mt2last override census on this row counts 1876
-calls, about 938 events if both calls override, close to the 892. Unproven.
-mg5amcnlo#453 (the permuted first call) is not the cause:
-[madgraph-permuted-first-call](../../validation/madgraph-permuted-first-call.md)
-records every permuted tt̄ event agreeing.
+**Lead from Linux stand-in dumps (2026-12-02).** The banked run was made on
+macOS. A Linux replay with the same seed and cards is a different MadEvent run
+(σ 1085.0 against 1085.7 pb), but two Linux replays are identical to each other.
+So the replay was dumped as a scratch stand-in, with nothing banked. On its
+events:
 
-**Blocker for closing.** The MadEvent dumps `validate_mlm_dumps` reads are not in
-the reference bundle, and no current host has them. Regenerating them with
-`gen_kt_cluster_dumps.sh` is a MadGraph run that needs the user's approval.
-The disagreement has been known and informational since #83. The misses are
-pinned at exact counts in `validate_mlm_records`' KNOWN_MISSES.
+- beam-2 q misses on 887 of 9951 compared events; beam 1 misses on 42;
+- `<totfact>` misses on 2252.
+
+The 1081 events whose PDF record agrees only with the beams flipped are exactly
+the `imirror=2` events, which is a labelling difference.
+
+The dump points at MadEvent's `reweight.f` (lines 1114–1118):
+
+- In the second `setclscales` call, with `ickkw>0`, it sets
+  `pt2ijcl(jcentral(1))` to `q2fact(1)`.
+- It sets `pt2ijcl(jcentral(2))` to `q2fact(2)` only when `jcentral(2)` differs
+  from `jcentral(1)`.
+- In tt̄ the two always coincide at the tt̄ vertex. So the central vertex takes
+  beam 1's first-call scale, and a beam with no ISR step inherits it.
+
+Counts among bare (non-emitting) legs:
+
+| leg | condition | takes beam 1's scale | takes its own beam's scale |
+|---|---|---|---|
+| 1 | always | 7931 | — |
+| 2 | the two beams' first-call scales differ | 1285 | 846 |
+
+That asymmetry matches the misses sitting on beam 2. Not yet done: an
+event-by-event reconciliation of the 887 with the 1285, and an explanation of
+the 846. If it holds, the cause is attributed to MadGraph (a beam-asymmetric
+override), and the remaining work is to record that defect, or to mirror it in
+the replay so the misses go to zero.
+
+The Linux stand-in counts differ from the macOS pins (892 and 2320, plus 197
+stale heads against 219) because the event files differ. The pins stay on the
+banked macOS run.
+
+**Blocker for closing.** The banked run's own dumps exist only on the macOS host
+that made it. Each closing route needs a user decision:
+
+- copy those dumps over (the manifest's sha256 values verify them);
+- replay on macOS;
+- re-bank the row on Linux, which needs a new refdata cut.
