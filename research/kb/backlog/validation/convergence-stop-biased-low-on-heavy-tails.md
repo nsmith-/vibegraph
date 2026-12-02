@@ -37,3 +37,11 @@ Hill index below 2.0 on a channel carrying ≥ 2 % of σ flags 16 of 17 at-risk
 runs and 0 of 330 correct ones. The margin to main is thin, only one process
 has shown the failure, the estimator's k was chosen on it, and it needs a
 top-k selection in the reduction. The scripts are in the report.
+
+**A target that was crossed, then lost** (sprint M S3 baseline, card 196
+aQGC W⁺W⁺jj, 108 channels, main 31a5550f, seed 1). The widened error fell
+below 1% at iteration 5 (`first_iteration_below_target` = 5), rose back above
+it, and the run stopped at iteration 11 with χ²/dof 3.52. Its σ is
+2.0838 ± 0.0197 pb against MadGraph's 2.0594 ± 0.0128 (pull +1.04). Here
+`--min-iters` 6 is what kept the run from stopping at 5 on an error that later
+proved too small. Shortening the minimum would expose this.

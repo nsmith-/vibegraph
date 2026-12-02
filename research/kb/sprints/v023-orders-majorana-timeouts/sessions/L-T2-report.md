@@ -225,9 +225,9 @@ stop error to about 0.9%.
 a 1068-channel MLM card) and six iterations, two of them warm-ups. The
 per-point cost is 40–237 flavour groups evaluated at every point; on 237
 groups that is 9.7 µs CPU per group, and per group it ranges 10–53 µs. That is
-[mlm-every-group-matrix-element-evaluated-per-point](../../../backlog/performance/mlm-every-group-matrix-element-evaluated-per-point.md)
+`mlm-every-group-matrix-element-evaluated-per-point` (closed by S2, #241)
 and
-[mlm-matrix-element-evaluated-twice-per-group](../../../backlog/performance/mlm-matrix-element-evaluated-twice-per-group.md);
+`mlm-matrix-element-evaluated-twice-per-group` (closed by S2, #241);
 195 is not MLM-matched and pays the same pooling over its 165 groups. The
 warm-up-schedule hypothesis from L-T1's Found is the same effect: warm-up 2 is
 the first iteration at the corrected floor and the higher accepted fraction.
