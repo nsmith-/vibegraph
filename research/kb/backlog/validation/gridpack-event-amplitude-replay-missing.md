@@ -6,7 +6,7 @@ area: validation
 state: open
 priority: low
 closes_when: "A gate evaluates |M|² for one subprocess per class at a committed gridpack sample's momenta, against MadGraph standalone run with the gridpack's restriction and param card, to 1e-6; and running MadGraph on its default param card makes the gate fail."
-blocked_by: [gridpack-event-replay-gate-missing]
+blocked_by: []
 opened: 2026-11-29
 tags: [validation, amplitudes, madgraph-parity, cms, gridpack, per-event]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-11-29}
@@ -21,7 +21,7 @@ from a file) against vibegraph's `eval_m2` × initial average / Π n_k! on cards
 232 and 252, five γ+4j subprocesses each, and matched to 1e-7–1e-6. Left on its
 default param card, MadGraph read every event at 1.0285790 = 132.507 /
 128.8253, the aEWM1 ratio, which is the failure the gate's negative control
-pins. It reuses the sample committed for `gridpack-event-replay-gate-missing`.
+pins. It reuses the banked `pp_to_aj_0j2j_mlm` sample in refdata-15.
 
 The diagram counts differ at identical |M|² (e.g. vibegraph 428, MadGraph 516),
 likely a four-gluon-vertex counting convention.
