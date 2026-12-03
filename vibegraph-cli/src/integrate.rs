@@ -46,7 +46,10 @@ use vibegraph::diagrams::{
     enumerate_lines_in, forbidden_onshell_ids, generate_from_proc_card_in, parse_proc_card,
     DiagramSet, ParsingOptions, SupportedCard,
 };
-use vibegraph::generate::{refuse_single_particle_et, scan_maxima, GenerateAssets};
+use vibegraph::generate::{
+    default_max_rule, refuse_single_particle_et, scan_maxima, GenerateAssets,
+    Strategy as SampleStrategy,
+};
 use vibegraph::hadronic::{
     compile_classes, compile_subprocesses_with, initial_spin_color_average, process_external_legs,
     refuse_polarized_frame, subprocess_diagrams, ChannelIntegration, FixedBeamIntegrand,
@@ -77,7 +80,7 @@ use vibegraph::ufo::bind::{bind_card_under, IgnoredBecause};
 use vibegraph::ufo::loaded::LoadedModel;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
-use vibegraph::unweight::{ChannelIntegrand, MaxRule, ScanBudget};
+use vibegraph::unweight::{ChannelIntegrand, ScanBudget};
 use vibegraph::vegas::{BinWeight, Chi2PerDof, GridRule, VegasResult};
 use vibegraph::widths::{resolved_card_text, ComputedWidth};
 
@@ -925,7 +928,7 @@ fn scan_stored_maxima(
         &assets,
         &artifact.generate,
         STORED_SCAN_BUDGET,
-        MaxRule::default(),
+        default_max_rule(SampleStrategy::Quota),
         seed ^ MAXIMA_SCAN_SEED_OFFSET,
     )
     .map_err(|e| {

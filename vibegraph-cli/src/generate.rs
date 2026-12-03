@@ -54,7 +54,7 @@ use crate::assets;
 use crate::error::{err, pdf_error_kind, systematics_error_kind, CliError, ErrorKind};
 use crate::integrate::{forbidden_onshell, observable_of, process_string};
 use crate::network::NetworkPolicy;
-use crate::output::{self, GenerateResult};
+use crate::output::{self, GenerateResult, PartResult};
 use crate::parallel::ThreadArgs;
 use crate::phase::{self, PhaseName};
 use crate::tui;
@@ -75,14 +75,19 @@ pub(crate) enum Strategy {
     /// Hold the sample, write the weights (`IDWTUP = -4`, or `-3` under
     /// `event_norm = sum` or `unity`).
     Buffer,
-    /// Stream, writing each event `floor(w) + Bernoulli(frac(w))` times at unit
-    /// weight (`IDWTUP = +3`).
+    /// Retired: refused with a pointer to `quota`, which writes the same unit
+    /// weights and copies on cards of several parts too.
+    #[value(hide = true)]
     StochasticRounding,
     /// One weight for every event across all parts and processes, under the
     /// `IDWTUP` `--event-norm` names (`average`: `-4`, every weight the cross
     /// section), each overweight event written `floor(w) + Bernoulli(frac(w))`
-    /// times.
+    /// times, each part's share of the file left to the realised sample.
     Unit,
+    /// `unit`'s one weight and copies, with each part's events (final-state
+    /// multiplicity, or set of outgoing masses) fixed to its share of the
+    /// integrated cross section, each part drawn on a pass of its own.
+    Quota,
 }
 
 impl Strategy {
@@ -92,6 +97,7 @@ impl Strategy {
             Strategy::Buffer => "buffer",
             Strategy::StochasticRounding => "stochastic-rounding",
             Strategy::Unit => "unit",
+            Strategy::Quota => "quota",
         }
     }
 }
@@ -102,6 +108,7 @@ impl From<Strategy> for SampleStrategy {
             Strategy::Buffer => SampleStrategy::Buffer,
             Strategy::StochasticRounding => SampleStrategy::StochasticRounding,
             Strategy::Unit => SampleStrategy::Unit,
+            Strategy::Quota => SampleStrategy::Quota,
         }
     }
 }
@@ -174,7 +181,7 @@ pub(crate) struct GenerateArgs {
     pub(crate) force: bool,
 
     /// Weight strategy.
-    #[arg(long, value_enum, default_value_t = Strategy::Buffer)]
+    #[arg(long, value_enum, default_value_t = Strategy::Quota)]
     pub(crate) strategy: Strategy,
 
     /// How the written weights are normalised; defaults to the `event_norm` the
@@ -206,9 +213,10 @@ pub(crate) struct GenerateArgs {
     /// Share of each channel's scanned cross section its maximum may leave above
     /// itself. `0` takes the largest weight the scan saw instead; a larger share
     /// lowers the maxima, accepting more trials and giving more of the accepted
-    /// events a weight above one. Defaults to 0.01, MadGraph's, and to 0.003
-    /// under `--strategy unit`, which writes those events as copies; `integrate`
-    /// stores maxima at 0.01, so a unit run rescans unless this names 0.01.
+    /// events a weight above one. Defaults to 0.003 under `--strategy quota` and
+    /// `unit`, which write those events as copies, and to MadGraph's 0.01 under
+    /// `buffer`; `integrate` stores maxima at 0.003, so a `buffer` run rescans
+    /// unless this names 0.003.
     #[arg(long, value_name = "SHARE", value_parser = parse_excess_share)]
     pub(crate) max_truncation: Option<f64>,
 
@@ -418,6 +426,20 @@ fn generation_seed(args: &GenerateArgs) -> Result<u64, CliError> {
     })
 }
 
+/// `stochastic-rounding` is retired: `quota` writes the same unit weights and
+/// copies, on cards of several parts as well.
+fn refuse_retired_strategy(strategy: Strategy) -> Result<(), CliError> {
+    if strategy != Strategy::StochasticRounding {
+        return Ok(());
+    }
+    Err(err(
+        ErrorKind::Usage,
+        "--strategy stochastic-rounding is retired: use --strategy quota (the default), which \
+         writes the same unit weights and copies, on cards of several final-state phase spaces \
+         too; --event-norm average gives every event the cross section as its weight",
+    ))
+}
+
 /// The library's refusal, in this command's terms: a refusal a flag can fix
 /// names the flag.
 fn cli_error(e: GenerateError) -> CliError {
@@ -451,6 +473,7 @@ fn cli_error(e: GenerateError) -> CliError {
 }
 
 pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), CliError> {
+    refuse_retired_strategy(args.strategy)?;
     let seed = generation_seed(args)?;
     if let Some(dir) = &args.ufo_dir {
         return Err(err(
@@ -685,6 +708,20 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         overweight_share: generated.overweight_share,
         strategy: args.strategy.name(),
         duplicate_share: generated.duplicate_share(),
+        duplicates: summary.duplicates,
+        parts: summary
+            .parts
+            .iter()
+            .map(|part| PartResult {
+                integration_sigma: part.integration_sigma_pb,
+                quota: part.quota,
+                events_drawn: part.drawn,
+                events_written: part.written,
+                duplicates: part.duplicates,
+                sample_sigma: part.sample_sigma_pb,
+                sample_sigma_err: part.sample_sigma_err_pb,
+            })
+            .collect(),
     });
     Ok(())
 }

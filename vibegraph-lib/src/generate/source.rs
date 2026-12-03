@@ -543,7 +543,10 @@ pub(super) struct ProtonSampleSource<'s, 'a> {
     integrand: &'s MultiplicitySum<'a>,
     /// Per part, in the integrand's part order.
     parts: &'s [PartRecords],
-    pass: BlockedPass<Option<ProtonPrepared>, PROTON_EVENT_DRAWS>,
+    /// One pass over every part's channels, or one pass per part, each on its
+    /// own lane and restricted to that part's channels.
+    passes: Vec<BlockedPass<Option<ProtonPrepared>, PROTON_EVENT_DRAWS>>,
+    by_part: bool,
     alpha_qed: f64,
     pub(super) tally: ResonanceTally,
     /// The reweighting hypotheses, indexed by concrete subprocess across every
@@ -565,11 +568,35 @@ impl<'s, 'a> ProtonSampleSource<'s, 'a> {
         alpha_qed: f64,
         reweighter: Option<Reweighter<'s>>,
         records: Option<RecordFill<'s>>,
+        by_part: bool,
     ) -> Self {
+        let offsets = integrand.offsets();
+        // One part is drawn by its one pass either way, on lane 0, so a by-part
+        // source over one part is the single-pass source.
+        let by_part = by_part && offsets.len() > 2;
+        let passes = if by_part {
+            (0..offsets.len() - 1)
+                .map(|k| {
+                    BlockedPass::in_lane(
+                        unweighter.restricted_to(offsets[k]..offsets[k + 1]),
+                        seed,
+                        MAX_TRIALS_PER_EVENT as u64,
+                        k as u64,
+                    )
+                })
+                .collect()
+        } else {
+            vec![BlockedPass::new(
+                unweighter,
+                seed,
+                MAX_TRIALS_PER_EVENT as u64,
+            )]
+        };
         ProtonSampleSource {
             integrand,
             parts,
-            pass: BlockedPass::new(unweighter, seed, MAX_TRIALS_PER_EVENT as u64),
+            passes,
+            by_part,
             alpha_qed,
             tally: ResonanceTally::default(),
             reweighter,
@@ -579,24 +606,17 @@ impl<'s, 'a> ProtonSampleSource<'s, 'a> {
         }
     }
 
-    pub(super) fn stats(&self) -> &UnweightStats {
-        self.pass.stats()
+    /// Every pass's statistics, merged in part order.
+    pub(super) fn stats(&self) -> UnweightStats {
+        let mut merged = UnweightStats::default();
+        for pass in &self.passes {
+            merged.absorb(pass.stats());
+        }
+        merged
     }
-}
 
-/// What the worker that accepted a proton point makes of it: the event rebuilt
-/// at the point's coordinates and the part it belongs to, the labels drawn
-/// there, the record's momenta and the coupling its matrix element ran at.
-struct ProtonPrepared {
-    k: usize,
-    event: ProtonEvent,
-    selection: ProtonSelection,
-    externals: Vec<[f64; 4]>,
-    alpha_qcd: f64,
-}
-
-impl EventSource for ProtonSampleSource<'_, '_> {
-    fn next_event(&mut self) -> Option<WeightedEvent> {
+    /// The next event of pass `lane`.
+    fn next_from(&mut self, lane: usize) -> Option<WeightedEvent> {
         let sum = self.integrand;
         let prepare = |point: &AcceptedPoint, u| {
             let (k, event) = sum.event_in_channel(point.channel, &point.u)?;
@@ -621,14 +641,84 @@ impl EventSource for ProtonSampleSource<'_, '_> {
                 alpha_qcd,
             })
         };
-        let (point, prepared) = self.pass.next(sum, &prepare)?;
+        let pass = self.passes.get_mut(lane)?;
+        // A part whose scan found no weight anywhere has nothing to draw.
+        if !(pass.total_w_max() > 0.0) {
+            return None;
+        }
+        let (point, prepared) = pass.next(sum, &prepare)?;
+        self.label(point, prepared?)
+    }
+}
+
+/// What the worker that accepted a proton point makes of it: the event rebuilt
+/// at the point's coordinates and the part it belongs to, the labels drawn
+/// there, the record's momenta and the coupling its matrix element ran at.
+struct ProtonPrepared {
+    k: usize,
+    event: ProtonEvent,
+    selection: ProtonSelection,
+    externals: Vec<[f64; 4]>,
+    alpha_qcd: f64,
+}
+
+impl EventSource for ProtonSampleSource<'_, '_> {
+    fn next_event(&mut self) -> Option<WeightedEvent> {
+        if self.by_part {
+            return None;
+        }
+        self.next_from(0)
+    }
+
+    fn draws_by_part(&self) -> bool {
+        self.by_part
+    }
+
+    fn next_event_in(&mut self, part: usize) -> Option<WeightedEvent> {
+        if !self.by_part {
+            return (part == 0).then(|| self.next_from(0)).flatten();
+        }
+        self.next_from(part)
+    }
+
+    fn part_sigma_pb(&self, part: usize) -> Option<f64> {
+        self.by_part
+            .then(|| {
+                self.passes
+                    .get(part)
+                    .map(|p| p.sigma_from_events() * GEV2_TO_PB)
+            })
+            .flatten()
+    }
+
+    fn restart(&mut self) {
+        for pass in &mut self.passes {
+            pass.restart();
+        }
+        self.tally = ResonanceTally::default();
+        self.audit = ReweightAudit::default();
+    }
+
+    fn sigma_pb(&self) -> f64 {
+        self.passes
+            .iter()
+            .map(|p| p.sigma_from_events())
+            .sum::<f64>()
+            * GEV2_TO_PB
+    }
+}
+
+impl ProtonSampleSource<'_, '_> {
+    /// The record of an accepted point, labelled from its own part's tables.
+    fn label(&mut self, point: AcceptedPoint, prepared: ProtonPrepared) -> Option<WeightedEvent> {
+        let sum = self.integrand;
         let ProtonPrepared {
             k,
             event,
             selection,
             externals,
             alpha_qcd,
-        } = prepared?;
+        } = prepared;
         let integrand: &ProtonIntegrand<'_> = &sum.parts()[k];
         let part = &self.parts[k];
         let member = &integrand.groups().groups()[selection.group].members()[selection.member];
@@ -709,16 +799,6 @@ impl EventSource for ProtonSampleSource<'_, '_> {
             reweights,
             lo_record,
         })
-    }
-
-    fn restart(&mut self) {
-        self.pass.restart();
-        self.tally = ResonanceTally::default();
-        self.audit = ReweightAudit::default();
-    }
-
-    fn sigma_pb(&self) -> f64 {
-        self.pass.sigma_from_events() * GEV2_TO_PB
     }
 }
 

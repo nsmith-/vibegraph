@@ -541,6 +541,33 @@ pub(crate) struct GenerateResult {
     /// written, the overweight tail of a strategy that writes it as copies;
     /// `0` under `buffer`.
     pub(crate) duplicate_share: f64,
+    /// How many of the written records are such copies.
+    pub(crate) duplicates: u64,
+    /// Per final-state phase space (multiplicity, or set of outgoing masses),
+    /// in the integration's part order, what was drawn and written there; empty
+    /// for a strategy that writes no copies.
+    pub(crate) parts: Vec<PartResult>,
+}
+
+/// One part of a generation that writes copies.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct PartResult {
+    /// The part's integrated cross section.
+    pub(crate) integration_sigma: f64,
+    /// The events its quota asked for; absent where the part's count was left
+    /// to the realised sample.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) quota: Option<u64>,
+    pub(crate) events_drawn: u64,
+    pub(crate) events_written: u64,
+    /// Written records that are copies of an event already written.
+    pub(crate) duplicates: u64,
+    /// The cross section the part's own accept/reject pass estimated, and its
+    /// error; absent where the parts were drawn in one pass.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) sample_sigma: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) sample_sigma_err: Option<f64>,
 }
 
 #[cfg(test)]

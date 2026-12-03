@@ -36,7 +36,7 @@ use crate::hadronic::{
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use crate::lhef::build::SubprocessRecord;
 use crate::lhef::emit::{
-    Buffer, EmitPlan, EmitSummary, EventSource, PartSigma, StochasticRounding, UnitWeight,
+    Buffer, EmitPlan, EmitSummary, EventSource, PartSigma, Quota, StochasticRounding, UnitWeight,
     UnweightStrategy,
 };
 use crate::lhef::resonance::{LineCode, MemberCode, MemberLines, SubprocessResonances};
@@ -130,6 +130,10 @@ pub enum Strategy {
     /// `IDWTUP` the card's `event_norm` names, the overweight tail written as
     /// copies ([`UnitWeight`]).
     Unit,
+    /// [`Strategy::Unit`]'s one weight and copies, with each part's events
+    /// fixed to its share of the integration and drawn on a pass of its own
+    /// ([`Quota`]). The default.
+    Quota,
 }
 
 /// The maximum rule a generation uses under `strategy` when none is named:
@@ -137,7 +141,7 @@ pub enum Strategy {
 /// whose overweight tail becomes copies.
 pub fn default_max_rule(strategy: Strategy) -> MaxRule {
     let share = match strategy {
-        Strategy::Unit => UNIT_EXCESS_SHARE,
+        Strategy::Unit | Strategy::Quota => UNIT_EXCESS_SHARE,
         Strategy::Buffer | Strategy::StochasticRounding => DEFAULT_EXCESS_SHARE,
     };
     MaxRule::truncated(share).expect("a share below one")
@@ -1008,8 +1012,13 @@ fn stored_maxima_mismatch(
     }
     let share = options.max_rule.excess_share();
     if stored.excess_share != share {
-        if !options.max_rule_named && options.strategy == Strategy::Unit {
-            return Some(format!("unit strategy truncates at {share}"));
+        if !options.max_rule_named && matches!(options.strategy, Strategy::Unit | Strategy::Quota) {
+            let name = if options.strategy == Strategy::Unit {
+                "unit"
+            } else {
+                "quota"
+            };
+            return Some(format!("{name} strategy truncates at {share}"));
         }
         return Some(format!(
             "--max-truncation asks for {share}, the stored maxima were truncated at {}",
@@ -1193,6 +1202,7 @@ fn weight_strategy(options: &GenerateOptions<'_>) -> Box<dyn UnweightStrategy> {
             Box::new(StochasticRounding::new(options.seed ^ ROUNDING_SEED_OFFSET))
         }
         Strategy::Unit => Box::new(UnitWeight::new(options.seed ^ ROUNDING_SEED_OFFSET)),
+        Strategy::Quota => Box::new(Quota::new(options.seed ^ ROUNDING_SEED_OFFSET)),
     }
 }
 
@@ -1566,6 +1576,7 @@ fn generate_proton_sample(
         alpha_qed,
         reweight_plan.as_ref().map(ReweightPlan::bind),
         record_fill,
+        options.strategy == Strategy::Quota,
     );
 
     let strategy = weight_strategy(options);
@@ -1616,18 +1627,19 @@ fn generate_proton_sample(
     if reweight_plan.is_some() {
         source.audit.finish(&options.out)?;
     }
+    let stats = source.stats();
     report(
         artifact,
-        source.stats(),
+        &stats,
         source.sigma_pb(),
         &summary,
         strategy.as_ref(),
         settings.event_norm,
         Observable::CrossSection,
     );
-    report_heaviest(artifact, &integ, source.stats());
+    report_heaviest(artifact, &integ, &stats);
     Ok(Generated::Sample(GenerateSummary {
-        overweight_share: source.stats().overweight_weight_share(),
+        overweight_share: stats.overweight_weight_share(),
         sample: summary,
         maxima,
     }))
