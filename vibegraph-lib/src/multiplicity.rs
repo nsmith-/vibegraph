@@ -806,6 +806,20 @@ impl<'a> MultiplicitySum<'a> {
         self.parts[0].maps()
     }
 
+    /// Each part's survey points per iteration out of one survey's `n_survey`
+    /// ([`part_survey_points`]): what [`adapt_alphas`](Self::adapt_alphas)
+    /// spends, and their sum what a survey iteration of this card costs.
+    pub fn survey_points(&self, n_survey: usize) -> Vec<usize> {
+        part_survey_points(
+            n_survey,
+            &self
+                .parts
+                .iter()
+                .map(|p| p.channel_count())
+                .collect::<Vec<_>>(),
+        )
+    }
+
     /// Each part's share of the per-iteration budget, summing to one.
     #[cfg(test)]
     pub(crate) fn budget_shares(&self) -> &[f64] {
@@ -845,14 +859,7 @@ impl<'a> MultiplicitySum<'a> {
                 .map(|p| (p.groups().process_ids(), final_state_count(p)))
                 .collect::<Vec<_>>(),
         );
-        let points = part_survey_points(
-            n_survey,
-            &self
-                .parts
-                .iter()
-                .map(|p| p.channel_count())
-                .collect::<Vec<_>>(),
-        );
+        let points = self.survey_points(n_survey);
         if self.parts.len() > 1 {
             for (k, (p, &n)) in self.parts.iter().zip(&points).enumerate() {
                 tracing::info!(

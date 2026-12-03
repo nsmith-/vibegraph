@@ -1867,7 +1867,10 @@ fn integrate_hadronic(
     }
     let n_survey = survey_points(args.neval);
     let mut survey = phase::start(PhaseName::AlphaSurvey);
-    survey.size("points_per_iteration", n_survey);
+    survey.size(
+        "points_per_iteration",
+        integ.survey_points(n_survey).iter().sum::<usize>(),
+    );
     survey.size("iterations", ADAPT_ITERS);
     integ.adapt_alphas(seed, n_survey, ADAPT_ITERS, ADAPT_DAMPING);
     refuse_sampled_fault(integ.fault())?;
