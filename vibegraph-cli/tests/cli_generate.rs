@@ -368,8 +368,12 @@ fn generate_writes_a_sample_that_reproduces_the_integrated_cross_section() {
         rounded.init.weight_strategy,
         WeightStrategy::MeanCrossSectionPb
     );
-    assert_eq!(rounded.init.processes[0].xmax, sigma);
-    assert!(rounded.events.iter().all(|e| e.weight == sigma));
+    // The file prints weights to seven significant digits.
+    let printed = |w: f64| (w / sigma - 1.0).abs() < 1e-6;
+    assert!(printed(rounded.init.processes[0].xmax));
+    let one = rounded.events[0].weight;
+    assert!(printed(one), "XWGTUP {one:.6e} is not sigma {sigma:.6e}");
+    assert!(rounded.events.iter().all(|e| e.weight == one), "one weight");
     assert!(
         rounded.events.len() >= NEVENTS,
         "an event's copies are never truncated, so the file is never short"
