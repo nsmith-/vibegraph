@@ -111,14 +111,28 @@ That experiment ran on the 579- and 615-channel `2 → 6` rows with `pp_to_llj`
 as control, so the cap is measured at hundreds of channels; a 1068-channel
 hadronic card is not yet measured.
 
-A card of several parts (multiplicities, or mass splits) surveys one survey's
-points, not one per part (`part_survey_points` in `multiplicity.rs`): part `k`
-of `cₖ` channels gets `max(round(n_survey · cₖ/C), min(Fₖ, n_survey))` per
-iteration, `Fₖ` 40 000 from 500 channels (below the 579 where 10 000 was
-measured worse) and 10 000 otherwise. A single part surveys `n_survey`
-exactly, and no part more. On `pp_to_ll_0j2j_mlm` (3 parts, `--target-rel
-0.01`, seeds 1–5) the survey fell from 1.79 s to 0.92 s with σ unchanged
-(1067.95, sd 6.42, against 1067.53, sd 4.34).
+A card of several parts (multiplicities, or mass splits) surveys every part
+at the full `n_survey`. Splitting one survey's points across the parts was
+built and dropped (sprint M S4,
+[the measurement](../performance/alpha-survey-budget.md)): on current main the
+survey is under 2% of a campaign run's wall, and on card 655 the narrower
+survey of a 108-channel part preceded a run that never met its target.
+
+**Design principle: start conservative, and let iterations earn confidence.**
+Deciding early to drop or starve a part, a channel or a region, on a survey
+or a few iterations, risks losing a region of the integrand outright, and a
+run that has lost one reports a confidently wrong σ. Spend early budget
+conservatively, and narrow it only as kept iterations confirm the decision.
+The lever for speed is better phase-space maps, so that fewer points buy the
+same confidence, not earlier or cheaper decisions about where to look.
+Instances:
+- sprint M S2's flavour-group draw keeps a defensive share
+  (`DEFENSIVE_GROUP_SHARE`, 5%, in `proton.rs`), so a group its prior misses
+  is still drawn and its weight is bounded (#241);
+- sprint M S3 rejected stopping at warm-up + 2 when the target is first met:
+  card 196 met it at iteration 5 and lost it again
+  ([floor schedule](../performance/target-run-floor-schedule.md));
+- sprint M S4 dropped the per-part survey split above.
 
 Two measurement rules came out of this:
 
