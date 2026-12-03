@@ -215,11 +215,12 @@ impl Run {
         cmd
     }
 
-    /// The file as parsed, and its text, whose header carries what the parser
-    /// does not keep.
+    /// A `buffer` file as parsed, and its text, whose header carries what the
+    /// parser does not keep: the sample's own estimate before normalisation.
     fn generate_text_at(&self, nevents: usize, name: &str, seed: &str) -> (LheFile, String) {
         let out = self
             .generate_cmd_at(name, seed)
+            .args(["--strategy", "buffer"])
             .arg("--nevents")
             .arg(nevents.to_string())
             .output()
@@ -1232,6 +1233,7 @@ fn a_mixed_multiplicity_card_is_integrated_and_sampled_as_a_sum() {
         .arg(&artifact_path)
         .pdf_data_path(pdf_dir())
         .args(["--seed", SEED, "--nevents", &nevents.to_string()])
+        .args(["--strategy", "buffer"])
         .arg("-o")
         .arg(&lhe)
         .arg("--force")
@@ -1378,6 +1380,82 @@ fn a_mixed_multiplicity_card_is_integrated_and_sampled_as_a_sum() {
         "@0 declares {xsec0} pb, the file's share of σ is {}",
         artifact.sigma_pb * f
     );
+
+    // The default, `quota`, on the same sum: one weight, and each multiplicity
+    // at `N·σₖ/σ` events, the floor or the ceiling, the quotas summing to N;
+    // each part's own pass estimates its integration, and the file's closing
+    // record and copy markers are the result's.
+    let quota_lhe = dir.join("quota.lhe");
+    let quota = common::vibegraph_ambient()
+        .arg("generate")
+        .arg(&artifact_path)
+        .pdf_data_path(pdf_dir())
+        .args(["--seed", SEED, "--nevents", &nevents.to_string()])
+        .args(["--output-ldjson"])
+        .arg("-o")
+        .arg(&quota_lhe)
+        .output()
+        .expect("spawn vibegraph");
+    assert!(
+        quota.status.success(),
+        "generate (quota) failed:\n{}",
+        common::stderr_of(&quota)
+    );
+    let result: serde_json::Value =
+        serde_json::from_str(common::stdout_of(&quota).lines().last().unwrap_or_default())
+            .expect("the result object is the last line");
+    assert_eq!(result["strategy"], "quota", "{result}");
+    let quota_text = std::fs::read_to_string(&quota_lhe).unwrap();
+    let file = LheFile::parse(&quota_text).expect("parses");
+    let weight = file.events[0].weight;
+    assert!(
+        (weight / artifact.sigma_pb - 1.0).abs() < 1e-6,
+        "XWGTUP {weight}"
+    );
+    assert!(file.events.iter().all(|e| e.weight == weight), "one weight");
+    let parts = result["parts"].as_array().expect("per-part results");
+    assert_eq!(parts.len(), 2, "{result}");
+    let mut quotas = 0u64;
+    for (k, part) in parts.iter().enumerate() {
+        let q = part["quota"].as_u64().expect("a quota");
+        quotas += q;
+        let exact = nevents as f64 * sigma[k] / artifact.sigma_pb;
+        assert!(
+            q as f64 == exact.floor() || q as f64 == exact.ceil(),
+            "@{k}: quota {q} for {exact}"
+        );
+        let written = file
+            .events
+            .iter()
+            .filter(|e| e.process_id == k as i32)
+            .count() as u64;
+        assert_eq!(part["events_written"].as_u64(), Some(written), "@{k}");
+        assert!(written >= q, "@{k}: {written} written for a quota of {q}");
+        let own = part["sample_sigma"].as_f64().unwrap();
+        let own_err = part["sample_sigma_err"].as_f64().unwrap();
+        let pull = (own - sigma[k]) / own_err.hypot(error[k]);
+        eprintln!(
+            "quota @{k}: {written} records for a quota of {q} ({exact:.2}), its pass \
+             {own:.4} ± {own_err:.4} pb against {:.4} ± {:.4} (pull {pull:+.2})",
+            sigma[k], error[k]
+        );
+        assert!(pull.abs() < SAMPLE_PULL_MAX, "@{k}: pull {pull:+.2}");
+    }
+    assert_eq!(quotas, nevents as u64);
+    let records = vibegraph::lhef::emit::sample_records_in(&quota_text);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].strategy, "quota");
+    assert_eq!(result["duplicates"].as_u64(), Some(records[0].duplicates));
+    let marked = file
+        .events
+        .iter()
+        .filter(|e| {
+            e.trailer
+                .first()
+                .is_some_and(|l| l.starts_with(vibegraph::lhef::emit::COPY_MARKER))
+        })
+        .count() as u64;
+    assert_eq!(marked, records[0].duplicates, "every copy is marked");
 }
 
 /// `--strategy unit` on a sum whose parts differ by more than an order of
