@@ -239,9 +239,21 @@ across every part, channel and process, and draws each part's events in
 proportion to the σ the integration established for it. It does not leave the
 split to the realised sample, as `--strategy unit` does, and it does not scale
 each part to its σ at a different weight, as `buffer` does.
-- **Efficiency.** The part is chosen by its integrated σ, and each part is
-  unweighted against its own maxima, not one summed maximum, so a part whose
-  maxima are loose does not cost the others trials.
+- **Counts.** Part k writes n_k events, each ⌊N·σ_k/σ⌋ or ⌈N·σ_k/σ⌉, drawn by
+  systematic rounding with one uniform. Σ n_k = N exactly, and E[n_k] = N·σ_k/σ.
+  Multinomial counts were rejected (user, 2026-12-03), since they add variance
+  for nothing.
+- **What it buys.** Shares pinned to the integration, and parts as independent
+  passes. It buys no trials: today's draw picks channels ∝ w_max, so expected
+  trials per event are Σ w_max / σ either way.
+- **Order.** Events are interleaved: each written event's part is drawn without
+  replacement ∝ the parts' remaining quotas, so any prefix of the file is a fair
+  sample.
+- **Truncation.** 0.003 (user, 2026-12-03), and `integrate` stores its maxima at
+  0.003, so the default reads them.
+- **Names.** The new strategy is `--strategy quota`, the default. `unit` and
+  `buffer` stay. `stochastic-rounding` is refused for one release with a
+  pointer to `quota`.
 - **Overweights** are written as `⌊r⌋ + Bernoulli(frac r)` copies, as under
   unit.
 - **MLM.** Each part's count follows its pre-shower integrated σ, as MadEvent's
