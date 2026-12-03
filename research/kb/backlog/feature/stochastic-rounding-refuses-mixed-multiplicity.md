@@ -1,11 +1,11 @@
 ---
 type: Backlog Item
-title: Stochastic-rounding output refuses mixed-multiplicity cards
-description: --strategy stochastic-rounding is refused on cards of several parts (@N multiplicities, or outgoing-mass sets) because unit weights leave each part's share of the file to the realised sample.
+title: "Unit-weight output cannot draw each part at its integrated σ"
+description: "stochastic-rounding refuses several-part cards, and unit leaves each part's share to the realised sample; no strategy writes one weight with each part drawn in proportion to its integrated σ."
 area: feature
 state: open
-priority: medium
-closes_when: generate --strategy stochastic-rounding accepts a card of several parts (multiplicities or outgoing-mass sets), and each part's event count follows its integrated σ (checked against the buffered strategy's per-part normalisation).
+priority: high
+closes_when: "generate's default writes one weight across all parts of a several-part card (multiplicities or outgoing-mass sets) and draws each part's events in proportion to its integrated σ, each part unweighted against its own maxima. Per-part shares are checked over ≥5 seeds against the integration and against buffer's normalisation. Shards of one grid concatenate to one weight. stochastic-rounding no longer refuses these cards, or is retired."
 blocked_by: []
 opened: 2026-10-01
 tags: [mlm, lhef, unweighting, mixed-multiplicity]
