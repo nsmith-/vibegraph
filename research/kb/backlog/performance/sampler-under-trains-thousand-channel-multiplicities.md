@@ -28,7 +28,7 @@ What the measurements leave as causes, in the order the data weight them:
 2. **Fixed α from a thin survey.** α is set once, before training, by a survey
    of about 42 points per channel per pass, and never re-allocated. The final
    σ share per channel barely follows α (quantiles 0.02–8 of its α share).
-   Related: [adapt-survey-bounds-untested-at-hundreds-of-channels](adapt-survey-bounds-untested-at-hundreds-of-channels.md),
+   Related: `adapt-survey-bounds-untested-at-hundreds-of-channels` (closed by S4),
    [alpha-survey-iteration-limited-on-wide-splits](alpha-survey-iteration-limited-on-wide-splits.md).
 3. **Map coverage.** On MadGraph's events the untrained mixture under-covers a
    forward, high-ŝ corner (wide jet η-span forced by HT ≤ 70, small ΔR(γ, j)),

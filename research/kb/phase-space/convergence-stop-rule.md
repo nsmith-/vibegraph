@@ -141,6 +141,13 @@ projection and the log line ("consistency-scaled") changed.
   The result also records `first_iteration_below_target`. Where that is
   earlier than the stop, the run logs that the stop rule's minimum, not the
   target, set its length.
+- **The stop rule's minimum is kept, not shortened.** Stopping at warm-up + 2
+  when the target is first met was screened and rejected: card 196 met its
+  target at iteration 5, lost it, and stopped at 11
+  ([floor schedule](../performance/target-run-floor-schedule.md)). It is one
+  instance of the design principle recorded in
+  [the multichannel estimator](multichannel.md): start conservative and let
+  kept iterations earn confidence; the lever for speed is better maps.
 - **The run is projected from its error once two iterations are kept.** From
   iteration warm-up + 2, and at every kept iteration after it, a `--target-rel`
   run says where it is heading:
