@@ -1081,10 +1081,15 @@ struct PartShares {
 ///   of the budget).
 /// - Its protection where the survey was wrong: under `ByAlpha` the missed
 ///   part's error contribution scales like `1/√δ` instead of the floor's.
-/// - It has to buy more than `MIN_CHANNEL_NEVAL` already gives: card 232's
-///   3-channel dead part is floored at 1536 points an iteration, so 1% of a
-///   120 000-point budget (1200) adds nothing, while 5% (6000) is about 4×
-///   the floor.
+/// - It acts only where it buys more than the floor already gives. In the
+///   first iteration every channel's floor is `MIN_CHANNEL_NEVAL`: card
+///   232's 3-channel dead part gets 1536 points from the floor and 6000 from
+///   5% of a 120 000-point budget. From the second iteration a channel that
+///   accepted nothing is floored at the acceptance cap,
+///   `MIN_CHANNEL_NEVAL × MAX_FLOOR_ACCEPTANCE_SCALE` (2048 points), so a
+///   dead part's share matters there only where it exceeds 2048 points per
+///   channel (on 232, `δ · 120 000 / 3 = 2000`, so it does not). What
+///   protects a dead part after the first iteration is that cap.
 /// - Under `Neyman` it acts in warm-up 1 only: from the second iteration the
 ///   split follows each channel's measured spread.
 pub const DEAD_PART_SHARE: f64 = 0.05;
