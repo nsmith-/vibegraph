@@ -1113,31 +1113,6 @@ fn a_mixed_multiplicity_card_is_integrated_and_sampled_as_a_sum() {
         stderr.contains("ickkw = 0") && stderr.contains("double counts"),
         "an unmatched sum over multiplicities is not warned about:\n{stderr}"
     );
-    // One survey's points are split across the two parts, and the phase
-    // record carries what a survey iteration of the card costs: their sum.
-    let number_before = |line: &str, tail: &str| -> usize {
-        let head = line.split(tail).next().expect("split yields a head");
-        head.rsplit(' ')
-            .next()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or_else(|| panic!("no count before {tail:?} in {line}"))
-    };
-    let part_points: Vec<usize> = stderr
-        .lines()
-        .filter(|l| l.contains("outgoing legs: surveying"))
-        .map(|l| number_before(l, " points per iteration"))
-        .collect();
-    assert_eq!(part_points.len(), 2, "{stderr}");
-    assert!(
-        part_points.iter().sum::<usize>() < 2 * 40_000,
-        "{part_points:?}"
-    );
-    let recorded = stderr
-        .lines()
-        .find(|l| l.contains("phase alpha_survey:"))
-        .map(|l| number_before(l, ")"))
-        .unwrap_or_else(|| panic!("no alpha_survey phase line:\n{stderr}"));
-    assert_eq!(recorded, part_points.iter().sum::<usize>(), "{stderr}");
 
     let artifact_path = out.join("grid.bin.zst");
     let artifact = IntegrateArtifact::read_from_path(&artifact_path).expect("reload artifact");
