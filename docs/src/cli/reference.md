@@ -496,11 +496,11 @@ Options:
           Weight strategy
 
           Possible values:
-          - buffer:              Hold the sample, write the weights (`IDWTUP = -4`, or `-3` under `event_norm = sum` or `unity`)
-          - stochastic-rounding: Stream, writing each event `floor(w) + Bernoulli(frac(w))` times at unit weight (`IDWTUP = +3`)
-          - unit:                One weight for every event across all parts and processes, under the `IDWTUP` `--event-norm` names (`average`: `-4`, every weight the cross section), each overweight event written `floor(w) + Bernoulli(frac(w))` times
+          - buffer: Hold the sample, write the weights (`IDWTUP = -4`, or `-3` under `event_norm = sum` or `unity`)
+          - unit:   One weight for every event across all parts and processes, under the `IDWTUP` `--event-norm` names (`average`: `-4`, every weight the cross section), each overweight event written `floor(w) + Bernoulli(frac(w))` times, each part's share of the file left to the realised sample
+          - quota:  `unit`'s one weight and copies, with each part's events (final-state multiplicity, or set of outgoing masses) fixed to its share of the integrated cross section, each part drawn on a pass of its own
           
-          [default: buffer]
+          [default: quota]
 
       --event-norm <EVENT_NORM>
           How the written weights are normalised; defaults to the `event_norm` the artifact recorded. It moves the weights and the `<init>` block, not the events drawn
@@ -519,7 +519,7 @@ Options:
           [default: share]
 
       --max-truncation <SHARE>
-          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw instead; a larger share lowers the maxima, accepting more trials and giving more of the accepted events a weight above one. Defaults to 0.01, MadGraph's, and to 0.003 under `--strategy unit`, which writes those events as copies; `integrate` stores maxima at 0.01, so a unit run rescans unless this names 0.01
+          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw instead; a larger share lowers the maxima, accepting more trials and giving more of the accepted events a weight above one. Defaults to 0.003 under `--strategy quota` and `unit`, which write those events as copies, and to MadGraph's 0.01 under `buffer`; `integrate` stores maxima at 0.003, so a `buffer` run rescans unless this names 0.003
 
   -y, --yes
           Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse

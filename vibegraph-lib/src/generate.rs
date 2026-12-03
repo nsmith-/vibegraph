@@ -1012,11 +1012,12 @@ fn stored_maxima_mismatch(
     }
     let share = options.max_rule.excess_share();
     if stored.excess_share != share {
-        if !options.max_rule_named && matches!(options.strategy, Strategy::Unit | Strategy::Quota) {
-            let name = if options.strategy == Strategy::Unit {
-                "unit"
-            } else {
-                "quota"
+        if !options.max_rule_named {
+            let name = match options.strategy {
+                Strategy::Buffer => "buffer",
+                Strategy::StochasticRounding => "stochastic-rounding",
+                Strategy::Unit => "unit",
+                Strategy::Quota => "quota",
             };
             return Some(format!("{name} strategy truncates at {share}"));
         }

@@ -832,9 +832,26 @@ impl<W: Write> LheWriter<W> {
     }
 
     /// Close the document and give the sink back.
-    pub fn finish(mut self) -> io::Result<W> {
+    pub fn finish(self) -> io::Result<W> {
+        self.finish_with_record(None)
+    }
+
+    /// [`finish`](Self::finish), with `record` written as an XML comment after
+    /// the last event and before `</LesHouchesEvents>`: a summary of the sample
+    /// only known once every event is out. LHEF readers read `<init>` and the
+    /// `<event>` blocks, so a comment there is invisible to them.
+    pub(crate) fn finish_with_record(mut self, record: Option<&str>) -> io::Result<W> {
         {
             let mut writer = Writer::new(&mut self.out);
+            if let Some(record) = record {
+                let body = format!("\n{}\n", record.replace("--", "- -"));
+                writer
+                    .write_event(XmlEvent::Comment(BytesText::from_escaped(body)))
+                    .map_err(to_io)?;
+                writer
+                    .write_event(XmlEvent::Text(BytesText::from_escaped("\n")))
+                    .map_err(to_io)?;
+            }
             for event in [
                 XmlEvent::End(BytesEnd::new("LesHouchesEvents")),
                 XmlEvent::Text(BytesText::from_escaped("\n")),

@@ -1072,16 +1072,12 @@ impl UnweightStrategy for StochasticRounding {
             let copies = stochastic_multiplicity(event.weight, &mut rng);
             duplicates += copies.saturating_sub(1);
             let record = finished_record(&event, 1.0, plan, drawn - 1)?;
-            for _ in 0..copies {
-                writer.write_event(&record)?;
-            }
+            write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
         }
         let written = writer.events_written();
-        writer.finish()?;
-
         let sample_sigma_pb = source.sigma_pb();
-        Ok(EmitSummary {
+        let summary = EmitSummary {
             drawn,
             written,
             xsec_pb: plan.sigma_pb,
@@ -1095,7 +1091,9 @@ impl UnweightStrategy for StochasticRounding {
                 0.0
             },
             parts: Vec::new(),
-        })
+        };
+        writer.finish_with_record(Some(&sample_record("stochastic-rounding", plan, &summary)))?;
+        Ok(summary)
     }
 }
 
@@ -1225,17 +1223,14 @@ impl UnweightStrategy for UnitWeight {
             part_duplicates[event.part] += copies.saturating_sub(1);
             duplicates += copies.saturating_sub(1);
             let record = finished_record(&event, xwgtup, plan, drawn - 1)?;
-            for _ in 0..copies {
-                writer.write_event(&record)?;
-            }
+            write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
         }
         let written = writer.events_written();
-        writer.finish()?;
         log_part_shares(&parts, &part_written, plan.sigma_pb, written);
 
         let sample_sigma_pb = source.sigma_pb();
-        Ok(EmitSummary {
+        let summary = EmitSummary {
             drawn,
             written,
             xsec_pb: plan.sigma_pb,
@@ -1259,7 +1254,9 @@ impl UnweightStrategy for UnitWeight {
                     sample_sigma_err_pb: None,
                 })
                 .collect(),
-        })
+        };
+        writer.finish_with_record(Some(&sample_record("unit", plan, &summary)))?;
+        Ok(summary)
     }
 }
 
@@ -1515,14 +1512,11 @@ impl UnweightStrategy for Quota {
         progress::unweighting(0, plan.nevents as u64);
         let pass = self.pass(source, plan, &quotas, |event, copies, index| {
             let record = finished_record(event, xwgtup, plan, index)?;
-            for _ in 0..copies {
-                writer.write_event(&record)?;
-            }
+            write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
             Ok(())
         })?;
         let written = writer.events_written();
-        writer.finish()?;
 
         let parts: Vec<PartSample> = pass
             .parts
@@ -1545,7 +1539,7 @@ impl UnweightStrategy for Quota {
             .iter()
             .fold((0.0, 0.0), |(a, b), &(s, q)| (a + s, b + q));
         let sample_sigma_pb = source.sigma_pb();
-        Ok(EmitSummary {
+        let summary = EmitSummary {
             drawn: pass.drawn,
             written,
             xsec_pb: plan.sigma_pb,
@@ -1559,7 +1553,9 @@ impl UnweightStrategy for Quota {
                 0.0
             },
             parts,
-        })
+        };
+        writer.finish_with_record(Some(&sample_record("quota", plan, &summary)))?;
+        Ok(summary)
     }
 }
 
@@ -1591,6 +1587,145 @@ fn log_part_quotas(parts: &[PartSigma], samples: &[PartSample]) {
             part.sigma_err_pb
         );
     }
+}
+
+/// The line that opens every copy's `<event>` block after its particle lines,
+/// `#vibegraph copy k of m`, where MadGraph writes its own `#` lines.
+pub const COPY_MARKER: &str = "#vibegraph copy";
+
+/// Write an event's `copies` records: the first as it is, every further one
+/// with a `#vibegraph copy k of m` line ahead of its trailer, so a copy can
+/// be told from an independent event.
+fn write_copies<W: Write>(
+    writer: &mut LheWriter<W>,
+    record: &LheEvent,
+    copies: u64,
+) -> Result<(), EmitError> {
+    for k in 1..=copies {
+        if k == 1 {
+            writer.write_event(record)?;
+        } else {
+            let mut copy = record.clone();
+            copy.trailer
+                .insert(0, format!("{COPY_MARKER} {k} of {copies}"));
+            writer.write_event(&copy)?;
+        }
+    }
+    Ok(())
+}
+
+/// The opening line of the record [`sample_record`] writes.
+pub const SAMPLE_RECORD: &str = "vibegraph sample record";
+
+/// The sample's closing record: the strategy, the events drawn and the
+/// records written and copied, the sample's own estimate against the
+/// integration, and per part the same, as `key value` pairs, a line each.
+/// Written after the last event, so it needs no extra pass, and read back by
+/// [`sample_records_in`].
+///
+/// A file concatenated from several (each later file's header and `<init>`
+/// stripped, its events appended) carries each file's record where that
+/// file's events ended; each describes its own file, not the whole.
+fn sample_record(strategy: &str, plan: &EmitPlan, summary: &EmitSummary) -> String {
+    let mut lines = vec![
+        SAMPLE_RECORD.to_string(),
+        format!("strategy {strategy}"),
+        format!(
+            "drawn {} written {} duplicates {}",
+            summary.drawn, summary.written, summary.duplicates
+        ),
+        format!(
+            "sample {:.6e} +- {:.6e} integration {:.6e} +- {:.6e}",
+            summary.sample_sigma_pb, summary.sample_sigma_err_pb, plan.sigma_pb, plan.sigma_err_pb
+        ),
+    ];
+    for (k, (part, sample)) in plan.parts.iter().zip(&summary.parts).enumerate() {
+        let quota = sample
+            .quota
+            .map_or_else(|| "-".to_string(), |q| q.to_string());
+        let estimate = match (sample.sample_sigma_pb, sample.sample_sigma_err_pb) {
+            (Some(s), Some(e)) => format!("{s:.6e} +- {e:.6e}"),
+            _ => "- +- -".to_string(),
+        };
+        lines.push(format!(
+            "part {k} quota {quota} drawn {} written {} duplicates {} sample {estimate} \
+             integration {:.6e} +- {:.6e}",
+            sample.drawn, sample.written, sample.duplicates, part.sigma_pb, part.sigma_err_pb
+        ));
+    }
+    lines.join("\n")
+}
+
+/// A closing record read back out of a file's text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SampleRecord {
+    pub strategy: String,
+    pub drawn: u64,
+    pub written: u64,
+    pub duplicates: u64,
+    pub sample: (f64, f64),
+    pub integration: (f64, f64),
+    pub parts: Vec<PartRecord>,
+}
+
+/// One part's line of a [`SampleRecord`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartRecord {
+    pub quota: Option<u64>,
+    pub drawn: u64,
+    pub written: u64,
+    pub duplicates: u64,
+    pub sample: Option<(f64, f64)>,
+}
+
+/// Every closing record in `text`, in file order: one for a file as written,
+/// one per file of a concatenation.
+pub fn sample_records_in(text: &str) -> Vec<SampleRecord> {
+    let mut out = Vec::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if line.trim() != SAMPLE_RECORD {
+            continue;
+        }
+        let mut record = SampleRecord::default();
+        for line in lines.by_ref() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let value = |key: &str| -> Option<&str> {
+                let i = words.iter().position(|w| *w == key)?;
+                words.get(i + 1).copied()
+            };
+            let pair = |key: &str| -> Option<(f64, f64)> {
+                let i = words.iter().position(|w| *w == key)?;
+                Some((
+                    words.get(i + 1)?.parse().ok()?,
+                    words.get(i + 3)?.parse().ok()?,
+                ))
+            };
+            let count = |key: &str| value(key).and_then(|v| v.parse().ok()).unwrap_or(0);
+            match words.first().copied() {
+                Some("strategy") => record.strategy = value("strategy").unwrap_or("").to_string(),
+                Some("drawn") => {
+                    record.drawn = count("drawn");
+                    record.written = count("written");
+                    record.duplicates = count("duplicates");
+                }
+                Some("sample") => {
+                    record.sample = pair("sample").unwrap_or_default();
+                    record.integration = pair("integration").unwrap_or_default();
+                }
+                Some("part") => record.parts.push(PartRecord {
+                    quota: value("quota").and_then(|v| v.parse().ok()),
+                    drawn: count("drawn"),
+                    written: count("written"),
+                    duplicates: count("duplicates"),
+                    sample: pair("sample"),
+                }),
+                _ => break,
+            }
+        }
+        out.push(record);
+    }
+    out
 }
 
 /// Log each part's share of a unit-weight file against its integration: the
@@ -3024,5 +3159,93 @@ mod tests {
             matches!(refused, EmitError::PartsUnsupported { .. }),
             "{refused}"
         );
+    }
+
+    /// The closing record reads back what the emission summary says, overall
+    /// and per part, and every copy after the first record of an event is
+    /// marked `copy k of m`, the marker counting exactly the duplicates.
+    #[test]
+    fn the_file_records_its_copies_and_marks_each_one() {
+        let sigmas = vec![2.0, 1.0];
+        let mut source = ByPart::new(vec![vec![1.0, 2.6], vec![1.0, 3.2, 1.0]], sigmas.clone());
+        let plan = parts_plan(600, &sigmas);
+        let (text, summary) = emit_to_string(&Quota::new(5), &mut source, &plan);
+        let records = sample_records_in(&text);
+        assert_eq!(records.len(), 1, "one record");
+        let record = &records[0];
+        assert_eq!(record.strategy, "quota");
+        assert_eq!(
+            (record.drawn, record.written, record.duplicates),
+            (summary.drawn as u64, summary.written, summary.duplicates)
+        );
+        assert!(summary.duplicates > 0);
+        assert_eq!(record.parts.len(), 2);
+        for (line, part) in record.parts.iter().zip(&summary.parts) {
+            assert_eq!(line.quota, part.quota);
+            assert_eq!(
+                (line.drawn, line.written, line.duplicates),
+                (part.drawn, part.written, part.duplicates)
+            );
+            assert!(line.sample.is_some());
+        }
+        // The record sits after the last event and before the closing tag.
+        let at = text.find(SAMPLE_RECORD).unwrap();
+        assert!(at > text.rfind("</event>").unwrap());
+        assert!(text.trim_end().ends_with("</LesHouchesEvents>"));
+
+        let file = LheFile::parse(&text).expect("our own file parses");
+        let marked: Vec<&LheEvent> = file
+            .events
+            .iter()
+            .filter(|e| {
+                e.trailer
+                    .first()
+                    .is_some_and(|l| l.starts_with(COPY_MARKER))
+            })
+            .collect();
+        assert_eq!(marked.len() as u64, summary.duplicates);
+        // A marked record is its event's k-th of m, right after the original.
+        for (i, event) in file.events.iter().enumerate() {
+            let Some(line) = event.trailer.first().filter(|l| l.starts_with(COPY_MARKER)) else {
+                continue;
+            };
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let k: usize = words[2].parse().unwrap();
+            let m: usize = words[4].parse().unwrap();
+            assert!(2 <= k && k <= m, "{line}");
+            assert_eq!(
+                event.particles,
+                file.events[i - (k - 1)].particles,
+                "{line}"
+            );
+        }
+    }
+
+    /// Two shards concatenated as a merge does it, the second file's header and
+    /// `<init>` stripped and its events appended, parse as one file of both
+    /// shards' events at one weight, and keep each shard's record, each
+    /// describing its own shard.
+    #[test]
+    fn concatenated_shards_parse_and_keep_each_shards_record() {
+        let sigmas = vec![2.0, 1.0];
+        let shard = |seed: u64| {
+            let mut source = ByPart::new(vec![vec![1.0, 2.6], vec![1.0, 3.2, 1.0]], sigmas.clone());
+            emit_to_string(&Quota::new(seed), &mut source, &parts_plan(300, &sigmas))
+        };
+        let (first, a) = shard(1);
+        let (second, b) = shard(2);
+        let head = first
+            .rfind("</LesHouchesEvents>")
+            .expect("the first shard closes");
+        let tail = &second[second.find("<event>").expect("the second shard has events")..];
+        let joined = format!("{}{}", &first[..head], tail);
+        let file = LheFile::parse(&joined).expect("a concatenation parses");
+        assert_eq!(file.events.len() as u64, a.written + b.written);
+        let weights: Vec<f64> = file.events.iter().map(|e| e.weight).collect();
+        assert!(weights.iter().all(|&w| w == weights[0]), "one weight");
+        let records = sample_records_in(&joined);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].written, a.written);
+        assert_eq!(records[1].written, b.written);
     }
 }
