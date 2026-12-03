@@ -859,15 +859,18 @@ impl<'a> MultiplicitySum<'a> {
                 .zip(&means)
                 .map(|(a, &mean)| survey_sd(a, mean))
                 .collect();
-            let split = part_budget_shares(&means, &sd);
+            let channels: Vec<usize> = self.parts.iter().map(|p| p.channel_count()).collect();
+            let split = part_budget_shares(&means, &sd, &channels);
             for &k in &split.dead {
                 tracing::info!(
                     "{} outgoing legs (masses {:?} GeV): the survey found nothing in this \
-                     part (mean and spread both zero), so it takes no share of the budget \
-                     beyond its {} channels' accepted-point floors",
+                     part (mean and spread both zero), so its {} channels share, with any \
+                     other such part's, the {:.0}% of the budget kept for parts the survey \
+                     may have missed",
                     self.final_state_count(k),
                     self.parts[k].groups().groups()[0].final_masses(),
                     self.parts[k].channel_count(),
+                    100.0 * DEAD_PART_SHARE,
                 );
             }
             if !split.unusable.is_empty() {
@@ -1063,17 +1066,39 @@ struct PartShares {
     unusable: Vec<usize>,
 }
 
+/// The share of the budget the parts a survey found nothing in keep between
+/// them, split by channel count.
+///
+/// A survey that reads a part as exactly zero may have missed it, and under
+/// `ByAlpha` a part's share is fixed for the run: one starved on survey
+/// evidence alone would report a confidently wrong σ. So the dead parts keep
+/// `δ` as insurance, in the spirit of the group draw's
+/// `DEFENSIVE_GROUP_SHARE` (`proton.rs`), and the live parts split `1 − δ`
+/// by spread.
+///
+/// - Its cost where the part really is dead: the live parts' variance grows by
+///   `1/(1 − δ)`, about 5% (card 232's γ+4j part goes from 85.5% to about 81%
+///   of the budget).
+/// - Its protection where the survey was wrong: under `ByAlpha` the missed
+///   part's error contribution scales like `1/√δ` instead of the floor's.
+/// - It has to buy more than `MIN_CHANNEL_NEVAL` already gives: card 232's
+///   3-channel dead part is floored at 1536 points an iteration, so 1% of a
+///   120 000-point budget (1200) adds nothing, while 5% (6000) is about 4×
+///   the floor.
+/// - Under `Neyman` it acts in warm-up 1 only: from the second iteration the
+///   split follows each channel's measured spread.
+pub const DEAD_PART_SHARE: f64 = 0.05;
+
 /// Each part's share of the budget, `∝ sₖ` over the parts the survey found
-/// something in.
+/// something in, after [`DEAD_PART_SHARE`] for the parts it did not.
 ///
 /// A part whose survey mean and spread are both exactly zero drew no point
-/// the integrand did not reject: it takes share 0, and its channels are left
-/// to the accepted-point floor, which every channel is allocated whatever its
-/// share, so a part the survey missed is still sampled. Where every part is
-/// dead the shares are equal. A live part with a zero or non-finite spread
-/// gives no usable ranking, and then every part, dead ones included, takes an
-/// equal share.
-fn part_budget_shares(means: &[f64], sd: &[f64]) -> PartShares {
+/// the integrand did not reject: the dead parts together take
+/// [`DEAD_PART_SHARE`], split by their `channels`, and the live parts the rest
+/// by spread. Where every part is dead the shares are equal. A live part with a
+/// zero or non-finite spread gives no usable ranking, and then every part, dead
+/// ones included, takes an equal share.
+fn part_budget_shares(means: &[f64], sd: &[f64], channels: &[usize]) -> PartShares {
     let n = sd.len();
     let dead: Vec<usize> = (0..n)
         .filter(|&k| means[k] == 0.0 && sd[k] == 0.0)
@@ -1084,11 +1109,20 @@ fn part_budget_shares(means: &[f64], sd: &[f64]) -> PartShares {
         .filter(|&k| !(sd[k] > 0.0 && sd[k].is_finite()))
         .collect();
     let total: f64 = (0..n).filter(live).map(|k| sd[k]).sum();
+    let dead_channels: usize = dead.iter().map(|&k| channels[k]).sum();
     let shares = if dead.len() == n || !unusable.is_empty() || !(total > 0.0 && total.is_finite()) {
         vec![1.0 / n as f64; n]
+    } else if dead.is_empty() {
+        (0..n).map(|k| sd[k] / total).collect()
     } else {
         (0..n)
-            .map(|k| if live(&k) { sd[k] / total } else { 0.0 })
+            .map(|k| {
+                if live(&k) {
+                    (1.0 - DEAD_PART_SHARE) * sd[k] / total
+                } else {
+                    DEAD_PART_SHARE * channels[k] as f64 / dead_channels.max(1) as f64
+                }
+            })
             .collect()
     };
     PartShares {
@@ -1100,33 +1134,45 @@ fn part_budget_shares(means: &[f64], sd: &[f64]) -> PartShares {
 
 #[cfg(test)]
 mod tests {
-    /// A part whose survey found nothing (mean and spread both exactly zero)
-    /// takes share 0 and the others are normalised over the live parts alone;
+    /// The parts whose survey found nothing (mean and spread both exactly
+    /// zero) keep `DEAD_PART_SHARE` between them, by channel count, and the
+    /// live parts split the rest by spread; the shares sum to one;
     /// with every part dead the shares are equal; a live part with no usable
     /// spread sends every part, dead ones included, to an equal share; and with
     /// no dead part the shares are the spreads normalised, as before.
     #[test]
-    fn a_part_the_survey_found_nothing_in_takes_no_share() {
-        let split = part_budget_shares(&[0.0, 2.0, 5.0, 0.0], &[0.0, 1.0, 3.0, 0.0]);
-        assert_eq!(split.shares, vec![0.0, 0.25, 0.75, 0.0]);
+    fn a_part_the_survey_found_nothing_in_keeps_the_dead_part_share() {
+        let split = part_budget_shares(
+            &[0.0, 2.0, 5.0, 0.0],
+            &[0.0, 1.0, 3.0, 0.0],
+            &[1, 10, 20, 3],
+        );
+        let d = DEAD_PART_SHARE;
+        let want = [d * 0.25, (1.0 - d) * 0.25, (1.0 - d) * 0.75, d * 0.75];
+        for (got, want) in split.shares.iter().zip(want) {
+            assert!((got - want).abs() < 1e-15, "{:?}", split.shares);
+        }
+        assert!((split.shares.iter().sum::<f64>() - 1.0).abs() < 1e-15);
+        let dead_total = split.shares[0] + split.shares[3];
+        assert!((dead_total - DEAD_PART_SHARE).abs() < 1e-15);
         assert_eq!(split.dead, vec![0, 3]);
         assert!(split.unusable.is_empty());
 
-        let split = part_budget_shares(&[0.0; 3], &[0.0; 3]);
+        let split = part_budget_shares(&[0.0; 3], &[0.0; 3], &[1, 2, 3]);
         assert_eq!(split.shares, vec![1.0 / 3.0; 3]);
         assert_eq!(split.dead, vec![0, 1, 2]);
 
         // A nonzero mean with a zero spread is not a dead part.
-        let split = part_budget_shares(&[0.0, 2.0, 5.0], &[0.0, 0.0, 3.0]);
+        let split = part_budget_shares(&[0.0, 2.0, 5.0], &[0.0, 0.0, 3.0], &[1, 1, 1]);
         assert_eq!(split.shares, vec![1.0 / 3.0; 3]);
         assert_eq!(split.dead, vec![0]);
         assert_eq!(split.unusable, vec![1]);
-        let split = part_budget_shares(&[1.0, 2.0], &[f64::INFINITY, 3.0]);
+        let split = part_budget_shares(&[1.0, 2.0], &[f64::INFINITY, 3.0], &[1, 1]);
         assert_eq!(split.shares, vec![0.5; 2]);
         assert_eq!(split.unusable, vec![0]);
 
         let sd = [0.3, 1.7, 0.9];
-        let split = part_budget_shares(&[1.0, 1.0, 1.0], &sd);
+        let split = part_budget_shares(&[1.0, 1.0, 1.0], &sd, &[5, 5, 5]);
         let total: f64 = sd.iter().sum();
         assert_eq!(
             split.shares,
