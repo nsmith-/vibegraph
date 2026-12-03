@@ -228,6 +228,32 @@ MadEvent's events.
   fields then agree move from reported to gated.
 - Integrals and samples for the new row follow the existing MLM rows' modes.
 
+### O7: unit weights with each part drawn at its integrated σ, as the default (`sprintm-default-unit-quota`)
+
+| Item | Pri |
+|---|---|
+| `stochastic-rounding-refuses-mixed-multiplicity` | high |
+
+Added by the user on 2026-12-03. `generate`'s v0.3 default writes one weight
+across every part, channel and process, and draws each part's events in
+proportion to the σ the integration established for it. It does not leave the
+split to the realised sample, as `--strategy unit` does, and it does not scale
+each part to its σ at a different weight, as `buffer` does.
+- **Efficiency.** The part is chosen by its integrated σ, and each part is
+  unweighted against its own maxima, not one summed maximum, so a part whose
+  maxima are loose does not cost the others trials.
+- **Overweights** are written as `⌊r⌋ + Bernoulli(frac r)` copies, as under
+  unit.
+- **MLM.** Each part's count follows its pre-shower integrated σ, as MadEvent's
+  `@N` counts do. The shower's matching veto then removes events at each part's
+  own efficiency, and that is what produces the merged σ. Drawing by the
+  post-veto σ would apply the efficiency twice.
+- **Shards.** Shards of one grid must concatenate to one weight, and that has
+  to be checked.
+- **The old strategies stay as named flags.** `buffer` keeps the per-part
+  normalisation P12 introduced (note 41).
+- **The default changes.** The release notes say so, and simshop is told.
+
 ### Stretch
 
 `cms-gridpack-export-command` (low), if O3 and O4 land early.
@@ -253,3 +279,9 @@ backport PR.
   v0.2.4 backport of O5 is not held behind O6. The run reads its `.mg5` scripts
   from a named commit on O5's branch. S1's `result.chi2_per_dof` changes
   meaning, so it bumps the result schema version.
+- 2026-12-03 (user): S4's survey split is dropped. Card 655's 5+5 seeds show it
+  saves about 11 s a run and adds a cap-out risk. The user's principle is
+  recorded in `phase-space/multichannel.md`: start conservative, build
+  confidence over the iterations, and get speed from better maps. O7 joins: unit
+  weights with per-part draws at the integrated σ become v0.3's default
+  `generate` strategy.
