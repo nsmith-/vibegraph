@@ -1456,6 +1456,47 @@ fn a_mixed_multiplicity_card_is_integrated_and_sampled_as_a_sum() {
         })
         .count() as u64;
     assert_eq!(marked, records[0].duplicates, "every copy is marked");
+
+    // The quota file does not depend on the thread count, and two shards of the
+    // one grid (another seed each), concatenated as a merge does it, the second
+    // file's header and `<init>` stripped, parse at one weight and keep each
+    // shard's record.
+    let quota_at = |seed: &str, threads: &str, name: &str| -> String {
+        let path = dir.join(name);
+        let run = common::vibegraph_ambient()
+            .arg("generate")
+            .arg(&artifact_path)
+            .pdf_data_path(pdf_dir())
+            .args(["--seed", seed, "--nevents", "1000", "-j", threads])
+            .arg("-o")
+            .arg(&path)
+            .output()
+            .expect("spawn vibegraph");
+        assert!(run.status.success(), "{}", common::stderr_of(&run));
+        std::fs::read_to_string(&path).unwrap()
+    };
+    let one = quota_at("41", "1", "quota-j1.lhe");
+    let three = quota_at("41", "3", "quota-j3.lhe");
+    assert!(one == three, "-j 1 and -j 3 wrote different quota files");
+    let other = quota_at("42", "3", "quota-shard.lhe");
+    let head = one.rfind("</LesHouchesEvents>").unwrap();
+    let joined = format!(
+        "{}{}",
+        &one[..head],
+        &other[other.find("<event>").unwrap()..]
+    );
+    let merged = LheFile::parse(&joined).expect("concatenated shards parse");
+    let shards = vibegraph::lhef::emit::sample_records_in(&joined);
+    assert_eq!(shards.len(), 2, "each shard keeps its record");
+    assert_eq!(
+        merged.events.len() as u64,
+        shards[0].written + shards[1].written
+    );
+    let w = merged.events[0].weight;
+    assert!(
+        merged.events.iter().all(|e| e.weight == w),
+        "shards carry one weight"
+    );
 }
 
 /// `--strategy unit` on a sum whose parts differ by more than an order of
