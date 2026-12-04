@@ -75,6 +75,12 @@ Five seeds:
   weights, and seeds 1–5 happened to include three of them.
 - **Guard with log τ:** γ+4j's median is 1 and its quoted errors are honest. Each
   run takes about 163 s, against 204 s for the guard alone.
+- **γ+3j under guard plus log τ** has χ²/dof 2.72, and almost all of it is one
+  seed: s16 reads 0.738 ± 0.041, −6.4σ from the mean, with its γ+4j also the
+  lowest of the 20 (0.66 ± 0.09). The other 19 give χ²/dof about 0.6. γ+3j's
+  median is 0.956: the central values cluster at 0.91–0.96, and a few
+  heavy-weight seeds (1.32, 1.42) restore the mean. It is the same shape as
+  γ+4j under the guard alone, much milder.
 - **The guard is necessary:** log τ without it (A3) read γ+4j at 0.21, because
   the grids walked off the tail.
 - **It is not sufficient:** under the default inverse-square τ, the high-√ŝ tail
