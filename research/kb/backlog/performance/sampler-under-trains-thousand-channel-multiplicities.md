@@ -43,3 +43,21 @@ alone, and over at least 5 seeds read by unweighted mean. The reported
 and a check of the survey against the trained estimate
 (`survey-and-trained-estimates-not-compared`, added by sprint M S1)
 would have flagged these cards at run time.
+
+**S5 baseline (main d78dacf4, 2026-12-04).** γ+4j acceptance over the 945
+channels, ByAlpha, by iteration (ratio and median accepted points per channel),
+stable to 0.1% across seeds:
+
+| card | iteration 1 | iteration 2 | iteration 3 |
+|---|---|---|---|
+| 232 | 1.25%, 6 | 7.1%, 137 | 13.7%, 270 |
+| 252 | 0.42%, 2 | 2.7%, 52 | 7.1%, 138 |
+
+VEGAS refines every channel's grid after every iteration, warm-ups included,
+with no minimum accepted count (`VegasGrid::refine_grid`). So 252's first
+reshape of each γ+4j grid rests on a median of 2 points. Acceptance then rises
+17× while trained σ falls below the part's own survey, which reads about right
+(28 against MadGraph's 31.6 nb). The γ+4j ratio to MadGraph ends at 0.30.
+
+Card 232 also refuses on effective sample size on 1 of 5 seeds (ess 11–12, in
+both allocation modes) at the campaign budget.
