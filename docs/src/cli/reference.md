@@ -462,6 +462,11 @@ Options:
           
           [default: 6]
 
+      --min-refine-accepted <N>
+          Refine a channel's grid only after an iteration in which it accepted at least N points; until then it keeps the grid it sampled with. The default is the bin count, about one accepted point per bin of each coordinate; `0` refines every channel after every iteration, as v0.2 did
+          
+          [default: 64]
+
   -h, --help
           Print help (see a summary with '-h')
 ```

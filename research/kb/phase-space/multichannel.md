@@ -132,7 +132,10 @@ Instances:
 - sprint M S3 rejected stopping at warm-up + 2 when the target is first met:
   card 196 met it at iteration 5 and lost it again
   ([floor schedule](../performance/target-run-floor-schedule.md));
-- sprint M S4 dropped the per-part survey split above.
+- sprint M S4 dropped the per-part survey split above;
+- sprint M S5 stopped grids refining on fewer accepted points than bins: on
+  card 252 the first reshape of every γ+4j grid had rested on a median of 2
+  points ([refinement guard](grid-refinement-guard.md)).
 
 Two measurement rules came out of this:
 

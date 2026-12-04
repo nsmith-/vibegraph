@@ -8874,6 +8874,7 @@ mod tests {
                 },
                 share,
                 niter,
+                integ.min_refine_accepted(),
                 &mut rng,
             );
             assert_eq!(

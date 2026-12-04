@@ -894,6 +894,57 @@ pub(crate) fn integrate_channels<I>(
 where
     I: ChannelIntegrand + Sync,
 {
+    integrate_channels_guarded(
+        integrand,
+        alphas,
+        vegas_alpha,
+        combination,
+        budget,
+        allocation,
+        seed,
+        stop,
+        integrand.min_refine_accepted(),
+    )
+}
+
+/// The fewest points a channel must accept in an iteration for its grid to be
+/// refined on them: [`VEGAS_NBINS`], about one accepted point per bin of each
+/// coordinate. A channel below it keeps the grid it sampled with.
+///
+/// Refining on a handful of points reshapes a grid around wherever they
+/// happened to land, and the regions they missed are then sampled less and
+/// less. On card 252 (γ + 0–3 jets, HT 40–70, 1068 channels) the first
+/// refinement of every γ+4j grid rested on a median of 2 accepted points, and
+/// over 5 seeds at `--fixed-budget --neval 120000 --niter 3` the run read
+/// 0.905 of MadGraph (γ+4j 0.301). Over 20 seeds with the guard it reads 0.964
+/// (γ+4j median 0.62); with `--map-tau log` as well, 1.006 ± 0.016 (γ+4j
+/// 0.997 ± 0.055, with honest quoted errors). The guard is necessary there (log
+/// τ alone read γ+4j at 0.21) and not sufficient alone. A threshold of 32 read
+/// the same γ+4j on every seed compared. Grids refine once their own evidence
+/// exists, the conservative-sampling principle of the multichannel estimator.
+pub const MIN_REFINE_ACCEPTED: usize = VEGAS_NBINS;
+
+/// [`integrate_channels`] with its refinement guard given: after each
+/// iteration a channel whose draws were accepted fewer than `min_refine`
+/// times keeps the grid it sampled with, so a grid is reshaped only on
+/// evidence of that size (the integrand's
+/// [`ChannelIntegrand::min_refine_accepted`], [`MIN_REFINE_ACCEPTED`] unless
+/// set). `0` refines every channel every iteration.
+#[allow(clippy::too_many_arguments)]
+fn integrate_channels_guarded<I>(
+    integrand: &I,
+    alphas: &[f64],
+    vegas_alpha: f64,
+    combination: IterationCombination,
+    budget: Budget,
+    allocation: BlockAllocation,
+    seed: u64,
+    stop: &StopSignal,
+    min_refine: usize,
+) -> (Vec<ChannelIntegration>, VegasResult, ConvergenceReport)
+where
+    I: ChannelIntegrand + Sync,
+{
     let _span = info_span!("vegas").entered();
     let ndims: Vec<usize> = (0..alphas.len())
         .map(|j| integrand.channel_grid_ndim(j))
@@ -1191,8 +1242,20 @@ where
         }
         // Only a run that will draw again refines: the banked grid is the one the
         // last iteration sampled against.
+        let mut kept_grids = 0_usize;
         for ((g, out), plan) in grids.iter_mut().zip(&outcomes).zip(&plans) {
+            if out.accepted < min_refine {
+                kept_grids += 1;
+                continue;
+            }
             g.refine_grid(&out.hist, plan.neval);
+        }
+        if kept_grids > 0 {
+            info!(
+                "iteration {iteration}: {kept_grids} of {} channels keep their grid, having \
+                 accepted fewer than {min_refine} points",
+                grids.len()
+            );
         }
     };
 
@@ -1847,8 +1910,10 @@ fn report_floor_correction(
 /// itself watched the cuts keep.
 ///
 /// The hand-written definition the parallel path is checked against — `share` is
-/// the channel's α share of the budget before any floor, and the return is the
-/// combined estimate and the last iteration's point count. It duplicates the
+/// the channel's α share of the budget before any floor, `min_refine` the
+/// refinement guard (the grid is refined only after an iteration that accepted
+/// at least that many points), and the return is the combined estimate and the
+/// last iteration's point count. It duplicates the
 /// production loop's arithmetic deliberately: a reference that called into the
 /// implementation could only drift with it.
 #[cfg(test)]
@@ -1857,6 +1922,7 @@ pub(crate) fn sequential_channel_reference(
     mut f: impl FnMut(&[f64]) -> f64,
     share: usize,
     niter: usize,
+    min_refine: usize,
     rng: &mut impl rand::Rng,
 ) -> (f64, usize) {
     let warmup = grid.warmup().min(niter.saturating_sub(1));
@@ -1866,11 +1932,13 @@ pub(crate) fn sequential_channel_reference(
     let mut kept: Vec<f64> = Vec::new();
     let mut last = n_j;
     for iteration in 0..niter {
+        let mut iteration_accepted = 0_usize;
         let (integral, _, hist) = grid.adapt_iteration(
             |u| {
                 let v = f(u);
                 if v != 0.0 {
                     accepted += 1;
+                    iteration_accepted += 1;
                 }
                 v
             },
@@ -1881,7 +1949,7 @@ pub(crate) fn sequential_channel_reference(
         if iteration >= warmup {
             kept.push(integral);
         }
-        if iteration + 1 < niter {
+        if iteration + 1 < niter && iteration_accepted >= min_refine {
             grid.refine_grid(&hist, n_j);
         }
         last = n_j;
@@ -2928,6 +2996,78 @@ mod tests {
         .2;
         assert_eq!(fixed.projected_wall_s, None);
         assert_eq!(fixed.projected_cap_hit, None);
+    }
+
+    /// The refinement guard: [`integrate_channels`] is the guarded run at
+    /// [`MIN_REFINE_ACCEPTED`], bit for bit; at 0 every channel refines; at a
+    /// threshold no channel reaches, every grid ends as it began; and
+    /// at one between, the channel that accepts nearly every point is reshaped
+    /// while the spike channels, which accept a point or two an iteration, keep
+    /// the grid they started with.
+    #[test]
+    fn a_channel_below_the_refinement_guard_keeps_its_grid() {
+        let channels = 6;
+        let epsilon = 1.0e-3;
+        let mut alphas = vec![epsilon; channels];
+        alphas[0] = 1.0 - epsilon * (channels - 1) as f64;
+        let integ = SparseTail {
+            alphas: alphas.clone(),
+            width: 6.0e-4,
+        };
+        let budget = Budget::Fixed {
+            neval: 8_000,
+            niter: 4,
+        };
+        let run = |min_refine: usize| {
+            integrate_channels_guarded(
+                &integ,
+                &alphas,
+                1.5,
+                IterationCombination::Unweighted,
+                budget,
+                BlockAllocation::ByAlpha,
+                0x6A1D,
+                &StopSignal::default(),
+                min_refine,
+            )
+        };
+        let bytes = |g: &VegasGrid| bincode::serialize(g).expect("a grid serializes");
+        let fresh = bytes(
+            &VegasGrid::new(2, VEGAS_NBINS, 1.5)
+                .with_combination(IterationCombination::Unweighted)
+                .with_rule(integ.grid_rule()),
+        );
+
+        let (guarded, total, _) = run(MIN_REFINE_ACCEPTED);
+        let (plain, plain_total, _) = integrate_channels(
+            &integ,
+            &alphas,
+            1.5,
+            IterationCombination::Unweighted,
+            budget,
+            BlockAllocation::ByAlpha,
+            0x6A1D,
+            &StopSignal::default(),
+        );
+        assert_eq!(total.integral.to_bits(), plain_total.integral.to_bits());
+        for (a, b) in guarded.iter().zip(&plain) {
+            assert_eq!(bytes(&a.grid), bytes(&b.grid));
+        }
+
+        let (unguarded, _, _) = run(0);
+        assert!(unguarded.iter().all(|c| bytes(&c.grid) != fresh));
+
+        let (frozen, _, _) = run(usize::MAX);
+        assert!(frozen.iter().all(|c| bytes(&c.grid) == fresh));
+
+        let (split, _, report) = run(50);
+        assert!(report.per_iteration.iter().all(|r| {
+            r.channel_accepted[0] >= 50 && r.channel_accepted[1..].iter().all(|&a| a < 50)
+        }));
+        assert_ne!(bytes(&split[0].grid), fresh, "channel 0 refines");
+        for c in &split[1..] {
+            assert_eq!(bytes(&c.grid), fresh, "a spike channel keeps its grid");
+        }
     }
 
     /// A convergence run's minimum wall time is its second iteration's points,

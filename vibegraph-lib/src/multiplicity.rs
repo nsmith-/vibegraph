@@ -515,6 +515,9 @@ pub struct MultiplicitySum<'a> {
     budget_shares: Vec<f64>,
     /// How a per-channel adaptation refines the channels' grids.
     grid_rule: GridRule,
+    /// The fewest accepted points an iteration must give a channel before its
+    /// grid is refined on them.
+    min_refine_accepted: usize,
 }
 
 impl<'a> MultiplicitySum<'a> {
@@ -561,6 +564,7 @@ impl<'a> MultiplicitySum<'a> {
             offsets,
             budget_shares: vec![1.0 / n as f64; n],
             grid_rule: GridRule::default(),
+            min_refine_accepted: crate::budget::MIN_REFINE_ACCEPTED,
         }
     }
 
@@ -568,6 +572,13 @@ impl<'a> MultiplicitySum<'a> {
     /// [`adapt_grids_budget`](Self::adapt_grids_budget).
     pub fn set_grid_rule(&mut self, rule: GridRule) {
         self.grid_rule = rule;
+    }
+
+    /// Refine a channel's grid in
+    /// [`adapt_grids_budget`](Self::adapt_grids_budget) only after an iteration
+    /// in which it accepted at least `n` points; `0` refines every iteration.
+    pub fn set_min_refine_accepted(&mut self, n: usize) {
+        self.min_refine_accepted = n;
     }
 
     /// Raise every part's surveyed selection weights to at least `floor`
@@ -1014,6 +1025,10 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
 
     fn grid_rule(&self) -> GridRule {
         self.grid_rule
+    }
+
+    fn min_refine_accepted(&self) -> usize {
+        self.min_refine_accepted
     }
 }
 

@@ -290,6 +290,13 @@ pub trait ChannelIntegrand {
     fn grid_rule(&self) -> GridRule {
         GridRule::default()
     }
+
+    /// The fewest points a channel must accept in an iteration for an
+    /// integration to refine its grid on them
+    /// ([`MIN_REFINE_ACCEPTED`](crate::budget::MIN_REFINE_ACCEPTED) unless set).
+    fn min_refine_accepted(&self) -> usize {
+        crate::budget::MIN_REFINE_ACCEPTED
+    }
 }
 
 /// A weight scan in which no channel found a usable weight: every draw of
