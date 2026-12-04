@@ -46,6 +46,10 @@ dimension and bin, the histogram of `(f·w)²`, then `refine_grid`
 5. redistribute the edges so every new bin carries an equal share of the
    damped weight.
 
+A channel's grid is refined only after an iteration in which it accepted at
+least `--min-refine-accepted` points (default 64, the bin count); below that it
+keeps the grid it sampled with ([refinement guard](grid-refinement-guard.md)).
+
 The refinement settings are a `GridRule`; the rule a run used is recorded in
 its artifact from format version 12 on, and a file of an earlier version reads
 back as the unbounded rule every such run used

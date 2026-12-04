@@ -140,7 +140,14 @@ use crate::vegas::{GridRule, VegasGrid};
 /// scanning again. The only change is that one trailing field: a version-24,
 /// -25 or -26 file is read with none recorded, and `generate` scans for it as
 /// it always did. A version-26 reader refuses a version-27 file by its version.
-pub const FORMAT_VERSION: u32 = 27;
+///
+/// `28` appends the refinement guard the grids were trained under
+/// ([`IntegrateArtifact::min_refine_accepted`]): a channel's grid was refined
+/// only after an iteration in which it accepted at least that many points. The
+/// only change is that one trailing field: a file of version 27 or older is read
+/// with none recorded, which is how every such run refined (every iteration). A
+/// version-27 reader refuses a version-28 file by its version.
+pub const FORMAT_VERSION: u32 = 28;
 
 /// The release recorded as the writer of an artifact this build writes.
 pub const WRITER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -156,6 +163,9 @@ const READERLESS_VERSION: u32 = 25;
 
 /// The last format version that records no unweighting maxima.
 const MAXIMALESS_VERSION: u32 = 26;
+
+/// The last format version that records no refinement guard.
+const GUARDLESS_VERSION: u32 = 27;
 
 /// The [`MODEL_READER_VERSION`] a file of format [`READERLESS_VERSION`] or
 /// older is read as: the reader of every build that wrote such a file and
@@ -726,6 +736,11 @@ pub struct IntegrateArtifact {
     /// absent value. `None` for a file of version 26 or older, and for a run
     /// that stored none.
     pub stored_maxima: Option<StoredMaxima>,
+    /// The fewest points a channel had to accept in an iteration for its grid to
+    /// be refined on them (`integrate --min-refine-accepted`). Last, so an older
+    /// payload decodes by appending the absent value. `None` for a file of
+    /// version 27 or older, whose runs refined every channel every iteration.
+    pub min_refine_accepted: Option<u32>,
 }
 
 /// The unweighting maxima `integrate` scanned on its own frozen grids, the scan
@@ -893,6 +908,10 @@ impl IntegrateArtifact {
                     // The trailing `Option` tag of absent maxima.
                     raw.push(0);
                 }
+                if version <= GUARDLESS_VERSION {
+                    // The trailing `Option` tag of an absent refinement guard.
+                    raw.push(0);
+                }
                 bincode::deserialize(&raw).map_err(ArtifactError::Decode)?
             }
             found => {
@@ -996,6 +1015,7 @@ mod tests {
             model_reader_version: MODEL_READER_VERSION,
             writer_version: Some(WRITER_VERSION.to_string()),
             stored_maxima: None,
+            min_refine_accepted: None,
             process: "p p > e+ e-".to_string(),
             proc_card: "import model sm\ngenerate p p > e+ e-\n".to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),
@@ -1243,7 +1263,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 22,
                     oldest: 24,
-                    expected: 27
+                    expected: FORMAT_VERSION
                 }
             ),
             "{err}"
@@ -1285,7 +1305,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 23,
                     oldest: 24,
-                    expected: 27
+                    expected: FORMAT_VERSION
                 }
             ),
             "{err}"
@@ -1411,9 +1431,13 @@ mod tests {
     fn a_version_26_artifact_is_read_with_no_stored_maxima() {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
-        assert_eq!(current.last(), Some(&0), "the absent maxima's tag is last");
+        assert_eq!(
+            current[current.len() - 2..],
+            [0, 0],
+            "the absent maxima's and refinement guard's tags are last"
+        );
         let mut raw = MAXIMALESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 1]);
+        raw.extend_from_slice(&current[4..current.len() - 2]);
 
         let dir = scratch_dir("v26");
         let path = dir.join("v26.bin.zst");
@@ -1424,6 +1448,37 @@ mod tests {
         let mut restamped = b.clone();
         restamped.format_version = FORMAT_VERSION;
         assert_eq!(bincode::serialize(&restamped).unwrap(), current);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A version-27 file, which records no refinement guard, is read with none:
+    /// the payload is this build's encoding of an artifact without a guard less
+    /// the trailing tag, and it reads back to the same bytes but for the
+    /// version. A recorded guard survives the round trip.
+    #[test]
+    fn a_version_27_artifact_is_read_with_no_refinement_guard() {
+        let a = sample_artifact();
+        let current = bincode::serialize(&a).unwrap();
+        assert_eq!(current.last(), Some(&0), "the absent guard's tag is last");
+        let mut raw = GUARDLESS_VERSION.to_le_bytes().to_vec();
+        raw.extend_from_slice(&current[4..current.len() - 1]);
+
+        let dir = scratch_dir("v27");
+        let path = dir.join("v27.bin.zst");
+        std::fs::write(&path, zstd::encode_all(raw.as_slice(), ZSTD_LEVEL).unwrap()).unwrap();
+        let b = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(b.format_version, GUARDLESS_VERSION);
+        assert_eq!(b.min_refine_accepted, None);
+        let mut restamped = b.clone();
+        restamped.format_version = FORMAT_VERSION;
+        assert_eq!(bincode::serialize(&restamped).unwrap(), current);
+
+        let mut guarded = sample_artifact();
+        guarded.min_refine_accepted = Some(64);
+        let path = dir.join("v28.bin.zst");
+        guarded.write_to_path(&path, true).unwrap();
+        let back = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(back.min_refine_accepted, Some(64));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1826,7 +1881,7 @@ mod tests {
                     ArtifactError::UnsupportedVersion {
                         found,
                         oldest: 24,
-                        expected: 27
+                        expected: FORMAT_VERSION
                     } if found == version
                 ),
                 "{err}"
@@ -1867,7 +1922,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 16,
                     oldest: 24,
-                    expected: 27
+                    expected: FORMAT_VERSION
                 }
             ),
             "{err}"
@@ -1906,7 +1961,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 17,
                     oldest: 24,
-                    expected: 27
+                    expected: FORMAT_VERSION
                 }
             ),
             "{err}"
@@ -2022,7 +2077,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 18,
                     oldest: 24,
-                    expected: 27
+                    expected: FORMAT_VERSION
                 }
             ),
             "{err}"
@@ -2110,7 +2165,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 19,
                     oldest: 24,
-                    expected: 27
+                    expected: FORMAT_VERSION
                 }
             ),
             "{err}"
@@ -2149,7 +2204,7 @@ mod tests {
                 ArtifactError::UnsupportedVersion {
                     found: 21,
                     oldest: 24,
-                    expected: 27
+                    expected: FORMAT_VERSION
                 }
             ),
             "{err}"

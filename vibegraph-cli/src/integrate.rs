@@ -388,6 +388,17 @@ pub(crate) struct GridRuleArgs {
         default_value_t = MaxBinWidthArg(GridRule::default().max_bin_width)
     )]
     pub(crate) max_bin_width: MaxBinWidthArg,
+
+    /// Refine a channel's grid only after an iteration in which it accepted at
+    /// least N points; until then it keeps the grid it sampled with. The default
+    /// is the bin count, about one accepted point per bin of each coordinate;
+    /// `0` refines every channel after every iteration, as v0.2 did.
+    #[arg(
+        long = "min-refine-accepted",
+        value_name = "N",
+        default_value_t = vibegraph::budget::MIN_REFINE_ACCEPTED
+    )]
+    pub(crate) min_refine_accepted: usize,
 }
 
 impl GridRuleArgs {
@@ -960,6 +971,9 @@ struct RunOutput {
     channel_map_digest: String,
     /// The rule the integrand refined its grids under.
     grid_rule: GridRule,
+    /// The fewest accepted points a channel's iteration needed before its grid
+    /// was refined on them.
+    min_refine_accepted: usize,
     /// The floor the surveyed selection weights were raised to.
     alpha_floor: Option<f64>,
     result: VegasResult,
@@ -1347,6 +1361,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         model_reader_version: vibegraph::ufo::reader_version::MODEL_READER_VERSION,
         writer_version: Some(vibegraph::artifact::WRITER_VERSION.to_string()),
         stored_maxima: None,
+        min_refine_accepted: Some(u32::try_from(output.min_refine_accepted).unwrap_or(u32::MAX)),
         process: output.process,
         proc_card,
         model: model_id,
@@ -1855,6 +1870,7 @@ fn integrate_hadronic(
     }
     let mut integ = MultiplicitySum::new(parts);
     integ.set_grid_rule(args.grid.rule()?);
+    integ.set_min_refine_accepted(args.grid.min_refine_accepted);
     integ.set_alpha_floor(args.alpha_floor.0);
 
     tui::state::note_channels(integ.channel_count());
@@ -1918,6 +1934,7 @@ fn integrate_hadronic(
         maps: integ.maps(),
         channel_map_digest: channel_map_digest(&integ.channel_map_keys()),
         grid_rule: integ.grid_rule(),
+        min_refine_accepted: integ.min_refine_accepted(),
         alpha_floor: integ.alpha_floor(),
         result,
         convergence,
@@ -2146,6 +2163,7 @@ fn integrate_fixed_energy(
     integ.use_pairing_weights(&pairing_splits, evaluated);
     integ.set_map_options(args.maps.options());
     integ.set_grid_rule(args.grid.rule()?);
+    integ.set_min_refine_accepted(args.grid.min_refine_accepted);
     integ.set_alpha_floor(args.alpha_floor.0);
     // The strong coupling follows the run card's per-event renormalisation scale.
     // Installed before the α-adaptation so the survey sees the same integrand the
@@ -2215,6 +2233,7 @@ fn integrate_fixed_energy(
         maps,
         channel_map_digest: channel_map_digest(integ.channel_map_keys()),
         grid_rule: integ.grid_rule(),
+        min_refine_accepted: integ.min_refine_accepted(),
         // Flat RAMBO surveys nothing, so no floor raised anything.
         alpha_floor: integ.maps().and(integ.alpha_floor()),
         result,

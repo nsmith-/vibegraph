@@ -2053,6 +2053,9 @@ pub struct FixedBeamIntegrand<'a> {
     resonances: &'a [SubprocessResonances],
     /// How a per-channel adaptation refines the channels' grids.
     grid_rule: GridRule,
+    /// The fewest accepted points an iteration must give a channel before its
+    /// grid is refined on them.
+    min_refine_accepted: usize,
     /// Per subprocess, its first part of a point's split over configurations
     /// ([`ShareSplit`]), and the total last.
     share_offsets: Vec<usize>,
@@ -2371,6 +2374,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             pairings: Vec::new(),
             resonances: &[],
             grid_rule: GridRule::default(),
+            min_refine_accepted: crate::budget::MIN_REFINE_ACCEPTED,
             share_offsets,
         }
     }
@@ -2494,6 +2498,13 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// and [`adapt_grids_budget`](Self::adapt_grids_budget).
     pub fn set_grid_rule(&mut self, rule: GridRule) {
         self.grid_rule = rule;
+    }
+
+    /// Refine a channel's grid in every per-channel adaptation only after an
+    /// iteration in which it accepted at least `n` points; `0` refines every
+    /// iteration.
+    pub fn set_min_refine_accepted(&mut self, n: usize) {
+        self.min_refine_accepted = n;
     }
 
     /// The maps the installed multichannel map was built under — what an artifact
@@ -3827,6 +3838,10 @@ impl ChannelIntegrand for FixedBeamIntegrand<'_> {
 
     fn grid_rule(&self) -> GridRule {
         self.grid_rule
+    }
+
+    fn min_refine_accepted(&self) -> usize {
+        self.min_refine_accepted
     }
 }
 
@@ -5537,6 +5552,7 @@ mod tests {
                 },
                 share,
                 niter,
+                integ.min_refine_accepted(),
                 &mut rng,
             );
             assert_eq!(

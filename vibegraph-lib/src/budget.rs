@@ -903,41 +903,33 @@ where
         allocation,
         seed,
         stop,
-        min_refine_accepted(),
+        integrand.min_refine_accepted(),
     )
 }
 
-/// The environment variable that sets [`integrate_channels`]' refinement
-/// guard: a channel keeps its grid unrefined after an iteration in which it
-/// accepted fewer than this many points. A screening switch for grid
-/// adaptation on thin evidence; unset, every channel refines every iteration.
-pub const MIN_REFINE_ACCEPTED_ENV: &str = "VIBEGRAPH_MIN_REFINE_ACCEPTED";
-
-/// The refinement guard [`MIN_REFINE_ACCEPTED_ENV`] sets, 0 (no guard) when it
-/// is unset. A value that is not a non-negative integer is refused, not
-/// ignored, so a screening run cannot silently measure the default.
-fn min_refine_accepted() -> usize {
-    match std::env::var(MIN_REFINE_ACCEPTED_ENV) {
-        Err(_) => 0,
-        Ok(v) => {
-            let n: usize = v.parse().unwrap_or_else(|_| {
-                panic!("{MIN_REFINE_ACCEPTED_ENV}={v:?} is not a non-negative integer")
-            });
-            if n > 0 {
-                warn!(
-                    "{MIN_REFINE_ACCEPTED_ENV}={n}: a channel keeps its grid after an \
-                     iteration in which it accepted fewer than {n} points"
-                );
-            }
-            n
-        }
-    }
-}
+/// The fewest points a channel must accept in an iteration for its grid to be
+/// refined on them: [`VEGAS_NBINS`], about one accepted point per bin of each
+/// coordinate. A channel below it keeps the grid it sampled with.
+///
+/// Refining on a handful of points reshapes a grid around wherever they
+/// happened to land, and the regions they missed are then sampled less and
+/// less. On card 252 (γ + 0–3 jets, HT 40–70, 1068 channels) the first
+/// refinement of every γ+4j grid rested on a median of 2 accepted points, and
+/// over 5 seeds at `--fixed-budget --neval 120000 --niter 3` the run read
+/// 0.905 of MadGraph (γ+3j 0.883, γ+4j 0.301). Keeping those grids until they
+/// accept this many points read 1.020 ± 0.041 (γ+3j 1.002, γ+4j 1.26 ± 0.37),
+/// every multiplicity within 1σ, at about two thirds of the wall time. A
+/// threshold of 32 read the same within errors. Grids refine once their own
+/// evidence exists, the conservative-sampling principle of the multichannel
+/// estimator.
+pub const MIN_REFINE_ACCEPTED: usize = VEGAS_NBINS;
 
 /// [`integrate_channels`] with its refinement guard given: after each
 /// iteration a channel whose draws were accepted fewer than `min_refine`
 /// times keeps the grid it sampled with, so a grid is reshaped only on
-/// evidence of that size. `0` refines every channel every iteration.
+/// evidence of that size (the integrand's
+/// [`ChannelIntegrand::min_refine_accepted`], [`MIN_REFINE_ACCEPTED`] unless
+/// set). `0` refines every channel every iteration.
 #[allow(clippy::too_many_arguments)]
 fn integrate_channels_guarded<I>(
     integrand: &I,
@@ -1918,8 +1910,10 @@ fn report_floor_correction(
 /// itself watched the cuts keep.
 ///
 /// The hand-written definition the parallel path is checked against — `share` is
-/// the channel's α share of the budget before any floor, and the return is the
-/// combined estimate and the last iteration's point count. It duplicates the
+/// the channel's α share of the budget before any floor, `min_refine` the
+/// refinement guard (the grid is refined only after an iteration that accepted
+/// at least that many points), and the return is the combined estimate and the
+/// last iteration's point count. It duplicates the
 /// production loop's arithmetic deliberately: a reference that called into the
 /// implementation could only drift with it.
 #[cfg(test)]
@@ -1928,6 +1922,7 @@ pub(crate) fn sequential_channel_reference(
     mut f: impl FnMut(&[f64]) -> f64,
     share: usize,
     niter: usize,
+    min_refine: usize,
     rng: &mut impl rand::Rng,
 ) -> (f64, usize) {
     let warmup = grid.warmup().min(niter.saturating_sub(1));
@@ -1937,11 +1932,13 @@ pub(crate) fn sequential_channel_reference(
     let mut kept: Vec<f64> = Vec::new();
     let mut last = n_j;
     for iteration in 0..niter {
+        let mut iteration_accepted = 0_usize;
         let (integral, _, hist) = grid.adapt_iteration(
             |u| {
                 let v = f(u);
                 if v != 0.0 {
                     accepted += 1;
+                    iteration_accepted += 1;
                 }
                 v
             },
@@ -1952,7 +1949,7 @@ pub(crate) fn sequential_channel_reference(
         if iteration >= warmup {
             kept.push(integral);
         }
-        if iteration + 1 < niter {
+        if iteration + 1 < niter && iteration_accepted >= min_refine {
             grid.refine_grid(&hist, n_j);
         }
         last = n_j;
@@ -3001,8 +2998,9 @@ mod tests {
         assert_eq!(fixed.projected_cap_hit, None);
     }
 
-    /// The refinement guard: at 0 a run is [`integrate_channels`]' own, bit for
-    /// bit; at a threshold no channel reaches, every grid ends as it began; and
+    /// The refinement guard: [`integrate_channels`] is the guarded run at
+    /// [`MIN_REFINE_ACCEPTED`], bit for bit; at 0 every channel refines; at a
+    /// threshold no channel reaches, every grid ends as it began; and
     /// at one between, the channel that accepts nearly every point is reshaped
     /// while the spike channels, which accept a point or two an iteration, keep
     /// the grid they started with.
@@ -3040,7 +3038,7 @@ mod tests {
                 .with_rule(integ.grid_rule()),
         );
 
-        let (guarded, total, _) = run(0);
+        let (guarded, total, _) = run(MIN_REFINE_ACCEPTED);
         let (plain, plain_total, _) = integrate_channels(
             &integ,
             &alphas,
@@ -3055,6 +3053,9 @@ mod tests {
         for (a, b) in guarded.iter().zip(&plain) {
             assert_eq!(bytes(&a.grid), bytes(&b.grid));
         }
+
+        let (unguarded, _, _) = run(0);
+        assert!(unguarded.iter().all(|c| bytes(&c.grid) != fresh));
 
         let (frozen, _, _) = run(usize::MAX);
         assert!(frozen.iter().all(|c| bytes(&c.grid) == fresh));

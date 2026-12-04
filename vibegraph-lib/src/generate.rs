@@ -2887,6 +2887,7 @@ mod tests {
             model_reader_version: crate::ufo::reader_version::MODEL_READER_VERSION,
             writer_version: Some(crate::artifact::WRITER_VERSION.to_string()),
             stored_maxima: None,
+            min_refine_accepted: None,
             process: "u u~ > e+ e-".to_string(),
             proc_card: text.to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),

@@ -160,10 +160,11 @@ const TIGHT_PTL: &str = "45.599999";
 
 /// The tight card at `seed`, refused as carried by too few effective points,
 /// with `nonzero` points of weight among those σ averages.
-fn assert_too_few(seed: &str, nonzero: &str) {
+fn assert_too_few(seed: &str, nonzero: &str, extra: &[&str]) {
     let tmp = tempfile::tempdir().unwrap();
     let run_card = format!("{}  {TIGHT_PTL} = ptl\n", fixed_beams(EBEAM, EBEAM));
-    let output = integrate(tmp.path(), SM_PROCESS, &run_card, &["--seed", seed]);
+    let args: Vec<&str> = ["--seed", seed].iter().chain(extra).copied().collect();
+    let output = integrate(tmp.path(), SM_PROCESS, &run_card, &args);
     assert_refused(
         tmp.path(),
         &output,
@@ -180,15 +181,20 @@ fn assert_too_few(seed: &str, nonzero: &str) {
 /// it, the shape of a σ quoted as `x ± x`.
 #[test]
 fn a_cross_section_carried_by_one_point_is_refused() {
-    assert_too_few("20261104", "1");
+    assert_too_few("20261104", "1", &[]);
 }
 
 /// The grid finds the window late: hundreds of kept points have weight, and a
 /// handful carry nearly all of it. A count of nonzero points passes this run;
 /// the effective sample size refuses it.
+///
+/// Finding the window late takes refining on the two or three points that
+/// land in it, which the refinement guard does not allow (under it this run
+/// is the one-point case above, refused the same way), so the run refines on
+/// every iteration with `--min-refine-accepted 0`.
 #[test]
 fn a_cross_section_carried_by_a_few_of_many_nonzero_points_is_refused() {
-    assert_too_few("5", "590");
+    assert_too_few("5", "590", &["--min-refine-accepted", "0"]);
 }
 
 #[test]
