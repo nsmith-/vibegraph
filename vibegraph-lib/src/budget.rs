@@ -916,12 +916,12 @@ where
 /// less. On card 252 (γ + 0–3 jets, HT 40–70, 1068 channels) the first
 /// refinement of every γ+4j grid rested on a median of 2 accepted points, and
 /// over 5 seeds at `--fixed-budget --neval 120000 --niter 3` the run read
-/// 0.905 of MadGraph (γ+3j 0.883, γ+4j 0.301). Keeping those grids until they
-/// accept this many points read 1.020 ± 0.041 (γ+3j 1.002, γ+4j 1.26 ± 0.37),
-/// every multiplicity within 1σ, at about two thirds of the wall time. A
-/// threshold of 32 read the same within errors. Grids refine once their own
-/// evidence exists, the conservative-sampling principle of the multichannel
-/// estimator.
+/// 0.905 of MadGraph (γ+4j 0.301). Over 20 seeds with the guard it reads 0.964
+/// (γ+4j median 0.62); with `--map-tau log` as well, 1.006 ± 0.016 (γ+4j
+/// 0.997 ± 0.055, with honest quoted errors). The guard is necessary there (log
+/// τ alone read γ+4j at 0.21) and not sufficient alone. A threshold of 32 read
+/// the same γ+4j on every seed compared. Grids refine once their own evidence
+/// exists, the conservative-sampling principle of the multichannel estimator.
 pub const MIN_REFINE_ACCEPTED: usize = VEGAS_NBINS;
 
 /// [`integrate_channels`] with its refinement guard given: after each
