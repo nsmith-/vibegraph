@@ -2085,6 +2085,17 @@ impl Cuts {
     ///
     /// [`DiagramChannel::from_diagram_regulated`]:
     ///     crate::phasespace::diagram_channel::DiagramChannel::from_diagram_regulated
+    /// The run card's upper bound on the jets' scalar `pT` sum (`htjmax`) where
+    /// it is set (`> 0`) on a process with at least two jet-class final legs,
+    /// `None` otherwise: the cut that, with no bound on `ŝ`, forces a high-`ŝ`
+    /// event into forward–backward jets.
+    pub fn upper_multijet_ht_bound(&self) -> Option<f64> {
+        self.ht
+            .as_ref()
+            .filter(|h| h.htj_max > 0.0 && h.jets.len() >= 2)
+            .map(|h| h.htj_max)
+    }
+
     pub fn spacelike_floor(&self) -> f64 {
         if self.is_pairing_weighted() {
             return self.union_bound(Cuts::spacelike_floor, f64::min);
@@ -5233,6 +5244,27 @@ mod tests {
     fn with_beams(finals: &[V]) -> Vec<V> {
         let (b1, b2) = beams(3000.0);
         [b1, b2].into_iter().chain(finals.iter().copied()).collect()
+    }
+
+    /// The upper multi-jet HT bound is the set `htjmax` of a final state with at
+    /// least two jet-class legs: none at the default (`-1`), at `0`, with a
+    /// single jet, or where the b quarks are not jets (`maxjetflavor = 4`).
+    #[test]
+    fn the_upper_multijet_ht_bound_needs_a_set_maximum_and_two_jets() {
+        let jj = legs([21, 21], &[21, 21]);
+        let bound = |text: &str, legs: &[ExternalLeg]| {
+            Cuts::compile(&card(text), legs)
+                .unwrap()
+                .upper_multijet_ht_bound()
+        };
+        assert_eq!(bound("70 = htjmax\n", &jj), Some(70.0));
+        assert_eq!(bound("", &jj), None);
+        assert_eq!(bound("0 = htjmax\n", &jj), None);
+        assert_eq!(bound("70 = htjmin\n", &jj), None);
+        assert_eq!(bound("70 = htjmax\n", &legs([21, 21], &[21, 22])), None);
+        let gbb = legs([21, 21], &[21, 5, -5]);
+        assert_eq!(bound("4 = maxjetflavor\n70 = htjmax\n", &gbb), None);
+        assert_eq!(bound("5 = maxjetflavor\n70 = htjmax\n", &gbb), Some(70.0));
     }
 
     /// `htj` is a scalar sum: two jets of `p_T = 150` at right angles sum to 300,
