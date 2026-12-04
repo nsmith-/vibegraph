@@ -62,6 +62,13 @@ use super::write::{initrwgt_block, rwgt_block, LheWriter};
 /// flips never share a stream with the event generation they are applied to.
 const ROUNDING_STREAM: u64 = 0x0052_4E44;
 
+/// The stream [`Quota`]'s one rounding uniform is drawn from, ahead of any
+/// event.
+const QUOTA_STREAM: u64 = 0x0051_5441;
+
+/// The stream [`Quota`] draws which part's event comes next from.
+const ORDER_STREAM: u64 = 0x004F_5244;
+
 /// One accepted event together with the dimensionless weight the accept/reject
 /// pass gave it: `1` for an ordinary event, `w/w_max > 1` for one that exceeded
 /// its channel's estimated maximum.
@@ -110,6 +117,29 @@ pub trait EventSource {
     /// strategy that declares the sample's own cross section reads it here rather
     /// than trying to rebuild it from the weights it was given.
     fn sigma_pb(&self) -> f64;
+
+    /// Whether the source draws each part on a pass of its own, so that
+    /// [`next_event_in`](Self::next_event_in) can be asked for any part. A
+    /// source that draws every part in one pass answers `false`.
+    fn draws_by_part(&self) -> bool {
+        false
+    }
+
+    /// The next accepted event of part `part` alone, from that part's own pass;
+    /// `None` when the pass will produce no more, or when the source does not
+    /// [`draw_by_part`](Self::draws_by_part).
+    fn next_event_in(&mut self, part: usize) -> Option<WeightedEvent> {
+        let _ = part;
+        None
+    }
+
+    /// The cross section part `part`'s own pass has accumulated, in picobarns,
+    /// as [`sigma_pb`](Self::sigma_pb) is for the whole; `None` when the source
+    /// does not [`draw_by_part`](Self::draws_by_part).
+    fn part_sigma_pb(&self, part: usize) -> Option<f64> {
+        let _ = part;
+        None
+    }
 }
 
 /// Everything about the emitted file that does not depend on which events come
@@ -183,8 +213,30 @@ impl EmitPlan {
     }
 }
 
+/// What an emission that writes copies drew and wrote in one part.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PartSample {
+    /// The part's integrated cross section, in picobarns.
+    pub integration_sigma_pb: f64,
+    /// The events the part's quota asked for; `None` where the strategy leaves
+    /// each part's count to the realised sample.
+    pub quota: Option<u64>,
+    /// Accepted events drawn from the part.
+    pub drawn: u64,
+    /// The event records written for the part. Under a quota it is the quota,
+    /// or a little more where the last event's copies overshot it.
+    pub written: u64,
+    /// The part's records that are a further copy of an event already written.
+    pub duplicates: u64,
+    /// The cross section the part's own accept/reject pass estimated, in
+    /// picobarns, and that estimate's statistical error; `None` where the part
+    /// was drawn in one pass with the others.
+    pub sample_sigma_pb: Option<f64>,
+    pub sample_sigma_err_pb: Option<f64>,
+}
+
 /// What an emission actually produced.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EmitSummary {
     /// Accepted events taken from the source.
     pub drawn: usize,
@@ -209,6 +261,10 @@ pub struct EmitSummary {
     /// reproduce.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) mean_source_weight: f64,
+    /// Per part, in [`EmitPlan::parts`] order, what a strategy that writes
+    /// copies drew and wrote in each; empty for [`Buffer`] and
+    /// [`StochasticRounding`].
+    pub parts: Vec<PartSample>,
 }
 
 #[derive(Debug)]
@@ -668,6 +724,7 @@ impl UnweightStrategy for Buffer {
             xmax,
             duplicates: 0,
             mean_source_weight: if n > 0 { total_weight / n as f64 } else { 0.0 },
+            parts: Vec::new(),
         })
     }
 }
@@ -1015,16 +1072,12 @@ impl UnweightStrategy for StochasticRounding {
             let copies = stochastic_multiplicity(event.weight, &mut rng);
             duplicates += copies.saturating_sub(1);
             let record = finished_record(&event, 1.0, plan, drawn - 1)?;
-            for _ in 0..copies {
-                writer.write_event(&record)?;
-            }
+            write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
         }
         let written = writer.events_written();
-        writer.finish()?;
-
         let sample_sigma_pb = source.sigma_pb();
-        Ok(EmitSummary {
+        let summary = EmitSummary {
             drawn,
             written,
             xsec_pb: plan.sigma_pb,
@@ -1037,7 +1090,10 @@ impl UnweightStrategy for StochasticRounding {
             } else {
                 0.0
             },
-        })
+            parts: Vec::new(),
+        };
+        writer.finish_with_record(Some(&sample_record("stochastic-rounding", plan, &summary)))?;
+        Ok(summary)
     }
 }
 
@@ -1143,6 +1199,8 @@ impl UnweightStrategy for UnitWeight {
         let mut weight_total = 0.0f64;
         let mut weight_sq = 0.0f64;
         let mut part_written = vec![0u64; parts.len()];
+        let mut part_drawn = vec![0u64; parts.len()];
+        let mut part_duplicates = vec![0u64; parts.len()];
         progress::unweighting(0, plan.nevents as u64);
         while writer.events_written() < plan.nevents as u64 {
             let Some(event) = source.next_event() else {
@@ -1161,19 +1219,18 @@ impl UnweightStrategy for UnitWeight {
             *part_written
                 .get_mut(event.part)
                 .ok_or(EmitError::UndeclaredPart(event.part))? += copies;
+            part_drawn[event.part] += 1;
+            part_duplicates[event.part] += copies.saturating_sub(1);
             duplicates += copies.saturating_sub(1);
             let record = finished_record(&event, xwgtup, plan, drawn - 1)?;
-            for _ in 0..copies {
-                writer.write_event(&record)?;
-            }
+            write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
         }
         let written = writer.events_written();
-        writer.finish()?;
         log_part_shares(&parts, &part_written, plan.sigma_pb, written);
 
         let sample_sigma_pb = source.sigma_pb();
-        Ok(EmitSummary {
+        let summary = EmitSummary {
             drawn,
             written,
             xsec_pb: plan.sigma_pb,
@@ -1186,8 +1243,489 @@ impl UnweightStrategy for UnitWeight {
             } else {
                 0.0
             },
+            parts: (0..parts.len())
+                .map(|k| PartSample {
+                    integration_sigma_pb: parts[k].sigma_pb,
+                    quota: None,
+                    drawn: part_drawn[k],
+                    written: part_written[k],
+                    duplicates: part_duplicates[k],
+                    sample_sigma_pb: None,
+                    sample_sigma_err_pb: None,
+                })
+                .collect(),
+        };
+        writer.finish_with_record(Some(&sample_record("unit", plan, &summary)))?;
+        Ok(summary)
+    }
+}
+
+/// Each part's event count, `N·σₖ/σ` rounded systematically on the one
+/// uniform `u ∈ [0, 1)`: part `k` takes `⌊Cₖ + u⌋ − ⌊Cₖ₋₁ + u⌋` events, with
+/// `Cₖ = N·Σ_{i≤k} σᵢ/σ`.
+///
+/// Each count is `⌊N·σₖ/σ⌋` or one more, with mean exactly `N·σₖ/σ`, as an
+/// independent `⌊·⌋ + Bernoulli(frac)` per part would give; drawing the
+/// fractions jointly off one uniform is what makes the counts sum to `N`
+/// exactly rather than on average. `None` when no part carries cross section.
+pub(crate) fn part_quotas(n: usize, sigmas: &[f64], u: f64) -> Option<Vec<usize>> {
+    let total: f64 = sigmas.iter().sum();
+    if !(total > 0.0) || sigmas.iter().any(|s| !(*s >= 0.0)) {
+        return None;
+    }
+    let mut quotas = Vec::with_capacity(sigmas.len());
+    let mut cumulative = 0.0;
+    let mut previous = 0usize;
+    for (k, s) in sigmas.iter().enumerate() {
+        cumulative += s;
+        // The last boundary is `N` itself, so rounding in the running sum
+        // cannot move the total.
+        let boundary = if k + 1 == sigmas.len() {
+            n
+        } else {
+            ((n as f64 * cumulative / total + u).floor() as usize).min(n)
+        };
+        let boundary = boundary.max(previous);
+        quotas.push(boundary - previous);
+        previous = boundary;
+    }
+    Some(quotas)
+}
+
+/// The part whose event is written next: part `k` with probability
+/// `remaining[k] / Σ remaining`, read off the uniform `v`, so the parts are
+/// interleaved as sampling without replacement interleaves them and every
+/// prefix of the file is a fair sample of it.
+fn next_part(remaining: &[u64], v: f64) -> usize {
+    let total: u64 = remaining.iter().sum();
+    let target = v * total as f64;
+    let mut cumulative = 0.0;
+    let mut last = 0;
+    for (k, &r) in remaining.iter().enumerate() {
+        if r == 0 {
+            continue;
+        }
+        last = k;
+        cumulative += r as f64;
+        if target < cumulative {
+            return k;
+        }
+    }
+    last
+}
+
+/// Every event at one `XWGTUP` across every part and process, as
+/// [`UnitWeight`] writes it, with each part's event count fixed to its share
+/// of the integration rather than left to the realised sample.
+///
+/// # The counts
+///
+/// Part `k` gets `nₖ` events, `N·σₖ/σ` rounded systematically
+/// ([`part_quotas`]) on one uniform from a stream of its own: `⌊N·σₖ/σ⌋` or
+/// one more, with that mean, summing to `N` exactly. σₖ is the part's
+/// integrated cross section, so each part's share of the file is pinned to the
+/// integration up to the rounding. MadEvent's `@N` counts have the same mean
+/// and the binomial scatter of one global accept/reject pass over channels
+/// already scaled to their integrated σ; this removes that scatter.
+///
+/// Under MLM matching the parts are the `@N` multiplicities and σₖ their
+/// pre-shower cross sections, as MadEvent's counts follow: the shower's veto
+/// then removes events at each part's own efficiency, which is what makes the
+/// merged cross section.
+///
+/// # The passes
+///
+/// Each part is drawn on a pass of its own over its own channels
+/// ([`EventSource::next_event_in`]), so its events carry the weights of its
+/// own maxima and one part's loose maxima cost only its own trials. In
+/// expectation the total trials are those of one pass over every channel
+/// (`N·Σⱼ w_maxⱼ/σ` either way); what changes is that the counts no longer
+/// scatter. Which part's event comes next is drawn with probability
+/// proportional to its remaining quota, on a stream of its own, so the parts
+/// are interleaved and any prefix of the file is a fair sample. Overweights
+/// are written `⌊w⌋ + Bernoulli(frac w)` times, every copy before the part's
+/// count is re-checked, so a part can overshoot its quota by less than one
+/// event's multiplicity rather than truncate the last event's copies.
+///
+/// A sample of one part is [`UnitWeight`]'s: the same pass, streams and
+/// copies, so the same file after its header.
+///
+/// # The weight
+///
+/// As [`UnitWeight`]: under `event_norm` `average` every `XWGTUP` is σ
+/// (`IDWTUP = -4`), under `sum` σ/N (`-3`), under `unity` `1` (`-3`), with σ
+/// the integration's. Shards of one grid under `average` or `unity` therefore
+/// carry one weight whatever their size; under `sum` each shard is
+/// normalised to its own N.
+#[derive(Clone, Copy, Debug)]
+pub struct Quota {
+    pub(crate) seed: u64,
+}
+
+impl Quota {
+    pub fn new(seed: u64) -> Self {
+        Quota { seed }
+    }
+
+    /// Each part's quota for a file of `n` events.
+    fn quotas(&self, plan: &EmitPlan, n: usize) -> Result<Vec<usize>, EmitError> {
+        let mut rng = ChaCha8Rng::seed_from_u64(self.seed);
+        rng.set_stream(QUOTA_STREAM);
+        let sigmas: Vec<f64> = plan.parts.iter().map(|p| p.sigma_pb).collect();
+        part_quotas(n, &sigmas, rng.random()).ok_or(EmitError::PartsUnsupported {
+            strategy: "quota (no part carries cross section)",
+            parts: plan.parts.len(),
         })
     }
+
+    /// One pass over the parts' sources, interleaved and rounded as the file
+    /// is, handing `visit` each drawn event with its multiplicity and its
+    /// index among the drawn events.
+    fn pass(
+        &self,
+        source: &mut dyn EventSource,
+        plan: &EmitPlan,
+        quotas: &[usize],
+        mut visit: impl FnMut(&WeightedEvent, u64, usize) -> Result<(), EmitError>,
+    ) -> Result<QuotaPass, EmitError> {
+        let mut order = ChaCha8Rng::seed_from_u64(self.seed);
+        order.set_stream(ORDER_STREAM);
+        let mut rounding = ChaCha8Rng::seed_from_u64(self.seed);
+        rounding.set_stream(ROUNDING_STREAM);
+        let mut out = QuotaPass {
+            parts: quotas
+                .iter()
+                .zip(&plan.parts)
+                .map(|(&q, part)| PartSample {
+                    integration_sigma_pb: part.sigma_pb,
+                    quota: Some(q as u64),
+                    ..PartSample::default()
+                })
+                .collect(),
+            sums: vec![(0.0, 0.0); quotas.len()],
+            ..QuotaPass::default()
+        };
+        let mut remaining: Vec<u64> = quotas.iter().map(|&q| q as u64).collect();
+        let quota_of = |part: &PartSample| part.quota.unwrap_or(0);
+        while remaining.iter().any(|&r| r > 0) {
+            let k = next_part(&remaining, order.random());
+            let Some(event) = source.next_event_in(k) else {
+                return Err(EmitError::Exhausted {
+                    wanted: plan.nevents,
+                    drawn: out.drawn,
+                });
+            };
+            if event.part != k {
+                return Err(EmitError::UndeclaredPart(event.part));
+            }
+            let copies = stochastic_multiplicity(event.weight, &mut rounding);
+            visit(&event, copies, out.drawn)?;
+            out.drawn += 1;
+            out.duplicates += copies.saturating_sub(1);
+            let part = &mut out.parts[k];
+            part.drawn += 1;
+            part.written += copies;
+            part.duplicates += copies.saturating_sub(1);
+            out.sums[k].0 += event.weight;
+            out.sums[k].1 += event.weight * event.weight;
+            remaining[k] = quota_of(part).saturating_sub(part.written);
+        }
+        Ok(out)
+    }
+}
+
+/// What one [`Quota`] pass drew.
+#[derive(Default)]
+struct QuotaPass {
+    drawn: usize,
+    duplicates: u64,
+    parts: Vec<PartSample>,
+    /// Per part, the summed generator weight and its square.
+    sums: Vec<(f64, f64)>,
+}
+
+impl UnweightStrategy for Quota {
+    fn weight_strategy(&self, norm: EventNorm) -> WeightStrategy {
+        norm_rule(norm).idwtup
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "quota: each part's events N*sigma_k/sigma, rounded systematically, at one XWGTUP \
+             across every part and process (event_norm = average: IDWTUP = -4, XWGTUP = sigma; \
+             sum: IDWTUP = -3, XWGTUP = sigma/N; unity: IDWTUP = -3, XWGTUP = 1), overweights \
+             written floor(w) + Bernoulli(frac(w)) times (seed {})",
+            self.seed
+        )
+    }
+
+    fn emit(
+        &self,
+        source: &mut dyn EventSource,
+        plan: &EmitPlan,
+        sink: &mut dyn Write,
+    ) -> Result<EmitSummary, EmitError> {
+        if plan.parts.len() < 2 {
+            return UnitWeight::new(self.seed).emit(source, plan, sink);
+        }
+        if !source.draws_by_part() {
+            return Err(EmitError::PartsUnsupported {
+                strategy: "quota (the source draws its parts in one pass)",
+                parts: plan.parts.len(),
+            });
+        }
+        let norm = plan.event_norm;
+        let quotas = self.quotas(plan, plan.nevents)?;
+
+        // Several processes need their shares in `<init>`, and `sum` needs N,
+        // before the first event: the sample is drawn once to count them and
+        // again, every stream reseeded, to write it.
+        let (shares, counted) = if plan.process_ids.len() > 1 || norm == EventNorm::Sum {
+            let mut shares = vec![ProcessShare::default(); plan.process_ids.len().max(1)];
+            let counted = self.pass(source, plan, &quotas, |event, copies, _| {
+                if copies > 0 {
+                    let slot = process_slot(plan, event.record.process_id)?;
+                    shares[slot].weight += copies as f64;
+                    shares[slot].max_weight = 1.0;
+                }
+                Ok(())
+            })?;
+            source.restart();
+            let written = counted.parts.iter().map(|p| p.written).sum::<u64>() as usize;
+            (shares, written)
+        } else {
+            (vec![ProcessShare::default()], 0)
+        };
+        let xwgtup = match norm {
+            EventNorm::Average => plan.sigma_pb,
+            EventNorm::Sum => plan.sigma_pb / counted.max(1) as f64,
+            EventNorm::Unity => 1.0,
+        };
+        let init = init_block(
+            plan,
+            self.weight_strategy(norm),
+            shared_processes(plan, plan.sigma_pb, &shares, counted, |_| xwgtup),
+        );
+        let mut writer = begin(sink, &init, plan.header.as_deref(), plan)?;
+
+        let _span = tracing::info_span!("unweight").entered();
+        progress::unweighting(0, plan.nevents as u64);
+        let pass = self.pass(source, plan, &quotas, |event, copies, index| {
+            let record = finished_record(event, xwgtup, plan, index)?;
+            write_copies(&mut writer, &record, copies)?;
+            progress::unweighting(writer.events_written(), plan.nevents as u64);
+            Ok(())
+        })?;
+        let written = writer.events_written();
+
+        let parts: Vec<PartSample> = pass
+            .parts
+            .iter()
+            .zip(&pass.sums)
+            .enumerate()
+            .map(|(k, (part, &(sum, sum_sq)))| {
+                let sigma = source.part_sigma_pb(k);
+                PartSample {
+                    sample_sigma_pb: sigma,
+                    sample_sigma_err_pb: sigma
+                        .map(|sigma| estimate_error_from_sums(sigma, sum, sum_sq)),
+                    ..*part
+                }
+            })
+            .collect();
+        log_part_quotas(&plan.parts, &parts);
+        let (weight_total, weight_sq) = pass
+            .sums
+            .iter()
+            .fold((0.0, 0.0), |(a, b), &(s, q)| (a + s, b + q));
+        let sample_sigma_pb = source.sigma_pb();
+        let summary = EmitSummary {
+            drawn: pass.drawn,
+            written,
+            xsec_pb: plan.sigma_pb,
+            sample_sigma_pb,
+            sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
+            xmax: xwgtup,
+            duplicates: pass.duplicates,
+            mean_source_weight: if pass.drawn > 0 {
+                weight_total / pass.drawn as f64
+            } else {
+                0.0
+            },
+            parts,
+        };
+        writer.finish_with_record(Some(&sample_record("quota", plan, &summary)))?;
+        Ok(summary)
+    }
+}
+
+/// Log each part's quota and its own pass's estimate against its
+/// integration, as a pull over the two errors in quadrature: with the counts
+/// pinned, this is what measures each part's accept/reject pass.
+fn log_part_quotas(parts: &[PartSigma], samples: &[PartSample]) {
+    for (k, (part, sample)) in parts.iter().zip(samples).enumerate() {
+        let (Some(quota), Some(sigma), Some(sigma_err)) = (
+            sample.quota,
+            sample.sample_sigma_pb,
+            sample.sample_sigma_err_pb,
+        ) else {
+            continue;
+        };
+        let err = part.sigma_err_pb.hypot(sigma_err);
+        let pull = if err > 0.0 {
+            (sigma - part.sigma_pb) / err
+        } else {
+            0.0
+        };
+        tracing::info!(
+            "part {k}: {} events written for a quota of {quota}, {} of them copies; its pass \
+             estimates {sigma:.6e} ± {sigma_err:.6e} against the integration's {:.6e} ± {:.6e} \
+             (pull {pull:+.2})",
+            sample.written,
+            sample.duplicates,
+            part.sigma_pb,
+            part.sigma_err_pb
+        );
+    }
+}
+
+/// The line that opens every copy's `<event>` block after its particle lines,
+/// `#vibegraph copy k of m`, where MadGraph writes its own `#` lines.
+pub const COPY_MARKER: &str = "#vibegraph copy";
+
+/// Write an event's `copies` records: the first as it is, every further one
+/// with a `#vibegraph copy k of m` line ahead of its trailer, so a copy can
+/// be told from an independent event.
+fn write_copies<W: Write>(
+    writer: &mut LheWriter<W>,
+    record: &LheEvent,
+    copies: u64,
+) -> Result<(), EmitError> {
+    for k in 1..=copies {
+        if k == 1 {
+            writer.write_event(record)?;
+        } else {
+            let mut copy = record.clone();
+            copy.trailer
+                .insert(0, format!("{COPY_MARKER} {k} of {copies}"));
+            writer.write_event(&copy)?;
+        }
+    }
+    Ok(())
+}
+
+/// The opening line of the record [`sample_record`] writes.
+pub const SAMPLE_RECORD: &str = "vibegraph sample record";
+
+/// The sample's closing record: the strategy, the events drawn and the
+/// records written and copied, the sample's own estimate against the
+/// integration, and per part the same, as `key value` pairs, a line each.
+/// Written after the last event, so it needs no extra pass, and read back by
+/// [`sample_records_in`].
+///
+/// A file concatenated from several (each later file's header and `<init>`
+/// stripped, its events appended) carries each file's record where that
+/// file's events ended; each describes its own file, not the whole.
+fn sample_record(strategy: &str, plan: &EmitPlan, summary: &EmitSummary) -> String {
+    let mut lines = vec![
+        SAMPLE_RECORD.to_string(),
+        format!("strategy {strategy}"),
+        format!(
+            "drawn {} written {} duplicates {}",
+            summary.drawn, summary.written, summary.duplicates
+        ),
+        format!(
+            "sample {:.6e} +- {:.6e} integration {:.6e} +- {:.6e}",
+            summary.sample_sigma_pb, summary.sample_sigma_err_pb, plan.sigma_pb, plan.sigma_err_pb
+        ),
+    ];
+    for (k, (part, sample)) in plan.parts.iter().zip(&summary.parts).enumerate() {
+        let quota = sample
+            .quota
+            .map_or_else(|| "-".to_string(), |q| q.to_string());
+        let estimate = match (sample.sample_sigma_pb, sample.sample_sigma_err_pb) {
+            (Some(s), Some(e)) => format!("{s:.6e} +- {e:.6e}"),
+            _ => "- +- -".to_string(),
+        };
+        lines.push(format!(
+            "part {k} quota {quota} drawn {} written {} duplicates {} sample {estimate} \
+             integration {:.6e} +- {:.6e}",
+            sample.drawn, sample.written, sample.duplicates, part.sigma_pb, part.sigma_err_pb
+        ));
+    }
+    lines.join("\n")
+}
+
+/// A closing record read back out of a file's text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SampleRecord {
+    pub strategy: String,
+    pub drawn: u64,
+    pub written: u64,
+    pub duplicates: u64,
+    pub sample: (f64, f64),
+    pub integration: (f64, f64),
+    pub parts: Vec<PartRecord>,
+}
+
+/// One part's line of a [`SampleRecord`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartRecord {
+    pub quota: Option<u64>,
+    pub drawn: u64,
+    pub written: u64,
+    pub duplicates: u64,
+    pub sample: Option<(f64, f64)>,
+}
+
+/// Every closing record in `text`, in file order: one for a file as written,
+/// one per file of a concatenation.
+pub fn sample_records_in(text: &str) -> Vec<SampleRecord> {
+    let mut out = Vec::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if line.trim() != SAMPLE_RECORD {
+            continue;
+        }
+        let mut record = SampleRecord::default();
+        for line in lines.by_ref() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let value = |key: &str| -> Option<&str> {
+                let i = words.iter().position(|w| *w == key)?;
+                words.get(i + 1).copied()
+            };
+            let pair = |key: &str| -> Option<(f64, f64)> {
+                let i = words.iter().position(|w| *w == key)?;
+                Some((
+                    words.get(i + 1)?.parse().ok()?,
+                    words.get(i + 3)?.parse().ok()?,
+                ))
+            };
+            let count = |key: &str| value(key).and_then(|v| v.parse().ok()).unwrap_or(0);
+            match words.first().copied() {
+                Some("strategy") => record.strategy = value("strategy").unwrap_or("").to_string(),
+                Some("drawn") => {
+                    record.drawn = count("drawn");
+                    record.written = count("written");
+                    record.duplicates = count("duplicates");
+                }
+                Some("sample") => {
+                    record.sample = pair("sample").unwrap_or_default();
+                    record.integration = pair("integration").unwrap_or_default();
+                }
+                Some("part") => record.parts.push(PartRecord {
+                    quota: value("quota").and_then(|v| v.parse().ok()),
+                    drawn: count("drawn"),
+                    written: count("written"),
+                    duplicates: count("duplicates"),
+                    sample: pair("sample"),
+                }),
+                _ => break,
+            }
+        }
+        out.push(record);
+    }
+    out
 }
 
 /// Log each part's share of a unit-weight file against its integration: the
@@ -2419,5 +2957,295 @@ mod tests {
             "the toy cannot tell the weights apart: {}",
             sd / nv
         );
+    }
+
+    /// Parts drawn one pass each: part `k` cycles its own weight sequence, and
+    /// its records carry `IDPRUP = k + 1` and the part's index in the first
+    /// outgoing `pz`, so a written file can be read back per part.
+    struct ByPart {
+        weights: Vec<Vec<f64>>,
+        next: Vec<usize>,
+        sigma_pb: Vec<f64>,
+    }
+
+    impl ByPart {
+        fn new(weights: Vec<Vec<f64>>, sigma_pb: Vec<f64>) -> Self {
+            ByPart {
+                next: vec![0; weights.len()],
+                weights,
+                sigma_pb,
+            }
+        }
+    }
+
+    impl EventSource for ByPart {
+        fn next_event(&mut self) -> Option<WeightedEvent> {
+            None
+        }
+        fn restart(&mut self) {
+            self.next.iter_mut().for_each(|n| *n = 0);
+        }
+        fn sigma_pb(&self) -> f64 {
+            self.sigma_pb.iter().sum()
+        }
+        fn draws_by_part(&self) -> bool {
+            true
+        }
+        fn next_event_in(&mut self, part: usize) -> Option<WeightedEvent> {
+            let sequence = self.weights.get(part)?;
+            let weight = sequence[self.next[part] % sequence.len()];
+            let mut record = record(self.next[part]);
+            record.process_id = part as i32 + 1;
+            record.particles[2].momentum[3] = part as f64;
+            self.next[part] += 1;
+            Some(WeightedEvent {
+                record,
+                weight,
+                part,
+                reweights: Vec::new(),
+                lo_record: None,
+            })
+        }
+        fn part_sigma_pb(&self, part: usize) -> Option<f64> {
+            self.sigma_pb.get(part).copied()
+        }
+    }
+
+    fn parts_plan(nevents: usize, sigmas: &[f64]) -> EmitPlan {
+        EmitPlan {
+            parts: sigmas
+                .iter()
+                .map(|&s| PartSigma {
+                    sigma_pb: s,
+                    sigma_err_pb: 0.01 * s,
+                })
+                .collect(),
+            process_ids: (1..=sigmas.len() as i32).collect(),
+            ..plan(nevents, sigmas.iter().sum())
+        }
+    }
+
+    /// The counts sum to `N` whatever the uniform, each is the floor or the
+    /// ceiling of `N·σₖ/σ`, and over the uniform each has mean `N·σₖ/σ`: the
+    /// marginal of an independent `⌊·⌋ + Bernoulli(frac)` per part.
+    #[test]
+    fn quotas_sum_to_n_and_round_each_share_without_bias() {
+        let sigmas = [3.7, 1.1, 0.45, 0.0, 2.05];
+        let total: f64 = sigmas.iter().sum();
+        let n = 1003;
+        let steps = 10_000;
+        let mut mean = vec![0.0; sigmas.len()];
+        for i in 0..steps {
+            let u = (i as f64 + 0.5) / steps as f64;
+            let q = part_quotas(n, &sigmas, u).expect("a part carries cross section");
+            assert_eq!(q.iter().sum::<usize>(), n, "u = {u}");
+            for (k, (&qk, s)) in q.iter().zip(&sigmas).enumerate() {
+                let exact = n as f64 * s / total;
+                assert!(
+                    qk as f64 == exact.floor() || qk as f64 == exact.ceil(),
+                    "part {k}: {qk} for {exact} at u = {u}"
+                );
+                mean[k] += qk as f64 / steps as f64;
+            }
+        }
+        for (k, s) in sigmas.iter().enumerate() {
+            let exact = n as f64 * s / total;
+            assert!(
+                (mean[k] - exact).abs() < 1e-3,
+                "part {k}: mean {} vs {exact}",
+                mean[k]
+            );
+        }
+        assert!(part_quotas(10, &[0.0, 0.0], 0.3).is_none());
+        assert!(part_quotas(10, &[1.0, -0.5], 0.3).is_none());
+    }
+
+    /// The next part is drawn in proportion to its remaining quota, and an
+    /// exhausted part is never drawn.
+    #[test]
+    fn the_next_part_is_drawn_by_its_remaining_quota() {
+        let remaining = [3, 0, 1];
+        let steps = 4000;
+        let mut hits = [0usize; 3];
+        for i in 0..steps {
+            hits[next_part(&remaining, (i as f64 + 0.5) / steps as f64)] += 1;
+        }
+        assert_eq!(hits, [3000, 0, 1000]);
+        assert_eq!(next_part(&[0, 0, 2], 0.999_999), 2);
+    }
+
+    /// A quota file holds each part's quota exactly when no event goes
+    /// overweight, at one weight, with its parts interleaved; its per-process
+    /// `XSECUP` splits the cross section by the written counts.
+    #[test]
+    fn a_quota_file_holds_each_part_at_its_quota_and_one_weight() {
+        let sigmas = vec![6.0, 3.0, 1.0];
+        let mut source = ByPart::new(vec![vec![1.0]; 3], sigmas.clone());
+        let plan = parts_plan(1000, &sigmas);
+        let (text, summary) = emit_to_string(&Quota::new(7), &mut source, &plan);
+        let file = LheFile::parse(&text).expect("our own file parses");
+        assert_eq!(file.events.len(), 1000);
+        let counts: Vec<usize> = (1..=3)
+            .map(|p| file.events.iter().filter(|e| e.process_id == p).count())
+            .collect();
+        assert_eq!(counts, [600, 300, 100]);
+        assert!(file.events.iter().all(|e| e.weight == 10.0));
+        let xsec: Vec<f64> = file.init.processes.iter().map(|p| p.xsec_pb).collect();
+        for (x, s) in xsec.iter().zip(&sigmas) {
+            assert!((x / s - 1.0).abs() < 1e-9, "XSECUP {x} vs {s}");
+        }
+        // The first tenth holds each part near its share: the parts are
+        // interleaved, not written one after another.
+        let head: Vec<usize> = (1..=3)
+            .map(|p| {
+                file.events[..100]
+                    .iter()
+                    .filter(|e| e.process_id == p)
+                    .count()
+            })
+            .collect();
+        assert!(head.iter().all(|&c| c > 0), "head {head:?}");
+        assert_eq!(summary.duplicates, 0);
+        assert_eq!(
+            summary.parts.iter().map(|p| p.quota).collect::<Vec<_>>(),
+            [Some(600), Some(300), Some(100)]
+        );
+    }
+
+    /// Overweight events become copies that count toward their own part's
+    /// quota, a part overshooting by less than one event's multiplicity, and the
+    /// copies are counted overall and per part.
+    #[test]
+    fn copies_count_toward_their_own_parts_quota() {
+        let sigmas = vec![1.0, 1.0];
+        let mut source = ByPart::new(vec![vec![1.0], vec![1.0, 2.6]], sigmas.clone());
+        let plan = parts_plan(400, &sigmas);
+        let (text, summary) = emit_to_string(&Quota::new(3), &mut source, &plan);
+        let file = LheFile::parse(&text).expect("our own file parses");
+        let part0 = file.events.iter().filter(|e| e.process_id == 1).count();
+        let part1 = file.events.iter().filter(|e| e.process_id == 2).count();
+        assert_eq!(part0, 200);
+        assert!((200..203).contains(&part1), "part 1 wrote {part1}");
+        assert_eq!(summary.parts[0].duplicates, 0);
+        assert!(summary.parts[1].duplicates > 0);
+        assert_eq!(
+            summary.duplicates,
+            summary.parts.iter().map(|p| p.duplicates).sum::<u64>()
+        );
+        assert_eq!(summary.written as usize, file.events.len());
+    }
+
+    /// A one-part plan is written by [`UnitWeight`]'s own loop: the same bytes.
+    #[test]
+    fn one_part_under_quota_is_unit_weight() {
+        let weights = vec![1.0, 1.0, 3.4, 1.0, 1.7];
+        let write = |strategy: &dyn UnweightStrategy| {
+            let mut source = FixedWeights::new(weights.clone(), 2.5);
+            emit_to_string(strategy, &mut source, &plan(300, 2.5)).0
+        };
+        assert_eq!(write(&Quota::new(11)), write(&UnitWeight::new(11)));
+    }
+
+    /// A source that draws its parts in one pass cannot be split by quota, and
+    /// says so rather than writing a file whose counts are not the quotas.
+    #[test]
+    fn quota_refuses_a_source_that_draws_its_parts_together() {
+        let mut source = FixedWeights::new(vec![1.0], 2.0);
+        let mut out = Vec::new();
+        let refused = Quota::new(1)
+            .emit(&mut source, &parts_plan(10, &[1.0, 1.0]), &mut out)
+            .expect_err("one pass over two parts");
+        assert!(
+            matches!(refused, EmitError::PartsUnsupported { .. }),
+            "{refused}"
+        );
+    }
+
+    /// The closing record reads back what the emission summary says, overall
+    /// and per part, and every copy after the first record of an event is
+    /// marked `copy k of m`, the marker counting exactly the duplicates.
+    #[test]
+    fn the_file_records_its_copies_and_marks_each_one() {
+        let sigmas = vec![2.0, 1.0];
+        let mut source = ByPart::new(vec![vec![1.0, 2.6], vec![1.0, 3.2, 1.0]], sigmas.clone());
+        let plan = parts_plan(600, &sigmas);
+        let (text, summary) = emit_to_string(&Quota::new(5), &mut source, &plan);
+        let records = sample_records_in(&text);
+        assert_eq!(records.len(), 1, "one record");
+        let record = &records[0];
+        assert_eq!(record.strategy, "quota");
+        assert_eq!(
+            (record.drawn, record.written, record.duplicates),
+            (summary.drawn as u64, summary.written, summary.duplicates)
+        );
+        assert!(summary.duplicates > 0);
+        assert_eq!(record.parts.len(), 2);
+        for (line, part) in record.parts.iter().zip(&summary.parts) {
+            assert_eq!(line.quota, part.quota);
+            assert_eq!(
+                (line.drawn, line.written, line.duplicates),
+                (part.drawn, part.written, part.duplicates)
+            );
+            assert!(line.sample.is_some());
+        }
+        // The record sits after the last event and before the closing tag.
+        let at = text.find(SAMPLE_RECORD).unwrap();
+        assert!(at > text.rfind("</event>").unwrap());
+        assert!(text.trim_end().ends_with("</LesHouchesEvents>"));
+
+        let file = LheFile::parse(&text).expect("our own file parses");
+        let marked: Vec<&LheEvent> = file
+            .events
+            .iter()
+            .filter(|e| {
+                e.trailer
+                    .first()
+                    .is_some_and(|l| l.starts_with(COPY_MARKER))
+            })
+            .collect();
+        assert_eq!(marked.len() as u64, summary.duplicates);
+        // A marked record is its event's k-th of m, right after the original.
+        for (i, event) in file.events.iter().enumerate() {
+            let Some(line) = event.trailer.first().filter(|l| l.starts_with(COPY_MARKER)) else {
+                continue;
+            };
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let k: usize = words[2].parse().unwrap();
+            let m: usize = words[4].parse().unwrap();
+            assert!(2 <= k && k <= m, "{line}");
+            assert_eq!(
+                event.particles,
+                file.events[i - (k - 1)].particles,
+                "{line}"
+            );
+        }
+    }
+
+    /// Two shards concatenated as a merge does it, the second file's header and
+    /// `<init>` stripped and its events appended, parse as one file of both
+    /// shards' events at one weight, and keep each shard's record, each
+    /// describing its own shard.
+    #[test]
+    fn concatenated_shards_parse_and_keep_each_shards_record() {
+        let sigmas = vec![2.0, 1.0];
+        let shard = |seed: u64| {
+            let mut source = ByPart::new(vec![vec![1.0, 2.6], vec![1.0, 3.2, 1.0]], sigmas.clone());
+            emit_to_string(&Quota::new(seed), &mut source, &parts_plan(300, &sigmas))
+        };
+        let (first, a) = shard(1);
+        let (second, b) = shard(2);
+        let head = first
+            .rfind("</LesHouchesEvents>")
+            .expect("the first shard closes");
+        let tail = &second[second.find("<event>").expect("the second shard has events")..];
+        let joined = format!("{}{}", &first[..head], tail);
+        let file = LheFile::parse(&joined).expect("a concatenation parses");
+        assert_eq!(file.events.len() as u64, a.written + b.written);
+        let weights: Vec<f64> = file.events.iter().map(|e| e.weight).collect();
+        assert!(weights.iter().all(|&w| w == weights[0]), "one weight");
+        let records = sample_records_in(&joined);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].written, a.written);
+        assert_eq!(records[1].written, b.written);
     }
 }

@@ -215,11 +215,12 @@ impl Run {
         cmd
     }
 
-    /// The file as parsed, and its text, whose header carries what the parser
-    /// does not keep.
+    /// A `buffer` file as parsed, and its text, whose header carries what the
+    /// parser does not keep: the sample's own estimate before normalisation.
     fn generate_text_at(&self, nevents: usize, name: &str, seed: &str) -> (LheFile, String) {
         let out = self
             .generate_cmd_at(name, seed)
+            .args(["--strategy", "buffer"])
             .arg("--nevents")
             .arg(nevents.to_string())
             .output()
@@ -1232,6 +1233,7 @@ fn a_mixed_multiplicity_card_is_integrated_and_sampled_as_a_sum() {
         .arg(&artifact_path)
         .pdf_data_path(pdf_dir())
         .args(["--seed", SEED, "--nevents", &nevents.to_string()])
+        .args(["--strategy", "buffer"])
         .arg("-o")
         .arg(&lhe)
         .arg("--force")
@@ -1377,6 +1379,123 @@ fn a_mixed_multiplicity_card_is_integrated_and_sampled_as_a_sum() {
         (xsec0 / (artifact.sigma_pb * f) - 1.0).abs() < 1e-6,
         "@0 declares {xsec0} pb, the file's share of σ is {}",
         artifact.sigma_pb * f
+    );
+
+    // The default, `quota`, on the same sum: one weight, and each multiplicity
+    // at `N·σₖ/σ` events, the floor or the ceiling, the quotas summing to N;
+    // each part's own pass estimates its integration, and the file's closing
+    // record and copy markers are the result's.
+    let quota_lhe = dir.join("quota.lhe");
+    let quota = common::vibegraph_ambient()
+        .arg("generate")
+        .arg(&artifact_path)
+        .pdf_data_path(pdf_dir())
+        .args(["--seed", SEED, "--nevents", &nevents.to_string()])
+        .args(["--output-ldjson"])
+        .arg("-o")
+        .arg(&quota_lhe)
+        .output()
+        .expect("spawn vibegraph");
+    assert!(
+        quota.status.success(),
+        "generate (quota) failed:\n{}",
+        common::stderr_of(&quota)
+    );
+    let result: serde_json::Value =
+        serde_json::from_str(common::stdout_of(&quota).lines().last().unwrap_or_default())
+            .expect("the result object is the last line");
+    assert_eq!(result["strategy"], "quota", "{result}");
+    let quota_text = std::fs::read_to_string(&quota_lhe).unwrap();
+    let file = LheFile::parse(&quota_text).expect("parses");
+    let weight = file.events[0].weight;
+    assert!(
+        (weight / artifact.sigma_pb - 1.0).abs() < 1e-6,
+        "XWGTUP {weight}"
+    );
+    assert!(file.events.iter().all(|e| e.weight == weight), "one weight");
+    let parts = result["parts"].as_array().expect("per-part results");
+    assert_eq!(parts.len(), 2, "{result}");
+    let mut quotas = 0u64;
+    for (k, part) in parts.iter().enumerate() {
+        let q = part["quota"].as_u64().expect("a quota");
+        quotas += q;
+        let exact = nevents as f64 * sigma[k] / artifact.sigma_pb;
+        assert!(
+            q as f64 == exact.floor() || q as f64 == exact.ceil(),
+            "@{k}: quota {q} for {exact}"
+        );
+        let written = file
+            .events
+            .iter()
+            .filter(|e| e.process_id == k as i32)
+            .count() as u64;
+        assert_eq!(part["events_written"].as_u64(), Some(written), "@{k}");
+        assert!(written >= q, "@{k}: {written} written for a quota of {q}");
+        let own = part["sample_sigma"].as_f64().unwrap();
+        let own_err = part["sample_sigma_err"].as_f64().unwrap();
+        let pull = (own - sigma[k]) / own_err.hypot(error[k]);
+        eprintln!(
+            "quota @{k}: {written} records for a quota of {q} ({exact:.2}), its pass \
+             {own:.4} ± {own_err:.4} pb against {:.4} ± {:.4} (pull {pull:+.2})",
+            sigma[k], error[k]
+        );
+        assert!(pull.abs() < SAMPLE_PULL_MAX, "@{k}: pull {pull:+.2}");
+    }
+    assert_eq!(quotas, nevents as u64);
+    let records = vibegraph::lhef::emit::sample_records_in(&quota_text);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].strategy, "quota");
+    assert_eq!(result["duplicates"].as_u64(), Some(records[0].duplicates));
+    let marked = file
+        .events
+        .iter()
+        .filter(|e| {
+            e.trailer
+                .first()
+                .is_some_and(|l| l.starts_with(vibegraph::lhef::emit::COPY_MARKER))
+        })
+        .count() as u64;
+    assert_eq!(marked, records[0].duplicates, "every copy is marked");
+
+    // The quota file does not depend on the thread count, and two shards of the
+    // one grid (another seed each), concatenated as a merge does it, the second
+    // file's header and `<init>` stripped, parse at one weight and keep each
+    // shard's record.
+    let quota_at = |seed: &str, threads: &str, name: &str| -> String {
+        let path = dir.join(name);
+        let run = common::vibegraph_ambient()
+            .arg("generate")
+            .arg(&artifact_path)
+            .pdf_data_path(pdf_dir())
+            .args(["--seed", seed, "--nevents", "1000", "-j", threads])
+            .arg("-o")
+            .arg(&path)
+            .output()
+            .expect("spawn vibegraph");
+        assert!(run.status.success(), "{}", common::stderr_of(&run));
+        std::fs::read_to_string(&path).unwrap()
+    };
+    let one = quota_at("41", "1", "quota-j1.lhe");
+    let three = quota_at("41", "3", "quota-j3.lhe");
+    assert!(one == three, "-j 1 and -j 3 wrote different quota files");
+    let other = quota_at("42", "3", "quota-shard.lhe");
+    let head = one.rfind("</LesHouchesEvents>").unwrap();
+    let joined = format!(
+        "{}{}",
+        &one[..head],
+        &other[other.find("<event>").unwrap()..]
+    );
+    let merged = LheFile::parse(&joined).expect("concatenated shards parse");
+    let shards = vibegraph::lhef::emit::sample_records_in(&joined);
+    assert_eq!(shards.len(), 2, "each shard keeps its record");
+    assert_eq!(
+        merged.events.len() as u64,
+        shards[0].written + shards[1].written
+    );
+    let w = merged.events[0].weight;
+    assert!(
+        merged.events.iter().all(|e| e.weight == w),
+        "shards carry one weight"
     );
 }
 
@@ -1525,6 +1644,118 @@ fn a_unit_weight_sum_takes_a_small_part_at_its_integrated_share() {
         artifact.sigma_pb, artifact.sigma_err_pb
     );
     assert!(sigma_pull.abs() < 4.0, "sample sigma pull {sigma_pull:+.2}");
+
+    // The quota default on the same sum, five seeds, against buffer on the same
+    // five seeds. Quota pins each part's count, so its share carries no
+    // statistic; what does is each part's own pass, whose estimate of the
+    // part's cross section must agree with the integration (the seeds combined
+    // by unweighted mean, their scatter read as a chi-squared) and with what
+    // buffer's single pass puts in the same part. Each quota file's small part
+    // also holds its quota, the floor or ceiling of its integrated share.
+    let errors: Vec<f64> = artifact
+        .multiplicities
+        .iter()
+        .map(|p| p.sigma_err_pb)
+        .collect();
+    let mut quota_own = vec![Vec::new(); 2];
+    let mut buffer_own = vec![Vec::new(); 2];
+    for seed in 1..=5u64 {
+        for strategy in ["quota", "buffer"] {
+            let lhe = dir.join(format!("{strategy}-{seed}.lhe"));
+            let generate = common::vibegraph_ambient()
+                .arg("generate")
+                .arg(out.join("grid.bin.zst"))
+                .pdf_data_path(pdf_dir())
+                .args([
+                    "--seed",
+                    &seed.to_string(),
+                    "--nevents",
+                    &nevents.to_string(),
+                ])
+                .args(["--strategy", strategy, "--output-ldjson"])
+                .arg("-o")
+                .arg(&lhe)
+                .output()
+                .expect("spawn vibegraph");
+            assert!(
+                generate.status.success(),
+                "generate --strategy {strategy} failed:\n{}",
+                common::stderr_of(&generate)
+            );
+            let text = std::fs::read_to_string(&lhe).unwrap();
+            if strategy == "quota" {
+                let result: serde_json::Value = serde_json::from_str(
+                    common::stdout_of(&generate)
+                        .lines()
+                        .last()
+                        .unwrap_or_default(),
+                )
+                .expect("the result object is the last line");
+                for (k, part) in result["parts"].as_array().unwrap().iter().enumerate() {
+                    let q = part["quota"].as_u64().unwrap() as f64;
+                    let exact = nevents as f64 * parts[k] / artifact.sigma_pb;
+                    assert!(
+                        q == exact.floor() || q == exact.ceil(),
+                        "seed {seed} @{k}: quota {q} for {exact}"
+                    );
+                    quota_own[k].push((
+                        part["sample_sigma"].as_f64().unwrap(),
+                        part["sample_sigma_err"].as_f64().unwrap(),
+                    ));
+                }
+            } else {
+                for line in text.lines() {
+                    let Some(rest) = line.strip_prefix("part ") else {
+                        continue;
+                    };
+                    let Some((k, rest)) = rest.split_once(':') else {
+                        continue;
+                    };
+                    let Some(estimate) = rest.split("normalisation ").nth(1) else {
+                        continue;
+                    };
+                    let words: Vec<&str> = estimate.split_whitespace().collect();
+                    let value: f64 = words[0].parse().unwrap();
+                    let err: f64 = words[2].trim_end_matches(',').parse().unwrap();
+                    buffer_own[k.parse::<usize>().unwrap()].push((value, err));
+                }
+            }
+        }
+    }
+    for k in 0..2 {
+        assert_eq!(quota_own[k].len(), 5);
+        assert_eq!(buffer_own[k].len(), 5, "buffer's header names part {k}");
+        let combine = |v: &[(f64, f64)]| {
+            let mean = v.iter().map(|s| s.0).sum::<f64>() / v.len() as f64;
+            let err = v.iter().map(|s| s.1 * s.1).sum::<f64>().sqrt() / v.len() as f64;
+            (mean, err)
+        };
+        let (q, q_err) = combine(&quota_own[k]);
+        let (b, b_err) = combine(&buffer_own[k]);
+        let pull = (q - parts[k]) / q_err.hypot(errors[k]);
+        let against_buffer = (q - b) / q_err.hypot(b_err);
+        let chi2: f64 = quota_own[k]
+            .iter()
+            .map(|(s, e)| ((s - parts[k]) / e.hypot(errors[k])).powi(2))
+            .sum();
+        eprintln!(
+            "quota @{k}: its pass over five seeds {q:.4} ± {q_err:.4} pb against the \
+             integration's {:.4} ± {:.4} (pull {pull:+.2}, seeds chi2 {chi2:.2} over 5) and \
+             buffer's {b:.4} ± {b_err:.4} (pull {against_buffer:+.2}); per seed {:?}",
+            parts[k],
+            errors[k],
+            quota_own[k].iter().map(|s| s.0).collect::<Vec<_>>()
+        );
+        assert!(pull.abs() < 4.0, "@{k}: quota pass pull {pull:+.2}");
+        assert!(
+            against_buffer.abs() < 4.0,
+            "@{k}: quota against buffer {against_buffer:+.2}"
+        );
+        assert!(
+            chi2 < 20.5,
+            "@{k}: the seeds disagree, chi2 {chi2:.2} over 5"
+        );
+    }
 }
 
 /// The matched single-multiplicity card M0 banked its MLM reference with

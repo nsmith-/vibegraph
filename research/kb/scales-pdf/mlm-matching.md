@@ -87,7 +87,7 @@ the artifact records the card after MadGraph's own edits.[^matching-rs]
 | matching or `xqcut` on a decay | refused permanently (today through the same `FixedBeamMatching`) | a decay has no incoming partons to match against; not a missing feature ([decisions: mlm-not-on-decays](../decisions/mlm-not-on-decays.md)) |
 | CKKW-L (`ktdurham`, `ptlund`, `dparameter`) | refused as unimplemented cuts | a different merging scheme sharing the clustering; decision b ([backlog: ckkw-l-merging-refused](../backlog/feature/ckkw-l-merging-refused.md)) |
 | `pdlabel1 ≠ pdlabel2` on proton beams | refused (`AsymmetricBeamPdf`) | MadGraph refuses it (`PDLabelBlock`) |
-| `--strategy stochastic-rounding` on a mixed-multiplicity card | refused (`refuse_rounding_on_mixed_multiplicity`) | unit weights would leave each multiplicity's share of the file to the realised sample ([backlog: stochastic-rounding-refuses-mixed-multiplicity](../backlog/feature/stochastic-rounding-refuses-mixed-multiplicity.md))[^generate-rs] |
+| `--strategy stochastic-rounding` | refused, retired | `quota`, the default, writes the same unit weights and copies, with each multiplicity's count fixed to its pre-shower integrated share ([events/lhef-weight-strategy](../events/lhef-weight-strategy.md))[^generate-rs] |
 | `xqcut > 0` with `ickkw = 0` | accepted with a warning, applied as a pure cut | MadGraph's behaviour (an error log and a 5 s sleep, then it runs) |
 | mixed multiplicities with `ickkw = 0`, `xqcut = 0` | accepted with a warning | MadGraph accepts and double counts; decision a, for parity |
 | `use_syst = T` with `alpsfact ≠ 1` | `alpsfact` set to 1, with a warning | `setrun.f:151-159` does this whether or not matching is on; `banner.py` only under matching |

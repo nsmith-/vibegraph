@@ -92,6 +92,22 @@ Five seeds:
 - Neyman made 252 worse (−14%): re-splitting on iteration 1's spreads starves
   channels that have not yet found their region.
 
+## Card 232 and the inert cards
+
+On card 232 (γ + 0–3 jets, HT 600–1000, photon pT 100–200), vg-validator
+measured the guard on and off at `--fixed-budget --neval 120000 --niter 3`,
+seeds 1–5 (`--version` f67bb78, which includes #256's dead-part share):
+
+- guard on: 0.966 ± 0.039 of MadGraph (sd 0.087, χ²/dof 1.90), 5 of 5 seeds,
+  about 300 s per run;
+- guard off: 0.814 ± 0.096 (sd 0.192, χ²/dof 3.49), 4 of 5 seeds (one refused
+  on support), about 505 s per run, and confidently low on 2 of the 4 (0.72 ±
+  0.13, 0.64 ± 0.06).
+
+The guard runs about 40% faster there and does not read low. On the uūg target
+and `pp_to_ll_0j2j_mlm` (target and fixed), where no channel accepts fewer than
+64 points, guard on and off are bit-identical on all 15 seed pairs.
+
 ## What it leaves
 
 Under the default τ map the guard leaves γ+4j heavy-tailed and confidently low

@@ -138,13 +138,15 @@ fn weights(trailer: &[String]) -> Vec<(String, f64)> {
 }
 
 /// Integrate `process` under `run_card`, generate `nevents` with the reweight
-/// card, and return the audit and the file.
+/// card, and return the audit, the file, and the events drawn: the default
+/// writes an overweight event as copies, so `nevents` records hold fewer
+/// drawn events, each audited once. The file's closing record says how many.
 fn reweighted_sample(
     process: &str,
     run_card: &Path,
     budget: [&str; 2],
     nevents: usize,
-) -> (Audit, LheFile) {
+) -> (Audit, LheFile, usize) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let proc_card = dir.join("proc_card.dat");
@@ -186,6 +188,15 @@ fn reweighted_sample(
     assert!(generate.status.success(), "generate failed:\n{log}");
     let audit = audit_of(&log);
     eprintln!("{audit:?}");
+    let text = std::fs::read_to_string(&lhe).unwrap();
+    let records = vibegraph::lhef::emit::sample_records_in(&text);
+    assert_eq!(records.len(), 1, "one closing record");
+    let drawn = records[0].drawn as usize;
+    assert_eq!(
+        records[0].written - records[0].duplicates,
+        drawn as u64,
+        "every drawn event is written once, and its further records are copies"
+    );
     // The card carries no `change helicity` line, so each ratio is taken in the
     // event's own helicity, MadGraph's default, and the audit holds every
     // event's card-point |M|^2 in that helicity to the integrand's: a
@@ -197,21 +208,21 @@ fn reweighted_sample(
         .unwrap_or_else(|| panic!("generate did not report the helicity audit:\n{log}"));
     eprintln!("{helicity}");
     assert!(
-        helicity.contains(&format!("{nevents} events weighted"))
+        helicity.contains(&format!("{drawn} events weighted"))
             && helicity.contains("beyond 1e-9: 0;")
             && helicity.contains("refused: 0;")
             && helicity.contains("different mothers: 0"),
         "{helicity}"
     );
-    let file = LheFile::parse(&std::fs::read_to_string(&lhe).unwrap()).expect("our file parses");
-    (audit, file)
+    let file = LheFile::parse(&text).expect("our file parses");
+    (audit, file, drawn)
 }
 
 /// The audit ran on every event, found nothing, and saw both beam orderings of
 /// every part in `parts`; every event carries the card's weights, the no-op
 /// launch's equal to `XWGTUP` as printed.
-fn check(audit: &Audit, file: &LheFile, nevents: usize, parts: usize) {
-    assert_eq!(audit.events, nevents, "{audit:?}");
+fn check(audit: &Audit, file: &LheFile, nevents: usize, drawn: usize, parts: usize) {
+    assert_eq!(audit.events, drawn, "{audit:?}");
     assert_eq!(audit.m2_mismatches, 0, "{audit:?}");
     assert_eq!(audit.flavour_mismatches, 0, "{audit:?}");
     assert_eq!(audit.non_finite, 0, "{audit:?}");
@@ -231,7 +242,11 @@ fn check(audit: &Audit, file: &LheFile, nevents: usize, parts: usize) {
             );
         }
     }
-    assert_eq!(file.events.len(), nevents);
+    assert!(
+        file.events.len() >= nevents,
+        "{} records",
+        file.events.len()
+    );
     // Events a hypothesis leaves unmoved at the file's eight digits: the Z width
     // is invisible far below the pole, so a few are expected, but not most.
     let mut unmoved = [0usize; 2];
@@ -281,13 +296,13 @@ fn hadronic_reweighting_is_taken_in_the_drawn_subprocess() {
         &run_card,
     );
     let nevents = 5_000;
-    let (audit, file) = reweighted_sample(
+    let (audit, file, drawn) = reweighted_sample(
         "generate p p > l+ l- j QCD=2 QED=2\n",
         &run_card,
         ["40000", "4"],
         nevents,
     );
-    check(&audit, &file, nevents, 1);
+    check(&audit, &file, nevents, drawn, 1);
 }
 
 /// The MLM-matched `p p > e+ e- + 0,1,2 j` sample: three parts of different
@@ -302,7 +317,7 @@ fn matched_mixed_multiplicity_reweighting_is_taken_in_the_drawn_subprocess() {
         &run_card,
     );
     let nevents = 3_000;
-    let (audit, file) = reweighted_sample(
+    let (audit, file, drawn) = reweighted_sample(
         "define p = g u c d s u~ c~ d~ s~\ndefine j = g u c d s u~ c~ d~ s~\n\
          generate p p > e+ e- @0\nadd process p p > e+ e- j @1\n\
          add process p p > e+ e- j j @2\n",
@@ -310,7 +325,7 @@ fn matched_mixed_multiplicity_reweighting_is_taken_in_the_drawn_subprocess() {
         ["20000", "4"],
         nevents,
     );
-    check(&audit, &file, nevents, 3);
+    check(&audit, &file, nevents, drawn, 3);
 }
 
 /// `generate --reweight-card` on a proton card whose `cut_decays = F` exemption

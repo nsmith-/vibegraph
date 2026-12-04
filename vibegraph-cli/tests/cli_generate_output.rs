@@ -147,7 +147,7 @@ fn a_killed_run_leaves_nothing_under_the_final_name() {
         .arg("generate")
         .arg(&grid.artifact)
         .args(["--seed", "7", "--nevents", "5000000"])
-        .args(["--strategy", "stochastic-rounding", "-j", "1", "-o", target])
+        .args(["--strategy", "quota", "-j", "1", "-o", target])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

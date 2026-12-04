@@ -804,6 +804,29 @@ impl Unweighter {
             .collect()
     }
 
+    /// This pass restricted to the channels in `channels`: every other channel
+    /// keeps its grid and maximum but is never selected, so a trial's channel
+    /// index is still the integrand's own, and [`total_w_max`](Self::total_w_max)
+    /// and the cross section of the events are the restricted channels' alone.
+    /// The statistics start empty.
+    pub fn restricted_to(&self, channels: std::ops::Range<usize>) -> Unweighter {
+        let select_weights: Vec<f64> = self
+            .select_weights
+            .iter()
+            .enumerate()
+            .map(|(j, &w)| if channels.contains(&j) { w } else { 0.0 })
+            .collect();
+        Unweighter {
+            channels: self.channels.clone(),
+            total_w_max: select_weights.iter().sum(),
+            select_weights,
+            stats: UnweightStats::default(),
+            u: self.u.clone(),
+            scale_ndim: self.scale_ndim,
+            scale_draw: self.scale_draw.clone(),
+        }
+    }
+
     /// `Σⱼ w_maxⱼ` — the unit every accumulated weight ratio is measured in, and
     /// the denominator of the predicted efficiency `σ / Σⱼ w_maxⱼ`.
     pub fn total_w_max(&self) -> f64 {
