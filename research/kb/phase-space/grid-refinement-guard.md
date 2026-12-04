@@ -107,6 +107,30 @@ whole-state resonance. A rule that picks log τ on cards like it needs its own
 criterion and its own sweep: inverse-square was chosen on `p p > j j` and
 `p p > b b~`, where it takes 0.77× and 0.65× the evaluations.
 
+## The τ rule that goes with it
+
+`Auto` settles the log `τ` map when the run card bounds the jets' `HT` from
+above, below the collider energy (`0 < htjmax < √s`), on a final state of two
+jets or more (`ProcessShape::bounded_multijet_ht`). CMS writes an open-ended
+bin's maximum as `100000`, above `√s`, and that keeps inverse-square. The run
+logs which `τ` map `Auto` chose and why.
+
+On card 252 the rule is what the guard needs (the 20-seed table above). On our
+own bank's `pp_to_aj_0j2j_mlm` (γ + 0–2 jets, `htjmax` 70, MadGraph's ten-seed
+581647 pb), 40 seeds a side at `--fixed-budget --neval 120000 --niter 3` with
+the guard:
+
+| τ map | total | γ+3j (median) | γ+3j χ²/dof | refused |
+|---|---|---|---|---|
+| log (the rule) | 1.021 ± 0.013 | 1.053 ± 0.026 (1.024) | 2.18 | 0 of 40 |
+| inverse-square | 1.006 ± 0.011 | 1.018 ± 0.023 (0.993) | 3.11 | 1 of 40 |
+
+Neither map is off by 2σ there, and both leave γ+3j heavy-tailed. The rule costs
+about 1.5× the variance of the total and buys nothing measurable on that card.
+At 20 seeds it had read γ+3j at +2.6σ. The second 20 seeds took that to +2.0σ,
+not the +3.7σ a real offset would reach, and the median is 1.02. A card of at
+most three jets has no γ+4j corner for the map to cover.
+
 The guard follows the conservative-sampling principle in
 [the multichannel estimator](multichannel.md): a grid reshapes only once its
 own evidence exists.
