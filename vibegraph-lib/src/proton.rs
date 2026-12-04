@@ -379,6 +379,31 @@ impl CalibrationFactor {
     }
 }
 
+/// How a card's group-draw calibration came out, over its groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CalibrationSummary {
+    groups: usize,
+    /// Groups whose factor is used.
+    trusted: usize,
+    /// Groups drawn by the defensive share alone: too few nonzero terms, or no
+    /// positive ratio.
+    defensive_only: usize,
+    /// Of those, groups whose term was zero at every calibration point.
+    never_nonzero: usize,
+}
+
+impl CalibrationSummary {
+    fn of(factors: &[CalibrationFactor]) -> Self {
+        let trusted = factors.iter().filter(|f| f.trusted()).count();
+        CalibrationSummary {
+            groups: factors.len(),
+            trusted,
+            defensive_only: factors.len() - trusted,
+            never_nonzero: factors.iter().filter(|f| f.nonzero == 0).count(),
+        }
+    }
+}
+
 /// `n` empty `[direct, mirrored]` slots in `slots`, one per flavour group.
 fn reset_slots<T>(slots: &mut Vec<[Option<T>; 2]>, n: usize) {
     slots.clear();
@@ -4006,11 +4031,25 @@ impl<'a> ProtonIntegrand<'a> {
         if accepted == 0 {
             return Vec::new();
         }
-        pairs
+        let factors: Vec<CalibrationFactor> = pairs
+            .iter()
+            .map(|pair| CalibrationFactor::of(pair))
+            .collect();
+        let summary = CalibrationSummary::of(&factors);
+        tracing::info!(
+            "group draw calibration over {accepted} points: {} of {} groups calibrated, {} \
+             drawn by the {:.0}% defensive share alone (fewer than \
+             {GROUP_CALIBRATION_MIN_TERMS} nonzero terms), {} of them with no nonzero term",
+            summary.trusted,
+            summary.groups,
+            summary.defensive_only,
+            100.0 * DEFENSIVE_GROUP_SHARE,
+            summary.never_nonzero,
+        );
+        factors
             .iter()
             .enumerate()
-            .map(|(gi, pair)| {
-                let factor = CalibrationFactor::of(pair);
+            .map(|(gi, &factor)| {
                 tracing::debug!(
                     "group {gi} ({}) draw calibration: factor {:.4e} ± {:.1}% over {} nonzero \
                      terms{}",
@@ -9138,6 +9177,40 @@ mod tests {
                 "{prior:?}: no point had more than one group with a term"
             );
         }
+    }
+
+    /// The calibration summary counts a group as calibrated only where its
+    /// factor is used, every other group as drawn by the defensive share, and
+    /// separately those whose term was zero at every calibration point, which
+    /// a factor with a few nonzero terms or a zero ratio is not.
+    #[test]
+    fn the_calibration_summary_counts_the_defensive_only_groups() {
+        let used = CalibrationFactor::of(&[(1.0, 2.0); GROUP_CALIBRATION_MIN_TERMS]);
+        assert!(used.trusted());
+        let thin = CalibrationFactor::of(&[(1.0, 2.0); GROUP_CALIBRATION_MIN_TERMS - 1]);
+        assert!(!thin.trusted() && thin.nonzero > 0);
+        let zero = CalibrationFactor::of(&[(0.0, 2.0); 40]);
+        assert_eq!(zero.nonzero, 0);
+        let no_prior = CalibrationFactor::of(&[(1.0, 0.0); 40]);
+        assert!(!no_prior.trusted() && no_prior.nonzero == 40);
+        assert_eq!(
+            CalibrationSummary::of(&[used, thin, zero, used, no_prior, zero]),
+            CalibrationSummary {
+                groups: 6,
+                trusted: 2,
+                defensive_only: 4,
+                never_nonzero: 2,
+            }
+        );
+        assert_eq!(
+            CalibrationSummary::of(&[]),
+            CalibrationSummary {
+                groups: 0,
+                trusted: 0,
+                defensive_only: 0,
+                never_nonzero: 0,
+            }
+        );
     }
 
     /// The group draw's calibration factors are a function of the integrand's
