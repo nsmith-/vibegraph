@@ -147,6 +147,15 @@ At 20 seeds it had read γ+3j at +2.6σ. The second 20 seeds took that to +2.0σ
 not the +3.7σ a real offset would reach, and the median is 1.02. A card of at
 most three jets has no γ+4j corner for the map to cover.
 
+**V+jets HT bins: the rule applies, unmeasured.** The 17 gpdb DY/W/Z + 0–4 j
+HT-bin cards with `0 < htjmax < √s` take log `τ` under the rule, and none has
+been measured. Card 986 (DYJets HT 70–100) was the planned arm: it enumerated
+443 490 diagrams in 2 235 subprocesses in 543 s, then was killed during
+compilation at 658 s under the 4.5 GB memory cap of the host that ran it.
+MadGraph's per-multiplicity sums for it are @1 96.89, @2 293.94, @3 298.13,
+@4 123.30 pb (812.27 pb in all). The read waits for a larger host:
+`validation/tau-ht-rule-unmeasured-on-vjets-ht-bins` (#262).
+
 The guard follows the conservative-sampling principle in
 [the multichannel estimator](multichannel.md): a grid reshapes only once its
 own evidence exists.
