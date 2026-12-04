@@ -410,25 +410,41 @@ carry negative weights.
 events. An accepted point has weight one, unless its weight was above its
 channel's maximum: then it keeps the ratio as its weight.
 
-- **`buffer`** (the default) writes those weights. Each part of a sum over
-  multiplicities is normalised to its own integration, under the `IDWTUP` the
-  card's `event_norm` names.
-- **`stochastic-rounding`** writes unit weights (`IDWTUP = +3`). An event of
-  weight `w` is written `floor(w) + Bernoulli(frac(w))` times. It refuses a sum
-  over several parts.
-- **`unit`** writes one weight for every event of the file, across all parts
-  and processes, and writes the overweight tail as copies the same way.
+- **`quota`** (the default) writes one weight for every event of the file,
+  across all parts and processes. An event of weight `w` is written
+  `floor(w) + Bernoulli(frac(w))` times, as copies.
   - Under `event_norm = average` (`IDWTUP = -4`) every weight is the
     integration's cross section. Under `sum` (`-3`) it is that over the
     number of events; under `unity` it is one.
-  - Each part's share of the file is the sample's own. That is unbiased,
-    because every channel of every part is drawn against one summed maximum.
+  - Each part of a sum over final-state multiplicities (or sets of outgoing
+    masses) gets `N·σₖ/σ` events, rounded so the counts sum to `N`: its share
+    of the file is its integrated share. Under MLM matching that is the
+    pre-shower cross section, as MadEvent's `@N` counts follow it; the shower's
+    veto then applies each part's efficiency.
+  - Each part is drawn on its own pass, and the parts are interleaved, so any
+    first `n` events of the file are a fair sample of it.
+- **`unit`** writes the same weight and copies, but leaves each part's share of
+  the file to the sample. That is unbiased, because every channel of every part
+  is drawn against one summed maximum; the shares scatter as a multinomial does.
+- **`buffer`** writes those weights. Each part of a sum over multiplicities is
+  normalised to its own integration, under the `IDWTUP` the card's
+  `event_norm` names.
+
+`stochastic-rounding` is retired: `quota` writes the same unit weights and
+copies, on several parts too.
+
+Shards of one integration generated with different seeds carry one weight under
+`event_norm = average` (the default) or `unity`, whatever their sizes, so their
+events can be concatenated as they are. Under `sum` each shard's weight is its
+own `σ/N`.
 
 A copy repeats an event's kinematics exactly. A detector simulation run on it
 costs as much as on a new event, and adds no independent statistic. Since that
-cost dwarfs generating the event, `unit` buys fewer copies with acceptance: it
-truncates the maxima at 0.003 of each channel's scanned cross section, where
-`buffer` uses MadGraph's 0.01.
+cost dwarfs generating the event, `quota` and `unit` buy fewer copies with
+acceptance: they truncate the maxima at 0.003 of each channel's scanned cross
+section, where `buffer` uses MadGraph's 0.01. Copies are still preferred to
+truncating the tail, which would bias σ: showering, hadronisation and detector
+simulation add their own randomness, so a copy's downstream record scatters.
 
 Two levers move the copy share further:
 
@@ -437,9 +453,9 @@ Two levers move the copy share further:
 - `--max-scale S` multiplies every maximum by a safety factor, dividing the
   acceptance by about `S`.
 
-`integrate` stores its maxima at 0.01, so a `unit` run scans for its own unless
-it names `--max-truncation 0.01`. The scan costs seconds, and the log says why
-it ran.
+`integrate` stores its maxima at 0.003, so a `quota` or `unit` run reads them,
+and a `buffer` run scans for its own unless it names `--max-truncation 0.003`.
+The scan costs seconds, and the log says why it ran.
 
 Measured over ten scan seeds each, as copy share and acceptance (σ unbiased
 throughout):
@@ -447,7 +463,7 @@ throughout):
 | | `e+ e- > u u~ g g` (16 channels) | `p p > e+ e-` + `p p > e+ e- j`, `ptj = 80` |
 |---|---|---|
 | `--max-truncation 0.01` | 1.29% / 1.25% | 1.02% / 8.3% |
-| `--max-truncation 0.003` (the `unit` default) | 0.68% / 0.90% | 0.36% / 5.2% |
+| `--max-truncation 0.003` (the `quota` and `unit` default) | 0.68% / 0.90% | 0.36% / 5.2% |
 | `--max-truncation 0.001` | 0.49% / 0.84% | 0.15% / 3.5% |
 | `--max-scale 2` at 0.01 | 0.54% / 0.62% | 0.20% / 4.2% |
 
@@ -455,7 +471,14 @@ The two levers trade about equally at equal acceptance.
 `--scan-points share*K` (K times the integration's per-channel scan) steadies
 the summed maximum from seed to seed, but barely moves the copy share.
 
-The result's `duplicate_share` is the share of records that are copies.
+The result's `duplicates` counts the records that are copies, and
+`duplicate_share` is their share of the file; `parts` gives, per part, its
+quota, the events drawn and written, its copies and its own pass's cross
+section. The file carries the same numbers in a closing comment,
+`vibegraph sample record`, after the last event, and every copy after an
+event's first record carries a `#vibegraph copy k of m` line after its
+particles, so an analysis can find them. A file concatenated from shards keeps
+each shard's record, each describing its own shard.
 
 ## Watching a run
 

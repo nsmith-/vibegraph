@@ -681,7 +681,7 @@ fn two_process_numbers_split_the_sample_as_madevent_does() {
     let (sigma, sigma_err, artifact) =
         integrate(tmp.path(), &card, &run_card, INTEGRATION_SEED, "2e-3");
     let mut failures = Vec::new();
-    for strategy in ["buffer", "stochastic-rounding"] {
+    for strategy in ["buffer", "quota"] {
         let files = samples(tmp.path(), &artifact, strategy);
         let ids: Vec<i32> = files[0].init.processes.iter().map(|p| p.id).collect();
         assert_eq!(ids, [1, 2], "one <init> entry per process number");

@@ -104,7 +104,7 @@ fn generate_reads_the_stored_maxima_and_says_which_path_ran() {
     let read = IntegrateArtifact::read_from_path(&artifact).unwrap();
     assert_eq!(maxima.channels.len(), read.channels.len());
     assert_eq!(maxima.budget, StoredScanBudget::IntegrationShare);
-    assert_eq!(maxima.excess_share, 0.01);
+    assert_eq!(maxima.excess_share, 0.003);
     assert!(maxima
         .channels
         .iter()
@@ -116,7 +116,7 @@ fn generate_reads_the_stored_maxima_and_says_which_path_ran() {
     assert!(
         log.contains(&format!(
             "stored by integrate: each channel's share of the integration budget, truncated at \
-             0.01, scan seed {}; not scanned",
+             0.003, scan seed {}; not scanned",
             maxima.seed
         )),
         "{log}"
@@ -132,13 +132,14 @@ fn generate_reads_the_stored_maxima_and_says_which_path_ran() {
         ),
         (
             &["--max-truncation", "0.02"][..],
-            "--max-truncation asks for 0.02, the stored maxima were truncated at 0.01",
+            "--max-truncation asks for 0.02, the stored maxima were truncated at 0.003",
         ),
-        // The unit strategy truncates at 0.003 unless told otherwise, so it
-        // scans, and says it is the strategy's choice rather than a flag's.
+        // The buffer strategy truncates at MadGraph's 0.01 unless told
+        // otherwise, so it scans, and says it is the strategy's choice rather
+        // than a flag's.
         (
-            &["--strategy", "unit"][..],
-            "unit strategy truncates at 0.003",
+            &["--strategy", "buffer"][..],
+            "buffer strategy truncates at 0.01",
         ),
     ] {
         let (run, result) = generate(dir, &artifact, 3, 200, extra);
@@ -150,20 +151,20 @@ fn generate_reads_the_stored_maxima_and_says_which_path_ran() {
         );
     }
 
-    // Naming MadGraph's truncation reads the stored maxima under unit too.
-    let (run, result) = generate(
-        dir,
-        &artifact,
-        3,
-        200,
-        &["--strategy", "unit", "--max-truncation", "0.01"],
-    );
-    assert_eq!(result["maxima"], "stored", "{result}");
-    assert_eq!(result["strategy"], "unit", "{result}");
-    assert!(
-        !common::stdout_of(&run).contains("\"scan:     "),
-        "a unit run naming 0.01 scanned"
-    );
+    // Naming the stored truncation reads the stored maxima under buffer too,
+    // and unit reads them by default, as quota does.
+    for extra in [
+        &["--strategy", "buffer", "--max-truncation", "0.003"][..],
+        &["--strategy", "unit"][..],
+    ] {
+        let (run, result) = generate(dir, &artifact, 3, 200, extra);
+        assert_eq!(result["maxima"], "stored", "{extra:?}: {result}");
+        assert_eq!(result["strategy"], extra[1], "{result}");
+        assert!(
+            !common::stdout_of(&run).contains("\"scan:     "),
+            "{extra:?} scanned"
+        );
+    }
 }
 
 /// The stored maxima are `generate`'s own scan: a generation whose scan seed

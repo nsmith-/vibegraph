@@ -1,7 +1,7 @@
 ---
 type: Design Decision
-title: "LHEF weight strategy: Buffer (IDWTUP = −4), StochasticRounding (+3) or UnitWeight"
-description: "σ is the mean XWGTUP at −4, the sum at −3, XSECUP at +3. Buffer writes pb weights normalised to the integration; StochasticRounding streams floor(w)+Bernoulli unit copies; UnitWeight writes those copies at one weight across all parts."
+title: "LHEF weight strategy: Quota (default), UnitWeight, Buffer"
+description: "σ is the mean XWGTUP at −4, the sum at −3, XSECUP at +3. Quota writes one weight with each part's count pinned to its integrated σ; UnitWeight leaves the counts to the sample; Buffer writes pb weights normalised per part."
 status: draft
 verified: [{by: claude-code/claude-opus-5-5, at: 2026-10-09}]
 tags: [events, lhef, idwtup, unweighting, decision]
@@ -11,6 +11,8 @@ sources:
   - {id: n23-e4, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/23-event-output-lhef-plan.md#L571-L712", title: "Note 23 E4, the two strategies"}
   - {id: n27-b4, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/27-v3-backlog-plan.md#L482-L715", title: "Note 27 B4, IDWTUP = −3 and event_norm"}
   - {id: n41-p12, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/41-mlm-feature-sprint-plan.md#L2299-L2357", title: "Note 41 P12, each part normalised to its integration"}
+  - {id: mg-unwgt, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/unwgt.f#L340-L410", title: "MadEvent unwgt.f store_events, each channel scaled to its integrated xsecabs"}
+  - {id: mg-combine, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/various/lhe_parser.py#L1120-L1240", title: "MadGraph lhe_parser MultiEventFile: per-file scales, one global unweighting"}
   - {id: mg-event-norm, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/various/banner.py#L4298", title: "MadGraph banner.py, event_norm declaration"}
 ---
 
@@ -19,8 +21,10 @@ sources:
 The unweighting pass hands over events of dimensionless weight `1`, or
 `w/w_max > 1` for a point above its channel's estimated maximum
 ([events/unweighting](unweighting.md)). A file has to represent that tail
-somehow. `--strategy` picks between the three `UnweightStrategy`s in
-`vibegraph-lib/src/lhef/emit.rs`; `buffer` is the default.
+somehow. `--strategy` picks between the `UnweightStrategy`s in
+`vibegraph-lib/src/lhef/emit.rs`: `quota` (the default), `unit` and `buffer`.
+`stochastic-rounding` is retired, and the command line refuses it with a
+pointer to `quota`.
 
 ## What `IDWTUP` says about σ
 
@@ -53,7 +57,7 @@ off its default is refused at parse.
 
 ## The two strategies
 
-| | `Buffer` (default) | `StochasticRounding` |
+| | `Buffer` | `StochasticRounding` (retired) |
 |---|---|---|
 | `IDWTUP` | `-4` | `+3` |
 | `XWGTUP` | pb, each part's weights scaled so their mean over the file's `N` events is that part's integrated σ | `1` |
@@ -118,9 +122,82 @@ grid and a two-part `p p > e+ e- (j)` sum, a truncation of 0.01 leaves 1.29% and
 0.63 of the acceptance. `K = 64` steadies the summed maximum from seed to seed,
 but moves the copy share only from 1.29% to 0.95%. A copy costs a full detector
 simulation downstream, which dwarfs the generation, so `unit` truncates at
-0.003 unless `--max-truncation` is named (user decision, 2026-12-01). Since
-`integrate` stores its maxima at 0.01, a default `unit` run rescans, and the
-log names the strategy as the reason.
+0.003 unless `--max-truncation` is named (user decision, 2026-12-01), as `quota`
+does. `integrate` stores its maxima at 0.003 (user decision, 2026-12-03), so a
+default run reads them, and a `buffer` run, at MadGraph's 0.01, rescans unless
+`--max-truncation 0.003` is named.
+
+## `Quota`: each part at its integrated share, one weight (`--strategy quota`, the default)
+
+`Quota` writes `UnitWeight`'s one weight and copies, with each part's event
+count fixed to its integrated share instead of left to the realised sample
+(user decision, 2026-12-03). It closes what `StochasticRounding` refused:
+one weight on a card of several parts, each part at its integrated σ.
+
+- **Counts.** Part `k` gets `nₖ = ⌊Cₖ + u⌋ − ⌊Cₖ₋₁ + u⌋` events, with
+  `Cₖ = N·Σ_{i≤k} σᵢ/σ` and one uniform `u` on a stream of its own
+  (`part_quotas`). Each `nₖ` is `⌊N·σₖ/σ⌋` or one more, with mean exactly
+  `N·σₖ/σ`, and the counts sum to `N` exactly. Independent `⌊·⌋ + Bernoulli`
+  per part would give the same marginals but sum to `N` only on average. A
+  multinomial draw was rejected: it adds count variance for nothing.
+- **Passes.** Each part is drawn on a block pass of its own (`BlockedPass::in_lane`,
+  lane `k`) over the unweighter restricted to its channels
+  (`Unweighter::restricted_to`), so its events carry its own maxima. Lane 0 is
+  the single-pass stream layout, so a one-part card writes `UnitWeight`'s file
+  byte for byte after the header.
+- **No efficiency gain, and none is claimed.** Drawing the part by `σₖ` and then
+  a channel `∝ w_maxⱼ` within it costs `N·Σⱼ w_maxⱼ/σ` trials in expectation,
+  the same as one pass over every channel. What changes is that the counts no
+  longer scatter, and that each part is a pass that can run or stop on its own.
+- **Order.** The next part is drawn with probability `∝` its remaining quota,
+  on a stream of its own: sampling without replacement. Every prefix of the
+  file (a shower's `nEvents`, a `head`, a shard cut) is a fair sample of it.
+- **Copies** count toward their own part's quota. A part overshoots by less than
+  one event's multiplicity rather than truncate the last event's copies.
+- **Weight**, as `UnitWeight`'s: σ under `average`, σ/N under `sum`, `1` under
+  `unity`. Shards of one grid under `average` or `unity` carry one weight
+  whatever their size; under `sum` each shard is normalised to its own N.
+- **`<init>`:** `XSECUP_p = σ·n_p/N`, with n_p the process's written records.
+- **No per-part header line.** P12's per-part `sample estimate before
+  normalisation` line has no place under `Quota`. A part's own estimate is known
+  only after its pass, and the header precedes the events, so writing it there
+  would cost a second full pass and double a matched generation. The estimate
+  is in `generate`'s result (`parts[k].sample_sigma` ± `sample_sigma_err`), in
+  the log with its pull against `σₖ`, and in the file's closing record.
+
+### MadEvent's `@N` counts, from source
+
+MadEvent pins each part's mean, not its count. `unwgt.f`'s `store_events`
+scales each channel's stored weights to its integrated `xsecabs`
+(`xscale = xsecabs/xsum`)[^mg-unwgt]. `lhe_parser.py`'s
+`MultiEventFile.initialize_unweighting` sets each channel file's
+`scales[i] = across[i]/cross['abs']`, so a file's weights sum to its
+integrated σ, and `unweight` then accepts every event against one global
+maximum[^mg-combine]. Each `@N` count is therefore binomial, with mean
+proportional to the part's pre-shower integrated σ. `Quota` keeps that mean and
+removes the scatter. Under MLM matching the counts follow the pre-shower σ, as
+MadEvent's do: the shower's veto then removes events at each part's own
+efficiency, and that is what makes the merged σ. Drawing by the post-veto σ
+would apply the efficiency twice.
+
+### Why copies and not truncation
+
+A copy carries no independent generator-level kinematics, but showering,
+hadronisation and detector simulation add their own randomness, so each copy's
+downstream record scatters. Truncating the tail at the maximum biases σ low,
+and raising the maximum until nothing is above it costs acceptance on every
+event. Copies are unbiased and cost only their own records, about 0.3% of a
+file at the default truncation (user's rationale, 2026-12-03).
+
+### The duplicate record
+
+`generate`'s result carries `duplicates` beside `duplicate_share`, and per part
+the quota, the drawn and written events, the copies and the part's own
+estimate. The file carries the same numbers in a closing XML comment, written
+after the last event and before `</LesHouchesEvents>`, so it needs no extra
+pass. Each copy (the second record of an event onward) carries a line
+`#vibegraph copy k of m` inside its `<event>` block after the particle lines,
+where MadGraph writes its own `#` lines.
 
 ## Why an interface that owns the loop
 
@@ -148,15 +225,10 @@ replay, memory independent of event count — would need; it is
   check Pythia's reading of the `<init>` cross section:
   [validation/pythia-gate-header-semantics-unchecked](../backlog/validation/pythia-gate-header-semantics-unchecked.md).
 
-## Open
-
-Per-part normalisation for `StochasticRounding` needs per-part event counts
-drawn from the parts' integrated σ (MadEvent's `unwgt.f` scales by
-`xsecabs/xsum`):
-[feature/stochastic-rounding-refuses-mixed-multiplicity](../backlog/feature/stochastic-rounding-refuses-mixed-multiplicity.md).
-
 [^n23-e2corr]: Note 23 E2 correction: multiplicity carries the tail as well as weight does.
 [^n23-e4]: Note 23 E4: the strategy table, the rounding variance, the restart hook and the gate's blind spots.
 [^n27-b4]: Note 27 B4: the `IDWTUP = −3` defect in the samples reader and `event_norm`'s system default.
 [^n41-p12]: Note 41 P12, policy 1.
 [^mg-event-norm]: MadGraph `banner.py:4298` (documented at `:2846`; handed over in `madevent_interface.py:3885`; `lhe_parser.py:517-526` turns `sum` into `-3`).
+[^mg-unwgt]: MadEvent `unwgt.f` `store_events`: `xscale = xsecabs/xsum`, each channel's stored weights scaled to its integrated cross section.
+[^mg-combine]: `lhe_parser.py` `MultiEventFile`: `scales[i] = across[i]/cross['abs']` (L1154), then one accept/reject against a global maximum.

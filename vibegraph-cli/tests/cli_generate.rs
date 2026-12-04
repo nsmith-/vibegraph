@@ -29,8 +29,7 @@
 //! # Why the two strategies are compared on *different* seeds
 //!
 //! Given the same seed the source hands both strategies the identical accepted
-//! events, and the stochastic-rounding file is then the buffered one with a few
-//! duplicates — comparing them would be very nearly a tautology. The statistical
+//! events, and the quota file is then the buffered one with a few duplicates — comparing them would be very nearly a tautology. The statistical
 //! comparison below therefore runs them on independent seeds, so agreement is
 //! evidence that the two randomisations describe the same distribution rather than
 //! evidence that they share a stream. Reproducibility is checked separately, where
@@ -256,7 +255,7 @@ fn event_content(file: &LheFile) -> Vec<f64> {
 /// `(σ, Δσ, count)` per bin of `cosθ`, the per-event contents summed in quadrature
 /// for the error.
 ///
-/// That error is the sample's own, and under stochastic rounding it is a slight
+/// That error is the sample's own, and under quota's copies it is a slight
 /// under-estimate: an event written twice contributes two perfectly correlated
 /// entries. The duplicated fraction on this process is of order `1e-4`, far below
 /// the band the comparison uses.
@@ -312,7 +311,7 @@ fn generate_writes_a_sample_that_reproduces_the_integrated_cross_section() {
         SIGMA_LIMIT_IN_MC_ERRORS / (NEVENTS as f64).sqrt() + run.artifact.sigma_err_pb / sigma;
 
     let (buffered, buffered_text) = run.generate("buffer", SEED_A, NEVENTS, "buffered.lhe");
-    let (rounded, _) = run.generate("stochastic-rounding", SEED_B, NEVENTS, "rounded.lhe");
+    let (rounded, _) = run.generate("quota", SEED_B, NEVENTS, "rounded.lhe");
     check_record_shape(&buffered, 4, 2);
     check_record_shape(&rounded, 4, 2);
 
@@ -358,15 +357,23 @@ fn generate_writes_a_sample_that_reproduces_the_integrated_cross_section() {
         100.0 * deviation
     );
 
-    // -- stochastic rounding: IDWTUP = +3, unit weights ------------------------
+    // -- quota: IDWTUP = -4, every weight the integration's sigma --------------
     //
-    // `XSECUP` is carried from the integration, so recovering σ from this file is
+    // Every `XWGTUP` is the integration's σ, so recovering σ from this file is
     // exact by construction — that is the error class this half cannot detect, and
     // it is why the buffered file above is where the σ comparison has teeth. What
-    // this half must show is that unit weights did not cost the sample its shape.
-    assert_eq!(rounded.init.weight_strategy, WeightStrategy::UnitWeight);
-    assert_eq!(rounded.init.processes[0].xmax, 1.0);
-    assert!(rounded.events.iter().all(|e| e.weight == 1.0));
+    // this half must show is that one weight and copies did not cost the sample its
+    // shape.
+    assert_eq!(
+        rounded.init.weight_strategy,
+        WeightStrategy::MeanCrossSectionPb
+    );
+    // The file prints weights to seven significant digits.
+    let printed = |w: f64| (w / sigma - 1.0).abs() < 1e-6;
+    assert!(printed(rounded.init.processes[0].xmax));
+    let one = rounded.events[0].weight;
+    assert!(printed(one), "XWGTUP {one:.6e} is not sigma {sigma:.6e}");
+    assert!(rounded.events.iter().all(|e| e.weight == one), "one weight");
     assert!(
         rounded.events.len() >= NEVENTS,
         "an event's copies are never truncated, so the file is never short"
@@ -418,7 +425,7 @@ fn generate_writes_a_sample_that_reproduces_the_integrated_cross_section() {
 #[test]
 fn a_seed_reproduces_the_sample() {
     let run = run();
-    for strategy in ["buffer", "stochastic-rounding"] {
+    for strategy in ["buffer", "quota"] {
         let (_, first) = run.generate(strategy, SEED_A, FEW_EVENTS, &format!("{strategy}-1.lhe"));
         let (_, again) = run.generate(strategy, SEED_A, FEW_EVENTS, &format!("{strategy}-2.lhe"));
         // The header carries the artifact path and the seed, identical here, so
@@ -984,11 +991,11 @@ fn the_event_norm_flag_overrides_the_recorded_value() {
     }
 }
 
-/// Stochastic rounding's `IDWTUP = +3` unit-weight file is no `sum` or `unity`
-/// file, so the combination is refused before anything is drawn.
+/// `stochastic-rounding` is retired: the command line refuses it before
+/// anything is drawn, and points at `quota`.
 #[test]
-fn stochastic_rounding_refuses_an_event_norm_off_average() {
-    let run = run_with_event_norm("sum");
+fn stochastic_rounding_is_refused_with_a_pointer_to_quota() {
+    let run = run();
     let out = run
         .generate_cmd(
             "stochastic-rounding",
@@ -1000,7 +1007,7 @@ fn stochastic_rounding_refuses_an_event_norm_off_average() {
         .expect("spawn vibegraph");
     expect_refusal(
         out,
-        "unit weights under event_norm = sum",
-        "--strategy stochastic-rounding writes unit weights",
+        "the retired stochastic-rounding strategy",
+        "--strategy stochastic-rounding is retired: use --strategy quota",
     );
 }

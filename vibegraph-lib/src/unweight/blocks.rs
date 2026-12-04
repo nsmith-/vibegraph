@@ -52,6 +52,13 @@ const BLOCKS_PER_THREAD: usize = 4;
 /// The trial stream's index under the pass's seed.
 const TRIAL_STREAM: u64 = 0;
 
+/// The stream offset between lanes: lane `l` reads its trial stream at
+/// `TRIAL_STREAM + l·LANE_STRIDE` and its trailing uniforms at
+/// `SCALE_DRAW_STREAM_BASE + l·LANE_STRIDE`, far above every other stream index
+/// a seed is read at, so passes in different lanes share no draw. Lane `0` is
+/// the single-pass layout.
+const LANE_STRIDE: u64 = 1 << 40;
+
 /// One accepted point of a block, with what the caller's preparation made of it
 /// and the block's statistics as they stood after its trial.
 struct BlockEvent<T> {
@@ -71,6 +78,8 @@ struct Block<T> {
 #[derive(Clone, Copy, Debug)]
 struct Layout {
     seed: u64,
+    /// The pass's lane, which offsets both of its streams.
+    lane: u64,
     /// The most trial-stream draws one trial may consume.
     stride: u64,
 }
@@ -106,10 +115,17 @@ impl<T: Send, const D: usize> BlockedPass<T, D> {
     /// accepted point `D` uniforms and giving up after `max_trials` trials
     /// without one.
     pub fn new(unweighter: Unweighter, seed: u64, max_trials: u64) -> Self {
+        Self::in_lane(unweighter, seed, max_trials, 0)
+    }
+
+    /// [`new`](Self::new) on lane `lane`'s streams of `seed`: passes in different
+    /// lanes are independent of each other, and lane `0` is the pass `new`
+    /// builds.
+    pub fn in_lane(unweighter: Unweighter, seed: u64, max_trials: u64, lane: u64) -> Self {
         let stride = (2 + unweighter.widest_grid() + D) as u64;
         BlockedPass {
             unweighter,
-            layout: Layout { seed, stride },
+            layout: Layout { seed, lane, stride },
             max_trials,
             next_block: 0,
             ready: VecDeque::new(),
@@ -125,6 +141,11 @@ impl<T: Send, const D: usize> BlockedPass<T, D> {
     /// handed out.
     pub fn stats(&self) -> &UnweightStats {
         &self.stats
+    }
+
+    /// The summed maximum of the channels this pass draws from.
+    pub fn total_w_max(&self) -> f64 {
+        self.unweighter.total_w_max()
     }
 
     /// [`Unweighter::sigma_from_events`] over [`stats`](Self::stats): the cross
@@ -223,11 +244,11 @@ where
     let first = b * BLOCK_TRIALS;
     let start = u128::from(first) * u128::from(layout.stride) * WORDS_PER_DRAW;
     let mut rng = ChaCha8Rng::seed_from_u64(layout.seed);
-    rng.set_stream(TRIAL_STREAM);
+    rng.set_stream(TRIAL_STREAM + layout.lane * LANE_STRIDE);
     rng.set_word_pos(start);
     let mut trailing = SubStream::new(
         layout.seed,
-        SCALE_DRAW_STREAM_BASE,
+        SCALE_DRAW_STREAM_BASE + layout.lane * LANE_STRIDE,
         first * unweighter.scale_ndim() as u64,
     );
     let mut u = vec![0.0; unweighter.point_len()];
@@ -546,5 +567,38 @@ mod tests {
         assert!(pass.next(&integ, &prepare).is_none());
         assert_eq!(pass.stats().trials, given_up.trials);
         assert_eq!(pass.stats().accepted, 0);
+    }
+
+    /// Lane 0 is the single-pass layout, another lane draws a different
+    /// sequence, and a pass restricted to some channels draws only those, its
+    /// cross section the restricted channels' alone.
+    #[test]
+    fn lanes_are_independent_and_a_restriction_keeps_to_its_channels() {
+        let integ = channels();
+        let uw = scan(&integ, MaxRule::default());
+        let mut plain = BlockedPass::<_, 1>::new(uw.clone(), 0x1A2E, 1 << 20);
+        let mut lane0 = BlockedPass::<_, 1>::in_lane(uw.clone(), 0x1A2E, 1 << 20, 0);
+        let mut lane1 = BlockedPass::<_, 1>::in_lane(uw.clone(), 0x1A2E, 1 << 20, 1);
+        assert_eq!(
+            take(&mut plain, &integ, 5000),
+            take(&mut lane0, &integ, 5000)
+        );
+        assert_ne!(
+            take(&mut lane0, &integ, 5000),
+            take(&mut lane1, &integ, 5000)
+        );
+
+        let mut part = BlockedPass::<_, 1>::in_lane(uw.restricted_to(1..3), 0x1A2E, 1 << 20, 2);
+        let prepare = |_: &AcceptedPoint, _: [f64; 1]| ();
+        for _ in 0..20_000 {
+            let (point, ()) = part.next(&integ, &prepare).expect("an event");
+            assert!((1..3).contains(&point.channel), "channel {}", point.channel);
+        }
+        let sigma = part.sigma_from_events();
+        let expected = integ.sigma[1] + integ.sigma[2];
+        assert!(
+            (sigma / expected - 1.0).abs() < 0.03,
+            "{sigma} vs {expected}"
+        );
     }
 }
