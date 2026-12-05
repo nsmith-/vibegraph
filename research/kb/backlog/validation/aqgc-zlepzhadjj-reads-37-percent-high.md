@@ -13,8 +13,9 @@ generated: {by: claude-code/claude-opus-5-5, at: 2026-12-05}
 ---
 In `vg-validator`'s v0.3.0 1k gridpack scan, seed 1, card 195
 (aQGC_ZlepZhadJJ) integrates for the first time (v0.2.2 timed out or refused
-it) and reads σ/σ_MG = 1.366 ± 0.027, +13.7σ with both errors. No other card
-that newly integrates on v0.3.0 is off by more than about 2σ.
+it) and reads σ/σ_MG = 1.366 ± 0.027, +13.7σ with both errors. The validator
+reports almost all the other newly integrated cards within 2σ, and this one as
+the exception.
 
 The VBS stable-boson cards read high against the gridpacks' MadGraph 2.9.18 by
 a sampling deficit of 2.9.18 itself
