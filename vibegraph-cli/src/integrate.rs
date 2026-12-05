@@ -195,11 +195,14 @@ pub(crate) enum SplitAngleArg {
     SoftAll,
 }
 
-/// How a hadronic run draws `τ = ŝ/s` ([`TauMap`]); `auto` is MadEvent's rule.
+/// How a hadronic run draws `τ = ŝ/s` ([`TauMap`]); `auto` is MadEvent's rule
+/// plus the log map on HT-bounded multi-jet cards.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum TauMapArg {
-    /// `inverse-square`, `log` where a resonance spans the whole final state, and
-    /// `breit-wigner` where that resonance is too narrow for the log map.
+    /// `inverse-square`; `log` where a resonance spans the whole final state, or
+    /// where the run card bounds the jets' HT from above below the collider
+    /// energy (`0 < htjmax < √s`) on a part with two or more jets; and
+    /// `breit-wigner` where the resonance is too narrow for the log map.
     Auto,
     /// Density `∝ 1/τ` above the cut-implied `τ_min`.
     Log,
@@ -259,7 +262,11 @@ pub(crate) struct MapArgs {
     /// resonance's peak sits in the `τ` draw. Where that peak is narrower than
     /// one draw in a thousand of the log map, `auto` is `breit-wigner`: each
     /// channel with a whole-state pole in range draws `τ` on that pole's
-    /// Breit–Wigner, as MadEvent does, and the others on the log map.
+    /// Breit–Wigner, as MadEvent does, and the others on the log map. `auto` also
+    /// takes `log` where the run card bounds the jets' HT from above below the
+    /// collider energy (`0 < htjmax < √s`) on a part with two or more jets: such
+    /// a bound forces high-`ŝ` events into forward jets, a tail `inverse-square`
+    /// reaches only through rare heavy weights.
     #[arg(long = "map-tau", value_enum, default_value_t = TauMapArg::Auto)]
     pub(crate) tau: TauMapArg,
 

@@ -411,10 +411,10 @@ Options:
       --map-tau <TAU>
           How a proton-beam run draws `τ = ŝ/s` above the cut-implied minimum.
           
-          `auto` is MadEvent's rule: `inverse-square` unless a finite-width resonance spans the whole final state, and `log` where one does. `inverse-square` measures better where it applies (0.77× the evaluations on `p p > j j`, 0.65× on `p p > b b~`) and worse on Drell–Yan (1.06×), where the resonance's peak sits in the `τ` draw. Where that peak is narrower than one draw in a thousand of the log map, `auto` is `breit-wigner`: each channel with a whole-state pole in range draws `τ` on that pole's Breit–Wigner, as MadEvent does, and the others on the log map.
+          `auto` is MadEvent's rule: `inverse-square` unless a finite-width resonance spans the whole final state, and `log` where one does. `inverse-square` measures better where it applies (0.77× the evaluations on `p p > j j`, 0.65× on `p p > b b~`) and worse on Drell–Yan (1.06×), where the resonance's peak sits in the `τ` draw. Where that peak is narrower than one draw in a thousand of the log map, `auto` is `breit-wigner`: each channel with a whole-state pole in range draws `τ` on that pole's Breit–Wigner, as MadEvent does, and the others on the log map. `auto` also takes `log` where the run card bounds the jets' HT from above below the collider energy (`0 < htjmax < √s`) on a part with two or more jets: such a bound forces high-`ŝ` events into forward jets, a tail `inverse-square` reaches only through rare heavy weights.
 
           Possible values:
-          - auto:           `inverse-square`, `log` where a resonance spans the whole final state, and `breit-wigner` where that resonance is too narrow for the log map
+          - auto:           `inverse-square`; `log` where a resonance spans the whole final state, or where the run card bounds the jets' HT from above below the collider energy (`0 < htjmax < √s`) on a part with two or more jets; and `breit-wigner` where the resonance is too narrow for the log map
           - log:            Density `∝ 1/τ` above the cut-implied `τ_min`
           - inverse-square: Density `∝ 1/τ²`, MadEvent's map for a hadronic run with no resonance spanning the whole final state
           - breit-wigner:   The channel average of MadEvent's per-channel maps: a Breit–Wigner at each channel's whole-state pole, the log map on channels without one
