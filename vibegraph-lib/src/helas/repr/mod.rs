@@ -69,6 +69,7 @@
 //! submodules can import them from `super`.
 
 pub mod color;
+pub mod lanewise;
 pub mod lorentz;
 pub mod numbers;
 pub(crate) mod vectorspace;
@@ -82,6 +83,9 @@ pub(crate) mod vectorspace;
 ///    - [`Copy`] these should be cheap to copy for intermediate values
 ///    - `'static` no non-static references, can be used in trait objects without lifetime parameters
 ///    - [`std::fmt::Debug`] for diagnostic output.
+///    - [`Lanewise`](lanewise::Lanewise) per-lane comparison masks, `select`, and
+///      per-lane indices: the form every data-dependent decision on `F` takes when
+///      `F` holds several phase-space points at once
 ///    - [`Send`] + [`Sync`] a field element is plain numeric data, so anything
 ///      built out of it — a phase-space channel, a bound amplitude — can be read
 ///      from several threads at once. Stating it here is what lets a parallel
@@ -93,9 +97,16 @@ pub(crate) mod vectorspace;
 /// time), so batching one `eval_m2` call over several phase-space points needs
 /// only this weaker bound.
 ///
-/// Both `f32` and `f64` implement this automatically.
+/// `f32`, `f64` and [`LaneField<N>`](crate::helas::eval::LaneField) implement it.
 pub trait Real:
-    num_traits::Float + num_traits::FloatConst + Copy + 'static + std::fmt::Debug + Send + Sync
+    num_traits::Float
+    + num_traits::FloatConst
+    + lanewise::Lanewise
+    + Copy
+    + 'static
+    + std::fmt::Debug
+    + Send
+    + Sync
 {
     /// `self * a + b` as the target computes it fastest: one hardware FMA
     /// (single rounding) where [`HARDWARE_FMA`] holds, a product and a sum
@@ -122,7 +133,14 @@ pub(crate) const HARDWARE_FMA: bool = cfg!(any(
     all(target_arch = "aarch64", target_feature = "neon")
 ));
 impl<
-        F: num_traits::Float + num_traits::FloatConst + Copy + 'static + std::fmt::Debug + Send + Sync,
+        F: num_traits::Float
+            + num_traits::FloatConst
+            + lanewise::Lanewise
+            + Copy
+            + 'static
+            + std::fmt::Debug
+            + Send
+            + Sync,
     > Real for F
 {
 }

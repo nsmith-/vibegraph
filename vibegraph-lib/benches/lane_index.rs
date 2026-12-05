@@ -313,7 +313,9 @@ fn pdf_probes() -> Vec<(f64, f64)> {
 
 /// `POINTS` uniforms packed per batch of `N` and per dimension.
 fn pack_uniforms<const N: usize>(u: &[[f64; DIMS]]) -> Vec<[[f64; N]; DIMS]> {
-    u.chunks_exact(N)
+    u.as_chunks::<N>()
+        .0
+        .iter()
         .map(|c| std::array::from_fn(|d| std::array::from_fn(|l| c[l][d])))
         .collect()
 }
@@ -361,7 +363,9 @@ fn lookup_variant<const N: usize, I: LaneIndex<N>, G: Gather, S: Search>(
     Lanes<N>: SupportedLanes<N>,
 {
     let packed: Vec<([f64; N], [f64; N])> = probes
-        .chunks_exact(N)
+        .as_chunks::<N>()
+        .0
+        .iter()
         .map(|c| {
             (
                 std::array::from_fn(|l| c[l].0),

@@ -79,6 +79,7 @@ use rayon::prelude::*;
 
 use vibegraph::diagrams::DiagramSet;
 use vibegraph::helas::eval::{config_groups, AmplitudeEvaluator, BoundAmplitude};
+use vibegraph::helas::repr::lanewise::{BitWord, Lanewise};
 use vibegraph::helas::repr::lorentz::{ComplexVector, Ket, SpinorRepr, VectorRepr};
 use vibegraph::helas::repr::numbers::{Charge, SpinorHelicity};
 use vibegraph::helas::repr::C;
@@ -348,6 +349,72 @@ macro_rules! shadow_const {
             Fz { f: $v, m: 0 }
         }
     )*};
+}
+
+/// The shadow decides every per-lane comparison, as it decides `<` and `==`; a
+/// value built from an `f64` (a splat, a table entry, an index) is that `f64`
+/// reduced exactly.
+impl Lanewise for Fz {
+    type Mask = bool;
+    type Index = usize;
+    type Bits<W: BitWord> = W;
+    const LANES: usize = 1;
+
+    fn splat(x: f64) -> Self {
+        Fz::exact(x)
+    }
+    fn from_lanes(x: &[f64]) -> Self {
+        Fz::exact(f64::from_lanes(x))
+    }
+    fn lane(self, i: usize) -> f64 {
+        self.f.lane(i)
+    }
+    fn lt_mask(self, o: Self) -> bool {
+        self.f.lt_mask(o.f)
+    }
+    fn le_mask(self, o: Self) -> bool {
+        self.f.le_mask(o.f)
+    }
+    fn gt_mask(self, o: Self) -> bool {
+        self.f.gt_mask(o.f)
+    }
+    fn ge_mask(self, o: Self) -> bool {
+        self.f.ge_mask(o.f)
+    }
+    fn eq_mask(self, o: Self) -> bool {
+        self.f.eq_mask(o.f)
+    }
+    fn nan_mask(self) -> bool {
+        self.f.nan_mask()
+    }
+    fn finite_mask(self) -> bool {
+        self.f.finite_mask()
+    }
+    fn sign_negative_mask(self) -> bool {
+        self.f.sign_negative_mask()
+    }
+    fn select(m: bool, a: Self, b: Self) -> Self {
+        if m {
+            a
+        } else {
+            b
+        }
+    }
+    fn floor_index(self, max: usize) -> usize {
+        self.f.floor_index(max)
+    }
+    fn from_index(i: usize) -> Self {
+        Fz::exact(f64::from_index(i))
+    }
+    fn gather(table: &[f64], i: usize) -> Self {
+        Fz::exact(f64::gather(table, i))
+    }
+    fn search_le(self, knots: &[f64]) -> usize {
+        self.f.search_le(knots)
+    }
+    fn scatter_add(self, table: &mut [f64], i: usize) {
+        self.f.scatter_add(table, i);
+    }
 }
 
 impl Float for Fz {
