@@ -40,6 +40,7 @@ rows=(
   "onshell_veto|import model sm\ngenerate p p > e+ e- mu+ mu- \$ z|"
   "ud_sde_strategy_2|import model sm\ngenerate u d > e+ e- u d QCD=0|$mg/output/ud_to_epemud_qcd0/Cards/run_card.dat"
   "top_decay|import model sm\ngenerate t > b e+ ve|"
+  "zj_closed_form_scale|import model sm\ngenerate p p > z j|$mg/output/pp_to_zj_dsc3/Cards/run_card.dat"
 )
 # CENSUS_ROWS="a b" runs only the named rows; the union below reads every row
 # directory present under <out-dir>.
