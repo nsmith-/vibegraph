@@ -6,7 +6,7 @@ area: performance
 state: blocked
 priority: low
 closes_when: "The clustering in coupling/cluster is generic over F: Real using the lane-mask extension, with a lane-vs-scalar test showing identical scales and merge histories per lane on the clustered rows, and byte-identical output at F = f64; or a measurement records that clustering is too small a share of per-event time to be worth it."
-blocked_by: [real-has-no-lane-masks-or-bin-search]
+blocked_by: []
 opened: 2026-10-17
 tags: [simd, lanes, clustering, scales, mlm, real-trait, user-requested]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}
@@ -25,7 +25,7 @@ the core design problem; a lane mask alone does not make it vectorise.
 rows (`pp_to_llj_dyn`, the MLM rows, `pp_to_jj`). If it is small next to the
 matrix element, the item can close on that measurement with clustering left
 scalar behind a gather. Otherwise port it once
-[real-has-no-lane-masks-or-bin-search](real-has-no-lane-masks-or-bin-search.md)
+[the lane mask vocabulary](../../performance/lane-scalar-trait.md)
 has settled how comparisons, per-lane argmin and divergent paths are written.
 
 Related: [per-point-chain-f64-only](per-point-chain-f64-only.md) (the rest of

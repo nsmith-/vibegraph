@@ -32,6 +32,6 @@ This is a prerequisite of [lane-batching-not-in-production](lane-batching-not-in
 The branching ones (cuts first) cannot go generic until `Real` has lane-wise
 comparisons and selects; their port is
 [per-point-branches-f64-only](per-point-branches-f64-only.md), which waits on
-[real-has-no-lane-masks-or-bin-search](real-has-no-lane-masks-or-bin-search.md).
+[the lane mask vocabulary](../../performance/lane-scalar-trait.md).
 Clustering, the PDF lookup, the sampler and per-lane αs have their own items,
 listed in the capstone's `blocked_by`.
