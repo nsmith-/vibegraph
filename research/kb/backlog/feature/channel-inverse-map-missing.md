@@ -11,8 +11,8 @@ opened: 2026-11-28
 tags: [phasespace, multichannel, vegas, diagnostics, coverage]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-11-28}
 ---
-Found by `vg-validator` while localising the γ+4j deficit of
-`four-jet-photon-cards-confidently-low-at-campaign-budget`. Evaluating the
+Found by `vg-validator` while localising the γ+4j deficit on GJets HT-binned cards
+(sprint M, card 252). Evaluating the
 multichannel density g = Σ αⱼ gⱼ at MadGraph's own events works for untrained
 grids, because `density_at` rebuilds each channel's Jacobian from the event's
 invariants. A trained VEGAS grid's density needs the point's coordinates u in
