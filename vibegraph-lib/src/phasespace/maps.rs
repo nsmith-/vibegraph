@@ -16,6 +16,7 @@
 //! favours another. A rule with no measurement behind it is not
 //! written down as a rule.
 
+use crate::helas::repr::Real;
 use serde::{Deserialize, Serialize};
 
 use crate::cuts::{forced_lines, Cuts};
@@ -340,20 +341,25 @@ impl MapChoices {
     /// on either side of its line prove. The one place a channel is built for
     /// integration, so an integrator and the generator replaying its grids cannot
     /// disagree about the map.
-    pub(crate) fn channel<B: ChannelBounds + ?Sized>(
+    ///
+    /// The bounds are read at `f64` and carried into the scalar field `F` as
+    /// they enter the builders, so the channel at `F = f64` is the one built from
+    /// them directly.
+    pub(crate) fn channel<F: Real, B: ChannelBounds + ?Sized>(
         &self,
         diagram: &Diagram,
         model: &EvaluatedModel,
-        sqrt_s: f64,
+        sqrt_s: F,
         cuts: &B,
-    ) -> DiagramChannel<f64> {
-        let channel = DiagramChannel::<f64>::from_diagram_regulated(
+    ) -> DiagramChannel<F> {
+        let cast = |x: f64| F::from(x).expect("a cut bound fits the scalar field");
+        let channel = DiagramChannel::<F>::from_diagram_regulated(
             diagram,
             model,
             sqrt_s,
-            cuts.spacelike_floor(),
+            cast(cuts.spacelike_floor()),
         )
-        .with_timelike_floors(&|slots| cuts.timelike_floor(slots));
+        .with_timelike_floors(&|slots| cast(cuts.timelike_floor(slots)));
         let forced = forced_lines(diagram, model);
         let channel = if forced.is_empty() {
             channel
@@ -362,12 +368,12 @@ impl MapChoices {
             channel.with_forced_windows(&|slots| {
                 let line = forced.iter().find(|l| l.slots == slots)?;
                 let (lo, hi) = line.mass_window(bwcutoff)?;
-                Some((lo.max(0.0).powi(2), hi * hi))
+                Some((cast(lo.max(0.0).powi(2)), cast(hi * hi)))
             })
         };
-        let energy_floor = |slots: u64| cuts.energy_floor(slots);
-        let emitters = DiagramChannel::<f64>::massless_vector_slots(diagram, model);
-        let emission = DiagramChannel::<f64>::soft_emission_rule(emitters);
+        let energy_floor = |slots: u64| cast(cuts.energy_floor(slots));
+        let emitters = DiagramChannel::<F>::massless_vector_slots(diagram, model);
+        let emission = DiagramChannel::<F>::soft_emission_rule(emitters);
         let channel = match self.split_angle {
             SplitAngle::Isotropic => channel,
             SplitAngle::Windowed => {
@@ -393,7 +399,9 @@ impl MapChoices {
             PairOrder::Symmetric => channel.with_symmetric_pairs(),
         };
         let products = forced.iter().fold(0u64, |m, l| m | l.slots);
-        channel.with_side_transfer_bounds(&|slots| cuts.single_leg_transfer_bound(slots, products))
+        channel.with_side_transfer_bounds(&|slots| {
+            cuts.single_leg_transfer_bound(slots, products).map(cast)
+        })
     }
 
     /// One line naming each choice and whether the rule or the caller made it.
@@ -1023,5 +1031,76 @@ mod tests {
         let moved = proven.iter().zip(&unproven).filter(|(a, b)| a != b).count();
         assert!(moved > 0, "no channel's bound moved");
         assert!(moved < diagrams.len(), "every channel's bound moved");
+    }
+
+    /// A channel built at a lane field carries the bounds the `f64` build reads,
+    /// each lane equal to them: at points uniform across the lanes, every lane of
+    /// its sample is the `f64` channel's sample, bit for bit. The choices set
+    /// every builder the construction calls, and the card's cuts set nonzero
+    /// timelike, energy and transfer floors.
+    #[test]
+    fn a_channel_built_at_lanes_samples_as_the_f64_build() {
+        use crate::cuts::ExternalLeg;
+        use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+        use crate::helas::eval::LaneField;
+        use crate::phasespace::channel::PhaseSpaceMap;
+        use crate::ufo::sm::{sm_model, SMRestrict};
+        use rand::{Rng, SeedableRng};
+
+        type L = LaneField<4>;
+        let model = sm_model(SMRestrict::Default);
+        let ev = EvaluatedModel::from_model(model.clone());
+        let card = parse_proc_card("generate g g > b b~ g", &ParsingOptions::default()).unwrap();
+        let diagrams: Vec<Diagram> = generate_from_proc_card(&card, &model)
+            .unwrap()
+            .into_iter()
+            .flat_map(|s| s.diagrams)
+            .collect();
+        let legs = [
+            ExternalLeg::incoming(21, 0.0),
+            ExternalLeg::incoming(21, 0.0),
+            ExternalLeg::outgoing(5, 0.0),
+            ExternalLeg::outgoing(-5, 0.0),
+            ExternalLeg::outgoing(21, 0.0),
+        ];
+        let cuts = Cuts::compile(&crate::runcard::RunCard::default(), &legs).unwrap();
+        let choices = MapChoices {
+            split_angle: SplitAngle::SoftAll,
+            tau: TauMap::InverseSquare,
+            rung_order: RungOrder::Reversed,
+            pair_order: PairOrder::Symmetric,
+        };
+        let mut rng = rand::rngs::StdRng::seed_from_u64(0x1A_0E5);
+        for d in &diagrams {
+            let scalar = choices.channel(d, &ev, 500.0, &cuts);
+            let lanes = choices.channel(d, &ev, L::from_array([500.0; 4]), &cuts);
+            for _ in 0..8 {
+                let u: Vec<f64> = (0..scalar.ndim()).map(|_| rng.random()).collect();
+                let want = scalar.sample(&u);
+                let lane_u: Vec<L> = u.iter().map(|&x| L::from_array([x; 4])).collect();
+                let got = lanes.sample(&lane_u);
+                for k in 0..4 {
+                    assert_eq!(
+                        got.weight.to_array()[k].to_bits(),
+                        want.weight.to_bits(),
+                        "weight, lane {k}"
+                    );
+                    for (g, w) in got.momenta.iter().zip(&want.momenta) {
+                        for (gc, wc) in [
+                            (g.e(), w.e()),
+                            (g.px(), w.px()),
+                            (g.py(), w.py()),
+                            (g.pz(), w.pz()),
+                        ] {
+                            assert_eq!(
+                                gc.to_array()[k].to_bits(),
+                                wc.to_bits(),
+                                "momentum, lane {k}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
