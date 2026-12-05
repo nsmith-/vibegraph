@@ -14,6 +14,7 @@ sources:
   - {id: tile-ir, resource: "https://docs.nvidia.com/cuda/tile-ir/latest/sections/operations.html", title: "CUDA Tile IR operations"}
 measured:
   - {commit: b5afbde, command: "cargo check -p vibegraph-lib with Real's supertraits reduced to Zero + One + FloatConst + the arithmetic operators"}
+  - {commit: 14209fb, command: "vibegraph integrate (pp_to_llj, pp_to_jj) --fixed-budget --neval 20000 --niter 4 --seed 7 -j 1, with a timer patched into refine_grid"}
   - {commit: 9ad3d66, command: "cargo bench -p vibegraph-lib --bench lane_index, 5 repeats, baseline x86-64 and RUSTFLAGS='-C target-cpu=x86-64-v3'"}
 ---
 
@@ -417,3 +418,18 @@ in two:
 
 Damping's `ln` and `powf` are per-lane libm calls on `LaneField`, so the
 elementwise half gains little.
+
+[measured] Refine's share is negligible on the banked rows. A timer was
+patched into `refine_grid` in a scratch build at `14209fb` (not committed),
+and `vibegraph integrate <row> --fixed-budget --neval 20000 --niter 4 --seed 7
+-j 1` was run. Its grid was byte-identical to the unpatched build's:
+
+| row | refine calls | ndim × nbins | refine total | run wall | share |
+|---|---|---|---|---|---|
+| `p p > l+ l- j` (6 channels) | 18 | 7 × 64 | 578 µs | 1.05 s | 0.06% |
+| `p p > j j` | 9 | 4 × 64 | 180 µs | 1.76 s | 0.01% |
+
+The run wall includes start-up and the bank phase, so the share of the
+sampling loop alone is somewhat larger, but it stays far below anything a
+lane port could change. Vectorising refine's elementwise half is therefore
+for uniformity of the code, not for speed.
