@@ -268,3 +268,63 @@ fn stored_and_fresh_maxima_sample_the_same_cross_section() {
         );
     }
 }
+
+/// `u u~ > u u~ QCD^2==2` keeps only the QCD-electroweak interference, whose
+/// sign follows the kinematics: `integrate` reports its cross section and banks
+/// its grids with no maxima stored, logging why once, and `generate` refuses
+/// the artifact with the signed-weight message rather than scanning it.
+#[test]
+fn a_signed_interference_card_integrates_and_stores_no_maxima() {
+    const SIGNED: &str = "import model sm\ngenerate u u~ > u u~ QCD^2==2\n";
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("proc_card.dat"), SIGNED).unwrap();
+    std::fs::write(dir.join("run_card.dat"), RUN_CARD).unwrap();
+    let out = dir.join("out");
+    let run = common::vibegraph(dir, dir)
+        .args(["integrate", "proc_card.dat", "--run-card", "run_card.dat"])
+        .arg("--out")
+        .arg(&out)
+        .args(["--neval", "4000", "--niter", "3", "--seed", "1", "-j", "2"])
+        .args(["--output-ldjson"])
+        .output()
+        .expect("spawn vibegraph");
+    assert!(run.status.success(), "{}", common::stderr_of(&run));
+    let stdout = common::stdout_of(&run);
+    let result: Value = stdout
+        .lines()
+        .rev()
+        .find_map(|l| serde_json::from_str::<Value>(l).ok())
+        .expect("a result object");
+    assert_eq!(result["kind"], "result", "{result}");
+    let sigma = result["sigma"].as_f64().expect("a cross section");
+    assert!(sigma.is_finite() && sigma != 0.0, "{result}");
+    let not_stored: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.contains("maxima:   not stored:"))
+        .collect();
+    assert_eq!(not_stored.len(), 1, "{stdout}");
+    assert!(
+        not_stored[0].contains("keep interference terms whose sign follows the kinematics"),
+        "{stdout}"
+    );
+
+    let artifact = out.join("grid.bin.zst");
+    let read = IntegrateArtifact::read_from_path(&artifact).unwrap();
+    assert!(read.stored_maxima.is_none(), "{:?}", read.stored_maxima);
+
+    let refused = common::vibegraph(dir, dir)
+        .arg("generate")
+        .arg(&artifact)
+        .arg("-o")
+        .arg(dir.join("events.lhe"))
+        .args(["--seed", "1", "--nevents", "10"])
+        .output()
+        .expect("spawn vibegraph");
+    assert!(!refused.status.success());
+    let stderr = common::stderr_of(&refused);
+    assert!(
+        stderr.contains("QCD^2==2 keep interference terms whose sign follows the kinematics"),
+        "{stderr}"
+    );
+}

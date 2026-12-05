@@ -47,7 +47,7 @@ use vibegraph::diagrams::{
     DiagramSet, ParsingOptions, SupportedCard,
 };
 use vibegraph::generate::{
-    default_max_rule, refuse_single_particle_et, scan_maxima, GenerateAssets,
+    default_max_rule, refuse_single_particle_et, scan_maxima, GenerateAssets, GenerateError,
     Strategy as SampleStrategy,
 };
 use vibegraph::hadronic::{
@@ -916,6 +916,11 @@ const STORED_SCAN_BUDGET: ScanBudget = ScanBudget::IntegrationShare;
 /// so that every generation asking for those reads them instead of scanning.
 /// The scan's wall time is logged: `integrate` pays it once, where each
 /// `generate` job would pay it again.
+///
+/// A card whose squared-order selection keeps signed interference has no
+/// unweighting to scan for ([`GenerateError::SignedMatrixElement`]): its
+/// artifact stores no maxima, the reason is logged, and `generate` refuses it
+/// with that same message. Every other scan error is the run's.
 fn scan_stored_maxima(
     artifact: &IntegrateArtifact,
     parsed: &SupportedCard,
@@ -923,7 +928,7 @@ fn scan_stored_maxima(
     evaluated: &EvaluatedModel,
     densities: Option<&(PdfSet, PdfMember)>,
     seed: u64,
-) -> Result<StoredMaxima, CliError> {
+) -> Result<Option<StoredMaxima>, CliError> {
     let clock = std::time::Instant::now();
     // The scan runs `generate`'s stages, whose progress would restart this
     // run's positions and group counts.
@@ -941,27 +946,33 @@ fn scan_stored_maxima(
         inputs: &inputs,
         systematics: None,
     };
-    let maxima = scan_maxima(
+    let maxima = match scan_maxima(
         artifact,
         &assets,
         &artifact.generate,
         STORED_SCAN_BUDGET,
         default_max_rule(SampleStrategy::Quota),
         seed ^ MAXIMA_SCAN_SEED_OFFSET,
-    )
-    .map_err(|e| {
-        err(
-            ErrorKind::Run,
-            format!("cannot scan the unweighting maxima: {e}"),
-        )
-    })?;
+    ) {
+        Ok(maxima) => maxima,
+        Err(signed @ GenerateError::SignedMatrixElement { .. }) => {
+            tracing::info!("maxima:   not stored: {signed}");
+            return Ok(None);
+        }
+        Err(e) => {
+            return Err(err(
+                ErrorKind::Run,
+                format!("cannot scan the unweighting maxima: {e}"),
+            ))
+        }
+    };
     tracing::info!(
         "maxima:   scanned for generate in {:.2} s ({} channels, scan seed {})",
         clock.elapsed().as_secs_f64(),
         maxima.channels.len(),
         maxima.seed
     );
-    Ok(maxima)
+    Ok(Some(maxima))
 }
 
 /// The metadata printed and banked for a completed run, independent of beam mode.
@@ -1403,14 +1414,14 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         amplitude_probe,
         configurations: output.configurations,
     };
-    artifact.stored_maxima = Some(scan_stored_maxima(
+    artifact.stored_maxima = scan_stored_maxima(
         &artifact,
         &parsed,
         &model,
         &evaluated,
         output.densities.as_ref(),
         seed,
-    )?);
+    )?;
 
     std::fs::create_dir_all(&args.out).map_err(|e| {
         err(
