@@ -11,6 +11,8 @@ measured:
   - {commit: d78dacf, host: "vg-validator's Linux host, -j 4", command: "vibegraph integrate <card 252 | 232> --param-card <gridpack's> --fixed-budget --neval 120000 --niter 3 --seed 1..5 [--allocate neyman] [--grid-max-bin-width 2|none] [--map-tau log]"}
   - {commit: f67bb78, host: "vg-validator's Linux host, -j 4", command: "VIBEGRAPH_MIN_REFINE_ACCEPTED={64,32} vibegraph integrate <card 252> --fixed-budget --neval 120000 --niter 3 --seed 1..5"}
   - {commit: f67bb78, host: "vg-validator's Linux host, -j 4", command: "VIBEGRAPH_MIN_REFINE_ACCEPTED=64 vibegraph integrate <card 252> --fixed-budget --neval 120000 --niter 3 --seed 1..20 [--map-tau log]"}
+  - {commit: 93381c9, host: "vg-validator's Linux host, -j 4", command: "vibegraph integrate <card 32> --fixed-budget --neval 120000 --niter 3 --parallel-diagrams --seed 1..20 [--map-tau inverse-square]; <card 232> --seed 1..5"}
+  - {commit: 93381c9, host: "4-core cloud container", command: "vibegraph integrate pp_to_aj_0j2j_mlm --fixed-budget --neval 120000 --niter 3 --seed 1..40 [--map-tau inverse-square]"}
 ---
 # The grid refinement guard
 
@@ -118,10 +120,10 @@ The coverage screen at MadGraph's own γ+4j events (untrained mixture, uniform
 tail. There the top 10% of events carry 52% of ΣW against 84% at the default
 inverse-square τ, and the largest W/σ falls about 70×. The split-angle and
 rung-order variants do not help. With the guard, log τ closes 252 (table
-above). The `Auto` τ rule still settles inverse-square on 252, since it has no
-whole-state resonance. A rule that picks log τ on cards like it needs its own
-criterion and its own sweep: inverse-square was chosen on `p p > j j` and
-`p p > b b~`, where it takes 0.77× and 0.65× the evaluations.
+above). Inverse-square stays the default elsewhere: it was chosen on
+`p p > j j` and `p p > b b~`, where it takes 0.77× and 0.65× the evaluations.
+The rule below picks log τ on cards like 252 by their own criterion. With both,
+the 4-jet parts still keep a narrower per-seed tail (card 32 below).
 
 ## The τ rule that goes with it
 
@@ -155,6 +157,52 @@ compilation at 658 s under the 4.5 GB memory cap of the host that ran it.
 MadGraph's per-multiplicity sums for it are @1 96.89, @2 293.94, @3 298.13,
 @4 123.30 pb (812.27 pb in all). The read waits for a larger host:
 `validation/tau-ht-rule-unmeasured-on-vjets-ht-bins` (#262).
+
+### Cards 32 and 232
+
+vg-validator ran both at `--fixed-budget --neval 120000 --niter 3` (ByAlpha,
+guard on, `--version` 93381c9), about 440 s (32) and 300 s (232) per run.
+Values are σ / MadGraph's per-P sum. The second pull adds the gridpack's own
+error in quadrature: on card 32, MadGraph's P0–P3 sums carry 2.54%, 2.59%,
+1.27% and 0.80%.
+
+Card 32 (GJets 4j, HT 100–200), 20 seeds a side:
+
+| τ map | part | mean | sd | pull | pull with MadGraph's error | χ²/dof | seeds beyond 3× quoted | median |
+|---|---|---|---|---|---|---|---|---|
+| log (the rule), 20 of 20 | γ+1j | 1.022 | 0.044 | +2.27 | +0.82 | 1.28 | 0 | 1.033 |
+| | γ+2j | 0.982 | 0.067 | −1.23 | −0.61 | 1.27 | 0 | 0.980 |
+| | γ+3j | 1.012 | 0.088 | +0.62 | +0.52 | 1.49 | 1 | 0.997 |
+| | γ+4j | 0.958 | 0.132 | −1.41 | −1.36 | 2.12 | 4 | 0.935 |
+| | total | 0.983 | 0.066 | −1.18 | −1.06 | 1.20 | 1 | 0.976 |
+| inverse-square, 19 of 20 | γ+1j | 1.030 | 0.036 | +3.57 | +1.11 | 1.05 | 0 | 1.031 |
+| | γ+2j | 0.990 | 0.087 | −0.50 | −0.31 | 1.76 | 2 | 0.970 |
+| | γ+3j | 1.004 | 0.081 | +0.22 | +0.18 | 1.46 | 0 | 0.980 |
+| | γ+4j | 0.987 | 0.211 | −0.26 | −0.26 | 2.79 | 2 | 0.878 |
+
+- Every part is within 2σ under the rule once MadGraph's error is counted.
+- γ+1j reads high in both arms, so not through `τ`. MadGraph's 2.54% on its
+  599.8 pb accounts for it.
+- Inverse-square seed 14 was refused on support (4.3 effective points against
+  20), its γ+4j having trained to 284 ± 190 nb against MadGraph's 107. The rule
+  arm had no refusal.
+- γ+4j keeps the confidently-low signature in both arms, narrower under the
+  rule: sd 0.13 against 0.21, median 0.935 against 0.878. Four rule seeds miss
+  by more than 3× their quoted error (s3 0.782 ± 0.053, s4 0.818 ± 0.045, s14
+  0.846 ± 0.051, s19 0.800 ± 0.054). That residual is
+  `sampler-under-trains-thousand-channel-multiplicities`.
+
+Card 232 (HT 600–1000), 5 seeds; the inverse-square arm is the guard-on seeds
+above (f67bb78):
+
+| τ map | γ+2j | γ+3j | γ+4j | total |
+|---|---|---|---|---|
+| log (the rule) | 1.023 (+0.40) | 0.947 (−1.20) | 0.949 (−0.86) | 0.952 (−1.09) |
+| inverse-square | 0.965 (−0.60) | 0.967 (−0.83) | 0.969 (−0.65) | 0.968 (−0.82) |
+
+The pulls are without MadGraph's error. MadGraph's γ+1j on 232 is 0. One rule
+seed reads γ+4j beyond 3× its quoted error (s2 0.784 ± 0.066).
+
 
 The guard follows the conservative-sampling principle in
 [the multichannel estimator](multichannel.md): a grid reshapes only once its
