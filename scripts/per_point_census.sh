@@ -4,8 +4,8 @@
 # Runs `vibegraph integrate` under callgrind on a fixed set of rows, collecting
 # only inside `value_in_channel` (which `value_in_channel_shared` and the
 # trial loop of `generate` both reach), and prints every crate function that
-# executed there: one demangled path per line, generic hashes stripped, with
-# the rows that reached it.
+# executed there (scripts/callgrind_crate_functions.pl), with the rows that
+# reached it.
 #
 # The binary is built at opt-level 0 so that only `#[inline(always)]`
 # functions are folded into their callers; those are listed separately by
@@ -45,14 +45,15 @@ for row in "${rows[@]}"; do
   args=("$dir/proc_card.dat" --out "$dir" --force --fixed-budget --neval 600 --niter 2 --seed 1 -j 1)
   [[ -n "$card" ]] && args+=(--run-card "$card")
   echo ">>> $name"
+  # A run can end in a refusal (too few points carrying weight at this tiny
+  # budget) after the integration ran; the profile of the points it evaluated
+  # is still the census, so the status is recorded rather than acted on.
+  status=0
   valgrind --tool=callgrind --toggle-collect='*value_in_channel*' \
     --callgrind-out-file="$dir/callgrind.out" \
-    "$bin" integrate "${args[@]}" >"$dir/run.log" 2>&1 ||
-    { echo "!!! $name failed; see $dir/run.log"; tail -5 "$dir/run.log"; continue; }
-  callgrind_annotate --inclusive=yes --threshold=100 "$dir/callgrind.out" 2>/dev/null |
-    grep -oE '(vibegraph_lib|vibegraph)::[^ ]*' |
-    sed -E 's/::h[0-9a-f]{16}$//; s/\[[^]]*\]$//' |
-    sort -u >"$dir/functions.txt"
+    "$bin" integrate "${args[@]}" >"$dir/run.log" 2>&1 || status=$?
+  echo "    exit $status; $(grep -m1 -o 'passed the cuts[^;]*\|[0-9]* of [0-9]* integration points passed the cuts' "$dir/run.log" || true)"
+  perl scripts/callgrind_crate_functions.pl "$dir/callgrind.out" >"$dir/functions.txt"
   echo "    $(wc -l <"$dir/functions.txt") crate functions"
 done
 
@@ -60,6 +61,6 @@ done
 for f in "$out"/*/functions.txt; do
   row=$(basename "$(dirname "$f")")
   sed "s/\$/\t$row/" "$f"
-done | sort | awk -F'\t' '{a[$1] = a[$1] ? a[$1] "," $2 : $2} END {for (k in a) print k "\t" a[k]}' |
+done | sort | awk -F"\t" '{k = $1 "\t" $2; a[k] = a[k] ? a[k] "," $3 : $3} END {for (k in a) print k "\t" a[k]}' |
   sort >"$out/census.tsv"
 echo ">>> $(wc -l <"$out/census.tsv") distinct crate functions in $out/census.tsv"
