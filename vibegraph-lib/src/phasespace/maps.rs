@@ -132,6 +132,10 @@ pub struct ProcessShape {
     /// peak narrower than [`NARROW_TAU_SHARE`] of the log map's unit interval
     /// ([`narrow_in_tau`]).
     pub(crate) narrow_whole_state_resonance: bool,
+    /// Whether the cuts bound the jets' scalar `pT` sum from above, below the
+    /// collider energy, on a final state of at least two jets
+    /// ([`Cuts::upper_multijet_ht_bound`]).
+    pub(crate) bounded_multijet_ht: bool,
 }
 
 /// The share of the logarithmic `τ` map's unit interval below which a
@@ -201,6 +205,8 @@ pub(crate) trait ChannelBounds {
     fn bwcutoff(&self) -> f64;
     /// [`tau_range`] at hadronic invariant `s`.
     fn tau_range(&self, s: f64) -> (f64, f64);
+    /// [`Cuts::upper_multijet_ht_bound`].
+    fn upper_multijet_ht_bound(&self) -> Option<f64>;
 }
 
 impl ChannelBounds for Cuts {
@@ -221,6 +227,9 @@ impl ChannelBounds for Cuts {
     }
     fn tau_range(&self, s: f64) -> (f64, f64) {
         tau_range(self, s)
+    }
+    fn upper_multijet_ht_bound(&self) -> Option<f64> {
+        Cuts::upper_multijet_ht_bound(self)
     }
 }
 
@@ -269,6 +278,15 @@ impl ChannelBounds for UnionBounds<'_> {
             .reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
             .expect("bounds over at least one filter")
     }
+    /// The loosest of the filters' bounds, and none where any filter has none:
+    /// the union's accepted region is bounded only where every filter's is.
+    fn upper_multijet_ht_bound(&self) -> Option<f64> {
+        self.0
+            .iter()
+            .map(|c| c.upper_multijet_ht_bound())
+            .reduce(|a, b| Some(a?.max(b?)))
+            .expect("bounds over at least one filter")
+    }
 }
 
 impl ProcessShape {
@@ -283,7 +301,10 @@ impl ProcessShape {
         let floor = cuts.spacelike_floor();
         let s = sqrt_s * sqrt_s;
         let (tau_min, tau_max) = cuts.tau_range(s);
-        let mut shape = ProcessShape::default();
+        let mut shape = ProcessShape {
+            bounded_multijet_ht: cuts.upper_multijet_ht_bound().is_some_and(|ht| ht < sqrt_s),
+            ..ProcessShape::default()
+        };
         for d in diagrams {
             let channel = DiagramChannel::<f64>::from_diagram_regulated(d, model, sqrt_s, floor);
             let emitters = DiagramChannel::<f64>::massless_vector_slots(d, model);
@@ -432,6 +453,23 @@ impl MapOptions {
     ///   log map; under the Breit–Wigner mixture 25 seeds read 185698 ± 23 pb at
     ///   seed `χ²/dof` 0.78, 3.2e-4 below MadEvent 3.7.1, inside the bound its
     ///   small-width treatment sets.
+    ///
+    ///   A run card that bounds the jets' scalar `pT` sum from above (`htjmax`
+    ///   `> 0`) below the collider energy, on a final state of two jets or more
+    ///   ([`ProcessShape::bounded_multijet_ht`]), also takes [`TauMap::Log`]. With
+    ///   `HT` capped and `ŝ` free, a high-`ŝ` event has to put its jets forward
+    ///   and backward, and `1/τ²` barely samples there. On CMS card 252 (γ + 0–3
+    ///   jets, `HT` 40–70 GeV), the untrained mixture at MadGraph's own γ+4j
+    ///   events puts the top 10% of the weight `shape/g` at median `√ŝ` 1228 GeV
+    ///   against 294 for the rest, carrying 84% of `ΣW`. Under the log map that
+    ///   share is 52%, and the largest weight is about 70× smaller. Over twenty
+    ///   seeds at `--fixed-budget --neval 120000 --niter 3`, with the refinement
+    ///   guard, card 252 reads 0.964 ± 0.016 of MadGraph under `1/τ²` (γ+4j median
+    ///   0.62, 9 of 18 seeds off by more than three of their own errors) and
+    ///   1.006 ± 0.016 under the log map (γ+4j 0.997 ± 0.055, seed `χ²/dof` 1.58).
+    ///   The bound must bind: CMS writes an open-ended bin's maximum as `100000`,
+    ///   above `√s`, and that keeps `1/τ²`, as does any card with no `htjmax`,
+    ///   which includes the `p p > j j` and `p p > b b~` rows above.
     /// * `rung_order`: [`RungOrder::Derived`]. The reverse reads 1.01 ± 0.02 on
     ///   `u u~ > g g g`, the one row whose two-rung ladders it moves.
     /// * `pair_order`: [`PairOrder::Symmetric`]. The ordered draw leaves half of
@@ -453,16 +491,40 @@ impl MapOptions {
     pub fn resolve(&self, shape: &ProcessShape) -> MapChoices {
         MapChoices {
             split_angle: self.split_angle.unwrap_or(SplitAngle::SoftAll),
-            tau: self.tau.unwrap_or(if shape.narrow_whole_state_resonance {
-                TauMap::BreitWigner
-            } else if shape.whole_state_resonance {
-                TauMap::Log
-            } else {
-                TauMap::InverseSquare
+            tau: self.tau.unwrap_or_else(|| {
+                let (tau, why) = auto_tau(shape);
+                tracing::info!("τ map: {} ({why})", tau.name());
+                tau
             }),
             rung_order: self.rung_order.unwrap_or(RungOrder::Derived),
             pair_order: self.pair_order.unwrap_or(PairOrder::Symmetric),
         }
+    }
+}
+
+/// The `τ` map the rule settles for `shape`, and why, as the run logs it.
+fn auto_tau(shape: &ProcessShape) -> (TauMap, &'static str) {
+    if shape.narrow_whole_state_resonance {
+        (
+            TauMap::BreitWigner,
+            "a resonance spanning the whole final state is too narrow for the log map",
+        )
+    } else if shape.whole_state_resonance {
+        (
+            TauMap::Log,
+            "a resonance spans the whole final state, and its peak sits in the τ draw",
+        )
+    } else if shape.bounded_multijet_ht {
+        (
+            TauMap::Log,
+            "the run card bounds the jets' HT from above, below the collider energy, \
+             on two jets or more, which forces high-ŝ events into forward jets",
+        )
+    } else {
+        (
+            TauMap::InverseSquare,
+            "no resonance spans the final state and nothing bounds the jets' HT from above",
+        )
     }
 }
 
@@ -540,6 +602,7 @@ mod tests {
             resonant_pair_splits: 3,
             whole_state_resonance: false,
             narrow_whole_state_resonance: false,
+            bounded_multijet_ht: false,
         };
         assert_eq!(auto.resolve(&with), flipped);
     }
@@ -723,6 +786,90 @@ mod tests {
         );
     }
 
+    /// An upper bound on the jets' `HT` that binds takes the log `τ` map: below
+    /// the collider energy, on a final state of two jets or more. `p p > j j` and
+    /// `p p > b b~` with no such bound keep inverse-square, as does a bound at
+    /// `100000` GeV (CMS's "no maximum" in its open-ended bins), a single-jet
+    /// final state under a bound, and the union of a bounded filter with an
+    /// unbounded one.
+    #[test]
+    fn a_binding_upper_multijet_ht_bound_takes_the_log_tau_map() {
+        use crate::cuts::{Cuts, ExternalLeg};
+        use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+        use crate::runcard::RunCard;
+        use crate::ufo::sm::{sm_model, SMRestrict};
+
+        let m = sm_model(SMRestrict::Default);
+        let ev = EvaluatedModel::from_model(m.clone());
+        let diagrams = |process: &str| -> Vec<Diagram> {
+            let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default())
+                .unwrap();
+            generate_from_proc_card(&card, &m)
+                .unwrap()
+                .into_iter()
+                .flat_map(|s| s.diagrams)
+                .collect()
+        };
+        let legs = |incoming: [i32; 2], outgoing: &[i32]| -> Vec<ExternalLeg> {
+            incoming
+                .iter()
+                .map(|&p| ExternalLeg::incoming(p, 0.0))
+                .chain(outgoing.iter().map(|&p| ExternalLeg::outgoing(p, 0.0)))
+                .collect()
+        };
+        let cuts = |text: &str, legs: &[ExternalLeg]| {
+            Cuts::compile(&RunCard::parse(text).unwrap(), legs).unwrap()
+        };
+        let tau = |process: &str, cuts: &Cuts| {
+            let shape = ProcessShape::of(&diagrams(process), &ev, 13000.0, cuts);
+            (
+                shape.bounded_multijet_ht,
+                MapOptions::default().resolve(&shape).tau,
+            )
+        };
+
+        let gg = legs([21, 21], &[21, 21]);
+        assert_eq!(
+            tau("g g > g g", &cuts("  70 = htjmax\n", &gg)),
+            (true, TauMap::Log)
+        );
+        assert_eq!(
+            tau("g g > g g", &cuts("  100000 = htjmax\n", &gg)),
+            (false, TauMap::InverseSquare)
+        );
+        assert_eq!(
+            tau("g g > g g", &cuts("", &gg)),
+            (false, TauMap::InverseSquare)
+        );
+        let bb = legs([2, -2], &[5, -5]);
+        assert_eq!(
+            tau("u u~ > b b~", &cuts("", &bb)),
+            (false, TauMap::InverseSquare)
+        );
+        let aj = legs([2, -2], &[22, 21]);
+        assert_eq!(
+            tau("u u~ > a g", &cuts("  70 = htjmax\n", &aj)),
+            (false, TauMap::InverseSquare)
+        );
+
+        let bounded = cuts("  70 = htjmax\n", &gg);
+        let open = cuts("", &gg);
+        let union = ProcessShape::of(
+            &diagrams("g g > g g"),
+            &ev,
+            13000.0,
+            &UnionBounds(&[&bounded, &open]),
+        );
+        assert!(!union.bounded_multijet_ht);
+        let both = ProcessShape::of(
+            &diagrams("g g > g g"),
+            &ev,
+            13000.0,
+            &UnionBounds(&[&bounded, &bounded]),
+        );
+        assert!(both.bounded_multijet_ht);
+    }
+
     #[test]
     fn a_named_choice_overrides_the_rule_and_fixed_names_every_choice() {
         let shape = ProcessShape {
@@ -731,6 +878,7 @@ mod tests {
             resonant_pair_splits: 1,
             whole_state_resonance: false,
             narrow_whole_state_resonance: false,
+            bounded_multijet_ht: false,
         };
         let asked = MapOptions {
             split_angle: Some(SplitAngle::Isotropic),
@@ -824,6 +972,9 @@ mod tests {
         }
         fn tau_range(&self, s: f64) -> (f64, f64) {
             self.0.tau_range(s)
+        }
+        fn upper_multijet_ht_bound(&self) -> Option<f64> {
+            self.0.upper_multijet_ht_bound()
         }
     }
 
