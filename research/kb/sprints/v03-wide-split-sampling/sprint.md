@@ -2,8 +2,8 @@
 type: Sprint
 title: "Sprint M: the first v0.3 sprint, wide-split sampling and CMS production output, with a v0.2.4 patch"
 description: "Wide-split sampling (the γ+4j under-training, the floor and survey schedule, one MLM matrix element per point) and CMS production output (stored unweighting maxima, flat unit weights), plus two silent fixes backported as v0.2.4."
-status: draft
-active: true
+status: stable
+active: false
 tags: [v0.3, v0.2.4, sampling, multichannel, mlm, unweighting, cms-gridpacks, simshop, sprint-m]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-11-29}
 sources:
