@@ -6,7 +6,7 @@ area: performance
 state: blocked
 priority: low
 closes_when: "PDF xfx_q2 (and the αs knot lookup) is generic over F: Real using the lane bin-search and select extension, with a lane-vs-scalar test matching per lane across the grid, its subgrid boundaries and both extrapolation branches, and byte-identical output at F = f64."
-blocked_by: [real-has-no-lane-masks-or-bin-search]
+blocked_by: []
 opened: 2026-10-17
 tags: [simd, lanes, pdf, real-trait, user-requested]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}
@@ -27,5 +27,5 @@ arithmetic on top of it:
 - **Arithmetic.** The bicubic evaluation itself is straight-line and generic
   once its inputs are gathered.
 
-Unblocks when [real-has-no-lane-masks-or-bin-search](real-has-no-lane-masks-or-bin-search.md)
-lands. Feeds [lane-batching-not-in-production](lane-batching-not-in-production.md).
+The lane bin search and select are in
+[the lane mask vocabulary](../../performance/lane-scalar-trait.md). Feeds [lane-batching-not-in-production](lane-batching-not-in-production.md).
