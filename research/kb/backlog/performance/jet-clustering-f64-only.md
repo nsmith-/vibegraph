@@ -3,7 +3,7 @@ type: Backlog Item
 title: Jet clustering is f64-only and cannot run lane-parallel
 description: "The kT clustering behind dynamic scales and MLM (coupling/cluster) is f64 with data-dependent branches and merge order, so a lane batch must drop to scalar at every clustered event."
 area: performance
-state: blocked
+state: open
 priority: low
 closes_when: "The clustering in coupling/cluster is generic over F: Real using the lane-mask extension, with a lane-vs-scalar test showing identical scales and merge histories per lane on the clustered rows, and byte-identical output at F = f64; or a measurement records that clustering is too small a share of per-event time to be worth it."
 blocked_by: []

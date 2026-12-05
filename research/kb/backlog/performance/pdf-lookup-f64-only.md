@@ -3,7 +3,7 @@ type: Backlog Item
 title: PDF lookup and interpolation are f64-only
 description: "xfx_q2 takes one f64 x and Q² and binary-searches its knots, so a lane batch must drop to scalar for every PDF call; the lookup, not the grid's storage, is what needs to be generic."
 area: performance
-state: blocked
+state: open
 priority: low
 closes_when: "PDF xfx_q2 (and the αs knot lookup) is generic over F: Real using the lane bin-search and select extension, with a lane-vs-scalar test matching per lane across the grid, its subgrid boundaries and both extrapolation branches, and byte-identical output at F = f64."
 blocked_by: []
