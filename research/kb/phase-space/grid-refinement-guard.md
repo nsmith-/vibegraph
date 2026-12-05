@@ -156,7 +156,7 @@ been measured. Card 986 (DYJets HT 70–100) was the planned arm: it enumerated
 compilation at 658 s under the 4.5 GB memory cap of the host that ran it.
 MadGraph's per-multiplicity sums for it are @1 96.89, @2 293.94, @3 298.13,
 @4 123.30 pb (812.27 pb in all). The read waits for a larger host:
-`validation/tau-ht-rule-unmeasured-on-vjets-ht-bins` (#262).
+[tau-ht-rule-unmeasured-on-vjets-ht-bins](../backlog/validation/tau-ht-rule-unmeasured-on-vjets-ht-bins.md).
 
 ### Cards 32 and 232
 
