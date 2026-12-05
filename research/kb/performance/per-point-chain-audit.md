@@ -11,7 +11,8 @@ sources:
   - {id: lanes, resource: "simd-lane-evaluation.md", title: "Lane-batched evaluation of eval_m2"}
   - {id: sprint, resource: "../sprints/v04-lane-batching/sprint.md", title: "Sprint N: lane-batched integration to production"}
 measured:
-  - {commit: 2761641, host: "4-core cloud container", command: "bash scripts/per_point_census.sh <out>; python3 scripts/census_signatures.py --audit research/kb/performance/per-point-chain-audit.tsv <out>/census.tsv"}
+  - {commit: 2761641, host: "4-core cloud container", command: "bash scripts/per_point_census.sh <out> (twelve rows)"}
+  - {commit: d9c87a6, host: "4-core cloud container", command: "CENSUS_ROWS=zj_closed_form_scale bash scripts/per_point_census.sh <out>; python3 scripts/census_signatures.py --audit research/kb/performance/per-point-chain-audit.tsv --write <out>/census.tsv"}
 ---
 # The per-point chain's scalar audit
 
@@ -25,7 +26,7 @@ owns the port. The table is [per-point-chain-audit.tsv](per-point-chain-audit.ts
 ## The census
 
 `scripts/per_point_census.sh` runs `vibegraph integrate` under callgrind on
-ROWS rows, at a fixed budget (`--neval 600 --niter 2 --seed 1 -j 1`). Collection
+thirteen rows, at a fixed budget (`--neval 600 --niter 2 --seed 1 -j 1`). Collection
 is on only inside `value_in_channel`, which both `value_in_channel_shared` and
 `generate`'s trial loop reach.
 `scripts/callgrind_crate_functions.pl` then reads the profile's `fn=` records
@@ -37,12 +38,32 @@ monomorphisation of one source function is one row.
 
 The rows cover:
 
-ROW_TABLE
+| row | process; card | feature it reaches | functions |
+|---|---|---|---|
+| `dy_mmll` | `p p > e+ e-`; `dy13_mmll` | log τ map, lepton cuts, PDF lookup | 149 |
+| `dy_breit_wigner_tau` | the same, `--map-tau breit-wigner` | the τ mixture | 184 |
+| `dy_unequal_beams` | `p p > e+ e-`; 6500 × 4000 GeV beams | the lab boost at `r ≠ 1` | 180 |
+| `jj_default` | `p p > j j`; MadGraph's default card | the QCD 2 → 2 groups, running αs | 271 |
+| `llj_mlm_merged` | `p p > e+ e-` + `e+ e- j`; MLM card | clustering, matched reweighting | 334 |
+| `ttx_decay_chain_dyn` | `p p > t t~` with both decays; dynamical scales | decay chains, clustered scales | 309 |
+| `zz_identical_decays` | `p p > z z`, both to `e+ e-` | pairing weights | 219 |
+| `onshell_veto` | `p p > e+ e- mu+ mu- $ z` | the on-shell veto | 320 |
+| `ud_sde_strategy_2` | `u d > e+ e- u d QCD=0`; `sde_strategy = 2` | channel cuts as configuration weights | 183 |
+| `zj_closed_form_scale` | `p p > z j`; `dynamical_scale_choice = 3` | closed-form scales | 225 |
+| `ee_mumu` | `e+ e- > mu+ mu-` | fixed beams | 124 |
+| `ee_uuxg` | `e+ e- > u u~ g`; configuration-share card | fixed beams, enhancement weights, αs solve | 217 |
+| `top_decay` | `t > b e+ ve` | a decay at rest | 141 |
+
+Some rows end in a refusal at this budget. `dy_mmll` is one: 54 of its 1200
+points pass the cuts. The points they did evaluate are still the census, so
+the exit status is recorded rather than acted on.
 
 The binary is built at opt-level 0, so only `#[inline(always)]` functions are
 folded into their callers. None of those are in the chain's files: every one is
 in the matrix-element evaluator, which is generic and pinned per lane by
-`eval_m2_lanes_match_scalar`. The census found FUNCTIONS distinct functions.
+`eval_m2_lanes_match_scalar`. The census found 431 distinct functions. Twelve rows ran at 2761641, before
+the port. `zj_closed_form_scale` ran on d9c87a6's source, after it, and so also
+lists the port's new helpers.
 
 `scripts/census_signatures.py` annotates each function with:
 - its definition site at the current checkout;
@@ -61,7 +82,12 @@ checks the table against a census:
 
 | class | meaning | rows |
 |---|---|---|
-COUNTS_TABLE
+| necessity | `f64` because of what it reads or writes: the PDF grid's storage, the event record, card constants | 20 |
+| straight | no value-dependent branch: generic, or `f64` only by default | 152 |
+| branching | a branch on a per-point value, which a lane port has to turn into one of the four forms | 135 |
+| no-scalar | no scalar arithmetic: indexing, binding, counters | 123 |
+
+The table has 435 rows: the 431 census functions and four listed by reading.
 
 A branching function takes one of four forms. The forms are those of
 [the lane scalar trait](lane-scalar-trait.md):
@@ -80,7 +106,31 @@ branching and owned by the branch port, whatever their signature says.
 
 ## Owners
 
-OWNERS_TABLE
+| owner | straight | branching | necessity | no-scalar |
+|---|---|---|---|---|
+| nothing to port (`-`) | 109 | 0 | 10 | 93 |
+| P1, this audit (`ported`) | 31 | 0 | 0 | 0 |
+| P2, per-lane αs | 4 | 1 | 0 | 0 |
+| P3, per-point branches | 1 | 54 | 0 | 0 |
+| P4, the PDF lookup | 0 | 22 | 1 | 0 |
+| P5, clustering | 1 | 33 | 3 | 25 |
+| C4, the batched driver | 6 | 25 | 6 | 5 |
+
+`P3/P4` (`AlphaSSource::eval`) is counted under P3. It is a uniform match on
+the αs source; its running arm is P3's select and its grid arm is P4's lookup.
+
+Of the 109 straight rows with nothing to port, 60 are the matrix-element
+evaluator. The other 48 were already generic: the map's sampling arithmetic,
+the multichannel densities, the beam kinematics, and the cut kernels that do
+not compare. One is a scalar-free enum constructor.
+
+Every straight row that is still `f64` has an owner that decides its scalar:
+- the bound coupling (P2: `apply_scale`, `apply_scale_to`, `set_alpha_s`,
+  `BoundSubprocess::alpha_s`);
+- the driver's bound subprocess and its multiplicity routing (C4);
+- `map_point`, which forwards to `map_point_with` and so waits on its
+  Breit–Wigner arm (P3);
+- `sum_dot`, whose result is the branching `mg_dot` (P5).
 
 ## The straight-line class, ported
 
@@ -108,6 +158,13 @@ Each function below now takes any `F: Real`:
 - **Scales and coupling.**
   - `transverse_mass` and `add` (`coupling/scales.rs`);
   - the integrated β functions `f2` and `f3`, which `newton1` iterates on.
+- **Kernels other items call.**
+  - The clustering's `cross` and `spatial`.
+  - The PDF interpolation's `cubic_hermite` and `cubic_x`, on the gathered
+    knot values a lane lookup hands them.
+
+  `mg_dot` is not among them: its near-zero clamp compares per point, so it is
+  P5's.
 - **Fixed beams and plumbing.**
   - `hadronic::components`;
   - `FixedBeamIntegrand::externals` (the beams cast from the card);
@@ -123,6 +180,8 @@ differ and compare every lane to its `f64` value, bit for bit:
 - `proton::lane_tests`
 - `coupling::alphas::lane_tests`
 - `coupling::scales::lane_tests`
+- `coupling::cluster::kt::lane_tests`
+- `pdf::interp::lane_tests`
 - `phasespace::maps::tests::a_channel_built_at_lanes_samples_as_the_f64_build`
 
 Two mutations confirm the tests can see a lane fault. Collapsing the lab
@@ -137,9 +196,11 @@ These rows have no census entry:
   It is generic (above).
 - `coupling::alphas::f3`, the three-loop integrated β function. No row runs
   `nloop = 3`. It is straight-line and generic (above).
-- The new generic helpers `inverse_square_tau`, `outer_point`, `lab_beta`,
-  `lab_frame_into` and `exchanged_lab_frame_into`. The census ran at
-  2761641, before the port. Their callers are in the census.
+- `coupling::scales::add`, which only `dynamical_scale_choice = 4` (the
+  partonic energy) reads. It is straight-line and generic.
+- `coupling::scales::transverse_energy`, which only `dynamical_scale_choice = 1`
+  reads. A leg with no transverse momentum takes zero, so it is a select
+  (P3).
 
 ## What the census cannot see
 

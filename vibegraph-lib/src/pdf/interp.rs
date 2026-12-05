@@ -603,7 +603,7 @@ impl Band {
 /// monomial coefficients *are* the Horner coefficients, so this is an
 /// evaluation-order change and not a different polynomial.
 #[inline]
-fn cubic_x(t: f64, coeffs: &[f64]) -> f64 {
+fn cubic_x<F: Real>(t: F, coeffs: &[F]) -> F {
     coeffs[0]
         .mul_add_fast(t, coeffs[1])
         .mul_add_fast(t, coeffs[2])
@@ -633,12 +633,15 @@ fn cubic_x(t: f64, coeffs: &[f64]) -> f64 {
 ///
 /// The x-direction cubic has no such cancellation and is evaluated by Horner.
 #[inline]
-fn cubic_hermite(t: f64, vl: f64, vdl: f64, vh: f64, vdh: f64) -> f64 {
+fn cubic_hermite<F: Real>(t: F, vl: F, vdl: F, vh: F, vdh: F) -> F {
+    let one = F::one();
+    let two = one + one;
+    let three = two + one;
     let t2 = t * t;
     let t3 = t * t2;
-    let p0 = (2.0 * t3 - 3.0 * t2 + 1.0) * vl;
-    let m0 = (t3 - 2.0 * t2 + t) * vdl;
-    let p1 = (-2.0 * t3 + 3.0 * t2) * vh;
+    let p0 = (two * t3 - three * t2 + one) * vl;
+    let m0 = (t3 - two * t2 + t) * vdl;
+    let p1 = (-two * t3 + three * t2) * vh;
     let m1 = (t3 - t2) * vdh;
     p0 + m0 + p1 + m1
 }
@@ -647,6 +650,48 @@ fn cubic_hermite(t: f64, vl: f64, vdl: f64, vh: f64, vdh: f64) -> f64 {
 #[inline]
 fn interp_linear(x: f64, xl: f64, xh: f64, yl: f64, yh: f64) -> f64 {
     yl + (x - xl) / (xh - xl) * (yh - yl)
+}
+
+/// The interpolation kernels on a four-lane pack whose lanes all differ, against
+/// each lane's `f64` evaluation, bit for bit: every lane gathers its own knot
+/// values, which is the shape a lane lookup hands them.
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    use crate::helas::eval::LaneField;
+
+    type L = LaneField<4>;
+
+    #[test]
+    fn interpolation_kernels_lanes_match_scalar() {
+        let t = [0.0, 0.31, 0.77, 1.0];
+        let v: [[f64; 4]; 4] = std::array::from_fn(|k| {
+            let k = k as f64;
+            [
+                0.42 + 0.1 * k,
+                -0.013 * (k + 1.0),
+                0.57 - 0.05 * k,
+                0.021 * k - 0.004,
+            ]
+        });
+        let lane = |c: usize| L::from_array(std::array::from_fn(|k| v[k][c]));
+        let got = cubic_hermite(L::from_array(t), lane(0), lane(1), lane(2), lane(3)).to_array();
+        let coeffs: [L; 4] = std::array::from_fn(lane);
+        let got_x = cubic_x(L::from_array(t), &coeffs).to_array();
+        for k in 0..4 {
+            let [vl, vdl, vh, vdh] = v[k];
+            assert_eq!(
+                got[k].to_bits(),
+                cubic_hermite(t[k], vl, vdl, vh, vdh).to_bits(),
+                "hermite, lane {k}"
+            );
+            assert_eq!(
+                got_x[k].to_bits(),
+                cubic_x(t[k], &v[k]).to_bits(),
+                "cubic_x, lane {k}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

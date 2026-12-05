@@ -84,7 +84,7 @@ def definitions(path):
 
 
 def scalar(impl, sig, body):
-    generic = re.compile(r"\b\w+\s*:\s*(?:[\w:]+\s*\+\s*)*Real\b|LaneField|<F>")
+    generic = re.compile(r"\b\w+\s*:\s*(?:[\w:]+\s*\+\s*)*Real\b|LaneField|<F>|\bfn\s+\w+<[^>]*\bF\b")
     if generic.search(sig) or (impl and generic.search(impl)):
         return "generic"
     if "f64" in sig or "f64" in body or re.search(r"\bV\b|PhaseSpacePoint|FlavorRow", sig):
@@ -136,7 +136,8 @@ def audit(annotated, path, write):
             continue
         if r["rows"] != "read":
             errors.append(f"not in the census and not marked read: {k}")
-        out.append(r)
+        site, _, sc, _, _ = locate(r["site"].split(":")[0], k, "read")
+        out.append({**r, "site": site, "scalar": sc})
     by_name = {r["function"]: r for r in out}
     for r in out:
         if "ported" not in r["owner"]:
@@ -159,26 +160,28 @@ def audit(annotated, path, write):
 
 
 def annotate(census):
-    cache = {}
-    out = []
-    for row in Path(census).read_text().splitlines():
-        rel, func, rows = row.split("\t")
-        if rel not in cache:
-            cache[rel] = definitions(ROOT / rel)
-        name = func.rsplit("::", 1)[-1]
-        owner = func.rsplit("::", 2)[-2] if func.count("::") >= 2 else ""
-        found = [d for d in cache[rel] if d[0] == name]
-        if len(found) > 1 and owner:
-            narrowed = [d for d in found if d[2] and re.search(rf"\b{re.escape(owner)}\b", d[2])]
-            found = narrowed or found
-        if not found:
-            # A derived impl (`#[derive(Default)]`) has no `fn` to find.
-            out.append((f"{rel}:?", func, "none", "?", rows))
-            continue
-        _, line, impl, sig, body = found[0]
-        note = "" if len(found) == 1 else f" (+{len(found) - 1} same-name)"
-        out.append((f"{rel}:{line}", f"{func}{note}", scalar(impl, sig, body), str(branches(body)), rows))
-    return out
+    return [locate(*row.split("\t")) for row in Path(census).read_text().splitlines()]
+
+
+_cache = {}
+
+
+def locate(rel, func, rows):
+    """`(site, function, scalar, branches, rows)` for `func` defined in `rel`."""
+    if rel not in _cache:
+        _cache[rel] = definitions(ROOT / rel)
+    name = func.rsplit("::", 1)[-1]
+    owner = func.rsplit("::", 2)[-2] if func.count("::") >= 2 else ""
+    found = [d for d in _cache[rel] if d[0] == name]
+    if len(found) > 1 and owner:
+        narrowed = [d for d in found if d[2] and re.search(rf"\b{re.escape(owner)}\b", d[2])]
+        found = narrowed or found
+    if not found:
+        # A derived impl (`#[derive(Default)]`) has no `fn` to find.
+        return (f"{rel}:?", func, "none", "?", rows)
+    _, line, impl, sig, body = found[0]
+    note = "" if len(found) == 1 else f" (+{len(found) - 1} same-name)"
+    return (f"{rel}:{line}", f"{func}{note}", scalar(impl, sig, body), str(branches(body)), rows)
 
 
 def main(argv):
