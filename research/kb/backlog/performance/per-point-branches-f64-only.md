@@ -6,12 +6,12 @@ area: performance
 state: blocked
 priority: medium
 closes_when: "Every function the per-point audit lists as f64 by default and branching on a value (cuts first) is generic in F: Real on the lane-mask extension, with a lane-vs-scalar test per function giving the same pass/fail and values per lane, and byte-identical output at F = f64."
-blocked_by: [real-has-no-lane-masks-or-bin-search, per-point-chain-f64-only]
+blocked_by: [real-has-no-lane-masks-or-bin-search]
 opened: 2026-10-17
 tags: [generics, simd, lanes, real-trait, cuts]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}
 ---
-[per-point-chain-f64-only](per-point-chain-f64-only.md) audits the per-point
+[per-point-chain-f64-only](../../performance/per-point-chain-audit.md) audits the per-point
 chain and makes its straight-line `f64`-by-default functions generic. The rest
 branch on a value: a cut compares an observable to a threshold, and a failed
 point takes a different path from a passing one. On `LaneField<N>` a

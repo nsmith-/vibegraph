@@ -14,7 +14,17 @@ body's comparison operators and `if`/`match`/`while` keywords, a screen for the
 classification and not the classification itself: a branch on a card
 constant counts the same as one on a sampled value.
 
+With `--audit <audit.tsv>`, the census is checked against the audit's
+verdicts instead (`research/kb/performance/per-point-chain-audit.tsv`): every
+census function must carry a verdict, every verdict must name a census
+function or be marked as listed by reading (`rows` = `read`), and every
+verdict marked ported (`ported` in its owner column) must read `generic` at
+the current checkout, or, as `ported via <function>`, name a listed function
+that does. The audit table is printed with the sites
+and scalar columns regenerated; `--write` writes it back.
+
 Usage: python3 scripts/census_signatures.py <census.tsv>
+       python3 scripts/census_signatures.py --audit <audit.tsv> [--write] <census.tsv>
 """
 
 import re
@@ -88,8 +98,69 @@ def branches(body):
     return len(COMPARE.findall(code)) + len(KEYWORD.findall(code))
 
 
-def main(census):
+def key(func):
+    """The audit's name for a census function: crate prefix and same-name note
+    dropped, `Type as Trait::method` read as `Type::method`, and the `'2`
+    callgrind gives a recursive cycle's second entry removed."""
+    f = func.split(" (+")[0].removeprefix("vibegraph::")
+    if " as " in f:
+        ty, rest = f.split(" as ", 1)
+        f = ty + "::" + rest.rsplit("::", 1)[-1]
+    return f.removesuffix("'2")
+
+
+AUDIT_COLUMNS = ["site", "function", "scalar", "class", "form", "owner", "rows", "note"]
+
+
+def audit(annotated, path, write):
+    lines = Path(path).read_text().splitlines()
+    head = [l for l in lines if l.startswith("#")]
+    rows = [dict(zip(AUDIT_COLUMNS, l.split("\t"))) for l in lines if l and not l.startswith("#")]
+    rows = [r for r in rows if r["function"] != "function"]
+    verdicts = {r["function"]: r for r in rows}
+    errors = []
+    seen = set()
+    out = []
+    for site, func, sc, _, census_rows in annotated:
+        k = key(func)
+        if k in seen:
+            continue
+        seen.add(k)
+        r = verdicts.get(k)
+        if r is None:
+            errors.append(f"unclassified: {k} ({site})")
+            continue
+        out.append({**r, "site": site, "scalar": sc, "rows": census_rows})
+    for k, r in verdicts.items():
+        if k in seen:
+            continue
+        if r["rows"] != "read":
+            errors.append(f"not in the census and not marked read: {k}")
+        out.append(r)
+    by_name = {r["function"]: r for r in out}
+    for r in out:
+        if "ported" not in r["owner"]:
+            continue
+        via = re.search(r"ported via (\S+)", r["owner"])
+        target = by_name.get(via.group(1)) if via else r
+        if target is None:
+            errors.append(f"ported via an unlisted function: {r['function']} ({r['owner']})")
+        elif target["scalar"] != "generic":
+            errors.append(f"marked ported but {target['function']} reads {target['scalar']} ({target['site']})")
+    out.sort(key=lambda r: (r["site"].split(":")[0], r["function"]))
+    text = "\n".join(head + ["\t".join(AUDIT_COLUMNS)] + ["\t".join(r[c] for c in AUDIT_COLUMNS) for r in out]) + "\n"
+    if write:
+        Path(path).write_text(text)
+    else:
+        sys.stdout.write(text)
+    for e in errors:
+        print(e, file=sys.stderr)
+    return 1 if errors else 0
+
+
+def annotate(census):
     cache = {}
+    out = []
     for row in Path(census).read_text().splitlines():
         rel, func, rows = row.split("\t")
         if rel not in cache:
@@ -101,12 +172,25 @@ def main(census):
             narrowed = [d for d in found if d[2] and re.search(rf"\b{re.escape(owner)}\b", d[2])]
             found = narrowed or found
         if not found:
-            print(f"{rel}:?\t{func}\t?\t?\t{rows}")
+            # A derived impl (`#[derive(Default)]`) has no `fn` to find.
+            out.append((f"{rel}:?", func, "none", "?", rows))
             continue
         _, line, impl, sig, body = found[0]
         note = "" if len(found) == 1 else f" (+{len(found) - 1} same-name)"
-        print(f"{rel}:{line}\t{func}{note}\t{scalar(impl, sig, body)}\t{branches(body)}\t{rows}")
+        out.append((f"{rel}:{line}", f"{func}{note}", scalar(impl, sig, body), str(branches(body)), rows))
+    return out
+
+
+def main(argv):
+    if argv[0] == "--audit":
+        path, rest = argv[1], argv[2:]
+        write = "--write" in rest
+        census = [a for a in rest if a != "--write"][0]
+        return audit(annotate(census), path, write)
+    for row in annotate(argv[0]):
+        print("\t".join(row))
+    return 0
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    sys.exit(main(sys.argv[1:]))
