@@ -252,24 +252,25 @@ impl MergeTable {
 
     /// How many channels allow `mask` within `within`: the seed count under a
     /// [`seed_filter`](Self::seed_filter), or the narrowed count under the
-    /// running set.
-    pub(crate) fn count_within(&self, mask: u32, within: &GraphBits) -> usize {
-        self.allow(mask)
-            .iter()
-            .zip(within)
-            .map(|(&a, &w)| (a & w).count_ones() as usize)
-            .sum()
+    /// running set. Without `exact` it is only `0` or `1`, whether any does.
+    pub(crate) fn count_within(&self, mask: u32, within: &GraphBits, exact: bool) -> usize {
+        let mut pairs = self.allow(mask).iter().zip(within);
+        if exact {
+            pairs.map(|(&a, &w)| (a & w).count_ones() as usize).sum()
+        } else {
+            usize::from(pairs.any(|(&a, &w)| a & w != 0))
+        }
     }
 
-    /// Restrict `running` to the channels that allow `mask`; returns how many
+    /// Restrict `running` to the channels that allow `mask`; returns whether any
     /// remain. `findmt`'s intersection, in place.
-    pub(crate) fn narrow_in_place(&self, mask: u32, running: &mut GraphBits) -> usize {
-        let mut count = 0;
+    pub(crate) fn narrow_in_place(&self, mask: u32, running: &mut GraphBits) -> bool {
+        let mut any = 0;
         for (r, &a) in running.iter_mut().zip(self.allow(mask)) {
             *r &= a;
-            count += r.count_ones() as usize;
+            any |= *r;
         }
-        count
+        any != 0
     }
 
     /// Whether `graph` is in `bits`.
@@ -734,6 +735,69 @@ mod single_leg_entries {
                 4,
             ),
         }
+    }
+
+    /// The clustering keeps its per-leg-set arrays between events and does not
+    /// clear the ones it writes before reading. That claim is checked here: each
+    /// event is clustered on fresh scratch and again on scratch poisoned with
+    /// NaN and with every on-shell flag set, alternating a four-leg and a
+    /// five-leg process so the arrays also change size, and the two clusterings,
+    /// candidates and boosts included, must be the same.
+    #[test]
+    fn a_reused_scratch_clusters_as_a_fresh_one() {
+        use crate::coupling::cluster::kt::{cluster, poison_scratch};
+        use crate::phasespace::rambo::rambo_massless;
+        use rand::SeedableRng;
+        use rand_chacha::ChaCha8Rng;
+
+        let settings = ClusterSettings::default();
+        let mut rng = ChaCha8Rng::seed_from_u64(7);
+        let processes: Vec<(Derived, Vec<MergeTable>)> = ["u u~ > g g g", "u g > u g"]
+            .into_iter()
+            .map(|spec| {
+                let d = derived(spec);
+                let tables = d.set.merge_tables(1);
+                (d, tables)
+            })
+            .collect();
+        let sqrt_s = 1000.0;
+        let mut clustered = 0;
+        for event in 0..200 {
+            let (d, tables) = &processes[event % 2];
+            let n_out = d.set.n_external - 2;
+            let mut p = vec![
+                [sqrt_s / 2.0, 0.0, 0.0, sqrt_s / 2.0],
+                [sqrt_s / 2.0, 0.0, 0.0, -sqrt_s / 2.0],
+            ];
+            p.extend(
+                rambo_massless(sqrt_s, n_out, &mut rng)
+                    .iter()
+                    .map(|v| [v.e(), v.px(), v.py(), v.pz()]),
+            );
+            for this_config in 1..=d.set.configs.len() {
+                let channel = Channel {
+                    set: &d.set,
+                    table: &tables[0],
+                    colors: &d.colors,
+                    this_config,
+                    iproc: 1,
+                };
+                for chcluster in [false, true] {
+                    let read = || {
+                        format!(
+                            "{:?}",
+                            cluster(&channel, &settings, &p, chcluster, &[], true)
+                        )
+                    };
+                    let fresh = read();
+                    poison_scratch();
+                    let reused = read();
+                    assert_eq!(fresh, reused, "event {event}, channel {this_config}");
+                    clustered += usize::from(fresh.starts_with("Ok"));
+                }
+            }
+        }
+        assert!(clustered > 100, "only {clustered} clusterings succeeded");
     }
 
     /// Why keeping a single external leg's own flavour costs nothing.

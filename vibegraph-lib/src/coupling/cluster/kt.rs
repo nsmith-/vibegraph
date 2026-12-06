@@ -563,13 +563,22 @@ pub(crate) fn cluster(
 }
 
 /// The per-leg-set arrays one clustering works in, kept between events so an
-/// event allocates none of them. Each is reset to its starting value before use.
+/// event allocates none of them.
+///
+/// `pcl`, `pt2ij` and `zij` are not cleared between events: the clustering
+/// writes a leg set's entry before it reads it (a line's momentum when the line
+/// is made, a pair's measure and `z` when the pair is measured), so what an
+/// earlier event left there is never read. `is_bw` is read for leg sets nothing
+/// sets, so it starts all `false`, and the event that set entries clears them
+/// again through `bw_set`.
 #[derive(Default)]
 struct Scratch {
     pcl: Vec<[f64; 5]>,
     pt2ij: Vec<f64>,
     zij: Vec<f64>,
     is_bw: Vec<bool>,
+    /// The entries of `is_bw` the last event set.
+    bw_set: Vec<u32>,
     /// The channels `findmt`'s first call admits.
     seed: Vec<u64>,
     /// The surviving channels once the first merge has seeded them.
@@ -580,9 +589,39 @@ thread_local! {
     static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::default();
 }
 
-fn reset<T: Copy>(v: &mut Vec<T>, len: usize, value: T) {
-    v.clear();
-    v.resize(len, value);
+/// Fill the scratch with values no clustering may read: NaN in every array an
+/// event writes before it reads, and `is_bw` set everywhere, listed for the next
+/// event to clear.
+#[cfg(test)]
+pub(crate) fn poison_scratch() {
+    SCRATCH.with_borrow_mut(|s| {
+        s.pcl.iter_mut().for_each(|row| *row = [f64::NAN; 5]);
+        s.pt2ij.iter_mut().for_each(|v| *v = f64::NAN);
+        s.zij.iter_mut().for_each(|v| *v = f64::NAN);
+        s.is_bw.iter_mut().for_each(|b| *b = true);
+        s.bw_set = (0..s.is_bw.len() as u32).collect();
+    });
+}
+
+impl Scratch {
+    /// Size the arrays for `n_masks` leg sets and clear `is_bw`.
+    fn prepare(&mut self, n_masks: usize) {
+        if self.is_bw.len() == n_masks {
+            for &mask in &self.bw_set {
+                self.is_bw[mask as usize] = false;
+            }
+        } else {
+            self.pcl.clear();
+            self.pcl.resize(n_masks, [0.0; 5]);
+            self.pt2ij.clear();
+            self.pt2ij.resize(n_masks, NO_MEASURE);
+            self.zij.clear();
+            self.zij.resize(n_masks, 0.0);
+            self.is_bw.clear();
+            self.is_bw.resize(n_masks, false);
+        }
+        self.bw_set.clear();
+    }
 }
 
 fn cluster_with(
@@ -596,22 +635,21 @@ fn cluster_with(
 ) -> Result<Clustering, ClusterFailure> {
     let n = channel.set.n_external;
     let n_masks = 1usize << n;
+    scratch.prepare(n_masks);
     let Scratch {
         pcl,
         pt2ij,
         zij,
         is_bw,
+        bw_set,
         seed,
         running,
     } = scratch;
-    reset(pcl, n_masks, [0.0; 5]);
-    reset(pt2ij, n_masks, NO_MEASURE);
-    reset(zij, n_masks, 0.0);
-    reset(is_bw, n_masks, false);
 
     let tagged = checkbw(channel, settings, p);
     for &(mask, _) in &tagged {
         is_bw[mask as usize] = true;
+        bw_set.push(mask);
     }
     // `cluster.f`'s on-shell flags live in a common block that `checkbw` clears
     // only for the leg sets the *integration channel's* own forest names. A leg
@@ -623,13 +661,15 @@ fn cluster_with(
     for &mask in carried_on_shell {
         if (mask as usize) < n_masks {
             is_bw[mask as usize] = true;
+            bw_set.push(mask);
         }
     }
     let tag_masks: Vec<u32> = tagged.iter().map(|&(mask, _)| mask).collect();
     channel
         .table
         .seed_filter(chcluster, channel.this_config, &tag_masks, seed);
-    reset(running, channel.table.graph_words(), 0);
+    running.clear();
+    running.resize(channel.table.graph_words(), 0);
     let mut seeded = false;
 
     let mut lines: Vec<(usize, u32)> = (1..=n).map(|i| (i, 1u32 << (i - 1))).collect();
@@ -659,7 +699,7 @@ fn cluster_with(
             let idj = 1u32 << (j - 1);
             let idij = idi + idj;
             let partner = lines[if j == 1 { 1 } else { 0 }].1;
-            let n_graphs = channel.table.count_within(idij, seed);
+            let n_graphs = channel.table.count_within(idij, seed, trace);
             pt2ij[idij as usize] = NO_MEASURE;
             let mut record = Candidate {
                 pass: 0,
@@ -749,7 +789,7 @@ fn cluster_with(
             running.copy_from_slice(seed);
             seeded = true;
         }
-        if channel.table.narrow_in_place(mother, running) == 0 {
+        if !channel.table.narrow_in_place(mother, running) {
             return Err(ClusterFailure::InvalidCombination);
         }
 
@@ -894,7 +934,7 @@ fn cluster_with(
                 let idj = lines[j - 1].1;
                 let idij = idi + idj;
                 let partner = lines[if j == 1 { 1 } else { 0 }].1;
-                let n_graphs = channel.table.count_within(idij, running);
+                let n_graphs = channel.table.count_within(idij, running, trace);
                 pt2ij[idij as usize] = NO_MEASURE;
                 let mut record = Candidate {
                     pass: step,
