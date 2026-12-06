@@ -1661,11 +1661,12 @@ fn the_low_m_ll_region_is_binned_against_madgraph() {
         let mut flat_mumu = Spectrum::new(MLL_EDGES);
         let mut flat_tata = Spectrum::new(MLL_EDGES);
         let mut rng = ChaCha8Rng::seed_from_u64(FLAT_SEED ^ 0xFFFF);
-        let mut u = vec![0.0; integ.point_ndim()];
+        let point_ndim = integ.point_ndim();
+        let mut u = vec![0.0; grid.ndim().max(point_ndim)];
         let mut momenta = Vec::new();
         for _ in 0..FLAT_DRAWS {
-            let jac = draw_from_rng(&grid, &mut rng, &mut u);
-            let w = jac * integ.event_in_channel(0, &u, &mut momenta);
+            let jac = draw_from_rng(&grid, &mut rng, &mut u[..grid.ndim()]);
+            let w = jac * integ.event_in_channel(0, &u[..point_ndim], &mut momenta);
             if !(w > 0.0) {
                 continue;
             }
