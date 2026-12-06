@@ -6370,12 +6370,8 @@ mod tests {
         ];
         let packed = pack(&std::array::from_fn(|k| vec![legs[k]]))[0];
         let got = rapidity(packed);
-        for k in 0..4 {
-            assert_eq!(
-                got.lane(k).to_bits(),
-                rapidity(legs[k]).to_bits(),
-                "lane {k}"
-            );
+        for (k, leg) in legs.into_iter().enumerate() {
+            assert_eq!(got.lane(k).to_bits(), rapidity(leg).to_bits(), "lane {k}");
         }
         assert_eq!(rapidity(legs[1]), -1e99, "the sentinel lane is exercised");
     }
@@ -6587,7 +6583,7 @@ mod tests {
             vec![z_line(0b0011), z_line(0b1100)],
             vec![z_line(0b0110), z_line(0b1001)],
         ]);
-        let rc = card(&format!("{LEPTON_CUTS_OFF}"));
+        let rc = card(LEPTON_CUTS_OFF);
         let filter = Cuts::compile_with(&rc, &four_lepton_legs(), &lines).unwrap();
         let mut rng = rng();
         let mut draw = || {
