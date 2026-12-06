@@ -55,7 +55,7 @@ pub const FLAVOR_SLOTS: usize = 16;
 
 /// Every tabulated flavor's `x·f` at one `(x, Q²)`, indexed by [`flavor_slot`].
 /// A slot the member does not carry holds exactly zero.
-pub(crate) type FlavorRow = [f64; FLAVOR_SLOTS];
+pub(crate) type FlavorRow<F = f64> = [F; FLAVOR_SLOTS];
 
 /// The slot PDG code `pdg` occupies in a [`FlavorRow`] (0 aliases the gluon 21),
 /// or `None` for a code no parton density is tabulated for.

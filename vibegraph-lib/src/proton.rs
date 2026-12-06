@@ -145,6 +145,7 @@ use crate::helas::color::flow_tags::{ColorFlowTags, LegColor};
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use crate::helas::repr::color::ColorRep;
 use crate::helas::repr::lorentz::LorentzVector;
+use crate::helas::repr::Real;
 use crate::lhef::resonance::SubprocessResonances;
 use crate::onshell::OnShellVeto;
 use crate::pairing::{BoundPairings, PairingAmplitudes, PairingSplit};
@@ -439,26 +440,24 @@ const GROUP_CALIBRATION_DRAWS: usize = 200_000;
 /// a noisy number.
 const GROUP_CALIBRATION_MIN_TERMS: usize = 20;
 
-fn term_luminosity(
+fn term_luminosity<F: Real>(
     g: &FlavorGroup,
-    rows: &[FlavorRow; 2],
+    rows: &[FlavorRow<F>; 2],
     ordering: BeamOrdering,
-    rewgt: Option<&[f64]>,
-) -> f64 {
+    rewgt: Option<&[F]>,
+) -> F {
     let slot = ordering_slot(ordering);
     let Some(factors) = rewgt else {
         return g.symmetry_weighted_luminosity_rows(&rows[0], &rows[1])[slot];
     };
-    g.members()
-        .iter()
-        .zip(factors)
-        .enumerate()
-        .map(|(i, (member, factor))| {
-            member.symmetry_factor()
+    g.members().iter().zip(factors).enumerate().fold(
+        F::neg_zero(),
+        |sum, (i, (member, &factor))| {
+            sum + cast::<F>(member.symmetry_factor())
                 * g.member_luminosity_rows(i, &rows[0], &rows[1])[slot]
                 * factor
-        })
-        .sum()
+        },
+    )
 }
 
 /// An event's per-member reweighting factors for group `gi`, per ordering.
@@ -490,8 +489,8 @@ pub(crate) fn beam_rows(pdf: &PdfMember, x1: f64, x2: f64, mu_f: [f64; 2]) -> [F
 /// its `|M|²`, each diagram's and each colour flow's squared amplitude, every
 /// helicity — is the rotated event's. `momenta` is in any frame whose z axis is
 /// the beam axis; `out` is overwritten and may be a reused buffer.
-pub fn exchange_into(momenta: &[V], out: &mut Vec<V>) {
-    let rotate = |p: &V| V::new(p.e(), p.px(), -p.py(), -p.pz());
+pub fn exchange_into<F: Real>(momenta: &[LorentzVector<F>], out: &mut Vec<LorentzVector<F>>) {
+    let rotate = |p: &LorentzVector<F>| LorentzVector::new(p.e(), p.px(), -p.py(), -p.pz());
     out.clear();
     out.push(rotate(&momenta[1]));
     out.push(rotate(&momenta[0]));
@@ -695,17 +694,17 @@ impl FlavorGroup {
     /// The members share `|M|²`, so their `S_i` cannot be pulled out in front of the
     /// group unless they happen to agree: a group is a statement about the matrix
     /// element, not about the outgoing multiset.
-    pub(crate) fn symmetry_weighted_luminosity_rows(
+    pub(crate) fn symmetry_weighted_luminosity_rows<F: Real>(
         &self,
-        f1: &FlavorRow,
-        f2: &FlavorRow,
-    ) -> [f64; 2] {
-        let mut sums = [0.0; 2];
+        f1: &FlavorRow<F>,
+        f2: &FlavorRow<F>,
+    ) -> [F; 2] {
+        let mut sums = [F::zero(); 2];
         for (i, member) in self.members.iter().enumerate() {
-            let s = member.symmetry_factor();
+            let s = cast::<F>(member.symmetry_factor());
             let m = self.member_luminosity_rows(i, f1, f2);
-            sums[0] += s * m[0];
-            sums[1] += s * m[1];
+            sums[0] = sums[0] + s * m[0];
+            sums[1] = sums[1] + s * m[1];
         }
         sums
     }
@@ -718,16 +717,16 @@ impl FlavorGroup {
     /// The mirror term reads `a` at `x₁` and `b` at `x₂` as the direct one does
     /// ([`luminosity`](Self::luminosity)); only the beams those densities belong
     /// to are exchanged, and at proton–proton beams that is the same row.
-    pub(crate) fn member_luminosity_rows(
+    pub(crate) fn member_luminosity_rows<F: Real>(
         &self,
         member: usize,
-        f1: &FlavorRow,
-        f2: &FlavorRow,
-    ) -> [f64; 2] {
+        f1: &FlavorRow<F>,
+        f2: &FlavorRow<F>,
+    ) -> [F; 2] {
         let m = self.member_slots[member];
         let [a, b] = m.slots;
         let direct = f1[a] * f2[b];
-        let mirror = if m.mirrored { direct } else { 0.0 };
+        let mirror = if m.mirrored { direct } else { F::zero() };
         [direct, mirror]
     }
 
@@ -736,11 +735,11 @@ impl FlavorGroup {
     /// the exchanged event clusters as the sampled one with every parton at its
     /// own fraction; a member without a mirrored ordering carries no luminosity
     /// there and takes `1`.
-    pub(crate) fn mirrored_rewgts(&self, direct: &[f64]) -> Vec<f64> {
+    pub(crate) fn mirrored_rewgts<F: Real>(&self, direct: &[F]) -> Vec<F> {
         direct
             .iter()
             .zip(&self.member_slots)
-            .map(|(&f, m)| if m.mirrored { f } else { 1.0 })
+            .map(|(&f, m)| if m.mirrored { f } else { F::one() })
             .collect()
     }
 
@@ -992,12 +991,72 @@ fn physical_outgoing(p: &V) -> bool {
 ///
 /// Two massless partons come out as `(√ŝ/2)(1, 0, 0, ±1)`, the value the massive
 /// formula rounds to, written directly so the light-cone case is exact.
-pub(crate) fn partonic_beams(sqrt_shat: f64, masses: [f64; 2]) -> [V; 2] {
+pub(crate) fn partonic_beams<F: Real>(sqrt_shat: F, masses: [f64; 2]) -> [LorentzVector<F>; 2] {
     if masses == [0.0, 0.0] {
-        let e = sqrt_shat / 2.0;
-        return [V::new(e, 0.0, 0.0, e), V::new(e, 0.0, 0.0, -e)];
+        let e = sqrt_shat / (F::one() + F::one());
+        let z = F::zero();
+        return [
+            LorentzVector::new(e, z, z, e),
+            LorentzVector::new(e, z, z, -e),
+        ];
     }
-    beams::beam_momenta(sqrt_shat, masses[0], masses[1])
+    beams::beam_momenta(sqrt_shat, cast(masses[0]), cast(masses[1]))
+}
+
+/// The lab velocity of the partonic system at fractions `x₁`, `x₂` of beams
+/// whose energy ratio is `r = E₂/E₁`: `tanh` of MadGraph's
+/// `cm_rap = ½ ln(x₁E₁/(x₂E₂))`, written so equal beams (`r = 1` exactly)
+/// reduce to `(x₁ − x₂)/(x₁ + x₂)` bit for bit.
+fn lab_beta<F: Real>(x1: F, x2: F, r: F) -> F {
+    (x1 - r * x2) / (x1 + r * x2)
+}
+
+/// The lab-frame event at fractions `x` of beams of energies `energies`, from
+/// its partonic-CM beams and outgoing legs, appended to `lab`: massless beams
+/// are exactly `xᵢPᵢ`, and everything else is boosted at [`lab_beta`].
+fn lab_frame_into<F: Real>(
+    x: [F; 2],
+    energies: [f64; 2],
+    massless_beams: bool,
+    cm_beams: &[LorentzVector<F>],
+    outgoing: &[LorentzVector<F>],
+    lab: &mut Vec<LorentzVector<F>>,
+) {
+    let [e1, e2] = energies.map(cast::<F>);
+    let beta = lab_beta(x[0], x[1], e2 / e1);
+    let z = F::zero();
+    if massless_beams {
+        lab.push(LorentzVector::new(x[0] * e1, z, z, x[0] * e1));
+        lab.push(LorentzVector::new(x[1] * e2, z, z, -x[1] * e2));
+    } else {
+        lab.extend(cm_beams.iter().map(|p| boost_z(*p, beta)));
+    }
+    lab.extend(outgoing.iter().map(|p| boost_z(*p, beta)));
+}
+
+/// The exchanged ordering's event ([`exchange_into`]) in the frame the cuts
+/// read, from the fractions `x` and the partonic-CM momenta `cm`, into `out`:
+/// the partonic configuration rotated with its beams exchanged, boosted at
+/// [`lab_beta`] for beam 1 carrying `x₂` and beam 2 carrying `x₁`. Massless
+/// beams are then exactly `x₂P₁` and `x₁P₂`.
+fn exchanged_lab_frame_into<F: Real>(
+    x: [F; 2],
+    energies: [f64; 2],
+    massless_beams: bool,
+    cm: &[LorentzVector<F>],
+    out: &mut Vec<LorentzVector<F>>,
+) {
+    let [e1, e2] = energies.map(cast::<F>);
+    let beta = lab_beta(x[1], x[0], e2 / e1);
+    exchange_into(cm, out);
+    for p in out.iter_mut() {
+        *p = boost_z(*p, beta);
+    }
+    if massless_beams {
+        let z = F::zero();
+        out[0] = LorentzVector::new(x[1] * e1, z, z, x[1] * e1);
+        out[1] = LorentzVector::new(x[0] * e2, z, z, -x[0] * e2);
+    }
 }
 
 /// Partonic-CM probe points: the beams along ±z on their own mass shells
@@ -1739,9 +1798,10 @@ struct TauPole {
 }
 
 impl TauPole {
-    fn density(&self, tau: f64) -> f64 {
-        let d = tau - self.tau0;
-        self.w / (d * d + self.w * self.w) / (self.z_hi - self.z_lo)
+    fn density<F: Real>(&self, tau: F) -> F {
+        let w = cast::<F>(self.w);
+        let d = tau - cast(self.tau0);
+        w / (d * d + w * w) / (cast::<F>(self.z_hi) - cast(self.z_lo))
     }
 }
 
@@ -1768,8 +1828,42 @@ struct TauMixture {
 }
 
 /// `τ_min^(1−v) τ_max^v`: the logarithmic map's draw over `[τ_min, τ_max]`.
-fn log_tau(tau_min: f64, tau_max: f64, v: f64) -> f64 {
-    tau_min.powf(1.0 - v) * tau_max.powf(v)
+fn log_tau<F: Real>(tau_min: F, tau_max: F, v: F) -> F {
+    tau_min.powf(F::one() - v) * tau_max.powf(v)
+}
+
+/// The inverse-square map's draw over `[τ_min, τ_max]`,
+/// `τ = 1/(1/τ_min − u k)` with `k = 1/τ_min − 1/τ_max`, and `(dτ/du)/τ = τ k`.
+fn inverse_square_tau<F: Real>(tau_min: F, tau_max: F, u: F) -> (F, F) {
+    let k = F::one() / tau_min - F::one() / tau_max;
+    let tau = F::one() / (F::one() / tau_min - u * k);
+    (tau, tau * k)
+}
+
+/// The partonic system at `τ` and the rapidity coordinate `u1`, at hadronic
+/// invariant `s_had`: `y = (2u₁ − 1) y_max` with `y_max = −½ ln τ`, and
+/// `x₁,₂ = √τ e^{±y}`. The Jacobian is `(dτ/du)/τ · 2 y_max`, or, where `τ` is
+/// fixed (`dtau_du_over_tau` is `None`), the one-body `2 y_max/(τ s)`.
+fn outer_point<F: Real>(tau: F, dtau_du_over_tau: Option<F>, u1: F, s_had: F) -> OuterPoint<F> {
+    let two = F::one() + F::one();
+    let sqrt_tau = tau.sqrt();
+    let y_max = cast::<F>(-0.5) * tau.ln();
+    let y = (two * u1 - F::one()) * y_max;
+    OuterPoint {
+        x1: sqrt_tau * y.exp(),
+        x2: sqrt_tau * (-y).exp(),
+        sqrt_shat: (tau * s_had).sqrt(),
+        jac: match dtau_du_over_tau {
+            Some(d) => d * two * y_max,
+            None => two * y_max / (tau * s_had),
+        },
+    }
+}
+
+/// `x` in the scalar field `F`, for the card and grid constants a generic
+/// function reads.
+fn cast<F: Real>(x: f64) -> F {
+    F::from(x).expect("an f64 constant fits the scalar field")
 }
 
 impl TauMixture {
@@ -1868,13 +1962,11 @@ impl TauMixture {
     }
 
     /// The mixture's density in `τ`.
-    fn density(&self, tau: f64) -> f64 {
-        self.log_weight / (tau * self.ln_range)
-            + self
-                .poles
-                .iter()
-                .map(|p| p.weight * p.density(tau))
-                .sum::<f64>()
+    fn density<F: Real>(&self, tau: F) -> F {
+        cast::<F>(self.log_weight) / (tau * cast(self.ln_range))
+            + self.poles.iter().fold(F::neg_zero(), |sum, p| {
+                sum + cast::<F>(p.weight) * p.density(tau)
+            })
     }
 
     /// One line naming each component and its weight.
@@ -2142,18 +2234,18 @@ impl ProtonBeams {
 
 /// A VEGAS point's outer coordinates, mapped to the partonic system.
 #[derive(Clone, Copy, Debug)]
-pub struct OuterPoint {
+pub struct OuterPoint<F = f64> {
     /// Beam-1 momentum fraction.
-    pub x1: f64,
+    pub x1: F,
     /// Beam-2 momentum fraction.
-    pub x2: f64,
+    pub x2: F,
     /// The partonic collision energy `√ŝ = √(x₁x₂ s)`.
-    pub sqrt_shat: f64,
+    pub sqrt_shat: F,
     /// `dτ dy / (du₀ du₁)` with the `1/τ` from `f = (x·f)/x` on both legs already
     /// divided out. For a single outgoing particle `τ` is fixed and `dτ/du₀` is
     /// the one-body `δ(ŝ − M²)` integrated over `τ`, `1/s`, so the Jacobian is in
     /// GeV⁻².
-    pub jac: f64,
+    pub jac: F,
 }
 
 /// A refusal a sampled point ran into: something the reference stops the run
@@ -3245,7 +3337,7 @@ impl<'a> ProtonIntegrand<'a> {
     /// over only the grid's coordinates would silently drop the scale draw and
     /// evaluate every point in the sampler's own channel, which is a difference no
     /// cross section announces.
-    fn split_point<'u>(&self, u: &'u [f64]) -> (&'u [f64], &'u [f64]) {
+    fn split_point<'u, F>(&self, u: &'u [F]) -> (&'u [F], &'u [F]) {
         let grid_ndim = self.channel_grid_ndim();
         assert_eq!(
             u.len(),
@@ -3313,23 +3405,11 @@ impl<'a> ProtonIntegrand<'a> {
                 Some(self.ln_tau_range),
             ),
             (None, TauMap::InverseSquare, _) => {
-                let k = 1.0 / self.tau_min - 1.0 / self.tau_max;
-                let tau = 1.0 / (1.0 / self.tau_min - u[0] * k);
-                (tau, Some(tau * k))
+                let (tau, d) = inverse_square_tau(self.tau_min, self.tau_max, u[0]);
+                (tau, Some(d))
             }
         };
-        let sqrt_tau = tau.sqrt();
-        let y_max = -0.5 * tau.ln();
-        let y = (2.0 * u[1] - 1.0) * y_max;
-        OuterPoint {
-            x1: sqrt_tau * y.exp(),
-            x2: sqrt_tau * (-y).exp(),
-            sqrt_shat: (tau * self.s_had).sqrt(),
-            jac: match dtau_du_over_tau {
-                Some(d) => d * 2.0 * y_max,
-                None => 2.0 * y_max / (tau * self.s_had),
-            },
-        }
+        outer_point(tau, dtau_du_over_tau, u[1], self.s_had)
     }
 
     /// Fill the partonic-CM and lab-frame external momenta of one point: beams first,
@@ -3346,21 +3426,16 @@ impl<'a> ProtonIntegrand<'a> {
         cm.extend(partonic_beams(m.sqrt_shat, self.initial_masses));
         cm.extend_from_slice(out);
 
-        // The partonic system's lab velocity is `tanh` of MadGraph's
-        // `cm_rap = ½ ln(x₁E₁/(x₂E₂))`, written with `r = E₂/E₁` so equal beams
-        // (`r = 1` exactly) reduce to `(x₁ − x₂)/(x₁ + x₂)` bit for bit.
-        let [e1, e2] = self.beams.energies();
-        let r = e2 / e1;
-        let beta = (m.x1 - r * m.x2) / (m.x1 + r * m.x2);
         let mut lab = sc.lab_buf.borrow_mut();
         lab.clear();
-        if self.initial_masses == [0.0, 0.0] {
-            lab.push(V::new(m.x1 * e1, 0.0, 0.0, m.x1 * e1));
-            lab.push(V::new(m.x2 * e2, 0.0, 0.0, -m.x2 * e2));
-        } else {
-            lab.extend(cm[..2].iter().map(|p| boost_z(*p, beta)));
-        }
-        lab.extend(out.iter().map(|p| boost_z(*p, beta)));
+        lab_frame_into(
+            [m.x1, m.x2],
+            self.beams.energies(),
+            self.initial_masses == [0.0, 0.0],
+            &cm[..2],
+            out,
+            &mut lab,
+        );
     }
 
     /// `1/F`, the inverse Møller flux of the two incoming partons at `√ŝ`:
@@ -3519,17 +3594,13 @@ impl<'a> ProtonIntegrand<'a> {
     /// `½ ln(x₂E₁/(x₁E₂))`. Massless beams are then exactly `x₂P₁` and `x₁P₂`.
     /// At equal beam energies this is the sampled lab frame rotated.
     fn exchanged_lab_into(&self, x: [f64; 2], cm: &[V], out: &mut Vec<V>) {
-        let [e1, e2] = self.beams.energies();
-        let r = e2 / e1;
-        let beta = (x[1] - r * x[0]) / (x[1] + r * x[0]);
-        exchange_into(cm, out);
-        for p in out.iter_mut() {
-            *p = boost_z(*p, beta);
-        }
-        if self.initial_masses == [0.0, 0.0] {
-            out[0] = V::new(x[1] * e1, 0.0, 0.0, x[1] * e1);
-            out[1] = V::new(x[0] * e2, 0.0, 0.0, -x[0] * e2);
-        }
+        exchanged_lab_frame_into(
+            x,
+            self.beams.energies(),
+            self.initial_masses == [0.0, 0.0],
+            cm,
+            out,
+        );
     }
 
     /// Whether group `gi`'s cuts accept the point last cut, in either beam
@@ -10714,7 +10785,7 @@ mod tests {
         );
 
         // Away from x₁ = x₂ every leg moves by MadGraph's cm_rap itself.
-        let (x1, x2) = (0.3, 0.05);
+        let (x1, x2): (f64, f64) = (0.3, 0.05);
         let skewed = OuterPoint {
             x1,
             x2,
@@ -12238,5 +12309,262 @@ mod thread_safety {
     fn the_integrands_are_shareable() {
         assert_sync::<super::ProtonIntegrand<'static>>();
         assert_sync::<crate::hadronic::FixedBeamIntegrand<'static>>();
+    }
+}
+
+/// The straight-line per-point helpers evaluated on a four-lane pack whose lanes
+/// all differ, against the `f64` evaluation of each lane, bit for bit. Every
+/// operation these helpers perform is lane-wise in [`LaneField`], so any
+/// difference is a lane reading another lane's value: a branch on a sampled
+/// value (`PartialOrd` on a pack compares the lanes in order), or a value
+/// collapsed to one lane through a scalar conversion.
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+    use crate::helas::eval::LaneField;
+    use crate::ufo::sm::{sm_model, SMRestrict};
+
+    type L = LaneField<4>;
+
+    fn assert_lanes(got: L, want: impl Fn(usize) -> f64, what: &str) {
+        for (k, g) in got.to_array().into_iter().enumerate() {
+            let w = want(k);
+            assert_eq!(
+                g.to_bits(),
+                w.to_bits(),
+                "{what}, lane {k}: {g:e} against {w:e}"
+            );
+        }
+    }
+
+    fn assert_vectors(got: &[LorentzVector<L>], want: impl Fn(usize) -> Vec<V>, what: &str) {
+        for k in 0..4 {
+            let want = want(k);
+            assert_eq!(got.len(), want.len(), "{what}: leg count");
+            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                for (c, (gc, wc)) in components(g).into_iter().zip(components(w)).enumerate() {
+                    assert_eq!(
+                        gc.to_array()[k].to_bits(),
+                        wc.to_bits(),
+                        "{what}, leg {i} component {c}, lane {k}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn lane_vectors(per_lane: &[[V; 4]]) -> Vec<LorentzVector<L>> {
+        per_lane
+            .iter()
+            .map(|lanes| {
+                let comp =
+                    |c: usize| L::from_array(std::array::from_fn(|k| components(&lanes[k])[c]));
+                LorentzVector::new(comp(0), comp(1), comp(2), comp(3))
+            })
+            .collect()
+    }
+
+    const U0: [f64; 4] = [0.013, 0.37, 0.61, 0.994];
+    const U1: [f64; 4] = [0.82, 0.04, 0.5, 0.29];
+    const TAU_MIN: f64 = 1.7e-5;
+    const TAU_MAX: f64 = 0.83;
+    const S_HAD: f64 = 13_000.0 * 13_000.0;
+
+    #[test]
+    fn outer_map_lanes_match_scalar() {
+        let u0 = L::from_array(U0);
+        let u1 = L::from_array(U1);
+        let (tmin, tmax) = (L::from_array([TAU_MIN; 4]), L::from_array([TAU_MAX; 4]));
+        let tau = log_tau(tmin, tmax, u0);
+        assert_lanes(tau, |k| log_tau(TAU_MIN, TAU_MAX, U0[k]), "log_tau");
+
+        let (tau_inv, d_inv) = inverse_square_tau(tmin, tmax, u0);
+        assert_lanes(
+            tau_inv,
+            |k| inverse_square_tau(TAU_MIN, TAU_MAX, U0[k]).0,
+            "inverse-square tau",
+        );
+        assert_lanes(
+            d_inv,
+            |k| inverse_square_tau(TAU_MIN, TAU_MAX, U0[k]).1,
+            "inverse-square dtau/du/tau",
+        );
+
+        let s = L::from_array([S_HAD; 4]);
+        let d = L::from_array([4.1, 0.3, 7.7, 1.9]);
+        for (fixed, name) in [(false, "drawn tau"), (true, "fixed tau")] {
+            let m = outer_point(tau, (!fixed).then_some(d), u1, s);
+            let want = |k: usize| {
+                let tau = log_tau(TAU_MIN, TAU_MAX, U0[k]);
+                outer_point(tau, (!fixed).then_some(d.to_array()[k]), U1[k], S_HAD)
+            };
+            assert_lanes(m.x1, |k| want(k).x1, &format!("{name}: x1"));
+            assert_lanes(m.x2, |k| want(k).x2, &format!("{name}: x2"));
+            assert_lanes(
+                m.sqrt_shat,
+                |k| want(k).sqrt_shat,
+                &format!("{name}: sqrt_shat"),
+            );
+            assert_lanes(m.jac, |k| want(k).jac, &format!("{name}: jac"));
+        }
+    }
+
+    #[test]
+    fn tau_mixture_density_lanes_match_scalar() {
+        let mix = TauMixture::from_counts(
+            3,
+            vec![((91.1876, 2.4952), 2), ((125.0, 0.00407), 1)],
+            S_HAD,
+            TAU_MIN,
+            TAU_MAX,
+        )
+        .expect("a pole in range");
+        let taus: [f64; 4] = std::array::from_fn(|k| log_tau(TAU_MIN, TAU_MAX, U0[k]));
+        assert_lanes(
+            mix.density(L::from_array(taus)),
+            |k| mix.density(taus[k]),
+            "mixture density",
+        );
+    }
+
+    #[test]
+    fn frames_lanes_match_scalar() {
+        let x1 = [0.31, 0.0042, 0.77, 0.05];
+        let x2 = [0.012, 0.66, 0.2, 0.05];
+        let sqrt_shat: [f64; 4] = std::array::from_fn(|k| (x1[k] * x2[k] * S_HAD).sqrt());
+        let lanes_x = [L::from_array(x1), L::from_array(x2)];
+        let lanes_sqrt_shat = L::from_array(sqrt_shat);
+        // Two outgoing legs per lane, back to back in the partonic frame at
+        // lane-dependent angles, so every component differs across the lanes.
+        let outgoing: Vec<[V; 4]> = (0..2)
+            .map(|leg| {
+                std::array::from_fn(|k| {
+                    let (e, th, ph) = (sqrt_shat[k] / 2.0, 0.3 + 0.6 * k as f64, 1.1 * k as f64);
+                    let sign = if leg == 0 { 1.0 } else { -1.0 };
+                    V::new(
+                        e,
+                        sign * e * th.sin() * ph.cos(),
+                        sign * e * th.sin() * ph.sin(),
+                        sign * e * th.cos(),
+                    )
+                })
+            })
+            .collect();
+        let lane_out = lane_vectors(&outgoing);
+        for (energies, masses) in [
+            ([6500.0, 6500.0], [0.0, 0.0]),
+            ([6500.0, 4000.0], [0.0, 0.0]),
+            ([6500.0, 4000.0], [4.7, 0.938]),
+        ] {
+            let what = format!("beams {energies:?}, masses {masses:?}");
+            let massless = masses == [0.0, 0.0];
+            let beams = partonic_beams(lanes_sqrt_shat, masses);
+            assert_vectors(
+                &beams,
+                |k| partonic_beams(sqrt_shat[k], masses).to_vec(),
+                &format!("{what}: partonic beams"),
+            );
+
+            let mut cm = beams.to_vec();
+            cm.extend_from_slice(&lane_out);
+            let scalar_cm = |k: usize| {
+                let mut cm = partonic_beams(sqrt_shat[k], masses).to_vec();
+                cm.extend(outgoing.iter().map(|leg| leg[k]));
+                cm
+            };
+
+            let mut lab = Vec::new();
+            lab_frame_into(lanes_x, energies, massless, &cm[..2], &cm[2..], &mut lab);
+            assert_vectors(
+                &lab,
+                |k| {
+                    let cm = scalar_cm(k);
+                    let mut lab = Vec::new();
+                    lab_frame_into(
+                        [x1[k], x2[k]],
+                        energies,
+                        massless,
+                        &cm[..2],
+                        &cm[2..],
+                        &mut lab,
+                    );
+                    lab
+                },
+                &format!("{what}: lab frame"),
+            );
+
+            let mut exchanged = Vec::new();
+            exchanged_lab_frame_into(lanes_x, energies, massless, &cm, &mut exchanged);
+            assert_vectors(
+                &exchanged,
+                |k| {
+                    let mut out = Vec::new();
+                    exchanged_lab_frame_into(
+                        [x1[k], x2[k]],
+                        energies,
+                        massless,
+                        &scalar_cm(k),
+                        &mut out,
+                    );
+                    out
+                },
+                &format!("{what}: exchanged lab frame"),
+            );
+        }
+    }
+
+    #[test]
+    fn luminosity_rows_lanes_match_scalar() {
+        let m = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        let card = parse_proc_card("generate p p > e+ e- j", &ParsingOptions::default())
+            .expect("proc card");
+        let sets = generate_from_proc_card(&card, &m).expect("enumeration");
+        let groups = derive_flavor_groups(sets, &m, &evaluated, &RunCard::default())
+            .expect("flavour groups");
+        // Per lane, two flavour rows whose every slot differs from the others'.
+        let row = |beam: usize, k: usize| -> FlavorRow {
+            std::array::from_fn(|i| 0.01 + 0.13 * i as f64 + 0.71 * beam as f64 + 0.037 * k as f64)
+        };
+        let lane_row = |beam: usize| -> FlavorRow<L> {
+            std::array::from_fn(|i| L::from_array(std::array::from_fn(|k| row(beam, k)[i])))
+        };
+        let lane_rows = [lane_row(0), lane_row(1)];
+        for (gi, g) in groups.groups().iter().enumerate() {
+            let n = g.members().len();
+            let rewgt: Vec<[f64; 4]> = (0..n)
+                .map(|i| std::array::from_fn(|k| 0.5 + 0.11 * i as f64 + 0.23 * k as f64))
+                .collect();
+            let lane_rewgt: Vec<L> = rewgt.iter().map(|r| L::from_array(*r)).collect();
+            let scalar_rewgt = |k: usize| -> Vec<f64> { rewgt.iter().map(|r| r[k]).collect() };
+            for ordering in [BeamOrdering::Direct, BeamOrdering::Exchanged] {
+                let what = format!("group {gi}, {ordering:?}");
+                assert_lanes(
+                    term_luminosity(g, &lane_rows, ordering, None),
+                    |k| term_luminosity(g, &[row(0, k), row(1, k)], ordering, None),
+                    &format!("{what}: unweighted"),
+                );
+                assert_lanes(
+                    term_luminosity(g, &lane_rows, ordering, Some(&lane_rewgt)),
+                    |k| {
+                        term_luminosity(
+                            g,
+                            &[row(0, k), row(1, k)],
+                            ordering,
+                            Some(&scalar_rewgt(k)),
+                        )
+                    },
+                    &format!("{what}: reweighted"),
+                );
+            }
+            for (i, f) in g.mirrored_rewgts(&lane_rewgt).into_iter().enumerate() {
+                assert_lanes(
+                    f,
+                    |k| g.mirrored_rewgts(&scalar_rewgt(k))[i],
+                    &format!("group {gi}: mirrored rewgt {i}"),
+                );
+            }
+        }
     }
 }

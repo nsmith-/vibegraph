@@ -53,6 +53,7 @@ use crate::helas::eval::{
     config_groups, AmplitudeEvaluator, BoundAmplitude, ScaleAwareAmplitude, ScratchSpace,
 };
 use crate::helas::repr::lorentz::LorentzVector;
+use crate::helas::repr::Real;
 use crate::lhef::build::scalup;
 use crate::lhef::resonance::SubprocessResonances;
 use crate::onshell::OnShellVeto;
@@ -674,16 +675,16 @@ pub struct RunningCouplingReport {
 }
 
 /// Components in the `[E, px, py, pz]` layout the scale prescription reads.
-pub(crate) fn components(p: &V) -> [f64; 4] {
+pub(crate) fn components<F: Real>(p: &LorentzVector<F>) -> [F; 4] {
     [p.e(), p.px(), p.py(), p.pz()]
 }
 
 /// Boost a four-momentum along z with velocity `beta` (CM → lab for `beta > 0`).
-pub(crate) fn boost_z(p: V, beta: f64) -> V {
-    let gamma = 1.0 / (1.0 - beta * beta).sqrt();
+pub(crate) fn boost_z<F: Real>(p: LorentzVector<F>, beta: F) -> LorentzVector<F> {
+    let gamma = F::one() / (F::one() - beta * beta).sqrt();
     let e = gamma * (p.e() + beta * p.pz());
     let pz = gamma * (p.pz() + beta * p.e());
-    V::new(e, p.px(), p.py(), pz)
+    LorentzVector::new(e, p.px(), p.py(), pz)
 }
 
 /// Compile and helicity-prune a class amplitude from its representative
@@ -3531,7 +3532,7 @@ impl<'a> FixedBeamIntegrand<'a> {
 
     /// Split a point's coordinates into the ones its channel's map consumes and
     /// the trailing ones the scale prescription does.
-    fn split_point<'u>(&self, u: &'u [f64]) -> (&'u [f64], &'u [f64]) {
+    fn split_point<'u, F>(&self, u: &'u [F]) -> (&'u [F], &'u [F]) {
         let grid_ndim = self.channel_grid_ndim();
         assert_eq!(
             u.len(),
@@ -3615,9 +3616,14 @@ impl<'a> FixedBeamIntegrand<'a> {
 
     /// The external momenta an amplitude is evaluated at: the beams, then the
     /// outgoing legs.
-    fn externals(&self, momenta: &[V]) -> Vec<V> {
+    fn externals<F: Real>(&self, momenta: &[LorentzVector<F>]) -> Vec<LorentzVector<F>> {
+        let cast = |x: f64| F::from(x).expect("a beam component fits the scalar field");
         let mut ext = Vec::with_capacity(self.incoming.len() + momenta.len());
-        ext.extend_from_slice(&self.incoming);
+        ext.extend(
+            self.incoming
+                .iter()
+                .map(|p| LorentzVector::new(cast(p.e()), cast(p.px()), cast(p.py()), cast(p.pz()))),
+        );
         ext.extend_from_slice(momenta);
         ext
     }

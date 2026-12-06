@@ -23,6 +23,7 @@
 //!   longer one is not.
 
 use super::graph::{ChannelSet, ColorTable, MergeTable};
+use crate::helas::repr::Real;
 
 /// `cluster.f`'s inflation of a beam–leg candidate whose legs point in opposite
 /// directions.
@@ -230,7 +231,7 @@ pub(crate) fn mg_dot(p1: &[f64; 4], p2: &[f64; 4]) -> f64 {
     dot
 }
 
-fn spatial(p: &[f64; 5]) -> [f64; 4] {
+fn spatial<F: Copy>(p: &[F; 5]) -> [F; 4] {
     [p[0], p[1], p[2], p[3]]
 }
 
@@ -342,7 +343,7 @@ struct Rotation {
     sin: f64,
 }
 
-fn cross(p1: &[f64; 4], p2: &[f64; 4]) -> [f64; 3] {
+fn cross<F: Real>(p1: &[F; 4], p2: &[F; 4]) -> [F; 3] {
     [
         p1[2] * p2[3] - p1[3] * p2[2],
         p1[3] * p2[1] - p1[1] * p2[3],
@@ -944,6 +945,51 @@ fn measure_pair(
     if fortran_sign(pcl[idi as usize][3]) != fortran_sign(pcl[idj as usize][3]) {
         pt2ij[idij as usize] *= TIE_BREAK;
         record.inflated = true;
+    }
+}
+
+/// The straight-line kernels on a four-lane pack whose lanes all differ, against
+/// each lane's `f64` evaluation, bit for bit.
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    use crate::helas::eval::LaneField;
+
+    #[test]
+    fn cross_and_spatial_lanes_match_scalar() {
+        let p: [[f64; 5]; 4] = std::array::from_fn(|k| {
+            let k = k as f64;
+            [
+                40.0 + k,
+                3.0 - 2.5 * k,
+                0.7 * k - 1.0,
+                11.0 * k - 5.0,
+                0.1 + k,
+            ]
+        });
+        let q: [[f64; 4]; 4] = std::array::from_fn(|k| {
+            let k = k as f64;
+            [9.0 * k + 2.0, -4.0 + k, 2.5 * k, 1.0 - 3.0 * k]
+        });
+        let pack5 = |v: &[[f64; 5]; 4]| -> [LaneField<4>; 5] {
+            std::array::from_fn(|c| LaneField::from_array(std::array::from_fn(|k| v[k][c])))
+        };
+        let pack4 = |v: &[[f64; 4]; 4]| -> [LaneField<4>; 4] {
+            std::array::from_fn(|c| LaneField::from_array(std::array::from_fn(|k| v[k][c])))
+        };
+        let lp = spatial(&pack5(&p));
+        let lq = pack4(&q);
+        let lx = cross(&lp, &lq).map(LaneField::to_array);
+        for k in 0..4 {
+            let want = cross(&spatial(&p[k]), &q[k]);
+            for c in 0..3 {
+                assert_eq!(
+                    lx[c][k].to_bits(),
+                    want[c].to_bits(),
+                    "cross component {c}, lane {k}"
+                );
+            }
+        }
     }
 }
 
