@@ -74,12 +74,18 @@ C1 records both decisions in the draft, and promotes it to stable.
 
 Two sprint sessions, both performance-dev on Opus, and the validator:
 
-- **`vg-sprint-N-core`**: C1–C4, the trait, the sampler and the driver.
-- **`vg-sprint-N-chain`**: P1–P5, the per-point chain.
+- **`vg-sprint-N-core`**: C1–C4, the trait, the sampler and the driver; and,
+  since 2026-12-06, P4 and P5.
+- **`vg-sprint-N-chain`**: P1–P3, the per-point chain.
 - **`vg-validator`**: the timing re-measurements on its x86 host, C4's
   multi-seed σ gate, and anything over ~20 min per seed or 8 GB. Requests go
   to `vg-planner`, naming branch, head SHA, rows, seeds and the expected
   answer. The user approves batch time.
+
+The user moved P4 and P5 from chain to core on 2026-12-06, after C3 merged,
+so that core works on them while chain does P3. P3 was split into P3a (cuts),
+P3b (couplings, scales and flux) and P3c (the phase-space draw), three PRs that
+share one item; only P3c deletes it.
 
 Every PR is based on the latest `main`, and none is stacked. When a PR needs
 another that has not merged, it waits. `vg-planner` merges on green CI and
@@ -88,7 +94,7 @@ tells both sessions.
 | Wave | core | chain |
 |---|---|---|
 | 1 | C1, then C2 | P1, then P2 |
-| 2 | C3 (after C1, C2) | P3 (after C1, P1); P4, P5 (after C1) |
+| 2 | C3 (after C1, C2); then P4, P5 (after C1) | P3a, P3b, P3c (after C1, P1) |
 | 3 | C4 (after everything) | review C4's chain stages; fix what it finds |
 
 ## Core PRs (vg-sprint-N-core)
@@ -145,7 +151,7 @@ Item: `lane-batching-not-in-production`. It needs everything else.
 - **`generate`'s** per-accepted-event work stays scalar.
 - **The gate** is in the Contract above.
 
-## Chain PRs (vg-sprint-N-chain)
+## Chain PRs (vg-sprint-N-chain; P4 and P5 moved to core)
 
 ### P1: the per-point audit (`sprintn-chain-audit`)
 
