@@ -57,7 +57,7 @@
 
 use thiserror::Error;
 
-use super::interp::{merge, on_lanes, Bicubic2D, GridEdges, OutOfRange};
+use super::interp::{lazy_select, merge, on_lanes, Bicubic2D, GridEdges, OutOfRange};
 use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::Real;
 
@@ -270,20 +270,6 @@ fn refusal<F: Real>(e: &GridEdges, x: F, q2: F, continued: F::Mask) -> PdfPointE
             q2_max: e.q2_max,
         }
         .into()
-    }
-}
-
-/// `a()` on the lanes `m` sets and `b()` elsewhere, running only the arm a
-/// uniform mask needs. Both arms are pure, so running both on a mixed pack and
-/// selecting is the per-lane choice.
-#[inline(always)]
-pub(crate) fn lazy_select<F: Real>(m: F::Mask, a: impl FnOnce() -> F, b: impl FnOnce() -> F) -> F {
-    if m.all() {
-        a()
-    } else if !m.any() {
-        b()
-    } else {
-        F::select(m, a(), b())
     }
 }
 
