@@ -2,12 +2,12 @@
 #   python3 scripts/census_signatures.py --audit research/kb/performance/per-point-chain-audit.tsv --write <census-dir>/census.tsv
 # rows = the census rows that reached the function, or `read` where it is listed by reading.
 site	function	scalar	class	form	owner	rows	note
-vibegraph-lib/src/coupling/alphas.rs:439	coupling::alphas::AlphaSSource::eval	f64	branching	uniform	C4 (consumes RunningAlphaS::eval and GridAlphaS::try_eval)	ee_uuxg,jj_default,llj_mlm_merged,ttx_decay_chain_dyn,zj_closed_form_scale	RGE or grid by the card (uniform)
+vibegraph-lib/src/coupling/alphas.rs:447	coupling::alphas::AlphaSSource::eval	f64	branching	uniform	C4 (consumes RunningAlphaS::eval and GridAlphaS::try_eval)	ee_uuxg,jj_default,llj_mlm_merged,ttx_decay_chain_dyn,zj_closed_form_scale	RGE or grid by the card (uniform)
 vibegraph-lib/src/coupling/alphas.rs:?	coupling::alphas::NLoop::eq	none	no-scalar		-	ee_uuxg	
 vibegraph-lib/src/coupling/alphas.rs:208	coupling::alphas::RunningAlphaS::eval	generic	branching	select	ported	ee_uuxg	each lane takes its flavour number by select; the non-positive and out-of-reach refusals hold if any lane trips them
-vibegraph-lib/src/coupling/alphas.rs:378	coupling::alphas::f2	generic	straight		P1 ported	ee_uuxg	
-vibegraph-lib/src/coupling/alphas.rs:384	coupling::alphas::f3	generic	straight		P1 ported	read	the three-loop integrated beta function; no census row runs nloop = 3
-vibegraph-lib/src/coupling/alphas.rs:299	coupling::alphas::newton1	generic	branching	mask-loop	ported	ee_uuxg	a Newton solve whose iteration count is per point: iterate until every lane has converged, freezing converged lanes
+vibegraph-lib/src/coupling/alphas.rs:386	coupling::alphas::f2	generic	straight		P1 ported	ee_uuxg	
+vibegraph-lib/src/coupling/alphas.rs:392	coupling::alphas::f3	generic	straight		P1 ported	read	the three-loop integrated beta function; no census row runs nloop = 3
+vibegraph-lib/src/coupling/alphas.rs:307	coupling::alphas::newton1	generic	branching	mask-loop	ported	ee_uuxg	a Newton solve whose iteration count is per point: iterate until every lane has converged, freezing converged lanes
 vibegraph-lib/src/coupling/cluster/graph.rs:223	coupling::cluster::graph::ChannelSet::channel_cuts	generic	straight		ported	ud_sde_strategy_2	sde_strategy=2's per-configuration propagator product; a line's spacelike or timelike form is chosen by the forest's tprid, the same for every point, so the walk is straight-line per point
 vibegraph-lib/src/coupling/cluster/graph.rs:194	coupling::cluster::graph::ChannelSet::n_proc	none	no-scalar		P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	graph and colour structure the clustering walks; per lane once merge histories differ
 vibegraph-lib/src/coupling/cluster/graph.rs:409	coupling::cluster::graph::ColorTable::color	none	no-scalar		P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	graph and colour structure the clustering walks; per lane once merge histories differ
@@ -55,23 +55,23 @@ vibegraph-lib/src/coupling/cluster/setclscales.rs:882	coupling::cluster::setclsc
 vibegraph-lib/src/coupling/cluster/setclscales.rs:572	coupling::cluster::setclscales::ptclus	f64	branching	fallback	P5	llj_mlm_merged	the kT clustering and its scales: per-lane graph bitset or the scalar gather P5 decides
 vibegraph-lib/src/coupling/cluster/setclscales.rs:256	coupling::cluster::setclscales::setclscales	f64	branching	fallback	P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	the kT clustering and its scales: per-lane graph bitset or the scalar gather P5 decides
 vibegraph-lib/src/coupling/cluster/setclscales.rs:632	coupling::cluster::setclscales::walk_tree	f64	branching	fallback	P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	the kT clustering and its scales: per-lane graph bitset or the scalar gather P5 decides
-vibegraph-lib/src/coupling/scales.rs:892	coupling::scales::ClusterHistory::event_scales	none	necessity		P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	per-lane clustering record
-vibegraph-lib/src/coupling/scales.rs:871	coupling::scales::ClusterHistory::matched_record	none	necessity		P5	llj_mlm_merged	per-lane clustering record
-vibegraph-lib/src/coupling/scales.rs:838	coupling::scales::ClusterHistory::rewgt_history	none	necessity		P5	llj_mlm_merged	per-lane clustering record
+vibegraph-lib/src/coupling/scales.rs:896	coupling::scales::ClusterHistory::event_scales	none	necessity		P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	per-lane clustering record
+vibegraph-lib/src/coupling/scales.rs:875	coupling::scales::ClusterHistory::matched_record	none	necessity		P5	llj_mlm_merged	per-lane clustering record
+vibegraph-lib/src/coupling/scales.rs:842	coupling::scales::ClusterHistory::rewgt_history	none	necessity		P5	llj_mlm_merged	per-lane clustering record
 vibegraph-lib/src/coupling/scales.rs:88	coupling::scales::EventScales::unmatched	f64	necessity		-	ee_uuxg,jj_default,onshell_veto,ttx_decay_chain_dyn,zj_closed_form_scale	the scale record
 vibegraph-lib/src/coupling/scales.rs:?	coupling::scales::MatchedRecord::clone	none	no-scalar		P5	llj_mlm_merged	graph and colour structure the clustering walks; per lane once merge histories differ
 vibegraph-lib/src/coupling/scales.rs:?	coupling::scales::ScaleChoice::closed_form	none	branching	any-all	-	zj_closed_form_scale	gone from the source: its body is closed_form_value and its refusal is closed_form_scales's mask; the census predates the split
 vibegraph-lib/src/coupling/scales.rs:543	coupling::scales::ScaleChoice::closed_form_scales	generic	branching	select	ported	read	fixed or closed-form scales per lane; the closed form's value > 0 refusal is a lane mask, a refused lane holds REFUSED_LANE_SCALE. Read: the scalar scales calls it
-vibegraph-lib/src/coupling/scales.rs:643	coupling::scales::ScaleChoice::cluster_history	f64	branching	fallback	P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	
-vibegraph-lib/src/coupling/scales.rs:613	coupling::scales::ScaleChoice::cluster_scales	none	branching	fallback	P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	
+vibegraph-lib/src/coupling/scales.rs:647	coupling::scales::ScaleChoice::cluster_history	f64	branching	fallback	P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	
+vibegraph-lib/src/coupling/scales.rs:617	coupling::scales::ScaleChoice::cluster_scales	none	branching	fallback	P5	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	
 vibegraph-lib/src/coupling/scales.rs:478	coupling::scales::ScaleChoice::is_constant	none	no-scalar		-	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	card
 vibegraph-lib/src/coupling/scales.rs:507	coupling::scales::ScaleChoice::is_fully_fixed	none	no-scalar		-	ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn,zj_closed_form_scale	card
 vibegraph-lib/src/coupling/scales.rs:460	coupling::scales::ScaleChoice::rewgt_settings	none	no-scalar		-	jj_default,llj_mlm_merged,onshell_veto,ttx_decay_chain_dyn	card
 vibegraph-lib/src/coupling/scales.rs:524	coupling::scales::ScaleChoice::scales	none	branching	select	C4 (consumes P3 ScaleChoice::closed_form_scales)	zj_closed_form_scale	the card's fixed/dynamic choice is uniform; the closed form's non-positive refusal is per lane
-vibegraph-lib/src/coupling/scales.rs:966	coupling::scales::add	generic	straight		P1 ported	read	the four-vector sum dynamical_scale_choice=4 (partonic energy) reads; no census row runs that choice
-vibegraph-lib/src/coupling/scales.rs:770	coupling::scales::closed_form_value	generic	branching	uniform	ported	read	the closed forms of choices 1-5, per lane; the choice match is the card's (uniform). Read: it replaces ScaleChoice::closed_form, which the census reached on zj_closed_form_scale
-vibegraph-lib/src/coupling/scales.rs:947	coupling::scales::transverse_energy	generic	branching	select	ported	read	dynamical_scale_choice=1: a zero-pT leg takes 0, per lane; no census row runs that choice
-vibegraph-lib/src/coupling/scales.rs:962	coupling::scales::transverse_mass	generic	straight		P1 ported	zj_closed_form_scale	
+vibegraph-lib/src/coupling/scales.rs:970	coupling::scales::add	generic	straight		P1 ported	read	the four-vector sum dynamical_scale_choice=4 (partonic energy) reads; no census row runs that choice
+vibegraph-lib/src/coupling/scales.rs:774	coupling::scales::closed_form_value	generic	branching	uniform	ported	read	the closed forms of choices 1-5, per lane; the choice match is the card's (uniform). Read: it replaces ScaleChoice::closed_form, which the census reached on zj_closed_form_scale
+vibegraph-lib/src/coupling/scales.rs:951	coupling::scales::transverse_energy	generic	branching	select	ported	read	dynamical_scale_choice=1: a zero-pT leg takes 0, per lane; no census row runs that choice
+vibegraph-lib/src/coupling/scales.rs:966	coupling::scales::transverse_mass	generic	straight		P1 ported	zj_closed_form_scale	
 vibegraph-lib/src/cuts.rs:2047	cuts::Cuts::is_pairing_weighted	none	no-scalar		-	ee_mumu,ee_uuxg,top_decay,ud_sde_strategy_2	
 vibegraph-lib/src/cuts.rs:2400	cuts::Cuts::pass	generic	branching	any-all	ported	ee_mumu,ee_uuxg,top_decay,ud_sde_strategy_2	a lane mask: the pairing word is non-zero
 vibegraph-lib/src/cuts.rs:2406	cuts::Cuts::pass_own	generic	branching	any-all	ported	dy_breit_wigner_tau,dy_mmll,dy_unequal_beams,ee_mumu,ee_uuxg,jj_default,llj_mlm_merged,onshell_veto,top_decay,ttx_decay_chain_dyn,ud_sde_strategy_2,zj_closed_form_scale,zz_identical_decays	every threshold narrows a lane mask; the walk stops once no lane passes, at f64 the first failure
