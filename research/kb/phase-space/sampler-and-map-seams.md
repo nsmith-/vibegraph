@@ -151,22 +151,39 @@ The [seam draft](importance-sampler-seam.md#the-proposed-seam) stands: draw
 freeze, serialise, and a uniform second implementor. Agreed with the user on
 2026-10-26:
 
-- **The scalar is a parameter of the trait, not of the method**, for example
-  `FrozenSampler<F: Real>`. The refactor implements it for `F = f64` only. A
-  lane implementation is added later with whatever bound the lane-primitives
-  design settles, so this seam commits to none of that design.
-- **Draw takes uniforms, not a random-number generator**:
-  `draw(&self, r: &[F], u: &mut [F]) -> F` on the frozen trait, and
-  `draw_recorded(&self, r, u, rec: &mut [Self::Record]) -> F` on the adaptive
-  one, with `r` holding `draws_per_point()` uniforms. The caller fills `r` from the point's
-  substream, so the seek by point index that keeps `-j` from moving bits stays
-  with the caller. A lane batch packs N points' uniforms. The record is an
-  associated type of each `F` implementation (VEGAS at `f64`: one bin index per
-  dimension).
+- **The scalar is a parameter of the trait, not of the method.** Three traits
+  split the sampler at the lane boundary:
+  - `FrozenSampler<F: Real>` draws: `ndim`, `draws_per_point`,
+    `draw(&self, r: &[F], u: &mut [F]) -> F`, and optional `weight_factors`.
+  - `Refine` is not generic. It owns the `f64` side: `Record`, `Accumulator`,
+    `accumulate(acc, w: f64, rec)` in point order, `merge`, and `refine`.
+  - `AdaptiveSampler<F>: FrozenSampler<F> + Refine` adds
+    `draw_recorded(&self, r, u, rec: &mut [Self::DrawRecord]) -> F` and
+    `unpack(&self, rec, lane, out: &mut [Record])`, which turns one lane's draw
+    record into the scalar record that accumulate takes.
+  VEGAS and the uniform sampler implement all three at every `F: Real`.
+  VEGAS's draw record is `F::Index`, one bin index per dimension and lane;
+  its `Record` is the `u16` bin.
+- **Draw takes uniforms, not a random-number generator.** `r` holds
+  `draws_per_point()` uniforms. The caller fills it from the point's
+  substream, so the caller keeps the seek by point index, which is what stops
+  `-j` from moving bits. A lane batch packs N points' uniforms as structure of
+  arrays: `r[d]` holds coordinate `d` of every lane. The VEGAS draw is
+  `floor_index(nbins − 1)`, then two edge gathers. Each lane value is the `f64`
+  draw's bit for bit, pinned by a lane-vs-scalar test that includes `r = 1`,
+  the one input the bin clamp exists for.
 - **Accumulate is scalar `f64`, in point order, always.** A lane batch unpacks
-  its records and weights and adds them point by point, so determinism holds by
-  construction and the lane design needs no order-preserving scatter-add.
-  Refine and freeze are plain `f64`.
+  its records and weights and adds them point by point. Determinism therefore
+  holds by construction, and the lane design needs no order-preserving
+  scatter-add.
+- **Refine is `f64`, vectorised over bins where it is elementwise.**
+  Normalising, α-damping (a select for the `ratio → 1` limit), three-bin
+  smoothing and the width bound's final raise run on `LaneField<4>` chunks of
+  bins, with an `f64` tail. Every lane operation is the `f64` operation, so
+  refine is bitwise the scalar loop. The sums, the bound's sort and fixed
+  point, and the edge rebuild stay serial. Refine is about 0.06% of a run
+  (pp→llj: 578 µs of 1.05 s), so this is for uniformity, not speed. Freeze is
+  plain `f64`.
 - **Mergeable accumulators.** `merge(&mut self, other)` in block-index order.
   `adapt_blocks_iteration` already reduces the blocks' histograms in point
   order. A tier's shared part would need the same operation.

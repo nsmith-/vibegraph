@@ -33,7 +33,7 @@ use crate::budget::adapt::Adaptation;
 use crate::budget::{floor_for_acceptance, MIN_CHANNEL_NEVAL};
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::phasespace::parse_alpha_floor;
-use crate::sampler::{draw_from_rng, AdaptiveSampler};
+use crate::sampler::{draw_from_rng, Refine};
 use crate::ufo::slha::ParamCard;
 use crate::ufo::sm::{sm_model, SMRestrict};
 
