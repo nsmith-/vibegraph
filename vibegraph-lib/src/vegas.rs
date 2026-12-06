@@ -99,8 +99,11 @@ use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::budget::adapt::Adapt;
+use crate::helas::eval::LaneField;
+use crate::helas::repr::lanewise::{LaneIndex, Lanewise};
+use crate::helas::repr::Real;
 use crate::phasespace::rng::WORDS_PER_DRAW;
-use crate::sampler::{fill_uniforms, AdaptiveSampler, CoordRole, FrozenSampler};
+use crate::sampler::{fill_uniforms, AdaptiveSampler, CoordRole, FrozenSampler, Refine};
 
 /// How an adaptation's surviving per-iteration estimates are averaged.
 ///
@@ -403,8 +406,92 @@ fn bound_bin_width(m: &mut [f64], edges: &[f64], max_width: f64) {
         raised_width += widths[k];
         rho = rest / (max_width - raised_width);
     }
-    for (mk, &w) in m.iter_mut().zip(&widths) {
-        *mk = mk.max(rho * w);
+    let raised = map_bins(&RaiseToFloor { rho }, [m, &widths]);
+    m.copy_from_slice(&raised);
+}
+
+/// The lane width refine's per-bin steps run at.
+const REFINE_LANES: usize = 4;
+
+/// A per-bin step of [`VegasGrid::refine_grid`]: one output bin from the same
+/// bin of `K` input arrays, with no dependence on any other bin.
+trait BinKernel<const K: usize> {
+    fn apply<F: Real>(&self, x: [F; K]) -> F;
+}
+
+/// `kernel` over every bin: whole chunks of [`REFINE_LANES`] bins as one lane
+/// value, the remainder one `f64` at a time. Every lane operation is the `f64`
+/// operation on that lane, so the result is the scalar loop's, bit for bit.
+fn map_bins<const K: usize>(kernel: &impl BinKernel<K>, ins: [&[f64]; K]) -> Vec<f64> {
+    let n = ins[0].len();
+    debug_assert!(ins.iter().all(|v| v.len() == n));
+    let mut out = vec![0.0; n];
+    let full = n - n % REFINE_LANES;
+    for s in (0..full).step_by(REFINE_LANES) {
+        let x =
+            ins.map(|v| <LaneField<REFINE_LANES> as Lanewise>::from_lanes(&v[s..s + REFINE_LANES]));
+        let y = kernel.apply(x);
+        for (l, o) in out[s..s + REFINE_LANES].iter_mut().enumerate() {
+            *o = y.lane(l);
+        }
+    }
+    for (k, o) in out.iter_mut().enumerate().skip(full) {
+        *o = kernel.apply(ins.map(|v| v[k]));
+    }
+    out
+}
+
+/// The floor every refine step holds a bin's importance above.
+const MIN_IMPORTANCE: f64 = 1e-100;
+
+/// Step 1: a bin's accumulated weight per expected hit.
+struct Normalise {
+    hits_per_bin: f64,
+}
+
+impl BinKernel<1> for Normalise {
+    fn apply<F: Real>(&self, [v]: [F; 1]) -> F {
+        (v / F::splat(self.hits_per_bin)).max(F::splat(MIN_IMPORTANCE))
+    }
+}
+
+/// Step 2: Lepage's α-damping, `m → avg·((m/avg − 1)/ln(m/avg))^α`, which is
+/// `avg` itself where `m/avg` is within `1e-7` of 1 (the limit of the 0/0).
+struct Damp {
+    avg: f64,
+    alpha: f64,
+}
+
+impl BinKernel<1> for Damp {
+    fn apply<F: Real>(&self, [mk]: [F; 1]) -> F {
+        let tiny = F::splat(MIN_IMPORTANCE);
+        let one = F::one();
+        let avg = F::splat(self.avg);
+        let ratio = (mk / avg).max(tiny);
+        let near = (ratio - one).abs().lt_mask(F::splat(1e-7));
+        let damped = avg * ((ratio - one) / ratio.ln()).powf(F::splat(self.alpha));
+        F::select(near, avg, damped).max(tiny)
+    }
+}
+
+/// Step 3: the mean of a bin and its two neighbours, with zero past either end.
+struct Smooth;
+
+impl BinKernel<3> for Smooth {
+    fn apply<F: Real>(&self, [left, centre, right]: [F; 3]) -> F {
+        ((left + centre + right) / F::splat(3.0)).max(F::splat(MIN_IMPORTANCE))
+    }
+}
+
+/// Step 4's last part: raise a bin's importance to the density floor `rho`
+/// over its width.
+struct RaiseToFloor {
+    rho: f64,
+}
+
+impl BinKernel<2> for RaiseToFloor {
+    fn apply<F: Real>(&self, [mk, w]: [F; 2]) -> F {
+        mk.max(F::splat(self.rho) * w)
     }
 }
 
@@ -705,18 +792,22 @@ impl VegasGrid {
     ///
     /// `x` holds the point's `ndim` uniforms on entry and the point on return:
     /// each coordinate is read before it is overwritten.
-    fn draw_in_place(&self, x: &mut [f64], mut record: impl FnMut(usize, usize)) -> f64 {
+    ///
+    /// Generic over the scalar: on a lane pack each lane runs the `f64` draw's
+    /// operations in its order on its own uniform, so it is that draw bit for
+    /// bit, its bin index included.
+    fn draw_in_place<F: Real>(&self, x: &mut [F], mut record: impl FnMut(usize, F::Index)) -> F {
         debug_assert_eq!(x.len(), self.ndim);
-        let nbins = self.nbins;
-        let mut wgt = 1.0_f64;
+        let nbins = <F as Lanewise>::splat(self.nbins as f64);
+        let mut wgt = F::one();
         for (dim, (xd, edges)) in x.iter_mut().zip(&self.xi).enumerate() {
-            let pos = *xd * nbins as f64;
-            let k = (pos as usize).min(nbins - 1);
-            let r = pos - k as f64;
-            let lo = edges[k];
-            let hi = edges[k + 1];
+            let pos = *xd * nbins;
+            let k = pos.floor_index(self.nbins - 1);
+            let r = pos - F::from_index(k);
+            let lo = F::gather(edges, k);
+            let hi = F::gather(edges, k.offset(1));
             *xd = lo + r * (hi - lo);
-            wgt *= nbins as f64 * (hi - lo); // Jacobian dx/du = bin_width, wgt = 1/p(x)
+            wgt = wgt * (nbins * (hi - lo)); // Jacobian dx/du = bin_width, wgt = 1/p(x)
             record(dim, k);
         }
         wgt
@@ -738,30 +829,24 @@ impl VegasGrid {
 
         for (dim, d_dim) in d.iter().enumerate() {
             // Step 1: normalise by expected hits per bin.
-            let mut m: Vec<f64> = d_dim
-                .iter()
-                .map(|&v| (v / hits_per_bin).max(1e-100))
-                .collect();
+            let m = map_bins(&Normalise { hits_per_bin }, [d_dim]);
 
-            // Step 2: Lepage α-damping  m[k] → avg × ((m[k]/avg − 1) / ln(m[k]/avg))^α
-            let avg = (m.iter().sum::<f64>() / nbins as f64).max(1e-100);
-            for mk in &mut m {
-                let ratio = (*mk / avg).max(1e-100);
-                *mk = if (ratio - 1.0).abs() < 1e-7 {
-                    avg
-                } else {
-                    avg * ((ratio - 1.0) / ratio.ln()).powf(self.alpha)
-                };
-                *mk = mk.max(1e-100);
-            }
+            // Step 2: Lepage α-damping.
+            let avg = (m.iter().sum::<f64>() / nbins as f64).max(MIN_IMPORTANCE);
+            let m = map_bins(
+                &Damp {
+                    avg,
+                    alpha: self.alpha,
+                },
+                [&m],
+            );
 
             // Step 3: nearest-neighbour smoothing.
-            let m_copy = m.clone();
-            for k in 0..nbins {
-                let left = if k > 0 { m_copy[k - 1] } else { 0.0 };
-                let right = if k + 1 < nbins { m_copy[k + 1] } else { 0.0 };
-                m[k] = ((left + m_copy[k] + right) / 3.0).max(1e-100);
-            }
+            let left: Vec<f64> = std::iter::once(0.0)
+                .chain(m[..nbins - 1].iter().copied())
+                .collect();
+            let right: Vec<f64> = m[1..].iter().copied().chain(std::iter::once(0.0)).collect();
+            let mut m = map_bins(&Smooth, [&left, &m, &right]);
 
             // Step 4: the bin-width bound.
             let bound = match &self.dim_bounds {
@@ -804,7 +889,7 @@ impl VegasGrid {
     }
 }
 
-impl FrozenSampler<f64> for VegasGrid {
+impl<F: Real> FrozenSampler<F> for VegasGrid {
     fn ndim(&self) -> usize {
         self.ndim
     }
@@ -817,7 +902,7 @@ impl FrozenSampler<f64> for VegasGrid {
     /// full sampling weight is this Jacobian times the integrand there, so the
     /// per-point maximum of that product is what unweighting is normalised
     /// against.
-    fn draw(&self, r: &[f64], u: &mut [f64]) -> f64 {
+    fn draw(&self, r: &[F], u: &mut [F]) -> F {
         u.copy_from_slice(r);
         self.draw_in_place(u, |_, _| {})
     }
@@ -827,7 +912,25 @@ impl FrozenSampler<f64> for VegasGrid {
     }
 }
 
-impl AdaptiveSampler<f64> for VegasGrid {
+impl<F: Real> AdaptiveSampler<F> for VegasGrid {
+    /// Each coordinate's bin, one per point `F` holds.
+    type DrawRecord = F::Index;
+
+    fn draw_recorded(&self, r: &[F], u: &mut [F], rec: &mut [F::Index]) -> F {
+        u.copy_from_slice(r);
+        self.draw_in_place(u, |dim, k| rec[dim] = k)
+    }
+
+    /// A grid holds at most `u16::MAX + 1` bins ([`VegasGrid::from_raw`]), so
+    /// every lane's index fits the scalar record.
+    fn unpack(&self, rec: &[F::Index], lane: usize, out: &mut [u16]) {
+        for (o, k) in out.iter_mut().zip(rec) {
+            *o = k.lane(lane) as u16;
+        }
+    }
+}
+
+impl Refine for VegasGrid {
     /// The bin a coordinate fell in. A grid holds at most `u16::MAX + 1` bins
     /// ([`VegasGrid::from_raw`]), so the index fits.
     type Record = u16;
@@ -835,11 +938,6 @@ impl AdaptiveSampler<f64> for VegasGrid {
 
     fn record_len(&self) -> usize {
         self.ndim
-    }
-
-    fn draw_recorded(&self, r: &[f64], u: &mut [f64], rec: &mut [u16]) -> f64 {
-        u.copy_from_slice(r);
-        self.draw_in_place(u, |dim, k| rec[dim] = k as u16)
     }
 
     fn accumulator(&self) -> BinHistogram {
@@ -1142,6 +1240,7 @@ where
         let mut state = init(b, chunk_first);
         let mut r = vec![0.0_f64; draws];
         let mut x = vec![0.0_f64; ndim];
+        let mut drec = vec![G::DrawRecord::default(); nrec];
         let mut rec = vec![G::Record::default(); nrec];
         let mut fvals = Vec::with_capacity(this_chunk);
         let mut recs = Vec::with_capacity(this_chunk * nrec);
@@ -1150,7 +1249,8 @@ where
         let mut tiles = Vec::with_capacity(this_chunk.div_ceil(SHARE_TILE) * 2 * n_shares);
         for i in 0..this_chunk {
             fill_uniforms(&mut rng, &mut r);
-            let wgt = grid.draw_recorded(&r, &mut x, &mut rec);
+            let wgt = grid.draw_recorded(&r, &mut x, &mut drec);
+            grid.unpack(&drec, 0, &mut rec);
             let value = f(b, &mut state, &x, &mut parts);
             fvals.push(value * wgt);
             recs.extend_from_slice(&rec);
@@ -2791,14 +2891,15 @@ mod tests {
             &mut seeded_rng(),
         );
         let n = 37;
-        let mut r = vec![0.0; 3 * n];
+        let mut r = vec![0.0_f64; 3 * n];
         fill_uniforms(&mut seeded_rng(), &mut r);
-        let (mut u, mut w, mut rec) = (vec![0.0; 3 * n], vec![0.0; n], vec![0_u16; 3 * n]);
+        let (mut u, mut w, mut rec) =
+            (vec![0.0_f64; 3 * n], vec![0.0_f64; n], vec![0_usize; 3 * n]);
         grid.draw_recorded_batch(&r, &mut u, &mut rec, &mut w);
-        let (mut ub, mut wb) = (vec![0.0; 3 * n], vec![0.0; n]);
+        let (mut ub, mut wb) = (vec![0.0_f64; 3 * n], vec![0.0_f64; n]);
         grid.draw_batch(&r, &mut ub, &mut wb);
         for i in 0..n {
-            let (mut x, mut k) = ([0.0; 3], [0_u16; 3]);
+            let (mut x, mut k) = ([0.0_f64; 3], [0_usize; 3]);
             let wi = grid.draw_recorded(&r[3 * i..3 * i + 3], &mut x, &mut k);
             assert_eq!(wi.to_bits(), w[i].to_bits());
             assert_eq!(wi.to_bits(), wb[i].to_bits());
@@ -2841,6 +2942,299 @@ mod tests {
                 }
             }
             assert_eq!(m.total_accepted, a.total_accepted + c.total_accepted);
+        }
+    }
+
+    // ── Lane draws ──────────────────────────────────────────────────────
+
+    /// The uniforms of `npoints` points of `ndim` coordinates, point after
+    /// point: the edge words first — `r = 0`, the largest `f64` below 1, and a
+    /// uniform whose `r·nbins` is an interior edge exactly — then two points in
+    /// one bin, then `r = 1` (which no 53-bit uniform reaches, and which only the
+    /// bin clamp keeps on the grid), then draws spread over the grid.
+    fn lane_test_uniforms(ndim: usize, nbins: usize, npoints: usize) -> Vec<f64> {
+        let below_one = f64::from_bits(1.0_f64.to_bits() - 1);
+        let on_edge = 10.0 / nbins as f64;
+        assert_eq!(
+            on_edge * nbins as f64,
+            10.0,
+            "the edge uniform must land on the edge"
+        );
+        let mut r = vec![0.0_f64; ndim * npoints];
+        fill_uniforms(&mut seeded_rng(), &mut r[6 * ndim..]);
+        for d in 0..ndim {
+            r[d] = 0.0;
+            r[ndim + d] = below_one;
+            r[2 * ndim + d] = on_edge;
+            r[3 * ndim + d] = 0.61;
+            r[4 * ndim + d] = 0.61 + 1e-9;
+            r[5 * ndim + d] = 1.0;
+        }
+        r
+    }
+
+    fn adapted_lane_test_grid() -> VegasGrid {
+        let mut grid = VegasGrid::new(3, 40, 1.5);
+        grid.adapt(
+            |u| (-(u[0] - 0.3).powi(2) / 0.01).exp() * (1.0 + u[1]) / (0.01 + u[2]),
+            5_000,
+            4,
+            &mut seeded_rng(),
+        );
+        grid
+    }
+
+    /// A lane draw is the `f64` draw on every lane: the same coordinates, the
+    /// same `1/p` and the same bin index, bit for bit, from the same uniforms,
+    /// on an adapted grid whose bins differ in width. Every point of the
+    /// uniforms runs in every lane position across the packs.
+    fn lane_draw_is_the_scalar_draw<const N: usize>()
+    where
+        crate::helas::eval::Lanes<N>: crate::helas::eval::SupportedLanes<N>,
+    {
+        type L<const M: usize> = crate::helas::eval::LaneField<M>;
+        let grid = adapted_lane_test_grid();
+        let ndim = 3;
+        let npoints = 6 + 3 * N;
+        let r = lane_test_uniforms(ndim, grid.nbins, npoints);
+        let (mut on_edge_bin, mut below_one_bin, mut one_bin) = (None, None, None);
+        for first in 0..=npoints - N {
+            let points = &r[first * ndim..(first + N) * ndim];
+            let mut rl = vec![L::<N>::splat(0.0); ndim];
+            crate::sampler::pack_lanes(points, ndim, &mut rl);
+            let mut ul = vec![L::<N>::splat(0.0); ndim];
+            let mut rec = vec![Default::default(); ndim];
+            let wl = grid.draw_recorded(&rl, &mut ul, &mut rec);
+            let mut frozen = vec![L::<N>::splat(0.0); ndim];
+            let wf = FrozenSampler::<L<N>>::draw(&grid, &rl, &mut frozen);
+            for lane in 0..N {
+                let p = first + lane;
+                let (mut x, mut k) = ([0.0_f64; 3], [0_usize; 3]);
+                let w = grid.draw_recorded(&r[p * ndim..(p + 1) * ndim], &mut x, &mut k);
+                let mut unpacked = [0_u16; 3];
+                AdaptiveSampler::<L<N>>::unpack(&grid, &rec, lane, &mut unpacked);
+                assert_eq!(
+                    wl.lane(lane).to_bits(),
+                    w.to_bits(),
+                    "point {p} lane {lane}"
+                );
+                assert_eq!(
+                    wf.lane(lane).to_bits(),
+                    w.to_bits(),
+                    "point {p} lane {lane}"
+                );
+                for d in 0..ndim {
+                    assert_eq!(
+                        ul[d].lane(lane).to_bits(),
+                        x[d].to_bits(),
+                        "point {p} dim {d}"
+                    );
+                    assert_eq!(frozen[d].lane(lane).to_bits(), x[d].to_bits());
+                    assert_eq!(usize::from(unpacked[d]), k[d], "point {p} dim {d}");
+                }
+                match p {
+                    1 => below_one_bin = Some(k[0]),
+                    2 => on_edge_bin = Some(k[0]),
+                    5 => one_bin = Some(k[0]),
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(
+            below_one_bin,
+            Some(grid.nbins - 1),
+            "the largest uniform below 1 is in the top bin"
+        );
+        assert_eq!(
+            one_bin,
+            Some(grid.nbins - 1),
+            "r = 1 is clamped to the top bin"
+        );
+        assert_eq!(
+            on_edge_bin,
+            Some(10),
+            "a uniform on an edge opens the bin above it"
+        );
+    }
+
+    #[test]
+    fn a_lane_draw_is_the_scalar_draw_at_4_lanes() {
+        lane_draw_is_the_scalar_draw::<4>();
+    }
+
+    #[test]
+    fn a_lane_draw_is_the_scalar_draw_at_8_lanes() {
+        lane_draw_is_the_scalar_draw::<8>();
+    }
+
+    /// Lane draws, unpacked lane by lane and accumulated in point order, fill
+    /// the histogram the scalar draws fill, bit for bit, and so refine to the
+    /// same grid. Points share bins across and within packs.
+    #[test]
+    fn lane_draws_accumulate_to_the_scalar_histogram() {
+        type L4 = crate::helas::eval::LaneField<4>;
+        let f = |u: &[f64]| (-(u[0] - 0.3).powi(2) / 0.01).exp() * (1.0 + u[1]) + u[2];
+        let grid = adapted_lane_test_grid();
+        let (ndim, npoints) = (3, 4 * 250);
+        let r = lane_test_uniforms(ndim, grid.nbins, npoints);
+
+        let mut scalar = grid.accumulator();
+        for p in 0..npoints {
+            let (mut x, mut k) = ([0.0_f64; 3], [0_usize; 3]);
+            let w = grid.draw_recorded(&r[p * ndim..(p + 1) * ndim], &mut x, &mut k);
+            let rec: Vec<u16> = k.iter().map(|&k| k as u16).collect();
+            grid.accumulate(&mut scalar, f(&x) * w, &rec);
+        }
+
+        let mut lanes = grid.accumulator();
+        for first in (0..npoints).step_by(4) {
+            let mut rl = vec![L4::splat(0.0); ndim];
+            crate::sampler::pack_lanes(&r[first * ndim..(first + 4) * ndim], ndim, &mut rl);
+            let mut ul = vec![L4::splat(0.0); ndim];
+            let mut rec = vec![Default::default(); ndim];
+            let wl = grid.draw_recorded(&rl, &mut ul, &mut rec);
+            for lane in 0..4 {
+                let x: Vec<f64> = ul.iter().map(|u| u.lane(lane)).collect();
+                let mut k = [0_u16; 3];
+                AdaptiveSampler::<L4>::unpack(&grid, &rec, lane, &mut k);
+                grid.accumulate(&mut lanes, f(&x) * wl.lane(lane), &k);
+            }
+        }
+        assert_eq!(lanes.hist, scalar.hist);
+        let (mut a, mut b) = (grid.clone(), grid.clone());
+        a.refine(&scalar, npoints);
+        b.refine(&lanes, npoints);
+        assert_eq!(a.xi(), b.xi());
+    }
+
+    /// The uniform sampler at lanes hands every lane its uniforms with unit
+    /// weight.
+    #[test]
+    fn the_uniform_sampler_at_lanes_is_the_identity() {
+        type L4 = crate::helas::eval::LaneField<4>;
+        let s = UniformSampler::new(2);
+        let rl = [
+            L4::from_lanes(&[0.1, 0.2, 0.3, 0.4]),
+            L4::from_lanes(&[0.5, 0.6, 0.7, 0.8]),
+        ];
+        let mut ul = [L4::splat(0.0); 2];
+        let w = FrozenSampler::<L4>::draw(&s, &rl, &mut ul);
+        for lane in 0..4 {
+            assert_eq!(w.lane(lane), 1.0);
+            assert_eq!(ul[0].lane(lane), rl[0].lane(lane));
+            assert_eq!(ul[1].lane(lane), rl[1].lane(lane));
+        }
+    }
+
+    /// Refine's per-bin steps written as one scalar loop per step, the form the
+    /// lane kernels must reproduce bit for bit.
+    fn scalar_refine_dim(
+        xi: &[f64],
+        d: &[f64],
+        neval: usize,
+        alpha: f64,
+        bound: Option<f64>,
+    ) -> Vec<f64> {
+        let nbins = d.len();
+        let hits_per_bin = (neval / nbins).max(1) as f64;
+        let mut m: Vec<f64> = d.iter().map(|&v| (v / hits_per_bin).max(1e-100)).collect();
+        let avg = (m.iter().sum::<f64>() / nbins as f64).max(1e-100);
+        for mk in &mut m {
+            let ratio = (*mk / avg).max(1e-100);
+            *mk = if (ratio - 1.0).abs() < 1e-7 {
+                avg
+            } else {
+                avg * ((ratio - 1.0) / ratio.ln()).powf(alpha)
+            };
+            *mk = mk.max(1e-100);
+        }
+        let m_copy = m.clone();
+        for k in 0..nbins {
+            let left = if k > 0 { m_copy[k - 1] } else { 0.0 };
+            let right = if k + 1 < nbins { m_copy[k + 1] } else { 0.0 };
+            m[k] = ((left + m_copy[k] + right) / 3.0).max(1e-100);
+        }
+        if let Some(max_width) = bound {
+            let widths: Vec<f64> = xi.windows(2).map(|w| w[1] - w[0]).collect();
+            let mut order: Vec<usize> = (0..nbins).collect();
+            order.sort_by(|&a, &b| (m[a] / widths[a]).total_cmp(&(m[b] / widths[b])));
+            let mut rest: f64 = m.iter().sum();
+            let mut raised_width = 0.0_f64;
+            let mut rho = rest / max_width;
+            for &k in &order {
+                if m[k] / widths[k] >= rho {
+                    break;
+                }
+                rest -= m[k];
+                raised_width += widths[k];
+                rho = rest / (max_width - raised_width);
+            }
+            for (mk, &w) in m.iter_mut().zip(&widths) {
+                *mk = mk.max(rho * w);
+            }
+        }
+        let target = m.iter().sum::<f64>() / nbins as f64;
+        let mut new_xi = vec![0.0_f64; nbins + 1];
+        new_xi[nbins] = 1.0;
+        let (mut acc, mut k_old) = (0.0_f64, 0_usize);
+        for k_new in 1..nbins {
+            while acc < target && k_old < nbins {
+                acc += m[k_old];
+                k_old += 1;
+            }
+            let overshoot = acc - target;
+            let old_width = xi[k_old] - xi[k_old - 1];
+            new_xi[k_new] =
+                (xi[k_old] - overshoot / m[k_old - 1] * old_width).clamp(new_xi[k_new - 1], 1.0);
+            acc = overshoot;
+        }
+        new_xi
+    }
+
+    /// Refine with its per-bin steps on lanes is the scalar refine, bit for
+    /// bit, at bin counts with and without a partial last chunk, with and
+    /// without the width bound. The histogram has empty bins (the floor), bins
+    /// exactly at the mean (damping's `ratio = 1` limit), bins within `1e-7` of
+    /// it, and a spread of six decades.
+    #[test]
+    fn lane_refine_is_the_scalar_refine() {
+        let mut rng = seeded_rng();
+        for nbins in [1, 3, 4, 5, 40, 41, 43] {
+            for bound in [None, Some(4.0)] {
+                let mut grid = VegasGrid::new(2, nbins, 1.5);
+                grid.rule.max_bin_width = bound;
+                grid.adapt(
+                    |u| (-(u[0] - 0.3).powi(2) / 0.01).exp() + u[1],
+                    2_000,
+                    2,
+                    &mut rng,
+                );
+                let neval = 50 * nbins + 7;
+                let spread: Vec<f64> = (0..nbins)
+                    .map(|k| match k % 5 {
+                        0 => 0.0,
+                        _ => 10f64.powf(6.0 * rng.random::<f64>()),
+                    })
+                    .collect();
+                let hits = ((neval / nbins).max(1)) as f64;
+                let flat: Vec<f64> = (0..nbins)
+                    .map(|k| match k % 3 {
+                        0 => 2.0 * hits,
+                        1 => 2.0 * hits * (1.0 + 3e-8),
+                        _ => 2.0 * hits * (1.0 - 5e-8),
+                    })
+                    .collect();
+                let d = vec![spread, flat];
+                let expected: Vec<Vec<f64>> = (0..2)
+                    .map(|dim| scalar_refine_dim(&grid.xi[dim], &d[dim], neval, 1.5, bound))
+                    .collect();
+                grid.refine_grid(&d, neval);
+                for dim in 0..2 {
+                    let got: Vec<u64> = grid.xi[dim].iter().map(|x| x.to_bits()).collect();
+                    let want: Vec<u64> = expected[dim].iter().map(|x| x.to_bits()).collect();
+                    assert_eq!(got, want, "nbins {nbins}, bound {bound:?}, dim {dim}");
+                }
+            }
         }
     }
 }

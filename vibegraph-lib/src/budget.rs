@@ -109,6 +109,8 @@ use crate::hadronic::{combine_channels, iteration_totals, ChannelIntegration, VE
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
 use crate::sampler::AdaptiveSampler;
+#[cfg(test)]
+use crate::sampler::Refine;
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
     adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, BlockIteration, BlockPlan,
