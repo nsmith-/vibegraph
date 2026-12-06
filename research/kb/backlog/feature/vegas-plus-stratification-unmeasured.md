@@ -6,7 +6,7 @@ area: feature
 state: open
 priority: low
 closes_when: "VEGAS+ runs as a sampler kind and is measured on the comparison harness's rows against default VEGAS and the bin-width-bounded grid PR #48 adds (--grid-max-bin-width K, or whatever default that work leaves) at matched points: σ spread and χ²/dof over ≥5 seeds (20+ on the deciding pair), ε_unw and the Hill tail index; the result is recorded as adopt or reject."
-blocked_by: [sampler-hardwired-to-vegas-grid, artifact-has-no-sampler-kind, integrate-cannot-select-a-sampler, sampler-comparison-harness-missing]
+blocked_by: [artifact-has-no-sampler-kind, integrate-cannot-select-a-sampler, sampler-comparison-harness-missing]
 opened: 2026-08-06
 tags: [research, vegas, integration, sampler, unweighting, weight-tail]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}
@@ -20,7 +20,7 @@ structure and the budget is already stratified across channels, so the
 within-channel gain is an open question.
 
 It lands as a sampler kind behind the seam
-([sampler-hardwired-to-vegas-grid](sampler-hardwired-to-vegas-grid.md)): its
+([sampler-and-map-seams](../../phase-space/sampler-and-map-seams.md)): its
 trained state is the grid plus the per-hypercube allocation, which the artifact
 must hold ([artifact-has-no-sampler-kind](artifact-has-no-sampler-kind.md)), and
 the allocation must be a function of the iteration's plan, not of thread order,

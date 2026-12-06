@@ -20,6 +20,7 @@ pub mod progress;
 pub mod proton;
 pub mod reweight;
 pub mod runcard;
+pub mod sampler;
 pub mod select;
 pub mod stats;
 pub mod support;

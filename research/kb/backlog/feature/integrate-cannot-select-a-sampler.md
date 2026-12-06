@@ -6,7 +6,7 @@ area: feature
 state: open
 priority: medium
 closes_when: "vibegraph integrate --sampler {vegas,uniform} selects the kind (default vegas), refuses another kind's flags, reports the kind in its summary and banks it in the artifact; the default invocation's artifact is byte-identical to before; the CLI reference is regenerated."
-blocked_by: [sampler-hardwired-to-vegas-grid, artifact-has-no-sampler-kind]
+blocked_by: [artifact-has-no-sampler-kind]
 opened: 2026-10-17
 tags: [cli, sampler, integration, refactor]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}
@@ -25,4 +25,4 @@ not a run-card key: MadGraph's run card has no such entry, and `gridrun` and
 kind is the second value from the start, so the option is never a one-value
 switch, and it is the "no adaptation" arm every comparison wants. The default
 invocation must be byte-identical to today's, by the same procedure as the seam
-([sampler-hardwired-to-vegas-grid](sampler-hardwired-to-vegas-grid.md)).
+([sampler-and-map-seams](../../phase-space/sampler-and-map-seams.md)).

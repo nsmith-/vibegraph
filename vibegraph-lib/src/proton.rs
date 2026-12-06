@@ -163,11 +163,12 @@ use crate::phasespace::{
 };
 use crate::progress;
 use crate::runcard::RunCard;
+use crate::sampler::CoordRole;
 use crate::select::select_index;
 use crate::support::{CensusCell, PointCensus};
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::ChannelIntegrand;
-use crate::vegas::{IterationCombination, VegasResult};
+use crate::vegas::{IterationCombination, VegasConfig, VegasResult};
 
 type V = LorentzVector<f64>;
 
@@ -2402,7 +2403,8 @@ pub struct ProtonIntegrand<'a> {
     /// One evaluation context per thread that has evaluated a point, forked from
     /// `subs` on first use. See [`ProtonScratch`].
     scratch: ThreadLocal<ProtonScratch<'a>>,
-    vegas_alpha: f64,
+    /// How a per-channel adaptation builds and refines the channels' grids.
+    vegas: VegasConfig,
     /// Length the configuration draw's `AMP2` buffer is sized to — the widest
     /// group's configuration count — and zero where no draw runs.
     amp2_len: usize,
@@ -2855,7 +2857,7 @@ impl<'a> ProtonIntegrand<'a> {
             sum_every_group: AtomicBool::new(false),
             survey_iterations: Vec::new(),
             alpha_floor: Some(DEFAULT_ALPHA_FLOOR),
-            vegas_alpha: VEGAS_ALPHA_MAPPED,
+            vegas: VegasConfig::new(VEGAS_ALPHA_MAPPED),
             config_weights: None,
             alpha_s_dependent: false,
             vetoes: Vec::new(),
@@ -3300,6 +3302,14 @@ impl<'a> ProtonIntegrand<'a> {
         OUTER_NDIM + self.combiner.channel_ndim()
     }
 
+    /// The roles of channel `channel`'s grid coordinates: the outer `(τ, y)`,
+    /// then the channel's own.
+    pub fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        let mut roles = vec![CoordRole::Tau, CoordRole::Rapidity];
+        roles.extend(self.combiner.channel_roles(channel));
+        roles
+    }
+
     /// The uniforms a point carries beyond its channel's grid coordinates: where
     /// the scale prescription draws a configuration, two (the configuration
     /// draw's and the flavour-group draw's, [`per_group_sum`](Self::per_group_sum)),
@@ -3341,7 +3351,7 @@ impl<'a> ProtonIntegrand<'a> {
 
     /// The damping exponent every channel's grid is built with.
     pub(crate) fn vegas_alpha(&self) -> f64 {
-        self.vegas_alpha
+        self.vegas.alpha
     }
 
     /// The flavour groups this integrand sums.
@@ -5289,7 +5299,7 @@ impl<'a> ProtonIntegrand<'a> {
         let (per_channel, total, _) = integrate_channels(
             self,
             &self.channel_alphas(),
-            self.vegas_alpha,
+            &self.vegas,
             IterationCombination::default(),
             Budget::Fixed { neval, niter },
             BlockAllocation::ByAlpha,
@@ -5316,7 +5326,7 @@ impl<'a> ProtonIntegrand<'a> {
         integrate_channels(
             self,
             &self.channel_alphas(),
-            self.vegas_alpha,
+            &self.vegas,
             IterationCombination::default(),
             budget,
             allocation,
@@ -5342,6 +5352,10 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
 
     fn channel_grid_ndim(&self, _channel: usize) -> usize {
         ProtonIntegrand::channel_grid_ndim(self)
+    }
+
+    fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        ProtonIntegrand::coordinate_roles(self, channel)
     }
 
     fn scale_draw_ndim(&self) -> usize {
@@ -7514,6 +7528,15 @@ mod tests {
 
         assert_eq!(integ.channel_count(), 6);
         assert_eq!(integ.channel_grid_ndim(), 2 + 5);
+        for j in 0..integ.channel_count() {
+            let roles = integ.coordinate_roles(j);
+            assert_eq!(roles.len(), integ.channel_grid_ndim(), "channel {j}");
+            assert_eq!(roles[..2], [CoordRole::Tau, CoordRole::Rapidity]);
+            assert!(
+                !roles.contains(&CoordRole::Flat),
+                "channel {j}: a diagram map's coordinate has no role: {roles:?}"
+            );
+        }
         let ids: Vec<ChannelId> = integ.channel_members().concat();
         assert_eq!(ids.len(), 24);
         for (g, group) in groups.groups().iter().enumerate() {

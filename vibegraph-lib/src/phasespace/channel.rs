@@ -25,6 +25,7 @@ use thread_local::ThreadLocal;
 
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
+use crate::sampler::CoordRole;
 
 use super::rambo::{flat_weight, rambo};
 use super::rng::SubStream;
@@ -54,6 +55,13 @@ pub trait PhaseSpaceMap<F: Real> {
 
     /// Map uniforms `u ∈ [0,1]^ndim` to a phase-space point.
     fn sample(&self, u: &[F]) -> PhaseSpacePoint<F>;
+
+    /// The role of each of the [`ndim`](PhaseSpaceMap::ndim) coordinates, in
+    /// order. A map whose coordinates carry no physical role reports
+    /// [`CoordRole::Flat`] for each.
+    fn coordinate_roles(&self) -> Vec<CoordRole> {
+        vec![CoordRole::Flat; self.ndim()]
+    }
 }
 
 /// A single phase-space channel on a fixed `√ŝ` and external-mass set.
@@ -663,6 +671,12 @@ impl<F: Real> MultiChannel<F> {
         self.channel_ndim
     }
 
+    /// The roles of channel `j`'s own [`channel_ndim`](Self::channel_ndim)
+    /// coordinates.
+    pub(crate) fn channel_roles(&self, j: usize) -> Vec<CoordRole> {
+        self.channels[j].coordinate_roles()
+    }
+
     /// [`draw_in_channel`](Self::draw_in_channel) finished with
     /// [`channel_weight`](Self::channel_weight): the channel-split estimator's
     /// point and weight in one call.
@@ -866,6 +880,12 @@ impl<F: Real> ScaledMultiChannel<F> {
         self.channel_ndim
     }
 
+    /// The roles of channel `j`'s own [`channel_ndim`](Self::channel_ndim)
+    /// coordinates.
+    pub(crate) fn channel_roles(&self, j: usize) -> Vec<CoordRole> {
+        self.channels[j].coordinate_roles()
+    }
+
     /// The combined sampling density `g(p) = Σⱼ αⱼ gⱼ(p)` at CM energy `sqrt_s`.
     pub(crate) fn density_at(&self, sqrt_s: F, momenta: &[LorentzVector<F>]) -> F {
         self.density_at_recorded(sqrt_s, momenta, |_| {})
@@ -1042,6 +1062,10 @@ impl PhaseSpaceMap<f64> for Lips2Channel {
             weight: lips2_jacobian_u(self.sqrt_s),
         }
     }
+
+    fn coordinate_roles(&self) -> Vec<CoordRole> {
+        vec![CoordRole::Polar]
+    }
 }
 
 #[cfg(test)]
@@ -1054,6 +1078,7 @@ impl Channel<f64> for Lips2Channel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::adapt::Adapt;
     use crate::phasespace::rambo::rambo;
     use crate::phasespace::rng::SubStream;
 

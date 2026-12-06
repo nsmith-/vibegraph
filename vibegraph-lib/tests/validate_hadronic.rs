@@ -64,6 +64,7 @@ use vibegraph::phasespace::maps::{MapChoices, MapOptions, SplitAngle, TauMap};
 use vibegraph::phasespace::GEV2_TO_PB;
 use vibegraph::proton::{derive_flavor_groups, FlavorGroups, ProtonBeams, ProtonIntegrand};
 use vibegraph::runcard::RunCard;
+use vibegraph::sampler::draw_from_rng;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
 use vibegraph::vegas::Chi2PerDof;
@@ -5068,7 +5069,7 @@ fn weight_tail_of(run: &str, seed: u64, draws_per_channel: usize) {
         let mut passed = 0usize;
         for k in 0..ACCEPT_DRAWS {
             let j = k % channels.len();
-            fresh.draw(&mut rng, &mut u[..ndim]);
+            draw_from_rng(&fresh, &mut rng, &mut u[..ndim]);
             trailing.fill_uniforms(&mut u[ndim..]);
             if integ.event_in_channel(j, &u).is_some() {
                 passed += 1;
@@ -5117,7 +5118,7 @@ fn weight_tail_of(run: &str, seed: u64, draws_per_channel: usize) {
         let mut m2 = 0.0f64;
         let mut peak = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         for _ in 0..draws_per_channel {
-            let jac = ch.grid.draw(&mut rng, &mut u[..ndim]);
+            let jac = draw_from_rng(&ch.grid, &mut rng, &mut u[..ndim]);
             trailing.fill_uniforms(&mut u[ndim..]);
             let Some(ev) = integ.event_in_channel(j, &u) else {
                 continue;

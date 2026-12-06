@@ -6,7 +6,7 @@ area: feature
 state: needs-user
 priority: low
 closes_when: "The user has chosen the ML dependency (or offline training with in-tree inference), a flow sampler kind runs through --sampler, and it is measured against default VEGAS and the bin-width-bounded grid PR #48 adds (or whatever default that work leaves) on the comparison harness's rows (≥5 seeds; 20+ on the deciding pair), recorded as adopt or reject."
-blocked_by: [sampler-hardwired-to-vegas-grid, artifact-has-no-sampler-kind, integrate-cannot-select-a-sampler, sampler-comparison-harness-missing]
+blocked_by: [artifact-has-no-sampler-kind, integrate-cannot-select-a-sampler, sampler-comparison-harness-missing]
 opened: 2026-10-17
 tags: [normalizing-flows, machine-learning, sampler, research, dependencies, user-requested]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}
@@ -36,7 +36,7 @@ What any choice must meet:
 - **Determinism.** `-j` must not move an artifact's bytes: inference in a fixed
   batch order on CPU, training a function of the points in point order.
 - **Lanes.** The seam is generic over `F: Real` with a batch draw
-  ([sampler-hardwired-to-vegas-grid](sampler-hardwired-to-vegas-grid.md)); a
+  ([sampler-and-map-seams](../../phase-space/sampler-and-map-seams.md)); a
   flow's forward pass is the natural batch consumer.
 - **Training cost** is reported apart from the evaluations after training, and
   counts against variance×CPU on the harness.

@@ -6,7 +6,7 @@ area: feature
 state: open
 priority: medium
 closes_when: "ChannelGrid carries a kind-tagged trained sampler state; the run records any per-role bin-width override, keyed by role name; the artifact is written at the next free version (after 21), per the artifact-versioning concept; generate rebuilds the sampler from the artifact's kind and refuses an unknown kind and a kind/ndim mismatch, naming the field; a VEGAS-only, window-free artifact replays to the same LHE at a fixed seed as before the change; round-trip and refusal tests."
-blocked_by: [sampler-hardwired-to-vegas-grid]
+blocked_by: []
 opened: 2026-10-17
 tags: [artifact, sampler, serialisation, versioning, refactor]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}

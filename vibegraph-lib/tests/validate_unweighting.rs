@@ -65,6 +65,7 @@ use vibegraph::helas::repr::lorentz::LorentzVector;
 use vibegraph::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use vibegraph::phasespace::GEV2_TO_PB;
 use vibegraph::runcard::{BeamMode, RunCard};
+use vibegraph::sampler::draw_from_rng;
 use vibegraph::select::select_index;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::EvaluatedModel;
@@ -406,7 +407,7 @@ fn weighted_reference(
     for _ in 0..REF_TRIALS {
         let j = select_index(&alphas, rng.random::<f64>()).expect("some channel carries weight");
         let q = alphas[j] / total_alpha;
-        let jac = grids[j].draw(&mut rng, &mut u[..grid_ndim]);
+        let jac = draw_from_rng(grids[j], &mut rng, &mut u[..grid_ndim]);
         scale_draw[j].fill_uniforms(&mut u[grid_ndim..]);
         let w = jac * integ.event_in_channel(j, &u, &mut momenta) * GEV2_TO_PB / q;
         sum += w;

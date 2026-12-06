@@ -97,6 +97,8 @@
 //! which is of the size of its own term and enters the stopping sum in
 //! quadrature, weighted by how small the channel is.
 
+pub(crate) mod adapt;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
@@ -106,11 +108,15 @@ use tracing::{debug, info, info_span, warn};
 use crate::hadronic::{combine_channels, iteration_totals, ChannelIntegration, VEGAS_NBINS};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
+use crate::sampler::AdaptiveSampler;
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
     adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, BlockIteration, BlockPlan,
-    Chi2PerDof, IterationCombination, VegasGrid, VegasResult, SHARE_TILE,
+    Chi2PerDof, IterationCombination, VegasConfig, VegasGrid, VegasResult, SHARE_TILE,
 };
+use adapt::DEFAULT_WARMUP_ITERS;
+#[cfg(test)]
+use adapt::{Adapt, Adaptation};
 
 /// Floor on the points a channel gets through the cuts in one iteration.
 ///
@@ -468,10 +474,10 @@ pub struct IterationRecord {
 }
 
 impl IterationRecord {
-    fn of(
+    fn of<A>(
         kept: bool,
         plans: &[BlockPlan],
-        outcomes: &[BlockIteration],
+        outcomes: &[BlockIteration<A>],
         floors: &[usize],
         floor_bound_channels: usize,
         floor_capped_channels: usize,
@@ -635,7 +641,7 @@ impl ChannelHistory {
     /// Fold in one iteration of `neval` points: always into the generator
     /// position, the acceptance and the Neyman input, and into the combined term
     /// when `keep` (the iteration is past the warm-up).
-    fn record(&mut self, out: &BlockIteration, neval: usize, keep: bool) {
+    fn record<A>(&mut self, out: &BlockIteration<A>, neval: usize, keep: bool) {
         self.drawn += neval as u64;
         self.accepted += out.accepted as u64;
         self.point_var_sum += out.point_variance(neval);
@@ -869,7 +875,8 @@ pub(crate) fn neyman_allocation(sd: &[f64], total: usize, floors: &[usize]) -> V
 /// [`adapt_blocks_iteration`] — so which channels a region happens to interleave
 /// cannot move a number.
 ///
-/// `vegas_alpha` is the grid-damping exponent every channel's grid is built with.
+/// `vegas` builds every channel's grid, over the coordinates the integrand's
+/// [`ChannelIntegrand::coordinate_roles`] reports for the channel.
 ///
 /// `stop` is read at each iteration boundary; [`StopSignal::default`] is the
 /// signal nobody can raise, and a run under it is decided by `budget` alone.
@@ -884,7 +891,7 @@ pub(crate) fn neyman_allocation(sd: &[f64], total: usize, floors: &[usize]) -> V
 pub(crate) fn integrate_channels<I>(
     integrand: &I,
     alphas: &[f64],
-    vegas_alpha: f64,
+    vegas: &VegasConfig,
     combination: IterationCombination,
     budget: Budget,
     allocation: BlockAllocation,
@@ -897,7 +904,7 @@ where
     integrate_channels_guarded(
         integrand,
         alphas,
-        vegas_alpha,
+        vegas_grids(integrand, alphas.len(), vegas),
         combination,
         budget,
         allocation,
@@ -905,6 +912,18 @@ where
         stop,
         integrand.min_refine_accepted(),
     )
+}
+
+/// A fresh VEGAS grid per channel of `integrand`, each over its channel's
+/// coordinate roles.
+pub(crate) fn vegas_grids<I: ChannelIntegrand>(
+    integrand: &I,
+    channels: usize,
+    vegas: &VegasConfig,
+) -> Vec<VegasGrid> {
+    (0..channels)
+        .map(|j| vegas.grid(&integrand.coordinate_roles(j)))
+        .collect()
 }
 
 /// The fewest points a channel must accept in an iteration for its grid to be
@@ -931,19 +950,20 @@ pub const MIN_REFINE_ACCEPTED: usize = VEGAS_NBINS;
 /// [`ChannelIntegrand::min_refine_accepted`], [`MIN_REFINE_ACCEPTED`] unless
 /// set). `0` refines every channel every iteration.
 #[allow(clippy::too_many_arguments)]
-fn integrate_channels_guarded<I>(
+fn integrate_channels_guarded<I, G>(
     integrand: &I,
     alphas: &[f64],
-    vegas_alpha: f64,
+    samplers: Vec<G>,
     combination: IterationCombination,
     budget: Budget,
     allocation: BlockAllocation,
     seed: u64,
     stop: &StopSignal,
     min_refine: usize,
-) -> (Vec<ChannelIntegration>, VegasResult, ConvergenceReport)
+) -> (Vec<ChannelIntegration<G>>, VegasResult, ConvergenceReport)
 where
     I: ChannelIntegrand + Sync,
+    G: AdaptiveSampler<f64>,
 {
     let _span = info_span!("vegas").entered();
     let ndims: Vec<usize> = (0..alphas.len())
@@ -953,14 +973,16 @@ where
     let neval = budget.neval();
     let single = alphas.len() == 1;
 
-    let mut grids: Vec<VegasGrid> = ndims
-        .iter()
-        .map(|&ndim| {
-            VegasGrid::new(ndim, VEGAS_NBINS, vegas_alpha)
-                .with_combination(combination)
-                .with_rule(integrand.grid_rule())
-        })
-        .collect();
+    let mut grids = samplers;
+    assert_eq!(grids.len(), alphas.len(), "one sampler per channel");
+    for (j, (g, &ndim)) in grids.iter().zip(&ndims).enumerate() {
+        assert_eq!(
+            g.ndim(),
+            ndim,
+            "channel {j}'s sampler is over {} coordinates, its grid over {ndim}",
+            g.ndim()
+        );
+    }
     let mut channels: Vec<ChannelHistory> = alphas
         .iter()
         .map(|&alpha| ChannelHistory::new(alpha, combination))
@@ -1008,11 +1030,7 @@ where
     let warmup = if constant {
         0
     } else {
-        grids
-            .first()
-            .map(|g| g.warmup())
-            .unwrap_or_default()
-            .min(budget.max_iters().saturating_sub(1))
+        DEFAULT_WARMUP_ITERS.min(budget.max_iters().saturating_sub(1))
     };
 
     let threads = rayon::current_num_threads();
@@ -1248,7 +1266,7 @@ where
                 kept_grids += 1;
                 continue;
             }
-            g.refine_grid(&out.hist, plan.neval);
+            g.refine(&out.acc, plan.neval);
         }
         if kept_grids > 0 {
             info!(
@@ -1259,7 +1277,7 @@ where
         }
     };
 
-    let per_channel: Vec<ChannelIntegration> = channels
+    let per_channel: Vec<ChannelIntegration<G>> = channels
         .iter()
         .zip(grids)
         .zip(&current)
@@ -1649,17 +1667,18 @@ fn running_estimate(channels: &[ChannelHistory]) -> VegasResult {
 /// is what it would be with no draw installed. Both are addressed by the point's
 /// index in the channel's own run, so a chunk reproduces the points it would have
 /// drawn in sequence.
-fn draw_iteration<I>(
+fn draw_iteration<I, G>(
     integrand: &I,
-    grids: &[VegasGrid],
+    grids: &[G],
     plans: &[BlockPlan],
     seed: u64,
     ndims: &[usize],
     scale_ndim: usize,
     shares: bool,
-) -> Vec<BlockIteration>
+) -> Vec<BlockIteration<G::Accumulator>>
 where
     I: ChannelIntegrand + Sync,
+    G: AdaptiveSampler<f64>,
 {
     adapt_blocks_iteration(
         grids,
@@ -1833,7 +1852,7 @@ fn report_abort(iteration: usize, warmup: usize, points: u64) {
 }
 
 /// What each channel's own iteration just measured, one line per channel.
-fn report_channels(plans: &[BlockPlan], outcomes: &[BlockIteration]) {
+fn report_channels<A>(plans: &[BlockPlan], outcomes: &[BlockIteration<A>]) {
     if !tracing::enabled!(tracing::Level::DEBUG) {
         return;
     }
@@ -1925,7 +1944,7 @@ pub(crate) fn sequential_channel_reference(
     min_refine: usize,
     rng: &mut impl rand::Rng,
 ) -> (f64, usize) {
-    let warmup = grid.warmup().min(niter.saturating_sub(1));
+    let warmup = Adaptation::default().effective_warmup(niter);
     let mut n_j = share.max(MIN_CHANNEL_NEVAL);
     let mut drawn = 0_u64;
     let mut accepted = 0_u64;
@@ -1950,7 +1969,7 @@ pub(crate) fn sequential_channel_reference(
             kept.push(integral);
         }
         if iteration + 1 < niter && iteration_accepted >= min_refine {
-            grid.refine_grid(&hist, n_j);
+            grid.refine(&hist, n_j);
         }
         last = n_j;
         n_j = share.max(floor_for_acceptance(Some(accepted as f64 / drawn as f64)));
@@ -1973,7 +1992,7 @@ fn rel_of(r: &VegasResult) -> f64 {
 /// The largest relative error any channel's own iteration quotes, `∞` for a
 /// channel whose integral and variance both vanish (a `0/0` has no error to speak
 /// of, and a declaration of constancy is not confirmed by it).
-fn worst_relative_error(outcomes: &[BlockIteration]) -> f64 {
+fn worst_relative_error<A>(outcomes: &[BlockIteration<A>]) -> f64 {
     outcomes
         .iter()
         .map(|o| o.variance.sqrt() / o.integral.abs())
@@ -2016,8 +2035,7 @@ fn scaled_rel(channels: &[ChannelHistory]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use crate::vegas::DEFAULT_WARMUP_ITERS;
+    use crate::sampler::UniformSampler;
 
     /// A multichannel integrand with a known integral: channel `j` contributes
     /// `αⱼ · f(u)` with `Σ αⱼ = 1`, so the terms sum to `∫f`. `spread[j]` scales
@@ -2160,7 +2178,7 @@ mod tests {
         let (_, _, report) = integrate_channels(
             &Window { width },
             &[1.0],
-            0.0,
+            &VegasConfig::new(0.0),
             IterationCombination::Unweighted,
             Budget::Fixed { neval, niter },
             BlockAllocation::ByAlpha,
@@ -2196,7 +2214,7 @@ mod tests {
             variance: 0.0,
             accepted: weights.iter().filter(|&&w| w != 0.0).count(),
             sum_sq: weights.iter().map(|w| w * w).sum(),
-            hist: Vec::new(),
+            acc: (),
             shares: Vec::new(),
         };
         let mut a = ChannelHistory::new(0.5, IterationCombination::Unweighted);
@@ -2225,7 +2243,7 @@ mod tests {
             variance: 0.01 * (1 + k % 3) as f64 / 7.0,
             accepted: 1,
             sum_sq: 1.0,
-            hist: Vec::new(),
+            acc: (),
             shares: (0..n_shares)
                 .map(|c| {
                     (
@@ -2297,7 +2315,7 @@ mod tests {
         let (_, _, report) = integrate_channels(
             &Window { width: 0.0 },
             &[1.0],
-            0.0,
+            &VegasConfig::new(0.0),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 1_000,
@@ -2363,13 +2381,13 @@ mod tests {
 
     /// An iteration of `integral` and `variance` over `neval` points, as
     /// [`adapt_blocks_iteration`] reports one.
-    fn iteration(integral: f64, variance: f64, neval: usize) -> BlockIteration {
+    fn iteration(integral: f64, variance: f64, neval: usize) -> BlockIteration<()> {
         BlockIteration {
             integral,
             variance,
             accepted: neval,
             sum_sq: neval as f64 * (variance * (neval as f64 - 1.0) + integral * integral),
-            hist: Vec::new(),
+            acc: (),
             shares: Vec::new(),
         }
     }
@@ -2606,7 +2624,7 @@ mod tests {
         let (per_channel, total, report) = integrate_channels(
             &integrand,
             &integrand.alphas,
-            0.5,
+            &VegasConfig::new(0.5),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 6_000,
@@ -2727,7 +2745,7 @@ mod tests {
             integrate_channels(
                 f,
                 &[1.0],
-                1.5,
+                &VegasConfig::new(1.5),
                 IterationCombination::Unweighted,
                 Budget::Fixed {
                     neval: 5_000,
@@ -2936,7 +2954,7 @@ mod tests {
             integrate_channels(
                 &Comb { width: 0.3 },
                 &[1.0],
-                1.5,
+                &VegasConfig::new(1.5),
                 IterationCombination::Unweighted,
                 Budget::Target {
                     target_rel: 0.008,
@@ -2983,7 +3001,7 @@ mod tests {
         let fixed = integrate_channels(
             &Comb { width: 0.3 },
             &[1.0],
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 2_000,
@@ -2996,6 +3014,53 @@ mod tests {
         .2;
         assert_eq!(fixed.projected_wall_s, None);
         assert_eq!(fixed.projected_cap_hit, None);
+    }
+
+    /// The budget driver runs over any adaptive sampler, not only a VEGAS grid.
+    /// Over the uniform sampler each channel's term is the plain Monte Carlo
+    /// mean of its integrand, and the terms sum to the integral within the
+    /// quoted error. Every sampler comes back as it went in, since there is
+    /// nothing to learn.
+    #[test]
+    fn the_budget_driver_integrates_over_the_uniform_sampler() {
+        struct Poly {
+            alphas: Vec<f64>,
+        }
+        impl ChannelIntegrand for Poly {
+            fn channel_count(&self) -> usize {
+                self.alphas.len()
+            }
+            fn channel_grid_ndim(&self, _channel: usize) -> usize {
+                2
+            }
+            fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
+                self.alphas[channel] * (3.0 * u[0] * u[0] + u[1])
+            }
+        }
+        let alphas = vec![0.5, 0.3, 0.2];
+        let integ = Poly {
+            alphas: alphas.clone(),
+        };
+        let (channels, total, _) = integrate_channels_guarded(
+            &integ,
+            &alphas,
+            vec![UniformSampler::new(2); 3],
+            IterationCombination::Unweighted,
+            Budget::Fixed {
+                neval: 20_000,
+                niter: 4,
+            },
+            BlockAllocation::ByAlpha,
+            0x0F1A7,
+            &StopSignal::default(),
+            MIN_REFINE_ACCEPTED,
+        );
+        assert!(total.std_dev > 0.0);
+        let pull = (total.integral - 1.5) / total.std_dev;
+        assert!(pull.abs() < 5.0, "{total:?}: pull {pull}");
+        for c in &channels {
+            assert_eq!(c.grid, UniformSampler::new(2));
+        }
     }
 
     /// The refinement guard: [`integrate_channels`] is the guarded run at
@@ -3022,7 +3087,7 @@ mod tests {
             integrate_channels_guarded(
                 &integ,
                 &alphas,
-                1.5,
+                vegas_grids(&integ, alphas.len(), &VegasConfig::new(1.5)),
                 IterationCombination::Unweighted,
                 budget,
                 BlockAllocation::ByAlpha,
@@ -3033,16 +3098,14 @@ mod tests {
         };
         let bytes = |g: &VegasGrid| bincode::serialize(g).expect("a grid serializes");
         let fresh = bytes(
-            &VegasGrid::new(2, VEGAS_NBINS, 1.5)
-                .with_combination(IterationCombination::Unweighted)
-                .with_rule(integ.grid_rule()),
+            &VegasGrid::new(2, VEGAS_NBINS, 1.5).with_rule(crate::vegas::GridRule::default()),
         );
 
         let (guarded, total, _) = run(MIN_REFINE_ACCEPTED);
         let (plain, plain_total, _) = integrate_channels(
             &integ,
             &alphas,
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             budget,
             BlockAllocation::ByAlpha,
@@ -3090,7 +3153,7 @@ mod tests {
             integrate_channels(
                 &integ,
                 &alphas,
-                1.5,
+                &VegasConfig::new(1.5),
                 IterationCombination::Unweighted,
                 budget,
                 BlockAllocation::ByAlpha,
@@ -3148,7 +3211,7 @@ mod tests {
         let (per_channel, total, report) = integrate_channels(
             &integ,
             &alphas,
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Target {
                 target_rel,
@@ -3231,7 +3294,7 @@ mod tests {
         let (_, total, report) = integrate_channels(
             &integ,
             &[1.0],
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Target {
                 target_rel,
@@ -3366,7 +3429,7 @@ mod tests {
                 integrate_channels(
                     &integ,
                     &integ.alphas.clone(),
-                    1.5,
+                    &VegasConfig::new(1.5),
                     IterationCombination::Unweighted,
                     Budget::Target {
                         target_rel,
@@ -3529,7 +3592,7 @@ mod tests {
         let (_, _, report) = integrate_channels(
             &integ,
             &alphas,
-            0.0,
+            &VegasConfig::new(0.0),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 4_000,
@@ -3578,7 +3641,7 @@ mod tests {
         let (_, _, report) = integrate_channels(
             &integ,
             &alphas,
-            0.0,
+            &VegasConfig::new(0.0),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 4_000,
@@ -3628,7 +3691,7 @@ mod tests {
             integrate_channels(
                 &integ,
                 &alphas,
-                0.0,
+                &VegasConfig::new(0.0),
                 IterationCombination::Unweighted,
                 Budget::Fixed {
                     neval: 40_000,
@@ -3676,7 +3739,7 @@ mod tests {
         let (per_channel, _total, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             budget,
             BlockAllocation::Neyman,
@@ -3715,7 +3778,7 @@ mod tests {
         let (_per_channel, total, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Target {
                 target_rel,
@@ -3752,7 +3815,7 @@ mod tests {
         let (_c, _t, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Target {
                 target_rel: 1.0e-12,
@@ -3780,7 +3843,7 @@ mod tests {
         let (_c, _t, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Target {
                 target_rel: 1.0e-12,
@@ -3820,7 +3883,7 @@ mod tests {
         let (_c, _t, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Target {
                 target_rel: 1.0e-12,
@@ -3904,7 +3967,7 @@ mod tests {
         let (per_channel, total, _) = integrate_channels(
             &TwoDimensions,
             &[0.5, 0.5],
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::default(),
             Budget::Fixed {
                 neval: 20_000,
@@ -3947,7 +4010,7 @@ mod tests {
         let (per_channel, total, report) = integrate_channels(
             &integ,
             &inner.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Fixed { neval, niter: 40 },
             BlockAllocation::ByAlpha,
@@ -3984,7 +4047,7 @@ mod tests {
         let (_per_channel, total, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 4_000,
@@ -4008,7 +4071,7 @@ mod tests {
         let (_c, _t, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 4_000,
@@ -4032,7 +4095,7 @@ mod tests {
             integrate_channels(
                 &integ,
                 &integ.alphas.clone(),
-                1.5,
+                &VegasConfig::new(1.5),
                 IterationCombination::Unweighted,
                 Budget::Fixed {
                     neval: 6_000,
@@ -4062,7 +4125,7 @@ mod tests {
         let (_c, _t, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 4_000,
@@ -4086,7 +4149,7 @@ mod tests {
         integrate_channels(
             &integ,
             &integ.alphas.clone(),
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::InverseVariance,
             Budget::Target {
                 target_rel: 1.0e-2,
@@ -4116,7 +4179,7 @@ mod tests {
             integrate_channels(
                 &integ,
                 &integ.alphas.clone(),
-                1.5,
+                &VegasConfig::new(1.5),
                 IterationCombination::Unweighted,
                 budget,
                 a,
@@ -4174,7 +4237,7 @@ mod tests {
         integrate_channels(
             integ,
             &[1.0],
-            1.5,
+            &VegasConfig::new(1.5),
             IterationCombination::Unweighted,
             budget,
             BlockAllocation::ByAlpha,
