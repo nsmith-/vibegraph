@@ -1,7 +1,7 @@
 ---
 type: Backlog Item
-title: "Narrow resonances at 4–8 TeV read 1.3–2.7% above MadGraph"
-description: "Radion, Zprime, Wprime, XtoYY and NMSSM narrow-resonance cards at M ≥ 4 TeV read r = 1.013–1.027 at 5–9σ over 5 seeds, unchanged since v0.2.2."
+title: "Narrow resonances at 3.5–8 TeV read 1.3–2.7% above MadGraph"
+description: "Radion, Zprime, Wprime, XtoYY and NMSSM narrow-resonance cards at M ≥ 3.5 TeV read r = 1.013–1.027 at 5–9σ over 5 seeds, unchanged since v0.2.2."
 area: validation
 state: open
 priority: low
