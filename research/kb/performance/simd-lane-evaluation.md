@@ -47,9 +47,12 @@ one to the method forms `Zero`/`One` (inherited through `Float`) instead of
 redundant with `Float`'s `Num` supertrait, and for `f64` the method forms are bit-identical
 to the constants.[^n18-h4]
 
-**One αs per batch.** The constant pools are rescaled once per call, so every lane in a
-batch shares one `αs`. A dynamic-scale integrator cannot batch its points until the
-rescaling is applied per lane ([backlog](../backlog/performance/lane-eval-shares-one-alpha-s.md)).
+**One αs per lane.** `ScaleAwareAmplitude::lanes` gives the `N`-lane form of a
+scale-aware amplitude, and `LaneScaleAware::set_alpha_s_lanes` moves lane `k`'s pools to its
+own `αs` once per batch: `consts[i] ← base[i]·r_kⁿⁱ`, the scalar rescale's own code at
+`F = LaneField<N>`, so each lane's pools are bit-identical to the scalar amplitude's at that
+lane's coupling. An amplitude on the reference path (pools re-evaluated from the model) has
+no lane form and is refused with `LaneRescaleError::ReferencePath`.
 
 ## The lane-uniformity contract
 

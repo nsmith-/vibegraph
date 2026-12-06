@@ -33,7 +33,9 @@ use num_traits::FromPrimitive;
 
 use super::compile::AmplitudeEvaluator;
 use super::fold::GPower;
+use super::lane_field::{LaneField, Lanes, SupportedLanes};
 use super::run::{BoundAmplitude, ScratchSpace};
+use crate::helas::repr::lanewise::Lanewise;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
 use crate::ufo::EvaluatedModel;
@@ -208,30 +210,17 @@ impl<'a, F: Real + FromPrimitive> ScaleAwareAmplitude<'a, F> {
 
     /// `consts[i] ← base[i]·rⁿⁱ` over both pools.
     fn rescale_pools(&mut self, alpha_s: f64) {
-        let plan = &self.plan;
-        let r = (alpha_s / plan.alpha_s_ref).sqrt();
+        let r = (alpha_s / self.plan.alpha_s_ref).sqrt();
         let r_f = F::from_f64(r).expect("scale ratio convertible to the scalar field");
-        let mut factor = [F::one(); MAX_POWER_SPAN];
-        for (slot, n) in factor.iter_mut().zip(plan.min_power..=plan.max_power) {
-            *slot = r_f.powi(n);
-        }
-        let base = plan.min_power;
-
-        let base_c = &self.base_c;
-        let base_f = &self.base_f;
         let (consts_c, consts_f) = self.amp.pools_mut();
-        for (i, power) in plan.powers_c.iter().enumerate() {
-            let n = power.expect("tagged pool on the scaling path");
-            if n != 0 {
-                consts_c[i] = base_c[i] * factor[(n - base) as usize];
-            }
-        }
-        for (i, power) in plan.powers_f.iter().enumerate() {
-            let n = power.expect("tagged pool on the scaling path");
-            if n != 0 {
-                consts_f[i] = base_f[i] * factor[(n - base) as usize];
-            }
-        }
+        scale_pools(
+            &self.plan,
+            r_f,
+            &self.base_c,
+            &self.base_f,
+            consts_c,
+            consts_f,
+        );
     }
 
     /// The amplitude at the current coupling, for evaluation.
@@ -280,6 +269,155 @@ impl<'a, F: Real + FromPrimitive> ScaleAwareAmplitude<'a, F> {
             scale_dependent: all().filter(|p| !matches!(p, Some(0))).count(),
             max_power: self.plan.max_power,
         }
+    }
+}
+
+/// `consts[i] ← base[i]·rⁿⁱ` for every entry with a non-zero power of `G`, the rest
+/// left as bound. One code path for every field, so a lane of a pack gets exactly
+/// the operations a scalar amplitude at that lane's `r` gets: `powi` and the product
+/// are lane-wise, so each lane's pools are bit-identical to the scalar ones.
+fn scale_pools<F: Real>(
+    plan: &RescalePlan,
+    r: F,
+    base_c: &[num_complex::Complex<F>],
+    base_f: &[F],
+    consts_c: &mut [num_complex::Complex<F>],
+    consts_f: &mut [F],
+) {
+    let mut factor = [F::one(); MAX_POWER_SPAN];
+    for (slot, n) in factor.iter_mut().zip(plan.min_power..=plan.max_power) {
+        *slot = r.powi(n);
+    }
+    let base = plan.min_power;
+    for (i, power) in plan.powers_c.iter().enumerate() {
+        let n = power.expect("tagged pool on the scaling path");
+        if n != 0 {
+            consts_c[i] = base_c[i] * factor[(n - base) as usize];
+        }
+    }
+    for (i, power) in plan.powers_f.iter().enumerate() {
+        let n = power.expect("tagged pool on the scaling path");
+        if n != 0 {
+            consts_f[i] = base_f[i] * factor[(n - base) as usize];
+        }
+    }
+}
+
+/// Why a scale-aware amplitude has no lane-batched form.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LaneRescaleError {
+    /// The amplitude moves its pools by re-evaluating the model, which gives one
+    /// pool per coupling; a lane pack holds one pool for `N` couplings.
+    ReferencePath(RescaleFallback),
+}
+
+impl fmt::Display for LaneRescaleError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LaneRescaleError::ReferencePath(why) => {
+                write!(
+                    f,
+                    "no lane-batched coupling: the amplitude takes the reference path ({why})"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for LaneRescaleError {}
+
+impl<'a> ScaleAwareAmplitude<'a, f64> {
+    /// The `N`-lane form of this amplitude, every lane at the card's own `αs`.
+    ///
+    /// Refused for an amplitude on the reference path: its pools are a function of
+    /// the model, not a monomial scaling of the bound ones, so there is no per-lane
+    /// factor to apply.
+    pub fn lanes<const N: usize>(&self) -> Result<LaneScaleAware<'a, N>, LaneRescaleError>
+    where
+        Lanes<N>: SupportedLanes<N>,
+        LaneField<N>: Real,
+    {
+        if let Some(why) = &self.plan.fallback {
+            return Err(LaneRescaleError::ReferencePath(why.clone()));
+        }
+        let base_c: Box<[num_complex::Complex<LaneField<N>>]> = self
+            .base_c
+            .iter()
+            .map(|z| num_complex::Complex::new(LaneField::splat(z.re), LaneField::splat(z.im)))
+            .collect();
+        let base_f: Box<[LaneField<N>]> =
+            self.base_f.iter().map(|&x| LaneField::splat(x)).collect();
+        let mut amp = self.amp.broadcast_lanes::<N>();
+        amp.set_pools(base_c.clone(), base_f.clone());
+        Ok(LaneScaleAware {
+            amp,
+            base_c,
+            base_f,
+            plan: Arc::clone(&self.plan),
+            alpha_s: [self.plan.alpha_s_ref; N],
+        })
+    }
+}
+
+/// A lane-batched amplitude whose `N` lanes each sit at their own strong coupling.
+///
+/// Built by [`ScaleAwareAmplitude::lanes`]. Each scale change rewrites the lane
+/// pools once, `consts[i] ← base[i]·r_kⁿⁱ` in lane `k`, before the batch is
+/// evaluated; the kernels read the pools as they read any bound constants. Lane `k`
+/// of a batch is bit-identical to the scalar amplitude moved to the lane's `αs`.
+pub struct LaneScaleAware<'a, const N: usize>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
+    amp: BoundAmplitude<'a, LaneField<N>>,
+    base_c: Box<[num_complex::Complex<LaneField<N>>]>,
+    base_f: Box<[LaneField<N>]>,
+    plan: Arc<RescalePlan>,
+    alpha_s: [f64; N],
+}
+
+impl<'a, const N: usize> LaneScaleAware<'a, N>
+where
+    Lanes<N>: SupportedLanes<N>,
+    LaneField<N>: Real,
+{
+    /// Move lane `k` to `alpha_s[k]`.
+    ///
+    /// A repeat of the current couplings, and any couplings at all on an amplitude
+    /// with no strong coupling in it, costs nothing.
+    pub fn set_alpha_s_lanes(&mut self, alpha_s: [f64; N]) {
+        if alpha_s == self.alpha_s || !self.plan.scale_dependent {
+            self.alpha_s = alpha_s;
+            return;
+        }
+        let ratio = alpha_s.map(|a| (a / self.plan.alpha_s_ref).sqrt());
+        let r = <LaneField<N> as Lanewise>::from_lanes(&ratio);
+        let (consts_c, consts_f) = self.amp.pools_mut();
+        scale_pools(
+            &self.plan,
+            r,
+            &self.base_c,
+            &self.base_f,
+            consts_c,
+            consts_f,
+        );
+        self.alpha_s = alpha_s;
+    }
+
+    /// The strong coupling each lane's pools hold.
+    pub fn alpha_s_lanes(&self) -> [f64; N] {
+        self.alpha_s
+    }
+
+    /// The lane amplitude at the current couplings, for
+    /// [`eval_m2_lanes`](super::run::eval_m2_lanes).
+    pub fn amplitude(&self) -> &BoundAmplitude<'a, LaneField<N>> {
+        &self.amp
+    }
+
+    /// A workspace sized for this amplitude.
+    pub fn scratch_space(&self) -> ScratchSpace<LaneField<N>> {
+        self.amp.scratch_space()
     }
 }
 
@@ -675,5 +813,185 @@ mod tests {
             return true;
         }
         (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs())
+    }
+}
+
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
+    use crate::helas::eval::run::eval_m2_lanes;
+    use crate::helas::repr::C;
+    use crate::phasespace::rambo_massless;
+    use crate::ufo::expr::parse_expr;
+    use crate::ufo::sm::{sm_model, SMRestrict};
+    use crate::ufo::{ParsedModel, UFOModel};
+    use rand::rngs::StdRng;
+    use rand::SeedableRng;
+
+    fn compile(process: &str, model: &UFOModel) -> AmplitudeEvaluator {
+        let opts = ParsingOptions::default();
+        let card = parse_proc_card(&format!("generate {process}"), &opts).unwrap();
+        let sets: Vec<DiagramSet> = generate_from_proc_card(&card, model).unwrap();
+        AmplitudeEvaluator::compile(&sets[0], model).unwrap()
+    }
+
+    /// `N` couplings, all distinct, lane 0 at the card's own: the lane whose pools
+    /// must come back untouched.
+    fn couplings<const N: usize>(alpha_s_ref: f64, batch: usize) -> [f64; N] {
+        std::array::from_fn(|k| {
+            if k == 0 {
+                alpha_s_ref
+            } else {
+                0.08 + 0.0173 * k as f64 + 0.031 * batch as f64
+            }
+        })
+    }
+
+    fn pool_bits<F: Lanewise>(c: &[C<F>], f: &[F], lane: usize) -> Vec<u64> {
+        c.iter()
+            .flat_map(|z| [z.re.lane(lane).to_bits(), z.im.lane(lane).to_bits()])
+            .chain(f.iter().map(|x| x.lane(lane).to_bits()))
+            .collect()
+    }
+
+    /// Lane `k` of a batch at per-lane couplings is the scalar amplitude moved to
+    /// lane `k`'s coupling, bit for bit: the pools entry by entry, and |M|² at a
+    /// distinct point per lane.
+    fn lanes_match_the_scalar_amplitude<const N: usize>()
+    where
+        Lanes<N>: SupportedLanes<N>,
+        LaneField<N>: Real,
+    {
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(model.clone());
+        let alpha_s_ref = evaluated.alpha_s().unwrap();
+        for process in ["g g > g g", "u u~ > g g", "g g > g g g", "u u~ > u u~ g"] {
+            let eval = compile(process, &model);
+            let mut scalar = ScaleAwareAmplitude::<f64>::new(&eval, &evaluated);
+            assert!(scalar.depends_on_alpha_s(), "{process}");
+            let mut lanes = scalar.lanes::<N>().expect("a monomial amplitude has lanes");
+            let mut scalar_scratch = scalar.scratch_space();
+            let mut lane_scratch = lanes.scratch_space();
+            let mut rng = StdRng::seed_from_u64(0xA15 + N as u64);
+            let n_out = eval.n_ext() - 2;
+
+            // A repeated batch exercises the no-op on unchanged couplings.
+            for batch in [0, 1, 1, 2] {
+                let alpha_s = couplings::<N>(alpha_s_ref, batch);
+                lanes.set_alpha_s_lanes(alpha_s);
+                assert_eq!(lanes.alpha_s_lanes(), alpha_s);
+                let pts: Vec<Vec<LorentzVector<f64>>> = (0..N)
+                    .map(|_| rambo_massless(500.0, n_out, &mut rng))
+                    .collect();
+                let refs: [&[LorentzVector<f64>]; N] = std::array::from_fn(|k| pts[k].as_slice());
+                let got = eval_m2_lanes(lanes.amplitude(), &refs, &mut lane_scratch);
+
+                let (lc, lf) = lanes.amplitude().pools();
+                for k in 0..N {
+                    scalar.set_alpha_s(alpha_s[k]);
+                    let (sc, sf) = scalar.amplitude().pools();
+                    assert_eq!(
+                        pool_bits(lc, lf, k),
+                        pool_bits(sc, sf, 0),
+                        "{process}: pools of lane {k} at aS={}",
+                        alpha_s[k]
+                    );
+                    let want = scalar.eval_m2(&pts[k], &mut scalar_scratch);
+                    assert_eq!(
+                        got[k].to_bits(),
+                        want.to_bits(),
+                        "{process}: lane {k} of {N} at aS={}: {} vs scalar {}",
+                        alpha_s[k],
+                        got[k],
+                        want
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn four_lanes_at_four_couplings_match_the_scalar_amplitude() {
+        lanes_match_the_scalar_amplitude::<4>();
+    }
+
+    #[test]
+    fn eight_lanes_at_eight_couplings_match_the_scalar_amplitude() {
+        lanes_match_the_scalar_amplitude::<8>();
+    }
+
+    /// Back at the card's own coupling in every lane, the pools are the bound ones
+    /// bit for bit, whatever couplings the lanes held before.
+    #[test]
+    fn every_lane_back_at_the_reference_coupling_restores_the_bound_pools() {
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(model.clone());
+        let alpha_s_ref = evaluated.alpha_s().unwrap();
+        let eval = compile("g g > g g", &model);
+        let bound = BoundAmplitude::<f64>::bind(&eval, &evaluated);
+        let mut scalar = ScaleAwareAmplitude::<f64>::new(&eval, &evaluated);
+        // The lane form starts from the card's coupling, not the scalar's current one.
+        scalar.set_alpha_s(0.29);
+        let mut lanes = scalar.lanes::<4>().unwrap();
+        let (bc, bf) = bound.pools();
+        for k in 0..4 {
+            assert_eq!(
+                pool_bits(lanes.amplitude().pools().0, lanes.amplitude().pools().1, k),
+                pool_bits(bc, bf, 0)
+            );
+        }
+        lanes.set_alpha_s_lanes([0.11, 0.37, 0.2, 0.09]);
+        lanes.set_alpha_s_lanes([alpha_s_ref; 4]);
+        let (lc, lf) = lanes.amplitude().pools();
+        for k in 0..4 {
+            assert_eq!(pool_bits(lc, lf, k), pool_bits(bc, bf, 0), "lane {k}");
+        }
+    }
+
+    /// A matrix element with no strong coupling has lanes whose pools never move.
+    #[test]
+    fn a_qcd_free_amplitude_has_lanes_that_ignore_the_coupling() {
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(model.clone());
+        let eval = compile("e+ e- > mu+ mu-", &model);
+        let scalar = ScaleAwareAmplitude::<f64>::new(&eval, &evaluated);
+        let mut lanes = scalar.lanes::<4>().unwrap();
+        let before = pool_bits(lanes.amplitude().pools().0, lanes.amplitude().pools().1, 2);
+        lanes.set_alpha_s_lanes([0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(
+            pool_bits(lanes.amplitude().pools().0, lanes.amplitude().pools().1, 2),
+            before
+        );
+    }
+
+    /// An amplitude on the reference path has no lane form, and says why with the
+    /// exact fallback that put it there.
+    #[test]
+    fn a_reference_path_amplitude_refuses_lanes() {
+        let mut parsed: ParsedModel = crate::ufo::sm::sm_parsed_model();
+        let gc10 = parsed.couplings.get_mut("GC_10").expect("GC_10");
+        assert_eq!(gc10.value, parse_expr("-G").unwrap());
+        gc10.value = parse_expr("-G - G**2/10").unwrap();
+        let card = SMRestrict::Default.restrict_card_text().parse().unwrap();
+        let doctored: Arc<UFOModel> = Arc::new(parsed.into_model(Some(&card)).unwrap());
+
+        let evaluated = EvaluatedModel::from_model(doctored.clone());
+        let eval = compile("g g > t t~", &doctored);
+        let scalar = ScaleAwareAmplitude::<f64>::new(&eval, &evaluated);
+        let untagged = scalar
+            .plan
+            .powers_c
+            .iter()
+            .position(Option::is_none)
+            .expect("a complex entry must be untagged");
+        let refused = scalar.lanes::<4>().err();
+        assert_eq!(
+            refused,
+            Some(LaneRescaleError::ReferencePath(
+                RescaleFallback::ComplexEntry(untagged)
+            ))
+        );
+        assert!(refused.unwrap().to_string().contains("reference path"));
     }
 }
