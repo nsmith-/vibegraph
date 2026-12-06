@@ -1236,6 +1236,9 @@ fn rank_ok<F: Real>(r: &RankCut, momenta: &[LorentzVector<F>]) -> F::Mask {
         let pt = transverse(momenta[i]);
         let mut moving = F::Mask::splat(true);
         for j in (0..k.min(4)).rev() {
+            if !moving.any() {
+                break;
+            }
             let up = moving & pt.gt_mask(top[j]);
             if j + 1 < 4 {
                 let stop = moving & !up;
@@ -1247,15 +1250,20 @@ fn rank_ok<F: Real>(r: &RankCut, momenta: &[LorentzVector<F>]) -> F::Mask {
             top[0] = F::select(moving, pt, top[0]);
         }
     }
-    (0..n.min(4)).fold(F::Mask::splat(true), |ok, k| {
-        let low = top[k].lt_mask(c::<F>(r.min[k]));
+    let mut ok = F::Mask::splat(true);
+    for (k, &t) in top.iter().enumerate().take(n.min(4)) {
+        let low = t.lt_mask(c::<F>(r.min[k]));
         let out = if r.max[k] >= 0.0 {
-            low | top[k].gt_mask(c::<F>(r.max[k]))
+            low | t.gt_mask(c::<F>(r.max[k]))
         } else {
             low
         };
-        ok & !out
-    })
+        ok = ok & !out;
+        if !ok.any() {
+            break;
+        }
+    }
+    ok
 }
 
 /// A compiled, process-specific cut filter.
@@ -2496,7 +2504,13 @@ impl Cuts {
             reject!(!ht_ok(h, momenta));
         }
 
-        for r in self.jet_rank.iter().chain(&self.lepton_rank) {
+        // Two explicit checks rather than a loop over the pair: with `rank_ok`
+        // inlined, the loop is not unrolled and costs every passing point a
+        // dozen instructions even when neither rank cut is set.
+        if let Some(r) = &self.jet_rank {
+            reject!(!rank_ok(r, momenta));
+        }
+        if let Some(r) = &self.lepton_rank {
             reject!(!rank_ok(r, momenta));
         }
         ok
