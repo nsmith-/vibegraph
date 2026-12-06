@@ -110,11 +110,16 @@ branching and owned by the branch port, whatever their signature says.
 |---|---|---|---|---|
 | nothing to port (`-`) | 109 | 0 | 10 | 93 |
 | P1, this audit (`ported`) | 31 | 0 | 0 | 0 |
-| P2, per-lane αs | 4 | 1 | 0 | 0 |
 | P3, per-point branches | 1 | 54 | 0 | 0 |
 | P4, the PDF lookup | 0 | 22 | 1 | 0 |
 | P5, clustering | 1 | 33 | 3 | 25 |
-| C4, the batched driver | 6 | 25 | 6 | 5 |
+| C4, the batched driver | 10 | 26 | 6 | 5 |
+
+The five rows that bind the coupling (`apply_scale`, `apply_scale_to`,
+`BoundSubprocess::set_alpha_s` and `alpha_s`) are C4's. Their lane form is a
+loop over `LaneScaleAware::set_alpha_s_lanes`, which moves each lane's pools
+to its own αs, and their inputs are the per-lane `mu_r`, the coupling cache
+and the per-point fault, all of which the batched driver owns.
 
 `P3/P4` (`AlphaSSource::eval`) is counted under P3. It is a uniform match on
 the αs source; its running arm is P3's select and its grid arm is P4's lookup.
@@ -125,9 +130,9 @@ the multichannel densities, the beam kinematics, and the cut kernels that do
 not compare. One is a scalar-free enum constructor.
 
 Every straight row that is still `f64` has an owner that decides its scalar:
-- the bound coupling (P2: `apply_scale`, `apply_scale_to`, `set_alpha_s`,
-  `BoundSubprocess::alpha_s`);
-- the driver's bound subprocess and its multiplicity routing (C4);
+- the driver's bound subprocess, its coupling (`apply_scale`,
+  `apply_scale_to`, `set_alpha_s`, `BoundSubprocess::alpha_s`) and its
+  multiplicity routing (C4);
 - `map_point`, which forwards to `map_point_with` and so waits on its
   Breit–Wigner arm (P3);
 - `sum_dot`, whose result is the branching `mg_dot` (P5).
