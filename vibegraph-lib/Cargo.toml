@@ -122,6 +122,10 @@ harness = false
 name = "lorentz_kernels"
 harness = false
 
+[[bench]]
+name = "lane_index"
+harness = false
+
 # The amplitude gate reads committed per-process tables and needs nothing else,
 # so it is hermetic; `harness = false` is only because it names one trial per
 # process.

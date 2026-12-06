@@ -316,7 +316,7 @@ The sampler seam keeps the draft's
 [`F: Real` signatures](importance-sampler-seam.md#generic-over-the-scalar-batchable-over-lanes),
 implemented and tested at `f64` first. Windows are written over `F` in the
 maps, which are already generic. From the lane-primitives design
-([real-has-no-lane-masks-or-bin-search](../backlog/performance/real-has-no-lane-masks-or-bin-search.md)),
+([the lane mask vocabulary](../performance/lane-scalar-trait.md)),
 a window needs lane-wise `min`, `max` and select, plus a select between
 intervals for a union. It needs no bin search. That design owns the interface; its draft is
 [lane-scalar-trait](../performance/lane-scalar-trait.md).

@@ -26,6 +26,8 @@ use std::ops::{Add, Div, Mul, Neg, Rem, Sub};
 
 use num_traits::{Float, FloatConst, FromPrimitive, Num, NumCast, One, ToPrimitive, Zero};
 
+use crate::helas::repr::lanewise::{BitWord, Lanewise};
+
 /// Floating-point operations performed at [`Counted`], by kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct OpCounts {
@@ -108,6 +110,67 @@ impl Neg for Counted {
     fn neg(self) -> Self {
         tally(|c| c.neg += 1);
         Counted(-self.0)
+    }
+}
+
+/// Per-lane decisions on one value, as `f64` makes them: a comparison or a
+/// `select` is not floating-point arithmetic, so none is counted.
+impl Lanewise for Counted {
+    type Mask = bool;
+    type Index = usize;
+    type Bits<W: BitWord> = W;
+    const LANES: usize = 1;
+
+    fn splat(x: f64) -> Self {
+        Counted(x)
+    }
+    fn from_lanes(x: &[f64]) -> Self {
+        Counted(f64::from_lanes(x))
+    }
+    fn lane(self, i: usize) -> f64 {
+        self.0.lane(i)
+    }
+    fn lt_mask(self, o: Self) -> bool {
+        self.0.lt_mask(o.0)
+    }
+    fn le_mask(self, o: Self) -> bool {
+        self.0.le_mask(o.0)
+    }
+    fn gt_mask(self, o: Self) -> bool {
+        self.0.gt_mask(o.0)
+    }
+    fn ge_mask(self, o: Self) -> bool {
+        self.0.ge_mask(o.0)
+    }
+    fn eq_mask(self, o: Self) -> bool {
+        self.0.eq_mask(o.0)
+    }
+    fn nan_mask(self) -> bool {
+        self.0.nan_mask()
+    }
+    fn finite_mask(self) -> bool {
+        self.0.finite_mask()
+    }
+    fn sign_negative_mask(self) -> bool {
+        self.0.sign_negative_mask()
+    }
+    fn select(m: bool, a: Self, b: Self) -> Self {
+        Counted(f64::select(m, a.0, b.0))
+    }
+    fn floor_index(self, max: usize) -> usize {
+        self.0.floor_index(max)
+    }
+    fn from_index(i: usize) -> Self {
+        Counted(f64::from_index(i))
+    }
+    fn gather(table: &[f64], i: usize) -> Self {
+        Counted(f64::gather(table, i))
+    }
+    fn search_le(self, knots: &[f64]) -> usize {
+        self.0.search_le(knots)
+    }
+    fn scatter_add(self, table: &mut [f64], i: usize) {
+        self.0.scatter_add(table, i);
     }
 }
 

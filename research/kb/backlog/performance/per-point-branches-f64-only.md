@@ -6,7 +6,7 @@ area: performance
 state: blocked
 priority: medium
 closes_when: "Every function the per-point audit lists as f64 by default and branching on a value (cuts first) is generic in F: Real on the lane-mask extension, with a lane-vs-scalar test per function giving the same pass/fail and values per lane, and byte-identical output at F = f64."
-blocked_by: [real-has-no-lane-masks-or-bin-search]
+blocked_by: []
 opened: 2026-10-17
 tags: [generics, simd, lanes, real-trait, cuts]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}
@@ -17,7 +17,7 @@ branch on a value: a cut compares an observable to a threshold, and a failed
 point takes a different path from a passing one. On `LaneField<N>` a
 comparison reduces the pack to one answer, so this code is correct only at
 N = 1 until
-[real-has-no-lane-masks-or-bin-search](real-has-no-lane-masks-or-bin-search.md)
+[the lane mask vocabulary](../../performance/lane-scalar-trait.md)
 lands comparison masks, selects and any/all reductions.
 
 The port needs per-lane pass/fail masks, a select for the weight of failed
