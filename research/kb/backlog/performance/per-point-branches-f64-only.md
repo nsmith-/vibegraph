@@ -3,7 +3,7 @@ type: Backlog Item
 title: Cuts and other branchy per-point code are f64-only
 description: "Cuts and the per-point code that branches on a value cannot be generic in F: Real until Real has lane-wise comparisons and selects; the per-point audit lists them."
 area: performance
-state: blocked
+state: open
 priority: medium
 closes_when: "Every function the per-point audit lists as f64 by default and branching on a value (cuts first) is generic in F: Real on the lane-mask extension, with a lane-vs-scalar test per function giving the same pass/fail and values per lane, and byte-identical output at F = f64."
 blocked_by: []
