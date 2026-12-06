@@ -851,6 +851,52 @@ mod tests {
         }
     }
 
+    /// The x-direction knot slopes are LHAPDF's `_ddx`: central inside the band,
+    /// the one-sided difference across the interval at its edges. On data
+    /// quadratic in `ln x` over log-uniform knots a central difference is the
+    /// exact slope, so an interior cell reproduces the quadratic; the first cell
+    /// is the Hermite cubic with the one-sided slope on its lower knot, written
+    /// out here. Bilinear data cannot see this: every difference of a line is
+    /// its slope.
+    #[test]
+    fn the_x_slopes_are_central_inside_and_one_sided_at_the_edge() {
+        let x = geomspace(1e-5, 1.0, 8);
+        let q2 = geomspace(1.0, 1e6, 4);
+        let val = |lx: f64, _: f64, _: i32| 1.0 + 0.3 * lx + 0.07 * lx * lx;
+        let interp = LogBicubic::build(vec![subgrid_from_fn(&x, &q2, &[1], val)]);
+        let q2v = 55.0_f64;
+
+        for &xv in &[3.3e-4_f64, 0.011, 0.05] {
+            let got = interp.xfx_q2(1, xv, q2v).unwrap();
+            let want = val(xv.ln(), 0.0, 1);
+            assert!(
+                (got - want).abs() <= 1e-12 * want.abs(),
+                "interior x={xv}: got {got} want {want}"
+            );
+        }
+
+        let u: Vec<f64> = x.iter().map(|v| v.ln()).collect();
+        let h = u[1] - u[0];
+        let (p0, p1) = (val(u[0], 0.0, 1), val(u[1], 0.0, 1));
+        let m0 = (p1 - p0) / h;
+        let m1 = (val(u[2], 0.0, 1) - p0) / (u[2] - u[0]);
+        let xv = (u[0] + 0.3 * h).exp();
+        let t = (xv.ln() - u[0]) / h;
+        let want = (2.0 * t.powi(3) - 3.0 * t * t + 1.0) * p0
+            + (t.powi(3) - 2.0 * t * t + t) * h * m0
+            + (-2.0 * t.powi(3) + 3.0 * t * t) * p1
+            + (t.powi(3) - t * t) * h * m1;
+        let got = interp.xfx_q2(1, xv, q2v).unwrap();
+        assert!(
+            (got - want).abs() <= 1e-12 * want.abs(),
+            "first cell: got {got} want {want}"
+        );
+        assert!(
+            (got - val(xv.ln(), 0.0, 1)).abs() > 1e-6,
+            "the one-sided edge slope is not observable on this fixture"
+        );
+    }
+
     /// The subgrid walk selects the first band whose `(x, Q²)` support contains
     /// the point; a seam value lands in the lower band ("first in-range").
     #[test]
