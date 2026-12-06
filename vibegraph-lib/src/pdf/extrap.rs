@@ -57,7 +57,9 @@
 
 use thiserror::Error;
 
-use super::interp::{Bicubic2D, GridEdges, OutOfRange};
+use super::interp::{merge, on_lanes, Bicubic2D, GridEdges, OutOfRange};
+use crate::helas::repr::lanewise::Mask;
+use crate::helas::repr::Real;
 
 /// Endpoint values above which `_extrapolateLinear` runs the straight line
 /// through `ln y` instead of `y`.
@@ -104,14 +106,14 @@ pub enum PdfPointError {
 /// in-range path uses rather than the raw knots.
 pub(crate) trait Extrapolate2D {
     /// `x·f(x, Q²)` at a point outside `interp`'s support (`pdg` 0 aliases the
-    /// gluon 21).
-    fn xfx_q2<I: Bicubic2D>(
+    /// gluon 21), per lane: every lane of `x, q2` must be outside the support.
+    fn xfx_q2<F: Real, I: Bicubic2D>(
         &self,
         interp: &I,
         pdg: i32,
-        x: f64,
-        q2: f64,
-    ) -> Result<f64, PdfPointError>;
+        x: F,
+        q2: F,
+    ) -> Result<F, PdfPointError>;
 }
 
 /// LHAPDF's `continuation` extrapolator, the one both fetched sets resolve to.
@@ -119,20 +121,25 @@ pub(crate) trait Extrapolate2D {
 pub(crate) struct Continuation;
 
 impl Extrapolate2D for Continuation {
-    fn xfx_q2<I: Bicubic2D>(
+    /// One masked pass per out-of-range quadrant some lane is in. A pass reads
+    /// the grid at the quadrant's own edge points, with the lanes outside the
+    /// quadrant reading at an edge knot instead, and is merged into the result
+    /// on the quadrant's lanes only. Each lane's value is therefore the `f64`
+    /// continuation of its own point, bit for bit.
+    fn xfx_q2<F: Real, I: Bicubic2D>(
         &self,
         interp: &I,
         pdg: i32,
-        x: f64,
-        q2: f64,
-    ) -> Result<f64, PdfPointError> {
+        x: F,
+        q2: F,
+    ) -> Result<F, PdfPointError> {
         let e = interp.edges();
 
         // A flavor the grid does not carry is zero everywhere, in range and out
         // of it alike: LHAPDF returns before choosing between interpolation and
         // continuation at all.
         if !interp.has_flavor(pdg) {
-            return Ok(0.0);
+            return Ok(F::zero());
         }
 
         let x_min = e.x_min;
@@ -140,94 +147,134 @@ impl Extrapolate2D for Continuation {
         let q2_min = e.q2_min;
         let q2_max = e.q2_max;
         let q2_max1 = e.q2_max1;
+        let s = F::splat;
+        let read = |x: F, q2: F| interp.xfx_q2(pdg, x, q2);
 
-        if x < e.x_min && q2 >= e.q2_min && q2 <= e.q2_max {
-            let f_min = interp.xfx_q2(pdg, x_min, q2)?;
-            let f_min1 = interp.xfx_q2(pdg, x_min1, q2)?;
-            Ok(extrapolate_linear(x, x_min, x_min1, f_min, f_min1))
-        } else if x >= e.x_min && x <= e.x_max && q2 > e.q2_max {
-            let f_max = interp.xfx_q2(pdg, x, q2_max)?;
-            let f_max1 = interp.xfx_q2(pdg, x, q2_max1)?;
-            Ok(extrapolate_linear(q2, q2_max, q2_max1, f_max, f_max1))
-        } else if x < e.x_min && q2 > e.q2_max {
+        let below_x = x.lt_mask(s(x_min));
+        let in_x = x.ge_mask(s(x_min)) & x.le_mask(s(e.x_max));
+        let above_q2 = q2.gt_mask(s(q2_max));
+        let in_q2 = q2.ge_mask(s(q2_min)) & q2.le_mask(s(q2_max));
+        let below_q2 = q2.lt_mask(s(q2_min)) & x.le_mask(s(e.x_max));
+        let low_x = below_x & in_q2;
+        let high_q2 = in_x & above_q2;
+        let corner = below_x & above_q2;
+        let continued = low_x | high_q2 | corner | below_q2;
+        if !continued.all() {
+            return Err(refusal(&e, x, q2, continued));
+        }
+
+        let mut value = F::zero();
+        if low_x.any() {
+            let q2 = on_lanes(low_x, q2, q2_min);
+            let f_min = read(s(x_min), q2)?;
+            let f_min1 = read(s(x_min1), q2)?;
+            let v = extrapolate_linear(x, x_min, x_min1, f_min, f_min1);
+            value = merge(low_x, v, value);
+        }
+        if high_q2.any() {
+            let x = on_lanes(high_q2, x, x_min);
+            let f_max = read(x, s(q2_max))?;
+            let f_max1 = read(x, s(q2_max1))?;
+            let v = extrapolate_linear(q2, q2_max, q2_max1, f_max, f_max1);
+            value = merge(high_q2, v, value);
+        }
+        if corner.any() {
             // The Q² continuation at each of the two lowest x knots, then the x
             // continuation between the two results.
             let at_x_min = extrapolate_linear(
                 q2,
                 q2_max,
                 q2_max1,
-                interp.xfx_q2(pdg, x_min, q2_max)?,
-                interp.xfx_q2(pdg, x_min, q2_max1)?,
+                read(s(x_min), s(q2_max))?,
+                read(s(x_min), s(q2_max1))?,
             );
             let at_x_min1 = extrapolate_linear(
                 q2,
                 q2_max,
                 q2_max1,
-                interp.xfx_q2(pdg, x_min1, q2_max)?,
-                interp.xfx_q2(pdg, x_min1, q2_max1)?,
+                read(s(x_min1), s(q2_max))?,
+                read(s(x_min1), s(q2_max1))?,
             );
-            Ok(extrapolate_linear(x, x_min, x_min1, at_x_min, at_x_min1))
-        } else if q2 < e.q2_min && x <= e.x_max {
+            let v = extrapolate_linear(x, x_min, x_min1, at_x_min, at_x_min1);
+            value = merge(corner, v, value);
+        }
+        if below_q2.any() {
             let q2_step = ANOM_STEP_POINT * e.q2_min;
-            let (at_floor, at_step) = if x < e.x_min {
+            let (mut at_floor, mut at_step) = (F::zero(), F::zero());
+            let below_both = below_q2 & below_x;
+            if below_both.any() {
                 // The two values the gradient is measured between are themselves
                 // continued in x before the power law is built from them.
                 let floor = extrapolate_linear(
                     x,
                     x_min,
                     x_min1,
-                    interp.xfx_q2(pdg, x_min, q2_min)?,
-                    interp.xfx_q2(pdg, x_min1, q2_min)?,
+                    read(s(x_min), s(q2_min))?,
+                    read(s(x_min1), s(q2_min))?,
                 );
                 let step = extrapolate_linear(
                     x,
                     x_min,
                     x_min1,
-                    interp.xfx_q2(pdg, x_min, q2_step)?,
-                    interp.xfx_q2(pdg, x_min1, q2_step)?,
+                    read(s(x_min), s(q2_step))?,
+                    read(s(x_min1), s(q2_step))?,
                 );
-                (floor, step)
-            } else {
-                (
-                    interp.xfx_q2(pdg, x, q2_min)?,
-                    interp.xfx_q2(pdg, x, q2_step)?,
-                )
-            };
+                at_floor = merge(below_both, floor, at_floor);
+                at_step = merge(below_both, step, at_step);
+            }
+            let in_range_x = below_q2 & !below_x;
+            if in_range_x.any() {
+                let x = on_lanes(in_range_x, x, x_min);
+                at_floor = merge(in_range_x, read(x, s(q2_min))?, at_floor);
+                at_step = merge(in_range_x, read(x, s(q2_step))?, at_step);
+            }
 
-            let anom = if at_floor.abs() >= ANOM_VALUE_FLOOR {
-                ((at_step - at_floor) / at_floor / ANOM_STEP).max(ANOM_MIN)
-            } else {
-                1.0
-            };
+            let measured = at_floor.abs().ge_mask(s(ANOM_VALUE_FLOOR));
+            let anom = F::select_with(
+                measured,
+                || ((at_step - at_floor) / at_floor / s(ANOM_STEP)).max(s(ANOM_MIN)),
+                F::one,
+            );
             // The exponent runs from the measured anomalous dimension at the
             // floor to 1 far below it, so the density vanishes as Q² → 0.
-            let ratio = q2 / q2_min;
-            Ok(at_floor * ratio.powf(anom * q2 / q2_min + 1.0 - ratio))
-        } else if x > e.x_max {
-            Err(PdfPointError::AboveXMax {
-                x,
-                q2,
-                x_max: e.x_max,
-            })
-        } else {
-            // Every point outside the support satisfies one of the branches
-            // above, so this is the in-range point a caller should not have sent
-            // here (LHAPDF's own `LogicError` arm).
-            Err(OutOfRange {
-                x,
-                q2,
-                x_min: e.x_min,
-                x_max: e.x_max,
-                q2_min: e.q2_min,
-                q2_max: e.q2_max,
-            }
-            .into())
+            let ratio = q2 / s(q2_min);
+            let v = at_floor * ratio.powf(anom * q2 / s(q2_min) + F::one() - ratio);
+            value = merge(below_q2, v, value);
         }
+        Ok(value)
+    }
+}
+
+/// The refusal for the lowest lane no quadrant continues: `x` above the last
+/// knot, or else a point inside the support, which a caller should not have
+/// sent here (LHAPDF's own `LogicError` arm).
+#[cold]
+fn refusal<F: Real>(e: &GridEdges, x: F, q2: F, continued: F::Mask) -> PdfPointError {
+    let lane = (0..F::LANES)
+        .find(|&l| !continued.lane(l))
+        .expect("some lane is not continued");
+    let (x, q2) = (x.lane(lane), q2.lane(lane));
+    if x > e.x_max {
+        PdfPointError::AboveXMax {
+            x,
+            q2,
+            x_max: e.x_max,
+        }
+    } else {
+        OutOfRange {
+            x,
+            q2,
+            x_min: e.x_min,
+            x_max: e.x_max,
+            q2_min: e.q2_min,
+            q2_max: e.q2_max,
+        }
+        .into()
     }
 }
 
 /// LHAPDF's `_extrapolateLinear`: the straight line through `(ln xl, yl)` and
-/// `(ln xh, yh)`, evaluated at `ln x`.
+/// `(ln xh, yh)`, evaluated at `ln x`, per lane.
 ///
 /// Two endpoints comfortably above zero are continued through `ln y` as well, so
 /// the result cannot change sign however far it runs; anything else — a small
@@ -235,20 +282,25 @@ impl Extrapolate2D for Continuation {
 /// continuation is the only one defined. Note that `xl` and `xh` are the grid
 /// edge and the knot *inside* it, so `x` sits outside the pair rather than
 /// between them.
-fn extrapolate_linear(x: f64, xl: f64, xh: f64, yl: f64, yh: f64) -> f64 {
-    let t = (x.ln() - xl.ln()) / (xh.ln() - xl.ln());
-    if yl > LOG_LINEAR_FLOOR && yh > LOG_LINEAR_FLOOR {
-        (yl.ln() + t * (yh.ln() - yl.ln())).exp()
-    } else {
-        yl + t * (yh - yl)
-    }
+fn extrapolate_linear<F: Real>(x: F, xl: f64, xh: f64, yl: F, yh: F) -> F {
+    let t = (x.ln() - F::splat(xl.ln())) / F::splat(xh.ln() - xl.ln());
+    let floor = F::splat(LOG_LINEAR_FLOOR);
+    F::select_with(
+        yl.gt_mask(floor) & yh.gt_mask(floor),
+        || (yl.ln() + t * (yh.ln() - yl.ln())).exp(),
+        || yl + t * (yh - yl),
+    )
 }
 
-/// Whether `(x, Q²)` lies inside the flattened grid extent, i.e. whether it is
-/// the interpolator's point rather than the continuation's. This is LHAPDF's
-/// `KnotArray::inRangeX` / `inRangeQ2` pair, with both edges inclusive.
-pub(crate) fn in_grid_range(e: &GridEdges, x: f64, q2: f64) -> bool {
-    x >= e.x_min && x <= e.x_max && q2 >= e.q2_min && q2 <= e.q2_max
+/// Whether each lane's `(x, Q²)` lies inside the flattened grid extent, i.e.
+/// whether it is the interpolator's point rather than the continuation's. This
+/// is LHAPDF's `KnotArray::inRangeX` / `inRangeQ2` pair, with both edges
+/// inclusive.
+pub(crate) fn in_grid_range<F: Real>(e: &GridEdges, x: F, q2: F) -> F::Mask {
+    x.ge_mask(F::splat(e.x_min))
+        & x.le_mask(F::splat(e.x_max))
+        & q2.ge_mask(F::splat(e.q2_min))
+        & q2.le_mask(F::splat(e.q2_max))
 }
 
 #[cfg(test)]
@@ -505,6 +557,29 @@ mod tests {
             .xfx_q2(&interp, 1, 1.5_f64, 100.0_f64)
             .unwrap_err();
         assert!(matches!(err, PdfPointError::AboveXMax { .. }), "{err:?}");
+        // Past the x ceiling the Q² continuations do not apply either: below the
+        // Q² floor and above the Q² ceiling the point is still refused.
+        for q2 in [0.5_f64, 1e8] {
+            let err = Continuation.xfx_q2(&interp, 1, 1.5_f64, q2).unwrap_err();
+            assert!(
+                matches!(err, PdfPointError::AboveXMax { .. }),
+                "Q²={q2}: {err:?}"
+            );
+        }
+    }
+
+    /// One endpoint above the floor is not enough for the log-linear branch:
+    /// with the other at or below it, in either order, the continuation is
+    /// linear in `y`. The log-linear one would read the log of a negative value.
+    #[test]
+    fn one_endpoint_above_the_floor_continues_linearly() {
+        let (xl, xh, x) = (1e-5_f64, 2e-5_f64, 1e-6_f64);
+        let t = (x.ln() - xl.ln()) / (xh.ln() - xl.ln());
+        for (yl, yh) in [(1.0_f64, -1.0_f64), (-1.0, 1.0), (1.0, 1e-4), (1e-4, 1.0)] {
+            let got = extrapolate_linear(x, xl, xh, yl, yh);
+            let want = yl + t * (yh - yl);
+            assert_eq!(got, want, "endpoints ({yl}, {yh})");
+        }
     }
 
     /// A flavor the grid does not carry is zero outside the grid exactly as it
