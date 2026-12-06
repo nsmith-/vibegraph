@@ -44,6 +44,7 @@ use crate::coupling::cluster::rewgt::{RewgtHistory, RewgtMerge, RewgtSettings};
 use crate::coupling::cluster::setclscales::{
     ptclus, setclscales, ClusterScales, JetMemo, ScaleRefusal, ScaleSettings,
 };
+use crate::helas::repr::Real;
 use crate::runcard::RunCard;
 
 /// The scales for one event: MadGraph's `scale` and `sqrt(q2fact(1:2))`.
@@ -914,12 +915,52 @@ fn transverse_energy(p: &[f64; 4]) -> f64 {
 
 /// `√((E + p_z)(E − p_z))`, spelled as `setscales.f` spells it: the factored form
 /// keeps the cancellation out of the difference of squares.
-fn transverse_mass(p: &[f64; 4]) -> f64 {
-    ((p[0] + p[3]) * (p[0] - p[3])).max(0.0).sqrt()
+fn transverse_mass<F: Real>(p: &[F; 4]) -> F {
+    ((p[0] + p[3]) * (p[0] - p[3])).max(F::zero()).sqrt()
 }
 
-fn add(a: &[f64; 4], b: &[f64; 4]) -> [f64; 4] {
+fn add<F: Real>(a: &[F; 4], b: &[F; 4]) -> [F; 4] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]]
+}
+
+/// The straight-line kinematic helpers on a four-lane pack whose lanes all
+/// differ, against each lane's `f64` evaluation, bit for bit.
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    use crate::helas::eval::LaneField;
+
+    #[test]
+    fn transverse_mass_and_sum_lanes_match_scalar() {
+        let p: [[f64; 4]; 4] = [
+            [91.0, 12.5, -3.25, 40.0],
+            [250.0, -70.0, 31.0, -199.5],
+            [7.5, 0.25, 0.5, 7.6],
+            [1300.0, 410.0, -380.0, 1100.0],
+        ];
+        let q: [[f64; 4]; 4] = std::array::from_fn(|k| p[(k + 1) % 4].map(|c| 0.75 * c));
+        let pack = |v: &[[f64; 4]; 4]| -> [LaneField<4>; 4] {
+            std::array::from_fn(|c| LaneField::from_array(std::array::from_fn(|k| v[k][c])))
+        };
+        let (lp, lq) = (pack(&p), pack(&q));
+        let mt = transverse_mass(&lp).to_array();
+        let sum = add(&lp, &lq).map(LaneField::to_array);
+        for k in 0..4 {
+            assert_eq!(
+                mt[k].to_bits(),
+                transverse_mass(&p[k]).to_bits(),
+                "transverse mass, lane {k}"
+            );
+            let want = add(&p[k], &q[k]);
+            for c in 0..4 {
+                assert_eq!(
+                    sum[c][k].to_bits(),
+                    want[c].to_bits(),
+                    "sum component {c}, lane {k}"
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]

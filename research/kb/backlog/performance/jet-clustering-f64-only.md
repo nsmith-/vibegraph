@@ -28,5 +28,5 @@ scalar behind a gather. Otherwise port it once
 [the lane mask vocabulary](../../performance/lane-scalar-trait.md)
 has settled how comparisons, per-lane argmin and divergent paths are written.
 
-Related: [per-point-chain-f64-only](per-point-chain-f64-only.md) (the rest of
+Related: [per-point-chain-f64-only](../../performance/per-point-chain-audit.md) (the rest of
 the per-point chain), [lane-batching-not-in-production](lane-batching-not-in-production.md).
