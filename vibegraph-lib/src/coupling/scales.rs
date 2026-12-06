@@ -568,8 +568,12 @@ impl ScaleChoice {
                 (value.gt_mask(F::zero()), value)
             }
         };
-        let filler = F::splat(REFUSED_LANE_SCALE);
-        let mu = F::select(ok, F::splat(self.scalefact) * value, filler);
+        let mu = F::splat(self.scalefact) * value;
+        let mu = if ok.all() {
+            mu
+        } else {
+            F::select(ok, mu, F::splat(REFUSED_LANE_SCALE))
+        };
         Ok(LaneScales {
             ok,
             value,

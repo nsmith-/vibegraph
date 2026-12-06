@@ -212,24 +212,32 @@ impl RunningAlphaS {
         );
         let below_b = q.lt_mask(F::splat(BMASS));
         let below_c = q.lt_mask(F::splat(CMASS));
-        // `CMASS < BMASS`, so a lane below the c threshold is below the b one:
-        // the inner select is the `nf = 4` branch only where the outer one is not
-        // `nf = 3`.
-        let pick = |three: f64, four: f64, five: f64| {
-            F::select(
-                below_c,
-                F::splat(three),
-                F::select(below_b, F::splat(four), F::splat(five)),
+        // A batch whose lanes share a flavour number, which a single point
+        // always does, takes that number's constants as the scalar branch does;
+        // a mixed batch selects them per lane. `CMASS < BMASS`, so a lane below
+        // the c threshold is below the b one: the inner select is the `nf = 4`
+        // branch only where the outer one is not `nf = 3`.
+        let (from, a_in, beta) = if !below_b.any() {
+            (F::splat(ZMASS), F::splat(self.asmz), Beta::uniform(5))
+        } else if below_c.all() {
+            (F::splat(CMASS), F::splat(self.alpha_c), Beta::uniform(3))
+        } else if !below_c.any() && below_b.all() {
+            (F::splat(BMASS), F::splat(self.alpha_b), Beta::uniform(4))
+        } else {
+            let pick = |three: f64, four: f64, five: f64| {
+                F::select(
+                    below_c,
+                    F::splat(three),
+                    F::select(below_b, F::splat(four), F::splat(five)),
+                )
+            };
+            (
+                pick(CMASS, BMASS, ZMASS),
+                pick(self.alpha_c, self.alpha_b, self.asmz),
+                Beta::per_lane(below_c, below_b),
             )
         };
-        let from = pick(CMASS, BMASS, ZMASS);
-        let a_in = pick(self.alpha_c, self.alpha_b, self.asmz);
-        let alpha = newton1(
-            F::splat(2.0) * (q / from).ln(),
-            a_in,
-            self.nloop,
-            Beta::per_lane(below_c, below_b),
-        );
+        let alpha = newton1(F::splat(2.0) * (q / from).ln(), a_in, self.nloop, beta);
         // A NaN fails this comparison, which is the point: the negated form is
         // what routes both a NaN and a negative iterate into the refusal.
         assert!(
@@ -495,16 +503,21 @@ mod lane_tests {
     }
 
     /// Each lane takes its own flavour number and its own Newton iteration
-    /// count. The lanes straddle both thresholds and sit at `M_Z` itself, where
-    /// the solve starts converged, so a lane that kept stepping after it had
-    /// converged would move off its scalar value.
+    /// count. The mixed packs straddle both thresholds and sit at `M_Z` itself,
+    /// where the solve starts converged, so a lane that kept stepping after it
+    /// had converged would move off its scalar value; the last three packs hold
+    /// one flavour number each, the batches that skip the per-lane selects.
     #[test]
     fn eval_lanes_match_scalar() {
-        let packs: [[f64; 4]; 4] = [
+        let packs: [[f64; 4]; 7] = [
             [1.0, 2000.0, 4.0, ZMASS],
             [CMASS, BMASS, 1.4199999, 4.6999999],
             [0.95, 1.3, 13000.0, 7.5],
             [ZMASS, ZMASS, 0.9, ZMASS],
+            // One flavour number per pack: nf = 5, 3 and 4.
+            [ZMASS, 2000.0, BMASS, 13000.0],
+            [0.95, 1.0, 1.3, 1.4199999],
+            [CMASS, 2.0, 3.5, 4.6999999],
         ];
         for asmz in [0.118, 0.130] {
             for nloop in [NLoop::One, NLoop::Two, NLoop::Three] {
