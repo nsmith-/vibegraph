@@ -557,6 +557,29 @@ mod tests {
             .xfx_q2(&interp, 1, 1.5_f64, 100.0_f64)
             .unwrap_err();
         assert!(matches!(err, PdfPointError::AboveXMax { .. }), "{err:?}");
+        // Past the x ceiling the Q² continuations do not apply either: below the
+        // Q² floor and above the Q² ceiling the point is still refused.
+        for q2 in [0.5_f64, 1e8] {
+            let err = Continuation.xfx_q2(&interp, 1, 1.5_f64, q2).unwrap_err();
+            assert!(
+                matches!(err, PdfPointError::AboveXMax { .. }),
+                "Q²={q2}: {err:?}"
+            );
+        }
+    }
+
+    /// One endpoint above the floor is not enough for the log-linear branch:
+    /// with the other at or below it, in either order, the continuation is
+    /// linear in `y`. The log-linear one would read the log of a negative value.
+    #[test]
+    fn one_endpoint_above_the_floor_continues_linearly() {
+        let (xl, xh, x) = (1e-5_f64, 2e-5_f64, 1e-6_f64);
+        let t = (x.ln() - xl.ln()) / (xh.ln() - xl.ln());
+        for (yl, yh) in [(1.0_f64, -1.0_f64), (-1.0, 1.0), (1.0, 1e-4), (1e-4, 1.0)] {
+            let got = extrapolate_linear(x, xl, xh, yl, yh);
+            let want = yl + t * (yh - yl);
+            assert_eq!(got, want, "endpoints ({yl}, {yh})");
+        }
     }
 
     /// A flavor the grid does not carry is zero outside the grid exactly as it
