@@ -278,6 +278,24 @@ pub trait Lanewise: Copy + Sized {
     fn sign_negative_mask(self) -> Self::Mask;
     /// `a` where `m` is set, `b` elsewhere.
     fn select(m: Self::Mask, a: Self, b: Self) -> Self;
+    /// [`select`](Self::select) on arms computed only when some lane takes them:
+    /// `a()` alone where every lane of `m` is set, `b()` alone where none is, and
+    /// both, then a select, on a mixed mask. At `f64` that is the `if`/`else` it
+    /// replaces, so a costly arm the point does not take is never computed.
+    ///
+    /// Both arms may run, and a lane may read the arm it does not take, so the
+    /// arms must be pure: no scratch writes, no fault recording, nothing whose
+    /// effect outlives the value it returns.
+    #[inline(always)]
+    fn select_with(m: Self::Mask, a: impl FnOnce() -> Self, b: impl FnOnce() -> Self) -> Self {
+        if m.all() {
+            a()
+        } else if !m.any() {
+            b()
+        } else {
+            Self::select(m, a(), b())
+        }
+    }
 
     /// `min(self as usize, max)` per lane: truncation toward zero that saturates,
     /// so NaN and negative values give 0. `max` must be below `2³²`.
@@ -402,6 +420,29 @@ mod tests {
         1e300,
         f64::INFINITY,
     ];
+
+    /// At `f64`, `select_with` is the `if`/`else` it replaces: the arm the mask
+    /// names runs, once, and the other never does.
+    #[test]
+    fn f64_select_with_runs_only_the_chosen_arm() {
+        use std::cell::Cell;
+        for m in [true, false] {
+            let (ran_a, ran_b) = (Cell::new(0), Cell::new(0));
+            let got = f64::select_with(
+                m,
+                || {
+                    ran_a.set(ran_a.get() + 1);
+                    1.5
+                },
+                || {
+                    ran_b.set(ran_b.get() + 1);
+                    -2.5
+                },
+            );
+            assert_eq!(got, if m { 1.5 } else { -2.5 });
+            assert_eq!((ran_a.get(), ran_b.get()), if m { (1, 0) } else { (0, 1) });
+        }
+    }
 
     /// The `f64` implementor is the scalar code its call sites run today, on
     /// NaN, signed zeros, infinities and values on and beside bin edges: the

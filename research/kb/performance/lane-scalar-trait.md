@@ -147,6 +147,7 @@ with grep and each with a direct tile-model counterpart:
 | form | when | lanes | tile model |
 |---|---|---|---|
 | `F::select(m, a, b)` | a per-point choice (window edges, a clamp, a fold step) | blend | `select` / `ct.where` |
+| `F::select_with(m, a, b)` | a per-point choice with a costly arm (a log on the rare side of a sentinel) | one arm where the mask is uniform, both and a blend where mixed; at `f64` the `if`/`else` | `select` on arms computed under a mask |
 | `if m.uniform()` | a fork that is uniform by construction (mass, on-axis, card constants) | one branch, debug-asserted | reduce to 0-d, then `if` |
 | `if m.any()` / `m.all()` | an early exit or a reduction (every lane failed the cuts) | one branch | reduction, then `if`/`break` |
 | scalar fallback | rare, deep divergence (clustering graph disagreements, `Err` exits) | unpack, run each lane as `f64`, repack | a separate kernel or host path |
@@ -334,7 +335,9 @@ The companion trait is `Lanewise` (`helas/repr/lanewise.rs`), a supertrait of
   - `Mask`: `splat`, `from_lanes`, `lane`, `any`, `all`, `uniform`, `&`, `|`,
     `^`, `!`.
   - On the scalar: `lt_mask`, `le_mask`, `gt_mask`, `ge_mask`, `eq_mask`,
-    `nan_mask`, `finite_mask`, `sign_negative_mask`, `select`.
+    `nan_mask`, `finite_mask`, `sign_negative_mask`, `select`, and
+    `select_with(m, || a, || b)`, whose arms run only where some lane takes
+    them, so they must be pure (no scratch writes, no fault recording).
   - `LaneIndex`: `splat`, `from_lanes`, `lane`, `plus`, `offset`,
     `mul_add(stride, offset)` (flat table addressing), `clamp_index`,
     `count_add(Mask)`, `eq_mask`, `select`.
