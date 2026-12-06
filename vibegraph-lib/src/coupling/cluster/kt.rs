@@ -22,7 +22,7 @@
 //!   never satisfied, which is why a `2 → 2` cluster scale is frame-free and a
 //!   longer one is not.
 
-use super::graph::{ChannelSet, ColorTable, MergeTable};
+use super::graph::{graphs_of, ChannelSet, ColorTable, MergeTable};
 use crate::helas::repr::Real;
 
 /// `cluster.f`'s inflation of a beam–leg candidate whose legs point in opposite
@@ -207,7 +207,7 @@ impl Channel<'_> {
     }
 
     pub(crate) fn pdg(&self, mask: u32, graph: usize) -> i64 {
-        self.table.ipdgcl.get(&(mask, graph)).copied().unwrap_or(0)
+        self.table.pdg(mask, graph)
     }
 }
 
@@ -549,12 +549,65 @@ pub(crate) fn cluster(
     carried_on_shell: &[u32],
     trace: bool,
 ) -> Result<Clustering, ClusterFailure> {
+    SCRATCH.with_borrow_mut(|scratch| {
+        cluster_with(
+            scratch,
+            channel,
+            settings,
+            p,
+            chcluster,
+            carried_on_shell,
+            trace,
+        )
+    })
+}
+
+/// The per-leg-set arrays one clustering works in, kept between events so an
+/// event allocates none of them. Each is reset to its starting value before use.
+#[derive(Default)]
+struct Scratch {
+    pcl: Vec<[f64; 5]>,
+    pt2ij: Vec<f64>,
+    zij: Vec<f64>,
+    is_bw: Vec<bool>,
+    /// The channels `findmt`'s first call admits.
+    seed: Vec<u64>,
+    /// The surviving channels once the first merge has seeded them.
+    running: Vec<u64>,
+}
+
+thread_local! {
+    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::default();
+}
+
+fn reset<T: Copy>(v: &mut Vec<T>, len: usize, value: T) {
+    v.clear();
+    v.resize(len, value);
+}
+
+fn cluster_with(
+    scratch: &mut Scratch,
+    channel: &Channel<'_>,
+    settings: &ClusterSettings,
+    p: &[[f64; 4]],
+    chcluster: bool,
+    carried_on_shell: &[u32],
+    trace: bool,
+) -> Result<Clustering, ClusterFailure> {
     let n = channel.set.n_external;
     let n_masks = 1usize << n;
-    let mut pcl: Vec<[f64; 5]> = vec![[0.0; 5]; n_masks];
-    let mut pt2ij: Vec<f64> = vec![NO_MEASURE; n_masks];
-    let mut zij: Vec<f64> = vec![0.0; n_masks];
-    let mut is_bw: Vec<bool> = vec![false; n_masks];
+    let Scratch {
+        pcl,
+        pt2ij,
+        zij,
+        is_bw,
+        seed,
+        running,
+    } = scratch;
+    reset(pcl, n_masks, [0.0; 5]);
+    reset(pt2ij, n_masks, NO_MEASURE);
+    reset(zij, n_masks, 0.0);
+    reset(is_bw, n_masks, false);
 
     let tagged = checkbw(channel, settings, p);
     for &(mask, _) in &tagged {
@@ -573,6 +626,11 @@ pub(crate) fn cluster(
         }
     }
     let tag_masks: Vec<u32> = tagged.iter().map(|&(mask, _)| mask).collect();
+    channel
+        .table
+        .seed_filter(chcluster, channel.this_config, &tag_masks, seed);
+    reset(running, channel.table.graph_words(), 0);
+    let mut seeded = false;
 
     let mut lines: Vec<(usize, u32)> = (1..=n).map(|i| (i, 1u32 << (i - 1))).collect();
     for i in 1..=n {
@@ -585,7 +643,6 @@ pub(crate) fn cluster(
     let mut boosts: Vec<Boost> = Vec::new();
     let mut merges: Vec<Merge> = Vec::new();
     let mut mt2last = 0.0f64;
-    let mut graphs: Vec<usize> = Vec::new();
 
     let mut winner: Option<(usize, usize)> = None;
     let mut min_pt2 = NO_MEASURE;
@@ -602,10 +659,7 @@ pub(crate) fn cluster(
             let idj = 1u32 << (j - 1);
             let idij = idi + idj;
             let partner = lines[if j == 1 { 1 } else { 0 }].1;
-            let n_graphs =
-                channel
-                    .table
-                    .seed_count(idij, chcluster, channel.this_config, &tag_masks);
+            let n_graphs = channel.table.count_within(idij, seed);
             pt2ij[idij as usize] = NO_MEASURE;
             let mut record = Candidate {
                 pass: 0,
@@ -625,15 +679,15 @@ pub(crate) fn cluster(
                 measure_pair(
                     channel,
                     settings,
-                    &pcl,
-                    &is_bw,
+                    pcl,
+                    is_bw,
                     idi,
                     idj,
                     idij,
                     j,
                     partner,
-                    &mut pt2ij,
-                    &mut zij,
+                    pt2ij,
+                    zij,
                     &mut record,
                 );
                 if !pt2ij[idij as usize].is_finite() {
@@ -691,17 +745,13 @@ pub(crate) fn cluster(
                 icluster[3] = line;
             }
         }
-        graphs = if graphs.is_empty() {
-            channel
-                .table
-                .seed(mother, chcluster, channel.this_config, &tag_masks)
-                .ok_or(ClusterFailure::InvalidCombination)?
-        } else {
-            channel
-                .table
-                .narrow(mother, &graphs)
-                .ok_or(ClusterFailure::InvalidCombination)?
-        };
+        if !seeded {
+            running.copy_from_slice(seed);
+            seeded = true;
+        }
+        if channel.table.narrow_in_place(mother, running) == 0 {
+            return Err(ClusterFailure::InvalidCombination);
+        }
 
         let mut mt2 = 0.0;
         if iwin < 3 {
@@ -808,10 +858,12 @@ pub(crate) fn cluster(
                 }
             }
             let blob = lines[2].1;
-            let graphs_before_claim = graphs.clone();
-            if graphs.contains(&channel.this_config) {
-                graphs = vec![channel.this_config];
-            }
+            let graphs_before_claim = graphs_of(running);
+            let graphs = if MergeTable::holds(running, channel.this_config) {
+                vec![channel.this_config]
+            } else {
+                graphs_before_claim.clone()
+            };
             merges.push(Merge {
                 daughters: [lines[0].1, lines[1].1],
                 mother: blob,
@@ -842,8 +894,7 @@ pub(crate) fn cluster(
                 let idj = lines[j - 1].1;
                 let idij = idi + idj;
                 let partner = lines[if j == 1 { 1 } else { 0 }].1;
-                let narrowed = channel.table.narrow(idij, &graphs);
-                let n_graphs = narrowed.as_ref().map_or(0, Vec::len);
+                let n_graphs = channel.table.count_within(idij, running);
                 pt2ij[idij as usize] = NO_MEASURE;
                 let mut record = Candidate {
                     pass: step,
@@ -851,7 +902,7 @@ pub(crate) fn cluster(
                     leg: [lines[i - 1].0, lines[j - 1].0],
                     daughters: [idi, idj],
                     mother: idij,
-                    admissible: narrowed.is_some(),
+                    admissible: n_graphs > 0,
                     measure: Measure::None,
                     raw: NO_MEASURE,
                     inflated: false,
@@ -859,19 +910,19 @@ pub(crate) fn cluster(
                     z: 0.0,
                     n_graphs,
                 };
-                if narrowed.is_some() {
+                if n_graphs > 0 {
                     measure_pair(
                         channel,
                         settings,
-                        &pcl,
-                        &is_bw,
+                        pcl,
+                        is_bw,
                         idi,
                         idj,
                         idij,
                         j,
                         partner,
-                        &mut pt2ij,
-                        &mut zij,
+                        pt2ij,
+                        zij,
                         &mut record,
                     );
                     if !pt2ij[idij as usize].is_finite() {

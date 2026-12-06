@@ -91,6 +91,13 @@ impl ConfigForest {
 }
 
 /// The merge lookup for one subprocess of one process directory.
+///
+/// The three maps are the table as `filmap` builds it. The clustering reads
+/// dense views of them that [`reindex`](Self::reindex) derives: a PDG code per
+/// `(channel, leg set)`, and per leg set a bitset of the channels that allow it
+/// and of those on which it carries a width. A bitset holds channels in
+/// ascending order, so reading one back gives the ascending list `findmt`'s
+/// intersections require.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MergeTable {
     /// `id_cl`: leg set → the channels that contain a line with that leg set,
@@ -101,75 +108,173 @@ pub struct MergeTable {
     /// `resmap`: (leg set, channel) pairs whose line carries a width, so an
     /// on-shell Breit-Wigner can constrain the clustering to them.
     pub(crate) resmap: BTreeSet<(u32, usize)>,
+    dense: DenseTable,
+}
+
+/// The dense views of a [`MergeTable`]'s maps, indexed by leg set.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct DenseTable {
+    /// `2^nexternal`: one entry per leg set.
+    n_masks: usize,
+    /// 64-bit words per channel bitset.
+    words: usize,
+    /// `pdg[graph * n_masks + mask]`, `0` where `ipdgcl` has no entry.
+    pdg: Vec<i64>,
+    /// `allow[mask * words ..][..words]`: the channels `id_cl` lists for `mask`.
+    allow: Vec<u64>,
+    /// `res[mask * words ..][..words]`: the channels `resmap` pairs with `mask`.
+    res: Vec<u64>,
+}
+
+/// A set of channels, one bit per channel number.
+pub(crate) type GraphBits = [u64];
+
+fn set_bit(bits: &mut GraphBits, graph: usize) {
+    bits[graph / 64] |= 1 << (graph % 64);
+}
+
+fn has_bit(bits: &GraphBits, graph: usize) -> bool {
+    bits.get(graph / 64)
+        .is_some_and(|w| w >> (graph % 64) & 1 == 1)
+}
+
+fn count_bits(bits: &GraphBits) -> usize {
+    bits.iter().map(|w| w.count_ones() as usize).sum()
+}
+
+/// The channels of `bits`, ascending.
+pub(crate) fn graphs_of(bits: &GraphBits) -> Vec<usize> {
+    let mut out = Vec::with_capacity(count_bits(bits));
+    for (w, &word) in bits.iter().enumerate() {
+        let mut word = word;
+        while word != 0 {
+            out.push(w * 64 + word.trailing_zeros() as usize);
+            word &= word - 1;
+        }
+    }
+    out
 }
 
 impl MergeTable {
-    /// The channels that allow `mask`, filtered the way `findmt` filters them on
-    /// its first call of a clustering: to the integration channel alone when
-    /// `chcluster` is set, and to channels carrying every tagged resonance.
-    pub(crate) fn seed(
-        &self,
-        mask: u32,
-        chcluster: bool,
-        this_config: usize,
-        tagged: &[u32],
-    ) -> Option<Vec<usize>> {
-        let graphs: Vec<usize> = self
+    /// Derive the dense views from the maps, for leg sets of `n_external` legs.
+    /// [`ChannelSet::merge_tables`] calls it; a table edited through its maps
+    /// afterwards must call it again.
+    pub(crate) fn reindex(&mut self, n_external: usize) {
+        let n_masks = 1usize << n_external;
+        let max_graph = self
             .id_cl
-            .get(&mask)?
-            .iter()
+            .values()
+            .flatten()
             .copied()
-            .filter(|&graph| !chcluster || graph == this_config)
-            .filter(|&graph| {
-                tagged
-                    .iter()
-                    .all(|&res| self.resmap.contains(&(res, graph)))
-            })
-            .collect();
-        (!graphs.is_empty()).then_some(graphs)
-    }
-
-    /// How many channels [`seed`](Self::seed) would return. The clustering's
-    /// first pass over the external pairs reads only that count and whether it
-    /// is zero, so it asks here and builds no list.
-    pub(crate) fn seed_count(
-        &self,
-        mask: u32,
-        chcluster: bool,
-        this_config: usize,
-        tagged: &[u32],
-    ) -> usize {
-        self.id_cl.get(&mask).map_or(0, |graphs| {
-            graphs
-                .iter()
-                .copied()
-                .filter(|&graph| !chcluster || graph == this_config)
-                .filter(|&graph| {
-                    tagged
-                        .iter()
-                        .all(|&res| self.resmap.contains(&(res, graph)))
-                })
-                .count()
-        })
-    }
-
-    /// The intersection `findmt` takes on every later call: the running list
-    /// against the channels allowing `mask`. Both lists are ascending, so this
-    /// is a merge join.
-    pub(crate) fn narrow(&self, mask: u32, running: &[usize]) -> Option<Vec<usize>> {
-        let allowed = self.id_cl.get(&mask)?;
-        let mut graphs: Vec<usize> = Vec::new();
-        let mut next = 0;
-        for &graph in running {
-            while next < allowed.len() && allowed[next] < graph {
-                next += 1;
-            }
-            if next < allowed.len() && allowed[next] == graph {
-                graphs.push(graph);
-                next += 1;
+            .chain(self.ipdgcl.keys().map(|&(_, graph)| graph))
+            .chain(self.resmap.iter().map(|&(_, graph)| graph))
+            .max()
+            .unwrap_or(0);
+        let words = max_graph / 64 + 1;
+        let mut dense = DenseTable {
+            n_masks,
+            words,
+            pdg: vec![0; (max_graph + 1) * n_masks],
+            allow: vec![0; n_masks * words],
+            res: vec![0; n_masks * words],
+        };
+        for (&(mask, graph), &code) in &self.ipdgcl {
+            dense.pdg[graph * n_masks + mask as usize] = code;
+        }
+        for (&mask, graphs) in &self.id_cl {
+            let row = &mut dense.allow[mask as usize * words..][..words];
+            for &graph in graphs {
+                set_bit(row, graph);
             }
         }
-        (!graphs.is_empty()).then_some(graphs)
+        for &(mask, graph) in &self.resmap {
+            set_bit(&mut dense.res[mask as usize * words..][..words], graph);
+        }
+        self.dense = dense;
+    }
+
+    /// Words in a channel bitset of this table.
+    pub(crate) fn graph_words(&self) -> usize {
+        self.dense.words
+    }
+
+    /// The PDG code on `graph`'s line with leg set `mask`, `0` where it has none.
+    pub(crate) fn pdg(&self, mask: u32, graph: usize) -> i64 {
+        let n_masks = self.dense.n_masks;
+        if (mask as usize) < n_masks {
+            if let Some(&code) = self.dense.pdg.get(graph * n_masks + mask as usize) {
+                return code;
+            }
+        }
+        0
+    }
+
+    /// Every leg set's PDG code on `graph`, indexed by leg set, when `graph`
+    /// has a row.
+    pub(crate) fn pdg_row(&self, graph: usize) -> Option<&[i64]> {
+        let n_masks = self.dense.n_masks;
+        self.dense.pdg.get(graph * n_masks..(graph + 1) * n_masks)
+    }
+
+    fn allow(&self, mask: u32) -> &GraphBits {
+        let words = self.dense.words;
+        &self.dense.allow[mask as usize * words..][..words]
+    }
+
+    /// The filter `findmt` applies on its first call of a clustering, as a
+    /// bitset over channels: the integration channel alone when `chcluster` is
+    /// set, every channel otherwise, and of those only the ones carrying every
+    /// tagged resonance.
+    pub(crate) fn seed_filter(
+        &self,
+        chcluster: bool,
+        this_config: usize,
+        tagged: &[u32],
+        out: &mut Vec<u64>,
+    ) {
+        let words = self.dense.words;
+        out.clear();
+        if chcluster {
+            out.resize(words, 0);
+            if this_config / 64 < words {
+                set_bit(out, this_config);
+            }
+        } else {
+            out.resize(words, u64::MAX);
+        }
+        for &res in tagged {
+            let row = &self.dense.res[res as usize * words..][..words];
+            for (o, &r) in out.iter_mut().zip(row) {
+                *o &= r;
+            }
+        }
+    }
+
+    /// How many channels allow `mask` within `within`: the seed count under a
+    /// [`seed_filter`](Self::seed_filter), or the narrowed count under the
+    /// running set.
+    pub(crate) fn count_within(&self, mask: u32, within: &GraphBits) -> usize {
+        self.allow(mask)
+            .iter()
+            .zip(within)
+            .map(|(&a, &w)| (a & w).count_ones() as usize)
+            .sum()
+    }
+
+    /// Restrict `running` to the channels that allow `mask`; returns how many
+    /// remain. `findmt`'s intersection, in place.
+    pub(crate) fn narrow_in_place(&self, mask: u32, running: &mut GraphBits) -> usize {
+        let mut count = 0;
+        for (r, &a) in running.iter_mut().zip(self.allow(mask)) {
+            *r &= a;
+            count += r.count_ones() as usize;
+        }
+        count
+    }
+
+    /// Whether `graph` is in `bits`.
+    pub(crate) fn holds(bits: &GraphBits, graph: usize) -> bool {
+        has_bit(bits, graph)
     }
 }
 
@@ -331,6 +436,9 @@ impl ChannelSet {
                 }
             }
         }
+        for table in &mut tables {
+            table.reindex(self.n_external);
+        }
         tables
     }
 }
@@ -386,22 +494,46 @@ impl MergeTablesByOrder {
 /// for a code the model does not carry, which makes an unassigned line neither
 /// coloured nor an octet; the same convention is kept here so an unassigned line
 /// behaves the same way.
+///
+/// Codes up to [`DENSE_PDG`] in magnitude, every SM code among them, are read
+/// from an array; larger ones from a map.
 #[derive(Clone, Debug, Default)]
 pub struct ColorTable {
-    colors: HashMap<i64, i32>,
+    /// `dense[pdg + DENSE_PDG]` for `|pdg| <= DENSE_PDG`.
+    dense: Vec<i32>,
+    sparse: HashMap<i64, i32>,
     maxjetflavor: i64,
 }
 
+/// The largest PDG magnitude [`ColorTable`] keeps in its array.
+const DENSE_PDG: i64 = 100;
+
 impl ColorTable {
     pub fn new(colors: impl IntoIterator<Item = (i64, i32)>, maxjetflavor: i64) -> Self {
+        let mut dense = vec![0; 2 * DENSE_PDG as usize + 1];
+        let mut sparse = HashMap::new();
+        for (pdg, color) in colors {
+            if pdg.abs() <= DENSE_PDG {
+                dense[(pdg + DENSE_PDG) as usize] = color;
+            } else {
+                sparse.insert(pdg, color);
+            }
+        }
         ColorTable {
-            colors: colors.into_iter().collect(),
+            dense,
+            sparse,
             maxjetflavor,
         }
     }
 
     pub(crate) fn color(&self, pdg: i64) -> i32 {
-        self.colors.get(&pdg).copied().unwrap_or(0)
+        if pdg.abs() <= DENSE_PDG {
+            if let Some(&color) = self.dense.get((pdg + DENSE_PDG) as usize) {
+                return color;
+            }
+            return 0;
+        }
+        self.sparse.get(&pdg).copied().unwrap_or(0)
     }
 
     /// `isqcd`: carries colour.
@@ -681,6 +813,7 @@ mod single_leg_entries {
         for graph in reading[0].id_cl[&beam2].clone() {
             reading[0].ipdgcl.insert((beam2, graph), 21);
         }
+        reading[0].reindex(d.set.n_external);
         assert_ne!(
             behaviour[0].ipdgcl[&(beam2, spacelike)],
             reading[0].ipdgcl[&(beam2, spacelike)]
