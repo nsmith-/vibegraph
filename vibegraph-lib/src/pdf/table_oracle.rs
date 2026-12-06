@@ -169,27 +169,26 @@ fn edges_of(subgrids: &[SubGrid]) -> GridEdges {
     }
 }
 
+/// The oracle reads one `f64` point at a time; a lane pack is read lane by
+/// lane, so the production continuation can run over it unchanged.
 impl Bicubic2D for TableBicubic {
-    fn xfx_q2(&self, pdg: i32, x: f64, q2: f64) -> Result<f64, OutOfRange> {
-        let Some(b) = self.select_band(x, q2) else {
-            return Err(self.out_of_range(x, q2));
-        };
-        let Some(slot) = flavor_slot(pdg) else {
-            return Ok(0.0);
-        };
-        let ifl = b.flavor_of_slot[slot];
-        if ifl == ABSENT {
-            return Ok(0.0);
+    fn xfx_q2<F: Real>(&self, pdg: i32, x: F, q2: F) -> Result<F, OutOfRange> {
+        let mut v = [0.0; 8];
+        for (l, v) in v.iter_mut().enumerate().take(F::LANES) {
+            *v = self.xfx_q2_f64(pdg, x.lane(l), q2.lane(l))?;
         }
-        Ok(b.eval_one(ifl, x, q2))
+        Ok(F::from_lanes(&v[..F::LANES]))
     }
 
-    fn xfx_all(&self, x: f64, q2: f64, out: &mut FlavorRow) -> Result<(), OutOfRange> {
-        let Some(b) = self.select_band(x, q2) else {
-            return Err(self.out_of_range(x, q2));
-        };
-        *out = [0.0; FLAVOR_SLOTS];
-        b.eval_all(x, q2, out);
+    fn xfx_all<F: Real>(&self, x: F, q2: F, out: &mut FlavorRow<F>) -> Result<(), OutOfRange> {
+        let mut rows = [[0.0; FLAVOR_SLOTS]; 8];
+        for (l, row) in rows.iter_mut().enumerate().take(F::LANES) {
+            self.xfx_all_f64(x.lane(l), q2.lane(l), row)?;
+        }
+        for (slot, o) in out.iter_mut().enumerate() {
+            let lanes: Vec<f64> = rows[..F::LANES].iter().map(|r| r[slot]).collect();
+            *o = F::from_lanes(&lanes);
+        }
         Ok(())
     }
 
@@ -203,6 +202,31 @@ impl Bicubic2D for TableBicubic {
 
     fn present_flavors(&self) -> &[(u8, i32)] {
         &self.present
+    }
+}
+
+impl TableBicubic {
+    fn xfx_q2_f64(&self, pdg: i32, x: f64, q2: f64) -> Result<f64, OutOfRange> {
+        let Some(b) = self.select_band(x, q2) else {
+            return Err(self.out_of_range(x, q2));
+        };
+        let Some(slot) = flavor_slot(pdg) else {
+            return Ok(0.0);
+        };
+        let ifl = b.flavor_of_slot[slot];
+        if ifl == ABSENT {
+            return Ok(0.0);
+        }
+        Ok(b.eval_one(ifl, x, q2))
+    }
+
+    fn xfx_all_f64(&self, x: f64, q2: f64, out: &mut FlavorRow) -> Result<(), OutOfRange> {
+        let Some(b) = self.select_band(x, q2) else {
+            return Err(self.out_of_range(x, q2));
+        };
+        *out = [0.0; FLAVOR_SLOTS];
+        b.eval_all(x, q2, out);
+        Ok(())
     }
 }
 

@@ -270,9 +270,17 @@ What that means for our clustering, 2–8 partons per point:
   returns a `Mask`. A two-interval window selects its interval per lane.
 - **Cuts.** `alive = alive & pass(p)` per cut, with `if !alive.any() { break }`,
   and the weight is `select(alive, w, 0)`.
-- **PDF lookup.** A per-lane search. It can be a compare-and-count over the
-  knots, or an analytic index where the grid is uniform in `ln x`. Left to
-  [pdf-lookup-f64-only](../backlog/performance/pdf-lookup-f64-only.md).
+- **PDF lookup.** [code] A per-lane search. LHAPDF's `indexbelow` (upper bound,
+  held at the last interval, then one down, held at 0) is `search_le` over the
+  *interior* knots, with no clamp; the stencil's neighbours are
+  `saturating_dec` and `offset(2).clamp_index`, and every knot value comes in
+  by `gather`. A pack whose lanes sit in different Q² bands reads one masked
+  pass per band, and one per continuation quadrant past the grid, each lane
+  outside the pass reading at an edge knot and discarded by `select`; a
+  uniform pack is one pass. The αs table flattens its threshold-split
+  subgrids into one interval table that one `search_le` reads. A refused
+  lane refuses the pack with the lowest refused lane's reason (`pdf::interp`,
+  `pdf::extrap`, `pdf::alphas`).
 
 ## GPU, and the limits of designing for it
 
@@ -337,11 +345,12 @@ The companion trait is `Lanewise` (`helas/repr/lanewise.rs`), a supertrait of
     `nan_mask`, `finite_mask`, `sign_negative_mask`, `select`.
   - `LaneIndex`: `splat`, `from_lanes`, `lane`, `plus`, `offset`,
     `mul_add(stride, offset)` (flat table addressing), `clamp_index`,
-    `count_add(Mask)`, `eq_mask`, `select`.
+    `saturating_dec` (a stencil's `i − 1`, held at 0), `count_add(Mask)`,
+    `eq_mask`, `select`.
   - On the scalar: `floor_index(max)` = `min(floor(x), max)` for `x ≥ 0`;
     `from_index`; `gather` (bounds-checked); `search_le(knots)`, which is
-    `knots.partition_point(|k| k <= v)` per lane, the PDF grid's
-    `index_below` before its clamp; and `scatter_add(table, i)`, which adds
+    `knots.partition_point(|k| k <= v)` per lane (the PDF grid's
+    `index_below` is this over its interior knots); and `scatter_add(table, i)`, which adds
     the lanes in lane order, so that duplicate indices accumulate exactly as
     a sequential scalar loop over points would.
   - `LaneBits<W>` over `W ∈ {u32, u64}`: `splat`, `from_lanes`, `lane`,

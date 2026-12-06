@@ -719,6 +719,10 @@ where
         Self(std::array::from_fn(|l| self.0[l].max(lo).min(hi)))
     }
     #[inline(always)]
+    fn saturating_dec(self) -> Self {
+        Self(std::array::from_fn(|l| self.0[l].saturating_sub(1)))
+    }
+    #[inline(always)]
     fn count_add(self, m: LaneMask<N>) -> Self {
         let bits = m.bits();
         Self(std::array::from_fn(|l| self.0[l] + (bits >> l & 1)))
@@ -1250,6 +1254,14 @@ mod tests {
                 );
             }
             assert_eq!(IndexLanes::<N>::splat(off).lane(N - 1), off);
+        }
+        // Lane 0 sits at 0, where the decrement saturates; the others are above.
+        let a: [usize; N] = std::array::from_fn(|k| k * 3);
+        let dec = IndexLanes::<N>::from_lanes(&a).saturating_dec();
+        assert_eq!(dec.lane(0), 0, "the decrement holds at 0");
+        for (k, &ak) in a.iter().enumerate() {
+            assert_eq!(dec.lane(k), ak.saturating_dec(), "lane {k}");
+            assert_eq!(dec.lane(k), ak.saturating_sub(1), "lane {k}");
         }
     }
 

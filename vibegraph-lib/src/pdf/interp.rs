@@ -27,9 +27,16 @@
 //!   knot searches and the two interval fractions happen once per `(x, Q²)`;
 //!   everything after them is straight-line floating point over the knots
 //!   around the point.
+//! - **Every lane reads its own cell.** The reading is generic over the scalar
+//!   [`Real`]: on a lane pack each lane finds its band, its knot intervals
+//!   ([`Lanewise::search_le`](crate::helas::repr::lanewise::Lanewise::search_le))
+//!   and its knots (`gather`), and every operation is the `f64` one on that
+//!   lane, so a lane's value is the `f64` reading's bit for bit. A pack whose
+//!   lanes sit in different bands takes one pass per band.
 //! - **The Q²-slope stencils are branch-free.** The forward/backward/central
-//!   finite-difference cases differ only by a clamped neighbour index and two
-//!   per-interval constants ([`QCell`]), both resolved when the member is built.
+//!   finite-difference cases differ only by a clamped neighbour index, taken
+//!   per point, and per-interval constants ([`QCells`]) resolved when the member
+//!   is built.
 //!   The one case that is genuinely a different formula — the bilinear fallback
 //!   for a band with two Q² knots — is a property of the band, decided at build
 //!   time, not of the point.
@@ -46,6 +53,7 @@
 
 use super::grid::SubGrid;
 use super::{flavor_slot, FlavorRow, FLAVOR_SLOTS};
+use crate::helas::repr::lanewise::{LaneIndex, Mask};
 use crate::helas::repr::Real;
 
 /// Raised when an evaluation point lies inside the grid's overall extent but in
@@ -99,12 +107,12 @@ pub(crate) struct GridEdges {
 pub(crate) trait Bicubic2D {
     /// `x·f(x, Q²)` for PDG code `pdg` (0 aliases the gluon 21). Callers pass
     /// in-range points; a point in no subgrid is an [`OutOfRange`].
-    fn xfx_q2(&self, pdg: i32, x: f64, q2: f64) -> Result<f64, OutOfRange>;
+    fn xfx_q2<F: Real>(&self, pdg: i32, x: F, q2: F) -> Result<F, OutOfRange>;
 
     /// Every tabulated flavor's `x·f(x, Q²)` at one point, written into `out` by
     /// [`super::flavor_slot`]. Slots the grid does not carry are set to zero.
     /// This is the form the luminosity sums want: one point, all flavors.
-    fn xfx_all(&self, x: f64, q2: f64, out: &mut FlavorRow) -> Result<(), OutOfRange>;
+    fn xfx_all<F: Real>(&self, x: F, q2: F, out: &mut FlavorRow<F>) -> Result<(), OutOfRange>;
 
     /// The grid's own edge knots, which is what a continuation past them needs.
     fn edges(&self) -> GridEdges;
@@ -132,11 +140,6 @@ pub(crate) struct LogBicubic {
     /// Slot → whether some band carries that flavor, for an O(1)
     /// [`Bicubic2D::has_flavor`].
     has_slot: [bool; FLAVOR_SLOTS],
-    /// Whether the bands are ordered so that a Q² binary search reproduces the
-    /// first-in-range walk exactly: ascending, non-overlapping in Q², and all
-    /// sharing one x support. A `lhagrid1` member is always like this; anything
-    /// else falls back to the walk.
-    bands_searchable: bool,
 }
 
 /// Per-Q²-interval constants of the Hermite slope stencil, one entry per
@@ -156,22 +159,18 @@ pub(crate) struct LogBicubic {
 /// reciprocal spacing there is zero, and the halving factor is one. That is the
 /// same arithmetic in the same order as the branching form, with the edge terms
 /// multiplied by zero instead of skipped.
-#[derive(Debug, Clone, Copy)]
-struct QCell {
+#[derive(Debug, Clone, Default)]
+struct QCells {
     /// `logq2s[iq+1] - logq2s[iq]`.
-    dlogq: f64,
+    dlogq: Vec<f64>,
     /// `1 / (logq2s[iq] - logq2s[iq-1])`, zero at the band's lower Q² edge.
-    inv_dlogq_lo: f64,
+    inv_dlogq_lo: Vec<f64>,
     /// `1 / (logq2s[iq+2] - logq2s[iq+1])`, zero at the band's upper Q² edge.
-    inv_dlogq_hi: f64,
+    inv_dlogq_hi: Vec<f64>,
     /// `0.5` for a central difference, `1.0` where the one-sided difference is
     /// the whole slope.
-    half_lo: f64,
-    half_hi: f64,
-    /// `iq - 1`, clamped to `iq` at the lower edge.
-    iq_lo: usize,
-    /// `iq + 2`, clamped to `iq + 1` at the upper edge.
-    iq_hi: usize,
+    half_lo: Vec<f64>,
+    half_hi: Vec<f64>,
 }
 
 /// One band's evaluation constants: the log-knot coordinates both directions
@@ -193,12 +192,35 @@ struct Band {
     q2_max: f64,
     nq: usize,
     nf: usize,
-    /// Slope stencil constants, one per Q² interval.
-    qcells: Vec<QCell>,
+    /// Slope stencil constants, one entry per Q² interval.
+    q: QCells,
     /// A band with two Q² knots carries no third knot to take a finite
     /// difference against, and LHAPDF drops to bilinear there. It is a property
     /// of the band, so the choice is made here rather than per point.
     degenerate: bool,
+}
+
+/// `v` where `m` is set, `alt` (a point every lane can read at) elsewhere: the
+/// coordinates one masked pass reads at. A pass every lane takes reads `v`
+/// itself.
+#[inline(always)]
+pub(crate) fn on_lanes<F: Real>(m: F::Mask, v: F, alt: f64) -> F {
+    if m.all() {
+        v
+    } else {
+        F::select(m, v, F::splat(alt))
+    }
+}
+
+/// `v` on the lanes `m` sets and `acc` on the others: one masked pass's result
+/// merged into the reading being assembled.
+#[inline(always)]
+pub(crate) fn merge<F: Real>(m: F::Mask, v: F, acc: F) -> F {
+    if m.all() {
+        v
+    } else {
+        F::select(m, v, acc)
+    }
 }
 
 impl LogBicubic {
@@ -219,17 +241,12 @@ impl LogBicubic {
         }
         present.sort_unstable();
 
-        let bands_searchable = bands.windows(2).all(|w| {
-            w[0].q2_max <= w[1].q2_min && w[0].x_min == w[1].x_min && w[0].x_max == w[1].x_max
-        });
-
         LogBicubic {
             edges: edges_of(&grids),
             grids,
             bands,
             present,
             has_slot,
-            bands_searchable,
         }
     }
 
@@ -238,22 +255,36 @@ impl LogBicubic {
         &self.grids
     }
 
-    /// The band a point reads from: the first whose `(x, Q²)` support contains
-    /// it. On an ordered member (the only shape `lhagrid1` produces) this is a
-    /// binary search on the bands' upper Q² edges, which lands a seam value in
-    /// the lower band exactly as the walk does, because the seam *is* that
-    /// band's upper edge.
+    /// The band each lane reads from: the first whose `(x, Q²)` support
+    /// contains the lane's point, with the mask of lanes some band contains. On
+    /// an ordered member a seam value is in two bands' support and lands in the
+    /// lower one.
     #[inline]
-    fn select_band(&self, x: f64, q2: f64) -> Option<usize> {
-        if !self.bands_searchable {
-            return self
-                .bands
-                .iter()
-                .position(|b| x >= b.x_min && x <= b.x_max && q2 >= b.q2_min && q2 <= b.q2_max);
+    fn select_band<F: Real>(&self, x: F, q2: F) -> (F::Index, F::Mask) {
+        let mut band = F::Index::default();
+        let mut found = F::Mask::splat(false);
+        for (i, b) in self.bands.iter().enumerate() {
+            let inside = x.ge_mask(F::splat(b.x_min))
+                & x.le_mask(F::splat(b.x_max))
+                & q2.ge_mask(F::splat(b.q2_min))
+                & q2.le_mask(F::splat(b.q2_max));
+            let first = inside & !found;
+            band = F::Index::select(first, F::Index::splat(i), band);
+            found = found | first;
+            if found.all() {
+                break;
+            }
         }
-        let i = self.bands.partition_point(|b| b.q2_max < q2);
-        let b = self.bands.get(i)?;
-        (x >= b.x_min && x <= b.x_max && q2 >= b.q2_min).then_some(i)
+        (band, found)
+    }
+
+    /// The out-of-range report for the lowest lane no band contains.
+    #[cold]
+    fn first_out_of_range<F: Real>(&self, x: F, q2: F, found: F::Mask) -> OutOfRange {
+        let lane = (0..F::LANES)
+            .find(|&l| !found.lane(l))
+            .expect("some lane is in no band");
+        self.out_of_range(x.lane(lane), q2.lane(lane))
     }
 
     /// The union extent of every band, for an out-of-range report.
@@ -274,6 +305,31 @@ impl LogBicubic {
             e.q2_max = e.q2_max.max(b.q2_max);
         }
         e
+    }
+
+    /// One pass per band some lane reads from. `pass(i, mask, x, q2)` reads band
+    /// `i` on the lanes `mask` sets; the others read at the band's own lower
+    /// corner, so every lane's lookup stays inside the band, and the caller
+    /// discards them.
+    #[inline]
+    fn per_band<F: Real>(
+        &self,
+        x: F,
+        q2: F,
+        mut pass: impl FnMut(usize, F::Mask, F, F),
+    ) -> Result<(), OutOfRange> {
+        let (band, found) = self.select_band(x, q2);
+        if !found.all() {
+            return Err(self.first_out_of_range(x, q2, found));
+        }
+        for (i, b) in self.bands.iter().enumerate() {
+            let m = band.eq_mask(F::Index::splat(i));
+            if !m.any() {
+                continue;
+            }
+            pass(i, m, on_lanes(m, x, b.x_min), on_lanes(m, q2, b.q2_min));
+        }
+        Ok(())
     }
 }
 
@@ -299,29 +355,36 @@ fn edges_of(subgrids: &[SubGrid]) -> GridEdges {
 }
 
 impl Bicubic2D for LogBicubic {
-    fn xfx_q2(&self, pdg: i32, x: f64, q2: f64) -> Result<f64, OutOfRange> {
-        let Some(i) = self.select_band(x, q2) else {
-            return Err(self.out_of_range(x, q2));
-        };
-        let band = &self.bands[i];
-        // Flavor absent from the band: LHAPDF returns exactly zero.
-        let Some(slot) = flavor_slot(pdg) else {
-            return Ok(0.0);
-        };
-        let ifl = band.flavor_of_slot[slot];
-        if ifl == ABSENT {
-            return Ok(0.0);
-        }
-        Ok(band.eval_one(&self.grids[i].xf, ifl, x, q2))
+    fn xfx_q2<F: Real>(&self, pdg: i32, x: F, q2: F) -> Result<F, OutOfRange> {
+        let mut value = F::zero();
+        // A flavor no band carries reads exactly zero, as LHAPDF returns.
+        let slot = flavor_slot(pdg);
+        self.per_band(x, q2, |i, m, x, q2| {
+            let ifl = slot.map_or(ABSENT, |s| self.bands[i].flavor_of_slot[s]);
+            if ifl != ABSENT {
+                let v = self.bands[i].eval_one(&self.grids[i].xf, ifl, x, q2);
+                value = merge(m, v, value);
+            } else {
+                value = merge(m, F::zero(), value);
+            }
+        })?;
+        Ok(value)
     }
 
-    fn xfx_all(&self, x: f64, q2: f64, out: &mut FlavorRow) -> Result<(), OutOfRange> {
-        let Some(i) = self.select_band(x, q2) else {
-            return Err(self.out_of_range(x, q2));
-        };
-        *out = [0.0; FLAVOR_SLOTS];
-        self.bands[i].eval_all(&self.grids[i].xf, x, q2, out);
-        Ok(())
+    fn xfx_all<F: Real>(&self, x: F, q2: F, out: &mut FlavorRow<F>) -> Result<(), OutOfRange> {
+        *out = [F::zero(); FLAVOR_SLOTS];
+        let mut row = [F::zero(); FLAVOR_SLOTS];
+        self.per_band(x, q2, |i, m, x, q2| {
+            if m.all() {
+                self.bands[i].eval_all(&self.grids[i].xf, x, q2, out);
+            } else {
+                row = [F::zero(); FLAVOR_SLOTS];
+                self.bands[i].eval_all(&self.grids[i].xf, x, q2, &mut row);
+                for (o, &v) in out.iter_mut().zip(&row) {
+                    *o = F::select(m, v, *o);
+                }
+            }
+        })
     }
 
     fn edges(&self) -> GridEdges {
@@ -341,32 +404,39 @@ impl Bicubic2D for LogBicubic {
 const ABSENT: usize = usize::MAX;
 
 /// Largest knot index `i` with `knots[i] <= value`, clamped to `len-2` so
-/// `i` and `i+1` are always valid. Mirrors LHAPDF's `indexbelow`. Callers only
-/// pass in-range values (`>= knots[0]`); a below-range value clamps to interval
-/// 0 rather than underflowing.
-fn index_below(value: f64, knots: &[f64]) -> usize {
-    let n = knots.len();
-    // upper_bound: first index strictly greater than value.
-    let mut i = knots.partition_point(|&k| k <= value);
-    if i == n {
-        i -= 1;
-    }
-    i.saturating_sub(1)
+/// `i` and `i+1` are always valid: LHAPDF's `indexbelow`, per lane. That is
+/// the count of *interior* knots at or below the value — a value below the
+/// first knot, or NaN, counts none and takes interval 0. `knots` holds at
+/// least two knots.
+#[inline]
+fn index_below<F: Real>(value: F, knots: &[f64]) -> F::Index {
+    value.search_le(&knots[1..knots.len() - 1])
 }
 
-/// Where one point sits in one band: the interval indices, the two interval
-/// fractions and the x-direction stencil, computed once and shared by every
+/// Where each lane's point sits in one band: the interval indices, the two
+/// interval fractions and the stencil, computed once and shared by every
 /// flavor.
-struct Cell<'a> {
-    ix: usize,
-    iq: usize,
-    tlogx: f64,
-    tlogq: f64,
-    q: &'a QCell,
-    x: XCell,
+struct Cell<F: Real> {
+    ix: F::Index,
+    iq: F::Index,
+    tlogx: F,
+    tlogq: F,
+    q: QStencil<F>,
+    x: XCell<F>,
 }
 
-/// The x-direction counterpart of [`QCell`] for one x interval `ix`: the knots
+/// One lane's [`QCells`] entry, gathered at its Q² interval.
+struct QStencil<F: Real> {
+    dlogq: F,
+    inv_dlogq_lo: F,
+    inv_dlogq_hi: F,
+    half_lo: F,
+    half_hi: F,
+    iq_lo: F::Index,
+    iq_hi: F::Index,
+}
+
+/// The x-direction counterpart of [`QStencil`] for one x interval `ix`: the knots
 /// and spacings LHAPDF's `_ddx` differences against at the interval's two ends.
 ///
 /// `_ddx` (log-space) at knot `i` is the one-sided difference toward the
@@ -375,22 +445,21 @@ struct Cell<'a> {
 /// both end slopes; the outer ones are clamped onto the interval's own knots at
 /// a grid edge (so they are finite and unused), and `lower`/`upper` select the
 /// one-sided form there.
-#[derive(Clone, Copy)]
-struct XCell {
+struct XCell<F: Real> {
     /// `logxs[ix+1] - logxs[ix]`.
-    dlogx: f64,
+    dlogx: F,
     /// `logxs[ix] - logxs[ix-1]`, or `dlogx` at the first interval.
-    dlogx_lo: f64,
+    dlogx_lo: F,
     /// `logxs[ix+2] - logxs[ix+1]`, or `dlogx` at the last interval.
-    dlogx_hi: f64,
+    dlogx_hi: F,
     /// `ix - 1`, clamped to `ix` at the first interval.
-    ix_lo: usize,
+    ix_lo: F::Index,
     /// `ix + 2`, clamped to `ix + 1` at the last interval.
-    ix_hi: usize,
+    ix_hi: F::Index,
     /// `ix` is the first x knot.
-    lower: bool,
+    lower: F::Mask,
     /// `ix + 1` is the last x knot.
-    upper: bool,
+    upper: F::Mask,
 }
 
 impl Band {
@@ -418,29 +487,24 @@ impl Band {
             }
         }
 
-        let qcells = (0..nq.saturating_sub(1))
-            .map(|iq| {
-                let lower = iq == 0;
-                let upper = iq + 1 == nq - 1;
-                QCell {
-                    dlogq: logq2s[iq + 1] - logq2s[iq],
-                    inv_dlogq_lo: if lower {
-                        0.0
-                    } else {
-                        1.0 / (logq2s[iq] - logq2s[iq - 1])
-                    },
-                    inv_dlogq_hi: if upper {
-                        0.0
-                    } else {
-                        1.0 / (logq2s[iq + 2] - logq2s[iq + 1])
-                    },
-                    half_lo: if lower { 1.0 } else { 0.5 },
-                    half_hi: if upper { 1.0 } else { 0.5 },
-                    iq_lo: if lower { iq } else { iq - 1 },
-                    iq_hi: if upper { iq + 1 } else { iq + 2 },
-                }
-            })
-            .collect();
+        let mut q = QCells::default();
+        for iq in 0..nq.saturating_sub(1) {
+            let lower = iq == 0;
+            let upper = iq + 1 == nq - 1;
+            q.dlogq.push(logq2s[iq + 1] - logq2s[iq]);
+            q.inv_dlogq_lo.push(if lower {
+                0.0
+            } else {
+                1.0 / (logq2s[iq] - logq2s[iq - 1])
+            });
+            q.inv_dlogq_hi.push(if upper {
+                0.0
+            } else {
+                1.0 / (logq2s[iq + 2] - logq2s[iq + 1])
+            });
+            q.half_lo.push(if lower { 1.0 } else { 0.5 });
+            q.half_hi.push(if upper { 1.0 } else { 0.5 });
+        }
 
         Band {
             slot_of_flavor,
@@ -453,52 +517,65 @@ impl Band {
             q2_max: sg.q2[nq - 1],
             nq,
             nf,
-            qcells,
+            q,
             degenerate: nq == 2,
         }
     }
 
-    /// Locate `(x, Q²)` in this band. All the index work and both `ln` calls
-    /// happen here, once per point however many flavors are read.
+    /// Locate `(x, Q²)` in this band, per lane. All the index work and both
+    /// `ln` calls happen here, once per point however many flavors are read.
     #[inline]
-    fn locate(&self, x: f64, q2: f64) -> (Cell<'_>, f64, f64) {
+    fn locate<F: Real>(&self, x: F, q2: F) -> (Cell<F>, F, F) {
         let logx = x.ln();
         let logq2 = q2.ln();
         // ln is monotone, so locating the interval on the log-knots is identical
         // to locating it on the raw knots; use the log-knots directly.
         let ix = index_below(logx, &self.logxs);
         let iq = index_below(logq2, &self.logq2s);
-        let q = &self.qcells[iq];
         let nx = self.logxs.len();
-        let dlogx = self.logxs[ix + 1] - self.logxs[ix];
-        let lower = ix == 0;
-        let upper = ix + 2 == nx;
+        let q = QStencil {
+            dlogq: F::gather(&self.q.dlogq, iq),
+            inv_dlogq_lo: F::gather(&self.q.inv_dlogq_lo, iq),
+            inv_dlogq_hi: F::gather(&self.q.inv_dlogq_hi, iq),
+            half_lo: F::gather(&self.q.half_lo, iq),
+            half_hi: F::gather(&self.q.half_hi, iq),
+            // `iq - 1` and `iq + 2`, held on the interval's own knots at the
+            // band's edges, where the slope's difference term is zero.
+            iq_lo: iq.saturating_dec(),
+            iq_hi: iq.offset(2).clamp_index(0, self.nq - 1),
+        };
+        let at_ix = F::gather(&self.logxs, ix);
+        let at_ix1 = F::gather(&self.logxs, ix.offset(1));
+        let dlogx = at_ix1 - at_ix;
+        let lower = ix.eq_mask(F::Index::splat(0));
+        let upper = ix.eq_mask(F::Index::splat(nx - 2));
+        let ix_lo = ix.saturating_dec();
+        let ix_hi = ix.offset(2).clamp_index(0, nx - 1);
         let x = XCell {
             dlogx,
-            dlogx_lo: if lower {
-                dlogx
-            } else {
-                self.logxs[ix] - self.logxs[ix - 1]
-            },
-            dlogx_hi: if upper {
-                dlogx
-            } else {
-                self.logxs[ix + 2] - self.logxs[ix + 1]
-            },
-            ix_lo: if lower { ix } else { ix - 1 },
-            ix_hi: if upper { ix + 1 } else { ix + 2 },
+            dlogx_lo: F::select(lower, dlogx, at_ix - F::gather(&self.logxs, ix_lo)),
+            dlogx_hi: F::select(upper, dlogx, F::gather(&self.logxs, ix_hi) - at_ix1),
+            ix_lo,
+            ix_hi,
             lower,
             upper,
         };
         let cell = Cell {
             ix,
             iq,
-            tlogx: (logx - self.logxs[ix]) / dlogx,
-            tlogq: (logq2 - self.logq2s[iq]) / q.dlogq,
+            tlogx: (logx - at_ix) / dlogx,
+            tlogq: (logq2 - F::gather(&self.logq2s, iq)) / q.dlogq,
             q,
             x,
         };
         (cell, logx, logq2)
+    }
+
+    /// The flat `xf` index of knot `(ix, iq)` of flavor `ifl`.
+    #[inline(always)]
+    fn at<F: Real>(&self, ix: F::Index, iq: F::Index, ifl: usize) -> F::Index {
+        ix.mul_add(self.nq, iq)
+            .mul_add(self.nf, F::Index::splat(ifl))
     }
 
     /// The x-direction cubic of flavor `ifl` on Q² knot `iq`, over the located
@@ -511,26 +588,25 @@ impl Band {
     /// coefficient built here is the one a precomputed table would hold, bit for
     /// bit, and the cubic is that table's Horner chain.
     #[inline]
-    fn x_cubic(&self, xf: &[f64], cell: &Cell<'_>, iq: usize, ifl: usize) -> f64 {
+    fn x_cubic<F: Real>(&self, xf: &[f64], cell: &Cell<F>, iq: F::Index, ifl: usize) -> F {
         let xc = &cell.x;
-        let at = |ix: usize| xf[(ix * self.nq + iq) * self.nf + ifl];
-        let (v_lo, vl, vh, v_hi) = (at(xc.ix_lo), at(cell.ix), at(cell.ix + 1), at(xc.ix_hi));
+        let at = |ix: F::Index| F::gather(xf, self.at::<F>(ix, iq, ifl));
+        let (v_lo, vl, vh, v_hi) = (
+            at(xc.ix_lo),
+            at(cell.ix),
+            at(cell.ix.offset(1)),
+            at(xc.ix_hi),
+        );
+        let two = F::splat(2.0);
+        let three = F::splat(3.0);
         let across = (vh - vl) / xc.dlogx;
-        let ddx_l = if xc.lower {
-            across
-        } else {
-            ((vl - v_lo) / xc.dlogx_lo + across) / 2.0
-        };
-        let ddx_h = if xc.upper {
-            across
-        } else {
-            (across + (v_hi - vh) / xc.dlogx_hi) / 2.0
-        };
+        let ddx_l = F::select(xc.lower, across, ((vl - v_lo) / xc.dlogx_lo + across) / two);
+        let ddx_h = F::select(xc.upper, across, (across + (v_hi - vh) / xc.dlogx_hi) / two);
         let vdl = ddx_l * xc.dlogx;
         let vdh = ddx_h * xc.dlogx;
 
-        let a = vdh + vdl - 2.0 * vh + 2.0 * vl;
-        let b = 3.0 * vh - 3.0 * vl - 2.0 * vdl - vdh;
+        let a = vdh + vdl - two * vh + two * vl;
+        let b = three * vh - three * vl - two * vdl - vdh;
         let c = vdl;
         let d = vl;
         cubic_x(cell.tlogx, &[a, b, c, d])
@@ -538,10 +614,10 @@ impl Band {
 
     /// One flavor's `x·f` in an already-located cell.
     #[inline]
-    fn eval_at(&self, xf: &[f64], cell: &Cell<'_>, ifl: usize) -> f64 {
-        let q = cell.q;
+    fn eval_at<F: Real>(&self, xf: &[f64], cell: &Cell<F>, ifl: usize) -> F {
+        let q = &cell.q;
         let vl = self.x_cubic(xf, cell, cell.iq, ifl);
-        let vh = self.x_cubic(xf, cell, cell.iq + 1, ifl);
+        let vh = self.x_cubic(xf, cell, cell.iq.offset(1), ifl);
         let vll = self.x_cubic(xf, cell, q.iq_lo, ifl);
         let vhh = self.x_cubic(xf, cell, q.iq_hi, ifl);
         let d = vh - vl;
@@ -551,7 +627,7 @@ impl Band {
     }
 
     /// Evaluate `x·f` at `(x, Q²)` for one flavor position.
-    fn eval_one(&self, xf: &[f64], ifl: usize, x: f64, q2: f64) -> f64 {
+    fn eval_one<F: Real>(&self, xf: &[f64], ifl: usize, x: F, q2: F) -> F {
         let (cell, logx, logq2) = self.locate(x, q2);
         if self.degenerate {
             return self.bilinear(xf, &cell, logx, logq2, ifl);
@@ -561,7 +637,7 @@ impl Band {
 
     /// Evaluate `x·f` at `(x, Q²)` for every flavor this band carries, writing
     /// each into its slot of `out`.
-    fn eval_all(&self, xf: &[f64], x: f64, q2: f64, out: &mut FlavorRow) {
+    fn eval_all<F: Real>(&self, xf: &[f64], x: F, q2: F, out: &mut FlavorRow<F>) {
         let (cell, logx, logq2) = self.locate(x, q2);
         if self.degenerate {
             for (ifl, &slot) in self.slot_of_flavor.iter().enumerate() {
@@ -577,24 +653,15 @@ impl Band {
     /// LHAPDF's degenerate case: a band whose only two Q² knots are both grid
     /// edges has no finite difference to take, and falls back to bilinear on the
     /// raw values.
-    fn bilinear(&self, xf: &[f64], cell: &Cell<'_>, logx: f64, logq2: f64, ifl: usize) -> f64 {
+    fn bilinear<F: Real>(&self, xf: &[f64], cell: &Cell<F>, logx: F, logq2: F, ifl: usize) -> F {
         let (ix, iq) = (cell.ix, cell.iq);
-        let at = |ix: usize, iq: usize| xf[(ix * self.nq + iq) * self.nf + ifl];
-        let f_ql = interp_linear(
-            logx,
-            self.logxs[ix],
-            self.logxs[ix + 1],
-            at(ix, iq),
-            at(ix + 1, iq),
-        );
-        let f_qh = interp_linear(
-            logx,
-            self.logxs[ix],
-            self.logxs[ix + 1],
-            at(ix, iq + 1),
-            at(ix + 1, iq + 1),
-        );
-        interp_linear(logq2, self.logq2s[iq], self.logq2s[iq + 1], f_ql, f_qh)
+        let (ix1, iq1) = (ix.offset(1), iq.offset(1));
+        let at = |ix: F::Index, iq: F::Index| F::gather(xf, self.at::<F>(ix, iq, ifl));
+        let (lx, hx) = (F::gather(&self.logxs, ix), F::gather(&self.logxs, ix1));
+        let f_ql = interp_linear(logx, lx, hx, at(ix, iq), at(ix1, iq));
+        let f_qh = interp_linear(logx, lx, hx, at(ix, iq1), at(ix1, iq1));
+        let (lq, hq) = (F::gather(&self.logq2s, iq), F::gather(&self.logq2s, iq1));
+        interp_linear(logq2, lq, hq, f_ql, f_qh)
     }
 }
 
@@ -648,7 +715,7 @@ fn cubic_hermite<F: Real>(t: F, vl: F, vdl: F, vh: F, vdh: F) -> F {
 
 /// Linear interpolation `yl + (x-xl)/(xh-xl)·(yh-yl)`.
 #[inline]
-fn interp_linear(x: f64, xl: f64, xh: f64, yl: f64, yh: f64) -> f64 {
+fn interp_linear<F: Real>(x: F, xl: F, xh: F, yl: F, yh: F) -> F {
     yl + (x - xl) / (xh - xl) * (yh - yl)
 }
 
@@ -745,7 +812,12 @@ mod tests {
         let val = |lx: f64, lq: f64, fl: i32| 3.0 + 0.5 * lx - 0.25 * lq + fl as f64;
         let interp = LogBicubic::build(vec![subgrid_from_fn(&x, &q2, &flavors, val)]);
 
-        for &(xv, q2v) in &[(3.3e-4, 55.0), (0.11, 9.9e3), (7e-5, 2.0), (0.9, 8e5)] {
+        for &(xv, q2v) in &[
+            (3.3e-4_f64, 55.0_f64),
+            (0.11, 9.9e3),
+            (7e-5, 2.0),
+            (0.9, 8e5),
+        ] {
             for &fl in &[1, 2, 21] {
                 let got = interp.xfx_q2(fl, xv, q2v).unwrap();
                 let want = val(xv.ln(), q2v.ln(), fl);
@@ -772,20 +844,21 @@ mod tests {
         let interp = LogBicubic::build(vec![lo, hi]);
 
         // Interior of the lower band.
-        assert!((interp.xfx_q2(1, 0.01, 10.0).unwrap() - 1.0).abs() < 1e-12);
+        assert!((interp.xfx_q2(1, 0.01_f64, 10.0).unwrap() - 1.0).abs() < 1e-12);
         // Interior of the upper band.
-        assert!((interp.xfx_q2(1, 0.01, 1e4).unwrap() - 2.0).abs() < 1e-12);
+        assert!((interp.xfx_q2(1, 0.01_f64, 1e4).unwrap() - 2.0).abs() < 1e-12);
         // Exactly on the seam Q²=100: the lower band wins (first in-range).
-        assert!((interp.xfx_q2(1, 0.01, 100.0).unwrap() - 1.0).abs() < 1e-12);
+        assert!((interp.xfx_q2(1, 0.01_f64, 100.0).unwrap() - 1.0).abs() < 1e-12);
     }
 
-    /// The Q² binary search over band edges and the first-in-range walk are the
-    /// same selection, on both sides of every seam and at it — the property that
-    /// lets the search replace the walk. Checked against the walk directly, so a
-    /// future band layout the search cannot reproduce is caught here rather than
-    /// in a cross section.
+    /// The band each lane reads from is the one LHAPDF's ordered-member binary
+    /// search over the bands' upper Q² edges selects, on both sides of every
+    /// seam and at it, alone and on a lane pack whose lanes sit in different
+    /// bands.
     #[test]
-    fn the_band_search_agrees_with_the_walk_everywhere() {
+    fn the_band_walk_agrees_with_the_search_everywhere() {
+        use crate::helas::eval::LaneField;
+        use crate::helas::repr::lanewise::Lanewise;
         let x = geomspace(1e-4, 1.0, 6);
         let bands: Vec<SubGrid> = [(1.0, 100.0), (100.0, 1e4), (1e4, 1e6)]
             .iter()
@@ -796,14 +869,13 @@ mod tests {
             })
             .collect();
         let interp = LogBicubic::build(bands);
-        assert!(interp.bands_searchable, "the fixture is an ordered member");
 
-        let walk = |q2: f64| {
-            interp.bands.iter().position(|b| {
-                0.01 >= b.x_min && 0.01 <= b.x_max && q2 >= b.q2_min && q2 <= b.q2_max
-            })
+        let search = |q2: f64| {
+            let i = interp.bands.partition_point(|b| b.q2_max < q2);
+            let b = interp.bands.get(i)?;
+            (0.01 >= b.x_min && 0.01 <= b.x_max && q2 >= b.q2_min).then_some(i)
         };
-        for &q2 in &[
+        let q2s = [
             0.5,
             1.0,
             1.0000001,
@@ -818,9 +890,20 @@ mod tests {
             1e6,
             1e6 + 1.0,
             1e9,
-        ] {
-            let searched = interp.select_band(0.01, q2);
-            assert_eq!(searched, walk(q2), "band selection differs at Q²={q2}");
+        ];
+        for &q2 in &q2s {
+            let (band, found) = interp.select_band(0.01_f64, q2);
+            assert_eq!(found.then_some(band), search(q2), "band differs at Q²={q2}");
+        }
+        for pack in q2s.windows(4) {
+            let (band, found) = interp.select_band(
+                LaneField::<4>::splat(0.01),
+                LaneField::<4>::from_lanes(pack),
+            );
+            for (l, &q2) in pack.iter().enumerate() {
+                let got = found.lane(l).then_some(band.lane(l));
+                assert_eq!(got, search(q2), "lane {l}: band differs at Q²={q2}");
+            }
         }
     }
 
@@ -833,12 +916,12 @@ mod tests {
         let val = |lx: f64, lq: f64, fl: i32| 1.0 + 0.3 * lx - 0.1 * lq + 0.01 * fl as f64;
         let interp = LogBicubic::build(vec![subgrid_from_fn(&x, &q2, &flavors, val)]);
 
-        let g21 = interp.xfx_q2(21, 0.01, 100.0).unwrap();
-        let g0 = interp.xfx_q2(0, 0.01, 100.0).unwrap();
+        let g21 = interp.xfx_q2(21, 0.01_f64, 100.0).unwrap();
+        let g0 = interp.xfx_q2(0, 0.01_f64, 100.0).unwrap();
         assert_eq!(g21, g0, "PDG 0 must alias the gluon 21 bit-for-bit");
 
         // Charm (4) is not in the flavor list: exactly zero, no error.
-        assert_eq!(interp.xfx_q2(4, 0.01, 100.0).unwrap(), 0.0);
+        assert_eq!(interp.xfx_q2(4, 0.01_f64, 100.0).unwrap(), 0.0);
     }
 
     /// The all-flavor reading is the single-flavor one, flavor by flavor, and
@@ -855,7 +938,12 @@ mod tests {
         for q2 in [geomspace(1.0, 1e6, 9), geomspace(1.0, 1e6, 2)] {
             let interp = LogBicubic::build(vec![subgrid_from_fn(&x, &q2, &flavors, val)]);
             let mut row = [0.0; FLAVOR_SLOTS];
-            for &(xv, q2v) in &[(3.3e-4, 55.0), (0.11, 9.9e3), (7e-5, 1.0), (0.99, 9e5)] {
+            for &(xv, q2v) in &[
+                (3.3e-4_f64, 55.0_f64),
+                (0.11, 9.9e3),
+                (7e-5, 1.0),
+                (0.99, 9e5),
+            ] {
                 interp.xfx_all(xv, q2v, &mut row).unwrap();
                 for &fl in &flavors {
                     let one = interp.xfx_q2(fl, xv, q2v).unwrap();
@@ -880,10 +968,10 @@ mod tests {
         let x = geomspace(1e-4, 1.0, 6);
         let q2 = geomspace(1.0, 1e6, 6);
         let interp = LogBicubic::build(vec![subgrid_from_fn(&x, &q2, &[1], |_, _, _| 1.0)]);
-        assert!(interp.xfx_q2(1, 1e-6, 100.0).is_err(), "x below XMin");
-        assert!(interp.xfx_q2(1, 0.01, 1e8).is_err(), "Q² above QMax");
+        assert!(interp.xfx_q2(1, 1e-6_f64, 100.0).is_err(), "x below XMin");
+        assert!(interp.xfx_q2(1, 0.01_f64, 1e8).is_err(), "Q² above QMax");
         let mut row = [0.0; FLAVOR_SLOTS];
-        assert!(interp.xfx_all(1e-6, 100.0, &mut row).is_err());
+        assert!(interp.xfx_all(1e-6_f64, 100.0, &mut row).is_err());
     }
 
     /// `index_below` returns the interval whose low knot is `<= value`, clamped
@@ -891,11 +979,57 @@ mod tests {
     #[test]
     fn index_below_clamps_at_upper_edge() {
         let knots = [1.0, 2.0, 3.0, 4.0];
-        assert_eq!(index_below(0.5, &knots), 0); // below first
-        assert_eq!(index_below(1.0, &knots), 0); // on first knot
-        assert_eq!(index_below(2.5, &knots), 1);
-        assert_eq!(index_below(3.0, &knots), 2); // on interior knot
-        assert_eq!(index_below(4.0, &knots), 2); // on last knot -> clamp to len-2
-        assert_eq!(index_below(9.0, &knots), 2); // above last -> clamp
+        let at = |v: f64| index_below::<f64>(v, &knots);
+        assert_eq!(at(0.5), 0); // below first
+        assert_eq!(at(1.0), 0); // on first knot
+        assert_eq!(at(2.5), 1);
+        assert_eq!(at(3.0), 2); // on interior knot
+        assert_eq!(at(4.0), 2); // on last knot -> clamp to len-2
+        assert_eq!(at(9.0), 2); // above last -> clamp
+        assert_eq!(at(f64::NAN), 0);
+    }
+
+    /// The interior-knot count is LHAPDF's `indexbelow` (upper bound, held at
+    /// the last interval, then one down, held at 0) on every knot, one ulp
+    /// either side, between knots, outside them and at NaN, for two-knot and
+    /// longer axes, alone and per lane.
+    #[test]
+    fn index_below_is_lhapdfs_indexbelow() {
+        use crate::helas::eval::LaneField;
+        use crate::helas::repr::lanewise::Lanewise;
+        let indexbelow = |value: f64, knots: &[f64]| {
+            let n = knots.len();
+            let mut i = knots.partition_point(|&k| k <= value);
+            if i == n {
+                i -= 1;
+            }
+            i.saturating_sub(1)
+        };
+        for knots in [
+            geomspace(1e-3, 1.0, 2),
+            geomspace(1e-3, 1.0, 3),
+            geomspace(1e-5, 1.0, 17),
+        ] {
+            let mut values = vec![0.0, 1e-9, 2.0, 1e9, f64::NAN, f64::INFINITY];
+            for w in knots.windows(2) {
+                values.push(0.5 * (w[0] + w[1]));
+            }
+            for &k in &knots {
+                values.extend([k, k.next_down(), k.next_up()]);
+            }
+            for &v in &values {
+                assert_eq!(
+                    index_below::<f64>(v, &knots),
+                    indexbelow(v, &knots),
+                    "at {v}"
+                );
+            }
+            for pack in values.as_chunks::<4>().0 {
+                let i = index_below(LaneField::<4>::from_lanes(pack), &knots);
+                for (l, &v) in pack.iter().enumerate() {
+                    assert_eq!(i.lane(l), indexbelow(v, &knots), "lane {l} at {v}");
+                }
+            }
+        }
     }
 }

@@ -53,6 +53,9 @@
 use thiserror::Error;
 
 use super::grid::AlphaSInfo;
+use super::interp::{merge, on_lanes};
+use crate::helas::repr::lanewise::{LaneIndex, Mask};
+use crate::helas::repr::Real;
 
 /// The `AlphaS_Type` whose knots this interpolator reads. Any other type means
 /// LHAPDF derives `αs` from something else (a `Λ_QCD` value, or an ODE solve), and
@@ -168,11 +171,13 @@ impl Subgrid {
 
     /// The index of the knot below `q2`, capped so the last knot selects the
     /// interval that ends on it rather than one that starts there.
+    #[cfg(test)]
     fn interval_below(&self, q2: f64) -> usize {
         let above = self.q2s.partition_point(|&k| k <= q2);
         above.clamp(1, self.q2s.len() - 1) - 1
     }
 
+    #[cfg(test)]
     fn eval(&self, q2: f64) -> f64 {
         let i = self.interval_below(q2);
         let interval = self.intervals[i];
@@ -198,7 +203,60 @@ pub struct GridAlphaS {
     q2s: Vec<f64>,
     vals: Vec<f64>,
     subgrids: Vec<Subgrid>,
+    /// Every subgrid's intervals, in table order, read by one search.
+    intervals: Box<Intervals>,
     mz: f64,
+}
+
+/// The subgrids' intervals flattened into one table: interval `k`'s lower
+/// knot, its `ln Q²`, its values and its Hermite inputs. A subgrid ends on the
+/// knot the next one starts on (a flavour threshold, tabulated on both
+/// sides), so the lower knots ascend, and a scale on a threshold counts the
+/// upper subgrid's first interval among those at or below it — the subgrid the
+/// threshold selects.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Intervals {
+    lower_q2: Vec<f64>,
+    ln_q2: Vec<f64>,
+    d_ln_q2: Vec<f64>,
+    val_lo: Vec<f64>,
+    val_hi: Vec<f64>,
+    m_lo: Vec<f64>,
+    m_hi: Vec<f64>,
+}
+
+impl Intervals {
+    fn of(subgrids: &[Subgrid]) -> Self {
+        let mut t = Intervals::default();
+        for sg in subgrids {
+            for (i, interval) in sg.intervals.iter().enumerate() {
+                t.lower_q2.push(sg.q2s[i]);
+                t.ln_q2.push(sg.ln_q2s[i]);
+                t.d_ln_q2.push(interval.d_ln_q2);
+                t.val_lo.push(sg.vals[i]);
+                t.val_hi.push(sg.vals[i + 1]);
+                t.m_lo.push(interval.m_lo);
+                t.m_hi.push(interval.m_hi);
+            }
+        }
+        t
+    }
+
+    /// The cubic over each lane's interval: the last whose lower knot is at or
+    /// below `q2`. Every lane's `q2` is inside the table.
+    fn eval<F: Real>(&self, q2: F) -> F {
+        let k = q2.search_le(&self.lower_q2).saturating_dec();
+        let g = |table: &[f64]| F::gather(table, k);
+        let t = (q2.ln() - g(&self.ln_q2)) / g(&self.d_ln_q2);
+        let t2 = t * t;
+        let t3 = t2 * t;
+        let s = F::splat;
+        let value = (s(2.0) * t3 - s(3.0) * t2 + s(1.0)) * g(&self.val_lo)
+            + (t3 - s(2.0) * t2 + t) * g(&self.m_lo)
+            + (s(-2.0) * t3 + s(3.0) * t2) * g(&self.val_hi)
+            + (t3 - t2) * g(&self.m_hi);
+        F::select(value.abs().lt_mask(s(RUNAWAY_ALPHA_S)), value, s(f64::MAX))
+    }
 }
 
 impl GridAlphaS {
@@ -240,11 +298,13 @@ impl GridAlphaS {
 
         let q2s: Vec<f64> = info.qs.iter().map(|q| q * q).collect();
         let subgrids = split_subgrids(&q2s, &info.vals)?;
+        let intervals = Box::new(Intervals::of(&subgrids));
         Ok(GridAlphaS {
             qs: info.qs.clone(),
             q2s,
             vals: info.vals.clone(),
             subgrids,
+            intervals,
             mz: info.mz,
         })
     }
@@ -263,10 +323,20 @@ impl GridAlphaS {
 
     /// `αs(q)`, for any positive finite scale.
     pub(crate) fn try_eval(&self, q: f64) -> Result<f64, UnusableScale> {
+        self.try_eval_lanes(q)
+    }
+
+    /// [`try_eval`](Self::try_eval) over any scalar: at `f64` it is that
+    /// reading, and on a lane pack each lane is the `f64` reading of its own
+    /// scale, bit for bit. A pack with a lane that is not a scale reports the
+    /// lowest such lane.
+    pub(crate) fn try_eval_lanes<F: Real>(&self, q: F) -> Result<F, UnusableScale> {
         // Written so a NaN scale fails rather than reaching a comparison that
         // would silently take the interpolating branch.
-        if !(q > 0.0) || !q.is_finite() {
-            return Err(UnusableScale { q });
+        let scale = q.gt_mask(F::splat(0.0)) & q.finite_mask();
+        if !scale.all() {
+            let lane = (0..F::LANES).find(|&l| !scale.lane(l)).unwrap_or(0);
+            return Err(UnusableScale { q: q.lane(lane) });
         }
         Ok(self.at_q2(q * q))
     }
@@ -283,7 +353,31 @@ impl GridAlphaS {
         self.try_eval(q).unwrap_or_else(|e| panic!("{e}"))
     }
 
-    fn at_q2(&self, q2: f64) -> f64 {
+    /// One masked pass per region some lane is in: below the table, above it,
+    /// and inside it.
+    fn at_q2<F: Real>(&self, q2: F) -> F {
+        let first = self.q2s[0];
+        let last = self.q2s[self.q2s.len() - 1];
+        let below = q2.lt_mask(F::splat(first));
+        let above = q2.gt_mask(F::splat(last));
+        let inside = !(below | above);
+        let mut value = F::zero();
+        if below.any() {
+            value = merge(below, self.below_table(q2), value);
+        }
+        if above.any() {
+            value = merge(above, F::splat(self.vals[self.vals.len() - 1]), value);
+        }
+        if inside.any() {
+            let v = self.intervals.eval(on_lanes(inside, q2, first));
+            value = merge(inside, v, value);
+        }
+        value
+    }
+
+    /// The reading by the subgrid walk the flattened table replaces.
+    #[cfg(test)]
+    fn at_q2_by_subgrid(&self, q2: f64) -> f64 {
         if q2 < self.q2s[0] {
             return self.below_table(q2);
         }
@@ -301,13 +395,13 @@ impl GridAlphaS {
 
     /// The power law below the first knot: a straight line through the first two
     /// distinct knots in the `log₁₀ αs` against `log₁₀ Q²` plane.
-    fn below_table(&self, q2: f64) -> f64 {
+    fn below_table<F: Real>(&self, q2: F) -> F {
         let next = (1..self.q2s.len())
             .find(|&i| self.q2s[i] != self.q2s[0])
             .expect("a subgrid of three knots has three distinct scales");
         let log_gradient =
             (self.vals[next] / self.vals[0]).log10() / (self.q2s[next] / self.q2s[0]).log10();
-        self.vals[0] * (q2 / self.q2s[0]).powf(log_gradient)
+        F::splat(self.vals[0]) * (q2 / F::splat(self.q2s[0])).powf(F::splat(log_gradient))
     }
 }
 
@@ -578,5 +672,65 @@ mod tests {
             assert!(v > 0.0 && v.is_finite());
             previous = v;
         }
+    }
+
+    /// The flattened interval table reads every scale as the subgrid walk does,
+    /// bit for bit: every knot, one ulp either side, between knots, on and
+    /// around each threshold, below and above the table, and a runaway, on a
+    /// table with a leading shadowed piece and two thresholds. The same scales
+    /// on lane packs read each lane as its own `f64` scale.
+    #[test]
+    fn the_flattened_table_is_the_subgrid_walk_on_every_lane() {
+        use crate::helas::eval::LaneField;
+        use crate::helas::repr::lanewise::Lanewise;
+        let qs = vec![
+            1.0, 1.0, 1.3, 1.6, 2.0, 2.0, 3.0, 4.5, 6.0, 6.0, 9.0, 20.0, 50.0, 91.2,
+        ];
+        let vals = vec![
+            0.6, 0.55, 0.5, 0.42, 0.35, 0.36, 0.3, 0.26, 0.23, 0.231, 0.2, 0.17, 0.14, 0.118,
+        ];
+        let runaway = vec![0.5, 0.9, 1.9, 1.99, 1.999];
+        for a in [
+            GridAlphaS::from_info(&info(qs.clone(), vals)).unwrap(),
+            GridAlphaS::from_info(&info(vec![1.0, 2.0, 4.0, 8.0, 16.0], runaway)).unwrap(),
+        ] {
+            let mut scales = vec![0.3, 0.999, 100.0, 1e4];
+            for w in a.qs.windows(2) {
+                scales.push(0.5 * (w[0] + w[1]));
+            }
+            for &q in &a.qs {
+                scales.extend([q, q.next_down(), q.next_up()]);
+            }
+            for &q in &scales {
+                let q2 = q * q;
+                assert_eq!(
+                    a.at_q2(q2).to_bits(),
+                    a.at_q2_by_subgrid(q2).to_bits(),
+                    "at Q = {q}"
+                );
+            }
+            for pack in scales.as_chunks::<4>().0 {
+                let got = a.try_eval_lanes(LaneField::<4>::from_lanes(pack)).unwrap();
+                for (l, &q) in pack.iter().enumerate() {
+                    assert_eq!(
+                        got.lane(l).to_bits(),
+                        a.eval(q).to_bits(),
+                        "lane {l}, Q = {q}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A pack with scales that are not scales reports its lowest such lane.
+    #[test]
+    fn a_pack_refuses_its_lowest_unusable_scale() {
+        use crate::helas::eval::LaneField;
+        use crate::helas::repr::lanewise::Lanewise;
+        let a = two_decade_table();
+        let err = a
+            .try_eval_lanes(LaneField::<4>::from_lanes(&[5.0, -1.0, f64::NAN, 7.0]))
+            .unwrap_err();
+        assert_eq!(err.q, -1.0);
     }
 }
