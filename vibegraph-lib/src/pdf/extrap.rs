@@ -57,7 +57,7 @@
 
 use thiserror::Error;
 
-use super::interp::{lazy_select, merge, on_lanes, Bicubic2D, GridEdges, OutOfRange};
+use super::interp::{merge, on_lanes, Bicubic2D, GridEdges, OutOfRange};
 use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::Real;
 
@@ -230,7 +230,7 @@ impl Extrapolate2D for Continuation {
             }
 
             let measured = at_floor.abs().ge_mask(s(ANOM_VALUE_FLOOR));
-            let anom = lazy_select(
+            let anom = F::select_with(
                 measured,
                 || ((at_step - at_floor) / at_floor / s(ANOM_STEP)).max(s(ANOM_MIN)),
                 F::one,
@@ -285,7 +285,7 @@ fn refusal<F: Real>(e: &GridEdges, x: F, q2: F, continued: F::Mask) -> PdfPointE
 fn extrapolate_linear<F: Real>(x: F, xl: f64, xh: f64, yl: F, yh: F) -> F {
     let t = (x.ln() - F::splat(xl.ln())) / F::splat(xh.ln() - xl.ln());
     let floor = F::splat(LOG_LINEAR_FLOOR);
-    lazy_select(
+    F::select_with(
         yl.gt_mask(floor) & yh.gt_mask(floor),
         || (yl.ln() + t * (yh.ln() - yl.ln())).exp(),
         || yl + t * (yh - yl),

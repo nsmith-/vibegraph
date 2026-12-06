@@ -223,20 +223,6 @@ pub(crate) fn merge<F: Real>(m: F::Mask, v: F, acc: F) -> F {
     }
 }
 
-/// `a()` on the lanes `m` sets and `b()` elsewhere, running only the arm a
-/// uniform mask needs. Both arms are pure, so running both on a mixed pack and
-/// selecting is the per-lane choice.
-#[inline(always)]
-pub(crate) fn lazy_select<F: Real>(m: F::Mask, a: impl FnOnce() -> F, b: impl FnOnce() -> F) -> F {
-    if m.all() {
-        a()
-    } else if !m.any() {
-        b()
-    } else {
-        F::select(m, a(), b())
-    }
-}
-
 impl LogBicubic {
     /// The interpolator over a member's subgrids, which it keeps.
     pub(crate) fn build(grids: Vec<SubGrid>) -> Self {
@@ -567,8 +553,8 @@ impl Band {
         let ix_hi = ix.offset(2).clamp_index(0, nx - 1);
         let x = XCell {
             dlogx,
-            dlogx_lo: lazy_select(lower, || dlogx, || at_ix - F::gather(&self.logxs, ix_lo)),
-            dlogx_hi: lazy_select(upper, || dlogx, || F::gather(&self.logxs, ix_hi) - at_ix1),
+            dlogx_lo: F::select_with(lower, || dlogx, || at_ix - F::gather(&self.logxs, ix_lo)),
+            dlogx_hi: F::select_with(upper, || dlogx, || F::gather(&self.logxs, ix_hi) - at_ix1),
             ix_lo,
             ix_hi,
             lower,
@@ -614,12 +600,12 @@ impl Band {
         let two = F::splat(2.0);
         let three = F::splat(3.0);
         let across = (vh - vl) / xc.dlogx;
-        let ddx_l = lazy_select(
+        let ddx_l = F::select_with(
             xc.lower,
             || across,
             || ((vl - v_lo) / xc.dlogx_lo + across) / two,
         );
-        let ddx_h = lazy_select(
+        let ddx_h = F::select_with(
             xc.upper,
             || across,
             || (across + (v_hi - vh) / xc.dlogx_hi) / two,
