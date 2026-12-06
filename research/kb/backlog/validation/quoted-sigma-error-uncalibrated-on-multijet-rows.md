@@ -52,3 +52,5 @@ seed spread shrinks far less than the 1/√2 that point count alone would give,
 which points to grid adaptation rather than per-iteration statistics dominating
 the scatter. A 5-seed read of the same 4× rung gave a 3.2% spread, 1.8× too
 small, and a spurious "dip".
+
+**v0.3.0 1k scan, 5 seeds (2026-12-06).** Card 72 reads r = 0.967 (−5.1σ; v0.2.2 0.987) with seed χ²/dof 3.52; χ²/dof is below 0.1 on 153, 955, 853, 749, 786, 788, 168 and 947, and about 5 on VBFWprime → WH 652 and 654.
