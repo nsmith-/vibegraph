@@ -461,8 +461,8 @@ impl AlphaSSource {
     }
 }
 
-/// The integrated β functions on a four-lane pack whose lanes all differ,
-/// against each lane's `f64` evaluation, bit for bit.
+/// The integrated β functions and the running coupling on four-lane packs
+/// whose lanes all differ, against each lane's `f64` evaluation, bit for bit.
 #[cfg(test)]
 mod lane_tests {
     use super::*;

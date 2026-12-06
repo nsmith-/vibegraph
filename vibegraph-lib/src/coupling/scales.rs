@@ -1334,8 +1334,9 @@ mod tests {
         type L = LaneField<4>;
 
         let beam = |e1: f64, e2: f64| [[e1, 0.0, 0.0, e1], [e2, 0.0, 0.0, -e2]];
-        // Per lane: the incoming pair and two outgoing legs.
-        let points: [([[f64; 4]; 2], [[f64; 4]; 2]); 4] = [
+        // The incoming pair and two outgoing legs, per lane.
+        type Point = ([[f64; 4]; 2], [[f64; 4]; 2]);
+        let points: [Point; 4] = [
             (beam(250.0, 250.0), CLOSED_FORM_LEGS),
             (
                 [[200.0, 0.0, 0.0, 100.0], [90.0, 0.0, 0.0, -40.0]],
