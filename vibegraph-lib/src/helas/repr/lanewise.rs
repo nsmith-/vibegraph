@@ -84,8 +84,8 @@ impl Mask for bool {
 ///
 /// The arithmetic is what a lookup into a table of knots, or of knots × flavours,
 /// needs: an offset, a stride, a clamp and a count of passed comparisons. A
-/// lane index holds values below `2³²`.
-pub trait LaneIndex: Copy + Debug + PartialEq + Send + Sync + 'static {
+/// lane index holds values below `2³²`. The default is index 0 on every lane.
+pub trait LaneIndex: Copy + Debug + Default + PartialEq + Send + Sync + 'static {
     type Mask: Mask;
     /// Every lane set to `i`.
     fn splat(i: usize) -> Self;

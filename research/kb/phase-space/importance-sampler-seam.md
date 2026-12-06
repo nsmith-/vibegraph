@@ -123,8 +123,8 @@ step. Three things make that more than a type change:
   together, in a dedicated design session with the user, because jet clustering
   needs the same extension:
   [the lane mask vocabulary](../performance/lane-scalar-trait.md).
-  The lane port is
-  [sampler-draw-not-lane-generic](../backlog/performance/sampler-draw-not-lane-generic.md).
+  The lane port landed as the
+  [sampler side of the seam](sampler-and-map-seams.md#the-sampler-side-of-the-seam).
 
 ## What the candidates need of it
 

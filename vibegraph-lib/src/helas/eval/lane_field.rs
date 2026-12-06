@@ -672,6 +672,15 @@ where
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IndexLanes<const N: usize>([u32; N]);
 
+impl<const N: usize> Default for IndexLanes<N>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
+    fn default() -> Self {
+        IndexLanes([0; N])
+    }
+}
+
 impl<const N: usize> LaneIndex for IndexLanes<N>
 where
     Lanes<N>: SupportedLanes<N>,
