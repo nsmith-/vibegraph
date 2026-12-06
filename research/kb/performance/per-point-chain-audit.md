@@ -111,9 +111,9 @@ branching and owned by the branch port, whatever their signature says.
 | nothing to port (`-`) | 109 | 1 | 10 | 93 |
 | ported (`ported`) | 32 | 20 | 0 | 0 |
 | P3, per-point branches | 1 | 29 | 0 | 0 |
-| P4, the PDF lookup | 0 | 23 | 1 | 0 |
+| P4, the PDF lookup | 0 | 22 | 1 | 0 |
 | P5, clustering | 1 | 32 | 3 | 25 |
-| C4, the batched driver | 10 | 37 | 6 | 5 |
+| C4, the batched driver | 10 | 38 | 6 | 5 |
 
 The five rows that bind the coupling (`apply_scale`, `apply_scale_to`,
 `BoundSubprocess::set_alpha_s` and `alpha_s`) are C4's. Their lane form is a
@@ -154,8 +154,9 @@ The couplings, scales and flux are ported too (P3's second part).
   threshold as a lane mask and `1` on a closed lane. The method
   `ProtonIntegrand::inverse_flux` moves to C4.
 
-`AlphaSSource::eval`, a uniform match on the αs source, is counted under P4:
-its running arm is ported, and its grid arm is P4's lookup.
+`AlphaSSource::eval`, a uniform match on the αs source, is C4's: it dispatches
+to the ported `RunningAlphaS::eval` or to P4's `GridAlphaS::try_eval`, and the
+batched driver is what calls it per lane.
 
 The 30 rows P3 still owns are the phase-space draw (P3's third part).
 

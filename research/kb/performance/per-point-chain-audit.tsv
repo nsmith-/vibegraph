@@ -2,7 +2,7 @@
 #   python3 scripts/census_signatures.py --audit research/kb/performance/per-point-chain-audit.tsv --write <census-dir>/census.tsv
 # rows = the census rows that reached the function, or `read` where it is listed by reading.
 site	function	scalar	class	form	owner	rows	note
-vibegraph-lib/src/coupling/alphas.rs:439	coupling::alphas::AlphaSSource::eval	f64	branching	uniform	P4 (consumes P3 RunningAlphaS::eval)	ee_uuxg,jj_default,llj_mlm_merged,ttx_decay_chain_dyn,zj_closed_form_scale	RGE or grid by the card (uniform)
+vibegraph-lib/src/coupling/alphas.rs:439	coupling::alphas::AlphaSSource::eval	f64	branching	uniform	C4 (consumes RunningAlphaS::eval and GridAlphaS::try_eval)	ee_uuxg,jj_default,llj_mlm_merged,ttx_decay_chain_dyn,zj_closed_form_scale	RGE or grid by the card (uniform)
 vibegraph-lib/src/coupling/alphas.rs:?	coupling::alphas::NLoop::eq	none	no-scalar		-	ee_uuxg	
 vibegraph-lib/src/coupling/alphas.rs:208	coupling::alphas::RunningAlphaS::eval	generic	branching	select	ported	ee_uuxg	each lane takes its flavour number by select; the non-positive and out-of-reach refusals hold if any lane trips them
 vibegraph-lib/src/coupling/alphas.rs:378	coupling::alphas::f2	generic	straight		P1 ported	ee_uuxg	
