@@ -296,6 +296,7 @@ pub(crate) trait Adapt: AdaptiveSampler<f64> {
 
         let mut r = vec![0.0_f64; draws];
         let mut flat_x = vec![0.0_f64; batch_size * ndim];
+        let mut drec = vec![Self::DrawRecord::default(); nrec];
         let mut flat_rec = vec![Self::Record::default(); batch_size * nrec];
         let mut wgts = vec![0.0_f64; batch_size];
         let mut fvals = vec![0.0_f64; batch_size];
@@ -305,11 +306,8 @@ pub(crate) trait Adapt: AdaptiveSampler<f64> {
             let this_batch = remaining.min(batch_size);
             for i in 0..this_batch {
                 fill_uniforms(rng, &mut r);
-                wgts[i] = self.draw_recorded(
-                    &r,
-                    &mut flat_x[i * ndim..(i + 1) * ndim],
-                    &mut flat_rec[i * nrec..(i + 1) * nrec],
-                );
+                wgts[i] = self.draw_recorded(&r, &mut flat_x[i * ndim..(i + 1) * ndim], &mut drec);
+                self.unpack(&drec, 0, &mut flat_rec[i * nrec..(i + 1) * nrec]);
             }
             let points: Vec<SamplePoint> = flat_x[..this_batch * ndim]
                 .chunks_exact(ndim)

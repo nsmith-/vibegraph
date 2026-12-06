@@ -99,36 +99,23 @@ pub trait FrozenSampler<F: Real>: Clone + Send + Sync {
     }
 }
 
-/// A sampler that adapts: each draw reports a record, an iteration's
-/// `(weight, record)` pairs are accumulated in point order, and the sampler
-/// refines itself from the accumulator.
-pub trait AdaptiveSampler<F: Real>: FrozenSampler<F> {
-    /// What one coordinate of a draw tells the refinement.
+/// What a sampler learns from: one iteration's `(weight, record)` pairs folded
+/// into an accumulator, one point at a time in point order, and the sampler
+/// refined from it.
+///
+/// Everything here is scalar `f64` whatever scalar the draw runs at. A lane
+/// draw hands its records back through [`AdaptiveSampler::unpack`] one point
+/// at a time, so this one `accumulate` sees every point in order, and no
+/// batching can reorder a sum the refinement reads.
+pub trait Refine: Clone + Send + Sync {
+    /// What one coordinate of one point's draw tells the refinement.
     type Record: Copy + Default + Send + Sync;
 
     /// One iteration's refinement statistics.
     type Accumulator: Send;
 
-    /// Records one draw writes.
+    /// Records one point's draw writes.
     fn record_len(&self) -> usize;
-
-    /// [`draw`](FrozenSampler::draw), also writing the draw's record into
-    /// `rec` (`record_len()` long). It draws the same point as `draw`.
-    fn draw_recorded(&self, r: &[F], u: &mut [F], rec: &mut [Self::Record]) -> F;
-
-    /// [`draw_recorded`](Self::draw_recorded) for consecutive points, laid out
-    /// as in [`draw_batch`](FrozenSampler::draw_batch), with each point's
-    /// records one after another in `rec`.
-    fn draw_recorded_batch(&self, r: &[F], u: &mut [F], rec: &mut [Self::Record], w: &mut [F]) {
-        let (nr, nu, nk) = (self.draws_per_point(), self.ndim(), self.record_len());
-        for (i, wi) in w.iter_mut().enumerate() {
-            *wi = self.draw_recorded(
-                &r[i * nr..(i + 1) * nr],
-                &mut u[i * nu..(i + 1) * nu],
-                &mut rec[i * nk..(i + 1) * nk],
-            );
-        }
-    }
 
     /// An empty accumulator for one iteration against the sampler as it stands.
     fn accumulator(&self) -> Self::Accumulator;
@@ -144,6 +131,38 @@ pub trait AdaptiveSampler<F: Real>: FrozenSampler<F> {
 
     /// Reshape the sampler from one iteration of `neval` points.
     fn refine(&mut self, acc: &Self::Accumulator, neval: usize);
+}
+
+/// A sampler whose draw at scalar `F` reports what [`Refine`] learns from.
+///
+/// A draw record holds one value of `F`'s points per coordinate: one point at
+/// `f64`, a lane pack's worth at a lane scalar. [`unpack`](Self::unpack)
+/// reads one point's records out of it.
+pub trait AdaptiveSampler<F: Real>: FrozenSampler<F> + Refine {
+    /// What one coordinate of a draw at `F` records, for every point `F` holds.
+    type DrawRecord: Copy + Default + Send + Sync;
+
+    /// [`draw`](FrozenSampler::draw), also writing the draw's records into
+    /// `rec` ([`record_len`](Refine::record_len) long). It draws the same point
+    /// as `draw`.
+    fn draw_recorded(&self, r: &[F], u: &mut [F], rec: &mut [Self::DrawRecord]) -> F;
+
+    /// Point `lane`'s records out of one draw's `rec`, into `out`.
+    fn unpack(&self, rec: &[Self::DrawRecord], lane: usize, out: &mut [Self::Record]);
+
+    /// [`draw_recorded`](Self::draw_recorded) for consecutive draws, laid out
+    /// as in [`draw_batch`](FrozenSampler::draw_batch), with each draw's
+    /// records one after another in `rec`.
+    fn draw_recorded_batch(&self, r: &[F], u: &mut [F], rec: &mut [Self::DrawRecord], w: &mut [F]) {
+        let (nr, nu, nk) = (self.draws_per_point(), self.ndim(), self.record_len());
+        for (i, wi) in w.iter_mut().enumerate() {
+            *wi = self.draw_recorded(
+                &r[i * nr..(i + 1) * nr],
+                &mut u[i * nu..(i + 1) * nu],
+                &mut rec[i * nk..(i + 1) * nk],
+            );
+        }
+    }
 }
 
 /// Fill `r` with uniforms from `rng`, one 64-bit draw each, by
@@ -176,6 +195,27 @@ pub fn draw_from_rng<S: FrozenSampler<f64>>(
     }
 }
 
+/// Pack consecutive points' values into lanes: `points` holds `F::LANES`
+/// points of `width` values each, one point after another, and `out[d]` takes
+/// value `d` of every point, point `i` in lane `i`. At `f64` it is a copy.
+#[cfg(test)]
+pub(crate) fn pack_lanes<F: Real>(points: &[f64], width: usize, out: &mut [F]) {
+    assert!(F::LANES <= MAX_LANES, "{} lanes", F::LANES);
+    debug_assert_eq!(points.len(), F::LANES * width);
+    debug_assert_eq!(out.len(), width);
+    let mut lane = [0.0_f64; MAX_LANES];
+    for (d, o) in out.iter_mut().enumerate() {
+        for (i, l) in lane[..F::LANES].iter_mut().enumerate() {
+            *l = points[i * width + d];
+        }
+        *o = F::from_lanes(&lane[..F::LANES]);
+    }
+}
+
+/// The widest lane pack [`pack_lanes`] fills.
+#[cfg(test)]
+const MAX_LANES: usize = 8;
+
 /// The uniform density on `[0, 1)^ndim`: `u = r`, `1/p = 1`, and nothing to
 /// learn. It adapts trivially, which is what shows the traits ask nothing
 /// VEGAS-shaped of an implementor.
@@ -190,7 +230,7 @@ impl UniformSampler {
     }
 }
 
-impl FrozenSampler<f64> for UniformSampler {
+impl<F: Real> FrozenSampler<F> for UniformSampler {
     fn ndim(&self) -> usize {
         self.ndim
     }
@@ -199,9 +239,9 @@ impl FrozenSampler<f64> for UniformSampler {
         self.ndim
     }
 
-    fn draw(&self, r: &[f64], u: &mut [f64]) -> f64 {
+    fn draw(&self, r: &[F], u: &mut [F]) -> F {
         u.copy_from_slice(r);
-        1.0
+        F::one()
     }
 
     fn weight_factors(&self, u: &[f64]) -> Option<Vec<f64>> {
@@ -209,16 +249,12 @@ impl FrozenSampler<f64> for UniformSampler {
     }
 }
 
-impl AdaptiveSampler<f64> for UniformSampler {
+impl Refine for UniformSampler {
     type Record = ();
     type Accumulator = ();
 
     fn record_len(&self) -> usize {
         0
-    }
-
-    fn draw_recorded(&self, r: &[f64], u: &mut [f64], _rec: &mut [()]) -> f64 {
-        self.draw(r, u)
     }
 
     fn accumulator(&self) {}
@@ -228,6 +264,16 @@ impl AdaptiveSampler<f64> for UniformSampler {
     fn merge(&self, _acc: &mut (), _other: ()) {}
 
     fn refine(&mut self, _acc: &(), _neval: usize) {}
+}
+
+impl<F: Real> AdaptiveSampler<F> for UniformSampler {
+    type DrawRecord = ();
+
+    fn draw_recorded(&self, r: &[F], u: &mut [F], _rec: &mut [()]) -> F {
+        self.draw(r, u)
+    }
+
+    fn unpack(&self, _rec: &[()], _lane: usize, _out: &mut [()]) {}
 }
 
 #[cfg(test)]
@@ -287,6 +333,9 @@ mod tests {
         let mut one = [0.0; 3];
         assert_eq!(s.draw_recorded(&r[3..6], &mut one, &mut rec), 1.0);
         assert_eq!(one, r[3..6]);
-        assert_eq!(s.weight_factors(&one), Some(vec![1.0; 3]));
+        assert_eq!(
+            FrozenSampler::<f64>::weight_factors(&s, &one),
+            Some(vec![1.0; 3])
+        );
     }
 }
