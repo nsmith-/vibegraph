@@ -158,7 +158,7 @@ pub(crate) fn fill_uniforms<F: Real>(rng: &mut impl RngCore, r: &mut [F]) {
 /// Draw one point of `sampler` from `rng`: fill `u` and return its `1/p`. The
 /// draw consumes `draws_per_point()` 64-bit words of `rng`, one per uniform.
 #[inline]
-pub(crate) fn draw_from_rng<S: FrozenSampler<f64>>(
+pub fn draw_from_rng<S: FrozenSampler<f64>>(
     sampler: &S,
     rng: &mut impl RngCore,
     u: &mut [f64],

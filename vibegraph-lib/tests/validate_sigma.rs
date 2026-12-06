@@ -134,6 +134,7 @@ use vibegraph::helas::repr::lorentz::LorentzVector;
 use vibegraph::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use vibegraph::phasespace::{parse_alpha_floor, AlphaAdaptation, DEFAULT_ALPHA_FLOOR, GEV2_TO_PB};
 use vibegraph::runcard::{BeamMode, RunCard};
+use vibegraph::sampler::draw_from_rng;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::vegas::Chi2PerDof;
@@ -1636,7 +1637,7 @@ fn probe_unweighting_weight_max() {
                 let mut x = vec![0.0; grid.ndim()];
                 let mut w_max_shared = 0.0f64;
                 for _ in 0..WMAX_DRAWS {
-                    let jac = grid.draw(&mut rng, &mut x);
+                    let jac = draw_from_rng(&grid, &mut rng, &mut x);
                     w_max_shared = w_max_shared.max(jac * integ.value(&x) * GEV2_TO_PB);
                 }
 
@@ -1655,7 +1656,7 @@ fn probe_unweighting_weight_max() {
                         SubStream::from_stream(WMAX_SEED, SCALE_DRAW_STREAM_BASE + j as u64);
                     let mut w_max = 0.0f64;
                     for _ in 0..draws {
-                        let jac = ch.grid.draw(&mut rng, &mut x[..grid_ndim]);
+                        let jac = draw_from_rng(&ch.grid, &mut rng, &mut x[..grid_ndim]);
                         scale_draw.fill_uniforms(&mut x[grid_ndim..]);
                         w_max = w_max.max(jac * integ.value_in_channel(j, &x) * GEV2_TO_PB);
                     }
@@ -6180,7 +6181,7 @@ fn probe_ee_nsz_channel_split() {
                         let mut wmax = vec![0.0f64; nbins];
                         let mut hits = vec![0usize; nbins];
                         for _ in 0..frozen {
-                            let jac = ch.grid.draw(&mut rng, &mut x[..grid_ndim]);
+                            let jac = draw_from_rng(&ch.grid, &mut rng, &mut x[..grid_ndim]);
                             scale_draw.fill_uniforms(&mut x[grid_ndim..]);
                             let w = jac * integ.event_in_channel(j, &x, &mut momenta) * GEV2_TO_PB;
                             if w == 0.0 {

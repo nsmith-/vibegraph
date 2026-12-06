@@ -86,6 +86,7 @@ use vibegraph::lhef::parse::LheFile;
 use vibegraph::phasespace::diagram_channel::DiagramChannel;
 use vibegraph::phasespace::GEV2_TO_PB;
 use vibegraph::runcard::{BeamMode, RunCard};
+use vibegraph::sampler::draw_from_rng;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::unweight::blocks::BlockedPass;
@@ -1663,7 +1664,7 @@ fn the_low_m_ll_region_is_binned_against_madgraph() {
         let mut u = vec![0.0; integ.point_ndim()];
         let mut momenta = Vec::new();
         for _ in 0..FLAT_DRAWS {
-            let jac = grid.draw(&mut rng, &mut u);
+            let jac = draw_from_rng(&grid, &mut rng, &mut u);
             let w = jac * integ.event_in_channel(0, &u, &mut momenta);
             if !(w > 0.0) {
                 continue;
@@ -2139,7 +2140,7 @@ fn vg_part(seed: u64, neval: usize) -> PartSplit {
             let mut sum = vec![0.0; 1 + npt + nmll];
             let mut sum_sq = vec![0.0; 1 + npt + nmll];
             for _ in 0..draws {
-                let jac = ch.grid.draw(&mut rng, &mut x);
+                let jac = draw_from_rng(&ch.grid, &mut rng, &mut x);
                 let v = jac * integ.event_in_channel(j, &x, &mut momenta);
                 sum[0] += v;
                 sum_sq[0] += v * v;
