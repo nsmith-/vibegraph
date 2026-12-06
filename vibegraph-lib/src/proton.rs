@@ -144,6 +144,7 @@ use crate::hadronic::{
 use crate::helas::color::flow_tags::{ColorFlowTags, LegColor};
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use crate::helas::repr::color::ColorRep;
+use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
 use crate::lhef::resonance::SubprocessResonances;
@@ -3444,15 +3445,8 @@ impl<'a> ProtonIntegrand<'a> {
     /// MadEvent's `one_tree` rejects the point (`jac = −5`) before any weight is
     /// formed.
     fn inverse_flux(&self, sqrt_shat: f64) -> Option<f64> {
-        let s = sqrt_shat * sqrt_shat;
-        let [m1, m2] = self.initial_masses;
-        if m1 == 0.0 && m2 == 0.0 {
-            return Some(1.0 / (2.0 * s));
-        }
-        if !(sqrt_shat > m1 + m2) {
-            return None;
-        }
-        Some(1.0 / (2.0 * beams::kallen(s, m1 * m1, m2 * m2).sqrt()))
+        let (open, flux) = inverse_flux_value(self.initial_masses, sqrt_shat);
+        open.then_some(flux)
     }
 
     /// The integrand at one point with the phase-space map's own weight left out:
@@ -5391,6 +5385,27 @@ fn survey_iteration(alphas: &[f64], shares: &[f64], mean: f64, points: usize) ->
         std_dev: spread / (points.max(1) as f64).sqrt(),
         points,
     }
+}
+
+/// `1/F`, the inverse Møller flux of two incoming partons of masses
+/// `initial_masses` at `√ŝ`, per lane: `1/(2λ^{1/2}(ŝ, m₁², m₂²))` (`genps.f`),
+/// `1/(2ŝ)` for massless partons. The mask is the lanes above the incoming
+/// threshold `√ŝ > m₁ + m₂`; a lane at or below it, where MadEvent's `one_tree`
+/// rejects the point, holds `1` instead of the flux, so a caller that zeroes it
+/// never carries a NaN from the square root of a negative `λ`.
+pub(crate) fn inverse_flux_value<F: Real>(initial_masses: [f64; 2], sqrt_shat: F) -> (F::Mask, F) {
+    let s = sqrt_shat * sqrt_shat;
+    let [m1, m2] = initial_masses;
+    let (one, two) = (F::one(), F::splat(2.0));
+    if m1 == 0.0 && m2 == 0.0 {
+        return (F::Mask::splat(true), one / (two * s));
+    }
+    let open = sqrt_shat.gt_mask(F::splat(m1 + m2));
+    if !open.any() {
+        return (open, one);
+    }
+    let flux = one / (two * beams::kallen(s, F::splat(m1 * m1), F::splat(m2 * m2)).sqrt());
+    (open, F::select(open, flux, one))
 }
 
 #[cfg(test)]
@@ -12326,6 +12341,37 @@ mod lane_tests {
     use crate::ufo::sm::{sm_model, SMRestrict};
 
     type L = LaneField<4>;
+
+    /// Massless partons are never below threshold; massive ones are refused at
+    /// and below `m₁ + m₂`, and a refused lane holds the filler `1`, which is
+    /// finite.
+    #[test]
+    fn inverse_flux_lanes_match_scalar() {
+        let cases: [([f64; 2], [f64; 4]); 4] = [
+            ([0.0, 0.0], [91.0, 13000.0, 0.5, 2.0]),
+            ([4.7, 4.7], [9.4, 9.5, 9.0, 300.0]),
+            ([4.7, 4.7], [1.0, 9.4, 2.0, 9.39]),
+            ([173.0, 0.0], [173.0, 173.5, 2000.0, 100.0]),
+        ];
+        for (masses, roots) in cases {
+            let (open, flux) = inverse_flux_value(masses, LaneField::<4>::from_array(roots));
+            let flux = flux.to_array();
+            for k in 0..4 {
+                let (want_open, want) = inverse_flux_value(masses, roots[k]);
+                assert_eq!(
+                    open.lane(k),
+                    want_open,
+                    "masses {masses:?}, sqrt_shat {}",
+                    roots[k]
+                );
+                if want_open {
+                    assert_eq!(flux[k].to_bits(), want.to_bits(), "lane {k}");
+                } else {
+                    assert_eq!(flux[k], 1.0, "the filler, lane {k}");
+                }
+            }
+        }
+    }
 
     fn assert_lanes(got: L, want: impl Fn(usize) -> f64, what: &str) {
         for (k, g) in got.to_array().into_iter().enumerate() {

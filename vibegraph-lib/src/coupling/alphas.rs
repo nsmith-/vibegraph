@@ -61,6 +61,7 @@
 
 use thiserror::Error;
 
+use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::Real;
 use crate::pdf::alphas::{GridAlphaS, GridAlphaSError};
 use crate::pdf::grid::AlphaSInfo;
@@ -162,8 +163,8 @@ impl RunningAlphaS {
         if !(asmz > 0.0) {
             return Err(AlphaSError::NonPositiveAsmz { asmz });
         }
-        let alpha_b = newton1(2.0 * (BMASS / ZMASS).ln(), asmz, nloop, 5);
-        let alpha_c = newton1(2.0 * (CMASS / BMASS).ln(), alpha_b, nloop, 4);
+        let alpha_b = newton1(2.0 * (BMASS / ZMASS).ln(), asmz, nloop, Beta::uniform(5));
+        let alpha_c = newton1(2.0 * (CMASS / BMASS).ln(), alpha_b, nloop, Beta::uniform(4));
         Ok(RunningAlphaS {
             asmz,
             nloop,
@@ -201,22 +202,39 @@ impl RunningAlphaS {
     /// non-positive scale: the value the iteration produced there is not a
     /// coupling, and every caller of this function multiplies it into a matrix
     /// element.
-    pub fn eval(&self, q: f64) -> f64 {
-        assert!(q > 0.0, "alpha_s evaluated at a non-positive scale q = {q}");
-        let alpha = if q < BMASS {
-            if q < CMASS {
-                newton1(2.0 * (q / CMASS).ln(), self.alpha_c, self.nloop, 3)
-            } else {
-                newton1(2.0 * (q / BMASS).ln(), self.alpha_b, self.nloop, 4)
-            }
-        } else {
-            newton1(2.0 * (q / ZMASS).ln(), self.asmz, self.nloop, 5)
+    ///
+    /// Per lane, each point takes the flavour number its own `q` falls in, and
+    /// both refusals hold if any lane would trip them.
+    pub fn eval<F: Real>(&self, q: F) -> F {
+        assert!(
+            q.gt_mask(F::zero()).all(),
+            "alpha_s evaluated at a non-positive scale q = {q:?}"
+        );
+        let below_b = q.lt_mask(F::splat(BMASS));
+        let below_c = q.lt_mask(F::splat(CMASS));
+        // `CMASS < BMASS`, so a lane below the c threshold is below the b one:
+        // the inner select is the `nf = 4` branch only where the outer one is not
+        // `nf = 3`.
+        let pick = |three: f64, four: f64, five: f64| {
+            F::select(
+                below_c,
+                F::splat(three),
+                F::select(below_b, F::splat(four), F::splat(five)),
+            )
         };
+        let from = pick(CMASS, BMASS, ZMASS);
+        let a_in = pick(self.alpha_c, self.alpha_b, self.asmz);
+        let alpha = newton1(
+            F::splat(2.0) * (q / from).ln(),
+            a_in,
+            self.nloop,
+            Beta::per_lane(below_c, below_b),
+        );
         // A NaN fails this comparison, which is the point: the negated form is
         // what routes both a NaN and a negative iterate into the refusal.
         assert!(
-            alpha > 0.0 && alpha.is_finite(),
-            "the {:?}-loop evolution from alpha_s(M_Z) = {} returns {alpha} at q = {q} GeV \
+            (alpha.gt_mask(F::zero()) & alpha.finite_mask()).all(),
+            "the {:?}-loop evolution from alpha_s(M_Z) = {} returns {alpha:?} at q = {q:?} GeV \
              rather than a coupling: q is at or below the scale where the nf = 3 solve stops \
              having a positive root",
             self.nloop,
@@ -274,39 +292,84 @@ pub fn asmz_from_param_card(a_s: f64) -> f64 {
 /// including the two different orderings of the same one-loop product (`a·b0·t`
 /// in the initial guess, `b0·a·t` in the two-loop guess) — floating-point
 /// multiplication does not associate, and the reference is bit-comparable.
-fn newton1(t: f64, a_in: f64, nloop: NLoop, nf: usize) -> f64 {
-    let i = nf - 3;
-    let (b0, c1, c2, del) = (B0[i], C1[i], C2[i], DEL[i]);
+///
+/// Per lane, each point iterates until its own step falls to [`TOL`] and then
+/// holds that iterate while the other lanes continue, so every lane returns the
+/// value a scalar solve of its own point returns.
+fn newton1<F: Real>(t: F, a_in: F, nloop: NLoop, beta: Beta<F>) -> F {
+    let Beta { b0, c1, c2, del } = beta;
+    let one = F::one();
 
-    let mut a_out = a_in / (1.0 + a_in * b0 * t);
+    let mut a_out = a_in / (one + a_in * b0 * t);
     if nloop == NLoop::One {
         return a_out;
     }
 
     // Two-loop closed form, used as the Newton seed at both remaining orders.
-    a_out = a_in / (1.0 + b0 * a_in * t + c1 * a_in * (1.0 + a_in * b0 * t).ln());
+    a_out = a_in / (one + b0 * a_in * t + c1 * a_in * (one + a_in * b0 * t).ln());
 
     // The Fortran follows this with `IF (A_OUT .LT. 0D0) AS=0.3D0`, but its loop
     // entry point is the very next statement and reassigns `AS = A_OUT`, so that
     // guard can never be read. There is no negative-seed fallback to reproduce.
+    let mut live = <F::Mask as Mask>::splat(true);
     loop {
         let a = a_out;
         let (f, fp) = match nloop {
             NLoop::Two => (
                 b0 * t + f2(a_in, c1) - f2(a, c1),
-                1.0 / (a * a * (1.0 + c1 * a)),
+                one / (a * a * (one + c1 * a)),
             ),
             _ => (
                 b0 * t + f3(a_in, c1, c2, del) - f3(a, c1, c2, del),
-                1.0 / (a * a * (1.0 + c1 * a + c2 * (a * a))),
+                one / (a * a * (one + c1 * a + c2 * (a * a))),
             ),
         };
-        a_out = a - f / fp;
-        let delta = (f / fp / a).abs();
-        // Written as a negated `>` so that a NaN residual exits, as the Fortran
-        // `IF (DELTA .GT. TOL) GO TO 30` does, instead of spinning forever.
-        if !(delta > TOL) {
+        a_out = F::select(live, a - f / fp, a);
+        // `gt_mask` is false on a NaN, so a NaN residual stops its lane, as the
+        // Fortran `IF (DELTA .GT. TOL) GO TO 30` does, instead of spinning forever.
+        live = live & (f / fp / a).abs().gt_mask(F::splat(TOL));
+        if !live.any() {
             return a_out;
+        }
+    }
+}
+
+/// `NEWTON1`'s β-function coefficients for one flavour number per lane.
+#[derive(Clone, Copy)]
+struct Beta<F> {
+    b0: F,
+    c1: F,
+    c2: F,
+    del: F,
+}
+
+impl<F: Real> Beta<F> {
+    /// Every lane at `nf` flavours, `nf ∈ {3, 4, 5}`.
+    fn uniform(nf: usize) -> Self {
+        let i = nf - 3;
+        Beta {
+            b0: F::splat(B0[i]),
+            c1: F::splat(C1[i]),
+            c2: F::splat(C2[i]),
+            del: F::splat(DEL[i]),
+        }
+    }
+
+    /// `nf = 3` on the lanes of `three`, 4 on the other lanes of `four`, 5
+    /// elsewhere.
+    fn per_lane(three: F::Mask, four: F::Mask) -> Self {
+        let pick = |table: [f64; 3]| {
+            F::select(
+                three,
+                F::splat(table[0]),
+                F::select(four, F::splat(table[1]), F::splat(table[2])),
+            )
+        };
+        Beta {
+            b0: pick(B0),
+            c1: pick(C1),
+            c2: pick(C2),
+            del: pick(DEL),
         }
     }
 }
@@ -430,6 +493,53 @@ mod lane_tests {
             }
         }
     }
+
+    /// Each lane takes its own flavour number and its own Newton iteration
+    /// count. The lanes straddle both thresholds and sit at `M_Z` itself, where
+    /// the solve starts converged, so a lane that kept stepping after it had
+    /// converged would move off its scalar value.
+    #[test]
+    fn eval_lanes_match_scalar() {
+        let packs: [[f64; 4]; 4] = [
+            [1.0, 2000.0, 4.0, ZMASS],
+            [CMASS, BMASS, 1.4199999, 4.6999999],
+            [0.95, 1.3, 13000.0, 7.5],
+            [ZMASS, ZMASS, 0.9, ZMASS],
+        ];
+        for asmz in [0.118, 0.130] {
+            for nloop in [NLoop::One, NLoop::Two, NLoop::Three] {
+                let a = RunningAlphaS::new(asmz, nloop).unwrap();
+                for q in packs {
+                    let got = a.eval(LaneField::<4>::from_array(q)).to_array();
+                    for k in 0..4 {
+                        assert_eq!(
+                            got[k].to_bits(),
+                            a.eval(q[k]).to_bits(),
+                            "asmz {asmz}, {nloop:?}, q = {}",
+                            q[k]
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// One lane at a non-positive scale refuses the whole batch, as the scalar
+    /// refuses that point.
+    #[test]
+    #[should_panic(expected = "non-positive scale")]
+    fn eval_lanes_refuse_a_non_positive_lane() {
+        let a = RunningAlphaS::new(0.118, NLoop::Two).unwrap();
+        a.eval(LaneField::<4>::from_array([91.0, 0.0, 10.0, 5.0]));
+    }
+
+    /// One lane below the reach of the `nf = 3` solve refuses the whole batch.
+    #[test]
+    #[should_panic(expected = "rather than a coupling")]
+    fn eval_lanes_refuse_an_unreachable_lane() {
+        let a = RunningAlphaS::new(0.130, NLoop::Two).unwrap();
+        a.eval(LaneField::<4>::from_array([91.0, 0.3, 10.0, 5.0]));
+    }
 }
 
 #[cfg(test)]
@@ -484,7 +594,7 @@ mod tests {
             (0.130, NLoop::Three, 0.84, 0.83),
         ] {
             let a = RunningAlphaS::new(asmz, nloop).unwrap();
-            let value = a.eval(reachable);
+            let value: f64 = a.eval(reachable);
             assert!(
                 value > a.eval(1.0) && value.is_finite(),
                 "alpha_s({reachable}) = {value} at asmz {asmz}, {nloop:?} loops"

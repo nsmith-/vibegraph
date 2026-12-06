@@ -44,6 +44,7 @@ use crate::coupling::cluster::rewgt::{RewgtHistory, RewgtMerge, RewgtSettings};
 use crate::coupling::cluster::setclscales::{
     ptclus, setclscales, ClusterScales, JetMemo, ScaleRefusal, ScaleSettings,
 };
+use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::Real;
 use crate::runcard::RunCard;
 
@@ -521,34 +522,63 @@ impl ScaleChoice {
     /// a dynamic `μF` still evaluates the dynamical choice — the fixed value
     /// simply does not come from it.
     pub fn scales(&self, event: &ScaleEvent<'_>) -> Result<EventScales, ScaleError> {
+        let lanes = self.closed_form_scales(&event.incoming, event.outgoing)?;
+        if !lanes.ok {
+            return Err(ScaleError::DegenerateKinematics {
+                choice: self.choice.as_i64(),
+                value: lanes.value,
+            });
+        }
+        Ok(EventScales::unmatched(lanes.mu_r, lanes.mu_f))
+    }
+
+    /// [`scales`](Self::scales) per lane, for a prescription that is fixed or a
+    /// closed form.
+    ///
+    /// The prescription is the card's, so a clustered one is refused for the
+    /// whole batch ([`ScaleError::MissingChannels`]). The closed form's refusal of
+    /// a non-positive value is per lane: [`LaneScales::ok`] is the lanes it
+    /// accepts, and a refused lane's scales hold [`REFUSED_LANE_SCALE`] rather
+    /// than the value it refused.
+    pub fn closed_form_scales<F: Real>(
+        &self,
+        incoming: &[[F; 4]; 2],
+        outgoing: &[[F; 4]],
+    ) -> Result<LaneScales<F>, ScaleError> {
+        let fixed = |v: Option<f64>| v.map(F::splat);
         if self.is_fully_fixed() {
-            return Ok(EventScales::unmatched(
-                self.fixed_ren.expect("fully fixed"),
-                [
-                    self.fixed_fac[0].expect("fully fixed"),
-                    self.fixed_fac[1].expect("fully fixed"),
-                ],
-            ));
+            let mu_f = [
+                F::splat(self.fixed_fac[0].expect("fully fixed")),
+                F::splat(self.fixed_fac[1].expect("fully fixed")),
+            ];
+            return Ok(LaneScales {
+                ok: <F::Mask as Mask>::splat(true),
+                value: F::zero(),
+                mu_r: F::splat(self.fixed_ren.expect("fully fixed")),
+                mu_f,
+            });
         }
 
-        let dynamic = match self.choice {
+        let (ok, value) = match self.choice {
             DynamicalChoice::Clustered => return Err(ScaleError::MissingChannels),
             other => {
-                let mu = self.scalefact * self.closed_form(other, event)?;
-                Dynamic {
-                    mu_r: mu,
-                    mu_f: [mu, mu],
-                }
+                let value = closed_form_value(other, incoming, outgoing);
+                // `gt_mask` is false on a NaN, so a NaN is refused with the
+                // non-positive values.
+                (value.gt_mask(F::zero()), value)
             }
         };
-
-        Ok(EventScales::unmatched(
-            self.fixed_ren.unwrap_or(dynamic.mu_r),
-            [
-                self.fixed_fac[0].unwrap_or(dynamic.mu_f[0]),
-                self.fixed_fac[1].unwrap_or(dynamic.mu_f[1]),
+        let filler = F::splat(REFUSED_LANE_SCALE);
+        let mu = F::select(ok, F::splat(self.scalefact) * value, filler);
+        Ok(LaneScales {
+            ok,
+            value,
+            mu_r: fixed(self.fixed_ren).unwrap_or(mu),
+            mu_f: [
+                fixed(self.fixed_fac[0]).unwrap_or(mu),
+                fixed(self.fixed_fac[1]).unwrap_or(mu),
             ],
-        ))
+        })
     }
 
     /// The scales `reweight.f`'s `setclscales` reads off the clustered event.
@@ -710,43 +740,53 @@ impl ScaleChoice {
             sqrt_stot: self.sqrt_stot,
         })
     }
-
-    /// `set_ren_scale` for `dynamical_scale_choice` 1–5, before `scalefact`.
-    fn closed_form(
-        &self,
-        choice: DynamicalChoice,
-        event: &ScaleEvent<'_>,
-    ) -> Result<f64, ScaleError> {
-        let out = event.outgoing;
-        let value = match choice {
-            DynamicalChoice::TotalTransverseEnergy => out.iter().map(transverse_energy).sum(),
-            DynamicalChoice::SumTransverseMass => out.iter().map(transverse_mass).sum(),
-            DynamicalChoice::HalfSumTransverseMass => {
-                out.iter().map(transverse_mass).sum::<f64>() / 2.0
-            }
-            DynamicalChoice::PartonicEnergy => {
-                let total = add(&event.incoming[0], &event.incoming[1]);
-                mg_dot(&total, &total).max(0.0).sqrt()
-            }
-            DynamicalChoice::DecayingMass => {
-                let p = &event.incoming[0];
-                mg_dot(p, p).max(0.0).sqrt()
-            }
-            DynamicalChoice::Clustered => unreachable!("handled by the caller"),
-        };
-        if !(value > 0.0) {
-            return Err(ScaleError::DegenerateKinematics {
-                choice: choice.as_i64(),
-                value,
-            });
-        }
-        Ok(value)
-    }
 }
 
-struct Dynamic {
-    mu_r: f64,
-    mu_f: [f64; 2],
+/// What [`ScaleChoice::closed_form_scales`] gives per lane.
+#[derive(Clone, Copy, Debug)]
+pub struct LaneScales<F: Real> {
+    /// The lanes whose scale the prescription accepts.
+    pub ok: F::Mask,
+    /// The closed form's value before `scalefact`, the value a refused lane
+    /// was refused for; zero under a fully fixed prescription.
+    pub value: F,
+    /// Renormalisation scale `μR`; [`REFUSED_LANE_SCALE`] on a refused lane.
+    pub mu_r: F,
+    /// Factorisation scale per beam; [`REFUSED_LANE_SCALE`] on a refused lane.
+    pub mu_f: [F; 2],
+}
+
+/// The scale a lane the closed form refused holds: finite, positive and inside
+/// the running coupling's reach, so a batch that evaluates it before zeroing
+/// that lane neither panics nor carries a NaN.
+pub const REFUSED_LANE_SCALE: f64 = 91.188;
+
+/// `set_ren_scale` for `dynamical_scale_choice` 1–5, before `scalefact`, per
+/// lane. A non-positive value, which the prescription refuses, is returned as
+/// it is.
+///
+/// The sums start from `-0.0`, as `f64`'s `Sum` does, so the scalar value is
+/// the one `Iterator::sum` gives.
+fn closed_form_value<F: Real>(
+    choice: DynamicalChoice,
+    incoming: &[[F; 4]; 2],
+    outgoing: &[[F; 4]],
+) -> F {
+    let sum = |f: fn(&[F; 4]) -> F| outgoing.iter().map(f).fold(F::splat(-0.0), |a, b| a + b);
+    match choice {
+        DynamicalChoice::TotalTransverseEnergy => sum(transverse_energy),
+        DynamicalChoice::SumTransverseMass => sum(transverse_mass),
+        DynamicalChoice::HalfSumTransverseMass => sum(transverse_mass) / F::splat(2.0),
+        DynamicalChoice::PartonicEnergy => {
+            let total = add(&incoming[0], &incoming[1]);
+            mg_dot(&total, &total).max(F::zero()).sqrt()
+        }
+        DynamicalChoice::DecayingMass => {
+            let p = &incoming[0];
+            mg_dot(p, p).max(F::zero()).sqrt()
+        }
+        DynamicalChoice::Clustered => unreachable!("handled by the caller"),
+    }
 }
 
 /// What [`ScaleChoice::cluster_history`] recorded of one event's clustering.
@@ -904,13 +944,17 @@ fn positive(name: &'static str, value: f64) -> Result<f64, ScaleError> {
 
 /// `et` (`Source/kin_functions.f:186`): `E · p_T / |p⃗|`, zero for a leg with no
 /// transverse momentum.
-fn transverse_energy(p: &[f64; 4]) -> f64 {
+fn transverse_energy<F: Real>(p: &[F; 4]) -> F {
     let pt = (p[1] * p[1] + p[2] * p[2]).sqrt();
-    if pt > 0.0 {
-        p[0] * pt / (pt * pt + p[3] * p[3]).sqrt()
-    } else {
-        0.0
+    let moving = pt.gt_mask(F::zero());
+    if !moving.any() {
+        return F::zero();
     }
+    F::select(
+        moving,
+        p[0] * pt / (pt * pt + p[3] * p[3]).sqrt(),
+        F::zero(),
+    )
 }
 
 /// `√((E + p_z)(E − p_z))`, spelled as `setscales.f` spells it: the factored form
@@ -957,6 +1001,39 @@ mod lane_tests {
                     sum[c][k].to_bits(),
                     want[c].to_bits(),
                     "sum component {c}, lane {k}"
+                );
+            }
+        }
+    }
+
+    /// Choice 1's `E_T` per lane, with a lane on the beam axis (no transverse
+    /// momentum, so `0`) and a lane at rest beside lanes that move.
+    #[test]
+    fn transverse_energy_lanes_match_scalar() {
+        let packs: [[[f64; 4]; 4]; 2] = [
+            [
+                [91.0, 12.5, -3.25, 40.0],
+                [250.0, 0.0, 0.0, -249.0],
+                [7.5, 0.25, 0.5, 7.4],
+                [1300.0, 410.0, -380.0, 1100.0],
+            ],
+            [
+                [5.0, 0.0, 0.0, 0.0],
+                [5.0, 0.0, 0.0, 3.0],
+                [5.0, -3.0, 0.0, 0.0],
+                [5.0, 0.0, 1e-170, 4.0],
+            ],
+        ];
+        for p in packs {
+            let lp: [LaneField<4>; 4] =
+                std::array::from_fn(|c| LaneField::from_array(std::array::from_fn(|k| p[k][c])));
+            let got = transverse_energy(&lp).to_array();
+            for k in 0..4 {
+                assert_eq!(
+                    got[k].to_bits(),
+                    transverse_energy(&p[k]).to_bits(),
+                    "lane {k}: {:?}",
+                    p[k]
                 );
             }
         }
@@ -1242,6 +1319,107 @@ mod tests {
             scales.mu_r
         );
         assert_eq!(scales.mu_f, [scales.mu_r, scales.mu_r], "{what}: mu_f");
+    }
+
+    /// [`ScaleChoice::closed_form_scales`] on four-lane packs, against
+    /// [`ScaleChoice::scales`] on each lane's point, for every closed form, a
+    /// `scalefact`, a fixed `μR` beside a dynamic `μF`, and a fully fixed card.
+    /// Each choice's pack holds a lane the closed form refuses: that lane's mask
+    /// is clear, its value is the one the scalar refusal reports, and its scales
+    /// are the finite filler.
+    #[test]
+    fn closed_form_scales_per_lane_are_the_scalar_scales() {
+        use crate::helas::eval::LaneField;
+        use crate::helas::repr::lanewise::Lanewise;
+        type L = LaneField<4>;
+
+        let beam = |e1: f64, e2: f64| [[e1, 0.0, 0.0, e1], [e2, 0.0, 0.0, -e2]];
+        // Per lane: the incoming pair and two outgoing legs.
+        let points: [([[f64; 4]; 2], [[f64; 4]; 2]); 4] = [
+            (beam(250.0, 250.0), CLOSED_FORM_LEGS),
+            (
+                [[200.0, 0.0, 0.0, 100.0], [90.0, 0.0, 0.0, -40.0]],
+                [[120.0, 30.0, -50.0, 100.0], [170.0, -30.0, 50.0, -60.0]],
+            ),
+            // At rest: no transverse energy, and an incoming pair with no mass.
+            (
+                [[0.0; 4], [0.0; 4]],
+                [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]],
+            ),
+            (
+                beam(6500.0, 30.0),
+                [[900.0, 400.0, 0.0, 800.0], [5630.0, -400.0, 0.0, 5000.0]],
+            ),
+        ];
+        let pack = |f: &dyn Fn(usize) -> [f64; 4]| -> [L; 4] {
+            std::array::from_fn(|c| L::from_array(std::array::from_fn(|k| f(k)[c])))
+        };
+        let incoming = [pack(&|k| points[k].0[0]), pack(&|k| points[k].0[1])];
+        let outgoing = [pack(&|k| points[k].1[0]), pack(&|k| points[k].1[1])];
+
+        let cards = [
+            "1 = dynamical_scale_choice",
+            "2 = dynamical_scale_choice",
+            "3 = dynamical_scale_choice\n0.5 = scalefact",
+            "4 = dynamical_scale_choice",
+            "5 = dynamical_scale_choice",
+            "3 = dynamical_scale_choice\nTrue = fixed_ren_scale\n80.0 = scale",
+            "True = fixed_ren_scale\nTrue = fixed_fac_scale\n80.0 = scale\n60.0 = dsqrt_q2fact1\n70.0 = dsqrt_q2fact2",
+        ];
+        let mut refused = 0;
+        for text in cards {
+            let choice = ScaleChoice::compile(&partonic_card(text))
+                .unwrap_or_else(|e| panic!("{text}: {e}"));
+            let got = choice
+                .closed_form_scales(&incoming, &outgoing)
+                .expect("closed form");
+            for (k, (inc, out)) in points.iter().enumerate() {
+                let event = ScaleEvent {
+                    incoming: *inc,
+                    outgoing: out,
+                };
+                let what = format!("{text:?}, lane {k}");
+                match choice.scales(&event) {
+                    Ok(want) => {
+                        assert!(got.ok.lane(k), "{what}: accepted");
+                        assert_eq!(
+                            got.mu_r.lane(k).to_bits(),
+                            want.mu_r.to_bits(),
+                            "{what}: mu_r"
+                        );
+                        for b in 0..2 {
+                            assert_eq!(
+                                got.mu_f[b].lane(k).to_bits(),
+                                want.mu_f[b].to_bits(),
+                                "{what}: mu_f[{b}]"
+                            );
+                        }
+                    }
+                    Err(ScaleError::DegenerateKinematics { value, .. }) => {
+                        refused += 1;
+                        assert!(!got.ok.lane(k), "{what}: refused");
+                        assert_eq!(
+                            got.value.lane(k).to_bits(),
+                            value.to_bits(),
+                            "{what}: value"
+                        );
+                        for mu in [got.mu_r, got.mu_f[0], got.mu_f[1]] {
+                            let mu = mu.lane(k);
+                            assert!(
+                                mu == REFUSED_LANE_SCALE || mu == 80.0,
+                                "{what}: a refused lane's scale is the filler or the fixed one, got {mu}"
+                            );
+                            assert!(mu.is_finite() && mu > 0.0, "{what}: filler {mu}");
+                        }
+                    }
+                    Err(other) => panic!("{what}: {other}"),
+                }
+            }
+        }
+        assert!(
+            refused >= 5,
+            "every closed form must refuse a lane, {refused} did"
+        );
     }
 
     /// Choice 1, `setscales.f`'s total transverse energy `Σ et(p)`, with
