@@ -144,6 +144,7 @@ use crate::hadronic::{
 use crate::helas::color::flow_tags::{ColorFlowTags, LegColor};
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use crate::helas::repr::color::ColorRep;
+use crate::helas::repr::lanewise::{LaneBits, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
 use crate::lhef::resonance::SubprocessResonances;
@@ -977,11 +978,45 @@ fn probe_energies(
 /// finite in every component, with positive energy. A massless leg drawn at
 /// zero momentum fails it, and so does any momentum a singular boost left
 /// non-finite.
-fn physical_outgoing(p: &V) -> bool {
-    p.e() > 0.0
-        && [p.e(), p.px(), p.py(), p.pz()]
-            .iter()
-            .all(|c| c.is_finite())
+fn physical_outgoing<F: Real>(p: &LorentzVector<F>) -> F::Mask {
+    [p.px(), p.py(), p.pz()]
+        .iter()
+        .fold(p.e().gt_mask(F::zero()) & p.e().finite_mask(), |ok, c| {
+            ok & c.finite_mask()
+        })
+}
+
+/// A filter's `[direct, mirrored]` pairing words as cut indicators: an ordering
+/// passes where some pairing's filter, or the filter itself, accepts its event.
+fn cut_indicators<F: Real>(words: [F::Bits<u64>; 2]) -> [F::Mask; 2] {
+    words.map(|w| !w.eq_zero())
+}
+
+/// `[direct, mirrored]` luminosities with each ordering zeroed where its event is
+/// cut.
+fn cut_ordering_luminosities<F: Real>(passes: [F::Mask; 2], lumi: [F; 2]) -> [F; 2] {
+    [0, 1].map(|o| F::select(passes[o], lumi[o], F::zero()))
+}
+
+/// One group's `avg · (L^direct w^direct + L^mirror w^mirror) · |M|²` from its
+/// cut luminosities `lumi`, its pairing weights (`None`: both 1) and its squared
+/// matrix element. `m2` is not evaluated where every point's luminosity is zero,
+/// and a point with zero luminosity is zero whatever `m2` reads.
+fn group_term_value<F: Real>(
+    avg: f64,
+    [direct, mirrored]: [F; 2],
+    weights: Option<[F; 2]>,
+    m2: impl FnOnce() -> F,
+) -> F {
+    let luminosity = match weights {
+        Some([w_direct, w_mirrored]) => direct * w_direct + mirrored * w_mirrored,
+        None => direct + mirrored,
+    };
+    let dead = luminosity.eq_mask(F::zero());
+    if dead.all() {
+        return F::zero();
+    }
+    F::select(dead, F::zero(), cast::<F>(avg) * (luminosity * m2()))
 }
 
 /// The two incoming partons in the partonic centre of mass at `sqrt_shat`, beam 1
@@ -3613,7 +3648,7 @@ impl<'a> ProtonIntegrand<'a> {
     /// Group `gi`'s cut indicator on each ordering's event, `[direct, mirrored]`,
     /// at the point last cut.
     fn group_cut(&self, sc: &ProtonScratch<'a>, gi: usize) -> [bool; 2] {
-        sc.filter_passes.borrow()[self.group_filter[gi]].map(|mask| mask != 0)
+        cut_indicators::<f64>(sc.filter_passes.borrow()[self.group_filter[gi]])
     }
 
     /// Group `gi`'s pairing weights `[direct, mirrored]` at the point last cut,
@@ -3640,8 +3675,7 @@ impl<'a> ProtonIntegrand<'a> {
     /// Group `gi`'s `[direct, mirrored]` luminosities with the ordering whose
     /// event its cuts reject zeroed.
     fn cut_luminosities(&self, sc: &ProtonScratch<'a>, gi: usize, lumi: [f64; 2]) -> [f64; 2] {
-        let passes = self.group_cut(sc, gi);
-        [0, 1].map(|o| if passes[o] { lumi[o] } else { 0.0 })
+        cut_ordering_luminosities(self.group_cut(sc, gi), lumi)
     }
 
     /// The luminosity-weighted sum over groups where every group reads the same
@@ -4401,15 +4435,11 @@ impl<'a> ProtonIntegrand<'a> {
         f2: &FlavorRow,
     ) -> f64 {
         let lumi = g.symmetry_weighted_luminosity_rows(f1, f2);
-        let [direct, mirrored] = self.cut_luminosities(sc, gi, lumi);
-        let luminosity = match self.pairing_weights(sc, gi, sub, cm) {
-            Some([w_direct, w_mirrored]) => direct * w_direct + mirrored * w_mirrored,
-            None => direct + mirrored,
-        };
-        if luminosity == 0.0 {
-            return 0.0;
-        }
-        g.spin_color_average() * (luminosity * vetoed_m2(vetoed_of(&sc.vetoed, gi), sub, cm))
+        let cut = self.cut_luminosities(sc, gi, lumi);
+        let weights = self.pairing_weights(sc, gi, sub, cm);
+        group_term_value(g.spin_color_average(), cut, weights, || {
+            vetoed_m2(vetoed_of(&sc.vetoed, gi), sub, cm)
+        })
     }
 
     /// Which of a group's channels names the integration configuration its scale
@@ -12323,6 +12353,7 @@ mod lane_tests {
     use super::*;
     use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
     use crate::helas::eval::LaneField;
+    use crate::helas::repr::lanewise::Lanewise;
     use crate::ufo::sm::{sm_model, SMRestrict};
 
     type L = LaneField<4>;
@@ -12566,5 +12597,117 @@ mod lane_tests {
                 );
             }
         }
+    }
+    fn masks(m: <L as Lanewise>::Mask) -> [bool; 4] {
+        std::array::from_fn(|k| m.lane(k))
+    }
+
+    /// Lanes with a positive finite leg, a zero-energy one, a negative-energy one
+    /// and one with a non-finite component: each lane's verdict is the scalar's.
+    #[test]
+    fn physical_outgoing_per_lane_is_the_scalar_verdict() {
+        let cases = [
+            [
+                V::new(5.0, 1.0, 2.0, 3.0),
+                V::new(0.0, 0.0, 0.0, 0.0),
+                V::new(-1.0, 0.0, 0.0, 1.0),
+                V::new(4.0, f64::NAN, 0.0, 1.0),
+            ],
+            [
+                V::new(f64::INFINITY, 0.0, 0.0, 1.0),
+                V::new(1e-300, 0.0, 0.0, 0.0),
+                V::new(3.0, 0.0, f64::NEG_INFINITY, 0.0),
+                V::new(-0.0, 1.0, 1.0, 1.0),
+            ],
+        ];
+        for lanes in cases {
+            let packed = lane_vectors(&[lanes]);
+            let got = masks(physical_outgoing(&packed[0]));
+            let want: [bool; 4] = std::array::from_fn(|k| physical_outgoing(&lanes[k]));
+            assert_eq!(got, want, "{lanes:?}");
+            assert!(want.contains(&true) && want.contains(&false));
+        }
+    }
+
+    /// Pairing words, zero and not, in both orderings: each lane's indicator is
+    /// the scalar's.
+    #[test]
+    fn cut_indicators_per_lane_are_the_scalar_indicators() {
+        type B = <L as Lanewise>::Bits<u64>;
+        let direct = [0u64, 1, 0b1010, 0];
+        let mirrored = [0u64, 0, 4, 1 << 63];
+        let got = cut_indicators::<L>([B::from_lanes(&direct), B::from_lanes(&mirrored)]);
+        for k in 0..4 {
+            let want = cut_indicators::<f64>([direct[k], mirrored[k]]);
+            assert_eq!([got[0].lane(k), got[1].lane(k)], want, "lane {k}");
+        }
+    }
+
+    /// Each lane's luminosities zeroed where its own ordering is cut.
+    #[test]
+    fn cut_luminosities_per_lane_are_the_scalar_luminosities() {
+        let direct = [1.5, -0.0, 2.25e-3, 7.0];
+        let mirrored = [0.5, 3.0, 0.0, 1e-200];
+        let pass = [[true, false], [false, true], [true, true], [false, false]];
+        let m = |o: usize| {
+            <L as Lanewise>::Mask::from_lanes(&std::array::from_fn::<bool, 4, _>(|k| pass[k][o]))
+        };
+        let got = cut_ordering_luminosities::<L>(
+            [m(0), m(1)],
+            [L::from_array(direct), L::from_array(mirrored)],
+        );
+        for (o, g) in got.into_iter().enumerate() {
+            assert_lanes(
+                g,
+                |k| cut_ordering_luminosities::<f64>(pass[k], [direct[k], mirrored[k]])[o],
+                &format!("ordering {o}"),
+            );
+        }
+    }
+
+    /// The group term with and without pairing weights, over lanes with zero
+    /// luminosity (where `|M|²` is not read) and lanes with weight: each lane is
+    /// the scalar term, and a batch of zero-luminosity lanes never reads `|M|²`.
+    #[test]
+    fn group_term_value_per_lane_is_the_scalar_term() {
+        let direct = [0.0, 1.5, 0.0, 2.0e-3];
+        let mirrored = [0.0, 0.25, 3.0, -0.0];
+        let wd = [0.3, 1.0, 0.0, 0.75];
+        let wm = [0.7, 0.0, 1.0, 0.5];
+        let m2 = [11.0, 2.5e-6, 4.0, 9.0e3];
+        let avg = 1.0 / 256.0;
+        for weighted in [false, true] {
+            let weights = weighted.then(|| [L::from_array(wd), L::from_array(wm)]);
+            let got = group_term_value(
+                avg,
+                [L::from_array(direct), L::from_array(mirrored)],
+                weights,
+                || L::from_array(m2),
+            );
+            assert_lanes(
+                got,
+                |k| {
+                    group_term_value(
+                        avg,
+                        [direct[k], mirrored[k]],
+                        weighted.then_some([wd[k], wm[k]]),
+                        || m2[k],
+                    )
+                },
+                &format!("weighted {weighted}"),
+            );
+        }
+        let read = std::cell::Cell::new(false);
+        let zero = group_term_value(
+            avg,
+            [L::from_array([0.0; 4]), L::from_array([-0.0; 4])],
+            None,
+            || {
+                read.set(true);
+                L::from_array(m2)
+            },
+        );
+        assert!(!read.get(), "|M|^2 read on a batch with no luminosity");
+        assert_lanes(zero, |_| 0.0, "all-dead batch");
     }
 }

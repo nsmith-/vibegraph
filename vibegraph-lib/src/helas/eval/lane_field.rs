@@ -947,6 +947,40 @@ mod tests {
         check(x.atan2(y), &|k| xs[k].atan2(ys[k]), "atan2");
     }
 
+    /// `select_with` on lanes: every lane gets the arm its mask names, bit for
+    /// bit, and an arm no lane takes is never run.
+    #[test]
+    fn select_with_runs_only_the_arms_some_lane_takes() {
+        use std::cell::Cell;
+        let a = LaneField::<4>::from_array([1.0, -0.0, 3.5, f64::INFINITY]);
+        let b = LaneField::<4>::from_array([-2.0, 0.0, f64::NAN, 7.25]);
+        for (lanes, runs_a, runs_b) in [
+            ([true; 4], 1, 0),
+            ([false; 4], 0, 1),
+            ([true, false, false, true], 1, 1),
+            ([false, true, true, true], 1, 1),
+        ] {
+            let m = LaneMask::<4>::from_lanes(&lanes);
+            let (ran_a, ran_b) = (Cell::new(0), Cell::new(0));
+            let got = LaneField::<4>::select_with(
+                m,
+                || {
+                    ran_a.set(ran_a.get() + 1);
+                    a
+                },
+                || {
+                    ran_b.set(ran_b.get() + 1);
+                    b
+                },
+            );
+            assert_eq!((ran_a.get(), ran_b.get()), (runs_a, runs_b), "{lanes:?}");
+            for k in 0..4 {
+                let want = if lanes[k] { a.lane(k) } else { b.lane(k) };
+                assert_eq!(got.lane(k).to_bits(), want.to_bits(), "{lanes:?} lane {k}");
+            }
+        }
+    }
+
     #[test]
     fn packed_ops_match_scalar_bitwise() {
         packed_ops_match_scalar::<2>();

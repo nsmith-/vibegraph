@@ -109,17 +109,30 @@ branching and owned by the branch port, whatever their signature says.
 | owner | straight | branching | necessity | no-scalar |
 |---|---|---|---|---|
 | nothing to port (`-`) | 109 | 0 | 10 | 93 |
-| P1, this audit (`ported`) | 31 | 0 | 0 | 0 |
-| P3, per-point branches | 1 | 54 | 0 | 0 |
+| ported (`ported`) | 31 | 13 | 0 | 0 |
+| P3, per-point branches | 1 | 37 | 0 | 0 |
 | P4, the PDF lookup | 0 | 22 | 1 | 0 |
 | P5, clustering | 1 | 33 | 3 | 25 |
-| C4, the batched driver | 10 | 26 | 6 | 5 |
+| C4, the batched driver | 10 | 35 | 6 | 5 |
 
 The five rows that bind the coupling (`apply_scale`, `apply_scale_to`,
 `BoundSubprocess::set_alpha_s` and `alpha_s`) are C4's. Their lane form is a
 loop over `LaneScaleAware::set_alpha_s_lanes`, which moves each lane's pools
 to its own αs, and their inputs are the per-lane `mu_r`, the coupling cache
 and the per-point fault, all of which the batched driver owns.
+
+The cuts are ported on lane masks (P3's first part), and nine rows that read
+them move to C4: the integrand methods that cut a point, keep its pairing
+words, weight its pairings or zero its vetoed configurations
+(`passes_cuts`, `cut_point`, `group_cut`, `group_passes`,
+`cut_luminosities`, `group_term`, both `pairing_weights`, `mask_zeroed`).
+Their per-point arithmetic is in generic kernels the f64 methods call
+(`Cuts::pass_pairings`, `cut_indicators`, `cut_ordering_luminosities`,
+`group_term_value`); the methods themselves hold the scratch the batched
+driver owns. `mask_zeroed` only applies the on-shell veto's pattern, and the
+pattern is C4's. The ported branching count includes five functions listed
+by reading: `ht_ok` and `rank_ok`, which no census row reaches but `pass_own`
+calls, and the three kernels.
 
 `P3/P4` (`AlphaSSource::eval`) is counted under P3. It is a uniform match on
 the αs source; its running arm is P3's select and its grid arm is P4's lookup.
