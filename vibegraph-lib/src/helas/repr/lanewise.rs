@@ -102,6 +102,8 @@ pub trait LaneIndex: Copy + Debug + Default + PartialEq + Send + Sync + 'static 
     fn mul_add(self, stride: usize, offset: Self) -> Self;
     /// `min(max(self, lo), hi)` on every lane.
     fn clamp_index(self, lo: usize, hi: usize) -> Self;
+    /// `self − 1` on every lane, held at 0 on a lane already at 0.
+    fn saturating_dec(self) -> Self;
     /// `self + 1` on the lanes `m` sets: a count of passed comparisons.
     fn count_add(self, m: Self::Mask) -> Self;
     /// Lane-wise `self == o`.
@@ -141,6 +143,10 @@ impl LaneIndex for usize {
     #[inline(always)]
     fn clamp_index(self, lo: usize, hi: usize) -> Self {
         self.max(lo).min(hi)
+    }
+    #[inline(always)]
+    fn saturating_dec(self) -> Self {
+        self.saturating_sub(1)
     }
     #[inline(always)]
     fn count_add(self, m: bool) -> Self {
