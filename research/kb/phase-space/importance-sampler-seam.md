@@ -122,7 +122,7 @@ step. Three things make that more than a type change:
   bin index, gather and scatter-add, and how refine is vectorised, are designed
   together, in a dedicated design session with the user, because jet clustering
   needs the same extension:
-  [real-has-no-lane-masks-or-bin-search](../backlog/performance/real-has-no-lane-masks-or-bin-search.md).
+  [the lane mask vocabulary](../performance/lane-scalar-trait.md).
   The lane port is
   [sampler-draw-not-lane-generic](../backlog/performance/sampler-draw-not-lane-generic.md).
 

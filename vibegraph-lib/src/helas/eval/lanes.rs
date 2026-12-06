@@ -11,11 +11,15 @@
 //!
 //! # Lane-uniformity contract
 //!
-//! The one way this breaks is a *data-dependent branch on `F`*. Elementwise
-//! comparisons on `LaneField` (`==`, `<`, `>=`, `is_sign_positive`) reduce to a
-//! single `bool` (lexicographic over the whole pack), so an `if predicate(F)`
-//! evaluates ONE branch for the entire lane pack. If two lanes want different
-//! branches the wrong formula is applied to one of them, and that lane is wrong.
+//! The one way this breaks is a *data-dependent branch on `F`*. A comparison on
+//! `LaneField` that returns a `bool` (`==`, `<`, `>=`, `is_sign_positive`) answers
+//! for the whole pack, so an `if predicate(F)` evaluates ONE branch for every lane.
+//! If two lanes want different branches the wrong formula is applied to one of
+//! them, and that lane is wrong. Debug builds assert every lane gives the same
+//! answer, so a test that batches a disagreeing pack panics instead of passing
+//! silently; release builds take lane 0's answer. A decision that is per point by
+//! nature is written with [`Lanewise`](crate::helas::repr::lanewise::Lanewise)'s
+//! masks and `select` instead.
 //!
 //! Every such branch on the `eval_m2` hot path lives in the external-wavefunction
 //! builders (`vxxxxx`, `weyl_ixxxxx`) and the vector propagator, and each predicate
