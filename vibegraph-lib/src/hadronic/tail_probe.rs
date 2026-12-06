@@ -29,9 +29,11 @@ use std::path::{Path, PathBuf};
 use rand_chacha::ChaCha8Rng;
 
 use super::*;
+use crate::budget::adapt::Adaptation;
 use crate::budget::{floor_for_acceptance, MIN_CHANNEL_NEVAL};
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::phasespace::parse_alpha_floor;
+use crate::sampler::{draw_from_rng, AdaptiveSampler};
 use crate::ufo::slha::ParamCard;
 use crate::ufo::sm::{sm_model, SMRestrict};
 
@@ -485,10 +487,8 @@ fn probe_2to6_tail_points() {
         for &neval in &budgets {
             for &j in &watched {
                 let share = channel_share(alphas[j], neval);
-                let mut grid = VegasGrid::new(ndim, VEGAS_NBINS, integ.vegas_alpha)
-                    .with_combination(IterationCombination::default())
-                    .with_rule(integ.grid_rule);
-                let warmup = grid.warmup().min(niter.saturating_sub(1));
+                let mut grid = integ.vegas.grid(&integ.coordinate_roles(j));
+                let warmup = Adaptation::default().effective_warmup(niter);
                 let mut rng = ChaCha8Rng::seed_from_u64(seed);
                 rng.set_stream(CHANNEL_STREAM_BASE + j as u64);
                 let mut scale_draw = SubStream::new(seed, SCALE_DRAW_STREAM_BASE + j as u64, 0);
@@ -531,7 +531,7 @@ fn probe_2to6_tail_points() {
                     let mut coords: Vec<(Vec<f64>, f64)> = Vec::with_capacity(n_j);
                     let mut x = vec![0.0; ndim];
                     for _ in 0..n_j {
-                        let wgt = grid.draw(&mut redraw, &mut x);
+                        let wgt = draw_from_rng(&grid, &mut redraw, &mut x);
                         coords.push((x.clone(), wgt));
                     }
                     let wgt_of = |f: &PointFactors| coords[(f.index - drawn) as usize].1;
@@ -594,7 +594,7 @@ fn probe_2to6_tail_points() {
                     drawn += n_j as u64;
                     accepted_total += accepted as u64;
                     if iteration + 1 < niter {
-                        grid.refine_grid(&hist, n_j);
+                        grid.refine(&hist, n_j);
                     }
                 }
                 eprintln!("seed {seed} neval {neval} channel {j}: replayed {niter} iterations");

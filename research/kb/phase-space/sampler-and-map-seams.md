@@ -118,8 +118,20 @@ Two additions, both inert on the default path:
 
 - **Coordinate roles.** Each channel reports a role for each adapted
   coordinate: `Tau`, `Rapidity`, `Invariant`, `Polar`, `Azimuth`,
-  `DecayPolar`, `DecayAzimuth` or `Select`. Configurations address
-  coordinates by role, not index. That covers the per-role `K` (D4), a
+  `DecayPolar`, `DecayAzimuth` or `Flat` (`CoordRole`, `sampler.rs`).
+  Configurations address coordinates by role, not index.
+  - `Flat` is the role of a coordinate no physical quantity owns: RAMBO's
+    uniforms, and a test integrand's. Without it a flat map would have to claim
+    a physical role it does not have, and a per-role override aimed at that
+    role would reach it.
+  - There is no `Select` role. No map's grid holds a channel-selection
+    coordinate: each channel has its own grid, and the mixture's selection draw
+    is outside every one. `Select` arrives with its first producer.
+  - A `DiagramChannel` reports its roles from the same walk that draws its
+    point. The walk takes a role sink: the draw passes a no-op one, and
+    `coordinate_roles` passes one that records. A role can therefore not drift
+    out of step with the coordinate it names. A hadronic channel prepends
+    `Tau, Rapidity` to its map's roles. That covers the per-role `K` (D4), a
   tier if one is ever built (D3), and the probes, which today hard-code the M1 layout
   (`x0 = τ` … `x6 = φ*_ll`). The artifact records roles only where a per-role
   override names them (D7); the layout itself is guarded by the channel-map
@@ -144,8 +156,9 @@ freeze, serialise, and a uniform second implementor. Agreed with the user on
   lane implementation is added later with whatever bound the lane-primitives
   design settles, so this seam commits to none of that design.
 - **Draw takes uniforms, not a random-number generator**:
-  `draw(&self, r: &[F], u: &mut [F], rec: &mut Self::Record) -> F`, with `r`
-  holding `draws_per_point()` uniforms. The caller fills `r` from the point's
+  `draw(&self, r: &[F], u: &mut [F]) -> F` on the frozen trait, and
+  `draw_recorded(&self, r, u, rec: &mut [Self::Record]) -> F` on the adaptive
+  one, with `r` holding `draws_per_point()` uniforms. The caller fills `r` from the point's
   substream, so the seek by point index that keeps `-j` from moving bits stays
   with the caller. A lane batch packs N points' uniforms. The record is an
   associated type of each `F` implementation (VEGAS at `f64`: one bin index per
@@ -418,8 +431,8 @@ So:
 1. This design. It closes `sampler-and-phase-space-seams-designed-apart`.
    `vegas-grid-coords-not-absolute` closes as refused (D2).
 2. Sprint D's H1 (#69) and H2 (#60): merged.
-3. [sampler-hardwired-to-vegas-grid](../backlog/feature/sampler-hardwired-to-vegas-grid.md):
-   the trait, roles, mergeable accumulators and per-role `K`. Byte-identical.
+3. `sampler-hardwired-to-vegas-grid`: the trait, roles, mergeable
+   accumulators and per-role `K`. Byte-identical. Built.
 4. [artifact-has-no-sampler-kind](../backlog/feature/artifact-has-no-sampler-kind.md),
    then [integrate-cannot-select-a-sampler](../backlog/feature/integrate-cannot-select-a-sampler.md).
 5. The map windows, each its own item and PR:

@@ -984,6 +984,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::budget::adapt::Adapt;
     use crate::ufo::sm::SMRestrict;
     use crate::vegas::VegasGrid;
 

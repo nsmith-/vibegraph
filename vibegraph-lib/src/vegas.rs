@@ -91,27 +91,16 @@
 //! assert!((result.integral - 1.0).abs() < 0.01);
 //! ```
 
+use std::collections::BTreeMap;
+
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::budget::adapt::Adapt;
 use crate::phasespace::rng::WORDS_PER_DRAW;
-
-/// Leading adaptation iterations a freshly built grid excludes from its
-/// combined estimate — see the module's "Combining the iterations" section.
-///
-/// The unweighted mean gives every surviving iteration the same weight, so the
-/// iterations that ran before the grid found the peak enter it at full strength
-/// and their variance dominates the result. Dropping them is what makes the
-/// unweighted rule affordable: in the same 5-dimensional Gaussian study, the
-/// seeds' RMS spread at 10 000 points an iteration runs `0.53%` at `warmup = 0`,
-/// `0.20%` at 1, `0.19%` at 2, `0.20%` at 3, `0.22%` at 4 — a minimum one or two
-/// iterations in, then the slow rise of spending a tenth of the run per further
-/// discard (`0.22%`, `0.25%` at 4 and 5). Two rather than one because the
-/// minimum is flat there and the harder configurations (7 dimensions) put it at
-/// two.
-pub(crate) const DEFAULT_WARMUP_ITERS: usize = 2;
+use crate::sampler::{fill_uniforms, AdaptiveSampler, CoordRole, FrozenSampler};
 
 /// How an adaptation's surviving per-iteration estimates are averaged.
 ///
@@ -153,6 +142,83 @@ pub enum BinWeight {
 /// The largest factor the acceptance rescale multiplies a bin by, MadEvent's
 /// cap (`dsample.f:2113-2117`, `min(non_zero/inon_zero, 10000.)`).
 const MAX_ACCEPTANCE_RESCALE: f64 = 1.0e4;
+
+/// The most bins a grid holds: a draw records each coordinate's bin as a `u16`.
+pub(crate) const MAX_NBINS: usize = u16::MAX as usize + 1;
+
+/// Bins per dimension of a VEGAS grid unless its [`VegasConfig`] says
+/// otherwise.
+pub const DEFAULT_NBINS: usize = 64;
+
+/// How a VEGAS grid is built and how it adapts: everything about a VEGAS
+/// sampler that is not its trained bin edges.
+///
+/// `nbins` and `alpha` are also recorded on the trained grid, which carries
+/// them in its wire format. The rule and the per-role bounds are not: an
+/// integration artifact records the rule beside the grids.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VegasConfig {
+    /// Bins per dimension.
+    pub nbins: usize,
+    /// Lepage's damping exponent `α`.
+    pub alpha: f64,
+    /// How a grid turns an iteration into its next bin edges.
+    pub rule: GridRule,
+    /// Bin-width bounds that replace the rule's
+    /// [`max_bin_width`](GridRule::max_bin_width) on every coordinate of the
+    /// role, each a multiple of the uniform width above `1`. Empty by default,
+    /// which bounds every role by the rule.
+    pub max_bin_width_by_role: BTreeMap<CoordRole, f64>,
+}
+
+impl VegasConfig {
+    /// [`DEFAULT_NBINS`] bins damped by `alpha`, the default rule, and no
+    /// per-role bound.
+    pub fn new(alpha: f64) -> Self {
+        VegasConfig {
+            nbins: DEFAULT_NBINS,
+            alpha,
+            rule: GridRule::default(),
+            max_bin_width_by_role: BTreeMap::new(),
+        }
+    }
+
+    /// The config with `rule` in place of its rule.
+    pub fn with_rule(mut self, rule: GridRule) -> Self {
+        self.rule = rule;
+        self
+    }
+
+    /// The config with every `role` coordinate's bin width bounded at `k`
+    /// uniform widths.
+    ///
+    /// # Panics
+    ///
+    /// If `k` is not a finite multiple above `1`.
+    pub fn with_role_bound(mut self, role: CoordRole, k: f64) -> Self {
+        assert!(
+            k > 1.0 && k.is_finite(),
+            "a bin-width bound is a multiple of the uniform width above 1, got {k}"
+        );
+        self.max_bin_width_by_role.insert(role, k);
+        self
+    }
+
+    /// A fresh, uniform grid over coordinates of the given `roles`, one per
+    /// dimension.
+    pub fn grid(&self, roles: &[CoordRole]) -> VegasGrid {
+        let mut grid = VegasGrid::new(roles.len(), self.nbins, self.alpha).with_rule(self.rule);
+        if !self.max_bin_width_by_role.is_empty() {
+            grid.dim_bounds = Some(
+                roles
+                    .iter()
+                    .map(|r| self.max_bin_width_by_role.get(r).copied())
+                    .collect(),
+            );
+        }
+        grid
+    }
+}
 
 /// The bin-width bound of the default [`GridRule`], as a multiple of the
 /// uniform width.
@@ -220,8 +286,10 @@ impl Default for GridRule {
 }
 
 /// One iteration's refinement histogram, accumulated point by point in draw
-/// order under a [`GridRule`].
-struct BinHistogram {
+/// order under a [`GridRule`]: the [`VegasGrid`]'s
+/// [`AdaptiveSampler::Accumulator`].
+#[derive(Debug, Clone)]
+pub struct BinHistogram {
     weight: BinWeight,
     hist: Vec<Vec<f64>>,
     /// Non-zero points per bin, kept only under the acceptance rescale.
@@ -267,11 +335,37 @@ impl BinHistogram {
         }
     }
 
+    /// Add `other`'s entries and counts into this histogram's, bin by bin.
+    fn merge(&mut self, other: BinHistogram) {
+        assert_eq!(
+            self.weight, other.weight,
+            "histograms under different rules"
+        );
+        for (a, b) in self.hist.iter_mut().zip(&other.hist) {
+            for (x, y) in a.iter_mut().zip(b) {
+                *x += y;
+            }
+        }
+        match (&mut self.accepted, other.accepted) {
+            (None, None) => {}
+            (Some(a), Some(b)) => {
+                for (x, y) in a.iter_mut().zip(&b) {
+                    for (p, q) in x.iter_mut().zip(y) {
+                        *p += q;
+                    }
+                }
+            }
+            _ => panic!("histograms under different rules"),
+        }
+        self.total_accepted += other.total_accepted;
+    }
+
     /// The histogram [`VegasGrid::refine_grid`] reshapes from.
-    fn finish(mut self) -> Vec<Vec<f64>> {
+    fn finished(&self) -> Vec<Vec<f64>> {
+        let mut hist = self.hist.clone();
         if let Some(accepted) = &self.accepted {
             let total = self.total_accepted as f64;
-            for (h_dim, a_dim) in self.hist.iter_mut().zip(accepted) {
+            for (h_dim, a_dim) in hist.iter_mut().zip(accepted) {
                 for (h, &a) in h_dim.iter_mut().zip(a_dim) {
                     if a > 0 {
                         *h *= (total / a as f64).min(MAX_ACCEPTANCE_RESCALE);
@@ -279,7 +373,7 @@ impl BinHistogram {
                 }
             }
         }
-        self.hist
+        hist
     }
 }
 
@@ -314,16 +408,6 @@ fn bound_bin_width(m: &mut [f64], edges: &[f64], max_width: f64) {
     }
 }
 
-/// One evaluation point handed to a batched integrand callback.
-///
-/// `u` is the `ndim`-length point in `[0,1]^ndim` after grid remapping (the
-/// same coordinate the unbatched integrand receives), borrowed from the
-/// batch's internal buffer.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct SamplePoint<'a> {
-    pub(crate) u: &'a [f64],
-}
-
 /// Errors rejected by [`VegasGrid::from_raw`] (and hence by `Deserialize`).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub(crate) enum VegasGridError {
@@ -331,6 +415,8 @@ pub(crate) enum VegasGridError {
     ZeroDims,
     #[error("VegasGrid: nbins must be nonzero")]
     ZeroBins,
+    #[error("VegasGrid: {0} bins, more than the {MAX_NBINS} a draw's u16 bin record holds")]
+    TooManyBins(usize),
     #[error("VegasGrid: xi has {got} dimension(s), expected ndim = {expected}")]
     ShapeMismatch { expected: usize, got: usize },
     #[error("VegasGrid: xi[{dim}] has {got} edge(s), expected nbins+1 = {expected}")]
@@ -372,21 +458,16 @@ pub struct VegasGrid {
     nbins: usize,
     alpha: f64,
     xi: Vec<Vec<f64>>,
-    /// Leading adaptation iterations excluded from the combined estimate.
-    ///
-    /// Not serialized: what a stored grid carries is its trained bin edges,
-    /// and a grid rebuilt from those edges has no warm-up left to do. Keeping
-    /// it out of the wire format also leaves every banked artifact's bytes
-    /// unchanged.
-    #[serde(skip)]
-    warmup: usize,
-    /// How the surviving iterations are averaged. Not serialized, and for the
-    /// same reason: it describes an adaptation, not a grid.
-    #[serde(skip)]
-    combination: IterationCombination,
-    /// How the grid refines. Not serialized, for the same reason.
+    /// How the grid refines. Not serialized: it describes an adaptation, not
+    /// a grid, and keeping it out of the wire format leaves every banked
+    /// artifact's bytes unchanged.
     #[serde(skip)]
     rule: GridRule,
+    /// Per dimension, a bin-width bound that replaces the rule's
+    /// [`GridRule::max_bin_width`] there; `None` where every dimension takes
+    /// the rule's. Not serialized, for the same reason.
+    #[serde(skip)]
+    dim_bounds: Option<Vec<Option<f64>>>,
 }
 
 /// Plain deserialization target; validated into a [`VegasGrid`] afterward.
@@ -453,6 +534,10 @@ impl VegasGrid {
     /// [`warmup`](Self::warmup)); a grid rebuilt from trained edges by
     /// [`from_raw`](Self::from_raw) starts at none.
     pub fn new(ndim: usize, nbins: usize, alpha: f64) -> Self {
+        assert!(
+            nbins <= MAX_NBINS,
+            "{nbins} bins, more than the {MAX_NBINS} a draw's u16 bin record holds"
+        );
         let xi = (0..ndim)
             .map(|_| (0..=nbins).map(|i| i as f64 / nbins as f64).collect())
             .collect();
@@ -461,9 +546,8 @@ impl VegasGrid {
             nbins,
             alpha,
             xi,
-            warmup: DEFAULT_WARMUP_ITERS,
-            combination: IterationCombination::default(),
             rule: GridRule::default(),
+            dim_bounds: None,
         }
     }
 
@@ -483,6 +567,9 @@ impl VegasGrid {
         }
         if nbins == 0 {
             return Err(VegasGridError::ZeroBins);
+        }
+        if nbins > MAX_NBINS {
+            return Err(VegasGridError::TooManyBins(nbins));
         }
         if xi.len() != ndim {
             return Err(VegasGridError::ShapeMismatch {
@@ -533,9 +620,8 @@ impl VegasGrid {
             // Edges supplied from outside are a trained grid, so there is no
             // warm-up phase to discard; a caller that means to keep adapting
             // from uniform edges asks for one explicitly.
-            warmup: 0,
-            combination: IterationCombination::default(),
             rule: GridRule::default(),
+            dim_bounds: None,
         })
     }
 
@@ -559,35 +645,6 @@ impl VegasGrid {
         &self.xi
     }
 
-    /// Leading adaptation iterations excluded from the combined estimate.
-    ///
-    /// Those iterations still draw their points and still refine the grid; only
-    /// their `(integral, variance)` pairs are kept out of the combination. What
-    /// the discard removes is the variance of estimates taken before the grid
-    /// found the peak, which under an unweighted mean would enter at full
-    /// strength (module docs). `0` combines every iteration.
-    ///
-    /// An adaptation always contributes at least its last iteration: a
-    /// `warmup` at or above `niter` is clamped to `niter - 1`, since an
-    /// estimate from no iterations is not an estimate.
-    pub(crate) fn warmup(&self) -> usize {
-        self.warmup
-    }
-
-    /// Builder that replaces the [`warmup`](Self::warmup) count.
-    #[cfg(test)]
-    pub(crate) fn with_warmup(mut self, warmup: usize) -> Self {
-        self.warmup = warmup;
-        self
-    }
-
-    /// Builder that sets how the surviving iterations are averaged. See
-    /// [`IterationCombination`].
-    pub(crate) fn with_combination(mut self, combination: IterationCombination) -> Self {
-        self.combination = combination;
-        self
-    }
-
     /// Builder that sets how the grid refines. See [`GridRule`].
     ///
     /// # Panics
@@ -605,184 +662,21 @@ impl VegasGrid {
         self
     }
 
-    /// Iterations of an `niter`-iteration adaptation that are discarded.
-    fn effective_warmup(&self, niter: usize) -> usize {
-        self.warmup.min(niter.saturating_sub(1))
-    }
-
-    // ── Adapt phase ──────────────────────────────────────────────────────
-
-    /// Integrate `f` over `[0, 1]^ndim`, refining the grid between iterations.
-    ///
-    /// * `f`     – integrand; receives a `&[f64]` of length `ndim`
-    /// * `neval` – integrand evaluations per iteration
-    /// * `niter` – number of adaptation iterations
-    /// * `rng`   – random number source
-    ///
-    /// The returned estimate combines the iterations after the first
-    /// [`warmup`](Self::warmup) of them; all `niter` still sample and refine.
-    pub(crate) fn adapt(
-        &mut self,
-        mut f: impl FnMut(&[f64]) -> f64,
-        neval: usize,
-        niter: usize,
-        rng: &mut impl Rng,
-    ) -> VegasResult {
-        self.adapt_batched(
-            |points, out| {
-                for (p, o) in points.iter().zip(out.iter_mut()) {
-                    *o = f(p.u);
-                }
-            },
-            neval,
-            niter,
-            1,
-            rng,
-        )
-    }
-
-    /// Batched-integrand form of [`VegasGrid::adapt`].
-    ///
-    /// `f` is invoked once per batch of up to `batch_size` points, writing
-    /// each point's raw integrand value (before the VEGAS Jacobian weight)
-    /// into the matching slot of the output slice — the seam a lane-batched
-    /// evaluator plugs into. Draw order and accumulation order are
-    /// independent of `batch_size`: the result is bit-identical to
-    /// [`VegasGrid::adapt`] for any `batch_size`.
-    pub(crate) fn adapt_batched<Fb>(
-        &mut self,
-        mut f: Fb,
-        neval: usize,
-        niter: usize,
-        batch_size: usize,
-        rng: &mut impl Rng,
-    ) -> VegasResult
-    where
-        Fb: FnMut(&[SamplePoint], &mut [f64]),
-    {
-        let warmup = self.effective_warmup(niter);
-        let mut iter_results: Vec<(f64, f64)> = Vec::with_capacity(niter - warmup);
-        for iter_idx in 0..niter {
-            let (integral, var, d) = self.run_iter_batched(&mut f, neval, batch_size, rng);
-            if iter_idx >= warmup {
-                iter_results.push((integral, var.max(f64::MIN_POSITIVE)));
-            }
-            if iter_idx + 1 < niter {
-                self.refine_grid(&d, neval);
-            }
-        }
-        combine_iterations(&iter_results, self.combination)
-    }
-
-    /// One grid's adaptation driven through [`adapt_blocks_iteration`] as a
-    /// single block, `niter` iterations of `neval` points on generator stream
-    /// `stream` of `seed`.
-    ///
-    /// The result is bit-for-bit that of the sequential `adapt` driven by
-    /// `SubStream::new(seed, stream, 0)`, at any `chunk_size` and pool size, for
-    /// the reasons [`adapt_blocks_iteration`] documents. `init` builds the
-    /// per-chunk state from the chunk's first global point index, and `f`
-    /// evaluates one point against it.
-    #[allow(clippy::too_many_arguments)]
-    #[cfg(test)]
-    pub(crate) fn adapt_parallel_seeded<S, Init, Fp>(
-        &mut self,
-        init: Init,
-        f: Fp,
-        neval: usize,
-        niter: usize,
-        seed: u64,
-        stream: u64,
-        chunk_size: usize,
-    ) -> VegasResult
-    where
-        Init: Fn(u64) -> S + Sync,
-        Fp: Fn(&mut S, &[f64]) -> f64 + Sync,
-        S: Send,
-    {
-        let warmup = self.effective_warmup(niter);
-        let mut iter_results: Vec<(f64, f64)> = Vec::with_capacity(niter - warmup);
-        for iter_idx in 0..niter {
-            let plan = BlockPlan {
-                neval,
-                first_point: (iter_idx * neval) as u64,
-                stream,
-                chunk_size,
-            };
-            let out = adapt_blocks_iteration(
-                std::slice::from_ref(self),
-                &[plan],
-                seed,
-                0,
-                |_, first| init(first),
-                |_, state, x, _| f(state, x),
-            )
-            .pop()
-            .expect("one block in, one block out");
-            if iter_idx >= warmup {
-                iter_results.push((out.integral, out.variance.max(f64::MIN_POSITIVE)));
-            }
-            if iter_idx + 1 < niter {
-                self.refine_grid(&out.hist, neval);
-            }
-        }
-        combine_iterations(&iter_results, self.combination)
-    }
-
-    // ── Frozen phase (no grid refinement) ───────────────────────────────
+    // ── Private helpers ──────────────────────────────────────────────────
 
     /// One importance-sampling pass over `f` with **no** grid refinement —
     /// the distributed-generation phase primitive: sample against a
     /// previously adapted (and possibly deserialized) grid.
     pub fn sample_frozen(
         &self,
-        mut f: impl FnMut(&[f64]) -> f64,
+        f: impl FnMut(&[f64]) -> f64,
         neval: usize,
         rng: &mut impl Rng,
     ) -> VegasResult {
-        self.sample_frozen_batched(
-            |points, out| {
-                for (p, o) in points.iter().zip(out.iter_mut()) {
-                    *o = f(p.u);
-                }
-            },
-            neval,
-            1,
-            rng,
-        )
+        self.sample_frozen_with(IterationCombination::default(), f, neval, rng)
     }
 
-    /// Batched-integrand form of [`VegasGrid::sample_frozen`]. See
-    /// [`VegasGrid::adapt_batched`] for the batching/ordering contract.
-    pub(crate) fn sample_frozen_batched<Fb>(
-        &self,
-        mut f: Fb,
-        neval: usize,
-        batch_size: usize,
-        rng: &mut impl Rng,
-    ) -> VegasResult
-    where
-        Fb: FnMut(&[SamplePoint], &mut [f64]),
-    {
-        let (integral, var, _d) = self.run_iter_batched(&mut f, neval, batch_size, rng);
-        combine_iterations(&[(integral, var.max(f64::MIN_POSITIVE))], self.combination)
-    }
-
-    // ── Private helpers ──────────────────────────────────────────────────
-
-    /// Draw one point against the grid: fill `x` (length `ndim`) and return the
-    /// VEGAS Jacobian weight `1/p(x)`.
-    ///
-    /// The weight an accept/reject pass over a frozen grid divides by: a point's
-    /// full sampling weight is this Jacobian times the integrand there, so the
-    /// per-point maximum of that product is what unweighting is normalised
-    /// against. Draws the same sequence [`sample_frozen`](Self::sample_frozen)
-    /// draws from the same `rng` state.
-    pub fn draw(&self, rng: &mut impl Rng, x: &mut [f64]) -> f64 {
-        self.draw_into(rng, x, |_, _| {})
-    }
-
-    /// The Jacobian [`draw`](Self::draw) returns at `x`, one factor per
+    /// The Jacobian [`FrozenSampler::draw`] returns at `x`, one factor per
     /// dimension: `nbins` times the width of the bin `x` falls in, so the product
     /// is the draw's `1/p(x)`. A factor above one marks a dimension the grid has
     /// widened at the point, i.e. thinned its sampling there.
@@ -799,24 +693,24 @@ impl VegasGrid {
 
     /// Draw one point: fill `x` (length `ndim`) and `ks` (length `ndim`,
     /// bin index per dimension) and return the VEGAS Jacobian weight.
-    fn draw_point(&self, rng: &mut impl Rng, x: &mut [f64], ks: &mut [usize]) -> f64 {
-        self.draw_into(rng, x, |dim, k| ks[dim] = k)
+    #[cfg(test)]
+    fn draw_point(&self, rng: &mut impl rand::RngCore, x: &mut [f64], ks: &mut [usize]) -> f64 {
+        fill_uniforms(rng, x);
+        self.draw_in_place(x, |dim, k| ks[dim] = k)
     }
 
     /// The draw itself, reporting each dimension's bin index to `record` — so a
     /// caller that needs the bins for grid refinement and one that needs only the
     /// point share a single definition of the sampling.
-    fn draw_into(
-        &self,
-        rng: &mut impl Rng,
-        x: &mut [f64],
-        mut record: impl FnMut(usize, usize),
-    ) -> f64 {
+    ///
+    /// `x` holds the point's `ndim` uniforms on entry and the point on return:
+    /// each coordinate is read before it is overwritten.
+    fn draw_in_place(&self, x: &mut [f64], mut record: impl FnMut(usize, usize)) -> f64 {
+        debug_assert_eq!(x.len(), self.ndim);
         let nbins = self.nbins;
         let mut wgt = 1.0_f64;
         for (dim, (xd, edges)) in x.iter_mut().zip(&self.xi).enumerate() {
-            let u: f64 = rng.random();
-            let pos = u * nbins as f64;
+            let pos = *xd * nbins as f64;
             let k = (pos as usize).min(nbins - 1);
             let r = pos - k as f64;
             let lo = edges[k];
@@ -826,85 +720,6 @@ impl VegasGrid {
             record(dim, k);
         }
         wgt
-    }
-
-    /// One iteration of [`VegasGrid::adapt`] against the grid as it stands,
-    /// which it leaves unrefined: the estimate, its variance, and the histogram
-    /// [`VegasGrid::refine_grid`] reshapes from.
-    ///
-    /// `adapt` is this in a loop at a constant `neval`. Driving the loop from
-    /// outside is what an adaptation whose per-iteration point count *varies*
-    /// needs — a channel of a block split is allocated afresh every iteration —
-    /// and it is how a sequential reference for such a run is written.
-    #[cfg(test)]
-    pub(crate) fn adapt_iteration(
-        &self,
-        mut f: impl FnMut(&[f64]) -> f64,
-        neval: usize,
-        rng: &mut impl Rng,
-    ) -> (f64, f64, Vec<Vec<f64>>) {
-        self.run_iter_batched(
-            &mut |points: &[SamplePoint], out: &mut [f64]| {
-                for (p, o) in points.iter().zip(out.iter_mut()) {
-                    *o = f(p.u);
-                }
-            },
-            neval,
-            1,
-            rng,
-        )
-    }
-
-    /// Draw `neval` samples in batches, evaluating `f` once per batch.
-    /// Returns `(integral_estimate, variance, d)`, `d[dim][bin]` the histogram
-    /// the grid's [`GridRule`] accumulates for its refinement.
-    fn run_iter_batched<Fb>(
-        &self,
-        f: &mut Fb,
-        neval: usize,
-        batch_size: usize,
-        rng: &mut impl Rng,
-    ) -> (f64, f64, Vec<Vec<f64>>)
-    where
-        Fb: FnMut(&[SamplePoint], &mut [f64]),
-    {
-        let batch_size = batch_size.max(1);
-        let mut hist = BinHistogram::new(self);
-        let mut sum = 0.0_f64;
-        let mut sum2 = 0.0_f64;
-
-        let mut flat_x = vec![0.0_f64; batch_size * self.ndim];
-        let mut flat_ks = vec![0_usize; batch_size * self.ndim];
-        let mut wgts = vec![0.0_f64; batch_size];
-        let mut fvals = vec![0.0_f64; batch_size];
-
-        let mut remaining = neval;
-        while remaining > 0 {
-            let this_batch = remaining.min(batch_size);
-            for i in 0..this_batch {
-                let x = &mut flat_x[i * self.ndim..(i + 1) * self.ndim];
-                let ks = &mut flat_ks[i * self.ndim..(i + 1) * self.ndim];
-                wgts[i] = self.draw_point(rng, x, ks);
-            }
-            let points: Vec<SamplePoint> = flat_x[..this_batch * self.ndim]
-                .chunks_exact(self.ndim)
-                .map(|u| SamplePoint { u })
-                .collect();
-            f(&points, &mut fvals[..this_batch]);
-
-            for i in 0..this_batch {
-                let fval = fvals[i] * wgts[i];
-                let fval2 = fval * fval;
-                sum += fval;
-                sum2 += fval2;
-                let ks = &flat_ks[i * self.ndim..(i + 1) * self.ndim];
-                hist.add(fval, fval2, ks.iter().copied());
-            }
-            remaining -= this_batch;
-        }
-
-        let (mean, variance) = moments(sum, sum2, neval);
-        (mean, variance, hist.finish())
     }
 
     /// Reshape the grid from one iteration's histogram, as its [`GridRule`]
@@ -949,7 +764,11 @@ impl VegasGrid {
             }
 
             // Step 4: the bin-width bound.
-            if let Some(max_width) = self.rule.max_bin_width {
+            let bound = match &self.dim_bounds {
+                Some(b) => b[dim].or(self.rule.max_bin_width),
+                None => self.rule.max_bin_width,
+            };
+            if let Some(max_width) = bound {
                 bound_bin_width(&mut m, &self.xi[dim], max_width);
             }
 
@@ -985,6 +804,61 @@ impl VegasGrid {
     }
 }
 
+impl FrozenSampler<f64> for VegasGrid {
+    fn ndim(&self) -> usize {
+        self.ndim
+    }
+
+    fn draws_per_point(&self) -> usize {
+        self.ndim
+    }
+
+    /// The weight an accept/reject pass over a frozen grid divides by: a point's
+    /// full sampling weight is this Jacobian times the integrand there, so the
+    /// per-point maximum of that product is what unweighting is normalised
+    /// against.
+    fn draw(&self, r: &[f64], u: &mut [f64]) -> f64 {
+        u.copy_from_slice(r);
+        self.draw_in_place(u, |_, _| {})
+    }
+
+    fn weight_factors(&self, u: &[f64]) -> Option<Vec<f64>> {
+        Some(self.jacobian_factors(u))
+    }
+}
+
+impl AdaptiveSampler<f64> for VegasGrid {
+    /// The bin a coordinate fell in. A grid holds at most `u16::MAX + 1` bins
+    /// ([`VegasGrid::from_raw`]), so the index fits.
+    type Record = u16;
+    type Accumulator = BinHistogram;
+
+    fn record_len(&self) -> usize {
+        self.ndim
+    }
+
+    fn draw_recorded(&self, r: &[f64], u: &mut [f64], rec: &mut [u16]) -> f64 {
+        u.copy_from_slice(r);
+        self.draw_in_place(u, |dim, k| rec[dim] = k as u16)
+    }
+
+    fn accumulator(&self) -> BinHistogram {
+        BinHistogram::new(self)
+    }
+
+    fn accumulate(&self, acc: &mut BinHistogram, w: f64, rec: &[u16]) {
+        acc.add(w, w * w, rec.iter().map(|&k| usize::from(k)));
+    }
+
+    fn merge(&self, acc: &mut BinHistogram, other: BinHistogram) {
+        acc.merge(other);
+    }
+
+    fn refine(&mut self, acc: &BinHistogram, neval: usize) {
+        self.refine_grid(&acc.finished(), neval);
+    }
+}
+
 /// What one block draws in one iteration of a block-split adaptation.
 ///
 /// A "block" is one grid sampled over its own coordinates — in the multichannel
@@ -1010,7 +884,7 @@ pub(crate) struct BlockPlan {
 /// One block's estimate from one iteration, with the refinement histogram that
 /// iteration accumulated.
 #[derive(Debug, Clone)]
-pub(crate) struct BlockIteration {
+pub(crate) struct BlockIteration<A> {
     /// The block's integral estimate over its own coordinates.
     pub(crate) integral: f64,
     /// Variance of that estimate (not of a single point).
@@ -1027,15 +901,15 @@ pub(crate) struct BlockIteration {
     /// [`integral`](Self::integral) and the point count it is what an
     /// effective sample size `(Σw)²/Σw²` is formed from.
     pub(crate) sum_sq: f64,
-    /// `hist[dim][bin]` as the grid's [`GridRule`] accumulates it, the input
-    /// [`VegasGrid::refine_grid`] reshapes the block's grid from.
-    pub(crate) hist: Vec<Vec<f64>>,
+    /// The iteration's accumulator, formed in point order: what
+    /// [`AdaptiveSampler::refine`] reshapes the block's sampler from.
+    pub(crate) acc: A,
     /// Per share of [`adapt_blocks_iteration`], its `(estimate,
     /// variance)` from the same points; empty where no share was asked for.
     pub(crate) shares: Vec<(f64, f64)>,
 }
 
-impl BlockIteration {
+impl<A> BlockIteration<A> {
     /// The per-*point* variance this iteration measured, the quantity a Neyman
     /// allocation compares across blocks. The estimate's variance is this
     /// divided by the points behind it.
@@ -1049,27 +923,27 @@ impl BlockIteration {
 pub(crate) const SHARE_TILE: usize = 256;
 
 /// One chunk of [`adapt_blocks_iteration`]: its points' weighted values, their
-/// bin indices (`ndim` per point) and its share tiles.
-struct ChunkOutput {
+/// draws' records (`record_len()` per point) and its share tiles.
+struct ChunkOutput<R> {
     fvals: Vec<f64>,
-    bins: Vec<u16>,
+    recs: Vec<R>,
     tiles: Vec<f64>,
 }
 
 /// One block's sums over the chunks of an iteration folded in so far, in
 /// point order.
-struct BlockSums {
-    hist: BinHistogram,
+struct BlockSums<A> {
+    acc: A,
     sum: f64,
     sum2: f64,
     accepted: usize,
     share_sums: Vec<f64>,
 }
 
-impl BlockSums {
-    fn new(grid: &VegasGrid, n_shares: usize) -> Self {
+impl<A> BlockSums<A> {
+    fn new<S: AdaptiveSampler<f64, Accumulator = A>>(sampler: &S, n_shares: usize) -> Self {
         BlockSums {
-            hist: BinHistogram::new(grid),
+            acc: sampler.accumulator(),
             sum: 0.0,
             sum2: 0.0,
             accepted: 0,
@@ -1078,7 +952,13 @@ impl BlockSums {
     }
 
     /// Fold in the block's next chunk.
-    fn add(&mut self, chunk: &ChunkOutput, ndim: usize, n_shares: usize) {
+    fn add<S: AdaptiveSampler<f64, Accumulator = A>>(
+        &mut self,
+        sampler: &S,
+        chunk: &ChunkOutput<S::Record>,
+        n_shares: usize,
+    ) {
+        let k = sampler.record_len();
         for tile in chunk.tiles.chunks_exact(2 * n_shares.max(1)) {
             for (acc, &t) in self.share_sums.iter_mut().zip(tile) {
                 *acc += t;
@@ -1089,17 +969,11 @@ impl BlockSums {
             self.sum += fval;
             self.sum2 += fval2;
             self.accepted += usize::from(fval != 0.0);
-            self.hist.add(
-                fval,
-                fval2,
-                chunk.bins[i * ndim..(i + 1) * ndim]
-                    .iter()
-                    .map(|&k| usize::from(k)),
-            );
+            sampler.accumulate(&mut self.acc, fval, &chunk.recs[i * k..(i + 1) * k]);
         }
     }
 
-    fn finish(self, neval: usize, n_shares: usize) -> BlockIteration {
+    fn finish(self, neval: usize, n_shares: usize) -> BlockIteration<A> {
         let (mean, variance) = moments(self.sum, self.sum2, neval);
         debug_assert_eq!(self.share_sums.len(), 2 * n_shares);
         BlockIteration {
@@ -1107,7 +981,7 @@ impl BlockSums {
             variance,
             accepted: self.accepted,
             sum_sq: self.sum2,
-            hist: self.hist.finish(),
+            acc: self.acc,
             shares: self
                 .share_sums
                 .as_chunks::<2>()
@@ -1188,15 +1062,16 @@ fn wave_len(plans: &[BlockPlan], n_shares: usize, tasks: usize, wave_bytes: usiz
 /// consecutive points of the block's iteration, then tile by tile in point
 /// order. Every chunk but a block's last must therefore hold a whole number of
 /// tiles, which is asserted where any share is asked for.
-pub(crate) fn adapt_blocks_iteration<S, Init, Fp>(
-    grids: &[VegasGrid],
+pub(crate) fn adapt_blocks_iteration<G, S, Init, Fp>(
+    grids: &[G],
     plans: &[BlockPlan],
     seed: u64,
     n_shares: usize,
     init: Init,
     f: Fp,
-) -> Vec<BlockIteration>
+) -> Vec<BlockIteration<G::Accumulator>>
 where
+    G: AdaptiveSampler<f64>,
     Init: Fn(usize, u64) -> S + Sync,
     Fp: Fn(usize, &mut S, &[f64], &mut [f64]) -> f64 + Sync,
     S: Send,
@@ -1206,16 +1081,17 @@ where
 
 /// [`adapt_blocks_iteration`] with its waves sized to hold at most
 /// `wave_bytes` of share tiles ([`wave_len`]).
-fn adapt_blocks_iteration_in_waves<S, Init, Fp>(
-    grids: &[VegasGrid],
+fn adapt_blocks_iteration_in_waves<G, S, Init, Fp>(
+    grids: &[G],
     plans: &[BlockPlan],
     seed: u64,
     n_shares: usize,
     wave_bytes: usize,
     init: Init,
     f: Fp,
-) -> Vec<BlockIteration>
+) -> Vec<BlockIteration<G::Accumulator>>
 where
+    G: AdaptiveSampler<f64>,
     Init: Fn(usize, u64) -> S + Sync,
     Fp: Fn(usize, &mut S, &[f64], &mut [f64]) -> f64 + Sync,
     S: Send,
@@ -1247,16 +1123,13 @@ where
         })
         .collect();
 
-    let run_chunk = |task: usize, (b, c): (usize, usize)| -> ChunkOutput {
+    let run_chunk = |task: usize, (b, c): (usize, usize)| -> ChunkOutput<G::Record> {
         worker_fault::at_task(task);
         let grid = &grids[b];
         let plan = &plans[b];
-        let ndim = grid.ndim;
-        assert!(
-            grid.nbins <= usize::from(u16::MAX) + 1,
-            "a chunk carries its bin indices out as u16, so {} bins do not fit",
-            grid.nbins
-        );
+        let ndim = grid.ndim();
+        let draws = grid.draws_per_point();
+        let nrec = grid.record_len();
         let chunk_size = plan.chunk_size.max(1);
         let offset = c * chunk_size;
         let this_chunk = chunk_size.min(plan.neval - offset);
@@ -1264,21 +1137,23 @@ where
 
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         rng.set_stream(plan.stream);
-        rng.set_word_pos(u128::from(chunk_first) * ndim as u128 * WORDS_PER_DRAW);
+        rng.set_word_pos(u128::from(chunk_first) * draws as u128 * WORDS_PER_DRAW);
 
         let mut state = init(b, chunk_first);
+        let mut r = vec![0.0_f64; draws];
         let mut x = vec![0.0_f64; ndim];
-        let mut ks = vec![0_usize; ndim];
+        let mut rec = vec![G::Record::default(); nrec];
         let mut fvals = Vec::with_capacity(this_chunk);
-        let mut bins = Vec::with_capacity(this_chunk * ndim);
+        let mut recs = Vec::with_capacity(this_chunk * nrec);
         let mut parts = vec![0.0_f64; n_shares];
         let mut tile = vec![0.0_f64; 2 * n_shares];
         let mut tiles = Vec::with_capacity(this_chunk.div_ceil(SHARE_TILE) * 2 * n_shares);
         for i in 0..this_chunk {
-            let wgt = grid.draw_point(&mut rng, &mut x, &mut ks);
+            fill_uniforms(&mut rng, &mut r);
+            let wgt = grid.draw_recorded(&r, &mut x, &mut rec);
             let value = f(b, &mut state, &x, &mut parts);
             fvals.push(value * wgt);
-            bins.extend(ks.iter().map(|&k| k as u16));
+            recs.extend_from_slice(&rec);
             if n_shares > 0 {
                 // A tile sum starts at +0.0 and so never holds -0.0, which
                 // makes adding a zero point's +0.0 parts an exact no-op:
@@ -1302,7 +1177,7 @@ where
                 }
             }
         }
-        ChunkOutput { fvals, bins, tiles }
+        ChunkOutput { fvals, recs, tiles }
     };
 
     // The chunks run in waves of consecutive tasks, and each wave's results are
@@ -1314,19 +1189,20 @@ where
     let mut out = Vec::with_capacity(plans.len());
     // The sums of block `out.len()`, once one of its chunks has been folded in:
     // chunks arrive in block order, so every block before it is finished.
-    let mut open: Option<BlockSums> = None;
-    let close_through = |end: usize, open: &mut Option<BlockSums>, out: &mut Vec<_>| {
-        while out.len() < end {
-            let b = out.len();
-            let sums = open
-                .take()
-                .unwrap_or_else(|| BlockSums::new(&grids[b], n_shares));
-            out.push(sums.finish(plans[b].neval, n_shares));
-        }
-    };
+    let mut open: Option<BlockSums<G::Accumulator>> = None;
+    let close_through =
+        |end: usize, open: &mut Option<BlockSums<G::Accumulator>>, out: &mut Vec<_>| {
+            while out.len() < end {
+                let b = out.len();
+                let sums = open
+                    .take()
+                    .unwrap_or_else(|| BlockSums::new(&grids[b], n_shares));
+                out.push(sums.finish(plans[b].neval, n_shares));
+            }
+        };
     for (w, wave_tasks) in tasks.chunks(wave).enumerate() {
         let first = w * wave;
-        let results: Vec<ChunkOutput> = wave_tasks
+        let results: Vec<ChunkOutput<G::Record>> = wave_tasks
             .par_iter()
             .enumerate()
             .map(|(i, &task)| run_chunk(first + i, task))
@@ -1334,7 +1210,7 @@ where
         for (&(b, _), chunk) in wave_tasks.iter().zip(&results) {
             close_through(b, &mut open, &mut out);
             open.get_or_insert_with(|| BlockSums::new(&grids[b], n_shares))
-                .add(chunk, grids[b].ndim, n_shares);
+                .add(&grids[b], chunk, n_shares);
         }
     }
     close_through(plans.len(), &mut open, &mut out);
@@ -1344,7 +1220,7 @@ where
 /// One iteration's estimate and its variance from the sums of its `neval`
 /// weighted values `wᵢ`: the mean `Σwᵢ/n`, and `(Σwᵢ²/n − mean²)/(n − 1)`, the
 /// variance of that mean, floored at zero against the cancellation.
-fn moments(sum: f64, sum2: f64, neval: usize) -> (f64, f64) {
+pub(crate) fn moments(sum: f64, sum2: f64, neval: usize) -> (f64, f64) {
     let n = neval as f64;
     let mean = sum / n;
     let variance = ((sum2 / n - mean * mean) / (n - 1.0)).max(0.0);
@@ -1430,7 +1306,8 @@ impl Vegas {
         }
     }
 
-    /// Integrate `f` over `[0, 1]^ndim`. See [`VegasGrid::adapt`].
+    /// Integrate `f` over `[0, 1]^ndim`, refining the grid between iterations
+    /// and combining every iteration after the default warm-up.
     pub fn integrate(
         &mut self,
         f: impl FnMut(&[f64]) -> f64,
@@ -1438,7 +1315,7 @@ impl Vegas {
         niter: usize,
         rng: &mut impl Rng,
     ) -> VegasResult {
-        self.grid.adapt(f, neval, niter, rng)
+        Adapt::adapt(&mut self.grid, f, neval, niter, rng)
     }
 }
 
@@ -1477,6 +1354,15 @@ mod worker_fault {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::adapt::{Adapt, Adaptation, DEFAULT_WARMUP_ITERS};
+    use crate::sampler::{draw_from_rng, UniformSampler};
+
+    fn warm(warmup: usize) -> Adaptation {
+        Adaptation {
+            warmup,
+            ..Adaptation::default()
+        }
+    }
     use crate::phasespace::rng::SubStream;
     use rand::SeedableRng;
 
@@ -1590,11 +1476,13 @@ mod tests {
     /// pinned by [`test_warmup_discards_leading_iterations`].
     #[test]
     fn test_pinned_seed_regression_grid_adapt() {
-        let mut grid = VegasGrid::new(2, 50, 1.5)
-            .with_warmup(0)
-            .with_combination(IterationCombination::InverseVariance);
+        let mut grid = VegasGrid::new(2, 50, 1.5);
+        let how = Adaptation {
+            warmup: 0,
+            combination: IterationCombination::InverseVariance,
+        };
         let mut rng = rand::rngs::StdRng::seed_from_u64(999);
-        let r = grid.adapt(|u| u[0] * u[0] + u[1], 5000, 4, &mut rng);
+        let r = grid.adapt_with(how, |u| u[0] * u[0] + u[1], 5000, 4, &mut rng);
         assert_matches_golden(r.integral, 4605706486304428084, "integral");
         assert_matches_golden(r.std_dev, 4564401184564159150, "std_dev");
         assert_matches_golden(
@@ -1619,9 +1507,9 @@ mod tests {
         // combination.
         let per_iter: Vec<(f64, f64)> = (1..=6)
             .map(|k| {
-                let mut grid = VegasGrid::new(2, 50, 1.5).with_warmup(k - 1);
+                let mut grid = VegasGrid::new(2, 50, 1.5);
                 let mut rng = rand::rngs::StdRng::seed_from_u64(4242);
-                let r = grid.adapt(f, 4000, k, &mut rng);
+                let r = grid.adapt_with(warm(k - 1), f, 4000, k, &mut rng);
                 (r.integral, r.std_dev)
             })
             .collect();
@@ -1631,11 +1519,13 @@ mod tests {
             IterationCombination::InverseVariance,
         ] {
             for warmup in 0..6 {
-                let mut grid = VegasGrid::new(2, 50, 1.5)
-                    .with_warmup(warmup)
-                    .with_combination(rule);
+                let mut grid = VegasGrid::new(2, 50, 1.5);
+                let how = Adaptation {
+                    warmup,
+                    combination: rule,
+                };
                 let mut rng = rand::rngs::StdRng::seed_from_u64(4242);
-                let got = grid.adapt(f, 4000, 6, &mut rng);
+                let got = grid.adapt_with(how, f, 4000, 6, &mut rng);
                 let kept: Vec<(f64, f64)> = per_iter[warmup..]
                     .iter()
                     .map(|&(i, s)| (i, s * s))
@@ -1683,14 +1573,14 @@ mod tests {
     #[test]
     fn test_warmup_leaves_the_trained_grid_untouched() {
         let f = |u: &[f64]| (-(u[0] - 0.7).powi(2) / 0.004).exp();
-        let mut baseline = VegasGrid::new(1, 50, 1.5).with_warmup(0);
+        let mut baseline = VegasGrid::new(1, 50, 1.5);
         let mut rng = rand::rngs::StdRng::seed_from_u64(31337);
-        baseline.adapt(f, 3000, 5, &mut rng);
+        baseline.adapt_with(warm(0), f, 3000, 5, &mut rng);
 
         for warmup in [1usize, 3, 4] {
-            let mut grid = VegasGrid::new(1, 50, 1.5).with_warmup(warmup);
+            let mut grid = VegasGrid::new(1, 50, 1.5);
             let mut rng = rand::rngs::StdRng::seed_from_u64(31337);
-            grid.adapt(f, 3000, 5, &mut rng);
+            grid.adapt_with(warm(warmup), f, 3000, 5, &mut rng);
             assert_eq!(grid.xi(), baseline.xi(), "warmup {warmup} moved the grid");
         }
     }
@@ -1700,13 +1590,13 @@ mod tests {
     #[test]
     fn test_warmup_clamped_to_leave_one_iteration() {
         let f = |u: &[f64]| 3.0 * u[0] * u[0];
-        let mut clamped = VegasGrid::new(1, 50, 1.5).with_warmup(99);
+        let mut clamped = VegasGrid::new(1, 50, 1.5);
         let mut rng = rand::rngs::StdRng::seed_from_u64(5);
-        let got = clamped.adapt(f, 5000, 4, &mut rng);
+        let got = clamped.adapt_with(warm(99), f, 5000, 4, &mut rng);
 
-        let mut last_only = VegasGrid::new(1, 50, 1.5).with_warmup(3);
+        let mut last_only = VegasGrid::new(1, 50, 1.5);
         let mut rng = rand::rngs::StdRng::seed_from_u64(5);
-        let want = last_only.adapt(f, 5000, 4, &mut rng);
+        let want = last_only.adapt_with(warm(3), f, 5000, 4, &mut rng);
 
         assert!(got.integral.is_finite() && got.std_dev.is_finite());
         assert_eq!(got.integral.to_bits(), want.integral.to_bits());
@@ -1724,21 +1614,24 @@ mod tests {
         assert_eq!(format!("{:6.2}", Chi2PerDof(None)), "   n/a");
     }
 
-    /// The warm-up count is a run-time knob, not part of a stored grid: a
-    /// round-trip carries the trained edges and comes back with no warm-up.
+    /// A per-role bin-width bound is a run-time knob, not part of a stored
+    /// grid: the wire format of a grid built with overrides is the plain
+    /// grid's, and a round-trip carries the edges.
     #[test]
-    fn test_warmup_is_not_serialized() {
-        let grid = VegasGrid::new(2, 20, 1.5).with_warmup(3);
+    fn test_role_bounds_are_not_serialized() {
+        let roles = [CoordRole::Invariant, CoordRole::Polar];
+        let grid = VegasConfig::new(1.5)
+            .with_role_bound(CoordRole::Polar, 4.0)
+            .grid(&roles);
         let bytes = bincode::serialize(&grid).expect("bincode serialize");
         let back: VegasGrid = bincode::deserialize(&bytes).expect("bincode deserialize");
-        assert_eq!(back.warmup(), 0);
         assert_eq!(back.xi(), grid.xi());
 
-        let plain = VegasGrid::new(2, 20, 1.5).with_warmup(0);
+        let plain = VegasConfig::new(1.5).grid(&roles);
         assert_eq!(
             bytes,
             bincode::serialize(&plain).expect("bincode serialize"),
-            "the warm-up count reached the wire format"
+            "a role bound reached the wire format"
         );
     }
 
@@ -1891,6 +1784,7 @@ mod tests {
             let mut grid_batched = VegasGrid::new(2, 30, 1.5);
             let mut rng_batched = rand::rngs::StdRng::seed_from_u64(seed);
             let r_batched = grid_batched.adapt_batched(
+                Adaptation::default(),
                 |points, out| {
                     for (p, o) in points.iter().zip(out.iter_mut()) {
                         *o = f(p.u);
@@ -1931,6 +1825,7 @@ mod tests {
         for batch_size in [1usize, 8, 3000] {
             let mut rng_batched = rand::rngs::StdRng::seed_from_u64(seed);
             let r_batched = grid.sample_frozen_batched(
+                IterationCombination::default(),
                 |points, out| {
                     for (p, o) in points.iter().zip(out.iter_mut()) {
                         *o = f(p.u);
@@ -1982,7 +1877,7 @@ mod tests {
         let mut x = vec![0.0; grid.ndim()];
         let mut sum = 0.0;
         for _ in 0..n {
-            let w = grid.draw(&mut rng_draw, &mut x);
+            let w = draw_from_rng(&grid, &mut rng_draw, &mut x);
             sum += w * f(&x);
         }
         assert_eq!((sum / n as f64).to_bits(), frozen.integral.to_bits());
@@ -2004,7 +1899,7 @@ mod tests {
         let mut x = vec![0.0; grid.ndim()];
         let mut spread = (f64::INFINITY, 0.0f64);
         for _ in 0..2_000 {
-            let w = grid.draw(&mut rng, &mut x);
+            let w = draw_from_rng(&grid, &mut rng, &mut x);
             let factors = grid.jacobian_factors(&x);
             let product: f64 = factors.iter().product();
             assert!(
@@ -2076,6 +1971,7 @@ mod tests {
                 let r_par = run_with_threads(nthreads, || {
                     let mut grid = VegasGrid::new(3, 64, 1.5);
                     let r = grid.adapt_parallel_seeded(
+                        Adaptation::default(),
                         |first| (SubStream::new(seed, 0x5CA1_0000, first * 2), [0.0_f64; 2]),
                         |(extra, tail), u| {
                             extra.fill_uniforms(tail);
@@ -2196,14 +2092,14 @@ mod tests {
                         );
                         for b in 0..3 {
                             drawn[b] += nevals[b] as u64;
-                            if iter_idx >= grids[b].warmup() {
+                            if iter_idx >= DEFAULT_WARMUP_ITERS {
                                 kept[b].push((
                                     out[b].integral,
                                     out[b].variance.max(f64::MIN_POSITIVE),
                                 ));
                             }
                             if iter_idx + 1 < niter {
-                                grids[b].refine_grid(&out[b].hist, nevals[b]);
+                                grids[b].refine(&out[b].acc, nevals[b]);
                             }
                         }
                     }
@@ -2299,6 +2195,7 @@ mod tests {
             let neval = 3000;
             let mut rng = seeded_rng();
             let (_, _, got) = grid.adapt_iteration(low_acceptance_strip, neval, &mut rng);
+            let got = got.finished();
 
             let mut rng = seeded_rng();
             let mut want = vec![vec![0.0_f64; 8]; 2];
@@ -2355,7 +2252,7 @@ mod tests {
             hist.add(1.0, 1.0, std::iter::once(1));
         }
         hist.add(0.0, 0.0, std::iter::once(0));
-        let got = hist.finish();
+        let got = hist.finished();
         assert_eq!(got[0][0], 4.0 * 1.0e4);
         assert_eq!(got[0][1], 29_999.0 * (30_000.0 / 29_999.0));
     }
@@ -2395,7 +2292,7 @@ mod tests {
             let mut rng = seeded_rng();
             for _ in 0..6 {
                 let (_, _, d) = grid.adapt_iteration(peaked, 20_000, &mut rng);
-                grid.refine_grid(&d, 20_000);
+                grid.refine(&d, 20_000);
                 let w = widest(&grid);
                 assert!(
                     w <= k / nbins as f64 * (1.0 + 1e-9),
@@ -2639,7 +2536,7 @@ mod tests {
             })
         };
         // Each block alone as a single chunk: no wave, no chunk boundary.
-        let alone: Vec<BlockIteration> = plans
+        let alone: Vec<BlockIteration<BinHistogram>> = plans
             .iter()
             .enumerate()
             .map(|(b, plan)| {
@@ -2762,6 +2659,7 @@ mod tests {
                 let mut got = VegasGrid::new(2, 16, 1.5).with_rule(rule);
                 let g = run_with_threads(3, || {
                     got.adapt_parallel_seeded(
+                        Adaptation::default(),
                         |_| (),
                         |_, u| low_acceptance_strip(u),
                         neval,
@@ -2779,6 +2677,170 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    // ── The sampler seam ────────────────────────────────────────────────
+
+    /// The block engine draws through the sampler traits and asks nothing
+    /// VEGAS-shaped of them: over the uniform sampler, one iteration is the
+    /// plain Monte Carlo mean of the block's stream, bit for bit, at every chunk
+    /// size and thread count. The plain loop reads each point's uniforms from
+    /// its own seek into the block's stream, so a chunk that sought to the wrong
+    /// word, or sums formed out of point order, would move a bit here.
+    #[test]
+    fn the_uniform_sampler_through_the_block_engine_is_plain_monte_carlo() {
+        let seed = 0xA11CE;
+        let f = |u: &[f64]| (2.0 * u[0]).exp() * (0.3 + u[1] * u[2]);
+        let sampler = UniformSampler::new(3);
+        let plan = |chunk_size| BlockPlan {
+            neval: 1_001,
+            first_point: 37,
+            stream: 0x5A_0001,
+            chunk_size,
+        };
+
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        rng.set_stream(0x5A_0001);
+        let (mut sum, mut sum2, mut accepted) = (0.0_f64, 0.0_f64, 0);
+        let mut u = [0.0_f64; 3];
+        for i in 0..1_001_u64 {
+            rng.set_word_pos(u128::from(37 + i) * 3 * WORDS_PER_DRAW);
+            fill_uniforms(&mut rng, &mut u);
+            let v = f(&u);
+            sum += v;
+            sum2 += v * v;
+            accepted += usize::from(v != 0.0);
+        }
+        let (mean, variance) = moments(sum, sum2, 1_001);
+
+        for nthreads in [1, 3] {
+            for chunk in [1, 7, 64, 1_001, 5_000] {
+                let out = run_with_threads(nthreads, || {
+                    adapt_blocks_iteration(
+                        std::slice::from_ref(&sampler),
+                        &[plan(chunk)],
+                        seed,
+                        0,
+                        |_, _| (),
+                        |_, _, u, _| f(u),
+                    )
+                })
+                .pop()
+                .unwrap();
+                assert_eq!(out.integral.to_bits(), mean.to_bits(), "chunk {chunk}");
+                assert_eq!(out.variance.to_bits(), variance.to_bits(), "chunk {chunk}");
+                assert_eq!(out.accepted, accepted);
+            }
+        }
+    }
+
+    /// A bin-width bound set on one role reshapes only the coordinates that
+    /// carry it. Two grids over the same roles see one identical iteration (they
+    /// start uniform, so they draw the same points and fill the same
+    /// histogram), and refine from it: the coordinates without the role come out
+    /// bit-identical to the unbounded grid's, and the one with it is held to the
+    /// bound, which the unbounded grid breaks there.
+    #[test]
+    fn a_role_bound_reshapes_only_its_roles_coordinates() {
+        let nbins = 40;
+        let peaked = |u: &[f64]| {
+            (-(u[0] - 0.3).powi(2) / 1e-3).exp()
+                * (-(u[1] - 0.6).powi(2) / 1e-3).exp()
+                * (-(u[2] - 0.2).powi(2) / 1e-3).exp()
+                + 1e-9
+        };
+        let roles = [CoordRole::Invariant, CoordRole::Polar, CoordRole::Azimuth];
+        let free = VegasConfig {
+            nbins,
+            ..VegasConfig::new(1.5).with_rule(GridRule::UNBOUNDED)
+        };
+        let bound = 2.0;
+        let held = free.clone().with_role_bound(CoordRole::Polar, bound);
+
+        let refined = |config: &VegasConfig| {
+            let mut grid = config.grid(&roles);
+            let (_, _, hist) = grid.adapt_iteration(peaked, 20_000, &mut seeded_rng());
+            grid.refine(&hist, 20_000);
+            grid
+        };
+        let (a, b) = (refined(&free), refined(&held));
+        let widest = |g: &VegasGrid, d: usize| {
+            g.xi()[d]
+                .windows(2)
+                .map(|w| w[1] - w[0])
+                .fold(0.0_f64, f64::max)
+        };
+        assert_eq!(a.xi()[0], b.xi()[0], "the Invariant coordinate moved");
+        assert_eq!(a.xi()[2], b.xi()[2], "the Azimuth coordinate moved");
+        let limit = bound / nbins as f64;
+        assert!(widest(&a, 1) > limit, "the bound would not bind");
+        assert!(widest(&b, 1) <= limit * (1.0 + 1e-9), "{}", widest(&b, 1));
+        assert_ne!(a.xi()[1], b.xi()[1]);
+    }
+
+    /// A batch draw is the scalar draw point for point, records included, on
+    /// an adapted grid.
+    #[test]
+    fn the_vegas_batch_draw_is_the_scalar_draw() {
+        let mut grid = VegasGrid::new(3, 40, 1.5);
+        grid.adapt(
+            |u| (-(u[0] - 0.3).powi(2) / 0.01).exp() * (1.0 + u[1]) / (0.01 + u[2]),
+            5_000,
+            4,
+            &mut seeded_rng(),
+        );
+        let n = 37;
+        let mut r = vec![0.0; 3 * n];
+        fill_uniforms(&mut seeded_rng(), &mut r);
+        let (mut u, mut w, mut rec) = (vec![0.0; 3 * n], vec![0.0; n], vec![0_u16; 3 * n]);
+        grid.draw_recorded_batch(&r, &mut u, &mut rec, &mut w);
+        let (mut ub, mut wb) = (vec![0.0; 3 * n], vec![0.0; n]);
+        grid.draw_batch(&r, &mut ub, &mut wb);
+        for i in 0..n {
+            let (mut x, mut k) = ([0.0; 3], [0_u16; 3]);
+            let wi = grid.draw_recorded(&r[3 * i..3 * i + 3], &mut x, &mut k);
+            assert_eq!(wi.to_bits(), w[i].to_bits());
+            assert_eq!(wi.to_bits(), wb[i].to_bits());
+            assert_eq!(x, u[3 * i..3 * i + 3]);
+            assert_eq!(x, ub[3 * i..3 * i + 3]);
+            assert_eq!(k, rec[3 * i..3 * i + 3]);
+        }
+    }
+
+    /// Merging an empty accumulator in is the identity, and merging adds two
+    /// accumulators' entries and acceptance counts bin by bin, under every rule.
+    #[test]
+    fn a_histogram_merge_is_elementwise() {
+        let mut rules = vec![GridRule::default()];
+        rules.extend(non_default_rules());
+        for rule in rules {
+            let grid = VegasGrid::new(2, 8, 1.5).with_rule(rule);
+            let mut rng = seeded_rng();
+            let (_, _, a) = grid.adapt_iteration(low_acceptance_strip, 2_000, &mut rng);
+            let (_, _, c) = grid.adapt_iteration(low_acceptance_strip, 1_500, &mut rng);
+
+            let mut empty = grid.accumulator();
+            grid.merge(&mut empty, a.clone());
+            assert_eq!(empty.hist, a.hist, "{rule:?}");
+            assert_eq!(empty.accepted, a.accepted, "{rule:?}");
+            assert_eq!(empty.total_accepted, a.total_accepted, "{rule:?}");
+            let mut b = a.clone();
+            grid.merge(&mut b, grid.accumulator());
+            assert_eq!(b.hist, a.hist, "{rule:?}");
+
+            let mut m = a.clone();
+            grid.merge(&mut m, c.clone());
+            for d in 0..2 {
+                for k in 0..8 {
+                    assert_eq!(m.hist[d][k], a.hist[d][k] + c.hist[d][k], "{rule:?}");
+                    if let (Some(ma), Some(aa), Some(ca)) = (&m.accepted, &a.accepted, &c.accepted)
+                    {
+                        assert_eq!(ma[d][k], aa[d][k] + ca[d][k]);
+                    }
+                }
+            }
+            assert_eq!(m.total_accepted, a.total_accepted + c.total_accepted);
         }
     }
 }

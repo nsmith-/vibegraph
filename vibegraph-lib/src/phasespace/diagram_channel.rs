@@ -124,6 +124,7 @@ use sha2::{Digest, Sha256};
 use crate::diagrams::diagram::Diagram;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
+use crate::sampler::{CoordRole, RoleSink};
 use crate::ufo::EvaluatedModel;
 
 use super::beams::{beam_momenta, beam_momenta_m2, kallen};
@@ -1423,9 +1424,15 @@ impl IdentityWords {
     }
 }
 
-impl<F: Real> ScaledChannel<F> for DiagramChannel<F> {
-    fn sample_at(&self, sqrt_s: F, u: &[F]) -> PhaseSpacePoint<F> {
+impl<F: Real> DiagramChannel<F> {
+    /// Draw the point at `u`, reporting each coordinate's role to `roles` as
+    /// the walk reads it.
+    fn walk(&self, sqrt_s: F, u: &[F], roles: &mut impl RoleSink) -> PhaseSpacePoint<F> {
         let s = sqrt_s * sqrt_s;
+        let mut walk = Walk {
+            roles,
+            decay: false,
+        };
         let total = LorentzVector::new(sqrt_s, F::zero(), F::zero(), F::zero());
         let mut slots: Vec<Option<LorentzVector<F>>> = vec![None; self.n_out];
         let mut cursor = 0usize;
@@ -1435,9 +1442,16 @@ impl<F: Real> ScaledChannel<F> for DiagramChannel<F> {
         let mut weight = F::one();
         match &self.topology {
             ChannelTopology::OneBody => slots[0] = Some(total),
-            ChannelTopology::Timelike(root) => {
-                sample_branch(root, s, total, u, &mut cursor, &mut slots, &mut weight)
-            }
+            ChannelTopology::Timelike(root) => sample_branch(
+                root,
+                s,
+                total,
+                u,
+                &mut cursor,
+                &mut slots,
+                &mut weight,
+                &mut walk,
+            ),
             ChannelTopology::Spine(spine) => sample_spine(
                 spine,
                 s,
@@ -1447,6 +1461,7 @@ impl<F: Real> ScaledChannel<F> for DiagramChannel<F> {
                 &mut cursor,
                 &mut slots,
                 &mut weight,
+                &mut walk,
             ),
         }
         // A decomposition is only a parametrisation of the same phase space if it
@@ -1465,6 +1480,34 @@ impl<F: Real> ScaledChannel<F> for DiagramChannel<F> {
             .map(|m| m.expect("every outgoing slot is filled"))
             .collect();
         PhaseSpacePoint { momenta, weight }
+    }
+}
+
+/// Where the walk is in the topology, and who hears each coordinate's role.
+struct Walk<'r, R: RoleSink> {
+    roles: &'r mut R,
+    /// Inside an s-channel subsystem's decay rather than at the core.
+    decay: bool,
+}
+
+impl<R: RoleSink> Walk<'_, R> {
+    #[inline(always)]
+    fn take_angle(&mut self, core: CoordRole, decay: CoordRole) {
+        self.roles.take(if self.decay { decay } else { core });
+    }
+
+    /// The walk one level down, into a subsystem's decay.
+    fn decay(&mut self) -> Walk<'_, R> {
+        Walk {
+            roles: &mut *self.roles,
+            decay: true,
+        }
+    }
+}
+
+impl<F: Real> ScaledChannel<F> for DiagramChannel<F> {
+    fn sample_at(&self, sqrt_s: F, u: &[F]) -> PhaseSpacePoint<F> {
+        self.walk(sqrt_s, u, &mut ())
     }
 
     fn density_at(&self, sqrt_s: F, momenta: &[LorentzVector<F>]) -> F {
@@ -1501,6 +1544,17 @@ impl<F: Real> PhaseSpaceMap<F> for DiagramChannel<F> {
 
     fn sample(&self, u: &[F]) -> PhaseSpacePoint<F> {
         self.sample_at(self.sqrt_s, u)
+    }
+
+    /// The roles in the order the walk reads its coordinates: each split's
+    /// invariants, then its polar angle and azimuth, at the core of the
+    /// topology or in an s-channel subsystem's decay; a t-channel rung's
+    /// transfer and azimuth.
+    fn coordinate_roles(&self) -> Vec<CoordRole> {
+        let mut roles = Vec::with_capacity(self.ndim());
+        let half = F::one() / (F::one() + F::one());
+        self.walk(self.sqrt_s, &vec![half; self.ndim()], &mut roles);
+        roles
     }
 }
 
@@ -2529,6 +2583,7 @@ fn sample_branch<F: Real>(
     cursor: &mut usize,
     slots: &mut [Option<LorentzVector<F>>],
     weight: &mut F,
+    walk: &mut Walk<impl RoleSink>,
 ) {
     let two = F::one() + F::one();
     let sqrt_s = s.sqrt();
@@ -2540,6 +2595,8 @@ fn sample_branch<F: Real>(
             let x = u[*cursor];
             let y = u[*cursor + 1];
             *cursor += 2;
+            walk.roles.take(CoordRole::Invariant);
+            walk.roles.take(CoordRole::Invariant);
             let (sl, sr) = if x + x < F::one() {
                 let sl = draw_daughter(l, sqrt_s, mu_r, x + x);
                 (sl, draw_daughter(r, sqrt_s, sl.sqrt(), y))
@@ -2558,6 +2615,7 @@ fn sample_branch<F: Real>(
                     let (lo, hi, _) = windowed(draw_lo(mu_l, b.floor, hi), hi, b.window);
                     let x = u[*cursor];
                     *cursor += 1;
+                    walk.roles.take(CoordRole::Invariant);
                     let s = draw_invariant(lo, hi, b.resonance, x);
                     *weight = *weight * invariant_measure(lo, hi, b.resonance, s);
                     s
@@ -2571,6 +2629,7 @@ fn sample_branch<F: Real>(
                     let (lo, hi, _) = windowed(draw_lo(mu_r, b.floor, hi), hi, b.window);
                     let x = u[*cursor];
                     *cursor += 1;
+                    walk.roles.take(CoordRole::Invariant);
                     let s = draw_invariant(lo, hi, b.resonance, x);
                     *weight = *weight * invariant_measure(lo, hi, b.resonance, s);
                     s
@@ -2586,6 +2645,7 @@ fn sample_branch<F: Real>(
     let soft = shaped_split(branch.angle, s, sqrt_s, p_lab, sl, sr);
     let x = u[*cursor];
     *cursor += 1;
+    walk.take_angle(CoordRole::Polar, CoordRole::DecayPolar);
     let cos = match soft {
         Some(map) => {
             let c = map.cos(x);
@@ -2596,6 +2656,7 @@ fn sample_branch<F: Real>(
     };
     let phi = two * F::PI() * u[*cursor];
     *cursor += 1;
+    walk.take_angle(CoordRole::Azimuth, CoordRole::DecayAzimuth);
     let sin = (F::one() - cos * cos).max(F::zero()).sqrt();
     let (dx, dy, dz) = (sin * phi.cos(), sin * phi.sin(), cos);
 
@@ -2627,13 +2688,14 @@ fn sample_branch<F: Real>(
     let pl = boost_from_rest(pl_rest, p_lab, s);
     let pr = boost_from_rest(pr_rest, p_lab, s);
 
+    let mut daughters = walk.decay();
     match &branch.left {
         Node::Leaf { slot, .. } => slots[*slot] = Some(pl),
-        Node::Branch(b) => sample_branch(b, sl, pl, u, cursor, slots, weight),
+        Node::Branch(b) => sample_branch(b, sl, pl, u, cursor, slots, weight, &mut daughters),
     }
     match &branch.right {
         Node::Leaf { slot, .. } => slots[*slot] = Some(pr),
-        Node::Branch(b) => sample_branch(b, sr, pr, u, cursor, slots, weight),
+        Node::Branch(b) => sample_branch(b, sr, pr, u, cursor, slots, weight, &mut daughters),
     }
 }
 
@@ -2965,6 +3027,7 @@ fn sample_spine<F: Real>(
     cursor: &mut usize,
     slots: &mut [Option<LorentzVector<F>>],
     weight: &mut F,
+    walk: &mut Walk<impl RoleSink>,
 ) {
     let two = F::one() + F::one();
     let mb2 = beams[1].m2();
@@ -2987,6 +3050,7 @@ fn sample_spine<F: Real>(
                 let (lo, hi, _) = windowed(draw_lo(mu_blob, b.floor, hi), hi, b.window);
                 let x = u[*cursor];
                 *cursor += 1;
+                walk.roles.take(CoordRole::Invariant);
                 let drawn = draw_invariant(lo, hi, b.resonance, x);
                 *weight = *weight * invariant_measure(lo, hi, b.resonance, drawn);
                 drawn
@@ -3002,6 +3066,7 @@ fn sample_spine<F: Real>(
             );
             let x = u[*cursor];
             *cursor += 1;
+            walk.roles.take(CoordRole::Invariant);
             let drawn = spine.draw_rest_invariant(i, lo, hi, x);
             *weight = *weight * spine.rest_invariant_measure(i, lo, hi, drawn);
             drawn
@@ -3013,10 +3078,12 @@ fn sample_spine<F: Real>(
         apply_fiducial_t_max(&mut tk, rung.t_max_cap);
         let t = draw_t(tk.t_min, tk.t_max, rung.t_mass2, u[*cursor]);
         *cursor += 1;
+        walk.roles.take(CoordRole::Invariant);
         *weight = *weight
             * peripheral_factor(s_sys, tk.k, t_measure(tk.t_min, tk.t_max, rung.t_mass2, t));
         let phi = two * F::PI() * u[*cursor];
         *cursor += 1;
+        walk.take_angle(CoordRole::Azimuth, CoordRole::DecayAzimuth);
 
         let span = two * tk.k * tk.pstar;
         let cos = if span > F::zero() {
@@ -3041,7 +3108,9 @@ fn sample_spine<F: Real>(
 
         match &rung.emitted {
             Node::Leaf { slot, .. } => slots[*slot] = Some(pb),
-            Node::Branch(b) => sample_branch(b, s_blob, pb, u, cursor, slots, weight),
+            Node::Branch(b) => {
+                sample_branch(b, s_blob, pb, u, cursor, slots, weight, &mut walk.decay())
+            }
         }
 
         if i + 1 < spine.rungs.len() {
@@ -3066,7 +3135,9 @@ fn sample_spine<F: Real>(
         } else {
             match &spine.recoil {
                 Node::Leaf { slot, .. } => slots[*slot] = Some(pr),
-                Node::Branch(b) => sample_branch(b, s_rest, pr, u, cursor, slots, weight),
+                Node::Branch(b) => {
+                    sample_branch(b, s_rest, pr, u, cursor, slots, weight, &mut walk.decay())
+                }
             }
         }
     }
@@ -4258,6 +4329,74 @@ mod tests {
             ),
         ];
         (sqrt_s, masses, channels)
+    }
+
+    /// Each coordinate's role comes from the walk that reads the coordinate, so
+    /// the roles follow the draw order exactly: a split's invariants, then its
+    /// polar angle and azimuth, then its composite daughters' decays. A
+    /// t-channel rung's transfer stands in for its polar angle. The hand-written
+    /// sequences pin the order and the core/decay split on each kind of node,
+    /// including a symmetric pair's two-invariant draw. The census checks every
+    /// mixture channel for one role per coordinate and one azimuth per two-body
+    /// split, which catches a role taken out of step with the cursor.
+    #[test]
+    fn coordinate_roles_follow_the_walk() {
+        use CoordRole::{Azimuth, DecayAzimuth, DecayPolar, Invariant, Polar};
+        let two = DiagramChannel::from_topology(100.0, vec![0.0; 2], &[]);
+        assert_eq!(two.coordinate_roles(), [Polar, Azimuth]);
+
+        let three = DiagramChannel::from_topology(100.0, vec![0.0; 3], &[vec![0, 1]]);
+        assert_eq!(
+            three.coordinate_roles(),
+            [Invariant, Polar, Azimuth, DecayPolar, DecayAzimuth]
+        );
+
+        let z = z_resonance();
+        let pair = DiagramChannel::from_topology_resonant(
+            500.0,
+            vec![0.0; 4],
+            &[(vec![0, 1], Some(z)), (vec![2, 3], Some(z))],
+        )
+        .with_symmetric_pairs();
+        assert_eq!(
+            pair.resonant_pair_splits(),
+            1,
+            "the pair must draw either-first"
+        );
+        assert_eq!(
+            pair.coordinate_roles(),
+            [
+                Invariant,
+                Invariant,
+                Polar,
+                Azimuth,
+                DecayPolar,
+                DecayAzimuth,
+                DecayPolar,
+                DecayAzimuth
+            ]
+        );
+
+        let t = DiagramChannel::from_topology_tchannel(
+            100.0,
+            [0.0; 2],
+            vec![0.0; 2],
+            (vec![0], None),
+            (vec![1], None),
+            0.0,
+        );
+        assert_eq!(t.coordinate_roles(), [Invariant, Azimuth]);
+
+        let (_, masses, channels) = five_body_mixture();
+        for c in &channels {
+            let roles = c.coordinate_roles();
+            assert_eq!(roles.len(), c.ndim(), "{}", c.map_key());
+            let azimuths = roles
+                .iter()
+                .filter(|r| matches!(r, Azimuth | DecayAzimuth))
+                .count();
+            assert_eq!(azimuths, masses.len() - 1, "{}", c.map_key());
+        }
     }
 
     /// Sharing the subsystem memo across a mixture's channels moves no channel's
