@@ -6,7 +6,7 @@ area: performance
 state: blocked
 priority: medium
 closes_when: "VegasGrid and the uniform sampler implement the trait's draw and accumulate at LaneField<N>, with a lane-vs-scalar test giving the same u, 1/p and bin index per lane from the same draws; refine is vectorised over bins in f64 as the design concept specifies; and at F = f64 the accumulate order is unchanged, so grid.bin.zst, LHE and validation report stay byte-identical."
-blocked_by: [real-has-no-lane-masks-or-bin-search, sampler-hardwired-to-vegas-grid]
+blocked_by: [sampler-hardwired-to-vegas-grid]
 opened: 2026-10-17
 tags: [vegas, sampler, simd, lanes, real-trait, user-requested]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}
@@ -17,7 +17,7 @@ sources:
 gives the sampler trait signatures generic over `F: Real` but implements them
 at `f64` only. This item makes the VEGAS grid draw and accumulate across lanes,
 on the extension
-[real-has-no-lane-masks-or-bin-search](real-has-no-lane-masks-or-bin-search.md)
+[the lane mask vocabulary](../../performance/lane-scalar-trait.md)
 designs.
 
 Only two VEGAS steps run per point:

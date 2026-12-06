@@ -1,12 +1,11 @@
 ---
 type: Design
-title: "Per-lane decisions in the scalar trait: masks, select, indices (draft)"
+title: "Per-lane decisions in the scalar trait: masks, select, indices"
 description: "What a comparison means on a lane scalar: a scalar trait without PartialOrd whose comparisons return masks, with select, explicit uniform/any/all branches and per-lane indices; the measured cost, FlashJet's clustering shape and cuTile's tile model."
-status: draft
+status: stable
 tags: [simd, lanes, real-trait, generics, gpu, clustering, design, user-requested]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-26}
 sources:
-  - {id: item, resource: "../backlog/performance/real-has-no-lane-masks-or-bin-search.md", title: "Real has no lane-wise comparisons, selects or bin search"}
   - {id: lanes, resource: "simd-lane-evaluation.md", title: "Lane-batched evaluation of eval_m2 (the lane-uniformity contract)"}
   - {id: seam, resource: "../phase-space/sampler-and-map-seams.md", title: "The importance sampler and the phase-space map, designed together"}
   - {id: flashjet, resource: "https://github.com/jet-universe/FlashJet/tree/2adbfa054074a73d6e719ca2fd957cdc3a35f241", title: "FlashJet at 2adbfa0 (GPL-3.0; read, not built)"}
@@ -15,10 +14,13 @@ sources:
   - {id: tile-ir, resource: "https://docs.nvidia.com/cuda/tile-ir/latest/sections/operations.html", title: "CUDA Tile IR operations"}
 measured:
   - {commit: b5afbde, command: "cargo check -p vibegraph-lib with Real's supertraits reduced to Zero + One + FloatConst + the arithmetic operators"}
+  - {commit: 14209fb, command: "vibegraph integrate (pp_to_llj, pp_to_jj) --fixed-budget --neval 20000 --niter 4 --seed 7 -j 1, with a timer patched into refine_grid"}
+  - {commit: 9ad3d66, command: "cargo bench -p vibegraph-lib --bench lane_index, 5 repeats, baseline x86-64 and RUSTFLAGS='-C target-cpu=x86-64-v3'"}
 ---
 
-Draft for the user's review (2026-10-26). It answers the design questions of
-[real-has-no-lane-masks-or-bin-search](../backlog/performance/real-has-no-lane-masks-or-bin-search.md)
+Reviewed by the user 2026-10-26 to 2026-12-05; stage B1 is built (see
+"As built" at the end). It answers the design questions of
+`real-has-no-lane-masks-or-bin-search` (closed by stage B1)
 and is written into the same PR as the
 [sampler and map seams](../phase-space/sampler-and-map-seams.md), which need
 none of it to start: the sampler trait takes its scalar as a type parameter and
@@ -261,8 +263,9 @@ What that means for our clustering, 2–8 partons per point:
 
 - **VEGAS draw.** It needs no search: `k = (u·nbins).floor_index(nbins − 1)`,
   then two `gather`s. Accumulate stays scalar `f64`: a lane batch unpacks with
-  `Index::lane` and `Real::lane` (seam design). Refine stays scalar `f64`, run
-  once per iteration over bins; vectorise it only if a profile shows it matters.
+  `Index::lane` and `Real::lane` (seam design). Refine runs once per
+  iteration over bins; "Refine over bins" below says which half of it can
+  run on lanes.
 - **Windows.** `windowed` returns `(lo, hi, Mask)`, and `outside_window`
   returns a `Mask`. A two-interval window selects its interval per lane.
 - **Cuts.** `alive = alive & pass(p)` per cut, with `if !alive.any() { break }`,
@@ -309,12 +312,124 @@ through the trait's scalar parameter.
 
 ## Open questions
 
-1. Staging: **B**, decided 2026-10-26.
+1. Staging: **B**, decided 2026-10-26. Stage B1 is built (below).
 2. Equality: **keep `Num` and `num_complex`**, decided 2026-10-27. `==` on
    `LaneField` is uniform-or-panic; the own complex type stays an option with
    its lift measured above.
 3. Clustering's per-lane graph narrowing: **a per-lane bitset**, decided
    2026-10-27.
-4. The index lane: `[u32; N]` (gather-friendly), or `usize` lanes?
-5. `Mask::uniform` in release builds: lane 0's answer (no cost), or keep the
-   check (one reduction per fork)?
+4. The index lane: **`[u32; N]`**, decided 2026-12-05 on the measurement
+   below.
+5. `Mask::uniform` in release builds: **lane 0's answer**, decided
+   2026-12-05. Debug builds and tests assert that every lane agrees.
+
+## As built: stage B1
+
+The companion trait is `Lanewise` (`helas/repr/lanewise.rs`), a supertrait of
+`Real`. `Real` keeps `Float`, `PartialOrd` and `NumCast` until stage B2.
+`f32`, `f64` and `LaneField<N>` implement it, and so do the two test scalars
+(`roofline::Counted`, the finite-field `Fz`), which delegate to `f64`.
+
+- **Vocabulary.** [code]
+  - `Mask`: `splat`, `from_lanes`, `lane`, `any`, `all`, `uniform`, `&`, `|`,
+    `^`, `!`.
+  - On the scalar: `lt_mask`, `le_mask`, `gt_mask`, `ge_mask`, `eq_mask`,
+    `nan_mask`, `finite_mask`, `sign_negative_mask`, `select`.
+  - `LaneIndex`: `splat`, `from_lanes`, `lane`, `plus`, `offset`,
+    `mul_add(stride, offset)` (flat table addressing), `clamp_index`,
+    `count_add(Mask)`, `eq_mask`, `select`.
+  - On the scalar: `floor_index(max)` = `min(floor(x), max)` for `x ≥ 0`;
+    `from_index`; `gather` (bounds-checked); `search_le(knots)`, which is
+    `knots.partition_point(|k| k <= v)` per lane, the PDF grid's
+    `index_below` before its clamp; and `scatter_add(table, i)`, which adds
+    the lanes in lane order, so that duplicate indices accumulate exactly as
+    a sequential scalar loop over points would.
+  - `LaneBits<W>` over `W ∈ {u32, u64}`: `splat`, `from_lanes`, `lane`,
+    `eq_zero`, `select`. This is the integer lane the clustering bitset needs.
+- **At `f64`** `Mask = bool`, `Index = usize`, `Bits<W> = W`, and every
+  method is the scalar operation itself, so nothing changes at `f64` by
+  construction. `f32` widens against `f64` tables.
+- **On `LaneField<N>`** the mask is the `wide` compare result (all-ones
+  lanes), `select` is one `blendv`, the index is `[u32; N]`, and `search_le`
+  is a branchless bisection over the knots finished by one compare-and-count.
+  Every lane operation has a lane-vs-scalar test that checks each lane bit for
+  bit against the `f64` method on that lane's input, including NaN, ±0, ±∞,
+  values on knots and edges, and values past either end. `any`, `all` and
+  `uniform` are tested over all 2^N patterns.
+- **The debug check ("uniform or panic").** `LaneField`'s `==`,
+  `partial_cmp`, `is_zero`, `ToPrimitive`, the `Float` predicates (`is_nan`,
+  `is_finite`, `is_infinite`, `is_normal`, `is_sign_positive`,
+  `is_sign_negative`), `classify` and `integer_decode` debug-assert that
+  every lane gives the same answer, and return it. In release they return
+  lane 0's answer, as `Mask::uniform` does. Before B1 they reduced silently
+  with any/all, and `<` was lexicographic. The answers differ only on misuse,
+  and no production path ran on lanes. The evaluator's lane gates
+  (`eval_m2_lanes_match_scalar`, `lanes4_lanes8_match_scalar`) run with the
+  check armed, which makes them a positive check that the evaluator's forks
+  are uniform on the regimes those tests batch. They cannot see a regime they
+  do not batch.
+- **`same_bits`** (`helas/eval/run.rs`), the arena's reuse test, is a
+  legitimate pack-wide equality. It is now
+  `(eq_mask & !(sign_a ^ sign_b)).all()`. At `f64` it is the same `bool`. On
+  lanes it now compares each lane's sign; before, `is_sign_negative` was an
+  any-lane reduction, so `[0, −0]` and `[−0, 0]` compared equal.
+
+### The index lane, measured
+
+[measured] `benches/lane_index.rs`, two kernels of 4096 points each, with a
+scalar `f64` reference, `N = 4` and `8`, at baseline x86-64 and at
+`-C target-cpu=x86-64-v3`, 5 repeats each. Host: a 4-core cloud Xeon at
+2.30 GHz, noisy (the spread within one cell reaches 17%). The table gives the
+median time relative to the scalar kernel's median (below 1 is faster):
+
+| kernel | build | `[u32;N]` N=4 | N=8 | `usize` N=4 | N=8 |
+|---|---|---|---|---|---|
+| VEGAS draw (`floor_index`, two edge gathers, 8 dims) | baseline | 0.76 | 0.74 | 0.98 | 1.02 |
+| | v3 | 0.87 | 0.86 | 0.95 | 0.98 |
+| PDF lookup (`search_le` bisection, stencil gather) | baseline | 0.98 | 0.92 | 0.89 | 0.71 |
+| | v3 | 0.84 | 0.89 | 0.86 | 0.79 |
+
+- The draw favours `u32`; the PDF bisection favours `usize`, mostly at
+  `N = 8`. **`[u32; N]` was chosen** because the draw runs once per
+  dimension per point, the PDF lookup twice per point, and only the draw is
+  on C3's path.
+- A plain compare-and-count over the knots is pathological with `u32`
+  counts (1.6–1.8× the scalar kernel, against 0.75–1.3× with `usize`). That
+  is why `search_le` bisects and finishes with only one count step.
+- Gathers that skip the bounds check through `get_unchecked` were slower than
+  checked ones in every cell, so `gather` stays checked and the module has no
+  `unsafe`.
+- Neither kernel was measured inside a full point's evaluation, where it is a
+  small share. The ratios bound what the index type can change; they do not
+  predict a σ-per-second change.
+
+### Refine over bins
+
+[code] VEGAS refine is done once per iteration and per dimension over the
+bins. At `f64` the order of its sums is part of the banked bytes, so it splits
+in two:
+
+- **Elementwise, and exact on lanes over bins:** normalising the accumulated
+  weights, the damping map `((1 − r)/ln(1/r))^α`, the three-point smoothing
+  (it reads a copy), and `bound_bin_width`'s final `max(m, ρ·w)`.
+- **Serial:** the sums (average, total, rest), `bound_bin_width`'s sort and
+  fixed point, and the edge rebuild, whose accumulator carries the overshoot
+  from one edge to the next.
+
+Damping's `ln` and `powf` are per-lane libm calls on `LaneField`, so the
+elementwise half gains little.
+
+[measured] Refine's share is negligible on the banked rows. A timer was
+patched into `refine_grid` in a scratch build at `14209fb` (not committed),
+and `vibegraph integrate <row> --fixed-budget --neval 20000 --niter 4 --seed 7
+-j 1` was run. Its grid was byte-identical to the unpatched build's:
+
+| row | refine calls | ndim × nbins | refine total | run wall | share |
+|---|---|---|---|---|---|
+| `p p > l+ l- j` (6 channels) | 18 | 7 × 64 | 578 µs | 1.05 s | 0.06% |
+| `p p > j j` | 9 | 4 × 64 | 180 µs | 1.76 s | 0.01% |
+
+The run wall includes start-up and the bank phase, so the share of the
+sampling loop alone is somewhat larger, but it stays far below anything a
+lane port could change. Vectorising refine's elementwise half is therefore
+for uniformity of the code, not for speed.

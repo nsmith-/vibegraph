@@ -7,6 +7,7 @@
 //! The generic [`apply`], which reduces one folded node over
 //! [`WaveformSlot`]s, serves constant folding and the test-only reference pass.
 
+use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::lorentz::{Bispinor, Bra, ComplexVector, Ket, LorentzVector, Multivector};
 use crate::helas::repr::numbers::{Charge, SpinorHelicity};
 use crate::helas::repr::{Real, C};
@@ -83,12 +84,13 @@ pub struct ScratchSpace<F: Real> {
     validated: bool,
 }
 
-/// Bitwise equality of two scalars: `==` plus sign agreement, so `-0.0` and `0.0` are
-/// distinguished and a `NaN` never compares equal. Two points equal under this relation
-/// drive every kernel to the same result.
+/// Bitwise equality of two scalars on every lane: `==` plus sign agreement, so `-0.0`
+/// and `0.0` are distinguished and a `NaN` never compares equal. Two points equal under
+/// this relation drive every kernel to the same result. The sign is compared per lane
+/// before reducing, so a pack equals another only if each lane does.
 #[inline]
 fn same_bits<F: Real>(a: F, b: F) -> bool {
-    a == b && a.is_sign_negative() == b.is_sign_negative()
+    (a.eq_mask(b) & !(a.sign_negative_mask() ^ b.sign_negative_mask())).all()
 }
 
 impl<F: Real> ScratchSpace<F> {
@@ -2021,6 +2023,42 @@ mod tests {
         ufo::slha::ParamCard,
     };
     use num_complex::ComplexFloat;
+
+    /// At `f64` the mask form of `same_bits` is the scalar expression it
+    /// replaced, on every pair of signed zeros, NaNs, infinities and ordinary
+    /// values.
+    #[test]
+    fn same_bits_at_f64_is_equality_with_sign_agreement() {
+        let xs = [
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            f64::NAN,
+            -f64::NAN,
+            f64::INFINITY,
+            f64::MIN_POSITIVE,
+        ];
+        for (&a, &b) in iproduct!(&xs, &xs) {
+            let scalar = a == b && a.is_sign_negative() == b.is_sign_negative();
+            assert_eq!(same_bits(a, b), scalar, "{a:?} vs {b:?}");
+        }
+    }
+
+    /// On lanes the sign is compared lane by lane. Reducing each sign over the
+    /// pack first made `[0, -0]` and `[-0, 0]` "the same bits": every lane is
+    /// `==`, and both packs have some negative lane.
+    #[test]
+    fn same_bits_on_lanes_compares_each_lanes_sign() {
+        let pack = |x: [f64; 2]| LaneField::<2>::from_array(x);
+        assert!(!same_bits(pack([0.0, -0.0]), pack([-0.0, 0.0])));
+        assert!(same_bits(pack([0.0, -0.0]), pack([0.0, -0.0])));
+        assert!(
+            !same_bits(pack([1.0, 2.0]), pack([1.0, 3.0])),
+            "one lane differs"
+        );
+        assert!(!same_bits(pack([f64::NAN, 1.0]), pack([f64::NAN, 1.0])));
+    }
 
     /// Probe kinematics for the routed-momentum guard: a 500 GeV partonic-CM point.
     fn guard_momenta() -> [LorentzVector<f64>; 4] {

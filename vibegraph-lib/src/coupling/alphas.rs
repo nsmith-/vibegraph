@@ -61,6 +61,7 @@
 
 use thiserror::Error;
 
+use crate::helas::repr::Real;
 use crate::pdf::alphas::{GridAlphaS, GridAlphaSError};
 use crate::pdf::grid::AlphaSInfo;
 use crate::runcard::{PdLabelRefused, PdfChoice, RunCard};
@@ -311,15 +312,19 @@ fn newton1(t: f64, a_in: f64, nloop: NLoop, nf: usize) -> f64 {
 }
 
 /// Integrated two-loop β function, `F2` in `NEWTON1`.
-fn f2(a: f64, c1: f64) -> f64 {
-    1.0 / a + c1 * ((c1 * a) / (1.0 + c1 * a)).ln()
+fn f2<F: Real>(a: F, c1: F) -> F {
+    let one = F::one();
+    one / a + c1 * ((c1 * a) / (one + c1 * a)).ln()
 }
 
 /// Integrated three-loop β function, `F3` in `NEWTON1`.
-fn f3(a: f64, c1: f64, c2: f64, del: f64) -> f64 {
+fn f3<F: Real>(a: F, c1: F, c2: F, del: F) -> F {
+    let one = F::one();
+    let two = one + one;
+    let half = F::from(0.5).expect("0.5 fits the scalar field");
     let a2 = a * a;
-    1.0 / a + 0.5 * c1 * ((c2 * a2) / (1.0 + c1 * a + c2 * a2)).ln()
-        - (c1 * c1 - 2.0 * c2) / del * ((2.0 * c2 * a + c1) / del).atan()
+    one / a + half * c1 * ((c2 * a2) / (one + c1 * a + c2 * a2)).ln()
+        - (c1 * c1 - two * c2) / del * ((two * c2 * a + c1) / del).atan()
 }
 
 /// Where a run's `αs(Q)` comes from: the β-function evolution of this module, or
@@ -389,6 +394,40 @@ impl AlphaSSource {
         match self {
             AlphaSSource::Running(_) => None,
             AlphaSSource::Grid(grid) => Some(grid),
+        }
+    }
+}
+
+/// The integrated β functions on a four-lane pack whose lanes all differ,
+/// against each lane's `f64` evaluation, bit for bit.
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    use crate::helas::eval::LaneField;
+
+    #[test]
+    fn integrated_beta_functions_lanes_match_scalar() {
+        let a = [0.0095, 0.012, 0.0081, 0.0217];
+        let lanes = LaneField::<4>::from_array(a);
+        let splat = |x: f64| LaneField::<4>::from_array([x; 4]);
+        for i in 0..B0.len() {
+            let (c1, c2, del) = (C1[i], C2[i], DEL[i]);
+            let got2 = f2(lanes, splat(c1)).to_array();
+            let got3 = f3(lanes, splat(c1), splat(c2), splat(del)).to_array();
+            for k in 0..4 {
+                assert_eq!(
+                    got2[k].to_bits(),
+                    f2(a[k], c1).to_bits(),
+                    "f2 nf {}, lane {k}",
+                    i + 3
+                );
+                assert_eq!(
+                    got3[k].to_bits(),
+                    f3(a[k], c1, c2, del).to_bits(),
+                    "f3 nf {}, lane {k}",
+                    i + 3
+                );
+            }
         }
     }
 }
