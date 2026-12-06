@@ -272,7 +272,7 @@ mod tests {
         integrate_channels(
             &Flat,
             &[1.0],
-            0.0,
+            &crate::vegas::VegasConfig::new(0.0),
             IterationCombination::Unweighted,
             Budget::Fixed {
                 neval: 1_000,

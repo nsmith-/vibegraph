@@ -136,5 +136,6 @@ step. Three things make that more than a type change:
 | boosted trees ([paper](../references/papers/bendavid-bdt-dnn-integration.md)) | `1 + d` (box, then position) | the points and values themselves | tree ensemble | the training set is every `(u, f)` the run drew, so memory grows with the budget |
 | normalizing flow ([i-flow](../references/papers/i-flow.md), [MadNIS](../references/papers/madnis.md)) | `d` | the points, values and densities of a batch | network weights | needs an ML dependency; inference order must be fixed for `-j` identity |
 
-The backlog chain that builds this starts at
-[sampler-hardwired-to-vegas-grid](../backlog/feature/sampler-hardwired-to-vegas-grid.md).
+The seam is built as [sampler-and-map-seams](sampler-and-map-seams.md)
+designs it; the backlog chain that adds sampler kinds continues at
+[artifact-has-no-sampler-kind](../backlog/feature/artifact-has-no-sampler-kind.md).

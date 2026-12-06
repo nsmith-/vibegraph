@@ -54,10 +54,11 @@ use crate::proton::{
     ProtonError, ProtonEvent, ProtonIntegrand, SampledPointFault,
 };
 use crate::runcard::RunCard;
+use crate::sampler::CoordRole;
 use crate::support::PointCensus;
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::ChannelIntegrand;
-use crate::vegas::{GridRule, IterationCombination, VegasResult};
+use crate::vegas::{GridRule, IterationCombination, VegasConfig, VegasResult};
 
 /// Split a proc card's enumeration by final-state multiplicity, in increasing
 /// order of outgoing legs, each part keeping the enumeration's own order.
@@ -575,6 +576,11 @@ impl<'a> MultiplicitySum<'a> {
         self.grid_rule = rule;
     }
 
+    /// The rule the channels' grids refine under ([`set_grid_rule`](Self::set_grid_rule)).
+    pub fn grid_rule(&self) -> GridRule {
+        self.grid_rule
+    }
+
     /// Refine a channel's grid in
     /// [`adapt_grids_budget`](Self::adapt_grids_budget) only after an iteration
     /// in which it accepted at least `n` points; `0` refines every iteration.
@@ -645,6 +651,12 @@ impl<'a> MultiplicitySum<'a> {
     pub fn channel_grid_ndim(&self, channel: usize) -> usize {
         let (k, _) = self.locate(channel);
         self.parts[k].channel_grid_ndim()
+    }
+
+    /// The roles of channel `channel`'s grid coordinates, its part's.
+    pub fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        let (k, j) = self.locate(channel);
+        self.parts[k].coordinate_roles(j)
     }
 
     /// The trailing uniforms a point carries past its grid coordinates: the
@@ -969,7 +981,7 @@ impl<'a> MultiplicitySum<'a> {
         let (mut per_channel, total, report) = integrate_channels(
             self,
             &self.allocation_alphas(),
-            vegas_alpha,
+            &VegasConfig::new(vegas_alpha).with_rule(self.grid_rule),
             IterationCombination::default(),
             budget,
             allocation,
@@ -1008,6 +1020,10 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
         MultiplicitySum::channel_grid_ndim(self, channel)
     }
 
+    fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        MultiplicitySum::coordinate_roles(self, channel)
+    }
+
     fn scale_draw_ndim(&self) -> usize {
         MultiplicitySum::scale_draw_ndim(self)
     }
@@ -1022,10 +1038,6 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
 
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
         MultiplicitySum::value_in_channel_shared(self, channel, u, shares)
-    }
-
-    fn grid_rule(&self) -> GridRule {
-        self.grid_rule
     }
 
     fn min_refine_accepted(&self) -> usize {

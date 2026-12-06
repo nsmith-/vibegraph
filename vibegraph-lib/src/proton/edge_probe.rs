@@ -28,6 +28,7 @@ use rand_chacha::ChaCha8Rng;
 use super::*;
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::pdf::PdfSet;
+use crate::sampler::draw_from_rng;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::unweight::{MaxRule, Unweighter};
 use std::sync::Arc;
@@ -587,7 +588,7 @@ fn probe_cut_edge_weight_tail() {
                 let mut pts: Vec<Pt> = Vec::with_capacity(draws);
                 let (mut mismatch, mut zero_after_pass) = (0usize, 0usize);
                 for _ in 0..draws {
-                    let jac = ch.grid.draw(&mut rng, &mut u[..ndim]);
+                    let jac = draw_from_rng(&ch.grid, &mut rng, &mut u[..ndim]);
                     trailing.fill_uniforms(&mut u[ndim..]);
                     let (lab, cm, tau) = lab_frame(&integ, j, &u);
                     let pass = integ.any_group_passes(&lab);
@@ -937,7 +938,7 @@ fn probe_rejected_point_cost() {
             let mut points: Vec<Vec<f64>> = Vec::with_capacity(draws);
             let t0 = Instant::now();
             for _ in 0..draws {
-                ch.grid.draw(&mut rng, &mut u[..ndim]);
+                draw_from_rng(&ch.grid, &mut rng, &mut u[..ndim]);
                 trailing.fill_uniforms(&mut u[ndim..]);
                 points.push(u.clone());
             }
@@ -1130,7 +1131,7 @@ fn probe_shared_outer_tier_replay() {
                     let mut u = vec![0.0f64; ndim + scale_ndim];
                     (0..draws)
                         .map(|_| {
-                            let jac = ch.grid.draw(&mut rng, &mut u[..ndim]);
+                            let jac = draw_from_rng(&ch.grid, &mut rng, &mut u[..ndim]);
                             trailing.fill_uniforms(&mut u[ndim..]);
                             let w = jac * integ.value_in_channel(j, &u);
                             ReplayPoint {

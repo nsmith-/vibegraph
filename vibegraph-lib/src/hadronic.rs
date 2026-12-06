@@ -35,6 +35,7 @@ use thiserror::Error;
 use thread_local::ThreadLocal;
 
 use crate::artifact::{ChannelSampler, SamplerTopology};
+use crate::budget::adapt::Adapt;
 use crate::budget::{integrate_channels, BlockAllocation, Budget, ConvergenceReport, StopSignal};
 use crate::coupling::alphas::{AlphaSError, AlphaSSource};
 use crate::coupling::cluster::configs::{derive_channels, DerivedChannels};
@@ -68,15 +69,18 @@ use crate::phasespace::{
 use crate::progress;
 use crate::proton::SampledPointFault;
 use crate::runcard::{RunCard, RunCardError};
+use crate::sampler::CoordRole;
 use crate::select::select_index;
 use crate::support::{CensusCell, PointCensus};
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::ChannelIntegrand;
-use crate::vegas::{chi2_per_dof_about, GridRule, IterationCombination, VegasGrid, VegasResult};
+use crate::vegas::{
+    chi2_per_dof_about, GridRule, IterationCombination, VegasConfig, VegasGrid, VegasResult,
+};
 
 type V = LorentzVector<f64>;
 
-pub(crate) const VEGAS_NBINS: usize = 64;
+pub(crate) const VEGAS_NBINS: usize = crate::vegas::DEFAULT_NBINS;
 pub(crate) const VEGAS_ALPHA: f64 = 1.5;
 
 /// Grid-damping exponent used once a resonance-aware multichannel map is
@@ -1985,10 +1989,11 @@ pub struct FixedBeamIntegrand<'a> {
     /// frame the cut filter reads. Exactly zero whenever the two frames coincide,
     /// where the boost is skipped entirely.
     lab_beta: f64,
-    /// Grid-damping exponent for the VEGAS pass, following the active sampler:
-    /// [`VEGAS_ALPHA`] over the raw flat map, [`VEGAS_ALPHA_MAPPED`] once a
-    /// multichannel map has already flattened the integrand's known peaks.
-    vegas_alpha: f64,
+    /// How a per-channel adaptation builds and refines the channels' grids. Its
+    /// damping exponent follows the active sampler: [`VEGAS_ALPHA`] over the raw
+    /// flat map, [`VEGAS_ALPHA_MAPPED`] once a multichannel map has already
+    /// flattened the integrand's known peaks.
+    vegas: VegasConfig,
     /// The run card's per-event renormalisation scale, once
     /// [`use_running_coupling`](Self::use_running_coupling) has installed it.
     /// `None`, or a prescription that resolves to a constant, leaves every
@@ -2052,8 +2057,6 @@ pub struct FixedBeamIntegrand<'a> {
     /// ([`use_resonances`](Self::use_resonances)). Empty leaves the event
     /// configuration draw on `AMP2` alone.
     resonances: &'a [SubprocessResonances],
-    /// How a per-channel adaptation refines the channels' grids.
-    grid_rule: GridRule,
     /// The fewest accepted points an iteration must give a channel before its
     /// grid is refined on them.
     min_refine_accepted: usize,
@@ -2167,7 +2170,7 @@ impl Sampler {
 /// given. A run sampled by the flat map is the one-term case: `alpha = 1` and the
 /// whole budget on a single grid.
 #[derive(Debug, Clone)]
-pub struct ChannelIntegration {
+pub struct ChannelIntegration<G = VegasGrid> {
     /// The channel's selection weight `αⱼ`, the weight in its term's integrand.
     /// On a single mixture it is also the share of the sample budget the channel
     /// was allocated; a sum over final-state multiplicities scales that share by
@@ -2177,7 +2180,7 @@ pub struct ChannelIntegration {
     /// accepted).
     pub neval: usize,
     /// The grid trained on this channel's term.
-    pub grid: VegasGrid,
+    pub grid: G,
     /// This term's integral and error, in natural units (GeV⁻²).
     pub result: VegasResult,
     /// Per share of the integrand ([`ChannelIntegrand::share_count`]), its part
@@ -2269,7 +2272,7 @@ pub(crate) fn report_channel_maps(samplers: &[ChannelSampler]) {
 /// estimate ([`iteration_totals`], [`chi2_per_dof_about`]). It reads whether the
 /// iterations of the whole sum agree, and no channel whose iteration measured
 /// no variance can set it, as a mean of the channels' own values would.
-pub(crate) fn combine_channels(per_channel: &[ChannelIntegration]) -> VegasResult {
+pub(crate) fn combine_channels<G>(per_channel: &[ChannelIntegration<G>]) -> VegasResult {
     let integral: f64 = per_channel.iter().map(|c| c.result.integral).sum();
     let variance: f64 = per_channel
         .iter()
@@ -2358,7 +2361,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             incoming: initial.momenta(),
             inverse_flux: initial.inverse_flux(),
             lab_beta: initial.lab_beta(),
-            vegas_alpha: VEGAS_ALPHA,
+            vegas: VegasConfig::new(VEGAS_ALPHA),
             scales: None,
             scratch: ThreadLocal::new(),
             amp2_len: 0,
@@ -2374,7 +2377,6 @@ impl<'a> FixedBeamIntegrand<'a> {
             vetoes: Vec::new(),
             pairings: Vec::new(),
             resonances: &[],
-            grid_rule: GridRule::default(),
             min_refine_accepted: crate::budget::MIN_REFINE_ACCEPTED,
             share_offsets,
         }
@@ -2498,7 +2500,12 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// [`adapt_grids`](Self::adapt_grids), [`adapt_grids_with`](Self::adapt_grids_with)
     /// and [`adapt_grids_budget`](Self::adapt_grids_budget).
     pub fn set_grid_rule(&mut self, rule: GridRule) {
-        self.grid_rule = rule;
+        self.vegas.rule = rule;
+    }
+
+    /// The rule the channels' grids refine under ([`set_grid_rule`](Self::set_grid_rule)).
+    pub fn grid_rule(&self) -> GridRule {
+        self.vegas.rule
     }
 
     /// Refine a channel's grid in every per-channel adaptation only after an
@@ -3123,7 +3130,7 @@ impl<'a> FixedBeamIntegrand<'a> {
         self.sampler = Sampler::Multi(combiner);
         self.channel_samplers = samplers;
         self.channel_map_keys = map_keys;
-        self.vegas_alpha = VEGAS_ALPHA_MAPPED;
+        self.vegas.alpha = VEGAS_ALPHA_MAPPED;
         Some(report)
     }
 
@@ -3170,7 +3177,7 @@ impl<'a> FixedBeamIntegrand<'a> {
         self.sampler = Sampler::Multi(combiner);
         self.channel_samplers = samplers;
         self.channel_map_keys = map_keys;
-        self.vegas_alpha = VEGAS_ALPHA_MAPPED;
+        self.vegas.alpha = VEGAS_ALPHA_MAPPED;
         Some(Ok(()))
     }
 
@@ -3270,6 +3277,14 @@ impl<'a> FixedBeamIntegrand<'a> {
         match &self.sampler {
             Sampler::Flat(c) => c.ndim(),
             Sampler::Multi(c) => c.channel_ndim(),
+        }
+    }
+
+    /// The roles of channel `channel`'s grid coordinates.
+    pub fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        match &self.sampler {
+            Sampler::Flat(c) => c.coordinate_roles(),
+            Sampler::Multi(c) => c.channel_roles(channel),
         }
     }
 
@@ -3731,7 +3746,7 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// [`adapt_grids`](Self::adapt_grids) is what the cross section is taken
     /// from; this is the undivided comparison point.
     pub fn adapt_grid(&self, neval: usize, niter: usize, seed: u64) -> (VegasGrid, VegasResult) {
-        let mut grid = VegasGrid::new(self.vegas_ndim(), VEGAS_NBINS, self.vegas_alpha);
+        let mut grid = VegasGrid::new(self.vegas_ndim(), self.vegas.nbins, self.vegas.alpha);
         let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
         let result = grid.adapt(|u| self.value(u), neval, niter, &mut rng);
         (grid, result)
@@ -3757,7 +3772,7 @@ impl<'a> FixedBeamIntegrand<'a> {
         niter: usize,
         seed: u64,
     ) -> (Vec<ChannelIntegration>, VegasResult) {
-        self.adapt_grids_with(neval, niter, seed, self.vegas_alpha)
+        self.adapt_grids_with(neval, niter, seed, self.vegas.alpha)
     }
 
     /// [`adapt_grids`](Self::adapt_grids) with the VEGAS grid-damping exponent
@@ -3773,7 +3788,10 @@ impl<'a> FixedBeamIntegrand<'a> {
         let (per_channel, total, _) = integrate_channels(
             self,
             &self.channel_alphas(),
-            vegas_alpha,
+            &VegasConfig {
+                alpha: vegas_alpha,
+                ..self.vegas.clone()
+            },
             IterationCombination::default(),
             Budget::Fixed { neval, niter },
             BlockAllocation::ByAlpha,
@@ -3800,7 +3818,7 @@ impl<'a> FixedBeamIntegrand<'a> {
         integrate_channels(
             self,
             &self.channel_alphas(),
-            self.vegas_alpha,
+            &self.vegas,
             IterationCombination::default(),
             budget,
             allocation,
@@ -3822,6 +3840,10 @@ impl ChannelIntegrand for FixedBeamIntegrand<'_> {
         FixedBeamIntegrand::channel_grid_ndim(self)
     }
 
+    fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        FixedBeamIntegrand::coordinate_roles(self, channel)
+    }
+
     fn scale_draw_ndim(&self) -> usize {
         FixedBeamIntegrand::scale_draw_ndim(self)
     }
@@ -3840,10 +3862,6 @@ impl ChannelIntegrand for FixedBeamIntegrand<'_> {
 
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
         FixedBeamIntegrand::value_in_channel_shared(self, channel, u, shares)
-    }
-
-    fn grid_rule(&self) -> GridRule {
-        self.grid_rule
     }
 
     fn min_refine_accepted(&self) -> usize {

@@ -6,7 +6,7 @@ area: feature
 state: open
 priority: low
 closes_when: "A generative-BDT sampler kind runs through --sampler and is measured against default VEGAS and the bin-width-bounded grid PR #48 adds (or whatever default that work leaves) on the comparison harness's rows (≥5 seeds; 20+ on the deciding pair), and the result is recorded as adopt or reject."
-blocked_by: [sampler-hardwired-to-vegas-grid, artifact-has-no-sampler-kind, integrate-cannot-select-a-sampler, sampler-comparison-harness-missing]
+blocked_by: [artifact-has-no-sampler-kind, integrate-cannot-select-a-sampler, sampler-comparison-harness-missing]
 opened: 2026-10-17
 tags: [boosted-decision-trees, machine-learning, sampler, research, user-requested]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-17}

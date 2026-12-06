@@ -49,8 +49,9 @@ use rayon::prelude::*;
 use crate::artifact::StoredChannelMaximum;
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
+use crate::sampler::{draw_from_rng, CoordRole, FrozenSampler};
 use crate::select::select_index;
-use crate::vegas::{GridRule, VegasGrid};
+use crate::vegas::VegasGrid;
 
 pub mod blocks;
 
@@ -285,10 +286,12 @@ pub trait ChannelIntegrand {
         self.value_in_channel(channel, u)
     }
 
-    /// How an integration of this integrand refines its channels' grids. An
-    /// accept/reject pass over frozen grids never reads it.
-    fn grid_rule(&self) -> GridRule {
-        GridRule::default()
+    /// The role of each of `channel`'s grid coordinates, in coordinate order
+    /// (`channel_grid_ndim(channel)` of them): what a sampler configuration
+    /// addresses a coordinate by. [`CoordRole::Flat`] on every coordinate
+    /// unless the integrand knows its map's layout.
+    fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        vec![CoordRole::Flat; self.channel_grid_ndim(channel)]
     }
 
     /// The fewest points a channel must accept in an iteration for an
@@ -504,8 +507,8 @@ pub struct AcceptedPoint {
 /// One channel's frozen grid and the maximum weight the accept/reject pass
 /// normalises it against.
 #[derive(Debug, Clone)]
-struct UnweightChannel {
-    grid: VegasGrid,
+struct UnweightChannel<G> {
+    grid: G,
     w_max: f64,
     scan: ChannelScan,
 }
@@ -516,14 +519,14 @@ struct UnweightChannel {
 /// The channel index keys both streams, so a channel's scan is a function of the
 /// seed, the grid and its own draw count — never of what its neighbours got or of
 /// which thread ran it.
-fn scan_channel<I: ChannelIntegrand>(
+fn scan_channel<I: ChannelIntegrand, G: FrozenSampler<f64>>(
     integrand: &I,
-    grid: &VegasGrid,
+    grid: &G,
     draws: usize,
     j: usize,
     seed: u64,
     rule: MaxRule,
-) -> (UnweightChannel, SubStream) {
+) -> (UnweightChannel<G>, SubStream) {
     let ndim = integrand.channel_grid_ndim(j);
     let scale_ndim = integrand.scale_draw_ndim();
     let mut u = vec![0.0; ndim + scale_ndim];
@@ -537,7 +540,7 @@ fn scan_channel<I: ChannelIntegrand>(
     let mut weights: Vec<f64> = Vec::new();
     let keep = rule != MaxRule::Extremum;
     for _ in 0..draws {
-        let jac = grid.draw(&mut rng, &mut u[..ndim]);
+        let jac = draw_from_rng(grid, &mut rng, &mut u[..ndim]);
         trailing.fill_uniforms(&mut u[ndim..]);
         let w = jac * integrand.value_in_channel(j, &u);
         if w > 0.0 {
@@ -579,8 +582,8 @@ fn scan_channel<I: ChannelIntegrand>(
 /// time by [`next_event`](Self::next_event). The statistics accumulate across
 /// calls and are read from [`stats`](Self::stats).
 #[derive(Debug, Clone)]
-pub struct Unweighter {
-    channels: Vec<UnweightChannel>,
+pub struct Unweighter<G = VegasGrid> {
+    channels: Vec<UnweightChannel<G>>,
     /// The channel-selection weights, `∝ w_maxⱼ`.
     select_weights: Vec<f64>,
     total_w_max: f64,
@@ -597,7 +600,7 @@ pub struct Unweighter {
     scale_draw: Vec<SubStream>,
 }
 
-impl Unweighter {
+impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
     /// Estimate each channel's maximum weight by a frozen scan on its own grid.
     ///
     /// `channels` supplies each channel's trained grid together with the number of
@@ -615,7 +618,7 @@ impl Unweighter {
     /// [`scan_with`](Self::scan_with) takes another.
     pub fn scan<'g, I: ChannelIntegrand + Sync>(
         integrand: &I,
-        channels: impl IntoIterator<Item = (&'g VegasGrid, usize)>,
+        channels: impl IntoIterator<Item = (&'g G, usize)>,
         seed: u64,
     ) -> Self {
         Self::scan_with(integrand, channels, seed, MaxRule::default())
@@ -633,7 +636,7 @@ impl Unweighter {
     /// Where no channel's scan finds a weight ([`NoUsableWeight`]).
     pub fn scan_with<'g, I: ChannelIntegrand + Sync>(
         integrand: &I,
-        channels: impl IntoIterator<Item = (&'g VegasGrid, usize)>,
+        channels: impl IntoIterator<Item = (&'g G, usize)>,
         seed: u64,
         rule: MaxRule,
     ) -> Self {
@@ -645,12 +648,12 @@ impl Unweighter {
     /// can then be generated.
     pub(crate) fn try_scan_with<'g, I: ChannelIntegrand + Sync>(
         integrand: &I,
-        channels: impl IntoIterator<Item = (&'g VegasGrid, usize)>,
+        channels: impl IntoIterator<Item = (&'g G, usize)>,
         seed: u64,
         rule: MaxRule,
     ) -> Result<Self, NoUsableWeight> {
         let scale_ndim = integrand.scale_draw_ndim();
-        let specs: Vec<(&VegasGrid, usize)> = channels.into_iter().collect();
+        let specs: Vec<(&G, usize)> = channels.into_iter().collect();
         for (j, (grid, _)) in specs.iter().enumerate() {
             let ndim = integrand.channel_grid_ndim(j);
             assert_eq!(
@@ -664,7 +667,7 @@ impl Unweighter {
         let _span = tracing::info_span!("weight_scan").entered();
         let total = specs.len() as u64;
         let finished = AtomicU64::new(0);
-        let scanned: Vec<(UnweightChannel, SubStream)> = specs
+        let scanned: Vec<(UnweightChannel<G>, SubStream)> = specs
             .par_iter()
             .enumerate()
             .map(|(j, &(grid, draws))| {
@@ -687,7 +690,7 @@ impl Unweighter {
                 out
             })
             .collect();
-        let (built, scale_draw): (Vec<UnweightChannel>, Vec<SubStream>) =
+        let (built, scale_draw): (Vec<UnweightChannel<G>>, Vec<SubStream>) =
             scanned.into_iter().unzip();
         let u = vec![0.0; widest + scale_ndim];
         assert_eq!(
@@ -727,12 +730,12 @@ impl Unweighter {
     /// Refused where the maxima sum to nothing usable ([`NoUsableWeight`]).
     pub(crate) fn from_stored<'g, I: ChannelIntegrand>(
         integrand: &I,
-        grids: impl IntoIterator<Item = &'g VegasGrid>,
+        grids: impl IntoIterator<Item = &'g G>,
         stored: &[StoredChannelMaximum],
         seed: u64,
     ) -> Result<Self, NoUsableWeight> {
         let scale_ndim = integrand.scale_draw_ndim();
-        let grids: Vec<&VegasGrid> = grids.into_iter().collect();
+        let grids: Vec<&G> = grids.into_iter().collect();
         assert_eq!(
             grids.len(),
             integrand.channel_count(),
@@ -743,7 +746,7 @@ impl Unweighter {
             grids.len(),
             "one stored maximum per channel is required"
         );
-        let built: Vec<UnweightChannel> = grids
+        let built: Vec<UnweightChannel<G>> = grids
             .iter()
             .zip(stored)
             .enumerate()
@@ -809,7 +812,7 @@ impl Unweighter {
     /// index is still the integrand's own, and [`total_w_max`](Self::total_w_max)
     /// and the cross section of the events are the restricted channels' alone.
     /// The statistics start empty.
-    pub fn restricted_to(&self, channels: std::ops::Range<usize>) -> Unweighter {
+    pub fn restricted_to(&self, channels: std::ops::Range<usize>) -> Unweighter<G> {
         let select_weights: Vec<f64> = self
             .select_weights
             .iter()
@@ -988,7 +991,7 @@ impl Unweighter {
         let channel = &self.channels[j];
         let grid_ndim = channel.grid.ndim();
         let point = &mut u[..grid_ndim + self.scale_ndim];
-        let jac = channel.grid.draw(rng, &mut point[..grid_ndim]);
+        let jac = draw_from_rng(&channel.grid, rng, &mut point[..grid_ndim]);
         trailing(j, &mut point[grid_ndim..]);
         let value = integrand.value_in_channel(j, point);
         let w = jac * value;
