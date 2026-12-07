@@ -632,9 +632,12 @@ struct Walk {
 fn walk_tree(channel: &Channel<'_>, clustering: &Clustering, n: usize, p: &[[f64; 4]]) -> Walk {
     let graph = clustering.graphs[0];
     let n_masks = 1usize << n;
-    let mut pdg: Vec<i64> = (0..n_masks)
-        .map(|mask| channel.pdg(mask as u32, graph))
-        .collect();
+    let mut pdg: Vec<i64> = match channel.table.pdg_row(graph) {
+        Some(row) if row.len() == n_masks => row.to_vec(),
+        _ => (0..n_masks)
+            .map(|mask| channel.pdg(mask as u32, graph))
+            .collect(),
+    };
     let mut ipart: Vec<[usize; 2]> = vec![[0; 2]; n_masks];
     let mut goodjet: Vec<bool> = vec![false; n_masks];
     for leg in 1..=n {
