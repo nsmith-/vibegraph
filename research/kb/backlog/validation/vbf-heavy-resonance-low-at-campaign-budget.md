@@ -31,3 +31,5 @@ The released campaign read about 1.00 on both cards, but its `vg_run` rows were
 
 Five mutually consistent seeds reading low together is the budget-convergence
 axis in AGENTS.md, not a seed-scatter question. The ladder is the test.
+
+The 8-hour rerun of v0.3.0 timeouts (2026-12-07) adds card 667 (VBFZprimeTo2W M7000 narrow) at −4.0%, −4.4σ, from one seed converged to 1%. So the deficit is not only a fixed-budget effect.
