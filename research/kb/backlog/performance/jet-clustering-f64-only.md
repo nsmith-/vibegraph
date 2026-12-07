@@ -21,12 +21,24 @@ step takes the smallest pair distance, and the merge order — so the number of
 steps and which particles survive — differs event by event. That divergence is
 the core design problem; a lane mask alone does not make it vectorise.
 
-**First step:** measure clustering's share of per-event time on the clustered
-rows (`pp_to_llj_dyn`, the MLM rows, `pp_to_jj`). If it is small next to the
-matrix element, the item can close on that measurement with clustering left
-scalar behind a gather. Otherwise port it once
-[the lane mask vocabulary](../../performance/lane-scalar-trait.md)
-has settled how comparisons, per-lane argmin and divergent paths are written.
+**Measured in sprint N (2026-12-07, `vg-sprint-N-core`).** Clustering was
+the largest per-point cost on the clustered rows (callgrind Ir inside
+`value_in_channel`): 82% `ttx_decay_chain_dyn`, 71% `llj_mlm_merged`, 46%
+`llj_dyn`, 33% `jj_default`. Two scalar passes, byte-identical at `f64`, cut the
+bookkeeping: P5a (dense tables, channel bitsets, scratch reuse) took those to
+57%, 51%, 30% and 23%, and P5c continues with the remaining allocations and
+pair-measure reuse. Of what was left after P5a, only the distance arithmetic
+(2.4–5.7% of a row) would vectorise. Pair search, admissibility sets, the
+scale tree and history building are per-lane data-dependent. A lane port
+would save only about 1.5–3.5% of a row, so the user declined it for sprint N.
+Clustering runs per-lane scalar behind C4's gather, and this item stays open.
+
+**What is left:** an algorithmic reduction rather than a layout one. The
+largest candidate is
+[jet-memo-rebuilt-per-point](../validation/jet-memo-rebuilt-per-point.md):
+every point clusters at least twice, and up to half the cost may be
+redundant. A lane port is worth revisiting only if the arithmetic's share
+grows after that.
 
 Related: [per-point-chain-f64-only](../../performance/per-point-chain-audit.md) (the rest of
 the per-point chain), [lane-batching-not-in-production](lane-batching-not-in-production.md).

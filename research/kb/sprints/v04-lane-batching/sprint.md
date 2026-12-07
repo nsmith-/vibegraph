@@ -23,7 +23,8 @@ Claimed items: `real-has-no-lane-masks-or-bin-search`,
 `sampler-hardwired-to-vegas-grid`, `sampler-draw-not-lane-generic`,
 `per-point-chain-f64-only`, `lane-eval-shares-one-alpha-s`,
 `per-point-branches-f64-only`, `pdf-lookup-f64-only`,
-`jet-clustering-f64-only`, `lane-batching-not-in-production`.
+`jet-clustering-f64-only` (released on 2026-12-07; see P5),
+`lane-batching-not-in-production`.
 
 Out of scope:
 - Step 2 of the trait staging (fold the companion trait into `Real` and drop
@@ -194,6 +195,18 @@ Item: `jet-clustering-f64-only`. It needs C1.
 - **Or:** a measurement shows clustering is too small a share of per-event
   time to be worth porting. The PR then records the scalar gather that C4
   uses.
+
+**As decided, 2026-12-07.** Core measured clustering as the largest per-point
+cost on the clustered rows. The user set a 5% close threshold, approved P5a, a
+scalar data-structure pass, and then, on core's breakdown after P5a, declined
+the lane port: only the distance arithmetic (2.4–5.7% of a row) would
+vectorise. P5 became:
+- **P5a** (`sprintn-cluster-tables`) and **P5c**: scalar passes, byte-identical
+  at `f64`, under the item without closing it;
+- no P5b. Clustering runs per-lane scalar behind C4's gather.
+
+`jet-clustering-f64-only` leaves the sprint's claims and stays open past
+v0.4.0. The capstone no longer lists it in `blocked_by`.
 
 ## Exit criteria
 
