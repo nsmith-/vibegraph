@@ -410,11 +410,18 @@ fn rotate(p: &[f64; 4], r: &Rotation, forward: bool) -> [f64; 4] {
 /// The tagging reads the integration channel and only it, so it is a property of
 /// the channel and not of the process: two channels of the same subprocess tag
 /// different lines on the same momenta.
-fn checkbw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) -> Vec<(u32, i32)> {
+fn checkbw(
+    channel: &Channel<'_>,
+    settings: &ClusterSettings,
+    p: &[[f64; 4]],
+    bufs: &mut CutBuffers,
+    tagged: &mut Vec<(u32, i32)>,
+) {
     let forest = channel.forest();
     let n = channel.set.n_external;
-    let on_bw = cut_bw(channel, settings, p);
-    let mut tagged = Vec::new();
+    cut_bw_into(channel, settings, p, bufs);
+    let on_bw = &bufs.on_bw;
+    tagged.clear();
     for k in 1..=n.saturating_sub(3) {
         let index = -(k as i32);
         let Some(mask) = forest.mask(index) else {
@@ -424,13 +431,36 @@ fn checkbw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) ->
             tagged.push((mask, index));
         }
     }
-    tagged
+}
+
+/// The working vectors of [`cut_bw_into`], kept between events.
+#[derive(Default)]
+struct CutBuffers {
+    /// External momenta by leg number, entry `0` unused.
+    momenta: Vec<[f64; 4]>,
+    /// Internal line momenta by `-index`, entry `0` unused.
+    internal: Vec<[f64; 4]>,
+    /// The flagged lines.
+    on_bw: Vec<i32>,
+}
+
+/// [`cut_bw_into`] on buffers of its own.
+#[cfg(test)]
+fn cut_bw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) -> Vec<i32> {
+    let mut bufs = CutBuffers::default();
+    cut_bw_into(channel, settings, p, &mut bufs);
+    bufs.on_bw
 }
 
 /// The lines `cut_bw` leaves flagged: a timelike propagator whose invariant mass
 /// sits inside `bwcutoff` widths of its pole, with the closer of two identical
-/// nested resonances winning.
-fn cut_bw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) -> Vec<i32> {
+/// nested resonances winning. The flagged lines are left in `bufs.on_bw`.
+fn cut_bw_into(
+    channel: &Channel<'_>,
+    settings: &ClusterSettings,
+    p: &[[f64; 4]],
+    bufs: &mut CutBuffers,
+) {
     let forest = channel.forest();
     let n = channel.set.n_external;
     let n_in = channel.set.n_incoming;
@@ -447,18 +477,24 @@ fn cut_bw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) -> 
                 != 0
         })
         .unwrap_or(1);
-    let mut momenta: Vec<[f64; 4]> = vec![[0.0; 4]; n + 1];
+    let CutBuffers {
+        momenta,
+        internal,
+        on_bw,
+    } = bufs;
+    momenta.clear();
+    momenta.resize(n + 1, [0.0; 4]);
     momenta[1..=n].copy_from_slice(&p[..n]);
-    let mut internal: Vec<[f64; 4]> = vec![[0.0; 4]; n + 1];
-    let momentum = |i: i32, ext: &Vec<[f64; 4]>, int: &Vec<[f64; 4]>| -> [f64; 4] {
+    internal.clear();
+    internal.resize(n + 1, [0.0; 4]);
+    let momentum = |i: i32, ext: &[[f64; 4]], int: &[[f64; 4]]| -> [f64; 4] {
         if i > 0 {
             ext[i as usize]
         } else {
             int[(-i) as usize]
         }
     };
-    let mut on_bw: Vec<i32> = Vec::new();
-    let mut mass_of: Vec<(i32, f64)> = Vec::new();
+    on_bw.clear();
     let mut tsgn = 1.0f64;
     for k in 1..=n.saturating_sub(3) {
         let index = -(k as i32);
@@ -468,8 +504,8 @@ fn cut_bw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) -> 
         if line.daughters[0] == 1 || (n_in == 2 && line.daughters[0] == 2) {
             tsgn = -1.0;
         }
-        let d1 = momentum(line.daughters[0], &momenta, &internal);
-        let d2 = momentum(line.daughters[1], &momenta, &internal);
+        let d1 = momentum(line.daughters[0], momenta, internal);
+        let d2 = momentum(line.daughters[1], momenta, internal);
         let mut q = [0.0; 4];
         for j in 0..4 {
             q[j] = d1[j] + tsgn * d2[j];
@@ -482,7 +518,6 @@ fn cut_bw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) -> 
             continue;
         }
         let xmass = mg_dot(&q, &q).sqrt();
-        mass_of.push((index, xmass));
         let width = line.width.max(line.mass * settings.small_width_treatment);
         // A line a decay chain forces on shell is tagged inside its window
         // whatever its width, `myamp.f:136`'s `.or. gForceBW = 1`.
@@ -527,7 +562,7 @@ fn cut_bw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) -> 
         } else if identical < 0 && line.forced {
             on_bw.retain(|&i| i != identical);
         } else if identical < 0 {
-            let inner = momentum(identical, &momenta, &internal);
+            let inner = momentum(identical, momenta, internal);
             let inner_mass = mg_dot(&inner, &inner).sqrt();
             if (xmass - line.mass).abs() > (inner_mass - line.mass).abs() {
                 on_bw.retain(|&i| i != index);
@@ -536,7 +571,6 @@ fn cut_bw(channel: &Channel<'_>, settings: &ClusterSettings, p: &[[f64; 4]]) -> 
             }
         }
     }
-    on_bw
 }
 
 /// Cluster one event down to a `2 → 2` core.
@@ -574,6 +608,13 @@ pub(crate) fn cluster(
 /// earlier event left there is never read. `is_bw` is read for leg sets nothing
 /// sets, so it starts all `false`, and the event that set entries clears them
 /// again through `bw_set`.
+///
+/// A final-state pair's measure reads only its two lines' rows of `pcl`, which
+/// stay put until a boost moves every line. `measured_by` records, per leg set,
+/// the first line of the final-state pair last measured there and the epoch it
+/// was measured in; the epoch advances with every clustering and every boost, so
+/// a pair found under the current epoch still holds its measure in `pt2ij` and
+/// `measured_as`, and no stale entry from an earlier event can match.
 #[derive(Default)]
 struct Scratch {
     pcl: Vec<[f64; 5]>,
@@ -586,10 +627,39 @@ struct Scratch {
     seed: Vec<u64>,
     /// The surviving channels once the first merge has seeded them.
     running: Vec<u64>,
+    cut: CutBuffers,
+    tagged: Vec<(u32, i32)>,
+    tag_masks: Vec<u32>,
+    /// The remaining lines, `(leg, leg set)`, in merge order.
+    lines: Vec<(usize, u32)>,
+    measured_by: Vec<(u32, u64)>,
+    measured_as: Vec<Measure>,
+    epoch: u64,
+    /// Whether final-state measures are reused across merge steps.
+    reuse: bool,
+    /// Measures reused since the thread started.
+    #[cfg(test)]
+    reused: usize,
 }
 
 thread_local! {
-    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::default();
+    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch {
+        reuse: true,
+        ..Scratch::default()
+    });
+}
+
+/// Turn the reuse of final-state measures across merge steps on or off for
+/// this thread, so a test can cluster both ways.
+#[cfg(test)]
+pub(crate) fn set_measure_reuse(on: bool) {
+    SCRATCH.with_borrow_mut(|s| s.reuse = on);
+}
+
+/// How many measures this thread has reused.
+#[cfg(test)]
+pub(crate) fn measures_reused() -> usize {
+    SCRATCH.with_borrow(|s| s.reused)
 }
 
 /// Fill the scratch with values no clustering may read: NaN in every array an
@@ -622,8 +692,13 @@ impl Scratch {
             self.zij.resize(n_masks, 0.0);
             self.is_bw.clear();
             self.is_bw.resize(n_masks, false);
+            self.measured_by.clear();
+            self.measured_by.resize(n_masks, (0, 0));
+            self.measured_as.clear();
+            self.measured_as.resize(n_masks, Measure::None);
         }
         self.bw_set.clear();
+        self.epoch += 1;
     }
 }
 
@@ -647,10 +722,21 @@ fn cluster_with(
         bw_set,
         seed,
         running,
+        cut,
+        tagged,
+        tag_masks,
+        lines,
+        measured_by,
+        measured_as,
+        epoch,
+        reuse,
+        #[cfg(test)]
+        reused,
     } = scratch;
+    let reuse = *reuse;
 
-    let tagged = checkbw(channel, settings, p);
-    for &(mask, _) in &tagged {
+    checkbw(channel, settings, p, cut, tagged);
+    for &(mask, _) in tagged.iter() {
         is_bw[mask as usize] = true;
         bw_set.push(mask);
     }
@@ -667,15 +753,17 @@ fn cluster_with(
             bw_set.push(mask);
         }
     }
-    let tag_masks: Vec<u32> = tagged.iter().map(|&(mask, _)| mask).collect();
+    tag_masks.clear();
+    tag_masks.extend(tagged.iter().map(|&(mask, _)| mask));
     channel
         .table
-        .seed_filter(chcluster, channel.this_config, &tag_masks, seed);
+        .seed_filter(chcluster, channel.this_config, tag_masks, seed);
     running.clear();
     running.resize(channel.table.graph_words(), 0);
     let mut seeded = false;
 
-    let mut lines: Vec<(usize, u32)> = (1..=n).map(|i| (i, 1u32 << (i - 1))).collect();
+    lines.clear();
+    lines.extend((1..=n).map(|i| (i, 1u32 << (i - 1))));
     for i in 1..=n {
         let mask = 1usize << (i - 1);
         pcl[mask][..4].copy_from_slice(&p[i - 1]);
@@ -684,7 +772,7 @@ fn cluster_with(
 
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut boosts: Vec<Boost> = Vec::new();
-    let mut merges: Vec<Merge> = Vec::new();
+    let mut merges: Vec<Merge> = Vec::with_capacity(n - 2);
     let mut mt2last = 0.0f64;
 
     let mut winner: Option<(usize, usize)> = None;
@@ -704,6 +792,7 @@ fn cluster_with(
             let partner = lines[if j == 1 { 1 } else { 0 }].1;
             let n_graphs = channel.table.count_within(idij, seed, trace);
             pt2ij[idij as usize] = NO_MEASURE;
+            measured_by[idij as usize] = (0, 0);
             let mut record = Candidate {
                 pass: 0,
                 position: [i, j],
@@ -733,6 +822,10 @@ fn cluster_with(
                     zij,
                     &mut record,
                 );
+                if j >= 3 {
+                    measured_by[idij as usize] = (idi, *epoch);
+                    measured_as[idij as usize] = record.measure;
+                }
                 if !pt2ij[idij as usize].is_finite() {
                     return Err(ClusterFailure::NonFiniteMeasure);
                 }
@@ -767,7 +860,7 @@ fn cluster_with(
             mt2last,
             graphs: vec![channel.this_config],
             graphs_before_claim: vec![channel.this_config],
-            tagged,
+            tagged: tagged.clone(),
             candidates,
             boosts,
         });
@@ -816,6 +909,8 @@ fn cluster_with(
                 - frame[3] * frame[3];
             let boosted = invariant > BOOST_FLOOR && lines_left > 4;
             if boosted {
+                // Every line's row moves, so no earlier measure stands.
+                *epoch += 1;
                 let along_z = [1.0, 0.0, 0.0, 1.0];
                 let carried = boost(&spatial(&pcl[mother as usize]), &frame);
                 rotation = constr(&carried, &along_z);
@@ -921,7 +1016,7 @@ fn cluster_with(
                 mt2last,
                 graphs,
                 graphs_before_claim,
-                tagged,
+                tagged: tagged.clone(),
                 candidates,
                 boosts,
             });
@@ -938,7 +1033,12 @@ fn cluster_with(
                 let idij = idi + idj;
                 let partner = lines[if j == 1 { 1 } else { 0 }].1;
                 let n_graphs = channel.table.count_within(idij, running, trace);
-                pt2ij[idij as usize] = NO_MEASURE;
+                let cached =
+                    reuse && n_graphs > 0 && j >= 3 && measured_by[idij as usize] == (idi, *epoch);
+                if !cached {
+                    pt2ij[idij as usize] = NO_MEASURE;
+                    measured_by[idij as usize] = (0, 0);
+                }
                 let mut record = Candidate {
                     pass: step,
                     position: [i, j],
@@ -953,7 +1053,15 @@ fn cluster_with(
                     z: 0.0,
                     n_graphs,
                 };
-                if n_graphs > 0 {
+                if cached {
+                    #[cfg(test)]
+                    {
+                        *reused += 1;
+                    }
+                    record.measure = measured_as[idij as usize];
+                    record.raw = pt2ij[idij as usize];
+                    zij[idij as usize] = 0.0;
+                } else if n_graphs > 0 {
                     measure_pair(
                         channel,
                         settings,
@@ -968,6 +1076,12 @@ fn cluster_with(
                         zij,
                         &mut record,
                     );
+                    if j >= 3 {
+                        measured_by[idij as usize] = (idi, *epoch);
+                        measured_as[idij as usize] = record.measure;
+                    }
+                }
+                if n_graphs > 0 {
                     if !pt2ij[idij as usize].is_finite() {
                         return Err(ClusterFailure::NonFiniteMeasure);
                     }

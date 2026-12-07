@@ -273,11 +273,12 @@ pub fn setclscales(
     let mut attempts: Vec<Attempt> = Vec::new();
     let mut traces: Vec<Clustering> = Vec::new();
 
+    let mut tables = WalkTables::lend();
     let (clustering, walk) = loop {
         let used = chcluster;
         let clustering = cluster(channel, cluster_settings, p, used, carried_on_shell, trace)
             .map_err(ScaleRefusal::Clustering)?;
-        let walk = walk_tree(channel, &clustering, n, p);
+        let walk = walk_tree(channel, &clustering, n, p, &mut tables.0);
         if trace {
             traces.push(clustering.clone());
         }
@@ -328,9 +329,13 @@ pub fn setclscales(
         let last = &clustering.merges[core - 2];
         if jlast[0] == core
             && jlast[1] == core
-            && channel.colors.is_qcd(walk.pdg[last.daughters[0] as usize])
-            && channel.colors.is_qcd(walk.pdg[last.daughters[1] as usize])
-            && channel.colors.is_qcd(walk.pdg[last.mother as usize])
+            && channel
+                .colors
+                .is_qcd(tables.0.pdg[last.daughters[0] as usize])
+            && channel
+                .colors
+                .is_qcd(tables.0.pdg[last.daughters[1] as usize])
+            && channel.colors.is_qcd(tables.0.pdg[last.mother as usize])
         {
             mt2[core - 1] = clustering.mt2last;
             mt2[core - 2] = clustering.mt2last;
@@ -347,7 +352,7 @@ pub fn setclscales(
     if settings.xqcut > 0.0 {
         for step in 0..core - 1 {
             for daughter in clustering.merges[step].daughters {
-                let leg = fs_leg(&walk.ipart, daughter);
+                let leg = fs_leg(&tables.0.ipart, daughter);
                 if leg > 0 && walk.iqjets[leg - 1] > 0 && pt2[step].sqrt() < settings.xqcut {
                     return Err(ScaleRefusal::JetCut);
                 }
@@ -573,9 +578,14 @@ pub(crate) fn ptclus(scales: &ClusterScales, colors: &ColorTable, etot: f64) -> 
     let merges = &scales.clustering.merges;
     let n = merges.len() + 2;
     let n_masks = 1usize << n;
-    let mut pdg = vec![0i64; n_masks];
-    let mut ipart = vec![[0usize; 2]; n_masks];
-    let mut goodjet = vec![false; n_masks];
+    let mut tables = WalkTables::lend();
+    tables.0.size(n_masks);
+    let WalkTables {
+        pdg,
+        ipart,
+        goodjet,
+    } = &mut tables.0;
+    // Every leg set read below is one of the lines, written here first.
     for line in &scales.lines {
         let mask = line.mask as usize;
         pdg[mask] = line.pdg;
@@ -588,7 +598,7 @@ pub(crate) fn ptclus(scales: &ClusterScales, colors: &ColorTable, etot: f64) -> 
         let [d1, d2] = [merge.daughters[0] as usize, merge.daughters[1] as usize];
         let mother = merge.mother as usize;
         let daughters = if islast { [d1, mother] } else { [d1, d2] };
-        let jet_vertex = is_jet_vertex(colors, mother, d1, d2, &pdg, &ipart, islast);
+        let jet_vertex = is_jet_vertex(colors, mother, d1, d2, pdg, ipart, islast);
         let scale = scales.pt2[step].sqrt();
         for daughter in daughters {
             for leg in ipart[daughter] {
@@ -609,9 +619,59 @@ pub(crate) fn ptclus(scales: &ClusterScales, colors: &ColorTable, etot: f64) -> 
     out
 }
 
-struct Walk {
+/// The per-leg-set tables the walk works in, kept between events. An entry
+/// is written before it is read: the PDG row is copied in whole, and `ipart`
+/// and `goodjet` are reset at the leg sets of the external legs and of every
+/// merge's mother, the only ones the walk reads.
+#[derive(Default)]
+struct WalkTables {
     pdg: Vec<i64>,
     ipart: Vec<[usize; 2]>,
+    goodjet: Vec<bool>,
+}
+
+thread_local! {
+    static WALK: std::cell::RefCell<WalkTables> = std::cell::RefCell::default();
+}
+
+/// The thread's [`WalkTables`], taken for one call and handed back when the
+/// loan drops, whichever way the call returns.
+struct WalkLoan(WalkTables);
+
+impl WalkTables {
+    fn lend() -> WalkLoan {
+        WalkLoan(WALK.take())
+    }
+
+    fn size(&mut self, n_masks: usize) {
+        if self.pdg.len() != n_masks {
+            self.pdg.clear();
+            self.pdg.resize(n_masks, 0);
+            self.ipart.clear();
+            self.ipart.resize(n_masks, [0; 2]);
+            self.goodjet.clear();
+            self.goodjet.resize(n_masks, false);
+        }
+    }
+}
+
+impl Drop for WalkLoan {
+    fn drop(&mut self) {
+        WALK.set(std::mem::take(&mut self.0));
+    }
+}
+
+/// Fill the walk tables with entries no walk may read.
+#[cfg(test)]
+pub(crate) fn poison_walk_tables() {
+    WALK.with_borrow_mut(|t| {
+        t.pdg.iter_mut().for_each(|v| *v = 9_999_999);
+        t.ipart.iter_mut().for_each(|v| *v = [77, 77]);
+        t.goodjet.iter_mut().for_each(|v| *v = true);
+    });
+}
+
+struct Walk {
     jfirst_raw: [usize; 2],
     jfirst: [usize; 2],
     jlast: [usize; 2],
@@ -629,31 +689,43 @@ struct Walk {
 
 /// Walk the merge sequence, tracking each beam's line and which legs count as
 /// jets.
-fn walk_tree(channel: &Channel<'_>, clustering: &Clustering, n: usize, p: &[[f64; 4]]) -> Walk {
+fn walk_tree(
+    channel: &Channel<'_>,
+    clustering: &Clustering,
+    n: usize,
+    p: &[[f64; 4]],
+    tables: &mut WalkTables,
+) -> Walk {
     let graph = clustering.graphs[0];
     let n_masks = 1usize << n;
-    let mut pdg: Vec<i64> = match channel.table.pdg_row(graph) {
-        Some(row) if row.len() == n_masks => row.to_vec(),
-        _ => (0..n_masks)
-            .map(|mask| channel.pdg(mask as u32, graph))
-            .collect(),
-    };
-    let mut ipart: Vec<[usize; 2]> = vec![[0; 2]; n_masks];
-    let mut goodjet: Vec<bool> = vec![false; n_masks];
+    tables.size(n_masks);
+    let WalkTables {
+        pdg,
+        ipart,
+        goodjet,
+    } = tables;
+    match channel.table.pdg_row(graph) {
+        Some(row) if row.len() == n_masks => pdg.copy_from_slice(row),
+        _ => {
+            for (mask, code) in pdg.iter_mut().enumerate() {
+                *code = channel.pdg(mask as u32, graph);
+            }
+        }
+    }
+    let touched = (1..=n)
+        .map(|leg| 1u32 << (leg - 1))
+        .chain(clustering.merges.iter().map(|m| m.mother));
+    for mask in touched {
+        ipart[mask as usize] = [0; 2];
+        goodjet[mask as usize] = false;
+    }
     for leg in 1..=n {
         ipart[1usize << (leg - 1)] = [leg, 0];
     }
     for merge in &clustering.merges[..n.saturating_sub(3)] {
         // The provenance walk compares the *lab* transverse momenta of the
         // external legs, not the possibly boosted lines the clustering left.
-        ipartupdate(
-            channel.colors,
-            p,
-            merge.mother,
-            merge.daughters,
-            &mut pdg,
-            &mut ipart,
-        );
+        ipartupdate(channel.colors, p, merge.mother, merge.daughters, pdg, ipart);
     }
 
     let mut ibeam = [1u32, 2u32];
@@ -736,9 +808,9 @@ fn walk_tree(channel: &Channel<'_>, clustering: &Clustering, n: usize, p: &[[f64
                     clustering,
                     step,
                     n,
-                    &mut pdg,
-                    &mut ipart,
-                    &mut goodjet,
+                    pdg,
+                    ipart,
+                    goodjet,
                     &mut iqjets,
                 );
             }
@@ -764,7 +836,7 @@ fn walk_tree(channel: &Channel<'_>, clustering: &Clustering, n: usize, p: &[[f64
     let jets_stored = (3..=n).filter(|&leg| iqjets[leg - 1] > 0).count();
     let jets_counted = (1..=n).filter(|&leg| iqjets[leg - 1] > 0).count();
 
-    let mut lines: Vec<LineState> = Vec::new();
+    let mut lines: Vec<LineState> = Vec::with_capacity(n + clustering.merges.len());
     for leg in 1..=n {
         let mask = 1u32 << (leg - 1);
         lines.push(LineState {
@@ -784,8 +856,6 @@ fn walk_tree(channel: &Channel<'_>, clustering: &Clustering, n: usize, p: &[[f64
     }
 
     Walk {
-        pdg,
-        ipart,
         jfirst_raw,
         jfirst,
         jlast,
