@@ -680,6 +680,60 @@ mod tests {
         }
         assert_ne!(hoisted.of(1), hoisted.of(3));
     }
+
+    /// The channel bitsets against the lists they stand for, on a table wide
+    /// enough that channels fall in every half of a word and in three words:
+    /// leg set `a` allows the channels divisible by 2, `b` those divisible by 3,
+    /// and the channels divisible by 5 carry a width on `a`.
+    #[test]
+    fn channel_bitsets_read_as_the_lists_they_hold() {
+        let (a, b) = (0b0011u32, 0b0101u32);
+        let graphs = 1..=150usize;
+        let mut table = MergeTable::default();
+        table
+            .id_cl
+            .insert(a, graphs.clone().filter(|g| g % 2 == 0).collect());
+        table
+            .id_cl
+            .insert(b, graphs.clone().filter(|g| g % 3 == 0).collect());
+        for g in graphs.clone().filter(|g| g % 5 == 0) {
+            table.resmap.insert((a, g));
+        }
+        table.reindex(4);
+        assert_eq!(table.graph_words(), 3);
+        let list = |bits: &GraphBits| graphs_of(bits);
+        let expect = |f: &dyn Fn(usize) -> bool| -> Vec<usize> {
+            graphs.clone().filter(|&g| f(g)).collect()
+        };
+
+        let mut seed = Vec::new();
+        table.seed_filter(false, 0, &[], &mut seed);
+        assert_eq!(table.count_within(a, &seed, true), 75);
+        assert_eq!(table.count_within(b, &seed, true), 50);
+        table.seed_filter(false, 0, &[a], &mut seed);
+        assert_eq!(list(&seed), expect(&|g| g % 5 == 0));
+        table.seed_filter(true, 90, &[a], &mut seed);
+        assert_eq!(list(&seed), vec![90]);
+        table.seed_filter(true, 91, &[a], &mut seed);
+        assert!(list(&seed).is_empty());
+        assert_eq!(table.count_within(a, &seed, false), 0);
+
+        let mut running = vec![u64::MAX; table.graph_words()];
+        assert!(table.narrow_in_place(a, &mut running));
+        assert!(table.narrow_in_place(b, &mut running));
+        assert_eq!(list(&running), expect(&|g| g % 6 == 0));
+        assert_eq!(table.count_within(b, &running, true), 25);
+        assert_eq!(table.count_within(b, &running, false), 1);
+        for g in 0..200 {
+            assert_eq!(
+                MergeTable::holds(&running, g),
+                g <= 150 && g > 0 && g % 6 == 0,
+                "{g}"
+            );
+        }
+        assert!(!table.narrow_in_place(0b1001, &mut running));
+        assert!(list(&running).is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -742,7 +796,11 @@ mod single_leg_entries {
     /// event is clustered on fresh scratch and again on scratch poisoned with
     /// NaN and with every on-shell flag set, alternating a four-leg and a
     /// five-leg process so the arrays also change size, and the two clusterings,
-    /// candidates and boosts included, must be the same.
+    /// candidates and boosts included, must be the same. So must a third, run
+    /// after a clustering that carried every leg set's on-shell flag in.
+    ///
+    /// The same events pin the core's claim: the list of surviving channels
+    /// collapses to the integration channel exactly when that channel is in it.
     #[test]
     fn a_reused_scratch_clusters_as_a_fresh_one() {
         use crate::coupling::cluster::kt::{cluster, poison_scratch};
@@ -752,19 +810,22 @@ mod single_leg_entries {
 
         let settings = ClusterSettings::default();
         let mut rng = ChaCha8Rng::seed_from_u64(7);
-        let processes: Vec<(Derived, Vec<MergeTable>)> = ["u u~ > g g g", "u g > u g"]
-            .into_iter()
-            .map(|spec| {
-                let d = derived(spec);
-                let tables = d.set.merge_tables(1);
-                (d, tables)
-            })
-            .collect();
+        let processes: Vec<(Derived, Vec<MergeTable>)> =
+            ["u u~ > g g g", "u g > u g", "u u~ > e+ e- g"]
+                .into_iter()
+                .map(|spec| {
+                    let d = derived(spec);
+                    let tables = d.set.merge_tables(1);
+                    (d, tables)
+                })
+                .collect();
         let sqrt_s = 1000.0;
         let mut clustered = 0;
+        let mut claimed_from_many = 0;
         for event in 0..200 {
-            let (d, tables) = &processes[event % 2];
+            let (d, tables) = &processes[event % processes.len()];
             let n_out = d.set.n_external - 2;
+            let every_leg_set: Vec<u32> = (1..1u32 << d.set.n_external).collect();
             let mut p = vec![
                 [sqrt_s / 2.0, 0.0, 0.0, sqrt_s / 2.0],
                 [sqrt_s / 2.0, 0.0, 0.0, -sqrt_s / 2.0],
@@ -783,21 +844,38 @@ mod single_leg_entries {
                     iproc: 1,
                 };
                 for chcluster in [false, true] {
-                    let read = || {
-                        format!(
-                            "{:?}",
-                            cluster(&channel, &settings, &p, chcluster, &[], true)
-                        )
+                    let run = |carried: &[u32]| {
+                        cluster(&channel, &settings, &p, chcluster, carried, true)
                     };
-                    let fresh = read();
+                    let result = run(&[]);
+                    let fresh = format!("{result:?}");
                     poison_scratch();
-                    let reused = read();
+                    let reused = format!("{:?}", run(&[]));
                     assert_eq!(fresh, reused, "event {event}, channel {this_config}");
-                    clustered += usize::from(fresh.starts_with("Ok"));
+                    // Flags a replay carries in are cleared for the next event
+                    // like the ones the event set itself.
+                    let _ = run(&every_leg_set);
+                    let after_carried = format!("{:?}", run(&[]));
+                    assert_eq!(fresh, after_carried, "event {event}, channel {this_config}");
+                    let Ok(clustering) = result else { continue };
+                    clustered += 1;
+                    // The core claims the integration channel whenever it
+                    // survived the merges, and otherwise keeps every survivor.
+                    let before = &clustering.graphs_before_claim;
+                    if before.contains(&this_config) {
+                        assert_eq!(clustering.graphs, vec![this_config]);
+                        claimed_from_many += usize::from(before.len() > 1);
+                    } else {
+                        assert_eq!(&clustering.graphs, before);
+                    }
                 }
             }
         }
         assert!(clustered > 100, "only {clustered} clusterings succeeded");
+        assert!(
+            claimed_from_many > 0,
+            "no clustering claimed its channel from a list of several"
+        );
     }
 
     /// Why keeping a single external leg's own flavour costs nothing.
