@@ -382,6 +382,13 @@ Options:
       --no-tui
           Never draw the live status pane; report in plain lines
 
+      --lanes <N>
+          Evaluate the integration's points N at a time: 1, 2, 4 or 8.
+          
+          Experimental. Every point is drawn, and its value accumulated, in the same order whatever N, and a point's value depends on that point alone, so N changes which evaluation code runs and not which points are evaluated. No integrand evaluates lanes of its own yet: each evaluates a group one point at a time, so every N gives `1`'s result bit for bit. The run reports the N it used in its result object.
+          
+          [default: 1]
+
       --output-ldjson
           Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
 

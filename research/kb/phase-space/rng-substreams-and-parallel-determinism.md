@@ -93,6 +93,25 @@ size. Its doc comment carries the contract. The test-only
 `VegasGrid::adapt_parallel_seeded` loops it over iterations as a single block,
 and so reproduces `adapt` driven by `SubStream::new(seed, stream, 0)`[^vegas-seeded][^n31-i3].
 
+**Lane groups keep the contract.** `integrate --lanes N` (N ∈ {1, 2, 4, 8})
+hands the integrand a chunk's points N at a time
+(`ChannelIntegrand::value_in_channel_lanes`)[^vegas-rs]. Every point is still
+drawn from its own address, and pushed into the sums, in point order. Each
+point's scale-draw uniforms come off its channel's stream in lane order. A
+chunk whose length is not a multiple of N ends in a group padded with copies
+of its first point; the padding lanes draw nothing, and their values never
+reach a sum.
+
+What lets grouping move no value is one invariant on the integrand: lane `k`'s
+value depends on point `k` alone. A lane evaluation that broke it would make a
+point's value depend on its neighbours, and so on N and on where chunks start.
+`unweight::lane_values_by_point` checks it, by rotating a group's points
+through every lane and asking for the same bits. While no integrand overrides
+the provided per-lane body, every N writes the `--lanes 1` artifact byte for
+byte (`cli_lanes`). Once one does, lane and scalar differ at the ulp level (a
+fused multiply-add where scalar has none, a gather's order of summation),
+while every N stays independent of `-j`.
+
 The hadronic α survey (`ProtonIntegrand::survey_variance`) takes a weaker
 form of the contract. Both its substreams are addressed by the point's index
 within the survey, but it sums per chunk of `SURVEY_CHUNK = 128` points and

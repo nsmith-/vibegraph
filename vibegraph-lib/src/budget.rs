@@ -106,6 +106,7 @@ use std::time::Instant;
 use tracing::{debug, info, info_span, warn};
 
 use crate::hadronic::{combine_channels, iteration_totals, ChannelIntegration, VEGAS_NBINS};
+use crate::helas::eval::{Lanes, SupportedLanes};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
 use crate::sampler::AdaptiveSampler;
@@ -114,7 +115,7 @@ use crate::sampler::Refine;
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
     adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, BlockIteration, BlockPlan,
-    Chi2PerDof, IterationCombination, VegasConfig, VegasGrid, VegasResult, SHARE_TILE,
+    Chi2PerDof, IterationCombination, PointEval, VegasConfig, VegasGrid, VegasResult, SHARE_TILE,
 };
 use adapt::DEFAULT_WARMUP_ITERS;
 #[cfg(test)]
@@ -974,6 +975,10 @@ where
     let scale_ndim = integrand.scale_draw_ndim();
     let neval = budget.neval();
     let single = alphas.len() == 1;
+    info!(
+        "vegas: points evaluated {} at a time",
+        integrand.lane_width().lanes()
+    );
 
     let mut grids = samplers;
     assert_eq!(grids.len(), alphas.len(), "one sampler per channel");
@@ -1682,31 +1687,95 @@ where
     I: ChannelIntegrand + Sync,
     G: AdaptiveSampler<f64>,
 {
+    let width = integrand.lane_width();
     adapt_blocks_iteration(
         grids,
         plans,
         seed,
         if shares { integrand.share_count() } else { 0 },
-        |j, first| {
-            (
-                SubStream::new(
-                    seed,
-                    SCALE_DRAW_STREAM_BASE + j as u64,
-                    first * scale_ndim as u64,
-                ),
-                vec![0.0; ndims[j] + scale_ndim],
-            )
+        width,
+        |j, first| ChannelPointState {
+            scale_draw: SubStream::new(
+                seed,
+                SCALE_DRAW_STREAM_BASE + j as u64,
+                first * scale_ndim as u64,
+            ),
+            point: vec![0.0; ndims[j] + scale_ndim],
+            lanes: vec![0.0; (ndims[j] + scale_ndim) * width.lanes()],
         },
-        |j, (scale_draw, point), u, shares| {
-            point[..ndims[j]].copy_from_slice(u);
-            scale_draw.fill_uniforms(&mut point[ndims[j]..]);
-            if shares.is_empty() {
-                integrand.value_in_channel(j, point)
-            } else {
-                integrand.value_in_channel_shared(j, point, shares)
-            }
+        &ChannelPoints {
+            integrand,
+            ndims,
+            scale_ndim,
         },
     )
+}
+
+/// A chunk's state in [`draw_iteration`]: the scale draw's stream, and the
+/// buffers a point, or a group of points, is assembled in.
+struct ChannelPointState {
+    scale_draw: SubStream,
+    point: Vec<f64>,
+    /// A group's points, coordinate-major: `N` values per coordinate.
+    lanes: Vec<f64>,
+}
+
+/// [`draw_iteration`]'s evaluation: each point's grid coordinates with its
+/// scale-draw uniforms appended, through the integrand.
+struct ChannelPoints<'a, I> {
+    integrand: &'a I,
+    ndims: &'a [usize],
+    scale_ndim: usize,
+}
+
+impl<I: ChannelIntegrand + Sync> PointEval<ChannelPointState> for ChannelPoints<'_, I> {
+    fn point(&self, j: usize, state: &mut ChannelPointState, u: &[f64], shares: &mut [f64]) -> f64 {
+        let n = self.ndims[j];
+        let point = &mut state.point;
+        point[..n].copy_from_slice(u);
+        state.scale_draw.fill_uniforms(&mut point[n..]);
+        if shares.is_empty() {
+            self.integrand.value_in_channel(j, point)
+        } else {
+            self.integrand.value_in_channel_shared(j, point, shares)
+        }
+    }
+
+    /// The live lanes' scale-draw uniforms come off the stream in lane order,
+    /// as the points' would one at a time; a padding lane copies lane 0's and
+    /// draws none.
+    fn lanes<const N: usize>(
+        &self,
+        j: usize,
+        state: &mut ChannelPointState,
+        x: &[[f64; N]],
+        live: usize,
+        shares: &mut [[f64; N]],
+        out: &mut [f64; N],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let n = self.ndims[j];
+        let u = &mut state.lanes.as_chunks_mut::<N>().0[..n + self.scale_ndim];
+        u[..n].copy_from_slice(x);
+        let trailing = &mut state.point[n..];
+        for k in 0..live {
+            state.scale_draw.fill_uniforms(trailing);
+            for (coord, &s) in u[n..].iter_mut().zip(trailing.iter()) {
+                coord[k] = s;
+            }
+        }
+        for coord in &mut u[n..] {
+            let first = coord[0];
+            coord[live..].fill(first);
+        }
+        if shares.is_empty() {
+            self.integrand.value_in_channel_lanes(j, u, out);
+        } else {
+            self.integrand
+                .value_in_channel_shared_lanes(j, u, shares, out);
+        }
+    }
 }
 
 /// How far above `--neval` the per-channel floor has to raise an iteration
@@ -2038,6 +2107,7 @@ fn scaled_rel(channels: &[ChannelHistory]) -> f64 {
 mod tests {
     use super::*;
     use crate::sampler::UniformSampler;
+    use crate::vegas::LaneWidth;
 
     /// A multichannel integrand with a known integral: channel `j` contributes
     /// `αⱼ · f(u)` with `Σ αⱼ = 1`, so the terms sum to `∫f`. `spread[j]` scales
@@ -4371,5 +4441,93 @@ mod tests {
         assert_eq!(report.stop, StopReason::Budget);
         assert_eq!(report.iterations, 6);
         assert_eq!(total.integral, 0.0);
+    }
+
+    /// Two channels over two grid coordinates and one scale-draw uniform, with
+    /// a cut, each value split into two shares and scaled by its scale draw,
+    /// integrated `width` points at a time.
+    struct LaneProbe {
+        width: LaneWidth,
+    }
+
+    impl ChannelIntegrand for LaneProbe {
+        fn channel_count(&self) -> usize {
+            2
+        }
+
+        fn channel_grid_ndim(&self, _: usize) -> usize {
+            2
+        }
+
+        fn scale_draw_ndim(&self) -> usize {
+            1
+        }
+
+        fn share_count(&self) -> usize {
+            2
+        }
+
+        fn value_in_channel(&self, j: usize, u: &[f64]) -> f64 {
+            self.value_in_channel_shared(j, u, &mut [0.0; 2])
+        }
+
+        fn value_in_channel_shared(&self, j: usize, u: &[f64], shares: &mut [f64]) -> f64 {
+            if u[1] < 0.2 {
+                return 0.0;
+            }
+            let w = (2.0 * u[0]).exp() * (0.3 + u[1]) * (1 + j) as f64 * (0.5 + u[2]);
+            shares[0] += w * u[0];
+            shares[1] += w * (1.0 - u[0]);
+            w
+        }
+
+        fn lane_width(&self) -> LaneWidth {
+            self.width
+        }
+    }
+
+    /// An integration at any lane width trains the grids, and reports the
+    /// channel terms, shares and total, of one point at a time, bit for bit, on
+    /// one thread and on four. Each iteration's channel budgets leave padded
+    /// groups at the ends of their chunks, and every point's scale draw has to
+    /// come off its channel's stream in point order. The integrand evaluates
+    /// lanes through the provided per-lane body, so this pins the driver and
+    /// its seam, not a lane evaluation.
+    #[test]
+    fn integration_at_every_lane_width_is_the_scalar_integration() {
+        let run = |width: LaneWidth, nthreads: usize| {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(nthreads)
+                .build()
+                .unwrap();
+            pool.install(|| {
+                let (per_channel, total, _) = integrate_channels(
+                    &LaneProbe { width },
+                    &[0.35, 0.65],
+                    &VegasConfig::new(0.5),
+                    IterationCombination::Unweighted,
+                    Budget::Fixed {
+                        neval: 2_011,
+                        niter: 4,
+                    },
+                    BlockAllocation::Neyman,
+                    23,
+                    &StopSignal::default(),
+                );
+                format!("{per_channel:?} {total:?}")
+            })
+        };
+        let scalar = run(LaneWidth::One, 1);
+        assert!(scalar.contains("shares"), "no share was reported");
+        assert_eq!(run(LaneWidth::One, 4), scalar);
+        for width in [LaneWidth::Two, LaneWidth::Four, LaneWidth::Eight] {
+            for nthreads in [1, 4] {
+                assert_eq!(
+                    run(width, nthreads),
+                    scalar,
+                    "{width:?}, {nthreads} thread(s)"
+                );
+            }
+        }
     }
 }

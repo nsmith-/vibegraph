@@ -99,7 +99,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::budget::adapt::Adapt;
-use crate::helas::eval::LaneField;
+use crate::helas::eval::{LaneField, Lanes, SupportedLanes};
 use crate::helas::repr::lanewise::{LaneIndex, Lanewise};
 use crate::helas::repr::Real;
 use crate::phasespace::rng::WORDS_PER_DRAW;
@@ -1028,6 +1028,225 @@ struct ChunkOutput<R> {
     tiles: Vec<f64>,
 }
 
+/// How many points an integration hands its integrand at once.
+///
+/// A chunk's points are evaluated in consecutive groups of this many, in
+/// point order, and a chunk whose length is not a multiple of the width ends in
+/// a group padded with copies of its first point, whose values are discarded.
+/// A point's value depends on that point alone
+/// ([`ChannelIntegrand::value_in_channel_lanes`](crate::unweight::ChannelIntegrand::value_in_channel_lanes)),
+/// so the grouping moves no value: what the width changes is only which
+/// evaluation code runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LaneWidth {
+    /// One point at a time, through the scalar evaluation.
+    #[default]
+    One,
+    Two,
+    Four,
+    Eight,
+}
+
+impl LaneWidth {
+    /// The points per group.
+    pub fn lanes(self) -> usize {
+        match self {
+            Self::One => 1,
+            Self::Two => 2,
+            Self::Four => 4,
+            Self::Eight => 8,
+        }
+    }
+
+    /// The width of `lanes` points per group, if it is one an integration runs.
+    pub fn from_lanes(lanes: usize) -> Option<Self> {
+        match lanes {
+            1 => Some(Self::One),
+            2 => Some(Self::Two),
+            4 => Some(Self::Four),
+            8 => Some(Self::Eight),
+            _ => None,
+        }
+    }
+}
+
+/// What [`adapt_blocks_iteration`] evaluates a block's points with: one
+/// point at a time, or `N` at a time.
+///
+/// `S` is a chunk's state, built by the iteration's `init`. `parts` follows
+/// [`adapt_blocks_iteration`]'s share contract: zeroed on entry, and left at
+/// zero for a point of value zero.
+pub(crate) trait PointEval<S>: Sync {
+    /// Point `x` of `block`.
+    fn point(&self, block: usize, state: &mut S, x: &[f64], parts: &mut [f64]) -> f64;
+
+    /// `N` points of `block` at once: `x[i][k]` is coordinate `i` of point
+    /// `k`, `out[k]` receives point `k`'s value and `parts[s][k]` its part `s`.
+    /// Lanes `live..N` hold copies of lane 0's coordinates: whatever they
+    /// produce is discarded, and they must not advance `state`.
+    ///
+    /// The provided body evaluates the live lanes through
+    /// [`point`](Self::point), in lane order, and copies lane 0's results into
+    /// the rest.
+    fn lanes<const N: usize>(
+        &self,
+        block: usize,
+        state: &mut S,
+        x: &[[f64; N]],
+        live: usize,
+        parts: &mut [[f64; N]],
+        out: &mut [f64; N],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let mut point = vec![0.0; x.len()];
+        let mut point_parts = vec![0.0; parts.len()];
+        for k in 0..live {
+            for (p, coord) in point.iter_mut().zip(x) {
+                *p = coord[k];
+            }
+            out[k] = self.point(block, state, &point, &mut point_parts);
+            for (part, p) in parts.iter_mut().zip(&mut point_parts) {
+                part[k] = *p;
+                *p = 0.0;
+            }
+        }
+        for k in live..N {
+            out[k] = out[0];
+            for part in parts.iter_mut() {
+                part[k] = part[0];
+            }
+        }
+    }
+}
+
+/// A per-point closure as a [`PointEval`] with the provided lane body.
+#[cfg(test)]
+struct PerPoint<F>(F);
+
+#[cfg(test)]
+impl<S, F> PointEval<S> for PerPoint<F>
+where
+    F: Fn(usize, &mut S, &[f64], &mut [f64]) -> f64 + Sync,
+{
+    fn point(&self, block: usize, state: &mut S, x: &[f64], parts: &mut [f64]) -> f64 {
+        (self.0)(block, state, x, parts)
+    }
+}
+
+/// A chunk's results as its points arrive, in point order: the weighted values,
+/// the draws' records and the share tiles.
+struct ChunkSink<R> {
+    out: ChunkOutput<R>,
+    /// The tile being summed: `(Σ part·w, Σ (part·w)²)` per share.
+    tile: Vec<f64>,
+    /// Points pushed so far.
+    pushed: usize,
+    len: usize,
+    n_shares: usize,
+}
+
+impl<R: Clone> ChunkSink<R> {
+    fn new(len: usize, nrec: usize, n_shares: usize) -> Self {
+        Self {
+            out: ChunkOutput {
+                fvals: Vec::with_capacity(len),
+                recs: Vec::with_capacity(len * nrec),
+                tiles: Vec::with_capacity(len.div_ceil(SHARE_TILE) * 2 * n_shares),
+            },
+            tile: vec![0.0; 2 * n_shares],
+            pushed: 0,
+            len,
+            n_shares,
+        }
+    }
+
+    /// The next point: its value, its draw's weight and records, and its parts,
+    /// which are zeroed as they are summed.
+    fn push(&mut self, value: f64, wgt: f64, rec: &[R], parts: &mut [f64]) {
+        self.out.fvals.push(value * wgt);
+        self.out.recs.extend_from_slice(rec);
+        if self.n_shares > 0 {
+            // A tile sum starts at +0.0 and so never holds -0.0, which makes
+            // adding a zero point's +0.0 parts an exact no-op: skipping it
+            // moves no bit.
+            if value != 0.0 {
+                for (acc, p) in self.tile.as_chunks_mut::<2>().0.iter_mut().zip(parts) {
+                    let w = *p * wgt;
+                    acc[0] += w;
+                    acc[1] += w * w;
+                    *p = 0.0;
+                }
+            } else {
+                debug_assert!(
+                    parts.iter().all(|&p| p == 0.0),
+                    "a point of value zero wrote a share"
+                );
+            }
+            if (self.pushed + 1).is_multiple_of(SHARE_TILE) || self.pushed + 1 == self.len {
+                self.out.tiles.extend_from_slice(&self.tile);
+                self.tile.iter_mut().for_each(|t| *t = 0.0);
+            }
+        }
+        self.pushed += 1;
+    }
+}
+
+/// Draw and evaluate `sink`'s points in groups of `N`, each point drawn from
+/// `rng` in point order as the scalar loop draws it.
+#[allow(clippy::too_many_arguments)]
+fn run_lane_groups<const N: usize, G, S, E>(
+    grid: &G,
+    rng: &mut ChaCha8Rng,
+    block: usize,
+    state: &mut S,
+    eval: &E,
+    sink: &mut ChunkSink<G::Record>,
+) where
+    G: AdaptiveSampler<f64>,
+    E: PointEval<S>,
+    Lanes<N>: SupportedLanes<N>,
+{
+    let (ndim, draws, nrec) = (grid.ndim(), grid.draws_per_point(), grid.record_len());
+    let mut r = vec![0.0_f64; draws];
+    let mut x = vec![0.0_f64; ndim];
+    let mut drec = vec![G::DrawRecord::default(); nrec];
+    let mut recs = vec![G::Record::default(); N * nrec];
+    let mut xl = vec![[0.0_f64; N]; ndim];
+    let mut parts = vec![[0.0_f64; N]; sink.n_shares];
+    let mut point_parts = vec![0.0_f64; sink.n_shares];
+    let mut wgt = [0.0_f64; N];
+    let mut out = [0.0_f64; N];
+    while sink.pushed < sink.len {
+        let live = (sink.len - sink.pushed).min(N);
+        for k in 0..live {
+            fill_uniforms(rng, &mut r);
+            wgt[k] = grid.draw_recorded(&r, &mut x, &mut drec);
+            grid.unpack(&drec, 0, &mut recs[k * nrec..(k + 1) * nrec]);
+            for (coord, &xi) in xl.iter_mut().zip(&x) {
+                coord[k] = xi;
+            }
+        }
+        for coord in &mut xl {
+            let first = coord[0];
+            coord[live..].fill(first);
+        }
+        eval.lanes::<N>(block, state, &xl, live, &mut parts, &mut out);
+        for k in 0..live {
+            for (p, part) in point_parts.iter_mut().zip(&parts) {
+                *p = part[k];
+            }
+            sink.push(
+                out[k],
+                wgt[k],
+                &recs[k * nrec..(k + 1) * nrec],
+                &mut point_parts,
+            );
+        }
+        parts.fill([0.0; N]);
+    }
+}
+
 /// One block's sums over the chunks of an iteration folded in so far, in
 /// point order.
 struct BlockSums<A> {
@@ -1147,11 +1366,15 @@ fn wave_len(plans: &[BlockPlan], n_shares: usize, tasks: usize, wave_bytes: usiz
 ///
 /// `init` builds a block's per-chunk state from `(block, first global point of
 /// the chunk)` — a substream of its own for any coordinates the integrand draws
-/// beyond the grid's, positioned from that index — and `f` evaluates one point of
-/// a block against it. Grids are **not** refined here: the caller decides whether
-/// another iteration follows and refines from [`BlockIteration::hist`].
+/// beyond the grid's, positioned from that index — and `eval` evaluates a
+/// block's points against it ([`PointEval`]), in consecutive groups of `width`
+/// ([`LaneWidth`]); [`LaneWidth::One`] evaluates every point through
+/// [`PointEval::point`]. The grouping moves no draw and no sum: every point is
+/// drawn, and its value pushed, in point order whatever the width. Grids are
+/// **not** refined here: the caller decides whether another iteration follows
+/// and refines from [`BlockIteration::hist`].
 ///
-/// `n_shares` further sums run per block: `f` also fills a zeroed slice of
+/// `n_shares` further sums run per block: `eval` also fills a zeroed slice of
 /// `n_shares` parts of each point's value, leaving every part at zero where the
 /// value is zero, and [`BlockIteration::shares`]
 /// carries each part's estimate and variance from the same weighted points as
@@ -1160,7 +1383,36 @@ fn wave_len(plans: &[BlockPlan], n_shares: usize, tasks: usize, wave_bytes: usiz
 /// consecutive points of the block's iteration, then tile by tile in point
 /// order. Every chunk but a block's last must therefore hold a whole number of
 /// tiles, which is asserted where any share is asked for.
-pub(crate) fn adapt_blocks_iteration<G, S, Init, Fp>(
+pub(crate) fn adapt_blocks_iteration<G, S, Init, E>(
+    grids: &[G],
+    plans: &[BlockPlan],
+    seed: u64,
+    n_shares: usize,
+    width: LaneWidth,
+    init: Init,
+    eval: &E,
+) -> Vec<BlockIteration<G::Accumulator>>
+where
+    G: AdaptiveSampler<f64>,
+    Init: Fn(usize, u64) -> S + Sync,
+    E: PointEval<S>,
+    S: Send,
+{
+    adapt_blocks_iteration_in_waves(
+        grids,
+        plans,
+        seed,
+        n_shares,
+        SHARE_WAVE_BYTES,
+        width,
+        init,
+        eval,
+    )
+}
+
+/// [`adapt_blocks_iteration`] one point at a time, through the closure `f`.
+#[cfg(test)]
+pub(crate) fn adapt_blocks_iteration_points<G, S, Init, Fp>(
     grids: &[G],
     plans: &[BlockPlan],
     seed: u64,
@@ -1174,24 +1426,34 @@ where
     Fp: Fn(usize, &mut S, &[f64], &mut [f64]) -> f64 + Sync,
     S: Send,
 {
-    adapt_blocks_iteration_in_waves(grids, plans, seed, n_shares, SHARE_WAVE_BYTES, init, f)
+    adapt_blocks_iteration(
+        grids,
+        plans,
+        seed,
+        n_shares,
+        LaneWidth::One,
+        init,
+        &PerPoint(f),
+    )
 }
 
 /// [`adapt_blocks_iteration`] with its waves sized to hold at most
 /// `wave_bytes` of share tiles ([`wave_len`]).
-fn adapt_blocks_iteration_in_waves<G, S, Init, Fp>(
+#[allow(clippy::too_many_arguments)]
+fn adapt_blocks_iteration_in_waves<G, S, Init, E>(
     grids: &[G],
     plans: &[BlockPlan],
     seed: u64,
     n_shares: usize,
     wave_bytes: usize,
+    width: LaneWidth,
     init: Init,
-    f: Fp,
+    eval: &E,
 ) -> Vec<BlockIteration<G::Accumulator>>
 where
     G: AdaptiveSampler<f64>,
     Init: Fn(usize, u64) -> S + Sync,
-    Fp: Fn(usize, &mut S, &[f64], &mut [f64]) -> f64 + Sync,
+    E: PointEval<S>,
     S: Send,
 {
     if n_shares > 0 {
@@ -1238,46 +1500,33 @@ where
         rng.set_word_pos(u128::from(chunk_first) * draws as u128 * WORDS_PER_DRAW);
 
         let mut state = init(b, chunk_first);
-        let mut r = vec![0.0_f64; draws];
-        let mut x = vec![0.0_f64; ndim];
-        let mut drec = vec![G::DrawRecord::default(); nrec];
-        let mut rec = vec![G::Record::default(); nrec];
-        let mut fvals = Vec::with_capacity(this_chunk);
-        let mut recs = Vec::with_capacity(this_chunk * nrec);
-        let mut parts = vec![0.0_f64; n_shares];
-        let mut tile = vec![0.0_f64; 2 * n_shares];
-        let mut tiles = Vec::with_capacity(this_chunk.div_ceil(SHARE_TILE) * 2 * n_shares);
-        for i in 0..this_chunk {
-            fill_uniforms(&mut rng, &mut r);
-            let wgt = grid.draw_recorded(&r, &mut x, &mut drec);
-            grid.unpack(&drec, 0, &mut rec);
-            let value = f(b, &mut state, &x, &mut parts);
-            fvals.push(value * wgt);
-            recs.extend_from_slice(&rec);
-            if n_shares > 0 {
-                // A tile sum starts at +0.0 and so never holds -0.0, which
-                // makes adding a zero point's +0.0 parts an exact no-op:
-                // skipping it moves no bit.
-                if value != 0.0 {
-                    for (acc, p) in tile.as_chunks_mut::<2>().0.iter_mut().zip(&mut parts) {
-                        let w = *p * wgt;
-                        acc[0] += w;
-                        acc[1] += w * w;
-                        *p = 0.0;
-                    }
-                } else {
-                    debug_assert!(
-                        parts.iter().all(|&p| p == 0.0),
-                        "a point of value zero wrote a share"
-                    );
-                }
-                if (i + 1) % SHARE_TILE == 0 || i + 1 == this_chunk {
-                    tiles.extend_from_slice(&tile);
-                    tile.iter_mut().for_each(|t| *t = 0.0);
+        let mut sink = ChunkSink::new(this_chunk, nrec, n_shares);
+        match width {
+            LaneWidth::One => {
+                let mut r = vec![0.0_f64; draws];
+                let mut x = vec![0.0_f64; ndim];
+                let mut drec = vec![G::DrawRecord::default(); nrec];
+                let mut rec = vec![G::Record::default(); nrec];
+                let mut parts = vec![0.0_f64; n_shares];
+                for _ in 0..this_chunk {
+                    fill_uniforms(&mut rng, &mut r);
+                    let wgt = grid.draw_recorded(&r, &mut x, &mut drec);
+                    grid.unpack(&drec, 0, &mut rec);
+                    let value = eval.point(b, &mut state, &x, &mut parts);
+                    sink.push(value, wgt, &rec, &mut parts);
                 }
             }
+            LaneWidth::Two => {
+                run_lane_groups::<2, _, _, _>(grid, &mut rng, b, &mut state, eval, &mut sink)
+            }
+            LaneWidth::Four => {
+                run_lane_groups::<4, _, _, _>(grid, &mut rng, b, &mut state, eval, &mut sink)
+            }
+            LaneWidth::Eight => {
+                run_lane_groups::<8, _, _, _>(grid, &mut rng, b, &mut state, eval, &mut sink)
+            }
         }
-        ChunkOutput { fvals, recs, tiles }
+        sink.out
     };
 
     // The chunks run in waves of consecutive tasks, and each wave's results are
@@ -2174,7 +2423,7 @@ mod tests {
                                 chunk_size: chunk,
                             })
                             .collect();
-                        let out = adapt_blocks_iteration(
+                        let out = adapt_blocks_iteration_points(
                             &grids,
                             &plans,
                             seed,
@@ -2512,6 +2761,127 @@ mod tests {
         );
     }
 
+    /// The test function of [`lane_groups_give_every_point_its_own_value`]: a
+    /// value and three parts at `x`, scaled by a factor set by the point's
+    /// index in its block's run (`index`), which only a driver that hands
+    /// every point its own state in point order reproduces.
+    fn indexed_point(b: usize, index: u64, x: &[f64], parts: &mut [f64]) -> f64 {
+        if x[1] < 0.25 {
+            return 0.0;
+        }
+        let w = (3.0 * x[0]).exp() * (0.2 + x[1]) * (1 + b) as f64 * (1 + index % 3) as f64;
+        let frac = [x[0] * x[0], 1.0 - x[0] * x[0], 0.0];
+        for (p, f) in parts.iter_mut().zip(frac) {
+            *p += w * f;
+        }
+        w
+    }
+
+    /// A [`PointEval`] whose lane form is its own: each live lane read from its
+    /// column and its parts added into the zeroed `parts`, as an integrand's
+    /// shares are, and every padding lane's value and parts written as NaN, so a
+    /// padding lane that reached a sum would show there. The state is the next
+    /// point's index in the block's run; a point and a live lane advance it
+    /// by one, a padding lane not at all.
+    struct PoisonedPadding;
+
+    impl PointEval<u64> for PoisonedPadding {
+        fn point(&self, b: usize, index: &mut u64, x: &[f64], parts: &mut [f64]) -> f64 {
+            let v = indexed_point(b, *index, x, parts);
+            *index += 1;
+            v
+        }
+
+        fn lanes<const N: usize>(
+            &self,
+            b: usize,
+            index: &mut u64,
+            x: &[[f64; N]],
+            live: usize,
+            parts: &mut [[f64; N]],
+            out: &mut [f64; N],
+        ) where
+            Lanes<N>: SupportedLanes<N>,
+        {
+            let mut lane_parts = vec![0.0; parts.len()];
+            for k in 0..N {
+                if k < live {
+                    let point: Vec<f64> = x.iter().map(|coord| coord[k]).collect();
+                    out[k] = indexed_point(b, *index, &point, &mut lane_parts);
+                    *index += 1;
+                    for (part, p) in parts.iter_mut().zip(&mut lane_parts) {
+                        part[k] += *p;
+                        *p = 0.0;
+                    }
+                } else {
+                    out[k] = f64::NAN;
+                    for part in parts.iter_mut() {
+                        part[k] = f64::NAN;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Lane groups change which code evaluates a point and nothing else: at
+    /// every width, through the provided lane body and through a lane form of
+    /// its own, every block's estimate, variance, refinement histogram and
+    /// share sums are those of one point at a time, bit for bit, on one thread
+    /// and on four.
+    ///
+    /// The blocks' lengths are not multiples of any width or of their chunks,
+    /// so each width ends chunks in padded groups. A padding lane's NaN that
+    /// reached a sum, a point drawn out of order, a point handed another's
+    /// state or a padding lane that advanced the state would each move the
+    /// bits. Comparing `Debug` renderings compares every `f64` exactly.
+    #[test]
+    fn lane_groups_give_every_point_its_own_value() {
+        let seed = 0x1A_4E5;
+        let plans: Vec<BlockPlan> = [3 * SHARE_TILE + 77, 2 * SHARE_TILE + 5, 13]
+            .into_iter()
+            .enumerate()
+            .map(|(b, neval)| BlockPlan {
+                neval,
+                first_point: 1000 * b as u64,
+                stream: 0xC7A0_0100 + b as u64,
+                chunk_size: SHARE_TILE,
+            })
+            .collect();
+        let grids: Vec<VegasGrid> = (0..plans.len())
+            .map(|b| VegasGrid::new(2, 32, 1.5 + b as f64))
+            .collect();
+        let run = |nthreads: usize, width: LaneWidth, own_lanes: bool| {
+            let out = run_with_threads(nthreads, || {
+                let init = |b: usize, first: u64| first - plans[b].first_point;
+                if own_lanes {
+                    adapt_blocks_iteration(&grids, &plans, seed, 3, width, init, &PoisonedPadding)
+                } else {
+                    let f = |b: usize, index: &mut u64, x: &[f64], parts: &mut [f64]| {
+                        let v = indexed_point(b, *index, x, parts);
+                        *index += 1;
+                        v
+                    };
+                    adapt_blocks_iteration(&grids, &plans, seed, 3, width, init, &PerPoint(f))
+                }
+            });
+            format!("{out:?}")
+        };
+        let scalar = run(1, LaneWidth::One, false);
+        assert!(!scalar.contains("NaN"), "the scalar run carries a NaN");
+        assert_eq!(run(1, LaneWidth::One, true), scalar);
+        for width in [LaneWidth::Two, LaneWidth::Four, LaneWidth::Eight] {
+            for own_lanes in [false, true] {
+                for nthreads in [1, 4] {
+                    assert_eq!(
+                        run(nthreads, width, own_lanes),
+                        scalar,
+                        "{width:?}, own lanes {own_lanes}, {nthreads} thread(s)"
+                    );
+                }
+            }
+        }
+    }
+
     /// A block's shares are summed in tiles independent of the chunking, so
     /// every chunk size and pool size gives the same bits; each share is the
     /// estimate of its own part of the integrand, and the parts' estimates sum
@@ -2544,7 +2914,7 @@ mod tests {
         for nthreads in [1, 4] {
             for chunk in [SHARE_TILE, 2 * SHARE_TILE, 8 * SHARE_TILE] {
                 let out = run_with_threads(nthreads, || {
-                    adapt_blocks_iteration(
+                    adapt_blocks_iteration_points(
                         std::slice::from_ref(&grid),
                         &[plan(chunk)],
                         seed,
@@ -2630,8 +3000,9 @@ mod tests {
                     seed,
                     3,
                     wave_bytes,
+                    LaneWidth::One,
                     |_, _| (),
-                    |b, _, u, out| parts(b, u, out),
+                    &PerPoint(|b, _: &mut (), u: &[f64], out: &mut [f64]| parts(b, u, out)),
                 )
             })
         };
@@ -2651,8 +3022,9 @@ mod tests {
                         seed,
                         3,
                         usize::MAX,
+                        LaneWidth::One,
                         |_, _| (),
-                        |_, _, u, out| parts(b, u, out),
+                        &PerPoint(|_, _: &mut (), u: &[f64], out: &mut [f64]| parts(b, u, out)),
                     )
                 })
                 .pop()
@@ -2817,7 +3189,7 @@ mod tests {
         for nthreads in [1, 3] {
             for chunk in [1, 7, 64, 1_001, 5_000] {
                 let out = run_with_threads(nthreads, || {
-                    adapt_blocks_iteration(
+                    adapt_blocks_iteration_points(
                         std::slice::from_ref(&sampler),
                         &[plan(chunk)],
                         seed,

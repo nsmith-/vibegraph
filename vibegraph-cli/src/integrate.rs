@@ -81,7 +81,7 @@ use vibegraph::ufo::loaded::LoadedModel;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
 use vibegraph::unweight::{ChannelIntegrand, ScanBudget};
-use vibegraph::vegas::{BinWeight, Chi2PerDof, GridRule, VegasResult};
+use vibegraph::vegas::{BinWeight, Chi2PerDof, GridRule, LaneWidth, VegasResult};
 use vibegraph::widths::{resolved_card_text, ComputedWidth};
 
 use vibegraph::budget::{BlockAllocation, Budget, ConvergenceReport, StopReason, SurveyEstimate};
@@ -376,6 +376,28 @@ impl std::fmt::Display for AlphaFloorArg {
     }
 }
 
+/// `--lanes`: a [`LaneWidth`] given as its point count.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LanesArg(pub(crate) LaneWidth);
+
+impl std::str::FromStr for LanesArg {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        s.parse::<usize>()
+            .ok()
+            .and_then(LaneWidth::from_lanes)
+            .map(LanesArg)
+            .ok_or_else(|| format!("`{s}` is not a lane width: give 1, 2, 4 or 8"))
+    }
+}
+
+impl std::fmt::Display for LanesArg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0.lanes())
+    }
+}
+
 /// The VEGAS grid-refinement flags ([`GridRule`]). The defaults are
 /// [`GridRule::default`]; the rule a run used is recorded in its artifact.
 #[derive(Args, Debug, Clone, Copy)]
@@ -573,6 +595,17 @@ pub(crate) struct IntegrateArgs {
     /// recorded in its artifact.
     #[arg(long, value_name = "FLOOR", default_value_t = AlphaFloorArg(Some(DEFAULT_ALPHA_FLOOR)))]
     pub(crate) alpha_floor: AlphaFloorArg,
+
+    /// Evaluate the integration's points N at a time: 1, 2, 4 or 8.
+    ///
+    /// Experimental. Every point is drawn, and its value accumulated, in the
+    /// same order whatever N, and a point's value depends on that point alone,
+    /// so N changes which evaluation code runs and not which points are
+    /// evaluated. No integrand evaluates lanes of its own yet: each evaluates
+    /// a group one point at a time, so every N gives `1`'s result bit for bit.
+    /// The run reports the N it used in its result object.
+    #[arg(long, value_name = "N", default_value_t = LanesArg(LaneWidth::One))]
+    pub(crate) lanes: LanesArg,
 
     /// RNG seed for the integration; defaults to the run card's `iseed` when it
     /// is not 0, and to 20260719 otherwise. The seed used is recorded in the
@@ -995,6 +1028,8 @@ struct RunOutput {
     /// The fewest accepted points a channel's iteration needed before its grid
     /// was refined on them.
     min_refine_accepted: usize,
+    /// How many points the integration evaluated at once.
+    lane_width: LaneWidth,
     /// The floor the surveyed selection weights were raised to.
     alpha_floor: Option<f64>,
     result: VegasResult,
@@ -1440,6 +1475,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         observable,
         Some(RunRecord {
             convergence: conv,
+            lanes: output.lane_width.lanes(),
             surveys: &output.surveys,
         }),
     )?);
@@ -1451,6 +1487,8 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
 /// spent its iterations, and each part's α-survey estimate.
 pub(crate) struct RunRecord<'a> {
     pub(crate) convergence: &'a ConvergenceReport,
+    /// How many points the integration evaluated at once.
+    pub(crate) lanes: usize,
     /// Per multiplicity part, in part order; empty where nothing was surveyed
     /// per part.
     pub(crate) surveys: &'a [Option<SurveyEstimate>],
@@ -1483,6 +1521,7 @@ pub(crate) fn result_object(
         stop_reason: run.map(|r| r.stop.into()),
         target_rel: run.and_then(|r| r.target_rel),
         rel_err_quoted: run.map(|r| r.achieved_rel),
+        lanes: record.as_ref().map(|r| r.lanes),
         rel_err_scaled: run.map(|r| r.scaled_rel),
         min_wall_s_lower_bound: run.and_then(|r| r.min_wall_s_lower_bound),
         first_iteration_below_target: run.and_then(|r| r.first_iteration_below_target),
@@ -1892,6 +1931,7 @@ fn integrate_hadronic(
     let mut integ = MultiplicitySum::new(parts);
     integ.set_grid_rule(args.grid.rule()?);
     integ.set_min_refine_accepted(args.grid.min_refine_accepted);
+    integ.set_lane_width(args.lanes.0);
     integ.set_alpha_floor(args.alpha_floor.0);
 
     tui::state::note_channels(integ.channel_count());
@@ -1956,6 +1996,7 @@ fn integrate_hadronic(
         channel_map_digest: channel_map_digest(&integ.channel_map_keys()),
         grid_rule: integ.grid_rule(),
         min_refine_accepted: integ.min_refine_accepted(),
+        lane_width: integ.lane_width(),
         alpha_floor: integ.alpha_floor(),
         result,
         convergence,
@@ -2185,6 +2226,7 @@ fn integrate_fixed_energy(
     integ.set_map_options(args.maps.options());
     integ.set_grid_rule(args.grid.rule()?);
     integ.set_min_refine_accepted(args.grid.min_refine_accepted);
+    integ.set_lane_width(args.lanes.0);
     integ.set_alpha_floor(args.alpha_floor.0);
     // The strong coupling follows the run card's per-event renormalisation scale.
     // Installed before the α-adaptation so the survey sees the same integrand the
@@ -2255,6 +2297,7 @@ fn integrate_fixed_energy(
         channel_map_digest: channel_map_digest(integ.channel_map_keys()),
         grid_rule: integ.grid_rule(),
         min_refine_accepted: integ.min_refine_accepted(),
+        lane_width: integ.lane_width(),
         // Flat RAMBO surveys nothing, so no floor raised anything.
         alpha_floor: integ.maps().and(integ.alpha_floor()),
         result,

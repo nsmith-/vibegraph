@@ -58,7 +58,7 @@ use crate::sampler::CoordRole;
 use crate::support::PointCensus;
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::ChannelIntegrand;
-use crate::vegas::{GridRule, IterationCombination, VegasConfig, VegasResult};
+use crate::vegas::{GridRule, IterationCombination, LaneWidth, VegasConfig, VegasResult};
 
 /// Split a proc card's enumeration by final-state multiplicity, in increasing
 /// order of outgoing legs, each part keeping the enumeration's own order.
@@ -520,6 +520,8 @@ pub struct MultiplicitySum<'a> {
     /// The fewest accepted points an iteration must give a channel before its
     /// grid is refined on them.
     min_refine_accepted: usize,
+    /// How many points an integration evaluates at once.
+    lane_width: LaneWidth,
 }
 
 impl<'a> MultiplicitySum<'a> {
@@ -567,6 +569,7 @@ impl<'a> MultiplicitySum<'a> {
             budget_shares: vec![1.0 / n as f64; n],
             grid_rule: GridRule::default(),
             min_refine_accepted: crate::budget::MIN_REFINE_ACCEPTED,
+            lane_width: LaneWidth::One,
         }
     }
 
@@ -586,6 +589,11 @@ impl<'a> MultiplicitySum<'a> {
     /// in which it accepted at least `n` points; `0` refines every iteration.
     pub fn set_min_refine_accepted(&mut self, n: usize) {
         self.min_refine_accepted = n;
+    }
+
+    /// Evaluate an integration's points `width` at a time ([`LaneWidth`]).
+    pub fn set_lane_width(&mut self, width: LaneWidth) {
+        self.lane_width = width;
     }
 
     /// Raise every part's surveyed selection weights to at least `floor`
@@ -1042,6 +1050,10 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
 
     fn min_refine_accepted(&self) -> usize {
         self.min_refine_accepted
+    }
+
+    fn lane_width(&self) -> LaneWidth {
+        self.lane_width
     }
 }
 
