@@ -122,6 +122,7 @@ use std::collections::BTreeMap;
 use sha2::{Digest, Sha256};
 
 use crate::diagrams::diagram::Diagram;
+use crate::helas::repr::lanewise::{Lanewise, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
 use crate::sampler::{CoordRole, RoleSink};
@@ -2057,6 +2058,129 @@ fn spine_chain<F: Real>(
 }
 
 // ── Sampling & Jacobian ──────────────────────────────────────────────────────
+//
+// The draw and the Jacobians take one point per lane. A comparison on a drawn or
+// rebuilt quantity is a lane mask, and the two paths it chooses between are
+// joined by [`pick`]. What a channel was built with (its resonances, windows,
+// floors, angle shapes, which daughter draws first) is the same in every lane,
+// so it stays an ordinary branch.
+
+/// A lane mask of the scalar field `F`.
+type LaneMask<F> = <F as Lanewise>::Mask;
+
+/// A value with one entry per lane that a mask can choose between.
+trait Pick<F: Real>: Sized {
+    /// `a` where `m` is set, `b` elsewhere.
+    fn select(m: LaneMask<F>, a: Self, b: Self) -> Self;
+}
+
+impl<F: Real> Pick<F> for F {
+    #[inline(always)]
+    fn select(m: LaneMask<F>, a: Self, b: Self) -> Self {
+        <F as Lanewise>::select(m, a, b)
+    }
+}
+
+impl<F: Real> Pick<F> for LorentzVector<F> {
+    #[inline(always)]
+    fn select(m: LaneMask<F>, a: Self, b: Self) -> Self {
+        LorentzVector::new(
+            F::select(m, a.e(), b.e()),
+            F::select(m, a.px(), b.px()),
+            F::select(m, a.py(), b.py()),
+            F::select(m, a.pz(), b.pz()),
+        )
+    }
+}
+
+impl<F: Real, const N: usize> Pick<F> for [F; N] {
+    #[inline(always)]
+    fn select(m: LaneMask<F>, a: Self, b: Self) -> Self {
+        std::array::from_fn(|i| F::select(m, a[i], b[i]))
+    }
+}
+
+impl<F: Real, A: Pick<F>, B: Pick<F>> Pick<F> for (A, B) {
+    #[inline(always)]
+    fn select(m: LaneMask<F>, a: Self, b: Self) -> Self {
+        (A::select(m, a.0, b.0), B::select(m, a.1, b.1))
+    }
+}
+
+impl<F: Real, A: Pick<F>, B: Pick<F>, C: Pick<F>> Pick<F> for (A, B, C) {
+    #[inline(always)]
+    fn select(m: LaneMask<F>, a: Self, b: Self) -> Self {
+        (
+            A::select(m, a.0, b.0),
+            B::select(m, a.1, b.1),
+            C::select(m, a.2, b.2),
+        )
+    }
+}
+
+/// [`Lanewise::select_with`] for any [`Pick`] value: `a()` alone where every lane
+/// of `m` is set, `b()` alone where none is, both and a select on a mixed mask.
+/// At `f64` it is the `if`/`else` it replaces. Both arms may run, so they must be
+/// pure.
+#[inline(always)]
+fn pick<F: Real, T: Pick<F>>(m: LaneMask<F>, a: impl FnOnce() -> T, b: impl FnOnce() -> T) -> T {
+    if m.all() {
+        a()
+    } else if !m.any() {
+        b()
+    } else {
+        T::select(m, a(), b())
+    }
+}
+
+/// The lanes where `x` is `±∞`.
+#[inline(always)]
+fn infinite_mask<F: Real>(x: F) -> LaneMask<F> {
+    !(x.finite_mask() | x.nan_mask())
+}
+
+/// The lanes of a Jacobian walk that have stopped at an infinite factor (density
+/// zero), with the value each returns. A scalar walk returns at that factor; a
+/// lane walk carries on for the other lanes and returns when every lane has
+/// stopped, and [`finish`](Self::finish) gives each stopped lane its own value.
+#[derive(Clone, Copy)]
+struct Stops<F: Real> {
+    dead: LaneMask<F>,
+    value: F,
+}
+
+impl<F: Real> Stops<F> {
+    fn none() -> Self {
+        Stops {
+            dead: LaneMask::<F>::splat(false),
+            value: F::infinity(),
+        }
+    }
+
+    /// Stop the lanes of `hit` that are still running, at `value`. Whether every
+    /// lane has now stopped, in which case the walk returns
+    /// [`value`](Self::value).
+    #[inline(always)]
+    fn stop(&mut self, hit: LaneMask<F>, value: F) -> bool {
+        if !hit.any() {
+            return false;
+        }
+        let fresh = hit & !self.dead;
+        self.value = F::select(fresh, value, self.value);
+        self.dead = self.dead | fresh;
+        self.dead.all()
+    }
+
+    /// `f` on the running lanes and each stopped lane's own value elsewhere.
+    #[inline(always)]
+    fn finish(self, f: F) -> F {
+        if self.dead.any() {
+            F::select(self.dead, self.value, f)
+        } else {
+            f
+        }
+    }
+}
 
 /// CM momentum magnitude of a 2-body split of invariant `s` into masses² `sl`,`sr`.
 fn p_star<F: Real>(s: F, sqrt_s: F, sl: F, sr: F) -> F {
@@ -2066,11 +2190,11 @@ fn p_star<F: Real>(s: F, sqrt_s: F, sl: F, sr: F) -> F {
 
 /// The 2-body LIPS factor `R_2 = π|p*|/√s`.
 fn r2_factor<F: Real>(s: F, sqrt_s: F, sl: F, sr: F) -> F {
-    if sqrt_s > F::zero() {
-        F::PI() * p_star(s, sqrt_s, sl, sr) / sqrt_s
-    } else {
-        F::zero()
-    }
+    F::select_with(
+        sqrt_s.gt_mask(F::zero()),
+        || F::PI() * p_star(s, sqrt_s, sl, sr) / sqrt_s,
+        F::zero,
+    )
 }
 
 /// Boost a vector out of the rest frame of a system whose lab momentum is `p_lab`
@@ -2093,25 +2217,34 @@ fn boost_from_rest<F: Real>(
     s: F,
 ) -> LorentzVector<F> {
     let e = p_lab.e();
-    if !(e > F::zero()) || !(s > F::zero()) {
+    let mut boosted = e.gt_mask(F::zero()) & s.gt_mask(F::zero());
+    if !boosted.any() {
         return v;
     }
     let beta = [p_lab.px() / e, p_lab.py() / e, p_lab.pz() / e];
     let b2 = beta[0] * beta[0] + beta[1] * beta[1] + beta[2] * beta[2];
-    if b2 >= F::one() {
+    boosted = boosted & !b2.ge_mask(F::one());
+    if !boosted.any() {
         return v;
     }
     let gamma = e / s.sqrt();
-    if !(gamma >= F::one()) {
+    boosted = boosted & gamma.ge_mask(F::one());
+    if !boosted.any() {
         return v;
     }
-    let bp = beta[0] * v.px() + beta[1] * v.py() + beta[2] * v.pz();
-    let coef = gamma * gamma / (gamma + F::one()) * bp + gamma * v.e();
-    LorentzVector::new(
-        gamma * (v.e() + bp),
-        v.px() + coef * beta[0],
-        v.py() + coef * beta[1],
-        v.pz() + coef * beta[2],
+    pick(
+        boosted,
+        || {
+            let bp = beta[0] * v.px() + beta[1] * v.py() + beta[2] * v.pz();
+            let coef = gamma * gamma / (gamma + F::one()) * bp + gamma * v.e();
+            LorentzVector::new(
+                gamma * (v.e() + bp),
+                v.px() + coef * beta[0],
+                v.py() + coef * beta[1],
+                v.pz() + coef * beta[2],
+            )
+        },
+        || v,
     )
 }
 
@@ -2124,11 +2257,12 @@ fn boost_to_rest<F: Real>(v: LorentzVector<F>, p_lab: LorentzVector<F>, s: F) ->
 
 /// The Breit–Wigner scale `(m², mΓ)` a resonance imposes on its invariant draw,
 /// or `None` when the line carries no finite-width pole (`mΓ ≤ 0`) — a zero-width
-/// or massless line, whose rise is handled by [`log_scale`] instead.
+/// or massless line, whose rise is handled by [`log_scale`] instead. The pole is
+/// the channel's, the same in every lane.
 fn bw_scale<F: Real>(res: Option<Resonance<F>>) -> Option<(F, F)> {
     let r = res?;
     let mg = r.mass * r.width;
-    if mg > F::zero() {
+    if mg.gt_mask(F::zero()).uniform() {
         Some((r.mass * r.mass, mg))
     } else {
         None
@@ -2165,6 +2299,9 @@ struct LogMap<F: Real> {
     /// linear piece would otherwise be a zero-width interval carrying zero
     /// measure, collapsing the weight.
     frac: F,
+    /// The lanes the map applies to; the others take the flat draw, and their
+    /// fields are not read.
+    on: LaneMask<F>,
 }
 
 /// The [`LogMap`] parameters a **zero-width** timelike line imposes on its
@@ -2180,13 +2317,18 @@ struct LogMap<F: Real> {
 /// The pole must sit at or below the kinematic floor (`m² ≤ lo`) for `1/(s − m²)`
 /// to be a monotone rise toward `lo`; a zero-width pole *inside* the range is a
 /// genuine singularity this map does not regulate, and the flat draw stands.
+///
+/// Whether the line has a width is the channel's; where the map applies is the
+/// point's, so the map carries the lanes it covers ([`LogMap::on`]) and is `None`
+/// when it covers none.
 fn log_scale<F: Real>(lo: F, hi: F, res: Option<Resonance<F>>) -> Option<LogMap<F>> {
     let r = res?;
-    if r.mass * r.width > F::zero() {
+    if (r.mass * r.width).gt_mask(F::zero()).uniform() {
         return None;
     }
     let m2 = r.mass * r.mass;
-    if m2 > lo {
+    let mut on = !m2.gt_mask(lo);
+    if !on.any() {
         return None;
     }
     let t_lo = lo - m2;
@@ -2195,22 +2337,20 @@ fn log_scale<F: Real>(lo: F, hi: F, res: Option<Resonance<F>>) -> Option<LogMap<
     // second term keeps the floor inside a range narrower than the absolute one.
     let floor = cast::<F>(LOG_MAP_FLOOR_GEV2).min(t_hi / cast(50.0));
     let t0 = t_lo.max(floor);
-    // Negated comparisons, so a NaN bound falls back to the flat draw rather than
-    // reaching `ln`/`powf` — the positive form would let NaN through.
-    if !(t_hi > t0) || !(t0 > F::zero()) {
+    // Positive comparisons, so a NaN bound falls back to the flat draw rather than
+    // reaching `ln`/`powf`.
+    on = on & t_hi.gt_mask(t0) & t0.gt_mask(F::zero());
+    if !on.any() {
         return None;
     }
-    let frac = if t0 > t_lo {
-        cast(LOG_MAP_TAIL_FRACTION)
-    } else {
-        F::zero()
-    };
+    let frac = F::select(t0.gt_mask(t_lo), cast(LOG_MAP_TAIL_FRACTION), F::zero());
     Some(LogMap {
         m2,
         t_lo,
         t0,
         t_hi,
         frac,
+        on,
     })
 }
 
@@ -2219,13 +2359,14 @@ fn log_scale<F: Real>(lo: F, hi: F, res: Option<Resonance<F>>) -> Option<LogMap<
 const REST_LOG_SHARE: f64 = 0.5;
 
 /// The `1/ŝ_i` map a straddling remainder's draw mixes in: [`log_scale`] under a
-/// massless zero-width pole, `None` where that map does not apply on `[lo, hi]`.
-fn rest_log_map<F: Real>(lo: F, hi: F) -> Option<Resonance<F>> {
+/// massless zero-width pole, with the lanes it applies to; `None` where it applies
+/// to none on `[lo, hi]`.
+fn rest_log_map<F: Real>(lo: F, hi: F) -> Option<(Resonance<F>, LaneMask<F>)> {
     let massless = Resonance {
         mass: F::zero(),
         width: F::zero(),
     };
-    log_scale(lo, hi, Some(massless)).map(|_| massless)
+    log_scale(lo, hi, Some(massless)).map(|m| (massless, m.on))
 }
 
 /// Draw a straddling remainder's invariant from the mixture
@@ -2238,27 +2379,39 @@ fn rest_log_map<F: Real>(lo: F, hi: F) -> Option<Resonance<F>> {
 /// costs at most that factor in variance against whichever suits the integrand.
 /// [`rest_measure`] is its `ds/dx`.
 fn draw_rest<F: Real>(lo: F, hi: F, x: F) -> F {
-    let Some(pole) = rest_log_map(lo, hi) else {
+    let Some((pole, on)) = rest_log_map(lo, hi) else {
         return draw_invariant(lo, hi, None, x);
     };
     let share: F = cast(REST_LOG_SHARE);
-    if x < share {
-        draw_invariant(lo, hi, Some(pole), x / share)
-    } else {
-        draw_invariant(lo, hi, None, (x - share) / (F::one() - share))
-    }
+    F::select_with(
+        on,
+        || {
+            F::select_with(
+                x.lt_mask(share),
+                || draw_invariant(lo, hi, Some(pole), x / share),
+                || draw_invariant(lo, hi, None, (x - share) / (F::one() - share)),
+            )
+        },
+        || draw_invariant(lo, hi, None, x),
+    )
 }
 
 /// [`draw_rest`]'s measure `ds/dx` at `s`: the reciprocal of the mixture
 /// density, whichever component drew `s`.
 fn rest_measure<F: Real>(lo: F, hi: F, s: F) -> F {
-    let Some(pole) = rest_log_map(lo, hi) else {
+    let Some((pole, on)) = rest_log_map(lo, hi) else {
         return invariant_measure(lo, hi, None, s);
     };
-    let share: F = cast(REST_LOG_SHARE);
-    let density = share / invariant_measure(lo, hi, Some(pole), s)
-        + (F::one() - share) / invariant_measure(lo, hi, None, s);
-    F::one() / density
+    F::select_with(
+        on,
+        || {
+            let share: F = cast(REST_LOG_SHARE);
+            let density = share / invariant_measure(lo, hi, Some(pole), s)
+                + (F::one() - share) / invariant_measure(lo, hi, None, s);
+            F::one() / density
+        },
+        || invariant_measure(lo, hi, None, s),
+    )
 }
 
 /// The lower edge of an invariant draw over `[·, hi]`: the kinematic threshold
@@ -2282,23 +2435,28 @@ fn draw_lo<F: Real>(mu: F, floor: F, hi: F) -> F {
 const WINDOW_EDGE_SLACK: f64 = 1e-9;
 
 /// The range an invariant is drawn over, `[lo, hi]` narrowed to a forced
-/// `window`, and whether it was narrowed. A window the kinematic range does not
-/// reach leaves the range as it is.
-fn windowed<F: Real>(lo: F, hi: F, window: Option<(F, F)>) -> (F, F, bool) {
+/// `window`, and the lanes it was narrowed in. A window the kinematic range does
+/// not reach leaves that lane's range as it is.
+fn windowed<F: Real>(lo: F, hi: F, window: Option<(F, F)>) -> (F, F, LaneMask<F>) {
     if let Some((w_lo, w_hi)) = window {
         let (l, h) = (lo.max(w_lo), hi.min(w_hi));
-        if l < h {
-            return (l, h, true);
+        let narrowed = l.lt_mask(h);
+        if narrowed.any() {
+            let (l, h) = pick(narrowed, || (l, h), || (lo, hi));
+            return (l, h, narrowed);
         }
     }
-    (lo, hi, false)
+    (lo, hi, LaneMask::<F>::splat(false))
 }
 
-/// Whether `s` lies outside a narrowed range `[lo, hi]`, beyond the rounding
-/// slack: where a channel with a forced window has density zero.
-fn outside_window<F: Real>(lo: F, hi: F, narrowed: bool, s: F) -> bool {
+/// The lanes where `s` lies outside a narrowed range `[lo, hi]`, beyond the
+/// rounding slack: where a channel with a forced window has density zero.
+fn outside_window<F: Real>(lo: F, hi: F, narrowed: LaneMask<F>, s: F) -> LaneMask<F> {
+    if !narrowed.any() {
+        return narrowed;
+    }
     let slack = F::one() + cast::<F>(WINDOW_EDGE_SLACK);
-    narrowed && (s * slack < lo || s > hi * slack)
+    narrowed & ((s * slack).lt_mask(lo) | s.gt_mask(hi * slack))
 }
 
 /// Map `x ∈ [0,1]` to an invariant `s ∈ [lo, hi]`.
@@ -2325,12 +2483,20 @@ fn draw_invariant<F: Real>(lo: F, hi: F, res: Option<Resonance<F>>, x: F) -> F {
         let theta = theta_lo + (theta_hi - theta_lo) * x;
         m2 + mg * theta.tan()
     } else if let Some(m) = log_scale(lo, hi, res) {
-        if m.frac > F::zero() && x < m.frac {
-            m.m2 + m.t_lo + (m.t0 - m.t_lo) * (x / m.frac)
-        } else {
-            let y = (x - m.frac) / (F::one() - m.frac);
-            m.m2 + m.t0 * (m.t_hi / m.t0).powf(y)
-        }
+        F::select_with(
+            m.on,
+            || {
+                F::select_with(
+                    m.frac.gt_mask(F::zero()) & x.lt_mask(m.frac),
+                    || m.m2 + m.t_lo + (m.t0 - m.t_lo) * (x / m.frac),
+                    || {
+                        let y = (x - m.frac) / (F::one() - m.frac);
+                        m.m2 + m.t0 * (m.t_hi / m.t0).powf(y)
+                    },
+                )
+            },
+            || lo + (hi - lo) * x,
+        )
     } else {
         lo + (hi - lo) * x
     };
@@ -2350,12 +2516,18 @@ fn invariant_measure<F: Real>(lo: F, hi: F, res: Option<Resonance<F>>, s: F) -> 
         return (d * d / mg + mg) * (theta_hi - theta_lo);
     }
     if let Some(m) = log_scale(lo, hi, res) {
-        let t = s - m.m2;
-        return if m.frac > F::zero() && t < m.t0 {
-            (m.t0 - m.t_lo) / m.frac
-        } else {
-            t * (m.t_hi / m.t0).ln() / (F::one() - m.frac)
-        };
+        return F::select_with(
+            m.on,
+            || {
+                let t = s - m.m2;
+                F::select_with(
+                    m.frac.gt_mask(F::zero()) & t.lt_mask(m.t0),
+                    || (m.t0 - m.t_lo) / m.frac,
+                    || t * (m.t_hi / m.t0).ln() / (F::one() - m.frac),
+                )
+            },
+            || hi - lo,
+        );
     }
     hi - lo
 }
@@ -2364,8 +2536,8 @@ fn invariant_measure<F: Real>(lo: F, hi: F, res: Option<Resonance<F>>, s: F) -> 
 /// has invariant mass `sibling` (the sibling's threshold `μ` when this daughter
 /// is drawn first, its drawn `√s` when second): `[lo, (√s − sibling)²]`, the
 /// lower edge raised to the daughter's cut-implied floor and the range narrowed
-/// to its forced window, with whether the window narrowed it.
-fn daughter_range<F: Real>(b: &Branch<F>, sqrt_s: F, sibling: F) -> (F, F, bool) {
+/// to its forced window, with the lanes the window narrowed.
+fn daughter_range<F: Real>(b: &Branch<F>, sqrt_s: F, sibling: F) -> (F, F, LaneMask<F>) {
     let hi = (sqrt_s - sibling).powi(2);
     windowed(draw_lo(b.mu, b.floor, hi), hi, b.window)
 }
@@ -2382,15 +2554,22 @@ fn draw_daughter<F: Real>(b: &Branch<F>, sqrt_s: F, sibling: F, x: F) -> F {
 /// zero — where either invariant lies outside its forced window.
 fn ordered_pair_measure<F: Real>(a: &Branch<F>, b: &Branch<F>, sqrt_s: F, s_a: F, s_b: F) -> F {
     let (lo, hi, narrowed) = daughter_range(a, sqrt_s, b.mu);
-    if outside_window(lo, hi, narrowed, s_a) {
+    let mut outside = outside_window(lo, hi, narrowed, s_a);
+    if outside.all() {
         return F::infinity();
     }
     let first = invariant_measure(lo, hi, a.resonance, s_a);
     let (lo, hi, narrowed) = daughter_range(b, sqrt_s, s_a.sqrt());
-    if outside_window(lo, hi, narrowed, s_b) {
+    outside = outside | outside_window(lo, hi, narrowed, s_b);
+    if outside.all() {
         return F::infinity();
     }
-    first * invariant_measure(lo, hi, b.resonance, s_b)
+    let measure = first * invariant_measure(lo, hi, b.resonance, s_b);
+    if outside.any() {
+        F::select(outside, F::infinity(), measure)
+    } else {
+        measure
+    }
 }
 
 /// The measure of a split that draws its daughters `l` and `r` in either order
@@ -2437,22 +2616,28 @@ struct SoftSplit<F: Real> {
 
 impl<F: Real> SoftSplit<F> {
     /// The map for daughters of rest-frame energies `a`, `a_prime`, a boost
-    /// `b = β·p*` and the window `[c_lo, c_hi]`; `None` when the parent does not
-    /// move (`b ≤ 0`) or the split is degenerate.
-    fn new(a: F, a_prime: F, b: F, (c_lo, c_hi): (F, F)) -> Option<Self> {
-        if !(b > F::zero() && a > b && a_prime > b) {
+    /// `b = β·p*` and the window `[c_lo, c_hi]`, with the lanes it applies to;
+    /// `None` when the parent does not move (`b ≤ 0`) or the split is degenerate
+    /// in every lane.
+    fn new(a: F, a_prime: F, b: F, (c_lo, c_hi): (F, F)) -> Option<(Self, LaneMask<F>)> {
+        let mut on = b.gt_mask(F::zero()) & a.gt_mask(b) & a_prime.gt_mask(b);
+        if !on.any() {
             return None;
         }
         let w = |c: F| (b * c / a).ln_1p() - (-b * c / a_prime).ln_1p();
         let w_lo = w(c_lo);
         let dw = w(c_hi) - w_lo;
-        (dw > F::zero() && dw.is_finite()).then_some(Self {
-            a,
-            a_prime,
-            b,
-            w_lo,
-            dw,
-        })
+        on = on & dw.gt_mask(F::zero()) & dw.finite_mask();
+        on.any().then_some((
+            Self {
+                a,
+                a_prime,
+                b,
+                w_lo,
+                dw,
+            },
+            on,
+        ))
     }
 
     /// `cos θ*` for the unit-interval coordinate `x`.
@@ -2517,28 +2702,32 @@ impl<F: Real> ShapedSplit<F> {
 /// The `cos θ*` window over which both daughters clear their CM-energy floors:
 /// `E₁ = γ(a + b·c) ≥ e1_min` and `E₂ = γ(a′ − b·c) ≥ e2_min`, i.e.
 /// `c ≥ (e1_min/γ − a)/b` and `c ≤ (a′ − e2_min/γ)/b`, clipped to `[−1, 1]`.
-/// `None` when the parent does not move (no direction to measure from, and every
-/// shape is the isotropic map), the split is degenerate, or no angle satisfies
-/// both floors — a split outside the cuts altogether.
+/// The lanes with a window come with it. A lane has none when the parent does not
+/// move (no direction to measure from, and every shape is the isotropic map), the
+/// split is degenerate, or no angle satisfies both floors — a split outside the
+/// cuts altogether; `None` when no lane has one.
 fn angle_window<F: Real>(
     a: F,
     a_prime: F,
     b: F,
     gamma: F,
     (e1_min, e2_min): (F, F),
-) -> Option<(F, F)> {
-    if !(b > F::zero() && a > b && a_prime > b && gamma >= F::one()) {
+) -> Option<((F, F), LaneMask<F>)> {
+    let mut on = b.gt_mask(F::zero()) & a.gt_mask(b) & a_prime.gt_mask(b) & gamma.ge_mask(F::one());
+    if !on.any() {
         return None;
     }
     let c_lo = ((e1_min / gamma - a) / b).max(-F::one());
     let c_hi = ((a_prime - e2_min / gamma) / b).min(F::one());
-    (c_lo < c_hi).then_some((c_lo, c_hi))
+    on = on & c_lo.lt_mask(c_hi);
+    on.any().then_some(((c_lo, c_hi), on))
 }
 
 /// The [`ShapedSplit`] of a system with invariant `s` (mass `sqrt_s`) and CM
 /// momentum `p_lab`, splitting into daughters of invariants `sl`, `sr` under the
-/// angular map `angle`; `None` for the isotropic draw, which is also what every
-/// shape reduces to when [`angle_window`] has nothing to confine.
+/// angular map `angle`, with the lanes it shapes; the other lanes take the
+/// isotropic draw, which is also what every shape reduces to when
+/// [`angle_window`] has nothing to confine. `None` when no lane is shaped.
 fn shaped_split<F: Real>(
     angle: AngleMap<F>,
     s: F,
@@ -2546,12 +2735,13 @@ fn shaped_split<F: Real>(
     p_lab: LorentzVector<F>,
     sl: F,
     sr: F,
-) -> Option<ShapedSplit<F>> {
+) -> Option<(ShapedSplit<F>, LaneMask<F>)> {
     let AngleMap::Shaped { shape, floors } = angle else {
         return None;
     };
     let two = F::one() + F::one();
-    if !(sqrt_s > F::zero()) || !(p_lab.e() > F::zero()) {
+    let moving = sqrt_s.gt_mask(F::zero()) & p_lab.e().gt_mask(F::zero());
+    if !moving.any() {
         return None;
     }
     let two_sqrt_s = two * sqrt_s;
@@ -2560,13 +2750,24 @@ fn shaped_split<F: Real>(
     let beta = p_lab.p3_squared().sqrt() / p_lab.e();
     let gamma = p_lab.e() / sqrt_s;
     let b = beta * p_star(s, sqrt_s, sl, sr);
-    let window = angle_window(a, a_prime, b, gamma, floors)?;
+    let (window, windowed) = angle_window(a, a_prime, b, gamma, floors)?;
+    let on = moving & windowed;
+    if !on.any() {
+        return None;
+    }
     match shape {
-        AngleShape::Windowed => Some(ShapedSplit::Windowed {
-            c_lo: window.0,
-            c_hi: window.1,
-        }),
-        AngleShape::Soft => SoftSplit::new(a, a_prime, b, window).map(ShapedSplit::Soft),
+        AngleShape::Windowed => Some((
+            ShapedSplit::Windowed {
+                c_lo: window.0,
+                c_hi: window.1,
+            },
+            on,
+        )),
+        AngleShape::Soft => {
+            let (map, soft) = SoftSplit::new(a, a_prime, b, window)?;
+            let on = on & soft;
+            on.any().then_some((ShapedSplit::Soft(map), on))
+        }
     }
 }
 
@@ -2597,13 +2798,17 @@ fn sample_branch<F: Real>(
             *cursor += 2;
             walk.roles.take(CoordRole::Invariant);
             walk.roles.take(CoordRole::Invariant);
-            let (sl, sr) = if x + x < F::one() {
-                let sl = draw_daughter(l, sqrt_s, mu_r, x + x);
-                (sl, draw_daughter(r, sqrt_s, sl.sqrt(), y))
-            } else {
-                let sr = draw_daughter(r, sqrt_s, mu_l, x + x - F::one());
-                (draw_daughter(l, sqrt_s, sr.sqrt(), y), sr)
-            };
+            let (sl, sr) = pick(
+                (x + x).lt_mask(F::one()),
+                || {
+                    let sl = draw_daughter(l, sqrt_s, mu_r, x + x);
+                    (sl, draw_daughter(r, sqrt_s, sl.sqrt(), y))
+                },
+                || {
+                    let sr = draw_daughter(r, sqrt_s, mu_l, x + x - F::one());
+                    (draw_daughter(l, sqrt_s, sr.sqrt(), y), sr)
+                },
+            );
             *weight = *weight * either_order_measure(l, r, sqrt_s, sl, sr);
             (sl, sr)
         }
@@ -2646,13 +2851,15 @@ fn sample_branch<F: Real>(
     let x = u[*cursor];
     *cursor += 1;
     walk.take_angle(CoordRole::Polar, CoordRole::DecayPolar);
-    let cos = match soft {
-        Some(map) => {
-            let c = map.cos(x);
-            *weight = *weight * map.measure(c) / two;
-            c
+    let isotropic = || two * x - F::one();
+    let (cos, shaped) = match soft {
+        Some((map, on)) => {
+            let c = F::select_with(on, || map.cos(x), isotropic);
+            let w = *weight;
+            *weight = F::select_with(on, || w * map.measure(c) / two, || w);
+            (c, on)
         }
-        None => two * x - F::one(),
+        None => (isotropic(), LaneMask::<F>::splat(false)),
     };
     let phi = two * F::PI() * u[*cursor];
     *cursor += 1;
@@ -2665,24 +2872,30 @@ fn sample_branch<F: Real>(
     // singular. Such points sit at the phase-space boundary where the upstream
     // `p*` — and thus the weight — already vanishes, so it suffices to keep the
     // momenta finite: the split contributes nothing to the integral.
-    let (e_l, e_r, pstar) = if sqrt_s > F::zero() {
-        let two_sqrt_s = two * sqrt_s;
-        (
-            (s + sl - sr) / two_sqrt_s,
-            (s + sr - sl) / two_sqrt_s,
-            p_star(s, sqrt_s, sl, sr),
-        )
-    } else {
-        (F::zero(), F::zero(), F::zero())
-    };
+    let (e_l, e_r, pstar) = pick(
+        sqrt_s.gt_mask(F::zero()),
+        || {
+            let two_sqrt_s = two * sqrt_s;
+            (
+                (s + sl - sr) / two_sqrt_s,
+                (s + sr - sl) / two_sqrt_s,
+                p_star(s, sqrt_s, sl, sr),
+            )
+        },
+        || (F::zero(), F::zero(), F::zero()),
+    );
     let mut pl_rest = LorentzVector::new(e_l, pstar * dx, pstar * dy, pstar * dz);
     let mut pr_rest = LorentzVector::new(e_r, -pstar * dx, -pstar * dy, -pstar * dz);
-    if soft.is_some() {
+    if shaped.any() {
         // The shaped angle is the one from the parent's direction of flight, which
         // is the polar axis the rest-frame vectors were built against.
         let axis = spatial_direction(p_lab);
-        pl_rest = rotate_from_z(pl_rest, axis);
-        pr_rest = rotate_from_z(pr_rest, axis);
+        let (l, r) = (pl_rest, pr_rest);
+        (pl_rest, pr_rest) = pick(
+            shaped,
+            || (rotate_from_z(l, axis), rotate_from_z(r, axis)),
+            || (l, r),
+        );
     }
 
     let pl = boost_from_rest(pl_rest, p_lab, s);
@@ -2766,11 +2979,12 @@ fn branch_jacobian<F: Real>(
     let sr = node_invariant(&branch.right, momenta, memo);
 
     let mut f = F::one();
+    let mut stops = Stops::none();
     match (&branch.left, &branch.right) {
         (Node::Branch(l), Node::Branch(r)) if branch.either_first => {
             let m = either_order_measure(l, r, sqrt_s, sl, sr);
-            if m.is_infinite() {
-                return m;
+            if stops.stop(infinite_mask(m), m) {
+                return stops.value;
             }
             f = m;
         }
@@ -2778,16 +2992,16 @@ fn branch_jacobian<F: Real>(
             if let Node::Branch(b) = &branch.left {
                 let hi = (sqrt_s - mu_r).powi(2);
                 let (lo, hi, narrowed) = windowed(draw_lo(mu_l, b.floor, hi), hi, b.window);
-                if outside_window(lo, hi, narrowed, sl) {
-                    return F::infinity();
+                if stops.stop(outside_window(lo, hi, narrowed, sl), F::infinity()) {
+                    return stops.value;
                 }
                 f = f * invariant_measure(lo, hi, b.resonance, sl);
             }
             if let Node::Branch(b) = &branch.right {
                 let hi = (sqrt_s - sqrt_sl).powi(2);
                 let (lo, hi, narrowed) = windowed(draw_lo(mu_r, b.floor, hi), hi, b.window);
-                if outside_window(lo, hi, narrowed, sr) {
-                    return F::infinity();
+                if stops.stop(outside_window(lo, hi, narrowed, sr), F::infinity()) {
+                    return stops.value;
                 }
                 f = f * invariant_measure(lo, hi, b.resonance, sr);
             }
@@ -2796,30 +3010,35 @@ fn branch_jacobian<F: Real>(
     f = f * r2_factor(s, sqrt_s, sl, sr);
     if !matches!(branch.angle, AngleMap::Isotropic) {
         let parent = subtree_momentum_of_branch(branch, momenta, memo);
-        if let Some(map) = shaped_split(branch.angle, s, sqrt_s, parent, sl, sr) {
+        if let Some((map, on)) = shaped_split(branch.angle, s, sqrt_s, parent, sl, sr) {
             let e1 = subtree_momentum(&branch.left, momenta, memo).e();
             let e2 = subtree_momentum(&branch.right, momenta, memo).e();
             let two = F::one() + F::one();
-            f = f * map.measure_from_energies(e1, e2, parent.e(), sqrt_s) / two;
+            let g = f;
+            f = F::select_with(
+                on,
+                || g * map.measure_from_energies(e1, e2, parent.e(), sqrt_s) / two,
+                || g,
+            );
         }
     }
     // A daughter outside its window reports an infinite Jacobian, which must
     // reach the caller as such rather than meet a zero factor here.
     if let Node::Branch(b) = &branch.left {
         let jac = branch_jacobian(b, sl, momenta, memo);
-        if jac.is_infinite() {
-            return jac;
+        if stops.stop(infinite_mask(jac), jac) {
+            return stops.value;
         }
         f = f * jac;
     }
     if let Node::Branch(b) = &branch.right {
         let jac = branch_jacobian(b, sr, momenta, memo);
-        if jac.is_infinite() {
-            return jac;
+        if stops.stop(infinite_mask(jac), jac) {
+            return stops.value;
         }
         f = f * jac;
     }
-    f
+    stops.finish(f)
 }
 
 /// The CM four-momentum of the system `branch` decays, through the same memo the
@@ -2851,8 +3070,8 @@ fn subtree_momentum_of_branch<F: Real>(
 /// massless line whose window reaches the collinear edge (`t_max = m²`) cannot —
 /// the density would diverge — so the draw falls back to flat, exactly as a
 /// zero-width timelike pole keeps the flat invariant draw.
-fn t_pole_shapes<F: Real>(a: F, b: F) -> bool {
-    a > F::zero() && b > F::zero() && a != b
+fn t_pole_shapes<F: Real>(a: F, b: F) -> LaneMask<F> {
+    a.gt_mask(F::zero()) & b.gt_mask(F::zero()) & !a.eq_mask(b)
 }
 
 /// Map `x ∈ [0,1]` to a spacelike momentum transfer `t ∈ [t_min, t_max]` (both
@@ -2865,12 +3084,14 @@ fn t_pole_shapes<F: Real>(a: F, b: F) -> bool {
 fn draw_t<F: Real>(t_min: F, t_max: F, t_mass2: F, x: F) -> F {
     let a = t_mass2 - t_min;
     let b = t_mass2 - t_max;
-    if t_pole_shapes(a, b) {
-        let n = (a / b).ln();
-        t_mass2 - a * (-x * n).exp()
-    } else {
-        t_min + (t_max - t_min) * x
-    }
+    F::select_with(
+        t_pole_shapes(a, b),
+        || {
+            let n = (a / b).ln();
+            t_mass2 - a * (-x * n).exp()
+        },
+        || t_min + (t_max - t_min) * x,
+    )
 }
 
 /// The t-draw measure `dt/dx` at the realised `t`: `N·(m² − t)` with
@@ -2880,12 +3101,14 @@ fn draw_t<F: Real>(t_min: F, t_max: F, t_mass2: F, x: F) -> F {
 fn t_measure<F: Real>(t_min: F, t_max: F, t_mass2: F, t: F) -> F {
     let a = t_mass2 - t_min;
     let b = t_mass2 - t_max;
-    if t_pole_shapes(a, b) {
-        let n = (a / b).ln();
-        n * (t_mass2 - t)
-    } else {
-        t_max - t_min
-    }
+    F::select_with(
+        t_pole_shapes(a, b),
+        || {
+            let n = (a / b).ln();
+            n * (t_mass2 - t)
+        },
+        || t_max - t_min,
+    )
 }
 
 /// The peripheral 2-body kinematics of a system of invariant `s` scattering beam
@@ -2929,19 +3152,21 @@ fn t_kinematics<F: Real>(s: F, ma2: F, mb2: F, s1: F, s2: F) -> TKin<F> {
     }
 }
 
-/// Narrow the transfer window to `t ≤ cap`, reporting whether it moved.
+/// Narrow the transfer window to `t ≤ cap`, reporting the lanes it moved in.
 ///
 /// Skipped when the kinematic window already lies below the cap (nothing to
 /// narrow) or when the cap would empty it, so the rung always keeps a window to
 /// draw from. Sampling and density both go through it at the same `(s, s₁, s₂)`,
 /// which is what keeps the two describing one map.
-fn apply_fiducial_t_max<F: Real>(tk: &mut TKin<F>, cap: Option<F>) -> bool {
-    let Some(cap) = cap else { return false };
-    if cap >= tk.t_max || cap <= tk.t_min {
-        return false;
+fn apply_fiducial_t_max<F: Real>(tk: &mut TKin<F>, cap: Option<F>) -> LaneMask<F> {
+    let Some(cap) = cap else {
+        return LaneMask::<F>::splat(false);
+    };
+    let moves = !(cap.ge_mask(tk.t_max) | cap.le_mask(tk.t_min));
+    if moves.any() {
+        tk.t_max = F::select(moves, cap, tk.t_max);
     }
-    tk.t_max = cap;
-    true
+    moves
 }
 
 /// The peripheral 2-body factor `π·(dt/dx)/(4√s·k)` a spine rung contributes: the
@@ -2950,11 +3175,11 @@ fn apply_fiducial_t_max<F: Real>(tk: &mut TKin<F>, cap: Option<F>) -> bool {
 fn peripheral_factor<F: Real>(s: F, k: F, t_measure_val: F) -> F {
     let sqrt_s = s.sqrt();
     let four = F::from(4).expect("4 fits the scalar field");
-    if k > F::zero() && sqrt_s > F::zero() {
-        F::PI() * t_measure_val / (four * sqrt_s * k)
-    } else {
-        F::zero()
-    }
+    F::select_with(
+        k.gt_mask(F::zero()) & sqrt_s.gt_mask(F::zero()),
+        || F::PI() * t_measure_val / (four * sqrt_s * k),
+        F::zero,
+    )
 }
 
 /// The invariant `(pa − p1)²` — the momentum transfer between a beam and an emitted
@@ -2976,21 +3201,26 @@ fn transfer_invariant<F: Real>(pa: LorentzVector<F>, p1: LorentzVector<F>) -> F 
 fn rotate_from_z<F: Real>(v: LorentzVector<F>, axis: [F; 3]) -> LorentzVector<F> {
     let (nx, ny, nz) = (axis[0], axis[1], axis[2]);
     let st = (nx * nx + ny * ny).sqrt();
-    if !(st > F::zero()) {
+    pick(
+        st.gt_mask(F::zero()),
+        || {
+            let (cp, sp) = (nx / st, ny / st);
+            let (ct, s_t) = (nz, st);
+            LorentzVector::new(
+                v.e(),
+                ct * cp * v.px() - sp * v.py() + s_t * cp * v.pz(),
+                ct * sp * v.px() + cp * v.py() + s_t * sp * v.pz(),
+                -s_t * v.px() + ct * v.pz(),
+            )
+        },
         // The axis is ±z: either nothing to do, or a half turn about x.
-        return if nz < F::zero() {
-            LorentzVector::new(v.e(), v.px(), -v.py(), -v.pz())
-        } else {
-            v
-        };
-    }
-    let (cp, sp) = (nx / st, ny / st);
-    let (ct, s_t) = (nz, st);
-    LorentzVector::new(
-        v.e(),
-        ct * cp * v.px() - sp * v.py() + s_t * cp * v.pz(),
-        ct * sp * v.px() + cp * v.py() + s_t * sp * v.pz(),
-        -s_t * v.px() + ct * v.pz(),
+        || {
+            pick(
+                nz.lt_mask(F::zero()),
+                || LorentzVector::new(v.e(), v.px(), -v.py(), -v.pz()),
+                || v,
+            )
+        },
     )
 }
 
@@ -2999,10 +3229,11 @@ fn rotate_from_z<F: Real>(v: LorentzVector<F>, axis: [F; 3]) -> LorentzVector<F>
 /// already collapsed.
 fn spatial_direction<F: Real>(v: LorentzVector<F>) -> [F; 3] {
     let n = v.p3_squared().sqrt();
-    if !(n > F::zero()) {
-        return [F::zero(), F::zero(), F::one()];
-    }
-    [v.px() / n, v.py() / n, v.pz() / n]
+    pick(
+        n.gt_mask(F::zero()),
+        || [v.px() / n, v.py() / n, v.pz() / n],
+        || [F::zero(), F::zero(), F::one()],
+    )
 }
 
 /// Walk the peripheral chain: at each rung draw the emitted blob's invariant, the
@@ -3086,11 +3317,11 @@ fn sample_spine<F: Real>(
         walk.take_angle(CoordRole::Azimuth, CoordRole::DecayAzimuth);
 
         let span = two * tk.k * tk.pstar;
-        let cos = if span > F::zero() {
-            ((t - tk.center) / span).max(-F::one()).min(F::one())
-        } else {
-            F::zero()
-        };
+        let cos = F::select_with(
+            span.gt_mask(F::zero()),
+            || ((t - tk.center) / span).max(-F::one()).min(F::one()),
+            F::zero,
+        );
         let sin = (F::one() - cos * cos).max(F::zero()).sqrt();
         let (dx, dy, dz) = (sin * phi.cos(), sin * phi.sin(), cos);
         let pstar = tk.pstar;
@@ -3159,6 +3390,7 @@ fn spine_jacobian<F: Real>(
 ) -> F {
     let mb2 = beams[1].m2();
     let mut f = F::one();
+    let mut stops = Stops::none();
     let mut s_sys = s;
     let mut t_prev = beams[0].m2();
     let mut emitted_so_far = LorentzVector::new(F::zero(), F::zero(), F::zero(), F::zero());
@@ -3174,8 +3406,8 @@ fn spine_jacobian<F: Real>(
         if let Node::Branch(b) = &rung.emitted {
             let hi = (sqrt_s_sys - mu_rest).powi(2);
             let (lo, hi, narrowed) = windowed(draw_lo(mu_blob, b.floor, hi), hi, b.window);
-            if outside_window(lo, hi, narrowed, s_blob) {
-                return F::infinity();
+            if stops.stop(outside_window(lo, hi, narrowed, s_blob), F::infinity()) {
+                return stops.value;
             }
             f = f * invariant_measure(lo, hi, b.resonance, s_blob);
         }
@@ -3186,8 +3418,8 @@ fn spine_jacobian<F: Real>(
                 hi,
                 spine.rest_window(i),
             );
-            if outside_window(lo, hi, narrowed, s_rest) {
-                return F::infinity();
+            if stops.stop(outside_window(lo, hi, narrowed, s_rest), F::infinity()) {
+                return stops.value;
             }
             f = f * spine.rest_invariant_measure(i, lo, hi, s_rest);
         }
@@ -3207,8 +3439,8 @@ fn spine_jacobian<F: Real>(
         // bias a combiner. The unrestricted window is the kinematic one, whose upper
         // edge a configuration only crosses by the cancellation noise of `t_max`
         // itself, so the test is asked only of a window that was narrowed.
-        if restricted && t > tk.t_max {
-            return F::infinity();
+        if restricted.any() && stops.stop(restricted & t.gt_mask(tk.t_max), F::infinity()) {
+            return stops.value;
         }
         f = f * peripheral_factor(s_sys, tk.k, t_measure(tk.t_min, tk.t_max, rung.t_mass2, t));
 
@@ -3220,8 +3452,8 @@ fn spine_jacobian<F: Real>(
         if let Node::Branch(b) = &rung.emitted {
             let s_blob = node_invariant(&rung.emitted, momenta, memo);
             let jac = branch_jacobian(b, s_blob, momenta, memo);
-            if jac.is_infinite() {
-                return jac;
+            if stops.stop(infinite_mask(jac), jac) {
+                return stops.value;
             }
             f = f * jac;
         }
@@ -3229,12 +3461,12 @@ fn spine_jacobian<F: Real>(
     if let Node::Branch(b) = &spine.recoil {
         let s_recoil = node_invariant(&spine.recoil, momenta, memo);
         let jac = branch_jacobian(b, s_recoil, momenta, memo);
-        if jac.is_infinite() {
-            return jac;
+        if stops.stop(infinite_mask(jac), jac) {
+            return stops.value;
         }
         f = f * jac;
     }
-    f
+    stops.finish(f)
 }
 
 fn cast<F: Real>(x: f64) -> F {
@@ -5894,6 +6126,495 @@ mod tests {
         assert_ne!(
             pair.clone().with_symmetric_pairs().map_key(),
             pair.map_key()
+        );
+    }
+}
+
+/// The draw and the Jacobians on lane packs whose lanes take different paths,
+/// against each lane's `f64` call, bit for bit.
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+    use crate::helas::eval::LaneField;
+    use crate::phasespace::rng::SubStream;
+    use num_traits::Float;
+
+    type L = LaneField<4>;
+
+    const M_Z: f64 = 91.1876;
+    const G_Z: f64 = 2.4952;
+
+    fn pack(x: [f64; 4]) -> L {
+        L::from_array(x)
+    }
+
+    fn mask(m: LaneMask<L>) -> [bool; 4] {
+        std::array::from_fn(|k| m.lane(k))
+    }
+
+    fn mixed(m: LaneMask<L>) -> bool {
+        m.any() && !m.all()
+    }
+
+    fn assert_lanes(got: L, want: impl Fn(usize) -> f64, what: &str) {
+        for (k, g) in got.to_array().into_iter().enumerate() {
+            let w = want(k);
+            assert_eq!(
+                g.to_bits(),
+                w.to_bits(),
+                "{what}, lane {k}: {g:e} against {w:e}"
+            );
+        }
+    }
+
+    fn assert_vector(
+        got: LorentzVector<L>,
+        want: impl Fn(usize) -> LorentzVector<f64>,
+        what: &str,
+    ) {
+        for k in 0..4 {
+            let w = want(k);
+            let g = [got.e(), got.px(), got.py(), got.pz()].map(|c| c.to_array()[k]);
+            let w = [w.e(), w.px(), w.py(), w.pz()];
+            for c in 0..4 {
+                assert_eq!(
+                    g[c].to_bits(),
+                    w[c].to_bits(),
+                    "{what}, component {c}, lane {k}: {:e} against {:e}",
+                    g[c],
+                    w[c]
+                );
+            }
+        }
+    }
+
+    fn lane_vector(per_lane: [[f64; 4]; 4]) -> LorentzVector<L> {
+        let c = |i: usize| pack(std::array::from_fn(|k| per_lane[k][i]));
+        LorentzVector::new(c(0), c(1), c(2), c(3))
+    }
+
+    fn scalar_vector(v: [f64; 4]) -> LorentzVector<f64> {
+        LorentzVector::new(v[0], v[1], v[2], v[3])
+    }
+
+    fn resonance<F: Real>(mass: f64, width: f64) -> Option<Resonance<F>> {
+        Some(Resonance {
+            mass: cast(mass),
+            width: cast(width),
+        })
+    }
+
+    /// The flat, Breit–Wigner and zero-width log draws and their measures. The
+    /// packs put lanes on either side of the log map's reach (a pole above the
+    /// lower edge, a range too narrow for the floor) and of its linear tail.
+    #[test]
+    fn invariant_draw_lanes_match_scalar() {
+        let lo = [-1.0, 0.0, 400.0, 3.0];
+        let hi = [250_000.0, 250_000.0, 250_000.0, 9.0];
+        let x = [0.05, 0.03, 0.6, 0.97];
+        let mut straddled = false;
+        for (mass, width) in [(M_Z, G_Z), (0.0, 0.0), (200.0, 0.0)] {
+            let (lo_l, hi_l, x_l) = (pack(lo), pack(hi), pack(x));
+            let res = resonance::<L>(mass, width);
+            let want_res = resonance::<f64>(mass, width);
+            let what = format!("pole ({mass}, {width})");
+            if let Some(m) = log_scale(lo_l, hi_l, res) {
+                straddled |= mixed(m.on);
+                for k in 0..4 {
+                    let want = log_scale(lo[k], hi[k], want_res);
+                    assert_eq!(m.on.lane(k), want.is_some(), "{what}: log map, lane {k}");
+                    if let Some(w) = want {
+                        for (g, w, field) in [
+                            (m.t_lo, w.t_lo, "t_lo"),
+                            (m.t0, w.t0, "t0"),
+                            (m.t_hi, w.t_hi, "t_hi"),
+                            (m.frac, w.frac, "frac"),
+                        ] {
+                            assert_eq!(g.to_array()[k].to_bits(), w.to_bits(), "{what}: {field}");
+                        }
+                    }
+                }
+            }
+            let s = draw_invariant(lo_l, hi_l, res, x_l);
+            let want_s = |k: usize| draw_invariant(lo[k], hi[k], want_res, x[k]);
+            assert_lanes(s, want_s, &format!("{what}: draw"));
+            assert_lanes(
+                invariant_measure(lo_l, hi_l, res, s),
+                |k| invariant_measure(lo[k], hi[k], want_res, want_s(k)),
+                &format!("{what}: measure"),
+            );
+        }
+        assert!(straddled, "some pack straddles the log map's reach");
+    }
+
+    /// The straddling remainder's mixture, with lanes where its log component
+    /// applies and where it does not, and draws on either side of the share.
+    #[test]
+    fn rest_mixture_lanes_match_scalar() {
+        let lo = [0.0, 9.0, 50.0, 0.0];
+        let hi = [90_000.0, 9.0, 40_000.0, 1_000.0];
+        let (lo_l, hi_l) = (pack(lo), pack(hi));
+        let (_, on) = rest_log_map(lo_l, hi_l).expect("some lane takes the log map");
+        assert!(mixed(on), "the pack straddles the log map's reach");
+        for k in 0..4 {
+            assert_eq!(on.lane(k), rest_log_map(lo[k], hi[k]).is_some(), "lane {k}");
+        }
+        for x in [[0.2, 0.7, 0.45, 0.93], [0.6, 0.1, 0.99, 0.5]] {
+            let s = draw_rest(lo_l, hi_l, pack(x));
+            let want_s = |k: usize| draw_rest(lo[k], hi[k], x[k]);
+            assert_lanes(s, want_s, "draw");
+            assert_lanes(
+                rest_measure(lo_l, hi_l, s),
+                |k| rest_measure(lo[k], hi[k], want_s(k)),
+                "measure",
+            );
+        }
+    }
+
+    /// A forced window that narrows some lanes' ranges and misses others, and
+    /// invariants inside, at the edges of and outside the narrowed range.
+    #[test]
+    fn window_lanes_match_scalar() {
+        let window = ((M_Z - 10.0).powi(2), (M_Z + 10.0).powi(2));
+        let lo = [0.0, 9_000.0, 0.0, 20_000.0];
+        let hi = [40_000.0, 40_000.0, 5_000.0, 90_000.0];
+        let (l, h, narrowed) = windowed(pack(lo), pack(hi), Some((cast(window.0), cast(window.1))));
+        assert!(
+            mixed(narrowed),
+            "the window narrows some lanes and not others"
+        );
+        for k in 0..4 {
+            let (wl, wh, wn) = windowed(lo[k], hi[k], Some(window));
+            assert_eq!(narrowed.lane(k), wn, "narrowed, lane {k}");
+            assert_eq!(l.to_array()[k].to_bits(), wl.to_bits(), "lo, lane {k}");
+            assert_eq!(h.to_array()[k].to_bits(), wh.to_bits(), "hi, lane {k}");
+        }
+        for s in [
+            [M_Z * M_Z, 8_000.0, 100.0, window.1 * (1.0 + 1e-12)],
+            [window.0, 10_000.0, 4_000.0, 30_000.0],
+        ] {
+            let outside = outside_window(l, h, narrowed, pack(s));
+            for k in 0..4 {
+                let (wl, wh, wn) = windowed(lo[k], hi[k], Some(window));
+                assert_eq!(
+                    outside.lane(k),
+                    outside_window(wl, wh, wn, s[k]),
+                    "s {:e}",
+                    s[k]
+                );
+            }
+        }
+        let none = windowed(pack(lo), pack(hi), None).2;
+        assert_eq!(mask(none), [false; 4]);
+    }
+
+    /// The t-channel draw, its measure, the transfer cap and the peripheral
+    /// factor, with lanes where the pole shapes the draw and where it cannot (a
+    /// massless line at the collinear edge, a degenerate window), and a cap that
+    /// moves some lanes' windows.
+    #[test]
+    fn t_draw_lanes_match_scalar() {
+        let t_min = [-90_000.0, -40_000.0, -500.0, -1_000.0];
+        let t_max = [-20.0, 0.0, -500.0, -3.0];
+        let t_mass2 = [0.0, 0.0, 6_464.16, 0.0];
+        let x = [0.3, 0.9, 0.5, 0.01];
+        let shapes = t_pole_shapes(pack(t_mass2) - pack(t_min), pack(t_mass2) - pack(t_max));
+        assert!(mixed(shapes), "the pack straddles the pole's reach");
+        let t = draw_t(pack(t_min), pack(t_max), pack(t_mass2), pack(x));
+        let want_t = |k: usize| draw_t(t_min[k], t_max[k], t_mass2[k], x[k]);
+        assert_lanes(t, want_t, "draw_t");
+        let measure = t_measure(pack(t_min), pack(t_max), pack(t_mass2), t);
+        let want_m = |k: usize| t_measure(t_min[k], t_max[k], t_mass2[k], want_t(k));
+        assert_lanes(measure, want_m, "t_measure");
+
+        let s = [360_000.0, 4.0, 90_000.0, 0.0];
+        let s1 = [0.0, 0.0, 2_500.0, 0.0];
+        let s2 = [0.0, 22.09, 1_000.0, 0.0];
+        let mut tk = t_kinematics(pack(s), L::splat(0.0), L::splat(0.0), pack(s1), pack(s2));
+        let moved = apply_fiducial_t_max(&mut tk, Some(L::splat(-100.0)));
+        assert!(
+            mixed(moved),
+            "the cap moves some lanes' windows and not others"
+        );
+        for k in 0..4 {
+            let mut want = t_kinematics(s[k], 0.0, 0.0, s1[k], s2[k]);
+            assert_eq!(
+                moved.lane(k),
+                apply_fiducial_t_max(&mut want, Some(-100.0)),
+                "lane {k}"
+            );
+            assert_eq!(
+                tk.t_max.to_array()[k].to_bits(),
+                want.t_max.to_bits(),
+                "lane {k}"
+            );
+        }
+        assert_eq!(mask(apply_fiducial_t_max(&mut tk, None)), [false; 4]);
+        assert_lanes(
+            peripheral_factor(pack(s), tk.k, measure),
+            |k| {
+                let want = t_kinematics(s[k], 0.0, 0.0, s1[k], s2[k]);
+                peripheral_factor(s[k], want.k, want_m(k))
+            },
+            "peripheral factor",
+        );
+    }
+
+    /// The frames: a boost out of the rest frame of a system at rest, of zero or
+    /// negative mass², numerically superluminal, or with `γ < 1`, beside an
+    /// ordinary one; the rotation onto `+z`, `−z` and a tilted axis; the direction
+    /// of a null vector; and the 2-body factor at a vanishing `√s`.
+    #[test]
+    fn frame_lanes_match_scalar() {
+        let v = [
+            [5.0, 1.0, -2.0, 3.0],
+            [7.0, 0.5, 0.25, -6.0],
+            [3.0, -1.0, 1.0, 2.0],
+            [9.0, 2.0, 4.0, -1.0],
+        ];
+        let p_lab = [
+            [0.0, 0.0, 0.0, 0.0],
+            [100.0, 10.0, 20.0, 30.0],
+            [50.0, 30.0, 40.0, 1e-9],
+            [120.0, 40.0, -30.0, 70.0],
+        ];
+        let s = [0.0, -4.0, 1.0, 9_000.0];
+        let s_gamma = [100.0, 8_000.0, 2_499.999_9, 14_400.5];
+        for s in [s, s_gamma] {
+            assert_vector(
+                boost_from_rest(lane_vector(v), lane_vector(p_lab), pack(s)),
+                |k| boost_from_rest(scalar_vector(v[k]), scalar_vector(p_lab[k]), s[k]),
+                "boost_from_rest",
+            );
+        }
+        let axes = [
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+            [0.6, 0.0, 0.8],
+            [0.0, -0.28, 0.96],
+        ];
+        let axis = std::array::from_fn(|i| pack(std::array::from_fn(|k| axes[k][i])));
+        assert_vector(
+            rotate_from_z(lane_vector(v), axis),
+            |k| rotate_from_z(scalar_vector(v[k]), axes[k]),
+            "rotate_from_z",
+        );
+        let direction = spatial_direction(lane_vector(p_lab));
+        for (i, d) in direction.iter().enumerate() {
+            assert_lanes(
+                *d,
+                |k| spatial_direction(scalar_vector(p_lab[k]))[i],
+                "direction",
+            );
+        }
+        let roots = [0.0, -1.0, f64::NAN, 300.0];
+        assert_lanes(
+            r2_factor(
+                pack(roots).powi(2),
+                pack(roots),
+                L::splat(0.0),
+                L::splat(100.0),
+            ),
+            |k| r2_factor(roots[k].powi(2), roots[k], 0.0, 100.0),
+            "r2_factor",
+        );
+    }
+
+    /// The shaped angular maps: a parent at rest, one barely moving, a window the
+    /// daughters' floors close, and ordinary ones, for both shapes.
+    #[test]
+    fn shaped_split_lanes_match_scalar() {
+        let s = [10_000.0, 10_000.0, 40_000.0, 90_000.0];
+        let p_lab = [
+            [100.0, 0.0, 0.0, 0.0],
+            [100.000001, 0.0, 0.0, 0.01],
+            [260.0, 0.0, 50.0, 120.0],
+            [500.0, 200.0, 0.0, 300.0],
+        ];
+        let (sl, sr) = ([0.0, 0.0, 900.0, 0.0], [0.0, 25.0, 0.0, 400.0]);
+        let x = [0.2, 0.5, 0.75, 0.05];
+        let mut straddled = false;
+        for floors in [(5.0, 5.0), (120.0, 0.0), (0.0, 0.0)] {
+            for shape in [AngleShape::Windowed, AngleShape::Soft] {
+                let angle = AngleMap::Shaped {
+                    shape,
+                    floors: (cast(floors.0), cast(floors.1)),
+                };
+                let lane = shaped_split(
+                    angle,
+                    pack(s),
+                    pack(s).sqrt(),
+                    lane_vector(p_lab),
+                    pack(sl),
+                    pack(sr),
+                );
+                let want = |k: usize| {
+                    shaped_split(
+                        AngleMap::Shaped { shape, floors },
+                        s[k],
+                        s[k].sqrt(),
+                        scalar_vector(p_lab[k]),
+                        sl[k],
+                        sr[k],
+                    )
+                };
+                let what = format!("{shape:?} under floors {floors:?}");
+                let Some((map, on)) = lane else {
+                    assert!((0..4).all(|k| want(k).is_none()), "{what}");
+                    continue;
+                };
+                straddled |= mixed(on);
+                for k in 0..4 {
+                    let Some((w, _)) = want(k) else {
+                        assert!(!on.lane(k), "{what}: lane {k} is isotropic");
+                        continue;
+                    };
+                    assert!(on.lane(k), "{what}: lane {k} is shaped");
+                    let c = map.cos(pack(x));
+                    let wc = w.cos(x[k]);
+                    assert_eq!(c.to_array()[k].to_bits(), wc.to_bits(), "{what}: cos");
+                    assert_eq!(
+                        map.measure(c).to_array()[k].to_bits(),
+                        w.measure(wc).to_bits(),
+                        "{what}: measure"
+                    );
+                }
+            }
+        }
+        assert!(straddled, "some pack mixes shaped and isotropic lanes");
+    }
+
+    fn c<F: Real>(x: f64) -> F {
+        cast(x)
+    }
+
+    /// One configuration per lane, at `f64`.
+    type ScalarPoints = [Vec<LorentzVector<f64>>; 4];
+
+    /// Every way a channel draws, at one scalar field, all over four outgoing
+    /// legs so that one channel's points are another's foreign configurations.
+    fn channels<F: Real>() -> Vec<(&'static str, DiagramChannel<F>)> {
+        let z = || resonance::<F>(M_Z, G_Z);
+        let photon = || resonance::<F>(0.0, 0.0);
+        let near_z = || (c::<F>((M_Z - 6.0).powi(2)), c::<F>((M_Z + 6.0).powi(2)));
+        let massless = || vec![c::<F>(0.0); 4];
+        let ladder = || {
+            DiagramChannel::from_topology_ladder(
+                c(600.0),
+                [c(0.0), c(0.0)],
+                vec![c(0.0), c(0.0), c(0.0), c(4.7)],
+                &[(vec![3], None, c(4.7)), (vec![0, 1], z(), c(0.0))],
+                (vec![2], None),
+            )
+        };
+        vec![
+            (
+                "resonant pairs in either order, one windowed",
+                DiagramChannel::from_topology_resonant(
+                    c(500.0),
+                    massless(),
+                    &[(vec![0, 1], z()), (vec![2, 3], z())],
+                )
+                .with_symmetric_pairs()
+                .with_forced_windows(&|m| (m == 0b0011).then(near_z)),
+            ),
+            (
+                "photon log map under a floor",
+                DiagramChannel::from_topology_resonant(
+                    c(500.0),
+                    massless(),
+                    &[(vec![1, 2, 3], None), (vec![2, 3], photon())],
+                )
+                .with_timelike_floors(&|m| {
+                    if m == 0b1100 {
+                        c(25.0)
+                    } else {
+                        c(0.0)
+                    }
+                }),
+            ),
+            (
+                "soft splits",
+                DiagramChannel::from_topology(c(500.0), massless(), &[vec![1, 2, 3], vec![2, 3]])
+                    .with_split_angles(&|_, _| Some(AngleShape::Soft), &|_| c(20.0)),
+            ),
+            (
+                "windowed splits",
+                DiagramChannel::from_topology(c(500.0), massless(), &[vec![0, 1], vec![2, 3]])
+                    .with_split_angles(&|_, _| Some(AngleShape::Windowed), &|_| c(40.0)),
+            ),
+            ("capped ladder", ladder().with_fiducial_t_max(c(-100.0))),
+            (
+                "ladder with mixed remainders and a windowed blob",
+                ladder()
+                    .with_mixed_remainders()
+                    .with_forced_windows(&|m| (m == 0b0011).then(near_z)),
+            ),
+            (
+                "t-channel with a resonant recoil",
+                DiagramChannel::from_topology_tchannel(
+                    c(600.0),
+                    [c(0.0), c(0.0)],
+                    massless(),
+                    (vec![0, 1], None),
+                    (vec![2, 3], z()),
+                    c(80.4),
+                ),
+            ),
+        ]
+    }
+
+    /// Each channel's draw at four lanes of different `√ŝ` and coordinates, and
+    /// its density at its own points and at every other channel's, against each
+    /// lane's scalar draw and density. Foreign points put some lanes outside a
+    /// window or above a transfer cap (density zero) while others go on, which
+    /// the test asserts happens.
+    #[test]
+    fn draws_and_densities_per_lane_are_the_scalar_ones() {
+        let scalar = channels::<f64>();
+        let lanes = channels::<L>();
+        let mut stream = SubStream::from_stream(0x1A4E_D2A3, 1);
+        let mut mixed_zero = 0;
+        for pack_no in 0..48 {
+            let roots: [f64; 4] = std::array::from_fn(|k| match (pack_no + k) % 4 {
+                0 => 600.0,
+                1 => 92.0 + 400.0 * stream.uniforms::<f64>(1)[0],
+                2 => 20.0 + 3_000.0 * stream.uniforms::<f64>(1)[0],
+                _ => 181.0,
+            });
+            let root_lanes = pack(roots);
+            let mut points: Vec<(Vec<LorentzVector<L>>, ScalarPoints)> = Vec::new();
+            for ((name, ch), (_, lane_ch)) in scalar.iter().zip(&lanes) {
+                let ndim = ch.ndim();
+                let us: [Vec<f64>; 4] = std::array::from_fn(|_| stream.uniforms::<f64>(ndim));
+                let u: Vec<L> = (0..ndim)
+                    .map(|i| pack(std::array::from_fn(|k| us[k][i])))
+                    .collect();
+                let got = lane_ch.sample_at(root_lanes, &u);
+                let want: [PhaseSpacePoint<f64>; 4] =
+                    std::array::from_fn(|k| ch.sample_at(roots[k], &us[k]));
+                assert_lanes(got.weight, |k| want[k].weight, &format!("{name}: weight"));
+                for (i, p) in got.momenta.iter().enumerate() {
+                    assert_vector(*p, |k| want[k].momenta[i], &format!("{name}: leg {i}"));
+                }
+                points.push((got.momenta, want.map(|w| w.momenta)));
+            }
+            for ((name, ch), (_, lane_ch)) in scalar.iter().zip(&lanes) {
+                for (lane_points, scalar_points) in &points {
+                    let g = lane_ch.density_at(root_lanes, lane_points);
+                    assert_lanes(
+                        g,
+                        |k| ch.density_at(roots[k], &scalar_points[k]),
+                        &format!("{name}: density"),
+                    );
+                    let zero = g.eq_mask(L::splat(0.0));
+                    mixed_zero += usize::from(mixed(zero));
+                }
+            }
+        }
+        assert!(
+            mixed_zero > 0,
+            "some density pack mixes zero and positive lanes"
         );
     }
 }

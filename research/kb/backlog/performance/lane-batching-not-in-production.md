@@ -3,10 +3,10 @@ type: Backlog Item
 title: Lane-batched evaluation is not used in production
 description: LaneField lanes beat scalar per event on every x86 target, but no integrator batches points, so the release assets run scalar evaluation only.
 area: performance
-state: blocked
+state: open
 priority: medium
 closes_when: "integrate runs lane-batched end to end (sampler draw, map, cuts, scales and clustering, αs, PDFs, matrix element, weight), each stage lane-batched or behind a scalar gather where that stage's item recorded so, on every banked row including the clustered and MLM rows; a per-point test gives lane and scalar weights from the same draws agreeing within a stated tolerance at the algorithm's own error scale; a lanes4 σ gate against the scalar path over ≥5 seeds (unweighted mean, spread, χ²/dof) passes; the x86-64-v3 release asset uses it at N = 4; and whether the baseline asset batches too is decided."
-blocked_by: [per-point-branches-f64-only]
+blocked_by: []
 opened: 2026-09-23
 tags: [simd, lanes, release, x86-64-v3]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
