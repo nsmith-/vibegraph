@@ -975,6 +975,109 @@ mod single_leg_entries {
         );
     }
 
+    /// A final-state pair's measure is reused from an earlier merge step only
+    /// while its two lines have not moved, so clustering with the reuse on and
+    /// off must agree in every candidate and every scale, on events whose
+    /// initial-state merges boost the remaining lines as well as on those whose
+    /// merges leave them in place. The reference clusters on a fresh thread,
+    /// so its scratch and walk tables start empty; the reusing run starts from
+    /// poisoned ones, so the scales also show that the walk reads only what it
+    /// wrote.
+    #[test]
+    fn reused_measures_cluster_as_fresh_ones_across_boosts() {
+        use crate::coupling::cluster::kt::{
+            cluster, measures_reused, poison_scratch, set_measure_reuse,
+        };
+        use crate::coupling::cluster::setclscales::poison_walk_tables;
+        use crate::phasespace::rambo::rambo_massless;
+        use rand::SeedableRng;
+        use rand_chacha::ChaCha8Rng;
+
+        let settings = ClusterSettings::default();
+        let mut rng = ChaCha8Rng::seed_from_u64(11);
+        let processes: Vec<(Derived, Vec<MergeTable>)> =
+            ["u u~ > g g g", "u u~ > u u~ g g", "u u~ > e+ e- g"]
+                .into_iter()
+                .map(|spec| {
+                    let d = derived(spec);
+                    let tables = d.set.merge_tables(1);
+                    (d, tables)
+                })
+                .collect();
+        let sqrt_s = 1000.0;
+        let reused_before = measures_reused();
+        let mut boosted = 0;
+        for event in 0..150 {
+            let (d, tables) = &processes[event % processes.len()];
+            let mut p = vec![
+                [sqrt_s / 2.0, 0.0, 0.0, sqrt_s / 2.0],
+                [sqrt_s / 2.0, 0.0, 0.0, -sqrt_s / 2.0],
+            ];
+            p.extend(
+                rambo_massless(sqrt_s, d.set.n_external - 2, &mut rng)
+                    .iter()
+                    .map(|v| [v.e(), v.px(), v.py(), v.pz()]),
+            );
+            for this_config in 1..=d.set.configs.len() {
+                let channel = Channel {
+                    set: &d.set,
+                    table: &tables[0],
+                    colors: &d.colors,
+                    this_config,
+                    iproc: 1,
+                };
+                for chcluster in [false, true] {
+                    // The reference runs on a thread of its own, whose scratch
+                    // and walk tables start empty, with the reuse off.
+                    let run = |reuse: bool| {
+                        set_measure_reuse(reuse);
+                        if reuse {
+                            poison_scratch();
+                        }
+                        let clustering = cluster(&channel, &settings, &p, chcluster, &[], true);
+                        if reuse {
+                            poison_walk_tables();
+                        }
+                        let scales = setclscales(
+                            &channel,
+                            &settings,
+                            &ScaleSettings::default(),
+                            &p,
+                            &mut JetMemo::default(),
+                            chcluster,
+                            &[],
+                            (0.0, [0.0; 2]),
+                            true,
+                        );
+                        (clustering, format!("{scales:?}"))
+                    };
+                    let (fresh, fresh_scales) =
+                        std::thread::scope(|s| s.spawn(|| run(false)).join().expect("reference"));
+                    let (reused, reused_scales) = run(true);
+                    assert_eq!(
+                        format!("{fresh:?}"),
+                        format!("{reused:?}"),
+                        "event {event}, channel {this_config}"
+                    );
+                    assert_eq!(
+                        fresh_scales, reused_scales,
+                        "event {event}, channel {this_config}"
+                    );
+                    if let Ok(c) = &fresh {
+                        boosted += usize::from(c.boosts.iter().any(|b| b.fired));
+                    }
+                }
+            }
+        }
+        set_measure_reuse(true);
+        assert!(boosted > 50, "only {boosted} clusterings boosted");
+        assert!(
+            measures_reused() - reused_before > 1000,
+            "only {} measures reused",
+            measures_reused() - reused_before
+        );
+    }
+
     /// Why keeping a single external leg's own flavour costs nothing.
     ///
     /// `filgrp` registers each line under its leg set *and* its complement
