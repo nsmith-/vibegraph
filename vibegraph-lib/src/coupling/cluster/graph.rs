@@ -882,11 +882,15 @@ mod single_leg_entries {
     /// while its two lines have not moved, so clustering with the reuse on and
     /// off must agree in every candidate and every scale, on events whose
     /// initial-state merges boost the remaining lines as well as on those whose
-    /// merges leave them in place. The walk's tables are poisoned between the
-    /// two runs, so the scales also show that the walk reads only what it wrote.
+    /// merges leave them in place. The reference clusters on a fresh thread,
+    /// so its scratch and walk tables start empty; the reusing run starts from
+    /// poisoned ones, so the scales also show that the walk reads only what it
+    /// wrote.
     #[test]
     fn reused_measures_cluster_as_fresh_ones_across_boosts() {
-        use crate::coupling::cluster::kt::{cluster, measures_reused, set_measure_reuse};
+        use crate::coupling::cluster::kt::{
+            cluster, measures_reused, poison_scratch, set_measure_reuse,
+        };
         use crate::coupling::cluster::setclscales::poison_walk_tables;
         use crate::phasespace::rambo::rambo_massless;
         use rand::SeedableRng;
@@ -926,10 +930,17 @@ mod single_leg_entries {
                     iproc: 1,
                 };
                 for chcluster in [false, true] {
+                    // The reference runs on a thread of its own, whose scratch
+                    // and walk tables start empty, with the reuse off.
                     let run = |reuse: bool| {
                         set_measure_reuse(reuse);
+                        if reuse {
+                            poison_scratch();
+                        }
                         let clustering = cluster(&channel, &settings, &p, chcluster, &[], true);
-                        poison_walk_tables();
+                        if reuse {
+                            poison_walk_tables();
+                        }
                         let scales = setclscales(
                             &channel,
                             &settings,
@@ -943,7 +954,8 @@ mod single_leg_entries {
                         );
                         (clustering, format!("{scales:?}"))
                     };
-                    let (fresh, fresh_scales) = run(false);
+                    let (fresh, fresh_scales) =
+                        std::thread::scope(|s| s.spawn(|| run(false)).join().expect("reference"));
                     let (reused, reused_scales) = run(true);
                     assert_eq!(
                         format!("{fresh:?}"),
