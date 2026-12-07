@@ -17,7 +17,7 @@ signed |M|² term whose total can be small against its parts. When the running
 σ changes sign, the relative error σ_err/|σ| does not fall with more points.
 The convergence target then never fires, and the job runs to the kill. The
 batch result is the same as in
-[stop-signal-yields-no-result-on-long-iterations](stop-signal-yields-no-result-on-long-iterations.md).
+[integrate-maxima-scan-runs-after-a-stop](integrate-maxima-scan-runs-after-a-stop.md).
 
 Options: an absolute target (`--target-abs`, in pb) chosen per card, a relative
 target measured against Σ|w| instead of |σ|, or a refusal once σ is within k
