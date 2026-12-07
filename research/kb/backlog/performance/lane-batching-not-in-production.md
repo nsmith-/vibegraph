@@ -6,7 +6,7 @@ area: performance
 state: blocked
 priority: medium
 closes_when: "integrate runs lane-batched end to end (sampler draw, map, cuts, scales and clustering, αs, PDFs, matrix element, weight), each stage lane-batched or behind a scalar gather where that stage's item recorded so, on every banked row including the clustered and MLM rows; a per-point test gives lane and scalar weights from the same draws agreeing within a stated tolerance at the algorithm's own error scale; a lanes4 σ gate against the scalar path over ≥5 seeds (unweighted mean, spread, χ²/dof) passes; the x86-64-v3 release asset uses it at N = 4; and whether the baseline asset batches too is decided."
-blocked_by: [per-point-branches-f64-only, jet-clustering-f64-only]
+blocked_by: [per-point-branches-f64-only]
 opened: 2026-09-23
 tags: [simd, lanes, release, x86-64-v3]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -46,7 +46,8 @@ change the denominator too. Detail: the x86-avx2 study's AVX-512 section and
 
 **Where "SIMD end to end" closes:** each per-point stage goes lane-generic in
 its `blocked_by` item, or stays scalar behind a gather where that item recorded
-so (clustering may; the PDF grid's storage is `f64` by necessity); this one adds
+so (clustering does, by the user's decision of 2026-12-07 recorded in
+[jet-clustering-f64-only](jet-clustering-f64-only.md); the PDF grid's storage is `f64` by necessity); this one adds
 the batched driver. The gate is two-level: per point, lane and scalar weights
 from the same draws within a tolerance set from their measured difference, not
 ulp-exact; then σ over ≥5 seeds by unweighted mean, spread and χ²/dof
