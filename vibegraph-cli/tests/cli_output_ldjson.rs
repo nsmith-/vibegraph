@@ -53,7 +53,7 @@ fn objects(output: &Output) -> Vec<Value> {
 /// emptied likewise: the run's must record every iteration it drew.
 fn without_run_outcome(result: &Value) -> Value {
     let mut result = result.clone();
-    for field in ["stop_reason", "rel_err_quoted", "rel_err_scaled"] {
+    for field in ["stop_reason", "rel_err_quoted", "rel_err_scaled", "lanes"] {
         assert!(!result[field].is_null(), "{field}: {result}");
     }
     let iterations = result["iterations"]
@@ -82,6 +82,7 @@ fn without_run_outcome(result: &Value) -> Value {
         "first_iteration_below_target",
         "projected_wall_s",
         "projected_cap_hit",
+        "lanes",
     ] {
         result[field] = Value::Null;
     }
