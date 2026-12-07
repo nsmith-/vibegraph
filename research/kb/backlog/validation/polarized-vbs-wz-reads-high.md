@@ -29,4 +29,4 @@ make a defect more likely than statistics. Candidates are the polarised
 propagator numerator, the decay helicity projection, and how the reference
 splits the polarisations. Related: [polarized-leg-mirror-key-unchecked](polarized-leg-mirror-key-unchecked.md).
 
-The validator's per-card data is in `rerun_report.json`, local to its host.
+The per-card data is `steering/survey-v030/rerun_report.json` in `nsmith-/vibegraph-valdb` at 80639f0 (branch `survey/v030`).
