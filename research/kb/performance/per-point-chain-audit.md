@@ -13,6 +13,7 @@ sources:
 measured:
   - {commit: 2761641, host: "4-core cloud container", command: "bash scripts/per_point_census.sh <out> (twelve rows)"}
   - {commit: d9c87a6, host: "4-core cloud container", command: "CENSUS_ROWS=zj_closed_form_scale bash scripts/per_point_census.sh <out>; python3 scripts/census_signatures.py --audit research/kb/performance/per-point-chain-audit.tsv --write <out>/census.tsv"}
+  - {commit: 2b70393, host: "4-core cloud container", command: "bash scripts/per_point_census.sh <out> (thirteen rows); python3 scripts/census_signatures.py --audit research/kb/performance/per-point-chain-audit.tsv --write <out>/census.tsv"}
 ---
 # The per-point chain's scalar audit
 
@@ -40,19 +41,19 @@ The rows cover:
 
 | row | process; card | feature it reaches | functions |
 |---|---|---|---|
-| `dy_mmll` | `p p > e+ e-`; `dy13_mmll` | log τ map, lepton cuts, PDF lookup | 149 |
-| `dy_breit_wigner_tau` | the same, `--map-tau breit-wigner` | the τ mixture | 184 |
-| `dy_unequal_beams` | `p p > e+ e-`; 6500 × 4000 GeV beams | the lab boost at `r ≠ 1` | 180 |
-| `jj_default` | `p p > j j`; MadGraph's default card | the QCD 2 → 2 groups, running αs | 271 |
-| `llj_mlm_merged` | `p p > e+ e-` + `e+ e- j`; MLM card | clustering, matched reweighting | 334 |
-| `ttx_decay_chain_dyn` | `p p > t t~` with both decays; dynamical scales | decay chains, clustered scales | 309 |
-| `zz_identical_decays` | `p p > z z`, both to `e+ e-` | pairing weights | 219 |
-| `onshell_veto` | `p p > e+ e- mu+ mu- $ z` | the on-shell veto | 320 |
-| `ud_sde_strategy_2` | `u d > e+ e- u d QCD=0`; `sde_strategy = 2` | channel cuts as configuration weights | 183 |
-| `zj_closed_form_scale` | `p p > z j`; `dynamical_scale_choice = 3` | closed-form scales | 225 |
-| `ee_mumu` | `e+ e- > mu+ mu-` | fixed beams | 124 |
-| `ee_uuxg` | `e+ e- > u u~ g`; configuration-share card | fixed beams, enhancement weights, αs solve | 217 |
-| `top_decay` | `t > b e+ ve` | a decay at rest | 141 |
+| `dy_mmll` | `p p > e+ e-`; `dy13_mmll` | log τ map, lepton cuts, PDF lookup | 166 |
+| `dy_breit_wigner_tau` | the same, `--map-tau breit-wigner` | the τ mixture | 202 |
+| `dy_unequal_beams` | `p p > e+ e-`; 6500 × 4000 GeV beams | the lab boost at `r ≠ 1` | 197 |
+| `jj_default` | `p p > j j`; MadGraph's default card | the QCD 2 → 2 groups, running αs | 301 |
+| `llj_mlm_merged` | `p p > e+ e-` + `e+ e- j`; MLM card | clustering, matched reweighting | 365 |
+| `ttx_decay_chain_dyn` | `p p > t t~` with both decays; dynamical scales | decay chains, clustered scales | 337 |
+| `zz_identical_decays` | `p p > z z`, both to `e+ e-` | pairing weights | 236 |
+| `onshell_veto` | `p p > e+ e- mu+ mu- $ z` | the on-shell veto | 348 |
+| `ud_sde_strategy_2` | `u d > e+ e- u d QCD=0`; `sde_strategy = 2` | channel cuts as configuration weights | 185 |
+| `zj_closed_form_scale` | `p p > z j`; `dynamical_scale_choice = 3` | closed-form scales | 239 |
+| `ee_mumu` | `e+ e- > mu+ mu-` | fixed beams | 127 |
+| `ee_uuxg` | `e+ e- > u u~ g`; configuration-share card | fixed beams, enhancement weights, αs solve | 234 |
+| `top_decay` | `t > b e+ ve` | a decay at rest | 142 |
 
 Some rows end in a refusal at this budget. `dy_mmll` is one: 54 of its 1200
 points pass the cuts. The points they did evaluate are still the census, so
@@ -61,9 +62,10 @@ the exit status is recorded rather than acted on.
 The binary is built at opt-level 0, so only `#[inline(always)]` functions are
 folded into their callers. None of those are in the chain's files: every one is
 in the matrix-element evaluator, which is generic and pinned per lane by
-`eval_m2_lanes_match_scalar`. The census found 431 distinct functions. Twelve rows ran at 2761641, before
-the port. `zj_closed_form_scale` ran on d9c87a6's source, after it, and so also
-lists the port's new helpers.
+`eval_m2_lanes_match_scalar`. The census in the table ran all thirteen rows at
+2b70393, after the PDF, coupling, phase-space and clustering ports. It found 463
+entries, which are 458 functions once a recursive cycle's second entry and a
+trait method's two spellings are merged.
 
 `scripts/census_signatures.py` annotates each function with:
 - its definition site at the current checkout;
@@ -83,11 +85,11 @@ checks the table against a census:
 | class | meaning | rows |
 |---|---|---|
 | necessity | `f64` because of what it reads or writes: the PDF grid's storage, the event record, card constants | 20 |
-| straight | no value-dependent branch: generic, or `f64` only by default | 152 |
-| branching | a branch on a per-point value, which a lane port has to turn into one of the four forms | 135 |
-| no-scalar | no scalar arithmetic: indexing, binding, counters | 123 |
+| straight | no value-dependent branch: generic, or `f64` only by default | 157 |
+| branching | a branch on a per-point value, which a lane port has to turn into one of the four forms | 150 |
+| no-scalar | no scalar arithmetic: indexing, binding, counters | 137 |
 
-The table has 435 rows: the 431 census functions and four listed by reading.
+The table has 464 rows: the 458 census functions and six listed by reading.
 
 A branching function takes one of four forms. The forms are those of
 [the lane scalar trait](lane-scalar-trait.md):
@@ -108,10 +110,10 @@ branching and owned by the branch port, whatever their signature says.
 
 | owner | straight | branching | necessity | no-scalar |
 |---|---|---|---|---|
-| nothing to port (`-`) | 109 | 1 | 10 | 93 |
-| ported (`ported`) | 33 | 50 | 0 | 0 |
-| P4, the PDF lookup | 0 | 22 | 1 | 0 |
-| P5, clustering | 1 | 32 | 3 | 25 |
+| nothing to port (`-`) | 111 | 0 | 10 | 94 |
+| ported (`ported`) | 35 | 50 | 0 | 0 |
+| P4, the PDF lookup | 0 | 29 | 1 | 0 |
+| P5, clustering | 1 | 33 | 3 | 38 |
 | C4, the batched driver | 10 | 38 | 6 | 5 |
 
 The five rows that bind the coupling (`apply_scale`, `apply_scale_to`,
@@ -142,9 +144,7 @@ The couplings, scales and flux are ported too (P3's second part).
   arithmetic is the generic `closed_form_value`, and `closed_form_scales` gives
   the per-lane scales, with the non-positive refusal as a lane mask and a
   finite filler (`REFUSED_LANE_SCALE`) on a refused lane. The f64
-  `ScaleChoice::scales` calls it and so moves to C4. The census, which
-  predates the split, still names `closed_form`; its row stays with owner
-  `-` until the next census.
+  `ScaleChoice::scales` calls it and so moves to C4.
 - **`mg_dot`** is ported here rather than in P5 because the closed forms
   call it; the clustering consumes it.
 - **`channel_cuts`** is straight-line, not branching: a line's spacelike or
@@ -173,15 +173,16 @@ The phase-space draw is ported too (P3's third part), and P3 owns no row.
   stops that lane at its value, carries on for the rest, and returns once every
   lane has stopped, so each lane reads what its scalar walk returns.
 - **The outer map.** `TauMixture::draw` takes the log component or the pole
-  draw by select, and the pole draw (`pole_draw`, listed by reading) gives
+  draw by select, and the pole draw (`pole_draw`) gives
   each lane the first pole its `u₀` falls under. `map_point` and
   `map_point_with` are generic: their match is on the run's `τ` map.
 - `MultiChannel::positive_density` asserts every lane's density positive.
 
-Of the 109 straight rows with nothing to port, 60 are the matrix-element
-evaluator. The other 48 were already generic: the map's sampling arithmetic,
-the multichannel densities, the beam kinematics, and the cut kernels that do
-not compare. One is a scalar-free enum constructor.
+Of the 111 straight rows with nothing to port, 61 are the matrix-element
+evaluator. Of the other 50, 49 were already generic: the map's sampling
+arithmetic, the multichannel densities, the beam kinematics, and the cut
+kernels that do not compare. The last is `search_le`'s `f64` instance, the
+scalar lane of the vocabulary the generic knot searches call.
 
 Every straight row that is still `f64` has an owner that decides its scalar:
 - the driver's bound subprocess, its coupling (`apply_scale`,
