@@ -23,6 +23,7 @@ use std::cell::RefCell;
 
 use thread_local::ThreadLocal;
 
+use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
 use crate::sampler::CoordRole;
@@ -747,7 +748,10 @@ impl<F: Real> MultiChannel<F> {
     ) -> F {
         densities.clear();
         let g = self.density_recorded(momenta, |gj| densities.push(gj));
-        debug_assert!(g > F::zero(), "combined density must be positive");
+        debug_assert!(
+            g.gt_mask(F::zero()).all(),
+            "combined density must be positive"
+        );
         F::one() / g
     }
 
@@ -786,7 +790,10 @@ impl<F: Real> MultiChannel<F> {
     /// reciprocal is the exact one the reciprocity contract requires.
     fn positive_density(&self, momenta: &[LorentzVector<F>]) -> F {
         let g = self.density(momenta);
-        debug_assert!(g > F::zero(), "combined density must be positive");
+        debug_assert!(
+            g.gt_mask(F::zero()).all(),
+            "combined density must be positive"
+        );
         g
     }
 
