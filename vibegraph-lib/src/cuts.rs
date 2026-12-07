@@ -126,6 +126,7 @@
 use thiserror::Error;
 
 use crate::diagrams::diagram::{Diagram, LegIdx, OnShell, PropIdx, Ray};
+use crate::helas::repr::lanewise::{LaneBits, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
 use crate::runcard::{decay_cut_reset, param_default, ParamValue, RunCard};
@@ -1221,28 +1222,48 @@ fn refuse_rank_smin_overcount(
 }
 
 /// The rank cuts on one point ([`RankCut`]).
-fn rank_ok<F: Real>(r: &RankCut, momenta: &[LorentzVector<F>]) -> bool {
+fn rank_ok<F: Real>(r: &RankCut, momenta: &[LorentzVector<F>]) -> F::Mask {
     let n = r.members.len();
     if r.min[n.min(4)..].iter().any(|&m| m > 0.0) {
-        return false;
+        return F::Mask::splat(false);
     }
-    // The four hardest transverse momenta in descending order, by insertion.
+    // The four hardest transverse momenta in descending order, by insertion: the
+    // new value enters at slot `min(k, 4)` and moves up past every value it
+    // exceeds. `moving` is the lanes whose value has not yet stopped, so each
+    // lane makes exactly the moves a scalar insertion of its own value makes.
     let mut top = [F::zero(); 4];
     for (k, &i) in r.members.iter().enumerate() {
         let pt = transverse(momenta[i]);
-        let mut slot = k.min(4);
-        while slot > 0 && pt > top[slot - 1] {
-            if slot < 4 {
-                top[slot] = top[slot - 1];
+        let mut moving = F::Mask::splat(true);
+        for j in (0..k.min(4)).rev() {
+            if !moving.any() {
+                break;
             }
-            slot -= 1;
+            let up = moving & pt.gt_mask(top[j]);
+            if j + 1 < 4 {
+                let stop = moving & !up;
+                top[j + 1] = F::select(up, top[j], F::select(stop, pt, top[j + 1]));
+            }
+            moving = up;
         }
-        if slot < 4 {
-            top[slot] = pt;
+        if k < 4 || moving.any() {
+            top[0] = F::select(moving, pt, top[0]);
         }
     }
-    (0..n.min(4))
-        .all(|k| !(top[k] < c::<F>(r.min[k]) || (r.max[k] >= 0.0 && top[k] > c::<F>(r.max[k]))))
+    let mut ok = F::Mask::splat(true);
+    for (k, &t) in top.iter().enumerate().take(n.min(4)) {
+        let low = t.lt_mask(c::<F>(r.min[k]));
+        let out = if r.max[k] >= 0.0 {
+            low | t.gt_mask(c::<F>(r.max[k]))
+        } else {
+            low
+        };
+        ok = ok & !out;
+        if !ok.any() {
+            break;
+        }
+    }
+    ok
 }
 
 /// A compiled, process-specific cut filter.
@@ -2040,18 +2061,19 @@ impl Cuts {
     /// Which filters accept `momenta`: under the pairing-weighted exemption bit
     /// `k` for the `k`-th pairing filter, otherwise bit `0` for this one. Zero
     /// exactly where [`Cuts::pass`] is `false`.
-    pub(crate) fn pass_pairings<F: Real>(&self, momenta: &[LorentzVector<F>]) -> u64 {
-        if !self.pass_own(momenta) {
-            return 0;
+    pub(crate) fn pass_pairings<F: Real>(&self, momenta: &[LorentzVector<F>]) -> F::Bits<u64> {
+        let none = <F::Bits<u64>>::splat(0);
+        let own = self.pass_own(momenta);
+        if !own.any() {
+            return none;
         }
         if self.pairings.is_empty() {
-            return 1;
+            return <F::Bits<u64>>::select(own, <F::Bits<u64>>::splat(1), none);
         }
-        self.pairings
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.cuts.pass_own(momenta))
-            .fold(0u64, |m, (k, _)| m | (1u64 << k))
+        self.pairings.iter().enumerate().fold(none, |bits, (k, p)| {
+            let kept = own & p.cuts.pass_own(momenta);
+            bits | <F::Bits<u64>>::select(kept, <F::Bits<u64>>::splat(1u64 << k), none)
+        })
     }
 
     /// A regulator scale (GeV²) for the spacelike propagator pole of a peripheral
@@ -2375,13 +2397,25 @@ impl Cuts {
     /// pairing-weighted exemption, `true` iff some pairing's filter accepts them:
     /// the support of the weighted integrand, whose value also needs which ones
     /// ([`Cuts::pass_pairings`]).
-    pub fn pass<F: Real>(&self, momenta: &[LorentzVector<F>]) -> bool {
-        self.pass_pairings(momenta) != 0
+    pub fn pass<F: Real>(&self, momenta: &[LorentzVector<F>]) -> F::Mask {
+        !self.pass_pairings(momenta).eq_zero()
     }
 
     /// [`Cuts::pass`] on this filter's own thresholds, without its pairing
     /// filters.
-    fn pass_own<F: Real>(&self, momenta: &[LorentzVector<F>]) -> bool {
+    fn pass_own<F: Real>(&self, momenta: &[LorentzVector<F>]) -> F::Mask {
+        // Each lane's verdict, narrowed cut by cut. A lane that fails stays failed;
+        // the walk stops once no lane is left, which at `f64` is the first failure.
+        let mut ok = F::Mask::splat(true);
+        macro_rules! reject {
+            ($bad:expr) => {
+                ok = ok & !($bad);
+                if !ok.any() {
+                    return ok;
+                }
+            };
+        }
+
         // ŝ window.
         if self.shat_min_sq > 0.0 || self.shat_max_sq >= 0.0 {
             let mut sum = LorentzVector::<F>::new(F::zero(), F::zero(), F::zero(), F::zero());
@@ -2389,11 +2423,9 @@ impl Cuts {
                 sum = sum + momenta[i];
             }
             let shat = sum.m2();
-            if shat < c::<F>(self.shat_min_sq) {
-                return false;
-            }
-            if self.shat_max_sq >= 0.0 && shat > c::<F>(self.shat_max_sq) {
-                return false;
+            reject!(shat.lt_mask(c::<F>(self.shat_min_sq)));
+            if self.shat_max_sq >= 0.0 {
+                reject!(shat.gt_mask(c::<F>(self.shat_max_sq)));
             }
         }
 
@@ -2401,27 +2433,21 @@ impl Cuts {
         for s in &self.single {
             let p = momenta[s.idx];
             let pt = transverse(p);
-            if pt < c::<F>(s.pt_min) {
-                return false;
-            }
-            if s.pt_max >= 0.0 && pt > c::<F>(s.pt_max) {
-                return false;
+            reject!(pt.lt_mask(c::<F>(s.pt_min)));
+            if s.pt_max >= 0.0 {
+                reject!(pt.gt_mask(c::<F>(s.pt_max)));
             }
             let e = p.e();
             // MG uses a strict lower bound on energy (`p(0) .le. emin` fails).
-            if e <= c::<F>(s.e_min) {
-                return false;
-            }
-            if s.e_max >= 0.0 && e > c::<F>(s.e_max) {
-                return false;
+            reject!(e.le_mask(c::<F>(s.e_min)));
+            if s.e_max >= 0.0 {
+                reject!(e.gt_mask(c::<F>(s.e_max)));
             }
             let absrap = rapidity(p).abs();
-            if s.eta_max >= 0.0 && absrap > c::<F>(s.eta_max) {
-                return false;
+            if s.eta_max >= 0.0 {
+                reject!(absrap.gt_mask(c::<F>(s.eta_max)));
             }
-            if absrap < c::<F>(s.eta_min) {
-                return false;
-            }
+            reject!(absrap.lt_mask(c::<F>(s.eta_min)));
         }
 
         // Pairwise ΔR / invariant mass / ptll.
@@ -2430,32 +2456,35 @@ impl Cuts {
             let pj = momenta[pc.j];
             if pc.dr2_min > 0.0 || pc.dr2_max >= 0.0 {
                 let r2 = delta_r2(pi, pj);
-                if r2 < c::<F>(pc.dr2_min) {
-                    return false;
-                }
-                if pc.dr2_max >= 0.0 && r2 > c::<F>(pc.dr2_max) {
-                    return false;
+                reject!(r2.lt_mask(c::<F>(pc.dr2_min)));
+                if pc.dr2_max >= 0.0 {
+                    reject!(r2.gt_mask(c::<F>(pc.dr2_max)));
                 }
             }
             if pc.m2_min != 0.0 || pc.m2_max >= 0.0 {
                 let m2 = (pi + pj).m2();
-                if !mass_window_ok(m2, pc.m2_min, pc.m2_max) {
-                    return false;
-                }
+                reject!(!mass_window_ok(m2, pc.m2_min, pc.m2_max));
             }
             if pc.ptll2_min > 0.0 || pc.ptll2_max >= 0.0 {
                 let pt2 = pair_pt2(pi, pj);
-                if pt2 < c::<F>(pc.ptll2_min) {
-                    return false;
-                }
-                if pc.ptll2_max >= 0.0 && pt2 > c::<F>(pc.ptll2_max) {
-                    return false;
+                reject!(pt2.lt_mask(c::<F>(pc.ptll2_min)));
+                if pc.ptll2_max >= 0.0 {
+                    reject!(pt2.gt_mask(c::<F>(pc.ptll2_max)));
                 }
             }
         }
 
-        if !self.windows.is_empty() && !self.windows.iter().any(|w| inside_windows(w, momenta)) {
-            return false;
+        if !self.windows.is_empty() {
+            // Some set of windows holds: an `any` over the sets, stopped once every
+            // lane still in play has found one.
+            let mut inside = F::Mask::splat(false);
+            for w in &self.windows {
+                inside = inside | inside_windows(w, momenta);
+                if (inside | !ok).all() {
+                    break;
+                }
+            }
+            reject!(!inside);
         }
 
         // mmnl: mass of the combined lepton + neutrino system.
@@ -2465,24 +2494,26 @@ impl Cuts {
                 sum = sum + momenta[i];
             }
             let mass = sum.m2().sqrt();
-            if mass < c::<F>(m.min) {
-                return false;
-            }
-            if m.max >= 0.0 && mass > c::<F>(m.max) {
-                return false;
+            reject!(mass.lt_mask(c::<F>(m.min)));
+            if m.max >= 0.0 {
+                reject!(mass.gt_mask(c::<F>(m.max)));
             }
         }
 
         if let Some(h) = &self.ht {
-            if !ht_ok(h, momenta) {
-                return false;
-            }
+            reject!(!ht_ok(h, momenta));
         }
 
-        self.jet_rank
-            .iter()
-            .chain(&self.lepton_rank)
-            .all(|r| rank_ok(r, momenta))
+        // Two explicit checks rather than a loop over the pair: with `rank_ok`
+        // inlined, the loop is not unrolled and costs every passing point a
+        // dozen instructions even when neither rank cut is set.
+        if let Some(r) = &self.jet_rank {
+            reject!(!rank_ok(r, momenta));
+        }
+        if let Some(r) = &self.lepton_rank {
+            reject!(!rank_ok(r, momenta));
+        }
+        ok
     }
 }
 
@@ -2490,17 +2521,26 @@ impl Cuts {
 /// zero, which reproduces `cuts.f`'s separate branch: `htjmin > 0` rejects
 /// (`cuts.f:817`) and the `htj` maximum is never read (`:842`). The inclusive sum
 /// is checked whether or not a jet is present (`:908`).
-fn ht_ok<F: Real>(h: &HtCut, momenta: &[LorentzVector<F>]) -> bool {
+fn ht_ok<F: Real>(h: &HtCut, momenta: &[LorentzVector<F>]) -> F::Mask {
     let sum = |legs: &[usize]| {
         legs.iter()
             .fold(F::zero(), |acc, &i| acc + transverse(momenta[i]))
     };
+    let outside = |x: F, min: f64, max: f64| {
+        let low = x.lt_mask(c::<F>(min));
+        if max >= 0.0 {
+            low | x.gt_mask(c::<F>(max))
+        } else {
+            low
+        }
+    };
     let htj = sum(&h.jets);
-    if htj < c::<F>(h.htj_min) || (h.htj_max >= 0.0 && htj > c::<F>(h.htj_max)) {
-        return false;
+    let ok = !outside(htj, h.htj_min, h.htj_max);
+    if !ok.any() {
+        return ok;
     }
     let iht = htj + sum(&h.bjets);
-    !(iht < c::<F>(h.iht_min) || (h.iht_max >= 0.0 && iht > c::<F>(h.iht_max)))
+    ok & !outside(iht, h.iht_min, h.iht_max)
 }
 
 /// A lower bound on ŝ from the HT minima. In the partonic centre of mass
@@ -2523,15 +2563,20 @@ fn ht_shat_floor(ht: Option<&HtCut>) -> f64 {
 
 /// Whether every forced line of one set sits inside its window,
 /// `|√(p²) − M| < bwcutoff·Γ` (`myamp.f:179`).
-fn inside_windows<F: Real>(windows: &[WindowCut], momenta: &[LorentzVector<F>]) -> bool {
-    windows.iter().all(|w| {
+fn inside_windows<F: Real>(windows: &[WindowCut], momenta: &[LorentzVector<F>]) -> F::Mask {
+    let mut inside = F::Mask::splat(true);
+    for w in windows {
         let mut sum = LorentzVector::<F>::new(F::zero(), F::zero(), F::zero(), F::zero());
         for &i in &w.members {
             sum = sum + momenta[i];
         }
         let xmass = sum.m2().max(F::zero()).sqrt();
-        (xmass - c::<F>(w.mass)).abs() < c::<F>(w.half_width)
-    })
+        inside = inside & (xmass - c::<F>(w.mass)).abs().lt_mask(c::<F>(w.half_width));
+        if !inside.any() {
+            break;
+        }
+    }
+    inside
 }
 
 /// `cut_decays`: whether decay products receive the run card's cuts.
@@ -3005,10 +3050,11 @@ fn transverse<F: Real>(p: LorentzVector<F>) -> F {
 fn rapidity<F: Real>(p: LorentzVector<F>) -> F {
     let e = p.e();
     let pz = p.pz();
-    if e <= pz.abs() {
-        return c::<F>(-1e99);
-    }
-    c::<F>(0.5) * ((e + pz) / (e - pz)).ln()
+    F::select_with(
+        e.le_mask(pz.abs()),
+        || c::<F>(-1e99),
+        || c::<F>(0.5) * ((e + pz) / (e - pz)).ln(),
+    )
 }
 
 /// Azimuthal opening angle in `[0, π]` (`kin_functions.f:164` `DELTA_PHI`).
@@ -3037,19 +3083,18 @@ fn pair_pt2<F: Real>(pi: LorentzVector<F>, pj: LorentzVector<F>) -> F {
 /// Invariant-mass² window test replicating the normal/inverted branches of
 /// `cuts.f:486`. `m2_min`/`m2_max` are signed squares; `m2_max < 0` disables the
 /// upper bound.
-fn mass_window_ok<F: Real>(m2: F, m2_min: f64, m2_max: f64) -> bool {
+fn mass_window_ok<F: Real>(m2: F, m2_min: f64, m2_max: f64) -> F::Mask {
     if m2_min <= m2_max || m2_max < 0.0 {
         // Normal window: reject below min or above max.
-        if m2 < c::<F>(m2_min) {
-            return false;
+        let low = m2.lt_mask(c::<F>(m2_min));
+        if m2_max >= 0.0 {
+            !(low | m2.gt_mask(c::<F>(m2_max)))
+        } else {
+            !low
         }
-        if m2_max >= 0.0 && m2 > c::<F>(m2_max) {
-            return false;
-        }
-        true
     } else {
         // Inverted window (veto band): reject strictly between max and min.
-        !(m2 > c::<F>(m2_max) && m2 < c::<F>(m2_min))
+        !(m2.gt_mask(c::<F>(m2_max)) & m2.lt_mask(c::<F>(m2_min)))
     }
 }
 
@@ -6299,5 +6344,315 @@ mod tests {
         let covered = lhc("{23: 100} = pt_min_pdg\n{23: True} = mxx_only_part_antipart\n");
         assert!(detect_unimplemented(&covered).is_ok());
         assert!(detect_unimplemented(&mxx("{24: True}")).is_ok());
+    }
+
+    // ── lane-batched evaluation ─────────────────────────────────────────
+
+    use crate::helas::repr::lanewise::Lanewise;
+    use rand::Rng;
+
+    type L = crate::helas::eval::LaneField<4>;
+    type LV = LorentzVector<L>;
+
+    fn lane(xs: [f64; 4]) -> L {
+        L::from_array(xs)
+    }
+
+    /// Four points, one per lane, packed leg by leg.
+    fn pack(points: &[Vec<V>; 4]) -> Vec<LV> {
+        (0..points[0].len())
+            .map(|i| {
+                let c = |f: fn(&V) -> f64| lane(std::array::from_fn(|k| f(&points[k][i])));
+                LV::new(c(|p| p.e()), c(|p| p.px()), c(|p| p.py()), c(|p| p.pz()))
+            })
+            .collect()
+    }
+
+    fn mask_lanes(m: <L as Lanewise>::Mask) -> [bool; 4] {
+        std::array::from_fn(|k| m.lane(k))
+    }
+
+    /// Rapidity per lane: the `E ≤ |pz|` sentinel in two lanes, ordinary legs in
+    /// the others, bit for bit the scalar value.
+    #[test]
+    fn rapidity_per_lane_is_the_scalar_rapidity() {
+        let legs = [
+            lep(20.0, 1.3, 0.2),
+            V::new(5.0, 0.0, 0.0, 5.0),
+            V::new(4.0, 1.0, 0.0, -6.0),
+            lep(7.0, -2.9, 2.0),
+        ];
+        let packed = pack(&std::array::from_fn(|k| vec![legs[k]]))[0];
+        let got = rapidity(packed);
+        for (k, leg) in legs.into_iter().enumerate() {
+            assert_eq!(got.lane(k).to_bits(), rapidity(leg).to_bits(), "lane {k}");
+        }
+        assert_eq!(rapidity(legs[1]), -1e99, "the sentinel lane is exercised");
+    }
+
+    #[test]
+    fn delta_r2_per_lane_is_the_scalar_delta_r2() {
+        let a = [
+            lep(20.0, 1.3, 0.2),
+            V::new(5.0, 0.0, 0.0, 5.0),
+            lep(3.0, 0.0, 3.0),
+            lep(7.0, -2.9, 2.0),
+        ];
+        let b = [
+            lep(10.0, -0.4, 2.2),
+            lep(8.0, 0.1, 0.0),
+            lep(3.0, 0.0, -3.0),
+            V::new(9.0, 0.0, 0.0, -9.5),
+        ];
+        let pa = pack(&std::array::from_fn(|k| vec![a[k], b[k]]));
+        let got = delta_r2(pa[0], pa[1]);
+        for k in 0..4 {
+            assert_eq!(
+                got.lane(k).to_bits(),
+                delta_r2(a[k], b[k]).to_bits(),
+                "lane {k}"
+            );
+        }
+    }
+
+    /// Normal, open-ended and inverted windows, each with lanes below, inside,
+    /// on the edges and above.
+    #[test]
+    fn mass_window_ok_per_lane_is_the_scalar_verdict() {
+        let m2s = [
+            [50.0, 100.0, 400.0, 900.0],
+            [99.0, 100.0, 900.0, 901.0],
+            [-5.0, 0.0, f64::NAN, 1e9],
+        ];
+        for (min, max) in [
+            (100.0, 900.0),
+            (100.0, -1.0),
+            (900.0, 100.0),
+            (-50.0, 10.0),
+            (0.0, 0.0),
+        ] {
+            for m2 in m2s {
+                let got = mask_lanes(mass_window_ok(lane(m2), min, max));
+                let want: [bool; 4] = std::array::from_fn(|k| mass_window_ok(m2[k], min, max));
+                assert_eq!(got, want, "window ({min}, {max}) at {m2:?}");
+            }
+        }
+    }
+
+    /// A random sweep: four points per batch through `filter`, each lane's
+    /// verdict and pairing word against the scalar call on its own point. Returns
+    /// how many batches had lanes of both verdicts, so a caller can require that
+    /// the sweep straddled the cuts.
+    fn sweep(filter: &Cuts, draw: &mut dyn FnMut() -> Vec<V>, batches: usize) -> usize {
+        let mut mixed = 0;
+        for _ in 0..batches {
+            let points: [Vec<V>; 4] = std::array::from_fn(|_| draw());
+            let packed = pack(&points);
+            let own = mask_lanes(filter.pass_own(&packed));
+            let pass = mask_lanes(filter.pass(&packed));
+            let bits = filter.pass_pairings(&packed);
+            for k in 0..4 {
+                assert_eq!(
+                    own[k],
+                    filter.pass_own(&points[k]),
+                    "pass_own lane {k}: {:?}",
+                    points[k]
+                );
+                assert_eq!(
+                    pass[k],
+                    filter.pass(&points[k]),
+                    "pass lane {k}: {:?}",
+                    points[k]
+                );
+                assert_eq!(
+                    bits.lane(k),
+                    filter.pass_pairings(&points[k]),
+                    "pass_pairings lane {k}"
+                );
+            }
+            if pass.iter().any(|&p| p) && !pass.iter().all(|&p| p) {
+                mixed += 1;
+            }
+        }
+        mixed
+    }
+
+    fn rng() -> rand_chacha::ChaCha8Rng {
+        use rand::SeedableRng;
+        rand_chacha::ChaCha8Rng::seed_from_u64(0x1A_4E5)
+    }
+
+    fn random_leg(rng: &mut impl rand::Rng, pt_max: f64) -> V {
+        let pi = std::f64::consts::PI;
+        lep(
+            rng.random_range(0.0..pt_max),
+            rng.random_range(-3.5..3.5),
+            rng.random_range(-pi..pi),
+        )
+    }
+
+    /// Every single-leg, pair, ŝ and mmnl threshold the card sets, one card at a
+    /// time on the Drell–Yan legs: `pass`, `pass_own` and `pass_pairings` per lane
+    /// are the scalar verdicts, on batches that straddle each threshold.
+    #[test]
+    fn dilepton_cuts_per_lane_are_the_scalar_cuts() {
+        let mut rng = rng();
+        for on in [
+            "15 = ptl\n",
+            "40 = ptlmax\n",
+            "20 = el\n",
+            "60 = elmax\n",
+            "2.5 = etal\n",
+            "0.5 = etalmin\n",
+            "0.4 = drll\n",
+            "3 = drllmax\n",
+            "40 = mmll\n",
+            "60 = mmllmax\n",
+            "60 = mmll\n40 = mmllmax\n",
+            "20 = ptllmin\n",
+            "50 = ptllmax\n",
+            "200 = dsqrt_shat\n",
+            "600 = dsqrt_shatmax\n",
+        ] {
+            let filter =
+                Cuts::compile(&card(&format!("{LEPTON_CUTS_OFF}{on}")), &dy_legs()).unwrap();
+            let mut draw = || {
+                let (b1, b2) = beams(rng.random_range(50.0..400.0));
+                vec![
+                    b1,
+                    b2,
+                    random_leg(&mut rng, 60.0),
+                    random_leg(&mut rng, 60.0),
+                ]
+            };
+            assert!(
+                sweep(&filter, &mut draw, 200) > 0,
+                "{on}: no batch straddled the cut"
+            );
+        }
+    }
+
+    fn jet_legs(n: usize) -> Vec<ExternalLeg> {
+        let mut legs = vec![
+            ExternalLeg::incoming(21, 0.0),
+            ExternalLeg::incoming(21, 0.0),
+        ];
+        legs.extend((0..n).map(|_| ExternalLeg::outgoing(21, 0.0)));
+        legs
+    }
+
+    /// The HT and pT-ranked cuts on five jets, so the rank insertion runs past
+    /// its four slots. A fifth of the draws reuse one jet's pT for another, so
+    /// ties in the ranking are exercised too.
+    #[test]
+    fn ht_and_rank_cuts_per_lane_are_the_scalar_cuts() {
+        let jets_off = "0 = ptj\n-1 = etaj\n0 = drjj\n0 = mmjj\n";
+        let mut rng = rng();
+        for on in [
+            "120 = htjmin\n",
+            "150 = htjmax\n",
+            "120 = ihtmin\n",
+            "150 = ihtmax\n",
+            "40 = ptj1min\n",
+            "30 = ptj2min\n25 = ptj4max\n",
+            "45 = ptj1max\n10 = ptj3min\n",
+        ] {
+            let legs = jet_legs(5);
+            let filter = Cuts::compile(&card(&format!("{jets_off}{on}")), &legs).unwrap();
+            let mut draw = || {
+                let (b1, b2) = beams(500.0);
+                let mut out: Vec<V> = (0..5).map(|_| random_leg(&mut rng, 50.0)).collect();
+                if rng.random_range(0..5) == 0 {
+                    out[3] = lep(transverse(out[1]), 0.7, 1.0);
+                }
+                let mut p = vec![b1, b2];
+                p.extend(out);
+                p
+            };
+            assert!(
+                sweep(&filter, &mut draw, 200) > 0,
+                "{on}: no batch straddled the cut"
+            );
+            for r in filter.jet_rank.iter() {
+                let points: [Vec<V>; 4] = std::array::from_fn(|_| draw());
+                let got = mask_lanes(rank_ok(r, &pack(&points)));
+                let want: [bool; 4] = std::array::from_fn(|k| rank_ok(r, &points[k]));
+                assert_eq!(got, want, "rank_ok under {on}");
+            }
+            if let Some(h) = &filter.ht {
+                let points: [Vec<V>; 4] = std::array::from_fn(|_| draw());
+                let got = mask_lanes(ht_ok(h, &pack(&points)));
+                let want: [bool; 4] = std::array::from_fn(|k| ht_ok(h, &points[k]));
+                assert_eq!(got, want, "ht_ok under {on}");
+            }
+        }
+    }
+
+    /// The decay-chain windows: two sets of Z lines over four leptons, with legs
+    /// drawn as pairs near the pole so some lanes fall inside a set and some
+    /// outside every set.
+    #[test]
+    fn decay_windows_per_lane_are_the_scalar_windows() {
+        let lines = forced(vec![
+            vec![z_line(0b0011), z_line(0b1100)],
+            vec![z_line(0b0110), z_line(0b1001)],
+        ]);
+        let rc = card(LEPTON_CUTS_OFF);
+        let filter = Cuts::compile_with(&rc, &four_lepton_legs(), &lines).unwrap();
+        let mut rng = rng();
+        let mut draw = || {
+            let (b1, b2) = beams(400.0);
+            let pair = |rng: &mut rand_chacha::ChaCha8Rng| {
+                let m = MZ + rng.random_range(-60.0..60.0) * WZ;
+                let y: f64 = rng.random_range(-1.0..1.0);
+                let phi: f64 = rng.random_range(0.0..3.0);
+                // Back-to-back in the pair's frame, boosted along z by y.
+                let half = 0.5 * m;
+                let (ch, sh) = (y.cosh(), y.sinh());
+                let a = V::new(half * ch, half * phi.cos(), half * phi.sin(), half * sh);
+                let b = V::new(half * ch, -half * phi.cos(), -half * phi.sin(), half * sh);
+                (a, b)
+            };
+            let (l1, l2) = pair(&mut rng);
+            let (l3, l4) = pair(&mut rng);
+            vec![b1, b2, l1, l2, l3, l4]
+        };
+        assert!(
+            sweep(&filter, &mut draw, 300) > 0,
+            "no batch straddled the windows"
+        );
+        for set in &filter.windows {
+            let points: [Vec<V>; 4] = std::array::from_fn(|_| draw());
+            let got = mask_lanes(inside_windows(set, &pack(&points)));
+            let want: [bool; 4] = std::array::from_fn(|k| inside_windows(set, &points[k]));
+            assert_eq!(got, want);
+        }
+    }
+
+    /// The pairing-weighted exemption: each lane's pairing word is the one its
+    /// own point gets, including lanes whose words differ.
+    #[test]
+    fn pairing_words_per_lane_are_the_scalar_words() {
+        let (forced, legs) = stitched_subprocess("generate g g > z u u~, z > u u~");
+        let rc = card("F = cut_decays\n20 = ptj\n5 = etaj\n0.4 = drjj\n");
+        let filter = Cuts::compile_with(&rc, &legs, &forced).unwrap();
+        assert!(filter.is_pairing_weighted());
+        let mut rng = rng();
+        let mut words = std::collections::HashSet::new();
+        let mut draw = || {
+            let (b1, b2) = beams(300.0);
+            let mut p = vec![b1, b2];
+            p.extend((0..4).map(|_| random_leg(&mut rng, 45.0)));
+            words.insert(filter.pass_pairings(&p));
+            p
+        };
+        assert!(
+            sweep(&filter, &mut draw, 400) > 0,
+            "no batch straddled the cuts"
+        );
+        assert!(
+            words.len() > 2,
+            "the sweep must reach several pairing words: {words:?}"
+        );
     }
 }

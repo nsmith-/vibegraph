@@ -26,6 +26,8 @@ pub mod alphas;
 pub(crate) mod extrap;
 pub mod grid;
 pub(crate) mod interp;
+#[cfg(test)]
+mod lane_tests;
 pub mod select;
 #[cfg(all(test, feature = "extended-validation"))]
 mod table_oracle;
@@ -37,7 +39,10 @@ use crate::ufo::identity::digest_bytes;
 
 use extrap::{Continuation, Extrapolate2D, PdfPointError};
 use grid::{AlphaSInfo, GridError, SetInfo, SubGrid};
-use interp::{Bicubic2D, LogBicubic};
+use interp::{merge, on_lanes, Bicubic2D, LogBicubic};
+
+use crate::helas::repr::lanewise::Mask;
+use crate::helas::repr::Real;
 
 /// LHAPDF's flavor alias: PDG code 0 means the gluon (21) in `.dat` flavor lists.
 pub(crate) fn normalize_flavor_pdg(pdg: i32) -> i32 {
@@ -268,19 +273,43 @@ impl PdfMember {
     /// returns exactly zero before either branch runs, matching
     /// `PDF::xfxQ2`'s own ordering ahead of the positivity clamp, which is
     /// applied last, on the way out.
+    ///
     pub fn try_xfx_q2(&self, pdg: i32, x: f64, q2: f64) -> Result<f64, PdfPointError> {
-        // Negated comparisons so a NaN lands in the refusing branch.
-        if !(x > 0.0) || !x.is_finite() || !(q2 >= 0.0) || !q2.is_finite() {
-            return Err(PdfPointError::Unphysical { x, q2 });
-        }
+        self.try_xfx_q2_lanes(pdg, x, q2)
+    }
+
+    /// [`PdfMember::try_xfx_q2`] over any scalar: at `f64` it is that reading,
+    /// and on a lane pack each lane is the `f64` reading of its own point, bit
+    /// for bit. A pack with a refused lane reports the lowest such lane's
+    /// refusal: the one a loop over the pack's points in lane order stops at.
+    pub fn try_xfx_q2_lanes<F: Real>(&self, pdg: i32, x: F, q2: F) -> Result<F, PdfPointError> {
+        self.pack_xfx_q2(pdg, x, q2).map_err(|e| {
+            self.first_lane_error(e, x, q2, |m, x, q2| m.pack_xfx_q2(pdg, x, q2).map(drop))
+        })
+    }
+
+    fn pack_xfx_q2<F: Real>(&self, pdg: i32, x: F, q2: F) -> Result<F, PdfPointError> {
+        refuse_unphysical(x, q2)?;
         if !self.interp.has_flavor(pdg) {
-            return Ok(0.0);
+            return Ok(F::zero());
         }
-        let value = if extrap::in_grid_range(&self.interp.edges(), x, q2) {
-            self.interp.xfx_q2(pdg, x, q2)?
-        } else {
-            self.extrap.xfx_q2(&self.interp, pdg, x, q2)?
-        };
+        let e = self.interp.edges();
+        let inside = extrap::in_grid_range(&e, x, q2);
+        let mut value = F::zero();
+        if inside.any() {
+            let v = self.interp.xfx_q2(
+                pdg,
+                on_lanes(inside, x, e.x_min),
+                on_lanes(inside, q2, e.q2_min),
+            )?;
+            value = merge(inside, v, value);
+        }
+        let outside = !inside;
+        if outside.any() {
+            let (x, q2) = continuation_point(&e, outside, x, q2);
+            let v = self.extrap.xfx_q2(&self.interp, pdg, x, q2)?;
+            value = merge(outside, v, value);
+        }
         Ok(force_positive_clamp(self.force_positive, value))
     }
 
@@ -290,32 +319,68 @@ impl PdfMember {
             .unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// Every tabulated flavor's `x·f` at one `(x, Q²)`, written into `out` by
-    /// [`flavor_slot`] — the same numbers [`PdfMember::try_xfx_q2`] returns one
-    /// at a time, bit for bit, with the guards, band selection, logarithms and
-    /// knot searches done once for all of them.
+    /// Every tabulated flavor's `x·f` at one `(x, Q²)`, written into `out` by [`flavor_slot`] — the same numbers [`PdfMember::try_xfx_q2`]
+    /// returns one at a time, bit for bit, with the guards, band selection,
+    /// logarithms and knot searches done once for all of them.
     ///
     /// A slot no band carries stays exactly zero and is not clamped, matching
     /// `PDF::xfxQ2`'s absent-flavor return ahead of its positivity switch.
-    /// Outside the tabulated range each present flavor takes the scalar
-    /// continuation: that is assembled from readings at the grid's own edge, so
-    /// it has no all-flavor form to share, and production factorisation scales
-    /// sit inside the grid at all but the hardest points.
+    /// Outside the tabulated range each present flavor takes the continuation:
+    /// that is assembled from readings at the grid's own edge, so it has no
+    /// all-flavor form to share, and production factorisation scales sit inside
+    /// the grid at all but the hardest points.
     pub(crate) fn try_xfx_all(
         &self,
         x: f64,
         q2: f64,
         out: &mut FlavorRow,
     ) -> Result<(), PdfPointError> {
-        if !(x > 0.0) || !x.is_finite() || !(q2 >= 0.0) || !q2.is_finite() {
-            return Err(PdfPointError::Unphysical { x, q2 });
-        }
-        if extrap::in_grid_range(&self.interp.edges(), x, q2) {
+        self.try_xfx_all_lanes(x, q2, out)
+    }
+
+    /// [`PdfMember::try_xfx_all`] over any scalar: at `f64` it is that reading,
+    /// and on a lane pack each lane is.
+    pub(crate) fn try_xfx_all_lanes<F: Real>(
+        &self,
+        x: F,
+        q2: F,
+        out: &mut FlavorRow<F>,
+    ) -> Result<(), PdfPointError> {
+        self.pack_xfx_all(x, q2, out).map_err(|e| {
+            let mut row = [0.0; FLAVOR_SLOTS];
+            self.first_lane_error(e, x, q2, |m, x, q2| m.pack_xfx_all(x, q2, &mut row))
+        })
+    }
+
+    fn pack_xfx_all<F: Real>(
+        &self,
+        x: F,
+        q2: F,
+        out: &mut FlavorRow<F>,
+    ) -> Result<(), PdfPointError> {
+        refuse_unphysical(x, q2)?;
+        let e = self.interp.edges();
+        let inside = extrap::in_grid_range(&e, x, q2);
+        if inside.all() {
             self.interp.xfx_all(x, q2, out)?;
         } else {
-            *out = [0.0; FLAVOR_SLOTS];
+            *out = [F::zero(); FLAVOR_SLOTS];
+            if inside.any() {
+                let mut row = [F::zero(); FLAVOR_SLOTS];
+                self.interp.xfx_all(
+                    on_lanes(inside, x, e.x_min),
+                    on_lanes(inside, q2, e.q2_min),
+                    &mut row,
+                )?;
+                for (o, &v) in out.iter_mut().zip(&row) {
+                    *o = merge(inside, v, *o);
+                }
+            }
+            let outside = !inside;
+            let (xc, q2c) = continuation_point(&e, outside, x, q2);
             for &(slot, pdg) in self.interp.present_flavors() {
-                out[slot as usize] = self.extrap.xfx_q2(&self.interp, pdg, x, q2)?;
+                let v = self.extrap.xfx_q2(&self.interp, pdg, xc, q2c)?;
+                out[slot as usize] = merge(outside, v, out[slot as usize]);
             }
         }
         if self.force_positive != 0 {
@@ -331,6 +396,55 @@ impl PdfMember {
         self.try_xfx_all(x, q2, out)
             .unwrap_or_else(|e| panic!("{e}"))
     }
+
+    /// The refusal a loop over the pack's points in lane order stops at: the
+    /// lowest lane whose own `f64` reading is refused. A pack refuses as soon as
+    /// any lane does, possibly with a higher lane's reason first, so the reason
+    /// is re-read lane by lane. A one-lane pack's own refusal is that lane's.
+    #[cold]
+    fn first_lane_error<F: Real>(
+        &self,
+        pack: PdfPointError,
+        x: F,
+        q2: F,
+        read: impl FnMut(&Self, f64, f64) -> Result<(), PdfPointError>,
+    ) -> PdfPointError {
+        if F::LANES == 1 {
+            return pack;
+        }
+        let mut read = read;
+        (0..F::LANES)
+            .find_map(|l| read(self, x.lane(l), q2.lane(l)).err())
+            .unwrap_or(pack)
+    }
+}
+
+/// Refuse a pack with a lane that is not a point: `x` at or below zero, a
+/// negative `Q²`, or either non-finite. The comparisons are written so a NaN
+/// is refused.
+#[inline]
+fn refuse_unphysical<F: Real>(x: F, q2: F) -> Result<(), PdfPointError> {
+    let point =
+        x.gt_mask(F::splat(0.0)) & x.finite_mask() & q2.ge_mask(F::splat(0.0)) & q2.finite_mask();
+    if point.all() {
+        return Ok(());
+    }
+    let lane = (0..F::LANES).find(|&l| !point.lane(l)).unwrap_or(0);
+    Err(PdfPointError::Unphysical {
+        x: x.lane(lane),
+        q2: q2.lane(lane),
+    })
+}
+
+/// The pack the continuation reads: `outside`'s lanes at their own point, the
+/// others at a point below the x floor and on the Q² floor, which the
+/// continuation covers and the caller discards.
+#[inline]
+fn continuation_point<F: Real>(e: &interp::GridEdges, outside: F::Mask, x: F, q2: F) -> (F, F) {
+    (
+        on_lanes(outside, x, 0.5 * e.x_min),
+        on_lanes(outside, q2, e.q2_min),
+    )
 }
 
 /// LHAPDF's `PDF::xfxQ2` positivity switch (`src/PDF.cc`), applied after
@@ -338,23 +452,11 @@ impl PdfMember {
 /// touches either of those. Level `2`'s floor is not `f64::max`: that
 /// returns the non-NaN operand and would silently clamp a NaN, where LHAPDF's
 /// `if (xfx < 1e-10)` is false for NaN and passes it through unchanged.
-fn force_positive_clamp(level: i32, value: f64) -> f64 {
+fn force_positive_clamp<F: Real>(level: i32, value: F) -> F {
     match level {
         0 => value,
-        1 => {
-            if value < 0.0 {
-                0.0
-            } else {
-                value
-            }
-        }
-        2 => {
-            if value < 1e-10 {
-                1e-10
-            } else {
-                value
-            }
-        }
+        1 => F::select(value.lt_mask(F::splat(0.0)), F::splat(0.0), value),
+        2 => F::select(value.lt_mask(F::splat(1e-10)), F::splat(1e-10), value),
         other => panic!(
             "unreachable ForcePositive level {other}: the parser refuses anything outside 0..=2"
         ),
