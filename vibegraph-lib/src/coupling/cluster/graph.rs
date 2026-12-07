@@ -25,6 +25,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::helas::repr::Real;
+
 /// One internal line of a channel's forest, as `configs.inc` writes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ForestLine {
@@ -324,42 +326,46 @@ impl ChannelSet {
     /// # Panics
     ///
     /// If `out` is not one entry per channel.
-    pub(crate) fn channel_cuts(&self, momenta: &[[f64; 4]], s_tot: f64, out: &mut [f64]) {
+    pub(crate) fn channel_cuts<F: Real>(&self, momenta: &[[F; 4]], s_tot: f64, out: &mut [F]) {
         assert_eq!(
             out.len(),
             self.configs.len(),
             "the channel-cut weights must cover the integration channels"
         );
         let n_lines = self.n_external.saturating_sub(3);
-        let mut ptemp: Vec<[f64; 4]> = Vec::with_capacity(n_lines);
+        let mut ptemp: Vec<[F; 4]> = Vec::with_capacity(n_lines);
         for (weight, forest) in out.iter_mut().zip(&self.configs) {
             ptemp.clear();
-            *weight = 1.0;
+            *weight = F::one();
             for line in forest.lines.iter().take(n_lines) {
-                let mut p = [0.0; 4];
+                let mut p = [F::zero(); 4];
                 for daughter in line.daughters {
                     match usize::try_from(daughter) {
                         Ok(leg) if leg > 0 => {
-                            let sign = if leg <= self.n_incoming { -1.0 } else { 1.0 };
-                            for (a, b) in p.iter_mut().zip(&momenta[leg - 1]) {
-                                *a += sign * b;
+                            let sign = F::splat(if leg <= self.n_incoming { -1.0 } else { 1.0 });
+                            for (a, &b) in p.iter_mut().zip(&momenta[leg - 1]) {
+                                *a = *a + sign * b;
                             }
                         }
                         _ => {
-                            for (a, b) in p.iter_mut().zip(&ptemp[(-daughter) as usize - 1]) {
-                                *a += b;
+                            for (a, &b) in p.iter_mut().zip(&ptemp[(-daughter) as usize - 1]) {
+                                *a = *a + b;
                             }
                         }
                     }
                 }
                 let t = p[0] * p[0] - p[1] * p[1] - p[2] * p[2] - p[3] * p[3];
-                let gap = t - line.mass * line.mass;
-                *weight /= if line.tprid != 0 {
-                    let regulated = t - line.mass * line.mass + s_tot * 1e-10;
-                    regulated * regulated
-                } else {
-                    gap * gap + (line.mass * line.width).powi(2)
-                };
+                let mass2 = F::splat(line.mass * line.mass);
+                // `tprid` is the forest's, so the choice of arm is the same for
+                // every point.
+                *weight = *weight
+                    / if line.tprid != 0 {
+                        let regulated = t - mass2 + F::splat(s_tot * 1e-10);
+                        regulated * regulated
+                    } else {
+                        let gap = t - mass2;
+                        gap * gap + F::splat((line.mass * line.width).powi(2))
+                    };
                 ptemp.push(p);
             }
         }
@@ -679,6 +685,97 @@ mod tests {
             );
         }
         assert_ne!(hoisted.of(1), hoisted.of(3));
+    }
+
+    /// Every channel's weight on a four-lane pack whose lanes all differ, against
+    /// each lane's `f64` weights, bit for bit. The channels of `u ū → e⁺ e⁻ g`
+    /// cover a massive timelike line with a width, a massless spacelike chain,
+    /// and a line built from an earlier one.
+    #[test]
+    fn channel_cuts_lanes_match_scalar() {
+        use crate::helas::eval::LaneField;
+
+        let massive = |mut l: ForestLine| {
+            l.mass = 91.188;
+            l
+        };
+        let set = ChannelSet {
+            n_external: 5,
+            n_incoming: 2,
+            configs: vec![
+                ConfigForest {
+                    nqcd: 1,
+                    lines: vec![
+                        massive(line(-1, 3, 4, 0, 23, 2.4414)),
+                        line(-2, -1, 5, 0, 2, 0.0),
+                    ],
+                },
+                ConfigForest {
+                    nqcd: 1,
+                    lines: vec![
+                        line(-1, 1, 5, 2, 0, 0.0),
+                        massive(line(-2, -1, 3, 0, 23, 2.4414)),
+                    ],
+                },
+                ConfigForest {
+                    nqcd: 1,
+                    lines: vec![line(-1, 2, 5, -2, 0, 0.0), line(-2, 3, 4, 0, 22, 0.0)],
+                },
+            ],
+            external_pdg: vec![vec![2, -2, -11, 11, 21]],
+            contributes: vec![vec![true, true, true]],
+        };
+        let points: [[[f64; 4]; 5]; 4] = [
+            [
+                [250.0, 0.0, 0.0, 250.0],
+                [250.0, 0.0, 0.0, -250.0],
+                [120.0, 30.0, -50.0, 100.0],
+                [200.0, -10.0, 80.0, -160.0],
+                [180.0, -20.0, -30.0, 60.0],
+            ],
+            [
+                [60.0, 0.0, 0.0, 60.0],
+                [60.0, 0.0, 0.0, -60.0],
+                [45.6, 0.0, 0.0, 45.6],
+                [45.6, 0.0, 0.0, -45.6],
+                [28.8, 0.0, 28.8, 0.0],
+            ],
+            [
+                [700.0, 0.0, 0.0, 700.0],
+                [90.0, 0.0, 0.0, -90.0],
+                [300.0, 120.0, 40.0, 250.0],
+                [350.0, -100.0, -60.0, 320.0],
+                [140.0, -20.0, 20.0, 40.0],
+            ],
+            [
+                [1000.0, 0.0, 0.0, 1000.0],
+                [1000.0, 0.0, 0.0, -1000.0],
+                [990.0, 10.0, 0.0, 989.0],
+                [995.0, -9.0, 1.0, -994.0],
+                [15.0, -1.0, -1.0, 5.0],
+            ],
+        ];
+        let s_tot = 1.69e8;
+        let lanes: Vec<[LaneField<4>; 4]> = (0..5)
+            .map(|leg| {
+                std::array::from_fn(|c| {
+                    LaneField::from_array(std::array::from_fn(|k| points[k][leg][c]))
+                })
+            })
+            .collect();
+        let mut got = vec![LaneField::<4>::splat(0.0); set.configs.len()];
+        set.channel_cuts(&lanes, s_tot, &mut got);
+        for (k, point) in points.iter().enumerate() {
+            let mut want = vec![0.0; set.configs.len()];
+            set.channel_cuts(point, s_tot, &mut want);
+            for (channel, (g, w)) in got.iter().zip(&want).enumerate() {
+                assert_eq!(
+                    g.to_array()[k].to_bits(),
+                    w.to_bits(),
+                    "channel {channel}, lane {k}"
+                );
+            }
+        }
     }
 
     /// The channel bitsets against the lists they stand for, on a table wide
