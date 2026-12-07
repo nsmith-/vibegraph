@@ -144,7 +144,7 @@ use crate::hadronic::{
 use crate::helas::color::flow_tags::{ColorFlowTags, LegColor};
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use crate::helas::repr::color::ColorRep;
-use crate::helas::repr::lanewise::{LaneBits, Mask};
+use crate::helas::repr::lanewise::{LaneBits, Lanewise, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
 use crate::lhef::resonance::SubprocessResonances;
@@ -1969,31 +1969,56 @@ impl TauMixture {
         })
     }
 
-    /// `τ` at the unit coordinate `u0`, and `(dτ/du)/τ` there.
-    fn draw(&self, u0: f64) -> (f64, f64) {
-        let tau = if u0 < self.log_weight {
-            log_tau(self.tau_min, self.tau_max, u0 / self.log_weight)
-        } else {
-            // The last pole takes whatever rounding leaves above the summed weights.
-            let last = self.poles.len() - 1;
-            let mut start = self.log_weight;
-            let mut k = last;
-            for (i, p) in self.poles.iter().enumerate() {
-                if u0 < start + p.weight {
-                    k = i;
+    /// `τ` at the unit coordinate `u0`, and `(dτ/du)/τ` there. Each lane
+    /// draws from the component its own `u0` falls in.
+    fn draw<F: Real>(&self, u0: F) -> (F, F) {
+        let log_weight: F = cast(self.log_weight);
+        let tau = F::select_with(
+            u0.lt_mask(log_weight),
+            || log_tau(cast(self.tau_min), cast(self.tau_max), u0 / log_weight),
+            || self.pole_draw(u0),
+        );
+        (tau, F::one() / (tau * self.density(tau)))
+    }
+
+    /// The pole components' share of [`draw`](Self::draw), for `u0` at or above
+    /// the log weight: each lane's pole is the first whose cumulative weight
+    /// passes its `u0`, and the last pole takes whatever rounding leaves above
+    /// the summed weights.
+    fn pole_draw<F: Real>(&self, u0: F) -> F {
+        let (tau_min, tau_max): (F, F) = (cast(self.tau_min), cast(self.tau_max));
+        let last = self.poles.len() - 1;
+        let mut start: F = cast(self.log_weight);
+        let mut drawn = <F as Lanewise>::Mask::splat(false);
+        let mut tau = tau_min;
+        for (i, pole) in self.poles.iter().enumerate() {
+            let weight: F = cast(pole.weight);
+            let here = if i == last {
+                !drawn
+            } else {
+                !drawn & u0.lt_mask(start + weight)
+            };
+            if here.any() {
+                let from = if i == last {
+                    cast(1.0 - pole.weight)
+                } else {
+                    start
+                };
+                let v = ((u0 - from) / weight).max(F::zero()).min(F::one());
+                let z_lo: F = cast(pole.z_lo);
+                let z = z_lo + v * cast::<F>(pole.z_hi - pole.z_lo);
+                let at = (cast::<F>(pole.tau0) + cast::<F>(pole.w) * z.tan())
+                    .max(tau_min)
+                    .min(tau_max);
+                tau = F::select(here, at, tau);
+                drawn = drawn | here;
+                if drawn.all() {
                     break;
                 }
-                start += p.weight;
             }
-            let pole = &self.poles[k];
-            if k == last {
-                start = 1.0 - pole.weight;
-            }
-            let v = ((u0 - start) / pole.weight).clamp(0.0, 1.0);
-            let z = pole.z_lo + v * (pole.z_hi - pole.z_lo);
-            (pole.tau0 + pole.w * z.tan()).clamp(self.tau_min, self.tau_max)
-        };
-        (tau, 1.0 / (tau * self.density(tau)))
+            start = start + weight;
+        }
+        tau
     }
 
     /// The mixture's density in `τ`.
@@ -3416,7 +3441,7 @@ impl<'a> ProtonIntegrand<'a> {
     /// range. Every measure carries one power of `τ` that the `1/(x₁x₂)` of the
     /// luminosity cancels (the type's doc), so what enters the Jacobian is
     /// `(dτ/du)/τ`.
-    fn map_point(&self, u: &[f64]) -> OuterPoint {
+    fn map_point<F: Real>(&self, u: &[F]) -> OuterPoint<F> {
         self.map_point_with(self.maps.tau, u)
     }
 
@@ -3427,24 +3452,25 @@ impl<'a> ProtonIntegrand<'a> {
     /// `2 y_max/(τ s) = 2 y_max/M²`, in GeV⁻², and the one-body map's own weight
     /// is `1` ([`DiagramChannel`]). This is
     /// MadEvent's `sjac = 1/stot` with `τ = pmass(3)²/stot` (`genps.f`).
-    fn map_point_with(&self, tau_map: TauMap, u: &[f64]) -> OuterPoint {
+    fn map_point_with<F: Real>(&self, tau_map: TauMap, u: &[F]) -> OuterPoint<F> {
+        let (tau_min, tau_max): (F, F) = (cast(self.tau_min), cast(self.tau_max));
         // `dτ/du` over `τ` of the drawn `τ`; `None` where `τ` is fixed.
         let (tau, dtau_du_over_tau) = match (self.one_body_tau, tau_map, &self.tau_mixture) {
-            (Some(tau), ..) => (tau, None),
+            (Some(tau), ..) => (cast(tau), None),
             (None, TauMap::BreitWigner, Some(mix)) => {
                 let (tau, d) = mix.draw(u[0]);
                 (tau, Some(d))
             }
             (None, TauMap::Log | TauMap::BreitWigner, _) => (
-                log_tau(self.tau_min, self.tau_max, u[0]),
-                Some(self.ln_tau_range),
+                log_tau(tau_min, tau_max, u[0]),
+                Some(cast(self.ln_tau_range)),
             ),
             (None, TauMap::InverseSquare, _) => {
-                let (tau, d) = inverse_square_tau(self.tau_min, self.tau_max, u[0]);
+                let (tau, d) = inverse_square_tau(tau_min, tau_max, u[0]);
                 (tau, Some(d))
             }
         };
-        outer_point(tau, dtau_du_over_tau, u[1], self.s_had)
+        outer_point(tau, dtau_du_over_tau, u[1], cast(self.s_had))
     }
 
     /// Fill the partonic-CM and lab-frame external momenta of one point: beams first,
@@ -5686,6 +5712,67 @@ mod tests {
             );
             assert!(err < precision * exact, "{name}: error {err} on {exact}");
         }
+    }
+
+    /// The outer map on lanes under every `τ` map the run can name: the Drell–Yan
+    /// mixture's lanes fall in its log and pole components alike.
+    #[test]
+    fn map_point_lanes_match_scalar() {
+        use crate::helas::eval::LaneField;
+        type L = LaneField<4>;
+        let m = model();
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        let card = llj_card();
+        let groups = derive_flavor_groups(enumerate("p p > e+ e-", &m), &m, &evaluated, &card)
+            .expect("flavour groups");
+        let amps = bind_all(&groups, &evaluated);
+        let pdf = probe_pdf();
+        let integ = ProtonIntegrand::new_with_maps(
+            &groups,
+            &amps,
+            &evaluated,
+            &pdf,
+            BEAMS,
+            MU_F,
+            MapOptions {
+                tau: Some(TauMap::BreitWigner),
+                ..MapOptions::fixed(MapChoices::LEGACY)
+            },
+        )
+        .expect("integrand");
+        assert!(integ.tau_mixture.is_some(), "the Z pole is in range");
+        let u0 = [0.12, 0.51, 0.97, 0.4999];
+        let u1 = [0.5, 0.03, 0.88, 0.61];
+        let u = [L::from_array(u0), L::from_array(u1)];
+        let check = |got: OuterPoint<L>, want: &dyn Fn(usize) -> OuterPoint, what: &str| {
+            for k in 0..4 {
+                let w = want(k);
+                for (g, w, field) in [
+                    (got.x1, w.x1, "x1"),
+                    (got.x2, w.x2, "x2"),
+                    (got.sqrt_shat, w.sqrt_shat, "sqrt_shat"),
+                    (got.jac, w.jac, "jac"),
+                ] {
+                    assert_eq!(
+                        g.to_array()[k].to_bits(),
+                        w.to_bits(),
+                        "{what}: {field}, lane {k}"
+                    );
+                }
+            }
+        };
+        for map in [TauMap::BreitWigner, TauMap::Log, TauMap::InverseSquare] {
+            check(
+                integ.map_point_with(map, &u),
+                &|k| integ.map_point_with(map, &[u0[k], u1[k]]),
+                &format!("{map:?}"),
+            );
+        }
+        check(
+            integ.map_point(&u),
+            &|k| integ.map_point(&[u0[k], u1[k]]),
+            "the run's map",
+        );
     }
 
     /// A mixture of the log map and three poles, built from channel counts 1, 1,
@@ -12502,6 +12589,33 @@ mod lane_tests {
             |k| mix.density(taus[k]),
             "mixture density",
         );
+    }
+
+    /// Lanes in the log component, in each of three poles' segments and in the
+    /// last pole's rounding remainder, beside packs that all draw from one
+    /// component. The segments are the log map's `[0, 0.2)`, then `[0.2, 0.4)`,
+    /// `[0.4, 0.6)` and `[0.6, 1)`.
+    #[test]
+    fn tau_mixture_draw_lanes_match_scalar() {
+        let (s, tau_min, tau_max) = (1e8f64, 1e-4f64, 1e-2f64);
+        let line = |tau0: f64, w: f64| {
+            let mass = (tau0 * s).sqrt();
+            (mass, w * s / mass)
+        };
+        let (a, m, b) = (line(1e-3, 5e-5), line(3e-3, 1.5e-4), line(8e-3, 4e-4));
+        let mix = TauMixture::from_counts(1, vec![(a, 1), (m, 1), (b, 2)], s, tau_min, tau_max)
+            .expect("every pole is in range");
+        for u0 in [
+            [0.1, 0.3, 0.5, 0.9],
+            [0.25, 0.39, 0.41, 0.61],
+            [0.0, 0.05, 0.15, 0.1999],
+            [0.21, 0.22, 0.3, 0.35],
+            [0.6, 0.7, 0.99, 1.0 - 1e-17],
+        ] {
+            let (tau, jac) = mix.draw(L::from_array(u0));
+            assert_lanes(tau, |k| mix.draw(u0[k]).0, &format!("tau at {u0:?}"));
+            assert_lanes(jac, |k| mix.draw(u0[k]).1, &format!("(dτ/du)/τ at {u0:?}"));
+        }
     }
 
     #[test]

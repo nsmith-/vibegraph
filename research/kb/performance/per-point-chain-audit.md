@@ -109,8 +109,7 @@ branching and owned by the branch port, whatever their signature says.
 | owner | straight | branching | necessity | no-scalar |
 |---|---|---|---|---|
 | nothing to port (`-`) | 109 | 1 | 10 | 93 |
-| ported (`ported`) | 32 | 20 | 0 | 0 |
-| P3, per-point branches | 1 | 29 | 0 | 0 |
+| ported (`ported`) | 33 | 50 | 0 | 0 |
 | P4, the PDF lookup | 0 | 22 | 1 | 0 |
 | P5, clustering | 1 | 32 | 3 | 25 |
 | C4, the batched driver | 10 | 38 | 6 | 5 |
@@ -158,7 +157,26 @@ The couplings, scales and flux are ported too (P3's second part).
 to the ported `RunningAlphaS::eval` or to P4's `GridAlphaS::try_eval`, and the
 batched driver is what calls it per lane.
 
-The 30 rows P3 still owns are the phase-space draw (P3's third part).
+The phase-space draw is ported too (P3's third part), and P3 owns no row.
+- **The diagram channels.** A comparison on a drawn or rebuilt quantity is a
+  lane mask, and `pick` joins the two paths it chooses between: the one arm
+  alone where every lane agrees (at `f64` that is the old `if`), both and a
+  select on a mixed pack. What a channel was built with (its resonances,
+  windows, floors, angle shapes and pair order) is the same in every lane and
+  stays a branch, so `bw_scale` is a uniform fork. The maps that apply only
+  to some points (`log_scale`'s log map, the shaped angle of `shaped_split`,
+  `SoftSplit`, `angle_window`, `rest_log_map`) come with the lanes they apply
+  to, and are `None` only when they apply to none.
+- **Density zero.** The Jacobians (`branch_jacobian`, `spine_jacobian`,
+  `ordered_pair_measure`) report a configuration outside a window or above a
+  transfer cap as an infinite factor. A scalar walk returns there. A lane walk
+  stops that lane at its value, carries on for the rest, and returns once every
+  lane has stopped, so each lane reads what its scalar walk returns.
+- **The outer map.** `TauMixture::draw` takes the log component or the pole
+  draw by select, and the pole draw (`pole_draw`, listed by reading) gives
+  each lane the first pole its `u₀` falls under. `map_point` and
+  `map_point_with` are generic: their match is on the run's `τ` map.
+- `MultiChannel::positive_density` asserts every lane's density positive.
 
 Of the 109 straight rows with nothing to port, 60 are the matrix-element
 evaluator. The other 48 were already generic: the map's sampling arithmetic,
@@ -169,8 +187,6 @@ Every straight row that is still `f64` has an owner that decides its scalar:
 - the driver's bound subprocess, its coupling (`apply_scale`,
   `apply_scale_to`, `set_alpha_s`, `BoundSubprocess::alpha_s`) and its
   multiplicity routing (C4);
-- `map_point`, which forwards to `map_point_with` and so waits on its
-  Breit–Wigner arm (P3);
 - `sum_dot`, which forms the pair's sum and calls `mg_dot`, the clustering's
   (P5).
 
@@ -183,9 +199,8 @@ Each function below now takes any `F: Real`:
     fractions; `OuterPoint<F = f64>`);
   - `TauMixture::density` and `TauPole::density`.
 
-  `map_point_with` keeps its `f64` signature: the match on the run's `τ` map
-  is uniform, but its Breit–Wigner arm draws a mixture component per point
-  (`TauMixture::draw`, P3). Its other arms call the generic helpers.
+  `map_point_with`, whose Breit–Wigner arm draws a mixture component per
+  point, is ported with the phase-space draw (above).
 - **Frames.**
   - `partonic_beams` (the massless branch reads the model's masses, so it is uniform);
   - `lab_beta`, `lab_frame_into` and `exchanged_lab_frame_into`, which
