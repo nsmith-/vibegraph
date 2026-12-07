@@ -23,6 +23,7 @@
 //!   longer one is not.
 
 use super::graph::{graphs_of, ChannelSet, ColorTable, MergeTable};
+use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::Real;
 
 /// `cluster.f`'s inflation of a beam–leg candidate whose legs point in opposite
@@ -217,18 +218,20 @@ impl Channel<'_> {
 /// is under `1e-6` is returned as zero.
 ///
 /// The clustering and `setscales.f`'s closed-form scale choices both read it.
-pub(crate) fn mg_dot(p1: &[f64; 4], p2: &[f64; 4]) -> f64 {
+///
+/// Per lane, the clamp applies to each lane's own product.
+pub(crate) fn mg_dot<F: Real>(p1: &[F; 4], p2: &[F; 4]) -> F {
     let dot = p1[0] * p2[0] - p1[1] * p2[1] - p1[2] * p2[2] - p1[3] * p2[3];
-    if dot.abs() < 1e-6 {
-        // The Fortran literal is single precision and underflows to zero, so the
-        // clamp is against the Euclidean product itself.
-        let euclidean = (p1[0] * p2[0] + p1[1] * p2[1] + p1[2] * p2[2] + p1[3] * p2[3])
-            .max(f64::from(1e-99f32));
-        if dot / euclidean < 1e-6 {
-            return 0.0;
-        }
+    let small = dot.abs().lt_mask(F::splat(1e-6));
+    if !small.any() {
+        return dot;
     }
-    dot
+    // The Fortran literal is single precision and underflows to zero, so the
+    // clamp is against the Euclidean product itself.
+    let euclidean = (p1[0] * p2[0] + p1[1] * p2[1] + p1[2] * p2[2] + p1[3] * p2[3])
+        .max(F::splat(f64::from(1e-99f32)));
+    let massless = small & (dot / euclidean).lt_mask(F::splat(1e-6));
+    F::select(massless, F::zero(), dot)
 }
 
 fn spatial<F: Copy>(p: &[F; 5]) -> [F; 4] {
@@ -1081,6 +1084,58 @@ mod lane_tests {
                 );
             }
         }
+    }
+
+    /// The near-zero clamp per lane. The pairs straddle it: products well
+    /// clear of `1e-6`, light-like squares whose rounding residue (of either
+    /// sign) is clamped to zero, and small products whose ratio to the
+    /// Euclidean product is not small, which are kept.
+    #[test]
+    fn mg_dot_lanes_match_scalar() {
+        let pairs: [[([f64; 4], [f64; 4]); 4]; 3] = [
+            [
+                ([40.0, 3.0, -1.0, 5.0], [9.0, -4.0, 2.5, 1.0]),
+                ([45.6, 0.0, 0.0, 45.6], [45.6, 0.0, 0.0, 45.6]),
+                ([1e-4, 0.0, 0.0, 0.0], [1e-4, 0.0, 0.0, 0.0]),
+                ([30.0, 18.0, 0.0, 24.0], [30.0, 18.0, 0.0, 24.0]),
+            ],
+            [
+                ([1e-4, 0.0, 0.0, 0.0], [1e-4, 0.0, 0.0, 0.0]),
+                ([1e-4, 0.0, 0.0, 0.0], [1e-4, 0.0, 0.0, 0.0]),
+                ([2e-4, 1e-4, 0.0, 0.0], [2e-4, 1e-4, 0.0, 0.0]),
+                ([0.0; 4], [0.0; 4]),
+            ],
+            [
+                ([500.0, 0.0, 0.0, 500.0], [500.0, 0.0, 0.0, -500.0]),
+                ([1.3, 0.5, 0.0, 1.2], [1.3, 0.5, 0.0, 1.2]),
+                ([3e-4, 1e-4, 1e-4, 0.0], [3e-4, -1e-4, 1e-4, 0.0]),
+                ([0.5, 0.3, 0.0, 0.4], [0.5, 0.3, 0.0, 0.4]),
+            ],
+        ];
+        let mut clamped = 0;
+        for pack in pairs {
+            let side = |which: usize| -> [LaneField<4>; 4] {
+                std::array::from_fn(|c| {
+                    LaneField::from_array(std::array::from_fn(|k| {
+                        if which == 0 {
+                            pack[k].0[c]
+                        } else {
+                            pack[k].1[c]
+                        }
+                    }))
+                })
+            };
+            let got = mg_dot(&side(0), &side(1)).to_array();
+            for (k, (a, b)) in pack.iter().enumerate() {
+                let want = mg_dot(a, b);
+                let raw = a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3];
+                if want == 0.0 && raw != 0.0 {
+                    clamped += 1;
+                }
+                assert_eq!(got[k].to_bits(), want.to_bits(), "lane {k}: {a:?} . {b:?}");
+            }
+        }
+        assert!(clamped > 0, "some lane must take the clamp");
     }
 }
 

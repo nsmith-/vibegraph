@@ -108,12 +108,12 @@ branching and owned by the branch port, whatever their signature says.
 
 | owner | straight | branching | necessity | no-scalar |
 |---|---|---|---|---|
-| nothing to port (`-`) | 109 | 0 | 10 | 93 |
-| ported (`ported`) | 31 | 13 | 0 | 0 |
-| P3, per-point branches | 1 | 37 | 0 | 0 |
+| nothing to port (`-`) | 109 | 1 | 10 | 93 |
+| ported (`ported`) | 32 | 20 | 0 | 0 |
+| P3, per-point branches | 1 | 29 | 0 | 0 |
 | P4, the PDF lookup | 0 | 22 | 1 | 0 |
-| P5, clustering | 1 | 33 | 3 | 25 |
-| C4, the batched driver | 10 | 35 | 6 | 5 |
+| P5, clustering | 1 | 32 | 3 | 25 |
+| C4, the batched driver | 10 | 38 | 6 | 5 |
 
 The five rows that bind the coupling (`apply_scale`, `apply_scale_to`,
 `BoundSubprocess::set_alpha_s` and `alpha_s`) are C4's. Their lane form is a
@@ -134,8 +134,31 @@ pattern is C4's. The ported branching count includes five functions listed
 by reading: `ht_ok` and `rank_ok`, which no census row reaches but `pass_own`
 calls, and the three kernels.
 
-`P3/P4` (`AlphaSSource::eval`) is counted under P3. It is a uniform match on
-the αs source; its running arm is P3's select and its grid arm is P4's lookup.
+The couplings, scales and flux are ported too (P3's second part).
+- **αs.** `RunningAlphaS::eval` gives each lane the flavour number of its own
+  scale by select. `newton1` iterates until every lane has converged and holds
+  each converged lane, so a lane returns what a scalar solve of its point
+  returns.
+- **The closed-form scales.** `ScaleChoice::closed_form` is split. Its
+  arithmetic is the generic `closed_form_value`, and `closed_form_scales` gives
+  the per-lane scales, with the non-positive refusal as a lane mask and a
+  finite filler (`REFUSED_LANE_SCALE`) on a refused lane. The f64
+  `ScaleChoice::scales` calls it and so moves to C4. The census, which
+  predates the split, still names `closed_form`; its row stays with owner
+  `-` until the next census.
+- **`mg_dot`** is ported here rather than in P5 because the closed forms
+  call it; the clustering consumes it.
+- **`channel_cuts`** is straight-line, not branching: a line's spacelike or
+  timelike form is the forest's, the same for every point.
+- **The flux.** `inverse_flux_value` is the generic kernel, with the
+  threshold as a lane mask and `1` on a closed lane. The method
+  `ProtonIntegrand::inverse_flux` moves to C4.
+
+`AlphaSSource::eval`, a uniform match on the αs source, is C4's: it dispatches
+to the ported `RunningAlphaS::eval` or to P4's `GridAlphaS::try_eval`, and the
+batched driver is what calls it per lane.
+
+The 30 rows P3 still owns are the phase-space draw (P3's third part).
 
 Of the 109 straight rows with nothing to port, 60 are the matrix-element
 evaluator. The other 48 were already generic: the map's sampling arithmetic,
@@ -148,7 +171,8 @@ Every straight row that is still `f64` has an owner that decides its scalar:
   multiplicity routing (C4);
 - `map_point`, which forwards to `map_point_with` and so waits on its
   Breit–Wigner arm (P3);
-- `sum_dot`, whose result is the branching `mg_dot` (P5).
+- `sum_dot`, which forms the pair's sum and calls `mg_dot`, the clustering's
+  (P5).
 
 ## The straight-line class, ported
 
