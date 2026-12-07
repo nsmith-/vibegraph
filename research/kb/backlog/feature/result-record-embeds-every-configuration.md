@@ -17,3 +17,5 @@ truncated by the batch proxy's 10 MiB stdout cap. The collector now falls back t
 the last `iteration N` log line. It agrees with the record to 3e-7 on three
 complete jobs. Card 51 was a v0.2.2 timeout, so the truncation would have hidden
 the σ it now reaches.
+
+The 8-hour rerun of v0.3.0 timeouts (2026-12-07) hit the cap on 10 more cards; σ came from the per-multiplicity log lines.
