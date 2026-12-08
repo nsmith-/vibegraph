@@ -10,7 +10,7 @@ use rand::RngCore;
 
 use crate::sampler::{fill_uniforms, AdaptiveSampler};
 #[cfg(test)]
-use crate::vegas::{adapt_blocks_iteration, BlockPlan};
+use crate::vegas::{adapt_blocks_iteration_points, BlockPlan};
 use crate::vegas::{combine_iterations, moments, IterationCombination, VegasResult};
 
 /// Leading adaptation iterations an adaptation excludes from its combined
@@ -188,7 +188,7 @@ pub(crate) trait Adapt: AdaptiveSampler<f64> {
                 stream,
                 chunk_size,
             };
-            let out = adapt_blocks_iteration(
+            let out = adapt_blocks_iteration_points(
                 std::slice::from_ref(self),
                 &[plan],
                 seed,

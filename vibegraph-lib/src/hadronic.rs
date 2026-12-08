@@ -75,7 +75,8 @@ use crate::support::{CensusCell, PointCensus};
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
-    chi2_per_dof_about, GridRule, IterationCombination, VegasConfig, VegasGrid, VegasResult,
+    chi2_per_dof_about, GridRule, IterationCombination, LaneWidth, VegasConfig, VegasGrid,
+    VegasResult,
 };
 
 type V = LorentzVector<f64>;
@@ -2060,6 +2061,8 @@ pub struct FixedBeamIntegrand<'a> {
     /// The fewest accepted points an iteration must give a channel before its
     /// grid is refined on them.
     min_refine_accepted: usize,
+    /// How many points an integration evaluates at once.
+    lane_width: LaneWidth,
     /// Per subprocess, its first part of a point's split over configurations
     /// ([`ShareSplit`]), and the total last.
     share_offsets: Vec<usize>,
@@ -2378,6 +2381,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             pairings: Vec::new(),
             resonances: &[],
             min_refine_accepted: crate::budget::MIN_REFINE_ACCEPTED,
+            lane_width: LaneWidth::One,
             share_offsets,
         }
     }
@@ -2513,6 +2517,11 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// iteration.
     pub fn set_min_refine_accepted(&mut self, n: usize) {
         self.min_refine_accepted = n;
+    }
+
+    /// Evaluate an integration's points `width` at a time ([`LaneWidth`]).
+    pub fn set_lane_width(&mut self, width: LaneWidth) {
+        self.lane_width = width;
     }
 
     /// The maps the installed multichannel map was built under — what an artifact
@@ -3866,6 +3875,10 @@ impl ChannelIntegrand for FixedBeamIntegrand<'_> {
 
     fn min_refine_accepted(&self) -> usize {
         self.min_refine_accepted
+    }
+
+    fn lane_width(&self) -> LaneWidth {
+        self.lane_width
     }
 }
 

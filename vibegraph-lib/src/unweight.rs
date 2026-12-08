@@ -47,11 +47,12 @@ use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
 use crate::artifact::StoredChannelMaximum;
+use crate::helas::eval::{Lanes, SupportedLanes};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
 use crate::sampler::{draw_from_rng, CoordRole, FrozenSampler};
 use crate::select::select_index;
-use crate::vegas::VegasGrid;
+use crate::vegas::{LaneWidth, VegasGrid};
 
 pub mod blocks;
 
@@ -286,6 +287,60 @@ pub trait ChannelIntegrand {
         self.value_in_channel(channel, u)
     }
 
+    /// [`value_in_channel`](Self::value_in_channel) at `N` points of one
+    /// channel at once: `u[i][k]` is coordinate `i` of point `k`, and `out[k]`
+    /// receives point `k`'s value. Lane `k`'s value depends on point `k` alone,
+    /// never on its neighbours, so a point's value does not depend on which
+    /// group it is evaluated in.
+    ///
+    /// The provided body evaluates each lane through `value_in_channel`, so its
+    /// values are the scalar ones bit for bit.
+    fn value_in_channel_lanes<const N: usize>(
+        &self,
+        channel: usize,
+        u: &[[f64; N]],
+        out: &mut [f64; N],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let mut point = vec![0.0; u.len()];
+        for (k, o) in out.iter_mut().enumerate() {
+            for (p, coord) in point.iter_mut().zip(u) {
+                *p = coord[k];
+            }
+            *o = self.value_in_channel(channel, &point);
+        }
+    }
+
+    /// [`value_in_channel_shared`](Self::value_in_channel_shared) at `N` points
+    /// of one channel at once, laid out as in
+    /// [`value_in_channel_lanes`](Self::value_in_channel_lanes): `shares[s][k]`
+    /// is part `s` of point `k`, added into an array the caller zeroes.
+    ///
+    /// The provided body evaluates each lane through `value_in_channel_shared`.
+    fn value_in_channel_shared_lanes<const N: usize>(
+        &self,
+        channel: usize,
+        u: &[[f64; N]],
+        shares: &mut [[f64; N]],
+        out: &mut [f64; N],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let mut point = vec![0.0; u.len()];
+        let mut parts = vec![0.0; shares.len()];
+        for (k, o) in out.iter_mut().enumerate() {
+            for (p, coord) in point.iter_mut().zip(u) {
+                *p = coord[k];
+            }
+            *o = self.value_in_channel_shared(channel, &point, &mut parts);
+            for (share, part) in shares.iter_mut().zip(&mut parts) {
+                share[k] += *part;
+                *part = 0.0;
+            }
+        }
+    }
+
     /// The role of each of `channel`'s grid coordinates, in coordinate order
     /// (`channel_grid_ndim(channel)` of them): what a sampler configuration
     /// addresses a coordinate by. [`CoordRole::Flat`] on every coordinate
@@ -299,6 +354,14 @@ pub trait ChannelIntegrand {
     /// ([`MIN_REFINE_ACCEPTED`](crate::budget::MIN_REFINE_ACCEPTED) unless set).
     fn min_refine_accepted(&self) -> usize {
         crate::budget::MIN_REFINE_ACCEPTED
+    }
+
+    /// How many points an integration's iterations hand
+    /// [`value_in_channel_lanes`](Self::value_in_channel_lanes) at once
+    /// (`integrate --lanes`); [`LaneWidth::One`] evaluates one point at a time
+    /// through [`value_in_channel`](Self::value_in_channel).
+    fn lane_width(&self) -> LaneWidth {
+        LaneWidth::One
     }
 }
 
@@ -1048,6 +1111,69 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
     }
 }
 
+/// Check that `integrand`'s lane evaluation of `channel` gives every point its
+/// own value: each of `points` (one per lane, every one over the channel's
+/// coordinates and scale draws) evaluated in every rotation of the lane order,
+/// through [`ChannelIntegrand::value_in_channel_lanes`] and
+/// [`ChannelIntegrand::value_in_channel_shared_lanes`], must give the same bits
+/// in every lane it lands in. A lane evaluation that let a neighbour's value,
+/// mask or gathered state into a lane moves some point's bits between
+/// rotations, which a comparison against the scalar path within a tolerance
+/// would not see.
+///
+/// Returns each point's value and shares, in `points` order, for a caller to
+/// hold against the scalar path at whatever tolerance that path warrants.
+#[cfg(test)]
+pub(crate) fn lane_values_by_point<I, const N: usize>(
+    integrand: &I,
+    channel: usize,
+    points: &[Vec<f64>; N],
+) -> Vec<(f64, Vec<f64>)>
+where
+    I: ChannelIntegrand,
+    Lanes<N>: SupportedLanes<N>,
+{
+    let dim = points[0].len();
+    let n_shares = integrand.share_count();
+    let mut seen: Vec<Option<(u64, Vec<u64>)>> = vec![None; N];
+    let mut by_point = vec![(0.0, Vec::new()); N];
+    for shift in 0..N {
+        // Lane k holds point (k + shift) mod N.
+        let point_of = |k: usize| (k + shift) % N;
+        let u: Vec<[f64; N]> = (0..dim)
+            .map(|i| std::array::from_fn(|k| points[point_of(k)][i]))
+            .collect();
+        let mut plain = [0.0; N];
+        integrand.value_in_channel_lanes(channel, &u, &mut plain);
+        let mut shared = [0.0; N];
+        let mut shares = vec![[0.0; N]; n_shares];
+        integrand.value_in_channel_shared_lanes(channel, &u, &mut shares, &mut shared);
+        for k in 0..N {
+            let p = point_of(k);
+            assert_eq!(
+                plain[k].to_bits(),
+                shared[k].to_bits(),
+                "point {p}: the plain and shared lane values differ"
+            );
+            let bits = (
+                plain[k].to_bits(),
+                shares.iter().map(|s| s[k].to_bits()).collect::<Vec<_>>(),
+            );
+            match &seen[p] {
+                None => {
+                    seen[p] = Some(bits);
+                    by_point[p] = (plain[k], shares.iter().map(|s| s[k]).collect());
+                }
+                Some(first) => assert_eq!(
+                    first, &bits,
+                    "point {p} changed its value or shares when moved to lane {k}"
+                ),
+            }
+        }
+    }
+    by_point
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1072,6 +1198,69 @@ mod tests {
             let p = self.power[channel];
             self.sigma[channel] * (p + 1.0) * u[0].powf(p)
         }
+    }
+
+    /// Two channels over one coordinate and one scale draw, each value split
+    /// into two shares.
+    struct SharedPower;
+
+    impl ChannelIntegrand for SharedPower {
+        fn channel_count(&self) -> usize {
+            2
+        }
+        fn channel_grid_ndim(&self, _channel: usize) -> usize {
+            1
+        }
+        fn scale_draw_ndim(&self) -> usize {
+            1
+        }
+        fn share_count(&self) -> usize {
+            2
+        }
+        fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
+            self.value_in_channel_shared(channel, u, &mut [0.0; 2])
+        }
+        fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
+            if u[0] < 0.1 {
+                return 0.0;
+            }
+            let w = u[0].powf(1.0 + channel as f64) * (0.5 + u[1]);
+            shares[0] += w * u[1];
+            shares[1] += w * (1.0 - u[1]);
+            w
+        }
+    }
+
+    /// The provided lane bodies give every point, in every lane it lands in,
+    /// the scalar methods' value and shares bit for bit, cut points included.
+    #[test]
+    fn provided_lane_bodies_are_the_scalar_evaluation_lane_by_lane() {
+        fn check<const N: usize>()
+        where
+            Lanes<N>: SupportedLanes<N>,
+        {
+            let points: [Vec<f64>; N] = std::array::from_fn(|k| {
+                vec![(0.05 + 0.13 * k as f64) % 1.0, 0.9 - 0.11 * k as f64]
+            });
+            for channel in 0..2 {
+                let lanes = lane_values_by_point(&SharedPower, channel, &points);
+                for (p, (value, shares)) in points.iter().zip(&lanes) {
+                    let mut scalar_shares = [0.0; 2];
+                    let scalar =
+                        SharedPower.value_in_channel_shared(channel, p, &mut scalar_shares);
+                    assert_eq!(value.to_bits(), scalar.to_bits(), "{p:?}");
+                    assert_eq!(
+                        shares.iter().map(|s| s.to_bits()).collect::<Vec<_>>(),
+                        scalar_shares.map(f64::to_bits),
+                        "{p:?}"
+                    );
+                }
+                assert!(lanes.iter().any(|(v, _)| *v == 0.0), "no point was cut");
+            }
+        }
+        check::<2>();
+        check::<4>();
+        check::<8>();
     }
 
     fn flat_grids(n: usize) -> Vec<VegasGrid> {
