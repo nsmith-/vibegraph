@@ -147,7 +147,16 @@ use crate::vegas::{GridRule, VegasGrid};
 /// only change is that one trailing field: a file of version 27 or older is read
 /// with none recorded, which is how every such run refined (every iteration). A
 /// version-27 reader refuses a version-28 file by its version.
-pub const FORMAT_VERSION: u32 = 28;
+///
+/// `29` appends how many points at a time the run's integration evaluated
+/// ([`IntegrateArtifact::lanes`]): `None` for a run that evaluated one point at a
+/// time, `Some(N)` for one that evaluated lane groups of `N`. A lane group's
+/// values agree with the scalar evaluation's to the algorithm's own error, not
+/// bit for bit, so a grid trained at `N` is a different file from one trained
+/// at `1`. The only change is that one trailing field: a file of version 28 or
+/// older is read with none recorded, which is how every such run evaluated. A
+/// version-28 reader refuses a version-29 file by its version.
+pub const FORMAT_VERSION: u32 = 29;
 
 /// The release recorded as the writer of an artifact this build writes.
 pub const WRITER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -166,6 +175,9 @@ const MAXIMALESS_VERSION: u32 = 26;
 
 /// The last format version that records no refinement guard.
 const GUARDLESS_VERSION: u32 = 27;
+
+/// The last format version that records no lane width.
+const LANELESS_VERSION: u32 = 28;
 
 /// The [`MODEL_READER_VERSION`] a file of format [`READERLESS_VERSION`] or
 /// older is read as: the reader of every build that wrote such a file and
@@ -741,6 +753,12 @@ pub struct IntegrateArtifact {
     /// payload decodes by appending the absent value. `None` for a file of
     /// version 27 or older, whose runs refined every channel every iteration.
     pub min_refine_accepted: Option<u32>,
+    /// How many points at a time the integration evaluated
+    /// (`integrate --lanes`): `None` for one at a time. Last, so an older
+    /// payload decodes by appending the absent value. `None` for a file of
+    /// version 28 or older, every one of which was integrated a point at a
+    /// time.
+    pub lanes: Option<u32>,
 }
 
 /// The unweighting maxima `integrate` scanned on its own frozen grids, the scan
@@ -912,6 +930,10 @@ impl IntegrateArtifact {
                     // The trailing `Option` tag of an absent refinement guard.
                     raw.push(0);
                 }
+                if version <= LANELESS_VERSION {
+                    // The trailing `Option` tag of an absent lane width.
+                    raw.push(0);
+                }
                 bincode::deserialize(&raw).map_err(ArtifactError::Decode)?
             }
             found => {
@@ -1017,6 +1039,7 @@ mod tests {
             writer_version: Some(WRITER_VERSION.to_string()),
             stored_maxima: None,
             min_refine_accepted: None,
+            lanes: None,
             process: "p p > e+ e-".to_string(),
             proc_card: "import model sm\ngenerate p p > e+ e-\n".to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),
@@ -1400,17 +1423,21 @@ mod tests {
     /// A version-25 file, which records no model-reader version, is read as
     /// [`UNRECORDED_MODEL_READER_VERSION`]: the payload is version 25's real
     /// shape, this build's encoding with the reader version's four bytes and
-    /// the absent maxima's trailing tag removed, and it reads back to the same
-    /// artifact but for the version.
+    /// the trailing tags of the absent maxima, refinement guard and lane width
+    /// removed, and it reads back to the same artifact but for the version.
     #[test]
     fn a_version_25_artifact_is_read_as_reader_version_1() {
         let a = sample_artifact();
         assert!(a.stored_maxima.is_none());
         let current = bincode::serialize(&a).unwrap();
-        assert_eq!(current.last(), Some(&0), "the absent maxima's tag is last");
+        assert_eq!(
+            current[current.len() - 3..],
+            [0, 0, 0],
+            "the absent maxima's, refinement guard's and lane width's tags are last"
+        );
         let mut raw = READERLESS_VERSION.to_le_bytes().to_vec();
         raw.extend_from_slice(&current[4..8]);
-        raw.extend_from_slice(&current[12..current.len() - 1]);
+        raw.extend_from_slice(&current[12..current.len() - 3]);
 
         let dir = scratch_dir("v25");
         let path = dir.join("v25.bin.zst");
@@ -1426,19 +1453,20 @@ mod tests {
 
     /// A version-26 file, which records no maxima, is read with none: the
     /// payload is version 26's real shape, this build's encoding of an artifact
-    /// without maxima less the trailing tag, and it reads back to the same bytes
-    /// but for the version.
+    /// without maxima less the trailing tags of the maxima, the refinement guard
+    /// and the lane width, and it reads back to the same bytes but for the
+    /// version.
     #[test]
     fn a_version_26_artifact_is_read_with_no_stored_maxima() {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[current.len() - 2..],
-            [0, 0],
-            "the absent maxima's and refinement guard's tags are last"
+            current[current.len() - 3..],
+            [0, 0, 0],
+            "the absent maxima's, refinement guard's and lane width's tags are last"
         );
         let mut raw = MAXIMALESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 2]);
+        raw.extend_from_slice(&current[4..current.len() - 3]);
 
         let dir = scratch_dir("v26");
         let path = dir.join("v26.bin.zst");
@@ -1454,15 +1482,20 @@ mod tests {
 
     /// A version-27 file, which records no refinement guard, is read with none:
     /// the payload is this build's encoding of an artifact without a guard less
-    /// the trailing tag, and it reads back to the same bytes but for the
-    /// version. A recorded guard survives the round trip.
+    /// the trailing tags of the guard and the lane width, and it reads back to
+    /// the same bytes but for the version. A recorded guard survives the round
+    /// trip.
     #[test]
     fn a_version_27_artifact_is_read_with_no_refinement_guard() {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
-        assert_eq!(current.last(), Some(&0), "the absent guard's tag is last");
+        assert_eq!(
+            current[current.len() - 2..],
+            [0, 0],
+            "the absent guard's and lane width's tags are last"
+        );
         let mut raw = GUARDLESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 1]);
+        raw.extend_from_slice(&current[4..current.len() - 2]);
 
         let dir = scratch_dir("v27");
         let path = dir.join("v27.bin.zst");
@@ -1480,6 +1513,41 @@ mod tests {
         guarded.write_to_path(&path, true).unwrap();
         let back = IntegrateArtifact::read_from_path(&path).unwrap();
         assert_eq!(back.min_refine_accepted, Some(64));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A version-28 file, which records no lane width, is read as a run that
+    /// evaluated one point at a time: the payload is this build's encoding of
+    /// such an artifact less the trailing tag, and it reads back to the same
+    /// bytes but for the version. A recorded width survives the round trip.
+    #[test]
+    fn a_version_28_artifact_is_read_as_evaluated_one_point_at_a_time() {
+        let a = sample_artifact();
+        let current = bincode::serialize(&a).unwrap();
+        assert_eq!(
+            current.last(),
+            Some(&0),
+            "the absent lane width's tag is last"
+        );
+        let mut raw = LANELESS_VERSION.to_le_bytes().to_vec();
+        raw.extend_from_slice(&current[4..current.len() - 1]);
+
+        let dir = scratch_dir("v28");
+        let path = dir.join("v28.bin.zst");
+        std::fs::write(&path, zstd::encode_all(raw.as_slice(), ZSTD_LEVEL).unwrap()).unwrap();
+        let b = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(b.format_version, LANELESS_VERSION);
+        assert_eq!(b.lanes, None);
+        let mut restamped = b.clone();
+        restamped.format_version = FORMAT_VERSION;
+        assert_eq!(bincode::serialize(&restamped).unwrap(), current);
+
+        let mut batched = sample_artifact();
+        batched.lanes = Some(4);
+        let path = dir.join("v29.bin.zst");
+        batched.write_to_path(&path, true).unwrap();
+        let back = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(back.lanes, Some(4));
         std::fs::remove_dir_all(&dir).ok();
     }
 

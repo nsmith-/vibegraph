@@ -434,8 +434,9 @@ pub(crate) struct IntegrateResult {
     pub(crate) target_rel: Option<f64>,
     /// `Δσ/σ` of the result as quoted in `sigma_err`; `null` from `inspect`.
     pub(crate) rel_err_quoted: Option<f64>,
-    /// How many points the run's integration evaluated at once (`--lanes`);
-    /// `null` from `inspect`: the artifact does not record it.
+    /// How many points the run's integration evaluated at once (`--lanes`),
+    /// as the artifact records it; `1` for an artifact of format 28 or older,
+    /// every one of which was integrated a point at a time.
     pub(crate) lanes: Option<usize>,
     /// `Δσ/σ` after each channel's variance is widened by its consistency
     /// factor: the number compared with `target_rel`. `null` from `inspect`.

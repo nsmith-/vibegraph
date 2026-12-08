@@ -1,25 +1,26 @@
-//! `integrate --lanes`: the width is reported in the result object, and the
-//! artifact a run writes is the same bytes at every width and pool size.
+//! `integrate --lanes`: the width is reported in the result object and
+//! recorded in the artifact, and apart from that record the artifact a run
+//! writes is the same bytes at every width and pool size.
 //!
-//! No integrand evaluates lanes of its own yet, so every width evaluates each
-//! point through the scalar path and a different artifact would mean the
-//! batching moved a draw, a point's state or a sum. Needs only the interned SM
-//! model.
+//! The fixed-beam integrand evaluates a lane group one point at a time, so a
+//! different artifact would mean the batching moved a draw, a point's state or
+//! a sum. Needs only the interned SM model.
 
 mod common;
 
 use std::path::Path;
 
 use serde_json::{json, Value};
+use vibegraph::artifact::IntegrateArtifact;
 
 /// A multichannel fixed-energy process, so the driver batches several blocks
 /// whose budgets leave padded groups.
 const PROCESS: &str = "e+ e- > u u~ g";
 const EBEAM: f64 = 45.6;
 
-/// The artifact's bytes and the result object of one run at `lanes` on
-/// `threads` threads.
-fn run(dir: &Path, lanes: &str, threads: &str) -> (Vec<u8>, Value) {
+/// The artifact's bytes with its recorded lane width cleared, the width it
+/// recorded, and the result object of one run at `lanes` on `threads` threads.
+fn run(dir: &Path, lanes: &str, threads: &str) -> (Vec<u8>, Option<u32>, Value) {
     let proc_card = dir.join("proc_card.dat");
     let run_card = dir.join("run_card.dat");
     std::fs::write(&proc_card, format!("import model sm\ngenerate {PROCESS}\n")).unwrap();
@@ -48,18 +49,33 @@ fn run(dir: &Path, lanes: &str, threads: &str) -> (Vec<u8>, Value) {
     let stdout = common::stdout_of(&output);
     let result: Value = serde_json::from_str(stdout.lines().last().expect("a final line")).unwrap();
     assert_eq!(result["kind"], "result", "{result}");
-    (std::fs::read(out.join("grid.bin.zst")).unwrap(), result)
+    let written = out.join("grid.bin.zst");
+    let mut artifact = IntegrateArtifact::read_from_path(&written).unwrap();
+    let recorded = artifact.lanes.take();
+    let cleared = out.join("cleared.bin.zst");
+    artifact.write_to_path(&cleared, true).unwrap();
+    let bytes = std::fs::read(&cleared).unwrap();
+    if recorded.is_none() {
+        assert!(
+            bytes == std::fs::read(&written).unwrap(),
+            "rewriting an artifact without a lane width moved its bytes"
+        );
+    }
+    (bytes, recorded, result)
 }
 
 #[test]
-fn every_lane_width_writes_the_scalar_artifact_and_reports_its_width() {
+fn every_lane_width_writes_the_scalar_artifact_and_records_its_width() {
     let tmp = tempfile::tempdir().unwrap();
-    let (scalar, result) = run(tmp.path(), "1", "1");
+    let (scalar, recorded, result) = run(tmp.path(), "1", "1");
     assert_eq!(result["lanes"], json!(1));
+    assert_eq!(recorded, None, "one lane is recorded as no width");
     for lanes in ["2", "4", "8"] {
         for threads in ["1", "4"] {
-            let (bytes, result) = run(tmp.path(), lanes, threads);
-            assert_eq!(result["lanes"], json!(lanes.parse::<usize>().unwrap()));
+            let (bytes, recorded, result) = run(tmp.path(), lanes, threads);
+            let width: u32 = lanes.parse().unwrap();
+            assert_eq!(result["lanes"], json!(width));
+            assert_eq!(recorded, Some(width));
             assert!(
                 bytes == scalar,
                 "--lanes {lanes} -j {threads} wrote another artifact"
@@ -69,7 +85,7 @@ fn every_lane_width_writes_the_scalar_artifact_and_reports_its_width() {
 }
 
 #[test]
-fn inspect_reports_no_width() {
+fn inspect_reports_the_recorded_width() {
     let tmp = tempfile::tempdir().unwrap();
     run(tmp.path(), "4", "1");
     let output = common::vibegraph(tmp.path(), tmp.path())
@@ -81,7 +97,7 @@ fn inspect_reports_no_width() {
     assert!(output.status.success(), "{}", common::stdout_of(&output));
     let stdout = common::stdout_of(&output);
     let result: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
-    assert!(result["lanes"].is_null(), "{result}");
+    assert_eq!(result["lanes"], json!(4), "{result}");
 }
 
 #[test]

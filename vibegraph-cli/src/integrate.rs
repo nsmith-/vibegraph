@@ -601,9 +601,11 @@ pub(crate) struct IntegrateArgs {
     /// Experimental. Every point is drawn, and its value accumulated, in the
     /// same order whatever N, and a point's value depends on that point alone,
     /// so N changes which evaluation code runs and not which points are
-    /// evaluated. No integrand evaluates lanes of its own yet: each evaluates
-    /// a group one point at a time, so every N gives `1`'s result bit for bit.
-    /// The run reports the N it used in its result object.
+    /// evaluated. A collider (proton-beam) integrand evaluates a group's
+    /// points together; a fixed-beam one evaluates them one at a time. The
+    /// run reports the N it used in its result object and records it in the
+    /// artifact; `generate` reads the record and evaluates one point at a
+    /// time whatever it says.
     #[arg(long, value_name = "N", default_value_t = LanesArg(LaneWidth::One))]
     pub(crate) lanes: LanesArg,
 
@@ -1418,6 +1420,10 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         writer_version: Some(vibegraph::artifact::WRITER_VERSION.to_string()),
         stored_maxima: None,
         min_refine_accepted: Some(u32::try_from(output.min_refine_accepted).unwrap_or(u32::MAX)),
+        lanes: match output.lane_width.lanes() {
+            1 => None,
+            n => Some(u32::try_from(n).expect("a lane width fits a u32")),
+        },
         process: output.process,
         proc_card,
         model: model_id,
@@ -1521,7 +1527,11 @@ pub(crate) fn result_object(
         stop_reason: run.map(|r| r.stop.into()),
         target_rel: run.and_then(|r| r.target_rel),
         rel_err_quoted: run.map(|r| r.achieved_rel),
-        lanes: record.as_ref().map(|r| r.lanes),
+        lanes: Some(
+            record
+                .as_ref()
+                .map_or_else(|| artifact.lanes.map_or(1, |n| n as usize), |r| r.lanes),
+        ),
         rel_err_scaled: run.map(|r| r.scaled_rel),
         min_wall_s_lower_bound: run.and_then(|r| r.min_wall_s_lower_bound),
         first_iteration_below_target: run.and_then(|r| r.first_iteration_below_target),

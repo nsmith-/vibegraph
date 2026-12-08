@@ -2028,6 +2028,11 @@ fn report(
     let (symbol, unit) = (observable.symbol(), observable.unit());
     info!("process:  {}", artifact.process);
     info!("strategy: {}", strategy.describe());
+    if let Some(n) = artifact.lanes {
+        // Generation evaluates its trials one at a time whatever width the
+        // integration ran at; the record is provenance only.
+        info!("lanes:    the integration evaluated its points {n} at a time");
+    }
     info!(
         "sampling: {} events from {} accepted points in {} trials (efficiency {:.4e})",
         summary.written,
@@ -2901,6 +2906,7 @@ mod tests {
             writer_version: Some(crate::artifact::WRITER_VERSION.to_string()),
             stored_maxima: None,
             min_refine_accepted: None,
+            lanes: None,
             process: "u u~ > e+ e-".to_string(),
             proc_card: text.to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),
