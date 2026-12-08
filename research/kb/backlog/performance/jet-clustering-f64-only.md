@@ -41,4 +41,5 @@ redundant. A lane port is worth revisiting only if the arithmetic's share
 grows after that.
 
 Related: [per-point-chain-f64-only](../../performance/per-point-chain-audit.md) (the rest of
-the per-point chain), [lane-batching-not-in-production](lane-batching-not-in-production.md).
+the per-point chain), [SIMD lane evaluation](../../performance/simd-lane-evaluation.md) (the
+lane-batched integration clustering runs inside).

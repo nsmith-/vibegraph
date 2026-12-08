@@ -120,8 +120,8 @@ arithmetic on zmm rather than any zmm use.
 
 ARM has no measurement under `LaneField`
 ([backlog](../backlog/performance/lane-field-unmeasured-on-arm.md)); on aarch64 `wide` is
-NEON `f64x2` and wider packs are pairs of it. Lane evaluation is not used in production
-([backlog](../backlog/performance/lane-batching-not-in-production.md)).
+NEON `f64x2` and wider packs are pairs of it. The release assets that batch are the two
+x86_64 Linux ones ([SIMD lane evaluation](simd-lane-evaluation.md)).
 
 [^x86-fix]: x86 study, "The fix: `LaneField<N>` over `wide`", at `02e8b25`.
 [^x86-arm-samply]: x86 study, ARM results, "Where the time actually is".

@@ -65,7 +65,7 @@ fn every_lane_width_writes_the_scalar_artifact_and_records_its_width() {
     let (scalar, recorded, result) = run(tmp.path(), Some("1"), "1");
     assert_eq!(result["lanes"], json!(1));
     assert_eq!(recorded, None, "one lane is recorded as no width");
-    for lanes in ["2", "4", "8"] {
+    for lanes in ["4"] {
         for threads in ["1", "4"] {
             let (bytes, recorded, result) = run(tmp.path(), Some(lanes), threads);
             let width: u32 = lanes.parse().unwrap();
@@ -116,14 +116,18 @@ fn inspect_reports_the_recorded_width() {
     assert_eq!(result["lanes"], json!(4), "{result}");
 }
 
+/// The binary evaluates one or four points at a time; two and eight, which the
+/// library's own tests run the lane code at, are refused like any other count.
 #[test]
 fn an_unsupported_width_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
-    let output = common::vibegraph(tmp.path(), tmp.path())
-        .args(["integrate", "proc_card.dat", "--lanes", "3"])
-        .output()
-        .expect("spawn vibegraph");
-    assert!(!output.status.success());
-    let stderr = common::stderr_of(&output);
-    assert!(stderr.contains("give 1, 2, 4 or 8"), "{stderr}");
+    for lanes in ["2", "3", "8"] {
+        let output = common::vibegraph(tmp.path(), tmp.path())
+            .args(["integrate", "proc_card.dat", "--lanes", lanes])
+            .output()
+            .expect("spawn vibegraph");
+        assert!(!output.status.success(), "--lanes {lanes} was accepted");
+        let stderr = common::stderr_of(&output);
+        assert!(stderr.contains("give 1 or 4"), "--lanes {lanes}: {stderr}");
+    }
 }
