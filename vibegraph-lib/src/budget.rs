@@ -115,7 +115,8 @@ use crate::sampler::Refine;
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
     adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, BlockIteration, BlockPlan,
-    Chi2PerDof, IterationCombination, PointEval, VegasConfig, VegasGrid, VegasResult, SHARE_TILE,
+    Chi2PerDof, IterationCombination, PointEval, VegasConfig, VegasGrid, VegasResult, LANE_WINDOW,
+    SHARE_TILE,
 };
 use adapt::DEFAULT_WARMUP_ITERS;
 #[cfg(test)]
@@ -1701,7 +1702,11 @@ where
                 first * scale_ndim as u64,
             ),
             point: vec![0.0; ndims[j] + scale_ndim],
-            lanes: vec![0.0; (ndims[j] + scale_ndim) * width.lanes()],
+            lanes: if width.lanes() == 1 {
+                Vec::new()
+            } else {
+                vec![0.0; (ndims[j] + scale_ndim) * LANE_WINDOW]
+            },
         },
         &ChannelPoints {
             integrand,
@@ -1741,9 +1746,9 @@ impl<I: ChannelIntegrand + Sync> PointEval<ChannelPointState> for ChannelPoints<
         }
     }
 
-    /// The live lanes' scale-draw uniforms come off the stream in lane order,
-    /// as the points' would one at a time; a padding lane copies lane 0's and
-    /// draws none.
+    /// The live points' scale-draw uniforms come off the stream in point
+    /// order, as they would one at a time; a padding lane copies its pack's
+    /// lane 0 and draws none.
     fn lanes<const N: usize>(
         &self,
         j: usize,
@@ -1751,23 +1756,28 @@ impl<I: ChannelIntegrand + Sync> PointEval<ChannelPointState> for ChannelPoints<
         x: &[[f64; N]],
         live: usize,
         shares: &mut [[f64; N]],
-        out: &mut [f64; N],
+        out: &mut [[f64; N]],
     ) where
         Lanes<N>: SupportedLanes<N>,
     {
-        let n = self.ndims[j];
-        let u = &mut state.lanes.as_chunks_mut::<N>().0[..n + self.scale_ndim];
-        u[..n].copy_from_slice(x);
+        let (n, sn) = (self.ndims[j], self.scale_ndim);
+        let d = n + sn;
+        let packs = out.len();
+        let u = &mut state.lanes.as_chunks_mut::<N>().0[..packs * d];
         let trailing = &mut state.point[n..];
-        for k in 0..live {
-            state.scale_draw.fill_uniforms(trailing);
-            for (coord, &s) in u[n..].iter_mut().zip(trailing.iter()) {
-                coord[k] = s;
+        for p in 0..packs {
+            u[p * d..p * d + n].copy_from_slice(&x[p * n..(p + 1) * n]);
+            let pack_live = live.saturating_sub(p * N).min(N);
+            for k in 0..pack_live {
+                state.scale_draw.fill_uniforms(trailing);
+                for (coord, &s) in u[p * d + n..(p + 1) * d].iter_mut().zip(trailing.iter()) {
+                    coord[k] = s;
+                }
             }
-        }
-        for coord in &mut u[n..] {
-            let first = coord[0];
-            coord[live..].fill(first);
+            for coord in &mut u[p * d + n..(p + 1) * d] {
+                let first = coord[0];
+                coord[pack_live..].fill(first);
+            }
         }
         if shares.is_empty() {
             self.integrand.value_in_channel_lanes(j, u, live, out);

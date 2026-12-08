@@ -1030,9 +1030,10 @@ struct ChunkOutput<R> {
 
 /// How many points an integration hands its integrand at once.
 ///
-/// A chunk's points are evaluated in consecutive groups of this many, in
-/// point order, and a chunk whose length is not a multiple of the width ends in
-/// a group padded with copies of its first point, whose values are discarded.
+/// A chunk's points are evaluated in packs of this many, handed to the
+/// integrand [`LANE_WINDOW`] points at a time, in point order, and a chunk
+/// whose length is not a multiple of the width ends in a pack padded with
+/// copies of its first point, whose values are discarded.
 /// A point's value depends on that point alone
 /// ([`ChannelIntegrand::value_in_channel_lanes`](crate::unweight::ChannelIntegrand::value_in_channel_lanes)),
 /// so the grouping moves no value: what the width changes is only which
@@ -1080,14 +1081,18 @@ pub(crate) trait PointEval<S>: Sync {
     /// Point `x` of `block`.
     fn point(&self, block: usize, state: &mut S, x: &[f64], parts: &mut [f64]) -> f64;
 
-    /// `N` points of `block` at once: `x[i][k]` is coordinate `i` of point
-    /// `k`, `out[k]` receives point `k`'s value and `parts[s][k]` its part `s`.
-    /// Lanes `live..N` hold copies of lane 0's coordinates: whatever they
-    /// produce is discarded, and they must not advance `state`.
+    /// A window of consecutive packs of `N` points of `block`, in point
+    /// order: pack `p` is `x[p·d..(p + 1)·d]`, where `d = x.len() / out.len()`
+    /// is the point's coordinate count, `x[p·d + i][k]` is coordinate `i` of
+    /// its point `k`, `out[p][k]` receives that point's value and
+    /// `parts[p·s + j][k]` its part `j`, where `s = parts.len() / out.len()`.
+    /// The first `live` points are the window's, and only the last pack holds
+    /// others: its lanes from `live` on copy its lane 0's coordinates,
+    /// whatever they produce is discarded, and they must not advance `state`.
     ///
-    /// The provided body evaluates the live lanes through
-    /// [`point`](Self::point), in lane order, and copies lane 0's results into
-    /// the rest.
+    /// The provided body evaluates the live points through
+    /// [`point`](Self::point), in point order, and copies each pack's lane 0
+    /// results into its padding.
     fn lanes<const N: usize>(
         &self,
         block: usize,
@@ -1095,26 +1100,32 @@ pub(crate) trait PointEval<S>: Sync {
         x: &[[f64; N]],
         live: usize,
         parts: &mut [[f64; N]],
-        out: &mut [f64; N],
+        out: &mut [[f64; N]],
     ) where
         Lanes<N>: SupportedLanes<N>,
     {
-        let mut point = vec![0.0; x.len()];
-        let mut point_parts = vec![0.0; parts.len()];
-        for k in 0..live {
-            for (p, coord) in point.iter_mut().zip(x) {
-                *p = coord[k];
+        let packs = out.len();
+        let (d, s) = (x.len() / packs, parts.len() / packs);
+        let mut point = vec![0.0; d];
+        let mut point_parts = vec![0.0; s];
+        for (p, out) in out.iter_mut().enumerate() {
+            let (x, parts) = (&x[p * d..(p + 1) * d], &mut parts[p * s..(p + 1) * s]);
+            let pack_live = live.saturating_sub(p * N).min(N);
+            for k in 0..pack_live {
+                for (q, coord) in point.iter_mut().zip(x) {
+                    *q = coord[k];
+                }
+                out[k] = self.point(block, state, &point, &mut point_parts);
+                for (part, q) in parts.iter_mut().zip(&mut point_parts) {
+                    part[k] = *q;
+                    *q = 0.0;
+                }
             }
-            out[k] = self.point(block, state, &point, &mut point_parts);
-            for (part, p) in parts.iter_mut().zip(&mut point_parts) {
-                part[k] = *p;
-                *p = 0.0;
-            }
-        }
-        for k in live..N {
-            out[k] = out[0];
-            for part in parts.iter_mut() {
-                part[k] = part[0];
+            for k in pack_live..N {
+                out[k] = out[0];
+                for part in parts.iter_mut() {
+                    part[k] = part[0];
+                }
             }
         }
     }
@@ -1192,8 +1203,14 @@ impl<R: Clone> ChunkSink<R> {
     }
 }
 
-/// Draw and evaluate `sink`'s points in groups of `N`, each point drawn from
-/// `rng` in point order as the scalar loop draws it.
+/// The points an integration hands its integrand in one call at a lane width:
+/// whole packs, so an integrand can regroup the points that survive its cuts
+/// across packs.
+pub(crate) const LANE_WINDOW: usize = SHARE_TILE;
+
+/// Draw and evaluate `sink`'s points in windows of [`LANE_WINDOW`] points,
+/// packs of `N`, each point drawn from `rng` in point order as the scalar loop
+/// draws it, and each pushed in point order.
 #[allow(clippy::too_many_arguments)]
 fn run_lane_groups<const N: usize, G, S, E>(
     grid: &G,
@@ -1207,39 +1224,56 @@ fn run_lane_groups<const N: usize, G, S, E>(
     E: PointEval<S>,
     Lanes<N>: SupportedLanes<N>,
 {
+    const { assert!(LANE_WINDOW.is_multiple_of(8)) };
+    let packs = LANE_WINDOW / N;
     let (ndim, draws, nrec) = (grid.ndim(), grid.draws_per_point(), grid.record_len());
+    let n_shares = sink.n_shares;
     let mut r = vec![0.0_f64; draws];
     let mut x = vec![0.0_f64; ndim];
     let mut drec = vec![G::DrawRecord::default(); nrec];
-    let mut recs = vec![G::Record::default(); N * nrec];
-    let mut xl = vec![[0.0_f64; N]; ndim];
-    let mut parts = vec![[0.0_f64; N]; sink.n_shares];
-    let mut point_parts = vec![0.0_f64; sink.n_shares];
-    let mut wgt = [0.0_f64; N];
-    let mut out = [0.0_f64; N];
+    let mut recs = vec![G::Record::default(); LANE_WINDOW * nrec];
+    let mut xl = vec![[0.0_f64; N]; packs * ndim];
+    let mut parts = vec![[0.0_f64; N]; packs * n_shares];
+    let mut point_parts = vec![0.0_f64; n_shares];
+    let mut wgt = vec![0.0_f64; LANE_WINDOW];
+    let mut out = vec![[0.0_f64; N]; packs];
     while sink.pushed < sink.len {
-        let live = (sink.len - sink.pushed).min(N);
-        for k in 0..live {
+        let live = (sink.len - sink.pushed).min(LANE_WINDOW);
+        let used = live.div_ceil(N);
+        for i in 0..live {
+            let (p, k) = (i / N, i % N);
             fill_uniforms(rng, &mut r);
-            wgt[k] = grid.draw_recorded(&r, &mut x, &mut drec);
-            grid.unpack(&drec, 0, &mut recs[k * nrec..(k + 1) * nrec]);
-            for (coord, &xi) in xl.iter_mut().zip(&x) {
+            wgt[i] = grid.draw_recorded(&r, &mut x, &mut drec);
+            grid.unpack(&drec, 0, &mut recs[i * nrec..(i + 1) * nrec]);
+            for (coord, &xi) in xl[p * ndim..(p + 1) * ndim].iter_mut().zip(&x) {
                 coord[k] = xi;
             }
         }
-        for coord in &mut xl {
+        let tail = live - (used - 1) * N;
+        for coord in &mut xl[(used - 1) * ndim..used * ndim] {
             let first = coord[0];
-            coord[live..].fill(first);
+            coord[tail..].fill(first);
         }
-        eval.lanes::<N>(block, state, &xl, live, &mut parts, &mut out);
-        for k in 0..live {
-            for (p, part) in point_parts.iter_mut().zip(&parts) {
-                *p = part[k];
+        eval.lanes::<N>(
+            block,
+            state,
+            &xl[..used * ndim],
+            live,
+            &mut parts[..used * n_shares],
+            &mut out[..used],
+        );
+        for i in 0..live {
+            let (p, k) = (i / N, i % N);
+            for (q, part) in point_parts
+                .iter_mut()
+                .zip(&parts[p * n_shares..(p + 1) * n_shares])
+            {
+                *q = part[k];
             }
             sink.push(
-                out[k],
-                wgt[k],
-                &recs[k * nrec..(k + 1) * nrec],
+                out[p][k],
+                wgt[i],
+                &recs[i * nrec..(i + 1) * nrec],
                 &mut point_parts,
             );
         }
@@ -1367,7 +1401,7 @@ fn wave_len(plans: &[BlockPlan], n_shares: usize, tasks: usize, wave_bytes: usiz
 /// `init` builds a block's per-chunk state from `(block, first global point of
 /// the chunk)` — a substream of its own for any coordinates the integrand draws
 /// beyond the grid's, positioned from that index — and `eval` evaluates a
-/// block's points against it ([`PointEval`]), in consecutive groups of `width`
+/// block's points against it ([`PointEval`]), in windows of packs of `width`
 /// ([`LaneWidth`]); [`LaneWidth::One`] evaluates every point through
 /// [`PointEval::point`]. The grouping moves no draw and no sum: every point is
 /// drawn, and its value pushed, in point order whatever the width. Grids are
@@ -2799,24 +2833,29 @@ mod tests {
             x: &[[f64; N]],
             live: usize,
             parts: &mut [[f64; N]],
-            out: &mut [f64; N],
+            out: &mut [[f64; N]],
         ) where
             Lanes<N>: SupportedLanes<N>,
         {
-            let mut lane_parts = vec![0.0; parts.len()];
-            for k in 0..N {
-                if k < live {
-                    let point: Vec<f64> = x.iter().map(|coord| coord[k]).collect();
-                    out[k] = indexed_point(b, *index, &point, &mut lane_parts);
-                    *index += 1;
-                    for (part, p) in parts.iter_mut().zip(&mut lane_parts) {
-                        part[k] += *p;
-                        *p = 0.0;
-                    }
-                } else {
-                    out[k] = f64::NAN;
-                    for part in parts.iter_mut() {
-                        part[k] = f64::NAN;
+            let packs = out.len();
+            let (d, s) = (x.len() / packs, parts.len() / packs);
+            let mut lane_parts = vec![0.0; s];
+            for (p, out) in out.iter_mut().enumerate() {
+                let (x, parts) = (&x[p * d..(p + 1) * d], &mut parts[p * s..(p + 1) * s]);
+                for k in 0..N {
+                    if p * N + k < live {
+                        let point: Vec<f64> = x.iter().map(|coord| coord[k]).collect();
+                        out[k] = indexed_point(b, *index, &point, &mut lane_parts);
+                        *index += 1;
+                        for (part, q) in parts.iter_mut().zip(&mut lane_parts) {
+                            part[k] += *q;
+                            *q = 0.0;
+                        }
+                    } else {
+                        out[k] = f64::NAN;
+                        for part in parts.iter_mut() {
+                            part[k] = f64::NAN;
+                        }
                     }
                 }
             }

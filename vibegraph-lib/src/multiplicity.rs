@@ -51,7 +51,7 @@ use crate::phasespace::maps::{MapChoices, MapOptions, ProcessShape};
 use crate::progress::{self, Group};
 use crate::proton::{
     derive_flavor_groups_with, final_masses_against, process_shape, FlavorGroups, PointAnatomy,
-    ProtonError, ProtonEvent, ProtonIntegrand, SampledPointFault,
+    ProtonError, ProtonEvent, ProtonIntegrand, SampledPointFault, WindowLayout,
 };
 use crate::runcard::RunCard;
 use crate::sampler::CoordRole;
@@ -1059,13 +1059,17 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
         channel: usize,
         u: &[[f64; N]],
         live: usize,
-        out: &mut [f64; N],
+        out: &mut [[f64; N]],
     ) where
         Lanes<N>: SupportedLanes<N>,
     {
         let (k, j) = self.locate(channel);
-        let n = self.parts[k].point_ndim();
-        self.parts[k].value_lanes(j, &u[..n], live, None, out);
+        let layout = WindowLayout {
+            point: u.len() / out.len(),
+            share: 0,
+            at: 0,
+        };
+        self.parts[k].value_lanes(j, u, layout, live, None, out);
     }
 
     fn value_in_channel_shared_lanes<const N: usize>(
@@ -1074,15 +1078,17 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
         u: &[[f64; N]],
         live: usize,
         shares: &mut [[f64; N]],
-        out: &mut [f64; N],
+        out: &mut [[f64; N]],
     ) where
         Lanes<N>: SupportedLanes<N>,
     {
         let (k, j) = self.locate(channel);
-        let n = self.parts[k].point_ndim();
-        let at = self.share_offset(k);
-        let count = self.parts[k].share_count();
-        self.parts[k].value_lanes(j, &u[..n], live, Some(&mut shares[at..at + count]), out);
+        let layout = WindowLayout {
+            point: u.len() / out.len(),
+            share: shares.len() / out.len(),
+            at: self.share_offset(k),
+        };
+        self.parts[k].value_lanes(j, u, layout, live, Some(shares), out);
     }
 
     fn min_refine_accepted(&self) -> usize {
