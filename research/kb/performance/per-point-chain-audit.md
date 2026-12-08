@@ -191,6 +191,32 @@ Every straight row that is still `f64` has an owner that decides its scalar:
 - `sum_dot`, which forms the pair's sum and calls `mg_dot`, the clustering's
   (P5).
 
+## The proton driver at lanes
+
+`ProtonIntegrand`'s lane methods (`value_in_channel_lanes` and its shared
+form) evaluate a group of `N` points from one channel. Each C4 row is either
+computed on the pack (lane) or computed per live lane through its scalar
+method and written back to that lane (gather). Every lane's value, shares,
+census and first fault are the scalar point's, bit for bit.
+
+| stage | form | rows |
+|---|---|---|
+| outer map, channel draw, channel weight | lane: the run's combiner at `N` (`LaneCombiner`) | `channel_weight` |
+| flux, frames, cuts | lane: masks; a dead lane carries a live lane's kinematics | `shape` (no configuration draw) |
+| constant and closed-form scales | lane: `EventScaleSource::closed_form_lanes`; a refused lane's fault comes from the scalar `scales_at` | `ScaleChoice::scales` |
+| αs | lane: `AlphaSSource::eval_lanes` | `running_alpha_s`, `AlphaSSource::eval` |
+| the matrix element of a plain group | lane: `LaneSubprocess` (`set_alpha_s_lanes`, `eval_m2`, `filled_amp2`) | `BoundSubprocess::eval_m2`, `filled_amp2`, `apply_scale_to`, `set_alpha_s` |
+| a plain group's term | lane: `group_term_value`, added where the lane needs the group | `shared_scale_sum` |
+| a group with an on-shell veto, pairings or a reference-path amplitude | gather: the scalar `group_term` per live lane | `vetoed_m2`, `BoundVetoed::part`, `OnShellVeto::{pattern, mask}`, `BwWindow::zeroes`, both `pairing_weights` |
+| a configuration draw (clustered scales, the group draw) | gather: the scalar `shape` per live lane | `per_group_sum`, `drawn_group_term`, `group_prior`, `group_proposal`, `select_configuration`, `select_index`, `scale_channel` |
+| shares | per lane: `ShareSplit::suspend`, then `finish_saved` once the value is known | `ShareSplit::finish` |
+| census, faults, scale-draw fallbacks | per live lane, in lane order | `CensusCell::{passed, rejected, close}` |
+| multiplicity routing | lane: `locate`, then the part's lane method | `MultiplicitySum::value_in_channel(_shared)` |
+
+The fixed-beam rows (`FixedBeamIntegrand`, `Sampler`, `enhancement_weights`,
+`ShareSplit::split`) still evaluate a lane group through the seam's default
+body, one live lane at a time.
+
 ## The straight-line class, ported
 
 Each function below now takes any `F: Real`:
