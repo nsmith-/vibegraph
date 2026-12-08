@@ -54,15 +54,18 @@ fn pdf_dir() -> PathBuf {
 
 /// One collider row: its proc card, the run card it is integrated on, relative
 /// to `validation/madgraph` (`None` for the built-in default card), and its
-/// budget per seed. The budgets are the rows' own σ-gate budgets in the
-/// validate layer; the merged MLM card takes the single-multiplicity MLM row's,
-/// and the decay chain, which has no σ gate on this card, the `Z + j` row's.
+/// budget per seed. The gate compares the two paths on one row, not either
+/// with a reference, so a row needs only a budget that resolves it: each
+/// takes its own σ gate's where the validate layer has one, and records where
+/// its budget comes from.
 struct Row {
     key: &'static str,
     proc_card: &'static str,
     run_card: Option<&'static str>,
     neval: &'static str,
     niter: &'static str,
+    /// Where the budget comes from.
+    budget_source: &'static str,
 }
 
 const ROWS: [Row; 6] = [
@@ -72,6 +75,7 @@ const ROWS: [Row; 6] = [
         run_card: Some("dy13_mmll_run_card.dat"),
         neval: "120000",
         niter: "12",
+        budget_source: "validate_hadronic's Drell-Yan σ gate (DY_NEVAL × DY_NITER)",
     },
     Row {
         key: "zj_closed_form_scale",
@@ -79,6 +83,7 @@ const ROWS: [Row; 6] = [
         run_card: Some("output/pp_to_zj_dsc3/Cards/run_card.dat"),
         neval: "75000",
         niter: "10",
+        budget_source: "the pp_to_zj_dsc3 manifest row's σ gate",
     },
     Row {
         key: "jj_default",
@@ -86,6 +91,7 @@ const ROWS: [Row; 6] = [
         run_card: None,
         neval: "75000",
         niter: "10",
+        budget_source: "validate_hadronic's dijet σ gate (JJ_NEVAL × JJ_NITER)",
     },
     Row {
         key: "llj_dyn",
@@ -93,6 +99,7 @@ const ROWS: [Row; 6] = [
         run_card: Some("output/pp_to_llj_dyn/Cards/run_card.dat"),
         neval: "150000",
         niter: "10",
+        budget_source: "validate_hadronic's l+l-j σ gate (LLJ_NEVAL × LLJ_NITER)",
     },
     Row {
         key: "llj_mlm",
@@ -100,6 +107,8 @@ const ROWS: [Row; 6] = [
         run_card: Some("pp_to_llj_mlm_run_card.dat"),
         neval: "150000",
         niter: "10",
+        budget_source:
+            "no σ gate on this merged card: the single-multiplicity MLM row's (pp_to_llj_mlm)",
     },
     Row {
         key: "ttx_decay_chain_dyn",
@@ -108,6 +117,8 @@ const ROWS: [Row; 6] = [
         run_card: Some("decay_chain_pp13_dyn_run_card.dat"),
         neval: "75000",
         niter: "10",
+        budget_source:
+            "no σ gate on this card (an events-layer input only): a budget that resolves the row",
     },
 ];
 
@@ -214,7 +225,7 @@ fn check(row: &Row) -> bool {
     eprintln!(
         "[{}] {} lanes{LANES} σ = {:.7e} ± {:.2e} pb (spread {:.2e}, χ²/dof {:.2}) | \
          scalar σ = {:.7e} ± {:.2e} pb (spread {:.2e}, χ²/dof {:.2}) | pull = {pull:+.2} | \
-         max per-seed |rel| = {paired:.1e} | {} × {} a seed",
+         max per-seed |rel| = {paired:.1e} | {} × {} a seed ({})",
         row.key,
         if ok { "PASS" } else { "FAIL" },
         l.mean,
@@ -227,6 +238,7 @@ fn check(row: &Row) -> bool {
         s.chi2_per_dof,
         row.neval,
         row.niter,
+        row.budget_source,
     );
     ok
 }
