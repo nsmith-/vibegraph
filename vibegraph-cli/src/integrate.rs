@@ -380,6 +380,26 @@ impl std::fmt::Display for AlphaFloorArg {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LanesArg(pub(crate) LaneWidth);
 
+/// The width `integrate` evaluates at when `--lanes` is not given: the build's
+/// `VIBEGRAPH_DEFAULT_LANES` (1, 2, 4 or 8) at compile time, one point at a
+/// time when it is unset or empty. A release asset sets it to the width
+/// measured best for the instruction set it is compiled for; any other value
+/// fails the build.
+pub(crate) const DEFAULT_LANES: LaneWidth = default_lanes(option_env!("VIBEGRAPH_DEFAULT_LANES"));
+
+const fn default_lanes(build: Option<&str>) -> LaneWidth {
+    match build {
+        None => LaneWidth::One,
+        Some(width) => match width.as_bytes() {
+            b"" | b"1" => LaneWidth::One,
+            b"2" => LaneWidth::Two,
+            b"4" => LaneWidth::Four,
+            b"8" => LaneWidth::Eight,
+            _ => panic!("VIBEGRAPH_DEFAULT_LANES is not a lane width: give 1, 2, 4 or 8"),
+        },
+    }
+}
+
 impl std::str::FromStr for LanesArg {
     type Err = String;
 
@@ -605,8 +625,9 @@ pub(crate) struct IntegrateArgs {
     /// points together; a fixed-beam one evaluates them one at a time. The
     /// run reports the N it used in its result object and records it in the
     /// artifact; `generate` reads the record and evaluates one point at a
-    /// time whatever it says.
-    #[arg(long, value_name = "N", default_value_t = LanesArg(LaneWidth::One))]
+    /// time whatever it says. The default is the build's: one point at a time
+    /// unless the build was compiled with `VIBEGRAPH_DEFAULT_LANES` set.
+    #[arg(long, value_name = "N", default_value_t = LanesArg(DEFAULT_LANES))]
     pub(crate) lanes: LanesArg,
 
     /// RNG seed for the integration; defaults to the run card's `iseed` when it
@@ -2324,6 +2345,28 @@ mod tests {
     use super::*;
     use clap::Args;
     use vibegraph::runcard::DEFAULT_INTEGRATION_SEED;
+
+    /// An unset or empty `VIBEGRAPH_DEFAULT_LANES` evaluates one point at a
+    /// time, and each lane width is read as its point count.
+    #[test]
+    fn the_build_default_width_reads_the_build_variable() {
+        assert_eq!(default_lanes(None), LaneWidth::One);
+        assert_eq!(default_lanes(Some("")), LaneWidth::One);
+        for width in [
+            LaneWidth::One,
+            LaneWidth::Two,
+            LaneWidth::Four,
+            LaneWidth::Eight,
+        ] {
+            assert_eq!(default_lanes(Some(&width.lanes().to_string())), width);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "VIBEGRAPH_DEFAULT_LANES is not a lane width")]
+    fn a_build_default_that_is_not_a_width_is_refused() {
+        default_lanes(Some("3"));
+    }
 
     /// A cross section in pb is printed under a barn prefix and a width in GeV
     /// under an electronvolt one, each aligned to its error.

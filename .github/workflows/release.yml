@@ -91,6 +91,9 @@ jobs:
             # vector width buys. `ci.yml` builds and tests the whole workspace
             # under these same flags, so the runner is known to execute v3.
             rustflags: -C target-cpu=x86-64-v3
+            # A leg's `default_lanes` is the width its `integrate` evaluates at
+            # without `--lanes` (`VIBEGRAPH_DEFAULT_LANES`, read at compile
+            # time); a leg without one evaluates one point at a time.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -122,6 +125,7 @@ jobs:
       - name: cargo build --release
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
+          VIBEGRAPH_DEFAULT_LANES: ${{ matrix.default_lanes }}
         run: cargo build --release --locked --target ${{ matrix.target }} --package vibegraph
 
       - name: smoke test
