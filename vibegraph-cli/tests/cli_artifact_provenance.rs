@@ -97,17 +97,19 @@ fn edited(f: &Fixture, name: &str, edit: impl FnOnce(&mut Vec<u8>)) -> PathBuf {
 }
 
 /// A copy of the fixture's artifact as a pre-27 writer would have laid it out:
-/// rewritten with no stored maxima and no refinement guard, then its
-/// decompressed bytes with those two absent fields' trailing tags removed and
-/// `edit` applied.
+/// rewritten with no stored maxima, no refinement guard and no lane width, then
+/// its decompressed bytes with those three absent fields' trailing tags removed
+/// and `edit` applied.
 fn edited_without_maxima(f: &Fixture, name: &str, edit: impl FnOnce(&mut Vec<u8>)) -> PathBuf {
     let mut artifact = f.artifact.clone();
     artifact.stored_maxima = None;
     artifact.min_refine_accepted = None;
+    artifact.lanes = None;
     let bare = f.dir.join(format!("bare-{name}"));
     artifact.write_to_path(&bare, true).unwrap();
     let mut raw = zstd::decode_all(std::fs::read(&bare).unwrap().as_slice()).unwrap();
-    assert_eq!(raw.pop(), Some(0), "the absent guard's tag is last");
+    assert_eq!(raw.pop(), Some(0), "the absent lane width's tag is last");
+    assert_eq!(raw.pop(), Some(0), "the absent guard's tag is next");
     assert_eq!(raw.pop(), Some(0), "the absent maxima's tag is next");
     edit(&mut raw);
     let path = f.dir.join(name);
@@ -198,14 +200,14 @@ fn an_unreadable_format_version_is_refused_by_reason() {
     );
 }
 
-/// A new artifact is format 28 and records the release that wrote it, the
+/// A new artifact is format 29 and records the release that wrote it, the
 /// model-reader version that read its model, which `integrate` and `inspect`
 /// both report, and the refinement guard its grids were trained under.
 #[test]
 fn a_new_artifact_records_its_writer() {
     let f = fixture();
-    assert_eq!(FORMAT_VERSION, 28);
-    assert_eq!(f.artifact.format_version, 28);
+    assert_eq!(FORMAT_VERSION, 29);
+    assert_eq!(f.artifact.format_version, 29);
     assert_eq!(
         f.artifact.min_refine_accepted,
         Some(vibegraph::budget::MIN_REFINE_ACCEPTED as u32)
@@ -216,7 +218,7 @@ fn a_new_artifact_records_its_writer() {
         Some(env!("CARGO_PKG_VERSION"))
     );
     for result in [f.integrate.clone(), inspect(&f, &f.artifact_path)] {
-        assert_eq!(result["format_version"], json!(28));
+        assert_eq!(result["format_version"], json!(29));
         assert_eq!(result["writer_version"], json!(env!("CARGO_PKG_VERSION")));
         assert_eq!(result["enumeration_version"], json!(ENUMERATION_VERSION));
         assert_eq!(result["model_reader_version"], json!(MODEL_READER_VERSION));

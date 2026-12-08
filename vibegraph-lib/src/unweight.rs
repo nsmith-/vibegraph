@@ -293,18 +293,27 @@ pub trait ChannelIntegrand {
     /// never on its neighbours, so a point's value does not depend on which
     /// group it is evaluated in.
     ///
-    /// The provided body evaluates each lane through `value_in_channel`, so its
-    /// values are the scalar ones bit for bit.
+    /// Lanes `0..live` hold the group's points; lanes `live..N` are padding,
+    /// whose coordinates are some live lane's copy. A padding lane's `out` is
+    /// unspecified and the caller discards it, and the integrand applies no side
+    /// effect for it (census, fault and fallback counts advance for live lanes
+    /// only, in lane order), so a padded group leaves the integrand's state as
+    /// its live points evaluated one at a time would. `live` is at least 1.
+    ///
+    /// The provided body evaluates each live lane through `value_in_channel`,
+    /// so its values are the scalar ones bit for bit, and sets padding to zero.
     fn value_in_channel_lanes<const N: usize>(
         &self,
         channel: usize,
         u: &[[f64; N]],
+        live: usize,
         out: &mut [f64; N],
     ) where
         Lanes<N>: SupportedLanes<N>,
     {
         let mut point = vec![0.0; u.len()];
-        for (k, o) in out.iter_mut().enumerate() {
+        out[live..].fill(0.0);
+        for (k, o) in out[..live].iter_mut().enumerate() {
             for (p, coord) in point.iter_mut().zip(u) {
                 *p = coord[k];
             }
@@ -317,11 +326,16 @@ pub trait ChannelIntegrand {
     /// [`value_in_channel_lanes`](Self::value_in_channel_lanes): `shares[s][k]`
     /// is part `s` of point `k`, added into an array the caller zeroes.
     ///
-    /// The provided body evaluates each lane through `value_in_channel_shared`.
+    /// Lanes `live..N` are padding, as there: their value and shares are
+    /// unspecified and they apply no side effect.
+    ///
+    /// The provided body evaluates each live lane through
+    /// `value_in_channel_shared`, and leaves padding at zero.
     fn value_in_channel_shared_lanes<const N: usize>(
         &self,
         channel: usize,
         u: &[[f64; N]],
+        live: usize,
         shares: &mut [[f64; N]],
         out: &mut [f64; N],
     ) where
@@ -329,7 +343,8 @@ pub trait ChannelIntegrand {
     {
         let mut point = vec![0.0; u.len()];
         let mut parts = vec![0.0; shares.len()];
-        for (k, o) in out.iter_mut().enumerate() {
+        out[live..].fill(0.0);
+        for (k, o) in out[..live].iter_mut().enumerate() {
             for (p, coord) in point.iter_mut().zip(u) {
                 *p = coord[k];
             }
@@ -1144,10 +1159,10 @@ where
             .map(|i| std::array::from_fn(|k| points[point_of(k)][i]))
             .collect();
         let mut plain = [0.0; N];
-        integrand.value_in_channel_lanes(channel, &u, &mut plain);
+        integrand.value_in_channel_lanes(channel, &u, N, &mut plain);
         let mut shared = [0.0; N];
         let mut shares = vec![[0.0; N]; n_shares];
-        integrand.value_in_channel_shared_lanes(channel, &u, &mut shares, &mut shared);
+        integrand.value_in_channel_shared_lanes(channel, &u, N, &mut shares, &mut shared);
         for k in 0..N {
             let p = point_of(k);
             assert_eq!(

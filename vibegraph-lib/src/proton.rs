@@ -142,7 +142,7 @@ use crate::hadronic::{
     SubprocessProto, SCALE_PROBE_DRAWS, SCALE_PROBE_SEED, VEGAS_ALPHA_MAPPED,
 };
 use crate::helas::color::flow_tags::{ColorFlowTags, LegColor};
-use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
+use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude, Lanes, SupportedLanes};
 use crate::helas::repr::color::ColorRep;
 use crate::helas::repr::lanewise::{LaneBits, Lanewise, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
@@ -159,8 +159,9 @@ use crate::phasespace::maps::{
 };
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::phasespace::{
-    floored_alphas, identical_particle_factor, kleiss_pittau_step, AlphaAdaptation, PhaseSpaceMap,
-    RamboChannel, ScaledChannel, ScaledMultiChannel, DEFAULT_ALPHA_FLOOR, GEV2_TO_PB,
+    floored_alphas, identical_particle_factor, kleiss_pittau_step, AlphaAdaptation, LaneCombiner,
+    PhaseSpaceMap, RamboChannel, ScaledChannel, ScaledMultiChannel, DEFAULT_ALPHA_FLOOR,
+    GEV2_TO_PB,
 };
 use crate::progress;
 use crate::runcard::RunCard;
@@ -169,7 +170,7 @@ use crate::select::select_index;
 use crate::support::{CensusCell, PointCensus};
 use crate::ufo::{EvaluatedModel, UFOModel};
 use crate::unweight::ChannelIntegrand;
-use crate::vegas::{IterationCombination, VegasConfig, VegasResult};
+use crate::vegas::{IterationCombination, LaneWidth, VegasConfig, VegasResult};
 
 type V = LorentzVector<f64>;
 
@@ -2530,6 +2531,14 @@ pub struct ProtonIntegrand<'a> {
     /// Per flavour group, its first part of a point's split over
     /// configurations ([`ShareSplit`]), and the total last.
     share_offsets: Vec<usize>,
+    /// Whether the peripheral channels' transfer bound is held, as `build`
+    /// was asked: a lane combiner rebuilds the same channels.
+    bound_transfer: bool,
+    /// How many points an integration evaluates at once.
+    lane_width: LaneWidth,
+    /// The channel combiner at [`lane_width`](Self::lane_width), at the scalar
+    /// combiner's selection weights; empty at one lane.
+    lane_combiner: LaneCombiner,
 }
 
 /// One thread's private half of a [`ProtonIntegrand`].
@@ -2588,6 +2597,8 @@ struct ProtonScratch<'a> {
     pairing_weights: RefCell<Vec<[f64; 2]>>,
     /// This thread's split of a point's value over configurations.
     shares: ShareSplit,
+    /// This thread's state for evaluating a lane group, built on its first.
+    lanes: lanes::LaneScratches<'a>,
 }
 
 impl ProtonScratch<'_> {
@@ -2933,6 +2944,9 @@ impl<'a> ProtonIntegrand<'a> {
             #[cfg(any(test, feature = "extended-validation"))]
             madevent_mirrored_cut: false,
             share_offsets: share_offsets(groups.groups().iter().map(|g| g.evaluator().n_configs())),
+            bound_transfer,
+            lane_width: LaneWidth::One,
+            lane_combiner: LaneCombiner::none(),
         })
     }
 
@@ -2991,6 +3005,7 @@ impl<'a> ProtonIntegrand<'a> {
                         .max()
                         .unwrap_or(0),
                 ),
+                lanes: lanes::LaneScratches::default(),
             }
         })
     }
@@ -3337,7 +3352,28 @@ impl<'a> ProtonIntegrand<'a> {
     ///
     /// If `alphas` is not one normalised set of positive weights per channel.
     pub fn set_channel_alphas(&mut self, alphas: Vec<f64>) {
+        self.install_alphas(alphas);
+    }
+
+    /// Replace the selection weights of the scalar combiner and the lane one.
+    fn install_alphas(&mut self, alphas: Vec<f64>) {
+        self.lane_combiner.set_alphas(&alphas);
         self.combiner.set_alphas(alphas);
+    }
+
+    /// Evaluate an integration's points `width` at a time ([`LaneWidth`]),
+    /// building the channel combiner at that width from `model`, the model the
+    /// integrand was built against.
+    pub fn set_lane_width(&mut self, width: LaneWidth, model: &EvaluatedModel) {
+        self.lane_width = width;
+        self.lane_combiner = LaneCombiner::new(
+            width.lanes(),
+            self.combiner.alphas(),
+            &ProtonChannels {
+                integrand: self,
+                model,
+            },
+        );
     }
 
     /// Raise every selection weight [`adapt_alphas`](Self::adapt_alphas) settles
@@ -5199,7 +5235,7 @@ impl<'a> ProtonIntegrand<'a> {
                 tracing::debug!("survey iteration {} carried no variance; stopping", it + 1);
                 break;
             };
-            self.combiner.set_alphas(raw.clone());
+            self.install_alphas(raw.clone());
             trajectory.push(raw);
             progress::step(
                 progress::stage::ALPHA_SURVEY,
@@ -5211,7 +5247,7 @@ impl<'a> ProtonIntegrand<'a> {
             .alpha_floor
             .and_then(|floor| floored_alphas(self.combiner.alphas(), floor))
         {
-            self.combiner.set_alphas(floored.clone());
+            self.install_alphas(floored.clone());
             *trajectory
                 .last_mut()
                 .expect("the trajectory starts at the starting weights") = floored;
@@ -5422,10 +5458,42 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
         ProtonIntegrand::value_in_channel_shared(self, channel, u, shares)
     }
+
+    fn value_in_channel_lanes<const N: usize>(
+        &self,
+        channel: usize,
+        u: &[[f64; N]],
+        live: usize,
+        out: &mut [f64; N],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        self.value_lanes(channel, u, live, None, out);
+    }
+
+    fn value_in_channel_shared_lanes<const N: usize>(
+        &self,
+        channel: usize,
+        u: &[[f64; N]],
+        live: usize,
+        shares: &mut [[f64; N]],
+        out: &mut [f64; N],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        self.value_lanes(channel, u, live, Some(shares), out);
+    }
+
+    fn lane_width(&self) -> LaneWidth {
+        ProtonIntegrand::lane_width(self)
+    }
 }
 
 #[cfg(test)]
 mod edge_probe;
+mod lanes;
+
+use lanes::ProtonChannels;
 
 /// One α-survey iteration's estimate from what [`ProtonIntegrand::survey_variance`]
 /// returns: `mean` the mean of `f/g` over `points` draws, `shares` the variance
@@ -12425,6 +12493,8 @@ mod tests {
             refused.err()
         );
     }
+
+    mod lane_values;
 }
 
 /// Both integrands are shared, not copied, across a parallel integration: the

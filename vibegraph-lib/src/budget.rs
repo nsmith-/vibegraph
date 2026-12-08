@@ -1770,10 +1770,10 @@ impl<I: ChannelIntegrand + Sync> PointEval<ChannelPointState> for ChannelPoints<
             coord[live..].fill(first);
         }
         if shares.is_empty() {
-            self.integrand.value_in_channel_lanes(j, u, out);
+            self.integrand.value_in_channel_lanes(j, u, live, out);
         } else {
             self.integrand
-                .value_in_channel_shared_lanes(j, u, shares, out);
+                .value_in_channel_shared_lanes(j, u, live, shares, out);
         }
     }
 }

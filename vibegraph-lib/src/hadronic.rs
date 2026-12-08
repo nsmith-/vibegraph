@@ -44,13 +44,15 @@ use crate::coupling::cluster::kt::ClusterFailure;
 use crate::coupling::cluster::rewgt::{RewgtHistory, RewgtSettings};
 use crate::coupling::cluster::setclscales::ScaleRefusal;
 use crate::coupling::scales::{
-    ClosedForms, ClusterInput, EventScales, MatchedRecord, ScaleChoice, ScaleError, ScaleEvent,
+    ClosedForms, ClusterInput, EventScales, LaneScales, MatchedRecord, ScaleChoice, ScaleError,
+    ScaleEvent,
 };
 use crate::cuts::{CutError, Cuts, ExternalLeg};
 use crate::diagrams::diagram::Diagram;
 use crate::diagrams::{DiagramError, DiagramSet};
 use crate::helas::eval::{
-    config_groups, AmplitudeEvaluator, BoundAmplitude, ScaleAwareAmplitude, ScratchSpace,
+    config_groups, AmplitudeEvaluator, BoundAmplitude, LaneField, LaneScaleAware, Lanes,
+    ScaleAwareAmplitude, ScratchSpace, SupportedLanes,
 };
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
@@ -514,6 +516,36 @@ impl EventScaleSource {
                 Some(veto) => Ok(PointScales::Vetoed(veto)),
                 None => Err(e),
             },
+        }
+    }
+
+    /// The scales of each lane's event, for a prescription that reads no
+    /// integration configuration: a constant one, or one of `setscales.f`'s
+    /// closed forms, from the lab-frame momenta with the beams along ±z.
+    /// `None` for a prescription that clusters.
+    ///
+    /// A lane the closed form refuses is [`LaneScales::ok`]'s false lane; its
+    /// [`scales`](Self::scales) error is the scalar call's at that lane's
+    /// momenta.
+    pub(crate) fn closed_form_lanes<F: Real>(
+        &self,
+        incoming: &[[F; 4]; 2],
+        outgoing: &[[F; 4]],
+    ) -> Option<Result<LaneScales<F>, ScaleError>> {
+        match &self.kind {
+            ScaleSourceKind::Constant(scales) => Some(Ok(LaneScales {
+                ok: <F::Mask as crate::helas::repr::lanewise::Mask>::splat(true),
+                value: F::zero(),
+                mu_r: F::splat(scales.mu_r),
+                mu_f: scales.mu_f.map(F::splat),
+            })),
+            ScaleSourceKind::PerEvent {
+                choice,
+                channels: None,
+            } => Some(choice.closed_form_scales(incoming, outgoing)),
+            ScaleSourceKind::PerEvent {
+                channels: Some(_), ..
+            } => None,
         }
     }
 
@@ -1519,6 +1551,100 @@ pub(crate) fn vetoed_of<'s, 'a>(
     vetoed.get(i).and_then(Option::as_ref)
 }
 
+/// One thread's `N`-lane copy of a [`SubprocessProto`]: the amplitude on a lane
+/// pack, its own arena, and, where the coupling runs, its own pools with one
+/// coupling per lane.
+///
+/// Lane `k` of an evaluation is the scalar copy's evaluation at lane `k`'s
+/// momenta and coupling. An amplitude on the reference path has no lane form
+/// ([`ScaleAwareAmplitude::lanes`]); its points are evaluated one at a time
+/// through the scalar copy, and [`batched`](Self::batched) says so.
+pub(crate) enum LaneSubprocess<'a, const N: usize>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
+    Fixed {
+        amp: BoundAmplitude<'a, LaneField<N>>,
+        scratch: ScratchSpace<LaneField<N>>,
+    },
+    Running {
+        amp: LaneScaleAware<'a, N>,
+        scratch: ScratchSpace<LaneField<N>>,
+    },
+    Scalar,
+}
+
+impl<'a> SubprocessProto<'a> {
+    /// A copy for one thread to evaluate `N` points at a time through.
+    pub(crate) fn bind_lanes<const N: usize>(&self) -> LaneSubprocess<'a, N>
+    where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        match &self.amp {
+            ProtoAmplitude::Fixed(amp) => {
+                let amp = amp.broadcast_lanes::<N>();
+                let scratch = amp.scratch_space();
+                LaneSubprocess::Fixed { amp, scratch }
+            }
+            ProtoAmplitude::Running(amp) => match amp.lanes::<N>() {
+                Ok(amp) => {
+                    let scratch = amp.scratch_space();
+                    LaneSubprocess::Running { amp, scratch }
+                }
+                Err(_) => LaneSubprocess::Scalar,
+            },
+        }
+    }
+}
+
+impl<const N: usize> LaneSubprocess<'_, N>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
+    /// Whether the lanes are evaluated together; `false` on the reference
+    /// path, whose points go through the scalar copy.
+    pub(crate) fn batched(&self) -> bool {
+        !matches!(self, LaneSubprocess::Scalar)
+    }
+
+    /// Move lane `k` to `alpha_s[k]`. An amplitude bound once at the card's
+    /// own coupling has none to move.
+    pub(crate) fn set_alpha_s_lanes(&mut self, alpha_s: [f64; N]) {
+        if let LaneSubprocess::Running { amp, .. } = self {
+            amp.set_alpha_s_lanes(alpha_s);
+        }
+    }
+
+    /// The colour- and helicity-summed `|M|²` of each lane's point; the lanes'
+    /// momenta must be kinematically homogeneous (every lane in its partonic
+    /// centre of mass, beams along ±z).
+    ///
+    /// # Panics
+    ///
+    /// On the reference path.
+    pub(crate) fn eval_m2(&mut self, momenta: &[LorentzVector<LaneField<N>>]) -> LaneField<N> {
+        match self {
+            LaneSubprocess::Fixed { amp, scratch } => amp.eval_m2(momenta, scratch),
+            LaneSubprocess::Running { amp, scratch } => amp.amplitude().eval_m2(momenta, scratch),
+            LaneSubprocess::Scalar => panic!("a reference-path amplitude has no lane form"),
+        }
+    }
+
+    /// Each lane's per-configuration `AMP2` at the points
+    /// [`eval_m2`](Self::eval_m2) last evaluated, read off that evaluation.
+    ///
+    /// # Panics
+    ///
+    /// On the reference path.
+    pub(crate) fn filled_amp2(&self, amp2: &mut [LaneField<N>]) {
+        match self {
+            LaneSubprocess::Fixed { amp, scratch } => amp.filled_amp2(scratch, amp2),
+            LaneSubprocess::Running { amp, scratch } => amp.amplitude().filled_amp2(scratch, amp2),
+            LaneSubprocess::Scalar => panic!("a reference-path amplitude has no lane form"),
+        }
+    }
+}
+
 /// `main`'s `|M|²` at `ext` with its marked lines zeroed where they are on
 /// their windows: the whole amplitude where none is.
 pub(crate) fn vetoed_m2(
@@ -1668,17 +1794,56 @@ impl ShareSplit {
             return;
         }
         let mut parts = self.parts.borrow_mut();
-        if value != 0.0 {
-            let total: f64 = parts.iter().sum();
-            debug_assert!(total != 0.0, "a point of value {value} recorded no term");
-            if total != 0.0 {
-                let scale = value / total;
-                for (o, &p) in out.iter_mut().zip(parts.iter()) {
-                    *o += p * scale;
-                }
-            }
-        }
+        add_shares(&parts, value, |s, share| out[s] += share);
         parts.fill(0.0);
+    }
+
+    /// End a point whose value is not known yet: its parts moved into `saved`,
+    /// for [`finish_saved`](Self::finish_saved) once the value is. Returns
+    /// whether the point recorded a term; `saved` is left as it was where it
+    /// did not.
+    pub(crate) fn suspend(&self, saved: &mut Vec<f64>) -> bool {
+        self.on.set(false);
+        if !self.written.replace(false) {
+            return false;
+        }
+        let mut parts = self.parts.borrow_mut();
+        saved.clear();
+        saved.extend_from_slice(&parts);
+        parts.fill(0.0);
+        true
+    }
+
+    /// [`finish`](Self::finish) of a point [`suspend`](Self::suspend)ed into
+    /// `saved`, `written` being what that returned: each part's share of
+    /// `value` handed to `add` with its index.
+    pub(crate) fn finish_saved(
+        written: bool,
+        saved: &[f64],
+        value: f64,
+        add: impl FnMut(usize, f64),
+    ) {
+        if !written {
+            debug_assert!(value == 0.0, "a point of value {value} recorded no term");
+            return;
+        }
+        add_shares(saved, value, add);
+    }
+}
+
+/// Each of `parts`' share of `value`, the parts scaled by `value` over their
+/// own sum, handed to `add` with its index.
+fn add_shares(parts: &[f64], value: f64, mut add: impl FnMut(usize, f64)) {
+    if value == 0.0 {
+        return;
+    }
+    let total: f64 = parts.iter().sum();
+    debug_assert!(total != 0.0, "a point of value {value} recorded no term");
+    if total != 0.0 {
+        let scale = value / total;
+        for (s, &p) in parts.iter().enumerate() {
+            add(s, p * scale);
+        }
     }
 }
 

@@ -23,6 +23,7 @@ use std::cell::RefCell;
 
 use thread_local::ThreadLocal;
 
+use crate::helas::eval::{LaneField, LaneSlots, Lanes, SupportedLanes};
 use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::Real;
@@ -986,6 +987,116 @@ impl<F: Real> ScaledMultiChannel<F> {
     /// The channel `u0 ∈ [0,1)` selects, by cumulative selection weight.
     pub(crate) fn select(&self, u0: F) -> usize {
         select_channel(&self.alphas, u0)
+    }
+}
+
+/// The channels of a [`ScaledMultiChannel`] built at any scalar field, so one
+/// channel set can be built again on a lane pack.
+///
+/// Every field must give the same channels in the same order: channel `j` at
+/// [`LaneField`] is channel `j` at `f64` in every lane.
+pub(crate) trait ScaledChannelSource {
+    fn channels<F: Real>(&self) -> Vec<Box<dyn ScaledChannel<F>>>;
+}
+
+/// A [`ScaledMultiChannel`] at the one lane width an integration evaluates its
+/// points at, kept at the scalar combiner's selection weights.
+///
+/// Holds nothing at one lane, and only the run's width otherwise: building a
+/// combiner prices every channel's construction again, so no width the run does
+/// not use is built.
+pub(crate) struct LaneCombiner {
+    two: Option<ScaledMultiChannel<LaneField<2>>>,
+    four: Option<ScaledMultiChannel<LaneField<4>>>,
+    eight: Option<ScaledMultiChannel<LaneField<8>>>,
+}
+
+impl LaneCombiner {
+    /// No combiner: the integration evaluates one point at a time.
+    pub(crate) fn none() -> Self {
+        LaneCombiner {
+            two: None,
+            four: None,
+            eight: None,
+        }
+    }
+
+    /// The combiner of `source`'s channels at `lanes` points per group, at the
+    /// selection weights `alphas`; none at one lane.
+    ///
+    /// # Panics
+    ///
+    /// If `lanes` is not 1, 2, 4 or 8, or `alphas` is not one normalised set of
+    /// positive weights per channel.
+    pub(crate) fn new(lanes: usize, alphas: &[f64], source: &impl ScaledChannelSource) -> Self {
+        let mut c = Self::none();
+        match lanes {
+            1 => {}
+            2 => c.two = Some(Self::build(alphas, source)),
+            4 => c.four = Some(Self::build(alphas, source)),
+            8 => c.eight = Some(Self::build(alphas, source)),
+            _ => panic!("no lane width of {lanes} points"),
+        }
+        c
+    }
+
+    fn build<const N: usize>(
+        alphas: &[f64],
+        source: &impl ScaledChannelSource,
+    ) -> ScaledMultiChannel<LaneField<N>>
+    where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let mut combiner = ScaledMultiChannel::uniform(source.channels());
+        combiner.set_alphas(splat_alphas(alphas));
+        combiner
+    }
+
+    /// The combiner at width `N`, if that is the width it was built for.
+    pub(crate) fn at<const N: usize>(&self) -> Option<&ScaledMultiChannel<LaneField<N>>>
+    where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        <Lanes<N> as SupportedLanes<N>>::slot(self).as_ref()
+    }
+
+    /// Install the scalar combiner's new selection weights.
+    pub(crate) fn set_alphas(&mut self, alphas: &[f64]) {
+        if let Some(c) = &mut self.two {
+            c.set_alphas(splat_alphas(alphas));
+        }
+        if let Some(c) = &mut self.four {
+            c.set_alphas(splat_alphas(alphas));
+        }
+        if let Some(c) = &mut self.eight {
+            c.set_alphas(splat_alphas(alphas));
+        }
+    }
+}
+
+fn splat_alphas<const N: usize>(alphas: &[f64]) -> Vec<LaneField<N>>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
+    alphas.iter().map(|&a| LaneField::splat(a)).collect()
+}
+
+impl LaneSlots for LaneCombiner {
+    type Slot<const N: usize>
+        = Option<ScaledMultiChannel<LaneField<N>>>
+    where
+        Lanes<N>: SupportedLanes<N>;
+
+    fn slot2(&self) -> &Self::Slot<2> {
+        &self.two
+    }
+
+    fn slot4(&self) -> &Self::Slot<4> {
+        &self.four
+    }
+
+    fn slot8(&self) -> &Self::Slot<8> {
+        &self.eight
     }
 }
 
