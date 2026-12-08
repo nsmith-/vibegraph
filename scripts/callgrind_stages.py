@@ -7,8 +7,10 @@ edge callgrind's exact inclusive Ir of that call site.
 
 The point is the subtree of the stage map's `root` frame (the integrand's
 `PointEval` method, reached only from VEGAS, so survey and maxima-scan calls of
-the same code are excluded). Stage 1 is the `waves` frame's inclusive Ir minus
-the root's. Below the root, a function whose name matches a stage's pattern
+the same code are excluded). Stage 1 is the iteration's inclusive Ir minus
+the root's. The iteration is every frame `waves` matches (with `waves_contains`
+in its name), summed less their calls to each other: where the waves function is
+inlined, its frames are its caller and the closures a worker thread runs. Below the root, a function whose name matches a stage's pattern
 takes its subtree into that stage, unless a deeper function matches another;
 an unmatched function inherits its caller's stage, and the root's own stage is
 the map's `other`.
@@ -23,7 +25,8 @@ Usage: python3 scripts/callgrind_stages.py <stage-map.json> <callgrind.out> [...
 The stage map is JSON: {"root": regex, "waves": regex, "waves_contains": str,
 "other": name, "stages": [[name, regex], ...], "order": [name, ...]}. The first pattern that
 matches a function name wins. `scripts/callgrind_stages/fixed_beam.json` is the
-map for `FixedBeamIntegrand`.
+map for `FixedBeamIntegrand`, `scripts/callgrind_stages/proton.json` for the
+collider rows (`ProtonIntegrand` behind `MultiplicitySum`).
 """
 
 import json
@@ -100,19 +103,25 @@ def breakdown(stage_map, path):
     roots = [f for f in incl if re.search(stage_map["root"], f)]
     waves = [f for f in incl if re.search(stage_map["waves"], f)
              and stage_map.get("waves_contains", "") in f]
-    if len(roots) != 1 or len(waves) != 1:
-        raise SystemExit(f"{path}: expected one root and one waves frame, got {roots} and {waves}")
-    root, wave = roots[0], waves[0]
+    if len(roots) != 1 or not waves:
+        raise SystemExit(f"{path}: expected one root and a waves frame, got {roots} and {waves}")
+    root = roots[0]
+    # Where the iteration function is inlined, its frames are the caller and
+    # the closures a worker thread runs, which no frame of the main thread
+    # calls: the iteration is their summed inclusive Ir, less the calls they
+    # make to each other.
+    waves_ir = sum(incl[w] for w in waves) - sum(
+        ir for w in waves for c, ir in edges.get(w, {}).items() if c in waves and c != w)
     other_stage = stage_map["other"]
     self_by = walk(self_ir, edges, incl, root, classify, other_stage)
     stages = {k: 0.0 for k in stage_map["order"]}
     for (s, _), v in self_by.items():
         stages[s] = stages.get(s, 0.0) + v
-    stages[stage_map["order"][0]] = incl[wave] - incl[root]
+    stages[stage_map["order"][0]] = waves_ir - incl[root]
     other = sorted(((v, f) for (s, f), v in self_by.items() if s == other_stage), reverse=True)[:8]
     matched = sorted({f for (s, f) in self_by if s != other_stage and classify(f) == s})
     return {
-        "waves_ir": incl[wave],
+        "waves_ir": waves_ir,
         "point_ir": incl[root],
         "stages": stages,
         "other_top": [[round(v), f] for v, f in other],
