@@ -119,6 +119,9 @@ struct Seen {
     /// Windows whose carrying points, regrouped in point order, fill a pack
     /// from more than one of the window's packs.
     regrouped: usize,
+    /// Points that passed the cuts and came to zero, as the scalar census
+    /// counts them.
+    zero_passing: usize,
 }
 
 /// The windowed values (plain and shared) of every window against the scalar
@@ -160,6 +163,7 @@ where
             for (i, point) in w.points.iter().enumerate() {
                 let (p, k) = (i / N, i % N);
                 let mut want_shares = vec![0.0; n_shares];
+                let before = scalar.census();
                 let want = if shared {
                     scalar.value_in_channel_shared(w.channel, point, &mut want_shares)
                 } else {
@@ -182,6 +186,10 @@ where
                         w.channel,
                     );
                 }
+                let after = scalar.census();
+                seen.zero_passing += usize::from(
+                    after.passed_cuts > before.passed_cuts && after.nonzero == before.nonzero,
+                );
                 carrying_in[p] += usize::from(want != 0.0);
             }
             let last = packs - 1;
@@ -286,6 +294,48 @@ fn clustered_scale_lanes_are_the_scalar_values() {
 #[test]
 fn matched_lanes_are_the_scalar_values() {
     assert_exercised(&check_llj_card::<4>(&matched_llj_card()), "N = 4");
+}
+
+/// [`probe_pdf`] with every flavour's density exactly zero at `x ≥ 0.1`: the
+/// interpolation there reads zero nodes only. A point at a larger momentum
+/// fraction passes the cuts and comes to zero.
+fn zero_above_pdf() -> PdfMember {
+    let flavors = vec![-4, -3, -2, -1, 1, 2, 3, 4, 21];
+    let x = vec![1e-7, 1e-3, 1e-2, 5e-2, 0.1, 1.0];
+    let q2 = vec![1.0, 1e8];
+    let mut xf = Vec::new();
+    for &xi in &x {
+        for iq in 0..q2.len() {
+            for ifl in 0..flavors.len() {
+                let v = 0.01 * (ifl + 1) as f64 * (1.0 + 0.5 * iq as f64);
+                xf.push(if xi < 5e-2 { v } else { 0.0 });
+            }
+        }
+    }
+    PdfMember::from_subgrids(vec![SubGrid { x, q2, flavors, xf }])
+}
+
+/// Passing points of zero shape beside passing points that carry weight: the
+/// census counts a passing point as nonzero only by its own shape, so a replay
+/// that read another passing point's shape moves the count here, where every
+/// passing point carrying weight would hide it.
+#[test]
+fn a_zero_shape_passing_point_is_counted_as_zero() {
+    let m = model();
+    let evaluated = EvaluatedModel::from_model(m.clone());
+    let card = llj_card();
+    let groups = derive_flavor_groups(enumerate(LLJ, &m), &m, &evaluated, &card).expect("groups");
+    let amps = bind_all(&groups, &evaluated);
+    let pdf = zero_above_pdf();
+    let info = probe_alpha_s();
+    let [mut scalar, mut lanes] = llj_twins(&groups, &amps, &evaluated, &m, &pdf, &info, &card);
+    let windows = point_windows::<4>(&scalar, 20, 0x2E_A0);
+    let seen = check(&mut scalar, &mut lanes, &evaluated, &windows);
+    assert_exercised(&seen, "zero-shape passing");
+    assert!(
+        seen.zero_passing > 20,
+        "too few passing points of zero shape: {seen:?}"
+    );
 }
 
 /// A pairing-weighted, mirrored group between unequal beams: its terms are
@@ -397,4 +447,69 @@ fn an_integration_at_four_lanes_is_the_scalar_one_at_any_thread_count() {
     for threads in [1, 4] {
         assert_eq!(run(LaneWidth::Four, threads), scalar, "{threads} thread(s)");
     }
+}
+
+/// A window's size moves no bit: the same points as one window of several
+/// packs and as windows of one pack each give the same values, shares, census
+/// and kept fault, on twin integrands.
+#[test]
+fn a_points_value_does_not_depend_on_its_window() {
+    let m = model();
+    let evaluated = EvaluatedModel::from_model(m.clone());
+    let card = closed_form_llj_card();
+    let groups = derive_flavor_groups(enumerate(LLJ, &m), &m, &evaluated, &card).expect("groups");
+    let amps = bind_all(&groups, &evaluated);
+    let pdf = probe_pdf();
+    let info = probe_alpha_s();
+    let [mut whole, mut packed] = llj_twins(&groups, &amps, &evaluated, &m, &pdf, &info, &card);
+    whole.set_lane_width(LaneWidth::Four, &evaluated);
+    packed.set_lane_width(LaneWidth::Four, &evaluated);
+    let n_shares = whole.share_count();
+    let windows = point_windows::<4>(&whole, 10, 0x3D_17);
+    let mut carrying = 0;
+    for w in &windows {
+        let u = lanes_of(w);
+        let packs = w.packs();
+        let d = u.len() / packs;
+        let mut out = vec![[f64::NAN; 4]; packs];
+        let mut shares = vec![[0.0; 4]; packs * n_shares];
+        ChannelIntegrand::value_in_channel_shared_lanes(
+            &whole,
+            w.channel,
+            &u,
+            w.live,
+            &mut shares,
+            &mut out,
+        );
+        for p in 0..packs {
+            let mut one = [[f64::NAN; 4]];
+            let mut one_shares = vec![[0.0; 4]; n_shares];
+            ChannelIntegrand::value_in_channel_shared_lanes(
+                &packed,
+                w.channel,
+                &u[p * d..(p + 1) * d],
+                (w.live - p * 4).min(4),
+                &mut one_shares,
+                &mut one,
+            );
+            for k in 0..(w.live - p * 4).min(4) {
+                assert_eq!(
+                    one[0][k].to_bits(),
+                    out[p][k].to_bits(),
+                    "pack {p}, lane {k}"
+                );
+                for j in 0..n_shares {
+                    assert_eq!(
+                        one_shares[j][k].to_bits(),
+                        shares[p * n_shares + j][k].to_bits(),
+                        "pack {p}, lane {k}, share {j}"
+                    );
+                }
+                carrying += usize::from(out[p][k] != 0.0);
+            }
+        }
+    }
+    assert!(carrying > 30, "{carrying} carrying points");
+    assert_eq!(whole.census(), packed.census());
+    assert_eq!(whole.fault(), packed.fault());
 }

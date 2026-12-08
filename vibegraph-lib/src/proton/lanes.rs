@@ -367,14 +367,20 @@ impl<'a> ProtonIntegrand<'a> {
         }
 
         // The census and the split, in point order.
-        for &outcome in &ls.outcome {
+        for (point, &outcome) in ls.outcome.iter().enumerate() {
             match outcome {
                 Outcome::Rejected => sc.census.rejected(),
                 Outcome::Degenerate => {
                     sc.census.degenerate();
                     sc.census.rejected();
                 }
-                Outcome::Passed(i) => sc.census.passed(ls.passing.shape[i]),
+                Outcome::Passed(i) => {
+                    debug_assert_eq!(
+                        ls.passing.point[i], point,
+                        "the census replay read another point's shape"
+                    );
+                    sc.census.passed(ls.passing.shape[i]);
+                }
             }
         }
         if let Some(shares) = shares {

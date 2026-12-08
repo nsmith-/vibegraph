@@ -296,12 +296,24 @@ pub trait ChannelIntegrand {
     /// not depend on which window or lane it is evaluated in.
     ///
     /// The first `live` points (at least 1) are the window's; only the last
-    /// pack holds others, padding lanes whose coordinates are a live lane's
-    /// copy. A padding lane's `out` is unspecified and the caller discards it,
-    /// and the integrand applies no side effect for it: census, fault and
+    /// pack holds others, padding lanes whose coordinates are a copy of that
+    /// pack's lane 0. A padding lane's `out` is unspecified and the caller
+    /// discards it, and the integrand applies no side effect for it.
+    ///
+    /// A window holds at most `LANE_WINDOW` (256)
+    /// points, all of one chunk of one block: a window never crosses a chunk
+    /// boundary, and the caller draws its points, pushes their values into the
+    /// grid and adds their shares to the block's tally in point order. The
+    /// integrand owns every other side effect of a point: census, fault and
     /// fallback counts advance for the live points only, in point order, so a
     /// window leaves the integrand's state as its points evaluated one at a
-    /// time would.
+    /// time would. Inside a window the integrand may evaluate the points in
+    /// any grouping (an implementation that drops the points a cut rejects
+    /// and packs the rest anew is one), as long as each value lands at its
+    /// own point's `out[p][k]` and the side effects replay in point order.
+    /// Neither a point's value nor the integrand's state may depend on the
+    /// window's size: the same points as one window or as several give the
+    /// same bits.
     ///
     /// The provided body evaluates each live point through `value_in_channel`,
     /// so its values are the scalar ones bit for bit, and sets padding to zero.
