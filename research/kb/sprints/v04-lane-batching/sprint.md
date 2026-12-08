@@ -152,11 +152,12 @@ Item: `lane-batching-not-in-production`. It needs everything else.
 - **`generate`'s** per-accepted-event work stays scalar.
 - **The gate** is in the Contract above.
 
-**As split, 2026-12-08.** C4 lands in five PRs:
+**As split, 2026-12-08.** C4 lands in six PRs:
 - **(i)**, `vg-sprint-N-core`, PR 285, merged: the integrand seam and lane groups in the VEGAS iteration; `--lanes`, recorded in the result line only.
 - **(ii-a)**, core: grid format 29 records N; a lane `MultiChannel` for the run's N. The proton integrand's draw, map, cuts, density sweep and the shared-scale route are lane-batched. The clustered route's term and shares run per lane behind a scalar gather.
+- **(ii-a2)**, core, decided by the user on 2026-12-08: refill. The lanes seam splits into a cut stage on packs and a post-cut stage on packs of passing points only, so lanes stop paying for points that failed the cuts. (ii-a) cost dy_mmll +33% at N = 4. Values are pushed in point order; bytes at N = 1 are identical to (ii-a)'s.
 - **(ii-b)**, core: the clustered route's matrix element batched per drawn group, with AMP2 per lane for the configuration draw and shares. Bytes at N = 1 are identical to (ii-a)'s.
-- **(ii-c)**, `vg-sprint-N-chain`, after (ii-a), in parallel with (ii-b): the fixed-beam (e+e−) integrand's lane path. The capstone's "every banked row" includes it.
+- **(ii-c)**, `vg-sprint-N-chain`, after (ii-a2), in parallel with (ii-b): the fixed-beam (e+e−) integrand's lane path. The capstone's "every banked row" includes it.
 - **(iii)**: the validator's lane-ratio re-measure, the ≥5-seed σ gate and the release-asset default.
 
 Each of (ii-a)–(ii-c) gates per lane bitwise against scalar. A site that cannot be bitwise is listed to the planner before gating.
