@@ -380,6 +380,23 @@ impl std::fmt::Display for AlphaFloorArg {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LanesArg(pub(crate) LaneWidth);
 
+/// The width `integrate` evaluates at when `--lanes` is not given: the build's
+/// `VIBEGRAPH_DEFAULT_LANES` (1 or 4) at compile time, one point at a time
+/// when it is unset or empty. The release assets set it to 4; any other value
+/// fails the build.
+pub(crate) const DEFAULT_LANES: LaneWidth = default_lanes(option_env!("VIBEGRAPH_DEFAULT_LANES"));
+
+const fn default_lanes(build: Option<&str>) -> LaneWidth {
+    match build {
+        None => LaneWidth::One,
+        Some(width) => match width.as_bytes() {
+            b"" | b"1" => LaneWidth::One,
+            b"4" => LaneWidth::Four,
+            _ => panic!("VIBEGRAPH_DEFAULT_LANES is not a lane width: give 1 or 4"),
+        },
+    }
+}
+
 impl std::str::FromStr for LanesArg {
     type Err = String;
 
@@ -388,7 +405,7 @@ impl std::str::FromStr for LanesArg {
             .ok()
             .and_then(LaneWidth::from_lanes)
             .map(LanesArg)
-            .ok_or_else(|| format!("`{s}` is not a lane width: give 1, 2, 4 or 8"))
+            .ok_or_else(|| format!("`{s}` is not a lane width: give 1 or 4"))
     }
 }
 
@@ -596,7 +613,7 @@ pub(crate) struct IntegrateArgs {
     #[arg(long, value_name = "FLOOR", default_value_t = AlphaFloorArg(Some(DEFAULT_ALPHA_FLOOR)))]
     pub(crate) alpha_floor: AlphaFloorArg,
 
-    /// Evaluate the integration's points N at a time: 1, 2, 4 or 8.
+    /// Evaluate the integration's points N at a time: 1 or 4.
     ///
     /// Experimental. Every point is drawn, and its value accumulated, in the
     /// same order whatever N, and a point's value depends on that point alone,
@@ -605,8 +622,9 @@ pub(crate) struct IntegrateArgs {
     /// points together; a fixed-beam one evaluates them one at a time. The
     /// run reports the N it used in its result object and records it in the
     /// artifact; `generate` reads the record and evaluates one point at a
-    /// time whatever it says.
-    #[arg(long, value_name = "N", default_value_t = LanesArg(LaneWidth::One))]
+    /// time whatever it says. The default is the build's: one point at a time
+    /// unless the build was compiled with `VIBEGRAPH_DEFAULT_LANES` set.
+    #[arg(long, value_name = "N", default_value_t = LanesArg(DEFAULT_LANES))]
     pub(crate) lanes: LanesArg,
 
     /// RNG seed for the integration; defaults to the run card's `iseed` when it
@@ -2324,6 +2342,42 @@ mod tests {
     use super::*;
     use clap::Args;
     use vibegraph::runcard::DEFAULT_INTEGRATION_SEED;
+
+    /// An unset or empty `VIBEGRAPH_DEFAULT_LANES` evaluates one point at a
+    /// time, and each lane width is read as its point count.
+    #[test]
+    fn the_build_default_width_reads_the_build_variable() {
+        assert_eq!(default_lanes(None), LaneWidth::One);
+        assert_eq!(default_lanes(Some("")), LaneWidth::One);
+        for width in [LaneWidth::One, LaneWidth::Four] {
+            assert_eq!(default_lanes(Some(&width.lanes().to_string())), width);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "VIBEGRAPH_DEFAULT_LANES is not a lane width")]
+    fn a_build_default_that_is_not_a_width_is_refused() {
+        default_lanes(Some("3"));
+    }
+
+    /// Two and eight are widths the lane code runs at in the library's tests,
+    /// and no build of the binary evaluates at them.
+    #[test]
+    #[should_panic(expected = "VIBEGRAPH_DEFAULT_LANES is not a lane width")]
+    fn a_build_default_of_eight_is_refused() {
+        default_lanes(Some("8"));
+    }
+
+    #[test]
+    fn only_one_and_four_are_lane_widths() {
+        for (given, accepted) in [("1", true), ("2", false), ("4", true), ("8", false)] {
+            assert_eq!(
+                given.parse::<LanesArg>().is_ok(),
+                accepted,
+                "--lanes {given}"
+            );
+        }
+    }
 
     /// A cross section in pb is printed under a barn prefix and a width in GeV
     /// under an electronvolt one, each aligned to its error.

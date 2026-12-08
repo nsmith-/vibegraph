@@ -110,3 +110,51 @@ fn only_a_tag_push_publishes_a_release() {
         "an alternative clause could reopen publishing, got `{condition}`"
     );
 }
+
+/// Both x86_64 Linux release assets, the baseline build and the x86-64-v3 one,
+/// evaluate four points at a time by default: each leg sets `default_lanes: 4`,
+/// the build step hands a leg's value to the compiler as
+/// `VIBEGRAPH_DEFAULT_LANES`, and the smoke test reads the built binary's
+/// `--lanes` default back against it.
+#[test]
+fn each_linux_release_asset_defaults_to_four_lanes() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/release.yml");
+    let text = std::fs::read_to_string(&path).expect("release.yml reads");
+    let workflow: yaml_serde::Value = yaml_serde::from_str(&text).expect("release.yml parses");
+    let build = &workflow["jobs"]["build"];
+    let legs = build["strategy"]["matrix"]["include"]
+        .as_sequence()
+        .expect("the build job has a matrix of legs");
+    let linux: Vec<_> = legs
+        .iter()
+        .filter(|leg| leg["target"].as_str() == Some("x86_64-unknown-linux-musl"))
+        .collect();
+    assert_eq!(linux.len(), 2, "the baseline and x86-64-v3 Linux legs");
+    for leg in linux {
+        assert_eq!(
+            leg["default_lanes"].as_u64(),
+            Some(4),
+            "{} must default to four lanes",
+            leg["asset"].as_str().unwrap_or("a leg")
+        );
+    }
+    let steps = build["steps"].as_sequence().expect("the build job's steps");
+    let compile = steps
+        .iter()
+        .find(|step| step["name"].as_str() == Some("cargo build --release"))
+        .expect("the build step");
+    assert_eq!(
+        compile["env"]["VIBEGRAPH_DEFAULT_LANES"].as_str(),
+        Some("${{ matrix.default_lanes }}"),
+        "the build step must compile each leg's default in"
+    );
+    let smoke = steps
+        .iter()
+        .find(|step| step["name"].as_str() == Some("smoke test"))
+        .and_then(|step| step["run"].as_str())
+        .expect("the smoke test");
+    assert!(
+        smoke.contains("[default: ${{ matrix.default_lanes || 1 }}]"),
+        "the smoke test must read the built default back"
+    );
+}

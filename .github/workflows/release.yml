@@ -71,6 +71,7 @@ jobs:
           - target: x86_64-unknown-linux-musl
             asset: vibegraph-x86_64-unknown-linux-musl
             os: ubuntu-latest
+            default_lanes: 4
             # musl over a glibc floor: the C dependencies (zstd-sys's bundled
             # libzstd, ring's C and assembly, libmimalloc-sys's mimalloc) all
             # compile their sources through `cc` rather than link a system
@@ -91,6 +92,12 @@ jobs:
             # vector width buys. `ci.yml` builds and tests the whole workspace
             # under these same flags, so the runner is known to execute v3.
             rustflags: -C target-cpu=x86-64-v3
+            default_lanes: 4
+            # A leg's `default_lanes` is the width its `integrate` evaluates at
+            # without `--lanes` (`VIBEGRAPH_DEFAULT_LANES`, read at compile
+            # time); a leg without one evaluates one point at a time. Both
+            # x86_64 Linux assets evaluate four points at a time, measured
+            # faster than one on every benchmarked row on both instruction sets.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -122,6 +129,7 @@ jobs:
       - name: cargo build --release
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
+          VIBEGRAPH_DEFAULT_LANES: ${{ matrix.default_lanes }}
         run: cargo build --release --locked --target ${{ matrix.target }} --package vibegraph
 
       - name: smoke test
@@ -156,6 +164,11 @@ jobs:
           "$bin" integrate "$work/proc_card.dat" --run-card "$work/run_card.dat" \
             --out "$work/out" --neval 5000 --niter 2
           test -f "$work/out/grid.bin.zst"
+
+          # The lane width the build compiled in is the one `integrate` reports
+          # as its `--lanes` default.
+          "$bin" integrate --help | grep -A 20 -- '--lanes <N>' \
+            | grep -m 1 -F '[default: ' | grep -qF '[default: ${{ matrix.default_lanes || 1 }}]'
 
       # Each release asset is the bare executable, ready to run after
       # `chmod +x` — no archive to unpack. The license notices (vibegraph's

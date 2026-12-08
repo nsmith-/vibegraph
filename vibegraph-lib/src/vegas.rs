@@ -1038,13 +1038,21 @@ struct ChunkOutput<R> {
 /// ([`ChannelIntegrand::value_in_channel_lanes`](crate::unweight::ChannelIntegrand::value_in_channel_lanes)),
 /// so the grouping moves no value: what the width changes is only which
 /// evaluation code runs.
+///
+/// A built binary evaluates one or four points at a time: no release target
+/// has the 512-bit vectors a width of eight pays on, and each width is one
+/// more instantiation of the whole evaluation chain. The lane code is generic
+/// over the width, and the crate's own tests also run it at two and eight
+/// (`Two`, `Eight`), which exist in test builds only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LaneWidth {
     /// One point at a time, through the scalar evaluation.
     #[default]
     One,
+    #[cfg(test)]
     Two,
     Four,
+    #[cfg(test)]
     Eight,
 }
 
@@ -1053,8 +1061,10 @@ impl LaneWidth {
     pub fn lanes(self) -> usize {
         match self {
             Self::One => 1,
+            #[cfg(test)]
             Self::Two => 2,
             Self::Four => 4,
+            #[cfg(test)]
             Self::Eight => 8,
         }
     }
@@ -1063,8 +1073,10 @@ impl LaneWidth {
     pub fn from_lanes(lanes: usize) -> Option<Self> {
         match lanes {
             1 => Some(Self::One),
+            #[cfg(test)]
             2 => Some(Self::Two),
             4 => Some(Self::Four),
+            #[cfg(test)]
             8 => Some(Self::Eight),
             _ => None,
         }
@@ -1608,12 +1620,14 @@ where
                     sink.push(value, wgt, &rec, &mut parts);
                 }
             }
+            #[cfg(test)]
             LaneWidth::Two => run_lane_groups::<2, _, _, _>(
                 grid, &mut rng, b, &mut state, eval, window, &mut sink,
             ),
             LaneWidth::Four => run_lane_groups::<4, _, _, _>(
                 grid, &mut rng, b, &mut state, eval, window, &mut sink,
             ),
+            #[cfg(test)]
             LaneWidth::Eight => run_lane_groups::<8, _, _, _>(
                 grid, &mut rng, b, &mut state, eval, window, &mut sink,
             ),
