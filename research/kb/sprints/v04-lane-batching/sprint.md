@@ -2,8 +2,8 @@
 type: Sprint
 title: "Sprint N: lane-batched integration to production, v0.4.0"
 description: "The lane mask trait, the sampler seam, a lane-generic per-point chain (αs, cuts, PDF, clustering) and the batched integrate driver on the x86-64-v3 asset, tagged as v0.4.0."
-status: draft
-active: true
+status: stable
+active: false
 tags: [v0.4, simd, lanes, real-trait, sampler, performance, sprint-n]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-12-05}
 sources:
