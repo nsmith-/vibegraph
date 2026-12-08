@@ -108,6 +108,8 @@ use std::collections::HashMap;
 use std::f64::consts::PI;
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
@@ -2293,6 +2295,32 @@ impl ProtonBeams {
     }
 }
 
+/// Counts of how the lane path's group buckets fell.
+#[cfg(test)]
+#[derive(Default, Debug)]
+struct BucketTally {
+    /// Points whose matrix element was evaluated in a bucket.
+    bucketed: AtomicUsize,
+    /// Points that drew a group and evaluated its matrix element themselves.
+    unbucketed: AtomicUsize,
+    /// Windows with two or more buckets of different sizes.
+    mixed_windows: AtomicUsize,
+    /// Bucket packs holding fewer than `N` points.
+    padded_packs: AtomicUsize,
+    /// Windows with both bucketed points and points off the buckets.
+    both_routes: AtomicUsize,
+}
+
+/// A drawn group's matrix element and `AMP2` at one point, at the
+/// configuration draw's coupling, evaluated outside the group's scalar copy:
+/// what [`ProtonIntegrand::drawn_group_term`] would evaluate itself, bit for
+/// bit, on the single-evaluation path.
+#[derive(Clone, Copy)]
+struct BoundTerm<'b> {
+    m2: f64,
+    amp2: &'b [f64],
+}
+
 /// A VEGAS point's outer coordinates, mapped to the partonic system.
 #[derive(Clone, Copy, Debug)]
 pub struct OuterPoint<F = f64> {
@@ -2496,6 +2524,10 @@ pub struct ProtonIntegrand<'a> {
     /// than the drawn one, for the tests that check the draw against it.
     #[cfg(test)]
     sum_every_group: AtomicBool,
+    /// How the lane path's group buckets fell, for the tests that check they
+    /// were exercised.
+    #[cfg(test)]
+    bucket_tally: BucketTally,
     /// Every iteration of the last α-survey's estimate, in order.
     survey_iterations: Vec<SurveyIteration>,
     /// The floor every selection weight is raised to after the α survey
@@ -2926,6 +2958,8 @@ impl<'a> ProtonIntegrand<'a> {
             group_alpha_s_power: Vec::new(),
             #[cfg(test)]
             sum_every_group: AtomicBool::new(false),
+            #[cfg(test)]
+            bucket_tally: BucketTally::default(),
             survey_iterations: Vec::new(),
             alpha_floor: Some(DEFAULT_ALPHA_FLOOR),
             vegas: VegasConfig::new(VEGAS_ALPHA_MAPPED),
@@ -3043,16 +3077,33 @@ impl<'a> ProtonIntegrand<'a> {
     }
 
     /// Record group `gi`'s `term` at `cm` in the thread's [`ShareSplit`].
-    fn split_term(&self, sc: &ProtonScratch<'a>, gi: usize, cm: &[V], term: f64) {
+    ///
+    /// `amp2` is the group's `AMP2` where its matrix element was evaluated
+    /// outside its scalar copy ([`BoundTerm`]), which then holds no evaluation
+    /// at the point: only a group whose weights are its plain `AMP2` (no
+    /// configuration cuts, no veto) is evaluated that way.
+    fn split_term(
+        &self,
+        sc: &ProtonScratch<'a>,
+        gi: usize,
+        cm: &[V],
+        term: f64,
+        amp2: Option<&[f64]>,
+    ) {
         let sub = &sc.subs[gi];
         let n = self.groups.groups()[gi].evaluator().n_configs();
         let cuts = self
             .config_weights
             .as_ref()
             .map(|sets| (&sets[gi], self.s_had));
-        sc.shares.split(self.share_offsets[gi], n, term, |w| {
-            enhancement_weights(vetoed_of(&sc.vetoed, gi), sub, cm, cuts, w)
-        });
+        sc.shares
+            .split(self.share_offsets[gi], n, term, |w| match amp2 {
+                Some(amp2) => {
+                    debug_assert!(cuts.is_none() && vetoed_of(&sc.vetoed, gi).is_none());
+                    w.copy_from_slice(amp2);
+                }
+                None => enhancement_weights(vetoed_of(&sc.vetoed, gi), sub, cm, cuts, w),
+            });
     }
 
     /// The points evaluated since the integrand was built or the census last
@@ -3790,7 +3841,7 @@ impl<'a> ProtonIntegrand<'a> {
             if self.group_passes(sc, gi) {
                 let term = self.group_term(sc, gi, g, sub, cm, &f1, &f2);
                 if sc.shares.active() {
-                    self.split_term(sc, gi, cm, term);
+                    self.split_term(sc, gi, cm, term, None);
                 }
                 acc += term;
             }
@@ -3833,24 +3884,61 @@ impl<'a> ProtonIntegrand<'a> {
         let &[v, w] = scale_u else {
             panic!("a configuration-drawing prescription takes two trailing uniforms")
         };
+        self.reset_group_slots(sc);
+        let Some((gi, p)) = self.draw_group(sc, m, cm, w) else {
+            return 0.0;
+        };
+        self.drawn_group_value(sc, m, cm, channel, (gi, p), v, None)
+    }
+
+    /// Clear every group's scales, records, clusterings and reweighting
+    /// factors in the scratch, ahead of a point's drawn term.
+    fn reset_group_slots(&self, sc: &ProtonScratch<'a>) {
         let n = self.groups.groups().len();
         reset_slots(&mut sc.group_scales.borrow_mut(), n);
         reset_slots(&mut sc.group_records.borrow_mut(), n);
         reset_slots(&mut sc.group_histories.borrow_mut(), n);
         reset_slots(&mut sc.group_rewgt.borrow_mut(), n);
+    }
+
+    /// The group [`per_group_sum`](Self::per_group_sum) draws at the point
+    /// with `w`, and its probability, or `None` where no group can carry
+    /// weight. Reads the point's cut words and nothing it changes.
+    fn draw_group(
+        &self,
+        sc: &ProtonScratch<'a>,
+        m: &OuterPoint,
+        cm: &[V],
+        w: f64,
+    ) -> Option<(usize, f64)> {
         let mut q = sc.group_proposal.borrow_mut();
         self.group_proposal(sc, m, cm, &mut q);
-        let Some(gi) = select_index(&q, w) else {
-            return 0.0;
-        };
-        let p = q[gi] / q.iter().sum::<f64>();
-        let term = self.drawn_group_term(sc, m, cm, channel, gi, v);
+        let gi = select_index(&q, w)?;
+        Some((gi, q[gi] / q.iter().sum::<f64>()))
+    }
+
+    /// The point's value through drawn group `gi`, drawn with probability
+    /// `p`: its term over `p`, split over the group's configurations when the
+    /// shares are on. `bound` carries the group's matrix element and `AMP2`
+    /// where they were evaluated outside its scalar copy.
+    #[allow(clippy::too_many_arguments)]
+    fn drawn_group_value(
+        &self,
+        sc: &ProtonScratch<'a>,
+        m: &OuterPoint,
+        cm: &[V],
+        channel: usize,
+        (gi, p): (usize, f64),
+        v: f64,
+        bound: Option<BoundTerm<'_>>,
+    ) -> f64 {
+        let term = self.drawn_group_term(sc, m, cm, channel, gi, v, bound);
         if term == 0.0 {
             return 0.0;
         }
         let value = term / p;
         if sc.shares.active() {
-            self.split_term(sc, gi, cm, value);
+            self.split_term(sc, gi, cm, value, bound.map(|b| b.amp2));
         }
         value
     }
@@ -3864,6 +3952,12 @@ impl<'a> ProtonIntegrand<'a> {
     /// carries no weight and is not clustered: its members joined on `0 = 0`,
     /// so the representative's diagrams need not be theirs. MadEvent clusters
     /// each subprocess on its own diagrams and weights it by its `|M|² = 0`.
+    ///
+    /// `bound`, where given, is the group's matrix element and `AMP2` at the
+    /// configuration draw's coupling, evaluated elsewhere at this point's
+    /// momenta: the term takes them in place of its own evaluation. Only a
+    /// group on the single-evaluation path takes it.
+    #[allow(clippy::too_many_arguments)]
     fn drawn_group_term(
         &self,
         sc: &ProtonScratch<'a>,
@@ -3872,6 +3966,7 @@ impl<'a> ProtonIntegrand<'a> {
         channel: usize,
         gi: usize,
         v: f64,
+        bound: Option<BoundTerm<'_>>,
     ) -> f64 {
         let g = &self.groups.groups()[gi];
         let sub = &sc.subs[gi];
@@ -3885,15 +3980,27 @@ impl<'a> ProtonIntegrand<'a> {
         // configuration draw's coupling, the configuration weights read off
         // the same evaluation, and the term's coupling applied as a power.
         let single = self.group_alpha_s_power.get(gi).copied().flatten();
+        debug_assert!(
+            bound.is_none() || single.is_some(),
+            "a bound term on a group off the single-evaluation path"
+        );
         let (drawn, bound_m2) = match single {
             Some(n) => {
-                if let Some(alpha_s) = self.amp2_alpha_s {
-                    sub.set_alpha_s(alpha_s);
-                }
-                let m2 = sub.eval_m2(cm);
+                let m2 = match bound {
+                    Some(b) => b.m2,
+                    None => {
+                        if let Some(alpha_s) = self.amp2_alpha_s {
+                            sub.set_alpha_s(alpha_s);
+                        }
+                        sub.eval_m2(cm)
+                    }
+                };
                 let mut buf = sc.amp2_buf.borrow_mut();
                 let amp2 = &mut buf[..g.evaluator().n_configs()];
-                sub.filled_amp2(amp2);
+                match bound {
+                    Some(b) => amp2.copy_from_slice(b.amp2),
+                    None => sub.filled_amp2(amp2),
+                }
                 (
                     self.select_configuration(sc, cm, fallback, v, amp2),
                     Some((m2, n)),
@@ -4190,7 +4297,7 @@ impl<'a> ProtonIntegrand<'a> {
             reset_slots(&mut sc.group_rewgt.borrow_mut(), n);
             for (gi, pair) in pairs.iter_mut().enumerate() {
                 pair.push((
-                    self.drawn_group_term(sc, &m, &cm, channel, gi, v),
+                    self.drawn_group_term(sc, &m, &cm, channel, gi, v, None),
                     prior[gi],
                 ));
             }
@@ -4381,7 +4488,7 @@ impl<'a> ProtonIntegrand<'a> {
             factors.push([direct_rewgt.filter(|_| cut_direct), mirrored_rewgt]);
             let term = g.spin_color_average() * term;
             if sc.shares.active() {
-                self.split_term(sc, gi, cm, term);
+                self.split_term(sc, gi, cm, term, None);
             }
             acc += term;
         }

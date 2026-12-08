@@ -2,19 +2,31 @@
 //! packs of `N` points of one channel, each point the scalar
 //! [`ProtonIntegrand::value_in_channel`] at that point bit for bit.
 //!
+//! A window runs in two stages. The first takes each pack through the outer
+//! map, the channel draw, the flux, the frames and the cuts. The second
+//! regroups the points that passed, in point order, into packs of passing
+//! points only, so a point the cuts reject costs no density or amplitude
+//! evaluation.
+//!
 //! Where the scales read no integration configuration (a constant or a
-//! closed-form prescription), a window runs in two stages. The first takes
-//! each pack through the outer map, the channel draw, the flux, the frames and
-//! the cuts. The second regroups the points that passed, in point order, into
-//! packs of passing points only, and takes those through the scales, `αs`, the
-//! parton densities, the luminosities, the matrix element and the channel
-//! weight, so a point the cuts reject costs no density or amplitude
-//! evaluation. Where the scale is clustered in a configuration drawn per point,
-//! each pack is drawn on the lanes and each point's shape (the whole sum over
-//! groups) is the scalar one, evaluated lane by lane. A group whose matrix
-//! element has marked lines or pairing weights, or whose amplitude takes the
-//! reference path, is evaluated lane by lane through the scalar copy inside
-//! the pack.
+//! closed-form prescription), the second stage takes those packs through the
+//! scales, `αs`, the parton densities, the luminosities, the matrix element
+//! and the channel weight. A group whose matrix element has marked lines or
+//! pairing weights, or whose amplitude takes the reference path, is evaluated
+//! lane by lane through the scalar copy inside the pack.
+//!
+//! Where each point draws a group and clusters its scale in a configuration
+//! drawn from that group's `AMP2`, the second stage runs in three steps. Each
+//! passing point first draws its group, in point order; the draw reads the
+//! parton luminosities and no matrix element. The points that drew a group on
+//! the single-evaluation path, whose matrix element and `AMP2` are formed at
+//! one fixed coupling whatever the point's scale, are then bucketed by group,
+//! and each bucket is evaluated in packs of `N`. Last, each point's term is
+//! finished through its scalar path, in point order, with its matrix element
+//! and `AMP2` taken from its bucket: the configuration draw, the clustering,
+//! the densities at the clustered scale and the coupling's rescaling. A point
+//! whose group is off that path evaluates its own matrix element there. The
+//! channel weight is formed on the packs of passing points.
 //!
 //! A first-stage lane that drops out (below the incoming threshold, degenerate
 //! momenta) keeps flowing through the frames and cuts with a live lane's
@@ -118,14 +130,20 @@ where
     parts: [Vec<f64>; N],
     written: [bool; N],
     scalar_cm: Vec<V>,
-    scalar_out: Vec<V>,
-    scalar_scale_u: Vec<f64>,
-    /// A gathered pack's channel draw, for its channel weight.
-    sampled: Vec<LorentzVector<LaneField<N>>>,
-    sampled_sqrt_shat: LaneField<N>,
     /// Per point of the window, in point order: its first-stage outcome.
     outcome: Vec<Outcome>,
     passing: Passing,
+    /// Per passing point, where each draws a group: the group drawn and its
+    /// probability, and whether its matrix element is evaluated in a bucket.
+    draws: Vec<Option<(usize, f64)>>,
+    bucketed: Vec<bool>,
+    /// Per bucketed passing point: its matrix element and its `AMP2`, the
+    /// latter `widest` wide.
+    bound_m2: Vec<f64>,
+    bound_amp2: Vec<f64>,
+    widest: usize,
+    /// One group's bucket: the passing points that drew it.
+    bucket: Vec<usize>,
 }
 
 impl<'a, const N: usize> LaneScratch<'a, N>
@@ -161,12 +179,14 @@ where
             parts: std::array::from_fn(|_| Vec::new()),
             written: [false; N],
             scalar_cm: Vec::new(),
-            scalar_out: Vec::new(),
-            scalar_scale_u: Vec::new(),
-            sampled: Vec::new(),
-            sampled_sqrt_shat: LaneField::splat(0.0),
             outcome: Vec::new(),
             passing: Passing::default(),
+            draws: Vec::new(),
+            bucketed: Vec::new(),
+            bound_m2: Vec::new(),
+            bound_amp2: Vec::new(),
+            widest,
+            bucket: Vec::new(),
         }
     }
 }
@@ -182,6 +202,59 @@ where
         p.py().lane(k),
         p.pz().lane(k),
     )
+}
+
+/// Momenta `0..ext` of a pack whose lane `k` is the stored point `at(k)`:
+/// `store` holds `ext` momenta per point, point after point.
+fn gather_vectors<const N: usize>(
+    store: &[V],
+    ext: usize,
+    at: impl Fn(usize) -> usize,
+) -> Vec<LorentzVector<LaneField<N>>>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
+    (0..ext)
+        .map(|e| {
+            let lane = |c: fn(&V) -> f64| {
+                LaneField::from_lanes(&std::array::from_fn::<f64, N, _>(|k| {
+                    c(&store[at(k) * ext + e])
+                }))
+            };
+            LorentzVector::new(
+                lane(|p| p.e()),
+                lane(|p| p.px()),
+                lane(|p| p.py()),
+                lane(|p| p.pz()),
+            )
+        })
+        .collect()
+}
+
+/// The channel weight of the window's passing points `first..first + live`,
+/// as one pack whose padding is a copy of its lane 0.
+fn passing_weight<'a, const N: usize>(
+    ls: &LaneScratch<'a, N>,
+    combiner: &ScaledMultiChannel<LaneField<N>>,
+    channel: usize,
+    first: usize,
+    live: usize,
+) -> LaneField<N>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
+    let pass = &ls.passing;
+    let ext = pass.cm.len() / pass.point.len();
+    let at = |k: usize| first + if k < live { k } else { 0 };
+    let sqrt_shat =
+        LaneField::from_lanes(&std::array::from_fn::<f64, N, _>(|k| pass.outer[at(k)][2]));
+    let cm = gather_vectors::<N>(&pass.cm, ext, at);
+    let weight = combiner.channel_weight_at(channel, sqrt_shat, &cm[2..]);
+    debug_assert!(
+        (weight.gt_mask(LaneField::splat(0.0)) & weight.finite_mask()).all(),
+        "a passing point's combined density must be positive: {weight:?}"
+    );
+    weight
 }
 
 /// `x` where `keep`, lane `from`'s value elsewhere.
@@ -273,15 +346,17 @@ impl<'a> ProtonIntegrand<'a> {
     /// [`value_in_channel_shared`](Self::value_in_channel_shared) with each
     /// point's split added into its column of `shares`.
     ///
-    /// Where the scales draw no configuration, the window runs in two stages.
-    /// The first takes each pack through the map, the channel draw, the flux,
-    /// the frames and the cuts; the second regroups the points that passed,
-    /// in point order, into packs of passing points only, and takes those
+    /// The window runs in two stages. The first takes each pack through the
+    /// map, the channel draw, the flux, the frames and the cuts; the second
+    /// regroups the points that passed, in point order, into packs of passing
+    /// points only. Where the scales draw no configuration, those packs go
     /// through the scales, `αs`, the parton densities, the matrix element and
-    /// the channel weight. Every lane of a second-stage pack carries its own
-    /// passing kinematics except the last pack's padding, a copy of its lane 0.
-    /// The census and the configuration split are then applied in point
-    /// order; a fault can only arise in the second stage, whose packs are in
+    /// the channel weight. Where each point draws a group, the packs carry the
+    /// channel weight only, and each point's term is formed by
+    /// [`drawn_terms`](Self::drawn_terms). Every lane of a second-stage pack
+    /// carries its own passing kinematics except the last pack's padding, a
+    /// copy of its lane 0. The census and the configuration split are then
+    /// applied in point order; a fault can only arise in the second stage, in
     /// point order.
     ///
     /// # Panics
@@ -294,7 +369,7 @@ impl<'a> ProtonIntegrand<'a> {
         u: &[[f64; N]],
         layout: WindowLayout,
         live: usize,
-        mut shares: Option<&mut [[f64; N]]>,
+        shares: Option<&mut [[f64; N]]>,
         out: &mut [[f64; N]],
     ) where
         Lanes<N>: SupportedLanes<N>,
@@ -318,25 +393,6 @@ impl<'a> ProtonIntegrand<'a> {
             *o = [0.0; N];
         }
 
-        if self.scales.draws_configuration() {
-            for (p, out) in out.iter_mut().enumerate() {
-                let pack_live = live.saturating_sub(p * N).min(N);
-                let pu = &u[p * layout.point..p * layout.point + n];
-                let shape = self.gathered_pack(sc, ls, combiner, channel, pu, pack_live, shared);
-                self.weigh_pack(ls, combiner, channel, pack_live, &shape, out);
-                if let Some(shares) = shares.as_deref_mut() {
-                    let at = p * layout.share + layout.at;
-                    for k in 0..pack_live {
-                        ShareSplit::finish_saved(ls.written[k], &ls.parts[k], out[k], |s, v| {
-                            shares[at + s][k] += v;
-                        });
-                        ls.written[k] = false;
-                    }
-                }
-            }
-            return;
-        }
-
         // The first stage, pack by pack.
         ls.outcome.clear();
         ls.passing.clear();
@@ -353,9 +409,17 @@ impl<'a> ProtonIntegrand<'a> {
         if ls.passing.parts.len() < passed {
             ls.passing.parts.resize_with(passed, Vec::new);
         }
+        let drawn = self.scales.draws_configuration();
+        if drawn {
+            self.drawn_terms(sc, ls, channel, u, layout, shared);
+        }
         for first in (0..passed).step_by(N) {
             let pack_live = (passed - first).min(N);
-            let weight = self.passing_pack(sc, ls, combiner, channel, first, pack_live, shared);
+            let weight = if drawn {
+                passing_weight(ls, combiner, channel, first, pack_live)
+            } else {
+                self.passing_pack(sc, ls, combiner, channel, first, pack_live, shared)
+            };
             for k in 0..pack_live {
                 let i = first + k;
                 let shape = ls.passing.shape[i];
@@ -401,98 +465,189 @@ impl<'a> ProtonIntegrand<'a> {
         }
     }
 
-    /// The shape of each of a pack's `live` points, the scalar
-    /// [`shape`](Self::shape) at each in lane order (the scales draw a
-    /// configuration per point), each split held in `ls` when `shared`.
-    #[allow(clippy::too_many_arguments)]
-    fn gathered_pack<const N: usize>(
+    /// Passing point `i`'s frames and cut words into the scratch's buffers, as
+    /// [`shape`](Self::shape) leaves them after the cuts, and its outer point
+    /// and inverse flux.
+    fn load_passing(&self, sc: &ProtonScratch<'a>, pass: &Passing, i: usize) -> (OuterPoint, f64) {
+        let ext = pass.cm.len() / pass.point.len();
+        let next = self.filters.len();
+        let mut cm = sc.cm_buf.borrow_mut();
+        cm.clear();
+        cm.extend_from_slice(&pass.cm[i * ext..(i + 1) * ext]);
+        let mut lab = sc.lab_buf.borrow_mut();
+        lab.clear();
+        lab.extend_from_slice(&pass.lab[i * ext..(i + 1) * ext]);
+        sc.filter_passes
+            .borrow_mut()
+            .copy_from_slice(&pass.words[i * next..(i + 1) * next]);
+        let [x1, x2, sqrt_shat, jac, flux] = pass.outer[i];
+        (
+            OuterPoint {
+                x1,
+                x2,
+                sqrt_shat,
+                jac,
+            },
+            flux,
+        )
+    }
+
+    /// The second stage's shapes where each point draws a group: each passing
+    /// point's group drawn in point order; the matrix element and `AMP2` of
+    /// every group on the single-evaluation path evaluated in packs of the
+    /// points that drew it; then each point's term finished through its
+    /// scalar path in point order, its shape into `ls.passing.shape` and, when
+    /// `shared`, its split held there.
+    fn drawn_terms<const N: usize>(
         &self,
         sc: &ProtonScratch<'a>,
         ls: &mut LaneScratch<'a, N>,
-        combiner: &ScaledMultiChannel<LaneField<N>>,
         channel: usize,
         u: &[[f64; N]],
-        live: usize,
+        layout: WindowLayout,
         shared: bool,
-    ) -> [f64; N]
-    where
-        Lanes<N>: SupportedLanes<N>,
-    {
-        let grid_ndim = self.channel_grid_ndim();
-        ls.grid.clear();
-        ls.grid
-            .extend(u[..grid_ndim].iter().map(|c| LaneField::from_lanes(c)));
-        let m = self.map_point::<LaneField<N>>(&ls.grid);
-        let point = combiner.draw_in_channel_at(channel, m.sqrt_shat, &ls.grid[OUTER_NDIM..]);
-        let mut shape = [0.0; N];
-        for (k, s) in shape.iter_mut().enumerate().take(live) {
-            let m_k = OuterPoint {
-                x1: m.x1.lane(k),
-                x2: m.x2.lane(k),
-                sqrt_shat: m.sqrt_shat.lane(k),
-                jac: m.jac.lane(k),
-            };
-            ls.scalar_out.clear();
-            ls.scalar_out
-                .extend(point.momenta.iter().map(|p| vector_lane(p, k)));
-            ls.scalar_scale_u.clear();
-            ls.scalar_scale_u
-                .extend(u[grid_ndim..].iter().map(|c| c[k]));
-            if shared {
-                sc.shares.begin();
-            }
-            *s = self.shape(sc, &m_k, &ls.scalar_out, channel, &ls.scalar_scale_u);
-            if shared {
-                ls.written[k] = sc.shares.suspend(&mut ls.parts[k]);
-            }
-        }
-        ls.sampled.clear();
-        ls.sampled.extend(point.momenta);
-        ls.sampled_sqrt_shat = m.sqrt_shat;
-        shape
-    }
-
-    /// `out[k] = shape[k]·g(x_k)` on each of a gathered pack's lanes that
-    /// carries a shape, the channel weight formed on the pack with a carrying
-    /// lane's kinematics in the others' place.
-    fn weigh_pack<const N: usize>(
-        &self,
-        ls: &LaneScratch<'a, N>,
-        combiner: &ScaledMultiChannel<LaneField<N>>,
-        channel: usize,
-        live: usize,
-        shape: &[f64; N],
-        out: &mut [f64; N],
     ) where
         Lanes<N>: SupportedLanes<N>,
     {
-        let carries =
-            <<LaneField<N> as Lanewise>::Mask as Mask>::from_lanes(&std::array::from_fn::<
-                bool,
-                N,
-                _,
-            >(|k| {
-                k < live && shape[k] != 0.0
-            }));
-        let Some(f) = first_lane(carries, live) else {
-            return;
-        };
-        let sqrt_shat = fill(carries, ls.sampled_sqrt_shat, f);
-        let momenta: Vec<_> = ls
-            .sampled
-            .iter()
-            .map(|p| fill_vector(carries, p, f))
-            .collect();
-        let weight = combiner.channel_weight_at(channel, sqrt_shat, &momenta);
-        debug_assert!(
-            (weight.gt_mask(LaneField::splat(0.0)) & weight.finite_mask()).all(),
-            "a lane's combined density must be positive: {weight:?}"
-        );
-        for k in 0..live {
-            if carries.lane(k) {
-                out[k] = shape[k] * weight.lane(k);
+        let groups = self.groups.groups();
+        let passed = ls.passing.point.len();
+        let grid_ndim = self.channel_grid_ndim();
+        let scale_u = |j: usize, s: usize| u[(j / N) * layout.point + grid_ndim + s][j % N];
+
+        // Each point's group, in point order.
+        ls.draws.clear();
+        ls.bucketed.clear();
+        for i in 0..passed {
+            let (m, _) = self.load_passing(sc, &ls.passing, i);
+            let cm = sc.cm_buf.borrow();
+            let draw = self.draw_group(sc, &m, &cm, scale_u(ls.passing.point[i], 1));
+            let bucketed = draw.is_some_and(|(gi, _)| {
+                self.group_alpha_s_power
+                    .get(gi)
+                    .copied()
+                    .flatten()
+                    .is_some()
+                    && ls.subs[gi].batched()
+                    && !groups[gi].vanishes()
+                    && self.group_passes(sc, gi)
+            });
+            ls.draws.push(draw);
+            ls.bucketed.push(bucketed);
+        }
+
+        // Each bucket's matrix element and `AMP2`, at the configuration
+        // draw's coupling, in packs of its points (padding a copy of the
+        // pack's lane 0).
+        let widest = ls.widest;
+        let ext = ls.passing.cm.len() / passed.max(1);
+        ls.bound_m2.clear();
+        ls.bound_m2.resize(passed, 0.0);
+        ls.bound_amp2.clear();
+        ls.bound_amp2.resize(passed * widest, 0.0);
+        let mut bucket = std::mem::take(&mut ls.bucket);
+        #[cfg(test)]
+        let mut sizes = Vec::new();
+        for gi in 0..groups.len() {
+            bucket.clear();
+            bucket.extend(
+                (0..passed)
+                    .filter(|&i| ls.bucketed[i] && ls.draws[i].is_some_and(|(g, _)| g == gi)),
+            );
+            if bucket.is_empty() {
+                continue;
+            }
+            #[cfg(test)]
+            {
+                let t = &self.bucket_tally;
+                sizes.push(bucket.len());
+                t.bucketed.fetch_add(bucket.len(), Ordering::Relaxed);
+                let partial = usize::from(!bucket.len().is_multiple_of(N));
+                t.padded_packs.fetch_add(partial, Ordering::Relaxed);
+            }
+            let lane_sub = &mut ls.subs[gi];
+            if let Some(a) = self.amp2_alpha_s.or_else(|| sc.subs[gi].alpha_s()) {
+                lane_sub.set_alpha_s_lanes([a; N]);
+            }
+            for pack in bucket.chunks(N) {
+                let at = |k: usize| pack[if k < pack.len() { k } else { 0 }];
+                let cm = gather_vectors::<N>(&ls.passing.cm, ext, at);
+                let m2 = lane_sub.eval_m2(&cm);
+                lane_sub.filled_amp2(&mut ls.amp2[gi]);
+                for (k, &i) in pack.iter().enumerate() {
+                    ls.bound_m2[i] = m2.lane(k);
+                    for (c, a) in ls.amp2[gi].iter().enumerate() {
+                        ls.bound_amp2[i * widest + c] = a.lane(k);
+                    }
+                }
             }
         }
+        ls.bucket = bucket;
+        #[cfg(test)]
+        {
+            let t = &self.bucket_tally;
+            let mixed = sizes.len() >= 2 && sizes.iter().any(|&n| n != sizes[0]);
+            t.mixed_windows
+                .fetch_add(usize::from(mixed), Ordering::Relaxed);
+            let drawn = ls.draws.iter().filter(|d| d.is_some()).count();
+            let bucketed = ls.bucketed.iter().filter(|&&b| b).count();
+            t.unbucketed.fetch_add(drawn - bucketed, Ordering::Relaxed);
+            let both = bucketed > 0 && drawn > bucketed;
+            t.both_routes
+                .fetch_add(usize::from(both), Ordering::Relaxed);
+        }
+
+        // Each point's term, in point order.
+        for i in 0..passed {
+            let (m, flux) = self.load_passing(sc, &ls.passing, i);
+            let cm = sc.cm_buf.borrow();
+            let j = ls.passing.point[i];
+            if shared {
+                sc.shares.begin();
+            }
+            let acc =
+                self.drawn_point_sum(sc, ls, &m, &cm, channel, i, [scale_u(j, 0), scale_u(j, 1)]);
+            ls.passing.shape[i] = if acc == 0.0 {
+                0.0
+            } else {
+                m.jac * flux * self.lips_2pi * acc
+            };
+            if shared {
+                ls.passing.written[i] = sc.shares.suspend(&mut ls.passing.parts[i]);
+            }
+        }
+    }
+
+    /// Passing point `i`'s sum over groups, [`per_group_sum`](Self::per_group_sum)
+    /// at its frames in the scratch with its group already drawn, the drawn
+    /// group's matrix element and `AMP2` taken from its bucket where it has one.
+    #[allow(clippy::too_many_arguments)]
+    fn drawn_point_sum<const N: usize>(
+        &self,
+        sc: &ProtonScratch<'a>,
+        ls: &LaneScratch<'a, N>,
+        m: &OuterPoint,
+        cm: &[V],
+        channel: usize,
+        i: usize,
+        scale_u: [f64; 2],
+    ) -> f64
+    where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        #[cfg(test)]
+        if self.sum_every_group.load(Ordering::Relaxed) {
+            return self.per_group_sum_reference(sc, m, cm, channel, &scale_u);
+        }
+        self.reset_group_slots(sc);
+        let Some(draw) = ls.draws[i] else {
+            return 0.0;
+        };
+        let n = self.groups.groups()[draw.0].evaluator().n_configs();
+        let bound = ls.bucketed[i].then(|| BoundTerm {
+            m2: ls.bound_m2[i],
+            amp2: &ls.bound_amp2[i * ls.widest..i * ls.widest + n],
+        });
+        self.drawn_group_value(sc, m, cm, channel, draw, scale_u[0], bound)
     }
 
     /// The first stage at a pack of `live` points, the window's points
@@ -637,19 +792,6 @@ impl<'a> ProtonIntegrand<'a> {
         let outer = |j: usize| {
             L::<N>::from_lanes(&std::array::from_fn::<f64, N, _>(|k| pass.outer[at(k)][j]))
         };
-        let vector = |store: &[V], e: usize| {
-            let lane = |c: fn(&V) -> f64| {
-                L::<N>::from_lanes(&std::array::from_fn::<f64, N, _>(|k| {
-                    c(&store[at(k) * ext + e])
-                }))
-            };
-            LorentzVector::new(
-                lane(|p| p.e()),
-                lane(|p| p.px()),
-                lane(|p| p.py()),
-                lane(|p| p.pz()),
-            )
-        };
         let m = OuterPoint {
             x1: outer(0),
             x2: outer(1),
@@ -657,8 +799,8 @@ impl<'a> ProtonIntegrand<'a> {
             jac: outer(3),
         };
         let flux = outer(4);
-        let cm: Vec<_> = (0..ext).map(|e| vector(&pass.cm, e)).collect();
-        let lab: Vec<_> = (0..ext).map(|e| vector(&pass.lab, e)).collect();
+        let cm = gather_vectors::<N>(&pass.cm, ext, at);
+        let lab = gather_vectors::<N>(&pass.lab, ext, at);
         for (f, words) in ls.words.iter_mut().enumerate() {
             *words = [0, 1].map(|j| {
                 Bits::<N>::from_lanes(&std::array::from_fn::<u64, N, _>(|k| {

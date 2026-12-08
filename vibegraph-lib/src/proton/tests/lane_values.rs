@@ -122,6 +122,16 @@ struct Seen {
     /// Points that passed the cuts and came to zero, as the scalar census
     /// counts them.
     zero_passing: usize,
+    /// Where each point draws a group: points whose matrix element was
+    /// evaluated in a group's bucket, points that evaluated their own, windows
+    /// with two or more buckets of different sizes, and bucket packs short of
+    /// `N` points.
+    bucketed: usize,
+    unbucketed: usize,
+    mixed_bucket_windows: usize,
+    padded_buckets: usize,
+    /// Windows holding both bucketed points and points off the buckets.
+    both_routes: usize,
 }
 
 /// The windowed values (plain and shared) of every window against the scalar
@@ -139,6 +149,17 @@ where
     assert_eq!(ChannelIntegrand::lane_width(&*lanes).lanes(), N);
     scalar.clear_census();
     lanes.clear_census();
+    let tally = &lanes.bucket_tally;
+    let taken = |a: &AtomicUsize| a.swap(0, Ordering::Relaxed);
+    for a in [
+        &tally.bucketed,
+        &tally.unbucketed,
+        &tally.mixed_windows,
+        &tally.padded_packs,
+        &tally.both_routes,
+    ] {
+        taken(a);
+    }
     let n_shares = scalar.share_count();
     let mut seen = Seen::default();
     for shared in [false, true] {
@@ -215,6 +236,12 @@ where
     );
     assert_eq!(lanes.fault(), scalar.fault(), "the kept faults differ");
     assert_eq!(lanes.scale_draw_fallbacks(), scalar.scale_draw_fallbacks());
+    let tally = &lanes.bucket_tally;
+    seen.bucketed = taken(&tally.bucketed);
+    seen.unbucketed = taken(&tally.unbucketed);
+    seen.mixed_bucket_windows = taken(&tally.mixed_windows);
+    seen.padded_buckets = taken(&tally.padded_packs);
+    seen.both_routes = taken(&tally.both_routes);
     seen
 }
 
@@ -269,6 +296,25 @@ fn assert_exercised(seen: &Seen, what: &str) {
     );
 }
 
+/// [`assert_exercised`], and the group buckets of a card that draws a group
+/// per point: points evaluated in buckets, a window holding buckets of two or
+/// more groups at different sizes, and a bucket whose last pack is padded.
+fn assert_bucketed(seen: &Seen, what: &str) {
+    assert_exercised(seen, what);
+    assert!(
+        seen.bucketed > 50,
+        "{what}: too few bucketed points: {seen:?}"
+    );
+    assert!(
+        seen.mixed_bucket_windows > 0,
+        "{what}: no window held buckets of several groups at different sizes: {seen:?}"
+    );
+    assert!(
+        seen.padded_buckets > 0,
+        "{what}: no bucket's last pack was padded: {seen:?}"
+    );
+}
+
 #[test]
 fn constant_scale_lanes_are_the_scalar_values() {
     assert_exercised(&check_llj_card::<2>(&llj_card()), "N = 2");
@@ -287,13 +333,13 @@ fn closed_form_scale_lanes_are_the_scalar_values() {
 #[test]
 fn clustered_scale_lanes_are_the_scalar_values() {
     let card = clustered_llj_card();
-    assert_exercised(&check_llj_card::<4>(&card), "N = 4");
-    assert_exercised(&check_llj_card::<8>(&card), "N = 8");
+    assert_bucketed(&check_llj_card::<4>(&card), "N = 4");
+    assert_bucketed(&check_llj_card::<8>(&card), "N = 8");
 }
 
 #[test]
 fn matched_lanes_are_the_scalar_values() {
-    assert_exercised(&check_llj_card::<4>(&matched_llj_card()), "N = 4");
+    assert_bucketed(&check_llj_card::<4>(&matched_llj_card()), "N = 4");
 }
 
 /// [`probe_pdf`] with every flavour's density exactly zero at `x ≥ 0.1`: the
@@ -343,25 +389,59 @@ fn a_zero_shape_passing_point_is_counted_as_zero() {
 /// ordering is cut on its own exchanged event.
 #[test]
 fn a_pairing_weighted_group_is_the_scalar_value_lane_by_lane() {
+    let seen = check_pairing_card("");
+    assert_exercised(&seen, "pairing-weighted");
+}
+
+/// The pairing-weighted process beside one without pairing ambiguity
+/// (`z > e+ e-`), under a clustered scale: the pairing-weighted groups are
+/// off the single-evaluation path, so a point that draws one evaluates its
+/// own matrix element in its scalar term, beside points whose group is
+/// evaluated in a bucket.
+#[test]
+fn a_drawn_group_off_the_bucket_path_is_the_scalar_value() {
+    let seen = check_pairing_process(
+        "define q = d d~\ngenerate q q > z u u~, z > u u~\nadd process q q > z u u~, z > e+ e-",
+        "  -1 = dynamical_scale_choice\n  False = fixed_ren_scale\n  \
+         False = fixed_fac_scale1\n  False = fixed_fac_scale2\n",
+        12,
+    );
+    assert_exercised(&seen, "pairing-weighted, clustered");
+    assert!(
+        seen.unbucketed > 50 && seen.bucketed > 20 && seen.both_routes > 0,
+        "no window mixed bucketed points with points off the bucket path: {seen:?}"
+    );
+}
+
+/// `q q > z u u~` between unequal beams, whose groups include pairing-weighted
+/// ones, under the run card's cuts plus `scales` (none: the fixed scale),
+/// checked at `N = 4`.
+fn check_pairing_card(scales: &str) -> Seen {
+    check_pairing_process(
+        "define q = d d~\ngenerate q q > z u u~, z > u u~",
+        scales,
+        4,
+    )
+}
+
+/// [`check_pairing_card`] on the processes `proc_card` generates.
+fn check_pairing_process(proc_card: &str, scales: &str, per_channel: usize) -> Seen {
     let m = model();
     let evaluated = EvaluatedModel::from_model(m.clone());
-    let card = RunCard::parse(
+    let card = RunCard::parse(&format!(
         "  1 = lpp1\n  1 = lpp2\n  F = cut_decays\n  20.0 = ptj\n  1.5 = etaj\n  \
-         0.4 = drjj\n  4 = maxjetflavor\n",
-    )
+         0.4 = drjj\n  4 = maxjetflavor\n{scales}"
+    ))
     .expect("run card");
-    let proc_card = parse_proc_card(
-        "define q = d d~\ngenerate q q > z u u~, z > u u~",
-        &ParsingOptions::default(),
-    )
-    .expect("proc card");
+    let proc_card = parse_proc_card(proc_card, &ParsingOptions::default()).expect("proc card");
     let sets = generate_from_proc_card(&proc_card, &m).expect("enumeration");
     let groups = derive_flavor_groups(sets, &m, &evaluated, &card).expect("flavour groups");
     assert!(groups.groups().iter().any(|g| g.pairing_split().is_some()));
     let pdf = beam_asymmetric_pdf();
+    let info = probe_alpha_s();
     let amps = bind_all(&groups, &evaluated);
     let [mut scalar, mut lanes] = std::array::from_fn(|_| {
-        ProtonIntegrand::new(
+        let mut integ = ProtonIntegrand::new(
             &groups,
             &amps,
             &evaluated,
@@ -369,11 +449,16 @@ fn a_pairing_weighted_group_is_the_scalar_value_lane_by_lane() {
             ProtonBeams::new(6500.0, 4000.0),
             MU_F,
         )
-        .expect("integrand")
+        .expect("integrand");
+        if !scales.is_empty() {
+            integ
+                .use_run_card_scales(&m, &evaluated, &card, Some(&info))
+                .expect("the prescription compiles");
+        }
+        integ
     });
-    let points = point_windows::<4>(&scalar, 4, 0x9A_12E);
-    let seen = check(&mut scalar, &mut lanes, &evaluated, &points);
-    assert_exercised(&seen, "pairing-weighted");
+    let points = point_windows::<4>(&scalar, per_channel, 0x9A_12E);
+    check(&mut scalar, &mut lanes, &evaluated, &points)
 }
 
 /// Every lane of every rotation of a pack is the same point's value
