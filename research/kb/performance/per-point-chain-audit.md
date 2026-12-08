@@ -195,10 +195,14 @@ Every straight row that is still `f64` has an owner that decides its scalar:
 
 `ProtonIntegrand`'s lane methods (`value_in_channel_lanes` and its shared
 form) evaluate a window of consecutive packs of `N` points from one channel.
-Where the scales draw no configuration, the window runs in two stages: the
-first takes each pack through the draw, the frames and the cuts; the second
-regroups the points that passed into packs of passing points only, in point
-order, for everything after the cut. Each C4 row is either computed on a pack
+The window runs in two stages: the first takes each pack through the draw,
+the frames and the cuts; the second regroups the points that passed into packs
+of passing points only, in point order, for everything after the cut. Where
+each point draws a group and clusters its scale, the second stage draws every
+passing point's group in point order, evaluates the matrix element and `AMP2`
+of each group on the single-evaluation path in packs of the points that drew
+it (a bucket), and finishes each point's term through its scalar path in point
+order with its bucket's values. Each C4 row is either computed on a pack
 (lane) or computed per live point through its scalar method and written back
 to it (gather). Every point's value, shares, census and first fault are the
 scalar point's, bit for bit.
@@ -206,14 +210,17 @@ scalar point's, bit for bit.
 | stage | form | rows |
 |---|---|---|
 | outer map, channel draw, channel weight | lane: the run's combiner at `N` (`LaneCombiner`) | `channel_weight` |
-| flux, frames, cuts | lane, first stage: masks; a dead lane carries a live lane's kinematics | `shape` (no configuration draw) |
-| everything after the cut | lane, second stage: packs of passing points, regrouped across the window's packs; no cut mask and no stand-in kinematics | `shape` (no configuration draw) |
+| flux, frames, cuts | lane, first stage: masks; a dead lane carries a live lane's kinematics | `shape` |
+| everything after the cut, no configuration draw | lane, second stage: packs of passing points, regrouped across the window's packs; no cut mask and no stand-in kinematics | `shape` |
 | constant and closed-form scales | lane: `EventScaleSource::closed_form_lanes`; a refused lane's fault comes from the scalar `scales_at` | `ScaleChoice::scales` |
 | αs | lane: `AlphaSSource::eval_lanes` | `running_alpha_s`, `AlphaSSource::eval` |
 | the matrix element of a plain group | lane: `LaneSubprocess` (`set_alpha_s_lanes`, `eval_m2`, `filled_amp2`) | `BoundSubprocess::eval_m2`, `filled_amp2`, `apply_scale_to`, `set_alpha_s` |
 | a plain group's term | lane: `group_term_value`, added where the lane needs the group | `shared_scale_sum` |
 | a group with an on-shell veto, pairings or a reference-path amplitude | gather: the scalar `group_term` per live lane | `vetoed_m2`, `BoundVetoed::part`, `OnShellVeto::{pattern, mask}`, `BwWindow::zeroes`, both `pairing_weights` |
-| a configuration draw (clustered scales, the group draw) | gather: the scalar `shape` per live lane | `per_group_sum`, `drawn_group_term`, `group_prior`, `group_proposal`, `select_configuration`, `select_index`, `scale_channel` |
+| the group draw (clustered scales) | gather: the scalar proposal and `select_index` per passing point, in point order | `group_prior`, `group_proposal`, `select_index` |
+| the drawn group's matrix element and `AMP2`, single-evaluation path | lane: per group, packs of the passing points that drew it, at the configuration draw's coupling (`LaneSubprocess`) | `BoundSubprocess::eval_m2`, `filled_amp2`, `set_alpha_s` |
+| the drawn term: configuration draw, clustering, densities at the clustered scale, the coupling's rescaling | gather: the scalar `drawn_group_term` per passing point, in point order, with the bucket's matrix element and `AMP2` | `drawn_group_term`, `select_configuration`, `term_at`, `scale_channel` |
+| a drawn group off the single-evaluation path (veto, pairings, configuration cuts, no single `αs` power) | gather: the scalar `drawn_group_term`, its own matrix element included | `vetoed_m2`, `pairing_weights` |
 | shares | per lane: `ShareSplit::suspend`, then `finish_saved` once the value is known | `ShareSplit::finish` |
 | census, faults, scale-draw fallbacks | per live point, replayed in point order after both stages | `CensusCell::{passed, rejected, close}` |
 | multiplicity routing | lane: `locate`, then the part's lane method | `MultiplicitySum::value_in_channel(_shared)` |
