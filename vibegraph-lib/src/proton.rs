@@ -5464,11 +5464,16 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
         channel: usize,
         u: &[[f64; N]],
         live: usize,
-        out: &mut [f64; N],
+        out: &mut [[f64; N]],
     ) where
         Lanes<N>: SupportedLanes<N>,
     {
-        self.value_lanes(channel, u, live, None, out);
+        let layout = WindowLayout {
+            point: u.len() / out.len(),
+            share: 0,
+            at: 0,
+        };
+        self.value_lanes(channel, u, layout, live, None, out);
     }
 
     fn value_in_channel_shared_lanes<const N: usize>(
@@ -5477,11 +5482,16 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
         u: &[[f64; N]],
         live: usize,
         shares: &mut [[f64; N]],
-        out: &mut [f64; N],
+        out: &mut [[f64; N]],
     ) where
         Lanes<N>: SupportedLanes<N>,
     {
-        self.value_lanes(channel, u, live, Some(shares), out);
+        let layout = WindowLayout {
+            point: u.len() / out.len(),
+            share: shares.len() / out.len(),
+            at: 0,
+        };
+        self.value_lanes(channel, u, layout, live, Some(shares), out);
     }
 
     fn lane_width(&self) -> LaneWidth {
@@ -5494,6 +5504,7 @@ mod edge_probe;
 mod lanes;
 
 use lanes::ProtonChannels;
+pub(crate) use lanes::WindowLayout;
 
 /// One α-survey iteration's estimate from what [`ProtonIntegrand::survey_variance`]
 /// returns: `mean` the mean of `f/g` over `points` draws, `shares` the variance

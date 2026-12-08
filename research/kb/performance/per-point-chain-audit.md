@@ -194,15 +194,20 @@ Every straight row that is still `f64` has an owner that decides its scalar:
 ## The proton driver at lanes
 
 `ProtonIntegrand`'s lane methods (`value_in_channel_lanes` and its shared
-form) evaluate a group of `N` points from one channel. Each C4 row is either
-computed on the pack (lane) or computed per live lane through its scalar
-method and written back to that lane (gather). Every lane's value, shares,
-census and first fault are the scalar point's, bit for bit.
+form) evaluate a window of consecutive packs of `N` points from one channel.
+Where the scales draw no configuration, the window runs in two stages: the
+first takes each pack through the draw, the frames and the cuts; the second
+regroups the points that passed into packs of passing points only, in point
+order, for everything after the cut. Each C4 row is either computed on a pack
+(lane) or computed per live point through its scalar method and written back
+to it (gather). Every point's value, shares, census and first fault are the
+scalar point's, bit for bit.
 
 | stage | form | rows |
 |---|---|---|
 | outer map, channel draw, channel weight | lane: the run's combiner at `N` (`LaneCombiner`) | `channel_weight` |
-| flux, frames, cuts | lane: masks; a dead lane carries a live lane's kinematics | `shape` (no configuration draw) |
+| flux, frames, cuts | lane, first stage: masks; a dead lane carries a live lane's kinematics | `shape` (no configuration draw) |
+| everything after the cut | lane, second stage: packs of passing points, regrouped across the window's packs; no cut mask and no stand-in kinematics | `shape` (no configuration draw) |
 | constant and closed-form scales | lane: `EventScaleSource::closed_form_lanes`; a refused lane's fault comes from the scalar `scales_at` | `ScaleChoice::scales` |
 | αs | lane: `AlphaSSource::eval_lanes` | `running_alpha_s`, `AlphaSSource::eval` |
 | the matrix element of a plain group | lane: `LaneSubprocess` (`set_alpha_s_lanes`, `eval_m2`, `filled_amp2`) | `BoundSubprocess::eval_m2`, `filled_amp2`, `apply_scale_to`, `set_alpha_s` |
@@ -210,12 +215,12 @@ census and first fault are the scalar point's, bit for bit.
 | a group with an on-shell veto, pairings or a reference-path amplitude | gather: the scalar `group_term` per live lane | `vetoed_m2`, `BoundVetoed::part`, `OnShellVeto::{pattern, mask}`, `BwWindow::zeroes`, both `pairing_weights` |
 | a configuration draw (clustered scales, the group draw) | gather: the scalar `shape` per live lane | `per_group_sum`, `drawn_group_term`, `group_prior`, `group_proposal`, `select_configuration`, `select_index`, `scale_channel` |
 | shares | per lane: `ShareSplit::suspend`, then `finish_saved` once the value is known | `ShareSplit::finish` |
-| census, faults, scale-draw fallbacks | per live lane, in lane order | `CensusCell::{passed, rejected, close}` |
+| census, faults, scale-draw fallbacks | per live point, replayed in point order after both stages | `CensusCell::{passed, rejected, close}` |
 | multiplicity routing | lane: `locate`, then the part's lane method | `MultiplicitySum::value_in_channel(_shared)` |
 
 The fixed-beam rows (`FixedBeamIntegrand`, `Sampler`, `enhancement_weights`,
-`ShareSplit::split`) still evaluate a lane group through the seam's default
-body, one live lane at a time.
+`ShareSplit::split`) still evaluate a window through the seam's default
+body, one live point at a time.
 
 ## The straight-line class, ported
 

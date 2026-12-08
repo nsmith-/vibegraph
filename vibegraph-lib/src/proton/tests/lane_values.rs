@@ -1,15 +1,16 @@
-//! A lane group's values against the scalar path, lane by lane and bit for bit,
-//! on every route a point takes: constant scales, a closed-form scale with a
-//! running coupling read off a tabulation, a clustered scale (the gathered
+//! A window of lane packs against the scalar path, point by point and bit for
+//! bit, on every route a point takes: constant scales, a closed-form scale with
+//! a running coupling read off a tabulation, a clustered scale (the gathered
 //! route), and a pairing-weighted group evaluated lane by lane inside the pack.
 //!
-//! Each check holds the packed evaluation against the scalar one at the same
+//! Each check holds the windowed evaluation against the scalar one at the same
 //! points, on a second integrand built the same way, so the census and the kept
 //! fault of one are compared with the other's rather than read off one
-//! integrand twice. Groups whose tails are padding check that padding applies
-//! no side effect; packs that mix carrying and zero lanes check that a dead
+//! integrand twice. Windows whose tails are padding check that padding applies
+//! no side effect; packs that mix carrying and zero points check that a dead
 //! lane's kinematics never reach the pack's arithmetic as anything but a live
-//! lane's.
+//! lane's; windows whose passing points are regrouped across packs check that
+//! each point's second-stage value returns to that point.
 //!
 //! What it cannot see: a lane path that is not taken. Each check asserts the
 //! integrand was set to its width, which `value_lanes` refuses to run without,
@@ -48,31 +49,41 @@ fn width<const N: usize>() -> LaneWidth {
     LaneWidth::from_lanes(N).expect("a supported width")
 }
 
-/// Each group of `N` points of one channel, the last of every channel's groups
-/// padded after `live` of them, as the driver pads a block's tail.
-struct Group<const N: usize> {
+/// The packs of `N` in a window the checks hand the integrand.
+const WINDOW_PACKS: usize = 5;
+
+/// A window of consecutive packs of `N` points of one channel, the last of
+/// every channel's windows ending in a pack padded after `live` points, as the
+/// driver pads a block's tail.
+struct Window<const N: usize> {
     channel: usize,
     live: usize,
     points: Vec<Vec<f64>>,
 }
 
-fn point_groups<const N: usize>(
+impl<const N: usize> Window<N> {
+    fn packs(&self) -> usize {
+        self.live.div_ceil(N)
+    }
+}
+
+fn point_windows<const N: usize>(
     integ: &ProtonIntegrand<'_>,
     per_channel: usize,
     seed: u64,
-) -> Vec<Group<N>> {
+) -> Vec<Window<N>> {
     let mut stream = SubStream::from_stream(seed, 7);
     let ndim = integ.point_ndim();
     let mut out = Vec::new();
     for channel in 0..integ.channel_count() {
-        for g in 0..per_channel {
-            let live = if g + 1 == per_channel {
-                1 + channel % (N - 1)
+        for w in 0..per_channel {
+            let live = if w + 1 == per_channel {
+                2 * N + 1 + channel % (N - 1)
             } else {
-                N
+                WINDOW_PACKS * N
             };
             let points = (0..live).map(|_| stream.uniforms::<f64>(ndim)).collect();
-            out.push(Group {
+            out.push(Window {
                 channel,
                 live,
                 points,
@@ -82,11 +93,19 @@ fn point_groups<const N: usize>(
     out
 }
 
-/// The coordinate-major lane array of a group, padding lanes holding lane 0's
-/// coordinates as the driver's do.
-fn lanes_of<const N: usize>(g: &Group<N>) -> Vec<[f64; N]> {
-    (0..g.points[0].len())
-        .map(|i| std::array::from_fn(|k| g.points[if k < g.live { k } else { 0 }][i]))
+/// A window's pack-major lane array, padding lanes holding their pack's lane
+/// 0 coordinates as the driver's do.
+fn lanes_of<const N: usize>(w: &Window<N>) -> Vec<[f64; N]> {
+    let d = w.points[0].len();
+    (0..w.packs())
+        .flat_map(|p| {
+            (0..d).map(move |i| {
+                std::array::from_fn(|k| {
+                    let point = p * N + if p * N + k < w.live { k } else { 0 };
+                    w.points[point][i]
+                })
+            })
+        })
         .collect()
 }
 
@@ -94,17 +113,24 @@ fn lanes_of<const N: usize>(g: &Group<N>) -> Vec<[f64; N]> {
 #[derive(Default, Debug)]
 struct Seen {
     carrying: usize,
+    /// Packs that mixed carrying and zero points.
     mixed_packs: usize,
     padded: usize,
+    /// Windows whose carrying points, regrouped in point order, fill a pack
+    /// from more than one of the window's packs.
+    regrouped: usize,
+    /// Points that passed the cuts and came to zero, as the scalar census
+    /// counts them.
+    zero_passing: usize,
 }
 
-/// The packed values (plain and shared) of every group against the scalar
+/// The windowed values (plain and shared) of every window against the scalar
 /// path on `scalar`, a twin of `lanes`, with each one's census and kept fault.
 fn check<const N: usize>(
     scalar: &mut ProtonIntegrand<'_>,
     lanes: &mut ProtonIntegrand<'_>,
     evaluated: &EvaluatedModel,
-    groups: &[Group<N>],
+    windows: &[Window<N>],
 ) -> Seen
 where
     Lanes<N>: SupportedLanes<N>,
@@ -116,63 +142,76 @@ where
     let n_shares = scalar.share_count();
     let mut seen = Seen::default();
     for shared in [false, true] {
-        for g in groups {
-            let u = lanes_of(g);
-            let mut out = [f64::NAN; N];
-            let mut shares = vec![[0.0; N]; n_shares];
+        for w in windows {
+            let u = lanes_of(w);
+            let packs = w.packs();
+            let mut out = vec![[f64::NAN; N]; packs];
+            let mut shares = vec![[0.0; N]; packs * n_shares];
             if shared {
                 ChannelIntegrand::value_in_channel_shared_lanes(
                     &*lanes,
-                    g.channel,
+                    w.channel,
                     &u,
-                    g.live,
+                    w.live,
                     &mut shares,
                     &mut out,
                 );
             } else {
-                ChannelIntegrand::value_in_channel_lanes(&*lanes, g.channel, &u, g.live, &mut out);
+                ChannelIntegrand::value_in_channel_lanes(&*lanes, w.channel, &u, w.live, &mut out);
             }
-            let mut carrying = 0;
-            for (k, point) in g.points.iter().enumerate() {
+            let mut carrying_in = vec![0; packs];
+            for (i, point) in w.points.iter().enumerate() {
+                let (p, k) = (i / N, i % N);
                 let mut want_shares = vec![0.0; n_shares];
+                let before = scalar.census();
                 let want = if shared {
-                    scalar.value_in_channel_shared(g.channel, point, &mut want_shares)
+                    scalar.value_in_channel_shared(w.channel, point, &mut want_shares)
                 } else {
-                    scalar.value_in_channel(g.channel, point)
+                    scalar.value_in_channel(w.channel, point)
                 };
                 assert_eq!(
-                    out[k].to_bits(),
+                    out[p][k].to_bits(),
                     want.to_bits(),
-                    "channel {}, lane {k} of {}: {:e} against {want:e} (shared: {shared})",
-                    g.channel,
-                    g.live,
-                    out[k]
+                    "channel {}, point {i} of {}: {:e} against {want:e} (shared: {shared})",
+                    w.channel,
+                    w.live,
+                    out[p][k]
                 );
-                for (s, w) in want_shares.iter().enumerate() {
+                for (s, v) in want_shares.iter().enumerate() {
+                    let got = shares[p * n_shares + s][k];
                     assert_eq!(
-                        shares[s][k].to_bits(),
-                        w.to_bits(),
-                        "channel {}, lane {k}, share {s}: {:e} against {w:e}",
-                        g.channel,
-                        shares[s][k]
+                        got.to_bits(),
+                        v.to_bits(),
+                        "channel {}, point {i}, share {s}: {got:e} against {v:e}",
+                        w.channel,
                     );
                 }
-                carrying += usize::from(want != 0.0);
+                let after = scalar.census();
+                seen.zero_passing += usize::from(
+                    after.passed_cuts > before.passed_cuts && after.nonzero == before.nonzero,
+                );
+                carrying_in[p] += usize::from(want != 0.0);
             }
-            for share in &shares {
-                for (k, v) in share.iter().enumerate().skip(g.live) {
+            let last = packs - 1;
+            for share in &shares[last * n_shares..] {
+                for (k, v) in share.iter().enumerate().skip(w.live - last * N) {
                     assert_eq!(*v, 0.0, "padding lane {k} reached a share");
                 }
             }
-            seen.carrying += carrying;
-            seen.mixed_packs += usize::from(carrying > 0 && carrying < g.live);
-            seen.padded += usize::from(g.live < N);
+            for (p, &c) in carrying_in.iter().enumerate() {
+                let pack_live = (w.live - p * N).min(N);
+                seen.mixed_packs += usize::from(c > 0 && c < pack_live);
+            }
+            let with = carrying_in.iter().filter(|&&c| c > 0).count();
+            seen.regrouped += usize::from(with > 1 && carrying_in.iter().any(|&c| c > 0 && c < N));
+            seen.carrying += carrying_in.iter().sum::<usize>();
+            seen.padded += usize::from(!w.live.is_multiple_of(N));
         }
     }
     assert_eq!(
         lanes.census(),
         scalar.census(),
-        "the packed census is not the scalar one"
+        "the windowed census is not the scalar one"
     );
     assert_eq!(lanes.fault(), scalar.fault(), "the kept faults differ");
     assert_eq!(lanes.scale_draw_fallbacks(), scalar.scale_draw_fallbacks());
@@ -210,7 +249,7 @@ where
     let pdf = probe_pdf();
     let info = probe_alpha_s();
     let [mut scalar, mut lanes] = llj_twins(&groups, &amps, &evaluated, &m, &pdf, &info, card);
-    let points = point_groups::<N>(&scalar, 48, 0x1A_7E5);
+    let points = point_windows::<N>(&scalar, 10, 0x1A_7E5);
     check(&mut scalar, &mut lanes, &evaluated, &points)
 }
 
@@ -223,7 +262,11 @@ fn assert_exercised(seen: &Seen, what: &str) {
         seen.mixed_packs > 0,
         "{what}: no pack mixed carrying and zero lanes: {seen:?}"
     );
-    assert!(seen.padded > 0, "{what}: no group was padded: {seen:?}");
+    assert!(seen.padded > 0, "{what}: no window was padded: {seen:?}");
+    assert!(
+        seen.regrouped > 0,
+        "{what}: no window regrouped its passing points across packs: {seen:?}"
+    );
 }
 
 #[test]
@@ -251,6 +294,48 @@ fn clustered_scale_lanes_are_the_scalar_values() {
 #[test]
 fn matched_lanes_are_the_scalar_values() {
     assert_exercised(&check_llj_card::<4>(&matched_llj_card()), "N = 4");
+}
+
+/// [`probe_pdf`] with every flavour's density exactly zero at `x ≥ 0.1`: the
+/// interpolation there reads zero nodes only. A point at a larger momentum
+/// fraction passes the cuts and comes to zero.
+fn zero_above_pdf() -> PdfMember {
+    let flavors = vec![-4, -3, -2, -1, 1, 2, 3, 4, 21];
+    let x = vec![1e-7, 1e-3, 1e-2, 5e-2, 0.1, 1.0];
+    let q2 = vec![1.0, 1e8];
+    let mut xf = Vec::new();
+    for &xi in &x {
+        for iq in 0..q2.len() {
+            for ifl in 0..flavors.len() {
+                let v = 0.01 * (ifl + 1) as f64 * (1.0 + 0.5 * iq as f64);
+                xf.push(if xi < 5e-2 { v } else { 0.0 });
+            }
+        }
+    }
+    PdfMember::from_subgrids(vec![SubGrid { x, q2, flavors, xf }])
+}
+
+/// Passing points of zero shape beside passing points that carry weight: the
+/// census counts a passing point as nonzero only by its own shape, so a replay
+/// that read another passing point's shape moves the count here, where every
+/// passing point carrying weight would hide it.
+#[test]
+fn a_zero_shape_passing_point_is_counted_as_zero() {
+    let m = model();
+    let evaluated = EvaluatedModel::from_model(m.clone());
+    let card = llj_card();
+    let groups = derive_flavor_groups(enumerate(LLJ, &m), &m, &evaluated, &card).expect("groups");
+    let amps = bind_all(&groups, &evaluated);
+    let pdf = zero_above_pdf();
+    let info = probe_alpha_s();
+    let [mut scalar, mut lanes] = llj_twins(&groups, &amps, &evaluated, &m, &pdf, &info, &card);
+    let windows = point_windows::<4>(&scalar, 20, 0x2E_A0);
+    let seen = check(&mut scalar, &mut lanes, &evaluated, &windows);
+    assert_exercised(&seen, "zero-shape passing");
+    assert!(
+        seen.zero_passing > 20,
+        "too few passing points of zero shape: {seen:?}"
+    );
 }
 
 /// A pairing-weighted, mirrored group between unequal beams: its terms are
@@ -286,7 +371,7 @@ fn a_pairing_weighted_group_is_the_scalar_value_lane_by_lane() {
         )
         .expect("integrand")
     });
-    let points = point_groups::<4>(&scalar, 16, 0x9A_12E);
+    let points = point_windows::<4>(&scalar, 4, 0x9A_12E);
     let seen = check(&mut scalar, &mut lanes, &evaluated, &points);
     assert_exercised(&seen, "pairing-weighted");
 }
@@ -362,4 +447,69 @@ fn an_integration_at_four_lanes_is_the_scalar_one_at_any_thread_count() {
     for threads in [1, 4] {
         assert_eq!(run(LaneWidth::Four, threads), scalar, "{threads} thread(s)");
     }
+}
+
+/// A window's size moves no bit: the same points as one window of several
+/// packs and as windows of one pack each give the same values, shares, census
+/// and kept fault, on twin integrands.
+#[test]
+fn a_points_value_does_not_depend_on_its_window() {
+    let m = model();
+    let evaluated = EvaluatedModel::from_model(m.clone());
+    let card = closed_form_llj_card();
+    let groups = derive_flavor_groups(enumerate(LLJ, &m), &m, &evaluated, &card).expect("groups");
+    let amps = bind_all(&groups, &evaluated);
+    let pdf = probe_pdf();
+    let info = probe_alpha_s();
+    let [mut whole, mut packed] = llj_twins(&groups, &amps, &evaluated, &m, &pdf, &info, &card);
+    whole.set_lane_width(LaneWidth::Four, &evaluated);
+    packed.set_lane_width(LaneWidth::Four, &evaluated);
+    let n_shares = whole.share_count();
+    let windows = point_windows::<4>(&whole, 10, 0x3D_17);
+    let mut carrying = 0;
+    for w in &windows {
+        let u = lanes_of(w);
+        let packs = w.packs();
+        let d = u.len() / packs;
+        let mut out = vec![[f64::NAN; 4]; packs];
+        let mut shares = vec![[0.0; 4]; packs * n_shares];
+        ChannelIntegrand::value_in_channel_shared_lanes(
+            &whole,
+            w.channel,
+            &u,
+            w.live,
+            &mut shares,
+            &mut out,
+        );
+        for p in 0..packs {
+            let mut one = [[f64::NAN; 4]];
+            let mut one_shares = vec![[0.0; 4]; n_shares];
+            ChannelIntegrand::value_in_channel_shared_lanes(
+                &packed,
+                w.channel,
+                &u[p * d..(p + 1) * d],
+                (w.live - p * 4).min(4),
+                &mut one_shares,
+                &mut one,
+            );
+            for k in 0..(w.live - p * 4).min(4) {
+                assert_eq!(
+                    one[0][k].to_bits(),
+                    out[p][k].to_bits(),
+                    "pack {p}, lane {k}"
+                );
+                for j in 0..n_shares {
+                    assert_eq!(
+                        one_shares[j][k].to_bits(),
+                        shares[p * n_shares + j][k].to_bits(),
+                        "pack {p}, lane {k}, share {j}"
+                    );
+                }
+                carrying += usize::from(out[p][k] != 0.0);
+            }
+        }
+    }
+    assert!(carrying > 30, "{carrying} carrying points");
+    assert_eq!(whole.census(), packed.census());
+    assert_eq!(whole.fault(), packed.fault());
 }
