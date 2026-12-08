@@ -218,9 +218,32 @@ scalar point's, bit for bit.
 | census, faults, scale-draw fallbacks | per live point, replayed in point order after both stages | `CensusCell::{passed, rejected, close}` |
 | multiplicity routing | lane: `locate`, then the part's lane method | `MultiplicitySum::value_in_channel(_shared)` |
 
-The fixed-beam rows (`FixedBeamIntegrand`, `Sampler`, `enhancement_weights`,
-`ShareSplit::split`) still evaluate a window through the seam's default
-body, one live point at a time.
+## The fixed-beam driver at lanes
+
+`FixedBeamIntegrand`'s lane methods (`hadronic/lanes.rs`) take the same two
+stages over a window where the coupling reads no configuration drawn per
+point, and keep the same guarantee: every point's value, shares, census, kept
+fault and scale-draw fallbacks are the scalar point's, bit for bit.
+
+| stage | form | rows |
+|---|---|---|
+| channel draw, channel weight | lane: the run's combiner at `N` (`LaneCombiner` over `FixedBeamChannels`) | `Sampler::channel_weight` |
+| the flat map | gather: RAMBO per live lane (its massive rescaling solves iteratively), then packed | `Sampler::channel_weight` (flat) |
+| beams, boost, cuts | lane, first stage: masks; a dead lane carries a live lane's kinematics | `externals`, `passes_cuts` |
+| everything after the cut | lane, second stage: packs of passing points, regrouped across the window's packs | `value_in_channel(_shared)` |
+| constant and closed-form scales | lane: `EventScaleSource::closed_form_lanes`; a refused lane's fault comes from the scalar `event_scales_of` | `apply_scale` |
+| clustered scales without a configuration draw | gather: the scalar `event_scales_of` per live point | `event_scales_of`, `point_scales_of` |
+| αs | lane: `AlphaSSource::eval_lanes` into `set_alpha_s_lanes` | `apply_scale`, `BoundSubprocess::set_alpha_s` |
+| the matrix element | lane: `LaneSubprocess` (`eval_m2`, `filled_amp2`) | `matrix_element_at`, `BoundSubprocess::eval_m2`, `filled_amp2` |
+| an on-shell veto, pairing weights or a reference-path amplitude | gather: the scalar `matrix_element_at` per live point | `BoundVetoed::part`, `pairing_weights` |
+| a configuration draw with a running coupling | gather: the whole point through the scalar body per live lane, the draw and weight on the pack | `evaluation_channel`, `scale_channel` |
+| shares | per point: `AMP2` lane `k` or the channel-cut weights at the point, `ShareSplit::suspend`, then `finish_saved` | `split_term`, `configuration_weights`, `enhancement_weights`, `ShareSplit::split` |
+| census, faults, scale-draw fallbacks | per live point, replayed in point order after both stages | `CensusCell::{passed, rejected}` |
+
+`FixedBeamChannels` is a second `ScaledChannelSource` beside the proton
+one: the fixed-beam channels come from one diagram list at the run's fixed
+`√s`, the proton channels from each flavour group's diagrams under an outer
+map, so the two share the combiner and differ only in what they build.
 
 ## The straight-line class, ported
 
