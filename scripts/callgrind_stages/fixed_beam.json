@@ -1,0 +1,64 @@
+{
+ "_comment": "FixedBeamIntegrand stage map for scripts/callgrind_stages.py. First matching pattern wins; stage 1 is computed (waves minus root); stage 7 has no fixed-beam frame.",
+ "root": "ChannelPoints<vibegraph::hadronic::FixedBeamIntegrand> as vibegraph::vegas::PointEval<.*>>::(point|lanes(::<\\d+>)?)$",
+ "waves": "^vibegraph::vegas::adapt_blocks_iteration_in_waves::<",
+ "waves_contains": "draw_iteration<vibegraph::hadronic::FixedBeamIntegrand",
+ "other": "11 other",
+ "stages": [
+  [
+   "8 ME: AMP2 for the configuration draw",
+   "BoundSubprocess>::eval_amp2$|BoundAmplitude<[^>]*>>::eval_amp2$"
+  ],
+  [
+   "8 matrix element and AMP2",
+   "BoundSubprocess>::eval_m2$|BoundAmplitude<.*>>::eval_m2$|vetoed_m2$|filled_amp2$|LaneSubprocess<.*>>::(eval_m2|filled_amp2)$|::pairing_weights$|BoundPairings>::weights"
+  ],
+  [
+   "5a scales: configuration proposal",
+   "FixedBeamIntegrand>::(scale_channel|evaluation_channel)$"
+  ],
+  [
+   "5b scales and clustering",
+   "FixedBeamIntegrand>::(point_scales_of|event_scales_of)$|EventScaleSource>::(closed_form_lanes|point_scales|scales)(::<.*>)?$|ScaleChoice>::cluster_scales$"
+  ],
+  [
+   "6 alpha_s",
+   "AlphaSSource>::(eval|eval_lanes)(::<.*>)?$|::set_alpha_s(_lanes)?$|FixedBeamIntegrand>::(apply_scale|lane_alpha_s)(::<.*>)?$|running_alpha_s"
+  ],
+  [
+   "2 map and channel draw",
+   "FixedBeamIntegrand>::draw_pack::<|MultiChannel<.*>>::draw_in_channel(_at)?(::<.*>)?$|PhaseSpaceMap<.*>>::sample$|RamboChannel<.*>>::|Sampler>::draw|FixedBeamIntegrand>::split_point"
+  ],
+  [
+   "9 channel weight",
+   "lanes::weigh::<|Sampler>::channel_weight$|MultiChannel<.*>>::(channel_weight(_at)?|density(_at)?_recorded)(::<.*>)?$"
+  ],
+  [
+   "3 cuts",
+   "FixedBeamIntegrand>::(passes_cuts|externals)(::<.*>)?$|Cuts>::pass(_own)?::<"
+  ],
+  [
+   "4 regroup copies",
+   "lanes::pack_momenta|lanes::fill_vector::<|FixedBeamIntegrand>::cut_pack::<|Vec<vibegraph::helas::repr::lorentz::LorentzVector<f64>> as alloc::vec::spec_extend::SpecExtend"
+  ],
+  [
+   "10 shares and census",
+   "ShareSplit>::|CensusCell>::|FixedBeamIntegrand>::split_term$|::enhancement_weights$|FixedBeamIntegrand>::configuration_weights$"
+  ]
+ ],
+ "order": [
+  "1 VEGAS driver (draw, push, sums)",
+  "2 map and channel draw",
+  "3 cuts",
+  "4 regroup copies",
+  "5a scales: configuration proposal",
+  "5b scales and clustering",
+  "6 alpha_s",
+  "7 PDFs and luminosity",
+  "8 matrix element and AMP2",
+  "8 ME: AMP2 for the configuration draw",
+  "9 channel weight",
+  "10 shares and census",
+  "11 other"
+ ]
+}
