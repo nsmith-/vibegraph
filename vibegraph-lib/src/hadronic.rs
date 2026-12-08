@@ -66,7 +66,8 @@ use crate::phasespace::maps::{MapChoices, MapOptions, ProcessShape};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::phasespace::{
     floored_alphas, identical_particle_factor, AlphaAdaptation, Channel, Combiner, DiagramChannel,
-    MultiChannel, PhaseSpaceMap, PhaseSpacePoint, RamboChannel, DEFAULT_ALPHA_FLOOR, GEV2_TO_PB,
+    LaneCombiner, MultiChannel, PhaseSpaceMap, PhaseSpacePoint, RamboChannel, DEFAULT_ALPHA_FLOOR,
+    GEV2_TO_PB,
 };
 use crate::progress;
 use crate::proton::SampledPointFault;
@@ -2228,6 +2229,9 @@ pub struct FixedBeamIntegrand<'a> {
     min_refine_accepted: usize,
     /// How many points an integration evaluates at once.
     lane_width: LaneWidth,
+    /// The multichannel map at the lane width, under the scalar one's selection
+    /// weights; none at one lane or under the flat map.
+    lane_combiner: LaneCombiner,
     /// Per subprocess, its first part of a point's split over configurations
     /// ([`ShareSplit`]), and the total last.
     share_offsets: Vec<usize>,
@@ -2264,6 +2268,8 @@ struct FixedBeamScratch<'a> {
     census: CensusCell,
     /// This thread's split of a point's value over configurations.
     shares: ShareSplit,
+    /// This thread's buffers for windows of lane packs, per width.
+    lanes: lanes::LaneScratches<'a>,
 }
 
 /// The phase-space map a [`FixedBeamIntegrand`] draws through.
@@ -2547,6 +2553,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             resonances: &[],
             min_refine_accepted: crate::budget::MIN_REFINE_ACCEPTED,
             lane_width: LaneWidth::One,
+            lane_combiner: LaneCombiner::none(),
             share_offsets,
         }
     }
@@ -2685,8 +2692,42 @@ impl<'a> FixedBeamIntegrand<'a> {
     }
 
     /// Evaluate an integration's points `width` at a time ([`LaneWidth`]).
+    ///
+    /// # Panics
+    ///
+    /// On a new width once a multichannel map is installed: the lane combiner
+    /// is built with the map, from its diagrams, so the width is set first.
     pub fn set_lane_width(&mut self, width: LaneWidth) {
+        assert!(
+            width == self.lane_width || matches!(self.sampler, Sampler::Flat(_)),
+            "set the lane width before installing the multichannel map"
+        );
         self.lane_width = width;
+    }
+
+    /// Build [`lane_combiner`](Self::lane_combiner) for the multichannel map
+    /// [`build_channels`](Self::build_channels) just built from `diagrams`, at
+    /// the scalar combiner's selection weights.
+    fn install_lane_combiner(&mut self, diagrams: &[Diagram], model: &EvaluatedModel) {
+        let Sampler::Multi(combiner) = &self.sampler else {
+            return;
+        };
+        let maps = self
+            .maps
+            .as_ref()
+            .expect("the multichannel map records its choices");
+        let lane_combiner = LaneCombiner::new(
+            self.lane_width.lanes(),
+            combiner.alphas(),
+            &lanes::FixedBeamChannels {
+                diagrams,
+                model,
+                maps,
+                sqrt_s: self.sqrt_s,
+                cuts: self.cuts,
+            },
+        );
+        self.lane_combiner = lane_combiner;
     }
 
     /// The maps the installed multichannel map was built under — what an artifact
@@ -2749,6 +2790,7 @@ impl<'a> FixedBeamIntegrand<'a> {
                     .max()
                     .unwrap_or(0),
             ),
+            lanes: lanes::LaneScratches::default(),
         })
     }
 
@@ -3305,6 +3347,7 @@ impl<'a> FixedBeamIntegrand<'a> {
         self.channel_samplers = samplers;
         self.channel_map_keys = map_keys;
         self.vegas.alpha = VEGAS_ALPHA_MAPPED;
+        self.install_lane_combiner(diagrams, model);
         Some(report)
     }
 
@@ -3352,6 +3395,7 @@ impl<'a> FixedBeamIntegrand<'a> {
         self.channel_samplers = samplers;
         self.channel_map_keys = map_keys;
         self.vegas.alpha = VEGAS_ALPHA_MAPPED;
+        self.install_lane_combiner(diagrams, model);
         Some(Ok(()))
     }
 
@@ -3739,11 +3783,12 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// cut compares it (`genps.f`'s `cm_rap`, applied in `kin_functions.f`'s
     /// `rap`) — so the configuration is carried into that frame first. Where the
     /// two frames coincide the boost is the identity and is skipped.
-    fn passes_cuts(&self, ext: &[V]) -> bool {
+    fn passes_cuts<F: Real>(&self, ext: &[LorentzVector<F>]) -> F::Mask {
         if self.lab_beta == 0.0 {
             return self.cuts.pass(ext);
         }
-        let lab: Vec<V> = ext.iter().map(|p| boost_z(*p, self.lab_beta)).collect();
+        let beta = F::splat(self.lab_beta);
+        let lab: Vec<LorentzVector<F>> = ext.iter().map(|p| boost_z(*p, beta)).collect();
         self.cuts.pass(&lab)
     }
 
@@ -4042,10 +4087,39 @@ impl ChannelIntegrand for FixedBeamIntegrand<'_> {
         self.min_refine_accepted
     }
 
+    fn value_in_channel_lanes<const N: usize>(
+        &self,
+        channel: usize,
+        u: &[[f64; N]],
+        live: usize,
+        out: &mut [[f64; N]],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let point = u.len() / out.len();
+        self.value_lanes(channel, u, (point, 0), live, None, out);
+    }
+
+    fn value_in_channel_shared_lanes<const N: usize>(
+        &self,
+        channel: usize,
+        u: &[[f64; N]],
+        live: usize,
+        shares: &mut [[f64; N]],
+        out: &mut [[f64; N]],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let (point, share) = (u.len() / out.len(), shares.len() / out.len());
+        self.value_lanes(channel, u, (point, share), live, Some(shares), out);
+    }
+
     fn lane_width(&self) -> LaneWidth {
         self.lane_width
     }
 }
+
+mod lanes;
 
 #[cfg(test)]
 mod tail_probe;
