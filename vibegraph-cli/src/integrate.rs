@@ -1941,7 +1941,7 @@ fn integrate_hadronic(
     let mut integ = MultiplicitySum::new(parts);
     integ.set_grid_rule(args.grid.rule()?);
     integ.set_min_refine_accepted(args.grid.min_refine_accepted);
-    integ.set_lane_width(args.lanes.0);
+    integ.set_lane_width(args.lanes.0, evaluated);
     integ.set_alpha_floor(args.alpha_floor.0);
 
     tui::state::note_channels(integ.channel_count());

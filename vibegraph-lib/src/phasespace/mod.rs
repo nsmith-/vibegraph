@@ -74,7 +74,8 @@ pub(crate) mod rambo;
 pub mod rng;
 
 pub(crate) use channel::{
-    floored_alphas, kleiss_pittau_step, PhaseSpacePoint, ScaledChannel, ScaledMultiChannel,
+    floored_alphas, kleiss_pittau_step, LaneCombiner, PhaseSpacePoint, ScaledChannel,
+    ScaledChannelSource, ScaledMultiChannel,
 };
 pub use channel::{
     parse_alpha_floor, AlphaAdaptation, Channel, Combiner, MultiChannel, PhaseSpaceMap,

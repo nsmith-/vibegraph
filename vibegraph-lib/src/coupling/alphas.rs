@@ -451,6 +451,19 @@ impl AlphaSSource {
         }
     }
 
+    /// [`eval`](Self::eval) on each lane of `q`, each lane that scalar call
+    /// bit for bit.
+    ///
+    /// # Panics
+    ///
+    /// Where the scalar call would, at the lowest lane that would.
+    pub fn eval_lanes<F: Real>(&self, q: F) -> F {
+        match self {
+            AlphaSSource::Running(running) => running.eval(q),
+            AlphaSSource::Grid(grid) => grid.try_eval_lanes(q).unwrap_or_else(|e| panic!("{e}")),
+        }
+    }
+
     /// The evolution, when the source is one. `None` for a tabulated source, whose
     /// `asmz`/`nloop` describe a fit rather than a solve this module would run.
     pub fn running(&self) -> Option<&RunningAlphaS> {

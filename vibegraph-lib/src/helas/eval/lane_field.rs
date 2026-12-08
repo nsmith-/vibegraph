@@ -44,6 +44,25 @@ pub struct Lanes<const N: usize>;
 /// The packed `f64` vector backing an `N`-lane [`LaneField`].
 pub trait SupportedLanes<const N: usize> {
     type Pack: LanePack<N>;
+
+    /// `slots`' value at this width: how a body generic over the width reaches
+    /// state held once per width.
+    fn slot<S: LaneSlots + ?Sized>(slots: &S) -> &S::Slot<N>
+    where
+        Lanes<N>: SupportedLanes<N>;
+}
+
+/// State held once per supported lane width, reached from a body generic over
+/// the width through [`SupportedLanes::slot`].
+pub trait LaneSlots {
+    /// What is held at width `N`.
+    type Slot<const N: usize>
+    where
+        Lanes<N>: SupportedLanes<N>;
+
+    fn slot2(&self) -> &Self::Slot<2>;
+    fn slot4(&self) -> &Self::Slot<4>;
+    fn slot8(&self) -> &Self::Slot<8>;
 }
 
 /// The operations [`LaneField`] needs from its packed vector. Implemented for
@@ -89,7 +108,7 @@ pub trait LanePack<const N: usize>:
 }
 
 macro_rules! impl_lane_pack {
-    ($pack:ty, $n:literal) => {
+    ($pack:ty, $n:literal, $slot:ident) => {
         impl LanePack<$n> for $pack {
             #[inline(always)]
             fn splat(x: f64) -> Self {
@@ -159,13 +178,17 @@ macro_rules! impl_lane_pack {
 
         impl SupportedLanes<$n> for Lanes<$n> {
             type Pack = $pack;
+
+            fn slot<S: LaneSlots + ?Sized>(slots: &S) -> &S::Slot<$n> {
+                slots.$slot()
+            }
         }
     };
 }
 
-impl_lane_pack!(wide::f64x2, 2);
-impl_lane_pack!(wide::f64x4, 4);
-impl_lane_pack!(wide::f64x8, 8);
+impl_lane_pack!(wide::f64x2, 2, slot2);
+impl_lane_pack!(wide::f64x4, 4, slot4);
+impl_lane_pack!(wide::f64x8, 8, slot8);
 
 /// The scalar field for an `N`-wide lane pack: `N` phase-space points fed
 /// through one `eval_m2` pass.

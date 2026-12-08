@@ -44,7 +44,7 @@ use crate::diagrams::{
     forbidden_onshell_ids, generate_from_proc_card_in, DiagramSet, EnumerationPool, SupportedCard,
 };
 use crate::hadronic::{combine_channels, ChannelIntegration};
-use crate::helas::eval::AmplitudeEvaluator;
+use crate::helas::eval::{AmplitudeEvaluator, Lanes, SupportedLanes};
 use crate::onshell::{group_vetoes, OnShellVeto};
 use crate::phasespace::channel::AlphaAdaptation;
 use crate::phasespace::maps::{MapChoices, MapOptions, ProcessShape};
@@ -591,9 +591,14 @@ impl<'a> MultiplicitySum<'a> {
         self.min_refine_accepted = n;
     }
 
-    /// Evaluate an integration's points `width` at a time ([`LaneWidth`]).
-    pub fn set_lane_width(&mut self, width: LaneWidth) {
+    /// Evaluate an integration's points `width` at a time ([`LaneWidth`]),
+    /// each part's channels built at that width from `model`, the model the
+    /// parts were built against ([`ProtonIntegrand::set_lane_width`]).
+    pub fn set_lane_width(&mut self, width: LaneWidth, model: &EvaluatedModel) {
         self.lane_width = width;
+        for part in &mut self.parts {
+            part.set_lane_width(width, model);
+        }
     }
 
     /// Raise every part's surveyed selection weights to at least `floor`
@@ -1046,6 +1051,38 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
 
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
         MultiplicitySum::value_in_channel_shared(self, channel, u, shares)
+    }
+
+    /// The group's channel is one part's, so the group is that part's.
+    fn value_in_channel_lanes<const N: usize>(
+        &self,
+        channel: usize,
+        u: &[[f64; N]],
+        live: usize,
+        out: &mut [f64; N],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let (k, j) = self.locate(channel);
+        let n = self.parts[k].point_ndim();
+        self.parts[k].value_lanes(j, &u[..n], live, None, out);
+    }
+
+    fn value_in_channel_shared_lanes<const N: usize>(
+        &self,
+        channel: usize,
+        u: &[[f64; N]],
+        live: usize,
+        shares: &mut [[f64; N]],
+        out: &mut [f64; N],
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        let (k, j) = self.locate(channel);
+        let n = self.parts[k].point_ndim();
+        let at = self.share_offset(k);
+        let count = self.parts[k].share_count();
+        self.parts[k].value_lanes(j, &u[..n], live, Some(&mut shares[at..at + count]), out);
     }
 
     fn min_refine_accepted(&self) -> usize {
