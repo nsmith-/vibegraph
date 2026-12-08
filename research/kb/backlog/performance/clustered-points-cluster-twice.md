@@ -33,3 +33,5 @@ and configuration; the proposal reads the sampling channel, and the term reads
 what the point drew. MadEvent's own order (whether it clusters once per point)
 is the reference to read first. Related: [jet-memo-rebuilt-per-point](../validation/jet-memo-rebuilt-per-point.md),
 [jet-clustering-f64-only](jet-clustering-f64-only.md).
+
+At N = 1 (llj_mlm, 4000 × 2), the proposal's clustering is about 30% of a VEGAS point. That is ≈ 305M of 1033M Ir, scaled per call from `point_scales` (27.9k Ir a call) over 10 949 passing points. Over the whole run, survey, VEGAS and generation together, it is 17.6% of program Ir, measured directly. The term's clustering is of similar size.
