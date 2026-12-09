@@ -3592,6 +3592,7 @@ dependencies = [
  "egglog",
  "feyngraph",
  "flate2",
+ "hashbrown 0.16.1",
  "indexmap",
  "itertools 0.14.0",
  "libm",

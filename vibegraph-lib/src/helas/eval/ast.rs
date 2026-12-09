@@ -71,17 +71,25 @@ impl<T> Tree for Ast<T> {
 
 /// Incremental builder. Add children before their parent so the finished arena keeps
 /// the children-before-parents invariant.
+///
+/// Children are appended to one flat table as nodes are added, the layout the
+/// finished [`Ast`] keeps, so a node costs no allocation of its own: an arena of
+/// millions of nodes (a helicity expansion) builds in the memory it ends in.
 #[derive(Debug)]
 pub(crate) struct AstBuilder<T> {
     nodes: Vec<Node<T>>,
-    children: Vec<Vec<NodeId>>,
+    /// CSR offsets, one ahead of `nodes`: node `i`'s children are
+    /// `children_content[children_offsets[i]..children_offsets[i + 1]]`.
+    children_offsets: Vec<u32>,
+    children_content: Vec<NodeId>,
 }
 
 impl<T> Default for AstBuilder<T> {
     fn default() -> Self {
         AstBuilder {
             nodes: Vec::new(),
-            children: Vec::new(),
+            children_offsets: vec![0],
+            children_content: Vec::new(),
         }
     }
 }
@@ -93,27 +101,98 @@ impl<T> AstBuilder<T> {
 
     /// Push a node and return its id. `children` must already be in the builder.
     pub(crate) fn add(&mut self, op: Op, leaf: T, children: Vec<NodeId>) -> NodeId {
+        self.add_slice(op, leaf, &children)
+    }
+
+    /// [`add`](Self::add) from a borrowed children list.
+    pub(crate) fn add_slice(&mut self, op: Op, leaf: T, children: &[NodeId]) -> NodeId {
         let id = self.nodes.len() as NodeId;
         self.nodes.push(Node::new(op, leaf));
-        self.children.push(children);
+        self.children_content.extend_from_slice(children);
+        let end = u32::try_from(self.children_content.len()).expect("arena edges fit in u32");
+        self.children_offsets.push(end);
         id
+    }
+
+    /// A node already added.
+    pub(crate) fn node(&self, id: NodeId) -> &Node<T> {
+        &self.nodes[id as usize]
+    }
+
+    /// The children of a node already added.
+    pub(crate) fn children_ids(&self, id: NodeId) -> &[NodeId] {
+        let i = id as usize;
+        let lo = self.children_offsets[i] as usize;
+        let hi = self.children_offsets[i + 1] as usize;
+        &self.children_content[lo..hi]
     }
 
     /// Finalize into a CSR-backed [`Ast`] rooted at `root`.
     pub(crate) fn finish(self, root: NodeId) -> Ast<T> {
-        let mut offsets = Vec::with_capacity(self.nodes.len() + 1);
-        let mut content = Vec::new();
-        offsets.push(0u32);
-        for kids in &self.children {
-            content.extend_from_slice(kids);
-            offsets.push(content.len() as u32);
-        }
         Ast {
             nodes: self.nodes.into_boxed_slice(),
-            children_offsets: offsets.into_boxed_slice(),
-            children_content: content.into_boxed_slice(),
+            children_offsets: self.children_offsets.into_boxed_slice(),
+            children_content: self.children_content.into_boxed_slice(),
             root,
         }
+    }
+}
+
+/// An [`AstBuilder`] that hash-conses: adding a node equal to one already added
+/// (same op, leaf and children) returns the existing id.
+///
+/// The index holds node ids only and compares candidates against the builder's own
+/// storage, so interning costs a few bytes per node on top of the arena itself.
+pub(crate) struct InterningBuilder<T> {
+    builder: AstBuilder<T>,
+    index: hashbrown::HashTable<NodeId>,
+}
+
+impl<T: Copy + Eq + std::hash::Hash> InterningBuilder<T> {
+    pub(crate) fn new() -> Self {
+        InterningBuilder {
+            builder: AstBuilder::new(),
+            index: hashbrown::HashTable::new(),
+        }
+    }
+
+    fn hash_of(op: Op, leaf: &T, children: &[NodeId]) -> u64 {
+        use std::hash::{BuildHasher, Hash, Hasher};
+        let mut h = rustc_hash::FxBuildHasher.build_hasher();
+        op.hash(&mut h);
+        leaf.hash(&mut h);
+        children.hash(&mut h);
+        h.finish()
+    }
+
+    /// The id of the node `(op, leaf, children)`, adding it if no equal node exists.
+    pub(crate) fn intern(&mut self, op: Op, leaf: T, children: &[NodeId]) -> NodeId {
+        let hash = Self::hash_of(op, &leaf, children);
+        let InterningBuilder { builder, index } = self;
+        let found = index.find(hash, |&id| {
+            let node = builder.node(id);
+            node.op == op && node.leaf == leaf && builder.children_ids(id) == children
+        });
+        if let Some(&id) = found {
+            return id;
+        }
+        let id = builder.add_slice(op, leaf, children);
+        index.insert_unique(hash, id, |&id| {
+            let node = builder.node(id);
+            Self::hash_of(node.op, &node.leaf, builder.children_ids(id))
+        });
+        id
+    }
+
+    /// Add a node without interning it: it is never returned for an equal node.
+    pub(crate) fn add_unique(&mut self, op: Op, leaf: T, children: &[NodeId]) -> NodeId {
+        self.builder.add_slice(op, leaf, children)
+    }
+
+    /// Drop the index and finalize the arena (see [`AstBuilder::finish`]).
+    pub(crate) fn finish(self, root: NodeId) -> Ast<T> {
+        drop(self.index);
+        self.builder.finish(root)
     }
 }
 

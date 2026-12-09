@@ -19,7 +19,7 @@ use num_complex::Complex64;
 use num_traits::FromPrimitive;
 
 use super::analysis::{self, NodeAnalysis, NodeType};
-use super::ast::{Ast, AstBuilder};
+use super::ast::{Ast, AstBuilder, InterningBuilder};
 use super::layout::Program;
 use super::op::{Const, ConstKind, NodeId, Op, Sym};
 use super::run::{apply, EvalEnv};
@@ -290,8 +290,8 @@ impl Folded {
         let ast = &self.ast;
         let n = ast.len();
 
-        let mut b = AstBuilder::new();
-        let mut interned: HashMap<(Op, Const, Vec<NodeId>), NodeId> = HashMap::new();
+        let mut b = InterningBuilder::new();
+        let mut children: Vec<NodeId> = Vec::new();
         // Extended leg table: one entry per (pre-expansion leg entry, baked helicity).
         let mut pool_ext: Vec<ExtLeg> = Vec::new();
         let mut ext_index: HashMap<ExtLeg, u32> = HashMap::new();
@@ -324,14 +324,9 @@ impl Folded {
                 } else {
                     node.leaf
                 };
-                let children: Vec<NodeId> = ast
-                    .children_ids(id)
-                    .iter()
-                    .map(|&c| remap[c as usize])
-                    .collect();
-                let new_id = *interned
-                    .entry((node.op, leaf, children.clone()))
-                    .or_insert_with(|| b.add(node.op, leaf, children));
+                children.clear();
+                children.extend(ast.children_ids(id).iter().map(|&c| remap[c as usize]));
+                let new_id = b.intern(node.op, leaf, &children);
                 remap[id as usize] = new_id;
                 if matches!(node.op, Op::PMom | Op::PMomOut) {
                     mom_shared[id as usize] = Some(new_id);
@@ -339,7 +334,7 @@ impl Folded {
             }
             combo_roots.push(remap[ast.root() as usize]);
         }
-        let root = b.add(Op::Hels, Const::NONE, combo_roots);
+        let root = b.add_unique(Op::Hels, Const::NONE, &combo_roots);
         let expanded = b.finish(root);
 
         let analysis = analysis::analyze(&expanded, &pool_ext);
