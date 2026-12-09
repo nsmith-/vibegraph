@@ -83,9 +83,15 @@ Reproduces means three things (`gen_kt_cluster_dumps.py`, `reproduce`):
   x86-64 Linux against the bank moves 5 912 of 10 000 events, by `|δy|` 7.0e-9
   at the median, 6.5e-7 at the 99th percentile and 5.7e-6 at most; a
   one-rounding prediction from each event's kinematics matches the observed
-  `|δy|` to a median ratio of 1.8 (log–log correlation 0.76). Why the two hosts
-  round differently is inferred, not tested: most likely the arm64 compiler
-  fusing the subtraction into a multiply-add, which baseline x86-64 does not.
+  `|δy|` to a median ratio of 1.8 (log–log correlation 0.76). Taken out of
+  MadGraph, `get_betaz` moves the boost's rapidity by 3.3e-9 at the median and
+  7.9e-6 at most when its input `ebi(0)` moves by one ulp, which is the
+  cross-host distribution: the host difference only has to be one ulp upstream
+  of the boost (the upstream record, `research/upstream/madgraph-get-betaz-cancellation/`,
+  has the reproducer). Compiled as MadEvent compiles it (`-O`), the routine has
+  no fused multiply-add, so the compiler is not the source; which upstream
+  operation differs (`exp` and `log` in `x1 = √τ·e^η`, `genps.f`, are the
+  candidates) is inferred, not tested.
 - **Every number within 4 units of a last printed digit once the event's
   fitted boost is out**: a momentum component or mass in the digit of its
   event's largest energy (`pp_to_llj` reaches 1.35 units, 9.5e-11 of that
