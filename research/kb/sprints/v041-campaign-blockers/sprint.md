@@ -52,7 +52,7 @@ items name.
 
 The user decided on 2026-12-09:
 - **Release split.** v0.4.1 ships B1–B3 (and B4, below) together, from `main`, as
-  soon as all three merge. The rest ships as v0.5.0 at the sprint's end.
+  soon as all four merge. The rest ships as v0.5.0 at the sprint's end.
 - **Signed σ stop rule (B2).** The relative-error target is measured against
   Σ|w| instead of |σ|. No per-card number is needed. On an integrand with no
   negative weights Σ|w| = σ, so those runs stop where they do today.
