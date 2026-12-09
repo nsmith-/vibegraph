@@ -278,6 +278,9 @@ VIBEGRAPH_BENCH_EXTRA_PROCESSES='name=process;…' taskset -c 2 scripts/mg_perf_
 
 The hosts are described in [benchmark hosts](benchmark-hosts.md).
 
+The comparison against MadGraph7's madmatrix C++ (SIMD backends, helicity recycling,
+its zero-width default) is in [SIMD speedups vs MadGraph7](simd-speedup-vs-madgraph7.md).
+
 [^cl]: `mg-comparison-cascade-lake-results.md` §0–§2, at `cf8b2b7` (PR #8's branch).
 [^n32-6]: Note 32 §6.
 [^n31-68]: Note 31 §6.8.

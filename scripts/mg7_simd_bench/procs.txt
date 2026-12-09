@@ -1,0 +1,10 @@
+ee_to_mumu|e+ e- > mu+ mu-
+ee_to_wpwm|e+ e- > w+ w-
+uux_to_uux|u u~ > u u~
+gg_to_gg|g g > g g
+gg_to_ttx|g g > t t~
+ee_to_mumua|e+ e- > mu+ mu- a
+ee_to_mumu_tata_qcd0|e+ e- > mu+ mu- ta+ ta- QCD=0
+uux_to_ccx_emmm_qcd0|u u~ > c c~ e+ e- mu+ mu- QCD=0
+ud_to_epemud_qcd0|u d > e+ e- u d QCD=0
+gg_to_ttxgg|g g > t t~ g g

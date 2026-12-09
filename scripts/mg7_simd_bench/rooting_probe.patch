@@ -1,0 +1,201 @@
+diff --git a/vibegraph-lib/src/helas/eval/compile.rs b/vibegraph-lib/src/helas/eval/compile.rs
+index 3cab109..679f044 100644
+--- a/vibegraph-lib/src/helas/eval/compile.rs
++++ b/vibegraph-lib/src/helas/eval/compile.rs
+@@ -1742,3 +1742,196 @@ mod tests {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod cparity_probe {
++    use super::AmplitudeEvaluator;
++    use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
++    use crate::helas::eval::run::{eval_m2_lanes, BoundAmplitude};
++    use crate::helas::LorentzVector;
++    use crate::phasespace::rambo_massless;
++    use crate::phasespace::rambo::rambo_massive;
++    use crate::ufo::sm::{sm_model, SMRestrict};
++    use crate::ufo::EvaluatedModel;
++    use rand::rngs::StdRng;
++    use rand::SeedableRng;
++    use std::sync::OnceLock;
++    use std::time::Instant;
++
++    fn build(process: &str, model: &crate::ufo::UFOModel, ev: &EvaluatedModel) -> AmplitudeEvaluator {
++        let pc = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();
++        let sets = generate_from_proc_card(&pc, model).unwrap();
++        let mut e = AmplitudeEvaluator::compile(&sets[0], model).unwrap();
++        e.prune_zero_helicities(ev);
++        e
++    }
++
++    fn time_it(amp: &BoundAmplitude<'_, f64>, pts: &[Vec<LorentzVector<f64>>]) -> (f64, f64, f64) {
++        let mut s = amp.scratch_space();
++        let reps = |per: f64| ((0.4 / per).ceil() as usize).max(3);
++        let t = Instant::now(); let mut acc = 0.0;
++        for p in pts { acc += amp.eval_m2(p, &mut s); }
++        let per = t.elapsed().as_secs_f64() / pts.len() as f64;
++        let n = reps(per * pts.len() as f64);
++        let t = Instant::now();
++        for _ in 0..n { for p in pts { acc += amp.eval_m2(p, &mut s); } }
++        let scalar = t.elapsed().as_secs_f64() / (n * pts.len()) as f64;
++        let l4 = amp.broadcast_lanes::<4>(); let mut s4 = l4.scratch_space();
++        let refs: Vec<&[LorentzVector<f64>]> = pts.iter().map(|p| p.as_slice()).collect();
++        let t = Instant::now();
++        for _ in 0..n { for c in refs.chunks_exact(4) { let a: &[&[LorentzVector<f64>]; 4] = c.try_into().unwrap(); acc += eval_m2_lanes(&l4, a, &mut s4).iter().sum::<f64>(); } }
++        let lanes4 = t.elapsed().as_secs_f64() / (n * pts.len()) as f64;
++        let l8 = amp.broadcast_lanes::<8>(); let mut s8 = l8.scratch_space();
++        let t = Instant::now();
++        for _ in 0..n { for c in refs.chunks_exact(8) { let a: &[&[LorentzVector<f64>]; 8] = c.try_into().unwrap(); acc += eval_m2_lanes(&l8, a, &mut s8).iter().sum::<f64>(); } }
++        let lanes8 = t.elapsed().as_secs_f64() / (n * pts.len()) as f64;
++        assert!(acc.is_finite());
++        (scalar * 1e9, lanes4 * 1e9, lanes8 * 1e9)
++    }
++
++    #[test]
++    #[ignore]
++    fn rooting_probe() {
++        use crate::diagrams::diagram::{Diagram, Ray, VtxIdx};
++        use crate::helas::eval::root_diagram::{clear_root_override, set_root_override};
++        let model = sm_model(SMRestrict::Default);
++        let ev = EvaluatedModel::from_model(model.clone());
++        for (name, process, masses) in [
++            ("gg_to_ttx", "g g > t t~", vec![0.0, 0.0, 173.0, 173.0]),
++            ("gg_to_ttxg", "g g > t t~ g", vec![0.0, 0.0, 173.0, 173.0, 0.0]),
++            ("gg_to_ttxgg", "g g > t t~ g g", vec![0.0, 0.0, 173.0, 173.0, 0.0, 0.0]),
++        ] {
++            let mut rng = StdRng::seed_from_u64(7);
++            let pts: Vec<Vec<LorentzVector<f64>>> = (0..16).map(|_| {
++                let mut p = vec![LorentzVector::new(500.0, 0.0, 0.0, 500.0), LorentzVector::new(500.0, 0.0, 0.0, -500.0)];
++                p.extend(rambo_massive(1000.0, &masses[2..], &mut rng));
++                p
++            }).collect();
++            let canon = build(process, &model, &ev);
++            let m = model.clone();
++            let fermionic = move |d: &Diagram, vi: usize| d.vertices[vi].rays.iter().any(|r| {
++                let pid = match r { Ray::Leg(l) => d.legs[l.0].particle, Ray::Prop { prop, .. } => d.props[prop.0].particle };
++                m.particle(pid).spin == 2
++            });
++            set_root_override(Box::new(move |d: &Diagram| {
++                let ext = |vi: usize| d.vertices[vi].rays.iter().filter(|r| matches!(r, Ray::Leg(_))).count();
++                let mut best: Option<(usize, usize)> = None;
++                for vi in 0..d.vertices.len() {
++                    if fermionic(d, vi) && best.is_none_or(|(_, c)| ext(vi) < c) { best = Some((vi, ext(vi))); }
++                }
++                VtxIdx(best.map(|b| b.0).unwrap_or(0))
++            }));
++            let ferm = build(process, &model, &ev);
++            clear_root_override();
++            let (ca, fa) = (BoundAmplitude::<f64>::bind(&canon, &ev), BoundAmplitude::<f64>::bind(&ferm, &ev));
++            let (mut cs, mut fs) = (ca.scratch_space(), fa.scratch_space());
++            let mut maxrel = 0.0f64;
++            for p in &pts { let a = ca.eval_m2(p, &mut cs); let b = fa.eval_m2(p, &mut fs); maxrel = maxrel.max((a / b - 1.0).abs()); }
++            let hist = |e: &AmplitudeEvaluator| { let mut h = std::collections::BTreeMap::<String, usize>::new(); for ins in e.folded_hel().program().instrs.iter() { *h.entry(format!("{ins:?}").split_whitespace().next().unwrap().to_string()).or_default() += 1; } h };
++            let (hc, hf) = (hist(&canon), hist(&ferm));
++            let (nc, nf) = (canon.folded_hel().program().instrs.len(), ferm.folded_hel().program().instrs.len());
++            let mut rc = Vec::new(); let mut rf = Vec::new();
++            for _ in 0..7 { rc.push(time_it(&ca, &pts)); rf.push(time_it(&fa, &pts)); }
++            let med = |v: &Vec<(f64, f64, f64)>, k: usize| { let mut x: Vec<f64> = v.iter().map(|t| [t.0, t.1, t.2][k]).collect(); x.sort_by(f64::total_cmp); x[x.len() / 2] };
++            let tc = (med(&rc, 0) / 1e3, med(&rc, 1) / 1e3, med(&rc, 2) / 1e3);
++            let tf = (med(&rf, 0) / 1e3, med(&rf, 1) / 1e3, med(&rf, 2) / 1e3);
++            for k in 0..3 { println!("ROOTRAW {name} {k} canon={:?} fermion={:?}", rc.iter().map(|t| ([t.0, t.1, t.2][k] / 1e3 * 10.0).round() / 10.0).collect::<Vec<_>>(), rf.iter().map(|t| ([t.0, t.1, t.2][k] / 1e3 * 10.0).round() / 10.0).collect::<Vec<_>>()); }
++            println!("ROOT {name} maxrel={maxrel:.2e} instrs canon={nc} fermion={nf} scalar_us canon={:.2} fermion={:.2} lanes4_us canon={:.2} fermion={:.2} lanes8_us canon={:.2} fermion={:.2}", tc.0, tf.0, tc.1, tf.1, tc.2, tf.2);
++            for k in ["MulScalarC", "MulScalarR", "Metric", "AddScaled", "AddScalar", "ScaleVecC", "GammaVout", "PropagateVector", "AddVector"] {
++                println!("ROOTH {name} {k} {} {}", hc.get(k).unwrap_or(&0), hf.get(k).unwrap_or(&0));
++            }
++        }
++    }
++
++    #[test]
++    #[ignore = "study"]
++    fn cparity_halving() {
++        let model = sm_model(SMRestrict::Default);
++        let ev = EvaluatedModel::from_model(model.clone());
++        for (name, process) in [
++            ("gg_to_ttxgg", "g g > t t~ g g"),
++            ("gg_to_ttx", "g g > t t~"),
++            ("gg_to_gg", "g g > g g"),
++            ("uux_to_uux", "u u~ > u u~"),
++            ("ee_to_mumu", "e+ e- > mu+ mu-"),
++            ("ud_to_epemud_qcd0", "u d > e+ e- u d QCD=0"),
++            ("ee_to_mumua", "e+ e- > mu+ mu- a"),
++        ] {
++            let full = build(process, &model, &ev);
++            let mut half = build(process, &model, &ev);
++            let kept: Vec<Vec<i32>> = full.helicities.clone();
++            let paired = kept.iter().all(|h| { let f: Vec<i32> = h.iter().map(|x| -x).collect(); f != *h && kept.contains(&f) });
++            let reps: Vec<Vec<i32>> = kept.iter().filter(|h| { let f: Vec<i32> = h.iter().map(|x| -x).collect(); **h < f }).cloned().collect();
++            half.helicities = reps.clone();
++            half.folded_hel = OnceLock::new();
++            let probes = half.generic_probe_points(&ev);
++            half.prune_zero_amplitudes(&ev, &probes);
++            let mut rng = StdRng::seed_from_u64(0xBE7C4);
++            let pts: Vec<Vec<LorentzVector<f64>>> = (0..16).map(|_| {
++                let mut p = vec![LorentzVector::new(250.0, 0.0, 0.0, 250.0), LorentzVector::new(250.0, 0.0, 0.0, -250.0)];
++                p.extend(rambo_massless(500.0, full.n_ext() - 2, &mut rng)); p }).collect();
++            let fa = BoundAmplitude::<f64>::bind(&full, &ev);
++            let ha = BoundAmplitude::<f64>::bind(&half, &ev);
++            let (mut fs, mut hs) = (fa.scratch_space(), ha.scratch_space());
++            let mut maxrel: f64 = 0.0;
++            for p in &pts { let a = fa.eval_m2(p, &mut fs); let b = 2.0 * ha.eval_m2(p, &mut hs); maxrel = maxrel.max((a / b - 1.0).abs()); }
++            let masses: Vec<f64> = if name.contains("ttx") { let mut m = vec![173.0, 173.0]; m.resize(full.n_ext() - 2, 0.0); m } else { vec![0.0; full.n_ext() - 2] };
++            let mut onshell: f64 = 0.0;
++            for _ in 0..16 { let mut p = vec![LorentzVector::new(250.0, 0.0, 0.0, 250.0), LorentzVector::new(250.0, 0.0, 0.0, -250.0)];
++                p.extend(rambo_massive(500.0, &masses, &mut rng));
++                let a = fa.eval_m2(&p, &mut fs); let b = 2.0 * ha.eval_m2(&p, &mut hs); onshell = onshell.max((a / b - 1.0).abs()); }
++            if name == "gg_to_ttxgg" {
++                let p = vec![LorentzVector::new(346.0, 0.0, 0.0, 346.0), LorentzVector::new(346.0, 0.0, 0.0, -346.0),
++                    LorentzVector::new(1.7814337196896949E+02, -1.0606618284460842E+01, 1.9235462851011807E+01, -3.6380731080473325E+01),
++                    LorentzVector::new(2.3400458746757363E+02, -4.9839764183780169E+01, -1.4490479930368528E+02, 3.6711633043671462E+01),
++                    LorentzVector::new(7.3120083066511555E+01, -5.0814653667241650E+01, -4.6893052794111625E+01, 2.3779384348222589E+01),
++                    LorentzVector::new(2.0673195749694531E+02, 1.1126103613548266E+02, 1.7256238924678510E+02, -2.4110286311420737E+01)];
++                let mut jl = Vec::new();
++                fa.eval_hel_jamps(&p, &mut fs, &mut jl);
++                let nj = full.n_jamps(); let cf = fa.cf_weights();
++                for (c, h) in full.helicities.iter().enumerate() {
++                    let js = &jl[c * nj..(c + 1) * nj];
++                    let mut t = 0.0;
++                    for j in 0..nj { for i in 0..nj { let z = js[j] * js[i].conj(); t += cf[j * nj + i] * z.re; } }
++                    println!("VGHEL {:?} {:.16e}", h, t);
++                }
++                {
++                    let mut rng2 = StdRng::seed_from_u64(7);
++                    let pts2: Vec<Vec<LorentzVector<f64>>> = (0..16).map(|_| { let mut q = vec![LorentzVector::new(250.0, 0.0, 0.0, 250.0), LorentzVector::new(250.0, 0.0, 0.0, -250.0)]; q.extend(rambo_massless(500.0, 4, &mut rng2)); q }).collect();
++                    let mut buf = Vec::new(); let reps = 200;
++                    let t = Instant::now(); let mut acc = 0.0;
++                    for _ in 0..reps { for q in &pts2 { acc += fa.eval_m2(q, &mut fs); } }
++                    let tm2 = t.elapsed().as_secs_f64() / (reps * 16) as f64;
++                    let t = Instant::now();
++                    for _ in 0..reps { for q in &pts2 { fa.eval_hel_jamps(q, &mut fs, &mut buf); acc += buf[0].re; } }
++                    let tj = t.elapsed().as_secs_f64() / (reps * 16) as f64;
++                    println!("TIMING {name} eval_m2 {:.1} us  fill+jamps {:.1} us  colour-contraction share {:.0}% acc {acc:.1e}", tm2*1e6, tj*1e6, 100.0*(tm2-tj)/tm2);
++                }
++                {
++                    let mut hist: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
++                    for (f, tag) in [(full.folded_hel(), "full"), (half.folded_hel(), "half")] {
++                        for ins in f.program().instrs.iter() {
++                            let k = format!("{ins:?}"); let k = k.split(|c: char| c == ' ' || c == '{' || c == '(').next().unwrap().to_string();
++                            let e = hist.entry(k).or_default(); if tag == "full" { e.0 += 1 } else { e.1 += 1 }
++                        }
++                    }
++                    for (k, (a, b)) in &hist { println!("HIST {k} {a} {b}"); }
++                }
++                println!("{name} n_diagrams {} n_flows {} m2_at_mg_point {:.10e} (MG 6.4054827524e-07) half*2 {:.10e}", full.n_diagrams(), full.n_flows(), fa.eval_m2(&p, &mut fs), 2.0*ha.eval_m2(&p, &mut hs));
++            }
++            if name == "gg_to_ttx" {
++                let p = vec![LorentzVector::new(346.0, 0.0, 0.0, 346.0), LorentzVector::new(346.0, 0.0, 0.0, -346.0),
++                    LorentzVector::new(0.3460000E+03, 0.6647577E+02, 0.2665825E+03, -0.1195900E+03),
++                    LorentzVector::new(0.3460000E+03, -0.6647577E+02, -0.2665825E+03, 0.1195900E+03)];
++                println!("{name} m2_at_mg_point {:.10e} (MG 6.2069248819e-01) ext_ids {:?}", fa.eval_m2(&p, &mut fs), full.ext_particle_ids);
++            }
++            if name == "gg_to_ttxgg" { println!("ext_ids {:?}", full.ext_particle_ids); }
++            println!("{name} on-shell max|full/(2*half)-1| {onshell:.1e}");
++            if name == "gg_to_ttxgg" { let pr = full.folded_hel().program(); let mut o = String::new(); for (i, ins) in pr.instrs.iter().enumerate() { o += &format!("{i}\t{}\t{ins:?}\n", pr.dest[i]); } std::fs::write("ttgg_instrs.tsv", o).unwrap(); let ops: Vec<String> = pr.operands.iter().map(|r| format!("{}\t{}", r.class(), r.index())).collect(); std::fs::write("ttgg_operands.tsv", ops.join("\n")).unwrap(); }
++            let (fn_, fhn) = (full.folded_hel().program().arena_sizes.iter().sum::<u32>() as f64, half.folded_hel().program().arena_sizes.iter().sum::<u32>() as f64);
++            let tf = time_it(&fa, &pts); let th = time_it(&ha, &pts);
++            println!("{name}\thels {}->{}\tpaired {paired}\tmax|full/(2*half)-1| {maxrel:.1e}\tarena_slots {fn_}->{fhn}\tscalar {:.0}->{:.0} ns ({:.2}x)\tlanes4 {:.0}->{:.0} ({:.2}x)\tlanes8 {:.0}->{:.0} ({:.2}x)",
++                kept.len(), reps.len(), tf.0, th.0, tf.0/th.0, tf.1, th.1, tf.1/th.1, tf.2, th.2, tf.2/th.2);
++        }
++    }
++}
