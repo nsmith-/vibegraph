@@ -26,3 +26,8 @@ the run, but slowly. At campaign settings it is the largest phase after VEGAS.
 Start by checking what the phase does on these cards: serialisation, the
 stored-maxima scan (O3), and compression. The phase is `PhaseName::Bank` in
 `vibegraph-cli/src/phase.rs`.
+
+Card 204 (DYBto2LB-4Jets_MLL-120_HT-800to1500, 4240 channels, v0.3.0 v3 musl,
+campaign `v030-1009-s1d`) spent 4302.7 s in bank after 23018 s of VEGAS: the
+largest cost after VEGAS on that card, against 241 s for configurations
+(`vg-validator`, from the job's phase records).
