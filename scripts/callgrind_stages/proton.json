@@ -1,7 +1,7 @@
 {
  "_comment": "ProtonIntegrand stage map for scripts/callgrind_stages.py (collider rows, reached through MultiplicitySum). First matching pattern wins; stage 1 is computed (the iteration frame minus root). The waves function is inlined on these rows: the iteration is adapt_blocks_iteration plus the waves closures a worker runs. cluster_history is shared by the proposal and the term, so it takes its caller's stage. 5a is the configuration-group proposal's clustering (group_prior's point_scales); 5b the drawn term's (point_history, cluster_history) and MLM's rewgt; 5c constant and closed-form scales. A PDF or alpha_s call made inside 5a/5b is charged to 7/6.",
  "root": "ChannelPoints<vibegraph::multiplicity::MultiplicitySum> as vibegraph::vegas::PointEval<.*>>::(point|lanes(::<\\d+>)?)$",
- "waves": "^vibegraph::vegas::adapt_blocks_iteration(_in_waves)?::<",
+ "waves": "^(<&)?vibegraph::vegas::adapt_blocks_iteration(_in_waves)?(::)?<",
  "waves_contains": "draw_iteration<vibegraph::multiplicity::MultiplicitySum",
  "other": "11 other",
  "stages": [
