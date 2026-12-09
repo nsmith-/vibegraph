@@ -1026,14 +1026,17 @@ impl LaneCombiner {
     ///
     /// # Panics
     ///
-    /// If `lanes` is not 1, 2, 4 or 8, or `alphas` is not one normalised set of
-    /// positive weights per channel.
+    /// If `lanes` is not a width [`LaneWidth`](crate::vegas::LaneWidth) has in
+    /// this build (1 or 4; 2 and 8 too in the crate's tests), or `alphas` is not
+    /// one normalised set of positive weights per channel.
     pub(crate) fn new(lanes: usize, alphas: &[f64], source: &impl ScaledChannelSource) -> Self {
         let mut c = Self::none();
         match lanes {
             1 => {}
+            #[cfg(test)]
             2 => c.two = Some(Self::build(alphas, source)),
             4 => c.four = Some(Self::build(alphas, source)),
+            #[cfg(test)]
             8 => c.eight = Some(Self::build(alphas, source)),
             _ => panic!("no lane width of {lanes} points"),
         }
@@ -1062,12 +1065,14 @@ impl LaneCombiner {
 
     /// Install the scalar combiner's new selection weights.
     pub(crate) fn set_alphas(&mut self, alphas: &[f64]) {
+        #[cfg(test)]
         if let Some(c) = &mut self.two {
             c.set_alphas(splat_alphas(alphas));
         }
         if let Some(c) = &mut self.four {
             c.set_alphas(splat_alphas(alphas));
         }
+        #[cfg(test)]
         if let Some(c) = &mut self.eight {
             c.set_alphas(splat_alphas(alphas));
         }

@@ -109,6 +109,12 @@ validate-reweight = { cmd = "cargo test -p vibegraph-lib --test reweight_mg_orac
 # report that carries them: `validate` clears the per-category cells first, which
 # is what keeps a stale long-tier measurement from being served as this run's.
 validate-sigma-2to6 = "cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_sigma -- --ignored --nocapture the_long_tier_sigma_rows_match_madgraph"
+# Lane-batched against scalar evaluation: integrate --lanes 4 and --lanes 1 over
+# the same five seeds on six collider rows (Drell-Yan, Z+j, dijets, l+l-j on a
+# clustered scale, MLM, a top decay chain), each side read under the seed
+# policy; |pull| < 3 and each side's chi2/dof < 4. Prints each row's per-seed
+# lane/scalar difference beside the gate. Long tier, not in `validate`.
+validate-lanes-sigma = { cmd = "cargo test -p vibegraph --profile release-debug --features extended-validation --test validate_lanes_sigma -- --ignored --nocapture", depends-on = ["fetch-pdf"] }
 # The 2 -> 6 rows' `samples` cells: grids at their `integrals` budget, then three
 # 20 000-event seeds each through the parallel accept/reject pass, compared with
 # MadGraph's banked events. About an hour on four cores, most of it the
