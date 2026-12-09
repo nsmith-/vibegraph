@@ -30,3 +30,12 @@ running in parallel, which alone explains the lower ratio. Not bisected.
 Related: [reweighting-not-lane-batched](reweighting-not-lane-batched.md).
 Restoring the parallel overlap is independent of lane batching, and probably
 cheaper.
+
+On x86 at v0.4.0, `vg-validator` measured reweighting's own CPU cost as
+unchanged from v0.2.1. It also found that the tool's wall difference mixes in
+`generate`'s parallelism
+([bench-reweight-reports-wall-difference](../hygiene/bench-reweight-reports-wall-difference.md)).
+Check the M3 rows by CPU before bisecting. If reweighting's CPU is unchanged
+there too, this item merges into
+[generate-wall-regression-on-pp-llj](generate-wall-regression-on-pp-llj.md).
+
