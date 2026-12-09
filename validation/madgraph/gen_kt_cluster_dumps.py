@@ -8,6 +8,8 @@ Three subcommands, driven by gen_kt_cluster_dumps.sh:
              and each E-notation number within MAX_PRINT_ULPS of its last
              printed digit; the banner compared modulo the metadata a second
              run cannot repeat (dates, paths, run tag, MadGraph's checkout).
+             Every line is compared and the differences are reported as a
+             distribution, in print units and relative to the event's scale.
   extract    normalise the raw per-process Fortran dump to one JSON object per
              written event, in the event file's own order, and run the gate:
              every event's dumped mu_R / mu_F reproduce that event's SCALUP,
@@ -94,6 +96,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import heapq
 import json
 import math
 import re
@@ -173,17 +176,18 @@ def _print_ulp(digits_after_point: int, exponent: int) -> Decimal:
     return Decimal(1).scaleb(exponent - digits_after_point)
 
 
-def compare_line(banked: str, replay: str) -> Decimal | None:
-    """The largest difference between two event lines, in units of the last
-    printed digit, or None if the lines differ in anything but E-notation values
-    and the padding around them: text, integers, plain decimals, the number of
-    values, or how many digits a value is printed with."""
+def number_diffs(banked: str, replay: str) -> list[tuple[int, Decimal, Decimal, Decimal]] | None:
+    """Every E-notation value that differs between two event lines, as
+    (position among the line's E-notation values, banked, replay, difference in
+    units of the last printed digit); None if the lines differ in anything but
+    those values and the padding around them: text, integers, plain decimals,
+    the number of values, or how many digits a value is printed with."""
     b, r = list(_ENUM.finditer(banked)), list(_ENUM.finditer(replay))
     if len(b) != len(r):
         return None
-    worst = Decimal(0)
+    out = []
     bi = ri = 0
-    for x, y in zip(b, r):
+    for k, (x, y) in enumerate(zip(b, r)):
         # Fortran pads a positive number where a negative one has its sign, so
         # a zero printed as -0 on one host and 0 on the other shifts the
         # padding: the text between numbers is compared word by word.
@@ -200,47 +204,213 @@ def compare_line(banked: str, replay: str) -> Decimal | None:
         # 0.10..0E+03), so the coarser of the two printed units is the unit.
         ulp = max(_print_ulp(len(x.group(1)), int(x.group(2))),
                   _print_ulp(len(y.group(1)), int(y.group(2))))
-        worst = max(worst, abs(dx - dy) / ulp)
+        if dx != dy:
+            out.append((k, dx, dy, abs(dx - dy) / ulp))
     if banked[bi:].split() != replay[ri:].split():
         return None
-    return worst
+    return out
 
 
-def compare_events(banked: str, replay: str) -> tuple[bool, list[str]]:
-    """Whether two event texts are the same run, and the lines that say why."""
+def compare_line(banked: str, replay: str) -> Decimal | None:
+    """The largest difference between two event lines, in units of the last
+    printed digit, or None if they differ in more than their numbers."""
+    diffs = number_diffs(banked, replay)
+    if diffs is None:
+        return None
+    return max((d for *_, d in diffs), default=Decimal(0))
+
+
+# Where a number sits in an event decides what its difference is measured
+# against. A particle's momentum and mass (the E-notation values of a particle
+# line: px, py, pz, E, m) are measured against the event's scale, the largest
+# particle energy in it, so that a near-zero component's last digit is not
+# read as a large relative change. Every other number (the event weight and
+# scales, <rscale>, <pdfrwt>, the reweighting block) is measured against itself.
+MOMENTUM, HEADER, OTHER = "momentum", "header", "other"
+_D_BINS = [(Decimal(1), "<=1"), (Decimal(2), "<=2"), (Decimal(4), "<=4"),
+           (Decimal(10), "<=10"), (Decimal(100), "<=1e2"), (Decimal(1000), "<=1e3"),
+           (Decimal(10000), "<=1e4"), (None, ">1e4")]
+_REL_EDGES = [10.0 ** e for e in range(-16, -5)]  # 1e-16 .. 1e-6
+_REL_LABELS = (["<1e-16"] + [f"<1e{e}" for e in range(-15, -5)] + [">=1e-6"])
+WORST_SHOWN = 10
+
+
+def _d_bin(d: Decimal) -> int:
+    for i, (edge, _) in enumerate(_D_BINS):
+        if edge is None or d <= edge:
+            return i
+    raise AssertionError
+
+
+def _rel_bin(rel: float) -> int:
+    for i, edge in enumerate(_REL_EDGES):
+        if rel < edge:
+            return i
+    return len(_REL_EDGES)
+
+
+def _events(lines: list[str]):
+    """(line index, event index, kind, the event's scale) for every line; the
+    scale is the largest particle energy the event's particle lines print."""
+    i = 0
+    event = -1
+    while i < len(lines):
+        if lines[i].strip() != "<event>":
+            yield i, event, OTHER, None
+            i += 1
+            continue
+        event += 1
+        yield i, event, OTHER, None
+        start = i + 1
+        try:
+            nup = int(lines[start].split()[0])
+        except (IndexError, ValueError):
+            nup = 0
+        particles = lines[start + 1:start + 1 + nup]
+        scale = None
+        for p in particles:
+            f = p.split()
+            if len(f) >= 10:
+                try:
+                    e = abs(float(f[9].replace("D", "E").replace("d", "e")))
+                except ValueError:
+                    continue
+                scale = e if scale is None else max(scale, e)
+        i = start
+        if i < len(lines):
+            yield i, event, HEADER, scale
+            i += 1
+        for _ in particles:
+            yield i, event, MOMENTUM, scale
+            i += 1
+        while i < len(lines) and lines[i].strip() != "</event>":
+            yield i, event, OTHER, scale
+            i += 1
+        if i < len(lines):
+            yield i, event, OTHER, scale
+            i += 1
+
+
+class _Tally:
+    def __init__(self):
+        self.n = 0
+        self.d_hist = [0] * len(_D_BINS)
+        self.rel_hist = [0] * (len(_REL_EDGES) + 1)
+        self.d_max = Decimal(0)
+        self.rel_max = 0.0
+
+    def add(self, d: Decimal, rel: float) -> None:
+        self.n += 1
+        self.d_hist[_d_bin(d)] += 1
+        self.rel_hist[_rel_bin(rel)] += 1
+        self.d_max = max(self.d_max, d)
+        self.rel_max = max(self.rel_max, rel)
+
+
+def compare_events(banked: str, replay: str, diffs_out=None) -> tuple[bool, list[str]]:
+    """Whether two event texts are the same run, and the report that says why.
+
+    Every line is compared, whatever the first failure: the report gives, per
+    kind of number, the distribution of the differences in units of the last
+    printed digit and relative to the number's scale (the event's for a
+    momentum, its own otherwise), and the worst lines by each. diffs_out, if
+    given, receives one tab-separated row per differing number."""
     nb, nr = banked.count("<event>"), replay.count("<event>")
     b, r = banked.splitlines(), replay.splitlines()
     if nb != nr or len(b) != len(r):
         return False, [f"!!! event text differs: {nb} banked events in {len(b)} lines, "
                        f"{nr} replayed in {len(r)}"]
-    worst, worst_at, moved = Decimal(0), None, 0
-    for i, (x, y) in enumerate(zip(b, r)):
+    tallies = {k: _Tally() for k in (MOMENTUM, HEADER, OTHER)}
+    worst_d: list[tuple] = []
+    worst_rel: list[tuple] = []
+    structural: list[int] = []
+    over: list[int] = []
+    moved = 0
+    if diffs_out is not None:
+        diffs_out.write("line\tevent\tkind\tvalue\tbanked\treplay\tprint_units\trelative\n")
+    for i, event, kind, scale in _events(b):
+        x, y = b[i], r[i]
         if x == y:
             continue
-        d = compare_line(x, y)
-        if d is None or d > MAX_PRINT_ULPS:
-            why = "differs in more than its numbers" if d is None else \
-                f"differs by {d.normalize():f} units in a last printed digit (limit {MAX_PRINT_ULPS})"
-            return False, [f"!!! event line {i} {why}:",
-                           f"      banked: {x!r}",
-                           f"      replay: {y!r}"]
+        diffs = number_diffs(x, y)
+        if diffs is None:
+            structural.append(i)
+            continue
+        if not diffs:
+            continue
         moved += 1
-        if d > worst:
-            worst, worst_at = d, i
-    report = [f"    event text matches over {nb} events: {moved} of {len(b)} lines move a "
-              f"last printed digit, the largest by {worst.normalize():f} units "
-              f"(limit {MAX_PRINT_ULPS})"]
-    if worst_at is not None:
-        report.append(f"      largest at line {worst_at}: banked {b[worst_at]!r}")
-        report.append(f"      {' ' * len(str(worst_at))}            replay {r[worst_at]!r}")
-    return True, report
+        line_d, line_rel = Decimal(0), 0.0
+        for k, dx, dy, d in diffs:
+            # On a particle line the E-notation values are px, py, pz, E, m.
+            if kind == MOMENTUM and scale:
+                rel = float(abs(dx - dy)) / scale
+            else:
+                rel = float(abs(dx - dy) / max(abs(dx), abs(dy)))
+            tallies[kind].add(d, rel)
+            line_d, line_rel = max(line_d, d), max(line_rel, rel)
+            if diffs_out is not None:
+                diffs_out.write(f"{i}\t{event}\t{kind}\t{k}\t{dx}\t{dy}\t{d.normalize():f}\t{rel:.3e}\n")
+        if line_d > MAX_PRINT_ULPS:
+            over.append(i)
+        heapq.heappush(worst_d, (line_d, i, event, kind, line_rel))
+        if len(worst_d) > WORST_SHOWN:
+            heapq.heappop(worst_d)
+        heapq.heappush(worst_rel, (line_rel, i, event, kind, line_d))
+        if len(worst_rel) > WORST_SHOWN:
+            heapq.heappop(worst_rel)
+
+    ok = not structural and not over
+    report = [f"    event text over {nb} events, {len(b)} lines: {moved} lines move a printed "
+              f"digit, {len(over)} of them by more than {MAX_PRINT_ULPS} units; "
+              f"{len(structural)} differ in more than their numbers"]
+    if not ok:
+        first = min(structural + over)
+        why = ("differs in more than its numbers" if first in structural else
+               f"differs by {compare_line(b[first], r[first]).normalize():f} units in a "
+               f"last printed digit (limit {MAX_PRINT_ULPS})")
+        report.insert(0, f"!!! event line {first} {why}")
+    report.append("    differing numbers, in units of their last printed digit:")
+    report.append("      " + f"{'kind':<9}{'n':>9}" + "".join(f"{lab:>9}" for _, lab in _D_BINS)
+                  + f"{'max':>9}")
+    for kind, t in tallies.items():
+        report.append("      " + f"{kind:<9}{t.n:>9}" + "".join(f"{c:>9}" for c in t.d_hist)
+                      + f"{t.d_max.normalize():>9f}")
+    report.append("    differing numbers, relative (a momentum to its event's largest "
+                  "energy, any other number to itself):")
+    report.append("      " + f"{'kind':<9}{'n':>9}" + "".join(f"{lab:>8}" for lab in _REL_LABELS)
+                  + f"{'max':>10}")
+    for kind, t in tallies.items():
+        report.append("      " + f"{kind:<9}{t.n:>9}" + "".join(f"{c:>8}" for c in t.rel_hist)
+                      + f"{t.rel_max:>10.2e}")
+    for title, worst, fmt in (
+            ("largest in print units", worst_d,
+             lambda w: f"{w[0].normalize():f} units, {w[4]:.2e} relative"),
+            ("largest relative", worst_rel,
+             lambda w: f"{w[0]:.2e} relative, {w[4].normalize():f} units")):
+        if not worst:
+            continue
+        report.append(f"    lines {title}:")
+        for w in sorted(worst, reverse=True):
+            line = w[1]
+            report.append(f"      line {line} (event {w[2]}, {w[3]}): {fmt(w)}")
+            report.append(f"        banked {b[line]!r}")
+            report.append(f"        replay {r[line]!r}")
+    for line in structural[:WORST_SHOWN]:
+        report.append(f"    line {line} differs in more than its numbers:")
+        report.append(f"        banked {b[line]!r}")
+        report.append(f"        replay {r[line]!r}")
+    return ok, report
 
 
 def cmd_reproduce(args: argparse.Namespace) -> int:
     banked_banner, banked_events = split_lhe(Path(args.banked))
     replay_banner, replay_events = split_lhe(Path(args.replay))
 
-    ok, report = compare_events(banked_events, replay_events)
+    if getattr(args, "diffs_out", None):
+        with open_maybe_gz(Path(args.diffs_out), "wt") as out:
+            ok, report = compare_events(banked_events, replay_events, out)
+    else:
+        ok, report = compare_events(banked_events, replay_events)
     for line in report:
         print(line, file=sys.stdout if ok else sys.stderr)
 
@@ -847,6 +1017,8 @@ def main() -> int:
     p = sub.add_parser("reproduce")
     p.add_argument("--banked", required=True)
     p.add_argument("--replay", required=True)
+    p.add_argument("--diffs-out", help="write one tab-separated row per differing "
+                   "number here (gzipped if the name ends in .gz)")
     p.set_defaults(fn=cmd_reproduce)
 
     p = sub.add_parser("extract")

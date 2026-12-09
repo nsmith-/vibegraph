@@ -177,7 +177,8 @@ replay() {
   say "[$name] checking the replay reproduces the banked event file"
   python3 "$HERE/gen_kt_cluster_dumps.py" reproduce \
     --banked "$banked/Events/run_01/unweighted_events.lhe.gz" \
-    --replay "$lhe" ||
+    --replay "$lhe" \
+    --diffs-out "$WORK/$name.replay_diffs.tsv.gz" ||
     die "$name: replay is NOT the banked run — the dump measures a different run"
 }
 

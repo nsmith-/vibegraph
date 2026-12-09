@@ -90,14 +90,14 @@ class CompareEvents(unittest.TestCase):
     def test_the_same_text_is_the_same_run(self):
         ok, report = kt.compare_events(EVENT * 3, EVENT * 3)
         self.assertTrue(ok)
-        self.assertIn("0 of 21 lines", report[0])
+        self.assertIn("21 lines: 0 lines move", report[0])
 
     def test_a_last_digit_move_passes_and_is_reported(self):
         moved = replace_line(EVENT, TOP, "-0.72372879882E+02", "-0.72372879881E+02")
         ok, report = kt.compare_events(EVENT * 2, EVENT + moved)
         self.assertTrue(ok)
-        self.assertIn("1 of 14 lines move a last printed digit, the largest by 1 units", report[0])
-        self.assertIn("line 11", report[1])
+        self.assertIn("14 lines: 1 lines move a printed digit, 0 of them by more than 4", report[0])
+        self.assertIn("line 11 (event 1, momentum): 1 units", "\n".join(report))
 
     def test_the_limit_is_inclusive(self):
         at = replace_line(EVENT, TOP, "0.54853907364E+02", "0.54853907368E+02")
@@ -114,6 +114,40 @@ class CompareEvents(unittest.TestCase):
     def test_a_different_run_fails(self):
         other = replace_line(EVENT, TOP, "-0.72372879882E+02", "-0.81244210473E+02")
         self.assertFalse(kt.compare_events(EVENT, other)[0])
+
+    def test_every_line_is_compared_past_the_first_failure(self):
+        past = replace_line(EVENT, TOP, "0.54853907364E+02", "0.54853907369E+02")
+        later = replace_line(EVENT, TOP, "0.54853907364E+02", "0.54853907464E+02")
+        other = replace_line(EVENT, TOP, "501", "502")
+        ok, report = kt.compare_events(EVENT * 3, past + later + other)
+        self.assertFalse(ok)
+        text = "\n".join(report)
+        self.assertIn("event line 4 differs by 5 units", report[0])
+        self.assertIn("2 of them by more than 4 units; 1 differ in more than their numbers", text)
+        self.assertIn("line 11 (event 1, momentum): 100 units", text)
+        self.assertIn("line 18 differs in more than its numbers", text)
+
+    def test_a_momentum_is_measured_against_its_events_largest_energy(self):
+        # A near-zero px: its last-digit move is one unit, and 1e-23 GeV is
+        # 4e-26 of the event's 250 GeV, not 1e-11 of the number itself.
+        old = " 0.00000000000E+00  0.00000000000E+00  0.25"
+        banked = replace_line(EVENT, 2, old, " 0.10000000000E-12  0.00000000000E+00  0.25")
+        moved = replace_line(EVENT, 2, old, " 0.10000000001E-12  0.00000000000E+00  0.25")
+        out = io.StringIO()
+        ok, _ = kt.compare_events(banked, moved, out)
+        self.assertTrue(ok)
+        row = out.getvalue().splitlines()[1].split("\t")
+        self.assertEqual(row[:4], ["2", "0", "momentum", "0"])
+        self.assertEqual(row[6], "1")
+        self.assertAlmostEqual(float(row[7]), 1e-23 / 250, delta=1e-28)
+
+    def test_a_weight_is_measured_against_itself(self):
+        moved = replace_line(EVENT, 1, "0.5000000E+03", "0.5000001E+03")
+        out = io.StringIO()
+        kt.compare_events(EVENT, moved, out)
+        row = out.getvalue().splitlines()[1].split("\t")
+        self.assertEqual(row[2], "header")
+        self.assertAlmostEqual(float(row[7]), 1e-4 / 500.0001, delta=1e-12)
 
     def test_a_missing_event_fails(self):
         ok, report = kt.compare_events(EVENT * 3, EVENT * 2)
@@ -169,7 +203,7 @@ class Reproduce(unittest.TestCase):
         rc, out, err = self.run_reproduce(self.banner(Banner.GIT) + EVENT * 2,
                                           self.banner(Banner.DEVELOPMENT) + EVENT + moved)
         self.assertEqual(rc, 0, err)
-        self.assertIn("the largest by 1 units", out)
+        self.assertIn("line 11 (event 1, momentum): 1 units", out)
         self.assertIn("banner identical modulo run metadata", out)
 
     def test_a_different_run_is_refused(self):
