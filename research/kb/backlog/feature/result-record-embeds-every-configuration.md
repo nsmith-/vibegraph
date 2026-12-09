@@ -19,3 +19,8 @@ complete jobs. Card 51 was a v0.2.2 timeout, so the truncation would have hidden
 the σ it now reaches.
 
 The 8-hour rerun of v0.3.0 timeouts (2026-12-07) hit the cap on 10 more cards; σ came from the per-multiplicity log lines.
+
+Card 204 (DYBto2LB-4Jets_MLL-120_HT-800to1500, campaign `v030-1009-s1d`) was
+cut the same way: its record broke off partway through the configurations
+list, and the DB recorded the run as an error with no σ (`vg-validator`,
+2026-12-09).
