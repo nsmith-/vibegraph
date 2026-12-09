@@ -105,7 +105,9 @@ use std::time::Instant;
 
 use tracing::{debug, info, info_span, warn};
 
-use crate::hadronic::{combine_channels, iteration_totals, ChannelIntegration, VEGAS_NBINS};
+use crate::hadronic::{
+    combine_channels, iteration_totals, ChannelIntegration, ShareResult, VEGAS_NBINS,
+};
 use crate::helas::eval::{Lanes, SupportedLanes};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
@@ -575,7 +577,7 @@ impl SurveyEstimate {
 }
 
 /// The weight `rule` gives a kept iteration of quoted variance `variance` in a
-/// channel's combined shares ([`ChannelHistory::combine_shares`]).
+/// channel's combined shares ([`ChannelHistory::take_shares`]).
 fn iteration_weight(rule: IterationCombination, variance: f64) -> f64 {
     match rule {
         IterationCombination::Unweighted => 1.0,
@@ -617,7 +619,7 @@ struct ChannelHistory {
     kept_nonzero: u64,
     kept_sum: f64,
     kept_sum_sq: f64,
-    /// The rule [`combine_shares`](Self::combine_shares) weights the kept
+    /// The rule [`take_shares`](Self::take_shares) weights the kept
     /// iterations by, fixed for the run so the shares can be folded in as each
     /// iteration arrives.
     combination: IterationCombination,
@@ -760,14 +762,16 @@ impl ChannelHistory {
     /// The sums are the ones [`record`](Self::record) folded in iteration
     /// order, so each term is the one a pass over every kept iteration's shares
     /// would form, without holding them.
-    fn combine_shares(&self) -> Vec<VegasResult> {
+    ///
+    /// The sums are taken: each term is written over its own sum pair, in the
+    /// same allocation, so a run's shares are never held twice.
+    fn take_shares(&mut self) -> Vec<ShareResult> {
         let total = self.share_weight;
-        self.share_sums
-            .iter()
-            .map(|&(integral, variance)| VegasResult {
+        std::mem::take(&mut self.share_sums)
+            .into_iter()
+            .map(|(integral, variance)| ShareResult {
                 integral: integral / total,
                 std_dev: variance.sqrt() / total,
-                chi2_per_dof: None,
             })
             .collect()
     }
@@ -1359,7 +1363,7 @@ where
     };
 
     let per_channel: Vec<ChannelIntegration<G>> = channels
-        .iter()
+        .iter_mut()
         .zip(grids)
         .zip(&current)
         .map(|((c, grid), &n_j)| ChannelIntegration {
@@ -1367,7 +1371,7 @@ where
             neval: n_j,
             grid,
             result: c.combine(),
-            shares: c.combine_shares(),
+            shares: c.take_shares(),
             share_offset: c.share_offset,
             kept: c.kept.clone(),
         })
@@ -2457,8 +2461,18 @@ mod tests {
                 })
                 .collect();
             let total: f64 = weights.iter().sum();
-            let got = h.combine_shares();
+            let sums_at = h.share_sums.as_ptr() as usize;
+            let got = h.take_shares();
             assert_eq!(got.len(), n_shares);
+            assert_eq!(
+                got.as_ptr() as usize,
+                sums_at,
+                "the shares were copied out of their sums, not written over them"
+            );
+            assert!(
+                h.share_sums.is_empty(),
+                "the sums were kept beside the shares"
+            );
             for (c, r) in got.iter().enumerate() {
                 let (mut integral, mut variance) = (0.0, 0.0);
                 for (w, it) in weights.iter().zip(&kept) {

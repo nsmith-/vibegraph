@@ -2361,7 +2361,7 @@ pub struct ChannelIntegration<G = VegasGrid> {
     /// ([`ChannelIntegrand::share_window`]), its part of this term, in the same
     /// units; empty for an integrand with none. Share `share_offset + i` is
     /// entry `i`; a share outside the window is no part of this term.
-    pub shares: Vec<VegasResult>,
+    pub shares: Vec<ShareResult>,
     /// The share [`shares`](Self::shares) starts at.
     pub share_offset: usize,
     /// Each kept iteration's own `(integral, variance)` for this term, in
@@ -2369,6 +2369,15 @@ pub struct ChannelIntegration<G = VegasGrid> {
     /// Every channel of a run keeps the same iterations, so the `k`th entries
     /// over the channels sum to the run's `k`th iteration total.
     pub kept: Vec<(f64, f64)>,
+}
+
+/// One share's part of a channel's term ([`ChannelIntegration::shares`]): its
+/// integral and standard deviation, combined over the kept iterations as the
+/// term is. A share's iterations are never compared, so it has no χ²/dof.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShareResult {
+    pub integral: f64,
+    pub std_dev: f64,
 }
 
 /// The uniforms [`FixedBeamIntegrand::select_event`] draws an event's labels from:
