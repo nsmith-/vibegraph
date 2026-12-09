@@ -308,9 +308,10 @@ impl StopReason {
 /// A request, raisable from another thread, that a running integration stop early
 /// and keep what it has.
 ///
-/// The request is read once per iteration and nowhere else, so a signal that is
-/// never raised changes neither the points an integration draws nor the order it
-/// draws them in: the arithmetic of a run that is not stopped is the arithmetic of
+/// An integration reads the request once per iteration and nowhere else, and a
+/// weight scan ([`crate::generate::scan_maxima`]) every few draws of a channel,
+/// so a signal that is never raised changes neither the points an integration
+/// draws nor the order it draws them in: the arithmetic of a run that is not stopped is the arithmetic of
 /// a run that could not be. What a raised signal buys is that the grids and the
 /// terms returned are those of the last *completed* iteration — an iteration
 /// abandoned part-way would have sampled only some of its channels, and a term

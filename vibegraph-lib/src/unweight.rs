@@ -47,6 +47,7 @@ use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
 use crate::artifact::StoredChannelMaximum;
+use crate::budget::StopSignal;
 use crate::helas::eval::{Lanes, SupportedLanes};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
@@ -59,6 +60,11 @@ pub mod blocks;
 /// The RNG stream the per-channel weight scans run on, offset by channel index so
 /// each channel's scan is independent of the others and of the event generation.
 const SCAN_STREAM_BASE: u64 = 0x0057_4D41;
+
+/// Draws a channel's scan takes between two reads of a stop request: an atomic
+/// load per 1024 integrand evaluations, which a scan of a cheap integrand
+/// covers in well under a millisecond.
+const SCAN_STOP_STRIDE: usize = 1024;
 
 /// How many points the frozen scan spends on one channel.
 ///
@@ -630,7 +636,8 @@ fn scan_channel<I: ChannelIntegrand, G: FrozenSampler<f64>>(
     j: usize,
     seed: u64,
     rule: MaxRule,
-) -> (UnweightChannel<G>, SubStream) {
+    stop: Option<&StopSignal>,
+) -> Option<(UnweightChannel<G>, SubStream)> {
     let ndim = integrand.channel_grid_ndim(j);
     let scale_ndim = integrand.scale_draw_ndim();
     let mut u = vec![0.0; ndim + scale_ndim];
@@ -643,7 +650,10 @@ fn scan_channel<I: ChannelIntegrand, G: FrozenSampler<f64>>(
     // the non-zero weights are held; the extremum rule needs none of them.
     let mut weights: Vec<f64> = Vec::new();
     let keep = rule != MaxRule::Extremum;
-    for _ in 0..draws {
+    for i in 0..draws {
+        if i % SCAN_STOP_STRIDE == 0 && stop.is_some_and(StopSignal::requested) {
+            return None;
+        }
         let jac = draw_from_rng(grid, &mut rng, &mut u[..ndim]);
         trailing.fill_uniforms(&mut u[ndim..]);
         let w = jac * integrand.value_in_channel(j, &u);
@@ -664,7 +674,7 @@ fn scan_channel<I: ChannelIntegrand, G: FrozenSampler<f64>>(
     } else {
         (w_peak, None)
     };
-    (
+    Some((
         UnweightChannel {
             grid: grid.clone(),
             w_max,
@@ -676,7 +686,7 @@ fn scan_channel<I: ChannelIntegrand, G: FrozenSampler<f64>>(
             },
         },
         trailing,
-    )
+    ))
 }
 
 /// Accept/reject event generation over frozen per-channel VEGAS grids.
@@ -756,6 +766,21 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
         seed: u64,
         rule: MaxRule,
     ) -> Result<Self, NoUsableWeight> {
+        Ok(Self::try_scan_stoppable(integrand, channels, seed, rule, None)?
+            .expect("a scan no signal can stop runs to the end"))
+    }
+
+    /// [`try_scan_with`](Self::try_scan_with), abandoned once `stop` is
+    /// raised: `Ok(None)` where it was, read before every
+    /// [`SCAN_STOP_STRIDE`]-th draw of every channel. A scan that is not stopped
+    /// draws exactly what an unstoppable one does.
+    pub(crate) fn try_scan_stoppable<'g, I: ChannelIntegrand + Sync>(
+        integrand: &I,
+        channels: impl IntoIterator<Item = (&'g G, usize)>,
+        seed: u64,
+        rule: MaxRule,
+        stop: Option<&StopSignal>,
+    ) -> Result<Option<Self>, NoUsableWeight> {
         let scale_ndim = integrand.scale_draw_ndim();
         let specs: Vec<(&G, usize)> = channels.into_iter().collect();
         for (j, (grid, _)) in specs.iter().enumerate() {
@@ -771,11 +796,11 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
         let _span = tracing::info_span!("weight_scan").entered();
         let total = specs.len() as u64;
         let finished = AtomicU64::new(0);
-        let scanned: Vec<(UnweightChannel<G>, SubStream)> = specs
+        let scanned: Option<Vec<(UnweightChannel<G>, SubStream)>> = specs
             .par_iter()
             .enumerate()
             .map(|(j, &(grid, draws))| {
-                let out = scan_channel(integrand, grid, draws, j, seed, rule);
+                let out = scan_channel(integrand, grid, draws, j, seed, rule, stop)?;
                 let tail = out
                     .0
                     .scan
@@ -791,9 +816,12 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
                 // positions: `done` rises monotonically, but not in channel order.
                 let done = finished.fetch_add(1, Ordering::Relaxed) + 1;
                 progress::step(progress::stage::WEIGHT_SCAN, done, Some(total));
-                out
+                Some(out)
             })
             .collect();
+        let Some(scanned) = scanned else {
+            return Ok(None);
+        };
         let (built, scale_draw): (Vec<UnweightChannel<G>>, Vec<SubStream>) =
             scanned.into_iter().unzip();
         let u = vec![0.0; widest + scale_ndim];
@@ -811,7 +839,7 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
                 nonzero: built.iter().map(|c| c.scan.nonzero).sum(),
             });
         }
-        Ok(Unweighter {
+        Ok(Some(Unweighter {
             channels: built,
             select_weights,
             total_w_max,
@@ -819,7 +847,7 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
             u,
             scale_ndim,
             scale_draw,
-        })
+        }))
     }
 
     /// An unweighter over `grids` normalised against maxima a previous scan
@@ -1326,6 +1354,49 @@ mod tests {
         let grids = flat_grids(integ.channel_count());
         let uw = Unweighter::scan_with(integ, grids.iter().map(|g| (g, draws)), seed, rule);
         (grids, uw)
+    }
+
+    /// A scan whose stop is raised before it starts draws nothing and returns no
+    /// maxima; one whose stop is never raised finds the unstoppable scan's
+    /// maxima bit for bit, under either rule.
+    #[test]
+    fn a_raised_stop_abandons_the_scan_and_an_unraised_one_changes_nothing() {
+        let integ = PowerChannels {
+            sigma: vec![1.0, 0.5, 2.0],
+            power: vec![2.0, 4.0, 0.5],
+        };
+        let grids = flat_grids(integ.channel_count());
+        // More draws than one stride, so the read inside a channel runs too.
+        let draws = 3 * SCAN_STOP_STRIDE + 7;
+        let raised = StopSignal::new();
+        raised.request();
+        let stopped = Unweighter::try_scan_stoppable(
+            &integ,
+            grids.iter().map(|g| (g, draws)),
+            5,
+            MaxRule::default(),
+            Some(&raised),
+        )
+        .unwrap();
+        assert!(stopped.is_none());
+
+        for rule in [MaxRule::Extremum, MaxRule::default()] {
+            let plain = Unweighter::scan_with(&integ, grids.iter().map(|g| (g, draws)), 5, rule);
+            let watched = Unweighter::try_scan_stoppable(
+                &integ,
+                grids.iter().map(|g| (g, draws)),
+                5,
+                rule,
+                Some(&StopSignal::new()),
+            )
+            .unwrap()
+            .expect("an unraised stop scans to the end");
+            assert_eq!(
+                plain.w_max().iter().map(|w| w.to_bits()).collect::<Vec<_>>(),
+                watched.w_max().iter().map(|w| w.to_bits()).collect::<Vec<_>>(),
+                "{rule:?}"
+            );
+        }
     }
 
     /// Run `n` trials and return the standard error of

@@ -32,15 +32,24 @@ const RUN_CARD: &str = "  0 = lpp1\n  0 = lpp2\n  250 = ebeam1\n  250 = ebeam2\n
 /// Integrate `card` in `dir` at `seed` and `threads`, returning the artifact
 /// path.
 fn integrate(dir: &Path, card: &str, seed: u64, threads: usize) -> PathBuf {
+    integrate_with(dir, card, seed, threads, &[])
+}
+
+/// [`integrate`] with `extra` arguments, into a directory of its own.
+fn integrate_with(dir: &Path, card: &str, seed: u64, threads: usize, extra: &[&str]) -> PathBuf {
     std::fs::write(dir.join("proc_card.dat"), card).unwrap();
     std::fs::write(dir.join("run_card.dat"), RUN_CARD).unwrap();
-    let out = dir.join(format!("out-{seed}-{threads}"));
+    let out = dir.join(format!(
+        "out-{seed}-{threads}{}",
+        extra.join("_").replace('-', "")
+    ));
     let run = common::vibegraph(dir, dir)
         .args(["integrate", "proc_card.dat", "--run-card", "run_card.dat"])
         .arg("--out")
         .arg(&out)
         .args(["--neval", "20000", "--seed", &seed.to_string()])
         .args(["-j", &threads.to_string()])
+        .args(extra)
         .output()
         .expect("spawn vibegraph");
     assert!(run.status.success(), "{}", common::stderr_of(&run));
@@ -165,6 +174,34 @@ fn generate_reads_the_stored_maxima_and_says_which_path_ran() {
             "{extra:?} scanned"
         );
     }
+}
+
+/// `--no-maxima-scan` banks the run without the scan and changes nothing else
+/// the artifact records; `generate` then scans the maxima itself, and says why.
+#[test]
+fn an_artifact_banked_without_the_scan_generates_by_scanning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let scanned = integrate(dir, ISR_CARD, 7, 2);
+    let skipped = integrate_with(dir, ISR_CARD, 7, 2, &["--no-maxima-scan"]);
+    let mut with = IntegrateArtifact::read_from_path(&scanned).unwrap();
+    let without = IntegrateArtifact::read_from_path(&skipped).unwrap();
+    assert!(with.stored_maxima.is_some());
+    assert!(without.stored_maxima.is_none());
+    with.stored_maxima = None;
+    assert_eq!(
+        serde_json::to_string(&with).unwrap(),
+        serde_json::to_string(&without).unwrap(),
+        "the flag moved something besides the maxima"
+    );
+
+    let (run, result) = generate(dir, &skipped, 3, 200, &[]);
+    assert_eq!(result["maxima"], "scanned", "{result}");
+    let log = common::stdout_of(&run);
+    assert!(
+        log.contains("not reading stored maxima: the artifact stores no maxima"),
+        "{log}"
+    );
 }
 
 /// The stored maxima are `generate`'s own scan: a generation whose scan seed
