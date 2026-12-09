@@ -537,7 +537,9 @@ mod tests {
     /// carrying every share, as a run's channels do. A measurement, not a check:
     /// it is ignored unless asked for, and asserts only that the phase ran.
     /// Under callgrind, `--toggle-collect=*hadronic_from_pairs*` counts the
-    /// phase alone.
+    /// phase alone; with `--instr-atstart=no` the setup runs uninstrumented, and
+    /// `VIBEGRAPH_CONFIG_SHARE_PAUSE_S` pauses after the `starting` line for
+    /// `callgrind_control -i on` to switch instrumentation on.
     #[test]
     #[ignore = "a benchmark over a large artifact or card named by VIBEGRAPH_CONFIG_SHARE_*"]
     fn bench_configurations_phase() {
@@ -598,6 +600,13 @@ mod tests {
             .collect();
         let pair_refs: Vec<&[Vec<ChannelId>]> = pairs.iter().map(Vec::as_slice).collect();
 
+        // A profiler started with its instrumentation off is switched on here,
+        // after the setup and before the phase.
+        eprintln!("configurations phase: starting");
+        if let Ok(pause) = std::env::var("VIBEGRAPH_CONFIG_SHARE_PAUSE_S") {
+            let pause = pause.parse().expect("a pause in seconds");
+            std::thread::sleep(std::time::Duration::from_secs(pause));
+        }
         let clock = Instant::now();
         let (shares, members) =
             hadronic_from_pairs(&sets, &groups, &pair_refs, &model, &per_channel, 1.0).unwrap();
