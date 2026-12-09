@@ -96,7 +96,10 @@ The user decided on 2026-12-09:
   specification and reading.
 - **`vg-validator`**: V1; the timing and RSS measurements the PRs request; P2's
   ladder runs; the v0.4.1 and v0.5.0 tags (asking the user first); the rerun of
-  the 39 killed and 17 held cards on v0.4.1, with `vg-batch`.
+  the 17 held cards on v0.4.1, with `vg-batch`. The 39 killed cards are
+  already rerunning on v0.4.0 (campaign `v040-1009-s1t`, submitted
+  2026-12-09; the 15 interference cards at a fixed budget). Those that come
+  back as deadline stops are rerun on v0.4.1 if B1 or B2 would change them.
 
 Requests to `vg-validator` go through `vg-planner`, naming branch, head SHA,
 rows, seeds and the expected answer. The user approves batch time.
@@ -222,6 +225,7 @@ Concept: [MLM integration cost against MadEvent](../../performance/mlm-integrati
 
 - Every claimed item's `closes_when` holds, with its oracle measured on the PR
   head.
-- v0.4.1 is tagged with B1–B3. The 39 killed and 17 held cards are rerun on it.
+- v0.4.1 is tagged with B1–B3. The 17 held cards, and any of the 39 that
+  `v040-1009-s1t` leaves as deadline stops, are rerun on it.
 - A close-out record and v0.5.0 release notes merge, then `vg-validator` tags
   v0.5.0.
