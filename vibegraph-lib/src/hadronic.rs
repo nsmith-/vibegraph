@@ -2357,9 +2357,13 @@ pub struct ChannelIntegration<G = VegasGrid> {
     pub grid: G,
     /// This term's integral and error, in natural units (GeV⁻²).
     pub result: VegasResult,
-    /// Per share of the integrand ([`ChannelIntegrand::share_count`]), its part
-    /// of this term, in the same units; empty for an integrand with none.
+    /// Per share of the channel's window of the integrand's split
+    /// ([`ChannelIntegrand::share_window`]), its part of this term, in the same
+    /// units; empty for an integrand with none. Share `share_offset + i` is
+    /// entry `i`; a share outside the window is no part of this term.
     pub shares: Vec<VegasResult>,
+    /// The share [`shares`](Self::shares) starts at.
+    pub share_offset: usize,
     /// Each kept iteration's own `(integral, variance)` for this term, in
     /// iteration order: the quoted variance exactly as measured, zero included.
     /// Every channel of a run keeps the same iterations, so the `k`th entries

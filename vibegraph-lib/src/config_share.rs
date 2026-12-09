@@ -23,7 +23,9 @@ use crate::ufo::UFOModel;
 fn summed(per_channel: &[ChannelIntegration], k: usize, unit: f64) -> (f64, f64) {
     let (mut sigma, mut variance) = (0.0, 0.0);
     for c in per_channel {
-        if let Some(r) = c.shares.get(k) {
+        // A share outside the channel's window is no part of its term: zero at
+        // every point it drew, so leaving it out moves no bit of the sum.
+        if let Some(r) = k.checked_sub(c.share_offset).and_then(|i| c.shares.get(i)) {
             sigma += r.integral;
             variance += r.std_dev * r.std_dev;
         }
@@ -268,4 +270,140 @@ pub fn hadronic(
         }
     }
     Ok((shares, members))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::summed;
+    use crate::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
+    use crate::hadronic::ChannelIntegration;
+    use crate::unweight::ChannelIntegrand;
+    use crate::vegas::{IterationCombination, LaneWidth, VegasConfig};
+
+    /// Four channels in two parts, the way a sum over multiplicities lays its
+    /// shares out: channels 0 and 1 write only shares 0..2, channels 2 and 3
+    /// only shares 2..5, each value split over its part's shares, with a cut.
+    /// `declare` says whether the integrand reports those windows or leaves
+    /// every channel the whole split.
+    struct Parts {
+        declare: bool,
+        width: LaneWidth,
+    }
+
+    impl Parts {
+        fn window(j: usize) -> std::ops::Range<usize> {
+            if j < 2 {
+                0..2
+            } else {
+                2..5
+            }
+        }
+    }
+
+    impl ChannelIntegrand for Parts {
+        fn channel_count(&self) -> usize {
+            4
+        }
+
+        fn channel_grid_ndim(&self, _: usize) -> usize {
+            2
+        }
+
+        fn share_count(&self) -> usize {
+            5
+        }
+
+        fn share_window(&self, j: usize) -> std::ops::Range<usize> {
+            if self.declare {
+                Self::window(j)
+            } else {
+                0..self.share_count()
+            }
+        }
+
+        fn value_in_channel(&self, j: usize, u: &[f64]) -> f64 {
+            self.value_in_channel_shared(j, u, &mut [0.0; 5])
+        }
+
+        fn value_in_channel_shared(&self, j: usize, u: &[f64], shares: &mut [f64]) -> f64 {
+            if u[1] < 0.15 {
+                return 0.0;
+            }
+            let w = (1.5 * u[0]).exp() * (0.2 + u[1]) * (1 + j) as f64;
+            let window = Self::window(j);
+            let n = window.len() as f64;
+            for (i, s) in shares[window].iter_mut().enumerate() {
+                *s += w * (1.0 + i as f64 * u[0]) / (n + u[0] * (n * (n - 1.0) / 2.0));
+            }
+            w
+        }
+
+        fn lane_width(&self) -> LaneWidth {
+            self.width
+        }
+    }
+
+    fn run(declare: bool, width: LaneWidth) -> Vec<ChannelIntegration> {
+        let (per_channel, _, _) = integrate_channels(
+            &Parts { declare, width },
+            &[0.1, 0.2, 0.3, 0.4],
+            &VegasConfig::new(0.5),
+            IterationCombination::Unweighted,
+            Budget::Fixed {
+                neval: 3_001,
+                niter: 5,
+            },
+            BlockAllocation::Neyman,
+            41,
+            &StopSignal::default(),
+        );
+        per_channel
+    }
+
+    /// A channel carries only its own window's shares, and a share outside it
+    /// reads as no part of the channel's term: summed over channels, every
+    /// configuration share is bitwise the one the whole split gives, where the
+    /// out-of-window entries are carried as `+0.0` and added. The whole split's
+    /// out-of-window entries are checked to be exactly `+0.0`, which is what
+    /// makes leaving them out exact; the channels' own terms are unchanged.
+    #[test]
+    fn shares_outside_a_channels_window_read_as_absent_and_sum_the_same() {
+        for width in [LaneWidth::One, LaneWidth::Four] {
+            let windowed = run(true, width);
+            let dense = run(false, width);
+            for (j, (w, d)) in windowed.iter().zip(&dense).enumerate() {
+                let window = Parts::window(j);
+                assert_eq!(w.share_offset, window.start, "channel {j}");
+                assert_eq!(w.shares.len(), window.len(), "channel {j}");
+                assert_eq!((d.share_offset, d.shares.len()), (0, 5), "channel {j}");
+                for (k, r) in d.shares.iter().enumerate() {
+                    if !window.contains(&k) {
+                        assert_eq!(
+                            (r.integral.to_bits(), r.std_dev.to_bits()),
+                            (0, 0),
+                            "channel {j}, share {k} outside its window is not +0.0"
+                        );
+                    }
+                }
+                assert_eq!(
+                    format!("{:?} {:?}", w.result, w.kept),
+                    format!("{:?} {:?}", d.result, d.kept),
+                    "channel {j}: its own term moved"
+                );
+            }
+            for k in 0..5 {
+                let (a, ea) = summed(&windowed, k, 1.0);
+                let (b, eb) = summed(&dense, k, 1.0);
+                assert!(
+                    a > 0.0,
+                    "{width:?}: share {k} is empty, the check is vacuous"
+                );
+                assert_eq!(
+                    (a.to_bits(), ea.to_bits()),
+                    (b.to_bits(), eb.to_bits()),
+                    "{width:?}: share {k}: {a:e} ± {ea:e} windowed, {b:e} ± {eb:e} whole"
+                );
+            }
+        }
+    }
 }

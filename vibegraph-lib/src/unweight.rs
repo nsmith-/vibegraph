@@ -283,6 +283,15 @@ pub trait ChannelIntegrand {
         0
     }
 
+    /// The parts of [`share_count`](Self::share_count) that channel
+    /// `channel`'s points can write: every part outside it is zero at every one
+    /// of its points, so an integration need only sum and keep these. The whole
+    /// split unless an integrand knows better.
+    fn share_window(&self, channel: usize) -> std::ops::Range<usize> {
+        let _ = channel;
+        0..self.share_count()
+    }
+
     /// [`value_in_channel`](Self::value_in_channel), with the value split over
     /// [`share_count`](Self::share_count) parts added into `shares` (which the
     /// caller zeroes): the parts sum to the value, to rounding, and a point of

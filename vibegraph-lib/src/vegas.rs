@@ -92,6 +92,7 @@
 //! ```
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -1006,8 +1007,9 @@ pub(crate) struct BlockIteration<A> {
     /// The iteration's accumulator, formed in point order: what
     /// [`AdaptiveSampler::refine`] reshapes the block's sampler from.
     pub(crate) acc: A,
-    /// Per share of [`adapt_blocks_iteration`], its `(estimate,
-    /// variance)` from the same points; empty where no share was asked for.
+    /// Per share of the block's window ([`ShareWindows`]), in window order,
+    /// its `(estimate, variance)` from the same points; empty where no share
+    /// was asked for, and once an `on_close` hook has taken them.
     pub(crate) shares: Vec<(f64, f64)>,
 }
 
@@ -1172,26 +1174,34 @@ where
 /// the draws' records and the share tiles.
 struct ChunkSink<R> {
     out: ChunkOutput<R>,
-    /// The tile being summed: `(Σ part·w, Σ (part·w)²)` per share.
+    /// The tile being summed: `(Σ part·w, Σ (part·w)²)` per share of the
+    /// block's window.
     tile: Vec<f64>,
     /// Points pushed so far.
     pushed: usize,
     len: usize,
+    /// The parts each point's slice holds, whether or not the block writes them;
+    /// zero where no share is summed.
     n_shares: usize,
+    /// The parts of each point's slice the block's points can write
+    /// ([`ShareWindows`]), the only ones summed.
+    window: Range<usize>,
 }
 
 impl<R: Clone> ChunkSink<R> {
-    fn new(len: usize, nrec: usize, n_shares: usize) -> Self {
+    fn new(len: usize, nrec: usize, n_shares: usize, window: Range<usize>) -> Self {
+        let width = window.len();
         Self {
             out: ChunkOutput {
                 fvals: Vec::with_capacity(len),
                 recs: Vec::with_capacity(len * nrec),
-                tiles: Vec::with_capacity(len.div_ceil(SHARE_TILE) * 2 * n_shares),
+                tiles: Vec::with_capacity(len.div_ceil(SHARE_TILE) * 2 * width),
             },
-            tile: vec![0.0; 2 * n_shares],
+            tile: vec![0.0; 2 * width],
             pushed: 0,
             len,
             n_shares,
+            window,
         }
     }
 
@@ -1205,7 +1215,15 @@ impl<R: Clone> ChunkSink<R> {
             // adding a zero point's +0.0 parts an exact no-op: skipping it
             // moves no bit.
             if value != 0.0 {
-                for (acc, p) in self.tile.as_chunks_mut::<2>().0.iter_mut().zip(parts) {
+                debug_assert!(
+                    parts[..self.window.start]
+                        .iter()
+                        .chain(&parts[self.window.end..])
+                        .all(|&p| p == 0.0),
+                    "a point wrote a share outside its block's window"
+                );
+                let in_window = &mut parts[self.window.clone()];
+                for (acc, p) in self.tile.as_chunks_mut::<2>().0.iter_mut().zip(in_window) {
                     let w = *p * wgt;
                     acc[0] += w;
                     acc[1] += w * w;
@@ -1262,6 +1280,7 @@ fn run_lane_groups<const N: usize, G, S, E>(
     let packs = window / N;
     let (ndim, draws, nrec) = (grid.ndim(), grid.draws_per_point(), grid.record_len());
     let n_shares = sink.n_shares;
+    let window_parts = sink.window.clone();
     let mut r = vec![0.0_f64; draws];
     let mut x = vec![0.0_f64; ndim];
     let mut drec = vec![G::DrawRecord::default(); nrec];
@@ -1300,11 +1319,21 @@ fn run_lane_groups<const N: usize, G, S, E>(
             &mut parts[..used * n_shares],
             &mut out[..used],
         );
+        debug_assert!(
+            parts[..used * n_shares]
+                .chunks(n_shares.max(1))
+                .all(|pack| pack[..window_parts.start]
+                    .iter()
+                    .chain(&pack[window_parts.end..])
+                    .all(|part| part.iter().all(|&q| q == 0.0))),
+            "a point wrote a share outside its block's window"
+        );
         for i in 0..live {
             let (p, k) = (i / N, i % N);
-            for (q, part) in point_parts
+            let pack = &parts[p * n_shares..(p + 1) * n_shares];
+            for (q, part) in point_parts[window_parts.clone()]
                 .iter_mut()
-                .zip(&parts[p * n_shares..(p + 1) * n_shares])
+                .zip(&pack[window_parts.clone()])
             {
                 *q = part[k];
             }
@@ -1331,14 +1360,15 @@ struct BlockSums<A> {
 }
 
 impl<A> BlockSums<A> {
-    fn new<S: AdaptiveSampler<f64, Accumulator = A>>(sampler: &S, n_shares: usize) -> Self {
+    /// Empty sums for a block whose share window is `width` parts wide.
+    fn new<S: AdaptiveSampler<f64, Accumulator = A>>(sampler: &S, width: usize) -> Self {
         BlockSums {
             acc: sampler.accumulator(),
             sum: 0.0,
             sum_abs: 0.0,
             sum2: 0.0,
             accepted: 0,
-            share_sums: vec![0.0; 2 * n_shares],
+            share_sums: vec![0.0; 2 * width],
         }
     }
 
@@ -1347,10 +1377,10 @@ impl<A> BlockSums<A> {
         &mut self,
         sampler: &S,
         chunk: &ChunkOutput<S::Record>,
-        n_shares: usize,
+        width: usize,
     ) {
         let k = sampler.record_len();
-        for tile in chunk.tiles.chunks_exact(2 * n_shares.max(1)) {
+        for tile in chunk.tiles.chunks_exact(2 * width.max(1)) {
             for (acc, &t) in self.share_sums.iter_mut().zip(tile) {
                 *acc += t;
             }
@@ -1365,10 +1395,10 @@ impl<A> BlockSums<A> {
         }
     }
 
-    fn finish(self, neval: usize, n_shares: usize) -> BlockIteration<A> {
+    fn finish(self, neval: usize, width: usize) -> BlockIteration<A> {
         let (mean, variance) = moments(self.sum, self.sum2, neval);
         let (mean_abs, _) = moments(self.sum_abs, self.sum2, neval);
-        debug_assert_eq!(self.share_sums.len(), 2 * n_shares);
+        debug_assert_eq!(self.share_sums.len(), 2 * width);
         BlockIteration {
             integral: mean,
             variance,
@@ -1387,6 +1417,48 @@ impl<A> BlockSums<A> {
     }
 }
 
+/// The shares an iteration sums: each point fills a slice of `parts` values
+/// ([`PointEval`]), and block `b`'s points can write only `windows[b]` of it.
+/// Every part outside a block's window is exactly zero at each of its points,
+/// so only the window is summed, carried and returned
+/// ([`BlockIteration::shares`]): the dropped parts would add `+0.0` to sums that
+/// start at `+0.0`. An empty `windows` gives every block the whole slice.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ShareWindows<'a> {
+    pub(crate) parts: usize,
+    pub(crate) windows: &'a [Range<usize>],
+}
+
+impl ShareWindows<'_> {
+    /// No shares summed.
+    pub(crate) const NONE: ShareWindows<'static> = ShareWindows {
+        parts: 0,
+        windows: &[],
+    };
+
+    /// `parts` shares, every block's window the whole slice.
+    #[cfg(test)]
+    pub(crate) fn whole(parts: usize) -> ShareWindows<'static> {
+        ShareWindows {
+            parts,
+            windows: &[],
+        }
+    }
+
+    /// Block `block`'s window: empty where no share is summed.
+    fn window(&self, block: usize) -> Range<usize> {
+        if self.parts == 0 {
+            0..0
+        } else if self.windows.is_empty() {
+            0..self.parts
+        } else {
+            let w = self.windows[block].clone();
+            debug_assert!(w.end <= self.parts, "a share window past the parts");
+            w
+        }
+    }
+}
+
 /// Bytes of share tiles one wave of [`adapt_blocks_iteration`] may hold.
 ///
 /// A chunk's tiles are `2 × n_shares` values per [`SHARE_TILE`] points, so an
@@ -1397,13 +1469,16 @@ const SHARE_WAVE_BYTES: usize = 256 << 20;
 /// Tasks per wave of [`adapt_blocks_iteration`]: every task at once where no
 /// share is summed, and otherwise as many as keep the wave's tiles within
 /// `wave_bytes`, but never fewer than the pool has threads.
-fn wave_len(plans: &[BlockPlan], n_shares: usize, tasks: usize, wave_bytes: usize) -> usize {
-    if n_shares == 0 {
+fn wave_len(plans: &[BlockPlan], shares: ShareWindows, tasks: usize, wave_bytes: usize) -> usize {
+    if shares.parts == 0 {
         return tasks.max(1);
     }
     let per_task = plans
         .iter()
-        .map(|p| p.chunk_size.max(1).div_ceil(SHARE_TILE) * 2 * n_shares * size_of::<f64>())
+        .enumerate()
+        .map(|(b, p)| {
+            p.chunk_size.max(1).div_ceil(SHARE_TILE) * 2 * shares.window(b).len() * size_of::<f64>()
+        })
         .max()
         .unwrap_or(1)
         .max(1);
@@ -1451,23 +1526,30 @@ fn wave_len(plans: &[BlockPlan], n_shares: usize, tasks: usize, wave_bytes: usiz
 /// **not** refined here: the caller decides whether another iteration follows
 /// and refines from [`BlockIteration::hist`].
 ///
-/// `n_shares` further sums run per block: `eval` also fills a zeroed slice of
-/// `n_shares` parts of each point's value, leaving every part at zero where the
-/// value is zero, and [`BlockIteration::shares`]
-/// carries each part's estimate and variance from the same weighted points as
-/// the block's own. The parts never reach the grid, so they are summed apart
+/// `shares` asks for further sums per block ([`ShareWindows`]): `eval` also
+/// fills a zeroed slice of `shares.parts` parts of each point's value, leaving
+/// every part at zero where the value is zero and every part outside the
+/// block's window at zero always, and [`BlockIteration::shares`] carries each
+/// part of the block's window: its estimate and variance from the same
+/// weighted points as the block's own. The parts never reach the grid, so they are summed apart
 /// from it, in an order no chunk size moves: per tile of [`SHARE_TILE`]
 /// consecutive points of the block's iteration, then tile by tile in point
 /// order. Every chunk but a block's last must therefore hold a whole number of
 /// tiles, which is asserted where any share is asked for.
+///
+/// Each block's result is handed to `on_close` as soon as its last chunk is
+/// folded in, before the next block's, in block order; what it takes out of the
+/// result (its shares, say) is not held for the rest of the iteration.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn adapt_blocks_iteration<G, S, Init, E>(
     grids: &[G],
     plans: &[BlockPlan],
     seed: u64,
-    n_shares: usize,
+    shares: ShareWindows,
     width: LaneWidth,
     init: Init,
     eval: &E,
+    on_close: impl FnMut(usize, &mut BlockIteration<G::Accumulator>),
 ) -> Vec<BlockIteration<G::Accumulator>>
 where
     G: AdaptiveSampler<f64>,
@@ -1479,12 +1561,13 @@ where
         grids,
         plans,
         seed,
-        n_shares,
+        shares,
         SHARE_WAVE_BYTES,
         width,
         LANE_WINDOW,
         init,
         eval,
+        on_close,
     )
 }
 
@@ -1512,12 +1595,13 @@ where
         grids,
         plans,
         seed,
-        n_shares,
+        ShareWindows::whole(n_shares),
         SHARE_WAVE_BYTES,
         width,
         window,
         init,
         eval,
+        |_, _| {},
     )
 }
 
@@ -1541,10 +1625,11 @@ where
         grids,
         plans,
         seed,
-        n_shares,
+        ShareWindows::whole(n_shares),
         LaneWidth::One,
         init,
         &PerPoint(f),
+        |_, _| {},
     )
 }
 
@@ -1556,12 +1641,13 @@ fn adapt_blocks_iteration_in_waves<G, S, Init, E>(
     grids: &[G],
     plans: &[BlockPlan],
     seed: u64,
-    n_shares: usize,
+    shares: ShareWindows,
     wave_bytes: usize,
     width: LaneWidth,
     window: usize,
     init: Init,
     eval: &E,
+    mut on_close: impl FnMut(usize, &mut BlockIteration<G::Accumulator>),
 ) -> Vec<BlockIteration<G::Accumulator>>
 where
     G: AdaptiveSampler<f64>,
@@ -1569,7 +1655,14 @@ where
     E: PointEval<S>,
     S: Send,
 {
+    let n_shares = shares.parts;
     if n_shares > 0 {
+        assert!(
+            shares.windows.is_empty() || shares.windows.len() == plans.len(),
+            "one share window per block: {} window(s), {} plan(s)",
+            shares.windows.len(),
+            plans.len()
+        );
         for plan in plans {
             assert!(
                 plan.chunk_size % SHARE_TILE == 0,
@@ -1613,7 +1706,7 @@ where
         rng.set_word_pos(u128::from(chunk_first) * draws as u128 * WORDS_PER_DRAW);
 
         let mut state = init(b, chunk_first);
-        let mut sink = ChunkSink::new(this_chunk, nrec, n_shares);
+        let mut sink = ChunkSink::new(this_chunk, nrec, n_shares, shares.window(b));
         match width {
             LaneWidth::One => {
                 let mut r = vec![0.0_f64; draws];
@@ -1649,19 +1742,22 @@ where
     // A block's chunks are consecutive tasks in ascending chunk order, so every
     // sum is formed in the point order a single collection of every chunk would
     // give it; a wave bounds how many chunks' share tiles are alive at once.
-    let wave = wave_len(plans, n_shares, tasks.len(), wave_bytes);
+    let wave = wave_len(plans, shares, tasks.len(), wave_bytes);
     let mut out = Vec::with_capacity(plans.len());
     // The sums of block `out.len()`, once one of its chunks has been folded in:
     // chunks arrive in block order, so every block before it is finished.
     let mut open: Option<BlockSums<G::Accumulator>> = None;
-    let close_through =
+    let mut close_through =
         |end: usize, open: &mut Option<BlockSums<G::Accumulator>>, out: &mut Vec<_>| {
             while out.len() < end {
                 let b = out.len();
+                let width = shares.window(b).len();
                 let sums = open
                     .take()
-                    .unwrap_or_else(|| BlockSums::new(&grids[b], n_shares));
-                out.push(sums.finish(plans[b].neval, n_shares));
+                    .unwrap_or_else(|| BlockSums::new(&grids[b], width));
+                let mut block = sums.finish(plans[b].neval, width);
+                on_close(b, &mut block);
+                out.push(block);
             }
         };
     for (w, wave_tasks) in tasks.chunks(wave).enumerate() {
@@ -1673,8 +1769,9 @@ where
             .collect();
         for (&(b, _), chunk) in wave_tasks.iter().zip(&results) {
             close_through(b, &mut open, &mut out);
-            open.get_or_insert_with(|| BlockSums::new(&grids[b], n_shares))
-                .add(&grids[b], chunk, n_shares);
+            let width = shares.window(b).len();
+            open.get_or_insert_with(|| BlockSums::new(&grids[b], width))
+                .add(&grids[b], chunk, width);
         }
     }
     close_through(plans.len(), &mut open, &mut out);
@@ -3109,12 +3206,13 @@ mod tests {
                 std::slice::from_ref(&grid),
                 &[plan],
                 seed,
-                0,
+                ShareWindows::NONE,
                 usize::MAX,
                 LaneWidth::One,
                 LANE_WINDOW,
                 |_, _| (),
                 &PerPoint(|_, _: &mut (), u: &[f64], _: &mut [f64]| f(u)),
+                |_, _| {},
             )
             .pop()
             .unwrap()
@@ -3186,7 +3284,7 @@ mod tests {
         let run = |nthreads: usize, wave_bytes: usize| {
             run_with_threads(nthreads, || {
                 let tasks = 18;
-                let wave = wave_len(&plans, 3, tasks, wave_bytes);
+                let wave = wave_len(&plans, ShareWindows::whole(3), tasks, wave_bytes);
                 assert!(
                     wave < tasks || wave_bytes == usize::MAX,
                     "waves of {wave} tasks do not split the iteration's {tasks}"
@@ -3195,12 +3293,13 @@ mod tests {
                     &grids,
                     &plans,
                     seed,
-                    3,
+                    ShareWindows::whole(3),
                     wave_bytes,
                     LaneWidth::One,
                     LANE_WINDOW,
                     |_, _| (),
                     &PerPoint(|b, _: &mut (), u: &[f64], out: &mut [f64]| parts(b, u, out)),
+                    |_, _| {},
                 )
             })
         };
@@ -3218,12 +3317,13 @@ mod tests {
                         std::slice::from_ref(&grids[b]),
                         &[whole],
                         seed,
-                        3,
+                        ShareWindows::whole(3),
                         usize::MAX,
                         LaneWidth::One,
                         LANE_WINDOW,
                         |_, _| (),
                         &PerPoint(|_, _: &mut (), u: &[f64], out: &mut [f64]| parts(b, u, out)),
+                        |_, _| {},
                     )
                 })
                 .pop()
@@ -3299,10 +3399,10 @@ mod tests {
         let n_shares = 1000;
         let per_task = 8 * 2 * n_shares * size_of::<f64>();
         run_with_threads(2, || {
-            assert_eq!(wave_len(&plans, 0, 200, 1), 200);
-            assert_eq!(wave_len(&plans, n_shares, 200, 1), 2);
+            assert_eq!(wave_len(&plans, ShareWindows::NONE, 200, 1), 200);
+            assert_eq!(wave_len(&plans, ShareWindows::whole(n_shares), 200, 1), 2);
             for budget in [10 * per_task, SHARE_WAVE_BYTES] {
-                let wave = wave_len(&plans, n_shares, 200, budget);
+                let wave = wave_len(&plans, ShareWindows::whole(n_shares), 200, budget);
                 assert!(
                     wave >= 2 && wave * per_task <= budget,
                     "{wave} tasks in {budget} bytes"

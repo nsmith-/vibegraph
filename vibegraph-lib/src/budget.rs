@@ -115,8 +115,8 @@ use crate::sampler::Refine;
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
     adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, BlockIteration, BlockPlan,
-    Chi2PerDof, IterationCombination, PointEval, VegasConfig, VegasGrid, VegasResult, LANE_WINDOW,
-    SHARE_TILE,
+    Chi2PerDof, IterationCombination, PointEval, ShareWindows, VegasConfig, VegasGrid, VegasResult,
+    LANE_WINDOW, SHARE_TILE,
 };
 use adapt::DEFAULT_WARMUP_ITERS;
 #[cfg(test)]
@@ -621,12 +621,15 @@ struct ChannelHistory {
     /// iterations by, fixed for the run so the shares can be folded in as each
     /// iteration arrives.
     combination: IterationCombination,
-    /// Per share ([`ChannelIntegrand::value_in_channel_shared`]),
+    /// Per share of this channel's window ([`ChannelIntegrand::share_window`]),
     /// `(Σ wᵢ Iᵢ,c, Σ wᵢ² σ²ᵢ,c)` over the kept iterations so far, `wᵢ` the
     /// iteration's weight under [`combination`](Self::combination); empty before
-    /// the first kept iteration. Its size is the share count whatever the number
-    /// of iterations.
+    /// the first kept iteration. Its size is the window's whatever the number of
+    /// iterations; the shares outside the window are zero at every point the
+    /// channel draws, and are not kept.
     share_sums: Vec<(f64, f64)>,
+    /// The first share of the window [`share_sums`](Self::share_sums) covers.
+    share_offset: usize,
     /// `Σ wᵢ` over the kept iterations so far.
     share_weight: f64,
 }
@@ -649,13 +652,35 @@ impl ChannelHistory {
             kept_sum_sq: 0.0,
             combination,
             share_sums: Vec::new(),
+            share_offset: 0,
             share_weight: 0.0,
+        }
+    }
+
+    /// Fold a kept iteration's shares, of the window starting at share
+    /// `offset`, into the share sums, and take them out of `out`: an
+    /// iteration's shares are folded as each channel's block finishes, so no
+    /// iteration ever holds every channel's at once.
+    fn record_shares<A>(&mut self, out: &mut BlockIteration<A>, offset: usize) {
+        let shares = std::mem::take(&mut out.shares);
+        let w = iteration_weight(self.combination, out.variance);
+        if self.share_sums.is_empty() {
+            self.share_sums = vec![(0.0, 0.0); shares.len()];
+            self.share_offset = offset;
+        }
+        debug_assert_eq!(self.share_sums.len(), shares.len());
+        debug_assert_eq!(self.share_offset, offset);
+        self.share_weight += w;
+        for (acc, &(i, v)) in self.share_sums.iter_mut().zip(&shares) {
+            acc.0 += w * i;
+            acc.1 += w * w * v;
         }
     }
 
     /// Fold in one iteration of `neval` points: always into the generator
     /// position, the acceptance and the Neyman input, and into the combined term
-    /// when `keep` (the iteration is past the warm-up).
+    /// when `keep` (the iteration is past the warm-up). A kept iteration's
+    /// shares go through [`record_shares`](Self::record_shares).
     fn record<A>(&mut self, out: &BlockIteration<A>, neval: usize, keep: bool) {
         self.drawn += neval as u64;
         self.accepted += out.accepted as u64;
@@ -668,16 +693,6 @@ impl ChannelHistory {
             self.kept_nonzero += out.accepted as u64;
             self.kept_sum += out.integral * neval as f64;
             self.kept_sum_sq += out.sum_sq;
-            let w = iteration_weight(self.combination, out.variance);
-            if self.share_sums.is_empty() {
-                self.share_sums = vec![(0.0, 0.0); out.shares.len()];
-            }
-            debug_assert_eq!(self.share_sums.len(), out.shares.len());
-            self.share_weight += w;
-            for (acc, &(i, v)) in self.share_sums.iter_mut().zip(&out.shares) {
-                acc.0 += w * i;
-                acc.1 += w * w * v;
-            }
         }
     }
 
@@ -1022,6 +1037,15 @@ where
         .iter()
         .map(|&alpha| ChannelHistory::new(alpha, combination))
         .collect();
+    // Each channel's window of the integrand's shares: the parts its points can
+    // write, and so the only ones its iterations carry.
+    let share_windows: Vec<std::ops::Range<usize>> = if integrand.share_count() > 0 {
+        (0..channels.len())
+            .map(|j| integrand.share_window(j))
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     if let Budget::Target { .. } = budget {
         assert_eq!(
@@ -1132,9 +1156,31 @@ where
         let started = Instant::now();
 
         // A warm-up iteration's shares would be dropped by `record`, so they are
-        // not accumulated.
+        // not accumulated. A kept one's are folded into each channel's sums as
+        // its block finishes.
         let keep = iteration >= warmup;
-        let outcomes = draw_iteration(integrand, &grids, &plans, seed, &ndims, scale_ndim, keep);
+        let share_split = if keep {
+            ShareWindows {
+                parts: integrand.share_count(),
+                windows: &share_windows,
+            }
+        } else {
+            ShareWindows::NONE
+        };
+        let outcomes = draw_iteration(
+            integrand,
+            &grids,
+            &plans,
+            seed,
+            &ndims,
+            scale_ndim,
+            share_split,
+            |j, out| {
+                if keep {
+                    channels[j].record_shares(out, share_windows.get(j).map_or(0, |w| w.start));
+                }
+            },
+        );
 
         // The coverage the iteration realised, which is what the floor is
         // denominated in. The first iteration is allocated before any acceptance
@@ -1322,6 +1368,7 @@ where
             grid,
             result: c.combine(),
             shares: c.combine_shares(),
+            share_offset: c.share_offset,
             kept: c.kept.clone(),
         })
         .collect();
@@ -1696,13 +1743,15 @@ fn running_estimate(channels: &[ChannelHistory]) -> VegasResult {
 
 /// Draw one iteration of every channel under `plans`, each point's trailing
 /// scale-draw uniforms appended to its grid coordinates, and the integrand's
-/// shares accumulated beside the values where `shares` is set.
+/// shares accumulated beside the values over `shares`' windows, each channel's
+/// handed to `on_close` as its block finishes.
 ///
 /// The grid draws its own coordinates from `CHANNEL_STREAM_BASE + j`; the scale
 /// draw's trailing uniforms come off a stream of its own, so the grid's sequence
 /// is what it would be with no draw installed. Both are addressed by the point's
 /// index in the channel's own run, so a chunk reproduces the points it would have
 /// drawn in sequence.
+#[allow(clippy::too_many_arguments)]
 fn draw_iteration<I, G>(
     integrand: &I,
     grids: &[G],
@@ -1710,7 +1759,8 @@ fn draw_iteration<I, G>(
     seed: u64,
     ndims: &[usize],
     scale_ndim: usize,
-    shares: bool,
+    shares: ShareWindows,
+    on_close: impl FnMut(usize, &mut BlockIteration<G::Accumulator>),
 ) -> Vec<BlockIteration<G::Accumulator>>
 where
     I: ChannelIntegrand + Sync,
@@ -1721,7 +1771,7 @@ where
         grids,
         plans,
         seed,
-        if shares { integrand.share_count() } else { 0 },
+        shares,
         width,
         |j, first| ChannelPointState {
             scale_draw: SubStream::new(
@@ -1741,6 +1791,7 @@ where
             ndims,
             scale_ndim,
         },
+        on_close,
     )
 }
 
@@ -2384,6 +2435,7 @@ mod tests {
             let mut held = None;
             for k in 0..40 {
                 let it = iteration(k);
+                h.record_shares(&mut it.clone(), 0);
                 h.record(&it, 10, true);
                 kept.push(it);
                 assert_eq!(h.share_sums.len(), n_shares);
