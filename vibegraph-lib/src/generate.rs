@@ -26,6 +26,7 @@ use tracing::{info, warn};
 
 use crate::amplitude_probe::{self, ProbeError, PROBE_REL_TOL};
 use crate::artifact::{channel_map_digest, IntegrateArtifact, StoredMaxima, StoredScanBudget};
+use crate::budget::StopSignal;
 use crate::cuts::{Cuts, ForcedResonances};
 use crate::diagrams::{forbidden_onshell_ids, DiagramSet, SupportedCard};
 use crate::hadronic::{
@@ -210,6 +211,10 @@ pub struct GenerateOptions<'a> {
     /// Told the unweighting efficiency the frozen scan predicts, before any
     /// event is drawn.
     pub on_scan: Option<&'a (dyn Fn(f64) + Sync)>,
+    /// A request that abandons the weight scan, read every few draws of every
+    /// channel; the run then ends in [`GenerateError::ScanStopped`]. `None`
+    /// scans to the end.
+    pub stop: Option<&'a StopSignal>,
 }
 
 /// What a generation rebuilds from an artifact, or reads besides it: the parsed
@@ -312,6 +317,10 @@ pub enum GenerateError {
          unweighting does not produce; the cross section from `integrate` is complete"
     )]
     SignedMatrixElement { process: String, selection: String },
+    /// The weight scan was abandoned at a stop request
+    /// ([`GenerateOptions::stop`]) before every channel was scanned.
+    #[error("the weight scan was stopped before every channel was scanned")]
+    ScanStopped,
     /// Any other refusal, as a message for whoever ran the generation.
     #[error("{0}")]
     Other(String),
@@ -465,6 +474,9 @@ pub fn generate(
 /// generation whose scan seed is `seed`, under the same budget and rule,
 /// reproduces these maxima bit for bit, whatever its thread count: each
 /// channel's scan is a function of its own streams alone.
+///
+/// A raised `stop` abandons the scan ([`GenerateError::ScanStopped`]); one that
+/// is never raised changes nothing the scan draws.
 pub fn scan_maxima(
     artifact: &IntegrateArtifact,
     assets: &GenerateAssets<'_>,
@@ -472,6 +484,7 @@ pub fn scan_maxima(
     budget: ScanBudget,
     rule: MaxRule,
     seed: u64,
+    stop: Option<&StopSignal>,
 ) -> Result<StoredMaxima, GenerateError> {
     // The scan reads no systematics, reweighting or output setting; switching
     // them off keeps the run from building what only a sample needs.
@@ -492,6 +505,7 @@ pub fn scan_maxima(
         encoding: OutputEncoding::Plain,
         artifact_label: String::new(),
         on_scan: None,
+        stop,
     };
     match run(artifact, assets, &settings, &options, Stage::ScanOnly)? {
         Generated::Maxima(maxima) => Ok(maxima),
@@ -1086,7 +1100,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
             (None, None) => unreachable!("no stored maxima always gives a reason"),
         }
     }
-    let scan = Unweighter::try_scan_with(
+    let scan = Unweighter::try_scan_stoppable(
         integ,
         artifact
             .channels
@@ -1094,7 +1108,9 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
             .map(|c| (&c.grid, options.scan_points.draws_for(c.neval))),
         seed,
         rule,
-    )?;
+        options.stop,
+    )?
+    .ok_or(GenerateError::ScanStopped)?;
     let scan = scaled(scan, options.max_scale);
     report_scan(
         &scan,
@@ -3109,6 +3125,7 @@ mod tests {
             encoding: OutputEncoding::Plain,
             artifact_label: "grid.bin.zst".to_string(),
             on_scan: None,
+            stop: None,
         };
         let why = generate(&artifact, &assets, &settings, &options)
             .expect_err("no parton densities")
