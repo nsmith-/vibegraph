@@ -63,8 +63,14 @@ cancellation. The pipe-separated records cover:
   PDFWGT`; `MUR` by its `reweight.f` line), and the output scales and coupling.
 
 **Precondition, checked before the dump is trusted**: re-running the banked cards
-through the instrumented build reproduces `unweighted_events.lhe` byte-for-byte
-modulo run metadata, so the `k`-th record is the `k`-th banked event. The
+through the instrumented build reproduces `unweighted_events.lhe` modulo run
+metadata, so the `k`-th record is the `k`-th banked event. Reproduces means the
+same events and the same text on every line, with each E-notation number within
+4 units of its own last printed digit: another host's libm moves a few printed
+momenta by one unit (2 of 70 001 lines of `ee_to_ttx` on Linux x86 against the
+macOS bank), while a different run moves every number. The banner is compared
+without the lines that name MadGraph's checkout (a `GIT` tag line, or the
+development-version warning a checkout without git metadata prints). The
 dump's `OUT` record must reproduce each event's own `SCALUP`, which proves the
 instrumentation reads the live path.
 

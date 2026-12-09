@@ -153,8 +153,9 @@ confirmed byte-identical to the pinned template), installs the banked cards with
 the seed the banked banner records, and re-runs it.
 
 Two things make the dump worth reading, and both are checked rather than assumed:
-the replay's unweighted event file is byte-identical to the bank over every
-event, and every event's dumped μR and μF reproduce that event's own `SCALUP`,
+the replay's unweighted event file is the bank's over every event (the same
+text, each printed number within 4 units of its last digit, since another host's
+libm can move a few by one), and every event's dumped μR and μF reproduce that event's own `SCALUP`,
 `<rscale>` and `<pdfrwt>`. The dumps themselves are work-area sized (75 MB) and
 live under `output/ktdump/dumps/`; the committed manifest pins their checksums.
 

@@ -13,9 +13,11 @@
 #
 # The replay is only worth reading if it is the *same* run: the cards are the
 # banked ones verbatim and the seed is the one the banked banner records, so the
-# unweighted event file must come out byte-identical to the bank apart from the
-# banner's own run metadata. That comparison is a hard precondition here — a
-# replay that fails it is not compared against anything, it stops the run.
+# unweighted event file must come out as the bank's: the same events with the
+# same text, each printed number within a few units of its last digit (another
+# host's libm moves a few by one), and the banner equal apart from its own run
+# metadata. That comparison is a hard precondition here — a replay that fails it
+# is not compared against anything, it stops the run.
 #
 # Usage:
 #   bash validation/madgraph/gen_kt_cluster_dumps.sh [process ...]
@@ -176,7 +178,7 @@ replay() {
   python3 "$HERE/gen_kt_cluster_dumps.py" reproduce \
     --banked "$banked/Events/run_01/unweighted_events.lhe.gz" \
     --replay "$lhe" ||
-    die "$name: replay is NOT byte-identical to the bank — the dump measures a different run"
+    die "$name: replay is NOT the banked run — the dump measures a different run"
 }
 
 # extract NAME — normalise the raw Fortran dump to JSONL and check that every

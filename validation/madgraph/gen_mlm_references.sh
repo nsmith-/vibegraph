@@ -58,7 +58,7 @@
 #   runs    the per-seed MadEvent runs above
 #   dumps   the instrumented replay of each row's samples-grade run
 #           (gen_kt_cluster_dumps.sh; it must reproduce the banked event file
-#           byte for byte), pinned in mlm_dump_manifest.json. The raw Fortran
+#           to within a few units of each number's last printed digit), pinned in mlm_dump_manifest.json. The raw Fortran
 #           shards are written through gzip and dropped once each dump is
 #           extracted.
 #   census  mlm_census.json (dump_mlm_census.py): jet-ness mixed within an IPROC,

@@ -4,8 +4,10 @@
 Three subcommands, driven by gen_kt_cluster_dumps.sh:
 
   reproduce  the precondition: the instrumented replay's unweighted event file
-             is the banked one, event text byte-for-byte, banner modulo the
-             metadata a second run cannot repeat (dates, paths, run tag).
+             is the banked run's: the same events, each line's text identical
+             and each E-notation number within MAX_PRINT_ULPS of its last
+             printed digit; the banner compared modulo the metadata a second
+             run cannot repeat (dates, paths, run tag, MadGraph's checkout).
   extract    normalise the raw per-process Fortran dump to one JSON object per
              written event, in the event file's own order, and run the gate:
              every event's dumped mu_R / mu_F reproduce that event's SCALUP,
@@ -97,6 +99,7 @@ import math
 import re
 import sys
 from collections import defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 
@@ -123,6 +126,11 @@ _METADATA = re.compile(
       )""",
     re.VERBOSE | re.IGNORECASE,
 )
+# How MadGraph names its own checkout in the banner. A git checkout at a tag
+# prints one "GIT <tag> <branch>" line; a checkout without git metadata prints a
+# four-line development-version warning, wrapped in terminal colour codes,
+# instead. Both describe where MadGraph was installed, not what it ran.
+_CHECKOUT = re.compile(r"^#\*\s+GIT\s|UNKNOWN DEVELOPMENT VERSION|DO NOT USE FOR PRODUCTION")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}")
 _PATH = re.compile(r"/[\w./+-]*(?:vibegraph|madgraph)[\w./+-]*")
 
@@ -140,7 +148,7 @@ def split_lhe(path: Path) -> tuple[list[str], str]:
 def normalise_banner(lines: list[str]) -> list[str]:
     out = []
     for line in lines:
-        if _METADATA.match(line):
+        if _METADATA.match(line) or _CHECKOUT.search(line) or "\x1b[" in line:
             continue
         line = _DATE.sub("<date>", line)
         line = _PATH.sub("<path>", line)
@@ -148,29 +156,93 @@ def normalise_banner(lines: list[str]) -> list[str]:
     return out
 
 
+# The replay is the banked run when its events come out the same, not when its
+# bytes do: the same seed and cards on another host's libm can move a printed
+# momentum by one unit in its last digit (2 of 70001 event lines on Linux x86
+# against the macOS bank, 1 unit at most). A different run moves every number by
+# far more than any small count of last-digit units, so the tolerance only has to
+# sit above the host-to-host noise: 4 units, against a measured maximum of 1.
+MAX_PRINT_ULPS = 4
+
+# A number printed in E notation: sign, mantissa digits either side of the point,
+# exponent. Fortran writes D as well as E.
+_ENUM = re.compile(r"[+-]?\d*\.(\d+)[eEdD]([+-]?\d+)")
+
+
+def _print_ulp(digits_after_point: int, exponent: int) -> Decimal:
+    return Decimal(1).scaleb(exponent - digits_after_point)
+
+
+def compare_line(banked: str, replay: str) -> Decimal | None:
+    """The largest difference between two event lines, in units of the last
+    printed digit, or None if the lines differ in anything but E-notation values
+    and the padding around them: text, integers, plain decimals, the number of
+    values, or how many digits a value is printed with."""
+    b, r = list(_ENUM.finditer(banked)), list(_ENUM.finditer(replay))
+    if len(b) != len(r):
+        return None
+    worst = Decimal(0)
+    bi = ri = 0
+    for x, y in zip(b, r):
+        # Fortran pads a positive number where a negative one has its sign, so
+        # a zero printed as -0 on one host and 0 on the other shifts the
+        # padding: the text between numbers is compared word by word.
+        if banked[bi:x.start()].split() != replay[ri:y.start()].split():
+            return None
+        if len(x.group(1)) != len(y.group(1)):
+            return None
+        bi, ri = x.end(), y.end()
+        if x.group(0) == y.group(0):
+            continue
+        dx = Decimal(x.group(0).replace("D", "E").replace("d", "e"))
+        dy = Decimal(y.group(0).replace("D", "E").replace("d", "e"))
+        # A last-digit change can carry into the exponent (0.99..9E+02 against
+        # 0.10..0E+03), so the coarser of the two printed units is the unit.
+        ulp = max(_print_ulp(len(x.group(1)), int(x.group(2))),
+                  _print_ulp(len(y.group(1)), int(y.group(2))))
+        worst = max(worst, abs(dx - dy) / ulp)
+    if banked[bi:].split() != replay[ri:].split():
+        return None
+    return worst
+
+
+def compare_events(banked: str, replay: str) -> tuple[bool, list[str]]:
+    """Whether two event texts are the same run, and the lines that say why."""
+    nb, nr = banked.count("<event>"), replay.count("<event>")
+    b, r = banked.splitlines(), replay.splitlines()
+    if nb != nr or len(b) != len(r):
+        return False, [f"!!! event text differs: {nb} banked events in {len(b)} lines, "
+                       f"{nr} replayed in {len(r)}"]
+    worst, worst_at, moved = Decimal(0), None, 0
+    for i, (x, y) in enumerate(zip(b, r)):
+        if x == y:
+            continue
+        d = compare_line(x, y)
+        if d is None or d > MAX_PRINT_ULPS:
+            why = "differs in more than its numbers" if d is None else \
+                f"differs by {d.normalize():f} units in a last printed digit (limit {MAX_PRINT_ULPS})"
+            return False, [f"!!! event line {i} {why}:",
+                           f"      banked: {x!r}",
+                           f"      replay: {y!r}"]
+        moved += 1
+        if d > worst:
+            worst, worst_at = d, i
+    report = [f"    event text matches over {nb} events: {moved} of {len(b)} lines move a "
+              f"last printed digit, the largest by {worst.normalize():f} units "
+              f"(limit {MAX_PRINT_ULPS})"]
+    if worst_at is not None:
+        report.append(f"      largest at line {worst_at}: banked {b[worst_at]!r}")
+        report.append(f"      {' ' * len(str(worst_at))}            replay {r[worst_at]!r}")
+    return True, report
+
+
 def cmd_reproduce(args: argparse.Namespace) -> int:
     banked_banner, banked_events = split_lhe(Path(args.banked))
     replay_banner, replay_events = split_lhe(Path(args.replay))
 
-    ok = True
-    if banked_events != replay_events:
-        ok = False
-        nb = banked_events.count("<event>")
-        nr = replay_events.count("<event>")
-        print(f"!!! event text differs: {nb} banked events, {nr} replayed", file=sys.stderr)
-        b = banked_events.splitlines()
-        r = replay_events.splitlines()
-        for i, (x, y) in enumerate(zip(b, r)):
-            if x != y:
-                print(f"    first differing line {i}:", file=sys.stderr)
-                print(f"      banked: {x!r}", file=sys.stderr)
-                print(f"      replay: {y!r}", file=sys.stderr)
-                break
-        else:
-            print(f"    lines: {len(b)} banked vs {len(r)} replayed", file=sys.stderr)
-    else:
-        n = banked_events.count("<event>")
-        print(f"    event text byte-identical over {n} events")
+    ok, report = compare_events(banked_events, replay_events)
+    for line in report:
+        print(line, file=sys.stdout if ok else sys.stderr)
 
     nb, nr = normalise_banner(banked_banner), normalise_banner(replay_banner)
     if nb != nr:
