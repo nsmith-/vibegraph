@@ -4544,14 +4544,15 @@ mod tests {
         assert!((cuts.shat_max() - ceiling * ceiling).abs() < 1e-9 * ceiling * ceiling);
         assert!(cuts.shat_min() < cuts.shat_max());
 
-        let narrow = forced(vec![vec![ForcedLine {
+        let line = ForcedLine {
             slots: 0b1111,
             mass: 3500.0,
             width: 1e-3,
-        }]]);
-        let narrow = Cuts::compile_with(&rc, &four_lepton_legs(), &narrow).unwrap();
-        assert!(1e-3 < 3500.0 * SMALL_WIDTH_TREATMENT);
-        let ceiling = 3500.0 + 15.0 * 1e-3;
+        };
+        assert!(line.width < line.mass * SMALL_WIDTH_TREATMENT);
+        let narrow =
+            Cuts::compile_with(&rc, &four_lepton_legs(), &forced(vec![vec![line]])).unwrap();
+        let ceiling = line.mass + 15.0 * line.width;
         assert!((narrow.shat_max() - ceiling * ceiling).abs() < 1e-9 * ceiling * ceiling);
 
         let partial = forced(vec![vec![z_line(0b0011), z_line(0b1100)]]);
