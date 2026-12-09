@@ -1,7 +1,7 @@
 ---
 type: Measurement
 title: "Integration against MadGraph: throughput and time to accuracy"
-description: "Time to 0.1% on σ and points per CPU-second against MadEvent over 7 rows. x86 v0.2.1 (Ice Lake VM): 0.52× MadEvent's CPU at equal accuracy (0.47× at v3); M3 Max v0.2.0: 0.30×. The MLM row is the one where we are slower."
+description: "Time to 0.1% on σ and points per CPU-second against MadEvent over 7 rows. v0.4.0: 0.27× MadEvent's CPU at equal accuracy on x86 (0.22× at v3), 0.19× on the M3 Max; the MLM row, 2.1× at v0.2.1, is now 0.25–0.27×."
 status: draft
 tags: [performance, madgraph, integration, throughput, measurement]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -17,6 +17,8 @@ sources:
   - {id: cl-uncovered, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/mg-comparison-cascade-lake-results.md#L215-L226", title: "Cascade Lake comparison §5 (not covered)"}
   - {id: integrate-cli, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/vibegraph-cli/src/integrate.rs#L285-L335", title: "integrate CLI budget and convergence flags"}
 measured:
+  - {commit: 346a61ee, tag: v0.4.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "v0.4.0 plain and x86-64-v3 release assets, the v0.2.1 cards, seeds and protocol (tools-v040/)", data: "nsmith-/vibegraph-valdb 359869c, steering/perf-suite-v040 (results-v0.4.0/SUMMARY.md)"}
+  - {commit: 346a61ee, tag: v0.4.0, host: "Apple M3 Max, macOS 15, interactive desktop (load5 < 4)", command: "v0.4.0 aarch64-apple-darwin asset, the v0.2.0 M3 cards, seeds and harness", data: "M3 host: ~/bench-v040/results/phase{1,2,3,4}"}
   - {commit: e4a90128, tag: v0.2.1, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "taskset -c 2 <v0.2.1 release asset> integrate <row>.proc --run-card <row>.run --target-rel 0.001 --seed {20260719,20260720,20260721} -j 1 --no-network --no-tui; -j 4 unpinned; MadEvent reused from the v0.2.0 runs below (byte-identical copy)", data: "CERN host: /home/ncsmith/bench-v0.2.0/results-v0.2.1/ (SUMMARY.md, redelta.md, phase2a, phase2b, jscale, TABLES_EXTRA.md; tools-v021/redelta.py)"}
   - {commit: 3cc7f9c2, tag: v0.2.0, host: "Apple M3 Max, macOS 15.8.2, interactive desktop (load 2.3–3.5)", command: "<v0.2.0 aarch64-apple-darwin release asset> integrate … --target-rel 0.001 --seed {20260719,20260720,20260721} -j 1 (no affinity on macOS); -j 12; MadEvent time_stages.py at nb_core = 12; --log-file reruns of ud_to_epemud_qcd0 and pp_to_ll_0j2j_mlm for the iteration scatter", data: "M3 host: /Users/ncsmith/bench-v020/results/phase2, phase2b"}
   - {commit: 3cc7f9c2, tag: v0.2.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "taskset -c 2 <release asset> integrate <row>.proc --run-card <row>.run --target-rel 0.001 --seed {20260719,20260720,20260721} -j 1 --no-network --no-tui, timed with os.wait4; MadEvent via time_stages.py --nb-core 4", data: "CERN host: /home/ncsmith/bench-v0.2.0/results/{phase2a,phase2b}/ (collated by tools/collate2a_fullprec.py, collate2a_addenda_fullprec.py, collate2b.py)"}
@@ -34,6 +36,39 @@ drawing. The per-point matrix-element comparison (`MATRIX1`) is a different
 measurement, in [matrix element against MadGraph](../performance/matrix-element-vs-madgraph.md);
 the protocol rules are in
 [the end-to-end timing protocol](../performance/end-to-end-timing-protocol.md).
+
+## Current: v0.4.0 on both hosts
+
+`vg-validator` (x86) and the M3 Max session re-measured the 7 rows at v0.4.0 on
+2026-12-09, with the release assets and the same cards, seeds and protocol as
+the sections below. CPU time to 0.1% on σ, ours over MadEvent's, mean of three
+seeds at consistency-scaled δ:
+
+| row | x86 plain | x86 v3 | M3 Max |
+|---|--:|--:|--:|
+| `e+ e- > mu+ mu-` | 0.12 | 0.09 | 0.08 |
+| dy13 | 0.15 | 0.12 | 0.08 |
+| `g g > g g` | 0.76 | 0.64 | 0.45 |
+| `p p > j j` | 0.25 | 0.23 | 0.19 |
+| `p p > l+ l- j` | 0.29 | 0.26 | 0.22 |
+| `u d > e+ e- u d` | 0.38 | 0.25 | 0.30 |
+| MLM 0–2 j | 0.27 | 0.25 | 0.24 |
+| geometric mean | 0.2686 | 0.2230 | 0.19 |
+
+- **MadEvent side:** on x86, rerun fresh; σ bit-identical to the banked runs,
+  `<cumulated_time>` within 0.3%. On the M3, the banked v0.2.0 runs, with a
+  dy13 control rerun within 0.09%.
+- **σ:** every run agrees with MadEvent; pulls −1.19 to +1.46 on x86, largest
+  |pull| 1.46 on the M3.
+- **Like for like:** `p p > l+ l- j`, seed 20260719, plain: 8.04M evaluations in
+  49.7 s CPU, against 6.00M in 150.5 s at v0.2.1.
+- **Where the gain is:** the matrix element's cost per point is unchanged
+  (see [matrix element](matrix-element-vs-madgraph.md)), so the gain is in PDFs,
+  scales, phase space and the event loop. For MLM, see
+  [MLM cost](mlm-integration-cost-vs-madevent.md).
+- **Found on the M3:** `u d > e+ e- u d` is about 10% slower per VEGAS point
+  than at v0.2.0 on identical draws
+  ([item](../backlog/performance/two-to-four-vegas-per-point-regression-since-v020.md)).
 
 ## Current: x86 at v0.2.1 and the M3 Max at v0.2.0
 

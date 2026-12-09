@@ -18,3 +18,9 @@ index`), which is a parallel-make race, and recovered on retry. A banking
 driver that drops the seed instead silently shrinks the seed set. A failed
 `generate_events` also leaves a `ME5_debug` symlink in the caller's working
 directory. One appeared in a worktree root.
+
+The race also hit the README performance re-measure at v0.4.0 (2026-12-09,
+`vg-validator`, MG 3.7.1 at `nb_core 4`). Two of three Phase 1 launches failed
+to link, each on a different row. The bench copy relaunches the affected rows.
+The MG-reference regeneration scripts need the same retry, or a `ranlib` on
+the archive before the link.
