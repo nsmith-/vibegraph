@@ -1,11 +1,13 @@
 ---
 type: Measurement
 title: "Systematics weights against MadGraph's systematics module"
-description: "On 20 000 pp_to_llj events, CMS's 926-weight request costs vibegraph 38.6 s against 455 s for MadGraph's systematics module on x86 at v0.2.1 (11.8×), and 14.6 s against 256 s on the M3 Max (17.5×), at about a quarter of the memory."
+description: "On 20 000 pp_to_llj events, CMS's 926-weight request costs vibegraph 39.0 s against 455 s for MadGraph's systematics module on x86 at v0.4.0 (11.7×), and 14.5 s against 256 s on the M3 Max (17.7×), at about a quarter of the memory."
 status: draft
 tags: [performance, madgraph-comparison, systematics, pdf, benchmarks]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-11-10}
 measured:
+  - {commit: 346a61ee, tag: v0.4.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "v0.4.0 plain and x86-64-v3 release assets, the v0.2.1 cards, seeds and protocol (tools-v040/)", data: "nsmith-/vibegraph-valdb 359869c, steering/perf-suite-v040 (results-v0.4.0/SUMMARY.md)"}
+  - {commit: 346a61ee, tag: v0.4.0, host: "Apple M3 Max, macOS 15, interactive desktop (load5 < 4)", command: "v0.4.0 aarch64-apple-darwin asset, the v0.2.0 M3 cards, seeds and harness", data: "M3 host: ~/bench-v040/results/phase{1,2,3,4}"}
   - {commit: e4a90128, tag: v0.2.1, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "taskset -c 2 <v0.2.1 release asset> generate <artifact> --seed 7 --nevents 20000 -j 1 [--systematics \"<request>\"], 5 interleaved reps; systematics.py under cProfile, 3 reps; twin artifacts regenerated with v0.2.1", data: "CERN host: /home/ncsmith/bench-v0.2.0/results-v0.2.1/phase4/ and TABLES_EXTRA.md"}
   - {commit: 3cc7f9c2, tag: v0.2.0, host: "Apple M3 Max, interactive desktop (load 3.0–7.0)", command: "<v0.2.0 aarch64-apple-darwin asset> generate … -j 1 (no affinity), 5 reps; systematics.py under cProfile, 3 reps; artifacts integrated at -j 12 (σ = 527.4 ± 1.2 pb)", data: "M3 host: /Users/ncsmith/bench-v020/results/phase4/"}
   - {commit: 3cc7f9c2, tag: v0.2.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "taskset -c 2 <release asset> generate <artifact> --seed 7 --nevents 20000 -j 1 [--systematics \"<request>\"], 5 interleaved reps; python -m cProfile systematics.py in.lhe out.lhe <request>, 3 reps", data: "CERN host: /home/ncsmith/bench-v0.2.0/results/phase4/"}
@@ -24,6 +26,14 @@ MadGraph's module: **11.8×**. On the M3 Max at v0.2.0 it is 14.6 s against 256 
 **17.5×**. Peak memory is 806 MiB against 3.1 GiB (801 MiB against 3.2 GiB on the M3). A
 9-point scale request adds about 0.5 s against 8.8 s on x86 (18×) and 0.21 s against 4.5 s
 on the M3 (about 22×, noisy at that size).
+
+## Current: v0.4.0
+
+Re-measured on 2026-12-09. On x86, the cms request adds 38.99 s (plain) and
+38.46 s (v3) over no systematics, against MadGraph's 455.15 s: 11.67× and
+11.83×. Peak RSS is 693 MiB (806 at v0.2.1). On the M3 Max it adds 14.51 s
+against the banked 256.1 s: 17.7×, at 700 MiB. 0 of 2000 events differ between
+the twin artifacts.
 
 ## Current: x86 at v0.2.1 and the M3 Max at v0.2.0
 

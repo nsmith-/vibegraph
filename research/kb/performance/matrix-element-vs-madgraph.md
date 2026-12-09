@@ -1,12 +1,14 @@
 ---
 type: Measurement
 title: "Matrix element per point against MadGraph's MATRIX1"
-description: "ns per evaluation against MATRIX1 over 19 processes. Ice Lake VM, v0.2.0 and v0.2.1: geomean 0.85× at default flags, 0.74–0.75× with both sides at x86-64-v3. M3 Max, v0.2.0: 0.80×."
+description: "ns per evaluation against MATRIX1 over 19 processes. v0.4.0: geomean 0.85× at default flags and 0.74× with both sides at x86-64-v3 on the Ice Lake VM (unchanged from v0.2.1); 0.77× on the M3 Max (0.80× at v0.2.0)."
 status: draft
 tags: [performance, madgraph-comparison, matrix-element, benchmarks]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
 verified: [{by: claude-code/claude-opus-5-5, at: 2026-10-09}]
 measured:
+  - {commit: 346a61ee, tag: v0.4.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "v0.4.0 plain and x86-64-v3 release assets, the v0.2.1 cards, seeds and protocol (tools-v040/)", data: "nsmith-/vibegraph-valdb 359869c, steering/perf-suite-v040 (results-v0.4.0/SUMMARY.md)"}
+  - {commit: 346a61ee, tag: v0.4.0, host: "Apple M3 Max, macOS 15, interactive desktop (load5 < 4)", command: "v0.4.0 aarch64-apple-darwin asset, the v0.2.0 M3 cards, seeds and harness", data: "M3 host: ~/bench-v040/results/phase{1,2,3,4}"}
   - {commit: e4a90128, tag: v0.2.1, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2, rustc 1.99.1, gfortran 14.4.0", command: "as for v0.2.0, both configurations, MadGraph side rerun the same day", data: "CERN host: /home/ncsmith/bench-v0.2.0/results-v0.2.1/phase1/{cfg1,cfg2}/compare.{1,2}.md"}
   - {commit: 3cc7f9c2, tag: v0.2.0, host: "Apple M3 Max, macOS 15.8.2, rustc 1.97.1, pixi gfortran 14.3.0, interactive desktop (load 2.7–3.1)", command: "env -u RUSTFLAGS scripts/mg_perf_compare.sh (×2, mean) with VIBEGRAPH_BENCH_EXTRA_PROCESSES; gen_amplitude.py ×3, median; 19 process directories launched through time_stages.py with global_flag = -O set explicitly", data: "M3 host: /Users/ncsmith/bench-v020/results/phase1/ (phase1_table.md, mg_timings_run{1,2,3}.json, mg_timings_median.json, vg_run{1,2}.out)"}
   - {commit: 3cc7f9c2, host: "Apple M3 Max, load 3.5–8.1", command: "RUSTFLAGS='-C target-cpu=native' scripts/mg_perf_compare.sh (×2); MadGraph with -mcpu=native in FFLAGS, libraries and f2py modules rebuilt; gen_amplitude.py ×3", data: "M3 host: /Users/ncsmith/bench-v020/results/phase1n/"}
@@ -45,6 +47,15 @@ than MATRIX1 at default flags and sixteen at x86-64-v3; the slow side is still `
 lane batching. The earlier tables (0.87× on Cascade Lake and the M3 Max) predate constant
 collection and fused scaled sums, bare configuration amplitudes and real-pool folding
 (`fold.rs`).[^td6] See [constant collection](constant-collection-and-fused-sums.md).
+
+## Current: v0.4.0
+
+Re-measured on 2026-12-09 with the same script and processes. On x86 the
+geomean is 0.85× (default flags) and 0.74× (x86-64-v3), every row within
+0.976–1.036 of its v0.2.1 ratio. On the M3 Max it is 0.77× (0.767 and 0.771 over
+two runs; range 0.55–1.33×, 16 of 19 below 1.0) against the banked v0.2.0
+`MATRIX1` medians from that Mac. Every M3 row improved by 1–7%, uniformly, so
+part of that may be host or toolchain drift between sittings.
 
 ## Ice Lake VM, v0.2.0 (`3cc7f9c2`, 2026-11-09)
 

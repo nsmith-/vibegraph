@@ -1,12 +1,14 @@
 ---
 type: Measurement
 title: "Reweighting cost against MadGraph's reweight module"
-description: "On a 45-hypothesis EFT operator basis (1000 events), MadGraph's real run is 214–708× slower than vibegraph's on x86 at v0.2.1 and 351–1015× on the M3 Max; MadGraph pays ~320–550 µs per event and hypothesis."
+description: "On a 45-hypothesis EFT operator basis (1000 events), MadGraph's real run is 198–574× slower than vibegraph's on x86 at v0.4.0 (196–571× on CPU, as at v0.2.1) and 307–797× on the M3 Max; MadGraph pays ~320–550 µs per event and hypothesis."
 status: draft
 tags: [performance, reweighting, madgraph-comparison, benchmarks]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
 verified: [{by: claude-code/claude-opus-5-5, at: 2026-10-09}]
 measured:
+  - {commit: 346a61ee, tag: v0.4.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "v0.4.0 plain and x86-64-v3 release assets, the v0.2.1 cards, seeds and protocol (tools-v040/)", data: "nsmith-/vibegraph-valdb 359869c, steering/perf-suite-v040 (results-v0.4.0/SUMMARY.md)"}
+  - {commit: 346a61ee, tag: v0.4.0, host: "Apple M3 Max, macOS 15, interactive desktop (load5 < 4)", command: "v0.4.0 aarch64-apple-darwin asset, the v0.2.0 M3 cards, seeds and harness", data: "M3 host: ~/bench-v040/results/phase{1,2,3,4}"}
   - {commit: e4a90128, tag: v0.2.1, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "VIBEGRAPH_BIN=<v0.2.1 release asset> pixi run -e madgraph python validation/madgraph/bench_reweight.py; basis8.py; both sides rerun the same day", data: "CERN host: /home/ncsmith/bench-v0.2.0/results-v0.2.1/phase3/ and TABLES_EXTRA.md"}
   - {commit: 3cc7f9c2, tag: v0.2.0, host: "Apple M3 Max, interactive desktop (load 2.8–6.4)", command: "VIBEGRAPH_BIN=<v0.2.0 aarch64-apple-darwin asset> pixi run -e madgraph python validation/madgraph/bench_reweight.py; basis8.py", data: "M3 host: /Users/ncsmith/bench-v020/results/phase3/"}
   - {commit: 3cc7f9c2, tag: v0.2.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "VIBEGRAPH_BIN=<release asset> pixi run -e madgraph python validation/madgraph/bench_reweight.py --work <oracle work> --out <dir>; basis8.py for the operator-basis row", data: "CERN host: /home/ncsmith/bench-v0.2.0/results/phase3/"}
@@ -31,6 +33,23 @@ covers all of a row's hypotheses in 4–70 µs per event at 20 000 events.
 
 Every hypothesis on the four oracle rows agrees with MadGraph per event to ≤ 1e-7 on both
 hosts.
+
+## Current: v0.4.0
+
+Re-measured on 2026-12-09 with `bench_reweight.py`. On x86, MadGraph's 45-launch
+wall time (71.57 s) over vibegraph's added time per path:
+
+| | exact | polynomial |
+|---|--:|--:|
+| wall, plain / v3 | 198× / 232× | 525× / 574× |
+| CPU, plain / v3 | 196× / 234× | 505× / 571× |
+
+Reweighting's CPU cost is the same as at v0.2.1 (196×–560× on CPU). The wall
+figure fell from 214×–708× because the no-reweighting `generate` run became
+more parallel, which the tool's wall difference counts
+([item](../backlog/hygiene/bench-reweight-reports-wall-difference.md)). On the
+M3 Max, by wall: 307× / 797× (351× / 1015× at v0.2.0), against the banked v0.2.0
+MadGraph run.
 
 ## Current: x86 at v0.2.1 and the M3 Max at v0.2.0
 
