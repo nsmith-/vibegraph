@@ -1,0 +1,73 @@
+{
+ "_comment": "ProtonIntegrand stage map for scripts/callgrind_stages.py (collider rows, reached through MultiplicitySum). First matching pattern wins; stage 1 is computed (the iteration frame minus root). The waves function is inlined on these rows: the iteration is adapt_blocks_iteration plus the waves closures a worker runs. cluster_history is shared by the proposal and the term, so it takes its caller's stage. 5a is the configuration-group proposal's clustering (group_prior's point_scales); 5b the drawn term's (point_history, cluster_history) and MLM's rewgt; 5c constant and closed-form scales. A PDF or alpha_s call made inside 5a/5b is charged to 7/6.",
+ "root": "ChannelPoints<vibegraph::multiplicity::MultiplicitySum> as vibegraph::vegas::PointEval<.*>>::(point|lanes(::<\\d+>)?)$",
+ "waves": "^(<&)?vibegraph::vegas::adapt_blocks_iteration(_in_waves)?(::)?<",
+ "waves_contains": "draw_iteration<vibegraph::multiplicity::MultiplicitySum",
+ "other": "11 other",
+ "stages": [
+  [
+   "8 ME: AMP2 for the configuration draw",
+   "BoundSubprocess>::eval_amp2$|BoundAmplitude<[^>]*>>::eval_amp2$"
+  ],
+  [
+   "8 matrix element and AMP2",
+   "BoundSubprocess>::eval_m2$|BoundAmplitude<.*>>::eval_m2$|vetoed_m2$|filled_amp2$|LaneSubprocess<.*>>::(eval_m2|filled_amp2)$|::pairing_weights$|BoundPairings>::weights"
+  ],
+  [
+   "6 alpha_s",
+   "AlphaSSource>::(eval|eval_lanes)(::<.*>)?$|::set_alpha_s(_lanes)?$|running_alpha_s|GridAlphaS>::|ProtonIntegrand>::lane_alpha_s(::<.*>)?$"
+  ],
+  [
+   "7 PDFs and luminosity",
+   "PdfMember>::|vibegraph::pdf::interp::|vibegraph::pdf::extrap::|FlavorGroup>::symmetry_weighted_luminosity_rows|vibegraph::proton::term_luminosity::|ProtonIntegrand>::(group_term_value|lane_luminosities|luminosities)(::<.*>)?$"
+  ],
+  [
+   "5a scales: proposal clustering",
+   "ProtonIntegrand>::(group_prior|draw_group|group_proposal)$|EventScaleSource>::point_scales$|ScaleChoice>::cluster_scales$"
+  ],
+  [
+   "5b scales: term clustering",
+   "EventScaleSource>::point_history$|ProtonIntegrand>::member_rewgt$|cluster::rewgt::rewgt::<"
+  ],
+  [
+   "5c scales: constant and closed form",
+   "EventScaleSource>::(closed_form_lanes|scales|scales_at)(::<.*>)?$|ScaleChoice>::(scales|closed_form_scales)(::<.*>)?$"
+  ],
+  [
+   "9 channel weight",
+   "lanes::passing_weight::<|ScaledMultiChannel<.*>>::(channel_weight(_at)?|density(_at)?(_recorded)?)(::<.*>)?$|ScaledChannel<.*>>::density_at(_memo)?$"
+  ],
+  [
+   "2 map and channel draw",
+   "ProtonIntegrand>::(map_point_with|draw_pack)(::<.*>)?$|ScaledMultiChannel<.*>>::(draw_in_channel(_at)?|sample(_at)?)(::<.*>)?$|ScaledChannel<.*>>::sample_at$|DiagramChannel<.*>>::walk::<"
+  ],
+  [
+   "3 cuts (with frames)",
+   "ProtonIntegrand>::(cut_point|cut_pack|build_frames|exchanged_lab_into)(::<.*>)?$|Cuts>::pass(_own)?::<"
+  ],
+  [
+   "4 regroup copies",
+   "proton::lanes::gather_vectors(::)?<|ProtonIntegrand>::(load_passing|passing_pack)(::<.*>)?$"
+  ],
+  [
+   "10 shares and census",
+   "ShareSplit>::|CensusCell>::|ProtonIntegrand>::(split_term|split_lanes)(::<.*>)?$|::enhancement_weights$"
+  ]
+ ],
+ "order": [
+  "1 VEGAS driver (draw, push, sums)",
+  "2 map and channel draw",
+  "3 cuts (with frames)",
+  "4 regroup copies",
+  "5a scales: proposal clustering",
+  "5b scales: term clustering",
+  "5c scales: constant and closed form",
+  "6 alpha_s",
+  "7 PDFs and luminosity",
+  "8 matrix element and AMP2",
+  "8 ME: AMP2 for the configuration draw",
+  "9 channel weight",
+  "10 shares and census",
+  "11 other"
+ ]
+}
