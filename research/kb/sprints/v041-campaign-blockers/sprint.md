@@ -35,6 +35,7 @@ Claimed items:
 | 1 | `integrate-maxima-scan-runs-after-a-stop` | B1 |
 | 1 | `sign-changing-interference-cannot-meet-relative-target` | B2 |
 | 1 | `helicity-expansion-exceeds-memory-on-seven-gluon-sets` | B3 |
+| 1 | `vbf-wprime-wh-chain-reads-2-percent-high` | B4 |
 | 2 | `clustered-points-cluster-twice`, `jet-memo-rebuilt-per-point` | S1 |
 | 2 | `clustered-group-terms-scalar-pdf` | S2 |
 | 2 | `scalar-libm-in-lane-path` | S3 |
@@ -50,17 +51,20 @@ items name.
 ## Design decisions in force
 
 The user decided on 2026-12-09:
-- **Release split.** v0.4.1 ships B1, B2 and B3 together, from `main`, as
-  soon as all three merge. The rest ships as v0.5.0 at the sprint's end.
+- **Release split.** v0.4.1 ships B1–B3 (and B4, below) together, from `main`, as
+  soon as all four merge. The rest ships as v0.5.0 at the sprint's end.
 - **Signed σ stop rule (B2).** The relative-error target is measured against
   Σ|w| instead of |σ|. No per-card number is needed. On an integrand with no
   negative weights Σ|w| = σ, so those runs stop where they do today.
 - **Sessions.** Three sprint sessions, started by `vg-planner`, plus
   `vg-validator`.
+- **Card 653 gates v0.4.1** (decided later the same day). Card 653's 1.9%
+  excess is vibegraph's own: an MG 3.7.1 refine agrees with the reference.
+  The user held v0.4.1 for it, as B4, and gave it to `vg-sprint-O-physics`.
 
 ## Contract
 
-- **Until v0.4.1 is tagged, `main` takes only B1–B3 and PRs that are
+- **Until v0.4.1 is tagged, `main` takes only B1–B4 and PRs that are
   byte-identical at `f64`** (grid bytes at `-j 1` and `-j 4`, a fixed-seed
   `generate` LHE, an empty `pixi run --skip-deps validate` report diff; the
   [no-change claim](../../validation/no-change-claims.md) rules apply). A PR
@@ -94,7 +98,7 @@ The user decided on 2026-12-09:
 - **`vg-sprint-O-speed`** (performance-dev, Opus): B3 first, because v0.4.1
   waits for it; then S1, S2, S3.
 - **`vg-sprint-O-physics`** (validation-dev, Opus): P1, and P2's ladder
-  specification and reading.
+  specification and reading; then B4, then P3.
 - **`vg-validator`**: V1; the timing and RSS measurements the PRs request; P2's
   ladder runs; the v0.4.1 and v0.5.0 tags (asking the user first); the rerun of
   the 17 held cards on v0.4.1, with `vg-batch`. The 39 killed cards are
@@ -155,6 +159,19 @@ Item: `helicity-expansion-exceeds-memory-on-seven-gluon-sets`.
 - The design (helicity chunks, an unexpanded arena, or another) is the
   session's. It reports it to `vg-planner` before building, with a measured
   estimate of the peak and the per-point cost.
+
+### B4: card 653's excess (`sprinto-653-chain`)
+
+Item: `vbf-wprime-wh-chain-reads-2-percent-high`. Card 653 is
+`p p > vc j j $$z /exc QCD=0, (vc > h vw, vw > q q)`.
+- Parameter provenance first. Then |M|² per subprocess at fixed points against
+  a MadGraph 3.7.1 standalone of the full chain, and σ of the bare production
+  with vc stable, to place the excess in production or in the chain.
+- The excess is traced to a named cause (Breit–Wigner window or widths, the
+  `$$z` and `/exc` diagram selection, or spin correlation across the chain) and
+  fixed. Banked σ lines it moves are re-recorded with old and new values.
+- `vg-validator` runs ≥10 seeds at a fixed-in-advance iteration count on the
+  PR head.
 
 ## Speed PRs (v0.5.0)
 
@@ -238,7 +255,7 @@ Concept: [MLM integration cost against MadEvent](../../performance/mlm-integrati
 
 - Every claimed item's `closes_when` holds, with its oracle measured on the PR
   head.
-- v0.4.1 is tagged with B1–B3. The 17 held cards, and any of the 39 that
+- v0.4.1 is tagged with B1–B4. The 17 held cards, and any of the 39 that
   `v040-1009-s1t` leaves as deadline stops, are rerun on it.
 - A close-out record and v0.5.0 release notes merge, then `vg-validator` tags
   v0.5.0.
