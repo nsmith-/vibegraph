@@ -49,9 +49,21 @@ Most of 665's deficit is the stop rule's optional-stopping bias, filed as
 [target-stop-biased-low-on-heavy-tails](../performance/target-stop-biased-low-on-heavy-tails.md).
 667 keeps a 3–4% deficit that long runs recover only sometimes: a rarely
 sampled region, to be named from per-channel tables (seed 11 at 0.940 against
-seed 9 at 0.999). 653 reads high, and longer runs read higher. Under this
-mechanism every estimate is pulled low, so the likelier reading is that MG's
-own survey σ for 653 is low. Only a higher-precision MG run can settle that.
+seed 9 at 0.999). 653 reads high, and longer runs read higher. MG 3.7.1
+refined to 0.33% agrees with the 2.9.18 reference (0.9986), so the reference
+is not low and 653's excess is vibegraph's own. It is filed as
+[vbf-wprime-wh-chain-reads-2-percent-high](vbf-wprime-wh-chain-reads-2-percent-high.md);
+for 653 this item now closes only on the fixed-budget deficit.
 The fixed 120000 × 3 budget is too small for 667: 3 of 10 seeds were refused
 for too few effective points.
 
+
+**Alpha floor, 2026-12-09** (`vg-validator`, v0.4.0 v3, 1% target,
+`--alpha-floor 0.01`, each seed the same as its batch run; data in valdb
+`steering/sprinto-b4-inputs` @ acac027e, `afloor/`). The paired Δ against batch
+is +0.0100 ± 0.0119 on 665 (5 seeds) and +0.0117 ± 0.0098 on 667 (10 seeds):
+not significant. On 667, ch17 (group 159, pairs 27) sits at α ≈ 0.009 on 9 of
+10 seeds, reads 3.6e-09 to 7.6e-07 pb, and has per-channel χ²/dof 1e7–1e13: a
+spiky region found only occasionally, not a starved one. On 665,
+corr(ch17 σ/MG, ratio) = +1.00, and the other channels sum to 0.9646 ± 0.0015
+of MG.

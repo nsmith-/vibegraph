@@ -27,3 +27,9 @@ Two measurements of the same card:
 The `HT-800to1500` variant was not measured (a container restart cut it).
 Two costs to attack: the compile, and a per-channel point floor that grows the
 first iteration with the channel count.
+
+The same floor sets card 986's budget (MLM 0–4j DY; M3 session, main
+fd414a11, 2026-12-09, reported): 4274 channels at the 512-point floor make an
+iteration about 8.76 M points against `--neval 120000`, and VEGAS holds a
+working set of about 8 GiB above the channel phase for as long as it runs.
+That memory is sprint O's B3b.

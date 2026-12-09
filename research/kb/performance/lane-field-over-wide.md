@@ -116,12 +116,13 @@ censuses out-of-line leaves as packed): it reports `calls` /
 `arith_calls` per function and an inlining verdict, and reads its width verdict from packed
 arithmetic on zmm rather than any zmm use.
 
-## Open
+## ARM
 
-ARM has no measurement under `LaneField`
-([backlog](../backlog/performance/lane-field-unmeasured-on-arm.md)); on aarch64 `wide` is
-NEON `f64x2` and wider packs are pairs of it. The release assets that batch are the two
-x86_64 Linux ones ([SIMD lane evaluation](simd-lane-evaluation.md)).
+On aarch64 `wide` is NEON `f64x2`, and wider packs are pairs of it. On the M3 Max at v0.4.0
+every `LaneField` width beats scalar per event on every `eval_strategies` row, at 0.68/0.58/0.58×
+for N = 2/4/8 ([per-row tables](lane-throughput.md#apple-silicon-the-kernel-bench-at-v040)).
+The release assets that batch are the two x86_64 Linux ones and the Apple Silicon one
+([SIMD lane evaluation](simd-lane-evaluation.md)).
 
 [^x86-fix]: x86 study, "The fix: `LaneField<N>` over `wide`", at `02e8b25`.
 [^x86-arm-samply]: x86 study, ARM results, "Where the time actually is".
