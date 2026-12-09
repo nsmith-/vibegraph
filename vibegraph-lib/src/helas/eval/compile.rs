@@ -34,7 +34,7 @@ use crate::ufo::particles::ParticleId;
 use crate::ufo::{EvaluatedModel, UFOModel};
 
 use super::error::{EvalError, SpinLine};
-use super::fold::Folded;
+use super::fold::{Folded, OperandFilter};
 use super::lower;
 use super::root_diagram::{compile_single_diagram, DiagramEval};
 use super::run::BoundAmplitude;
@@ -136,12 +136,6 @@ pub struct AmplitudeEvaluator {
     /// survivors, so it is correct only under that method's kinematic contract
     /// (partonic-CM momenta, beams along ±z) — see [`Self::is_pruned`].
     pruned: bool,
-    /// Helicity-expanded arena node counts before and after the zero-amplitude
-    /// elimination pass (the second helicity-filter layer run by
-    /// [`prune_zero_helicities`](Self::prune_zero_helicities)); both `0` until it runs.
-    /// A diagnostic for how much the per-`(helicity, diagram)` skipping reclaims.
-    zeroamp_nodes_before: usize,
-    zeroamp_nodes_after: usize,
 }
 
 impl AmplitudeEvaluator {
@@ -264,8 +258,6 @@ impl AmplitudeEvaluator {
             config_ends,
             config_flows,
             pruned: false,
-            zeroamp_nodes_before: 0,
-            zeroamp_nodes_after: 0,
         })
     }
 
@@ -659,7 +651,13 @@ impl AmplitudeEvaluator {
             let bound = BoundAmplitude::<f64>::bind(self, evaluated);
             let mut scratch = bound.scratch_space();
             for p in &points {
-                bound.mark_contributing_helicities(p, HEL_PRUNE_REL, &mut scratch, &mut good);
+                bound.mark_contributing_helicities(
+                    p,
+                    &self.helicities,
+                    HEL_PRUNE_REL,
+                    &mut scratch,
+                    &mut good,
+                );
             }
         }
 
@@ -697,7 +695,13 @@ impl AmplitudeEvaluator {
         let bound = BoundAmplitude::<f64>::bind(self, evaluated);
         let mut scratch = bound.scratch_space();
         for p in &self.generic_probe_points(evaluated) {
-            bound.mark_contributing_helicities(p, HEL_PRUNE_REL, &mut scratch, &mut good);
+            bound.mark_contributing_helicities(
+                p,
+                &self.helicities,
+                HEL_PRUNE_REL,
+                &mut scratch,
+                &mut good,
+            );
         }
         Some(good)
     }
@@ -738,32 +742,59 @@ impl AmplitudeEvaluator {
 
     /// Reclaim the identically-zero per-diagram amplitude contributions inside the
     /// surviving helicity combinations (see
-    /// [`Folded::prune_zero_scalar_operands`](super::fold::Folded::prune_zero_scalar_operands)),
-    /// replacing the helicity-expanded arena with the dead-code-eliminated one. The
-    /// removal is byte-for-byte with the full expansion (only structural zeros drop),
-    /// so `eval_m2` is unchanged. Only meaningful after the combination filter has run
-    /// (`pruned`), under whose partonic-CM contract the probe points sit.
+    /// [`Folded::zero_operand_filter`](super::fold::Folded::zero_operand_filter)),
+    /// and build the helicity expansion without them. The removal is byte-for-byte with
+    /// the full expansion (only structural zeros drop), so `eval_m2` is unchanged. Only
+    /// meaningful after the combination filter has run (`pruned`), under whose
+    /// partonic-CM contract the probe points sit.
+    ///
+    /// Each combination's cuts are decided on the unexpanded arena, so the full
+    /// expansion is never built and the probe holds one unexpanded arena's values per
+    /// thread.
     fn prune_zero_amplitudes(
         &mut self,
         evaluated: &EvaluatedModel,
         points: &[Vec<LorentzVector<f64>>],
     ) {
-        let expanded = self.folded.expand_helicities(&self.helicities);
-        let (consts_c, consts_f) = expanded.pools::<f64>(evaluated);
-        let (pruned, before, after) =
-            expanded.prune_zero_scalar_operands(&consts_c, &consts_f, points);
-        self.zeroamp_nodes_before = before;
-        self.zeroamp_nodes_after = after;
+        let filters = self.zero_operand_filters(evaluated, points);
+        let pruned = self
+            .folded
+            .expand_helicities_filtered(&self.helicities, &filters);
+        drop(filters);
         self.folded_hel = OnceLock::new();
         let _ = self.folded_hel.set(pruned);
     }
 
+    /// Per carried helicity combination, its `ZEROAMP` cuts at `points` (see
+    /// [`Folded::zero_operand_filter`](super::fold::Folded::zero_operand_filter)),
+    /// decided in parallel across combinations.
+    pub(super) fn zero_operand_filters(
+        &self,
+        evaluated: &EvaluatedModel,
+        points: &[Vec<LorentzVector<f64>>],
+    ) -> Vec<OperandFilter> {
+        use rayon::prelude::*;
+        let (consts_c, consts_f) = self.folded.pools::<f64>(evaluated);
+        self.helicities
+            .par_iter()
+            .map(|hel| {
+                self.folded
+                    .zero_operand_filter(&consts_c, &consts_f, points, hel)
+            })
+            .collect()
+    }
+
     /// Helicity-expanded arena node counts `(before, after)` the zero-amplitude
-    /// elimination pass, or `(0, 0)` if [`prune_zero_helicities`](Self::prune_zero_helicities)
-    /// has not run. A diagnostic for the per-`(helicity, diagram)` skipping headroom.
+    /// elimination, or `(0, 0)` if [`prune_zero_helicities`](Self::prune_zero_helicities)
+    /// has not pruned. A diagnostic for the per-`(helicity, diagram)` skipping headroom;
+    /// the count before builds the unfiltered expansion of the surviving combinations.
     #[cfg(test)]
     pub(crate) fn zeroamp_node_reduction(&self) -> (usize, usize) {
-        (self.zeroamp_nodes_before, self.zeroamp_nodes_after)
+        if !self.pruned {
+            return (0, 0);
+        }
+        let before = self.folded.expand_helicities(&self.helicities).ast.len();
+        (before, self.folded_hel().ast.len())
     }
 }
 
@@ -1740,5 +1771,183 @@ mod tests {
             };
             println!("{process:<34} {before:>10} {after:>10} {pct:>7.2}%");
         }
+    }
+}
+
+/// The helicity filters decided one combination at a time on the unexpanded arena,
+/// against the same filters decided on the full helicity expansion — the reference
+/// that materializes every combination at once.
+#[cfg(test)]
+mod per_combination_filters {
+    use super::{AmplitudeEvaluator, MG_VALIDATED_PROCESSES};
+    use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+    use crate::helas::eval::fold::zero_operand_survivors;
+    use crate::helas::eval::op::NodeId;
+    use crate::helas::eval::run::BoundAmplitude;
+    use crate::helas::repr::C;
+    use crate::ufo::sm::{sm_model, SMRestrict};
+    use crate::ufo::EvaluatedModel;
+
+    /// The coloured multi-gluon processes the MG list stops short of; `ZEROAMP` cuts
+    /// and MHV-type zero combinations are densest there.
+    const GLUON_PROCESSES: [&str; 2] = ["g g > g g g", "u u~ > g g g"];
+
+    fn compiled(process: &str) -> (AmplitudeEvaluator, EvaluatedModel) {
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(model.clone());
+        let pc =
+            parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();
+        let sets = generate_from_proc_card(&pc, &model).unwrap();
+        (
+            AmplitudeEvaluator::compile(&sets[0], &model).unwrap(),
+            evaluated,
+        )
+    }
+
+    /// Per probe point and combination, `T_c` from one unexpanded pass per combination
+    /// equals the expanded program's to the bit — the quantity the combination filter
+    /// thresholds, so both keep the same combinations. Returns the combinations kept.
+    fn weights_match(process: &str) -> usize {
+        let (eval, evaluated) = compiled(process);
+        if eval.n_ext() <= 3 || eval.n_in() != 2 {
+            return 0;
+        }
+        let bound = BoundAmplitude::<f64>::bind(&eval, &evaluated);
+        let mut scratch = bound.scratch_space();
+        let mut expanded_scratch = bound.scratch_space();
+        for p in &eval.generic_probe_points(&evaluated) {
+            let per_combo = bound.combination_weights(p, eval.helicities(), &mut scratch);
+            let expanded = bound.combination_weights_expanded(p, &mut expanded_scratch);
+            assert_eq!(per_combo.len(), expanded.len(), "[{process}]");
+            for (c, (a, b)) in per_combo.iter().zip(&expanded).enumerate() {
+                assert_eq!(
+                    a.to_bits(),
+                    b.to_bits(),
+                    "[{process}] combination {c}: T_c {a:e} per combination, {b:e} expanded"
+                );
+            }
+        }
+        let good = eval.contributing_helicities(&evaluated).unwrap();
+        good.iter().filter(|&&g| g).count()
+    }
+
+    /// Per surviving combination and unexpanded node, the operands the per-combination
+    /// `ZEROAMP` filter keeps are, mapped into the full expansion, the ones the pass
+    /// over the full expansion keeps for that combination's specialization of the
+    /// node. Returns the number of cut sums, so a sweep can check it is not vacuous.
+    fn cuts_match(process: &str) -> usize {
+        let (mut eval, evaluated) = compiled(process);
+        if eval.prune_zero_helicities(&evaluated) == 0 && !eval.is_pruned() {
+            return 0;
+        }
+        let points = eval.generic_probe_points(&evaluated);
+        let hels = eval.helicities().to_vec();
+        let filters = eval.zero_operand_filters(&evaluated, &points);
+
+        let (expanded, remaps) = eval.folded().expand_helicities_traced(&hels);
+        let (consts_c, consts_f) = expanded.pools::<f64>(&evaluated);
+        let reference = zero_operand_survivors(
+            &expanded.ast,
+            expanded.ext_legs(),
+            &consts_c,
+            &consts_f,
+            &points,
+            &[],
+        );
+
+        let n = eval.folded().ast.len();
+        let mut cuts = 0;
+        for (c, (filter, remap)) in filters.iter().zip(&remaps).enumerate() {
+            let mut kept: Vec<Option<&[NodeId]>> = vec![None; n];
+            for (id, survivors) in filter.0.iter() {
+                kept[*id as usize] = Some(survivors);
+            }
+            cuts += filter.0.len();
+            for (u, kept_u) in kept.iter().enumerate() {
+                let mapped: Option<Vec<NodeId>> =
+                    kept_u.map(|s| s.iter().map(|&k| remap[k as usize]).collect());
+                assert_eq!(
+                    mapped.as_deref(),
+                    reference[remap[u] as usize].as_deref(),
+                    "[{process}] combination {c} ({:?}), node {u}: cut differs",
+                    hels[c]
+                );
+            }
+        }
+        cuts
+    }
+
+    /// The evaluator built from the per-combination decisions returns, per combination,
+    /// JAMPs bitwise equal to one unexpanded pass at that combination, and the
+    /// helicity sum bitwise equal to the unpruned expansion's.
+    fn evaluator_matches(process: &str) {
+        let (mut pruned, evaluated) = compiled(process);
+        let (unpruned, _) = compiled(process);
+        pruned.prune_zero_helicities(&evaluated);
+        let bound = BoundAmplitude::<f64>::bind(&pruned, &evaluated);
+        let bound_unpruned = BoundAmplitude::<f64>::bind(&unpruned, &evaluated);
+        let mut scratch = bound.scratch_space();
+        let mut single = bound.scratch_space();
+        let mut scratch_unpruned = bound_unpruned.scratch_space();
+        for p in &pruned.generic_probe_points(&evaluated) {
+            let jamps = bound.hel_jamps(p, &mut scratch);
+            assert_eq!(jamps.len(), pruned.helicities().len(), "[{process}]");
+            for (hel, got) in pruned.helicities().iter().zip(&jamps) {
+                let want: Vec<C<f64>> = if pruned.n_flows() > 1 {
+                    bound.run_flows(p, hel, &mut single)
+                } else {
+                    vec![bound.eval_amplitude(p, hel, &mut single)]
+                };
+                let bits = |v: &[C<f64>]| -> Vec<(u64, u64)> {
+                    v.iter().map(|z| (z.re.to_bits(), z.im.to_bits())).collect()
+                };
+                assert_eq!(bits(got), bits(&want), "[{process}] combination {hel:?}");
+            }
+            let m2 = bound.eval_m2(p, &mut scratch);
+            let m2_unpruned = bound_unpruned.eval_m2(p, &mut scratch_unpruned);
+            assert_eq!(m2.to_bits(), m2_unpruned.to_bits(), "[{process}] |M|²");
+        }
+    }
+
+    #[test]
+    fn the_combination_filter_keeps_what_the_expanded_one_keeps() {
+        let kept: usize = MG_VALIDATED_PROCESSES
+            .iter()
+            .chain(&GLUON_PROCESSES)
+            .map(|p| weights_match(p))
+            .sum();
+        assert!(kept > 0, "no process reached the combination filter");
+    }
+
+    #[test]
+    fn the_zeroamp_cuts_are_the_expanded_pass_cuts() {
+        let cuts: usize = MG_VALIDATED_PROCESSES
+            .iter()
+            .chain(&GLUON_PROCESSES)
+            .map(|p| cuts_match(p))
+            .sum();
+        assert!(
+            cuts > 0,
+            "no ZEROAMP cut on any process: the comparison is vacuous"
+        );
+    }
+
+    #[test]
+    fn the_pruned_evaluator_reproduces_each_combination() {
+        for process in MG_VALIDATED_PROCESSES.iter().chain(&GLUON_PROCESSES) {
+            evaluator_matches(process);
+        }
+    }
+
+    /// The same three checks on the seven-gluon process whose expansion this
+    /// construction exists for (about 5 GB of memory for the reference side, and
+    /// minutes): run with `--ignored`.
+    #[test]
+    #[ignore = "g g > 5g: minutes and ~5 GB for the expanded reference"]
+    fn the_seven_gluon_filters_match_the_expanded_ones() {
+        let process = "g g > g g g g g";
+        assert!(weights_match(process) > 0);
+        assert!(cuts_match(process) > 0);
+        evaluator_matches(process);
     }
 }

@@ -650,19 +650,76 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
         debug_assert_eq!(locs.len(), out.len() * n);
 
         for (t, jamps) in out.iter_mut().zip(locs.chunks_exact(n)) {
-            if n == 1 {
-                *t = scratch.scalars[jamps[0] as usize].norm_sqr() * self.cf[0];
-                continue;
-            }
-            *t = F::zero();
-            for i in 0..n {
-                let mut ztemp = C::new(F::zero(), F::zero());
-                for (j, &lj) in jamps.iter().enumerate() {
-                    ztemp = ztemp + scratch.scalars[lj as usize].scale(self.cf[j * n + i]);
-                }
-                *t = *t + (ztemp * scratch.scalars[jamps[i] as usize].conj()).re;
-            }
+            *t = self.contract_combination(jamps, scratch);
         }
+    }
+
+    /// One combination's CF-weighted `|M_c|²` from its JAMPs at the scalar-arena
+    /// locations `jamps` (one per flow): the term
+    /// [`contract_per_combination`](Self::contract_per_combination) forms per combination.
+    fn contract_combination(&self, jamps: &[u32], scratch: &ScratchSpace<F>) -> F {
+        let n = jamps.len();
+        if n == 1 {
+            return scratch.scalars[jamps[0] as usize].norm_sqr() * self.cf[0];
+        }
+        let mut t = F::zero();
+        for i in 0..n {
+            let mut ztemp = C::new(F::zero(), F::zero());
+            for (j, &lj) in jamps.iter().enumerate() {
+                ztemp = ztemp + scratch.scalars[lj as usize].scale(self.cf[j * n + i]);
+            }
+            t = t + (ztemp * scratch.scalars[jamps[i] as usize].conj()).re;
+        }
+        t
+    }
+
+    /// Per helicity combination `helicities[c]`, its CF-weighted `|M_c|²` at `momenta`,
+    /// from one forward pass of the unexpanded arena per combination.
+    ///
+    /// Each pass runs the per-node arithmetic the helicity-expanded program runs for that
+    /// combination (the same kernels on the same operands), and the contraction is the
+    /// one the expanded read-out applies, so every entry is bitwise the expanded
+    /// program's — without the expansion ever being built.
+    pub(super) fn combination_weights(
+        &self,
+        momenta: &[LorentzVector<F>],
+        helicities: &[Vec<i32>],
+        scratch: &mut ScratchSpace<F>,
+    ) -> Vec<F> {
+        let folded = self.eval.folded();
+        resolve_moms(folded, momenta, scratch);
+        helicities
+            .iter()
+            .map(|hel| {
+                let env = self.eval_env(folded, momenta, hel, None);
+                fill_arenas(folded, &env, scratch);
+                match &folded.program().root {
+                    RootKind::Single(loc) => {
+                        self.contract_combination(std::slice::from_ref(loc), scratch)
+                    }
+                    RootKind::Flows(locs) => self.contract_combination(locs, scratch),
+                    RootKind::Hels { .. } => {
+                        unreachable!("the unexpanded arena has no helicity-expanded root")
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// [`combination_weights`](Self::combination_weights) read off the full
+    /// helicity-expanded program instead: the reference the per-combination passes
+    /// are checked against.
+    #[cfg(test)]
+    pub(super) fn combination_weights_expanded(
+        &self,
+        momenta: &[LorentzVector<F>],
+        scratch: &mut ScratchSpace<F>,
+    ) -> Vec<F> {
+        let folded = self.eval.folded_hel();
+        self.fill_for(folded, momenta, scratch);
+        let mut ts = vec![F::zero(); self.eval.helicities().len()];
+        self.contract_per_combination(folded, scratch, &mut ts);
+        ts
     }
 
     /// The per-flow JAMPs of every helicity combination, `out[combo][flow]`, read
@@ -670,7 +727,7 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
     /// [`eval_m2`](Self::eval_m2) and [`eval_jamp2`](Self::eval_jamp2) accumulate
     /// from. Allocates; a validation handle, not a hot path.
     #[cfg(test)]
-    fn hel_jamps(
+    pub(super) fn hel_jamps(
         &self,
         momenta: &[LorentzVector<F>],
         scratch: &mut ScratchSpace<F>,
@@ -702,21 +759,19 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
     pub(super) fn mark_contributing_helicities(
         &self,
         momenta: &[LorentzVector<F>],
+        helicities: &[Vec<i32>],
         rel_threshold: F,
         scratch: &mut ScratchSpace<F>,
         good: &mut [bool],
     ) {
-        let folded = self.eval.folded_hel();
-        self.fill_for(folded, momenta, scratch);
-
+        debug_assert_eq!(helicities.len(), good.len());
         // Per-combination T_c: the CF-contracted |M_c|², nonnegative because CF is
         // positive semidefinite, unless a squared-order selection keeps an
         // interference term alone, when its sign is the kinematics'. MadGraph
         // compares moduli (`DABS(TS(I))` against `ANS = Σ DABS(T)`), which on a
         // nonnegative T_c is T_c itself. The threshold below is relative to their
         // sum, so a common positive factor on every T_c leaves the filter unchanged.
-        let mut ts = vec![F::zero(); good.len()];
-        self.contract_per_combination(folded, scratch, &mut ts);
+        let mut ts = self.combination_weights(momenta, helicities, scratch);
         for t in ts.iter_mut() {
             *t = t.abs();
         }

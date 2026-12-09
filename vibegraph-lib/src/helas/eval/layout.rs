@@ -468,10 +468,10 @@ impl Instr {
 pub(super) enum RootKind {
     /// Single scalar amplitude at this index of the scalar arena.
     Single(u32),
-    /// Per-flow JAMP scalars, at these indices of the scalar arena. Only the
-    /// per-flow JAMP test probes read these locations (the production helicity sum
-    /// reads [`RootKind::Hels`] instead).
-    Flows(#[cfg_attr(not(test), allow(dead_code))] Box<[u32]>),
+    /// Per-flow JAMP scalars, at these indices of the scalar arena. Read by the
+    /// per-flow JAMP probes and the per-combination helicity filter; the helicity sum
+    /// reads [`RootKind::Hels`] instead.
+    Flows(Box<[u32]>),
     /// Helicity-expanded amplitude: `locs` holds the scalar-arena indices of every
     /// combination's per-flow JAMPs, combination-major (`locs[c*n_flows + i]` is
     /// combination `c`'s flow-`i` JAMP; `n_flows = 1` stores each combination's

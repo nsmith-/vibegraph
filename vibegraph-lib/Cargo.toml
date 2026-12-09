@@ -49,6 +49,9 @@ itertools = "0.14.0"
 # applies the same expressions, which is what keeps the two readings in step.
 regex = "1"
 rustc-hash = "2"
+# Hash-consing index over arena node ids (`HashTable`), which compares a
+# candidate against the arena instead of storing a key per node.
+hashbrown = { version = "0.16", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 bincode = "1.3"
 zstd = "0.13"

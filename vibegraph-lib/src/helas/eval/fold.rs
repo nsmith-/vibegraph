@@ -19,7 +19,7 @@ use num_complex::Complex64;
 use num_traits::FromPrimitive;
 
 use super::analysis::{self, NodeAnalysis, NodeType};
-use super::ast::{Ast, AstBuilder};
+use super::ast::{Ast, AstBuilder, InterningBuilder};
 use super::layout::Program;
 use super::op::{Const, ConstKind, NodeId, Op, Sym};
 use super::run::{apply, EvalEnv};
@@ -287,21 +287,91 @@ impl Folded {
     /// leaf pool indices are copied verbatim, so one [`pools`](Self::pools) resolution
     /// serves both.
     pub(super) fn expand_helicities(&self, hels: &[Vec<i32>]) -> Folded {
+        self.expand(hels, None, |_| {})
+    }
+
+    /// [`expand_helicities`](Self::expand_helicities) with combination `c`'s scalar
+    /// sums cut to the operands `filters[c]` keeps, and only the nodes still reachable
+    /// from each combination's root emitted.
+    ///
+    /// With the filters [`zero_operand_filter`](Self::zero_operand_filter) computes,
+    /// this is the expansion with MadGraph's `ZEROAMP` contributions removed, built
+    /// directly: the full expansion is never materialized. Hash-consing may merge two
+    /// nodes that differ only in dropped operands; both computed the same value, so
+    /// every combination's amplitude is byte-for-byte the unfiltered expansion's.
+    pub(super) fn expand_helicities_filtered(
+        &self,
+        hels: &[Vec<i32>],
+        filters: &[OperandFilter],
+    ) -> Folded {
+        assert_eq!(
+            hels.len(),
+            filters.len(),
+            "one operand filter per combination"
+        );
+        self.expand(hels, Some(filters), |_| {})
+    }
+
+    /// The helicity expansion, optionally filtered (see
+    /// [`expand_helicities_filtered`](Self::expand_helicities_filtered)). `traced` sees
+    /// each combination's map from unexpanded to expanded node ids once that
+    /// combination is emitted; entries of nodes the combination did not reach are
+    /// stale.
+    fn expand(
+        &self,
+        hels: &[Vec<i32>],
+        filters: Option<&[OperandFilter]>,
+        mut traced: impl FnMut(&[NodeId]),
+    ) -> Folded {
         let ast = &self.ast;
         let n = ast.len();
+        let root = ast.root();
 
-        let mut b = AstBuilder::new();
-        let mut interned: HashMap<(Op, Const, Vec<NodeId>), NodeId> = HashMap::new();
+        let mut b = InterningBuilder::new();
+        let mut children: Vec<NodeId> = Vec::new();
         // Extended leg table: one entry per (pre-expansion leg entry, baked helicity).
         let mut pool_ext: Vec<ExtLeg> = Vec::new();
         let mut ext_index: HashMap<ExtLeg, u32> = HashMap::new();
         // Momentum read-offs shared across combinations, keyed by pre-expansion id.
         let mut mom_shared: Vec<Option<NodeId>> = vec![None; n];
+        // Under a filter: per node, its entry in the combination's filter (or
+        // `u32::MAX`), and whether the combination reaches it.
+        let mut filtered = vec![u32::MAX; if filters.is_some() { n } else { 0 }];
+        let mut reachable = vec![false; if filters.is_some() { n } else { 0 }];
+        let mut stack: Vec<NodeId> = Vec::new();
 
         let mut combo_roots = Vec::with_capacity(hels.len());
         let mut remap = vec![0 as NodeId; n];
-        for combo in hels {
+        for (c, combo) in hels.iter().enumerate() {
+            let filter = filters.map(|f| &f[c].0[..]);
+            let kids_of = |filtered: &[u32], id: NodeId| -> &[NodeId] {
+                match filter {
+                    Some(f) if filtered[id as usize] != u32::MAX => {
+                        &f[filtered[id as usize] as usize].1
+                    }
+                    _ => ast.children_ids(id),
+                }
+            };
+            if let Some(f) = filter {
+                for (k, (id, _)) in f.iter().enumerate() {
+                    filtered[*id as usize] = k as u32;
+                }
+                reachable.fill(false);
+                reachable[root as usize] = true;
+                stack.push(root);
+                while let Some(id) = stack.pop() {
+                    for &k in kids_of(&filtered, id) {
+                        if !reachable[k as usize] {
+                            reachable[k as usize] = true;
+                            stack.push(k);
+                        }
+                    }
+                }
+            }
             for id in ast.iter() {
+                if filter.is_some() && !reachable[id as usize] {
+                    continue;
+                }
                 let node = ast.value(id);
                 if let Some(shared) = mom_shared[id as usize] {
                     remap[id as usize] = shared;
@@ -324,23 +394,25 @@ impl Folded {
                 } else {
                     node.leaf
                 };
-                let children: Vec<NodeId> = ast
-                    .children_ids(id)
-                    .iter()
-                    .map(|&c| remap[c as usize])
-                    .collect();
-                let new_id = *interned
-                    .entry((node.op, leaf, children.clone()))
-                    .or_insert_with(|| b.add(node.op, leaf, children));
+                children.clear();
+                children.extend(kids_of(&filtered, id).iter().map(|&k| remap[k as usize]));
+                let new_id = b.intern(node.op, leaf, &children);
                 remap[id as usize] = new_id;
                 if matches!(node.op, Op::PMom | Op::PMomOut) {
                     mom_shared[id as usize] = Some(new_id);
                 }
             }
-            combo_roots.push(remap[ast.root() as usize]);
+            if let Some(f) = filter {
+                for (id, _) in f {
+                    filtered[*id as usize] = u32::MAX;
+                }
+            }
+            combo_roots.push(remap[root as usize]);
+            traced(&remap);
         }
-        let root = b.add(Op::Hels, Const::NONE, combo_roots);
-        let expanded = b.finish(root);
+        drop((filtered, reachable, mom_shared, remap, ext_index));
+        let hels_root = b.add_unique(Op::Hels, Const::NONE, &combo_roots);
+        let expanded = b.finish(hels_root);
 
         let analysis = analysis::analyze(&expanded, &pool_ext);
         let program = Program::build(&expanded, &analysis);
@@ -357,9 +429,9 @@ impl Folded {
         }
     }
 
-    /// Eliminate diagram-amplitude contributions that are structurally zero over a set
-    /// of generic probe points, returning the pruned arena and the `(before, after)`
-    /// node counts.
+    /// The structurally zero diagram-amplitude contributions of one helicity
+    /// combination, as the scalar sums of this (unexpanded) arena to cut and the
+    /// operands each keeps.
     ///
     /// A scalar operand of a scalar `Add` (a per-diagram / per-term contribution to a
     /// helicity combination's amplitude or JAMP, or a nested scalar sub-sum) that
@@ -367,176 +439,56 @@ impl Folded {
     /// function of the momenta that vanishes at generic points vanishes identically
     /// (Schwartz–Zippel), so it contributes `+0` to its sum at every kinematic point.
     /// The same holds for a term of an [`Op::AddScaled`], which drops with its weight.
-    /// Dropping it and dead-code-eliminating the arena nodes reachable only through it
-    /// reproduces MadGraph's per-`(helicity, diagram)` `ZEROAMP` skipping. Because the
-    /// hash-consed expansion shares subtrees across combinations, only nodes private to
-    /// a zero contribution are reclaimed.
+    /// Dropping it, and with it the arena nodes reachable only through it, reproduces
+    /// MadGraph's per-`(helicity, diagram)` `ZEROAMP` skipping.
     ///
-    /// The removal is guarded to stay bit-for-bit: each modified `Add` is re-folded over
-    /// its surviving operands at every probe point and reverted unless the result is
+    /// The removal is guarded to stay bit-for-bit: each cut sum is re-folded over its
+    /// surviving operands at every probe point and kept whole unless the result is
     /// byte-identical to the full sum (catching the sole floating-point hazard, a
-    /// `-0.0` seed whose sign a dropped `+0.0` would flip). A pruned arena therefore
-    /// evaluates every combination's amplitude byte-for-byte as the unpruned expansion.
+    /// `-0.0` seed whose sign a dropped `+0.0` would flip).
+    ///
+    /// The arena is evaluated at `helicities`, one combination at a time: each node's
+    /// value is the one its specialization in the helicity expansion takes, so the
+    /// decisions are the ones a pass over the whole expansion would make, at the
+    /// memory of one unexpanded arena.
     ///
     /// The probe momenta are the caller's generic partonic-CM points (see
     /// [`AmplitudeEvaluator::prune_zero_helicities`](super::compile::AmplitudeEvaluator::prune_zero_helicities)),
     /// so a contribution zeroed only in that frame is dropped within that method's
     /// kinematic contract — the same contract the surviving-combination sum already
     /// assumes.
-    pub(super) fn prune_zero_scalar_operands(
+    pub(super) fn zero_operand_filter(
         &self,
         consts_c: &[C<f64>],
         consts_f: &[f64],
         points: &[Vec<LorentzVector<f64>>],
-    ) -> (Folded, usize, usize) {
-        let ast = &self.ast;
-        let n = ast.len();
-        let before = n;
+        helicities: &[i32],
+    ) -> OperandFilter {
+        let survivors = zero_operand_survivors(
+            &self.ast,
+            self.ext_legs(),
+            consts_c,
+            consts_f,
+            points,
+            helicities,
+        );
+        OperandFilter(
+            survivors
+                .into_iter()
+                .enumerate()
+                .filter_map(|(id, s)| s.map(|s| (id as NodeId, s.into_boxed_slice())))
+                .collect(),
+        )
+    }
 
-        // Pass 1: a scalar node is a drop candidate only if it is exactly `0.0` at every
-        // probe point. Non-scalar nodes and any scalar that is ever non-zero are excluded.
-        let mut scalar_zero = vec![true; n];
-        let mut is_scalar = vec![false; n];
-        let mut slots: Vec<WaveformSlot<f64>> = Vec::with_capacity(n);
-        for p in points {
-            eval_probe(ast, self.ext_legs(), consts_c, consts_f, p, &mut slots);
-            for (id, slot) in slots.iter().enumerate() {
-                match slot {
-                    WaveformSlot::Scalar(s) => {
-                        is_scalar[id] = true;
-                        if s.value.re != 0.0 || s.value.im != 0.0 {
-                            scalar_zero[id] = false;
-                        }
-                    }
-                    _ => scalar_zero[id] = false,
-                }
-            }
-        }
-        for id in 0..n {
-            if !is_scalar[id] {
-                scalar_zero[id] = false;
-            }
-        }
-
-        // Candidate operand filters: for each scalar `Add`, drop the zero-marked
-        // operands, keeping the surviving ones in order (and at least one).
-        let mut new_kids: Vec<Option<Vec<NodeId>>> = vec![None; n];
-        for id in 0..n as NodeId {
-            let idx = id as usize;
-            let kids = ast.children_ids(id);
-            let survivors: Vec<NodeId> = match ast.value(id).op {
-                Op::Add if is_scalar[idx] => kids
-                    .iter()
-                    .copied()
-                    .filter(|&k| !scalar_zero[k as usize])
-                    .collect(),
-                // A weighted term is dropped with its weight.
-                Op::AddScaled => kids
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .filter(|&&[_, term]| !scalar_zero[term as usize])
-                    .flatten()
-                    .copied()
-                    .collect(),
-                _ => continue,
-            };
-            if !survivors.is_empty() && survivors.len() < kids.len() {
-                new_kids[idx] = Some(survivors);
-            }
-        }
-
-        // Pass 2: a modified `Add` is only pruned if re-folding over its survivors is
-        // byte-identical to the full sum at every probe point.
-        if new_kids.iter().any(Option::is_some) {
-            for p in points {
-                eval_probe(ast, self.ext_legs(), consts_c, consts_f, p, &mut slots);
-                let env = EvalEnv {
-                    consts_c,
-                    consts_f,
-                    ext_legs: self.ext_legs(),
-                    momenta: p,
-                    helicities: &[],
-                    ward_leg: None,
-                };
-                for id in 0..n {
-                    let revert = match &new_kids[id] {
-                        Some(surv) => {
-                            let WaveformSlot::Scalar(full) = &slots[id] else {
-                                unreachable!("modified Add is scalar");
-                            };
-                            let node = ast.value(id as NodeId);
-                            let acc = match node.op {
-                                Op::AddScaled => {
-                                    apply(node, surv.len(), |i| &slots[surv[i] as usize], &env)
-                                }
-                                _ => surv
-                                    .iter()
-                                    .fold(WaveformSlot::Empty, |acc, &k| acc + slots[k as usize]),
-                            };
-                            let got = match acc {
-                                WaveformSlot::Scalar(s) => s.value,
-                                WaveformSlot::Empty => C::new(0.0, 0.0),
-                                _ => unreachable!("scalar Add survivors sum to a scalar"),
-                            };
-                            got.re.to_bits() != full.value.re.to_bits()
-                                || got.im.to_bits() != full.value.im.to_bits()
-                        }
-                        None => false,
-                    };
-                    if revert {
-                        new_kids[id] = None;
-                    }
-                }
-            }
-        }
-
-        // Reachability from the root through the filtered edges, then rebuild in arena
-        // order (children keep smaller ids than parents, so one ascending pass suffices).
-        let eff_kids = |id: NodeId| -> &[NodeId] {
-            new_kids[id as usize]
-                .as_deref()
-                .unwrap_or_else(|| ast.children_ids(id))
-        };
-        let mut reachable = vec![false; n];
-        reachable[ast.root() as usize] = true;
-        let mut stack = vec![ast.root()];
-        while let Some(id) = stack.pop() {
-            for &c in eff_kids(id) {
-                if !reachable[c as usize] {
-                    reachable[c as usize] = true;
-                    stack.push(c);
-                }
-            }
-        }
-
-        let mut b = AstBuilder::new();
-        let mut remap = vec![u32::MAX; n];
-        for id in 0..n as NodeId {
-            if !reachable[id as usize] {
-                continue;
-            }
-            let node = ast.value(id);
-            let kids: Vec<NodeId> = eff_kids(id).iter().map(|&c| remap[c as usize]).collect();
-            remap[id as usize] = b.add(node.op, node.leaf, kids);
-        }
-        let expanded = b.finish(remap[ast.root() as usize]);
-        let after = expanded.len();
-
-        let analysis = analysis::analyze(&expanded, self.ext_legs());
-        let program = Program::build(&expanded, &analysis);
-        let pruned = Folded {
-            ast: expanded,
-            pool_c: self.pool_c.clone(),
-            pool_f: self.pool_f.clone(),
-            pool_ext: self.pool_ext.clone(),
-            const_ast: self.const_ast.clone(),
-            fold_complex: self.fold_complex.clone(),
-            fold_real: self.fold_real.clone(),
-            analysis,
-            program,
-        };
-        (pruned, before, after)
+    /// The helicity expansion with each combination's map from unexpanded to expanded
+    /// node ids, for checks that relate a decision made on the expansion to the
+    /// combination and unexpanded node it was made for.
+    #[cfg(test)]
+    pub(super) fn expand_helicities_traced(&self, hels: &[Vec<i32>]) -> (Folded, Vec<Vec<NodeId>>) {
+        let mut remaps = Vec::with_capacity(hels.len());
+        let expanded = self.expand(hels, None, |remap| remaps.push(remap.to_vec()));
+        (expanded, remaps)
     }
 
     /// Resolve the two numeric pools for a parameter card at scalar precision `F`.
@@ -1166,9 +1118,130 @@ fn fuse_scaled_sums(ast: &Ast<Const>, an: &NodeAnalysis) -> Ast<Const> {
     retain_reachable(&b.finish(remap[ast.root() as usize]))
 }
 
-/// Evaluate every node of a helicity-expanded arena at one probe point through the
-/// generic [`apply`] reduction, writing each node's slot into `out` (indexed by node id,
-/// no recycling). The variadic roots ([`Op::Hels`]/[`Op::Flows`]) hold no value of their
+/// One helicity combination's `ZEROAMP` cuts on an unexpanded arena: per scalar sum
+/// of the arena, the operands it keeps (see [`Folded::zero_operand_filter`]), sorted by
+/// node id. Only the sums that lose an operand are listed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct OperandFilter(pub(super) Box<[(NodeId, Box<[NodeId]>)]>);
+
+/// Per node of `ast`, the operands it keeps once the scalar operands that are exactly
+/// zero at every probe point are dropped, or `None` where nothing is dropped (see
+/// [`Folded::zero_operand_filter`] for the criterion and the bit-exact guard).
+/// `helicities` is the per-evaluation assignment unbaked `External` leaves read; an
+/// arena whose leaves are all baked passes `&[]`.
+pub(super) fn zero_operand_survivors(
+    ast: &Ast<Const>,
+    ext_legs: &[ExtLeg],
+    consts_c: &[C<f64>],
+    consts_f: &[f64],
+    points: &[Vec<LorentzVector<f64>>],
+    helicities: &[i32],
+) -> Vec<Option<Vec<NodeId>>> {
+    let n = ast.len();
+
+    // Pass 1: a scalar node is a drop candidate only if it is exactly `0.0` at every
+    // probe point. Non-scalar nodes and any scalar that is ever non-zero are excluded.
+    let mut scalar_zero = vec![true; n];
+    let mut is_scalar = vec![false; n];
+    let mut slots: Vec<WaveformSlot<f64>> = Vec::with_capacity(n);
+    for p in points {
+        eval_probe(ast, ext_legs, consts_c, consts_f, p, helicities, &mut slots);
+        for (id, slot) in slots.iter().enumerate() {
+            match slot {
+                WaveformSlot::Scalar(s) => {
+                    is_scalar[id] = true;
+                    if s.value.re != 0.0 || s.value.im != 0.0 {
+                        scalar_zero[id] = false;
+                    }
+                }
+                _ => scalar_zero[id] = false,
+            }
+        }
+    }
+    for id in 0..n {
+        if !is_scalar[id] {
+            scalar_zero[id] = false;
+        }
+    }
+
+    // Candidate operand filters: for each scalar `Add`, drop the zero-marked
+    // operands, keeping the surviving ones in order (and at least one).
+    let mut new_kids: Vec<Option<Vec<NodeId>>> = vec![None; n];
+    for id in 0..n as NodeId {
+        let idx = id as usize;
+        let kids = ast.children_ids(id);
+        let survivors: Vec<NodeId> = match ast.value(id).op {
+            Op::Add if is_scalar[idx] => kids
+                .iter()
+                .copied()
+                .filter(|&k| !scalar_zero[k as usize])
+                .collect(),
+            // A weighted term is dropped with its weight.
+            Op::AddScaled => kids
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|&&[_, term]| !scalar_zero[term as usize])
+                .flatten()
+                .copied()
+                .collect(),
+            _ => continue,
+        };
+        if !survivors.is_empty() && survivors.len() < kids.len() {
+            new_kids[idx] = Some(survivors);
+        }
+    }
+
+    // Pass 2: a modified `Add` is only pruned if re-folding over its survivors is
+    // byte-identical to the full sum at every probe point.
+    if new_kids.iter().any(Option::is_some) {
+        for p in points {
+            eval_probe(ast, ext_legs, consts_c, consts_f, p, helicities, &mut slots);
+            let env = EvalEnv {
+                consts_c,
+                consts_f,
+                ext_legs,
+                momenta: p,
+                helicities,
+                ward_leg: None,
+            };
+            for id in 0..n {
+                let revert = match &new_kids[id] {
+                    Some(surv) => {
+                        let WaveformSlot::Scalar(full) = &slots[id] else {
+                            unreachable!("modified Add is scalar");
+                        };
+                        let node = ast.value(id as NodeId);
+                        let acc = match node.op {
+                            Op::AddScaled => {
+                                apply(node, surv.len(), |i| &slots[surv[i] as usize], &env)
+                            }
+                            _ => surv
+                                .iter()
+                                .fold(WaveformSlot::Empty, |acc, &k| acc + slots[k as usize]),
+                        };
+                        let got = match acc {
+                            WaveformSlot::Scalar(s) => s.value,
+                            WaveformSlot::Empty => C::new(0.0, 0.0),
+                            _ => unreachable!("scalar Add survivors sum to a scalar"),
+                        };
+                        got.re.to_bits() != full.value.re.to_bits()
+                            || got.im.to_bits() != full.value.im.to_bits()
+                    }
+                    None => false,
+                };
+                if revert {
+                    new_kids[id] = None;
+                }
+            }
+        }
+    }
+    new_kids
+}
+
+/// Evaluate every node of an arena at one probe point (and, for leaves without a baked
+/// helicity, the assignment `helicities`) through the generic [`apply`] reduction,
+/// writing each node's slot into `out` (indexed by node id, no recycling). The variadic roots ([`Op::Hels`]/[`Op::Flows`]) hold no value of their
 /// own, so they read as [`WaveformSlot::Empty`]. Because `apply` shares the runtime
 /// kernels, each node's value is bit-identical to the compiled [`Program`] at that point.
 fn eval_probe(
@@ -1177,6 +1250,7 @@ fn eval_probe(
     consts_c: &[C<f64>],
     consts_f: &[f64],
     momenta: &[LorentzVector<f64>],
+    helicities: &[i32],
     out: &mut Vec<WaveformSlot<f64>>,
 ) {
     let env = EvalEnv {
@@ -1184,7 +1258,7 @@ fn eval_probe(
         consts_f,
         ext_legs,
         momenta,
-        helicities: &[],
+        helicities,
         ward_leg: None,
     };
     out.clear();
