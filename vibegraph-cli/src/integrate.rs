@@ -615,11 +615,11 @@ pub(crate) struct IntegrateArgs {
 
     /// Evaluate the integration's points N at a time: 1 or 4.
     ///
-    /// Experimental. Every point is drawn, and its value accumulated, in the
-    /// same order whatever N, and a point's value depends on that point alone,
-    /// so N changes which evaluation code runs and not which points are
-    /// evaluated. A collider (proton-beam) integrand evaluates a group's
-    /// points together; a fixed-beam one evaluates them one at a time. The
+    /// Every point is drawn, and its value accumulated, in the same order
+    /// whatever N, and a point's value depends on that point alone, so N
+    /// changes which evaluation code runs and not which points are evaluated.
+    /// Collider (proton-beam) and fixed-beam integrands both evaluate a
+    /// group's points together. The
     /// run reports the N it used in its result object and records it in the
     /// artifact; `generate` reads the record and evaluates one point at a
     /// time whatever it says. The default is the build's: one point at a time
