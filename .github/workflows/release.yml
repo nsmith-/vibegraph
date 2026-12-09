@@ -60,6 +60,7 @@ jobs:
           - target: aarch64-apple-darwin
             asset: vibegraph-aarch64-apple-darwin
             os: macos-15 # Apple Silicon runner: native build, no cross toolchain.
+            default_lanes: 4
           - target: x86_64-apple-darwin
             asset: vibegraph-x86_64-apple-darwin
             # Intel runner: native build too, so this needs no Rosetta step.
@@ -98,6 +99,10 @@ jobs:
             # time); a leg without one evaluates one point at a time. Both
             # x86_64 Linux assets evaluate four points at a time, measured
             # faster than one on every benchmarked row on both instruction sets.
+            # The Apple Silicon asset does too: on NEON's two-double vectors
+            # four lanes were faster on 8 of 10 benchmarked rows and at most
+            # 6% slower on the other two. The Intel macOS asset is unmeasured
+            # and evaluates one point at a time.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
