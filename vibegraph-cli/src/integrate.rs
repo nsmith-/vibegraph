@@ -84,7 +84,9 @@ use vibegraph::unweight::{ChannelIntegrand, ScanBudget};
 use vibegraph::vegas::{BinWeight, Chi2PerDof, GridRule, LaneWidth, VegasResult};
 use vibegraph::widths::{resolved_card_text, ComputedWidth};
 
-use vibegraph::budget::{BlockAllocation, Budget, ConvergenceReport, StopReason, SurveyEstimate};
+use vibegraph::budget::{
+    BlockAllocation, Budget, ConvergenceReport, StopReason, StopSignal, SurveyEstimate,
+};
 
 use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
@@ -518,6 +520,15 @@ pub(crate) struct IntegrateArgs {
     /// Overwrite an existing artifact.
     #[arg(long)]
     pub(crate) force: bool,
+
+    /// Bank the artifact without scanning its unweighting maxima.
+    ///
+    /// The scan costs about one more iteration, and only `generate` reads what
+    /// it stores; a generation from an artifact without them scans them itself.
+    /// For a run that will not generate. A stop request (`q`, the first SIGTERM
+    /// or SIGINT) skips the scan too, or abandons it part-way.
+    #[arg(long)]
+    pub(crate) no_maxima_scan: bool,
 
     /// Check the run and stop before sampling: read every card, resolve the
     /// model and the parton densities, enumerate, build the flavour groups, the
@@ -975,7 +986,11 @@ const STORED_SCAN_BUDGET: ScanBudget = ScanBudget::IntegrationShare;
 /// A card whose squared-order selection keeps signed interference has no
 /// unweighting to scan for ([`GenerateError::SignedMatrixElement`]): its
 /// artifact stores no maxima, the reason is logged, and `generate` refuses it
-/// with that same message. Every other scan error is the run's.
+/// with that same message.
+///
+/// A stop request raised during the scan abandons it, and the artifact stores
+/// no maxima: what `generate` then scans for itself. Every other scan error is
+/// the run's.
 fn scan_stored_maxima(
     artifact: &IntegrateArtifact,
     parsed: &SupportedCard,
@@ -983,6 +998,7 @@ fn scan_stored_maxima(
     evaluated: &EvaluatedModel,
     densities: Option<&(PdfSet, PdfMember)>,
     seed: u64,
+    stop: &StopSignal,
 ) -> Result<Option<StoredMaxima>, CliError> {
     let clock = std::time::Instant::now();
     // The scan runs `generate`'s stages, whose progress would restart this
@@ -1008,10 +1024,18 @@ fn scan_stored_maxima(
         STORED_SCAN_BUDGET,
         default_max_rule(SampleStrategy::Quota),
         seed ^ MAXIMA_SCAN_SEED_OFFSET,
+        Some(stop),
     ) {
         Ok(maxima) => maxima,
         Err(signed @ GenerateError::SignedMatrixElement { .. }) => {
             tracing::info!("maxima:   not stored: {signed}");
+            return Ok(None);
+        }
+        Err(GenerateError::ScanStopped) => {
+            tracing::warn!(
+                "maxima:   not stored: the scan was stopped after {:.2} s; generate scans them",
+                clock.elapsed().as_secs_f64()
+            );
             return Ok(None);
         }
         Err(e) => {
@@ -1481,14 +1505,26 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         amplitude_probe,
         configurations: output.configurations,
     };
-    artifact.stored_maxima = scan_stored_maxima(
-        &artifact,
-        &parsed,
-        &model,
-        &evaluated,
-        output.densities.as_ref(),
-        seed,
-    )?;
+    // A stopped run banks what it has now: the batch system's kill follows
+    // its stop request by minutes, and the scan costs about an iteration.
+    let stop = tui::stop_signal();
+    artifact.stored_maxima = if args.no_maxima_scan {
+        info!("maxima:   not stored: --no-maxima-scan; generate scans them");
+        None
+    } else if stop.requested() {
+        warn!("maxima:   not stored: the run was stopped; generate scans them");
+        None
+    } else {
+        scan_stored_maxima(
+            &artifact,
+            &parsed,
+            &model,
+            &evaluated,
+            output.densities.as_ref(),
+            seed,
+            &stop,
+        )?
+    };
 
     std::fs::create_dir_all(&args.out).map_err(|e| {
         err(

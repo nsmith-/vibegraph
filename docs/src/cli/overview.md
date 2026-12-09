@@ -455,7 +455,10 @@ Two levers move the copy share further:
 
 `integrate` stores its maxima at 0.003, so a `quota` or `unit` run reads them,
 and a `buffer` run scans for its own unless it names `--max-truncation 0.003`.
-The scan costs seconds, and the log says why it ran.
+The scan costs seconds, and the log says why it ran. `integrate
+--no-maxima-scan` banks an artifact without them, for a run that will not
+generate: its scan costs about one more iteration. A stopped run (below)
+stores none either. `generate` scans an artifact that stores no maxima.
 
 Measured over ten scan seeds each, as copy share and acceptance (σ unbiased
 throughout):
@@ -506,7 +509,9 @@ press quits at once.
 `integrate` takes the same request from a signal, with or without the pane:
 the first SIGTERM or SIGINT, once the iterations have started, finishes the
 iteration in flight, writes the artifact and ends the run with a result whose
-`stop_reason` is `stopped`; a second signal takes the default action. That is
+`stop_reason` is `stopped`; a second signal takes the default action. The
+stopped run skips the unweighting-maxima scan, and a request during the scan
+abandons it, so the result follows the last iteration at once. That is
 the signal a batch system sends before it kills a job. A signal before the
 first iteration (during enumeration, compilation or the channel survey) takes
 the default action at once, and so does any signal to `generate`; a stop

@@ -674,6 +674,7 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         encoding,
         artifact_label: args.artifact.display().to_string(),
         on_scan: Some(&tui::state::note_unweighting_efficiency),
+        stop: None,
     };
     let mut sample = phase::start(PhaseName::Generate);
     sample.size("channels", artifact.channels.len());

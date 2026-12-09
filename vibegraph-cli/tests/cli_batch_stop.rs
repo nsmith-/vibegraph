@@ -252,7 +252,27 @@ fn the_first_term_or_int_banks_the_artifact_and_ends_the_stream_with_a_result() 
         let artifact = artifact_of(tmp.path());
         assert_eq!(result["sigma"].as_f64(), Some(artifact.sigma_pb));
         assert!(artifact.niter < 1_000_000, "{}", artifact.niter);
+        // The stop came before banking, so the maxima scan never ran.
+        assert!(artifact.stored_maxima.is_none(), "SIG{signal}");
+        assert!(
+            stdout.contains("maxima:   not stored: the run was stopped; generate scans them"),
+            "SIG{signal}: {stdout}"
+        );
     }
+}
+
+/// A run that is not stopped banks its maxima: the skip above is the stop's.
+#[test]
+fn a_run_that_is_not_stopped_stores_its_maxima() {
+    let tmp = tempfile::tempdir().unwrap();
+    let output = integrate(
+        tmp.path(),
+        &["--fixed-budget", "--neval", "4000", "--niter", "4"],
+    )
+    .output()
+    .expect("spawn vibegraph");
+    assert!(output.status.success(), "{}", common::stderr_of(&output));
+    assert!(artifact_of(tmp.path()).stored_maxima.is_some());
 }
 
 /// Plain text mode stops the same way: the result line is printed and the

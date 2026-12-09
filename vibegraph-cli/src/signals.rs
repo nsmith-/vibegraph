@@ -4,6 +4,8 @@
 //! SIGKILL; a terminal sends SIGINT on `^C`. For `integrate`, the first of
 //! either is the same request as the display's stop key: finish the iteration
 //! in flight, keep what is complete, write the artifact and emit the result.
+//! The request skips the unweighting-maxima scan that banking would run, or
+//! abandons it part-way, so the result follows the iteration at once.
 //! The second takes the default action, so a run that will not stop in time can
 //! still be ended. `q`, `^C` and the signals share one request, so one of each
 //! counts as two.
