@@ -35,4 +35,4 @@ On this side:
 `generate` already handles an artifact with no stored maxima (it scans
 then), so skipping the scan loses only time. Fifteen of the 17 killed 0-jet
 cards are also in
-[sign-changing-interference-cannot-meet-relative-target](sign-changing-interference-cannot-meet-relative-target.md).
+`sign-changing-interference-cannot-meet-relative-target` (closed).
