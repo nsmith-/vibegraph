@@ -97,7 +97,8 @@ natively: the pruned evaluator already assumes ±z beams.
 is lane-batched or a scalar gather written back per lane
 ([per-point chain audit](per-point-chain-audit.md)), and a point's value, shares, census and
 first fault are the scalar point's bit for bit. Both x86_64 Linux release assets, baseline
-and `x86-64-v3`, default to 4 (`VIBEGRAPH_DEFAULT_LANES` at build time). A built binary
+and `x86-64-v3`, and the Apple Silicon asset default to 4 (`VIBEGRAPH_DEFAULT_LANES` at build
+time); the Intel macOS asset, unmeasured, evaluates one point at a time. A built binary
 instantiates widths 1 and 4 only: 8 pays only with 512-bit vectors, which no release asset
 targets, and the crate's tests run the lane code at 2 and 8 as well. The `lanes4` σ gate
 against scalar is `pixi run validate-lanes-sigma`.
@@ -107,7 +108,9 @@ build's N=1, median of five interleaved repeats at `-j1`): N=4 is 0.46–0.96 at
 and 0.61–0.98 on the baseline build, never slower; the clustered rows gain least (0.85–0.96 at
 v3), the fully batched ones most (`p p > z j` 0.50, the e+e− `ud_sde` row 0.46). The static musl
 `x86-64-v3` build reads within 0.02 of glibc on five of six rows. The baseline figure is a
-glibc measurement only. Width 8 was within 0.03 of 4 at v3 on all but two rows. The width
+glibc measurement only. Width 8 was within 0.03 of 4 at v3 on all but two rows. On the M3 Max
+(NEON, two doubles a vector) the v0.4.0 asset's N=4 reads 0.73–1.06 on the same protocol, and
+is slower than N=1 on two rows ([lane throughput](lane-throughput.md#apple-silicon-the-release-asset-at-v040)). The width
 that pays is host-dependent ([lane throughput](lane-throughput.md)): 8 on Zen 4 and, after
 constant collection, on Emerald Rapids.
 
