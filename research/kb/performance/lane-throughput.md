@@ -1,7 +1,7 @@
 ---
 type: Measurement
 title: "Lane versus scalar per-event cost, per host"
-description: "LaneField per-event cost against scalar (0.57/0.32/0.25× at N=2/4/8 on Emerald Rapids), best width per host (Zen 4, Emerald Rapids), transpose exonerated; on the M3 Max the v0.4.0 asset's --lanes 4 is 0.73–1.06× of --lanes 1 (geomean 0.89 over 10 rows); LaneField kernel ratios on ARM not yet re-measured."
+description: "LaneField per-event cost against scalar (0.57/0.32/0.25× at N=2/4/8 on Emerald Rapids), best width per host (Zen 4, Emerald Rapids), transpose exonerated; on the M3 Max the v0.4.0 asset's --lanes 4 is 0.73–1.06× of --lanes 1 (geomean 0.89 over 10 rows); its eval_strategies kernel ratios are 0.68/0.58/0.58× at N=2/4/8."
 status: draft
 tags: [performance, simd, lanes, benchmarks, hosts]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -13,6 +13,7 @@ measured:
   - {commit: 38c2410, host: "Intel Xeon Emerald Rapids, 4-vCPU cloud VM", command: "in-process A/B against 5a5e377, target-cpu=native"}
   - {commit: 346a61ee, tag: v0.4.0, host: "Apple M3 Max, macOS 15, Darwin 24.6, interactive desktop (load 2.5–3.6)", command: "<v0.4.0 aarch64-apple-darwin release asset> --output-ldjson integrate <row> --fixed-budget --neval <sized> --niter 4 --seed 1 -j 1 --lanes {1,4}, 5 shuffled repeats (sprint N C4 (iii) (a), valdb steering/c4iii-lanes e4c6d1c)", data: "M3 host: /Users/ncsmith/bench-v040/lanes/ (a_mac.sh, a/runs.log, a/<row>/*.ldjson, a_report_mac.json, compare.md)"}
   - {commit: 346a61ee, host: "Apple M3 Max, macOS 15 (nessus-agent-module holding one core)", command: "source build of 346a61ee with LaneWidth::Two un-gated (cargo build --release --locked --target aarch64-apple-darwin --package vibegraph), same protocol at N in {1,2,4}", data: "M3 host: /Users/ncsmith/bench-v040/lanes/ (chain.sh, a2_body.sh, a2/runs.log, a2_report.json, compare_124.md)"}
+  - {commit: 346a61ee, tag: v0.4.0, host: "Apple M3 Max, macOS 15 (nessus-agent-module holding one core)", command: "cargo bench -p vibegraph-lib --bench eval_strategies -- 'eval_m2/(forward|lanes)', twice: RUSTFLAGS unset (default codegen) and RUSTFLAGS='-C target-cpu=native'", data: "M3 host: /Users/ncsmith/bench-v040/lanes/kernel/ (run.sh, parse.py, bench_default.out, bench_native.out, default.md, native.md)"}
 sources:
   - {id: x86-ratio, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/x86-avx2-perf-study-results.md#L399-L456", title: "x86 study, AVX-512 re-measurement: per-event ratio to scalar (NumericArray)"}
   - {id: x86-fix, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/x86-avx2-perf-study-results.md#L505-L668", title: "x86 study: force-inlining probe, corrections, the fix, the two release builds"}
@@ -165,19 +166,59 @@ Four lanes beat two on nine of the ten rows (geometric means 0.890 against 0.956
 do not rescue the rows four loses. The source build's N=4 ratios match the asset's within
 0.03 on every row. Its absolute ns/eval were taken with a security agent holding one core,
 so they are not comparable with the asset's across the two sittings. The kernel bench
-agrees: `lanes4` beats `lanes2` on every `eval_strategies` row on the M3 Max.
+agrees: `lanes4` beats `lanes2` on every `eval_strategies` row on the M3 Max
+([below](#apple-silicon-the-kernel-bench-at-v040)).
 
 On these numbers the Apple Silicon asset defaults to four lanes, as the Linux assets do.
 The Intel macOS asset is not measured and evaluates one point at a time
 ([backlog](../backlog/performance/macos-lane-default-unmeasured.md)).
 
-## ARM: no current kernel-level number
+## Apple Silicon: the kernel bench at v0.4.0
 
-The only kernel-level ARM measurement (M3 Max, `eval_strategies`) used `NumericArray` and
-showed the best width 2.4–2.9× slower than scalar. That loss was the inlining failure that
-also sank x86, so it says nothing about `LaneField` on NEON. The integrate-level table above
-measures the current field end to end; the per-event `lanesN ÷ forward` ratios for it are
-still to be recorded ([backlog](../backlog/performance/lane-field-unmeasured-on-arm.md)).
+`eval_strategies` (`eval_m2/forward` and `eval_m2/lanes{2,4,8}`, each plain and prepacked) at
+tag v0.4.0 on the M3 Max, built twice: default codegen, and `RUSTFLAGS='-C target-cpu=native'`.
+Each cell is the criterion median per-iteration time divided by the same row's `forward`, so
+below 1 means the lane width is faster per event than scalar. Every width beats scalar on every
+row, in both builds. This reverses the earlier ARM measurement, which used `NumericArray` and
+had the best width 2.4–2.9× slower than scalar.
+
+`target-cpu=native`:
+
+| row | forward ns/iter | lanes2 | lanes4 | lanes8 | lanes2 prepacked | lanes4 prepacked | lanes8 prepacked |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| `ee_to_mumu` | 3,658 | 0.726 | 0.624 | 0.563 | 0.695 | 0.550 | 0.542 |
+| `ee_to_mumu_tata_qcd0` | 57,082 | 0.620 | 0.562 | 0.612 | 0.613 | 0.549 | 0.618 |
+| `ee_to_mumua` | 13,766 | 0.679 | 0.587 | 0.594 | 0.656 | 0.564 | 0.585 |
+| `ee_to_wpwm` | 13,162 | 0.773 | 0.666 | 0.677 | 0.768 | 0.643 | 0.659 |
+| `gg_to_gg` | 18,554 | 0.673 | 0.529 | 0.509 | 0.666 | 0.511 | 0.516 |
+| `gg_to_ttx` | 10,229 | 0.656 | 0.537 | 0.504 | 0.640 | 0.514 | 0.495 |
+| `uux_to_ccx_emmm_qcd0` | 1,180,308 | 0.640 | 0.573 | 0.647 | 0.633 | 0.552 | 0.638 |
+| `uux_to_uux` | 5,817 | 0.717 | 0.578 | 0.532 | 0.699 | 0.538 | 0.517 |
+| **geomean** | | **0.684** | **0.581** | **0.577** | **0.670** | **0.551** | **0.568** |
+
+Default codegen, as the release asset is built:
+
+| row | forward ns/iter | lanes2 | lanes4 | lanes8 | lanes2 prepacked | lanes4 prepacked | lanes8 prepacked |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| `ee_to_mumu` | 3,636 | 0.726 | 0.625 | 0.562 | 0.692 | 0.554 | 0.545 |
+| `ee_to_mumu_tata_qcd0` | 57,138 | 0.621 | 0.558 | 0.614 | 0.614 | 0.548 | 0.635 |
+| `ee_to_mumua` | 13,639 | 0.688 | 0.594 | 0.598 | 0.661 | 0.570 | 0.589 |
+| `ee_to_wpwm` | 13,197 | 0.769 | 0.666 | 0.670 | 0.761 | 0.651 | 0.657 |
+| `gg_to_gg` | 18,370 | 0.683 | 0.532 | 0.507 | 0.675 | 0.560 | 0.501 |
+| `gg_to_ttx` | 10,178 | 0.658 | 0.541 | 0.506 | 0.646 | 0.515 | 0.497 |
+| `uux_to_ccx_emmm_qcd0` | 1,206,365 | 0.615 | 0.549 | 0.621 | 0.615 | 0.549 | 0.622 |
+| `uux_to_uux` | 5,793 | 0.722 | 0.589 | 0.532 | 0.717 | 0.542 | 0.520 |
+| **geomean** | | **0.684** | **0.580** | **0.574** | **0.671** | **0.560** | **0.568** |
+
+The two builds agree within 0.003 on every geometric mean: on the M3, `target-cpu=native`
+adds nothing that the default `aarch64-apple-darwin` target lacks. Four lanes beat two on
+every row. Eight lanes beat four on four rows (`ee_to_mumu`, `gg_to_gg`, `gg_to_ttx`,
+`uux_to_uux`) and lose on the other four, by up to 0.07 on `uux_to_ccx_emmm_qcd0`, so the
+geometric mean barely moves from four to eight. The kernel gain at four lanes (0.58) is larger than the
+integrate-level one above (0.89), because the VEGAS phase spends part of each point outside
+the matrix element. Both builds ran with a security agent holding one core, and the native
+pass took 41 minutes against 9 for the default pass. The ratios compare widths within one
+pass, so they are less exposed to that load than the absolute times are.
 
 [^x86-fix]: x86 study, "The fix" bench table and "The two x86 release builds", at `02e8b25`.
 [^x86-ratio]: x86 study, "Per-event ratio to scalar" (NumericArray, same host and rows).
