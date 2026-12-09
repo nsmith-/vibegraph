@@ -341,8 +341,8 @@ four-lane gap also depends on the arena capacity cliff above.
 The default Fortran and both C++ outputs agree with each other. The other nine rows'
 recycled Fortran agrees with the default to ≤ 2e-16. The pattern (always low, varying
 with the point) suggests a term dropped by the warm-up's zero classification, but that
-is not diagnosed. A standalone report draft was prepared outside the repository; it
-has not been filed.
+is not diagnosed. The MadGraph7-only reproducer and a report draft, not yet filed,
+are in [the upstream record](../../upstream/madgraph7-hel-recycling-fortran-low/README.md).
 
 ## Found
 
