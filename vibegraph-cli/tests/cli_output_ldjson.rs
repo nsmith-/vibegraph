@@ -77,6 +77,7 @@ fn without_run_outcome(result: &Value) -> Value {
         "target_rel",
         "rel_err_quoted",
         "rel_err_scaled",
+        "stop_denominator",
         "vibegraph_version",
         "min_wall_s_lower_bound",
         "first_iteration_below_target",

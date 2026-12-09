@@ -561,16 +561,21 @@ kinds, bumps the version.
   `fields` too; both are described under [Where a run is](#where-a-run-is).
 - `result`: the command's final object. `integrate`'s carries `process`,
   `model` (`label`, `digest`), `observable` and `unit` (`pb`, or `GeV` for a
-  decay's width), `sigma`, `sigma_err`, `chi2_per_dof` (`null` over fewer than
+  decay's width), `sigma`, `sigma_err`, `sigma_abs` (`Σ|w|`, the integral of
+  the weight's modulus: `sigma` where no weight is negative, larger where an
+  interference term cancels; `null` from `inspect` on an artifact older than
+  format 30), `chi2_per_dof` (`null` over fewer than
   two iterations), `mu_f` (tagged by `type`: `no_densities`, `constant` with
   `gev`, `per_beam` with two, `per_event` with the `dynamical_scale_choice`),
   `seed`, `stop_reason` (`fixed_budget`, `target_met`, `max_iters`,
   `max_evals`, `stopped`, or `constant` for an integrand that is constant by
   construction), `target_rel` (the `--target-rel` asked for, `null` under
   `--fixed-budget`), `rel_err_quoted` (σ's relative error as `sigma_err`
-  quotes it) and `rel_err_scaled` (the same with each channel's variance
-  widened to the scatter its iterations show, the number `--target-rel` is
-  compared with), `multiplicities` (each final-state phase space of a proton run:
+  quotes it), `rel_err_scaled` (σ's error with each channel's variance
+  widened to the scatter its iterations show, relative to `sigma_abs`: the
+  number `--target-rel` is compared with) and `stop_denominator`
+  (`sigma_abs`, what that relative error is relative to; `null` under
+  `--fixed-budget`), `multiplicities` (each final-state phase space of a proton run:
   `final_state`, `process_ids`, `final_masses`, `channels` and its σ),
   `channels` (each channel's `key`, `alpha`, `neval` and σ), the `artifact`
   path and its `format_version`, its `enumeration_version` (the enumeration
@@ -586,7 +591,7 @@ kinds, bumps the version.
   `param_card` (whether a param card's text is banked).
   `inspect --output-ldjson` prints the same
   object for a saved artifact, with `stop_reason`, `target_rel`,
-  `rel_err_quoted` and `rel_err_scaled` `null`, since the artifact does not
+  `rel_err_quoted`, `rel_err_scaled` and `stop_denominator` `null`, since the artifact does not
   record how its run ended; with `--ranking <file>` its result carries
   `ranking_path` and the document under `ranking` instead. `generate`'s carries `events_written`,
   `events_drawn`, the `output` file, the `artifact` it read, the sample's own

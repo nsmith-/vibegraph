@@ -363,10 +363,16 @@ pub struct ConvergenceReport {
     pub target_rel: Option<f64>,
     /// `Δσ/σ` of the combined estimate as quoted.
     pub achieved_rel: f64,
-    /// `Δσ/σ` after each channel's variance is widened by its consistency factor
-    /// `max(1, emp/quoted)` — the number the stopping test compares against
-    /// `target_rel`.
+    /// `Δσ/Σ|w|` after each channel's variance is widened by its consistency
+    /// factor `max(1, emp/quoted)` — the number the stopping test compares
+    /// against `target_rel`. The denominator is
+    /// [`sigma_abs`](Self::sigma_abs), so a signed integrand whose σ sits near
+    /// zero still converges; with no negative weight it is `Δσ/σ`.
     pub scaled_rel: f64,
+    /// `Σ|w|`: the integral of the weight's modulus, the kept iterations
+    /// combined channel by channel as σ is. Equal to σ, to the bit, where no
+    /// weight was negative.
+    pub sigma_abs: f64,
     /// Points each channel drew over the whole run, in channel order.
     pub channel_points: Vec<u64>,
     /// Points each channel got through the cuts over the whole run, in channel
@@ -590,6 +596,9 @@ struct ChannelHistory {
     /// An iteration's point count is not recorded here: it never enters the
     /// combination (see [`ChannelHistory::combine`]).
     kept: Vec<(f64, f64)>,
+    /// The `∫|f|` estimate of every iteration in [`kept`](Self::kept), in the
+    /// same order.
+    kept_abs: Vec<f64>,
     /// Running sum of the per-point variances measured by *every* iteration, and
     /// the count behind it: the Neyman input. Warm-up iterations are included
     /// because before the warm-up is over they are the only measurement there is.
@@ -629,6 +638,7 @@ impl ChannelHistory {
             alpha,
             drawn: 0,
             kept: Vec::new(),
+            kept_abs: Vec::new(),
             point_var_sum: 0.0,
             point_var_n: 0,
             accepted: 0,
@@ -652,6 +662,7 @@ impl ChannelHistory {
         self.point_var_n += 1;
         if keep {
             self.kept.push((out.integral, out.variance));
+            self.kept_abs.push(out.integral_abs);
             self.kept_points += neval as u64;
             self.kept_nonzero += out.accepted as u64;
             self.kept_sum += out.integral * neval as f64;
@@ -705,6 +716,21 @@ impl ChannelHistory {
     /// number for all of its iterations and the weighted mean is the plain one.
     fn combine(&self) -> VegasResult {
         Self::combine_kept(&self.kept, self.combination)
+    }
+
+    /// This channel's `∫|f|`: its kept iterations' `∫|f|` estimates combined
+    /// under the rule and with the weights [`combine`](Self::combine) gives
+    /// their `∫f`, each iteration weighted by its own quoted variance. Where no
+    /// weight was negative it is [`combine`](Self::combine)'s integral to the
+    /// bit.
+    fn combine_abs(&self) -> f64 {
+        let pairs: Vec<(f64, f64)> = self
+            .kept_abs
+            .iter()
+            .zip(&self.kept)
+            .map(|(&a, &(_, v))| (a, v))
+            .collect();
+        Self::combine_kept(&pairs, self.combination).integral
     }
 
     /// Each share's term over the kept iterations, combined with the weights
@@ -1320,6 +1346,7 @@ where
         },
         achieved_rel,
         scaled_rel: scaled_rel(&channels),
+        sigma_abs: channels.iter().map(ChannelHistory::combine_abs).sum(),
         channel_points: channels.iter().map(|c| c.drawn).collect(),
         channel_accepted: channels.iter().map(|c| c.accepted).collect(),
         min_channel_neval,
@@ -2088,7 +2115,15 @@ fn worst_relative_error<A>(outcomes: &[BlockIteration<A>]) -> f64 {
 
 /// The relative uncertainty the stopping test reads: every channel's quoted
 /// variance widened by its [`ChannelHistory::stop_scale`] before the channels are
-/// summed.
+/// summed, against the channels' summed `∫|f|` ([`ChannelHistory::combine_abs`]).
+///
+/// The denominator is `Σ|w|` rather than `|σ|` because an integrand that keeps
+/// an interference term alone is signed, and its σ can sit near zero or change
+/// sign between iterations: an error relative to it does not fall with more
+/// points, and a run would never meet its target. Relative to `Σ|w|` it falls
+/// as `1/√N` whatever the cancellation. Where no weight is negative the two
+/// denominators are the same sums in the same order, so a positive integrand
+/// stops where it would against `|σ|`.
 ///
 /// The scale factor goes on per channel rather than on the total because that is
 /// where the inconsistency is: one channel whose iterations disagree should widen
@@ -2099,15 +2134,15 @@ fn worst_relative_error<A>(outcomes: &[BlockIteration<A>]) -> f64 {
 /// [`IterationCombination::InverseVariance`] the number is still formed, for a
 /// report, and decides nothing.
 fn scaled_rel(channels: &[ChannelHistory]) -> f64 {
-    let mut integral = 0.0_f64;
+    let mut integral_abs = 0.0_f64;
     let mut variance = 0.0_f64;
     for c in channels {
         let r = c.combine();
-        integral += r.integral;
+        integral_abs += c.combine_abs();
         variance += r.std_dev * r.std_dev * c.stop_scale();
     }
-    if integral.abs() > 0.0 {
-        variance.sqrt() / integral.abs()
+    if integral_abs > 0.0 {
+        variance.sqrt() / integral_abs
     } else {
         f64::INFINITY
     }
@@ -2294,6 +2329,7 @@ mod tests {
         let block = |weights: &[f64]| BlockIteration {
             integral: weights.iter().sum::<f64>() / weights.len() as f64,
             variance: 0.0,
+            integral_abs: weights.iter().map(|w| w.abs()).sum::<f64>() / weights.len() as f64,
             accepted: weights.iter().filter(|&&w| w != 0.0).count(),
             sum_sq: weights.iter().map(|w| w * w).sum(),
             acc: (),
@@ -2323,6 +2359,7 @@ mod tests {
         let iteration = |k: usize| BlockIteration {
             integral: 1.0 + 0.1 * k as f64,
             variance: 0.01 * (1 + k % 3) as f64 / 7.0,
+            integral_abs: 1.0 + 0.1 * k as f64,
             accepted: 1,
             sum_sq: 1.0,
             acc: (),
@@ -2467,6 +2504,7 @@ mod tests {
         BlockIteration {
             integral,
             variance,
+            integral_abs: integral.abs(),
             accepted: neval,
             sum_sq: neval as f64 * (variance * (neval as f64 - 1.0) + integral * integral),
             acc: (),
@@ -3888,6 +3926,135 @@ mod tests {
         assert!(report.achieved_rel <= report.scaled_rel);
         let pull = (total.integral - 1.5).abs() / total.std_dev;
         assert!(pull < 5.0, "σ = {} ± {}", total.integral, total.std_dev);
+    }
+
+    /// A single channel `cos 2πu₀ + ε`: σ = ε, near zero against
+    /// `∫|f| ≈ 2/π`.
+    struct NearlyCancelling {
+        epsilon: f64,
+    }
+
+    impl ChannelIntegrand for NearlyCancelling {
+        fn channel_count(&self) -> usize {
+            1
+        }
+        fn channel_grid_ndim(&self, _channel: usize) -> usize {
+            1
+        }
+        fn value_in_channel(&self, _channel: usize, u: &[f64]) -> f64 {
+            (std::f64::consts::TAU * u[0]).cos() + self.epsilon
+        }
+    }
+
+    /// A signed integrand whose σ is a thousandth of its modulus meets a 1%
+    /// target, which it reaches relative to `Σ|w|`: relative to `|σ|` its error
+    /// is a thousand times larger and falls short of the target at every
+    /// budget the caps allow, which is how a run on an interference-only card
+    /// used to iterate to its wall limit.
+    #[test]
+    fn a_signed_integrand_near_zero_meets_a_target_relative_to_its_modulus() {
+        let target_rel = 0.01;
+        let epsilon = 1e-3;
+        let (_c, total, report) = integrate_channels(
+            &NearlyCancelling { epsilon },
+            &[1.0],
+            &VegasConfig::new(1.5),
+            IterationCombination::Unweighted,
+            Budget::Target {
+                target_rel,
+                neval: 4_000,
+                min_iters: 6,
+                max_iters: 200,
+                max_points: u64::MAX,
+            },
+            BlockAllocation::ByAlpha,
+            0x5167_ED,
+            &StopSignal::default(),
+        );
+        assert_eq!(report.stop, StopReason::TargetMet, "{report:?}");
+        assert!(report.scaled_rel <= target_rel);
+        let modulus = 2.0 / std::f64::consts::PI;
+        assert!(
+            (report.sigma_abs / modulus - 1.0).abs() < 0.05,
+            "Σ|w| = {} against {modulus}",
+            report.sigma_abs
+        );
+        // What the stop would have read against |σ|: the same widened error,
+        // relative to σ itself.
+        let against_sigma = report.scaled_rel * report.sigma_abs / total.integral.abs();
+        assert!(
+            against_sigma > 10.0 * target_rel,
+            "relative to |σ| the error is {against_sigma}"
+        );
+        assert!(report.achieved_rel > 10.0 * target_rel);
+        let pull = (total.integral - epsilon).abs() / total.std_dev;
+        assert!(pull < 5.0, "σ = {} ± {}", total.integral, total.std_dev);
+    }
+
+    /// The stop number against `|σ|`, as the stop rule formed it before it was
+    /// measured against `Σ|w|`.
+    fn scaled_rel_against_sigma(channels: &[ChannelHistory]) -> f64 {
+        let mut integral = 0.0_f64;
+        let mut variance = 0.0_f64;
+        for c in channels {
+            let r = c.combine();
+            integral += r.integral;
+            variance += r.std_dev * r.std_dev * c.stop_scale();
+        }
+        variance.sqrt() / integral.abs()
+    }
+
+    /// Where no weight is negative the stop reads the number it read against
+    /// `|σ|`, to the bit, after every iteration and under either combination
+    /// rule; so a positive integrand stops at the same iteration with the same
+    /// σ. Fed by real block iterations, whose two integrals the one fold forms.
+    #[test]
+    fn a_positive_integrand_stops_where_it_did_against_sigma() {
+        // Spreads small enough that the antisymmetric bump never outweighs the
+        // base: every weight is non-negative.
+        let integ = toy(vec![0.3, 0.1, 0.0, 0.0]);
+        let grid = VegasGrid::new(2, 16, 1.5);
+        for rule in [
+            IterationCombination::Unweighted,
+            IterationCombination::InverseVariance,
+        ] {
+            let mut channels: Vec<ChannelHistory> = integ
+                .alphas
+                .iter()
+                .map(|&a| ChannelHistory::new(a, rule))
+                .collect();
+            for iteration in 0..8_u64 {
+                for (j, c) in channels.iter_mut().enumerate() {
+                    let plan = BlockPlan {
+                        neval: 700 + 50 * j,
+                        first_point: iteration * 1_000,
+                        stream: crate::hadronic::CHANNEL_STREAM_BASE + j as u64,
+                        chunk_size: 256,
+                    };
+                    let out = crate::vegas::adapt_blocks_iteration_points(
+                        std::slice::from_ref(&grid),
+                        &[plan],
+                        0xB175,
+                        0,
+                        |_, _| (),
+                        |_, _, u, _| integ.value(j, u),
+                    )
+                    .pop()
+                    .unwrap();
+                    c.record(&out, plan.neval, iteration >= 1);
+                }
+                if iteration >= 2 {
+                    assert_eq!(
+                        scaled_rel(&channels).to_bits(),
+                        scaled_rel_against_sigma(&channels).to_bits(),
+                        "{rule:?}, iteration {iteration}"
+                    );
+                }
+            }
+            let sigma: f64 = channels.iter().map(|c| c.combine().integral).sum();
+            let sigma_abs: f64 = channels.iter().map(ChannelHistory::combine_abs).sum();
+            assert_eq!(sigma_abs.to_bits(), sigma.to_bits(), "{rule:?}");
+        }
     }
 
     /// The cap is a cap: an unreachable target stops on iterations and says so.

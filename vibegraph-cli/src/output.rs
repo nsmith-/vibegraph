@@ -179,6 +179,14 @@ impl From<Observable> for ObservableName {
     }
 }
 
+/// What a convergence target's relative error is relative to, by name.
+#[derive(Copy, Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StopDenominator {
+    /// `Σ|w|`, the result's `sigma_abs`.
+    SigmaAbs,
+}
+
 /// Why an integration ended, by name.
 #[derive(Copy, Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -421,6 +429,10 @@ pub(crate) struct IntegrateResult {
     pub(crate) unit: &'static str,
     pub(crate) sigma: f64,
     pub(crate) sigma_err: f64,
+    /// `Σ|w|`, the integral of the weight's modulus, in `unit`: `sigma` where
+    /// no weight was negative, larger where an interference term cancels.
+    /// `null` from `inspect` on an artifact of format 29 or older.
+    pub(crate) sigma_abs: Option<f64>,
     /// The iteration χ²/dof; `null` where fewer than two iterations entered.
     pub(crate) chi2_per_dof: Option<f64>,
     pub(crate) mu_f: MuF,
@@ -438,9 +450,13 @@ pub(crate) struct IntegrateResult {
     /// as the artifact records it; `1` for an artifact of format 28 or older,
     /// every one of which was integrated a point at a time.
     pub(crate) lanes: Option<usize>,
-    /// `Δσ/σ` after each channel's variance is widened by its consistency
-    /// factor: the number compared with `target_rel`. `null` from `inspect`.
+    /// `Δσ` after each channel's variance is widened by its consistency
+    /// factor, relative to `stop_denominator`: the number compared with
+    /// `target_rel`. `null` from `inspect`.
     pub(crate) rel_err_scaled: Option<f64>,
+    /// What a convergence target's relative error is measured against:
+    /// `sigma_abs`. `null` for a fixed budget and from `inspect`.
+    pub(crate) stop_denominator: Option<StopDenominator>,
     /// Every iteration the run drew, warm-up included, in order: each one's
     /// own total and where its points went. Empty from `inspect`: the
     /// artifact does not record it.
