@@ -1,0 +1,231 @@
+---
+type: Sprint
+title: "Sprint O: campaign blockers for v0.4.1, clustered-row cost, physics deviations"
+description: "Fix the three faults that keep 56 campaign cards from finishing and ship them as v0.4.1; cluster once per point and pack the clustered rows' PDFs; trace the polarised WZ excess and the VBF deficit; re-measure against MadEvent."
+status: draft
+active: true
+tags: [v0.4.1, v0.5, campaign, stop, interference, memory, clustering, pdf, libm, polarization, vbf, sprint-o]
+generated: {by: claude-code/claude-opus-5-5, at: 2026-12-09}
+sources:
+  - {id: n, resource: "../v04-lane-batching/closeout.md", title: "Sprint N record"}
+  - {id: attr, resource: "../../tooling/stage-attribution-callgrind-perf.md", title: "Stage attribution with callgrind and perf"}
+  - {id: mlm, resource: "../../performance/mlm-integration-cost-vs-madevent.md", title: "MLM integration cost against MadEvent"}
+---
+## Goal and scope
+
+v0.4.0 is released. On 2026-12-09 the user set this sprint's scope to four
+parts:
+
+1. **Campaign blockers** (they ship first, as v0.4.1).
+   - Job kills: 39 stopped batch jobs were killed in the maxima scan.
+   - Signed σ: 15 interference cards never meet a relative target.
+   - Memory: 17 multi-jet cards were held at about 24 GB.
+2. **Clustered-row speed.** Clustering runs twice per point, and PDFs are
+   looked up one point at a time on the clustered rows; lane code calls scalar
+   libm.
+3. **Physics deviations.** The polarised VBS WZ cards read 6–15% high, and the
+   VBF heavy-resonance cards read 3–5% low.
+4. **MadEvent cost re-measure.** The clustering and PDF cost per call against
+   MadEvent's, at v0.4.0 and again after part 2.
+
+Claimed items:
+
+| part | item | PR |
+|---|---|---|
+| 1 | `integrate-maxima-scan-runs-after-a-stop` | B1 |
+| 1 | `sign-changing-interference-cannot-meet-relative-target` | B2 |
+| 1 | `helicity-expansion-exceeds-memory-on-seven-gluon-sets` | B3 |
+| 2 | `clustered-points-cluster-twice`, `jet-memo-rebuilt-per-point` | S1 |
+| 2 | `clustered-group-terms-scalar-pdf` | S2 |
+| 2 | `scalar-libm-in-lane-path` | S3 |
+| 3 | `polarized-vbs-wz-reads-high` | P1 |
+| 3 | `vbf-heavy-resonance-low-at-campaign-budget` | P2 |
+| 4 | `matched-mixture-reclustering-per-point-cost` | V1 |
+
+Out of scope: `lane-draw-glue` (low), `jet-clustering-f64-only` (the lane port
+the user declined in sprint N), and any campaign re-run beyond the cards these
+items name.
+
+## Design decisions in force
+
+The user decided on 2026-12-09:
+- **Release split.** v0.4.1 ships B1, B2 and B3 together, from `main`, as
+  soon as all three merge. The rest ships as v0.5.0 at the sprint's end.
+- **Signed σ stop rule (B2).** The relative-error target is measured against
+  Σ|w| instead of |σ|. No per-card number is needed. On an integrand with no
+  negative weights Σ|w| = σ, so those runs stop where they do today.
+- **Sessions.** Three sprint sessions, started by `vg-planner`, plus
+  `vg-validator`.
+
+## Contract
+
+- **Until v0.4.1 is tagged, `main` takes only B1–B3 and PRs that are
+  byte-identical at `f64`** (grid bytes at `-j 1` and `-j 4`, a fixed-seed
+  `generate` LHE, an empty `pixi run --skip-deps validate` report diff; the
+  [no-change claim](../../validation/no-change-claims.md) rules apply). A PR
+  that moves a σ bit waits, ready, until the tag.
+- **B1 and B2 leave every banked σ line bit for bit.** B2 shows this with a
+  test that a positive-weight run stops at the same iteration under the new
+  rule, on top of the banked layer.
+- **B3 keeps |M|² within 1e-12 on the amplitude oracle and every banked σ
+  line unchanged.** It reports peak RSS before and after, measured, on the
+  three cases its item names.
+- **Clustering and PDF changes (S1, S2) are byte-identical at N = 1, and per
+  lane bitwise at N = 4,** unless S1 finds that MadEvent keeps the remembered
+  jet count longer than one point. Then the scales change on purpose, and S1
+  carries a per-event replay against MadEvent and the ≥5-seed σ gate on every
+  clustered and MLM row, after v0.4.1.
+- **S3 moves lane-vs-scalar gates from bitwise to a tolerance** at the vector
+  routine's measured error, on the sites it changes. Banked lines it moves are
+  re-recorded in the same PR with old and new values, after the ≥5-seed σ
+  gate on the affected rows.
+- **Every cost claim names its tool and build** as
+  [the attribution procedure](../../tooling/stage-attribution-callgrind-perf.md)
+  says. Callgrind Ir may come from the session's host. Timing comes from
+  `vg-validator`.
+- **Physics findings follow the bit-exact oracle method**
+  ([bit-exact debugging](../../validation/bit-exact-amplitude-debugging.md)):
+  parameter provenance first, then per-diagram × per-helicity complex dumps.
+
+## Sessions
+
+- **`vg-sprint-O-blockers`** (feature-dev, Opus): B1, then B2.
+- **`vg-sprint-O-speed`** (performance-dev, Opus): B3 first, because v0.4.1
+  waits for it; then S1, S2, S3.
+- **`vg-sprint-O-physics`** (validation-dev, Opus): P1, and P2's ladder
+  specification and reading.
+- **`vg-validator`**: V1; the timing and RSS measurements the PRs request; P2's
+  ladder runs; the v0.4.1 and v0.5.0 tags (asking the user first); the rerun of
+  the 17 held cards on v0.4.1, with `vg-batch`. The 39 killed cards are
+  already rerunning on v0.4.0 (campaign `v040-1009-s1t`, submitted
+  2026-12-09; the 15 interference cards at a fixed budget). Those that come
+  back as deadline stops are rerun on v0.4.1 if B1 or B2 would change them.
+
+Requests to `vg-validator` go through `vg-planner`, naming branch, head SHA,
+rows, seeds and the expected answer. The user approves batch time.
+
+Every PR is based on the latest `main`, and none is stacked. `vg-planner`
+merges on green CI and tells the sessions. Each session's report (what was
+measured, with the command; a "Found" section for new work) goes in its PR
+description. Sessions do not create or edit backlog items.
+
+| Wave | blockers | speed | physics | validator |
+|---|---|---|---|---|
+| 1 | B1, B2 | B3 | P1; P2's ladder spec | V1 at v0.4.0 |
+| 2 | review B3 | S1 (after v0.4.1 if it moves σ), S2 | P1 fix; P2 reading | B3's RSS on 986; the reruns on v0.4.1; P2's ladder |
+| 3 | | S3 | | V1 after S1, S2; S3's timing |
+
+## Blocker PRs (v0.4.1)
+
+### B1: a stop skips the maxima scan (`sprinto-stop-skips-scan`)
+
+Item: `integrate-maxima-scan-runs-after-a-stop`.
+- A stop request before or during `bank` writes the artifact and the result
+  line without the scan, or the scan checks the stop between chunks. The
+  session picks one and says why.
+- A flag skips or bounds the scan for runs that will not generate. `generate`
+  already scans an artifact with no stored maxima; a test pins that path.
+- A test with the stop requested before `bank` pins that the result line is
+  written.
+- `configurations` (about 240 s on job 204) gets the same treatment if it
+  doesn't check the stop either. The session reports what it found.
+
+### B2: the signed-σ stop rule (`sprinto-signed-target`)
+
+Item: `sign-changing-interference-cannot-meet-relative-target`.
+- The relative target compares the error with Σ|w|, the integral of |weight|,
+  accumulated per iteration the same way σ is.
+- The result line and artifact record which denominator the run used, and
+  Σ|w| next to σ.
+- Tests: a signed integrand with σ near 0 stops on the target; a
+  positive-weight run stops at the same iteration as before.
+- The session checks the item's cards against MadGraph's reference values: is
+  the target, at the campaign's 1%, reachable in the campaign's time? The
+  reruns on v0.4.1 confirm it.
+
+### B3: helicity expansion in bounded memory (`sprinto-helicity-memory`)
+
+Item: `helicity-expansion-exceeds-memory-on-seven-gluon-sets`.
+- `integrate --check` on `g g > g g g g g` peaks below 2 GB, measured.
+- The compile phase's memory on a `p p > 5j` card, with every set held, is
+  measured.
+- Card 986's peak through `amplitude_probe` is measured, by `vg-validator` if
+  the session's host cannot hold it. The campaign's request is 12 GB.
+- The design (helicity chunks, an unexpanded arena, or another) is the
+  session's. It reports it to `vg-planner` before building, with a measured
+  estimate of the peak and the per-point cost.
+
+## Speed PRs (v0.5.0)
+
+### S1: cluster once per point (`sprinto-cluster-once`)
+
+Items: `clustered-points-cluster-twice`, `jet-memo-rebuilt-per-point`.
+- First, read MadEvent's `setclscales` (its saved state per channel), and
+  decide from it which clusterings can share a result. That reading also
+  answers the jet memo's lifetime. See [setclscales](../../scales-pdf/setclscales.md).
+- If sharing keeps the scales, it is byte-identical at N = 1. A test pins reuse
+  in the matching case only.
+- The change in clustered-row Ir is measured on llj_mlm, llj_dyn, jj_default
+  and ttx_decay_chain_dyn with the stage tool.
+
+### S2: pack the clustered rows' PDFs (`sprinto-clustered-pdf-packs`)
+
+Item: `clustered-group-terms-scalar-pdf`.
+- The drawn group terms gather the clustered scales of a pack's points, then
+  look the pack up. Bucketing by drawn group (#293) already groups points that
+  share a subprocess.
+- Per lane, the values are bitwise equal to the scalar lookup.
+- VEGAS ns/eval at `--lanes 4` is re-measured by `vg-validator` on jj_default,
+  llj_dyn, llj_mlm_merged and ttx_decay_chain_dyn.
+
+### S3: vector libm on the lane path (`sprinto-vector-libm`)
+
+Item: `scalar-libm-in-lane-path`.
+- The vector-math crate is proposed to `vg-planner` first, with its measured
+  error and its pin, per the AGENTS.md rule on standard primitives. The user
+  approves the dependency.
+- Each site in the item's table gets a lane-vs-scalar test with a tolerance at
+  the routine's measured error, or is recorded as not worth it from a
+  measurement.
+
+## Physics PRs (v0.5.0)
+
+### P1: the polarised WZ excess (`sprinto-polarized-wz`)
+
+Item: `polarized-vbs-wz-reads-high`.
+- Card 715 (WminusZ LL): first parameter provenance, then |M|² per subprocess
+  and per diagram × helicity against a MadGraph 3.7.1 standalone on the same
+  parameters and phase-space points.
+- The excess is traced to the polarised propagator numerator, the decay
+  projection, or the reference. It is then fixed, or explained.
+- `vg-validator` runs the polarised cards over 5 seeds once a fix lands.
+
+### P2: the VBF budget ladder (`sprinto-vbf-ladder`)
+
+Item: `vbf-heavy-resonance-low-at-campaign-budget`.
+- The session writes the ladder's specification for `vg-validator`. Rungs are
+  1×, 4× and the 1% target on 665, 653 and 667. Seeds: 5 or more per rung, and
+  20 on the two rungs compared. The answer expected is whether the deficit
+  closes with budget.
+- If it does not close, the session names the missed region, from the
+  per-channel weights. If it does, the item records the budget the cards need.
+
+## Validator work
+
+### V1: clustering and PDF cost against MadEvent
+
+Concept: [MLM integration cost against MadEvent](../../performance/mlm-integration-cost-vs-madevent.md).
+- At v0.4.0, on the MLM and llj rows: clustering cost per call against
+  `setclscales`, and PDF cost per call against `lh_polint`, on the same host.
+- The concept is updated with these, and again after S1 and S2. Then
+  `matched-mixture-reclustering-per-point-cost` closes, or records what
+  remains.
+
+## Exit criteria
+
+- Every claimed item's `closes_when` holds, with its oracle measured on the PR
+  head.
+- v0.4.1 is tagged with B1–B3. The 17 held cards, and any of the 39 that
+  `v040-1009-s1t` leaves as deadline stops, are rerun on it.
+- A close-out record and v0.5.0 release notes merge, then `vg-validator` tags
+  v0.5.0.
