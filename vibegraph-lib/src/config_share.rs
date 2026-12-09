@@ -444,23 +444,22 @@ mod tests {
         assert_eq!(members, want);
     }
 
-    /// The configurations phase of a proton-beam artifact, timed: the artifact
-    /// named by `VIBEGRAPH_CONFIG_SHARE_ARTIFACT` is rebuilt into its flavour
-    /// groups as `generate` rebuilds them, every `(group, channel)` pair the
-    /// integrand would build is served by a channel of its own, and
-    /// [`hadronic_from_pairs`] runs over them with as many channel terms as the
-    /// artifact banks, each carrying every share, as a run's channels do. A measurement, not a check: it is ignored
-    /// unless asked for, and asserts only that the phase ran. Under callgrind,
-    /// `--toggle-collect=*hadronic_from_pairs*` counts the phase alone.
-    #[test]
-    #[ignore = "a benchmark over a large artifact named by VIBEGRAPH_CONFIG_SHARE_ARTIFACT"]
-    fn bench_configurations_phase() {
-        let path = std::env::var("VIBEGRAPH_CONFIG_SHARE_ARTIFACT")
-            .expect("VIBEGRAPH_CONFIG_SHARE_ARTIFACT names a proton-beam integrate artifact");
-        let artifact = IntegrateArtifact::read_from_path(std::path::Path::new(&path)).unwrap();
+    /// The flavour groups the bench times, and the channel terms the run banks
+    /// (`None` where only a card was read, so no run's count is known).
+    struct BenchInput {
+        sets: Vec<DiagramSet>,
+        groups: Vec<FlavorGroups>,
+        model: std::sync::Arc<UFOModel>,
+        evaluated: crate::ufo::EvaluatedModel,
+        channel_terms: Option<usize>,
+    }
+
+    /// A proton-beam artifact rebuilt into its flavour groups as `generate`
+    /// rebuilds them.
+    fn bench_artifact(path: &str) -> BenchInput {
+        let artifact = IntegrateArtifact::read_from_path(std::path::Path::new(path)).unwrap();
         let parsed = parse_proc_card(&artifact.proc_card, &ParsingOptions::default()).unwrap();
-        let loaded = artifact.loaded_model().unwrap();
-        let model = loaded.model.clone();
+        let model = artifact.loaded_model().unwrap().model;
         let evaluated = bind_recorded(
             model.clone(),
             &artifact.inputs.params,
@@ -477,6 +476,86 @@ mod tests {
             &artifact.run_card,
         )
         .unwrap();
+        BenchInput {
+            sets: artifact.sets,
+            groups,
+            model,
+            evaluated,
+            channel_terms: Some(artifact.channels.len()),
+        }
+    }
+
+    /// The `proc_card.dat` and `run_card.dat` in `dir`, enumerated and grouped
+    /// as `integrate` does, under the built-in Standard Model restriction its
+    /// `import model sm-<restriction>` line names.
+    fn bench_card(dir: &str) -> BenchInput {
+        use crate::diagrams::{generate_from_proc_card_in, EnumerationPool};
+        use crate::multiplicity::multiplicity_groups_of;
+        use crate::runcard::RunCard;
+        use crate::ufo::sm::{sm_model, SMRestrict};
+
+        let dir = std::path::Path::new(dir);
+        let card = std::fs::read_to_string(dir.join("proc_card.dat")).unwrap();
+        let rc =
+            RunCard::parse(&std::fs::read_to_string(dir.join("run_card.dat")).unwrap()).unwrap();
+        let name = card
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("import model "))
+            .unwrap_or("sm")
+            .trim();
+        let restrict = SMRestrict::from_suffix(name.strip_prefix("sm-"))
+            .unwrap_or_else(|| panic!("`import model {name}` is not a built-in SM restriction"));
+        let model = sm_model(restrict);
+        let evaluated = crate::ufo::EvaluatedModel::from_model(model.clone());
+        let parsed = parse_proc_card(&card, &ParsingOptions::default()).unwrap();
+        let clock = Instant::now();
+        let sets = generate_from_proc_card_in(&parsed, &model, EnumerationPool::Auto).unwrap();
+        eprintln!("enumerated in {:.1} s", clock.elapsed().as_secs_f64());
+        let forbidden = forbidden_onshell_ids(&parsed, &model).unwrap();
+        let clock = Instant::now();
+        let MultiplicityGroups { groups, .. } =
+            multiplicity_groups_of(sets.clone(), &forbidden, &model, &evaluated, &rc).unwrap();
+        eprintln!(
+            "grouped and compiled in {:.1} s",
+            clock.elapsed().as_secs_f64()
+        );
+        BenchInput {
+            sets,
+            groups,
+            model,
+            evaluated,
+            channel_terms: None,
+        }
+    }
+
+    /// The configurations phase, timed, on the proton-beam artifact named by
+    /// `VIBEGRAPH_CONFIG_SHARE_ARTIFACT` or on the directory of cards named by
+    /// `VIBEGRAPH_CONFIG_SHARE_CARD`. Every `(group, channel)` pair the integrand
+    /// would build is served by a channel of its own, and [`hadronic_from_pairs`]
+    /// runs over them with as many channel terms as the artifact banks (for a
+    /// card, `VIBEGRAPH_CONFIG_SHARE_CHANNEL_TERMS`, else one per pair), each
+    /// carrying every share, as a run's channels do. A measurement, not a check:
+    /// it is ignored unless asked for, and asserts only that the phase ran.
+    /// Under callgrind, `--toggle-collect=*hadronic_from_pairs*` counts the
+    /// phase alone.
+    #[test]
+    #[ignore = "a benchmark over a large artifact or card named by VIBEGRAPH_CONFIG_SHARE_*"]
+    fn bench_configurations_phase() {
+        let input = match (
+            std::env::var("VIBEGRAPH_CONFIG_SHARE_ARTIFACT"),
+            std::env::var("VIBEGRAPH_CONFIG_SHARE_CARD"),
+        ) {
+            (Ok(path), _) => bench_artifact(&path),
+            (_, Ok(dir)) => bench_card(&dir),
+            _ => panic!("set VIBEGRAPH_CONFIG_SHARE_ARTIFACT or VIBEGRAPH_CONFIG_SHARE_CARD"),
+        };
+        let BenchInput {
+            sets,
+            groups,
+            model,
+            evaluated,
+            channel_terms,
+        } = input;
 
         let pairs: Vec<Vec<Vec<ChannelId>>> = groups
             .iter()
@@ -502,7 +581,12 @@ mod tests {
             std_dev: 0.0,
             chi2_per_dof: None,
         };
-        let per_channel: Vec<ChannelIntegration> = (0..artifact.channels.len())
+        let channel_terms = channel_terms.unwrap_or_else(|| {
+            std::env::var("VIBEGRAPH_CONFIG_SHARE_CHANNEL_TERMS")
+                .map(|n| n.parse().expect("a channel-term count"))
+                .unwrap_or(channels)
+        });
+        let per_channel: Vec<ChannelIntegration> = (0..channel_terms)
             .map(|_| ChannelIntegration {
                 alpha: 0.0,
                 neval: 0,
@@ -515,15 +599,8 @@ mod tests {
         let pair_refs: Vec<&[Vec<ChannelId>]> = pairs.iter().map(Vec::as_slice).collect();
 
         let clock = Instant::now();
-        let (shares, members) = hadronic_from_pairs(
-            &artifact.sets,
-            &groups,
-            &pair_refs,
-            &model,
-            &per_channel,
-            1.0,
-        )
-        .unwrap();
+        let (shares, members) =
+            hadronic_from_pairs(&sets, &groups, &pair_refs, &model, &per_channel, 1.0).unwrap();
         let wall = clock.elapsed().as_secs_f64();
         assert_eq!(shares.len(), share_count);
         assert_eq!(members.len(), channels);
