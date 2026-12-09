@@ -39,7 +39,7 @@ green CI.
 | #290 | 33a38c3a | C4 (ii-a2) | Refill: a cut stage on packs, then the post-cut stages on packs of passing points only. |
 | #293 | 64a20f10 | C4 (ii-b) | The clustered route's matrix element batched per drawn flavour group. |
 | #292 | 145b02ef | C4 (ii-c) | The fixed-beam (e+e−) lane path. |
-| #295 | SQUASH | C4 (iii) | Both Linux release assets default to `--lanes 4`; widths 1 and 4 only. |
+| #295 | 13242fd5 | C4 (iii) | Both Linux release assets default to `--lanes 4`; widths 1 and 4 only. |
 
 Every PR before C4 was byte-identical at `f64`. Each C4 layer gated per lane
 bitwise against the scalar evaluation of the same point, at widths 2, 4 and 8.
@@ -100,7 +100,7 @@ The user's rulings on 2026-12-08:
 ## Exit criteria
 
 - **Claimed items:** seven closed in their PRs; `lane-batching-not-in-production`
-  closes in #295. `jet-clustering-f64-only` left the claims on 2026-12-07 by the
+  closed in #295. `jet-clustering-f64-only` left the claims on 2026-12-07 by the
   user's decision.
 - **Byte identity** before C4: each PR description holds the evidence.
 - **C4's σ gate** passed on every banked row; the v3 asset batches at N = 4,
