@@ -103,3 +103,7 @@ required-features = ["extended-validation"]
 [[test]]
 name = "validate_param_card_sigma"
 required-features = ["extended-validation"]
+
+[[test]]
+name = "validate_lanes_sigma"
+required-features = ["extended-validation"]
