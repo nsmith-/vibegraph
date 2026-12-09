@@ -40,6 +40,7 @@ Claimed items:
 | 2 | `scalar-libm-in-lane-path` | S3 |
 | 3 | `polarized-vbs-wz-reads-high` | P1 |
 | 3 | `vbf-heavy-resonance-low-at-campaign-budget` | P2 |
+| 3 | `target-stop-biased-low-on-heavy-tails` | P3 |
 | 4 | `matched-mixture-reclustering-per-point-cost` | V1 |
 
 Out of scope: `lane-draw-glue` (low), `jet-clustering-f64-only` (the lane port
@@ -209,6 +210,18 @@ Item: `vbf-heavy-resonance-low-at-campaign-budget`.
   closes with budget.
 - If it does not close, the session names the missed region, from the
   per-channel weights. If it does, the item records the budget the cards need.
+
+### P3: an unbiased target stop (`sprinto-two-stage-stop`)
+
+Item: `target-stop-biased-low-on-heavy-tails`. Added on 2026-12-09, when P2
+traced most of 665's deficit to optional stopping. The user placed it in this
+sprint, after v0.4.1. It waits for B2 (#304), which changes the same stop code.
+- The design goes to `vg-planner` before building: a two-stage stop (a pilot
+  fixes k, then k fresh iterations are reported) or another rule, with the
+  toy's bias and point cost for each.
+- Gate: no bias on the toy; no corr(log iterations, ratio) on 665 over 20
+  seeds (`vg-validator`); the point cost measured; banked σ lines re-recorded
+  with old and new values after the ≥5-seed gate.
 
 ## Validator work
 
