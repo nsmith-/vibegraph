@@ -154,8 +154,10 @@ the seed the banked banner records, and re-runs it.
 
 Two things make the dump worth reading, and both are checked rather than assumed:
 the replay's unweighted event file is the bank's over every event (the same
-text, each printed number within 4 units of its last digit, since another host's
-libm can move a few by one), and every event's dumped μR and μF reproduce that event's own `SCALUP`,
+structure exactly, each event at most a z-boost of rapidity 1e-4 away, since
+MadEvent's centre-of-mass-to-lab boost is ill-conditioned and another host
+rounds it differently, and every number within 4 printed units once that boost
+is out), and every event's dumped μR and μF reproduce that event's own `SCALUP`,
 `<rscale>` and `<pdfrwt>`. The dumps themselves are work-area sized (75 MB) and
 live under `output/ktdump/dumps/`; the committed manifest pins their checksums.
 

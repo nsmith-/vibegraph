@@ -302,8 +302,9 @@ bench-reweight = { cmd = "cargo build -p vibegraph --profile release-debug && py
 generate-dy-oracle = { cmd = "bash validation/madgraph/gen_dy_oracle.sh", depends-on = ["fetch-pdf"] }
 # Replay the banked runs through a clustering-instrumented MadGraph and bank the
 # per-event kT-clustering history behind dynamical_scale_choice = -1. Each replay
-# must reproduce its banked event file (the same text, each printed number within
-# a few units of its last digit), and every event's dumped scales must reproduce
+# must reproduce its banked event file (the same structure, each event at most a
+# small z-boost away, every number within a few printed units once the boost is
+# out), and every event's dumped scales must reproduce
 # that event's own SCALUP / <rscale> / <pdfrwt>.
 generate-kt-cluster-dumps = { cmd = "bash validation/madgraph/gen_kt_cluster_dumps.sh", depends-on = ["fetch-pdf", "build-diagrams"] }
 # Oracle layer: replay the kT clustering against MadGraph's own per-event

@@ -37,7 +37,8 @@ quantity is wrong and on which event. The semantics it checks are described in
   (`Q2OVR`, `Q2BCK`, `PTCL`, `RWLEG`, `RWBEG`, `RWVX`, `RWPDF`, `RWKILL`, `RWEND`,
   `CFG`, `CNT`; outside the sets `CONST2` and `MEMOX`).
 - **Precondition**: the replay's event file must reproduce the banked `run_01`
-  (the same text, each printed number within 4 units of its last digit; see the
+  (the same structure, each event at most a small z-boost away, and every
+  number within a few printed units once that boost is out; see the
   [kT dump oracle](kt-cluster-dump-oracle.md)), or the stage stops.
 - **Where**: `output/ktdump/dumps/<row>.jsonl.gz`, pinned by
   `mlm_dump_manifest.json` (separate from `kt_cluster_dump_manifest.json`, so the

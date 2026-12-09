@@ -17,6 +17,7 @@ sources:
   - {id: n28-z3, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/28-kt-spine-feature-sprint-plan.md#L4159-L4226", title: "Note 28 Z.3 — green having compared nothing"}
   - {id: code-kt, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/vibegraph-lib/tests/validate_kt_cluster.rs", title: "vibegraph-lib/tests/validate_kt_cluster.rs"}
   - {id: code-manifest, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/validation/madgraph/kt_cluster_dump_manifest.json", title: "validation/madgraph/kt_cluster_dump_manifest.json"}
+  - {id: mg-betaz, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/unwgt.f#L145-L170", title: "MadGraph unwgt.f get_betaz, the centre-of-mass-to-lab boost"}
   - {id: mg-cluster, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/cluster.f", title: "MadGraph Template/LO/SubProcesses/cluster.f"}
   - {id: mg-reweight, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/reweight.f", title: "MadGraph Template/LO/SubProcesses/reweight.f"}
 ---
@@ -64,11 +65,48 @@ cancellation. The pipe-separated records cover:
 
 **Precondition, checked before the dump is trusted**: re-running the banked cards
 through the instrumented build reproduces `unweighted_events.lhe` modulo run
-metadata, so the `k`-th record is the `k`-th banked event. Reproduces means the
-same events and the same text on every line, with each E-notation number within
-4 units of its own last printed digit: another host's libm moves a few printed
-momenta by one unit (2 of 70 001 lines of `ee_to_ttx` on Linux x86 against the
-macOS bank), while a different run moves every number. The banner is compared
+metadata, so the `k`-th record is the `k`-th banked event. The bank was made on
+macOS arm64; the gate runs on x86-64 Linux, so the comparison is between hosts.
+Reproduces means three things (`gen_kt_cluster_dumps.py`, `reproduce`):
+
+- **The same structure, exactly**: events, lines, words, integers, plain
+  decimals and printed digit counts. A replay at another seed changes flavours
+  and colours on almost every event.
+- **Each event at most a z-boost of rapidity 1e-4 away.** MadEvent boosts every
+  event from the partonic centre-of-mass frame to the lab in `get_betaz`
+  (`unwgt.f:145`, called from `write_leshouche` at `unwgt.f:640-666`), whose
+  denominator `pin(0)*pout(0) - pin(3)*pout(3)` subtracts two products of the
+  beam energy in either frame, each about `E * E_beam ~ 4e7` GeV², to leave
+  about `m_p²`: both beams are given the proton mass `m1 = 0.938`
+  (`genps.f:662`) even for a massless parton. One rounding there moves the
+  boost's rapidity by ~`5e-9`, more at large `|η|`[^mg-betaz]. `pp_to_llj` on
+  x86-64 Linux against the bank moves 5 912 of 10 000 events, by `|δy|` 7.0e-9
+  at the median, 6.5e-7 at the 99th percentile and 5.7e-6 at most; a
+  one-rounding prediction from each event's kinematics matches the observed
+  `|δy|` to a median ratio of 1.8 (log–log correlation 0.76). Why the two hosts
+  round differently is inferred, not tested: most likely the arm64 compiler
+  fusing the subtraction into a multiply-add, which baseline x86-64 does not.
+- **Every number within 4 units of a last printed digit once the event's
+  fitted boost is out**: a momentum component or mass in the digit of its
+  event's largest energy (`pp_to_llj` reaches 1.35 units, 9.5e-11 of that
+  energy; fixed-beam `ee_to_mumua` 0.1 units); any other number in its own
+  digit or within 1e-10 of itself (a systematics weight printed to 8 digits
+  moves by one unit, its PDF ratio taken at a boosted `x`).
+
+The check compares every line and reports, per row, the fitted rapidities'
+distribution, the largest residual after the boost, and the worst lines.
+
+What it cannot detect: a whole-event z-boost below 1e-4 in rapidity; a change
+that is not a boost below 4 printed units of the event's largest energy (4e-11
+to 4e-10 of it, by the writer's precision); a change of any other number within
+4 of its own printed units or 1e-10 of itself; and whether a difference at that
+size comes from host arithmetic or from a real change in MadGraph's kinematics.
+None of this reaches the oracle: its inputs are the replay's own dump, whose
+momenta are in the partonic centre-of-mass frame, upstream of the boost, and
+`extract` joins the dump to the replay's own event file. The check ties dump
+record `k` to banked event `k`, not the oracle's inputs to the bank's numbers.
+
+The banner is compared
 without the lines that name MadGraph's checkout (a `GIT` tag line, or the
 development-version warning a checkout without git metadata prints). The
 dump's `OUT` record must reproduce each event's own `SCALUP`, which proves the
@@ -182,3 +220,4 @@ exceptions; branches no banked run reaches.
 [^n28-k36]: Note 28 K3.6, re-checked against the manifest's `coverage` tables at `787070e`.
 [^n28-k37]: Note 28 K3.7, and the manifest's `pp_to_llj` counts.
 [^n28-z3]: Note 28 Z.3.
+[^mg-betaz]: MadGraph `unwgt.f` `get_betaz`, at the pinned submodule.

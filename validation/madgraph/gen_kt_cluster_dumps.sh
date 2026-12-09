@@ -14,9 +14,10 @@
 # The replay is only worth reading if it is the *same* run: the cards are the
 # banked ones verbatim and the seed is the one the banked banner records, so the
 # unweighted event file must come out as the bank's: the same events with the
-# same text, each printed number within a few units of its last digit (another
-# host's libm moves a few by one), and the banner equal apart from its own run
-# metadata. That comparison is a hard precondition here — a replay that fails it
+# same structure, each event at most a small z-boost away (MadEvent's boost to
+# the lab is ill-conditioned, and another host rounds it differently), every
+# number within a few printed units once that boost is out, and the banner equal
+# apart from its own run metadata. That comparison is a hard precondition here — a replay that fails it
 # is not compared against anything, it stops the run.
 #
 # Usage:
