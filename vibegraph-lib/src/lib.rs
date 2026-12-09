@@ -11,6 +11,7 @@ pub mod generate;
 pub mod hadronic;
 pub mod helas;
 pub mod lhef;
+pub mod memprobe;
 pub mod multiplicity;
 pub mod onshell;
 pub mod pairing;

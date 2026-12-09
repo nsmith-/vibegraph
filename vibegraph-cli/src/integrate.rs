@@ -1971,6 +1971,11 @@ fn integrate_hadronic(
                 .collect()
         })
         .collect();
+    vibegraph::memprobe::probe(&format!(
+        "channels: bound {} amplitudes over {} parts",
+        amps.iter().map(Vec::len).sum::<usize>(),
+        amps.len()
+    ));
     let maps = multiplicity_maps(&groups, evaluated, sqrt_s_had, args.maps.options());
 
     let mut parts = Vec::with_capacity(groups.len());
@@ -1990,7 +1995,15 @@ fn integrate_hadronic(
                 format!("failed to build the hadronic integrand: {e}"),
             )
         })?;
+        vibegraph::memprobe::probe(&format!(
+            "channels: part {} integrand built ({} groups, {} channels, {} shares)",
+            parts.len(),
+            part_groups.groups().len(),
+            integ.channel_count(),
+            integ.share_count()
+        ));
         integ.use_onshell_veto(part_vetoes, evaluated);
+        vibegraph::memprobe::probe(&format!("channels: part {} veto", parts.len()));
         // Both scales and the strong coupling come from the run card; the coupling
         // is the PDF member's own tabulation, which is what the densities were
         // fitted with.
@@ -2002,13 +2015,22 @@ fn integrate_hadronic(
                 Some(pdf.alpha_s_info().unwrap_or(&set.info.alpha_s)),
             )
             .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
+        vibegraph::memprobe::probe(&format!("channels: part {} run-card scales", parts.len()));
         parts.push(integ);
     }
     let mut integ = MultiplicitySum::new(parts);
+    vibegraph::memprobe::probe("channels: sum built");
     integ.set_grid_rule(args.grid.rule()?);
     integ.set_min_refine_accepted(args.grid.min_refine_accepted);
     integ.set_lane_width(args.lanes.0, evaluated);
+    vibegraph::memprobe::probe("channels: lane width set");
     integ.set_alpha_floor(args.alpha_floor.0);
+    if vibegraph::memprobe::enabled() {
+        eprintln!(
+            "MEMPROBE part layout (channels, shares): {:?}",
+            integ.part_layout()
+        );
+    }
 
     tui::state::note_channels(integ.channel_count());
     channels_phase.size("channels", integ.channel_count());

@@ -1186,6 +1186,26 @@ where
             },
         );
 
+        if crate::memprobe::enabled() {
+            let window_entries: usize = share_windows.iter().map(|w| w.len()).sum();
+            let held: usize = channels.iter().map(|c| c.share_sums.len()).sum();
+            crate::memprobe::probe(&format!(
+                "vegas: iteration {iteration} drawn, keep {keep}, {} points, share_count {}, \
+                 blocks {}, window entries {window_entries} ({} MB per copy), channel share \
+                 sums held {held} ({} MB), dense would be {} MB",
+                iteration_points,
+                integrand.share_count(),
+                plans.len(),
+                window_entries * 16 / 1_000_000,
+                held * 16 / 1_000_000,
+                plans.len() * integrand.share_count() * 16 / 1_000_000,
+            ));
+            if keep && std::env::var_os("VG_MEMPROBE_EXIT_AFTER_KEPT").is_some() {
+                crate::memprobe::probe("exit after the first kept iteration");
+                std::process::exit(0);
+            }
+        }
+
         // The coverage the iteration realised, which is what the floor is
         // denominated in. The first iteration is allocated before any acceptance
         // has been measured, so it is recorded apart from the rest.

@@ -183,6 +183,7 @@ fn record(event: &'static str, name: PhaseName, elapsed_s: f64) -> Map<String, V
 /// Enter `name`: its start record is written and flushed before this returns.
 pub(crate) fn start(name: PhaseName) -> Phase {
     ENTERED.fetch_add(1, Ordering::Relaxed);
+    vibegraph::memprobe::probe(&format!("phase-start {}", name.as_str()));
     let started = elapsed();
     debug!(phase = name.as_str(), "phase {}: started", name.as_str());
     if output::mode() == Mode::Ldjson {
@@ -208,6 +209,7 @@ impl Phase {
     }
 
     fn finish(&mut self, outcome: &'static str) {
+        vibegraph::memprobe::probe(&format!("phase-end {} {outcome}", self.name.as_str()));
         self.ended = true;
         let now = elapsed();
         let wall = now - self.started;

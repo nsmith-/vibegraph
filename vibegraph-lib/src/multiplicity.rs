@@ -660,6 +660,18 @@ impl<'a> MultiplicitySum<'a> {
         self.offsets[self.parts.len()]
     }
 
+    /// Per part, `(channels, shares)`: the memory probe's layout record.
+    pub fn part_layout(&self) -> Vec<(usize, usize)> {
+        (0..self.parts.len())
+            .map(|k| {
+                (
+                    self.offsets[k + 1] - self.offsets[k],
+                    self.parts[k].share_count(),
+                )
+            })
+            .collect()
+    }
+
     /// The coordinates channel `channel`'s grid is built over: its part's.
     pub fn channel_grid_ndim(&self, channel: usize) -> usize {
         let (k, _) = self.locate(channel);
