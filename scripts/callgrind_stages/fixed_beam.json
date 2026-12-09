@@ -1,5 +1,5 @@
 {
- "_comment": "FixedBeamIntegrand stage map for scripts/callgrind_stages.py. First matching pattern wins; stage 1 is computed (waves minus root); stage 7 has no fixed-beam frame. The waves pattern also matches the per-chunk closure (`<&…adapt_blocks_iteration_in_waves<…>::{closure#N} as FnMut<…>>::call_mut`), which a rayon worker runs even at -j1 and which no main-thread frame calls.",
+ "_comment": "FixedBeamIntegrand stage map for scripts/callgrind_stages.py. First matching pattern wins; stage 1 is computed (waves minus root); stage 7 has no fixed-beam frame. The waves pattern also matches the per-chunk closure (`<&…adapt_blocks_iteration_in_waves<…>::{closure#N} as FnMut<…>>::call_mut`), which a rayon worker runs even at -j1 and which no main-thread frame calls. channel_cuts (the SDE_strategy=2 enhancement weights) is named in stage 10 because its callers, enhancement_weights and configuration_weights, are inlined at N=4.",
  "root": "ChannelPoints<vibegraph::hadronic::FixedBeamIntegrand> as vibegraph::vegas::PointEval<.*>>::(point|lanes(::<\\d+>)?)$",
  "waves": "^(<&)?vibegraph::vegas::adapt_blocks_iteration_in_waves(::)?<",
  "waves_contains": "draw_iteration<vibegraph::hadronic::FixedBeamIntegrand",
@@ -43,7 +43,7 @@
   ],
   [
    "10 shares and census",
-   "ShareSplit>::|CensusCell>::|FixedBeamIntegrand>::split_term$|::enhancement_weights$|FixedBeamIntegrand>::configuration_weights$"
+   "ShareSplit>::|CensusCell>::|FixedBeamIntegrand>::split_term$|::enhancement_weights$|FixedBeamIntegrand>::configuration_weights$|ChannelSet>::channel_cuts(::<.*>)?$"
   ]
  ],
  "order": [
