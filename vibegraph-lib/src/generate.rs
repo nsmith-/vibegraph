@@ -25,8 +25,8 @@ use thiserror::Error;
 use tracing::{info, warn};
 
 use crate::amplitude_probe::{self, ProbeError, PROBE_REL_TOL};
-use crate::budget::StopSignal;
 use crate::artifact::{channel_map_digest, IntegrateArtifact, StoredMaxima, StoredScanBudget};
+use crate::budget::StopSignal;
 use crate::cuts::{Cuts, ForcedResonances};
 use crate::diagrams::{forbidden_onshell_ids, DiagramSet, SupportedCard};
 use crate::hadronic::{

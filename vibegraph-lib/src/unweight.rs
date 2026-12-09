@@ -766,8 +766,10 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
         seed: u64,
         rule: MaxRule,
     ) -> Result<Self, NoUsableWeight> {
-        Ok(Self::try_scan_stoppable(integrand, channels, seed, rule, None)?
-            .expect("a scan no signal can stop runs to the end"))
+        Ok(
+            Self::try_scan_stoppable(integrand, channels, seed, rule, None)?
+                .expect("a scan no signal can stop runs to the end"),
+        )
     }
 
     /// [`try_scan_with`](Self::try_scan_with), abandoned once `stop` is
@@ -1392,8 +1394,16 @@ mod tests {
             .unwrap()
             .expect("an unraised stop scans to the end");
             assert_eq!(
-                plain.w_max().iter().map(|w| w.to_bits()).collect::<Vec<_>>(),
-                watched.w_max().iter().map(|w| w.to_bits()).collect::<Vec<_>>(),
+                plain
+                    .w_max()
+                    .iter()
+                    .map(|w| w.to_bits())
+                    .collect::<Vec<_>>(),
+                watched
+                    .w_max()
+                    .iter()
+                    .map(|w| w.to_bits())
+                    .collect::<Vec<_>>(),
                 "{rule:?}"
             );
         }

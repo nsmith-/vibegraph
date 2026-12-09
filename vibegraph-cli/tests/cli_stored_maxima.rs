@@ -188,10 +188,13 @@ fn an_artifact_banked_without_the_scan_generates_by_scanning() {
     let without = IntegrateArtifact::read_from_path(&skipped).unwrap();
     assert!(with.stored_maxima.is_some());
     assert!(without.stored_maxima.is_none());
+    // Written again without the maxima, the two artifacts are the same file.
     with.stored_maxima = None;
-    assert_eq!(
-        serde_json::to_string(&with).unwrap(),
-        serde_json::to_string(&without).unwrap(),
+    let (a, b) = (dir.join("with.bin.zst"), dir.join("without.bin.zst"));
+    with.write_to_path(&a, false).unwrap();
+    without.write_to_path(&b, false).unwrap();
+    assert!(
+        std::fs::read(&a).unwrap() == std::fs::read(&b).unwrap(),
         "the flag moved something besides the maxima"
     );
 
