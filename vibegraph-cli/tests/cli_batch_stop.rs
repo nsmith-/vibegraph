@@ -75,6 +75,9 @@ fn a_fixed_budget_run_says_so() {
         r["sigma_err"].as_f64().unwrap() / r["sigma"].as_f64().unwrap()
     );
     assert!(r["rel_err_scaled"].as_f64().unwrap() >= quoted * (1.0 - 1e-12));
+    // No weight of `e+ e- > mu+ mu-` is negative, so Σ|w| is σ to the bit.
+    assert_eq!(r["sigma_abs"].as_f64(), r["sigma"].as_f64());
+    assert_eq!(r["stop_denominator"], Value::Null);
 }
 
 #[test]
@@ -83,6 +86,20 @@ fn a_met_target_says_so_and_reports_the_error_it_reached() {
     assert_eq!(r["stop_reason"], "target_met");
     assert_eq!(r["target_rel"].as_f64(), Some(0.2));
     assert!(r["rel_err_scaled"].as_f64().unwrap() <= 0.2, "{r}");
+    assert_eq!(r["stop_denominator"], "sigma_abs");
+    assert_eq!(r["sigma_abs"].as_f64(), r["sigma"].as_f64());
+}
+
+/// The artifact records Σ|w| beside σ.
+#[test]
+fn the_artifact_records_sigma_abs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let output = integrate(tmp.path(), &["--target-rel", "0.2", "--neval", "4000"])
+        .output()
+        .expect("spawn vibegraph");
+    assert!(output.status.success(), "{}", common::stderr_of(&output));
+    let artifact = artifact_of(tmp.path());
+    assert_eq!(artifact.sigma_abs_pb, Some(artifact.sigma_pb));
 }
 
 #[test]

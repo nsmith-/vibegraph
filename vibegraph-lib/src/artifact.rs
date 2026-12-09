@@ -156,7 +156,13 @@ use crate::vegas::{GridRule, VegasGrid};
 /// at `1`. The only change is that one trailing field: a file of version 28 or
 /// older is read with none recorded, which is how every such run evaluated. A
 /// version-28 reader refuses a version-29 file by its version.
-pub const FORMAT_VERSION: u32 = 29;
+///
+/// `30` appends the integral of the weight's modulus,
+/// [`IntegrateArtifact::sigma_abs_pb`], which the convergence target measures
+/// its relative error against. The only change is that one trailing field: a
+/// file of version 29 or older is read with none recorded. A version-29 reader
+/// refuses a version-30 file by its version.
+pub const FORMAT_VERSION: u32 = 30;
 
 /// The release recorded as the writer of an artifact this build writes.
 pub const WRITER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -178,6 +184,9 @@ const GUARDLESS_VERSION: u32 = 27;
 
 /// The last format version that records no lane width.
 const LANELESS_VERSION: u32 = 28;
+
+/// The last format version that records no `Σ|w|`.
+const ABSLESS_VERSION: u32 = 29;
 
 /// The [`MODEL_READER_VERSION`] a file of format [`READERLESS_VERSION`] or
 /// older is read as: the reader of every build that wrote such a file and
@@ -759,6 +768,13 @@ pub struct IntegrateArtifact {
     /// version 28 or older, every one of which was integrated a point at a
     /// time.
     pub lanes: Option<u32>,
+    /// `Σ|w|` beside [`sigma_pb`](Self::sigma_pb): the integral of the weight's
+    /// modulus, in the same unit, its iterations combined as σ's are. Equal to
+    /// σ where no weight was negative; larger where an interference term
+    /// cancels. A convergence target's relative error is measured against it.
+    /// Last, so an older payload decodes by appending the absent value. `None`
+    /// for a file of version 29 or older.
+    pub sigma_abs_pb: Option<f64>,
 }
 
 /// The unweighting maxima `integrate` scanned on its own frozen grids, the scan
@@ -934,6 +950,10 @@ impl IntegrateArtifact {
                     // The trailing `Option` tag of an absent lane width.
                     raw.push(0);
                 }
+                if version <= ABSLESS_VERSION {
+                    // The trailing `Option` tag of an absent `Σ|w|`.
+                    raw.push(0);
+                }
                 bincode::deserialize(&raw).map_err(ArtifactError::Decode)?
             }
             found => {
@@ -1040,6 +1060,7 @@ mod tests {
             stored_maxima: None,
             min_refine_accepted: None,
             lanes: None,
+            sigma_abs_pb: None,
             process: "p p > e+ e-".to_string(),
             proc_card: "import model sm\ngenerate p p > e+ e-\n".to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),
@@ -1431,13 +1452,13 @@ mod tests {
         assert!(a.stored_maxima.is_none());
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[current.len() - 3..],
-            [0, 0, 0],
-            "the absent maxima's, refinement guard's and lane width's tags are last"
+            current[current.len() - 4..],
+            [0, 0, 0, 0],
+            "the absent maxima's, refinement guard's, lane width's and Σ|w|'s tags are last"
         );
         let mut raw = READERLESS_VERSION.to_le_bytes().to_vec();
         raw.extend_from_slice(&current[4..8]);
-        raw.extend_from_slice(&current[12..current.len() - 3]);
+        raw.extend_from_slice(&current[12..current.len() - 4]);
 
         let dir = scratch_dir("v25");
         let path = dir.join("v25.bin.zst");
@@ -1461,12 +1482,12 @@ mod tests {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[current.len() - 3..],
-            [0, 0, 0],
-            "the absent maxima's, refinement guard's and lane width's tags are last"
+            current[current.len() - 4..],
+            [0, 0, 0, 0],
+            "the absent maxima's, refinement guard's, lane width's and Σ|w|'s tags are last"
         );
         let mut raw = MAXIMALESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 3]);
+        raw.extend_from_slice(&current[4..current.len() - 4]);
 
         let dir = scratch_dir("v26");
         let path = dir.join("v26.bin.zst");
@@ -1490,12 +1511,12 @@ mod tests {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[current.len() - 2..],
-            [0, 0],
-            "the absent guard's and lane width's tags are last"
+            current[current.len() - 3..],
+            [0, 0, 0],
+            "the absent guard's, lane width's and Σ|w|'s tags are last"
         );
         let mut raw = GUARDLESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 2]);
+        raw.extend_from_slice(&current[4..current.len() - 3]);
 
         let dir = scratch_dir("v27");
         let path = dir.join("v27.bin.zst");
@@ -1525,12 +1546,12 @@ mod tests {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current.last(),
-            Some(&0),
-            "the absent lane width's tag is last"
+            current[current.len() - 2..],
+            [0, 0],
+            "the absent lane width's and Σ|w|'s tags are last"
         );
         let mut raw = LANELESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 1]);
+        raw.extend_from_slice(&current[4..current.len() - 2]);
 
         let dir = scratch_dir("v28");
         let path = dir.join("v28.bin.zst");
@@ -1548,6 +1569,40 @@ mod tests {
         batched.write_to_path(&path, true).unwrap();
         let back = IntegrateArtifact::read_from_path(&path).unwrap();
         assert_eq!(back.lanes, Some(4));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A version-29 file, which records no `Σ|w|`, is read with none: the
+    /// payload is this build's encoding of such an artifact less the trailing
+    /// tag, and it reads back to the same bytes but for the version. A recorded
+    /// `Σ|w|` survives the round trip to the bit.
+    #[test]
+    fn a_version_29_artifact_is_read_with_no_sigma_abs() {
+        let a = sample_artifact();
+        let current = bincode::serialize(&a).unwrap();
+        assert_eq!(current.last(), Some(&0), "the absent Σ|w|'s tag is last");
+        let mut raw = ABSLESS_VERSION.to_le_bytes().to_vec();
+        raw.extend_from_slice(&current[4..current.len() - 1]);
+
+        let dir = scratch_dir("v29");
+        let path = dir.join("v29.bin.zst");
+        std::fs::write(&path, zstd::encode_all(raw.as_slice(), ZSTD_LEVEL).unwrap()).unwrap();
+        let b = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(b.format_version, ABSLESS_VERSION);
+        assert_eq!(b.sigma_abs_pb, None);
+        let mut restamped = b.clone();
+        restamped.format_version = FORMAT_VERSION;
+        assert_eq!(bincode::serialize(&restamped).unwrap(), current);
+
+        let mut signed = sample_artifact();
+        signed.sigma_abs_pb = Some(0.1 + 0.2);
+        let path = dir.join("v30.bin.zst");
+        signed.write_to_path(&path, true).unwrap();
+        let back = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(
+            back.sigma_abs_pb.map(f64::to_bits),
+            Some((0.1_f64 + 0.2).to_bits())
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

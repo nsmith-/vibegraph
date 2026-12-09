@@ -987,6 +987,10 @@ pub(crate) struct BlockIteration<A> {
     pub(crate) integral: f64,
     /// Variance of that estimate (not of a single point).
     pub(crate) variance: f64,
+    /// The block's estimate of `∫|f|`, from the same points as
+    /// [`integral`](Self::integral) and formed the same way: where no value is
+    /// negative, the same number to the bit.
+    pub(crate) integral_abs: f64,
     /// Points whose integrand value was not exactly zero.
     ///
     /// For an integrand that returns a hard zero on every point its cuts reject —
@@ -1320,6 +1324,7 @@ fn run_lane_groups<const N: usize, G, S, E>(
 struct BlockSums<A> {
     acc: A,
     sum: f64,
+    sum_abs: f64,
     sum2: f64,
     accepted: usize,
     share_sums: Vec<f64>,
@@ -1330,6 +1335,7 @@ impl<A> BlockSums<A> {
         BlockSums {
             acc: sampler.accumulator(),
             sum: 0.0,
+            sum_abs: 0.0,
             sum2: 0.0,
             accepted: 0,
             share_sums: vec![0.0; 2 * n_shares],
@@ -1352,6 +1358,7 @@ impl<A> BlockSums<A> {
         for (i, &fval) in chunk.fvals.iter().enumerate() {
             let fval2 = fval * fval;
             self.sum += fval;
+            self.sum_abs += fval.abs();
             self.sum2 += fval2;
             self.accepted += usize::from(fval != 0.0);
             sampler.accumulate(&mut self.acc, fval, &chunk.recs[i * k..(i + 1) * k]);
@@ -1360,10 +1367,12 @@ impl<A> BlockSums<A> {
 
     fn finish(self, neval: usize, n_shares: usize) -> BlockIteration<A> {
         let (mean, variance) = moments(self.sum, self.sum2, neval);
+        let (mean_abs, _) = moments(self.sum_abs, self.sum2, neval);
         debug_assert_eq!(self.share_sums.len(), 2 * n_shares);
         BlockIteration {
             integral: mean,
             variance,
+            integral_abs: mean_abs,
             accepted: self.accepted,
             sum_sq: self.sum2,
             acc: self.acc,
@@ -3077,6 +3086,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A block's `∫|f|` is its `∫f` to the bit where no value is negative, so a
+    /// stop measured against it is the stop measured against `|σ|`; where values
+    /// of both signs cancel it is the mean of their moduli, replayed one point at
+    /// a time. Both sums are formed by the one fold every lane width shares.
+    #[test]
+    fn the_modulus_integral_is_the_integral_where_no_value_is_negative() {
+        let seed = 0xAB5_5EED;
+        let grid = VegasGrid::new(2, 16, 1.5);
+        let plan = BlockPlan {
+            neval: 3 * SHARE_TILE + 5,
+            first_point: 0,
+            stream: 0xC7A0_0200,
+            chunk_size: SHARE_TILE,
+        };
+        let positive = |u: &[f64]| (3.0 * u[0]).exp() * (0.2 + u[1]);
+        let signed = |u: &[f64]| positive(u) * (u[1] - 0.6);
+        let iterate = |f: &(dyn Fn(&[f64]) -> f64 + Sync)| {
+            adapt_blocks_iteration_in_waves(
+                std::slice::from_ref(&grid),
+                &[plan],
+                seed,
+                0,
+                usize::MAX,
+                LaneWidth::One,
+                LANE_WINDOW,
+                |_, _| (),
+                &PerPoint(|_, _: &mut (), u: &[f64], _: &mut [f64]| f(u)),
+            )
+            .pop()
+            .unwrap()
+        };
+        let got = iterate(&positive);
+        assert!(got.integral > 0.0);
+        assert_eq!(got.integral_abs.to_bits(), got.integral.to_bits());
+
+        let got = iterate(&signed);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        rng.set_stream(plan.stream);
+        let (mut x, mut ks) = (vec![0.0; 2], vec![0_usize; 2]);
+        let mut sum_abs = 0.0;
+        for _ in 0..plan.neval {
+            let wgt = grid.draw_point(&mut rng, &mut x, &mut ks);
+            sum_abs += (signed(&x) * wgt).abs();
+        }
+        let want = sum_abs / plan.neval as f64;
+        assert!(
+            (got.integral_abs - want).abs() <= 1e-12 * want,
+            "{} against {want}",
+            got.integral_abs
+        );
+        assert!(got.integral_abs > 2.0 * got.integral.abs(), "{got:?}");
     }
 
     /// Folding the chunks in wave by wave forms every sum in point order: the

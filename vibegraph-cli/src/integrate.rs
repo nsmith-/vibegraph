@@ -93,7 +93,7 @@ use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
 use crate::output::{
     self, ChannelKeyObject, ChannelResult, CheckResult, ConfigurationResult, IntegrateResult,
-    IterationResult, ModelRef, MuF, MultiplicityResult, SurveyResult,
+    IterationResult, ModelRef, MuF, MultiplicityResult, StopDenominator, SurveyResult,
 };
 use crate::parallel::ParallelArgs;
 use crate::phase::{self, Phase, PhaseName};
@@ -567,7 +567,9 @@ pub(crate) struct IntegrateArgs {
     /// The uncertainty the stop reads is the quoted one with each channel's
     /// variance widened to the scatter its iterations actually show, where that
     /// is larger, so a run whose iterations disagree by more than their error
-    /// bars keeps going. `--neval` sets the points an
+    /// bars keeps going. It is relative to `Σ|w|`, the integral of the weight's
+    /// modulus, which is σ itself unless an interference term makes weights
+    /// negative; a signed σ near zero then still converges. `--neval` sets the points an
     /// iteration spends; how many iterations run is what the target decides,
     /// bounded by `--min-iters`, `--max-iters` and `--max-points`.
     #[arg(long, value_name = "REL", default_value_t = DEFAULT_TARGET_REL, conflicts_with = "fixed_budget")]
@@ -1425,9 +1427,14 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             );
         }
         info!(
-            "target:   {:.4}% relative, {} after {} iterations and {} evaluations \
-             (quoted {:.4}%, consistency-scaled {:.4}%)",
+            "target:   {:.4}% relative to Σ|w| = {}, {} after {} iterations and {} \
+             evaluations (quoted {:.4}% of |σ|, consistency-scaled {:.4}% of Σ|w|)",
             100.0 * target,
+            measurement(
+                observable,
+                conv.sigma_abs * observable.per_natural_unit(),
+                sigma_err_pb
+            ),
             match conv.stop {
                 StopReason::TargetMet => "met",
                 StopReason::MaxIters => "GAVE UP on the iteration cap",
@@ -1484,6 +1491,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         channels: output.channels,
         sigma_pb,
         sigma_err_pb,
+        sigma_abs_pb: Some(conv.sigma_abs * observable.per_natural_unit()),
         chi2_per_dof: output.result.chi2_per_dof,
         multiplicities: output.multiplicities,
         maps: output.maps,
@@ -1575,6 +1583,7 @@ pub(crate) fn result_object(
         unit: observable.unit(),
         sigma: artifact.sigma_pb,
         sigma_err: artifact.sigma_err_pb,
+        sigma_abs: artifact.sigma_abs_pb,
         chi2_per_dof: artifact.chi2_per_dof,
         mu_f: FactorizationScale::recorded_in(artifact)?.object(),
         seed: artifact.seed,
@@ -1587,6 +1596,9 @@ pub(crate) fn result_object(
                 .map_or_else(|| artifact.lanes.map_or(1, |n| n as usize), |r| r.lanes),
         ),
         rel_err_scaled: run.map(|r| r.scaled_rel),
+        stop_denominator: run
+            .and_then(|r| r.target_rel)
+            .map(|_| StopDenominator::SigmaAbs),
         min_wall_s_lower_bound: run.and_then(|r| r.min_wall_s_lower_bound),
         first_iteration_below_target: run.and_then(|r| r.first_iteration_below_target),
         projected_wall_s: run.and_then(|r| r.projected_wall_s),
