@@ -87,8 +87,9 @@ expected for a well-conditioned boost: both about 1e-16 (one ulp of the rapidity
 # This script takes get_betaz verbatim from a MadGraph checkout, compiles it
 # with MadEvent's default flags (-O, fixed-form lines of 132), drives it with
 # the (ebi, ebo) write_leshouche builds for proton beams over a grid of
-# (x1, x2), and compares the result with the exact boost of those same double
-# inputs (60-digit decimal arithmetic). It also moves ebi(0) by one ulp, the
+# (x1, x2), and compares the result with the boost it is asked for: the
+# energies as given and the momenta they imply at m = 0.938 exactly, in 60-digit
+# decimal arithmetic. It also moves ebi(0) by one ulp, the
 # size of a last-digit difference between two hosts' exp or log upstream of it
 # (x1 = sqrt(tau)*exp(eta), genps.f), and reports how far that moves the boost.
 # The same two measurements are made on a rationalised form of the same
