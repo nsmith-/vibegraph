@@ -29,5 +29,5 @@ the un-gating, or the libm.
 
 ULP exactness across builds is not a goal (AGENTS.md). This item asks only for
 the cause, because a fixed-seed σ is what the banked lines and reruns compare.
-Related:
-[refdata-bundle-bytes-depend-on-host-toolchain](refdata-bundle-bytes-depend-on-host-toolchain.md).
+Related: [the reference-data bundle](../../validation/refdata-bundle.md), whose
+bytes depend on the zstd version.

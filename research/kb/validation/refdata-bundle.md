@@ -64,6 +64,29 @@ asserts on[^n25-rd2].
   of one work area hash the same, which makes the sha256 a pin rather than a
   snapshot. `assemble_bundle.sh --check` verifies an archive against the pin;
   the archive's bytes do not encode its own file name.
+- **What else the bytes depend on: two tools, not the host.** Measured on
+  refdata-15's work area:
+  - **zstd's version.** The same tar compressed at `-19` reproduces the pinned
+    archive under zstd 1.5.5, the version that wrote it. Against the pin, the
+    stream diverges at byte 11 under 1.5.2, byte 21 352 under 1.5.6 and byte
+    13 420 under 1.5.7. `[refdata].zstd` records the version, and
+    `assemble_bundle.sh` refuses any other. Unpacking takes any zstd.
+  - **The tar writer.** The archive is bsdtar's ustar. bsdtar 3.5.3 (libarchive
+    3.7.4, macOS) and 3.8.11 (conda-forge) write the same tar. GNU tar writes the
+    same members with other header bytes (seven octal digits and a NUL where
+    bsdtar writes six and a space) and pads to a 10240-byte record, so the
+    script writes with `bsdtar` and refuses to run without it.
+  - **Not the timezone.** Members carry mtime 21600 s, stamped as an absolute
+    instant (`TZ=UTC0 touch -t 197001010600`). A bare `touch -t` reads local
+    time: refdata-13 was stamped at UTC−6 midnight, hence 21600 s, and the same
+    line east of UTC gives a pre-epoch mtime that GNU tar refuses.
+
+  With neither tool installed, `pixi exec --spec libarchive --spec zstd==1.5.5 --
+  bash validation/madgraph/assemble_bundle.sh` supplies both. Four assemblies of
+  refdata-15's fetched work area reproduce its pin: macOS at UTC−6 with the
+  system bsdtar 3.5.3; macOS at UTC+1 with GNU tar 1.35 as `tar` and bsdtar
+  3.8.11; and AlmaLinux 10 (GNU tar 1.35 as the system tar, bsdtar 3.8.11) at UTC
+  and at UTC+1, all four with zstd 1.5.5.
 - **Fetch**: `pixi run fetch-refdata` (`fetch_refdata.sh` over
   `validation/fetch_common.sh`, the only place allowed to download). It asks for
   consent unless `VIBEGRAPH_FETCH_CONSENT=1` (what CI sets); while the repository
