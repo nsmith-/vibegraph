@@ -47,7 +47,7 @@
   ],
   [
    "4 regroup copies",
-   "proton::lanes::gather_vectors::<|ProtonIntegrand>::(load_passing|passing_pack)(::<.*>)?$"
+   "proton::lanes::gather_vectors(::)?<|ProtonIntegrand>::(load_passing|passing_pack)(::<.*>)?$"
   ],
   [
    "10 shares and census",
