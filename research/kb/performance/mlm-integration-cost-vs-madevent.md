@@ -8,6 +8,7 @@ generated: {by: claude-code/claude-opus-5-5, at: 2026-11-10}
 measured:
   - {commit: 10bad39e, host: "same host", command: "scratch tracing probe after the partition loop of derive_flavor_groups; MadEvent P2_qq_llqq rebuilt with counters in setclscales, cluster and DSIGPROC by IMODE, refine on G1 (496 000 points), plus eu-stack sampling", data: "CERN host: results/mlm_diag/{groups_probe, mg_counter.diff, mg_count_G1_short.log, mg_count_G1_sampled.log, mg_count_samples}"}
   - {commit: 2c80e447, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "glibc cargo build --release (and release-debug for profiling); integrate pp_to_ll_0j2j_mlm --target-rel 0.001 --seed 20260719 -j 4 --log-file trace.log; fixed-budget A/B --allocate neyman --neval 120000 --niter 20, seeds 20260719/20/21; eu-stack sampling at about 5 Hz, -j 1; a per-part timer around MultiplicitySum::value_in_channel in an uncommitted scratch build", data: "CERN host: /home/ncsmith/bench-v0.2.0/results/mlm_diag/ (main_glibc_j4_target, mg_parts.txt, prof_j1, ab, redelta.md, instrumentation.diff); tools in tools/mlm_diag/"}
+  - {commit: 346a61ee, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, no PMU", command: "v0.4.0 plus a counter and timer probe (v1probe.diff), release-debug at x86-64-v3 with frame pointers; perf record -e cpu-clock:u -- taskset -c 2 vibegraph integrate --fixed-budget --neval 120000 --niter 10 --seed 20260719 -j 1 --lanes 1 and 4, on pp_to_ll_0j2j_mlm and p p > l+ l- j (llj_dyn); MG 3.7.1 G1 refines of P2_qq_llqq, P1_qq_llg and P1_gq_llq with counters in setclscales, cluster, pdg2pdf and LHAPDF (mgpatch.py), 1.4M points each", data: "nsmith-/vibegraph-valdb eb34121, branch steering/v1-madevent-percall"}
 ---
 
 # MLM integration cost against MadEvent
@@ -173,3 +174,41 @@ default's 6.10e8 (sd 0.29e8, 3 seeds):
 (31 pb) and a Z channel (632 pb); vibegraph has one merged channel ("4 (group, diagram)
 channels share 1 map"). That is cheap today, because an @0 point costs a quarter of
 MadEvent's.
+
+## At v0.4.0: clustering and PDFs per point
+
+`vg-validator` re-measured clustering and PDF cost on both sides at v0.4.0, on
+one host at `-j 1`, with perf cpu-clock and call counters. The denominator on
+both sides is a point that passes the cuts. MadEvent calls `DSIG` only after
+`passcuts`, and vibegraph's counter sits at `ProtonIntegrand::cut_point`.
+MadEvent is one G1 channel per subprocess, built with `-g` and frame pointers.
+
+**Clustering** (`setclscales` with its `cluster` calls, on both sides):
+
+| row | vibegraph calls/pt | µs/call | µs/pt | MadEvent calls/pt | µs/call | µs/pt |
+|---|--:|--:|--:|--:|--:|--:|
+| mlm, 2-jet part | 4.78 | 2.97 | 14.2 | 34.0 (P2_qq_llqq) | 2.66 | 90.4 |
+| mlm, 1-jet part | 4.23 | 1.90 | 8.0 | — | — | — |
+| mlm, 0-jet part | 4.01 | 0.91 | 3.6 | — | — | — |
+| llj_dyn | 2.03 | 2.32 | 4.7 | 5.0 (qq_llg), 9.0 (gq_llq) | 1.01, 1.49 | 5.1, 13.4 |
+
+**PDFs** (vibegraph: an all-flavour row lookup or a single flavour; MadEvent:
+`pdg2pdf` through LHAPDF, lhaid 247000; `lh_polint` is not on this path):
+
+| row | vibegraph calls/pt | ns/call | µs/pt | MadEvent calls/pt | ns/call | µs/pt |
+|---|--:|--:|--:|--:|--:|--:|
+| mlm | 4.17 rows, 2.09 single | 451 / 121 | 2.2 | 119.8 | 179 | 21.4 |
+| llj_dyn | 4.06 rows | 422 | 1.7 | 22.0, 29.0 | 178, 173 | 3.9, 5.0 |
+
+Per call, clustering is now 1.1× MadEvent on the MLM 2-jet part, against the
+about 4× derived at v0.2.0, and 1.6–2.3× on llj_dyn. Per point, vibegraph is
+below MadEvent on both, because it makes fewer calls. The 2-jet part makes
+4.78 clusterings per passing point (1.98 per point reached), not the 28
+flavour groups × 2 described above. Which change after v0.2.0 removed them is
+not traced. MadEvent's 20-entry `pdg2pdf` cache never hit on these channels.
+Counts and per-call costs are the same at `--lanes 1` and `--lanes 4`, and
+every PDF call is scalar at both.
+
+This does not re-measure the headline. The row's whole-run CPU to equal
+accuracy against MadEvent at v0.4.0 is not measured. The mlm PDF figure is a
+whole-row average set against one MadEvent subprocess.
