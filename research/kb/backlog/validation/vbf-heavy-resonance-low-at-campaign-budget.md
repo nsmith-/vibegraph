@@ -5,7 +5,7 @@ description: "At neval 120000 × 3, five seeds put card 665 (VBF Z'→WW, M1000)
 area: validation
 state: open
 priority: medium
-closes_when: "A budget ladder (1x, 4x, and the 1% target) on 665 and 653, 5+ seeds per rung read against the measured seed spread, shows whether the fixed-budget deficit closes with budget. If it doesn't close, the missed region is named. If it does, the campaign budget for these cards is raised or their rows carry the proxy target."
+closes_when: "For 665, 667 and 653, either an estimate whose iteration count is fixed before its reported iterations are drawn (fixed budget or two-stage stop), ≥10 seeds by unweighted mean, agrees with MG within 2σ combined with seed sd/quoted in 0.7–1.5; or the difference is traced to a missed region (channel named, σ share measured) or to the reference (MG 3.7.1 refine to ≤0.2%)."
 blocked_by: []
 opened: 2026-11-24
 tags: [vbf, sigma, budget-convergence, cms, campaign]
@@ -33,3 +33,25 @@ Five mutually consistent seeds reading low together is the budget-convergence
 axis in AGENTS.md, not a seed-scatter question. The ladder is the test.
 
 The 8-hour rerun of v0.3.0 timeouts (2026-12-07) adds card 667 (VBFZprimeTo2W M7000 narrow) at −4.0%, −4.4σ, from one seed converged to 1%. So the deficit is not only a fixed-budget effect.
+
+**Sprint O ladder, v0.4.0, 2026-12-09** (`vg-validator`, diagnosed by
+`vg-sprint-O-physics`; data: `nsmith-/vibegraph-valdb` `survey-v030`,
+`p2_report.py`):
+
+| card | rung | seeds | mean vg/MG | corr(log k, ratio) |
+|---|---|---|---|---|
+| 665 | 1% target | 20 | 0.9840 ± 0.0029 | +0.85 |
+| 665 | 0.3% target | 5 | 0.9922 ± 0.0008 | +0.19 |
+| 667 | 1% target | 20 | 0.9673 ± 0.0061 | +0.79 |
+| 653 | 1% target | 20 | 1.0179 ± 0.0022 | +0.67 |
+
+Most of 665's deficit is the stop rule's optional-stopping bias, filed as
+[target-stop-biased-low-on-heavy-tails](../performance/target-stop-biased-low-on-heavy-tails.md).
+667 keeps a 3–4% deficit that long runs recover only sometimes: a rarely
+sampled region, to be named from per-channel tables (seed 11 at 0.940 against
+seed 9 at 0.999). 653 reads high, and longer runs read higher. Under this
+mechanism every estimate is pulled low, so the likelier reading is that MG's
+own survey σ for 653 is low. Only a higher-precision MG run can settle that.
+The fixed 120000 × 3 budget is too small for 667: 3 of 10 seeds were refused
+for too few effective points.
+
