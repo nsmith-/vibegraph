@@ -25,7 +25,12 @@
 #
 # Environment:
 #   VG_FORCE=1        re-run a replay whose events and dump are already there
-#   VG_KT_STAGE=prep|run|extract   stop after that stage (default: all)
+#   VG_KT_STAGE=prep|run|extract   stop after that stage (default: all); run
+#                     leaves the raw Fortran shards under output/ktdump/<row>/ktdump
+#                     for a later extract
+#   VG_KT_NO_DUMP=1   replay without writing the dump and stop after the
+#                     reproduction check: for a host that only has to show the
+#                     replay is the banked run, without the shards' disk
 #   VG_KT_MANIFEST    the manifest the dumps of this invocation are pinned in
 #                     (default kt_cluster_dump_manifest.json; the MLM rows keep
 #                     their own, mlm_dump_manifest.json, written by
@@ -49,6 +54,8 @@ OUT="$HERE/output"
 WORK="$OUT/ktdump"
 WRAPPERS="$HERE/wrappers"
 STAGE="${VG_KT_STAGE:-all}"
+NO_DUMP="${VG_KT_NO_DUMP:-0}"
+[ "$NO_DUMP" = 1 ] && STAGE=run
 MANIFEST="$HERE/${VG_KT_MANIFEST:-kt_cluster_dump_manifest.json}"
 . "$HERE/madevent_seeds.sh"
 
@@ -167,7 +174,9 @@ replay() {
   mkdir -p "$pdir/ktdump"
   say "[$name] running madevent (this is the slow part)"
   local log="$WORK/$name.madevent.log"
-  VG_KTDUMP="$pdir/ktdump/raw" \
+  local dump="$pdir/ktdump/raw"
+  [ "$NO_DUMP" = 1 ] && dump=""
+  VG_KTDUMP="$dump" \
   LDFLAGS="$(mes_ldflags)" \
     "$pdir/bin/generate_events" -f run_01 > "$log" 2>&1 ||
     { tail -40 "$log" >&2; die "$name: madevent failed (log: $log)"; }
