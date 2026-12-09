@@ -205,7 +205,7 @@ const PROBE_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// One concrete external flavour assignment inside a group: the subprocess an
 /// event of this group is finally labelled with.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Subprocess {
     /// The process number (`@N`) of the card line this subprocess came from.
     pub process: u32,
@@ -239,6 +239,10 @@ pub struct Subprocess {
     /// ([`DiagramSet::mirrored`]), so that the exchanged ordering carries
     /// luminosity. Only ever set for two different beam partons.
     pub(crate) mirrored: bool,
+    /// [`Self::symmetry_factor`], counted once from [`Self::outgoing`] and
+    /// [`Self::outgoing_polarizations`] when the subprocess is built: the
+    /// luminosity reads it for every member at every point.
+    symmetry_factor: f64,
 }
 
 impl Subprocess {
@@ -265,11 +269,13 @@ impl Subprocess {
     /// representative, because the outgoing multiset is what the factor counts and
     /// nothing in the grouping rule holds it fixed across members.
     pub(crate) fn symmetry_factor(&self) -> f64 {
-        let legs: Vec<_> = self
-            .outgoing
-            .iter()
-            .zip(&self.outgoing_polarizations)
-            .collect();
+        self.symmetry_factor
+    }
+
+    /// The factor [`Self::symmetry_factor`] returns, for outgoing flavours and
+    /// their polarizations in one leg order.
+    fn count_symmetry_factor(outgoing: &[i32], polarizations: &[Option<Vec<i32>>]) -> f64 {
+        let legs: Vec<_> = outgoing.iter().zip(polarizations).collect();
         identical_particle_factor(&legs)
     }
 }
@@ -1514,12 +1520,18 @@ pub(crate) fn derive_flavor_groups_with(
                         || legs[0].pdg != legs[1].pdg,
                     "a mirrored subprocess has two different beam partons"
                 );
+                let outgoing: Vec<i32> = legs[2..].iter().map(|l| l.pdg).collect();
+                let outgoing_polarizations = evaluator.polarizations()[2..].to_vec();
                 Subprocess {
                     mirrored: sets[i].as_ref().expect("member unclaimed").mirrored,
                     process: processes[i],
                     incoming: [legs[0].pdg, legs[1].pdg],
-                    outgoing: legs[2..].iter().map(|l| l.pdg).collect(),
-                    outgoing_polarizations: evaluator.polarizations()[2..].to_vec(),
+                    symmetry_factor: Subprocess::count_symmetry_factor(
+                        &outgoing,
+                        &outgoing_polarizations,
+                    ),
+                    outgoing,
+                    outgoing_polarizations,
                     colors: evaluator.external_colors().iter().map(|l| l.rep).collect(),
                     flows,
                     flow_permutation: flow_permutation.clone(),
@@ -6328,7 +6340,11 @@ mod tests {
             assert_eq!(pairs.len(), 2, "a group should hold two quark generations");
             // Two lepton flavours per initial state; `q q̄` groups share the
             // outgoing gluon, so it is the whole assignment that must be distinct.
-            let distinct: BTreeSet<&Subprocess> = g.members().iter().collect();
+            let distinct: BTreeSet<([i32; 2], &[i32])> = g
+                .members()
+                .iter()
+                .map(|s| (s.incoming, &s.outgoing[..]))
+                .collect();
             assert_eq!(distinct.len(), 4);
             initial_states.extend(pairs);
         }
@@ -6438,12 +6454,18 @@ mod tests {
             let legs = process_external_legs(&evaluator, &m, &evaluated);
             let flows = evaluator.color_flow_tags().clone();
             let flow_permutation = (0..evaluator.n_flows()).collect();
+            let outgoing: Vec<i32> = legs[2..].iter().map(|l| l.pdg).collect();
+            let outgoing_polarizations = evaluator.polarizations()[2..].to_vec();
             let subprocess = Subprocess {
                 mirrored: set.mirrored,
                 process: 1,
                 incoming: [legs[0].pdg, legs[1].pdg],
-                outgoing: legs[2..].iter().map(|l| l.pdg).collect(),
-                outgoing_polarizations: evaluator.polarizations()[2..].to_vec(),
+                symmetry_factor: Subprocess::count_symmetry_factor(
+                    &outgoing,
+                    &outgoing_polarizations,
+                ),
+                outgoing,
+                outgoing_polarizations,
                 colors: evaluator.external_colors().iter().map(|l| l.rep).collect(),
                 flows,
                 flow_permutation,
