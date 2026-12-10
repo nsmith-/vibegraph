@@ -44,8 +44,8 @@ use crate::coupling::cluster::kt::ClusterFailure;
 use crate::coupling::cluster::rewgt::{RewgtHistory, RewgtSettings};
 use crate::coupling::cluster::setclscales::ScaleRefusal;
 use crate::coupling::scales::{
-    ClosedForms, ClusterInput, EventScales, LaneScales, MatchedRecord, ScaleChoice, ScaleError,
-    ScaleEvent,
+    ClosedForms, ClusterHistory, ClusterInput, EventScales, LaneScales, MatchedRecord, ScaleChoice,
+    ScaleError, ScaleEvent,
 };
 use crate::cuts::{CutError, Cuts, ExternalLeg};
 use crate::diagrams::diagram::Diagram;
@@ -558,6 +558,74 @@ impl EventScaleSource {
         }
     }
 
+    /// [`point_scales`](Self::point_scales), keeping the clustering it made in
+    /// `kept` for the point's term ([`point_history_keeping`](Self::point_history_keeping)).
+    /// Where it makes none, or the clustering fails, `kept` is emptied.
+    pub(crate) fn point_scales_keeping(
+        &self,
+        incoming: [[f64; 4]; 2],
+        outgoing: &[[f64; 4]],
+        channel: SampledChannel,
+        kept: &mut KeptClustering,
+    ) -> Result<PointScales, ScaleError> {
+        kept.history = None;
+        let ScaleSourceKind::PerEvent {
+            choice,
+            channels: Some(sets),
+        } = &self.kind
+        else {
+            return self.point_scales(incoming, outgoing, channel);
+        };
+        if !choice.cluster_scales_clusters() {
+            return self.point_scales(incoming, outgoing, channel);
+        }
+        let event = ScaleEvent { incoming, outgoing };
+        match choice.cluster_history(&event, &channel_input(sets, channel)) {
+            Ok(history) => {
+                let scales = history.event_scales();
+                kept.keep(channel, &incoming, outgoing, history);
+                Ok(PointScales::Scales(scales))
+            }
+            Err(e) => match point_veto(&e) {
+                Some(veto) => Ok(PointScales::Vetoed(veto)),
+                None => Err(e),
+            },
+        }
+    }
+
+    /// [`point_history`](Self::point_history), taking the clustering from
+    /// `kept` where the proposal clustered this event in this channel.
+    pub(crate) fn point_history_keeping(
+        &self,
+        incoming: [[f64; 4]; 2],
+        outgoing: &[[f64; 4]],
+        channel: SampledChannel,
+        kept: &mut KeptClustering,
+    ) -> Result<PointHistory, ScaleError> {
+        let Some(history) = kept.take(channel, &incoming, outgoing) else {
+            return self.point_history(incoming, outgoing, channel);
+        };
+        let ScaleSourceKind::PerEvent {
+            channels: Some(sets),
+            ..
+        } = &self.kind
+        else {
+            unreachable!("a clustering was kept for a prescription that does not cluster")
+        };
+        Ok(match self.rewgt_settings() {
+            Some(_) => PointHistory::Scales {
+                scales: history.event_scales(),
+                rewgt: history.rewgt_history(),
+                record: history.matched_record(sets[channel.group].colors()),
+            },
+            None => PointHistory::Scales {
+                scales: history.event_scales(),
+                rewgt: None,
+                record: None,
+            },
+        })
+    }
+
     /// [`point_scales`](Self::point_scales), and under matching the clustering
     /// `rewgt` reads, from the same two `setclscales` calls that set the
     /// scales. Without matching this is `point_scales` with no history.
@@ -600,6 +668,88 @@ impl EventScaleSource {
                 None => Err(e),
             },
         }
+    }
+}
+
+/// The clustering one point's group proposal made, kept so that the point's
+/// term can take it where the term clusters the same event in the same channel
+/// ([`EventScaleSource::point_scales_keeping`],
+/// [`EventScaleSource::point_history_keeping`]).
+///
+/// A clustering is a function of its channel and the event's momenta alone, so
+/// a kept one is the clustering the term would make exactly when the channel and
+/// every momentum component's bits match; the term then reads its scales, and
+/// under matching its history, off the kept clustering instead of clustering
+/// again.
+#[derive(Debug, Default)]
+pub(crate) struct KeptClustering {
+    channel: SampledChannel,
+    /// The event's momenta as bits, incoming then outgoing.
+    momenta: Vec<u64>,
+    history: Option<ClusterHistory>,
+    /// Clusterings taken by a term, for the tests.
+    #[cfg(test)]
+    taken: usize,
+}
+
+impl KeptClustering {
+    fn same_event(
+        &self,
+        channel: SampledChannel,
+        incoming: &[[f64; 4]; 2],
+        outgoing: &[[f64; 4]],
+    ) -> bool {
+        self.channel == channel
+            && self.momenta.len() == 4 * (2 + outgoing.len())
+            && incoming
+                .iter()
+                .chain(outgoing)
+                .flatten()
+                .zip(&self.momenta)
+                .all(|(x, &bits)| x.to_bits() == bits)
+    }
+
+    fn keep(
+        &mut self,
+        channel: SampledChannel,
+        incoming: &[[f64; 4]; 2],
+        outgoing: &[[f64; 4]],
+        history: ClusterHistory,
+    ) {
+        self.channel = channel;
+        self.momenta.clear();
+        self.momenta.extend(
+            incoming
+                .iter()
+                .chain(outgoing)
+                .flatten()
+                .map(|x| x.to_bits()),
+        );
+        self.history = Some(history);
+    }
+
+    /// The kept clustering, if it is this event's in this channel; taken, so a
+    /// second term clusters for itself.
+    fn take(
+        &mut self,
+        channel: SampledChannel,
+        incoming: &[[f64; 4]; 2],
+        outgoing: &[[f64; 4]],
+    ) -> Option<ClusterHistory> {
+        if self.history.is_none() || !self.same_event(channel, incoming, outgoing) {
+            return None;
+        }
+        #[cfg(test)]
+        {
+            self.taken += 1;
+        }
+        self.history.take()
+    }
+
+    /// Clusterings a term took, for the tests.
+    #[cfg(test)]
+    pub(crate) fn taken(&self) -> usize {
+        self.taken
     }
 }
 

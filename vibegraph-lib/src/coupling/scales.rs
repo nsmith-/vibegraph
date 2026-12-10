@@ -479,6 +479,13 @@ impl ScaleChoice {
         self.is_fully_fixed() && !self.clusters_every_event()
     }
 
+    /// Whether [`cluster_scales`](Self::cluster_scales) reads its scales off
+    /// [`cluster_history`](Self::cluster_history): it neither refuses the
+    /// prescription outright nor returns its constant scales.
+    pub(crate) fn cluster_scales_clusters(&self) -> bool {
+        self.fixed_fac[0].is_some() == self.fixed_fac[1].is_some() && !self.is_constant()
+    }
+
     /// The clustering's own run-card constants, for a caller that drives
     /// [`setclscales`](crate::coupling::cluster::setclscales::setclscales)
     /// itself.
