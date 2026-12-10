@@ -51,9 +51,13 @@ Most of 665's deficit is the stop rule's optional-stopping bias, filed as
 sampled region, to be named from per-channel tables (seed 11 at 0.940 against
 seed 9 at 0.999). 653 reads high, and longer runs read higher. MG 3.7.1
 refined to 0.33% agrees with the 2.9.18 reference (0.9986), so the reference
-is not low and 653's excess is vibegraph's own. It is filed as
-[vbf-wprime-wh-chain-reads-2-percent-high](vbf-wprime-wh-chain-reads-2-percent-high.md);
-for 653 this item now closes only on the fixed-budget deficit.
+is not low and 653's excess was vibegraph's own: the decay-chain window was
+floored at MadGraph's minimum width, not the propagator's, fixed by #321. On
+#321's head, 10 seeds at `--fixed-budget --neval 2000000 --niter 12` read
+vg/MG = 0.9923 ± 0.0046 (pull −1.69, seed sd 0.0102 of MG), measured by
+`vg-validator`. The leptonic variant of the chain reads 1.002 (reported by
+`vg-sprint-O-physics`), so the −0.8% left on the quark chain is within 2σ and
+not pursued. For 653 this item now closes only on the fixed-budget deficit.
 The fixed 120000 × 3 budget is too small for 667: 3 of 10 seeds were refused
 for too few effective points.
 
