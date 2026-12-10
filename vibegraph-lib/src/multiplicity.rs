@@ -1049,6 +1049,13 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
         MultiplicitySum::share_count(self)
     }
 
+    /// A channel's points write only its own part's shares.
+    fn share_window(&self, channel: usize) -> std::ops::Range<usize> {
+        let (k, _) = self.locate(channel);
+        let at = self.share_offset(k);
+        at..at + self.parts[k].share_count()
+    }
+
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
         MultiplicitySum::value_in_channel_shared(self, channel, u, shares)
     }
