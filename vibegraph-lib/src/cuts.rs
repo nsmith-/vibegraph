@@ -39,8 +39,17 @@
 //!
 //! - **Decay-chain windows** (`cut_bw`, `myamp.f:76`): a propagator a decay
 //!   chain forces on shell (`gForceBW = 1`) rejects the point unless
-//!   `|√(p²) − M| < bwcutoff·Γ`, with `Γ` floored at `M·small_width_treatment`
-//!   (`myamp.f:170`); a line of zero width is never tested (`myamp.f:164`). The
+//!   `|√(p²) − M| < bwcutoff·Γ`, with `Γ` the width the line's propagator
+//!   carries; a line of zero width is never tested (`myamp.f:164`). MadEvent
+//!   floors a width below `M·small_width_treatment` at that value in both the
+//!   propagator (`fk_` widths, `export_v4.py:4820`) and the window
+//!   (`myamp.f:170`), yet its σ scales as `1/Γ`: what it integrates is the
+//!   narrow-width rate times the Breit–Wigner fraction inside `bwcutoff` widths
+//!   of the width its propagator carries. The propagator here carries the true
+//!   width, so the window is measured in the true width too; a window floored
+//!   while the propagator is not admits `(2/π)·atan(2·bwcutoff·Γ_floor/Γ)` of the
+//!   lineshape instead of `(2/π)·atan(2·bwcutoff)`, 1.9% more σ at
+//!   `Γ/M = 1/7 · 10⁻⁶` and `bwcutoff = 15`. The
 //!   test is MadEvent's `this_config`'s forced lines. Every configuration of a
 //!   decay chain without identical particles across its decays forces the same
 //!   lines, so the cut is a property of the subprocess; where identical particles
@@ -150,15 +159,11 @@ pub(crate) struct ForcedLine {
 }
 
 impl ForcedLine {
-    /// The width the window is measured in: MadGraph's `prwidth_tmp`, the width
-    /// floored at `small_width_treatment` times the mass, or zero for a line
-    /// without width.
+    /// The width the window is measured in: the width the line's propagator
+    /// carries, unfloored (see the module notes on decay-chain windows), or zero
+    /// for a line without width.
     pub(crate) fn window_width(&self) -> f64 {
-        if self.width > 0.0 {
-            self.width.max(self.mass * SMALL_WIDTH_TREATMENT)
-        } else {
-            0.0
-        }
+        self.width.max(0.0)
     }
 
     /// The window `(M − bwcutoff·Γ, M + bwcutoff·Γ)` on the line's invariant
@@ -4397,9 +4402,10 @@ mod tests {
     }
 
     /// A line without width is never cut (`myamp.f` tests only `prwidth > 0`), and
-    /// a width below `small_width_treatment · M` is measured at that floor.
+    /// a width below `small_width_treatment · M` is measured as it is, not at
+    /// that floor: the propagator carries the unfloored width.
     #[test]
-    fn the_window_width_is_madgraphs() {
+    fn the_window_is_measured_in_the_propagators_width() {
         let rc = card("");
         let zero = forced(vec![vec![ForcedLine {
             slots: 0b0011,
@@ -4412,12 +4418,13 @@ mod tests {
         let narrow = ForcedLine {
             slots: 0b0011,
             mass: MZ,
-            width: 1e-12,
+            width: 1e-6,
         };
-        assert_eq!(narrow.window_width(), MZ * SMALL_WIDTH_TREATMENT);
+        assert!(narrow.width < MZ * SMALL_WIDTH_TREATMENT);
+        assert_eq!(narrow.window_width(), narrow.width);
         let cuts =
             Cuts::compile_with(&rc, &four_lepton_legs(), &forced(vec![vec![narrow]])).unwrap();
-        let edge = 15.0 * MZ * SMALL_WIDTH_TREATMENT;
+        let edge = 15.0 * 1e-6;
         assert!(cuts.pass(&two_pairs(MZ + 0.99 * edge, 91.0)));
         assert!(!cuts.pass(&two_pairs(MZ + 1.01 * edge, 91.0)));
     }
@@ -4525,7 +4532,7 @@ mod tests {
     }
 
     /// A forced line carrying the whole final state holds `√ŝ` below
-    /// `M + bwcutoff·Γ`, with `Γ` floored at `M·small_width_treatment`; a line
+    /// `M + bwcutoff·Γ`, with `Γ` unfloored below `M·small_width_treatment`; a line
     /// carrying only part of it, a set without such a line, and a process without
     /// forced lines leave ŝ unbounded.
     #[test]
@@ -4537,13 +4544,15 @@ mod tests {
         assert!((cuts.shat_max() - ceiling * ceiling).abs() < 1e-9 * ceiling * ceiling);
         assert!(cuts.shat_min() < cuts.shat_max());
 
-        let narrow = forced(vec![vec![ForcedLine {
+        let line = ForcedLine {
             slots: 0b1111,
             mass: 3500.0,
             width: 1e-3,
-        }]]);
-        let narrow = Cuts::compile_with(&rc, &four_lepton_legs(), &narrow).unwrap();
-        let ceiling = 3500.0 + 15.0 * 3500.0 * SMALL_WIDTH_TREATMENT;
+        };
+        assert!(line.width < line.mass * SMALL_WIDTH_TREATMENT);
+        let narrow =
+            Cuts::compile_with(&rc, &four_lepton_legs(), &forced(vec![vec![line]])).unwrap();
+        let ceiling = line.mass + 15.0 * line.width;
         assert!((narrow.shat_max() - ceiling * ceiling).abs() < 1e-9 * ceiling * ceiling);
 
         let partial = forced(vec![vec![z_line(0b0011), z_line(0b1100)]]);
