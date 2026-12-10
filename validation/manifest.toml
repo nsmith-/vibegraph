@@ -142,6 +142,9 @@ url = "https://github.com/nsmith-/vibegraph/releases/download/refdata-15/vibegra
 sha256 = "1612b93229b0e26d6e9045b71e7f106320f5a144b2a1933447f4f6cea035db55"
 size_bytes = 360659211
 unpacks_to = "validation/madgraph/output"
+# The zstd that compressed the archive: another version writes other frames from
+# the same tar, so assemble_bundle.sh refuses to re-assemble with any other.
+zstd = "1.5.5"
 # Every run in this bundle is MadGraph 3.7.1's except the six that measure a
 # 3.5.7 defect (the `ee_to_mumu_tata_qcd0` window/anti-window/control runs and
 # `var_sde1`), which are the evidence and stay at the version they measure.

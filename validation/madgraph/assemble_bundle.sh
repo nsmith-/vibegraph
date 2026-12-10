@@ -28,6 +28,21 @@
 # and a work area that was itself unpacked from a bundle re-assembles to that
 # same bundle, which a gzipped-member archive could not promise.
 #
+# Beyond the work area, the bytes depend on two tools, and on nothing about the
+# host (timezone, locale, operating system):
+#   - the tar writer. The archive is bsdtar's (libarchive) ustar. GNU tar writes
+#     the same members with different header bytes — seven-digit octal fields
+#     ending in NUL where bsdtar writes six digits and a space — and pads to a
+#     10240-byte record, so it is refused rather than accepted as equivalent.
+#     The libarchive version does not enter: 3.7.4 and 3.8.11 write the same
+#     archive.
+#   - the zstd version. Encoders of different versions write different frames at
+#     the same level; `[refdata].zstd` in the manifest names the version the
+#     pinned archive was compressed with, and any other is refused.
+# Both are on conda-forge; without them on PATH, run this script as
+#   pixi exec --spec libarchive --spec zstd==<[refdata].zstd> -- bash validation/madgraph/assemble_bundle.sh
+# Unpacking (fetch_common.sh) takes any zstd and any tar: only writing is pinned.
+#
 # Usage:
 #   bash validation/madgraph/assemble_bundle.sh          # assemble + report
 #   bash validation/madgraph/assemble_bundle.sh --check  # verify the pin only
@@ -39,6 +54,7 @@ WORK_AREA="$VG_VALIDATION_DIR/madgraph/output"
 BUNDLE_DIR="$WORK_AREA/bundle"
 ARCHIVE_NAME="$(vg_manifest_value refdata archive)"
 PINNED_SHA="$(vg_manifest_value refdata sha256)"
+PINNED_ZSTD="$(vg_manifest_value refdata zstd)"
 [ -n "$ARCHIVE_NAME" ] || vg_die "no [refdata] archive name in $VG_MANIFEST"
 ARCHIVE="$BUNDLE_DIR/$ARCHIVE_NAME"
 
@@ -56,6 +72,14 @@ if [ "$CHECK_ONLY" = 1 ]; then
 fi
 
 [ -d "$WORK_AREA" ] || vg_die "no MadGraph work area at $WORK_AREA"
+
+[ -n "$PINNED_ZSTD" ] || vg_die "no [refdata] zstd version in $VG_MANIFEST"
+PINNED_TOOLS="pixi exec --spec libarchive --spec zstd==$PINNED_ZSTD -- bash validation/madgraph/assemble_bundle.sh"
+command -v bsdtar >/dev/null ||
+  vg_die "bsdtar (libarchive) writes the archive and is not on PATH; run: $PINNED_TOOLS"
+have_zstd="$({ zstd --version 2>/dev/null || true; } | sed -n 's/.* v\([0-9][0-9.]*\),.*/\1/p')"
+[ "$have_zstd" = "$PINNED_ZSTD" ] ||
+  vg_die "zstd is ${have_zstd:-not on PATH}, and the pinned archive was compressed by $PINNED_ZSTD, whose frames no other version reproduces; run: $PINNED_TOOLS"
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/vg-refdata-XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
@@ -129,25 +153,17 @@ sed 's/\.lhe\.gz$/.lhe/' "$STAGE/members.txt" | LC_ALL=C sort > "$STAGE/archive.
 
 find "$STAGE/root" -type d -exec chmod 755 {} +
 find "$STAGE/root" -type f -exec chmod 644 {} +
-find "$STAGE/root" -exec touch -t 197001010000 {} +
+# 21600 s past the epoch, as an absolute instant: `touch -t` reads its argument
+# in local time, so the zone is fixed here. The value is what every cut since
+# refdata-13 carries (that cut was stamped at UTC-6 local midnight); a zone east
+# of UTC would put midnight before the epoch, which GNU tar refuses to archive.
+find "$STAGE/root" -exec env TZ=UTC0 touch -t 197001010600 {} +
 
 vg_say ">>> writing $ARCHIVE"
 mkdir -p "$BUNDLE_DIR"
-# The two tars this repository is built on spell the same normalisation
-# differently: bsdtar (libarchive, the macOS default) takes the ids and names
-# directly, GNU tar takes owner/group and needs telling not to write the names
-# it would otherwise look up. Both write the same ustar member headers -- all
-# zero ids, empty names, the fixed mtime and mode set on the stage above -- so
-# the archive is the same bytes from either.
-if tar --uid 0 --version > /dev/null 2>&1; then
-  COPYFILE_DISABLE=1 tar -cf "$STAGE/bundle.tar" \
-    --format ustar --uid 0 --gid 0 --uname '' --gname '' --no-mac-metadata \
-    -C "$STAGE/root" -T "$STAGE/archive.txt"
-else
-  tar -cf "$STAGE/bundle.tar" \
-    --format=ustar --owner=0 --group=0 --numeric-owner \
-    -C "$STAGE/root" -T "$STAGE/archive.txt"
-fi
+COPYFILE_DISABLE=1 bsdtar -cf "$STAGE/bundle.tar" \
+  --format ustar --uid 0 --gid 0 --uname '' --gname '' --no-mac-metadata \
+  -C "$STAGE/root" -T "$STAGE/archive.txt"
 zstd -19 -q -f --single-thread --no-progress -o "$ARCHIVE" "$STAGE/bundle.tar"
 
 sha="$(vg_sha256 "$ARCHIVE")"
