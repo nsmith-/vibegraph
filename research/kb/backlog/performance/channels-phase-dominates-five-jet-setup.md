@@ -29,3 +29,9 @@ The card has 92 687 diagrams in 355 subprocesses and 945 channels. On card 986
 (MLM DY 0–4 j, 4274 channels) the same phase raised RSS from 4.3 to 8.4 GiB on
 the M3. Sprint O's B3b is measuring that memory, which may share a cause with
 this time.
+
+Stand-in split from `vg-sprint-O-speed`, reported and not checked here: on the
+card 986 stand-in (release-debug, cloud host, `-j 4`), the channels phase took
+365 s, of which 345 s was `use_run_card_scales` on the two 4-jet parts (125 s
+and 219 s). Integrand builds and vetoes took under 1 s. Cloud wall times are
+not timing evidence; the next step is the stage tool on 5j to confirm the split.
