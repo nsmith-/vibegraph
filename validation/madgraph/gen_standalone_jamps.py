@@ -146,6 +146,12 @@ ROWS = {
         # triple-gluon vertex, the smallest multiplicity where a contact is not
         # the whole diagram. 24 flows, 32 helicities.
         Row("gg_to_ggg", "g g > g g g", (21, 21), (21, 21, 21), 500.0, 3, 4041),
+        Row("ud_to_wm0z0uu", "u d > w-{0} z{0} u u QCD=0", (2, 1), (-24, 23, 2, 2), 1000.0, 3,
+            7151, zero_widths=True),
+        Row("ud_to_wmzuu", "u d > w- z u u QCD=0", (2, 1), (-24, 23, 2, 2), 1000.0, 3, 7151,
+            zero_widths=True),
+        Row("dux_to_wm0z0ddx", "d u~ > w-{0} z{0} d d~ QCD=0", (1, -2), (-24, 23, 1, -1), 1000.0,
+            3, 7152, zero_widths=True),
         # A quark line at leg 0: triple-gluon vertices and a four-gluon
         # contact appear only as sources, beside quark-exchange diagrams.
         Row("uux_to_ggg", "u u~ > g g g", (2, -2), (21, 21, 21), 500.0, 3, 4043),
