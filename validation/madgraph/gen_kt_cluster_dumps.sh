@@ -13,9 +13,12 @@
 #
 # The replay is only worth reading if it is the *same* run: the cards are the
 # banked ones verbatim and the seed is the one the banked banner records, so the
-# unweighted event file must come out byte-identical to the bank apart from the
-# banner's own run metadata. That comparison is a hard precondition here — a
-# replay that fails it is not compared against anything, it stops the run.
+# unweighted event file must come out as the bank's: the same events with the
+# same structure, each event at most a small z-boost away (MadEvent's boost to
+# the lab is ill-conditioned, and another host rounds it differently), every
+# number within a few printed units once that boost is out, and the banner equal
+# apart from its own run metadata. That comparison is a hard precondition here — a replay that fails it
+# is not compared against anything, it stops the run.
 #
 # Usage:
 #   bash validation/madgraph/gen_kt_cluster_dumps.sh [process ...]
@@ -23,7 +26,12 @@
 #
 # Environment:
 #   VG_FORCE=1        re-run a replay whose events and dump are already there
-#   VG_KT_STAGE=prep|run|extract   stop after that stage (default: all)
+#   VG_KT_STAGE=prep|run|extract   stop after that stage (default: all); run
+#                     leaves the raw Fortran shards under output/ktdump/<row>/ktdump
+#                     for a later extract
+#   VG_KT_NO_DUMP=1   replay without writing the dump and stop after the
+#                     reproduction check: for a host that only has to show the
+#                     replay is the banked run, without the shards' disk
 #   VG_KT_MANIFEST    the manifest the dumps of this invocation are pinned in
 #                     (default kt_cluster_dump_manifest.json; the MLM rows keep
 #                     their own, mlm_dump_manifest.json, written by
@@ -47,6 +55,8 @@ OUT="$HERE/output"
 WORK="$OUT/ktdump"
 WRAPPERS="$HERE/wrappers"
 STAGE="${VG_KT_STAGE:-all}"
+NO_DUMP="${VG_KT_NO_DUMP:-0}"
+[ "$NO_DUMP" = 1 ] && STAGE=run
 MANIFEST="$HERE/${VG_KT_MANIFEST:-kt_cluster_dump_manifest.json}"
 . "$HERE/madevent_seeds.sh"
 
@@ -165,7 +175,9 @@ replay() {
   mkdir -p "$pdir/ktdump"
   say "[$name] running madevent (this is the slow part)"
   local log="$WORK/$name.madevent.log"
-  VG_KTDUMP="$pdir/ktdump/raw" \
+  local dump="$pdir/ktdump/raw"
+  [ "$NO_DUMP" = 1 ] && dump=""
+  VG_KTDUMP="$dump" \
   LDFLAGS="$(mes_ldflags)" \
     "$pdir/bin/generate_events" -f run_01 > "$log" 2>&1 ||
     { tail -40 "$log" >&2; die "$name: madevent failed (log: $log)"; }
@@ -175,8 +187,10 @@ replay() {
   say "[$name] checking the replay reproduces the banked event file"
   python3 "$HERE/gen_kt_cluster_dumps.py" reproduce \
     --banked "$banked/Events/run_01/unweighted_events.lhe.gz" \
-    --replay "$lhe" ||
-    die "$name: replay is NOT byte-identical to the bank — the dump measures a different run"
+    --replay "$lhe" \
+    --name "$name" \
+    --diffs-out "$WORK/$name.replay_diffs.tsv.gz" ||
+    die "$name: replay is NOT the banked run — the dump measures a different run"
 }
 
 # extract NAME — normalise the raw Fortran dump to JSONL and check that every
