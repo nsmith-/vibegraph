@@ -302,8 +302,10 @@ bench-reweight = { cmd = "cargo build -p vibegraph --profile release-debug && py
 generate-dy-oracle = { cmd = "bash validation/madgraph/gen_dy_oracle.sh", depends-on = ["fetch-pdf"] }
 # Replay the banked runs through a clustering-instrumented MadGraph and bank the
 # per-event kT-clustering history behind dynamical_scale_choice = -1. Each replay
-# must reproduce its banked event file byte-for-byte, and every event's dumped
-# scales must reproduce that event's own SCALUP / <rscale> / <pdfrwt>.
+# must reproduce its banked event file (the same structure, each event at most a
+# small z-boost away, every number within a few printed units once the boost is
+# out), and every event's dumped scales must reproduce
+# that event's own SCALUP / <rscale> / <pdfrwt>.
 generate-kt-cluster-dumps = { cmd = "bash validation/madgraph/gen_kt_cluster_dumps.sh", depends-on = ["fetch-pdf", "build-diagrams"] }
 # Oracle layer: replay the kT clustering against MadGraph's own per-event
 # intermediates. The dumps are 75 MB and outside the reference bundle, which is
@@ -347,6 +349,9 @@ generate-references = "bash validation/generate_references.sh"
 # ew_recombine.py's recombination arithmetic and refusals on hand-built run
 # directories; no MadGraph run.
 test-ew-recombine = "python -m unittest discover -s validation/madgraph -p test_ew_recombine.py -v"
+# gen_kt_cluster_dumps.py's replay precondition on hand-built event files and
+# banners; no MadGraph run.
+test-kt-replay-check = "python -m unittest discover -s validation/madgraph -p test_gen_kt_cluster_dumps.py -v"
 
 # --- helas-validation: Fortran77 HELAS compiled via f2py for amplitude cross-checks ---
 [feature.helas-validation.dependencies]

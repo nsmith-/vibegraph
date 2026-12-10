@@ -17,6 +17,7 @@ sources:
   - {id: n28-z3, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/28-kt-spine-feature-sprint-plan.md#L4159-L4226", title: "Note 28 Z.3 — green having compared nothing"}
   - {id: code-kt, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/vibegraph-lib/tests/validate_kt_cluster.rs", title: "vibegraph-lib/tests/validate_kt_cluster.rs"}
   - {id: code-manifest, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/validation/madgraph/kt_cluster_dump_manifest.json", title: "validation/madgraph/kt_cluster_dump_manifest.json"}
+  - {id: mg-betaz, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/unwgt.f#L145-L170", title: "MadGraph unwgt.f get_betaz, the centre-of-mass-to-lab boost"}
   - {id: mg-cluster, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/cluster.f", title: "MadGraph Template/LO/SubProcesses/cluster.f"}
   - {id: mg-reweight, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/reweight.f", title: "MadGraph Template/LO/SubProcesses/reweight.f"}
 ---
@@ -63,8 +64,98 @@ cancellation. The pipe-separated records cover:
   PDFWGT`; `MUR` by its `reweight.f` line), and the output scales and coupling.
 
 **Precondition, checked before the dump is trusted**: re-running the banked cards
-through the instrumented build reproduces `unweighted_events.lhe` byte-for-byte
-modulo run metadata, so the `k`-th record is the `k`-th banked event. The
+through the instrumented build reproduces `unweighted_events.lhe` modulo run
+metadata, so the `k`-th record is the `k`-th banked event. The bank was made on
+macOS arm64; the gate runs on x86-64 Linux, so the comparison is between hosts.
+Reproduces means three things (`gen_kt_cluster_dumps.py`, `reproduce`):
+
+- **The same structure, exactly**: events, lines, words, integers, plain
+  decimals and printed digit counts. A replay at another seed changes flavours
+  and colours on almost every event.
+- **Each event at most a z-boost of rapidity 1e-4 away.** MadEvent boosts every
+  event from the partonic centre-of-mass frame to the lab in `get_betaz`
+  (`unwgt.f:145`, called from `write_leshouche` at `unwgt.f:640-666`), whose
+  denominator `pin(0)*pout(0) - pin(3)*pout(3)` subtracts two products of the
+  beam energy in either frame, each about `E * E_beam ~ 4e7` GeV², to leave
+  about `m_p²`: both beams are given the proton mass `m1 = 0.938`
+  (`genps.f:662`) even for a massless parton. One rounding there moves the
+  boost's rapidity by ~`5e-9`, more at large `|η|`[^mg-betaz]. `pp_to_llj` on
+  x86-64 Linux against the bank moves 5 912 of 10 000 events, by `|δy|` 7.0e-9
+  at the median, 6.5e-7 at the 99th percentile and 5.7e-6 at most; a
+  one-rounding prediction from each event's kinematics matches the observed
+  `|δy|` to a median ratio of 1.8 (log–log correlation 0.76). Taken out of
+  MadGraph, `get_betaz` moves the boost's rapidity by 3.3e-9 at the median and
+  7.9e-6 at most when its input `ebi(0)` moves by one ulp, which is the
+  cross-host distribution: the host difference only has to be one ulp upstream
+  of the boost (the upstream record, `research/upstream/madgraph-get-betaz-cancellation/`,
+  has the reproducer). Compiled as MadEvent compiles it (`-O`), the routine has
+  no fused multiply-add, so the compiler is not the source; which upstream
+  operation differs (`exp` and `log` in `x1 = √τ·e^η`, `genps.f`, are the
+  candidates) is inferred, not tested.
+- **Every number within 4 units of a last printed digit once the event's
+  fitted boost is out**: a momentum component or mass in the digit of its
+  event's largest energy (`pp_to_llj` reaches 1.35 units, 9.5e-11 of that
+  energy; fixed-beam `ee_to_mumua` 0.1 units); any other number in its own
+  digit or within 1e-10 of itself (a systematics weight printed to 8 digits
+  moves by one unit, its PDF ratio taken at a boosted `x`).
+
+The check compares every line and reports, per row, the fitted rapidities'
+distribution, the largest residual after the boost, and the worst lines.
+
+What it cannot detect: a whole-event z-boost below 1e-4 in rapidity; a change
+that is not a boost below 4 printed units of the event's largest energy (4e-11
+to 4e-10 of it, by the writer's precision); a change of any other number within
+4 of its own printed units or 1e-10 of itself; and whether a difference at that
+size comes from host arithmetic or from a real change in MadGraph's kinematics.
+None of this reaches the oracle: its inputs are the replay's own dump, whose
+momenta are in the partonic centre-of-mass frame, upstream of the boost, and
+`extract` joins the dump to the replay's own event file. The check ties dump
+record `k` to banked event `k`, not the oracle's inputs to the bank's numbers.
+
+### Rows excluded off the bank host
+
+On the bank host (macOS arm64) every row is gated. Off it, three rows fail the
+rule for reasons it does not cover, and `OFF_HOST_EXCLUDED`
+(`gen_kt_cluster_dumps.py`) lists them. Their comparison still runs and is
+reported. A failure prints `excluded off the bank host: <reason>`, and the row
+does not fail the gate. Measured on x86-64 Linux at `7fbd96bd` (valdb
+`steering/kt-zboost-gate-317` @ `68271cd`); the five other rows pass there.
+
+- **`bbx_to_ccx_emmm_qcd0`: a different event sample off the bank host.**
+  - 138 802 lines against the bank's 138 817, differing from the first event
+    (the first event's Z `px` is 21.02 against 52.91).
+  - Integrated weight 1.682483932e-06 against 1.682482009e-06 (1.1e-6
+    relative), with the same `iseed` and `lpp = 0`.
+  - The grids diverged before unweighting. Why is not diagnosed.
+- **`uux_to_ccx_emmm_qcd0`: in-event differences that are not a boost.**
+  - 416 events boosted, by at most 5.3e-11 in rapidity, so the fit removes
+    nothing.
+  - Momenta move by up to 6.2e-10 of the event's largest energy: 15.6 printed
+    units, 19 failing lines, and 77 momentum numbers between 1e-10 and 1e-9.
+  - Which particles move is not diagnosed.
+- **`pp_to_bb_qcd2`: z-boosts up to 1.7e-3 and systematics weights up to
+  6e-6.**
+  - **The boosts:** `|δy|` reaches 1.4e-4 at the 99th percentile and 1.69e-3
+    at most (event 3021, `x₁` ≈ 2e-6, `y` ≈ 6). After the boost the momenta
+    pass (1.22 units).
+  - **Consistent with `get_betaz`, not tested per event:** taken out of
+    MadGraph, `get_betaz` moves the boost by up to 1e-3 in rapidity when
+    `ebi(0)` changes by 1 to 8 ulps, at `x₁` from 1e-6 to 1e-5 and `x₂` =
+    0.31. That is the same cancellation at larger `|y|`.
+  - **The weights:** of 10 589 differing weights, 1 611 move by more than 4
+    units, at most 398 units (6.1e-6 relative). All of them are scale
+    variations with a dynamic scale (ids 1–45); no PDF-member weight moves by
+    more than 4 units.
+  - **Partly explained:** `systematics.py` recomputes those scales from the
+    printed lab-frame momenta (`lhe_parser.py`, `get_ht_scale`,
+    `get_et_scale`). The HT scale's `E² − p²` cancels at large `|y|`, and an
+    HT weight moves by 0.3–0.6 of the scale's relative change.
+  - **Unexplained:** an ET weight moves by up to 5.7e-7 when the recomputed ET
+    moves by 1e-12.
+
+The banner is compared
+without the lines that name MadGraph's checkout (a `GIT` tag line, or the
+development-version warning a checkout without git metadata prints). The
 dump's `OUT` record must reproduce each event's own `SCALUP`, which proves the
 instrumentation reads the live path.
 
@@ -176,3 +267,4 @@ exceptions; branches no banked run reaches.
 [^n28-k36]: Note 28 K3.6, re-checked against the manifest's `coverage` tables at `787070e`.
 [^n28-k37]: Note 28 K3.7, and the manifest's `pp_to_llj` counts.
 [^n28-z3]: Note 28 Z.3.
+[^mg-betaz]: MadGraph `unwgt.f` `get_betaz`, at the pinned submodule.
