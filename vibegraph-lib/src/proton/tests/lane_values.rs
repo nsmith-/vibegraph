@@ -132,6 +132,9 @@ struct Seen {
     padded_buckets: usize,
     /// Windows holding both bucketed points and points off the buckets.
     both_routes: usize,
+    /// Parton-density packs of bucketed terms holding `N` terms, and fewer.
+    full_pdf_packs: usize,
+    padded_pdf_packs: usize,
 }
 
 /// The windowed values (plain and shared) of every window against the scalar
@@ -157,6 +160,8 @@ where
         &tally.mixed_windows,
         &tally.padded_packs,
         &tally.both_routes,
+        &tally.full_pdf_packs,
+        &tally.padded_pdf_packs,
     ] {
         taken(a);
     }
@@ -242,6 +247,8 @@ where
     seen.mixed_bucket_windows = taken(&tally.mixed_windows);
     seen.padded_buckets = taken(&tally.padded_packs);
     seen.both_routes = taken(&tally.both_routes);
+    seen.full_pdf_packs = taken(&tally.full_pdf_packs);
+    seen.padded_pdf_packs = taken(&tally.padded_pdf_packs);
     seen
 }
 
@@ -298,7 +305,8 @@ fn assert_exercised(seen: &Seen, what: &str) {
 
 /// [`assert_exercised`], and the group buckets of a card that draws a group
 /// per point: points evaluated in buckets, a window holding buckets of two or
-/// more groups at different sizes, and a bucket whose last pack is padded.
+/// more groups at different sizes, a bucket whose last pack is padded, and the
+/// bucketed terms' parton densities read in full packs and in padded ones.
 fn assert_bucketed(seen: &Seen, what: &str) {
     assert_exercised(seen, what);
     assert!(
@@ -312,6 +320,10 @@ fn assert_bucketed(seen: &Seen, what: &str) {
     assert!(
         seen.padded_buckets > 0,
         "{what}: no bucket's last pack was padded: {seen:?}"
+    );
+    assert!(
+        seen.full_pdf_packs > 0 && seen.padded_pdf_packs > 0,
+        "{what}: the bucketed terms' densities were not read in full and padded packs: {seen:?}"
     );
 }
 

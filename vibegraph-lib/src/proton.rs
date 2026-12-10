@@ -2321,6 +2321,9 @@ struct BucketTally {
     padded_packs: AtomicUsize,
     /// Windows with both bucketed points and points off the buckets.
     both_routes: AtomicUsize,
+    /// Parton-density packs of bucketed terms holding `N` terms, and fewer.
+    full_pdf_packs: AtomicUsize,
+    padded_pdf_packs: AtomicUsize,
 }
 
 /// A drawn group's matrix element and `AMP2` at one point, at the
@@ -2331,6 +2334,23 @@ struct BucketTally {
 struct BoundTerm<'b> {
     m2: f64,
     amp2: &'b [f64],
+}
+
+/// A drawn group term with its scales set and its parton densities not yet
+/// read: what [`ProtonIntegrand::finish_group_term`] needs besides the beam
+/// rows.
+struct PendingTerm {
+    gi: usize,
+    cut_direct: bool,
+    mirrored: bool,
+    /// The matrix element and its power of the coupling, on the
+    /// single-evaluation path.
+    bound_m2: Option<(f64, i32)>,
+    scales: EventScales,
+    history: Option<RewgtHistory>,
+    record: Option<MatchedRecord>,
+    direct_rewgt: Option<Vec<f64>>,
+    mirrored_rewgt: Option<Vec<f64>>,
 }
 
 /// A VEGAS point's outer coordinates, mapped to the partonic system.
@@ -3945,6 +3965,21 @@ impl<'a> ProtonIntegrand<'a> {
         bound: Option<BoundTerm<'_>>,
     ) -> f64 {
         let term = self.drawn_group_term(sc, m, cm, channel, gi, v, bound);
+        self.drawn_value_of(sc, cm, gi, term, p, bound)
+    }
+
+    /// Drawn group `gi`'s `term`, drawn with probability `p`, as the point's
+    /// value: over `p`, and split over the group's configurations when the
+    /// shares are on.
+    fn drawn_value_of(
+        &self,
+        sc: &ProtonScratch<'a>,
+        cm: &[V],
+        gi: usize,
+        term: f64,
+        p: f64,
+        bound: Option<BoundTerm<'_>>,
+    ) -> f64 {
         if term == 0.0 {
             return 0.0;
         }
@@ -3980,10 +4015,32 @@ impl<'a> ProtonIntegrand<'a> {
         v: f64,
         bound: Option<BoundTerm<'_>>,
     ) -> f64 {
+        let Some(pending) = self.drawn_group_scales(sc, m, cm, channel, gi, v, bound) else {
+            return 0.0;
+        };
+        let rows = beam_rows(self.pdf, m.x1, m.x2, pending.scales.mu_f);
+        self.finish_group_term(sc, cm, pending, &rows)
+    }
+
+    /// The part of [`drawn_group_term`](Self::drawn_group_term) ahead of the
+    /// parton densities: the configuration draw, the clustering and the
+    /// reweighting factors, or `None` where the term carries no weight and
+    /// writes no slot.
+    #[allow(clippy::too_many_arguments)]
+    fn drawn_group_scales(
+        &self,
+        sc: &ProtonScratch<'a>,
+        m: &OuterPoint,
+        cm: &[V],
+        channel: usize,
+        gi: usize,
+        v: f64,
+        bound: Option<BoundTerm<'_>>,
+    ) -> Option<PendingTerm> {
         let g = &self.groups.groups()[gi];
         let sub = &sc.subs[gi];
         if g.vanishes() || !self.group_passes(sc, gi) {
-            return 0.0;
+            return None;
         }
         let [cut_direct, cut_mirrored] = self.group_cut(sc, gi);
         let mirrored = cut_mirrored && g.has_mirror();
@@ -4022,9 +4079,7 @@ impl<'a> ProtonIntegrand<'a> {
         };
         // A term whose factorisation scale fell below the floor carries no
         // weight, and the densities are not read there.
-        let Some((scales, history, record)) = self.term_at(sc, cm, drawn) else {
-            return 0.0;
-        };
+        let (scales, history, record) = self.term_at(sc, cm, drawn)?;
         // The matched reweighting of each member. The exchanged event's
         // clustering is the sampled one with every parton at its own
         // fraction, so a mirrored member's factor is its direct one.
@@ -4035,15 +4090,51 @@ impl<'a> ProtonIntegrand<'a> {
             .as_ref()
             .filter(|_| mirrored)
             .map(|direct| g.mirrored_rewgts(direct));
-        let f = beam_rows(self.pdf, m.x1, m.x2, scales.mu_f);
+        Some(PendingTerm {
+            gi,
+            cut_direct,
+            mirrored,
+            bound_m2,
+            scales,
+            history,
+            record,
+            direct_rewgt,
+            mirrored_rewgt,
+        })
+    }
+
+    /// The rest of [`drawn_group_term`](Self::drawn_group_term), at the beam
+    /// rows `f` read at the pending term's factorisation scales: the
+    /// luminosity, the term, and the group's slots in the scratch. A term with
+    /// a bound matrix element reads nothing of the group's scalar copy.
+    fn finish_group_term(
+        &self,
+        sc: &ProtonScratch<'a>,
+        cm: &[V],
+        pending: PendingTerm,
+        f: &[FlavorRow; 2],
+    ) -> f64 {
+        let PendingTerm {
+            gi,
+            cut_direct,
+            mirrored,
+            bound_m2,
+            scales,
+            history,
+            record,
+            direct_rewgt,
+            mirrored_rewgt,
+        } = pending;
+        let g = &self.groups.groups()[gi];
+        let sub = &sc.subs[gi];
         let lumi = [
             if cut_direct {
-                term_luminosity(g, &f, BeamOrdering::Direct, direct_rewgt.as_deref())
+                term_luminosity(g, f, BeamOrdering::Direct, direct_rewgt.as_deref())
             } else {
                 0.0
             },
             if mirrored {
-                term_luminosity(g, &f, BeamOrdering::Exchanged, mirrored_rewgt.as_deref())
+                term_luminosity(g, f, BeamOrdering::Exchanged, mirrored_rewgt.as_deref())
             } else {
                 0.0
             },

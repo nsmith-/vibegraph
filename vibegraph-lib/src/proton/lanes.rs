@@ -144,6 +144,12 @@ where
     widest: usize,
     /// One group's bucket: the passing points that drew it.
     bucket: Vec<usize>,
+    /// Per bucketed passing point, in point order: the point, its outer
+    /// coordinates and its drawn term with scales set, `None` where the term
+    /// carries no weight.
+    pending: Vec<(usize, OuterPoint, Option<PendingTerm>)>,
+    /// The beam rows of each `pending` entry with a term, in that order.
+    rows: Vec<[FlavorRow; 2]>,
 }
 
 impl<'a, const N: usize> LaneScratch<'a, N>
@@ -187,7 +193,27 @@ where
             bound_amp2: Vec::new(),
             widest,
             bucket: Vec::new(),
+            pending: Vec::new(),
+            rows: Vec::new(),
         }
+    }
+}
+
+/// Bucketed passing point `i`'s matrix element and `AMP2` for its drawn
+/// group `gi`.
+fn bound_term<'s, const N: usize>(
+    ls: &'s LaneScratch<'_, N>,
+    i: usize,
+    gi: usize,
+    groups: &[FlavorGroup],
+) -> BoundTerm<'s>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
+    let n = groups[gi].evaluator().n_configs();
+    BoundTerm {
+        m2: ls.bound_m2[i],
+        amp2: &ls.bound_amp2[i * ls.widest..i * ls.widest + n],
     }
 }
 
@@ -596,11 +622,32 @@ impl<'a> ProtonIntegrand<'a> {
                 .fetch_add(usize::from(both), Ordering::Relaxed);
         }
 
-        // Each point's term, in point order.
+        // Each point's term. An unbucketed point's is evaluated whole, in
+        // point order; a bucketed point's is taken to its scales here, its
+        // parton densities read for a pack of such points, and finished after.
+        let mut pending = std::mem::take(&mut ls.pending);
+        pending.clear();
         for i in 0..passed {
             let (m, flux) = self.load_passing(sc, &ls.passing, i);
             let cm = sc.cm_buf.borrow();
             let j = ls.passing.point[i];
+            #[cfg(test)]
+            let whole = self.sum_every_group.load(Ordering::Relaxed);
+            #[cfg(not(test))]
+            let whole = false;
+            if let (Some((gi, _)), true, false) = (ls.draws[i], ls.bucketed[i], whole) {
+                let term = self.drawn_group_scales(
+                    sc,
+                    &m,
+                    &cm,
+                    channel,
+                    gi,
+                    scale_u(j, 0),
+                    Some(bound_term(ls, i, gi, self.groups.groups())),
+                );
+                pending.push((i, m, term));
+                continue;
+            }
             if shared {
                 sc.shares.begin();
             }
@@ -613,6 +660,96 @@ impl<'a> ProtonIntegrand<'a> {
             };
             if shared {
                 ls.passing.written[i] = sc.shares.suspend(&mut ls.passing.parts[i]);
+            }
+        }
+        let mut rows = std::mem::take(&mut ls.rows);
+        self.pack_beam_rows::<N>(&pending, &mut rows);
+        let mut next_row = rows.iter();
+        for (i, m, term) in pending.drain(..) {
+            let flux = self.load_passing(sc, &ls.passing, i).1;
+            let cm = sc.cm_buf.borrow();
+            if shared {
+                sc.shares.begin();
+            }
+            self.reset_group_slots(sc);
+            let acc = match term {
+                Some(term) => {
+                    let (gi, p) = ls.draws[i].expect("a pending term's point drew its group");
+                    let f = next_row.next().expect("a row per pending term");
+                    let term = self.finish_group_term(sc, &cm, term, f);
+                    let bound = bound_term(ls, i, gi, self.groups.groups());
+                    self.drawn_value_of(sc, &cm, gi, term, p, Some(bound))
+                }
+                None => 0.0,
+            };
+            ls.passing.shape[i] = if acc == 0.0 {
+                0.0
+            } else {
+                m.jac * flux * self.lips_2pi * acc
+            };
+            if shared {
+                ls.passing.written[i] = sc.shares.suspend(&mut ls.passing.parts[i]);
+            }
+        }
+        ls.pending = pending;
+        ls.rows = rows;
+    }
+
+    /// The beam rows of each pending term, in order, read a pack of `N` terms
+    /// at a time (padding a copy of the pack's lane 0). Each lane's rows are
+    /// [`beam_rows`]' at its own point, bit for bit. A pack the densities
+    /// refuse is re-read point by point, so the refusal is the one the
+    /// point-order loop meets first.
+    fn pack_beam_rows<const N: usize>(
+        &self,
+        pending: &[(usize, OuterPoint, Option<PendingTerm>)],
+        rows: &mut Vec<[FlavorRow; 2]>,
+    ) where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        type L<const N: usize> = LaneField<N>;
+        rows.clear();
+        let mut pack: Vec<(f64, f64, [f64; 2])> = Vec::with_capacity(N);
+        let mut terms = pending
+            .iter()
+            .filter_map(|(_, m, t)| t.as_ref().map(|t| (m.x1, m.x2, t.scales.mu_f)))
+            .peekable();
+        while terms.peek().is_some() {
+            pack.clear();
+            pack.extend(terms.by_ref().take(N));
+            #[cfg(test)]
+            {
+                let t = &self.bucket_tally;
+                let tally = if pack.len() == N {
+                    &t.full_pdf_packs
+                } else {
+                    &t.padded_pdf_packs
+                };
+                tally.fetch_add(1, Ordering::Relaxed);
+            }
+            let lane = |k: usize| pack[if k < pack.len() { k } else { 0 }];
+            let x1 = L::<N>::from_lanes(&std::array::from_fn::<f64, N, _>(|k| lane(k).0));
+            let x2 = L::<N>::from_lanes(&std::array::from_fn::<f64, N, _>(|k| lane(k).1));
+            let q2 = |b: usize| {
+                L::<N>::from_lanes(&std::array::from_fn::<f64, N, _>(|k| {
+                    let mu = lane(k).2[b];
+                    mu * mu
+                }))
+            };
+            let mut f1 = [L::<N>::splat(0.0); FLAVOR_SLOTS];
+            let mut f2 = [L::<N>::splat(0.0); FLAVOR_SLOTS];
+            let read = self
+                .pdf
+                .try_xfx_all_lanes(x1, q2(0), &mut f1)
+                .and_then(|()| self.pdf.try_xfx_all_lanes(x2, q2(1), &mut f2));
+            if read.is_err() {
+                for &(x1, x2, mu_f) in &pack {
+                    rows.push(beam_rows(self.pdf, x1, x2, mu_f));
+                }
+                unreachable!("a refused pack has a point the scalar reading refuses");
+            }
+            for k in 0..pack.len() {
+                rows.push([f1.map(|f| f.lane(k)), f2.map(|f| f.lane(k))]);
             }
         }
     }
@@ -642,11 +779,7 @@ impl<'a> ProtonIntegrand<'a> {
         let Some(draw) = ls.draws[i] else {
             return 0.0;
         };
-        let n = self.groups.groups()[draw.0].evaluator().n_configs();
-        let bound = ls.bucketed[i].then(|| BoundTerm {
-            m2: ls.bound_m2[i],
-            amp2: &ls.bound_amp2[i * ls.widest..i * ls.widest + n],
-        });
+        let bound = ls.bucketed[i].then(|| bound_term(ls, i, draw.0, self.groups.groups()));
         self.drawn_group_value(sc, m, cm, channel, draw, scale_u[0], bound)
     }
 
