@@ -1458,9 +1458,20 @@ fn allocate_iteration(
     allocation: BlockAllocation,
     iteration: usize,
 ) -> IterationSplit {
+    // Measurement-only: `VG_SHARE_FLOOR = c` raises every channel's floor to
+    // `c · αⱼ · N` (its α-split share), so a Neyman re-split cannot starve it.
+    let share_floor: f64 = std::env::var("VG_SHARE_FLOOR")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    static ANNOUNCE: std::sync::Once = std::sync::Once::new();
+    ANNOUNCE.call_once(|| eprintln!("VG_SHARE_FLOOR = {share_floor} (measurement build)"));
     let floors: Vec<usize> = channels
         .iter()
-        .map(|c| floor_for_acceptance(c.acceptance()))
+        .zip(shares)
+        .map(|(c, &s)| {
+            floor_for_acceptance(c.acceptance()).max((share_floor * s as f64).ceil() as usize)
+        })
         .collect();
     let capped = channels
         .iter()
