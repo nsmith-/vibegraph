@@ -250,17 +250,19 @@ class Banner(unittest.TestCase):
 
 
 class Reproduce(unittest.TestCase):
-    def run_reproduce(self, banked: str, replay: str) -> tuple[int, str, str]:
+    def run_reproduce(self, banked: str, replay: str, name: str = "",
+                      host: str = "auto") -> tuple[int, str, str]:
         with tempfile.TemporaryDirectory() as d:
             paths = []
-            for name, text in (("banked.lhe.gz", banked), ("replay.lhe.gz", replay)):
-                path = os.path.join(d, name)
+            for file_name, text in (("banked.lhe.gz", banked), ("replay.lhe.gz", replay)):
+                path = os.path.join(d, file_name)
                 with gzip.open(path, "wt") as f:
                     f.write(text)
                 paths.append(path)
             out, err = io.StringIO(), io.StringIO()
             with redirect_stdout(out), redirect_stderr(err):
-                rc = kt.cmd_reproduce(Namespace(banked=paths[0], replay=paths[1]))
+                rc = kt.cmd_reproduce(Namespace(banked=paths[0], replay=paths[1],
+                                                name=name, host=host))
         return rc, out.getvalue(), err.getvalue()
 
     def banner(self, lines: list[str]) -> str:
@@ -282,6 +284,35 @@ class Reproduce(unittest.TestCase):
                                         self.banner(Banner.GIT) + other)
         self.assertEqual(rc, 1)
         self.assertIn("differs in more than its numbers", err)
+
+
+class OffHostExclusion(Reproduce):
+    def failing(self, name: str, host: str) -> tuple[int, str, str]:
+        other = replace_line(EVENT, TOP, "501", "502")
+        return self.run_reproduce(self.banner(Banner.GIT) + EVENT,
+                                  self.banner(Banner.GIT) + other, name=name, host=host)
+
+    def test_an_excluded_row_off_the_bank_host_is_reported_and_passes(self):
+        rc, out, err = self.failing("pp_to_bb_qcd2", "off")
+        self.assertEqual(rc, 0)
+        self.assertIn("differs in more than its numbers", err)
+        self.assertIn("excluded off the bank host: z-boosts up to 1.7e-3", out)
+
+    def test_an_excluded_row_on_the_bank_host_is_gated(self):
+        rc, out, _ = self.failing("pp_to_bb_qcd2", "bank")
+        self.assertEqual(rc, 1)
+        self.assertNotIn("excluded", out)
+
+    def test_a_row_not_on_the_list_is_gated_off_the_bank_host(self):
+        rc, _, _ = self.failing("pp_to_llj", "off")
+        self.assertEqual(rc, 1)
+
+    def test_the_list_is_the_three_rows_measured(self):
+        self.assertEqual(set(kt.OFF_HOST_EXCLUDED),
+                         {"bbx_to_ccx_emmm_qcd0", "uux_to_ccx_emmm_qcd0", "pp_to_bb_qcd2"})
+
+    def test_the_bank_host_is_macos_arm64(self):
+        self.assertEqual(kt.BANK_HOST, ("Darwin", "arm64"))
 
 
 class Limit(unittest.TestCase):

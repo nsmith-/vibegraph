@@ -112,6 +112,47 @@ momenta are in the partonic centre-of-mass frame, upstream of the boost, and
 `extract` joins the dump to the replay's own event file. The check ties dump
 record `k` to banked event `k`, not the oracle's inputs to the bank's numbers.
 
+### Rows excluded off the bank host
+
+On the bank host (macOS arm64) every row is gated. Off it, three rows fail the
+rule for reasons it does not cover, and `OFF_HOST_EXCLUDED`
+(`gen_kt_cluster_dumps.py`) lists them. Their comparison still runs and is
+reported. A failure prints `excluded off the bank host: <reason>`, and the row
+does not fail the gate. Measured on x86-64 Linux at `7fbd96bd` (valdb
+`steering/kt-zboost-gate-317` @ `68271cd`); the five other rows pass there.
+
+- **`bbx_to_ccx_emmm_qcd0`: a different event sample off the bank host.**
+  - 138 802 lines against the bank's 138 817, differing from the first event
+    (the first event's Z `px` is 21.02 against 52.91).
+  - Integrated weight 1.682483932e-06 against 1.682482009e-06 (1.1e-6
+    relative), with the same `iseed` and `lpp = 0`.
+  - The grids diverged before unweighting. Why is not diagnosed.
+- **`uux_to_ccx_emmm_qcd0`: in-event differences that are not a boost.**
+  - 416 events boosted, by at most 5.3e-11 in rapidity, so the fit removes
+    nothing.
+  - Momenta move by up to 6.2e-10 of the event's largest energy: 15.6 printed
+    units, 19 failing lines, and 77 momentum numbers between 1e-10 and 1e-9.
+  - Which particles move is not diagnosed.
+- **`pp_to_bb_qcd2`: z-boosts up to 1.7e-3 and systematics weights up to
+  6e-6.**
+  - **The boosts:** `|δy|` reaches 1.4e-4 at the 99th percentile and 1.69e-3
+    at most (event 3021, `x₁` ≈ 2e-6, `y` ≈ 6). After the boost the momenta
+    pass (1.22 units).
+  - **Consistent with `get_betaz`, not tested per event:** taken out of
+    MadGraph, `get_betaz` moves the boost by up to 1e-3 in rapidity when
+    `ebi(0)` changes by 1 to 8 ulps, at `x₁` from 1e-6 to 1e-5 and `x₂` =
+    0.31. That is the same cancellation at larger `|y|`.
+  - **The weights:** of 10 589 differing weights, 1 611 move by more than 4
+    units, at most 398 units (6.1e-6 relative). All of them are scale
+    variations with a dynamic scale (ids 1–45); no PDF-member weight moves by
+    more than 4 units.
+  - **Partly explained:** `systematics.py` recomputes those scales from the
+    printed lab-frame momenta (`lhe_parser.py`, `get_ht_scale`,
+    `get_et_scale`). The HT scale's `E² − p²` cancels at large `|y|`, and an
+    HT weight moves by 0.3–0.6 of the scale's relative change.
+  - **Unexplained:** an ET weight moves by up to 5.7e-7 when the recomputed ET
+    moves by 1e-12.
+
 The banner is compared
 without the lines that name MadGraph's checkout (a `GIT` tag line, or the
 development-version warning a checkout without git metadata prints). The

@@ -188,6 +188,7 @@ replay() {
   python3 "$HERE/gen_kt_cluster_dumps.py" reproduce \
     --banked "$banked/Events/run_01/unweighted_events.lhe.gz" \
     --replay "$lhe" \
+    --name "$name" \
     --diffs-out "$WORK/$name.replay_diffs.tsv.gz" ||
     die "$name: replay is NOT the banked run — the dump measures a different run"
 }
