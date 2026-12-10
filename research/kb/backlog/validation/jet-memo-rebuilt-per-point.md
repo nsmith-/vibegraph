@@ -35,3 +35,18 @@ Two questions, in order:
 
 A memo that persists per channel must also be per thread or per block, so the
 result does not depend on `-j` or on lane order.
+
+S1 (#328, `vg-sprint-O-speed`) read MadEvent 3.7.1's `reweight.f`
+(:588–592, :662–679, :985–1030):
+- `njetstore(iconfig)` lives per job and channel.
+- A channel's first event clusters restricted, stores the count, then
+  re-clusters unrestricted and compares.
+- Every later event clusters unrestricted once, and re-clusters restricted only
+  on a mismatch.
+
+vibegraph's per-point memo keeps scales identical only where the restricted
+count is constant per channel. That has been measured on the five reference
+rows, not proven. Following MadEvent changes scales wherever the count varies,
+and makes them depend on point order, so the lifetime is a parity decision,
+not a refactor. Restricted clusterings are about half of all clusterings
+(3.59 of 7.18 per point on jj_default; reported, cloud).
