@@ -32,9 +32,9 @@ order `E·F ≈ 1e7` GeV² at the LHC. One rounding in either product moves the
 boost by about `1e-9` relative, more at large rapidity. The guard
 `denom/control > 1d-12` does not trigger, because the ratio is about `1e-8`.
 
-Measured over the LHC's `(x1, x2)` range, the written boost's rapidity is off by
+Measured over `(x1, x2)` in `[1e-3, 0.9]`, the written boost's rapidity is off by
 `4e-9` at the median and up to `6e-6`. A one-ulp change in `ebi(0)` moves it by
-the same amount. So two machines whose `exp` or `log` differ in the last ulp
+the same amount. At smaller `x` it is worse: at `x1` from 1e-6 to 1e-5 (`x2` = 0.31), a change of one to eight ulps in `ebi(0)` moves the rapidity by up to `2e-3`. So two machines whose `exp` or `log` differ in the last ulp
 upstream of it write longitudinal momenta that differ from the sixth to the
 ninth significant digit. We saw exactly this in a `p p > e+ e- j` run replayed
 with the same cards and seed on x86-64 Linux, against macOS arm64. It produced

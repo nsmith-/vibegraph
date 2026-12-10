@@ -157,12 +157,17 @@ boosts each hadron-collider event to the lab with `get_betaz`, giving the
 centre-of-mass and lab beams the proton mass, so the denominator
 `pin(0)*pout(0) - pin(3)*pout(3)` (`unwgt.f:151`) cancels two products of about
 1e7 GeV² down to about `m_p²`[^mg-betaz]. The written boost's rapidity is off
-by up to 6e-6 and moves by as much for a one-ulp change in its input, so the
+by up to 6e-6 for `x` between 1e-3 and 0.9, and moves by as much for a one-ulp
+change in its input. At `x` near 1e-6 a few ulps move it by up to 2e-3. So the
 same run on two hosts writes longitudinal momenta that disagree from the ninth
-digit to the sixth. It changes no weight; vibegraph does not reproduce it. The
-kT dump oracle's replay check allows each event a z-boost of up to 1e-4 in
-rapidity for it ([kt-cluster-dump-oracle](kt-cluster-dump-oracle.md)), and the
-upstream record is
+digit to the sixth, and further at small `x`. It changes no event weight.
+MadGraph's systematics weights recompute dynamic scales from the printed
+momenta, so they can follow it: `pp_to_bb_qcd2` moves them by up to 6e-6
+between hosts, only partly explained this way. vibegraph does not reproduce the
+cancellation. The kT dump oracle's replay check allows each event a z-boost of
+up to 1e-4 in rapidity for it, and excludes `pp_to_bb_qcd2`, whose boosts
+reach 1.7e-3, off the bank host
+([kt-cluster-dump-oracle](kt-cluster-dump-oracle.md)). The upstream record is
 [`madgraph-get-betaz-cancellation`](../../upstream/madgraph-get-betaz-cancellation/README.md).
 
 **`$` and the flipped fermion slot (`FFV2P1D_1`).** The `$` veto multiplies each

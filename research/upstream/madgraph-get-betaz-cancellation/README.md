@@ -9,8 +9,8 @@ compiler and Python 3, and nothing from vibegraph.
 centre-of-mass frame to the lab with `get_betaz`. The boost's denominator
 subtracts two products of about `E·E_beam ≈ 1e7` GeV² from each other, leaving
 about `m_p² ≈ 0.9` GeV². So the boost written into each event carries a
-rapidity error of up to `6e-6`. A one-ulp change in the boost's input moves the
-rapidity by as much: two hosts whose libm differs by one ulp upstream of the
+rapidity error of up to `6e-6` for `x` between `1e-3` and `0.9`. A one-ulp
+change in the boost's input moves the rapidity by as much. At smaller `x` it is worse: at `x1` from 1e-6 to 1e-5 (`x2` = 0.31), a change of one to eight ulps in `ebi(0)` moves the rapidity by up to `2e-3`. So two hosts whose libm differs by one ulp upstream of the
 boost write longitudinal momenta that disagree from the ninth digit to the
 sixth.
 
@@ -151,9 +151,20 @@ The cross-host distribution matches the one-ulp response above. vibegraph's
 replay check now allows each event a z-boost of up to `1e-4` in rapidity
 (vibegraph PR #317; [the kT dump oracle](../../kb/validation/kt-cluster-dump-oracle.md)).
 
+A `p p > b b~` run replayed the same way moves its boosts by up to `1.7e-3`
+(1.4e-4 at the 99th percentile; the worst event at `x1` ≈ 2e-6, `y` ≈ 6),
+past that allowance, so the check excludes that row off the bank host. The
+small-`x` scan above makes this consistent with the same cancellation; it was
+not tested per event. Its systematics weights also move between hosts, by up to
+`6e-6`. MadGraph's `systematics.py` recomputes the dynamic scales from the
+printed lab-frame momenta (`lhe_parser.py`, `get_ht_scale`, `get_et_scale`),
+so a boost difference reaches those weights. That explains the HT-scale
+weights' movement in part, not the ET-scale weights'.
+
 ## Files
 
 - `repro.sh`: extracts `get_betaz`, builds the driver, runs it.
 - `compare.py`: the exact reference and the summary.
 - `proposed_betaz.f`: the rationalised boost, as a candidate fix.
+- `small_x_scan.f`: the small-`x` sensitivity scan, run by `repro.sh` after the summary.
 - `report-draft.md`: the issue draft.

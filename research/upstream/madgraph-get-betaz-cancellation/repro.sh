@@ -83,3 +83,7 @@ FORTRAN
   "$HERE/proposed_betaz.f"
 "$WORK/driver" > "$WORK/boosts.txt"
 "$PYTHON" -I "$HERE/compare.py" "$WORK/boosts.txt"
+
+"$FC" -O -ffixed-line-length-132 -o "$WORK/small_x_scan" "$HERE/small_x_scan.f" "$WORK/get_betaz.f"
+echo "small x: largest rapidity move for 1..8 ulps on ebi(0)"
+"$WORK/small_x_scan"
