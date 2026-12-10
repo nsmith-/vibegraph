@@ -42,7 +42,7 @@ use crate::coupling::cluster::graph::{ChannelSet, ColorTable, MergeTable};
 use crate::coupling::cluster::kt::{mg_dot, Channel, ClusterSettings};
 use crate::coupling::cluster::rewgt::{RewgtHistory, RewgtMerge, RewgtSettings};
 use crate::coupling::cluster::setclscales::{
-    ptclus, setclscales, ClusterScales, JetMemo, ScaleRefusal, ScaleSettings,
+    ptclus, setclscales, setclscales_after, ClusterScales, JetMemo, ScaleRefusal, ScaleSettings,
 };
 use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::Real;
@@ -722,18 +722,10 @@ impl ScaleChoice {
                     .expect("under matching a dynamic beam always reaches the central assignment")
             })
         });
-        let second = setclscales(
-            &channel,
-            &self.cluster,
-            &settings,
-            &p,
-            &mut memo,
-            false,
-            &[],
-            (first.mu_r, first.q2fact),
-            false,
-        )
-        .map_err(ScaleError::Clustering)?;
+        // The second call clusters exactly what the first clustered once its memo
+        // was stored, so it takes that clustering instead of repeating it.
+        let second = setclscales_after(&first, &channel, &settings, &p, (first.mu_r, first.q2fact))
+            .map_err(ScaleError::Clustering)?;
         Ok(ClusterHistory {
             first,
             second: Some(second),
