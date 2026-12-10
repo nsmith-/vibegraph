@@ -305,8 +305,7 @@ fn assert_exercised(seen: &Seen, what: &str) {
 
 /// [`assert_exercised`], and the group buckets of a card that draws a group
 /// per point: points evaluated in buckets, a window holding buckets of two or
-/// more groups at different sizes, a bucket whose last pack is padded, and the
-/// bucketed terms' parton densities read in full packs and in padded ones.
+/// more groups at different sizes, and a bucket whose last pack is padded.
 fn assert_bucketed(seen: &Seen, what: &str) {
     assert_exercised(seen, what);
     assert!(
@@ -321,6 +320,13 @@ fn assert_bucketed(seen: &Seen, what: &str) {
         seen.padded_buckets > 0,
         "{what}: no bucket's last pack was padded: {seen:?}"
     );
+}
+
+/// [`assert_bucketed`], and the bucketed terms' parton densities read in full
+/// packs and in padded ones. The check's windows hold too few bucketed points
+/// to fill a pack of eight, so this is asked of narrower packs.
+fn assert_densities_packed(seen: &Seen, what: &str) {
+    assert_bucketed(seen, what);
     assert!(
         seen.full_pdf_packs > 0 && seen.padded_pdf_packs > 0,
         "{what}: the bucketed terms' densities were not read in full and padded packs: {seen:?}"
@@ -345,13 +351,13 @@ fn closed_form_scale_lanes_are_the_scalar_values() {
 #[test]
 fn clustered_scale_lanes_are_the_scalar_values() {
     let card = clustered_llj_card();
-    assert_bucketed(&check_llj_card::<4>(&card), "N = 4");
+    assert_densities_packed(&check_llj_card::<4>(&card), "N = 4");
     assert_bucketed(&check_llj_card::<8>(&card), "N = 8");
 }
 
 #[test]
 fn matched_lanes_are_the_scalar_values() {
-    assert_bucketed(&check_llj_card::<4>(&matched_llj_card()), "N = 4");
+    assert_densities_packed(&check_llj_card::<4>(&matched_llj_card()), "N = 4");
 }
 
 /// [`probe_pdf`] with every flavour's density exactly zero at `x ≥ 0.1`: the
