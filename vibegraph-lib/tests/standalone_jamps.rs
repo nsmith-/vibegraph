@@ -1863,3 +1863,18 @@ fn probe_one(key: &str) {
         );
     }
 }
+
+#[test]
+fn ud_to_wm0z0uu() {
+    check("ud_to_wm0z0uu");
+}
+
+#[test]
+fn ud_to_wmzuu() {
+    check("ud_to_wmzuu");
+}
+
+#[test]
+fn dux_to_wm0z0ddx() {
+    check("dux_to_wm0z0ddx");
+}
