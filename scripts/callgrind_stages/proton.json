@@ -19,7 +19,7 @@
   ],
   [
    "7 PDFs and luminosity",
-   "PdfMember>::|vibegraph::pdf::interp::|vibegraph::pdf::extrap::|FlavorGroup>::symmetry_weighted_luminosity_rows|vibegraph::proton::term_luminosity::|ProtonIntegrand>::(group_term_value|lane_luminosities|luminosities)(::<.*>)?$"
+   "PdfMember>::|vibegraph::pdf::interp::|vibegraph::pdf::extrap::|FlavorGroup>::symmetry_weighted_luminosity_rows|vibegraph::proton::term_luminosity::|ProtonIntegrand>::(group_term_value|lane_luminosities|luminosities|pack_beam_rows)(::<.*>)?$"
   ],
   [
    "5a scales: proposal clustering",
