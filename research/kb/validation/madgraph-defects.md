@@ -152,6 +152,24 @@ events on constant-scale runs. It is invisible at any tolerance looser than abou
 exposed it; never read the field as `αs` itself[^n07-aqcdup]. Note 07 quotes
 `:694-695`, the 3.5.x numbering.
 
+**The lab boost cancels to the proton mass (`get_betaz`).** `write_leshouche`
+boosts each hadron-collider event to the lab with `get_betaz`, giving the
+centre-of-mass and lab beams the proton mass, so the denominator
+`pin(0)*pout(0) - pin(3)*pout(3)` (`unwgt.f:151`) cancels two products of about
+1e7 GeV² down to about `m_p²`[^mg-betaz]. The written boost's rapidity is off
+by up to 6e-6 for `x` between 1e-3 and 0.9, and moves by as much for a one-ulp
+change in its input. At `x` near 1e-6 a few ulps move it by up to 2e-3. So the
+same run on two hosts writes longitudinal momenta that disagree from the ninth
+digit to the sixth, and further at small `x`. It changes no event weight.
+MadGraph's systematics weights recompute dynamic scales from the printed
+momenta, so they can follow it: `pp_to_bb_qcd2` moves them by up to 6e-6
+between hosts, only partly explained this way. vibegraph does not reproduce the
+cancellation. The kT dump oracle's replay check allows each event a z-boost of
+up to 1e-4 in rapidity for it, and excludes `pp_to_bb_qcd2`, whose boosts
+reach 1.7e-3, off the bank host
+([kt-cluster-dump-oracle](kt-cluster-dump-oracle.md)). The upstream record is
+[`madgraph-get-betaz-cancellation`](../../upstream/madgraph-get-betaz-cancellation/README.md).
+
 **`$` and the flipped fermion slot (`FFV2P1D_1`).** The `$` veto multiplies each
 marked propagator by a step function vanishing on its Breit–Wigner window,
 written once for every spin as
@@ -383,6 +401,7 @@ gridpacks carry. The measurements are in the
   (`lhef/build.rs`) ([scales-pdf/record-scales](../scales-pdf/record-scales.md))[^n22-close].
 
 [^mg-unwgt]: `unwgt.f:752-761` at `b7687064`.
+[^mg-betaz]: `unwgt.f:145-170` (`get_betaz`), `:656` and `:684` (its calls) and `genps.f:662` (`m1 = 0.938d0`) at `b7687064`.
 [^n07-aqcdup]: Note 07, "`SubProcesses/unwgt.f` — Direct Bug Found".
 [^mg-aloha]: `create_aloha.py:262-263` (flip) and `:527-530` (numerator) at `b7687064`.
 [^n38-s3]: Note 38 §4 S3, the σ rows of `$`.
