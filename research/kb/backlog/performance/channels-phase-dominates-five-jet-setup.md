@@ -12,7 +12,7 @@ tags: [integrate, channels, multijet, cost, campaign]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-12-09}
 ---
 Found by `vg-sprint-O-blockers` while scoping
-[configurations-phase-recomputes-config-groups](configurations-phase-recomputes-config-groups.md).
+the configurations-phase fix that merged as #320 (config groups formed once per flavour group).
 Reported, not checked here. One run on main fd414a1, a release-debug build,
 `-j 4 --fixed-budget --neval 2000 --no-maxima-scan`, with phase times from the
 phase log:
