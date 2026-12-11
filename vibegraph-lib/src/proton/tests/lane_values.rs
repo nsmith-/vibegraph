@@ -135,6 +135,10 @@ struct Seen {
     /// Parton-density packs of bucketed terms holding `N` terms, and fewer.
     full_pdf_packs: usize,
     padded_pdf_packs: usize,
+    /// Whether the last window left its per-group slots marked, and how many
+    /// events were then read off the same scratch.
+    window_left_slots: bool,
+    events_after_windows: usize,
 }
 
 /// The windowed values (plain and shared) of every window against the scalar
@@ -241,6 +245,18 @@ where
     );
     assert_eq!(lanes.fault(), scalar.fault(), "the kept faults differ");
     assert_eq!(lanes.scale_draw_fallbacks(), scalar.scale_draw_fallbacks());
+    // An event read after the windows, on the same thread's scratch, rebuilds
+    // the slots for its own point before reading them; one that read the
+    // window's would trip the scratch's assertion.
+    seen.window_left_slots = lanes.scratch().slots_from_window.get();
+    for w in windows {
+        for point in &w.points {
+            if lanes.event_in_channel(w.channel, point).is_some() {
+                seen.events_after_windows += 1;
+                assert!(!lanes.scratch().slots_from_window.get());
+            }
+        }
+    }
     let tally = &lanes.bucket_tally;
     seen.bucketed = taken(&tally.bucketed);
     seen.unbucketed = taken(&tally.unbucketed);
@@ -327,6 +343,10 @@ fn assert_bucketed(seen: &Seen, what: &str) {
 /// to fill a pack of eight, so this is asked of narrower packs.
 fn assert_densities_packed(seen: &Seen, what: &str) {
     assert_bucketed(seen, what);
+    assert!(
+        seen.window_left_slots && seen.events_after_windows > 0,
+        "{what}: no event was read after a window that left its slots: {seen:?}"
+    );
     assert!(
         seen.full_pdf_packs > 0 && seen.padded_pdf_packs > 0,
         "{what}: the bucketed terms' densities were not read in full and padded packs: {seen:?}"

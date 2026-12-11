@@ -693,6 +693,8 @@ impl<'a> ProtonIntegrand<'a> {
         }
         ls.pending = pending;
         ls.rows = rows;
+        #[cfg(debug_assertions)]
+        sc.slots_from_window.set(true);
     }
 
     /// The beam rows of each pending term, in order, read a pack of `N` terms

@@ -2646,6 +2646,11 @@ struct ProtonScratch<'a> {
     /// The last evaluated point's matched clusterings
     /// ([`ProtonEvent::group_histories`]).
     group_histories: RefCell<Vec<[Option<RewgtHistory>; 2]>>,
+    /// Set by a lane window, whose slots hold its last pending point's term
+    /// rather than its last point's; cleared wherever the slots are rebuilt
+    /// for one point. An event read off the slots asserts it is clear.
+    #[cfg(debug_assertions)]
+    slots_from_window: Cell<bool>,
     /// This thread's copies of [`ProtonIntegrand::vetoes`], per group.
     vetoed: Vec<Option<BoundVetoed<'a>>>,
     /// This thread's count of the points it evaluated
@@ -2669,6 +2674,12 @@ struct ProtonScratch<'a> {
 }
 
 impl ProtonScratch<'_> {
+    /// The per-group slots now hold one point's values.
+    fn slots_rebuilt(&self) {
+        #[cfg(debug_assertions)]
+        self.slots_from_window.set(false);
+    }
+
     /// [`ProtonEvent::group_pairing_weights`] at the last evaluated point.
     fn event_pairing_weights(&self) -> Vec<[f64; 2]> {
         if self.pairings.iter().any(Option::is_some) {
@@ -3047,6 +3058,8 @@ impl<'a> ProtonIntegrand<'a> {
                 subs: self.subs.iter().map(SubprocessProto::bind).collect(),
                 scale_buf: RefCell::new(Vec::with_capacity(n_out)),
                 kept_clustering: RefCell::new(KeptClustering::default()),
+                #[cfg(debug_assertions)]
+                slots_from_window: Cell::new(false),
                 cm_buf: RefCell::new(Vec::with_capacity(2 + n_out)),
                 lab_buf: RefCell::new(Vec::with_capacity(2 + n_out)),
                 exchanged_lab_buf: RefCell::new(Vec::with_capacity(2 + n_out)),
@@ -3861,6 +3874,7 @@ impl<'a> ProtonIntegrand<'a> {
             let mut histories = sc.group_histories.borrow_mut();
             histories.clear();
             histories.resize(n_groups, [None, None]);
+            sc.slots_rebuilt();
         }
         let Some(scales) = scales else {
             return 0.0;
@@ -3935,6 +3949,7 @@ impl<'a> ProtonIntegrand<'a> {
         reset_slots(&mut sc.group_records.borrow_mut(), n);
         reset_slots(&mut sc.group_histories.borrow_mut(), n);
         reset_slots(&mut sc.group_rewgt.borrow_mut(), n);
+        sc.slots_rebuilt();
     }
 
     /// The group [`per_group_sum`](Self::per_group_sum) draws at the point
@@ -4402,6 +4417,7 @@ impl<'a> ProtonIntegrand<'a> {
             reset_slots(&mut sc.group_records.borrow_mut(), n);
             reset_slots(&mut sc.group_histories.borrow_mut(), n);
             reset_slots(&mut sc.group_rewgt.borrow_mut(), n);
+            sc.slots_rebuilt();
             for (gi, pair) in pairs.iter_mut().enumerate() {
                 pair.push((
                     self.drawn_group_term(sc, &m, &cm, channel, gi, v, None),
@@ -4505,6 +4521,7 @@ impl<'a> ProtonIntegrand<'a> {
         records.clear();
         let mut histories = sc.group_histories.borrow_mut();
         histories.clear();
+        sc.slots_rebuilt();
         let mut rows: Option<([f64; 2], [FlavorRow; 2])> = None;
         let mut rows_at = |mu_f: [f64; 2]| match rows {
             Some((at, r)) if at == mu_f => r,
@@ -5016,6 +5033,11 @@ impl<'a> ProtonIntegrand<'a> {
         if shape == 0.0 {
             return None;
         }
+        #[cfg(debug_assertions)]
+        assert!(
+            !sc.slots_from_window.get(),
+            "an event read the per-group slots a lane window left"
+        );
         Some(ProtonEvent {
             weight: shape * self.channel_weight(channel, &m, &point.momenta),
             x: [m.x1, m.x2],
