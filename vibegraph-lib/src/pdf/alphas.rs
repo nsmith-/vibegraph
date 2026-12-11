@@ -55,7 +55,7 @@ use thiserror::Error;
 use super::grid::AlphaSInfo;
 use super::interp::{merge, on_lanes};
 use crate::helas::repr::lanewise::{LaneIndex, Mask};
-use crate::helas::repr::Real;
+use crate::helas::repr::{debug_assert_log_domain_all, Real};
 
 /// The `AlphaS_Type` whose knots this interpolator reads. Any other type means
 /// LHAPDF derives `αs` from something else (a `Λ_QCD` value, or an ODE solve), and
@@ -246,6 +246,9 @@ impl Intervals {
     /// below `q2`. Every lane's `q2` is inside the table.
     fn eval<F: Real>(&self, q2: F) -> F {
         let k = q2.search_le(&self.lower_q2).saturating_dec();
+        // Inside the table: Q² is at least its lowest knot, a positive value
+        // read from the set's file.
+        debug_assert_log_domain_all(q2);
         let g = |table: &[f64]| F::gather(table, k);
         let t = (q2.ln() - g(&self.ln_q2)) / g(&self.d_ln_q2);
         let t2 = t * t;
@@ -442,6 +445,11 @@ fn split_subgrids(q2s: &[f64], vals: &[f64]) -> Result<Vec<Subgrid>, GridAlphaSE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lane_close::assert_rel;
+
+    /// The lane table read against the scalar one, relative: the vector `ln Q²`
+    /// places each lane in its interval. Largest difference measured: 1.5e-16.
+    const LANES_REL: f64 = 1e-14;
 
     fn info(qs: Vec<f64>, vals: Vec<f64>) -> AlphaSInfo {
         AlphaSInfo {
@@ -712,10 +720,11 @@ mod tests {
             for pack in scales.as_chunks::<4>().0 {
                 let got = a.try_eval_lanes(LaneField::<4>::from_lanes(pack)).unwrap();
                 for (l, &q) in pack.iter().enumerate() {
-                    assert_eq!(
-                        got.lane(l).to_bits(),
-                        a.eval(q).to_bits(),
-                        "lane {l}, Q = {q}"
+                    assert_rel(
+                        got.lane(l),
+                        a.eval(q),
+                        LANES_REL,
+                        format_args!("lane {l}, Q = {q}"),
                     );
                 }
             }

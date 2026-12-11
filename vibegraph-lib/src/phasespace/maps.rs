@@ -582,6 +582,12 @@ impl PairOrder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lane_close::{assert_rel, assert_rel_scaled};
+
+    /// A lane-built channel's weight and momenta against the `f64` build's,
+    /// relative (a component on its leg's energy). Largest difference measured:
+    /// 6.2e-12, on the multi-step chains.
+    const MAP_REL: f64 = 1e-10;
 
     #[test]
     fn the_rule_reads_the_whole_state_resonance_and_shapes_every_split() {
@@ -1080,10 +1086,11 @@ mod tests {
                 let lane_u: Vec<L> = u.iter().map(|&x| L::from_array([x; 4])).collect();
                 let got = lanes.sample(&lane_u);
                 for k in 0..4 {
-                    assert_eq!(
-                        got.weight.to_array()[k].to_bits(),
-                        want.weight.to_bits(),
-                        "weight, lane {k}"
+                    assert_rel(
+                        got.weight.to_array()[k],
+                        want.weight,
+                        MAP_REL,
+                        format_args!("weight, lane {k}"),
                     );
                     for (g, w) in got.momenta.iter().zip(&want.momenta) {
                         for (gc, wc) in [
@@ -1092,10 +1099,13 @@ mod tests {
                             (g.py(), w.py()),
                             (g.pz(), w.pz()),
                         ] {
-                            assert_eq!(
-                                gc.to_array()[k].to_bits(),
-                                wc.to_bits(),
-                                "momentum, lane {k}"
+                            // A component can vanish while the leg does not.
+                            assert_rel_scaled(
+                                gc.to_array()[k],
+                                wc,
+                                MAP_REL,
+                                w.e(),
+                                format_args!("momentum, lane {k}"),
                             );
                         }
                     }

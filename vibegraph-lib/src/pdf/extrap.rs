@@ -59,7 +59,7 @@ use thiserror::Error;
 
 use super::interp::{merge, on_lanes, Bicubic2D, GridEdges, OutOfRange};
 use crate::helas::repr::lanewise::Mask;
-use crate::helas::repr::Real;
+use crate::helas::repr::{debug_assert_log_domain, debug_assert_log_domain_all, Real};
 
 /// Endpoint values above which `_extrapolateLinear` runs the straight line
 /// through `ln y` instead of `y`.
@@ -238,6 +238,10 @@ impl Extrapolate2D for Continuation {
             // The exponent runs from the measured anomalous dimension at the
             // floor to 1 far below it, so the density vanishes as Q² → 0.
             let ratio = q2 / s(q2_min);
+            // Q² > 0 is checked before any continuation, and a scale is a
+            // physical momentum transfer: the ratio to the grid's Q²_min (order
+            // 1 GeV²) is nowhere near 1e-308.
+            debug_assert_log_domain(ratio, below_q2);
             let v = at_floor * ratio.powf(anom * q2 / s(q2_min) + F::one() - ratio);
             value = merge(below_q2, v, value);
         }
@@ -283,11 +287,20 @@ fn refusal<F: Real>(e: &GridEdges, x: F, q2: F, continued: F::Mask) -> PdfPointE
 /// edge and the knot *inside* it, so `x` sits outside the pair rather than
 /// between them.
 fn extrapolate_linear<F: Real>(x: F, xl: f64, xh: f64, yl: F, yh: F) -> F {
+    // x > 0 is checked before any continuation, and a momentum fraction is at
+    // least τ_min, a physical threshold over the collider energy.
+    debug_assert_log_domain_all(x);
     let t = (x.ln() - F::splat(xl.ln())) / F::splat(xh.ln() - xl.ln());
     let floor = F::splat(LOG_LINEAR_FLOOR);
+    let logs = yl.gt_mask(floor) & yh.gt_mask(floor);
     F::select_with(
-        yl.gt_mask(floor) & yh.gt_mask(floor),
-        || (yl.ln() + t * (yh.ln() - yl.ln())).exp(),
+        logs,
+        || {
+            // Both endpoints are above the floor on the lanes that keep this arm.
+            debug_assert_log_domain(yl, logs);
+            debug_assert_log_domain(yh, logs);
+            (yl.ln() + t * (yh.ln() - yl.ln())).exp()
+        },
         || yl + t * (yh - yl),
     )
 }

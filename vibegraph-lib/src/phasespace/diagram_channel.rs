@@ -124,7 +124,7 @@ use sha2::{Digest, Sha256};
 use crate::diagrams::diagram::Diagram;
 use crate::helas::repr::lanewise::{Lanewise, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
-use crate::helas::repr::Real;
+use crate::helas::repr::{debug_assert_log_domain, Real};
 use crate::sampler::{CoordRole, RoleSink};
 use crate::ufo::EvaluatedModel;
 
@@ -2491,6 +2491,9 @@ fn draw_invariant<F: Real>(lo: F, hi: F, res: Option<Resonance<F>>, x: F) -> F {
                     || m.m2 + m.t_lo + (m.t0 - m.t_lo) * (x / m.frac),
                     || {
                         let y = (x - m.frac) / (F::one() - m.frac);
+                        // `log_scale` keeps only lanes with t_hi > t0 > 0: the
+                        // base is above 1.
+                        debug_assert_log_domain(m.t_hi / m.t0, m.on);
                         m.m2 + m.t0 * (m.t_hi / m.t0).powf(y)
                     },
                 )
@@ -2523,7 +2526,11 @@ fn invariant_measure<F: Real>(lo: F, hi: F, res: Option<Resonance<F>>, s: F) -> 
                 F::select_with(
                     m.frac.gt_mask(F::zero()) & t.lt_mask(m.t0),
                     || (m.t0 - m.t_lo) / m.frac,
-                    || t * (m.t_hi / m.t0).ln() / (F::one() - m.frac),
+                    || {
+                        // `log_scale` keeps only lanes with t_hi > t0 > 0.
+                        debug_assert_log_domain(m.t_hi / m.t0, m.on);
+                        t * (m.t_hi / m.t0).ln() / (F::one() - m.frac)
+                    },
                 )
             },
             || hi - lo,
@@ -3087,6 +3094,8 @@ fn draw_t<F: Real>(t_min: F, t_max: F, t_mass2: F, x: F) -> F {
     F::select_with(
         t_pole_shapes(a, b),
         || {
+            // t_min ≤ t_max, so a ≥ b > 0 where the pole shapes the draw.
+            debug_assert_log_domain(a / b, t_pole_shapes(a, b));
             let n = (a / b).ln();
             t_mass2 - a * (-x * n).exp()
         },
@@ -3104,6 +3113,8 @@ fn t_measure<F: Real>(t_min: F, t_max: F, t_mass2: F, t: F) -> F {
     F::select_with(
         t_pole_shapes(a, b),
         || {
+            // t_min ≤ t_max, so a ≥ b > 0 where the pole shapes the draw.
+            debug_assert_log_domain(a / b, t_pole_shapes(a, b));
             let n = (a / b).ln();
             n * (t_mass2 - t)
         },
@@ -6136,8 +6147,18 @@ mod tests {
 mod lane_tests {
     use super::*;
     use crate::helas::eval::LaneField;
+    use crate::lane_close::{assert_abs, assert_rel, assert_rel_scaled};
     use crate::phasespace::rng::SubStream;
     use num_traits::Float;
+
+    /// A lane draw, weight, measure or density against the scalar one, relative
+    /// (a momentum component on its leg's energy). Largest difference measured:
+    /// 6.3e-15.
+    const MAP_REL: f64 = 1e-12;
+    /// A lane `cos θ*` against the scalar one, absolute: it is a difference of
+    /// order-one terms, so its error sits at an ulp of 1 however small it is.
+    /// Largest difference measured: 1.4e-16.
+    const COS_ABS: f64 = 1e-14;
 
     type L = LaneField<4>;
 
@@ -6158,12 +6179,7 @@ mod lane_tests {
 
     fn assert_lanes(got: L, want: impl Fn(usize) -> f64, what: &str) {
         for (k, g) in got.to_array().into_iter().enumerate() {
-            let w = want(k);
-            assert_eq!(
-                g.to_bits(),
-                w.to_bits(),
-                "{what}, lane {k}: {g:e} against {w:e}"
-            );
+            assert_rel(g, want(k), MAP_REL, format_args!("{what}, lane {k}"));
         }
     }
 
@@ -6177,12 +6193,13 @@ mod lane_tests {
             let g = [got.e(), got.px(), got.py(), got.pz()].map(|c| c.to_array()[k]);
             let w = [w.e(), w.px(), w.py(), w.pz()];
             for c in 0..4 {
-                assert_eq!(
-                    g[c].to_bits(),
-                    w[c].to_bits(),
-                    "{what}, component {c}, lane {k}: {:e} against {:e}",
+                // A component can vanish while the leg's energy does not.
+                assert_rel_scaled(
                     g[c],
-                    w[c]
+                    w[c],
+                    MAP_REL,
+                    w[0],
+                    format_args!("{what}, component {c}, lane {k}"),
                 );
             }
         }
@@ -6472,11 +6489,15 @@ mod lane_tests {
                     assert!(on.lane(k), "{what}: lane {k} is shaped");
                     let c = map.cos(pack(x));
                     let wc = w.cos(x[k]);
-                    assert_eq!(c.to_array()[k].to_bits(), wc.to_bits(), "{what}: cos");
-                    assert_eq!(
-                        map.measure(c).to_array()[k].to_bits(),
-                        w.measure(wc).to_bits(),
-                        "{what}: measure"
+                    assert_abs(c.to_array()[k], wc, COS_ABS, format_args!("{what}: cos"));
+                    // The measure at the lane's own cosine against the scalar
+                    // measure at the scalar's: a cosine difference moves it only
+                    // at the map's own derivative.
+                    assert_rel(
+                        map.measure(c).to_array()[k],
+                        w.measure(wc),
+                        MAP_REL,
+                        format_args!("{what}: measure"),
                     );
                 }
             }
@@ -6487,9 +6508,6 @@ mod lane_tests {
     fn c<F: Real>(x: f64) -> F {
         cast(x)
     }
-
-    /// One configuration per lane, at `f64`.
-    type ScalarPoints = [Vec<LorentzVector<f64>>; 4];
 
     /// Every way a channel draws, at one scalar field, all over four outgoing
     /// legs so that one channel's points are another's foreign configurations.
@@ -6564,17 +6582,61 @@ mod lane_tests {
         ]
     }
 
+    /// Whether the scalar draw at `(√ŝ, u)` is stable under nudges of `√ŝ` and
+    /// of each coordinate by one ulp and by `1e-13` relative, above the lane
+    /// path's measured deviations: its weight moves by at most `1e-9` relative.
+    ///
+    /// Where it is not, no lane-against-scalar tolerance exists: the scalar map
+    /// itself jumps between branches on rounding noise (a massless spacelike
+    /// line whose `t_max` is zero up to rounding, so the sign of a residue
+    /// decides whether the pole shapes the draw), and the lane path's few-ulp
+    /// differences land on either side.
+    fn draw_is_well_conditioned(ch: &DiagramChannel<f64>, sqrt_s: f64, u: &[f64]) -> bool {
+        let w = ch.sample_at(sqrt_s, u).weight;
+        let stable = |r: f64, v: &[f64]| {
+            let x = ch.sample_at(r, v).weight;
+            (x - w).abs() <= 1e-9 * x.abs().max(w.abs())
+        };
+        let nudges = |x: f64| {
+            [
+                x.next_down(),
+                x.next_up(),
+                x * (1.0 - 1e-13),
+                x * (1.0 + 1e-13),
+            ]
+        };
+        nudges(sqrt_s).into_iter().all(|r| stable(r, u))
+            && (0..u.len()).all(|i| {
+                nudges(u[i]).into_iter().all(|x| {
+                    let mut v = u.to_vec();
+                    v[i] = x;
+                    stable(sqrt_s, &v)
+                })
+            })
+    }
+
     /// Each channel's draw at four lanes of different `√ŝ` and coordinates, and
     /// its density at its own points and at every other channel's, against each
     /// lane's scalar draw and density. Foreign points put some lanes outside a
     /// window or above a transfer cap (density zero) while others go on, which
     /// the test asserts happens.
+    ///
+    /// A draw is compared only where the scalar draw is well conditioned
+    /// ([`draw_is_well_conditioned`]); every channel must have most of its draws
+    /// compared, except the ladder with mixed remainders, whose scalar draws are
+    /// ill-conditioned at most points (6 of its 192 are compared). A
+    /// density is compared on the lane's own momenta, read per lane into `f64`,
+    /// so the two sides evaluate one point and draw conditioning does not enter.
+    /// What this cannot see: a lane-path error confined to the ill-conditioned
+    /// draws it skips.
     #[test]
     fn draws_and_densities_per_lane_are_the_scalar_ones() {
+        let report = std::env::var_os("LANE_CLOSE_LOG").is_some();
         let scalar = channels::<f64>();
         let lanes = channels::<L>();
         let mut stream = SubStream::from_stream(0x1A4E_D2A3, 1);
         let mut mixed_zero = 0;
+        let mut compared = vec![0usize; scalar.len()];
         for pack_no in 0..48 {
             let roots: [f64; 4] = std::array::from_fn(|k| match (pack_no + k) % 4 {
                 0 => 600.0,
@@ -6583,28 +6645,51 @@ mod lane_tests {
                 _ => 181.0,
             });
             let root_lanes = pack(roots);
-            let mut points: Vec<(Vec<LorentzVector<L>>, ScalarPoints)> = Vec::new();
-            for ((name, ch), (_, lane_ch)) in scalar.iter().zip(&lanes) {
+            let mut points: Vec<Vec<LorentzVector<L>>> = Vec::new();
+            for (c, ((name, ch), (_, lane_ch))) in scalar.iter().zip(&lanes).enumerate() {
                 let ndim = ch.ndim();
                 let us: [Vec<f64>; 4] = std::array::from_fn(|_| stream.uniforms::<f64>(ndim));
                 let u: Vec<L> = (0..ndim)
                     .map(|i| pack(std::array::from_fn(|k| us[k][i])))
                     .collect();
                 let got = lane_ch.sample_at(root_lanes, &u);
-                let want: [PhaseSpacePoint<f64>; 4] =
-                    std::array::from_fn(|k| ch.sample_at(roots[k], &us[k]));
-                assert_lanes(got.weight, |k| want[k].weight, &format!("{name}: weight"));
-                for (i, p) in got.momenta.iter().enumerate() {
-                    assert_vector(*p, |k| want[k].momenta[i], &format!("{name}: leg {i}"));
+                for k in 0..4 {
+                    if !draw_is_well_conditioned(ch, roots[k], &us[k]) {
+                        continue;
+                    }
+                    compared[c] += 1;
+                    let want = ch.sample_at(roots[k], &us[k]);
+                    assert_rel(
+                        got.weight.to_array()[k],
+                        want.weight,
+                        MAP_REL,
+                        format_args!("{name}: weight, lane {k}"),
+                    );
+                    for (i, (p, w)) in got.momenta.iter().zip(&want.momenta).enumerate() {
+                        let g = lane_point(std::slice::from_ref(p), k)[0];
+                        for (c, (gc, wc)) in [g.e(), g.px(), g.py(), g.pz()]
+                            .into_iter()
+                            .zip([w.e(), w.px(), w.py(), w.pz()])
+                            .enumerate()
+                        {
+                            assert_rel_scaled(
+                                gc,
+                                wc,
+                                MAP_REL,
+                                w.e(),
+                                format_args!("{name}: leg {i}, component {c}, lane {k}"),
+                            );
+                        }
+                    }
                 }
-                points.push((got.momenta, want.map(|w| w.momenta)));
+                points.push(got.momenta);
             }
             for ((name, ch), (_, lane_ch)) in scalar.iter().zip(&lanes) {
-                for (lane_points, scalar_points) in &points {
+                for lane_points in &points {
                     let g = lane_ch.density_at(root_lanes, lane_points);
                     assert_lanes(
                         g,
-                        |k| ch.density_at(roots[k], &scalar_points[k]),
+                        |k| ch.density_at(roots[k], &lane_point(lane_points, k)),
                         &format!("{name}: density"),
                     );
                     let zero = g.eq_mask(L::splat(0.0));
@@ -6612,9 +6697,37 @@ mod lane_tests {
                 }
             }
         }
+        for (c, (name, _)) in scalar.iter().enumerate() {
+            if report {
+                eprintln!("COMPARED {name}: {}", compared[c]);
+            }
+            // The mixed ladder's scalar draw is well conditioned at 6 of these
+            // 192 points; every other channel's at all of them.
+            let floor = if *name == "ladder with mixed remainders and a windowed blob" {
+                4
+            } else {
+                150
+            };
+            assert!(
+                compared[c] >= floor,
+                "{name}: {} of 192 draws compared",
+                compared[c]
+            );
+        }
         assert!(
             mixed_zero > 0,
             "some density pack mixes zero and positive lanes"
         );
+    }
+
+    /// Lane `k` of each momentum, in `f64`.
+    fn lane_point(momenta: &[LorentzVector<L>], k: usize) -> Vec<LorentzVector<f64>> {
+        momenta
+            .iter()
+            .map(|p| {
+                let c = |x: L| x.to_array()[k];
+                LorentzVector::new(c(p.e()), c(p.px()), c(p.py()), c(p.pz()))
+            })
+            .collect()
     }
 }

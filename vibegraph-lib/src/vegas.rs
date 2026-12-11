@@ -422,7 +422,8 @@ trait BinKernel<const K: usize> {
 
 /// `kernel` over every bin: whole chunks of [`REFINE_LANES`] bins as one lane
 /// value, the remainder one `f64` at a time. Every lane operation is the `f64`
-/// operation on that lane, so the result is the scalar loop's, bit for bit.
+/// operation on that lane (the kernels call no vector special function), so the
+/// result is the scalar loop's, bit for bit.
 fn map_bins<const K: usize>(kernel: &impl BinKernel<K>, ins: [&[f64]; K]) -> Vec<f64> {
     let n = ins[0].len();
     debug_assert!(ins.iter().all(|v| v.len() == n));
@@ -470,9 +471,23 @@ impl BinKernel<1> for Damp {
         let avg = F::splat(self.avg);
         let ratio = (mk / avg).max(tiny);
         let near = (ratio - one).abs().lt_mask(F::splat(1e-7));
-        let damped = avg * ((ratio - one) / ratio.ln()).powf(F::splat(self.alpha));
+        // glibc's `ln` and `powf` on each lane rather than the lane pack's
+        // vector routines, so the refined grid is the scalar loop's bit for bit.
+        let alpha = self.alpha;
+        let damped = avg * per_lane(ratio, |r| ((r - 1.0) / r.ln()).powf(alpha));
         F::select(near, avg, damped).max(tiny)
     }
+}
+
+/// `f` on each lane of `x` in `f64`: the scalar routine's result on every lane,
+/// where `F`'s own method may be a vector approximation of it.
+fn per_lane<F: Real>(x: F, f: impl Fn(f64) -> f64) -> F {
+    debug_assert!(F::LANES <= REFINE_LANES);
+    let mut lanes = [0.0; REFINE_LANES];
+    for (k, l) in lanes.iter_mut().enumerate().take(F::LANES) {
+        *l = f(x.lane(k));
+    }
+    F::from_lanes(&lanes[..F::LANES])
 }
 
 /// Step 3: the mean of a bin and its two neighbours, with zero past either end.

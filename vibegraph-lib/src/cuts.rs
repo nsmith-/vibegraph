@@ -137,7 +137,7 @@ use thiserror::Error;
 use crate::diagrams::diagram::{Diagram, LegIdx, OnShell, PropIdx, Ray};
 use crate::helas::repr::lanewise::{LaneBits, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
-use crate::helas::repr::Real;
+use crate::helas::repr::{debug_assert_log_domain, Real};
 use crate::runcard::{decay_cut_reset, param_default, ParamValue, RunCard};
 use crate::ufo::particles::ParticleId;
 use crate::ufo::EvaluatedModel;
@@ -3055,10 +3055,18 @@ fn transverse<F: Real>(p: LorentzVector<F>) -> F {
 fn rapidity<F: Real>(p: LorentzVector<F>) -> F {
     let e = p.e();
     let pz = p.pz();
+    let timelike = e.le_mask(pz.abs());
     F::select_with(
-        e.le_mask(pz.abs()),
+        timelike,
         || c::<F>(-1e99),
-        || c::<F>(0.5) * ((e + pz) / (e - pz)).ln(),
+        || {
+            // (E+pz)/(E−pz) = (m² + pT²)/(E−pz)² ≥ (pT/2E)²: a subnormal needs
+            // pT/E below 3e-154, far finer than the 2⁻⁵³ steps the phase space
+            // draws its angles in; a leg exactly on the axis gives 0 and `−∞`.
+            let ratio = (e + pz) / (e - pz);
+            debug_assert_log_domain(ratio, !timelike);
+            c::<F>(0.5) * ratio.ln()
+        },
     )
 }
 

@@ -124,6 +124,37 @@ pub trait Real:
     }
 }
 
+/// Debug builds: no lane of `x` that `used` selects is a positive subnormal.
+///
+/// That is the one argument on which a lane pack's `ln`, or the base of its
+/// `powf`, leaves the scalar result's few-ulp neighbourhood (`−∞` against
+/// glibc's finite value near `−710`). Each call site places this beside the
+/// `ln` or `powf` it guards and states its argument's physical lower bound;
+/// `used` is the lanes whose result the site keeps, since a lane a select
+/// discards may hold anything. Release builds compile it away, so it costs the
+/// hot path nothing.
+#[track_caller]
+#[inline(always)]
+pub(crate) fn debug_assert_log_domain<F: Real>(x: F, used: F::Mask) {
+    #[cfg(debug_assertions)]
+    for k in 0..F::LANES {
+        let v = x.lane(k);
+        assert!(
+            !(lanewise::Mask::lane(used, k) && v > 0.0 && v < f64::MIN_POSITIVE),
+            "lane {k} takes the logarithm of the subnormal {v:e}"
+        );
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = (x, used);
+}
+
+/// [`debug_assert_log_domain`] on every lane.
+#[track_caller]
+#[inline(always)]
+pub(crate) fn debug_assert_log_domain_all<F: Real>(x: F) {
+    debug_assert_log_domain(x, <F::Mask as lanewise::Mask>::splat(true));
+}
+
 /// Whether this build's target has a hardware fused multiply-add:
 /// x86 with `fma` enabled (`x86-64-v3` and up) or aarch64. It decides what
 /// [`Real::mul_add_fast`] computes, so results agree across targets to

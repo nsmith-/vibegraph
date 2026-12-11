@@ -148,7 +148,7 @@ use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude, Lanes, SupportedLan
 use crate::helas::repr::color::ColorRep;
 use crate::helas::repr::lanewise::{LaneBits, Lanewise, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
-use crate::helas::repr::Real;
+use crate::helas::repr::{debug_assert_log_domain_all, Real};
 use crate::lhef::resonance::SubprocessResonances;
 use crate::onshell::OnShellVeto;
 use crate::pairing::{BoundPairings, PairingAmplitudes, PairingSplit};
@@ -1879,6 +1879,9 @@ struct TauMixture {
 
 /// `τ_min^(1−v) τ_max^v`: the logarithmic map's draw over `[τ_min, τ_max]`.
 fn log_tau<F: Real>(tau_min: F, tau_max: F, v: F) -> F {
+    // τ_min = ŝ_min/s is refused at setup unless positive; it is a physical
+    // threshold over the collider energy, nowhere near 1e-308.
+    debug_assert_log_domain_all(tau_min);
     tau_min.powf(F::one() - v) * tau_max.powf(v)
 }
 
@@ -1897,6 +1900,8 @@ fn inverse_square_tau<F: Real>(tau_min: F, tau_max: F, u: F) -> (F, F) {
 fn outer_point<F: Real>(tau: F, dtau_du_over_tau: Option<F>, u1: F, s_had: F) -> OuterPoint<F> {
     let two = F::one() + F::one();
     let sqrt_tau = tau.sqrt();
+    // τ ≥ τ_min, the positive physical threshold `log_tau` bounds.
+    debug_assert_log_domain_all(tau);
     let y_max = cast::<F>(-0.5) * tau.ln();
     let y = (two * u1 - F::one()) * y_max;
     OuterPoint {
@@ -5675,6 +5680,7 @@ mod tests {
     use crate::budget::sequential_channel_reference;
     use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
     use crate::hadronic::{channel_share, compile_class, CHANNEL_STREAM_BASE, VEGAS_NBINS};
+    use crate::lane_close::assert_rel;
     use crate::lhef::build::SubprocessRecord;
     use crate::pdf::grid::SubGrid;
     use crate::phasespace::DiagramChannel;
@@ -5682,6 +5688,10 @@ mod tests {
     use crate::vegas::VegasGrid;
     use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Arc;
+
+    /// A lane outer point against the scalar one, relative. Largest difference
+    /// measured: 2.1e-16.
+    const MAP_REL: f64 = 1e-13;
 
     /// An integrand under the maps every banked row was integrated under, for the
     /// tests that invert the logarithmic `τ` map by hand.
@@ -5958,10 +5968,11 @@ mod tests {
                     (got.sqrt_shat, w.sqrt_shat, "sqrt_shat"),
                     (got.jac, w.jac, "jac"),
                 ] {
-                    assert_eq!(
-                        g.to_array()[k].to_bits(),
-                        w.to_bits(),
-                        "{what}: {field}, lane {k}"
+                    assert_rel(
+                        g.to_array()[k],
+                        w,
+                        MAP_REL,
+                        format_args!("{what}: {field}, lane {k}"),
                     );
                 }
             }
@@ -12759,7 +12770,13 @@ mod lane_tests {
     use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
     use crate::helas::eval::LaneField;
     use crate::helas::repr::lanewise::Lanewise;
+    use crate::lane_close::assert_rel;
     use crate::ufo::sm::{sm_model, SMRestrict};
+
+    /// A lane outer point or τ draw against the scalar one, relative: `powf` and
+    /// `exp` build τ and the momentum fractions. Largest difference measured:
+    /// 2.4e-15.
+    const MAP_REL: f64 = 1e-13;
 
     type L = LaneField<4>;
 
@@ -12796,12 +12813,7 @@ mod lane_tests {
 
     fn assert_lanes(got: L, want: impl Fn(usize) -> f64, what: &str) {
         for (k, g) in got.to_array().into_iter().enumerate() {
-            let w = want(k);
-            assert_eq!(
-                g.to_bits(),
-                w.to_bits(),
-                "{what}, lane {k}: {g:e} against {w:e}"
-            );
+            assert_rel(g, want(k), MAP_REL, format_args!("{what}, lane {k}"));
         }
     }
 

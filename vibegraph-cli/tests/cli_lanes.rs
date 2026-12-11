@@ -1,10 +1,13 @@
 //! `integrate --lanes`: the width is reported in the result object and
 //! recorded in the artifact, and apart from that record the artifact a run
-//! writes is the same bytes at every width and pool size.
+//! writes is the same bytes at every pool size for one width.
 //!
-//! The fixed-beam integrand evaluates a lane group one point at a time, so a
-//! different artifact would mean the batching moved a draw, a point's state or
-//! a sum. Needs only the interned SM model.
+//! Across widths the artifacts are not the same bytes: a lane pack draws its
+//! phase space through vector `exp`/`ln` routines a few ulp from glibc's, so
+//! the four-lane run's σ and error are compared with the scalar run's at a
+//! tolerance instead. A different artifact between pool sizes would mean the
+//! batching moved a draw, a point's state or a sum. Needs only the interned
+//! SM model.
 
 mod common;
 
@@ -59,23 +62,47 @@ fn run(dir: &Path, lanes: Option<&str>, threads: &str) -> (Vec<u8>, Option<u32>,
     (bytes, recorded, result)
 }
 
+/// The four-lane run's σ and error against the scalar run's, relative.
+/// Largest difference measured on this card: 4.4e-15. A point that landed
+/// elsewhere moves σ by far more; a drift below this bound passes.
+const SIGMA_REL: f64 = 1e-12;
+
 #[test]
-fn every_lane_width_writes_the_scalar_artifact_and_records_its_width() {
+fn every_lane_width_writes_one_artifact_per_width_and_records_it() {
     let tmp = tempfile::tempdir().unwrap();
-    let (scalar, recorded, result) = run(tmp.path(), Some("1"), "1");
-    assert_eq!(result["lanes"], json!(1));
+    let (scalar_bytes, recorded, scalar) = run(tmp.path(), Some("1"), "1");
+    assert_eq!(scalar["lanes"], json!(1));
     assert_eq!(recorded, None, "one lane is recorded as no width");
     for lanes in ["4"] {
+        let width: u32 = lanes.parse().unwrap();
+        let mut first: Option<Vec<u8>> = None;
         for threads in ["1", "4"] {
             let (bytes, recorded, result) = run(tmp.path(), Some(lanes), threads);
-            let width: u32 = lanes.parse().unwrap();
             assert_eq!(result["lanes"], json!(width));
             assert_eq!(recorded, Some(width));
-            assert!(
-                bytes == scalar,
-                "--lanes {lanes} -j {threads} wrote another artifact"
-            );
+            for key in ["sigma", "sigma_err"] {
+                let (got, want) = (result[key].as_f64().unwrap(), scalar[key].as_f64().unwrap());
+                let rel = (got - want).abs() / want.abs();
+                if std::env::var_os("LANE_CLOSE_LOG").is_some() {
+                    eprintln!("LANECLOSE cli {key} {rel:e}");
+                }
+                assert!(
+                    rel <= SIGMA_REL,
+                    "--lanes {lanes} -j {threads}: {key} {got:e} against {want:e}"
+                );
+            }
+            match &first {
+                None => first = Some(bytes),
+                Some(b) => assert!(
+                    &bytes == b,
+                    "--lanes {lanes} -j {threads} wrote another artifact than -j 1"
+                ),
+            }
         }
+        assert!(
+            first.as_ref() != Some(&scalar_bytes),
+            "--lanes {lanes} wrote the scalar artifact: the vector routines are not in use"
+        );
     }
 }
 
