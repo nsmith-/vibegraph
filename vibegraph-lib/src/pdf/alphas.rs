@@ -331,8 +331,8 @@ impl GridAlphaS {
 
     /// [`try_eval`](Self::try_eval) over any scalar: at `f64` it is that
     /// reading, and on a lane pack each lane is the `f64` reading of its own
-    /// scale, bit for bit. A pack with a lane that is not a scale reports the
-    /// lowest such lane.
+    /// scale, up to the vector `ln Q²`'s few ulp. A pack with a lane that is not
+    /// a scale reports the lowest such lane.
     pub(crate) fn try_eval_lanes<F: Real>(&self, q: F) -> Result<F, UnusableScale> {
         // Written so a NaN scale fails rather than reaching a comparison that
         // would silently take the interpolating branch.

@@ -6142,7 +6142,8 @@ mod tests {
 }
 
 /// The draw and the Jacobians on lane packs whose lanes take different paths,
-/// against each lane's `f64` call, bit for bit.
+/// against each lane's `f64` call, to the vector routines' error ([`MAP_REL`],
+/// [`COS_ABS`]).
 #[cfg(test)]
 mod lane_tests {
     use super::*;

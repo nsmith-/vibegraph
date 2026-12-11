@@ -30,9 +30,10 @@
 //! - **Every lane reads its own cell.** The reading is generic over the scalar
 //!   [`Real`]: on a lane pack each lane finds its band, its knot intervals
 //!   ([`Lanewise::search_le`](crate::helas::repr::lanewise::Lanewise::search_le))
-//!   and its knots (`gather`), and every operation is the `f64` one on that
-//!   lane, so a lane's value is the `f64` reading's bit for bit. A pack whose
-//!   lanes sit in different bands takes one pass per band.
+//!   and its knots (`gather`), and every operation past the two logarithms is
+//!   the `f64` one on that lane, so a lane's value is the `f64` reading up to
+//!   the vector `ln`'s few ulp in `ln x` and `ln Q²`. A pack whose lanes sit in
+//!   different bands takes one pass per band.
 //! - **The Q²-slope stencils are branch-free.** The forward/backward/central
 //!   finite-difference cases differ only by a clamped neighbour index, taken
 //!   per point, and per-interval constants ([`QCells`]) resolved when the member

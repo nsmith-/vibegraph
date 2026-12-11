@@ -509,8 +509,9 @@ fn a_points_value_does_not_depend_on_its_lane() {
     assert!(carrying > 10, "{carrying} carrying points");
 }
 
-/// An integration at four lanes is the one-lane integration bit for bit,
-/// whatever the pool's size.
+/// An integration at four lanes is itself bit for bit at any pool size, and
+/// agrees with the one-lane integration to the vector routines' propagated
+/// error: every point counted alike, each σ and error within [`RUN_REL`].
 #[test]
 fn an_integration_at_four_lanes_is_the_scalar_one_at_any_thread_count() {
     let m = model();

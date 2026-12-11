@@ -106,11 +106,13 @@ What lets grouping move no value is one invariant on the integrand: lane `k`'s
 value depends on point `k` alone. A lane evaluation that broke it would make a
 point's value depend on its neighbours, and so on N and on where chunks start.
 `unweight::lane_values_by_point` checks it, by rotating a group's points
-through every lane and asking for the same bits. While no integrand overrides
-the provided per-lane body, every N writes the `--lanes 1` artifact byte for
-byte (`cli_lanes`). Once one does, lane and scalar differ at the ulp level (a
-fused multiply-add where scalar has none, a gather's order of summation),
-while every N stays independent of `-j`.
+through every lane and asking for the same bits. A lane pack evaluates `exp`,
+`ln`, `exp_m1`, `ln_1p` and `powf` with `wide`'s vector routines, a few ulp
+from glibc's, so a lane value differs from the scalar one at the ulp level and
+`--lanes 4` writes another artifact than `--lanes 1`. Every N stays independent
+of `-j`, byte for byte, and its σ agrees with the scalar run's to the routines'
+propagated error (`cli_lanes`). VEGAS refinement, which runs on lane packs at
+every width, keeps glibc's routines per lane, so `--lanes 1` is unchanged.
 
 The hadronic α survey (`ProtonIntegrand::survey_variance`) takes a weaker
 form of the contract. Both its substreams are addressed by the point's index

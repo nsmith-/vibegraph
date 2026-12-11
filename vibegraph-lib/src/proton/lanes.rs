@@ -1,6 +1,7 @@
 //! [`ProtonIntegrand`]'s evaluation of a window of lane packs: consecutive
 //! packs of `N` points of one channel, each point the scalar
-//! [`ProtonIntegrand::value_in_channel`] at that point bit for bit.
+//! [`ProtonIntegrand::value_in_channel`] at that point, up to the few ulp the
+//! lane pack's vector `exp`/`ln`/`powf` differ from glibc's.
 //!
 //! A window runs in two stages. The first takes each pack through the outer
 //! map, the channel draw, the flux, the frames and the cuts. The second

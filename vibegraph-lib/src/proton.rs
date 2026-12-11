@@ -12759,11 +12759,11 @@ mod thread_safety {
 }
 
 /// The straight-line per-point helpers evaluated on a four-lane pack whose lanes
-/// all differ, against the `f64` evaluation of each lane, bit for bit. Every
-/// operation these helpers perform is lane-wise in [`LaneField`], so any
-/// difference is a lane reading another lane's value: a branch on a sampled
-/// value (`PartialOrd` on a pack compares the lanes in order), or a value
-/// collapsed to one lane through a scalar conversion.
+/// all differ, against the `f64` evaluation of each lane, to the vector
+/// `powf`/`exp`/`ln`'s error ([`MAP_REL`]). A lane reading another lane's value
+/// — a branch on a sampled value (`PartialOrd` on a pack compares the lanes in
+/// order), or a value collapsed to one lane through a scalar conversion —
+/// differs at order one.
 #[cfg(test)]
 mod lane_tests {
     use super::*;

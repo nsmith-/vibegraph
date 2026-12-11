@@ -1041,7 +1041,7 @@ mod tests {
 
     /// A channel built at a lane field carries the bounds the `f64` build reads,
     /// each lane equal to them: at points uniform across the lanes, every lane of
-    /// its sample is the `f64` channel's sample, bit for bit. The choices set
+    /// its sample is the `f64` channel's sample to [`MAP_REL`]. The choices set
     /// every builder the construction calls, and the card's cuts set nonzero
     /// timelike, energy and transfer floors.
     #[test]

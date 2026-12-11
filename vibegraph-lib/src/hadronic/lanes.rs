@@ -1,6 +1,7 @@
 //! [`FixedBeamIntegrand`]'s evaluation of a window of lane packs: consecutive
 //! packs of `N` points of one channel, each point the scalar
-//! [`FixedBeamIntegrand::value_in_channel`] at that point bit for bit.
+//! [`FixedBeamIntegrand::value_in_channel`] at that point, up to the few ulp
+//! the lane pack's vector `exp`/`ln`/`powf` differ from glibc's.
 //!
 //! Where the coupling reads no integration configuration drawn per point, a
 //! window runs in two stages. The first takes each pack through the channel

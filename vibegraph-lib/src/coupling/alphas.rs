@@ -495,7 +495,8 @@ impl AlphaSSource {
 }
 
 /// The integrated β functions and the running coupling on four-lane packs
-/// whose lanes all differ, against each lane's `f64` evaluation, bit for bit.
+/// whose lanes all differ, against each lane's `f64` evaluation, to the vector
+/// `ln`'s error ([`EVAL_LANES_REL`]).
 #[cfg(test)]
 mod lane_tests {
     use super::*;
