@@ -1459,25 +1459,33 @@ impl ShareWindows<'_> {
     }
 }
 
-/// Bytes of share tiles one wave of [`adapt_blocks_iteration`] may hold.
+/// Bytes of chunk output one wave of [`adapt_blocks_iteration`] may hold.
 ///
-/// A chunk's tiles are `2 × n_shares` values per [`SHARE_TILE`] points, so an
-/// iteration of many channels over a wide share split holds gigabytes of them
-/// if every chunk is collected before any is folded in.
-const SHARE_WAVE_BYTES: usize = 256 << 20;
+/// A chunk returns every point's weighted value and draw records, and, where
+/// shares are summed, `2 × n_shares` tile values per [`SHARE_TILE`] points. An
+/// iteration's chunks all held at once grow with its point count, which a
+/// convergence target can raise to hundreds of millions; folding each wave
+/// before the next runs bounds them.
+const WAVE_BYTES: usize = 256 << 20;
 
-/// Tasks per wave of [`adapt_blocks_iteration`]: every task at once where no
-/// share is summed, and otherwise as many as keep the wave's tiles within
-/// `wave_bytes`, but never fewer than the pool has threads.
-fn wave_len(plans: &[BlockPlan], shares: ShareWindows, tasks: usize, wave_bytes: usize) -> usize {
-    if shares.parts == 0 {
-        return tasks.max(1);
-    }
+/// Tasks per wave of [`adapt_blocks_iteration`]: as many as keep the wave's
+/// chunk outputs within `wave_bytes`, but never fewer than the pool has
+/// threads. `point_bytes[b]` is what one point of block `b` leaves in its
+/// chunk's output: its weighted value and its draw records.
+fn wave_len(
+    plans: &[BlockPlan],
+    shares: ShareWindows,
+    point_bytes: &[usize],
+    tasks: usize,
+    wave_bytes: usize,
+) -> usize {
     let per_task = plans
         .iter()
         .enumerate()
         .map(|(b, p)| {
-            p.chunk_size.max(1).div_ceil(SHARE_TILE) * 2 * shares.window(b).len() * size_of::<f64>()
+            let chunk = p.chunk_size.max(1);
+            let tiles = chunk.div_ceil(SHARE_TILE) * 2 * shares.window(b).len() * size_of::<f64>();
+            chunk * point_bytes[b] + tiles
         })
         .max()
         .unwrap_or(1)
@@ -1485,6 +1493,7 @@ fn wave_len(plans: &[BlockPlan], shares: ShareWindows, tasks: usize, wave_bytes:
     (wave_bytes / per_task)
         .max(rayon::current_num_threads())
         .max(1)
+        .min(tasks.max(1))
 }
 
 /// Run one iteration of every block, every block's chunks scheduled together
@@ -1511,10 +1520,10 @@ fn wave_len(plans: &[BlockPlan], shares: ShareWindows, tasks: usize, wave_bytes:
 /// Scheduling every block's chunks together, rather than one region per block,
 /// changes only *when* the work runs: a narrow block alone could not fill the
 /// pool. Nothing about a block's arithmetic can see the difference. The chunks
-/// run in one region where no share is summed, and otherwise in consecutive
-/// waves sized by [`SHARE_WAVE_BYTES`], each folded into its blocks' sums before
-/// the next starts, so the share tiles alive at once are bounded whatever the
-/// number of blocks; a wave boundary moves no point and no sum either.
+/// run in consecutive waves sized by [`WAVE_BYTES`], each folded into its
+/// blocks' sums before the next starts, so the chunk outputs alive at once
+/// (values, records and share tiles) are bounded whatever the number of blocks
+/// or points; a wave boundary moves no point and no sum either.
 ///
 /// `init` builds a block's per-chunk state from `(block, first global point of
 /// the chunk)` — a substream of its own for any coordinates the integrand draws
@@ -1562,7 +1571,7 @@ where
         plans,
         seed,
         shares,
-        SHARE_WAVE_BYTES,
+        WAVE_BYTES,
         width,
         LANE_WINDOW,
         init,
@@ -1596,7 +1605,7 @@ where
         plans,
         seed,
         ShareWindows::whole(n_shares),
-        SHARE_WAVE_BYTES,
+        WAVE_BYTES,
         width,
         window,
         init,
@@ -1634,7 +1643,7 @@ where
 }
 
 /// [`adapt_blocks_iteration`] with its waves sized to hold at most
-/// `wave_bytes` of share tiles ([`wave_len`]), and its lane windows of
+/// `wave_bytes` of chunk output ([`wave_len`]), and its lane windows of
 /// `window` points.
 #[allow(clippy::too_many_arguments)]
 fn adapt_blocks_iteration_in_waves<G, S, Init, E>(
@@ -1741,8 +1750,12 @@ where
     // folded into their blocks' sums, in task order, before the next wave runs.
     // A block's chunks are consecutive tasks in ascending chunk order, so every
     // sum is formed in the point order a single collection of every chunk would
-    // give it; a wave bounds how many chunks' share tiles are alive at once.
-    let wave = wave_len(plans, shares, tasks.len(), wave_bytes);
+    // give it; a wave bounds how many chunks' outputs are alive at once.
+    let point_bytes: Vec<usize> = grids
+        .iter()
+        .map(|g| size_of::<f64>() + g.record_len() * size_of::<G::Record>())
+        .collect();
+    let wave = wave_len(plans, shares, &point_bytes, tasks.len(), wave_bytes);
     let mut out = Vec::with_capacity(plans.len());
     // The sums of block `out.len()`, once one of its chunks has been folded in:
     // chunks arrive in block order, so every block before it is finished.
@@ -3242,14 +3255,21 @@ mod tests {
     /// Folding the chunks in wave by wave forms every sum in point order: the
     /// blocks' estimates, histograms and shares come out bit for bit those of
     /// each block run alone as one chunk, at a wave budget that holds one chunk's
-    /// tiles per thread, five chunks' or every chunk, on one thread and on
-    /// several, with a block of no points between the others. A fold that
+    /// output per thread, five chunks' or every chunk, on one thread and on
+    /// several, with a block of no points between the others, with shares
+    /// summed and without (a warm-up iteration's waves). A fold that
     /// took a block's chunks out of point order, dropped or restarted one, or
     /// lost or repeated a block at a wave boundary would move a bit or a block.
     /// What it cannot see is the memory a wave holds; [`wave_len`]'s bound is
     /// pinned apart.
     #[test]
-    fn share_waves_move_no_bit() {
+    fn waves_move_no_bit() {
+        for shares in [ShareWindows::whole(3), ShareWindows::NONE] {
+            waves_move_no_bit_with(shares);
+        }
+    }
+
+    fn waves_move_no_bit_with(shares: ShareWindows) {
         let seed = 0x5EED_3A7E;
         let grid = VegasGrid::new(2, 16, 1.5);
         let nevals = [
@@ -3281,10 +3301,13 @@ mod tests {
             }
             w
         };
+        // A point leaves its weighted value and a bin index per dimension.
+        let point_bytes = vec![size_of::<f64>() + 2 * size_of::<u16>(); plans.len()];
+        let per_task = SHARE_TILE * point_bytes[0] + 2 * shares.parts * size_of::<f64>();
         let run = |nthreads: usize, wave_bytes: usize| {
             run_with_threads(nthreads, || {
                 let tasks = 18;
-                let wave = wave_len(&plans, ShareWindows::whole(3), tasks, wave_bytes);
+                let wave = wave_len(&plans, shares, &point_bytes, tasks, wave_bytes);
                 assert!(
                     wave < tasks || wave_bytes == usize::MAX,
                     "waves of {wave} tasks do not split the iteration's {tasks}"
@@ -3293,7 +3316,7 @@ mod tests {
                     &grids,
                     &plans,
                     seed,
-                    ShareWindows::whole(3),
+                    shares,
                     wave_bytes,
                     LaneWidth::One,
                     LANE_WINDOW,
@@ -3317,7 +3340,7 @@ mod tests {
                         std::slice::from_ref(&grids[b]),
                         &[whole],
                         seed,
-                        ShareWindows::whole(3),
+                        shares,
                         usize::MAX,
                         LaneWidth::One,
                         LANE_WINDOW,
@@ -3370,23 +3393,25 @@ mod tests {
         }
         let want = format!("{alone:?}");
         for nthreads in [1, 3] {
-            for wave_bytes in [1, 5 * 2 * 3 * size_of::<f64>(), usize::MAX] {
+            for wave_bytes in [1, 5 * per_task, usize::MAX] {
                 let got = run(nthreads, wave_bytes);
                 assert_eq!(got.len(), plans.len());
                 assert_eq!(
                     format!("{got:?}"),
                     want,
-                    "{nthreads} thread(s), waves of {wave_bytes} bytes"
+                    "{nthreads} thread(s), waves of {wave_bytes} bytes, {} shares",
+                    shares.parts
                 );
             }
         }
     }
 
-    /// A wave holds no more share tiles than its budget once the budget covers
-    /// a chunk per thread, every chunk where no share is summed, and at least a
-    /// chunk per thread whatever the budget.
+    /// A wave holds no more chunk output than its budget once the budget covers
+    /// a chunk per thread, with shares summed and without: a warm-up iteration's
+    /// waves are bounded by its points' values and records alone. At least a
+    /// chunk per thread whatever the budget, and never more than every task.
     #[test]
-    fn a_share_wave_keeps_within_its_budget() {
+    fn a_wave_keeps_within_its_budget() {
         let plans: Vec<BlockPlan> = [SHARE_TILE, 8 * SHARE_TILE]
             .iter()
             .map(|&chunk_size| BlockPlan {
@@ -3397,16 +3422,24 @@ mod tests {
             })
             .collect();
         let n_shares = 1000;
-        let per_task = 8 * 2 * n_shares * size_of::<f64>();
+        let point_bytes = [size_of::<f64>() + 10 * size_of::<u16>(); 2];
+        let points = 8 * SHARE_TILE * point_bytes[0];
+        let tiles = 8 * 2 * n_shares * size_of::<f64>();
         run_with_threads(2, || {
-            assert_eq!(wave_len(&plans, ShareWindows::NONE, 200, 1), 200);
-            assert_eq!(wave_len(&plans, ShareWindows::whole(n_shares), 200, 1), 2);
-            for budget in [10 * per_task, SHARE_WAVE_BYTES] {
-                let wave = wave_len(&plans, ShareWindows::whole(n_shares), 200, budget);
-                assert!(
-                    wave >= 2 && wave * per_task <= budget,
-                    "{wave} tasks in {budget} bytes"
-                );
+            for (shares, per_task) in [
+                (ShareWindows::NONE, points),
+                (ShareWindows::whole(n_shares), points + tiles),
+            ] {
+                assert_eq!(wave_len(&plans, shares, &point_bytes, 200, 1), 2);
+                assert_eq!(wave_len(&plans, shares, &point_bytes, 200, usize::MAX), 200);
+                for budget in [10 * per_task, WAVE_BYTES] {
+                    let wave = wave_len(&plans, shares, &point_bytes, 200, budget);
+                    assert!(
+                        wave >= 2 && wave * per_task <= budget,
+                        "{wave} tasks in {budget} bytes, {} shares",
+                        shares.parts
+                    );
+                }
             }
         });
     }
