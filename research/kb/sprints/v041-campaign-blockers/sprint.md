@@ -39,6 +39,7 @@ Claimed items:
 | 2 | `clustered-points-cluster-twice`, `jet-memo-rebuilt-per-point` | S1 |
 | 2 | `clustered-group-terms-scalar-pdf` | S2 |
 | 2 | `scalar-libm-in-lane-path` | S3 |
+| 2 | `pdf-read-not-vectorised-across-flavors` | S4 |
 | 3 | `polarized-vbs-wz-reads-high` | P1 |
 | 3 | `vbf-heavy-resonance-low-at-campaign-budget` | P2 |
 | 3 | `target-stop-biased-low-on-heavy-tails` | P3 |
@@ -103,7 +104,7 @@ filed as `identical-decay-pairings-not-configurable`; it is not claimed here.
 
 - **`vg-sprint-O-blockers`** (feature-dev, Opus): B1, then B2.
 - **`vg-sprint-O-speed`** (performance-dev, Opus): B3 first, because v0.4.1
-  waits for it; then S1, S2, S3.
+  waits for it; then S1, S2, S3, then S4.
 - **`vg-sprint-O-physics`** (validation-dev, Opus): P1, and P2's ladder
   specification and reading; then B4, then P3, then P4 after P3's first PR.
 - **`vg-validator`**: V1; the timing and RSS measurements the PRs request; P2's
@@ -228,6 +229,18 @@ Item: `scalar-libm-in-lane-path`.
 - Each site in the item's table gets a lane-vs-scalar test with a tolerance at
   the routine's measured error, or is recorded as not worth it from a
   measurement.
+
+### S4: the PDF read vectorised across flavors (`sprinto-pdf-flavor-lanes`)
+
+Item: `pdf-read-not-vectorised-across-flavors`. Added on 2026-12-11 by the user,
+after S2 closed as a measurement.
+- One point's `xfx_all` reads each knot's contiguous flavors with vector loads,
+  with no per-lane gather, and shares the cell geometry across flavors. Scalar
+  routes gain too.
+- Values within a stated tolerance of today's read, or bitwise if the
+  arithmetic order allows; the 18-case byte identity holds where it is bitwise.
+- `vg-validator` measures VEGAS ns/eval at `--lanes 1` and `--lanes 4` on x86 on
+  Drell–Yan and the four clustered rows.
 
 ## Physics PRs (v0.5.0)
 
