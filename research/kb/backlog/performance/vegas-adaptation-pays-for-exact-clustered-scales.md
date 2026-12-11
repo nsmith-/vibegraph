@@ -3,10 +3,10 @@ type: Backlog Item
 title: "VEGAS adaptation iterations pay for exact clustered scales that only shape the grid"
 description: "Clustered rows compute the full clustering scale on every adaptation point. A grid is unbiased for any integrand shape, so training on a cheap stand-in scale may cost little variance."
 area: performance
-state: blocked
+state: open
 priority: medium
 closes_when: "On llj_dyn, adaptation trained on a stand-in scale is compared with exact training: σ over ≥5 seeds per arm and variance per point at a fixed budget, after the measured share of points spent adapting; adopted as an option, or the item records why not."
-blocked_by: [clustered-points-cluster-twice]
+blocked_by: []
 opened: 2026-12-09
 tags: [vegas, adaptation, clustering, scales, proton, cost]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-12-09}

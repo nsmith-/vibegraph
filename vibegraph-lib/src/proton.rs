@@ -133,7 +133,7 @@ use crate::diagrams::diagram::Diagram;
 use crate::diagrams::DiagramSet;
 use crate::hadronic::{
     bind_vetoes, enhancement_weights, mask_zeroed, share_offsets, vetoed_m2, vetoed_of,
-    zeroed_diagonals, BoundVetoed, ShareSplit, VetoedAmplitudes,
+    zeroed_diagonals, BoundVetoed, KeptClustering, ShareSplit, VetoedAmplitudes,
 };
 use crate::hadronic::{
     boost_z, channel_diagrams, compile_configuration_weights, compile_scale_source,
@@ -2617,6 +2617,9 @@ struct ProtonScratch<'a> {
     /// This thread's own amplitudes ([`SubprocessProto::bind`]).
     subs: Vec<BoundSubprocess<'a>>,
     scale_buf: RefCell<Vec<[f64; 4]>>,
+    /// The clustering this point's group proposal made, for its term to take
+    /// where it clusters the same event in the same channel.
+    kept_clustering: RefCell<KeptClustering>,
     cm_buf: RefCell<Vec<V>>,
     lab_buf: RefCell<Vec<V>>,
     /// The exchanged ordering's event in the frame the cuts read
@@ -3043,6 +3046,7 @@ impl<'a> ProtonIntegrand<'a> {
             ProtonScratch {
                 subs: self.subs.iter().map(SubprocessProto::bind).collect(),
                 scale_buf: RefCell::new(Vec::with_capacity(n_out)),
+                kept_clustering: RefCell::new(KeptClustering::default()),
                 cm_buf: RefCell::new(Vec::with_capacity(2 + n_out)),
                 lab_buf: RefCell::new(Vec::with_capacity(2 + n_out)),
                 exchanged_lab_buf: RefCell::new(Vec::with_capacity(2 + n_out)),
@@ -4466,10 +4470,12 @@ impl<'a> ProtonIntegrand<'a> {
         let mut buf = sc.scale_buf.borrow_mut();
         buf.clear();
         buf.extend(cm[2..].iter().map(components));
-        match self
-            .scales
-            .point_scales([components(&cm[0]), components(&cm[1])], &buf, channel)
-        {
+        match self.scales.point_scales_keeping(
+            [components(&cm[0]), components(&cm[1])],
+            &buf,
+            channel,
+            &mut sc.kept_clustering.borrow_mut(),
+        ) {
             Ok(PointScales::Scales(scales)) => Some(scales),
             _ => None,
         }
@@ -4864,17 +4870,18 @@ impl<'a> ProtonIntegrand<'a> {
         let mut buf = sc.scale_buf.borrow_mut();
         buf.clear();
         buf.extend(cm[2..].iter().map(components));
-        let point =
-            match self
-                .scales
-                .point_history([components(&cm[0]), components(&cm[1])], &buf, channel)
-            {
-                Ok(point) => point,
-                Err(e) => {
-                    self.record_fault(SampledPointFault::Scale(e));
-                    return None;
-                }
-            };
+        let point = match self.scales.point_history_keeping(
+            [components(&cm[0]), components(&cm[1])],
+            &buf,
+            channel,
+            &mut sc.kept_clustering.borrow_mut(),
+        ) {
+            Ok(point) => point,
+            Err(e) => {
+                self.record_fault(SampledPointFault::Scale(e));
+                return None;
+            }
+        };
         match point {
             PointHistory::Scales {
                 scales,
@@ -10112,6 +10119,93 @@ mod tests {
         assert_eq!(census.evaluated, 2);
         assert_eq!(census.passed_cuts, 0);
         assert_eq!(census.degenerate, 2, "{census:?}");
+    }
+
+    /// A term takes the clustering its point's group proposal kept exactly when
+    /// it clusters the same event in the same configuration, and then reads the
+    /// scales, history and matched record a fresh clustering gives, bit for bit;
+    /// another configuration, or momenta one bit apart, cluster afresh. With and
+    /// without matching.
+    #[test]
+    fn a_term_takes_the_proposals_clustering_only_for_the_same_event_and_channel() {
+        let m = model();
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        let base = "  1 = lpp1\n  1 = lpp2\n  6500.0 = ebeam1\n  6500.0 = ebeam2\n\
+             \x20 lhapdf = pdlabel\n  247000 = lhaid\n  -1 = dynamical_scale_choice\n\
+             \x20 20.0 = ptj\n  10.0 = ptl\n  5.0 = etaj\n  2.5 = etal\n\
+             \x20 0.4 = drll\n  0.4 = drjl\n  50.0 = mmll\n  4 = maxjetflavor\n";
+        let pdf = probe_pdf();
+        let info = probe_alpha_s();
+        let incoming = [[150.0, 0.0, 0.0, 150.0], [150.0, 0.0, 0.0, -150.0]];
+        let outgoing: [[f64; 4]; 3] = [
+            [130.0, -20.0, 127.0, -1.5],
+            [130.0, -20.0, -127.0, -1.5],
+            [40.11, 40.0, 0.0, 3.0],
+        ];
+        let mut nudged = outgoing;
+        nudged[2][1] = f64::from_bits(nudged[2][1].to_bits() + 1);
+        for ickkw in [1, 0] {
+            let card = RunCard::parse(&format!("{base}  {ickkw} = ickkw\n  20.0 = xqcut\n"))
+                .expect("clustered run card");
+            let groups = derive_flavor_groups(enumerate(LLJ, &m), &m, &evaluated, &card)
+                .expect("flavour groups");
+            let amps = bind_all(&groups, &evaluated);
+            let mut integ = ProtonIntegrand::new(&groups, &amps, &evaluated, &pdf, BEAMS, MU_F)
+                .expect("integrand");
+            integ
+                .use_run_card_scales(&m, &evaluated, &card, Some(&info))
+                .expect("the clustered prescription compiles");
+            let source = &integ.scales;
+            let here = SampledChannel {
+                group: 0,
+                channel: 0,
+            };
+            let elsewhere = SampledChannel {
+                group: 0,
+                channel: 1,
+            };
+            let fresh =
+                |at: &[[f64; 4]], ch| format!("{:?}", source.point_history(incoming, at, ch));
+            let mut kept = KeptClustering::default();
+            let propose = |kept: &mut KeptClustering| {
+                let proposed = source.point_scales_keeping(incoming, &outgoing, here, kept);
+                assert_eq!(
+                    format!("{proposed:?}"),
+                    format!("{:?}", source.point_scales(incoming, &outgoing, here)),
+                    "ickkw {ickkw}: the proposal's scales moved"
+                );
+            };
+
+            propose(&mut kept);
+            let taken = format!(
+                "{:?}",
+                source.point_history_keeping(incoming, &outgoing, here, &mut kept)
+            );
+            assert_eq!(
+                kept.taken(),
+                1,
+                "ickkw {ickkw}: the same event did not take it"
+            );
+            assert_eq!(
+                taken,
+                fresh(&outgoing, here),
+                "ickkw {ickkw}: the taken history"
+            );
+
+            propose(&mut kept);
+            let other = source.point_history_keeping(incoming, &outgoing, elsewhere, &mut kept);
+            assert_eq!(kept.taken(), 1, "ickkw {ickkw}: another channel took it");
+            assert_eq!(format!("{other:?}"), fresh(&outgoing, elsewhere));
+
+            propose(&mut kept);
+            let near = source.point_history_keeping(incoming, &nudged, here, &mut kept);
+            assert_eq!(
+                kept.taken(),
+                1,
+                "ickkw {ickkw}: momenta one bit apart took it"
+            );
+            assert_eq!(format!("{near:?}"), fresh(&nudged, here));
+        }
     }
 
     #[test]
