@@ -247,13 +247,17 @@ where
     assert_eq!(lanes.scale_draw_fallbacks(), scalar.scale_draw_fallbacks());
     // An event read after the windows, on the same thread's scratch, rebuilds
     // the slots for its own point before reading them; one that read the
-    // window's would trip the scratch's assertion.
-    seen.window_left_slots = lanes.scratch().slots_from_window.get();
-    for w in windows {
-        for point in &w.points {
-            if lanes.event_in_channel(w.channel, point).is_some() {
-                seen.events_after_windows += 1;
-                assert!(!lanes.scratch().slots_from_window.get());
+    // window's would trip the scratch's assertion, which only debug builds
+    // carry.
+    #[cfg(debug_assertions)]
+    {
+        seen.window_left_slots = lanes.scratch().slots_from_window.get();
+        for w in windows {
+            for point in &w.points {
+                if lanes.event_in_channel(w.channel, point).is_some() {
+                    seen.events_after_windows += 1;
+                    assert!(!lanes.scratch().slots_from_window.get());
+                }
             }
         }
     }
@@ -344,7 +348,7 @@ fn assert_bucketed(seen: &Seen, what: &str) {
 fn assert_densities_packed(seen: &Seen, what: &str) {
     assert_bucketed(seen, what);
     assert!(
-        seen.window_left_slots && seen.events_after_windows > 0,
+        !cfg!(debug_assertions) || (seen.window_left_slots && seen.events_after_windows > 0),
         "{what}: no event was read after a window that left its slots: {seen:?}"
     );
     assert!(
