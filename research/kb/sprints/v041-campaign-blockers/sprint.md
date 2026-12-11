@@ -203,6 +203,22 @@ Item: `clustered-group-terms-scalar-pdf`.
 - VEGAS ns/eval at `--lanes 4` is re-measured by `vg-validator` on jj_default,
   llj_dyn, llj_mlm_merged and ttx_decay_chain_dyn.
 
+**Outcome (2026-12-11): closed as a measurement, #332 not merged.** The packed
+read was byte-identical (18 cases) but slower in time on x86 (vg-validator,
+Icelake, x86-64-v3, 7 paired repeats, Δ the median of head/base − 1):
+
+| row | `--lanes 1` | `--lanes 4` |
+|---|---|---|
+| jj_default | +0.03% | +6.63% |
+| llj_dyn | −0.46% | +3.27% |
+| llj_mlm_merged | +0.56% | +16.91% |
+| ttx_decay_chain_dyn | +0.47% | +4.59% |
+
+A 4-lane read retires 1.52× (llj_mlm 1.94×) the instructions of four scalar
+reads, mostly knot gathers; libm is 4–10% of the excess, so S3 cannot rescue
+it. Follow-ups: `pdf-read-not-vectorised-across-flavors`,
+`llj-mlm-matrix-element-stage-gains-nothing-from-lanes`.
+
 ### S3: vector libm on the lane path (`sprinto-vector-libm`)
 
 Item: `scalar-libm-in-lane-path`.
