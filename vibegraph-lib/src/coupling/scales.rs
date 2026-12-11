@@ -42,7 +42,7 @@ use crate::coupling::cluster::graph::{ChannelSet, ColorTable, MergeTable};
 use crate::coupling::cluster::kt::{mg_dot, Channel, ClusterSettings};
 use crate::coupling::cluster::rewgt::{RewgtHistory, RewgtMerge, RewgtSettings};
 use crate::coupling::cluster::setclscales::{
-    ptclus, setclscales, ClusterScales, JetMemo, ScaleRefusal, ScaleSettings,
+    ptclus, setclscales, setclscales_after, ClusterScales, JetMemo, ScaleRefusal, ScaleSettings,
 };
 use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::Real;
@@ -479,6 +479,13 @@ impl ScaleChoice {
         self.is_fully_fixed() && !self.clusters_every_event()
     }
 
+    /// Whether [`cluster_scales`](Self::cluster_scales) reads its scales off
+    /// [`cluster_history`](Self::cluster_history): it neither refuses the
+    /// prescription outright nor returns its constant scales.
+    pub(crate) fn cluster_scales_clusters(&self) -> bool {
+        self.fixed_fac[0].is_some() == self.fixed_fac[1].is_some() && !self.is_constant()
+    }
+
     /// The clustering's own run-card constants, for a caller that drives
     /// [`setclscales`](crate::coupling::cluster::setclscales::setclscales)
     /// itself.
@@ -722,18 +729,10 @@ impl ScaleChoice {
                     .expect("under matching a dynamic beam always reaches the central assignment")
             })
         });
-        let second = setclscales(
-            &channel,
-            &self.cluster,
-            &settings,
-            &p,
-            &mut memo,
-            false,
-            &[],
-            (first.mu_r, first.q2fact),
-            false,
-        )
-        .map_err(ScaleError::Clustering)?;
+        // The second call clusters exactly what the first clustered once its memo
+        // was stored, so it takes that clustering instead of repeating it.
+        let second = setclscales_after(&first, &channel, &settings, &p, (first.mu_r, first.q2fact))
+            .map_err(ScaleError::Clustering)?;
         Ok(ClusterHistory {
             first,
             second: Some(second),

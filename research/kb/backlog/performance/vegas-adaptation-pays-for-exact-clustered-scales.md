@@ -6,7 +6,7 @@ area: performance
 state: blocked
 priority: medium
 closes_when: "On llj_dyn, adaptation trained on a stand-in scale is compared with exact training: σ over ≥5 seeds per arm and variance per point at a fixed budget, after the measured share of points spent adapting; adopted as an option, or the item records why not."
-blocked_by: [clustered-points-cluster-twice]
+blocked_by: []
 opened: 2026-12-09
 tags: [vegas, adaptation, clustering, scales, proton, cost]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-12-09}
