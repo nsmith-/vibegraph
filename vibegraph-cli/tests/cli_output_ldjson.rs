@@ -83,6 +83,7 @@ fn without_run_outcome(result: &Value) -> Value {
         "first_iteration_below_target",
         "projected_wall_s",
         "projected_cap_hit",
+        "pilot",
     ] {
         result[field] = Value::Null;
     }
