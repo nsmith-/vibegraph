@@ -5,7 +5,7 @@ description: "vibegraph always keeps every pairing, where MadGraph keeps one wit
 area: feature
 state: open
 priority: medium
-closes_when: "A run-level option selects MadGraph's single pairing (its legs, its identical_decay_chain_factor, its cut_decays exemption) or the every-pairing default; the single-pairing mode matches MadEvent's σ on the decay_chain reference rows over ≥5 seeds, and the two modes' σ difference is recorded on g g > z u u~, z > u u~ and one CMS card."
+closes_when: "A run card option selects MadGraph's single pairing (its legs, its identical_decay_chain_factor, its cut_decays exemption) or the every-pairing default, the artifact records the mode and refuses reuse across modes; the single-pairing mode matches MadEvent's σ on the decay_chain reference rows over ≥5 seeds, and the two modes' σ difference is recorded on g g > z u u~, z > u u~ and one CMS card."
 blocked_by: []
 opened: 2026-12-11
 tags: [decay-chains, identical-particles, madgraph-parity, cut-decays, reweighting]
@@ -28,6 +28,7 @@ with one pairing there is no per-pairing share, so a reweight card is a plain
 and a `$` veto applies to the one amplitude
 ([veto](onshell-veto-with-pairing-weighted-cut-refused.md)).
 
-Open design questions for the user: the option's name and where it lives
-(run card, CLI flag or both); whether the default stays every-pairing; and
-whether the artifact records the mode, so a grid cannot be reused across modes.
+Decided by the user on 2026-12-11:
+- The option lives in the run card.
+- The default stays every-pairing, because it is the more complete physics.
+- The grid artifact records the mode, so a grid cannot be reused across modes.
