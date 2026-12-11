@@ -42,6 +42,7 @@ Claimed items:
 | 3 | `polarized-vbs-wz-reads-high` | P1 |
 | 3 | `vbf-heavy-resonance-low-at-campaign-budget` | P2 |
 | 3 | `target-stop-biased-low-on-heavy-tails` | P3 |
+| 3 | `reweight-refused-with-pairing-weighted-cut-decays` | P4 |
 | 4 | `matched-mixture-reclustering-per-point-cost` | V1 |
 
 Out of scope: `lane-draw-glue` (low), `jet-clustering-f64-only` (the lane port
@@ -61,6 +62,12 @@ The user decided on 2026-12-09:
 - **Card 653 gates v0.4.1** (decided later the same day). Card 653's 1.9%
   excess is vibegraph's own: an MG 3.7.1 refine agrees with the reference.
   The user held v0.4.1 for it, as B4, and gave it to `vg-sprint-O-physics`.
+
+On 2026-12-11 the user added P4 to v0.5.0, after P3's first PR: the reweight
+refusal on pairing-weighted `cut_decays = F` decay chains, which blocks CMS's
+TT01j2lBSMRef sample. The same day the user asked for the every-pairing
+treatment of identical particles across decays to become a configurable choice,
+filed as `identical-decay-pairings-not-configurable`; it is not claimed here.
 
 ## Contract
 
@@ -98,7 +105,7 @@ The user decided on 2026-12-09:
 - **`vg-sprint-O-speed`** (performance-dev, Opus): B3 first, because v0.4.1
   waits for it; then S1, S2, S3.
 - **`vg-sprint-O-physics`** (validation-dev, Opus): P1, and P2's ladder
-  specification and reading; then B4, then P3.
+  specification and reading; then B4, then P3, then P4 after P3's first PR.
 - **`vg-validator`**: V1; the timing and RSS measurements the PRs request; P2's
   ladder runs; the v0.4.1 and v0.5.0 tags (asking the user first); the rerun of
   the 17 held cards on v0.4.1, with `vg-batch`. The 39 killed cards are
@@ -239,6 +246,20 @@ sprint, after v0.4.1. It waits for B2 (#304), which changes the same stop code.
 - Gate: no bias on the toy; no corr(log iterations, ratio) on 665 over 20
   seeds (`vg-validator`); the point cost measured; banked σ lines re-recorded
   with old and new values after the ≥5-seed gate.
+
+### P4: reweighting a pairing-weighted decay chain (`sprinto-pairing-reweight`)
+
+Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
+- `generate` refuses a reweight card where `cut_decays = F` weights each
+  pairing by its share of \|M\|², because the reweight ratio is taken on the
+  whole \|M\|² while the shares move with the parameters.
+- The design goes to `vg-planner` before building. The expected design
+  recomputes the whole weight, shares included, at the new parameter point;
+  the cuts do not depend on the parameters. MadGraph keeps one pairing, so it
+  has no share to recompute; confirm that from its reweight source.
+- Gate: on a small pairing-weighted card, σ reweighted to a second parameter
+  point agrees with σ integrated directly there over ≥5 seeds a side; then
+  TT01j2lBSMRef's reweight card runs.
 
 ## Validator work
 
