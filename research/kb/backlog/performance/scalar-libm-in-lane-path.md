@@ -27,8 +27,10 @@ call counts at `--lanes 4`:
 The other proton rows make the same x and τ draw calls (zj 54M, jj 27M,
 llj_dyn 42M, llj_mlm 70M, ttx 14M Ir). In time, perf on vg-validator put log
 at 4.0% of e+ e- > mu+ mu- at N = 4, and log 3.9% plus pow 1.8% of
-Drell–Yan. The `Band::locate` log is the likely reason the lane PDF lookup
-costs 1.32× the scalar instructions on Drell–Yan.
+Drell–Yan. S2's callgrind (#332) shows the lane PDF lookup's extra cost is
+mostly its knot gathers, not the `Band::locate` log: libm is 4–10% of the
+lane read's excess on the clustered rows
+([gathers](pdf-read-not-vectorised-across-flavors.md)).
 
 Per AGENTS.md, use an existing vector-math crate rather than writing these
 routines. Their last-ulp results may differ from glibc's, so the lane-vs-scalar

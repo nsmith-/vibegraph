@@ -265,7 +265,6 @@ pub fn setclscales(
     trace: bool,
 ) -> Result<ClusterScales, ScaleRefusal> {
     let n = channel.set.n_external;
-    let (mut scale, mut q2fact) = incoming;
 
     // The channel's first event is clustered restricted to it, so the jet count
     // the memo stores is the one that channel alone implies.
@@ -314,7 +313,89 @@ pub fn setclscales(
             }
         }
     };
+    scales_from_clustering(
+        channel,
+        settings,
+        incoming,
+        Accepted {
+            clustering,
+            walk,
+            attempts,
+            traces,
+        },
+        &tables.0,
+    )
+}
 
+/// [`setclscales`] for the second call on an event, after `first`, the first
+/// call on the same event, channel and momenta with an empty memo.
+///
+/// That call stored the memo and then clustered again with the memo set and the
+/// card's `chcluster`: the state this call would start from. So the clustering
+/// this call would accept, and the attempts that reach it, are the first call's
+/// after its storing attempt, and are taken from it instead of being clustered
+/// again; the walk is retaken from the accepted clustering. Only the scales,
+/// read with `incoming` set, differ from the first call's.
+pub fn setclscales_after(
+    first: &ClusterScales,
+    channel: &Channel<'_>,
+    settings: &ScaleSettings,
+    p: &[[f64; 4]],
+    incoming: (f64, [f64; 2]),
+) -> Result<ClusterScales, ScaleRefusal> {
+    debug_assert_eq!(
+        first.attempts.first().map(|a| a.memo),
+        Some(MemoStep::Stored),
+        "the first call's memo was not empty"
+    );
+    let mut tables = WalkTables::lend();
+    let walk = walk_tree(
+        channel,
+        &first.clustering,
+        channel.set.n_external,
+        p,
+        &mut tables.0,
+    );
+    scales_from_clustering(
+        channel,
+        settings,
+        incoming,
+        Accepted {
+            clustering: first.clustering.clone(),
+            walk,
+            attempts: first.attempts[1..].to_vec(),
+            traces: first.traces.get(1..).map_or_else(Vec::new, <[_]>::to_vec),
+        },
+        &tables.0,
+    )
+}
+
+/// An event's accepted clustering, its walk, and the attempts (and, when
+/// tracing, the clusterings) that reached it.
+struct Accepted {
+    clustering: Clustering,
+    walk: Walk,
+    attempts: Vec<Attempt>,
+    traces: Vec<Clustering>,
+}
+
+/// The scales read off an accepted clustering, with `incoming` the scales
+/// already set on entry; `tables` holds the walk of that clustering.
+fn scales_from_clustering(
+    channel: &Channel<'_>,
+    settings: &ScaleSettings,
+    incoming: (f64, [f64; 2]),
+    accepted: Accepted,
+    tables: &WalkTables,
+) -> Result<ClusterScales, ScaleRefusal> {
+    let Accepted {
+        clustering,
+        walk,
+        attempts,
+        traces,
+    } = accepted;
+    let n = channel.set.n_external;
+    let (mut scale, mut q2fact) = incoming;
     let core = n - 2;
     let mut pt2: Vec<f64> = clustering.merges.iter().map(|m| m.pt2).collect();
     let mut mt2: Vec<f64> = clustering.merges.iter().map(|m| m.mt2).collect();
@@ -331,11 +412,11 @@ pub fn setclscales(
             && jlast[1] == core
             && channel
                 .colors
-                .is_qcd(tables.0.pdg[last.daughters[0] as usize])
+                .is_qcd(tables.pdg[last.daughters[0] as usize])
             && channel
                 .colors
-                .is_qcd(tables.0.pdg[last.daughters[1] as usize])
-            && channel.colors.is_qcd(tables.0.pdg[last.mother as usize])
+                .is_qcd(tables.pdg[last.daughters[1] as usize])
+            && channel.colors.is_qcd(tables.pdg[last.mother as usize])
         {
             mt2[core - 1] = clustering.mt2last;
             mt2[core - 2] = clustering.mt2last;
@@ -352,7 +433,7 @@ pub fn setclscales(
     if settings.xqcut > 0.0 {
         for step in 0..core - 1 {
             for daughter in clustering.merges[step].daughters {
-                let leg = fs_leg(&tables.0.ipart, daughter);
+                let leg = fs_leg(&tables.ipart, daughter);
                 if leg > 0 && walk.iqjets[leg - 1] > 0 && pt2[step].sqrt() < settings.xqcut {
                     return Err(ScaleRefusal::JetCut);
                 }
@@ -1316,5 +1397,83 @@ mod tests {
         assert_eq!(scales.mur_branch, MurBranch::Core);
         assert_eq!(scales.muf_branch, MufBranch::CoreBoth);
         assert_eq!(scales.mu_r, 250.0);
+    }
+
+    /// The second call on an event under matching, taken from the first call's
+    /// clustering, is the call that clusters again: every field, bit for bit,
+    /// over a sweep of `u ū → u ū` events in both channels. A reused clustering
+    /// that kept the storing attempt, or walked a stale table, would differ in
+    /// the attempts, the jets or the scales.
+    ///
+    /// Every event here accepts its first unrestricted clustering: this
+    /// process's restricted and unrestricted jet counts agree. The path through a
+    /// reclustering is pinned on the matched cards instead, whose grids are
+    /// byte-identical with and without the reuse, and by the MLM dump replay.
+    #[test]
+    fn the_second_call_reuses_the_first_calls_clustering_exactly() {
+        let set = uux_to_uux();
+        let colors = colors();
+        let matched = ScaleSettings {
+            ickkw: 1,
+            ..settings()
+        };
+        let mut compared = 0;
+        for this_config in [1, 2] {
+            let tables = set.merge_tables(this_config);
+            let channel = Channel {
+                set: &set,
+                table: &tables[0],
+                colors: &colors,
+                this_config,
+                iproc: 1,
+            };
+            for k in 0..64 {
+                let theta = 0.05 + 3.0 * k as f64 / 64.0;
+                let phi = 0.3 + 0.7 * k as f64;
+                let e = 250.0;
+                let (st, ct) = theta.sin_cos();
+                let (sp, cp) = phi.sin_cos();
+                let momenta = vec![
+                    [e, 0.0, 0.0, e],
+                    [e, 0.0, 0.0, -e],
+                    [e, e * st * cp, e * st * sp, e * ct],
+                    [e, -e * st * cp, -e * st * sp, -e * ct],
+                ];
+                let mut memo = JetMemo::default();
+                let Ok(first) = setclscales(
+                    &channel,
+                    &partonic(),
+                    &matched,
+                    &momenta,
+                    &mut memo,
+                    false,
+                    &[],
+                    (0.0, [0.0, 0.0]),
+                    true,
+                ) else {
+                    continue;
+                };
+                let incoming = (first.mu_r, first.q2fact);
+                let again = setclscales(
+                    &channel,
+                    &partonic(),
+                    &matched,
+                    &momenta,
+                    &mut memo,
+                    false,
+                    &[],
+                    incoming,
+                    true,
+                );
+                let reused = setclscales_after(&first, &channel, &matched, &momenta, incoming);
+                assert_eq!(
+                    format!("{again:?}"),
+                    format!("{reused:?}"),
+                    "channel {this_config}, event {k}"
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 64, "too few events clustered: {compared}");
     }
 }
