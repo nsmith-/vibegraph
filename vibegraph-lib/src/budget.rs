@@ -245,13 +245,16 @@ pub enum Budget {
         neval: usize,
         /// Iterations that must run before a stop is considered.
         min_iters: usize,
-        /// Iterations after which the run stops whether or not it converged.
+        /// Iterations after which the pilot stops whether or not it converged,
+        /// and the most the reported stage draws (see
+        /// [`integrate_channels_guarded`]).
         max_iters: usize,
-        /// Points the run will not exceed, converged or not. A bound rather than
-        /// a threshold: an iteration that would breach it is not drawn, since
-        /// what an iteration costs is set by the channel count and the
-        /// [`MIN_CHANNEL_NEVAL`] floor as much as by `neval`, and a cap tested
-        /// only afterwards is overshot by a whole one.
+        /// Points the run will not exceed over both its stages, converged or
+        /// not: the pilot gets half, and the reported stage what the pilot left.
+        /// A bound rather than a threshold: an iteration that would breach it is
+        /// not drawn, since what an iteration costs is set by the channel count
+        /// and the [`MIN_CHANNEL_NEVAL`] floor as much as by `neval`, and a cap
+        /// tested only afterwards is overshot by a whole one.
         max_points: u64,
     },
 }
@@ -296,6 +299,18 @@ pub enum StopReason {
 }
 
 impl StopReason {
+    /// Why the run stopped, as a phrase for a log line.
+    pub fn describe(self) -> &'static str {
+        match self {
+            StopReason::Budget => "fixed budget spent",
+            StopReason::TargetMet => "target met",
+            StopReason::MaxIters => "iteration cap",
+            StopReason::MaxPoints => "evaluation cap",
+            StopReason::Aborted => "stopped on request",
+            StopReason::Constant => "constant integrand",
+        }
+    }
+
     /// Whether the run reached the accuracy it was asked for. `true` for a fixed
     /// budget, which was asked for points rather than accuracy.
     #[cfg(test)]
@@ -450,14 +465,77 @@ pub struct ConvergenceReport {
     /// target; earlier than the iteration the run stopped at where the stop
     /// rule's minimum iteration count held it.
     pub first_iteration_below_target: Option<usize>,
+    /// For a convergence target, the pilot stage that chose the iteration count
+    /// (see [`integrate_channels_guarded`]); `None` for a fixed budget and for a
+    /// run whose pilot is the result.
+    pub pilot: Option<PilotSummary>,
+}
+
+/// What a two-stage run's pilot measured: the iterations it ran and kept, the
+/// points it spent and its own estimate, which is not the reported one. Its
+/// stop read its own iterations, so on a heavy-tailed integrand the estimate is
+/// biased low; its distance from the reported estimate is the run's own reading
+/// of that bias.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PilotSummary {
+    /// Why the pilot stopped: the reason the run as a whole reports.
+    pub stop: StopReason,
+    /// Iterations the pilot ran, warm-up included.
+    pub iterations: usize,
+    /// Iterations the pilot kept: the ones its own estimate combines.
+    pub kept_iterations: usize,
+    /// Integrand evaluations the pilot spent.
+    pub points: u64,
+    /// The pilot's own combined estimate and its quoted error.
+    pub integral: f64,
+    pub std_dev: f64,
+    /// The widened relative error the pilot's stop rule last read.
+    pub scaled_rel: f64,
+}
+
+impl ConvergenceReport {
+    /// The report of a two-stage run: this one, the reported stage's, with the
+    /// pilot's spend and iterations folded in ahead of its own. The run stops
+    /// for the pilot's reason unless the signal cut the reported stage short.
+    fn after_pilot(self, pilot: ConvergenceReport, summary: PilotSummary) -> ConvergenceReport {
+        let mut per_iteration: Vec<IterationRecord> = pilot
+            .per_iteration
+            .into_iter()
+            .map(|r| IterationRecord { kept: false, ..r })
+            .collect();
+        per_iteration.extend(self.per_iteration);
+        let add = |a: &[u64], b: &[u64]| a.iter().zip(b).map(|(x, y)| x + y).collect();
+        ConvergenceReport {
+            // The reported stage's own reason wins only where something other
+            // than its plan ended it: the signal, or the point cap.
+            stop: match self.stop {
+                StopReason::Aborted | StopReason::MaxPoints => self.stop,
+                _ => pilot.stop,
+            },
+            iterations: pilot.iterations + self.iterations,
+            points: pilot.points + self.points,
+            target_rel: pilot.target_rel,
+            channel_points: add(&pilot.channel_points, &self.channel_points),
+            channel_accepted: add(&pilot.channel_accepted, &self.channel_accepted),
+            min_channel_neval: pilot.min_channel_neval.min(self.min_channel_neval),
+            min_wall_s_lower_bound: pilot.min_wall_s_lower_bound,
+            projected_wall_s: pilot.projected_wall_s,
+            projected_iterations: pilot.projected_iterations,
+            projected_cap_hit: pilot.projected_cap_hit,
+            first_iteration_below_target: pilot.first_iteration_below_target,
+            per_iteration,
+            pilot: Some(summary),
+            ..self
+        }
+    }
 }
 
 /// One iteration of a multichannel run as it was drawn: its own total, and
 /// where its points went.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IterationRecord {
-    /// Whether the iteration entered the combined estimate (it is past the
-    /// warm-up).
+    /// Whether the iteration entered the reported estimate: it is past the
+    /// warm-up, and of the reported stage of a two-stage run, not its pilot.
     pub kept: bool,
     /// The iteration's own total `Σⱼ Iⱼ` over the channels, in the integrand's
     /// units: one estimate from this iteration's points alone, not the running
@@ -588,8 +666,11 @@ fn iteration_weight(rule: IterationCombination, variance: f64) -> f64 {
 /// One channel's running record over the iterations of a block-split adaptation.
 struct ChannelHistory {
     alpha: f64,
-    /// Points drawn so far — the block's generator position.
+    /// Points drawn so far in this stage.
     drawn: u64,
+    /// Points the channel's earlier stages drew from its substream: this stage
+    /// draws from `point_base + drawn` on, so its points are fresh ones.
+    point_base: u64,
     /// `(integral, variance)` of every iteration past the warm-up, the variance
     /// exactly as measured. Zero is a value it really takes — an iteration all of
     /// whose points came back equal, which on a wide split is routinely an
@@ -643,6 +724,7 @@ impl ChannelHistory {
         ChannelHistory {
             alpha,
             drawn: 0,
+            point_base: 0,
             kept: Vec::new(),
             kept_abs: Vec::new(),
             point_var_sum: 0.0,
@@ -999,6 +1081,27 @@ pub const MIN_REFINE_ACCEPTED: usize = VEGAS_NBINS;
 /// evidence of that size (the integrand's
 /// [`ChannelIntegrand::min_refine_accepted`], [`MIN_REFINE_ACCEPTED`] unless
 /// set). `0` refines every channel every iteration.
+///
+/// A convergence target ([`Budget::Target`]) runs in two stages. The first, the
+/// pilot, iterates under the target's stop rule. The second draws fresh
+/// iterations from the pilot's grids, as many as the pilot's last iterations
+/// say the target needs ([`reported_iterations`]), and only those are
+/// reported.
+///
+/// The stop rule reads the iterations it stops on, and on a heavy-tailed
+/// channel an iteration that misses the tail also quotes a small error, so the
+/// rule stops early on low iterations and their mean is biased low. The second
+/// stage's iteration count, grids and first allocation are all fixed before it
+/// draws, so its plain mean is unbiased whatever the pilot saw. The second stage
+/// restarts each channel's Neyman input from its own draws: a channel the pilot
+/// starved does not carry that starvation into the reported iterations. It costs
+/// about the pilot's kept iterations again. `max_iters` bounds each stage's
+/// iterations; `max_points` bounds the two together, the pilot taking half.
+///
+/// A pilot stopped by the [`StopSignal`] or by a constant integrand is the
+/// result: neither stop read the iterations' values. A second stage stopped by
+/// the signal reports the iterations it completed, which the signal, not their
+/// values, cut short.
 #[allow(clippy::too_many_arguments)]
 fn integrate_channels_guarded<I, G>(
     integrand: &I,
@@ -1010,6 +1113,195 @@ fn integrate_channels_guarded<I, G>(
     seed: u64,
     stop: &StopSignal,
     min_refine: usize,
+) -> (Vec<ChannelIntegration<G>>, VegasResult, ConvergenceReport)
+where
+    I: ChannelIntegrand + Sync,
+    G: AdaptiveSampler<f64>,
+{
+    let fresh = StageStart {
+        warmup: None,
+        point_base: vec![0; alphas.len()],
+        iteration_offset: 0,
+        point_cap: None,
+    };
+    // `max_points` bounds the run, so the pilot is given half of it: the
+    // reported stage spends about what the pilot kept.
+    let pilot_budget = match budget {
+        Budget::Target {
+            target_rel,
+            neval,
+            min_iters,
+            max_iters,
+            max_points,
+        } => Budget::Target {
+            target_rel,
+            neval,
+            min_iters,
+            max_iters,
+            max_points: max_points / 2,
+        },
+        fixed => fixed,
+    };
+    let (pilot, pilot_total, pilot_report) = run_stage(
+        integrand,
+        alphas,
+        samplers,
+        combination,
+        pilot_budget,
+        allocation,
+        seed,
+        stop,
+        min_refine,
+        fresh,
+    );
+    let Budget::Target {
+        target_rel,
+        neval,
+        max_iters,
+        max_points,
+        ..
+    } = budget
+    else {
+        return (pilot, pilot_total, pilot_report);
+    };
+    let k = pilot_report.kept_iterations;
+    if k == 0
+        || matches!(
+            pilot_report.stop,
+            StopReason::Aborted | StopReason::Constant
+        )
+    {
+        return (pilot, pilot_total, pilot_report);
+    }
+    let kept: Vec<&[(f64, f64)]> = pilot.iter().map(|c| c.kept.as_slice()).collect();
+    let k_reported = reported_iterations(&kept, target_rel, pilot_report.sigma_abs)
+        .map_or(k, |n| n.min(max_iters));
+    info!(
+        "pilot: {:.6e} ± {:.6e} over {k} kept iterations ({}); drawing {k_reported} fresh \
+         iterations from its grids for the reported estimate, the count its last iterations' \
+         spread needs to reach the target",
+        pilot_total.integral,
+        pilot_total.std_dev,
+        pilot_report.stop.describe(),
+    );
+    let start = StageStart {
+        warmup: Some(0),
+        point_base: pilot_report.channel_points.clone(),
+        iteration_offset: pilot_report.iterations,
+        point_cap: Some(max_points.saturating_sub(pilot_report.points)),
+    };
+    let grids: Vec<G> = pilot.into_iter().map(|c| c.grid).collect();
+    let (per_channel, total, report) = run_stage(
+        integrand,
+        alphas,
+        grids,
+        combination,
+        Budget::Fixed {
+            neval,
+            niter: k_reported,
+        },
+        allocation,
+        seed,
+        stop,
+        min_refine,
+        start,
+    );
+    let pilot_summary = PilotSummary {
+        stop: pilot_report.stop,
+        iterations: pilot_report.iterations,
+        kept_iterations: k,
+        points: pilot_report.points,
+        integral: pilot_total.integral,
+        std_dev: pilot_total.std_dev,
+        scaled_rel: pilot_report.scaled_rel,
+    };
+    let pull = (pilot_total.integral - total.integral)
+        / (pilot_total.std_dev.powi(2) + total.std_dev.powi(2)).sqrt();
+    info!(
+        "reported: {:.6e} ± {:.6e} over {} fresh iterations; the pilot sits {pull:+.2}σ from it",
+        total.integral, total.std_dev, report.kept_iterations
+    );
+    let report = report.after_pilot(pilot_report, pilot_summary);
+    (per_channel, total, report)
+}
+
+/// The pilot's last kept iterations a two-stage run sizes its reported stage
+/// from: the ones drawn with grids closest to the reported stage's own.
+const LATE_ITERATIONS: usize = 5;
+
+/// The iterations the reported stage of a two-stage run draws:
+/// `⌈v / (target · Σ|w|)²⌉`, `v` the per-iteration variance of the pilot's last
+/// [`LATE_ITERATIONS`] kept iterations, widened channel by channel to
+/// `max(quoted, scatter)` and summed over the channels.
+///
+/// The reported stage draws with the pilot's final grids, whose iterations need
+/// not spread as the pilot's earlier ones did: on `e+ e- > ta+ ta- H` the
+/// per-iteration error grows from 1.6e-15 to 2.9e-15 over 18 refinements, and
+/// the pilot's own iteration count, met partly on the early ones, leaves the
+/// reported stage's error at 1.3–1.4× the target. The count is set from the
+/// pilot alone, before the reported stage draws anything, so the reported
+/// estimate stays a fixed-count mean. It is never fewer than
+/// [`MIN_REPORTED_ITERATIONS`]. `None` where there is nothing to size from (no
+/// kept iteration, or a `Σ|w|` of zero).
+fn reported_iterations(kept: &[&[(f64, f64)]], target_rel: f64, sigma_abs: f64) -> Option<usize> {
+    let scale = target_rel * sigma_abs;
+    if scale <= 0.0 || !scale.is_finite() {
+        return None;
+    }
+    let mut variance = 0.0;
+    for iterations in kept {
+        let late = &iterations[iterations.len().saturating_sub(LATE_ITERATIONS)..];
+        if late.is_empty() {
+            return None;
+        }
+        let m = late.len() as f64;
+        let quoted = late.iter().map(|&(_, v)| v).sum::<f64>() / m;
+        let scatter = if late.len() > 1 {
+            let mean = late.iter().map(|&(i, _)| i).sum::<f64>() / m;
+            late.iter().map(|&(i, _)| (i - mean).powi(2)).sum::<f64>() / (m - 1.0)
+        } else {
+            0.0
+        };
+        variance += quoted.max(scatter);
+    }
+    let n = (variance / (scale * scale)).ceil();
+    n.is_finite()
+        .then(|| (n as usize).max(MIN_REPORTED_ITERATIONS))
+}
+
+/// The fewest iterations a reported stage draws: two, so its iterations have a
+/// scatter to check their quoted errors against (its χ²/dof, and the widened
+/// error) however few the target needs.
+const MIN_REPORTED_ITERATIONS: usize = 2;
+
+/// Where a stage of an integration starts: how many warm-up iterations it
+/// discards (`None` for the default) and, per channel, how many points earlier
+/// stages drew from its substream.
+struct StageStart {
+    warmup: Option<usize>,
+    point_base: Vec<u64>,
+    /// Iterations earlier stages ran: the stage numbers its iterations, in its
+    /// log lines and progress, after them.
+    iteration_offset: usize,
+    /// Points the stage may spend whatever its budget says, as a bound: it does
+    /// not draw an iteration that would breach it, priced as the last one.
+    point_cap: Option<u64>,
+}
+
+/// One stage of [`integrate_channels_guarded`]: the iteration loop under
+/// `budget`, from `samplers` and `start`.
+#[allow(clippy::too_many_arguments)]
+fn run_stage<I, G>(
+    integrand: &I,
+    alphas: &[f64],
+    samplers: Vec<G>,
+    combination: IterationCombination,
+    budget: Budget,
+    allocation: BlockAllocation,
+    seed: u64,
+    stop: &StopSignal,
+    min_refine: usize,
+    start: StageStart,
 ) -> (Vec<ChannelIntegration<G>>, VegasResult, ConvergenceReport)
 where
     I: ChannelIntegrand + Sync,
@@ -1037,9 +1329,18 @@ where
             g.ndim()
         );
     }
+    assert_eq!(
+        start.point_base.len(),
+        alphas.len(),
+        "one point base per channel"
+    );
     let mut channels: Vec<ChannelHistory> = alphas
         .iter()
-        .map(|&alpha| ChannelHistory::new(alpha, combination))
+        .zip(&start.point_base)
+        .map(|(&alpha, &base)| ChannelHistory {
+            point_base: base,
+            ..ChannelHistory::new(alpha, combination)
+        })
         .collect();
     // Each channel's window of the integrand's shares: the parts its points can
     // write, and so the only ones its iterations carry.
@@ -1093,7 +1394,10 @@ where
     let warmup = if constant {
         0
     } else {
-        DEFAULT_WARMUP_ITERS.min(budget.max_iters().saturating_sub(1))
+        start
+            .warmup
+            .unwrap_or(DEFAULT_WARMUP_ITERS)
+            .min(budget.max_iters().saturating_sub(1))
     };
 
     let threads = rayon::current_num_threads();
@@ -1147,7 +1451,7 @@ where
             .enumerate()
             .map(|(j, (c, &n_j))| BlockPlan {
                 neval: n_j,
-                first_point: c.drawn,
+                first_point: c.point_base + c.drawn,
                 stream: crate::hadronic::CHANNEL_STREAM_BASE + j as u64,
                 chunk_size: chunk_size(n_j, threads),
             })
@@ -1203,6 +1507,9 @@ where
 
         let ns_per_eval = started.elapsed().as_nanos() as f64 / iteration_points.max(1) as f64;
         iteration += 1;
+        // The iteration's number in the run as a whole, which a later stage
+        // continues.
+        let shown = start.iteration_offset + iteration;
         let record = IterationRecord::of(
             keep,
             &plans,
@@ -1212,7 +1519,7 @@ where
             floor_capped_channels,
             ns_per_eval,
         );
-        report_iteration_total(iteration, &record);
+        report_iteration_total(shown, &record);
         records.push(record);
 
         // Before the warm-up is over no iteration has been kept, and a combined
@@ -1223,14 +1530,14 @@ where
         let scaled = estimate.as_ref().map(|_| scaled_rel(&channels));
         match &estimate {
             Some(total) => info!(
-                "iteration {iteration}: {:.6e} ± {:.6e} (χ²/dof {:.3}), {iteration_points} points \
+                "iteration {shown}: {:.6e} ± {:.6e} (χ²/dof {:.3}), {iteration_points} points \
                  at {ns_per_eval:.0} ns/eval",
                 total.integral,
                 total.std_dev,
                 Chi2PerDof(total.chi2_per_dof)
             ),
             None => info!(
-                "iteration {iteration} (warm-up): {iteration_points} points at \
+                "iteration {shown} (warm-up): {iteration_points} points at \
                  {ns_per_eval:.0} ns/eval"
             ),
         }
@@ -1239,9 +1546,11 @@ where
             std_dev: 0.0,
             chi2_per_dof: None,
         });
-        let progress_total = budget.progress_total(iteration, warmup, scaled, iteration_bound);
+        let progress_total = budget
+            .progress_total(iteration, warmup, scaled, iteration_bound)
+            .map(|t| t + start.iteration_offset as u64);
         progress::vegas_iteration(
-            iteration as u64,
+            shown as u64,
             progress_total,
             total.integral,
             total.std_dev,
@@ -1249,7 +1558,7 @@ where
         );
         progress::eval_rate(
             progress::stage::VEGAS,
-            iteration as u64,
+            shown as u64,
             progress_total,
             ns_per_eval,
         );
@@ -1339,8 +1648,15 @@ where
             }
             break end;
         }
+        if start
+            .point_cap
+            .is_some_and(|cap| points + iteration_points as u64 > cap)
+        {
+            info!("the stage stops before an iteration that would breach --max-points");
+            break StopReason::MaxPoints;
+        }
         if stop.requested() {
-            report_abort(iteration, warmup, points);
+            report_abort(shown, warmup, points);
             break StopReason::Aborted;
         }
         // Only a run that will draw again refines: the banked grid is the one the
@@ -1355,7 +1671,7 @@ where
         }
         if kept_grids > 0 {
             info!(
-                "iteration {iteration}: {kept_grids} of {} channels keep their grid, having \
+                "iteration {shown}: {kept_grids} of {} channels keep their grid, having \
                  accepted fewer than {min_refine} points",
                 grids.len()
             );
@@ -1422,6 +1738,7 @@ where
         projected_wall_s,
         projected_iterations,
         projected_cap_hit,
+        pilot: None,
     };
     (per_channel, total, report)
 }
@@ -2319,6 +2636,30 @@ mod tests {
         }
     }
 
+    /// A single channel that is `1` plus a spike of `height` on a strip of
+    /// `width` in `u₀`: integral `1 + height · width`. With few points an
+    /// iteration on the strip, most iterations miss part of the spike, read low
+    /// and quote a small error, and the few that find it read high and quote a
+    /// large one: the profile on which a stop rule reading its own iterations is
+    /// biased low.
+    struct Spike {
+        height: f64,
+        width: f64,
+    }
+
+    impl ChannelIntegrand for Spike {
+        fn channel_count(&self) -> usize {
+            1
+        }
+        fn channel_grid_ndim(&self, _channel: usize) -> usize {
+            1
+        }
+        fn value_in_channel(&self, _channel: usize, u: &[f64]) -> f64 {
+            let on = (0.503..0.503 + self.width).contains(&u[0]);
+            1.0 + if on { self.height } else { 0.0 }
+        }
+    }
+
     /// A single channel that is `1` on `u₀ < width` and zero elsewhere.
     struct Window {
         width: f64,
@@ -3160,7 +3501,8 @@ mod tests {
         assert_eq!(report.stop, StopReason::TargetMet);
         let at = DEFAULT_WARMUP_ITERS + 2;
         let projected = report.projected_iterations.expect("two kept iterations");
-        let actual = report.iterations - at;
+        // The projection is the pilot's: it is the pilot the stop rule ends.
+        let actual = report.pilot.expect("a two-stage run").iterations - at;
         let ratio = actual as f64 / projected as f64;
         assert!(
             (0.5..=2.0).contains(&ratio),
@@ -3358,8 +3700,11 @@ mod tests {
         });
         assert_eq!(report.stop, StopReason::TargetMet);
         // A target this loose is met as soon as any iteration is kept, so the
-        // stop rule's minimum is what ended the run.
-        assert_eq!(report.iterations, min_iters);
+        // stop rule's minimum is what ended the pilot; the reported stage then
+        // ran the pilot's kept iterations again.
+        let pilot = report.pilot.expect("a two-stage run");
+        assert_eq!(pilot.iterations, min_iters);
+        assert_eq!(report.iterations, min_iters + report.kept_iterations);
         let first = report.first_iteration_below_target.expect("met");
         assert!(first < min_iters, "first below target at {first}");
         let records = &report.per_iteration;
@@ -3494,7 +3839,7 @@ mod tests {
             0x5CA1E,
             &StopSignal::default(),
         );
-        assert_eq!(report.iterations, max_iters);
+        assert_eq!(report.pilot.expect("a two-stage run").iterations, max_iters);
         assert_eq!(
             report.stop,
             StopReason::MaxIters,
@@ -4124,6 +4469,157 @@ mod tests {
         }
     }
 
+    /// The two-stage stop removes the stop rule's selection bias. On a spike
+    /// that iterations find only sometimes, an iteration that misses it reads
+    /// low and quotes a small error, so the stop rule ends on low iterations:
+    /// over 200 seeds the pilot's own estimate reads 0.9777 ± 0.0040 of the
+    /// truth (−5.6σ). The reported estimate, fresh iterations whose count was
+    /// fixed before they were drawn, reads 0.9981 ± 0.0034 (−0.6σ).
+    #[test]
+    fn the_reported_stage_is_unbiased_where_the_pilot_reads_low() {
+        let (height, width) = (400.0, 5.0e-4);
+        let truth = 1.0 + height * width;
+        let seeds = 200;
+        let (mut pilot, mut reported) = (Vec::new(), Vec::new());
+        for seed in 0..seeds {
+            let (_, total, report) = integrate_channels(
+                &Spike { height, width },
+                &[1.0],
+                &VegasConfig::new(1.5),
+                IterationCombination::Unweighted,
+                Budget::Target {
+                    target_rel: 0.01,
+                    neval: 1_000,
+                    min_iters: 4,
+                    max_iters: 400,
+                    max_points: u64::MAX,
+                },
+                BlockAllocation::ByAlpha,
+                seed,
+                &StopSignal::default(),
+            );
+            pilot.push(report.pilot.expect("a two-stage run").integral / truth);
+            reported.push(total.integral / truth);
+        }
+        let mean_and_sem = |x: &[f64]| {
+            let n = x.len() as f64;
+            let m = x.iter().sum::<f64>() / n;
+            let v = x.iter().map(|a| (a - m).powi(2)).sum::<f64>() / (n - 1.0);
+            (m, (v / n).sqrt())
+        };
+        let (p, p_sem) = mean_and_sem(&pilot);
+        let (r, r_sem) = mean_and_sem(&reported);
+        assert!(
+            (1.0 - p) / p_sem > 4.0,
+            "the pilot is not biased here, so the test cannot see the fix: {p} ± {p_sem}"
+        );
+        assert!(
+            (r - 1.0).abs() / r_sem < 3.0,
+            "the reported estimate is biased: {r} ± {r_sem}"
+        );
+    }
+
+    /// The reported stage's iteration count is the pilot's: computed from the
+    /// pilot's last kept iterations before the reported stage draws, as
+    /// [`reported_iterations`] states, and recomputed here from the pilot's own
+    /// iteration records. A count read off the reported stage's draws (a stage
+    /// that stopped on its own spread, say) would not match it seed after seed.
+    #[test]
+    fn the_reported_stage_count_is_fixed_by_the_pilot() {
+        let target_rel = 0.01;
+        let max_iters = 400;
+        for seed in 0..6 {
+            let (_, _, report) = integrate_channels(
+                &Spike {
+                    height: 400.0,
+                    width: 5.0e-4,
+                },
+                &[1.0],
+                &VegasConfig::new(1.5),
+                IterationCombination::Unweighted,
+                Budget::Target {
+                    target_rel,
+                    neval: 1_000,
+                    min_iters: 4,
+                    max_iters,
+                    max_points: u64::MAX,
+                },
+                BlockAllocation::ByAlpha,
+                seed,
+                &StopSignal::default(),
+            );
+            let pilot = report.pilot.expect("a two-stage run");
+            // One channel, so each pilot record is that channel's iteration; the
+            // pilot's kept ones follow its warm-up.
+            let kept = &report.per_iteration[DEFAULT_WARMUP_ITERS..pilot.iterations];
+            assert_eq!(kept.len(), pilot.kept_iterations);
+            let late = &kept[kept.len().saturating_sub(LATE_ITERATIONS)..];
+            let m = late.len() as f64;
+            let quoted = late.iter().map(|r| r.std_dev * r.std_dev).sum::<f64>() / m;
+            let mean = late.iter().map(|r| r.integral).sum::<f64>() / m;
+            let scatter = late
+                .iter()
+                .map(|r| (r.integral - mean).powi(2))
+                .sum::<f64>()
+                / (m - 1.0);
+            // A positive integrand: Σ|w| is σ.
+            let scale = target_rel * pilot.integral;
+            let want = quoted.max(scatter) / (scale * scale);
+            if (want - want.round()).abs() < 1e-6 {
+                continue;
+            }
+            let want = (want.ceil() as usize).clamp(MIN_REPORTED_ITERATIONS, max_iters);
+            assert_eq!(
+                report.kept_iterations, want,
+                "seed {seed}: the reported stage drew {} iterations, the pilot's last \
+                 iterations ask for {want}",
+                report.kept_iterations
+            );
+        }
+    }
+
+    /// The reported stage draws fresh points: each channel continues its
+    /// substream where the pilot left it. With refinement switched off the grid
+    /// never changes, so a stage that restarted the substream would draw the
+    /// pilot's points again and its first iteration would repeat the pilot's to
+    /// the bit.
+    #[test]
+    fn the_reported_stage_continues_each_channels_substream() {
+        let integ = toy(vec![1.0, 0.3]);
+        let alphas = integ.alphas.clone();
+        let (_, _, report) = integrate_channels_guarded(
+            &integ,
+            &alphas,
+            vegas_grids(&integ, alphas.len(), &VegasConfig::new(1.5)),
+            IterationCombination::Unweighted,
+            Budget::Target {
+                target_rel: 0.5,
+                neval: 4_000,
+                min_iters: 4,
+                max_iters: 40,
+                max_points: u64::MAX,
+            },
+            BlockAllocation::ByAlpha,
+            11,
+            &StopSignal::default(),
+            usize::MAX,
+        );
+        let pilot = report.pilot.expect("a two-stage run");
+        let records = &report.per_iteration;
+        assert_eq!(records.len(), pilot.iterations + report.kept_iterations);
+        assert!(records[..pilot.iterations].iter().all(|r| !r.kept));
+        assert!(records[pilot.iterations..].iter().all(|r| r.kept));
+        let (first_pilot, first_reported) = (&records[0], &records[pilot.iterations]);
+        assert_eq!(first_pilot.points, first_reported.points);
+        assert_ne!(
+            first_pilot.integral.to_bits(),
+            first_reported.integral.to_bits(),
+            "the reported stage redrew the pilot's points"
+        );
+        let drawn: u64 = report.channel_points.iter().sum();
+        assert_eq!(drawn, report.points);
+    }
+
     /// The cap is a cap: an unreachable target stops on iterations and says so.
     #[test]
     fn convergence_run_respects_its_iteration_cap() {
@@ -4145,17 +4641,21 @@ mod tests {
             &StopSignal::default(),
         );
         assert_eq!(report.stop, StopReason::MaxIters);
-        assert_eq!(report.iterations, 5);
+        let pilot = report.pilot.expect("a two-stage run");
+        assert_eq!(pilot.iterations, 5);
+        assert_eq!(report.iterations, 5 + report.kept_iterations);
+        assert!(report.kept_iterations <= 5);
         assert!(!report.stop.converged());
     }
 
     /// The point cap likewise, and before the iteration cap when it is the
     /// tighter of the two. It is a bound rather than a threshold: the run stops
-    /// before an iteration it cannot afford, having spent the cap or less.
+    /// before an iteration it cannot afford, having spent the cap or less over
+    /// both stages.
     #[test]
     fn convergence_run_respects_its_point_cap() {
         let integ = toy(vec![1.0, 1.0]);
-        let cap = 22_000_u64;
+        let cap = 44_000_u64;
         let (_c, _t, report) = integrate_channels(
             &integ,
             &integ.alphas.clone(),
@@ -4178,11 +4678,13 @@ mod tests {
             "spent {} against a cap of {cap}",
             report.points
         );
-        // And it stopped because it could not afford another, not early.
+        // And the pilot, given half the cap, stopped because it could not
+        // afford another iteration within it, not early.
+        let pilot = report.pilot.expect("a two-stage run");
         assert!(
-            report.points + report.points_per_iteration as u64 > cap,
-            "stopped at {} with room for another {} points",
-            report.points,
+            pilot.points + report.points_per_iteration as u64 > cap / 2,
+            "the pilot stopped at {} with room for another {} points",
+            pilot.points,
             report.points_per_iteration
         );
     }

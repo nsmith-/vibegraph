@@ -190,11 +190,17 @@ fn integrate_is_thread_count_independent() {
 /// `--target-rel` spends iterations rather than counting them out, and spends
 /// more of them for a tighter target.
 ///
-/// The claim a convergence run makes is that it stopped *because* it reached the
-/// accuracy asked of it, so the test is not that it terminated but that the
-/// accuracy it reached is the accuracy requested and that asking for twice as
-/// good costs more work. A run that ignored its target — stopping on
+/// The claim a convergence run makes is that its pilot stopped *because* it
+/// reached the accuracy asked of it, so the test is not that it terminated but
+/// that the pilot's widened error is the accuracy requested and that asking for
+/// twice as good costs more work. A run that ignored its target — stopping on
 /// `--min-iters`, say — would satisfy the first half and fail the second.
+///
+/// The reported error is not held to the target on every run. The result is a
+/// second stage of fresh iterations whose count the pilot fixed before they
+/// were drawn, which is what keeps it unbiased; its quoted error meets the
+/// target in expectation, scattering about it from run to run, and is held here
+/// to within 1.5× of it.
 ///
 /// The two targets have to straddle what the *shortest permitted* run already
 /// achieves, or the comparison measures nothing: a convergence run cannot stop
@@ -213,7 +219,7 @@ fn integrate_spends_iterations_to_reach_a_target() {
     std::fs::write(&run_path, fixed_beams(100, 100)).unwrap();
 
     let integrate = |target: &str, out: &std::path::Path| {
-        let status = common::vibegraph(tmp.path(), tmp.path())
+        let output = common::vibegraph(tmp.path(), tmp.path())
             .args(["integrate"])
             .arg(&proc_path)
             .arg("--run-card")
@@ -227,31 +233,51 @@ fn integrate_spends_iterations_to_reach_a_target() {
                 target,
                 "--min-iters",
                 "4",
+                "--output-ldjson",
             ])
-            .status()
+            .output()
             .expect("spawn vibegraph");
         assert!(
-            status.success(),
+            output.status.success(),
             "integrate --target-rel {target} exited non-zero"
         );
-        IntegrateArtifact::read_from_path(&out.join("grid.bin.zst")).expect("reload artifact")
+        let stdout = common::stdout_of(&output);
+        let result: serde_json::Value =
+            serde_json::from_str(stdout.lines().last().expect("a result line")).expect("JSON");
+        let pilot_rel = result["pilot"]["rel_err_scaled"]
+            .as_f64()
+            .unwrap_or_else(|| panic!("no pilot in {result}"));
+        (
+            IntegrateArtifact::read_from_path(&out.join("grid.bin.zst")).expect("reload artifact"),
+            pilot_rel,
+        )
     };
 
-    let loose = integrate("0.02", &tmp.path().join("loose"));
-    let tight = integrate("0.0025", &tmp.path().join("tight"));
+    let (loose, loose_pilot) = integrate("0.02", &tmp.path().join("loose"));
+    let (tight, tight_pilot) = integrate("0.0025", &tmp.path().join("tight"));
 
-    for (label, a, target) in [("loose", &loose, 0.02), ("tight", &tight, 0.0025)] {
+    for (label, a, pilot_rel, target) in [
+        ("loose", &loose, loose_pilot, 0.02),
+        ("tight", &tight, tight_pilot, 0.0025),
+    ] {
         assert!(
             a.sigma_pb > 0.0 && a.sigma_err_pb > 0.0,
             "[{label}] σ = {} ± {} pb",
             a.sigma_pb,
             a.sigma_err_pb
         );
-        // The stop reads a χ²-widened error, so the quoted one is at or inside
-        // the target — never outside it.
+        // The pilot's stop reads its χ²-widened error, so that error is at or
+        // inside the target — never outside it.
         assert!(
-            a.sigma_err_pb / a.sigma_pb <= target,
-            "[{label}] stopped at {:.4}% against a {:.4}% target",
+            pilot_rel <= target,
+            "[{label}] the pilot stopped at {:.4}% against a {:.4}% target",
+            100.0 * pilot_rel,
+            100.0 * target
+        );
+        // The result's error scatters about the target from run to run.
+        assert!(
+            a.sigma_err_pb / a.sigma_pb <= 1.5 * target,
+            "[{label}] reported {:.4}% against a {:.4}% target",
             100.0 * a.sigma_err_pb / a.sigma_pb,
             100.0 * target
         );

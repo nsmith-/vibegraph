@@ -324,7 +324,8 @@ pub(crate) struct MultiplicityResult {
 /// total in the result's unit.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct IterationResult {
-    /// Whether the iteration entered the result (it is past the warm-up).
+    /// Whether the iteration entered the result: past the warm-up, and not a
+    /// two-stage run's pilot.
     pub(crate) kept: bool,
     /// This iteration's own estimate from its points alone, not the running
     /// combination.
@@ -418,6 +419,19 @@ impl SurveyResult {
 /// proc card's (`integrate::recorded_observable`), which name the same
 /// observable; so `inspect` of a run's artifact emits the object the run
 /// emitted.
+/// A two-stage run's pilot: why it stopped, what it spent, and its own
+/// estimate in the result's `unit`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct PilotResult {
+    pub(crate) stop_reason: StopReasonName,
+    pub(crate) iterations: usize,
+    pub(crate) kept_iterations: usize,
+    pub(crate) points: u64,
+    pub(crate) sigma: f64,
+    pub(crate) sigma_err: f64,
+    pub(crate) rel_err_scaled: f64,
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct IntegrateResult {
     /// The process string the run integrated.
@@ -477,6 +491,10 @@ pub(crate) struct IntegrateResult {
     /// For a convergence target, whether any projection put the target beyond
     /// `--max-iters` or `--max-points`; `null` where `projected_wall_s` is.
     pub(crate) projected_cap_hit: Option<bool>,
+    /// For a convergence target, the pilot stage that chose the iteration count
+    /// of the reported estimate, whose own estimate is not the result; `null`
+    /// for a fixed budget, a run whose pilot is the result, and from `inspect`.
+    pub(crate) pilot: Option<PilotResult>,
     /// Each final-state phase space's α-survey estimate at proton beams, in
     /// part order, beside the trained `multiplicities`. Empty from `inspect`,
     /// for fixed-energy beams and for decays.

@@ -93,7 +93,7 @@ use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
 use crate::output::{
     self, ChannelKeyObject, ChannelResult, CheckResult, ConfigurationResult, IntegrateResult,
-    IterationResult, ModelRef, MuF, MultiplicityResult, StopDenominator, SurveyResult,
+    IterationResult, ModelRef, MuF, MultiplicityResult, PilotResult, StopDenominator, SurveyResult,
 };
 use crate::parallel::ParallelArgs;
 use crate::phase::{self, Phase, PhaseName};
@@ -572,6 +572,15 @@ pub(crate) struct IntegrateArgs {
     /// negative; a signed σ near zero then still converges. `--neval` sets the points an
     /// iteration spends; how many iterations run is what the target decides,
     /// bounded by `--min-iters`, `--max-iters` and `--max-points`.
+    ///
+    /// The run has two stages. A pilot iterates until the target is met and
+    /// decides how many iterations the result needs; the result is then that
+    /// many fresh iterations from the pilot's grids. The stop reads the
+    /// iterations it stops on, so the pilot's own estimate is biased low where
+    /// iterations that miss a rare region also quote small errors; the result,
+    /// whose count is fixed before it is drawn, is not. Its quoted error meets
+    /// the target in expectation rather than on every run, and a run costs
+    /// about twice the pilot.
     #[arg(long, value_name = "REL", default_value_t = DEFAULT_TARGET_REL, conflicts_with = "fixed_budget")]
     pub(crate) target_rel: f64,
 
@@ -588,7 +597,7 @@ pub(crate) struct IntegrateArgs {
     #[arg(long, default_value_t = 6)]
     pub(crate) min_iters: usize,
 
-    /// Iteration cap for `--target-rel`.
+    /// Iteration cap for `--target-rel`, for each of its two stages.
     ///
     /// A safety bound, not a budget: a run that reaches its target stops there,
     /// so the cap only ever binds on a run whose iterations keep disagreeing.
@@ -598,7 +607,12 @@ pub(crate) struct IntegrateArgs {
     #[arg(long, default_value_t = 500)]
     pub(crate) max_iters: usize,
 
-    /// Evaluation cap for `--target-rel`, over all channels and iterations.
+    /// Evaluation cap for `--target-rel`, over all channels, iterations and
+    /// both stages.
+    ///
+    /// The pilot may spend half of it and the result the rest, so a run whose
+    /// pilot would have converged between half the cap and the cap stops at
+    /// half the cap and reports the iterations the rest affords.
     #[arg(long, default_value_t = 400_000_000)]
     pub(crate) max_points: u64,
 
@@ -1448,6 +1462,18 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             100.0 * conv.achieved_rel,
             100.0 * conv.scaled_rel,
         );
+        if let Some(pilot) = &conv.pilot {
+            let unit = observable.per_natural_unit();
+            info!(
+                "pilot:    {} over {} kept iterations and {} evaluations chose the iteration \
+                 count; the result is {} fresh iterations from its grids, and the pilot's own \
+                 estimate is not reported",
+                measurement(observable, pilot.integral * unit, pilot.std_dev * unit),
+                pilot.kept_iterations,
+                pilot.points,
+                pilot.kept_iterations,
+            );
+        }
     }
     // The command's result, and the reason `stdout` carries nothing else: a
     // caller pipes this to read the cross section, at any verbosity. A cross
@@ -1603,6 +1629,15 @@ pub(crate) fn result_object(
         first_iteration_below_target: run.and_then(|r| r.first_iteration_below_target),
         projected_wall_s: run.and_then(|r| r.projected_wall_s),
         projected_cap_hit: run.and_then(|r| r.projected_cap_hit),
+        pilot: run.and_then(|r| r.pilot).map(|p| PilotResult {
+            stop_reason: p.stop.into(),
+            iterations: p.iterations,
+            kept_iterations: p.kept_iterations,
+            points: p.points,
+            sigma: p.integral * unit,
+            sigma_err: p.std_dev * unit,
+            rel_err_scaled: p.scaled_rel,
+        }),
         iterations: run
             .map(|r| {
                 r.per_iteration
