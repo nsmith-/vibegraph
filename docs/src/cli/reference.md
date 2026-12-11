@@ -325,6 +325,8 @@ Options:
           
           The uncertainty the stop reads is the quoted one with each channel's variance widened to the scatter its iterations actually show, where that is larger, so a run whose iterations disagree by more than their error bars keeps going. It is relative to `Σ|w|`, the integral of the weight's modulus, which is σ itself unless an interference term makes weights negative; a signed σ near zero then still converges. `--neval` sets the points an iteration spends; how many iterations run is what the target decides, bounded by `--min-iters`, `--max-iters` and `--max-points`.
           
+          The run has two stages. A pilot iterates until the target is met and decides how many iterations the result needs; the result is then that many fresh iterations from the pilot's grids. The stop reads the iterations it stops on, so the pilot's own estimate is biased low where iterations that miss a rare region also quote small errors; the result, whose count is fixed before it is drawn, is not. Its quoted error meets the target in expectation rather than on every run, and a run costs about twice the pilot.
+          
           [default: 0.001]
 
   -v, --verbose...
@@ -354,14 +356,16 @@ Options:
           The file is written whatever the terminal is showing, which is what makes a run reviewable afterwards at a level nobody chose to watch it at.
 
       --max-iters <MAX_ITERS>
-          Iteration cap for `--target-rel`.
+          Iteration cap for `--target-rel`, for each of its two stages.
           
           A safety bound, not a budget: a run that reaches its target stops there, so the cap only ever binds on a run whose iterations keep disagreeing. Sized so that the widest gated process needing ~156 iterations at the default `--neval` converges with headroom; `--max-points` still bounds the total spend.
           
           [default: 500]
 
       --max-points <MAX_POINTS>
-          Evaluation cap for `--target-rel`, over all channels and iterations
+          Evaluation cap for `--target-rel`, over all channels, iterations and both stages.
+          
+          The pilot may spend half of it and the result the rest, so a run whose pilot would have converged between half the cap and the cap stops at half the cap and reports the iterations the rest affords.
           
           [default: 400000000]
 
