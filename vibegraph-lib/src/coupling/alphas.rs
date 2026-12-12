@@ -62,7 +62,7 @@
 use thiserror::Error;
 
 use crate::helas::repr::lanewise::Mask;
-use crate::helas::repr::Real;
+use crate::helas::repr::{debug_assert_log_domain_all, Real};
 use crate::pdf::alphas::{GridAlphaS, GridAlphaSError};
 use crate::pdf::grid::AlphaSInfo;
 use crate::runcard::{PdLabelRefused, PdfChoice, RunCard};
@@ -237,6 +237,9 @@ impl RunningAlphaS {
                 Beta::per_lane(below_c, below_b),
             )
         };
+        // q > 0 is asserted above and is a renormalisation scale; `from` is a
+        // quark mass or M_Z.
+        debug_assert_log_domain_all(q / from);
         let alpha = newton1(F::splat(2.0) * (q / from).ln(), a_in, self.nloop, beta);
         // A NaN fails this comparison, which is the point: the negated form is
         // what routes both a NaN and a negative iterate into the refusal.
@@ -314,6 +317,9 @@ fn newton1<F: Real>(t: F, a_in: F, nloop: NLoop, beta: Beta<F>) -> F {
     }
 
     // Two-loop closed form, used as the Newton seed at both remaining orders.
+    // The one-loop factor is 1 + αs·b0·t, positive above the one-loop Landau
+    // pole; it is subnormal only within 1e-308 of that pole.
+    debug_assert_log_domain_all(one + a_in * b0 * t);
     a_out = a_in / (one + b0 * a_in * t + c1 * a_in * (one + a_in * b0 * t).ln());
 
     // The Fortran follows this with `IF (A_OUT .LT. 0D0) AS=0.3D0`, but its loop
@@ -385,6 +391,9 @@ impl<F: Real> Beta<F> {
 /// Integrated two-loop β function, `F2` in `NEWTON1`.
 fn f2<F: Real>(a: F, c1: F) -> F {
     let one = F::one();
+    // A coupling iterate of order 0.1 and a β coefficient of order 1: the
+    // ratio is of order 0.1.
+    debug_assert_log_domain_all((c1 * a) / (one + c1 * a));
     one / a + c1 * ((c1 * a) / (one + c1 * a)).ln()
 }
 
@@ -394,6 +403,9 @@ fn f3<F: Real>(a: F, c1: F, c2: F, del: F) -> F {
     let two = one + one;
     let half = F::from(0.5).expect("0.5 fits the scalar field");
     let a2 = a * a;
+    // A coupling iterate of order 0.1 and β coefficients of order 1: the ratio
+    // is of order 0.01.
+    debug_assert_log_domain_all((c2 * a2) / (one + c1 * a + c2 * a2));
     one / a + half * c1 * ((c2 * a2) / (one + c1 * a + c2 * a2)).ln()
         - (c1 * c1 - two * c2) / del * ((two * c2 * a + c1) / del).atan()
 }
@@ -483,11 +495,18 @@ impl AlphaSSource {
 }
 
 /// The integrated β functions and the running coupling on four-lane packs
-/// whose lanes all differ, against each lane's `f64` evaluation, bit for bit.
+/// whose lanes all differ, against each lane's `f64` evaluation, to the vector
+/// `ln`'s error ([`EVAL_LANES_REL`]).
 #[cfg(test)]
 mod lane_tests {
     use super::*;
     use crate::helas::eval::LaneField;
+    use crate::lane_close::assert_rel;
+
+    /// The lane αs against the scalar one, relative: the vector `ln` of the scale
+    /// ratio enters each Newton solve. Largest difference measured: 2.6e-16.
+    /// A wrong flavor number or a lane stepped past convergence differs by far more.
+    const EVAL_LANES_REL: f64 = 1e-14;
 
     #[test]
     fn integrated_beta_functions_lanes_match_scalar() {
@@ -538,11 +557,11 @@ mod lane_tests {
                 for q in packs {
                     let got = a.eval(LaneField::<4>::from_array(q)).to_array();
                     for k in 0..4 {
-                        assert_eq!(
-                            got[k].to_bits(),
-                            a.eval(q[k]).to_bits(),
-                            "asmz {asmz}, {nloop:?}, q = {}",
-                            q[k]
+                        assert_rel(
+                            got[k],
+                            a.eval(q[k]),
+                            EVAL_LANES_REL,
+                            format_args!("asmz {asmz}, {nloop:?}, q = {}", q[k]),
                         );
                     }
                 }

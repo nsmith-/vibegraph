@@ -18,6 +18,6 @@ same as the drawn terms' reads that S2 packs.
 
 Whether packing pays depends on the lane PDF read being cheaper than four
 scalar ones. In S2's measurement it retired 1.5–1.9× the instructions
-([llj-mlm-lane-pdf-read-costs-more](llj-mlm-lane-pdf-read-costs-more.md),
-[scalar-libm-in-lane-path](scalar-libm-in-lane-path.md)), so this waits on
+([llj-mlm-lane-pdf-read-costs-more](llj-mlm-lane-pdf-read-costs-more.md)),
+so this waits on
 that answer in time, not Ir.

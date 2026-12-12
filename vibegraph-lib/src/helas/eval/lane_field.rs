@@ -5,12 +5,18 @@
 //! unchanged. The arithmetic the amplitude spends its time in — `+ − × ÷`,
 //! negation, `sqrt`, `abs` and the fused `mul_add` — maps to a single packed
 //! instruction on the target's widest enabled vector unit, which is what lets it
-//! inline into the evaluator's dispatch loop. Every other `Float` method runs
-//! per lane through `f64`'s own method.
+//! inline into the evaluator's dispatch loop. `exp`, `ln`, `exp_m1`, `ln_1p`
+//! and `powf` are `wide`'s vector routines, one call for the pack. Every other
+//! `Float` method runs per lane through `f64`'s own method.
 //!
-//! Each lane is bit-identical to the scalar `f64` computation: the packed
-//! operations are the IEEE-exact ones (correctly rounded `+ − × ÷ sqrt`, sign-bit
-//! `abs`/`neg`), and everything else is literally the `f64` method. The
+//! A lane is bit-identical to the scalar `f64` computation wherever it uses
+//! only the IEEE-exact packed operations (correctly rounded `+ − × ÷ sqrt`,
+//! sign-bit `abs`/`neg`) and the per-lane `f64` methods. The five vector
+//! routines are not glibc's: each is within a few ulp of it (the bound is on
+//! each method), so a lane value that passes through one is close to the
+//! scalar value rather than equal to it. Code whose result must match the
+//! scalar path bit for bit at any lane width calls the `f64` routine per lane
+//! instead. The
 //! multiply-add the evaluator uses, [`Real::mul_add_fast`](crate::helas::repr::Real::mul_add_fast), is a packed hardware
 //! FMA where [`HARDWARE_FMA`] holds and a packed product and sum otherwise, the
 //! same operations scalar `f64` performs under that method. `Float::mul_add`
@@ -105,6 +111,13 @@ pub trait LanePack<const N: usize>:
     fn bitselect(self, if_one: Self, if_zero: Self) -> Self;
     /// Lane `k`'s sign bit as bit `k`.
     fn to_bitmask(self) -> u32;
+    /// `wide`'s vector `exp`, `ln`, `exp_m1`, `ln_1p` and power: one routine
+    /// for the pack, close to glibc's per-lane result rather than equal to it.
+    fn exp(self) -> Self;
+    fn ln(self) -> Self;
+    fn exp_m1(self) -> Self;
+    fn ln_1p(self) -> Self;
+    fn powf(self, n: Self) -> Self;
 }
 
 macro_rules! impl_lane_pack {
@@ -173,6 +186,26 @@ macro_rules! impl_lane_pack {
             #[inline(always)]
             fn to_bitmask(self) -> u32 {
                 <$pack>::to_bitmask(self)
+            }
+            #[inline(always)]
+            fn exp(self) -> Self {
+                <$pack>::exp(self)
+            }
+            #[inline(always)]
+            fn ln(self) -> Self {
+                <$pack>::ln(self)
+            }
+            #[inline(always)]
+            fn exp_m1(self) -> Self {
+                <$pack>::exp_m1(self)
+            }
+            #[inline(always)]
+            fn ln_1p(self) -> Self {
+                <$pack>::ln_1p(self)
+            }
+            #[inline(always)]
+            fn powf(self, n: Self) -> Self {
+                <$pack>::powf_simd(self, n)
             }
         }
 
@@ -491,11 +524,44 @@ where
     }
 
     lanewise_unary!(
-        floor, ceil, round, trunc, fract, signum, recip, exp, exp2, ln, log2, log10, cbrt, sin,
-        cos, tan, asin, acos, atan, exp_m1, ln_1p, sinh, cosh, tanh, asinh, acosh, atanh,
-        to_degrees, to_radians
+        floor, ceil, round, trunc, fract, signum, recip, exp2, log2, log10, cbrt, sin, cos, tan,
+        asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh, to_degrees, to_radians
     );
-    lanewise_binary!(powf, log, max, min, hypot, atan2);
+    lanewise_binary!(log, max, min, hypot, atan2);
+
+    /// `wide`'s packed `exp`: within 1 ulp of `f64::exp`, with glibc's
+    /// overflow to `+∞`, gradual underflow and special values.
+    #[inline(always)]
+    fn exp(self) -> Self {
+        Self(LanePack::exp(self.0))
+    }
+    /// `wide`'s packed `ln`: within 1 ulp of `f64::ln` on every normal input,
+    /// with glibc's `−∞` at zero and NaN below it. A positive subnormal reads
+    /// `−∞` where glibc returns a finite value near `−710`; each call site
+    /// states why its argument cannot be one, and debug builds assert it
+    /// ([`debug_assert_log_domain`](crate::helas::repr::debug_assert_log_domain)).
+    #[inline(always)]
+    fn ln(self) -> Self {
+        Self(LanePack::ln(self.0))
+    }
+    /// `wide`'s packed `exp_m1`: within 5 ulp of `f64::exp_m1` on `[−40, 40]`.
+    #[inline(always)]
+    fn exp_m1(self) -> Self {
+        Self(LanePack::exp_m1(self.0))
+    }
+    /// `wide`'s packed `ln_1p`: within 2 ulp of `f64::ln_1p`.
+    #[inline(always)]
+    fn ln_1p(self) -> Self {
+        Self(LanePack::ln_1p(self.0))
+    }
+    /// `wide`'s packed power, within 2 ulp of `f64::powf` for a positive normal
+    /// base and a finite exponent. It differs from glibc where the base is
+    /// subnormal (zero), infinite or NaN, or the exponent is infinite or NaN;
+    /// the base is bounded as [`ln`](Self::ln)'s argument is.
+    #[inline(always)]
+    fn powf(self, n: Self) -> Self {
+        Self(LanePack::powf(self.0, n.0))
+    }
 
     #[inline]
     fn abs_sub(self, other: Self) -> Self {
@@ -1015,6 +1081,296 @@ mod tests {
                 assert_eq!(got.lane(k).to_bits(), want.to_bits(), "{lanes:?} lane {k}");
             }
         }
+    }
+
+    /// Signed distance from `a` to `b` in units in the last place, counted
+    /// along the ordered bit patterns so it is exact across binades.
+    fn signed_ulps(a: f64, b: f64) -> f64 {
+        let ord = |x: f64| {
+            let i = x.to_bits() as i64;
+            if i < 0 {
+                i64::MIN - i
+            } else {
+                i
+            }
+        };
+        (ord(a) - ord(b)) as f64
+    }
+
+    /// One vector routine's measured error bound against glibc over a range a
+    /// lane call site reads, as `(worst |ulp|, |mean signed ulp|)` limits.
+    struct UlpCase {
+        name: &'static str,
+        limit: f64,
+        /// `(base or argument, exponent)` for sample `i` of `n`.
+        draw: fn(usize, usize) -> (f64, f64),
+        lane: fn(&[f64], &[f64]) -> Vec<f64>,
+        scalar: fn(f64, f64) -> f64,
+    }
+
+    /// The fraction `i·φ mod 1`: a low-discrepancy cover of `[0, 1)` that needs
+    /// no generator.
+    fn golden(i: usize) -> f64 {
+        (i as f64 * 0.618_033_988_749_894_9).fract()
+    }
+    fn silver(i: usize) -> f64 {
+        (i as f64 * 0.414_213_562_373_095_1).fract()
+    }
+    fn log_between(lo: f64, hi: f64, u: f64) -> f64 {
+        (lo.ln() + u * (hi.ln() - lo.ln())).exp()
+    }
+
+    fn lanes_of<const N: usize>(
+        xs: &[f64],
+        ys: &[f64],
+        f: impl Fn(LaneField<N>, LaneField<N>) -> LaneField<N>,
+    ) -> Vec<f64>
+    where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        xs.as_chunks::<N>()
+            .0
+            .iter()
+            .zip(ys.as_chunks::<N>().0)
+            .flat_map(|(x, y)| {
+                f(LaneField::<N>::from_lanes(x), LaneField::<N>::from_lanes(y)).to_array()
+            })
+            .collect()
+    }
+
+    /// The limits are the worst error measured for `wide` 1.7.1 against glibc
+    /// over 4M points per range (x86-64 baseline and x86-64-v3), plus headroom:
+    /// `ln` and `exp` 1 ulp measured, 2 allowed; `ln_1p` 2, 3 allowed;
+    /// `exp_m1` 5, 7 allowed; `powf` 2 with hardware FMA and 11 without, 4 and
+    /// 16 allowed. The mean signed error measured at most 0.007 ulp anywhere.
+    ///
+    /// What this cannot see: an error under its limit on every point, so a
+    /// routine that moved to a uniformly 1-ulp-low result passes the worst-case
+    /// check; the mean check (|mean| ≤ 0.05 ulp) is what catches such a
+    /// systematic shift. Arguments outside the drawn ranges (a positive
+    /// subnormal, an infinite or NaN `powf` operand) are not covered here; the
+    /// call sites exclude them.
+    fn vector_libm_within_measured_ulps<const N: usize>()
+    where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        const POINTS: usize = 200_000;
+        let pow_limit = if HARDWARE_FMA { 4.0 } else { 16.0 };
+        let cases = [
+            UlpCase {
+                name: "ln on [1e-300, 1e300]",
+                limit: 2.0,
+                draw: |i, _| (log_between(1e-300, 1e300, golden(i)), 0.0),
+                lane: |x, y| lanes_of::<N>(x, y, |a, _| a.ln()),
+                scalar: |x, _| x.ln(),
+            },
+            UlpCase {
+                name: "ln on [0.5, 2]",
+                limit: 2.0,
+                draw: |i, _| (0.5 + 1.5 * golden(i), 0.0),
+                lane: |x, y| lanes_of::<N>(x, y, |a, _| a.ln()),
+                scalar: |x, _| x.ln(),
+            },
+            UlpCase {
+                name: "exp on [-700, 700]",
+                limit: 2.0,
+                draw: |i, _| (-700.0 + 1400.0 * golden(i), 0.0),
+                lane: |x, y| lanes_of::<N>(x, y, |a, _| a.exp()),
+                scalar: |x, _| x.exp(),
+            },
+            UlpCase {
+                name: "ln_1p on [-0.999, 1]",
+                limit: 3.0,
+                draw: |i, _| (-0.999 + 1.999 * golden(i), 0.0),
+                lane: |x, y| lanes_of::<N>(x, y, |a, _| a.ln_1p()),
+                scalar: |x, _| x.ln_1p(),
+            },
+            UlpCase {
+                name: "exp_m1 on [-40, 40]",
+                limit: 7.0,
+                draw: |i, _| (-40.0 + 80.0 * golden(i), 0.0),
+                lane: |x, y| lanes_of::<N>(x, y, |a, _| a.exp_m1()),
+                scalar: |x, _| x.exp_m1(),
+            },
+            UlpCase {
+                name: "powf on [1e-8, 1]^[0, 1]",
+                limit: pow_limit,
+                draw: |i, _| (log_between(1e-8, 1.0, golden(i)), silver(i)),
+                lane: |x, y| lanes_of::<N>(x, y, |a, b| a.powf(b)),
+                scalar: |x, y| x.powf(y),
+            },
+            UlpCase {
+                name: "powf on [1, 1e8]^[0, 1]",
+                limit: pow_limit,
+                draw: |i, _| (log_between(1.0, 1e8, golden(i)), silver(i)),
+                lane: |x, y| lanes_of::<N>(x, y, |a, b| a.powf(b)),
+                scalar: |x, y| x.powf(y),
+            },
+            UlpCase {
+                name: "powf on [1e-4, 1]^[-1, 3]",
+                limit: pow_limit,
+                draw: |i, _| (log_between(1e-4, 1.0, golden(i)), -1.0 + 4.0 * silver(i)),
+                lane: |x, y| lanes_of::<N>(x, y, |a, b| a.powf(b)),
+                scalar: |x, y| x.powf(y),
+            },
+        ];
+        for case in cases {
+            let (xs, ys): (Vec<f64>, Vec<f64>) =
+                (0..POINTS).map(|i| (case.draw)(i, POINTS)).unzip();
+            let got = (case.lane)(&xs, &ys);
+            let (mut worst, mut sum) = (0.0_f64, 0.0);
+            for ((&x, &y), &g) in xs.iter().zip(&ys).zip(&got) {
+                let e = signed_ulps(g, (case.scalar)(x, y));
+                assert!(
+                    e.abs() <= case.limit,
+                    "{} at N = {N}: {x:e}, {y:e} is {e} ulp from glibc (limit {})",
+                    case.name,
+                    case.limit
+                );
+                worst = worst.max(e.abs());
+                sum += e;
+            }
+            let mean = sum / POINTS as f64;
+            assert!(
+                mean.abs() <= 0.05,
+                "{} at N = {N}: mean signed error {mean} ulp",
+                case.name
+            );
+            // The routine is not glibc's: some point must differ, or this test
+            // compares glibc with itself and pins nothing.
+            assert!(
+                worst >= 1.0,
+                "{} at N = {N} matched glibc everywhere",
+                case.name
+            );
+        }
+    }
+
+    #[test]
+    fn vector_libm_matches_glibc_within_measured_ulps() {
+        vector_libm_within_measured_ulps::<2>();
+        vector_libm_within_measured_ulps::<4>();
+        vector_libm_within_measured_ulps::<8>();
+    }
+
+    /// The special values the call sites rely on: `ln` gives `−∞` at ±0 and NaN
+    /// below it, `exp` overflows to `+∞` and underflows through the subnormals
+    /// to 0, `ln_1p(−1) = −∞`, and NaN propagates; each as glibc does, bit for
+    /// bit, at every width.
+    fn vector_libm_special_values<const N: usize>()
+    where
+        Lanes<N>: SupportedLanes<N>,
+    {
+        type Unary<const N: usize> = (
+            &'static str,
+            fn(LaneField<N>) -> LaneField<N>,
+            fn(f64) -> f64,
+            &'static [f64],
+        );
+        let cases: [Unary<N>; 4] = [
+            (
+                "ln",
+                |a| a.ln(),
+                f64::ln,
+                &[
+                    0.0,
+                    -0.0,
+                    -1.0,
+                    -f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NAN,
+                    1.0,
+                    f64::MIN_POSITIVE,
+                    f64::MAX,
+                ],
+            ),
+            (
+                "exp",
+                |a| a.exp(),
+                f64::exp,
+                &[
+                    709.78,
+                    710.0,
+                    -708.5,
+                    -720.0,
+                    -745.2,
+                    -746.0,
+                    f64::INFINITY,
+                    -f64::INFINITY,
+                    f64::NAN,
+                    0.0,
+                ],
+            ),
+            (
+                "ln_1p",
+                |a| a.ln_1p(),
+                f64::ln_1p,
+                &[-1.0, -1.5, -0.0, 0.0, f64::INFINITY, f64::NAN],
+            ),
+            (
+                "exp_m1",
+                |a| a.exp_m1(),
+                f64::exp_m1,
+                &[
+                    -1000.0,
+                    -0.0,
+                    0.0,
+                    710.0,
+                    f64::INFINITY,
+                    -f64::INFINITY,
+                    f64::NAN,
+                ],
+            ),
+        ];
+        for (name, lane, scalar, xs) in cases {
+            for p in packs::<N>(xs) {
+                let got = lane(LaneField::<N>::from_array(p)).to_array();
+                for k in 0..N {
+                    let want = scalar(p[k]);
+                    let same = got[k].to_bits() == want.to_bits()
+                        || (got[k].is_nan() && want.is_nan())
+                        || (want.is_finite()
+                            && want != 0.0
+                            && signed_ulps(got[k], want).abs() <= 2.0);
+                    assert!(
+                        same,
+                        "{name}({:e}) at N = {N}: {:e}, glibc {:e}",
+                        p[k], got[k], want
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vector_libm_special_values_match_glibc() {
+        vector_libm_special_values::<2>();
+        vector_libm_special_values::<4>();
+        vector_libm_special_values::<8>();
+    }
+
+    /// The one documented departure: a positive subnormal reads `−∞`. If `wide`
+    /// started returning glibc's finite value this would fail, and the call
+    /// sites' assertions could be dropped.
+    #[test]
+    fn vector_ln_of_a_subnormal_is_minus_infinity() {
+        let x = LaneField::<4>::splat(1e-310);
+        assert_eq!(x.ln().lane(0), f64::NEG_INFINITY);
+        assert!(1e-310_f64.ln().is_finite());
+    }
+
+    /// The call sites' guard fires on a used lane holding a subnormal, and
+    /// ignores a lane the site discards.
+    #[test]
+    #[cfg(debug_assertions)]
+    fn log_domain_assertion_reads_only_used_lanes() {
+        use crate::helas::repr::debug_assert_log_domain;
+        let x = LaneField::<4>::from_array([1.0, 1e-310, 0.0, 2.0]);
+        let unused = LaneMask::<4>::from_lanes(&[true, false, true, true]);
+        debug_assert_log_domain(x, unused);
+        let used = LaneMask::<4>::splat(true);
+        let fired = std::panic::catch_unwind(|| debug_assert_log_domain(x, used));
+        assert!(fired.is_err(), "a used subnormal lane passed the guard");
     }
 
     #[test]

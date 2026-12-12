@@ -30,9 +30,10 @@
 //! - **Every lane reads its own cell.** The reading is generic over the scalar
 //!   [`Real`]: on a lane pack each lane finds its band, its knot intervals
 //!   ([`Lanewise::search_le`](crate::helas::repr::lanewise::Lanewise::search_le))
-//!   and its knots (`gather`), and every operation is the `f64` one on that
-//!   lane, so a lane's value is the `f64` reading's bit for bit. A pack whose
-//!   lanes sit in different bands takes one pass per band.
+//!   and its knots (`gather`), and every operation past the two logarithms is
+//!   the `f64` one on that lane, so a lane's value is the `f64` reading up to
+//!   the vector `ln`'s few ulp in `ln x` and `ln Q²`. A pack whose lanes sit in
+//!   different bands takes one pass per band.
 //! - **The Q²-slope stencils are branch-free.** The forward/backward/central
 //!   finite-difference cases differ only by a clamped neighbour index, taken
 //!   per point, and per-interval constants ([`QCells`]) resolved when the member
@@ -54,7 +55,7 @@
 use super::grid::SubGrid;
 use super::{flavor_slot, FlavorRow, FLAVOR_SLOTS};
 use crate::helas::repr::lanewise::{LaneIndex, Mask};
-use crate::helas::repr::Real;
+use crate::helas::repr::{debug_assert_log_domain_all, Real};
 
 /// Raised when an evaluation point lies inside the grid's overall extent but in
 /// none of its subgrids — a gap between bands, which a well-formed `lhagrid1`
@@ -526,6 +527,11 @@ impl Band {
     /// `ln` calls happen here, once per point however many flavors are read.
     #[inline]
     fn locate<F: Real>(&self, x: F, q2: F) -> (Cell<F>, F, F) {
+        // Every lane is inside this band (`per_band` moves the others onto its
+        // lower edges), so x ≥ x_min and Q² ≥ Q²_min of the grid, both positive
+        // knots read from the set's file.
+        debug_assert_log_domain_all(x);
+        debug_assert_log_domain_all(q2);
         let logx = x.ln();
         let logq2 = q2.ln();
         // ln is monotone, so locating the interval on the log-knots is identical
