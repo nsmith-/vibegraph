@@ -4738,7 +4738,7 @@ mod tests {
                 .build()
                 .unwrap();
             pool.install(|| {
-                let (per_channel, total, _) = integrate_channels(
+                let (per_channel, total, report) = integrate_channels(
                     &LaneProbe { width },
                     &[0.35, 0.65],
                     &VegasConfig::new(0.5),
@@ -4751,11 +4751,11 @@ mod tests {
                     23,
                     &StopSignal::default(),
                 );
-                format!("{per_channel:?} {total:?}")
+                assert!(!report.shares.is_empty(), "no share was reported");
+                format!("{per_channel:?} {total:?} {:?}", report.shares)
             })
         };
         let scalar = run(LaneWidth::One, 1);
-        assert!(scalar.contains("shares"), "no share was reported");
         assert_eq!(run(LaneWidth::One, 4), scalar);
         for width in [LaneWidth::Two, LaneWidth::Four, LaneWidth::Eight] {
             for nthreads in [1, 4] {
