@@ -24,3 +24,11 @@ run the check afterwards on a larger host (batch).
 `results.dat`:
 - @1 96.89, @2 293.94, @3 298.13, @4 123.30 pb
 - total 812.27 pb, against the 811.2 pb reference
+
+**986 on v0.4.1** (job 4561ca41) ran log τ, but by the resonance rule, not
+this one: `auto_tau` (`phasespace/maps.rs`) checks a whole-state resonance
+first, and the process shape is OR-ed over multiplicities
+(`multiplicity.rs`), so @0's Z decides for every group. On DY and Z HT bins
+that include a 0-jet multiplicity, this rule never decides. Its σ is 1.35× MG
+([986](dy-ht-bin-card-986-high-rising-with-multiplicity.md)), which no τ map
+explains by itself.
