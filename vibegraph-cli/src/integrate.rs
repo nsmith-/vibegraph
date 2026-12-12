@@ -1471,7 +1471,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
                 measurement(observable, pilot.integral * unit, pilot.std_dev * unit),
                 pilot.kept_iterations,
                 pilot.points,
-                pilot.kept_iterations,
+                conv.kept_iterations,
             );
         }
     }

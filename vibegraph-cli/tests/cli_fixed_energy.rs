@@ -247,6 +247,19 @@ fn integrate_spends_iterations_to_reach_a_target() {
         let pilot_rel = result["pilot"]["rel_err_scaled"]
             .as_f64()
             .unwrap_or_else(|| panic!("no pilot in {result}"));
+        // The summary names the reported stage's iteration count, which the
+        // pilot's kept iterations generally are not.
+        let reported = result["iterations"]
+            .as_array()
+            .expect("iterations")
+            .iter()
+            .filter(|i| i["kept"] == serde_json::Value::Bool(true))
+            .count();
+        let summary = format!("the result is {reported} fresh iterations");
+        assert!(
+            stdout.contains(&summary),
+            "[{target}] the summary does not say `{summary}`:\n{stdout}"
+        );
         (
             IntegrateArtifact::read_from_path(&out.join("grid.bin.zst")).expect("reload artifact"),
             pilot_rel,

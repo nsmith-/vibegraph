@@ -664,8 +664,24 @@ fn iteration_weight(rule: IterationCombination, variance: f64) -> f64 {
 }
 
 /// One channel's running record over the iterations of a block-split adaptation.
+/// What a channel's iterations have measured for the allocation: its draws,
+/// the points of them the cuts kept, and the per-point variances. A stage after
+/// the first starts from what the earlier ones measured, so it allocates as
+/// their next iteration would have, while its own estimate is formed from its
+/// own draws alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Measured {
+    drawn: u64,
+    accepted: u64,
+    point_var_sum: f64,
+    point_var_n: usize,
+}
+
 struct ChannelHistory {
     alpha: f64,
+    /// What earlier stages measured: folded into the acceptance and the
+    /// Neyman input, and nowhere else.
+    prior: Measured,
     /// Points drawn so far in this stage.
     drawn: u64,
     /// Points the channel's earlier stages drew from its substream: this stage
@@ -723,6 +739,7 @@ impl ChannelHistory {
     fn new(alpha: f64, combination: IterationCombination) -> Self {
         ChannelHistory {
             alpha,
+            prior: Measured::default(),
             drawn: 0,
             point_base: 0,
             kept: Vec::new(),
@@ -780,16 +797,29 @@ impl ChannelHistory {
         }
     }
 
-    /// The fraction of this channel's drawn points the cuts kept, over every
-    /// iteration it has run, or `None` before it has drawn anything.
-    fn acceptance(&self) -> Option<f64> {
-        (self.drawn > 0).then(|| self.accepted as f64 / self.drawn as f64)
+    /// The allocation input pooled over this stage and the earlier ones.
+    fn measured(&self) -> Measured {
+        Measured {
+            drawn: self.prior.drawn + self.drawn,
+            accepted: self.prior.accepted + self.accepted,
+            point_var_sum: self.prior.point_var_sum + self.point_var_sum,
+            point_var_n: self.prior.point_var_n + self.point_var_n,
+        }
     }
 
-    /// The per-point standard deviation this channel's iterations have measured,
-    /// or `None` before any iteration has run.
+    /// The fraction of this channel's drawn points the cuts kept, over every
+    /// iteration it and earlier stages have run, or `None` before any has drawn
+    /// anything.
+    fn acceptance(&self) -> Option<f64> {
+        let m = self.measured();
+        (m.drawn > 0).then(|| m.accepted as f64 / m.drawn as f64)
+    }
+
+    /// The per-point standard deviation this channel's iterations and earlier
+    /// stages' have measured, or `None` before any iteration has run.
     fn point_sd(&self) -> Option<f64> {
-        (self.point_var_n > 0).then(|| (self.point_var_sum / self.point_var_n as f64).sqrt())
+        let m = self.measured();
+        (m.point_var_n > 0).then(|| (m.point_var_sum / m.point_var_n as f64).sqrt())
     }
 
     /// This channel's term: its kept iterations combined under its rule by
@@ -1093,8 +1123,11 @@ pub const MIN_REFINE_ACCEPTED: usize = VEGAS_NBINS;
 /// rule stops early on low iterations and their mean is biased low. The second
 /// stage's iteration count, grids and first allocation are all fixed before it
 /// draws, so its plain mean is unbiased whatever the pilot saw. The second stage
-/// restarts each channel's Neyman input from its own draws: a channel the pilot
-/// starved does not carry that starvation into the reported iterations. It costs
+/// carries each channel's acceptance and Neyman input from the pilot, so it
+/// allocates as the pilot's next iteration would have and keeps adapting on the
+/// pooled measurements: the pilot's last iterations, which size it, ran under
+/// that allocation, and an α split would draw with a larger variance than they
+/// measured. Only its estimate is formed from its own draws alone. It costs
 /// about the pilot's kept iterations again. `max_iters` bounds each stage's
 /// iterations; `max_points` bounds the two together, the pilot taking half.
 ///
@@ -1123,6 +1156,7 @@ where
         point_base: vec![0; alphas.len()],
         iteration_offset: 0,
         point_cap: None,
+        measured: Vec::new(),
     };
     // `max_points` bounds the run, so the pilot is given half of it: the
     // reported stage spends about what the pilot kept.
@@ -1142,7 +1176,7 @@ where
         },
         fixed => fixed,
     };
-    let (pilot, pilot_total, pilot_report) = run_stage(
+    let (pilot, pilot_total, pilot_report, pilot_measured) = run_stage(
         integrand,
         alphas,
         samplers,
@@ -1189,9 +1223,10 @@ where
         point_base: pilot_report.channel_points.clone(),
         iteration_offset: pilot_report.iterations,
         point_cap: Some(max_points.saturating_sub(pilot_report.points)),
+        measured: pilot_measured,
     };
     let grids: Vec<G> = pilot.into_iter().map(|c| c.grid).collect();
-    let (per_channel, total, report) = run_stage(
+    let (per_channel, total, report, _) = run_stage(
         integrand,
         alphas,
         grids,
@@ -1286,6 +1321,9 @@ struct StageStart {
     /// Points the stage may spend whatever its budget says, as a bound: it does
     /// not draw an iteration that would breach it, priced as the last one.
     point_cap: Option<u64>,
+    /// Per channel, what earlier stages measured for the allocation; empty for
+    /// the first stage.
+    measured: Vec<Measured>,
 }
 
 /// One stage of [`integrate_channels_guarded`]: the iteration loop under
@@ -1302,7 +1340,12 @@ fn run_stage<I, G>(
     stop: &StopSignal,
     min_refine: usize,
     start: StageStart,
-) -> (Vec<ChannelIntegration<G>>, VegasResult, ConvergenceReport)
+) -> (
+    Vec<ChannelIntegration<G>>,
+    VegasResult,
+    ConvergenceReport,
+    Vec<Measured>,
+)
 where
     I: ChannelIntegrand + Sync,
     G: AdaptiveSampler<f64>,
@@ -1337,8 +1380,10 @@ where
     let mut channels: Vec<ChannelHistory> = alphas
         .iter()
         .zip(&start.point_base)
-        .map(|(&alpha, &base)| ChannelHistory {
+        .enumerate()
+        .map(|(j, (&alpha, &base))| ChannelHistory {
             point_base: base,
+            prior: start.measured.get(j).copied().unwrap_or_default(),
             ..ChannelHistory::new(alpha, combination)
         })
         .collect();
@@ -1363,8 +1408,8 @@ where
 
     // What the budget asks each channel to spend, before any floor: the quantity
     // the floor is a floor *on*, and the split a fixed budget spends every
-    // iteration and a Neyman run spends its first, there being no variance
-    // measured yet to reallocate on.
+    // iteration and a Neyman run spends before any variance has been measured
+    // to reallocate on.
     let shares: Vec<usize> = alphas
         .iter()
         .map(|&a| {
@@ -1428,7 +1473,7 @@ where
         // was; a floor thereafter is decided by iterations already complete, and
         // never by the draws it is about to size.
         if !single {
-            let split = allocate_iteration(&channels, &shares, allocation, iteration);
+            let split = allocate_iteration(&channels, &shares, allocation);
             floor_capped_channels = split.capped;
             floor_bound_channels = split.floor_bound;
             report_reallocation(&current, &split.points);
@@ -1598,7 +1643,7 @@ where
                 let next: usize = if single {
                     current.iter().sum()
                 } else {
-                    allocate_iteration(&channels, &shares, allocation, iteration)
+                    allocate_iteration(&channels, &shares, allocation)
                         .points
                         .iter()
                         .sum()
@@ -1740,7 +1785,8 @@ where
         projected_cap_hit,
         pilot: None,
     };
-    (per_channel, total, report)
+    let measured = channels.iter().map(ChannelHistory::measured).collect();
+    (per_channel, total, report, measured)
 }
 
 /// [`ConvergenceReport::effective_points`] over the channels' kept points.
@@ -1814,17 +1860,17 @@ struct IterationSplit {
 
 /// Allocate one iteration of a multichannel run: every channel's α share,
 /// floored at the accepted-point floor its own measured acceptance sets, and
-/// under [`BlockAllocation::Neyman`] past the first iteration re-split by the
-/// channels' measured per-point standard deviations.
+/// under [`BlockAllocation::Neyman`], once every channel has been measured,
+/// re-split by the channels' measured per-point standard deviations.
 ///
-/// The floors are re-read every iteration from iterations already complete,
-/// never from the draws they are about to size. Before the first iteration
-/// none has been measured and every floor is the uncorrected one.
+/// The floors and the re-split are re-read every iteration from iterations
+/// already complete, this stage's and earlier stages', never from the draws
+/// they are about to size. Before a run's first iteration none has been
+/// measured: every floor is the uncorrected one and the split is by α.
 fn allocate_iteration(
     channels: &[ChannelHistory],
     shares: &[usize],
     allocation: BlockAllocation,
-    iteration: usize,
 ) -> IterationSplit {
     let floors: Vec<usize> = channels
         .iter()
@@ -1846,7 +1892,8 @@ fn allocate_iteration(
     // uncorrected total instead, the raised floors of a wide, low-acceptance
     // channel set would absorb the budget and leave every other channel at its
     // own floor.
-    let points = if allocation == BlockAllocation::Neyman && iteration > 0 {
+    let measured = channels.iter().all(|c| c.point_sd().is_some());
+    let points = if allocation == BlockAllocation::Neyman && measured {
         let sd: Vec<f64> = channels
             .iter()
             .map(|c| c.point_sd().unwrap_or(0.0))
@@ -4618,6 +4665,50 @@ mod tests {
         );
         let drawn: u64 = report.channel_points.iter().sum();
         assert_eq!(drawn, report.points);
+    }
+
+    /// The reported stage allocates as the pilot's next iteration would have:
+    /// its first iteration draws, channel by channel, the points a run of the
+    /// pilot's iterations and one more draws in that last iteration. The
+    /// pilot's last iterations size the stage, so it must sample under the
+    /// allocation they measured, not restart from the α split.
+    #[test]
+    fn the_reported_stage_continues_the_pilots_allocation() {
+        let integ = toy(vec![1.0, 0.1, 3.0]);
+        let alphas = integ.alphas.clone();
+        let run = |budget| {
+            integrate_channels_guarded(
+                &integ,
+                &alphas,
+                vegas_grids(&integ, alphas.len(), &VegasConfig::new(1.5)),
+                IterationCombination::Unweighted,
+                budget,
+                BlockAllocation::Neyman,
+                5,
+                &StopSignal::default(),
+                MIN_REFINE_ACCEPTED,
+            )
+            .2
+        };
+        let report = run(Budget::Target {
+            target_rel: 0.01,
+            neval: 4_000,
+            min_iters: 4,
+            max_iters: 40,
+            max_points: u64::MAX,
+        });
+        let pilot = report.pilot.expect("a two-stage run");
+        let continued = run(Budget::Fixed {
+            neval: 4_000,
+            niter: pilot.iterations + 1,
+        });
+        let first_reported = &report.per_iteration[pilot.iterations];
+        let next = &continued.per_iteration[pilot.iterations];
+        assert_eq!(first_reported.channel_points, next.channel_points);
+        assert_ne!(
+            first_reported.channel_points, report.per_iteration[0].channel_points,
+            "the toy's Neyman split must differ from its α split for this to test anything"
+        );
     }
 
     /// The cap is a cap: an unreachable target stops on iterations and says so.
