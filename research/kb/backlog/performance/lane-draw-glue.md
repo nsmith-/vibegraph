@@ -21,5 +21,5 @@ In time (perf, vg-validator), the combined driver and root self time ("1+11")
 at N = 4 is e+ e- > mu+ mu- 28.9% (waves closure 9.8%, `value_lanes::<4>`
 self 9.5%), Drell–Yan 23.5%, t > b e+ ve 16.8%, Z + jet 15.3%. Part of
 `value_lanes::<4>`'s self time is pack loops, copies and `Vec` work inlined
-from `proton/lanes.rs`; the scalar libm part is filed separately in
-scalar-libm-in-lane-path.
+from `proton/lanes.rs`; the scalar libm part became vector routines
+in #336.
