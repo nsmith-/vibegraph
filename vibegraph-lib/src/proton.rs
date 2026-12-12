@@ -9206,7 +9206,7 @@ mod tests {
         }
         assert!(checked > 20, "{checked} points carried weight");
 
-        let (per_channel, total, _) = integ.adapt_grids_budget(
+        let (_, total, report) = integ.adapt_grids_budget(
             Budget::Fixed {
                 neval: 3000,
                 niter: 3,
@@ -9215,18 +9215,8 @@ mod tests {
             0x5EED_5E,
             &StopSignal::default(),
         );
-        let mut summed = vec![0.0; n];
-        for c in &per_channel {
-            let own: f64 = c.shares.iter().map(|r| r.integral).sum();
-            assert!(
-                (own - c.result.integral).abs() <= 1e-12 * c.result.integral.abs(),
-                "{own:e} against {:e}",
-                c.result.integral
-            );
-            for (acc, r) in summed.iter_mut().zip(&c.shares) {
-                *acc += r.integral;
-            }
-        }
+        assert_eq!(report.shares.len(), n);
+        let summed: Vec<f64> = report.shares.iter().map(|r| r.integral).collect();
         let sum: f64 = summed.iter().sum();
         assert!((sum - total.integral).abs() <= 1e-12 * total.integral);
         for gi in 0..n_groups {

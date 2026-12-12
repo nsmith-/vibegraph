@@ -4,33 +4,27 @@
 //! The integrands split every point's value over the configurations of each
 //! evaluator they sum, in [`share_offsets`](crate::hadronic::share_offsets)'s
 //! layout: per evaluator, its configurations in `AMP2` order, then one slot for
-//! the weight no configuration carried. The integration accumulates each part
-//! per channel ([`ChannelIntegration::shares`]). The functions here sum the
-//! parts over channels and say which sets and diagrams each part and each
-//! channel stands for. [`ConfigShare`] documents the partition.
+//! the weight no configuration carried. The integration sums each part over
+//! every channel as it goes
+//! ([`ConvergenceReport::shares`](crate::budget::ConvergenceReport::shares)).
+//! The functions here bank those sums and say which sets and diagrams each part
+//! and each channel stands for. [`ConfigShare`] documents the partition.
 
 use crate::artifact::{ChannelMember, ConfigShare, SetRef};
 use crate::diagrams::diagram::Diagram;
 use crate::diagrams::DiagramSet;
-use crate::hadronic::ChannelIntegration;
+use crate::hadronic::ShareResult;
 use crate::helas::eval::{config_groups, config_tag, AmplitudeEvaluator};
 use crate::multiplicity::MultiplicitySum;
 use crate::proton::{ChannelId, FlavorGroups};
 use crate::ufo::UFOModel;
 
-/// Share `k` summed over every channel's term: integrals added, errors in
-/// quadrature, both scaled by `unit`, as the cross section's are.
-fn summed(per_channel: &[ChannelIntegration], k: usize, unit: f64) -> (f64, f64) {
-    let (mut sigma, mut variance) = (0.0, 0.0);
-    for c in per_channel {
-        // A share outside the channel's window is no part of its term: zero at
-        // every point it drew, so leaving it out moves no bit of the sum.
-        if let Some(r) = k.checked_sub(c.share_offset).and_then(|i| c.shares.get(i)) {
-            sigma += r.integral;
-            variance += r.std_dev * r.std_dev;
-        }
-    }
-    (sigma * unit, variance.sqrt() * unit)
+/// Share `k`'s term over every channel, scaled by `unit` as the cross
+/// section's is; zero where the run kept no iteration.
+fn summed(totals: &[ShareResult], k: usize, unit: f64) -> (f64, f64) {
+    totals
+        .get(k)
+        .map_or((0.0, 0.0), |r| (r.integral * unit, r.std_dev * unit))
 }
 
 /// One evaluator's entries: a [`ConfigShare`] per configuration and the
@@ -40,7 +34,7 @@ fn evaluator_shares(
     set: usize,
     members: Vec<SetRef>,
     offset: usize,
-    per_channel: &[ChannelIntegration],
+    totals: &[ShareResult],
     unit: f64,
 ) -> Vec<ConfigShare> {
     let configs = eval.config_members();
@@ -51,7 +45,7 @@ fn evaluator_shares(
     let contact: Vec<usize> = (0..eval.n_diagrams()).filter(|&d| !carried[d]).collect();
     let entry = |c: Option<usize>, diagrams: Vec<usize>| {
         let k = offset + c.unwrap_or(configs.len());
-        let (sigma, sigma_err) = summed(per_channel, k, unit);
+        let (sigma, sigma_err) = summed(totals, k, unit);
         ConfigShare {
             set,
             configuration: c,
@@ -91,7 +85,8 @@ pub fn fixed_energy(
     sets: &[DiagramSet],
     evals: &[AmplitudeEvaluator],
     model: &UFOModel,
-    per_channel: &[ChannelIntegration],
+    n_channels: usize,
+    totals: &[ShareResult],
     unit: f64,
 ) -> (Vec<ConfigShare>, Vec<Vec<ChannelMember>>) {
     let set_of: Vec<usize> = sets
@@ -114,7 +109,7 @@ pub fn fixed_energy(
             k,
             vec![identity(k)],
             shares.len(),
-            per_channel,
+            totals,
             unit,
         ));
     }
@@ -127,7 +122,7 @@ pub fn fixed_energy(
         diagrams.extend(sets[k].diagrams.iter().cloned());
     }
     let groups = config_groups(&diagrams, model);
-    let members = if groups.len() == per_channel.len() && !groups.is_empty() {
+    let members = if groups.len() == n_channels && !groups.is_empty() {
         let configs: Vec<Vec<Vec<usize>>> = evals.iter().map(|e| e.config_members()).collect();
         groups
             .iter()
@@ -151,7 +146,7 @@ pub fn fixed_energy(
             })
             .collect()
     } else {
-        vec![Vec::new(); per_channel.len()]
+        vec![Vec::new(); n_channels]
     };
     (shares, members)
 }
@@ -215,7 +210,8 @@ pub fn hadronic(
     groups: &[FlavorGroups],
     integ: &MultiplicitySum<'_>,
     model: &UFOModel,
-    per_channel: &[ChannelIntegration],
+    n_channels: usize,
+    totals: &[ShareResult],
     unit: f64,
 ) -> Result<(Vec<ConfigShare>, Vec<Vec<ChannelMember>>), String> {
     assert_eq!(
@@ -228,8 +224,15 @@ pub fn hadronic(
         .iter()
         .map(|part| part.channel_members())
         .collect();
-    let (shares, members) =
-        hadronic_from_pairs(sets, groups, &channel_members, model, per_channel, unit)?;
+    let (shares, members) = hadronic_from_pairs(
+        sets,
+        groups,
+        &channel_members,
+        model,
+        n_channels,
+        totals,
+        unit,
+    )?;
     assert_eq!(shares.len(), integ.share_count(), "one entry per share");
     Ok((shares, members))
 }
@@ -242,7 +245,8 @@ pub(crate) fn hadronic_from_pairs(
     groups: &[FlavorGroups],
     channel_members: &[&[Vec<ChannelId>]],
     model: &UFOModel,
-    per_channel: &[ChannelIntegration],
+    n_channels: usize,
+    totals: &[ShareResult],
     unit: f64,
 ) -> Result<(Vec<ConfigShare>, Vec<Vec<ChannelMember>>), String> {
     let mut shares = Vec::new();
@@ -262,7 +266,7 @@ pub(crate) fn hadronic_from_pairs(
                 origins[0].set,
                 origins.clone(),
                 offset,
-                per_channel,
+                totals,
                 unit,
             ));
             part_layout.push(GroupLayout {
@@ -276,7 +280,7 @@ pub(crate) fn hadronic_from_pairs(
         layout.push(part_layout);
     }
 
-    let mut members = Vec::with_capacity(per_channel.len());
+    let mut members = Vec::with_capacity(n_channels);
     for (k, part_channels) in channel_members.iter().enumerate() {
         for pairs in *part_channels {
             let mut entries = Vec::new();
@@ -312,7 +316,6 @@ mod tests {
     use crate::hadronic::ShareResult;
     use crate::multiplicity::{multiplicity_groups_of_with, MultiplicityGroups};
     use crate::ufo::bind::bind_recorded;
-    use crate::vegas::{VegasGrid, VegasResult};
     use std::time::Instant;
 
     /// The channel members as [`hadronic_from_pairs`] formed them when every
@@ -421,7 +424,7 @@ mod tests {
             .collect();
         let pair_refs: Vec<&[Vec<ChannelId>]> = pairs.iter().map(Vec::as_slice).collect();
         let (shares, members) =
-            hadronic_from_pairs(&sets, &groups, &pair_refs, &model, &[], 1.0).unwrap();
+            hadronic_from_pairs(&sets, &groups, &pair_refs, &model, 0, &[], 1.0).unwrap();
 
         let mut offsets = Vec::new();
         let mut origins = Vec::new();
@@ -581,11 +584,6 @@ mod tests {
             .flat_map(FlavorGroups::groups)
             .map(|g| g.evaluator().n_configs() + 1)
             .sum();
-        let zero = VegasResult {
-            integral: 0.0,
-            std_dev: 0.0,
-            chi2_per_dof: None,
-        };
         let zero_share = ShareResult {
             integral: 0.0,
             std_dev: 0.0,
@@ -595,17 +593,7 @@ mod tests {
                 .map(|n| n.parse().expect("a channel-term count"))
                 .unwrap_or(channels)
         });
-        let per_channel: Vec<ChannelIntegration> = (0..channel_terms)
-            .map(|_| ChannelIntegration {
-                alpha: 0.0,
-                neval: 0,
-                grid: VegasGrid::new(1, 1, 1.5),
-                result: zero,
-                shares: vec![zero_share; share_count],
-                share_offset: 0,
-                kept: Vec::new(),
-            })
-            .collect();
+        let totals = vec![zero_share; share_count];
         let pair_refs: Vec<&[Vec<ChannelId>]> = pairs.iter().map(Vec::as_slice).collect();
 
         // A profiler started with its instrumentation off is switched on here,
@@ -616,8 +604,16 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_secs(pause));
         }
         let clock = Instant::now();
-        let (shares, members) =
-            hadronic_from_pairs(&sets, &groups, &pair_refs, &model, &per_channel, 1.0).unwrap();
+        let (shares, members) = hadronic_from_pairs(
+            &sets,
+            &groups,
+            &pair_refs,
+            &model,
+            channel_terms,
+            &totals,
+            1.0,
+        )
+        .unwrap();
         let wall = clock.elapsed().as_secs_f64();
         assert_eq!(shares.len(), share_count);
         assert_eq!(members.len(), channels);
@@ -625,7 +621,7 @@ mod tests {
             "configurations phase: {wall:.3} s over {} flavour groups, {channels} (group, \
              channel) pairs, {} channel terms, {share_count} shares",
             groups.iter().map(|p| p.groups().len()).sum::<usize>(),
-            per_channel.len()
+            channel_terms
         );
     }
 }
@@ -634,7 +630,7 @@ mod tests {
 mod share_window_tests {
     use super::summed;
     use crate::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
-    use crate::hadronic::ChannelIntegration;
+    use crate::hadronic::{ChannelIntegration, ShareResult};
     use crate::unweight::ChannelIntegrand;
     use crate::vegas::{IterationCombination, LaneWidth, VegasConfig};
 
@@ -701,8 +697,8 @@ mod share_window_tests {
         }
     }
 
-    fn run(declare: bool, width: LaneWidth) -> Vec<ChannelIntegration> {
-        let (per_channel, _, _) = integrate_channels(
+    fn run(declare: bool, width: LaneWidth) -> (Vec<ChannelIntegration>, Vec<ShareResult>) {
+        let (per_channel, _, report) = integrate_channels(
             &Parts { declare, width },
             &[0.1, 0.2, 0.3, 0.4],
             &VegasConfig::new(0.5),
@@ -715,43 +711,48 @@ mod share_window_tests {
             41,
             &StopSignal::default(),
         );
-        per_channel
+        (per_channel, report.shares)
     }
 
-    /// A channel carries only its own window's shares, and a share outside it
-    /// reads as no part of the channel's term: summed over channels, every
-    /// configuration share is bitwise the one the whole split gives, where the
-    /// out-of-window entries are carried as `+0.0` and added. The whole split's
-    /// out-of-window entries are checked to be exactly `+0.0`, which is what
-    /// makes leaving them out exact; the channels' own terms are unchanged.
+    /// Relative tolerance of a part's shares summed against its channels'
+    /// terms: each point's shares add to its value to rounding, so the two
+    /// differ only by the order the same terms are added in.
+    const PART_REL: f64 = 1e-12;
+
+    /// The run's shares, summed over every channel as blocks close, account for
+    /// every channel's term: a part's shares add up to the sum of its channels'
+    /// own terms, which the channels combine apart from the shares. A fold that
+    /// dropped or doubled one channel's blocks, or wrote them into another
+    /// part's shares, moves a part's sum by that channel's whole term. Declaring
+    /// the windows changes no bit: a share outside a channel's window is `+0.0`
+    /// at every point it draws, so the whole split folds the same sums. What
+    /// this cannot see is an error that keeps each part's total, such as two of
+    /// a part's shares exchanged; `ShareFold`'s own test pins each share.
     #[test]
-    fn shares_outside_a_channels_window_read_as_absent_and_sum_the_same() {
+    fn folded_shares_account_for_every_channels_term_and_ignore_windows() {
         for width in [LaneWidth::One, LaneWidth::Four] {
-            let windowed = run(true, width);
-            let dense = run(false, width);
+            let (windowed, shares) = run(true, width);
+            let (dense, dense_shares) = run(false, width);
+            assert_eq!(shares.len(), 5);
             for (j, (w, d)) in windowed.iter().zip(&dense).enumerate() {
-                let window = Parts::window(j);
-                assert_eq!(w.share_offset, window.start, "channel {j}");
-                assert_eq!(w.shares.len(), window.len(), "channel {j}");
-                assert_eq!((d.share_offset, d.shares.len()), (0, 5), "channel {j}");
-                for (k, r) in d.shares.iter().enumerate() {
-                    if !window.contains(&k) {
-                        assert_eq!(
-                            (r.integral.to_bits(), r.std_dev.to_bits()),
-                            (0, 0),
-                            "channel {j}, share {k} outside its window is not +0.0"
-                        );
-                    }
-                }
                 assert_eq!(
                     format!("{:?} {:?}", w.result, w.kept),
                     format!("{:?} {:?}", d.result, d.kept),
                     "channel {j}: its own term moved"
                 );
             }
+            for (part, channels) in [(0..2, 0..2), (2..5, 2..4)] {
+                let from_shares: f64 = part.clone().map(|k| summed(&shares, k, 1.0).0).sum();
+                let from_channels: f64 = windowed[channels].iter().map(|c| c.result.integral).sum();
+                assert!(from_channels > 0.0, "{width:?}: part {part:?} is empty");
+                assert!(
+                    (from_shares - from_channels).abs() <= PART_REL * from_channels,
+                    "{width:?}: part {part:?}: shares {from_shares:e}, channels {from_channels:e}"
+                );
+            }
             for k in 0..5 {
-                let (a, ea) = summed(&windowed, k, 1.0);
-                let (b, eb) = summed(&dense, k, 1.0);
+                let (a, ea) = summed(&shares, k, 1.0);
+                let (b, eb) = summed(&dense_shares, k, 1.0);
                 assert!(
                     a > 0.0,
                     "{width:?}: share {k} is empty, the check is vacuous"
