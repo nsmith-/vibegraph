@@ -230,6 +230,30 @@ Item: `scalar-libm-in-lane-path`.
   the routine's measured error, or is recorded as not worth it from a
   measurement.
 
+Outcome (2026-12-12): merged as #336 (574acc6a). `LaneField`'s `exp`, `ln`,
+`exp_m1`, `ln_1p` and `powf` use `wide`'s packed routines (1.7.1, already a
+dependency): worst error against glibc 1 ulp (`ln`, `exp`), 2 (`ln_1p`),
+5 (`exp_m1`), 2 (`powf` with FMA, 11 without). Every site in the item's table
+was swapped except VEGAS `Damp`, kept on glibc per lane so that `--lanes 1`
+stays byte-identical. 29 lane-vs-scalar tests moved from bitwise to per-module
+tolerances. `vg-validator` timed head 3e49e00d against base e02555cb on x86
+(196 runs, all rc 0), VEGAS ns/eval:
+
+| row | `--lanes 4` |
+|---|---|
+| top_decay | −14.4% |
+| ee_mumu | −2.2% |
+| dy_mmll | −2.5% |
+| jj_default | −1.0% |
+| llj_dyn | −5.1% |
+| llj_mlm_merged | −1.2% |
+| ttx_decay_chain_dyn | −5.4% |
+
+The base's own spread was at most ±0.5% per row. At `--lanes 1` σ is
+bit-identical on all seven rows and time is within ±0.75%, mixed in sign. The
+llj_dyn and ttx gains are unprofiled; log and exp outside clustering are the
+likely source.
+
 ### S4: the PDF read vectorised across flavors (`sprinto-pdf-flavor-lanes`)
 
 Item: `pdf-read-not-vectorised-across-flavors`. Added on 2026-12-11 by the user,
