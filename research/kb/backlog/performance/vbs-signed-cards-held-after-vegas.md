@@ -34,3 +34,10 @@ Nine of the ten are rerunning on v0.4.1 (`v041-1009-s1g`, target 0.01, default
 request) and 709 at fixed budget with 16000 MB (`v041-1009-s1f`). Both carry
 10-minute RSS samples with the phase, which should answer the first clause.
 For a survey, `--no-maxima-scan` (#303) removes the scan from the run.
+
+709 on v0.4.1 (`v041-1009-s1f`, job 30d8fb5a, 16000 MB) never reached the
+phases after VEGAS: RSS stayed flat (9.8 GB peak, 9.3 GB cgroup at iteration
+49 of 50), then the effective-sample guard refused it after 35 412 s
+([refusal](../validation/interference-only-vbs-card-refused-on-effective-sample.md)).
+It answers neither clause, so the σ clause now rests on 136, which at about
+1 h per iteration projects past the pool's 72 h wall.
