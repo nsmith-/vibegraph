@@ -17,6 +17,13 @@ use super::grid::SubGrid;
 use super::*;
 use crate::helas::eval::{LaneField, Lanes, SupportedLanes};
 use crate::helas::repr::lanewise::Lanewise;
+use crate::lane_close::assert_rel_scaled;
+
+/// A lane reading against the `f64` reading, relative to the point's largest
+/// flavor value: the vector `ln x` and `ln Q²` place the lane in its cell.
+/// Largest difference measured: 3.4e-13. A wrong knot, flavor slot or lane
+/// differs at order one.
+const LANES_REL: f64 = 1e-11;
 
 fn geomspace(a: f64, b: f64, n: usize) -> Vec<f64> {
     let (la, lb) = (a.ln(), b.ln());
@@ -180,11 +187,19 @@ where
                 for (l, &(xl, q2l)) in pack.iter().enumerate() {
                     let mut want = [0.0; FLAVOR_SLOTS];
                     m.try_xfx_all(xl, q2l, &mut want).unwrap();
+                    // A flavor's value is compared on the scale of the point's
+                    // largest one: at the grid's x = 1 edge the scalar reads an
+                    // exact zero that the lane misses by an ulp of that scale.
+                    let scale = want.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
                     for (slot, (&got, &want)) in row.iter().zip(&want).enumerate() {
-                        assert_eq!(
-                            got.lane(l).to_bits(),
-                            want.to_bits(),
-                            "level {level}, slot {slot}, lane {l} at ({xl:e}, {q2l:e})"
+                        assert_rel_scaled(
+                            got.lane(l),
+                            want,
+                            LANES_REL,
+                            scale,
+                            format_args!(
+                                "level {level}, slot {slot}, lane {l} at ({xl:e}, {q2l:e})"
+                            ),
                         );
                     }
                 }
@@ -192,10 +207,15 @@ where
                     let got = m.try_xfx_q2_lanes(pdg, x, q2).unwrap();
                     for (l, &(xl, q2l)) in pack.iter().enumerate() {
                         let want = m.try_xfx_q2(pdg, xl, q2l).unwrap();
-                        assert_eq!(
-                            got.lane(l).to_bits(),
-                            want.to_bits(),
-                            "level {level}, pdg {pdg}, lane {l} at ({xl:e}, {q2l:e})"
+                        let mut all = [0.0; FLAVOR_SLOTS];
+                        m.try_xfx_all(xl, q2l, &mut all).unwrap();
+                        let scale = all.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+                        assert_rel_scaled(
+                            got.lane(l),
+                            want,
+                            LANES_REL,
+                            scale,
+                            format_args!("level {level}, pdg {pdg}, lane {l} at ({xl:e}, {q2l:e})"),
                         );
                     }
                 }

@@ -18,8 +18,23 @@
 //! zero ones; a gathered group that carried weight).
 
 use super::*;
+use crate::lane_close::{assert_all_rel, assert_rel};
 use crate::unweight::lane_values_by_point;
 use crate::vegas::LaneWidth;
+
+/// Lane against scalar, relative, on a point's integrand value and each
+/// group's share: the scales, PDFs, couplings and phase space reach it through
+/// the vector `exp`/`ln`/`powf`. Largest difference measured: 2.2e-11 (a drawn
+/// group off the bucket path), 8e-13 (pairing-weighted groups), at most 8e-14
+/// elsewhere. A
+/// wrong lane, point, flavor or group differs at order one; an error below
+/// this bound, or a systematic shift under it, passes.
+const VALUE_REL: f64 = 1e-9;
+/// A three-iteration integration at four lanes against the scalar one,
+/// relative, on each channel's and the total σ and error. Largest difference
+/// measured: 9.4e-15. A point that landed elsewhere (a flipped cut or bin)
+/// moves σ by far more; a drift below this bound passes.
+const RUN_REL: f64 = 1e-12;
 
 fn closed_form_llj_card() -> RunCard {
     RunCard::parse(
@@ -190,21 +205,21 @@ where
                 } else {
                     scalar.value_in_channel(w.channel, point)
                 };
-                assert_eq!(
-                    out[p][k].to_bits(),
-                    want.to_bits(),
-                    "channel {}, point {i} of {}: {:e} against {want:e} (shared: {shared})",
-                    w.channel,
-                    w.live,
-                    out[p][k]
+                assert_rel(
+                    out[p][k],
+                    want,
+                    VALUE_REL,
+                    format_args!(
+                        "channel {}, point {i} of {} (shared: {shared})",
+                        w.channel, w.live
+                    ),
                 );
-                for (s, v) in want_shares.iter().enumerate() {
-                    let got = shares[p * n_shares + s][k];
-                    assert_eq!(
-                        got.to_bits(),
-                        v.to_bits(),
-                        "channel {}, point {i}, share {s}: {got:e} against {v:e}",
-                        w.channel,
+                for (s, &v) in want_shares.iter().enumerate() {
+                    assert_rel(
+                        shares[p * n_shares + s][k],
+                        v,
+                        VALUE_REL,
+                        format_args!("channel {}, point {i}, share {s}", w.channel),
                     );
                 }
                 let after = scalar.census();
@@ -486,17 +501,17 @@ fn a_points_value_does_not_depend_on_its_lane() {
         {
             let mut want_shares = vec![0.0; scalar.share_count()];
             let want = scalar.value_in_channel_shared(channel, &points[p], &mut want_shares);
-            assert_eq!(value.to_bits(), want.to_bits(), "point {p}");
-            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-            assert_eq!(bits(&shares), bits(&want_shares), "point {p}");
+            assert_rel(value, want, VALUE_REL, format_args!("point {p}"));
+            assert_all_rel(&shares, &want_shares, VALUE_REL, format_args!("point {p}"));
             carrying += usize::from(want != 0.0);
         }
     }
     assert!(carrying > 10, "{carrying} carrying points");
 }
 
-/// An integration at four lanes is the one-lane integration bit for bit,
-/// whatever the pool's size.
+/// An integration at four lanes is itself bit for bit at any pool size, and
+/// agrees with the one-lane integration to the vector routines' propagated
+/// error: every point counted alike, each σ and error within [`RUN_REL`].
 #[test]
 fn an_integration_at_four_lanes_is_the_scalar_one_at_any_thread_count() {
     let m = model();
@@ -523,15 +538,40 @@ fn an_integration_at_four_lanes_is_the_scalar_one_at_any_thread_count() {
                     19,
                     &StopSignal::default(),
                 );
-                (format!("{per_channel:?} {total:?}"), integ.census())
+                (per_channel, total, integ.census())
             })
     };
+    let bits = |r: &(Vec<ChannelIntegration>, VegasResult, _)| format!("{:?} {:?}", r.0, r.1);
     let scalar = run(LaneWidth::One, 1);
-    assert!(scalar.1.nonzero > 0, "{:?}", scalar.1);
-    assert_eq!(run(LaneWidth::One, 4), scalar);
-    for threads in [1, 4] {
-        assert_eq!(run(LaneWidth::Four, threads), scalar, "{threads} thread(s)");
+    assert!(scalar.2.nonzero > 0, "{:?}", scalar.2);
+    let scalar_threads = run(LaneWidth::One, 4);
+    assert_eq!(bits(&scalar_threads), bits(&scalar));
+    assert_eq!(scalar_threads.2, scalar.2);
+    // Four lanes are deterministic in themselves: any thread count, the same bits.
+    let lanes = run(LaneWidth::Four, 1);
+    let lanes_threads = run(LaneWidth::Four, 4);
+    assert_eq!(bits(&lanes_threads), bits(&lanes), "four lanes, 4 threads");
+    assert_eq!(lanes_threads.2, lanes.2);
+    // Against the scalar run they agree to the vector routines' error carried
+    // through three adapted iterations, with every point landing as it did.
+    assert_eq!(lanes.2, scalar.2, "census");
+    for (c, (l, s)) in lanes.0.iter().zip(&scalar.0).enumerate() {
+        assert_eq!(l.neval, s.neval, "channel {c}: points");
+        assert_rel(
+            l.result.integral,
+            s.result.integral,
+            RUN_REL,
+            format_args!("channel {c}: σ"),
+        );
+        assert_rel(
+            l.result.std_dev,
+            s.result.std_dev,
+            RUN_REL,
+            format_args!("channel {c}: error"),
+        );
     }
+    assert_rel(lanes.1.integral, scalar.1.integral, RUN_REL, "σ");
+    assert_rel(lanes.1.std_dev, scalar.1.std_dev, RUN_REL, "error");
 }
 
 /// A window's size moves no bit: the same points as one window of several
