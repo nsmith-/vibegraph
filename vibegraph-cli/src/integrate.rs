@@ -2045,7 +2045,8 @@ fn integrate_hadronic(
         &groups,
         &integ,
         model,
-        &per_channel,
+        per_channel.len(),
+        &convergence.shares,
         Observable::CrossSection.per_natural_unit(),
     )
     .map_err(|e| err(ErrorKind::Process, e))?;
@@ -2343,7 +2344,8 @@ fn integrate_fixed_energy(
         sets,
         &evals,
         model,
-        &per_channel,
+        per_channel.len(),
+        &convergence.shares,
         initial.observable().per_natural_unit(),
     );
     configurations_phase.end();

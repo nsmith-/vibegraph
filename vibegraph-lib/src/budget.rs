@@ -351,6 +351,12 @@ pub struct ConvergenceReport {
     /// combined over nothing and are not numbers. Only a run stopped early can
     /// end that way, since a budget always outlasts its own warm-up.
     pub kept_iterations: usize,
+    /// Per share of the integrand's split
+    /// ([`ChannelIntegrand::share_count`](crate::unweight::ChannelIntegrand::share_count)),
+    /// its part of the run's term summed over every channel, in natural units:
+    /// the integral and the error, the channels' in quadrature. Empty for an
+    /// integrand with no shares and for a run that kept no iteration.
+    pub shares: Vec<ShareResult>,
     /// Integrand evaluations over all channels and iterations.
     pub points: u64,
     /// Evaluations the last iteration spent over all channels.
@@ -576,12 +582,68 @@ impl SurveyEstimate {
     }
 }
 
-/// The weight `rule` gives a kept iteration of quoted variance `variance` in a
-/// channel's combined shares ([`ChannelHistory::take_shares`]).
-fn iteration_weight(rule: IterationCombination, variance: f64) -> f64 {
-    match rule {
-        IterationCombination::Unweighted => 1.0,
-        IterationCombination::InverseVariance => 1.0 / variance.max(f64::MIN_POSITIVE),
+/// The run's configuration shares, summed over every channel as each kept
+/// block closes: per share of the integrand's split, `(Σ Iᵢ,c,b, Σ σ²ᵢ,c,b)`
+/// over every kept iteration `i` and every channel `c` whose block `b` wrote
+/// it. One pair per share, however many channels: a channel's window of a
+/// wide split is most of its part's shares, so a pair per channel and share
+/// grows with the channel count times the window.
+///
+/// Folding across channels is exact only because every channel weights its
+/// kept iterations alike. Under [`IterationCombination::Unweighted`], the only
+/// rule a run uses, a share's term is its sum over the kept iterations divided
+/// by their number, the same for every channel, so the channels' terms add
+/// before the division as well as after it. A `1/σ²` rule weights each
+/// channel's iterations by its own variances and cannot be folded:
+/// [`ShareFold::new`] refuses it.
+struct ShareFold {
+    sums: Vec<(f64, f64)>,
+}
+
+impl ShareFold {
+    /// Room for `n_shares` shares, combined under `combination`.
+    ///
+    /// # Panics
+    ///
+    /// Where shares are summed under any rule but
+    /// [`IterationCombination::Unweighted`].
+    fn new(n_shares: usize, combination: IterationCombination) -> Self {
+        assert!(
+            n_shares == 0 || combination == IterationCombination::Unweighted,
+            "configuration shares are folded across channels, which only equal \
+             iteration weights allow: {combination:?} cannot sum them"
+        );
+        ShareFold {
+            sums: vec![(0.0, 0.0); n_shares],
+        }
+    }
+
+    /// Fold a kept block's shares, of the window starting at share `offset`,
+    /// in, taking them out of `out`.
+    fn add<A>(&mut self, out: &mut BlockIteration<A>, offset: usize) {
+        let shares = std::mem::take(&mut out.shares);
+        for (acc, &(i, v)) in self.sums[offset..].iter_mut().zip(&shares) {
+            acc.0 += i;
+            acc.1 += v;
+        }
+    }
+
+    /// Each share's term over `kept` kept iterations: its sum over the
+    /// iterations and channels divided by `kept`, and the root of its summed
+    /// variance over `kept` (the `√(Σσᵢ²)/k` a channel quotes, over the channels
+    /// in quadrature). Empty where no iteration was kept, as no share has a term.
+    fn finish(self, kept: usize) -> Vec<ShareResult> {
+        if kept == 0 {
+            return Vec::new();
+        }
+        let k = kept as f64;
+        self.sums
+            .into_iter()
+            .map(|(integral, variance)| ShareResult {
+                integral: integral / k,
+                std_dev: variance.sqrt() / k,
+            })
+            .collect()
     }
 }
 
@@ -619,21 +681,8 @@ struct ChannelHistory {
     kept_nonzero: u64,
     kept_sum: f64,
     kept_sum_sq: f64,
-    /// The rule [`take_shares`](Self::take_shares) weights the kept
-    /// iterations by, fixed for the run so the shares can be folded in as each
-    /// iteration arrives.
+    /// The rule the kept iterations are combined by.
     combination: IterationCombination,
-    /// Per share of this channel's window ([`ChannelIntegrand::share_window`]),
-    /// `(Σ wᵢ Iᵢ,c, Σ wᵢ² σ²ᵢ,c)` over the kept iterations so far, `wᵢ` the
-    /// iteration's weight under [`combination`](Self::combination); empty before
-    /// the first kept iteration. Its size is the window's whatever the number of
-    /// iterations; the shares outside the window are zero at every point the
-    /// channel draws, and are not kept.
-    share_sums: Vec<(f64, f64)>,
-    /// The first share of the window [`share_sums`](Self::share_sums) covers.
-    share_offset: usize,
-    /// `Σ wᵢ` over the kept iterations so far.
-    share_weight: f64,
 }
 
 impl ChannelHistory {
@@ -653,36 +702,13 @@ impl ChannelHistory {
             kept_sum: 0.0,
             kept_sum_sq: 0.0,
             combination,
-            share_sums: Vec::new(),
-            share_offset: 0,
-            share_weight: 0.0,
-        }
-    }
-
-    /// Fold a kept iteration's shares, of the window starting at share
-    /// `offset`, into the share sums, and take them out of `out`: an
-    /// iteration's shares are folded as each channel's block finishes, so no
-    /// iteration ever holds every channel's at once.
-    fn record_shares<A>(&mut self, out: &mut BlockIteration<A>, offset: usize) {
-        let shares = std::mem::take(&mut out.shares);
-        let w = iteration_weight(self.combination, out.variance);
-        if self.share_sums.is_empty() {
-            self.share_sums = vec![(0.0, 0.0); shares.len()];
-            self.share_offset = offset;
-        }
-        debug_assert_eq!(self.share_sums.len(), shares.len());
-        debug_assert_eq!(self.share_offset, offset);
-        self.share_weight += w;
-        for (acc, &(i, v)) in self.share_sums.iter_mut().zip(&shares) {
-            acc.0 += w * i;
-            acc.1 += w * w * v;
         }
     }
 
     /// Fold in one iteration of `neval` points: always into the generator
     /// position, the acceptance and the Neyman input, and into the combined term
     /// when `keep` (the iteration is past the warm-up). A kept iteration's
-    /// shares go through [`record_shares`](Self::record_shares).
+    /// shares go to the run's [`ShareFold`].
     fn record<A>(&mut self, out: &BlockIteration<A>, neval: usize, keep: bool) {
         self.drawn += neval as u64;
         self.accepted += out.accepted as u64;
@@ -749,31 +775,6 @@ impl ChannelHistory {
             .map(|(&a, &(_, v))| (a, v))
             .collect();
         Self::combine_kept(&pairs, self.combination).integral
-    }
-
-    /// Each share's term over the kept iterations, combined with the weights
-    /// [`combine`](Self::combine) gives the channel's own iterations, so the
-    /// shares' terms sum to the channel's term: equal weights under
-    /// [`IterationCombination::Unweighted`], the channel's `1/σᵢ²` under
-    /// [`IterationCombination::InverseVariance`]. A share's variance is
-    /// `Σ wᵢ² σ²ᵢ,c / (Σ wᵢ)²` over its own iterations' variances, which under
-    /// equal weights is the `Σσᵢ²/k²` the channel quotes. No χ²/dof is formed.
-    ///
-    /// The sums are the ones [`record`](Self::record) folded in iteration
-    /// order, so each term is the one a pass over every kept iteration's shares
-    /// would form, without holding them.
-    ///
-    /// The sums are taken: each term is written over its own sum pair, in the
-    /// same allocation, so a run's shares are never held twice.
-    fn take_shares(&mut self) -> Vec<ShareResult> {
-        let total = self.share_weight;
-        std::mem::take(&mut self.share_sums)
-            .into_iter()
-            .map(|(integral, variance)| ShareResult {
-                integral: integral / total,
-                std_dev: variance.sqrt() / total,
-            })
-            .collect()
     }
 
     /// [`ChannelHistory::combine`] over an arbitrary set of this channel's
@@ -1050,6 +1051,15 @@ where
     } else {
         Vec::new()
     };
+    let mut share_fold = ShareFold::new(integrand.share_count(), combination);
+    if integrand.share_count() > 0 {
+        info!(
+            "share sums: {} entries ({} MB) over the integrand's shares, held to the end of \
+             the run",
+            integrand.share_count(),
+            integrand.share_count() * size_of::<(f64, f64)>() / 1_000_000
+        );
+    }
 
     if let Budget::Target { .. } = budget {
         assert_eq!(
@@ -1159,9 +1169,8 @@ where
         let iteration_bound = budget.iteration_bound(iteration_points);
         let started = Instant::now();
 
-        // A warm-up iteration's shares would be dropped by `record`, so they are
-        // not accumulated. A kept one's are folded into each channel's sums as
-        // its block finishes.
+        // A warm-up iteration's shares are not accumulated. A kept one's are
+        // folded into the run's share sums as each block finishes.
         let keep = iteration >= warmup;
         let share_split = if keep {
             ShareWindows {
@@ -1181,7 +1190,7 @@ where
             share_split,
             |j, out| {
                 if keep {
-                    channels[j].record_shares(out, share_windows.get(j).map_or(0, |w| w.start));
+                    share_fold.add(out, share_windows.get(j).map_or(0, |w| w.start));
                 }
             },
         );
@@ -1384,8 +1393,6 @@ where
             neval: n_j,
             grid,
             result: c.combine(),
-            shares: c.take_shares(),
-            share_offset: c.share_offset,
             kept: c.kept.clone(),
         })
         .collect();
@@ -1399,10 +1406,12 @@ where
         );
     }
     let achieved_rel = rel_of(&total);
+    let kept_iterations = channels.first().map(|c| c.kept.len()).unwrap_or(0);
     let report = ConvergenceReport {
         stop: reason,
         iterations: iteration,
-        kept_iterations: channels.first().map(|c| c.kept.len()).unwrap_or(0),
+        kept_iterations,
+        shares: share_fold.finish(kept_iterations),
         points,
         points_per_iteration: iteration_points,
         target_rel: match budget {
@@ -2414,97 +2423,81 @@ mod tests {
         assert!((ess - want).abs() < 1e-12, "{ess} against {want}");
     }
 
-    /// A channel's combined shares are the weighted mean, over every kept
-    /// iteration's shares formed in one pass at the end, to the bit, under
-    /// either rule; warm-up iterations add nothing; and what the channel holds
-    /// for its shares is one sum pair per share whatever the number of
-    /// iterations it keeps. A fold that weighted, ordered or counted an
-    /// iteration differently from that pass would move a bit; a record that
-    /// kept each iteration's shares would grow. The test cannot see memory held
-    /// anywhere but the channel's own share sums.
+    /// The run's share fold, fed kept blocks of several channels over windows
+    /// at different offsets and several iterations, is per share the one-pass
+    /// sum over iterations and channels divided by the kept count, to the bit,
+    /// with the variances summed the same way; and it holds one sum pair per
+    /// share however many blocks it folds. A fold that dropped, doubled or
+    /// misplaced a block (a wrong offset) would move a bit; one that kept a
+    /// pair per channel would grow. It cannot see memory held outside the fold.
     #[test]
-    fn shares_fold_in_as_iterations_arrive_without_growing() {
-        let n_shares = 5;
-        let iteration = |k: usize| BlockIteration {
-            integral: 1.0 + 0.1 * k as f64,
-            variance: 0.01 * (1 + k % 3) as f64 / 7.0,
-            integral_abs: 1.0 + 0.1 * k as f64,
+    fn the_share_fold_sums_every_kept_block_per_share() {
+        let n_shares = 7;
+        let windows = [0..3, 0..3, 3..7, 3..7, 3..7];
+        let block = |j: usize, k: usize| BlockIteration {
+            integral: 1.0,
+            variance: 0.01,
+            integral_abs: 1.0,
             accepted: 1,
             sum_sq: 1.0,
             acc: (),
-            shares: (0..n_shares)
+            shares: windows[j]
+                .clone()
                 .map(|c| {
                     (
-                        0.3 * (c + 1) as f64 / (k + 1) as f64,
-                        1e-3 * (c + k + 1) as f64 / 3.0,
+                        0.3 * (c + j + 1) as f64 / (k + 1) as f64,
+                        1e-3 * (c + k + j + 1) as f64 / 3.0,
                     )
                 })
                 .collect(),
         };
-        for rule in [
-            IterationCombination::Unweighted,
-            IterationCombination::InverseVariance,
-        ] {
-            let mut h = ChannelHistory::new(1.0, rule);
-            h.record(&iteration(99), 10, false);
-            assert!(h.share_sums.is_empty(), "a warm-up iteration was folded in");
-            let mut kept = Vec::new();
-            let mut held = None;
-            for k in 0..40 {
-                let it = iteration(k);
-                h.record_shares(&mut it.clone(), 0);
-                h.record(&it, 10, true);
-                kept.push(it);
-                assert_eq!(h.share_sums.len(), n_shares);
-                let cap = *held.get_or_insert(h.share_sums.capacity());
-                assert_eq!(
-                    h.share_sums.capacity(),
-                    cap,
-                    "after {} kept iterations",
-                    k + 1
-                );
-            }
-            let weights: Vec<f64> = kept
-                .iter()
-                .map(|it| match rule {
-                    IterationCombination::Unweighted => 1.0,
-                    IterationCombination::InverseVariance => {
-                        1.0 / it.variance.max(f64::MIN_POSITIVE)
-                    }
-                })
-                .collect();
-            let total: f64 = weights.iter().sum();
-            let sums_at = h.share_sums.as_ptr() as usize;
-            let got = h.take_shares();
-            assert_eq!(got.len(), n_shares);
-            assert_eq!(
-                got.as_ptr() as usize,
-                sums_at,
-                "the shares were copied out of their sums, not written over them"
-            );
-            assert!(
-                h.share_sums.is_empty(),
-                "the sums were kept beside the shares"
-            );
-            for (c, r) in got.iter().enumerate() {
-                let (mut integral, mut variance) = (0.0, 0.0);
-                for (w, it) in weights.iter().zip(&kept) {
-                    let (i, v) = it.shares[c];
-                    integral += w * i;
-                    variance += w * w * v;
-                }
-                assert_eq!(
-                    r.integral.to_bits(),
-                    (integral / total).to_bits(),
-                    "{rule:?} {c}"
-                );
-                assert_eq!(
-                    r.std_dev.to_bits(),
-                    (variance.sqrt() / total).to_bits(),
-                    "{rule:?} {c}"
-                );
+        let kept = 6;
+        let mut fold = ShareFold::new(n_shares, IterationCombination::Unweighted);
+        let at = fold.sums.as_ptr() as usize;
+        let mut blocks = Vec::new();
+        for k in 0..kept {
+            for (j, w) in windows.iter().enumerate() {
+                let mut b = block(j, k);
+                blocks.push((w.start, b.shares.clone()));
+                fold.add(&mut b, w.start);
+                assert!(b.shares.is_empty(), "a block kept its shares after folding");
             }
         }
+        assert_eq!(fold.sums.len(), n_shares);
+        assert_eq!(fold.sums.as_ptr() as usize, at, "the fold reallocated");
+        let got = fold.finish(kept);
+        for (c, r) in got.iter().enumerate() {
+            let (mut integral, mut variance) = (0.0, 0.0);
+            for (start, shares) in &blocks {
+                if let Some(&(i, v)) = c.checked_sub(*start).and_then(|o| shares.get(o)) {
+                    integral += i;
+                    variance += v;
+                }
+            }
+            assert_eq!(
+                r.integral.to_bits(),
+                (integral / kept as f64).to_bits(),
+                "{c}"
+            );
+            assert_eq!(
+                r.std_dev.to_bits(),
+                (variance.sqrt() / kept as f64).to_bits(),
+                "{c}"
+            );
+        }
+        assert!(ShareFold::new(n_shares, IterationCombination::Unweighted)
+            .finish(0)
+            .is_empty());
+    }
+
+    /// Folding across channels needs every channel to weight its iterations
+    /// alike: a `1/σ²` rule over shares is refused, not mis-weighted. A rule
+    /// with no shares to fold is accepted.
+    #[test]
+    #[should_panic(expected = "cannot sum them")]
+    fn the_share_fold_refuses_a_weighted_combination() {
+        let _ = ShareFold::new(0, IterationCombination::InverseVariance);
+        let _ = ShareFold::new(3, IterationCombination::InverseVariance);
     }
 
     /// A run with no point of weight has no support at all, and says so as a
@@ -4758,7 +4751,7 @@ mod tests {
                 .build()
                 .unwrap();
             pool.install(|| {
-                let (per_channel, total, _) = integrate_channels(
+                let (per_channel, total, report) = integrate_channels(
                     &LaneProbe { width },
                     &[0.35, 0.65],
                     &VegasConfig::new(0.5),
@@ -4771,11 +4764,11 @@ mod tests {
                     23,
                     &StopSignal::default(),
                 );
-                format!("{per_channel:?} {total:?}")
+                assert!(!report.shares.is_empty(), "no share was reported");
+                format!("{per_channel:?} {total:?} {:?}", report.shares)
             })
         };
         let scalar = run(LaneWidth::One, 1);
-        assert!(scalar.contains("shares"), "no share was reported");
         assert_eq!(run(LaneWidth::One, 4), scalar);
         for width in [LaneWidth::Two, LaneWidth::Four, LaneWidth::Eight] {
             for nthreads in [1, 4] {
