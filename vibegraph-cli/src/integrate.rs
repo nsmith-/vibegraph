@@ -579,8 +579,10 @@ pub(crate) struct IntegrateArgs {
     /// iterations it stops on, so the pilot's own estimate is biased low where
     /// iterations that miss a rare region also quote small errors; the result,
     /// whose count is fixed before it is drawn, is not. Its quoted error meets
-    /// the target in expectation rather than on every run, and a run costs
-    /// about twice the pilot.
+    /// the target in expectation rather than on every run: a run whose result
+    /// quotes an error above the target warns and stops as `target_forecast`,
+    /// not `target_met`, since adding iterations after seeing it would bring
+    /// the bias back. A run costs about twice the pilot.
     #[arg(long, value_name = "REL", default_value_t = DEFAULT_TARGET_REL, conflicts_with = "fixed_budget")]
     pub(crate) target_rel: f64,
 
@@ -1451,6 +1453,9 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             ),
             match conv.stop {
                 StopReason::TargetMet => "met",
+                StopReason::TargetForecast => {
+                    "met by the pilot and FORECAST for the reported stage, whose own error is above it"
+                }
                 StopReason::MaxIters => "GAVE UP on the iteration cap",
                 StopReason::MaxPoints => "GAVE UP on the evaluation cap",
                 StopReason::Aborted => "ABANDONED at the operator's request",

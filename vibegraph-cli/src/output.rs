@@ -63,6 +63,11 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// not know; removing, renaming or re-meaning a field, or adding or removing an
 /// [`ErrorKind`], bumps it.
 ///
+/// Version 3 adds the stop reason `target_forecast` and narrows `target_met`:
+/// a convergence target runs in two stages, and a run whose pilot met the
+/// target but whose reported stage quotes an error above it, which version 2
+/// called `target_met`, is `target_forecast`.
+///
 /// Version 2 re-means every χ²/dof the stream carries: the `integrate` and
 /// `inspect` result's `chi2_per_dof`, each multiplicity's and each channel's,
 /// and the VEGAS progress records'. A run's or a part's value is the χ²/dof
@@ -71,7 +76,7 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// no variance. In version 1 the run's value was the mean of the channels'
 /// values, each formed over variances floored at the smallest positive
 /// double, and it overflowed on wide channel splits.
-pub(crate) const SCHEMA_VERSION: u32 = 2;
+pub(crate) const SCHEMA_VERSION: u32 = 3;
 
 /// How one run formats its logs, progress and result.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -193,8 +198,12 @@ pub(crate) enum StopDenominator {
 pub(crate) enum StopReasonName {
     /// A `--fixed-budget` run spent its iterations.
     FixedBudget,
-    /// The consistency-scaled relative error reached `--target-rel`.
+    /// The consistency-scaled relative error reached `--target-rel`: the
+    /// pilot's and the reported stage's both.
     TargetMet,
+    /// The pilot's error reached `--target-rel` and sized the reported stage to
+    /// reach it in expectation, but the reported stage's own error is above it.
+    TargetForecast,
     /// `--max-iters` was reached with the target unmet.
     MaxIters,
     /// The next iteration would have breached `--max-points`, target unmet.
@@ -211,6 +220,7 @@ impl From<StopReason> for StopReasonName {
         match s {
             StopReason::Budget => StopReasonName::FixedBudget,
             StopReason::TargetMet => StopReasonName::TargetMet,
+            StopReason::TargetForecast => StopReasonName::TargetForecast,
             StopReason::MaxIters => StopReasonName::MaxIters,
             StopReason::MaxPoints => StopReasonName::MaxEvals,
             StopReason::Aborted => StopReasonName::Stopped,
@@ -678,6 +688,7 @@ mod tests {
         for (reason, name) in [
             (StopReason::Budget, "fixed_budget"),
             (StopReason::TargetMet, "target_met"),
+            (StopReason::TargetForecast, "target_forecast"),
             (StopReason::MaxIters, "max_iters"),
             (StopReason::MaxPoints, "max_evals"),
             (StopReason::Aborted, "stopped"),

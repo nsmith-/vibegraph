@@ -281,8 +281,14 @@ impl Budget {
 pub enum StopReason {
     /// A [`Budget::Fixed`] run finished its iterations.
     Budget,
-    /// The scale-factor-corrected relative uncertainty met the target.
+    /// The scale-factor-corrected relative uncertainty met the target: in a
+    /// two-stage run, the pilot's met it and so did the reported stage's.
     TargetMet,
+    /// A two-stage run whose pilot met the target, and whose reported stage,
+    /// sized from the pilot to meet it in expectation, quotes an error above it.
+    /// The count was fixed before the reported draws, so it is not topped up:
+    /// the target holds over runs, not in each one.
+    TargetForecast,
     /// `max_iters` was reached with the target unmet.
     MaxIters,
     /// The target was unmet and another iteration would have breached
@@ -304,6 +310,7 @@ impl StopReason {
         match self {
             StopReason::Budget => "fixed budget spent",
             StopReason::TargetMet => "target met",
+            StopReason::TargetForecast => "target met by the pilot, not by the reported stage",
             StopReason::MaxIters => "iteration cap",
             StopReason::MaxPoints => "evaluation cap",
             StopReason::Aborted => "stopped on request",
@@ -507,9 +514,14 @@ impl ConvergenceReport {
         let add = |a: &[u64], b: &[u64]| a.iter().zip(b).map(|(x, y)| x + y).collect();
         ConvergenceReport {
             // The reported stage's own reason wins only where something other
-            // than its plan ended it: the signal, or the point cap.
-            stop: match self.stop {
-                StopReason::Aborted | StopReason::MaxPoints => self.stop,
+            // than its plan ended it: the signal, or the point cap. A target the
+            // pilot met is reported met only where the reported stage's own
+            // error meets it too.
+            stop: match (self.stop, pilot.stop, pilot.target_rel) {
+                (StopReason::Aborted | StopReason::MaxPoints, _, _) => self.stop,
+                (_, StopReason::TargetMet, Some(target)) if self.scaled_rel > target => {
+                    StopReason::TargetForecast
+                }
                 _ => pilot.stop,
             },
             iterations: pilot.iterations + self.iterations,
@@ -1257,6 +1269,15 @@ where
         total.integral, total.std_dev, report.kept_iterations
     );
     let report = report.after_pilot(pilot_report, pilot_summary);
+    if report.stop == StopReason::TargetForecast {
+        warn!(
+            "the reported error, {:.3}%, is above the {:.3}% target: the pilot met the target and \
+             sized the reported stage to meet it in expectation, and that stage's count is not \
+             raised after its draws, which would bias the estimate",
+            100.0 * report.scaled_rel,
+            100.0 * target_rel,
+        );
+    }
     (per_channel, total, report)
 }
 
@@ -1429,7 +1450,11 @@ where
     };
     let alpha_total: usize = by_alpha.iter().sum();
 
-    report_split(&ndims, &by_alpha, neval, allocation);
+    // A later stage continues the earlier ones' split, which the α split
+    // reported here is not.
+    if start.measured.is_empty() {
+        report_split(&ndims, &by_alpha, neval, allocation);
+    }
 
     // An integrand declared constant needs no warm-up: nothing is refined, so
     // there is no grid for a discarded iteration to have trained, and its one
@@ -3545,7 +3570,8 @@ mod tests {
             .2
         };
         let report = run(200, 0x5EED);
-        assert_eq!(report.stop, StopReason::TargetMet);
+        let pilot = report.pilot.as_ref().expect("a two-stage run");
+        assert_eq!(pilot.stop, StopReason::TargetMet);
         let at = DEFAULT_WARMUP_ITERS + 2;
         let projected = report.projected_iterations.expect("two kept iterations");
         // The projection is the pilot's: it is the pilot the stop rule ends.
@@ -4563,6 +4589,51 @@ mod tests {
         assert!(
             (r - 1.0).abs() / r_sem < 3.0,
             "the reported estimate is biased: {r} ± {r_sem}"
+        );
+    }
+
+    /// A two-stage run is labelled by its reported error, not its pilot's: on
+    /// the rare-spike toy, where the reported stage misses the target on some
+    /// seeds and meets it on others, every run whose reported widened error is
+    /// above the target stops as [`StopReason::TargetForecast`] and every other
+    /// as [`StopReason::TargetMet`], and both occur.
+    #[test]
+    fn a_reported_error_above_the_target_is_not_labelled_met() {
+        let target_rel = 0.01;
+        let (mut met, mut forecast) = (0, 0);
+        for seed in 0..40 {
+            let (_, _, report) = integrate_channels(
+                &Spike {
+                    height: 400.0,
+                    width: 5.0e-4,
+                },
+                &[1.0],
+                &VegasConfig::new(1.5),
+                IterationCombination::Unweighted,
+                Budget::Target {
+                    target_rel,
+                    neval: 1_000,
+                    min_iters: 4,
+                    max_iters: 400,
+                    max_points: u64::MAX,
+                },
+                BlockAllocation::ByAlpha,
+                seed,
+                &StopSignal::default(),
+            );
+            let pilot = report.pilot.as_ref().expect("a two-stage run");
+            assert_eq!(pilot.stop, StopReason::TargetMet, "seed {seed}");
+            if report.scaled_rel > target_rel {
+                assert_eq!(report.stop, StopReason::TargetForecast, "seed {seed}");
+                forecast += 1;
+            } else {
+                assert_eq!(report.stop, StopReason::TargetMet, "seed {seed}");
+                met += 1;
+            }
+        }
+        assert!(
+            met > 0 && forecast > 0,
+            "the toy must land on both sides of the target: {met} met, {forecast} forecast"
         );
     }
 

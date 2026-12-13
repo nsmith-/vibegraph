@@ -542,7 +542,7 @@ its result or refusal together:
 carries one JSON object per line and nothing else, in the order the run
 produced them; the status pane is never drawn, and `--tui` with it is a
 usage error. Every object has a `kind` and a `schema_version` (currently
-`1`); a reader refuses a version it does not know. A new field can appear in
+`3`); a reader refuses a version it does not know. A new field can appear in
 any object without a version bump, so a reader ignores fields it does not
 know; removing, renaming or re-meaning a field, or changing the list of error
 kinds, bumps the version.
@@ -572,9 +572,11 @@ kinds, bumps the version.
   format 30), `chi2_per_dof` (`null` over fewer than
   two iterations), `mu_f` (tagged by `type`: `no_densities`, `constant` with
   `gev`, `per_beam` with two, `per_event` with the `dynamical_scale_choice`),
-  `seed`, `stop_reason` (`fixed_budget`, `target_met`, `max_iters`,
-  `max_evals`, `stopped`, or `constant` for an integrand that is constant by
-  construction), `target_rel` (the `--target-rel` asked for, `null` under
+  `seed`, `stop_reason` (`fixed_budget`, `target_met`, `target_forecast`,
+  `max_iters`, `max_evals`, `stopped`, or `constant` for an integrand that is
+  constant by construction; `target_forecast` is a `--target-rel` run whose
+  pilot met the target and whose reported stage, sized to meet it in
+  expectation, quotes an error above it), `target_rel` (the `--target-rel` asked for, `null` under
   `--fixed-budget`), `rel_err_quoted` (σ's relative error as `sigma_err`
   quotes it), `rel_err_scaled` (σ's error with each channel's variance
   widened to the scatter its iterations show, relative to `sigma_abs`: the
