@@ -1201,6 +1201,19 @@ where
             c.record(out, plan.neval, keep);
         }
 
+        // The share sums are allocated by the first kept iteration and held to
+        // the end of the run: a fixed cost a memory request has to cover.
+        if keep && iteration == warmup {
+            let held: usize = channels.iter().map(|c| c.share_sums.len()).sum();
+            if held > 0 {
+                info!(
+                    "share sums: {held} entries ({} MB) over {} channels, held to the end \
+                     of the run",
+                    held * size_of::<(f64, f64)>() / 1_000_000,
+                    channels.len()
+                );
+            }
+        }
         let ns_per_eval = started.elapsed().as_nanos() as f64 / iteration_points.max(1) as f64;
         iteration += 1;
         let record = IterationRecord::of(
