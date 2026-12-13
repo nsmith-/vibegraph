@@ -266,6 +266,35 @@ after S2 closed as a measurement.
 - `vg-validator` measures VEGAS ns/eval at `--lanes 1` and `--lanes 4` on x86 on
   Drell–Yan and the four clustered rows.
 
+### VEGAS memory on the Z→qq̄ cards (`sprinto-vegas-wave-memory`, `sprinto-vegas-share-fold`)
+
+Item: `vegas-memory-grows-within-iteration-on-zqq-cards`, added on 2026-12-11
+from card 66 (35.8 GB in the first kept iteration on v0.4.1). The user put it
+before S4.
+
+Outcome (2026-12-13): two causes, two PRs.
+- #341 bounds every VEGAS wave by the chunk output it holds (256 MiB). Before,
+  an iteration with no shares summed was one wave, holding 8 + 2·ndim bytes
+  per point to its end. The bug is at least as old as v0.3.0, and accounts
+  for the warm-up drift (about 0.45 GB/h on card 66). 18 of 18 rows are
+  byte-identical.
+- #342 folds the configuration share sums across channels as blocks close,
+  instead of holding them per channel for the whole run: on card 66, about
+  15–19 GB by extrapolation, against 206 192 entries (3 MB) measured.
+  Production combines iterations unweighted, so the fold is exact up to
+  rounding order. Only the banked configuration σ and σ_err change, by at
+  most 1.1e-15 relative on the 18 rows (tolerance 1e-14); grids, σ and
+  events are byte-identical.
+- The merge of #342 left a stale info line that broke main's build; #343
+  removed it.
+
+`vg-validator` ran card 66 on main 1ad612a1 (dev template, fixed budget,
+neval 120000, niter 4, 8 CPUs; job ab76e0f7): exit 0, wall 9761 s, peak RSS
+17.3 GB under the 24 GB pool default, through 76M points over four
+iterations, the maxima scan and the bank. σ 33785 ± 1043 pb, 1.028× MG
+(pull +0.88). The dev template records no RSS series, so the peak's phase
+is not known.
+
 ## Physics PRs (v0.5.0)
 
 ### P1: the polarised WZ excess (`sprinto-polarized-wz`)
