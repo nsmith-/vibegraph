@@ -20,7 +20,8 @@
 //! selection, the two logarithms and the two knot searches happen twice per
 //! point rather than once per (subprocess, beam, ordering).
 //! [`PdfMember::xfx_q2`] reads one flavor and is the oracle and test form; the
-//! two agree bit for bit.
+//! two agree bit for bit. The all-flavor reading holds the flavors in a
+//! vector at one point; a lane pack of points reads its points one at a time.
 
 pub mod alphas;
 pub(crate) mod extrap;
@@ -250,8 +251,8 @@ impl PdfMember {
         self.file.as_ref()
     }
 
-    /// The parsed subgrids, in file order.
-    pub fn subgrids(&self) -> &[SubGrid] {
+    /// The parsed subgrids, in file order, rebuilt from the member's own knots.
+    pub fn subgrids(&self) -> Vec<SubGrid> {
         self.interp.subgrids()
     }
 
@@ -325,10 +326,9 @@ impl PdfMember {
     ///
     /// A slot no band carries stays exactly zero and is not clamped, matching
     /// `PDF::xfxQ2`'s absent-flavor return ahead of its positivity switch.
-    /// Outside the tabulated range each present flavor takes the continuation:
-    /// that is assembled from readings at the grid's own edge, so it has no
-    /// all-flavor form to share, and production factorisation scales sit inside
-    /// the grid at all but the hardest points.
+    /// Outside the tabulated range the continuation reads the grid's edge
+    /// points for every flavor at once, and continues each present flavor from
+    /// its own edge values.
     pub(crate) fn try_xfx_all(
         &self,
         x: f64,
@@ -339,49 +339,42 @@ impl PdfMember {
     }
 
     /// [`PdfMember::try_xfx_all`] over any scalar: at `f64` it is that reading,
-    /// and on a lane pack each lane is.
+    /// and a lane pack reads its points one at a time, in lane order, so each
+    /// lane is that reading bit for bit, and a pack with a refused lane reports
+    /// the lowest such lane's refusal.
     pub(crate) fn try_xfx_all_lanes<F: Real>(
         &self,
         x: F,
         q2: F,
         out: &mut FlavorRow<F>,
     ) -> Result<(), PdfPointError> {
-        self.pack_xfx_all(x, q2, out).map_err(|e| {
+        if F::LANES == 1 {
             let mut row = [0.0; FLAVOR_SLOTS];
-            self.first_lane_error(e, x, q2, |m, x, q2| m.pack_xfx_all(x, q2, &mut row))
-        })
+            self.point_xfx_all(x.lane(0), q2.lane(0), &mut row)?;
+            for (o, &v) in out.iter_mut().zip(&row) {
+                *o = F::splat(v);
+            }
+            return Ok(());
+        }
+        assert!(F::LANES <= MAX_LANES, "a pack of {} lanes", F::LANES);
+        let mut rows = [[0.0; FLAVOR_SLOTS]; MAX_LANES];
+        for (l, row) in rows.iter_mut().enumerate().take(F::LANES) {
+            self.point_xfx_all(x.lane(l), q2.lane(l), row)?;
+        }
+        for (slot, o) in out.iter_mut().enumerate() {
+            let lanes: [f64; MAX_LANES] = std::array::from_fn(|l| rows[l][slot]);
+            *o = F::from_lanes(&lanes[..F::LANES]);
+        }
+        Ok(())
     }
 
-    fn pack_xfx_all<F: Real>(
-        &self,
-        x: F,
-        q2: F,
-        out: &mut FlavorRow<F>,
-    ) -> Result<(), PdfPointError> {
+    fn point_xfx_all(&self, x: f64, q2: f64, out: &mut FlavorRow) -> Result<(), PdfPointError> {
         refuse_unphysical(x, q2)?;
         let e = self.interp.edges();
-        let inside = extrap::in_grid_range(&e, x, q2);
-        if inside.all() {
-            self.interp.xfx_all(x, q2, out)?;
+        if extrap::in_grid_range(&e, x, q2) {
+            self.interp.xfx_row(x, q2, out)?;
         } else {
-            *out = [F::zero(); FLAVOR_SLOTS];
-            if inside.any() {
-                let mut row = [F::zero(); FLAVOR_SLOTS];
-                self.interp.xfx_all(
-                    on_lanes(inside, x, e.x_min),
-                    on_lanes(inside, q2, e.q2_min),
-                    &mut row,
-                )?;
-                for (o, &v) in out.iter_mut().zip(&row) {
-                    *o = merge(inside, v, *o);
-                }
-            }
-            let outside = !inside;
-            let (xc, q2c) = continuation_point(&e, outside, x, q2);
-            for &(slot, pdg) in self.interp.present_flavors() {
-                let v = self.extrap.xfx_q2(&self.interp, pdg, xc, q2c)?;
-                out[slot as usize] = merge(outside, v, out[slot as usize]);
-            }
+            self.extrap.xfx_row(&self.interp, x, q2, out)?;
         }
         if self.force_positive != 0 {
             for &(slot, _) in self.interp.present_flavors() {
@@ -418,6 +411,9 @@ impl PdfMember {
             .unwrap_or(pack)
     }
 }
+
+/// The widest lane pack an all-flavor reading takes.
+const MAX_LANES: usize = 8;
 
 /// Refuse a pack with a lane that is not a point: `x` at or below zero, a
 /// negative `Q²`, or either non-finite. The comparisons are written so a NaN

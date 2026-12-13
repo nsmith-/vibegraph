@@ -1,4 +1,5 @@
-//! Lane readings against the `f64` reading, per lane, bit for bit.
+//! Lane readings against the `f64` reading, per lane, and the all-flavor
+//! reading against the single-flavor one.
 //!
 //! The member is three bands sharing one x axis: a low band without charm or
 //! the photon, a two-knot (bilinear) band, and a high band. Its densities
@@ -19,10 +20,11 @@ use crate::helas::eval::{LaneField, Lanes, SupportedLanes};
 use crate::helas::repr::lanewise::Lanewise;
 use crate::lane_close::assert_rel_scaled;
 
-/// A lane reading against the `f64` reading, relative to the point's largest
-/// flavor value: the vector `ln x` and `ln Q²` place the lane in its cell.
-/// Largest difference measured: 3.4e-13. A wrong knot, flavor slot or lane
-/// differs at order one.
+/// A single-flavor lane reading against the `f64` reading, relative to the
+/// point's largest flavor value: the vector `ln x` and `ln Q²` place the lane in
+/// its cell. Largest difference measured: 3.4e-13. A wrong knot, flavor slot or
+/// lane differs at order one. The all-flavor lane reading takes each point's
+/// `f64` reading and is compared bit for bit.
 const LANES_REL: f64 = 1e-11;
 
 fn geomspace(a: f64, b: f64, n: usize) -> Vec<f64> {
@@ -187,23 +189,20 @@ where
                 for (l, &(xl, q2l)) in pack.iter().enumerate() {
                     let mut want = [0.0; FLAVOR_SLOTS];
                     m.try_xfx_all(xl, q2l, &mut want).unwrap();
-                    // A flavor's value is compared on the scale of the point's
-                    // largest one: at the grid's x = 1 edge the scalar reads an
-                    // exact zero that the lane misses by an ulp of that scale.
-                    let scale = want.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
                     for (slot, (&got, &want)) in row.iter().zip(&want).enumerate() {
-                        assert_rel_scaled(
-                            got.lane(l),
-                            want,
-                            LANES_REL,
-                            scale,
-                            format_args!(
-                                "level {level}, slot {slot}, lane {l} at ({xl:e}, {q2l:e})"
-                            ),
+                        assert_eq!(
+                            got.lane(l).to_bits(),
+                            want.to_bits(),
+                            "level {level}, slot {slot}, lane {l} at ({xl:e}, {q2l:e}): \
+                             {:e} vs {want:e}",
+                            got.lane(l)
                         );
                     }
                 }
                 for pdg in PDGS {
+                    // A flavor's value is compared on the scale of the point's
+                    // largest one: at the grid's x = 1 edge the scalar reads an
+                    // exact zero that the lane misses by an ulp of that scale.
                     let got = m.try_xfx_q2_lanes(pdg, x, q2).unwrap();
                     for (l, &(xl, q2l)) in pack.iter().enumerate() {
                         let want = m.try_xfx_q2(pdg, xl, q2l).unwrap();
@@ -232,6 +231,46 @@ fn lane_readings_are_the_f64_readings_at_4_lanes() {
 #[test]
 fn lane_readings_are_the_f64_readings_at_8_lanes() {
     lane_readings_are_the_f64_readings::<8>();
+}
+
+/// The all-flavor reading is the single-flavor reading, slot by slot and bit
+/// for bit, at every point of the fixture and every positivity level: inside
+/// each band (the two-knot one included), at every knot and one ulp either
+/// side, at the seams, and in every continuation quadrant. The single-flavor
+/// reading locates the point, reads its knots and continues past the grid one
+/// flavor at a time, so this pins the all-flavor reading's shared geometry, its
+/// vector knot loads and its shared edge readings against that. A slot no band
+/// carries is `+0.0`; a slot one band lacks is the band's exact zero there.
+///
+/// Blind to anything the two readings share: the knot layout, `locate`, and
+/// the per-slot arithmetic, which the LHAPDF probes and the table oracle pin.
+#[test]
+fn the_all_flavor_reading_is_the_single_flavor_reading_bit_for_bit() {
+    let all_pdgs = [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 21, 22];
+    for level in [0, 1, 2] {
+        let m = member(level);
+        for &(x, q2) in &points() {
+            let mut row = [f64::NAN; FLAVOR_SLOTS];
+            m.try_xfx_all(x, q2, &mut row).unwrap();
+            for pdg in all_pdgs {
+                let slot = flavor_slot(pdg).unwrap();
+                let one = m.try_xfx_q2(pdg, x, q2).unwrap();
+                assert_eq!(
+                    row[slot].to_bits(),
+                    one.to_bits(),
+                    "level {level}, pdg {pdg} at ({x:e}, {q2:e}): row {:e}, single {one:e}",
+                    row[slot]
+                );
+            }
+            for slot in [14, 15] {
+                assert_eq!(
+                    row[slot].to_bits(),
+                    0,
+                    "padding slot {slot} at ({x:e}, {q2:e})"
+                );
+            }
+        }
+    }
 }
 
 /// The fixture reaches what the lane tests claim it does: every band, every

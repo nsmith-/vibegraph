@@ -180,16 +180,8 @@ impl Bicubic2D for TableBicubic {
         Ok(F::from_lanes(&v[..F::LANES]))
     }
 
-    fn xfx_all<F: Real>(&self, x: F, q2: F, out: &mut FlavorRow<F>) -> Result<(), OutOfRange> {
-        let mut rows = [[0.0; FLAVOR_SLOTS]; 8];
-        for (l, row) in rows.iter_mut().enumerate().take(F::LANES) {
-            self.xfx_all_f64(x.lane(l), q2.lane(l), row)?;
-        }
-        for (slot, o) in out.iter_mut().enumerate() {
-            let lanes: Vec<f64> = rows[..F::LANES].iter().map(|r| r[slot]).collect();
-            *o = F::from_lanes(&lanes);
-        }
-        Ok(())
+    fn xfx_row(&self, x: f64, q2: f64, out: &mut FlavorRow) -> Result<(), OutOfRange> {
+        self.xfx_all_f64(x, q2, out)
     }
 
     fn edges(&self) -> GridEdges {
@@ -471,7 +463,7 @@ fn table_xfx_all(
         return Err(PdfPointError::Unphysical { x, q2 });
     }
     if extrap::in_grid_range(&t.edges(), x, q2) {
-        t.xfx_all(x, q2, out)?;
+        t.xfx_row(x, q2, out)?;
     } else {
         *out = [0.0; FLAVOR_SLOTS];
         for &(slot, pdg) in t.present_flavors() {
@@ -618,7 +610,7 @@ fn reading_bits(r: Result<f64, PdfPointError>) -> Result<u64, String> {
 /// Compare every reading of `member` with the table interpolator built from the
 /// same subgrids.
 fn compare(name: &str, id: u32, member: &PdfMember) -> Tally {
-    let table = TableBicubic::build(member.subgrids());
+    let table = TableBicubic::build(&member.subgrids());
     let fp = member.force_positive();
     let mut t = Tally {
         members: 1,
@@ -630,7 +622,7 @@ fn compare(name: &str, id: u32, member: &PdfMember) -> Tally {
             t.examples.push(format!("{name} member {id}: {what}"));
         }
     };
-    for (cat, x, q2) in points(member.subgrids(), 0xB175 + u64::from(id)) {
+    for (cat, x, q2) in points(&member.subgrids(), 0xB175 + u64::from(id)) {
         t.points[cat] += 1;
         let (mut ours, mut theirs): (FlavorRow, FlavorRow) =
             ([0.0; FLAVOR_SLOTS], [0.0; FLAVOR_SLOTS]);
