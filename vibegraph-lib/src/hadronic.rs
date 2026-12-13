@@ -2507,13 +2507,6 @@ pub struct ChannelIntegration<G = VegasGrid> {
     pub grid: G,
     /// This term's integral and error, in natural units (GeV⁻²).
     pub result: VegasResult,
-    /// Per share of the channel's window of the integrand's split
-    /// ([`ChannelIntegrand::share_window`]), its part of this term, in the same
-    /// units; empty for an integrand with none. Share `share_offset + i` is
-    /// entry `i`; a share outside the window is no part of this term.
-    pub shares: Vec<ShareResult>,
-    /// The share [`shares`](Self::shares) starts at.
-    pub share_offset: usize,
     /// Each kept iteration's own `(integral, variance)` for this term, in
     /// iteration order: the quoted variance exactly as measured, zero included.
     /// Every channel of a run keeps the same iterations, so the `k`th entries
@@ -2521,9 +2514,9 @@ pub struct ChannelIntegration<G = VegasGrid> {
     pub kept: Vec<(f64, f64)>,
 }
 
-/// One share's part of a channel's term ([`ChannelIntegration::shares`]): its
-/// integral and standard deviation, combined over the kept iterations as the
-/// term is. A share's iterations are never compared, so it has no χ²/dof.
+/// One share's part of a run's term ([`ConvergenceReport::shares`](crate::budget::ConvergenceReport::shares)):
+/// its integral and standard deviation over the kept iterations, summed over
+/// every channel. A share's iterations are never compared, so it has no χ²/dof.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShareResult {
     pub integral: f64,
@@ -5383,7 +5376,7 @@ mod tests {
         }
         assert!(checked > 100, "{checked} points passed the cuts");
 
-        let (per_channel, total, _) = integ.adapt_grids_budget(
+        let (_, total, report) = integ.adapt_grids_budget(
             Budget::Fixed {
                 neval: 4000,
                 niter: 4,
@@ -5392,19 +5385,8 @@ mod tests {
             0x5EED_5C,
             &StopSignal::default(),
         );
-        let mut summed = [0.0; 4];
-        for c in &per_channel {
-            assert_eq!(c.shares.len(), 4);
-            let own: f64 = c.shares.iter().map(|r| r.integral).sum();
-            assert!(
-                (own - c.result.integral).abs() <= 1e-12 * c.result.integral.abs(),
-                "a channel's shares sum to {own:e}, its term is {:e}",
-                c.result.integral
-            );
-            for (acc, r) in summed.iter_mut().zip(&c.shares) {
-                *acc += r.integral;
-            }
-        }
+        assert_eq!(report.shares.len(), 4);
+        let summed: Vec<f64> = report.shares.iter().map(|r| r.integral).collect();
         let sum: f64 = summed.iter().sum();
         assert!(
             (sum - total.integral).abs() <= 1e-12 * total.integral,
