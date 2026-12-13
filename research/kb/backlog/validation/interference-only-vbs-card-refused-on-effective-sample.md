@@ -46,3 +46,21 @@ was refused the same way, exit 2, after 111 068 s wall (404k CPU-s) at a flat
 2.194e-4 ± 1.0e-6 pb. About 58% of points carry weight, so the weight is
 concentrated, not cut away. Two such cards, one at 31 h, raise the cost of
 refusing only at the end.
+
+**Siblings that integrated** (`v041-1009-s1g`, all max_evals, flat 9.4–9.9 GB
+peaks, 116–124k s wall): the first ok results for these cards. σ in pb,
+quoted error in parentheses, against MadGraph:
+
+| card | vibegraph | χ²/dof | MG | ratio |
+|---|---|---|---|---|
+| 708 ssWW T0Int | −5.253e-4 ± 1.43e-4 (27.3%) | 5.13 | −5.087e-4 | 1.033 |
+| 707 ssWW M1Int | −4.108e-4 ± 4.77e-5 (11.6%) | 2.43 | −3.747e-4 | 1.096 |
+| 703 ssWW M0Int | 2.8374e-4 ± 2.44e-5 (8.6%) | 1.11 | 3.043e-4 | 0.932 |
+| 760 ssWW T1Int | −9.771e-4 ± 1.27e-4 (13.0%) | 8.79 | −1.284e-3 | 0.761 |
+
+761 is bit-identical to 703 (a duplicate card). The signs are right, but the
+errors are 8–27% against a 1% target, and 708's and 760's χ²/dof say the
+quoted errors are understated. 760 sits 2.4σ toward zero. The same family
+splits into cards that integrate (M0, M1, T0, T1) and cards refused on the
+effective sample (M7, and T1 in 709's run card), so the refusal is a
+threshold on one continuum of cancellation, not a separate failure.

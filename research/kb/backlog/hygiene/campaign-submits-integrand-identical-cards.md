@@ -20,8 +20,8 @@ Found by `vg-validator` in campaign `v041-1009-s1g` (v0.4.1).
 - **703 and 761** (VBS_ssWW_M0Int, el8 and el9 gridpacks): proc and param
   are byte-identical, the model trees hash identically, and the run cards
   differ only in the order of the `hidden_parameter` lines. Parsed as sorted
-  key=value sets, they are equal. A point-for-point match is expected, not
-  yet confirmed.
+  key=value sets, they are equal. Both finished with σ, error and χ²/dof
+  bit-identical.
 
 CMS publishes the same physics for several OS builds, so gpdb holds such
 pairs by design. The batch should collapse them before submission.
