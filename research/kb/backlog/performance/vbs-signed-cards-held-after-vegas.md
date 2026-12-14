@@ -41,3 +41,10 @@ phases after VEGAS: RSS stayed flat (9.8 GB peak, 9.3 GB cgroup at iteration
 ([refusal](../validation/interference-only-vbs-card-refused-on-effective-sample.md)).
 It answers neither clause, so the σ clause now rests on 136, which at about
 1 h per iteration projects past the pool's 72 h wall.
+
+**136 and 726 on v0.4.1** (`v041-1009-s1g`, target 0.01, default request): RSS
+flat at 13.7 and 13.9 GB through iteration 65 of about 135, at about 50 min per
+iteration, so neither reaches the post-VEGAS phases inside the 3-day testmatch
+wall (removed at about iteration 80, no output). Card 728 (WZ T6Int) finished
+in 61.4 h, flat at a 7.0 GB peak, with σ 0.937× MG (7.0%, pull −0.96). The σ
+clause needs 136 (or 709) at a budget that ends inside the wall.
