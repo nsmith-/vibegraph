@@ -8,6 +8,14 @@
 //! coupling; the phase-space density, the parton densities and the scales are
 //! unchanged, so everything else in the event weight cancels.
 //!
+//! Under the pairing-weighted `cut_decays = F` exemption ([`crate::pairing`]) the
+//! event weight also carries `F = Σ_p Θ_p |M_p|² / Σ_q |M_q|²`, the share of the
+//! pairings whose filters accept the event, which moves with the parameters too;
+//! the ratio is then that of the whole weight, `|M|² · F`
+//! ([`engine::ReweightPlan::with_cut_filters`]). MadGraph's reweighting differs
+//! there: it averages its single-pairing matrix element over the assignments of
+//! identical particles with different mothers, without interference or cuts.
+//!
 //! The layers:
 //!
 //! * [`card`] reads the card as data.
@@ -193,6 +201,14 @@ pub enum ReweightError {
         process: String,
         helicity: Vec<i32>,
     },
+    #[error("{process}: its pairings under the cut_decays = F exemption: {reason}")]
+    PairingFilter { process: String, reason: String },
+    #[error(
+        "launch `{launch}` gives a pairing of {process} an amplitude that vanishes at the \
+         card's parameters; under the cut_decays = F exemption the card's events carry no \
+         weight from that pairing, so no ratio reaches its share of the hypothesis"
+    )]
+    PairingRevived { launch: String, process: String },
 }
 
 /// Name each of `names` as an external parameter of `model` that a polynomial can

@@ -47,9 +47,11 @@ use num_complex::Complex64;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
+use crate::cuts::Cuts;
 use crate::diagrams::DiagramSet;
 use crate::helas::eval::{AmplitudeEvaluator, ScaleAwareAmplitude, ScratchSpace};
 use crate::helas::repr::lorentz::LorentzVector;
+use crate::pairing::{kept_share, pairing_sets, PairingSets};
 use crate::ufo::{EvaluatedModel, UFOModel};
 
 use super::poly::{PolyAnalysis, Support};
@@ -104,6 +106,10 @@ pub struct CardPoint {
     pub m2: f64,
     /// In the event's helicity combination, under [`HelicityRatio::Event`].
     pub helicity_m2: Option<f64>,
+    /// The event's pairing share `F` at the card's parameters, which every
+    /// ratio's share is taken against, where the pairings' filters disagree on
+    /// the event; `None` where `F` is one, or the subprocess has one pairing.
+    pub pairing_share: Option<f64>,
 }
 
 /// Why one event cannot be weighted under [`HelicityRatio::Event`].
@@ -147,9 +153,20 @@ struct PolynomialGroup {
     launches: Vec<(usize, Box<[f64]>)>,
 }
 
+/// A subprocess's pairings under a pairing-weighted `cut_decays = F`
+/// exemption, where it has more than one ([`crate::pairing`]).
+struct PairingPlan {
+    /// Per pairing, its bit of [`Cuts::pass_pairings`].
+    bits: Vec<u64>,
+    /// Per pairing, the amplitude over its diagrams, pruned as the subprocess's.
+    evaluators: Vec<AmplitudeEvaluator>,
+}
+
 /// One subprocess's evaluation plan.
 struct SubPlan {
     evaluator: AmplitudeEvaluator,
+    /// Its pairings where an event's weight carries a pairing share.
+    pairings: Option<PairingPlan>,
     /// The subprocess's external PDG codes, in its own leg order.
     pdgs: Vec<i32>,
     /// Parameter points to bind the amplitude at; slot 0 is the card's own.
@@ -222,6 +239,38 @@ impl ReweightPlan {
         launches: Vec<Launch>,
         options: ReweightOptions,
     ) -> Result<Self, ReweightError> {
+        let unfiltered: Vec<(&DiagramSet, Option<&Cuts>)> =
+            sets.iter().map(|&set| (set, None)).collect();
+        Self::with_cut_filters(
+            &unfiltered,
+            forbidden_onshell,
+            model,
+            base,
+            launches,
+            options,
+        )
+    }
+
+    /// [`new`](Self::new) for subprocesses each cut by its filter, where a
+    /// pairing-weighted filter ([`crate::pairing`]) makes an event's weight
+    /// `|M|² · F`, with `F = Σ_p Θ_p |M_p|² / Σ_q |M_q|²` the share of the
+    /// pairings whose filters accept the event. Each ratio then carries
+    /// `F_new / F_old` beside the `|M|²` ratio, so it is the ratio of the whole
+    /// weight; a subprocess with one pairing has `F = 1` on every event it
+    /// writes and needs nothing more.
+    ///
+    /// A subprocess with several pairings takes every hypothesis that moves its
+    /// `|M|²` on the exact path, and is refused where a hypothesis gives some
+    /// pairing an amplitude the card's parameters leave at zero: the card's
+    /// events carry none of that pairing's share, so no ratio can supply it.
+    pub fn with_cut_filters(
+        sets: &[(&DiagramSet, Option<&Cuts>)],
+        forbidden_onshell: &[i64],
+        model: &UFOModel,
+        base: &EvaluatedModel,
+        launches: Vec<Launch>,
+        options: ReweightOptions,
+    ) -> Result<Self, ReweightError> {
         if !forbidden_onshell.is_empty() {
             return Err(ReweightError::ForbiddenSChannel {
                 ids: forbidden_onshell.to_vec(),
@@ -251,7 +300,20 @@ impl ReweightPlan {
         check_finite(base, &launches)?;
         let generic = generic_point(base, &launches);
         let mut subs = Vec::with_capacity(sets.len());
-        for set in sets {
+        for &(set, filter) in sets {
+            let pairings = match filter.and_then(|cuts| pairing_sets(set, cuts, base)) {
+                None => None,
+                Some(Err(reason)) => {
+                    return Err(ReweightError::PairingFilter {
+                        process: process_label(set),
+                        reason,
+                    })
+                }
+                Some(Ok(PairingSets { sets, .. })) if sets.is_empty() => None,
+                Some(Ok(PairingSets { bits, sets })) => Some(pairing_plan(
+                    bits, &sets, set, model, base, &generic, &launches,
+                )?),
+            };
             let mut evaluator = AmplitudeEvaluator::compile(set, model)
                 .map_err(|e| ReweightError::Compile(e.to_string()))?;
             check_external_masses(&evaluator, model, &launches)?;
@@ -264,8 +326,17 @@ impl ReweightPlan {
                 .iter()
                 .map(|&pid| model.particle(pid).pdg_code as i32)
                 .collect();
-            let mut sub = plan_subprocess(evaluator, set, model, base, &launches, &options)?;
+            let mut sub = plan_subprocess(
+                evaluator,
+                set,
+                model,
+                base,
+                &launches,
+                &options,
+                pairings.is_some(),
+            )?;
             sub.pdgs = pdgs;
+            sub.pairings = pairings;
             subs.push(sub);
         }
         Ok(ReweightPlan {
@@ -332,9 +403,29 @@ impl ReweightPlan {
                     .map(|model| ScaleAwareAmplitude::new(&sub.evaluator, model))
                     .collect();
                 let scratch = amps[0].scratch_space();
+                let pairing_amps: Vec<Vec<ScaleAwareAmplitude<'_, f64>>> = match &sub.pairings {
+                    Some(p) => sub
+                        .slots
+                        .iter()
+                        .map(|model| {
+                            p.evaluators
+                                .iter()
+                                .map(|e| ScaleAwareAmplitude::new(e, model))
+                                .collect()
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                };
+                let pairing_scratch = pairing_amps.first().map_or(Vec::new(), |amps| {
+                    amps.iter().map(|a| a.scratch_space()).collect()
+                });
                 BoundSub {
                     amps,
                     scratch,
+                    pairing_amps,
+                    pairing_scratch,
+                    pairing_m2: Vec::new(),
+                    share_at: Vec::new(),
                     base_jamps: Vec::new(),
                     hel_m2: Vec::new(),
                     m2_at: Vec::new(),
@@ -352,6 +443,15 @@ impl ReweightPlan {
 struct BoundSub<'p> {
     amps: Vec<ScaleAwareAmplitude<'p, f64>>,
     scratch: ScratchSpace<f64>,
+    /// Per slot, the pairing amplitudes bound there; empty for a subprocess
+    /// without a [`PairingPlan`].
+    pairing_amps: Vec<Vec<ScaleAwareAmplitude<'p, f64>>>,
+    /// Per pairing, its amplitude's scratch.
+    pairing_scratch: Vec<ScratchSpace<f64>>,
+    /// Per pairing, `|M_p|²` at one slot.
+    pairing_m2: Vec<f64>,
+    /// Per slot, the event's pairing share there once evaluated.
+    share_at: Vec<Option<f64>>,
     /// The card point's JAMPs of every helicity combination, read once per event and
     /// shared by every polynomial group.
     base_jamps: Vec<Complex64>,
@@ -406,12 +506,23 @@ impl Reweighter<'_> {
     /// [`HelicityRatio::Event`], where each ratio is taken in that combination
     /// alone, and refused where it is missing, not one the amplitude carries, or
     /// one the card's `|M|²` vanishes in.
+    ///
+    /// `passed` is the event's [`Cuts::pass_pairings`] mask where the subprocess
+    /// was planned under a pairing-weighted filter
+    /// ([`ReweightPlan::with_cut_filters`]): each ratio then also carries the
+    /// helicity-summed `F_new / F_old` of the pairings it holds. It is read only
+    /// for a subprocess with several pairings.
+    ///
+    /// # Panics
+    ///
+    /// If `passed` is `None` for a subprocess with several pairings.
     pub fn ratios(
         &mut self,
         sub: usize,
         momenta: &[LorentzVector<f64>],
         alpha_s: Option<f64>,
         helicity: Option<&[i32]>,
+        passed: Option<u64>,
         out: &mut Vec<f64>,
     ) -> Result<CardPoint, HelicityRefusal> {
         let plan = &self.plan.subs[sub];
@@ -420,14 +531,37 @@ impl Reweighter<'_> {
         out.resize(self.plan.launches.len(), 1.0);
 
         if let Some(alpha_s) = alpha_s.filter(|&a| a > 0.0) {
-            for amp in &mut bound.amps {
+            for amp in bound
+                .amps
+                .iter_mut()
+                .chain(bound.pairing_amps.iter_mut().flatten())
+            {
                 amp.set_alpha_s(alpha_s);
             }
         }
-        if self.plan.helicity == HelicityRatio::Event {
+        let mut card = if self.plan.helicity == HelicityRatio::Event {
             let combo = combination(plan.evaluator.helicities(), helicity)?;
-            return bound.ratios_in(plan, combo, momenta, out);
+            bound.ratios_in(plan, combo, momenta, out)?
+        } else {
+            bound.summed_ratios(plan, momenta, out)
+        };
+        if let Some(pairings) = &plan.pairings {
+            let mask = passed.expect("an event of a pairing-weighted subprocess carries its mask");
+            card.pairing_share = bound.pairing_shares(pairings, &plan.exact, mask, momenta, out);
         }
+        Ok(card)
+    }
+}
+
+impl BoundSub<'_> {
+    /// [`Reweighter::ratios`] under [`HelicityRatio::Summed`].
+    fn summed_ratios(
+        &mut self,
+        plan: &SubPlan,
+        momenta: &[LorentzVector<f64>],
+        out: &mut [f64],
+    ) -> CardPoint {
+        let bound = self;
         let m0 = bound.amps[0].eval_m2(momenta, &mut bound.scratch);
         let ratio = |m: f64, m0: f64| if m0 > 0.0 { m / m0 } else { 0.0 };
         if !plan.groups.is_empty() {
@@ -453,10 +587,71 @@ impl Reweighter<'_> {
             |b, slot| b.amps[slot].eval_m2(momenta, &mut b.scratch),
             |m| ratio(m, m0),
         );
-        Ok(CardPoint {
+        CardPoint {
             m2: m0,
             helicity_m2: None,
-        })
+            pairing_share: None,
+        }
+    }
+
+    /// Multiply each exact launch's ratio in `out` by `F_new / F_old`, the
+    /// event's pairing share ([`kept_share`] of the pairings `mask` holds) at
+    /// its slot over the card's. Nothing moves where `mask` holds every
+    /// pairing, whose share is one at every point; every ratio is zero where
+    /// the card's share is, which no written event's is. Returns the card's
+    /// share where it was evaluated.
+    fn pairing_shares(
+        &mut self,
+        pairings: &PairingPlan,
+        exact: &[(usize, usize)],
+        mask: u64,
+        momenta: &[LorentzVector<f64>],
+        out: &mut [f64],
+    ) -> Option<f64> {
+        if pairings.bits.iter().all(|&b| mask & b != 0) {
+            return None;
+        }
+        let share0 = self.pairing_share(0, &pairings.bits, mask, momenta);
+        if !(share0 > 0.0) {
+            out.fill(0.0);
+            return Some(share0);
+        }
+        self.share_at.clear();
+        self.share_at.resize(self.pairing_amps.len(), None);
+        self.share_at[0] = Some(share0);
+        for &(launch, slot) in exact {
+            let share = match self.share_at[slot] {
+                Some(share) => share,
+                None => {
+                    let share = self.pairing_share(slot, &pairings.bits, mask, momenta);
+                    self.share_at[slot] = Some(share);
+                    share
+                }
+            };
+            out[launch] *= share / share0;
+        }
+        Some(share0)
+    }
+
+    /// The pairing share of `mask` at `slot`'s parameters.
+    fn pairing_share(
+        &mut self,
+        slot: usize,
+        bits: &[u64],
+        mask: u64,
+        momenta: &[LorentzVector<f64>],
+    ) -> f64 {
+        let BoundSub {
+            pairing_amps,
+            pairing_scratch,
+            pairing_m2,
+            ..
+        } = self;
+        pairing_m2.clear();
+        for (amp, scratch) in pairing_amps[slot].iter().zip(pairing_scratch.iter_mut()) {
+            pairing_m2.push(amp.eval_m2(momenta, scratch));
+        }
+        kept_share(pairing_m2, bits, mask)
     }
 }
 
@@ -542,6 +737,7 @@ impl BoundSub<'_> {
         Ok(CardPoint {
             m2: m0,
             helicity_m2: Some(m0_combo),
+            pairing_share: None,
         })
     }
 
@@ -779,6 +975,47 @@ fn check_event_helicity(
     Ok(())
 }
 
+/// Compile `sets`, the pairings of `set` ([`pairing_sets`]), pruned at
+/// `generic` as the subprocess is. Refused where a hypothesis gives a pairing
+/// an amplitude that vanishes at `base`, the card's parameters: on the probe
+/// points helicity pruning reads, no combination of it contributes at the card
+/// and some does at the hypothesis.
+fn pairing_plan(
+    bits: Vec<u64>,
+    sets: &[DiagramSet],
+    set: &DiagramSet,
+    model: &UFOModel,
+    base: &EvaluatedModel,
+    generic: &EvaluatedModel,
+    launches: &[Launch],
+) -> Result<PairingPlan, ReweightError> {
+    let mut evaluators = Vec::with_capacity(sets.len());
+    for subset in sets {
+        let mut evaluator = AmplitudeEvaluator::compile(subset, model)
+            .map_err(|e| ReweightError::Compile(e.to_string()))?;
+        evaluator.prune_zero_helicities(generic);
+        let silent_at_card = evaluator
+            .contributing_helicities(base)
+            .is_some_and(|at_card| !at_card.contains(&true));
+        if silent_at_card {
+            for launch in launches.iter().filter(|l| !l.values.is_empty()) {
+                let point = moved_to(base, launch.values.iter().map(|(n, v)| (n.as_str(), *v)));
+                let revived = evaluator
+                    .contributing_helicities(&point)
+                    .is_some_and(|at| at.contains(&true));
+                if revived {
+                    return Err(ReweightError::PairingRevived {
+                        launch: launch.id.clone(),
+                        process: process_label(set),
+                    });
+                }
+            }
+        }
+        evaluators.push(evaluator);
+    }
+    Ok(PairingPlan { bits, evaluators })
+}
+
 fn process_label(set: &DiagramSet) -> String {
     format!(
         "{} > {}",
@@ -798,6 +1035,8 @@ enum GroupPlan {
 }
 
 /// Decide, for one subprocess, which hypotheses the polynomial path serves.
+/// A `pairing_weighted` subprocess takes the exact path for every hypothesis
+/// that moves its `|M|²`, whose slots also bind its pairing amplitudes.
 fn plan_subprocess(
     evaluator: AmplitudeEvaluator,
     set: &DiagramSet,
@@ -805,6 +1044,7 @@ fn plan_subprocess(
     base: &EvaluatedModel,
     launches: &[Launch],
     options: &ReweightOptions,
+    pairing_weighted: bool,
 ) -> Result<SubPlan, ReweightError> {
     let mut slots = vec![base.clone()];
     let mut groups = Vec::new();
@@ -851,6 +1091,7 @@ fn plan_subprocess(
             }
             None => GroupPlan::Exact,
             Some(s) if s.is_constant() => GroupPlan::Unchanged,
+            Some(_) if pairing_weighted => GroupPlan::Exact,
             Some(s) => polynomial_group(&params, &s, base, &members, launches, !forced).map_err(
                 |reason| ReweightError::NodeSystem {
                     process: process_label(set),
@@ -905,6 +1146,7 @@ fn plan_subprocess(
 
     Ok(SubPlan {
         evaluator,
+        pairings: None,
         pdgs: Vec::new(),
         slots,
         groups,
@@ -1330,7 +1572,7 @@ mod tests {
         let mut out = Vec::new();
         let mut spread = (f64::INFINITY, 0.0f64);
         for p in points(&eval, base, sqrt_s).iter().take(4) {
-            rw.ratios(0, p, alpha_s, None, &mut out).unwrap();
+            rw.ratios(0, p, alpha_s, None, None, &mut out).unwrap();
             for (launch, &got) in plan.launches().iter().zip(&out) {
                 let want = direct_ratio(set, &model, &at, launch, p);
                 spread = (spread.0.min(want), spread.1.max(want));
@@ -1741,8 +1983,15 @@ launch --rwgt_name=y4
         let eval = AmplitudeEvaluator::compile(&sets[0], &model).unwrap();
         let mut rw = blind.bind();
         let mut out = Vec::new();
-        rw.ratios(0, &points(&eval, &base, 300.0)[0], None, None, &mut out)
-            .unwrap();
+        rw.ratios(
+            0,
+            &points(&eval, &base, 300.0)[0],
+            None,
+            None,
+            None,
+            &mut out,
+        )
+        .unwrap();
         assert_eq!(out, vec![1.0; 3]);
     }
 
@@ -2056,7 +2305,7 @@ launch --rwgt_name=aew
         let (mut whole, mut one) = (Vec::new(), Vec::new());
         let mut uneven = 0.0f64;
         for p in points(&eval, &base, sqrt_s).iter().take(3) {
-            let m0 = rs.ratios(0, p, alpha_s, None, &mut whole).unwrap().m2;
+            let m0 = rs.ratios(0, p, alpha_s, None, None, &mut whole).unwrap().m2;
             let direct: Vec<Vec<(f64, f64)>> = event
                 .launches()
                 .iter()
@@ -2069,7 +2318,9 @@ launch --rwgt_name=aew
                 if !(card_m2 > 0.0) {
                     continue;
                 }
-                let at_card = re.ratios(0, p, alpha_s, Some(combo), &mut one).unwrap();
+                let at_card = re
+                    .ratios(0, p, alpha_s, Some(combo), None, &mut one)
+                    .unwrap();
                 assert!(
                     (at_card.m2 - m0).abs() <= 1e-12 * m0,
                     "{process}: the card-point |M|^2 is the summed one"
@@ -2158,24 +2409,24 @@ launch --rwgt_name=aew
         let eval = AmplitudeEvaluator::compile(&sets[0], &model).unwrap();
         let p = &points(&eval, &base, 120.0)[0];
         let good = event.subs[0].evaluator.helicities()[0].clone();
-        assert!(rw.ratios(0, p, None, Some(&good), &mut out).is_ok());
+        assert!(rw.ratios(0, p, None, Some(&good), None, &mut out).is_ok());
         assert_eq!(
-            rw.ratios(0, p, None, None, &mut out),
+            rw.ratios(0, p, None, None, None, &mut out),
             Err(HelicityRefusal::Unrecorded)
         );
         let mut unknown = good.clone();
         unknown[2] = 9;
         assert_eq!(
-            rw.ratios(0, p, None, Some(&unknown), &mut out),
+            rw.ratios(0, p, None, Some(&unknown), None, &mut out),
             Err(HelicityRefusal::Unrecorded)
         );
         unknown[2] = 3;
         assert!(matches!(
-            rw.ratios(0, p, None, Some(&unknown), &mut out),
+            rw.ratios(0, p, None, Some(&unknown), None, &mut out),
             Err(HelicityRefusal::Unknown { .. })
         ));
         assert!(matches!(
-            rw.ratios(0, p, None, Some(&good[..3]), &mut out),
+            rw.ratios(0, p, None, Some(&good[..3]), None, &mut out),
             Err(HelicityRefusal::Unknown { .. })
         ));
 
@@ -2199,16 +2450,16 @@ launch --rwgt_name=aew
             .expect("a forbidden combination");
         let allowed = hel.iter().position(|&m| m > 0.0).expect("an allowed one");
         assert!(rw
-            .ratios(0, &forward, None, Some(&combos[allowed]), &mut out)
+            .ratios(0, &forward, None, Some(&combos[allowed]), None, &mut out)
             .is_ok());
         assert!(matches!(
-            rw.ratios(0, &forward, None, Some(&combos[zero]), &mut out),
+            rw.ratios(0, &forward, None, Some(&combos[zero]), None, &mut out),
             Err(HelicityRefusal::ZeroAtCard { value, .. }) if value == 0.0
         ));
         // The summed path reads no helicity at all.
         let (_, _, _, summed) = plan("e+ e- > mu+ mu-", card, ReweightOptions::default());
         let mut rw = summed.bind();
-        assert!(rw.ratios(0, &forward, None, None, &mut out).is_ok());
+        assert!(rw.ratios(0, &forward, None, None, None, &mut out).is_ok());
     }
 
     /// The subprocesses the per-event-helicity ratio cannot serve are refused
@@ -2313,3 +2564,7 @@ launch --rwgt_name=aew
         }
     }
 }
+
+#[cfg(test)]
+#[path = "pairing_tests.rs"]
+mod pairing_tests;

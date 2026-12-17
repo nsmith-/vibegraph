@@ -18,6 +18,8 @@ sources:
   - {id: ic1, resource: "../sprints/v02-last-refusals/sessions/I-C1-report.md", title: "Sprint I I-C1 report: the window rule diverges through an exempt quark's beam-collinear limit"}
   - {id: hc2, resource: "../sprints/cms-gridpack-coverage/sessions/H-C2-report.md", title: "Sprint H H-C2 report: MadEvent's cut_decays exemption is IR-unsafe on an every-pairing |M|²"}
   - {id: jw1, resource: "../sprints/v021-fixes/sessions/J-W1-report.md", title: "Sprint J J-W1 report: the pairing-weighted cut, its probe and its σ attribution"}
+  - {id: mg-rwgt-perm, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/interface/reweight_interface.py#L1585-L1591", title: "MadGraph reweight_interface.py calculate_matrix_element: every assignment of identical particles with different mothers, per-helicity reweighting switched off"}
+  - {id: mg-rwgt-avg, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/interface/reweight_interface.py#L95", title: "MadGraph reweight_interface.py: identical_particle_in_prod_and_decay defaults to average"}
 measured:
   - {pr: 12, landed_in: 1539abc, command: "cli_decay_chain.rs, ten seeds at --target-rel 2e-3, against MadEvent 3.7.1 (decay_chain_sigma_reference.json)"}
 ---
@@ -171,6 +173,56 @@ unattributed. Unlike the `p p` study's +0.2%, it is not the interference.
   [madgraph-compat-sites-unconditional](../backlog/feature/madgraph-compat-sites-unconditional.md),
   the exemption being IR-safe only on the single-pairing \|M\|².
 
+## Reweighting
+
+At `cut_decays = F` with the pairing-weighted cut, an event's weight is
+`|M|² · F` with `F = Σ_p Θ_p |M_p|² / Σ_q |M_q|²`, and `F` moves with the
+parameters a reweight card changes. Each hypothesis's ratio is that of the whole
+weight, `[|M(θ′)|² / |M(θ)|²] · [F(θ′) / F(θ)]` (`ReweightPlan::with_cut_filters`).
+The masks `Θ_p` are the event's own, so only an event whose pairings' filters
+disagree evaluates the pairing amplitudes. A subprocess with one pairing has
+`F = 1` on every event it writes and is reweighted as any other. A subprocess
+with several takes every hypothesis that moves its `|M|²` on the exact path.
+A hypothesis that gives a pairing an amplitude the card's parameters leave at
+zero is refused: the card's events carry none of that pairing's share.
+
+- **Per event**, on `g g > z u u~, z > u u~` events whose filters disagree,
+  `r · W(θ) = W(θ′)` holds to 1e-10 with both weights evaluated afresh, for
+  hypotheses moving the shares by several per cent
+  (`the_ratio_is_the_ratio_of_the_whole_weight`). Under the per-event-helicity
+  ratio the helicity-summed share keeps the weight unbiased:
+  `Σ_λ |M_λ(θ)|² r_λ F(θ) = |M(θ′)|² F(θ′)` at every point
+  (`the_per_event_helicity_ratio_averages_to_the_whole_weight`). A run never
+  writes that ratio here, though. Every such event lists identical particles
+  under different mothers, which refuses it, as for any such card.
+- **σ** (fixed-energy gluon beams at 500 GeV, `ptj 20`, `etaj 5`, `drjj 0.4`,
+  fixed scale 91.188; 20 seeds a side, 20000 events per seed, unweighted means):
+  - Reweighting `WZ` from 2.441 to 10 GeV gives 11.280 ± 0.018 fb, against
+    11.280 ± 0.004 fb integrated directly at `WZ = 10`. That is 1.0000 ± 0.0016
+    of direct, and the per-seed χ²/dof is 0.52.
+  - The quoted errors are conservative: seed scatter over quoted error is 0.90
+    reweighted and 0.73 direct.
+  - The `|M|²` ratio alone, on the same events, reads +1.52 % (pull +8.9).
+  - The direct run holds the card's absolute window. Its `bwcutoff` is
+    15 × 2.441/10, since a reweight cannot move the window the events were drawn
+    in. At `bwcutoff = 15`, `WZ = 4` reads 0.72 % low (pull −7.2), all of it the
+    window's growth.
+- **MadGraph** reweights the same card differently:
+  - It regenerates its single-pairing matrix element.
+  - For identical particles with different mothers in the event record, it
+    evaluates every assignment of their momenta to the legs and switches
+    per-helicity reweighting off. [^mg-rwgt-perm]
+  - Under the default `identical_particle_in_prod_and_decay = average`
+    [^mg-rwgt-avg] it averages the assignments, at both the card's point and the
+    hypothesis.
+  - Its ratio is therefore `Σ_p |M_p(θ′)|² / Σ_p |M_p(θ)|²`, with neither the
+    interference between pairings nor any cut.
+  - Per event, the two ratios differ by the interference factor
+    `R(θ′)/R(θ)` (`R = |M|² / Σ_q |M_q|²`) and, on events whose filters disagree,
+    by the cut.
+  - The comparison against MadGraph's own reweighting of vibegraph's events on
+    CMS's tt̄ card has not been run yet.
+
 The study's side findings bear on any comparison at this precision: MadEvent's quoted σ
 errors are unreliable at 0.1% (χ²/dof across seeds of 3–14, even for full-process runs),
 and a few `dummy_cuts` window violations appeared in MadEvent events (27 in 500k,
@@ -185,3 +237,5 @@ unexplained; see the
 [^hk1]: Sprint H session H-K1 report, §5b: `sprints/cms-gridpack-coverage/sessions/H-K1-report.md`.
 [^hc2]: Sprint H session H-C2 report, §2–§3: `sprints/cms-gridpack-coverage/sessions/H-C2-report.md`.
 [^ic1]: Sprint I, I-C1 report §2 (the matrix-element probe).
+[^mg-rwgt-perm]: `madgraph/interface/reweight_interface.py` `calculate_matrix_element`, L1585-L1591, and `lhe_parser.py` `get_all_momenta`.
+[^mg-rwgt-avg]: `madgraph/interface/reweight_interface.py`, L95.
