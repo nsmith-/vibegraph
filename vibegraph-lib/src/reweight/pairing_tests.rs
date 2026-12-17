@@ -433,3 +433,91 @@ fn a_pairing_silent_at_the_card_is_refused() {
     )
     .is_ok());
 }
+
+/// The polynomial path's shares: SMEFTsim, with `cHj1` and `cHu` moving the
+/// production `Z u ū` coupling and the decay held at the Standard Model
+/// (`NP=0`, as CMS's tt̄ card holds its top decays). Every hypothesis is served
+/// by one polynomial jointly in both, each pairing's share from its own node
+/// Gram; on split events `r · W(θ) = W(θ′)` against both weights evaluated
+/// afresh, as on the exact path.
+///
+/// Mutation: dropping the polynomial group's share factor fails it.
+#[test]
+fn the_polynomial_path_takes_the_ratio_of_the_whole_weight() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/ufo/SMEFTsim_topU3l_MwScheme_UFO");
+    let model = UFOModel::load(&dir, Some(&dir.join("restrict_massless.dat"))).unwrap();
+    let base = EvaluatedModel::from_model(model.clone());
+    let (sets, cuts) = filtered(
+        "generate g g > z u u~ QCD<=2 QED<=1 NP<=1, z > u u~ NP=0",
+        &model,
+        &base,
+    );
+    assert!(cuts.is_pairing_weighted());
+    let set = &sets[0];
+    let mut card = String::new();
+    for (a, b) in [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (-2.0, 0.5), (3.0, -3.0)] {
+        card += &format!("launch\n set cHj1 {a}\n set cHu {b}\n");
+    }
+    let launches = launches(&card, &model);
+    let names = vec!["cHj1".to_string(), "cHu".to_string()];
+    let options = ReweightOptions {
+        couplings: Some(crate::reweight::resolve_couplings(&model, &names).unwrap()),
+        ..ReweightOptions::default()
+    };
+    let plan = ReweightPlan::with_cut_filters(
+        &[(set, Some(&cuts))],
+        &[],
+        &model,
+        &base,
+        launches.clone(),
+        options,
+    )
+    .unwrap();
+    let sub = &plan.subs[0];
+    assert!(sub.pairings.is_some());
+    assert!(sub.exact.is_empty(), "{:?}", plan.summary()[0]);
+    assert_eq!(sub.groups.len(), 1);
+
+    let weight = Weight::new(set, &cuts, &model, &base);
+    let all: u64 = weight.bits.iter().fold(0, |a, b| a | b);
+    let pts = split_points(points(&sub.evaluator, &base, 3000), &cuts, all);
+    assert!(pts.len() >= 20, "only {} split events", pts.len());
+    let card = fresh(&base, &[]);
+    let mut rw = plan.bind();
+    let mut out = Vec::new();
+    let mut largest_share_move = 0.0f64;
+    for (p, mask) in &pts {
+        rw.ratios(0, p, None, None, Some(*mask), &mut out).unwrap();
+        let (m0, f0) = weight.at(&card, p, *mask);
+        for (launch, &got) in launches.iter().zip(&out) {
+            let (m1, f1) = weight.at(&fresh(&base, &launch.values), p, *mask);
+            let want = (m1 * f1) / (m0 * f0);
+            assert!(
+                (got - want).abs() <= 1e-9 * want.abs().max(1.0),
+                "{}: ratio {got} against the whole weight's {want} (|M|^2 ratio {})",
+                launch.id,
+                m1 / m0
+            );
+            largest_share_move = largest_share_move.max((f1 / f0 - 1.0).abs());
+        }
+    }
+    assert!(
+        largest_share_move > 0.02,
+        "the hypotheses move the shares by at most {largest_share_move}"
+    );
+}
+
+/// CMS's tt̄ card names its coefficients both ways, `set param_card <name>
+/// <value>` and `set <name> <value>`: both resolve to the same change.
+#[test]
+fn a_named_parameter_resolves_with_and_without_the_param_card_keyword() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/ufo/SMEFTsim_topU3l_MwScheme_UFO");
+    let model = UFOModel::load(&dir, Some(&dir.join("restrict_massless.dat"))).unwrap();
+    let card = "launch --rwgt_name=keyword\n set param_card ctGRe 1.5\n set param_card cQj18 -2\n\
+                launch --rwgt_name=bare\n set ctGRe 1.5\n set cQj18 -2\n";
+    let launches = launches(card, &model);
+    assert_eq!(launches[0].values, launches[1].values);
+    assert_eq!(launches[0].values.len(), 2);
+}

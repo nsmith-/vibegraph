@@ -259,10 +259,14 @@ impl ReweightPlan {
     /// weight; a subprocess with one pairing has `F = 1` on every event it
     /// writes and needs nothing more.
     ///
-    /// A subprocess with several pairings takes every hypothesis that moves its
-    /// `|M|²` on the exact path, and is refused where a hypothesis gives some
-    /// pairing an amplitude the card's parameters leave at zero: the card's
-    /// events carry none of that pairing's share, so no ratio can supply it.
+    /// A subprocess with several pairings binds its pairing amplitudes wherever
+    /// it binds its own: an exact hypothesis's share comes from them at its
+    /// point, a polynomial group's from each pairing's node Gram over the
+    /// group's nodes, at about one more evaluation per node and pairing on the
+    /// events whose pairings' filters disagree. It is refused where a
+    /// hypothesis gives some pairing an amplitude the card's parameters leave
+    /// at zero: the card's events carry none of that pairing's share, so no
+    /// ratio can supply it.
     pub fn with_cut_filters(
         sets: &[(&DiagramSet, Option<&Cuts>)],
         forbidden_onshell: &[i64],
@@ -326,15 +330,7 @@ impl ReweightPlan {
                 .iter()
                 .map(|&pid| model.particle(pid).pdg_code as i32)
                 .collect();
-            let mut sub = plan_subprocess(
-                evaluator,
-                set,
-                model,
-                base,
-                &launches,
-                &options,
-                pairings.is_some(),
-            )?;
+            let mut sub = plan_subprocess(evaluator, set, model, base, &launches, &options)?;
             sub.pdgs = pdgs;
             sub.pairings = pairings;
             subs.push(sub);
@@ -426,6 +422,9 @@ impl ReweightPlan {
                     pairing_scratch,
                     pairing_m2: Vec::new(),
                     share_at: Vec::new(),
+                    pairing_jamps: Vec::new(),
+                    pairing_contracted: Vec::new(),
+                    pairing_grams: Vec::new(),
                     base_jamps: Vec::new(),
                     hel_m2: Vec::new(),
                     m2_at: Vec::new(),
@@ -452,6 +451,12 @@ struct BoundSub<'p> {
     pairing_m2: Vec<f64>,
     /// Per slot, the event's pairing share there once evaluated.
     share_at: Vec<Option<f64>>,
+    /// Per pairing, its node JAMPs and their colour contraction, for one
+    /// polynomial group at a time.
+    pairing_jamps: Vec<Vec<Complex64>>,
+    pairing_contracted: Vec<Vec<Complex64>>,
+    /// Per pairing, its node Gram over one polynomial group's nodes.
+    pairing_grams: Vec<Vec<f64>>,
     /// The card point's JAMPs of every helicity combination, read once per event and
     /// shared by every polynomial group.
     base_jamps: Vec<Complex64>,
@@ -547,7 +552,7 @@ impl Reweighter<'_> {
         };
         if let Some(pairings) = &plan.pairings {
             let mask = passed.expect("an event of a pairing-weighted subprocess carries its mask");
-            card.pairing_share = bound.pairing_shares(pairings, &plan.exact, mask, momenta, out);
+            card.pairing_share = bound.pairing_shares(pairings, plan, mask, momenta, out);
         }
         Ok(card)
     }
@@ -594,20 +599,25 @@ impl BoundSub<'_> {
         }
     }
 
-    /// Multiply each exact launch's ratio in `out` by `F_new / F_old`, the
-    /// event's pairing share ([`kept_share`] of the pairings `mask` holds) at
-    /// its slot over the card's. Nothing moves where `mask` holds every
+    /// Multiply each launch's ratio in `out` by `F_new / F_old`, the event's
+    /// pairing share ([`kept_share`] of the pairings `mask` holds) at its
+    /// parameters over the card's: an exact launch's from the pairing
+    /// amplitudes at its slot, a polynomial group's from each pairing's node
+    /// Gram over the group's nodes (a pairing's diagrams are a subset of the
+    /// subprocess's, so its amplitude is a polynomial in the same monomials and
+    /// `|M_p(P_L)|² = u_Lᵀ R_p u_L`). Nothing moves where `mask` holds every
     /// pairing, whose share is one at every point; every ratio is zero where
     /// the card's share is, which no written event's is. Returns the card's
     /// share where it was evaluated.
     fn pairing_shares(
         &mut self,
         pairings: &PairingPlan,
-        exact: &[(usize, usize)],
+        plan: &SubPlan,
         mask: u64,
         momenta: &[LorentzVector<f64>],
         out: &mut [f64],
     ) -> Option<f64> {
+        let exact = &plan.exact;
         if pairings.bits.iter().all(|&b| mask & b != 0) {
             return None;
         }
@@ -630,7 +640,64 @@ impl BoundSub<'_> {
             };
             out[launch] *= share / share0;
         }
+        for group in &plan.groups {
+            self.pairing_node_grams(&group.nodes, momenta);
+            let k = group.nodes.len();
+            for (launch, u) in &group.launches {
+                let mut kept = 0.0;
+                let mut total = 0.0;
+                for (gram, &bit) in self.pairing_grams.iter().zip(&pairings.bits) {
+                    let m = quadratic_form(gram, k, u);
+                    total += m;
+                    if mask & bit != 0 {
+                        kept += m;
+                    }
+                }
+                let share = if total > 0.0 { kept / total } else { 0.0 };
+                out[*launch] *= share / share0;
+            }
+        }
         Some(share0)
+    }
+
+    /// Fill `pairing_grams` with each pairing's node Gram over `nodes` at
+    /// `momenta`, helicity-summed.
+    fn pairing_node_grams(&mut self, nodes: &[NodeSource], momenta: &[LorentzVector<f64>]) {
+        let BoundSub {
+            pairing_amps,
+            pairing_scratch,
+            pairing_jamps,
+            pairing_contracted,
+            pairing_grams,
+            ..
+        } = self;
+        let n_pairings = pairing_scratch.len();
+        pairing_grams.resize_with(n_pairings, Vec::new);
+        pairing_jamps.resize_with(nodes.len(), Vec::new);
+        for (p, (scratch, gram)) in pairing_scratch
+            .iter_mut()
+            .zip(pairing_grams.iter_mut())
+            .enumerate()
+        {
+            for (node, jamps) in nodes.iter().zip(pairing_jamps.iter_mut()) {
+                let slot = match *node {
+                    NodeSource::Base => 0,
+                    NodeSource::Slot(slot) => slot,
+                };
+                pairing_amps[slot][p]
+                    .amplitude()
+                    .eval_hel_jamps(momenta, scratch, jamps);
+            }
+            let amp = pairing_amps[0][p].amplitude();
+            contract_gram(
+                pairing_jamps,
+                amp.cf_weights(),
+                amp.evaluator().n_jamps(),
+                None,
+                pairing_contracted,
+                gram,
+            );
+        }
     }
 
     /// The pairing share of `mask` at `slot`'s parameters.
@@ -800,36 +867,60 @@ impl BoundSub<'_> {
         }
         let cf = self.amps[0].amplitude().cf_weights();
         let n = self.amps[0].amplitude().evaluator().n_jamps();
-        let span = match combo {
-            Some(c) => c * n..(c + 1) * n,
-            None => 0..self.jamps.first().map_or(0, Vec::len),
-        };
-        // `T_j = CF · J_j` per helicity combination, the contraction `eval_m2`
-        // forms as its `ZTEMP`.
-        for (jamps, t) in self.jamps.iter().zip(self.contracted.iter_mut()) {
-            t.clear();
-            for combo in jamps[span.clone()].chunks_exact(n) {
-                for i in 0..n {
-                    let mut z = Complex64::new(0.0, 0.0);
-                    for (jj, a) in combo.iter().enumerate() {
-                        z += a * cf[jj * n + i];
-                    }
-                    t.push(z);
+        contract_gram(
+            &self.jamps[..k],
+            cf,
+            n,
+            combo,
+            &mut self.contracted,
+            &mut self.gram,
+        );
+    }
+}
+
+/// `gram ← R_jk = Re Σ_hel Σ_fg CF_fg conj(J_f(P_j)) J_g(P_k)` over the node
+/// JAMPs `jamps` (every helicity combination, `n` flows each, contracted with
+/// the `n × n` colour matrix `cf`); with `combo`, the helicity sum is that one
+/// combination. `contracted` is scratch.
+fn contract_gram(
+    jamps: &[Vec<Complex64>],
+    cf: &[f64],
+    n: usize,
+    combo: Option<usize>,
+    contracted: &mut Vec<Vec<Complex64>>,
+    gram: &mut Vec<f64>,
+) {
+    let k = jamps.len();
+    contracted.resize_with(k, Vec::new);
+    let span = match combo {
+        Some(c) => c * n..(c + 1) * n,
+        None => 0..jamps.first().map_or(0, Vec::len),
+    };
+    // `T_j = CF · J_j` per helicity combination, the contraction `eval_m2`
+    // forms as its `ZTEMP`.
+    for (jamps, t) in jamps.iter().zip(contracted.iter_mut()) {
+        t.clear();
+        for combo in jamps[span.clone()].chunks_exact(n) {
+            for i in 0..n {
+                let mut z = Complex64::new(0.0, 0.0);
+                for (jj, a) in combo.iter().enumerate() {
+                    z += a * cf[jj * n + i];
                 }
+                t.push(z);
             }
         }
-        self.gram.clear();
-        self.gram.resize(k * k, 0.0);
-        for a in 0..k {
-            for b in a..k {
-                let value: f64 = self.contracted[a]
-                    .iter()
-                    .zip(&self.jamps[b][span.clone()])
-                    .map(|(t, j)| (t * j.conj()).re)
-                    .sum();
-                self.gram[a * k + b] = value;
-                self.gram[b * k + a] = value;
-            }
+    }
+    gram.clear();
+    gram.resize(k * k, 0.0);
+    for a in 0..k {
+        for b in a..k {
+            let value: f64 = contracted[a]
+                .iter()
+                .zip(&jamps[b][span.clone()])
+                .map(|(t, j)| (t * j.conj()).re)
+                .sum();
+            gram[a * k + b] = value;
+            gram[b * k + a] = value;
         }
     }
 }
@@ -1035,8 +1126,6 @@ enum GroupPlan {
 }
 
 /// Decide, for one subprocess, which hypotheses the polynomial path serves.
-/// A `pairing_weighted` subprocess takes the exact path for every hypothesis
-/// that moves its `|M|²`, whose slots also bind its pairing amplitudes.
 fn plan_subprocess(
     evaluator: AmplitudeEvaluator,
     set: &DiagramSet,
@@ -1044,7 +1133,6 @@ fn plan_subprocess(
     base: &EvaluatedModel,
     launches: &[Launch],
     options: &ReweightOptions,
-    pairing_weighted: bool,
 ) -> Result<SubPlan, ReweightError> {
     let mut slots = vec![base.clone()];
     let mut groups = Vec::new();
@@ -1091,7 +1179,6 @@ fn plan_subprocess(
             }
             None => GroupPlan::Exact,
             Some(s) if s.is_constant() => GroupPlan::Unchanged,
-            Some(_) if pairing_weighted => GroupPlan::Exact,
             Some(s) => polynomial_group(&params, &s, base, &members, launches, !forced).map_err(
                 |reason| ReweightError::NodeSystem {
                     process: process_label(set),

@@ -181,15 +181,21 @@ parameters a reweight card changes. Each hypothesis's ratio is that of the whole
 weight, `[|M(θ′)|² / |M(θ)|²] · [F(θ′) / F(θ)]` (`ReweightPlan::with_cut_filters`).
 The masks `Θ_p` are the event's own, so only an event whose pairings' filters
 disagree evaluates the pairing amplitudes. A subprocess with one pairing has
-`F = 1` on every event it writes and is reweighted as any other. A subprocess
-with several takes every hypothesis that moves its `|M|²` on the exact path.
+`F = 1` on every event it writes and is reweighted as any other. With several,
+an exact hypothesis reads the pairing amplitudes at its own point, and a
+polynomial group reads each pairing's node Gram over the group's nodes. A
+pairing's diagrams are a subset of the subprocess's, so its amplitude is a
+polynomial in the same monomials.
 A hypothesis that gives a pairing an amplitude the card's parameters leave at
 zero is refused: the card's events carry none of that pairing's share.
 
 - **Per event**, on `g g > z u u~, z > u u~` events whose filters disagree,
   `r · W(θ) = W(θ′)` holds to 1e-10 with both weights evaluated afresh, for
   hypotheses moving the shares by several per cent
-  (`the_ratio_is_the_ratio_of_the_whole_weight`). Under the per-event-helicity
+  (`the_ratio_is_the_ratio_of_the_whole_weight`). The same holds on the polynomial
+  path, with SMEFTsim's `cHj1` and `cHu` moving the production coupling and the
+  decay held at `NP=0` (`the_polynomial_path_takes_the_ratio_of_the_whole_weight`).
+  Under the per-event-helicity
   ratio the helicity-summed share keeps the weight unbiased:
   `Σ_λ |M_λ(θ)|² r_λ F(θ) = |M(θ′)|² F(θ′)` at every point
   (`the_per_event_helicity_ratio_averages_to_the_whole_weight`). A run never
