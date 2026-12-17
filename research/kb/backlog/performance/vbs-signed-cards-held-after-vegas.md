@@ -48,3 +48,7 @@ iteration, so neither reaches the post-VEGAS phases inside the 3-day testmatch
 wall (removed at about iteration 80, no output). Card 728 (WZ T6Int) finished
 in 61.4 h, flat at a 7.0 GB peak, with σ 0.937× MG (7.0%, pull −0.96). The σ
 clause needs 136 (or 709) at a budget that ends inside the wall.
+Both in fact finished at about 71 h, inside the wall, and were refused on the
+effective sample (16.5 and 0.3 points), so neither wrote σ: the σ clause
+cannot be met by 136 or 709 until that refusal is resolved
+([refusal](../validation/interference-only-vbs-card-refused-on-effective-sample.md)).

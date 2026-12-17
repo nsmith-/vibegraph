@@ -64,3 +64,9 @@ quoted errors are understated. 760 sits 2.4σ toward zero. The same family
 splits into cards that integrate (M0, M1, T0, T1) and cards refused on the
 effective sample (M7, and T1 in 709's run card), so the refusal is a
 threshold on one continuum of cancellation, not a separate failure.
+
+**136 and 726** (WZ T7Int and WZ M4Int, `v041-1009-s1g`, target 0.01) ran to
+about 71 h, just inside the 3-day wall, and were refused the same way: 16.5
+and 0.3 effective points. So five interference cards are refused (709, 764,
+706 = 764, 136, 726) and five integrate (703 = 761, 707, 708, 728, 760). The
+refusals cost 9.8–71 h each.
