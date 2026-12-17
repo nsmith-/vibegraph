@@ -355,6 +355,23 @@ holds in expectation, not per run. Banked σ gates run fixed-budget and do not
 move. `cli_stored_maxima`'s σ-pull bound became |t| < 3.83 (p = 0.005 at
 8 dof), the user's ruling.
 
+PR 1, the share floor (c·αⱼ·N points per channel), was dropped on
+2026-12-17 by the user's ruling, on physics's reading of `vg-validator`'s
+sweep (cards 665, 667 and aj × c ∈ {0, 0.25, 0.5} × 5 seeds, 60 runs):
+
+| card | c = 0 | c = 0.25 | c = 0.5 |
+|---|---|---|---|
+| 665 | 0.9785 ± 0.0069 | 0.9867 ± 0.0074 | 0.9807 ± 0.0079 (4 runs) |
+| 667 | 0.976 ± 0.015 | 0.974 ± 0.015 (4) | 1.002 ± 0.030 (3) |
+| aj | 1.0077 ± 0.0034 | identical | 1.0004 ± 0.0084 |
+
+The floor scales with α, so it cannot reach the channels the survey starved:
+on 665, 14 of 26 channels sit at α = 1e-4, and c = 0.5 gives them 6 points,
+below the existing 512-point floor. On aj, c = 0.5 bound, saved about 25% of
+points, and raised seed sd over quoted error from 0.78 to 1.90 (F(4,4)
+p ≈ 0.06). An α-independent floor would first need a ≥20-seed signal; the
+α-floor knob showed none at 5–10 seeds. The 4 capped runs were not rerun.
+
 ### P4: reweighting a pairing-weighted decay chain (`sprinto-pairing-reweight`)
 
 Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
