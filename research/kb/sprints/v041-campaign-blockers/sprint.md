@@ -329,6 +329,32 @@ sprint, after v0.4.1. It waits for B2 (#304), which changes the same stop code.
   seeds (`vg-validator`); the point cost measured; banked σ lines re-recorded
   with old and new values after the ≥5-seed gate.
 
+Outcome (2026-12-17): merged as #335 (53032721). A target run is a pilot
+(the existing rule) that fixes the reported stage's iteration count
+k_B = ceil(v_late / (target·Σ|w|_A)²) from its last five kept iterations
+(the user's 1a), then k_B fresh iterations on the pilot's grids and Neyman
+allocation, combined by unweighted mean. `--max-points` bounds the whole run,
+half to the pilot (2a). A reported error above the target stops as
+`target_forecast`, not `target_met`, and warns (the user's ruling); the
+ldjson schema moves to version 3. The first push restarted the allocation
+from α in the reported stage, which `vg-validator`'s gate caught (quoted
+errors up to 26%); carrying the pilot's allocation fixed it.
+
+`vg-validator`'s gate, card 665 at `--target-rel 0.01`, seeds 1–20, against
+MG 54.27 ± 0.16 pb:
+
+| build | mean ratio | seed sd | χ²/dof | corr(log iterations, ratio) | mean quoted | points |
+|---|---|---|---|---|---|---|
+| main 78e9309c | 0.9828 ± 0.0030 | 0.0134 | 1.99 | +0.81 | 0.95% | 6.16e6 |
+| ef522d1e | 0.9934 ± 0.0036 | 0.0162 | 1.23 | −0.13 | 1.65% | 8.01e6 |
+
+The bias and its correlation with run length are gone; the mean matches the
+0.3% rung (0.9922). Quoted errors are calibrated on average (1.65% quoted
+against a 1.62% spread), but 12 of 20 seeds quote above 1.05%: the target
+holds in expectation, not per run. Banked σ gates run fixed-budget and do not
+move. `cli_stored_maxima`'s σ-pull bound became |t| < 3.83 (p = 0.005 at
+8 dof), the user's ruling.
+
 ### P4: reweighting a pairing-weighted decay chain (`sprinto-pairing-reweight`)
 
 Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
