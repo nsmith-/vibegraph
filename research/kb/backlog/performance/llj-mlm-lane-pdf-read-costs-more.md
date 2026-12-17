@@ -31,4 +31,8 @@ does four bounds-checked scalar loads per fetch and recomputes the flat index
 per flavor; `Band::locate` with both logs is 10.8M. On llj_mlm, packs with any
 lane outside the grid also run `extrap` for every flavor (`xfx_q2`, 30 016
 calls, 101.5M). In time on x86, S2 ran 3.3–16.9% slower at `--lanes 4`.
-The fix in kind is [flavour vectorisation](pdf-read-not-vectorised-across-flavors.md).
+Flavour vectorisation (#345) replaced the per-lane gather: a lane pack now
+reads each lane's point with one vectorised all-flavor pass, and the
+all-flavor PDF read is 55–62% fewer Ir. x86 VEGAS ns/eval at `--lanes 4`
+fell 6–37% on the clustered rows. Whether any lane read still costs more
+than four scalar reads is unmeasured since.

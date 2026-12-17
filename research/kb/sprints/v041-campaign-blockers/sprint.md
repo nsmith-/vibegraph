@@ -266,6 +266,34 @@ after S2 closed as a measurement.
 - `vg-validator` measures VEGAS ns/eval at `--lanes 1` and `--lanes 4` on x86 on
   Drell–Yan and the four clustered rows.
 
+Outcome (2026-12-17): merged as #345 (3e1b0d4d). Each band stores its
+knots in flavor-slot order (stride 16, absent flavors as zeros); one point's
+all-flavor read locates once and loads each knot as four `LaneField<4>`,
+through the same interpolation helpers as the single-flavor read, so the
+values are bitwise the scalar read's. Lane packs read each lane's point that
+way, so lane all-flavor values are now bitwise too (they were within 1e-11).
+Repeated flavor codes in one subgrid are refused (`GridError::DuplicateFlavor`).
+Knot memory grows ×16/nf; `pdf_member_bytes` now counts stored slots.
+Byte identity: `--lanes 1` 9/9, `--lanes 4` 8/9 (llj_fixed moves by ulps
+that were the old lane read's error).
+
+Callgrind (`-j 1`, neval 4000 × 4): the all-flavor PDF read −55 to −62% Ir,
+totals −6 to −21%. `vg-validator` timed head a22ae76b against its merge base
+1ad612a1 on x86 (x86-64-v3, 7 shuffled repeats, 140 runs, rc 0), median VEGAS
+ns/eval:
+
+| row | `--lanes 1` | `--lanes 4` |
+|---|---|---|
+| dy_mmll | −10.6% | −37.1% |
+| jj_default | −9.2% | −12.5% |
+| llj_dyn | −5.9% | −7.6% |
+| llj_mlm_merged | −10.7% | −11.3% |
+| ttx_decay_chain_dyn | −5.5% | −6.1% |
+
+Base repeat noise was within ±0.5% (llj_dyn lanes 1 ±1%). σ is bit-identical
+at `--lanes 1` on all five rows and at `--lanes 4` on four; dy_mmll lanes 4
+moves by 3e-16 relative.
+
 ### VEGAS memory on the Z→qq̄ cards (`sprinto-vegas-wave-memory`, `sprinto-vegas-share-fold`)
 
 Item: `vegas-memory-grows-within-iteration-on-zqq-cards`, added on 2026-12-11
