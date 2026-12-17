@@ -63,6 +63,11 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// not know; removing, renaming or re-meaning a field, or adding or removing an
 /// [`ErrorKind`], bumps it.
 ///
+/// Version 3 adds the stop reason `target_forecast` and narrows `target_met`:
+/// a convergence target runs in two stages, and a run whose pilot met the
+/// target but whose reported stage quotes an error above it, which version 2
+/// called `target_met`, is `target_forecast`.
+///
 /// Version 2 re-means every χ²/dof the stream carries: the `integrate` and
 /// `inspect` result's `chi2_per_dof`, each multiplicity's and each channel's,
 /// and the VEGAS progress records'. A run's or a part's value is the χ²/dof
@@ -71,7 +76,7 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// no variance. In version 1 the run's value was the mean of the channels'
 /// values, each formed over variances floored at the smallest positive
 /// double, and it overflowed on wide channel splits.
-pub(crate) const SCHEMA_VERSION: u32 = 2;
+pub(crate) const SCHEMA_VERSION: u32 = 3;
 
 /// How one run formats its logs, progress and result.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -193,8 +198,12 @@ pub(crate) enum StopDenominator {
 pub(crate) enum StopReasonName {
     /// A `--fixed-budget` run spent its iterations.
     FixedBudget,
-    /// The consistency-scaled relative error reached `--target-rel`.
+    /// The consistency-scaled relative error reached `--target-rel`: the
+    /// pilot's and the reported stage's both.
     TargetMet,
+    /// The pilot's error reached `--target-rel` and sized the reported stage to
+    /// reach it in expectation, but the reported stage's own error is above it.
+    TargetForecast,
     /// `--max-iters` was reached with the target unmet.
     MaxIters,
     /// The next iteration would have breached `--max-points`, target unmet.
@@ -211,6 +220,7 @@ impl From<StopReason> for StopReasonName {
         match s {
             StopReason::Budget => StopReasonName::FixedBudget,
             StopReason::TargetMet => StopReasonName::TargetMet,
+            StopReason::TargetForecast => StopReasonName::TargetForecast,
             StopReason::MaxIters => StopReasonName::MaxIters,
             StopReason::MaxPoints => StopReasonName::MaxEvals,
             StopReason::Aborted => StopReasonName::Stopped,
@@ -324,7 +334,8 @@ pub(crate) struct MultiplicityResult {
 /// total in the result's unit.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct IterationResult {
-    /// Whether the iteration entered the result (it is past the warm-up).
+    /// Whether the iteration entered the result: past the warm-up, and not a
+    /// two-stage run's pilot.
     pub(crate) kept: bool,
     /// This iteration's own estimate from its points alone, not the running
     /// combination.
@@ -418,6 +429,19 @@ impl SurveyResult {
 /// proc card's (`integrate::recorded_observable`), which name the same
 /// observable; so `inspect` of a run's artifact emits the object the run
 /// emitted.
+/// A two-stage run's pilot: why it stopped, what it spent, and its own
+/// estimate in the result's `unit`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct PilotResult {
+    pub(crate) stop_reason: StopReasonName,
+    pub(crate) iterations: usize,
+    pub(crate) kept_iterations: usize,
+    pub(crate) points: u64,
+    pub(crate) sigma: f64,
+    pub(crate) sigma_err: f64,
+    pub(crate) rel_err_scaled: f64,
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct IntegrateResult {
     /// The process string the run integrated.
@@ -477,6 +501,10 @@ pub(crate) struct IntegrateResult {
     /// For a convergence target, whether any projection put the target beyond
     /// `--max-iters` or `--max-points`; `null` where `projected_wall_s` is.
     pub(crate) projected_cap_hit: Option<bool>,
+    /// For a convergence target, the pilot stage that chose the iteration count
+    /// of the reported estimate, whose own estimate is not the result; `null`
+    /// for a fixed budget, a run whose pilot is the result, and from `inspect`.
+    pub(crate) pilot: Option<PilotResult>,
     /// Each final-state phase space's α-survey estimate at proton beams, in
     /// part order, beside the trained `multiplicities`. Empty from `inspect`,
     /// for fixed-energy beams and for decays.
@@ -660,6 +688,7 @@ mod tests {
         for (reason, name) in [
             (StopReason::Budget, "fixed_budget"),
             (StopReason::TargetMet, "target_met"),
+            (StopReason::TargetForecast, "target_forecast"),
             (StopReason::MaxIters, "max_iters"),
             (StopReason::MaxPoints, "max_evals"),
             (StopReason::Aborted, "stopped"),

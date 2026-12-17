@@ -255,11 +255,19 @@ fn mean_and_error(values: &[f64]) -> (f64, f64) {
     (mean, (var / n).sqrt())
 }
 
+/// The two-sided bound on the stored-against-fresh σ pull. The pull divides the
+/// difference of two five-seed means by the two five-sample standard errors in
+/// quadrature: a Welch t-statistic, whose Welch–Satterthwaite degrees of freedom
+/// are 8 when the two spreads are equal. At 8 dof, |t| > 3.83 has probability
+/// 0.005. A normal 3σ cut on the same statistic fails about 2% of unbiased
+/// artifacts per card, and the sample σ is heavy-tailed where the maxima sit low.
+const SIGMA_PULL_T_BOUND: f64 = 3.83;
+
 /// Samples drawn against the stored maxima agree with samples drawn against a
 /// fresh scan per job, over five generation seeds each on two cards.
 ///
 /// The cross section is unbiased under any maxima, so the two seed means agree
-/// within three combined standard errors. The overweight share is not: it
+/// within [`SIGMA_PULL_T_BOUND`] combined standard errors. The overweight share is not: it
 /// depends on the maxima, and every stored-maxima run shares one draw of them,
 /// so their seed spread leaves out the scan-to-scan variance the fresh runs
 /// carry. The stored maxima are one draw from the fresh scans' population, so
@@ -301,7 +309,10 @@ fn stored_and_fresh_maxima_sample_the_same_cross_section() {
              {sigma_pull:+.2}; overweight share stored {o_st:.4} ± {oe_st:.4}, fresh {o_fr:.4} ± \
              {oe_fr:.4} (fresh sd {fresh_sd:.4}), against the fresh population {share_pull:+.2}"
         );
-        assert!(sigma_pull.abs() < 3.0, "{name}: sigma pull {sigma_pull}");
+        assert!(
+            sigma_pull.abs() < SIGMA_PULL_T_BOUND,
+            "{name}: sigma pull {sigma_pull}"
+        );
         assert!(
             share_pull.abs() < 3.0,
             "{name}: overweight-share pull {share_pull}"

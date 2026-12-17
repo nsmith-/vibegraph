@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 use serde_json::Value;
 use vibegraph::artifact::{ChannelKey, IntegrateArtifact, FORMAT_VERSION};
 
-const SCHEMA_VERSION: u64 = 2;
+const SCHEMA_VERSION: u64 = 3;
 const PROCESS: &str = "e+ e- > mu+ mu-";
 const EBEAM: f64 = 45.6;
 
@@ -83,6 +83,7 @@ fn without_run_outcome(result: &Value) -> Value {
         "first_iteration_below_target",
         "projected_wall_s",
         "projected_cap_hit",
+        "pilot",
     ] {
         result[field] = Value::Null;
     }

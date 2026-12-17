@@ -43,8 +43,13 @@ caller that wants a fixed budget (CLI tests, `generate_samples.sh`,
 | `--max-points` | 4e8 | evaluation cap over all channels and iterations |
 | `--allocate` | `neyman` (target) / `by-alpha` (fixed) | [phase-space/channel-budget-allocation](channel-budget-allocation.md) |
 
-`Budget::Target` and `StopReason` (`TargetMet`, `MaxIters`, `MaxPoints`,
-`Aborted`, `Budget`) live in `vibegraph-lib/src/budget.rs`. The run is a hard
+`Budget::Target` and `StopReason` (`TargetMet`, `TargetForecast`, `MaxIters`,
+`MaxPoints`, `Aborted`, `Budget`, `Constant`) live in
+`vibegraph-lib/src/budget.rs`. A target runs in two stages: the pilot stops
+under this rule and fixes the iteration count of a fresh reported stage, whose
+estimate alone is reported. `TargetForecast` marks a run whose pilot met the
+target and whose reported stage quotes an error above it: that stage meets the
+target in expectation, not in every run. The run is a hard
 split, one grid per channel, so the rule is written per channel.
 
 ## Preconditions
