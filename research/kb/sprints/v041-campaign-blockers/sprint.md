@@ -329,6 +329,49 @@ sprint, after v0.4.1. It waits for B2 (#304), which changes the same stop code.
   seeds (`vg-validator`); the point cost measured; banked σ lines re-recorded
   with old and new values after the ≥5-seed gate.
 
+Outcome (2026-12-17): merged as #335 (53032721). A target run is a pilot
+(the existing rule) that fixes the reported stage's iteration count
+k_B = ceil(v_late / (target·Σ|w|_A)²) from its last five kept iterations
+(the user's 1a), then k_B fresh iterations on the pilot's grids and Neyman
+allocation, combined by unweighted mean. `--max-points` bounds the whole run,
+half to the pilot (2a). A reported error above the target stops as
+`target_forecast`, not `target_met`, and warns (the user's ruling); the
+ldjson schema moves to version 3. The first push restarted the allocation
+from α in the reported stage, which `vg-validator`'s gate caught (quoted
+errors up to 26%); carrying the pilot's allocation fixed it.
+
+`vg-validator`'s gate, card 665 at `--target-rel 0.01`, seeds 1–20, against
+MG 54.27 ± 0.16 pb:
+
+| build | mean ratio | seed sd | χ²/dof | corr(log iterations, ratio) | mean quoted | points |
+|---|---|---|---|---|---|---|
+| main 78e9309c | 0.9828 ± 0.0030 | 0.0134 | 1.99 | +0.81 | 0.95% | 6.16e6 |
+| ef522d1e | 0.9934 ± 0.0036 | 0.0162 | 1.23 | −0.13 | 1.65% | 8.01e6 |
+
+The bias and its correlation with run length are gone; the mean matches the
+0.3% rung (0.9922). Quoted errors are calibrated on average (1.65% quoted
+against a 1.62% spread), but 12 of 20 seeds quote above 1.05%: the target
+holds in expectation, not per run. Banked σ gates run fixed-budget and do not
+move. `cli_stored_maxima`'s σ-pull bound became |t| < 3.83 (p = 0.005 at
+8 dof), the user's ruling.
+
+PR 1, the share floor (c·αⱼ·N points per channel), was dropped on
+2026-12-17 by the user's ruling, on physics's reading of `vg-validator`'s
+sweep (cards 665, 667 and aj × c ∈ {0, 0.25, 0.5} × 5 seeds, 60 runs):
+
+| card | c = 0 | c = 0.25 | c = 0.5 |
+|---|---|---|---|
+| 665 | 0.9785 ± 0.0069 | 0.9867 ± 0.0074 | 0.9807 ± 0.0079 (4 runs) |
+| 667 | 0.976 ± 0.015 | 0.974 ± 0.015 (4) | 1.002 ± 0.030 (3) |
+| aj | 1.0077 ± 0.0034 | identical | 1.0004 ± 0.0084 |
+
+The floor scales with α, so it cannot reach the channels the survey starved:
+on 665, 14 of 26 channels sit at α = 1e-4, and c = 0.5 gives them 6 points,
+below the existing 512-point floor. On aj, c = 0.5 bound, saved about 25% of
+points, and raised seed sd over quoted error from 0.78 to 1.90 (F(4,4)
+p ≈ 0.06). An α-independent floor would first need a ≥20-seed signal; the
+α-floor knob showed none at 5–10 seeds. The 4 capped runs were not rerun.
+
 ### P4: reweighting a pairing-weighted decay chain (`sprinto-pairing-reweight`)
 
 Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.

@@ -45,8 +45,8 @@ The 8-hour rerun of v0.3.0 timeouts (2026-12-07) adds card 667 (VBFZprimeTo2W M7
 | 667 | 1% target | 20 | 0.9673 ± 0.0061 | +0.79 |
 | 653 | 1% target | 20 | 1.0179 ± 0.0022 | +0.67 |
 
-Most of 665's deficit is the stop rule's optional-stopping bias, filed as
-[target-stop-biased-low-on-heavy-tails](../performance/target-stop-biased-low-on-heavy-tails.md).
+Most of 665's deficit was the stop rule's optional-stopping bias, removed by
+the two-stage stop (#335): 20 seeds at the 1% target read 0.9934 ± 0.0036.
 667 keeps a 3–4% deficit that long runs recover only sometimes: a rarely
 sampled region, to be named from per-channel tables (seed 11 at 0.940 against
 seed 9 at 0.999). 653 reads high, and longer runs read higher. MG 3.7.1
