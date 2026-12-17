@@ -1,8 +1,12 @@
-//! Heap bytes a loaded PDF member keeps, against the `x·f` knots it carries.
+//! Heap bytes a loaded PDF member keeps, against the `x·f` knots it stores.
 //!
 //! A member is stored as its knots — the `x·f` grid, its x and Q² axes and a
 //! few per-band constants — and the interpolation polynomials are built from
-//! them on use. One `f64` per knot is the floor; a member that carries a
+//! them on use. Each (x, Q²) node stores all [`FLAVOR_SLOTS`] flavour slots,
+//! absent flavours as zeros, so the all-flavour read loads whole vectors; a
+//! stored knot is one such slot, and a member with `nf` flavours stores
+//! `FLAVOR_SLOTS / nf` times its file's knot count. One `f64` per stored knot
+//! is the floor; a member that carries a
 //! derived table per knot (precomputed polynomial coefficients, a second copy of
 //! the grid) costs several times that, and the CMS systematics request loads 880
 //! members at once. This binary installs a counting allocator, so every byte a
@@ -13,7 +17,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 
 use vibegraph::pdf::grid::SubGrid;
-use vibegraph::pdf::{PdfMember, PdfSet};
+use vibegraph::pdf::{PdfMember, PdfSet, FLAVOR_SLOTS};
 
 struct Counting;
 
@@ -49,8 +53,13 @@ static ALLOCATOR: Counting = Counting;
 /// spare. A second per-knot table would need a full extra `f64` per knot.
 const BYTES_PER_KNOT_LIMIT: f64 = 8.0 * 1.25;
 
+/// Stored knots: every flavour slot of every (x, Q²) node.
 fn knots(member: &PdfMember) -> usize {
-    member.subgrids().iter().map(|g| g.xf.len()).sum()
+    member
+        .subgrids()
+        .iter()
+        .map(|g| g.x.len() * g.q2.len() * FLAVOR_SLOTS)
+        .sum()
 }
 
 /// The heap a member holds: everything allocated from before its grid exists

@@ -58,6 +58,7 @@
 use thiserror::Error;
 
 use super::interp::{merge, on_lanes, Bicubic2D, GridEdges, OutOfRange};
+use super::{FlavorRow, FLAVOR_SLOTS};
 use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::{debug_assert_log_domain, debug_assert_log_domain_all, Real};
 
@@ -114,6 +115,18 @@ pub(crate) trait Extrapolate2D {
         x: F,
         q2: F,
     ) -> Result<F, PdfPointError>;
+
+    /// Every flavor `interp` carries at one point outside its support, written
+    /// into `out` by [`super::flavor_slot`], each the value
+    /// [`Extrapolate2D::xfx_q2`] gives it bit for bit. Slots `interp` does not
+    /// carry are zero.
+    fn xfx_row<I: Bicubic2D>(
+        &self,
+        interp: &I,
+        x: f64,
+        q2: f64,
+        out: &mut FlavorRow,
+    ) -> Result<(), PdfPointError>;
 }
 
 /// LHAPDF's `continuation` extrapolator, the one both fetched sets resolve to.
@@ -229,24 +242,102 @@ impl Extrapolate2D for Continuation {
                 at_step = merge(in_range_x, read(x, s(q2_step))?, at_step);
             }
 
-            let measured = at_floor.abs().ge_mask(s(ANOM_VALUE_FLOOR));
-            let anom = F::select_with(
-                measured,
-                || ((at_step - at_floor) / at_floor / s(ANOM_STEP)).max(s(ANOM_MIN)),
-                F::one,
-            );
-            // The exponent runs from the measured anomalous dimension at the
-            // floor to 1 far below it, so the density vanishes as Q² → 0.
-            let ratio = q2 / s(q2_min);
-            // Q² > 0 is checked before any continuation, and a scale is a
-            // physical momentum transfer: the ratio to the grid's Q²_min (order
-            // 1 GeV²) is nowhere near 1e-308.
-            debug_assert_log_domain(ratio, below_q2);
-            let v = at_floor * ratio.powf(anom * q2 / s(q2_min) + F::one() - ratio);
+            let v = power_law(q2, q2_min, at_floor, at_step, below_q2);
             value = merge(below_q2, v, value);
         }
         Ok(value)
     }
+
+    /// The `f64` quadrant the point is in, with each edge reading taken for
+    /// every flavor at once, and the continuation formula applied per flavor
+    /// to that flavor's edge values, as [`Continuation::xfx_q2`] applies it.
+    fn xfx_row<I: Bicubic2D>(
+        &self,
+        interp: &I,
+        x: f64,
+        q2: f64,
+        out: &mut FlavorRow,
+    ) -> Result<(), PdfPointError> {
+        let e = interp.edges();
+        let (x_min, x_min1) = (e.x_min, e.x_min1);
+        let (q2_min, q2_max, q2_max1) = (e.q2_min, e.q2_max, e.q2_max1);
+        let read = |x: f64, q2: f64| -> Result<FlavorRow, OutOfRange> {
+            let mut row = [0.0; FLAVOR_SLOTS];
+            interp.xfx_row(x, q2, &mut row)?;
+            Ok(row)
+        };
+
+        let below_x = x < x_min;
+        let in_x = x >= x_min && x <= e.x_max;
+        let above_q2 = q2 > q2_max;
+        let in_q2 = q2 >= q2_min && q2 <= q2_max;
+        let below_q2 = q2 < q2_min && x <= e.x_max;
+
+        *out = [0.0; FLAVOR_SLOTS];
+        let mut each = |value: &dyn Fn(usize) -> f64| {
+            for &(slot, _) in interp.present_flavors() {
+                out[slot as usize] = value(slot as usize);
+            }
+        };
+        if below_x && in_q2 {
+            let (lo, hi) = (read(x_min, q2)?, read(x_min1, q2)?);
+            let t = log_fraction(x, x_min, x_min1);
+            each(&|s| extrapolate_at(t, lo[s], hi[s]));
+        } else if in_x && above_q2 {
+            let (lo, hi) = (read(x, q2_max)?, read(x, q2_max1)?);
+            let t = log_fraction(q2, q2_max, q2_max1);
+            each(&|s| extrapolate_at(t, lo[s], hi[s]));
+        } else if below_x && above_q2 {
+            let (lo_lo, lo_hi) = (read(x_min, q2_max)?, read(x_min, q2_max1)?);
+            let (hi_lo, hi_hi) = (read(x_min1, q2_max)?, read(x_min1, q2_max1)?);
+            let tq = log_fraction(q2, q2_max, q2_max1);
+            let tx = log_fraction(x, x_min, x_min1);
+            each(&|s| {
+                let at_x_min = extrapolate_at(tq, lo_lo[s], lo_hi[s]);
+                let at_x_min1 = extrapolate_at(tq, hi_lo[s], hi_hi[s]);
+                extrapolate_at(tx, at_x_min, at_x_min1)
+            });
+        } else if below_q2 {
+            let q2_step = ANOM_STEP_POINT * q2_min;
+            if below_x {
+                let (floor_lo, floor_hi) = (read(x_min, q2_min)?, read(x_min1, q2_min)?);
+                let (step_lo, step_hi) = (read(x_min, q2_step)?, read(x_min1, q2_step)?);
+                let tx = log_fraction(x, x_min, x_min1);
+                each(&|s| {
+                    let at_floor = extrapolate_at(tx, floor_lo[s], floor_hi[s]);
+                    let at_step = extrapolate_at(tx, step_lo[s], step_hi[s]);
+                    power_law(q2, q2_min, at_floor, at_step, true)
+                });
+            } else {
+                let (floor, step) = (read(x, q2_min)?, read(x, q2_step)?);
+                each(&|s| power_law(q2, q2_min, floor[s], step[s], true));
+            }
+        } else {
+            return Err(refusal(&e, x, q2, false));
+        }
+        Ok(())
+    }
+}
+
+/// The low-Q² continuation: a power law in `Q²/Q²_min` from the value at the
+/// floor, whose exponent is the anomalous dimension measured between the floor
+/// and `ANOM_STEP_POINT·Q²_min` there, running to 1 far below the floor so the
+/// density vanishes as Q² → 0. `used` is the lanes that keep the result.
+#[inline]
+fn power_law<F: Real>(q2: F, q2_min: f64, at_floor: F, at_step: F, used: F::Mask) -> F {
+    let s = F::splat;
+    let measured = at_floor.abs().ge_mask(s(ANOM_VALUE_FLOOR));
+    let anom = F::select_with(
+        measured,
+        || ((at_step - at_floor) / at_floor / s(ANOM_STEP)).max(s(ANOM_MIN)),
+        F::one,
+    );
+    let ratio = q2 / s(q2_min);
+    // Q² > 0 is checked before any continuation, and a scale is a physical
+    // momentum transfer: the ratio to the grid's Q²_min (order 1 GeV²) is
+    // nowhere near 1e-308.
+    debug_assert_log_domain(ratio, used);
+    at_floor * ratio.powf(anom * q2 / s(q2_min) + F::one() - ratio)
 }
 
 /// The refusal for the lowest lane no quadrant continues: `x` above the last
@@ -287,10 +378,21 @@ fn refusal<F: Real>(e: &GridEdges, x: F, q2: F, continued: F::Mask) -> PdfPointE
 /// edge and the knot *inside* it, so `x` sits outside the pair rather than
 /// between them.
 fn extrapolate_linear<F: Real>(x: F, xl: f64, xh: f64, yl: F, yh: F) -> F {
+    extrapolate_at(log_fraction(x, xl, xh), yl, yh)
+}
+
+/// Where `ln x` sits along the line from `ln xl` (at 0) to `ln xh` (at 1).
+#[inline]
+fn log_fraction<F: Real>(x: F, xl: f64, xh: f64) -> F {
     // x > 0 is checked before any continuation, and a momentum fraction is at
     // least τ_min, a physical threshold over the collider energy.
     debug_assert_log_domain_all(x);
-    let t = (x.ln() - F::splat(xl.ln())) / F::splat(xh.ln() - xl.ln());
+    (x.ln() - F::splat(xl.ln())) / F::splat(xh.ln() - xl.ln())
+}
+
+/// [`extrapolate_linear`] at the fraction `t` of [`log_fraction`].
+#[inline]
+fn extrapolate_at<F: Real>(t: F, yl: F, yh: F) -> F {
     let floor = F::splat(LOG_LINEAR_FLOOR);
     let logs = yl.gt_mask(floor) & yh.gt_mask(floor);
     F::select_with(

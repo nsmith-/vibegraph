@@ -211,9 +211,9 @@ fn on_knot_values_match_oracle_exactly() {
     assert!(!knot_points.is_empty(), "oracle has no on-knot points");
 
     let mut checked = 0usize;
+    let subgrids = member.subgrids();
     for p in &knot_points {
-        let sg = member
-            .subgrids()
+        let sg = subgrids
             .iter()
             .find(|sg| {
                 sg.x.iter().any(|&xv| rel_close(xv, p.x))
@@ -470,9 +470,9 @@ fn multigrid_on_knot_values_match_oracle_exactly() {
         .expect("failed to load reference member");
 
     let mut checked = 0usize;
+    let subgrids = member.subgrids();
     for p in oracle.points.iter().filter(|p| p.category == "knot") {
-        let sg = member
-            .subgrids()
+        let sg = subgrids
             .iter()
             .find(|sg| {
                 sg.x.iter().any(|&xv| rel_close(xv, p.x))
@@ -883,7 +883,8 @@ fn the_branch_of_the_upper_continuation_is_the_one_the_endpoint_values_select() 
     for name in ["oracle.json", "oracle_multigrid.json"] {
         let oracle = load_oracle_named(name);
         let member = load_unclamped_member(&oracle);
-        let top = member.subgrids().last().expect("at least one subgrid");
+        let subgrids = member.subgrids();
+        let top = subgrids.last().expect("at least one subgrid");
         let q2_max = *top.q2.last().unwrap();
         let q2_max1 = top.q2[top.q2.len() - 2];
 
@@ -1125,7 +1126,8 @@ fn the_upper_continuation_misses_lhapdf_by_one_ulp_of_its_own_conditioning() {
     for name in ["oracle.json", "oracle_multigrid.json"] {
         let oracle = load_oracle_named(name);
         let member = load_unclamped_member(&oracle);
-        let top = member.subgrids().last().expect("at least one subgrid");
+        let subgrids = member.subgrids();
+        let top = subgrids.last().expect("at least one subgrid");
         let q2_max = *top.q2.last().unwrap();
         let q2_max1 = top.q2[top.q2.len() - 2];
 

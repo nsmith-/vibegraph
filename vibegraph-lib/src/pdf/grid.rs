@@ -45,6 +45,15 @@ pub enum GridError {
         nf: usize,
         got: usize,
     },
+    #[error(
+        "{path}: subgrid {index} lists PDG code {pdg} twice in its flavors \
+         (0 and 21 are both the gluon)"
+    )]
+    DuplicateFlavor {
+        path: String,
+        index: usize,
+        pdg: i32,
+    },
     #[error("{path}: subgrid {index}, row {row}: expected {nf} values, got {got}")]
     RowLength {
         path: String,
@@ -535,6 +544,19 @@ fn parse_subgrid_block(block: &str, path: &str, index: usize) -> Result<SubGrid,
     let x = parse_float_row(lines[0], path, index, "x-knot row")?;
     let q = parse_float_row(lines[1], path, index, "Q-knot row")?;
     let flavors = parse_int_row(lines[2], path, index)?;
+    for (i, &pdg) in flavors.iter().enumerate() {
+        let alias = super::normalize_flavor_pdg(pdg);
+        if flavors[..i]
+            .iter()
+            .any(|&f| super::normalize_flavor_pdg(f) == alias)
+        {
+            return Err(GridError::DuplicateFlavor {
+                path: path.to_owned(),
+                index,
+                pdg,
+            });
+        }
+    }
 
     let nx = x.len();
     let nq = q.len();
@@ -977,6 +999,20 @@ AlphaS_Lambda5: 0.165831
         let bad = SAMPLE_DAT_SINGLE.replacen("0.1 0.2\n", "0.1\n", 1);
         let err = parse_member_dat(&bad, "bad.dat").unwrap_err();
         assert!(matches!(err, GridError::RowLength { .. }), "{err:?}");
+    }
+
+    /// A flavor listed twice, including the gluon as both 0 and 21, has no one
+    /// slot to read from, and is refused as the file's error.
+    #[test]
+    fn a_repeated_flavor_is_typed_error() {
+        for flavors in ["1 1\n", "0 21\n"] {
+            let bad = SAMPLE_DAT_SINGLE.replacen("1 21\n", flavors, 1);
+            let err = parse_member_dat(&bad, "bad.dat").unwrap_err();
+            assert!(
+                matches!(err, GridError::DuplicateFlavor { .. }),
+                "{flavors:?}: {err:?}"
+            );
+        }
     }
 
     #[test]
