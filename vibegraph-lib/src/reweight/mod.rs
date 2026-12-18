@@ -13,8 +13,10 @@
 //! pairings whose filters accept the event, which moves with the parameters too;
 //! the ratio is then that of the whole weight, `|M|² · F`
 //! ([`engine::ReweightPlan::with_cut_filters`]). MadGraph's reweighting differs
-//! there: it averages its single-pairing matrix element over the assignments of
-//! identical particles with different mothers, without interference or cuts.
+//! there, and by version: MadGraph 3 averages its single-pairing matrix element
+//! over the assignments of identical particles with different mothers, MadGraph
+//! 2.9 evaluates it in the recorded assignment alone; neither has the
+//! interference between pairings or the cuts.
 //!
 //! The layers:
 //!

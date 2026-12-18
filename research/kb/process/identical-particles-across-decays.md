@@ -213,21 +213,26 @@ zero is refused: the card's events carry none of that pairing's share.
     15 × 2.441/10, since a reweight cannot move the window the events were drawn
     in. At `bwcutoff = 15`, `WZ = 4` reads 0.72 % low (pull −7.2), all of it the
     window's growth.
-- **MadGraph** reweights the same card differently:
-  - It regenerates its single-pairing matrix element.
-  - For identical particles with different mothers in the event record, it
-    evaluates every assignment of their momenta to the legs and switches
-    per-helicity reweighting off. [^mg-rwgt-perm]
-  - Under the default `identical_particle_in_prod_and_decay = average`
-    [^mg-rwgt-avg] it averages the assignments, at both the card's point and the
-    hypothesis.
-  - Its ratio is therefore `Σ_p |M_p(θ′)|² / Σ_p |M_p(θ)|²`, with neither the
-    interference between pairings nor any cut.
-  - Per event, the two ratios differ by the interference factor
-    `R(θ′)/R(θ)` (`R = |M|² / Σ_q |M_q|²`) and, on events whose filters disagree,
-    by the cut.
-  - The comparison against MadGraph's own reweighting of vibegraph's events on
-    CMS's tt̄ card has not been run yet.
+- **MadGraph** reweights the same card differently, and its versions differ from
+  each other. Both regenerate their single-pairing matrix element.
+  - **MadGraph 3** (3.7.1, read from its source) handles identical particles with
+    different mothers in the event record by evaluating every assignment of
+    their momenta to the legs and switching per-helicity reweighting off.
+    [^mg-rwgt-perm] Under the default `identical_particle_in_prod_and_decay =
+    average` [^mg-rwgt-avg] it averages the assignments, at both the card's point
+    and the hypothesis. Its ratio is therefore `Σ_p |M_p(θ′)|² / Σ_p |M_p(θ)|²`,
+    with neither the interference between pairings nor any cut. Per event, ours
+    differs from it by the interference factor `R(θ′)/R(θ)`
+    (`R = |M|² / Σ_q |M_q|²`) and, on events whose filters disagree, by the cut.
+  - **MadGraph 2.9** (2.9.18, which CMS's TT01j2lBSMRef gridpack ran) has none of
+    that. Its `reweight_interface.py` and `lhe_parser.py` have no
+    `get_all_momenta`, no flip-off and no `identical_particle_in_prod_and_decay`.
+    It evaluates the single pairing in the assignment the record gives, per
+    helicity unless `change helicity False`.
+  - On CMS's card such events are rare. Of 2000 vibegraph events of
+    TT01j2lBSMRef, 4 (0.2%) list a b both from the core and from a top decay
+    (`b g > t t~ b`); vg-validator's check, sprint O P4. MadGraph 2.9.18's reweight
+    of those events logged no ordering warning.
 
 The study's side findings bear on any comparison at this precision: MadEvent's quoted σ
 errors are unreliable at 0.1% (χ²/dof across seeds of 3–14, even for full-process runs),
