@@ -296,17 +296,6 @@ pub enum GenerateError {
     /// The weight scan of the artifact's grids found no point carrying weight.
     #[error(transparent)]
     NoUsableWeight(#[from] NoUsableWeight),
-    /// A reweight card on a process whose `cut_decays = F` filter is
-    /// pairing-weighted: a reweighting ratio is taken on the whole `|M|²`, while
-    /// the event's weight also carries the pairing weight
-    /// `Σ_p |M_p|² / Σ_q |M_q|²`, which moves with the parameters reweighted.
-    #[error(
-        "'{process}': the cut_decays = F exemption varies across pairings or subprocesses, so \
-         each carries its own weight, a share of |M|²; reweighting takes its ratios on the \
-         whole |M|² and would leave that weight at the original parameters. Integrate with \
-         cut_decays = T, or generate without the reweight card"
-    )]
-    ReweightPairingWeighted { process: String },
     /// A subprocess whose squared-order selection keeps an interference term
     /// without the squares that bound it: its |M|² is signed, and an unweighted
     /// sample of a signed integrand needs negative-weight events, which this
@@ -352,25 +341,6 @@ fn refuse_emitted_fault(
         let _ = std::fs::remove_file(out);
     }
     refused
-}
-
-/// Refuse a reweight card on a process one of whose cut filters is
-/// pairing-weighted ([`GenerateError::ReweightPairingWeighted`]); `filters`
-/// pairs each filter with the process line it is named by.
-fn refuse_reweighting_pairing_weights<'c>(
-    reweighting: bool,
-    filters: impl IntoIterator<Item = (&'c Cuts, String)>,
-) -> Result<(), GenerateError> {
-    if !reweighting {
-        return Ok(());
-    }
-    match filters
-        .into_iter()
-        .find(|(cuts, _)| cuts.is_pairing_weighted())
-    {
-        Some((_, process)) => Err(GenerateError::ReweightPairingWeighted { process }),
-        None => Ok(()),
-    }
 }
 
 /// Refuse an artifact whose recorded proc card no longer parses, in this build,
@@ -710,7 +680,6 @@ fn generate_sample(
     let cuts = Cuts::compile_with(rc, &legs, &ForcedResonances::of(&diagrams, evaluated))
         .map_err(|e| err(format!("failed to compile cuts: {e}")))?;
     refuse_vetoed_pairing_weights(sets, &vetoes, &cuts).map_err(|e| err(e.to_string()))?;
-    refuse_reweighting_pairing_weights(launches.is_some(), [(&cuts, artifact.process.clone())])?;
     let final_masses: Vec<f64> = rep.external_particles()[rep.n_in()..]
         .iter()
         .map(|&id| evaluated.mass(id))
@@ -725,8 +694,12 @@ fn generate_sample(
         .collect();
     let reweight_plan = launches
         .map(|l| {
+            let filtered: Vec<(&DiagramSet, Option<&Cuts>)> = compiled_sets
+                .iter()
+                .map(|&set| (set, Some(&cuts)))
+                .collect();
             reweight_plan(
-                &compiled_sets,
+                &filtered,
                 &forbidden_onshell(parsed, model)?,
                 model,
                 evaluated,
@@ -891,15 +864,22 @@ fn generate_sample(
 /// Compile and plan the reweighting of `sets`, the run's concrete subprocesses in
 /// the indexing its event source reports, and say what each event will cost.
 fn reweight_plan(
-    sets: &[&DiagramSet],
+    sets: &[(&DiagramSet, Option<&Cuts>)],
     forbidden_onshell: &[i64],
     model: &UFOModel,
     evaluated: &EvaluatedModel,
     (launches, options): (Vec<Launch>, ReweightOptions),
 ) -> Result<ReweightPlan, GenerateError> {
     let n = launches.len();
-    let plan = ReweightPlan::new(sets, forbidden_onshell, model, evaluated, launches, options)
-        .map_err(|e| err(format!("reweighting: {e}")))?;
+    let plan = ReweightPlan::with_cut_filters(
+        sets,
+        forbidden_onshell,
+        model,
+        evaluated,
+        launches,
+        options,
+    )
+    .map_err(|e| err(format!("reweighting: {e}")))?;
     report_reweighting(n, plan.helicity(), &plan.summary());
     Ok(plan)
 }
@@ -1465,13 +1445,6 @@ fn generate_proton_sample(
     )
     .map_err(err)?;
     refuse_rounding_on_mixed_multiplicity(options.strategy, groups.len())?;
-    refuse_reweighting_pairing_weights(
-        launches.is_some(),
-        groups
-            .iter()
-            .flat_map(FlavorGroups::groups)
-            .map(|g| (g.cuts(), artifact.process.clone())),
-    )?;
     let mut parts_records = Vec::with_capacity(groups.len());
     // Under matching every record lists the resonances the clustering found on
     // their Breit–Wigner, whatever the card's decays.
@@ -1547,10 +1520,14 @@ fn generate_proton_sample(
     // Every member of every part, in the order `member_offsets` indexes them.
     let reweight_plan = launches
         .map(|l| {
-            let members: Vec<&DiagramSet> = groups
+            // Each member is cut by its group's filter, whose pairing weight its
+            // events carry.
+            let members: Vec<(&DiagramSet, Option<&Cuts>)> = groups
                 .iter()
                 .flat_map(FlavorGroups::groups)
-                .flat_map(|g| (0..g.members().len()).map(|i| g.member_diagram_set(i)))
+                .flat_map(|g| {
+                    (0..g.members().len()).map(move |i| (g.member_diagram_set(i), Some(g.cuts())))
+                })
                 .collect();
             reweight_plan(
                 &members,
@@ -2203,8 +2180,9 @@ mod tests {
             Ok(CardPoint {
                 m2: 1.0,
                 helicity_m2: None,
+                pairing_share: None,
             }),
-            (1.0, 1.0),
+            (1.0, 1.0, 1.0),
             &[],
             &record,
             (&[2.0], &launches, HelicityRatio::Summed),
@@ -2218,8 +2196,9 @@ mod tests {
             Ok(CardPoint {
                 m2: 1.0,
                 helicity_m2: None,
+                pairing_share: None,
             }),
-            (1.0, 1.0),
+            (1.0, 1.0, 1.0),
             &[],
             &record,
             (&[f64::NAN], &launches, HelicityRatio::Summed),
@@ -2284,13 +2263,14 @@ mod tests {
             Ok(CardPoint {
                 m2: 2.0,
                 helicity_m2: Some(helicity_m2),
+                pairing_share: None,
             })
         };
         let check = |audit: &mut ReweightAudit, m0, mothers| {
             audit.check(
                 (0, BeamOrdering::Direct),
                 m0,
-                (2.0, 1.0),
+                (2.0, 1.0, 1.0),
                 &[11, -11, 1, 1],
                 &record(mothers),
                 (&[1.0], &launches, event),

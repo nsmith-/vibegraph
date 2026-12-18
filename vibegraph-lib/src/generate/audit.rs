@@ -22,7 +22,10 @@ const CARD_POINT_TOLERANCE: f64 = 1e-9;
 /// Every reweighted event's denominator checked against the integrand that drew
 /// it: the `|M|²` the reweighter evaluates at the card's own parameters against
 /// the one the integrand evaluated for the drawn subprocess, ordering and coupling,
-/// and the reweighter's subprocess flavours against the event record's.
+/// and the reweighter's subprocess flavours against the event record's. Under the
+/// pairing-weighted `cut_decays = F` exemption the `|M|²` compared is each side's
+/// times its pairing share at the card, so the masks and pairing amplitudes the
+/// ratios' shares are taken from are held to the integrand's too.
 ///
 /// The ratios themselves are not checked here: a wrong subprocess that still
 /// reproduces the card-point `|M|²` (a member of the same flavour group, which
@@ -32,9 +35,10 @@ const CARD_POINT_TOLERANCE: f64 = 1e-9;
 ///
 /// Under [`HelicityRatio::Event`] it also counts the events the reweighter
 /// refused ([`HelicityRefusal`]), and the events whose record lists two
-/// identical outgoing particles under different mothers: MadGraph reads such an
-/// event's legs in every order the mothers allow, turns its per-event-helicity
-/// ratio off for the rest of the file and averages the orders
+/// identical outgoing particles under different mothers: MadGraph 3 reads such
+/// an event's legs in every order the mothers allow, turns its per-event-helicity
+/// ratio off for the rest of the file and averages the orders (MadGraph 2.9 reads
+/// only the recorded order, per helicity)
 /// (`calculate_matrix_element`, `reweight_interface.py` L1586-L1592), which no
 /// per-event weight here reproduces. Either refuses the file.
 #[derive(Default)]
@@ -63,7 +67,7 @@ impl ReweightAudit {
         &mut self,
         term: (usize, BeamOrdering),
         m0: Result<CardPoint, HelicityRefusal>,
-        (m2, helicity_m2): (f64, f64),
+        (m2, helicity_m2, pairing_weight): (f64, f64, f64),
         pdgs: &[i32],
         record: &LheEvent,
         (ratios, launches, helicity): (&[f64], &[Launch], HelicityRatio),
@@ -84,6 +88,7 @@ impl ReweightAudit {
             Ok(CardPoint {
                 m2: m0,
                 helicity_m2: in_helicity,
+                pairing_share,
             }) => {
                 if let Some(h) = in_helicity {
                     let deviation = relative_deviation(h, helicity_m2);
@@ -99,7 +104,9 @@ impl ReweightAudit {
                         });
                     }
                 }
-                m0
+                // The whole weight's card point: `|M|²` times the pairing share
+                // the integrand weighted the event's term by.
+                (m0, pairing_share.unwrap_or(1.0))
             }
             Err(refusal) => {
                 self.helicity_refused += 1;
@@ -121,13 +128,15 @@ impl ReweightAudit {
             Some((_, n)) => *n += 1,
             None => self.terms.push((term, 1)),
         }
-        let deviation = relative_deviation(m0, m2);
+        let (m0, share) = m0;
+        let deviation = relative_deviation(m0 * share, m2 * pairing_weight);
         self.largest = self.largest.max(deviation);
         if !(deviation <= CARD_POINT_TOLERANCE) {
             self.m2_mismatches += 1;
             self.first.get_or_insert_with(|| {
                 format!(
-                    "part {} {:?}: |M|^2 {m0:e} against the integrand's {m2:e}",
+                    "part {} {:?}: |M|^2 {m0:e} with pairing share {share} against the \
+                     integrand's {m2:e} with {pairing_weight}",
                     term.0, term.1
                 )
             });
@@ -213,8 +222,10 @@ impl ReweightAudit {
         } else if self.ambiguous > 0 {
             format!(
                 "{} of {} events list two identical outgoing particles under different \
-                 mothers, where MadGraph turns the per-event-helicity ratio (its default \
-                 without a `change helicity` line) off for the rest of its file; \
+                 mothers, which the per-event-helicity ratio (MadGraph's default without \
+                 a `change helicity` line) cannot weight here: MadGraph 3 turns it off for \
+                 the rest of its file, and MadGraph 2.9 takes it in the recorded \
+                 assignment of the particles alone; \
                  {SUMMED_REMEDY}",
                 self.ambiguous, self.in_helicity
             )
@@ -257,7 +268,7 @@ fn relative_deviation(got: f64, want: f64) -> f64 {
 }
 
 /// The PDG code of two outgoing particles of `record` whose mothers differ:
-/// MadGraph's `get_all_momenta` (`lhe_parser.py` L2710) permutes exactly those.
+/// MadGraph 3's `get_all_momenta` (`lhe_parser.py` L2710) permutes exactly those.
 fn identical_under_different_mothers(record: &LheEvent) -> Option<i32> {
     let outgoing: Vec<_> = record
         .particles

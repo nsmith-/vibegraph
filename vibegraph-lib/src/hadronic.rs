@@ -2555,6 +2555,14 @@ pub struct EventSelection {
     /// at the event's own coupling: what any other evaluation of the event's
     /// subprocess at the model's own parameters must reproduce.
     pub m2: f64,
+    /// The point's [`Cuts::pass_pairings`] mask where the filter is
+    /// pairing-weighted, the mask each subprocess's pairing weight was taken
+    /// from; `None` elsewhere.
+    pub pairings: Option<u64>,
+    /// The drawn subprocess's pairing weight under that mask, the share of its
+    /// `|M|²` its term of the point carried; one where the filter is not
+    /// pairing-weighted.
+    pub pairing_weight: f64,
 }
 
 /// The diagrams the integration channels are built from: one per configuration of
@@ -4053,13 +4061,15 @@ impl<'a> FixedBeamIntegrand<'a> {
             .collect();
         // Under the pairing-weighted exemption each subprocess carries its
         // weighted share of the point; the record keeps its whole `|M|²`.
-        let subprocess = match self.pairing_weights(sc, &ext) {
+        let weights = self.pairing_weights(sc, &ext);
+        let subprocess = match &weights {
             Some(w) => {
-                let shares: Vec<f64> = m2.iter().zip(&w).map(|(m, w)| m * w).collect();
+                let shares: Vec<f64> = m2.iter().zip(w).map(|(m, w)| m * w).collect();
                 select_index(&shares, u[0])?
             }
             None => select_index(&m2, u[0])?,
         };
+        let pairing_weight = weights.map_or(1.0, |w| w[subprocess]);
         let sub = &sc.subs[subprocess];
         let eval = sub.evaluator();
 
@@ -4097,6 +4107,11 @@ impl<'a> FixedBeamIntegrand<'a> {
             config: color.config,
             leading: color.leading,
             m2: m2[subprocess],
+            pairings: self
+                .cuts
+                .is_pairing_weighted()
+                .then(|| self.passed_pairings(&ext)),
+            pairing_weight,
         })
     }
 

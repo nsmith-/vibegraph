@@ -72,53 +72,15 @@ impl PairingSplit {
         model: &UFOModel,
         evaluated: &EvaluatedModel,
     ) -> Result<Option<Self>, HadronicError> {
-        if !cuts.is_pairing_weighted() {
+        let Some(sets) = pairing_sets(set, cuts, evaluated) else {
             return Ok(None);
-        }
-        let forced = ForcedResonances::of(&set.diagrams, evaluated);
-        let pairings = forced.pairings();
-        let bits: Vec<u64> = pairings
+        };
+        let PairingSets { bits, sets } = sets.expect(
+            "every pairing's exemption has a filter in a filter compiled from its diagrams",
+        );
+        let amplitudes = sets
             .iter()
-            .map(|p| {
-                cuts.pairing_bit(p.products())
-                    .expect("every pairing's exemption has a filter in a filter compiled from it")
-            })
-            .collect();
-        if pairings.len() < 2 {
-            return Ok(Some(PairingSplit {
-                bits,
-                amplitudes: Vec::new(),
-            }));
-        }
-        let of_diagram: Vec<usize> = set
-            .diagrams
-            .iter()
-            .map(|d| {
-                let lines = diagram_forced_lines(d, evaluated);
-                pairings
-                    .iter()
-                    .position(|p| p.lines() == lines.as_slice())
-                    .expect("every diagram is in the pairing of its own lines")
-            })
-            .collect();
-        let amplitudes = (0..pairings.len())
-            .map(|k| {
-                let subset = DiagramSet {
-                    particles_in: set.particles_in.clone(),
-                    particles_out: set.particles_out.clone(),
-                    polarizations: set.polarizations.clone(),
-                    diagrams: set
-                        .diagrams
-                        .iter()
-                        .zip(&of_diagram)
-                        .filter(|(_, &p)| p == k)
-                        .map(|(d, _)| d.clone())
-                        .collect(),
-                    mirrored: set.mirrored,
-                    squared_orders: set.squared_orders.clone(),
-                };
-                compile_class(&subset, model, evaluated)
-            })
+            .map(|subset| compile_class(subset, model, evaluated))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(PairingSplit { bits, amplitudes }))
     }
@@ -132,6 +94,94 @@ impl PairingSplit {
     pub fn is_empty(&self) -> bool {
         self.bits.is_empty()
     }
+}
+
+/// One subprocess's pairings under a pairing-weighted filter, as diagram sets:
+/// per pairing, the bit of [`Cuts::pass_pairings`] for its exemption and, where
+/// the subprocess has more than one pairing, the subprocess restricted to that
+/// pairing's diagrams, in the subprocess's own leg order.
+pub(crate) struct PairingSets {
+    pub(crate) bits: Vec<u64>,
+    /// Parallel to `bits`; empty for a subprocess with one pairing.
+    pub(crate) sets: Vec<DiagramSet>,
+}
+
+/// `set`'s [`PairingSets`] under `cuts`; `None` where `cuts` is not
+/// pairing-weighted, and an error naming the exemption where some pairing of
+/// `set` exempts a leg set `cuts` has no filter for (`cuts` was not compiled
+/// from these diagrams).
+pub(crate) fn pairing_sets(
+    set: &DiagramSet,
+    cuts: &Cuts,
+    evaluated: &EvaluatedModel,
+) -> Option<Result<PairingSets, String>> {
+    if !cuts.is_pairing_weighted() {
+        return None;
+    }
+    let forced = ForcedResonances::of(&set.diagrams, evaluated);
+    let pairings = forced.pairings();
+    let bits = match pairings
+        .iter()
+        .map(|p| {
+            cuts.pairing_bit(p.products())
+                .ok_or_else(|| format!("no cut filter exempts the legs {:#b}", p.products()))
+        })
+        .collect::<Result<Vec<u64>, String>>()
+    {
+        Ok(bits) => bits,
+        Err(e) => return Some(Err(e)),
+    };
+    if pairings.len() < 2 {
+        return Some(Ok(PairingSets {
+            bits,
+            sets: Vec::new(),
+        }));
+    }
+    let of_diagram: Vec<usize> = set
+        .diagrams
+        .iter()
+        .map(|d| {
+            let lines = diagram_forced_lines(d, evaluated);
+            pairings
+                .iter()
+                .position(|p| p.lines() == lines.as_slice())
+                .expect("every diagram is in the pairing of its own lines")
+        })
+        .collect();
+    let sets = (0..pairings.len())
+        .map(|k| DiagramSet {
+            particles_in: set.particles_in.clone(),
+            particles_out: set.particles_out.clone(),
+            polarizations: set.polarizations.clone(),
+            diagrams: set
+                .diagrams
+                .iter()
+                .zip(&of_diagram)
+                .filter(|(_, &p)| p == k)
+                .map(|(d, _)| d.clone())
+                .collect(),
+            mirrored: set.mirrored,
+            squared_orders: set.squared_orders.clone(),
+        })
+        .collect();
+    Some(Ok(PairingSets { bits, sets }))
+}
+
+/// `Σ_p Θ_p |M_p|² / Σ_q |M_q|²`: the share of the pairing squares `m2`
+/// (parallel to `bits`) held by the pairings whose bit `mask` holds. Zero where
+/// every `|M_q|²` vanishes.
+pub(crate) fn kept_share(m2: &[f64], bits: &[u64], mask: u64) -> f64 {
+    let total: f64 = m2.iter().sum();
+    if !(total > 0.0) {
+        return 0.0;
+    }
+    let kept: f64 = m2
+        .iter()
+        .zip(bits)
+        .filter(|(_, &b)| mask & b != 0)
+        .map(|(m, _)| m)
+        .sum();
+    kept / total
 }
 
 /// A [`PairingSplit`]'s amplitudes, ready to bind per thread.
@@ -203,17 +253,7 @@ impl BoundPairings<'_> {
                 }
                 evaluated = true;
             }
-            let total: f64 = m2.iter().sum();
-            if !(total > 0.0) {
-                return 0.0;
-            }
-            let kept: f64 = m2
-                .iter()
-                .zip(self.bits)
-                .filter(|(_, &b)| mask & b != 0)
-                .map(|(m, _)| m)
-                .sum();
-            kept / total
+            kept_share(&m2, self.bits, mask)
         })
     }
 }
