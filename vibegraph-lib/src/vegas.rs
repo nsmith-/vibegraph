@@ -1062,7 +1062,8 @@ struct ChunkOutput<R> {
 /// integrand [`LANE_WINDOW`] points at a time, in point order, and a chunk
 /// whose length is not a multiple of the width ends in a pack padded with
 /// copies of its first point, whose values are discarded.
-/// A point's value depends on that point alone
+/// A point's value depends on that point and on its share tile's earlier
+/// points in draw order, never on how they are grouped
 /// ([`ChannelIntegrand::value_in_channel_lanes`](crate::unweight::ChannelIntegrand::value_in_channel_lanes)),
 /// so the grouping moves no value: what the width changes is only which
 /// evaluation code runs.
