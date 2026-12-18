@@ -126,7 +126,10 @@ use crate::budget::{
 use crate::coupling::alphas::AlphaSSource;
 use crate::coupling::cluster::graph::ChannelSet;
 use crate::coupling::cluster::rewgt::{rewgt, Rewgt, RewgtError, RewgtHistory};
-use crate::coupling::scales::{ClosedForms, EventScales, MatchedRecord, ScaleError};
+use crate::coupling::cluster::setclscales::ScaleRefusal;
+use crate::coupling::scales::{
+    with_tile_memos, ClosedForms, EventScales, MatchedRecord, ScaleError,
+};
 use crate::cuts::{cut_class, CutError, Cuts, ExternalLeg, ForcedResonances};
 use crate::diagrams::artifact::diagram_set_digest;
 use crate::diagrams::diagram::Diagram;
@@ -4272,6 +4275,12 @@ impl<'a> ProtonIntegrand<'a> {
     /// The per-group configuration draws it makes are not the run's, so the
     /// fallback count they add is taken back out.
     fn calibrate_group_draw(&self) -> Vec<f64> {
+        // The calibration is one sequential draw, so one set of carried jet
+        // memos over it is fixed by its seed.
+        with_tile_memos(|| self.calibrate_group_draw_in_scope())
+    }
+
+    fn calibrate_group_draw_in_scope(&self) -> Vec<f64> {
         use rand::Rng;
         let n = self.groups.groups().len();
         let ndim = self.channel_grid_ndim();
@@ -4374,7 +4383,9 @@ impl<'a> ProtonIntegrand<'a> {
     /// group proposal, or `None` where the clustering vetoes the point or
     /// fails. Nothing is recorded: the proposal is a prior, and a clustering
     /// it reads is not one the point's weight is taken at, so neither a veto
-    /// nor a failure here is the point's.
+    /// nor a failure here is the point's. The one exception is a jet count the
+    /// restricted clustering cannot reach, which says the channel's memo does
+    /// not hold one count: that stops the run, as it does in a term.
     fn quiet_scales(
         &self,
         sc: &ProtonScratch<'a>,
@@ -4391,6 +4402,10 @@ impl<'a> ProtonIntegrand<'a> {
             &mut sc.kept_clustering.borrow_mut(),
         ) {
             Ok(PointScales::Scales(scales)) => Some(scales),
+            Err(e @ ScaleError::Clustering(ScaleRefusal::JetCountUnreachable)) => {
+                self.record_fault(SampledPointFault::Scale(e));
+                None
+            }
             _ => None,
         }
     }
@@ -5432,43 +5447,47 @@ impl<'a> ProtonIntegrand<'a> {
                 let mut est_sum = 0.0;
                 let mut scale_u = vec![0.0; scale_ndim];
                 let mut densities = Vec::with_capacity(n);
-                for _ in 0..points {
-                    let u = s.uniforms::<f64>(ndim);
-                    let m = self.map_point(&u);
-                    let j = self.combiner.select(u[OUTER_NDIM]);
-                    let point =
-                        self.combiner
-                            .draw_in_channel_at(j, m.sqrt_shat, &u[OUTER_NDIM + 1..]);
-                    scale_draw.fill_uniforms(&mut scale_u);
-                    let shape = self.shape(sc, &m, &point.momenta, j, &scale_u);
-                    // A point the cuts reject adds zero to every `Wⱼ`, so the
-                    // mixture density — one evaluation per channel — is formed only
-                    // for points that carry something.
-                    if shape == 0.0 {
-                        continue;
+                // One set of carried jet memos per survey chunk: its points are
+                // fixed by the chunk's index, whatever the pool size.
+                with_tile_memos(|| {
+                    for _ in 0..points {
+                        let u = s.uniforms::<f64>(ndim);
+                        let m = self.map_point(&u);
+                        let j = self.combiner.select(u[OUTER_NDIM]);
+                        let point =
+                            self.combiner
+                                .draw_in_channel_at(j, m.sqrt_shat, &u[OUTER_NDIM + 1..]);
+                        scale_draw.fill_uniforms(&mut scale_u);
+                        let shape = self.shape(sc, &m, &point.momenta, j, &scale_u);
+                        // A point the cuts reject adds zero to every `Wⱼ`, so the
+                        // mixture density — one evaluation per channel — is formed only
+                        // for points that carry something.
+                        if shape == 0.0 {
+                            continue;
+                        }
+                        // The `gⱼ` row the shares are formed from is the one the
+                        // weight's `g` was summed over, so the channel sweep runs once
+                        // for both.
+                        let weight = self.combiner.channel_weight_at_recording(
+                            j,
+                            m.sqrt_shat,
+                            &point.momenta,
+                            &mut densities,
+                        );
+                        // `channel_weight` weights by `αⱼ/g`; the mixture that actually
+                        // drew this point has density `g`, so the mixture estimator is `f/g`.
+                        let g = self.combiner.alphas()[j] / weight;
+                        let est = shape / g;
+                        if est == 0.0 {
+                            continue;
+                        }
+                        est_sum += est;
+                        let est2 = est * est;
+                        for (wj, gj) in w.iter_mut().zip(&densities) {
+                            *wj += est2 * gj / g;
+                        }
                     }
-                    // The `gⱼ` row the shares are formed from is the one the
-                    // weight's `g` was summed over, so the channel sweep runs once
-                    // for both.
-                    let weight = self.combiner.channel_weight_at_recording(
-                        j,
-                        m.sqrt_shat,
-                        &point.momenta,
-                        &mut densities,
-                    );
-                    // `channel_weight` weights by `αⱼ/g`; the mixture that actually
-                    // drew this point has density `g`, so the mixture estimator is `f/g`.
-                    let g = self.combiner.alphas()[j] / weight;
-                    let est = shape / g;
-                    if est == 0.0 {
-                        continue;
-                    }
-                    est_sum += est;
-                    let est2 = est * est;
-                    for (wj, gj) in w.iter_mut().zip(&densities) {
-                        *wj += est2 * gj / g;
-                    }
-                }
+                });
                 (w, est_sum)
             })
             .collect();

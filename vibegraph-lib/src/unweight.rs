@@ -48,6 +48,7 @@ use rayon::prelude::*;
 
 use crate::artifact::StoredChannelMaximum;
 use crate::budget::StopSignal;
+use crate::coupling::scales::with_tile_memos;
 use crate::helas::eval::{Lanes, SupportedLanes};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
@@ -307,8 +308,9 @@ pub trait ChannelIntegrand {
     /// is `u[p·d..(p + 1)·d]`, where `d = u.len() / out.len()` is the point's
     /// coordinate count, `u[p·d + i][k]` is coordinate `i` of its point `k`,
     /// and `out[p][k]` receives that point's value. A point's value depends on
-    /// that point alone, never on the other points of the window, so it does
-    /// not depend on which window or lane it is evaluated in.
+    /// that point and on the jet memos the share tile's earlier points left
+    /// ([`with_tile_memos`]), which the evaluation reads and updates in point
+    /// order; never on how the tile's points are grouped into windows or lanes.
     ///
     /// The first `live` points (at least 1) are the window's; only the last
     /// pack holds others, padding lanes whose coordinates are a copy of that
@@ -316,8 +318,8 @@ pub trait ChannelIntegrand {
     /// discards it, and the integrand applies no side effect for it.
     ///
     /// A window holds at most `LANE_WINDOW` (256)
-    /// points, all of one chunk of one block: a window never crosses a chunk
-    /// boundary, and the caller draws its points, pushes their values into the
+    /// points, all of one share tile of one chunk of one block: a window never
+    /// crosses a tile or chunk boundary, and the caller draws its points, pushes their values into the
     /// grid and adds their shares to the block's tally in point order. The
     /// integrand owns every other side effect of a point: census, fault and
     /// fallback counts advance for the live points only, in point order, so a
@@ -326,6 +328,8 @@ pub trait ChannelIntegrand {
     /// any grouping (an implementation that drops the points a cut rejects
     /// and packs the rest anew is one), as long as each value lands at its
     /// own point's `out[p][k]` and the side effects replay in point order.
+    /// The carried jet memos are such a side effect: each memo role's
+    /// clusterings run in point order ([`MemoRole`](crate::coupling::scales::MemoRole)).
     /// Neither a point's value nor the integrand's state may depend on the
     /// window's size: the same points as one window or as several give the
     /// same bits.
@@ -659,20 +663,28 @@ fn scan_channel<I: ChannelIntegrand, G: FrozenSampler<f64>>(
     // the non-zero weights are held; the extremum rule needs none of them.
     let mut weights: Vec<f64> = Vec::new();
     let keep = rule != MaxRule::Extremum;
-    for i in 0..draws {
-        if i % SCAN_STOP_STRIDE == 0 && stop.is_some_and(StopSignal::requested) {
-            return None;
-        }
-        let jac = draw_from_rng(grid, &mut rng, &mut u[..ndim]);
-        trailing.fill_uniforms(&mut u[ndim..]);
-        let w = jac * integrand.value_in_channel(j, &u);
-        if w > 0.0 {
-            nonzero += 1;
-            w_peak = w_peak.max(w);
-            if keep {
-                weights.push(w);
+    // The scan is one sequential stream per channel, so one set of carried jet
+    // memos over it is fixed by the seed alone.
+    let stopped = with_tile_memos(|| {
+        for i in 0..draws {
+            if i % SCAN_STOP_STRIDE == 0 && stop.is_some_and(StopSignal::requested) {
+                return true;
+            }
+            let jac = draw_from_rng(grid, &mut rng, &mut u[..ndim]);
+            trailing.fill_uniforms(&mut u[ndim..]);
+            let w = jac * integrand.value_in_channel(j, &u);
+            if w > 0.0 {
+                nonzero += 1;
+                w_peak = w_peak.max(w);
+                if keep {
+                    weights.push(w);
+                }
             }
         }
+        false
+    });
+    if stopped {
+        return None;
     }
     let (w_max, tail_index) = if keep {
         weights.sort_by(f64::total_cmp);
