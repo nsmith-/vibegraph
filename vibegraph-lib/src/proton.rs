@@ -126,6 +126,7 @@ use crate::budget::{
 use crate::coupling::alphas::AlphaSSource;
 use crate::coupling::cluster::graph::ChannelSet;
 use crate::coupling::cluster::rewgt::{rewgt, Rewgt, RewgtError, RewgtHistory};
+use crate::coupling::cluster::setclscales::ScaleRefusal;
 use crate::coupling::scales::{ClosedForms, EventScales, MatchedRecord, ScaleError};
 use crate::cuts::{cut_class, CutError, Cuts, ExternalLeg, ForcedResonances};
 use crate::diagrams::artifact::diagram_set_digest;
@@ -4374,7 +4375,9 @@ impl<'a> ProtonIntegrand<'a> {
     /// group proposal, or `None` where the clustering vetoes the point or
     /// fails. Nothing is recorded: the proposal is a prior, and a clustering
     /// it reads is not one the point's weight is taken at, so neither a veto
-    /// nor a failure here is the point's.
+    /// nor a failure here is the point's. The one exception is a jet count the
+    /// restricted clustering cannot reach, which says the channel's memo does
+    /// not hold one count: that stops the run, as it does in a term.
     fn quiet_scales(
         &self,
         sc: &ProtonScratch<'a>,
@@ -4391,6 +4394,10 @@ impl<'a> ProtonIntegrand<'a> {
             &mut sc.kept_clustering.borrow_mut(),
         ) {
             Ok(PointScales::Scales(scales)) => Some(scales),
+            Err(e @ ScaleError::Clustering(ScaleRefusal::JetCountUnreachable)) => {
+                self.record_fault(SampledPointFault::Scale(e));
+                None
+            }
             _ => None,
         }
     }

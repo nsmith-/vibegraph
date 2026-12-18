@@ -48,6 +48,7 @@ use rayon::prelude::*;
 
 use crate::artifact::StoredChannelMaximum;
 use crate::budget::StopSignal;
+use crate::coupling::scales::with_tile_memos;
 use crate::helas::eval::{Lanes, SupportedLanes};
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::progress;
@@ -659,20 +660,28 @@ fn scan_channel<I: ChannelIntegrand, G: FrozenSampler<f64>>(
     // the non-zero weights are held; the extremum rule needs none of them.
     let mut weights: Vec<f64> = Vec::new();
     let keep = rule != MaxRule::Extremum;
-    for i in 0..draws {
-        if i % SCAN_STOP_STRIDE == 0 && stop.is_some_and(StopSignal::requested) {
-            return None;
-        }
-        let jac = draw_from_rng(grid, &mut rng, &mut u[..ndim]);
-        trailing.fill_uniforms(&mut u[ndim..]);
-        let w = jac * integrand.value_in_channel(j, &u);
-        if w > 0.0 {
-            nonzero += 1;
-            w_peak = w_peak.max(w);
-            if keep {
-                weights.push(w);
+    // The scan is one sequential stream per channel, so one set of carried jet
+    // memos over it is fixed by the seed alone.
+    let stopped = with_tile_memos(|| {
+        for i in 0..draws {
+            if i % SCAN_STOP_STRIDE == 0 && stop.is_some_and(StopSignal::requested) {
+                return true;
+            }
+            let jac = draw_from_rng(grid, &mut rng, &mut u[..ndim]);
+            trailing.fill_uniforms(&mut u[ndim..]);
+            let w = jac * integrand.value_in_channel(j, &u);
+            if w > 0.0 {
+                nonzero += 1;
+                w_peak = w_peak.max(w);
+                if keep {
+                    weights.push(w);
+                }
             }
         }
+        false
+    });
+    if stopped {
+        return None;
     }
     let (w_max, tail_index) = if keep {
         weights.sort_by(f64::total_cmp);

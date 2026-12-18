@@ -44,8 +44,8 @@ use crate::coupling::cluster::kt::ClusterFailure;
 use crate::coupling::cluster::rewgt::{RewgtHistory, RewgtSettings};
 use crate::coupling::cluster::setclscales::ScaleRefusal;
 use crate::coupling::scales::{
-    ClosedForms, ClusterHistory, ClusterInput, EventScales, LaneScales, MatchedRecord, ScaleChoice,
-    ScaleError, ScaleEvent,
+    ClosedForms, ClusterHistory, ClusterInput, EventScales, LaneScales, MatchedRecord, MemoRole,
+    ScaleChoice, ScaleError, ScaleEvent,
 };
 use crate::cuts::{CutError, Cuts, ExternalLeg};
 use crate::diagrams::diagram::Diagram;
@@ -580,7 +580,7 @@ impl EventScaleSource {
             return self.point_scales(incoming, outgoing, channel);
         }
         let event = ScaleEvent { incoming, outgoing };
-        match choice.cluster_history(&event, &channel_input(sets, channel)) {
+        match choice.cluster_history_as(&event, &channel_input(sets, channel), MemoRole::Proposal) {
             Ok(history) => {
                 let scales = history.event_scales();
                 kept.keep(channel, &incoming, outgoing, history);
@@ -612,6 +612,9 @@ impl EventScaleSource {
         else {
             unreachable!("a clustering was kept for a prescription that does not cluster")
         };
+        if !history.carries_into_term(&channel_input(sets, channel)) {
+            return self.point_history(incoming, outgoing, channel);
+        }
         Ok(match self.rewgt_settings() {
             Some(_) => PointHistory::Scales {
                 scales: history.event_scales(),

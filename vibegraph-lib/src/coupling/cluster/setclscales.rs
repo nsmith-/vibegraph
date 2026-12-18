@@ -328,14 +328,16 @@ pub fn setclscales(
 }
 
 /// [`setclscales`] for the second call on an event, after `first`, the first
-/// call on the same event, channel and momenta with an empty memo.
+/// call on the same event, channel and momenta.
 ///
-/// That call stored the memo and then clustered again with the memo set and the
-/// card's `chcluster`: the state this call would start from. So the clustering
-/// this call would accept, and the attempts that reach it, are the first call's
-/// after its storing attempt, and are taken from it instead of being clustered
-/// again; the walk is retaken from the accepted clustering. Only the scales,
-/// read with `incoming` set, differ from the first call's.
+/// The second call starts from the memo the first left and the card's
+/// `chcluster`. Where the first call stored the memo, that is the state its own
+/// next attempt started from; where it found the memo set, the first started
+/// from that state too. Either way the clustering this call would accept, and
+/// the attempts that reach it, are the first call's after any storing attempt,
+/// and are taken from it instead of being clustered again; the walk is retaken
+/// from the accepted clustering. Only the scales, read with `incoming` set,
+/// differ from the first call's.
 pub fn setclscales_after(
     first: &ClusterScales,
     channel: &Channel<'_>,
@@ -343,11 +345,7 @@ pub fn setclscales_after(
     p: &[[f64; 4]],
     incoming: (f64, [f64; 2]),
 ) -> Result<ClusterScales, ScaleRefusal> {
-    debug_assert_eq!(
-        first.attempts.first().map(|a| a.memo),
-        Some(MemoStep::Stored),
-        "the first call's memo was not empty"
-    );
+    let stored = usize::from(first.attempts.first().map(|a| a.memo) == Some(MemoStep::Stored));
     let mut tables = WalkTables::lend();
     let walk = walk_tree(
         channel,
@@ -363,8 +361,11 @@ pub fn setclscales_after(
         Accepted {
             clustering: first.clustering.clone(),
             walk,
-            attempts: first.attempts[1..].to_vec(),
-            traces: first.traces.get(1..).map_or_else(Vec::new, <[_]>::to_vec),
+            attempts: first.attempts[stored..].to_vec(),
+            traces: first
+                .traces
+                .get(stored..)
+                .map_or_else(Vec::new, <[_]>::to_vec),
         },
         &tables.0,
     )

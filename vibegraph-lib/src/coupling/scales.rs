@@ -36,6 +36,8 @@
 //! plausible guess — `√ŝ` for an unreached branch, say — is strictly worse than a
 //! stopped run.
 
+use std::collections::HashMap;
+
 use thiserror::Error;
 
 use crate::coupling::cluster::graph::{ChannelSet, ColorTable, MergeTable};
@@ -208,6 +210,94 @@ pub struct ClusterInput<'a> {
     /// so a caller clustering many events builds them once; `None` builds them
     /// from `set` on each call.
     pub tables: Option<&'a [MergeTable]>,
+}
+
+/// Which of a point's clusterings a carried jet memo belongs to.
+///
+/// A term's clustering is the one MadEvent makes for the event, and carries
+/// `reweight.f`'s memo. A proposal's clustering only sets the scales a flavour
+/// group is drawn at, so it carries a memo of its own: the lane evaluation runs
+/// every proposal of a window before any of its terms, and two memos keep each
+/// role's clusterings in point order at every lane width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MemoRole {
+    Term,
+    Proposal,
+}
+
+/// The jet memos carried through one share tile, per role and per channel.
+#[derive(Default)]
+struct TileMemos {
+    term: HashMap<MemoKey, JetMemo>,
+    proposal: HashMap<MemoKey, JetMemo>,
+}
+
+/// A channel of a channel set: the set's address, the subprocess and the
+/// configuration. A set lives as long as the integrand that clusters with it,
+/// so its address names it for the length of any tile.
+type MemoKey = (usize, usize, usize);
+
+fn memo_key(input: &ClusterInput<'_>) -> MemoKey {
+    (
+        std::ptr::from_ref(input.set) as usize,
+        input.iproc,
+        input.this_config,
+    )
+}
+
+impl TileMemos {
+    fn role(&mut self, role: MemoRole) -> &mut HashMap<MemoKey, JetMemo> {
+        match role {
+            MemoRole::Term => &mut self.term,
+            MemoRole::Proposal => &mut self.proposal,
+        }
+    }
+}
+
+thread_local! {
+    static TILE_MEMOS: std::cell::RefCell<Option<TileMemos>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with jet memos that start empty and carry from one clustering of a
+/// channel to the next, as MadEvent's `njetstore` carries through a job.
+///
+/// Outside such a scope every clustering starts from an empty memo. An
+/// integration opens one per share tile ([`SHARE_TILE`](crate::vegas) points
+/// of one channel, in draw order), so which point fills a channel's memo is
+/// fixed by the draw alone, whatever the thread count, chunk size or lane
+/// width. Scopes nest: the inner one is fresh, and the outer one is back when
+/// it ends.
+pub(crate) fn with_tile_memos<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<TileMemos>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let outer = self.0.take();
+            TILE_MEMOS.with_borrow_mut(|t| *t = outer);
+        }
+    }
+    let _restore = Restore(TILE_MEMOS.with_borrow_mut(|t| t.replace(TileMemos::default())));
+    f()
+}
+
+/// The memo `role` carries for `input`'s channel: empty outside a tile scope
+/// and on the channel's first clustering in the tile.
+fn carried_memo(role: MemoRole, input: &ClusterInput<'_>) -> JetMemo {
+    TILE_MEMOS.with_borrow_mut(|t| {
+        t.as_mut()
+            .and_then(|t| t.role(role).get(&memo_key(input)).copied())
+            .unwrap_or_default()
+    })
+}
+
+/// Keep `memo` as the one `role` carries for `input`'s channel, inside a tile
+/// scope; outside one there is nothing to carry it in.
+fn carry_memo(role: MemoRole, input: &ClusterInput<'_>, memo: JetMemo) {
+    TILE_MEMOS.with_borrow_mut(|t| {
+        if let Some(t) = t.as_mut() {
+            t.role(role).insert(memo_key(input), memo);
+        }
+    });
 }
 
 #[derive(Debug, Error, PartialEq)]
@@ -609,18 +699,16 @@ impl ScaleChoice {
     /// [`cluster_history`](Self::cluster_history) for the two calls matching
     /// makes.
     ///
-    /// The jet memo starts empty on every event, so the count it holds is the
-    /// jet count of this event's clustering restricted to the channel. MadGraph
-    /// keeps one count per job and channel, stored by the channel's first point
-    /// from the same restricted clustering (`reweight.f:662-679, 985-998`). A
-    /// clustering restricted to one channel follows that channel's forest, so
-    /// the count is a property of the channel whichever point computes it —
-    /// measured, not assumed: on every channel of the five matched and pure-cut
-    /// reference rows the restricted count is one value over every event of its
-    /// directory and equals what every MadEvent job stored
-    /// (`validate_mlm_dumps`). The scale is therefore MadEvent's on every event,
-    /// not only on the first of its channel, and remains a function of the
-    /// event rather than of the order events were generated in.
+    /// The jet memo is MadEvent's `njetstore`: a channel's first clustering
+    /// stores the jet count of the event clustered restricted to the channel,
+    /// and a later event whose unrestricted count differs is clustered again
+    /// restricted (`reweight.f:662-679, 985-1030`). MadEvent keeps it per job;
+    /// here it lives for one share tile ([`with_tile_memos`]) and starts empty
+    /// on every event outside one. Where a channel's restricted count is one
+    /// value, as MadEvent's `stop 4` requires of every channel it runs, the
+    /// memo's lifetime changes no scale; where it is not, an event whose count
+    /// the restricted clustering cannot reach is refused with
+    /// [`ScaleRefusal::JetCountUnreachable`], which stops the run.
     pub fn cluster_scales(
         &self,
         event: &ScaleEvent<'_>,
@@ -650,11 +738,22 @@ impl ScaleChoice {
     /// merge scales are what the matched reweighting reads; its clustering is the
     /// one `select_color` and `addmothers` take the configuration from.
     ///
-    /// Both calls share one jet memo, as MadEvent's calls within an event do.
+    /// Both calls share one jet memo, as MadEvent's calls within an event do:
+    /// the one a term carries ([`MemoRole::Term`]).
     pub fn cluster_history(
         &self,
         event: &ScaleEvent<'_>,
         input: &ClusterInput<'_>,
+    ) -> Result<ClusterHistory, ScaleError> {
+        self.cluster_history_as(event, input, MemoRole::Term)
+    }
+
+    /// [`cluster_history`](Self::cluster_history) with the memo `role` carries.
+    pub(crate) fn cluster_history_as(
+        &self,
+        event: &ScaleEvent<'_>,
+        input: &ClusterInput<'_>,
+        role: MemoRole,
     ) -> Result<ClusterHistory, ScaleError> {
         let mut p: Vec<[f64; 4]> = Vec::with_capacity(input.set.n_external);
         p.extend_from_slice(&event.incoming);
@@ -699,7 +798,8 @@ impl ScaleChoice {
             self.fixed_ren.unwrap_or(0.0),
             [fixed_q2[0].unwrap_or(0.0), fixed_q2[1].unwrap_or(0.0)],
         );
-        let mut memo = JetMemo::default();
+        let memo_on_entry = carried_memo(role, input);
+        let mut memo = memo_on_entry;
         let first = setclscales(
             &channel,
             &self.cluster,
@@ -710,10 +810,13 @@ impl ScaleChoice {
             &[],
             incoming,
             false,
-        )
-        .map_err(ScaleError::Clustering)?;
+        );
+        carry_memo(role, input, memo);
+        let first = first.map_err(ScaleError::Clustering)?;
         if self.ickkw == 0 {
             return Ok(ClusterHistory {
+                memo_on_entry,
+                memo_left: memo,
                 first,
                 second: None,
                 q2bck: None,
@@ -729,11 +832,14 @@ impl ScaleChoice {
                     .expect("under matching a dynamic beam always reaches the central assignment")
             })
         });
-        // The second call clusters exactly what the first clustered once its memo
-        // was stored, so it takes that clustering instead of repeating it.
+        // The second call starts from the memo the first left, which the first
+        // either stored or already held, so it takes the first's clustering
+        // instead of repeating it.
         let second = setclscales_after(&first, &channel, &settings, &p, (first.mu_r, first.q2fact))
             .map_err(ScaleError::Clustering)?;
         Ok(ClusterHistory {
+            memo_on_entry,
+            memo_left: memo,
             first,
             second: Some(second),
             q2bck: Some(q2bck),
@@ -795,6 +901,9 @@ fn closed_form_value<F: Real>(
 /// What [`ScaleChoice::cluster_history`] recorded of one event's clustering.
 #[derive(Clone, Debug)]
 pub struct ClusterHistory {
+    /// The jet memo the first call was entered with, and the one it left.
+    pub(crate) memo_on_entry: JetMemo,
+    pub(crate) memo_left: JetMemo,
     /// The call `update_scale_coupling` makes.
     pub first: ClusterScales,
     /// The call `rewgt` makes under matching; `None` without it.
@@ -835,6 +944,20 @@ pub struct MatchedRecord {
 }
 
 impl ClusterHistory {
+    /// Whether a term in `input`'s channel may take this history, a proposal's
+    /// of the same event in the same channel, instead of clustering again. It
+    /// may where the term's carried memo is the one the proposal was entered
+    /// with: the clustering is a function of the event and the memo, so the
+    /// term's would be this one. The term's memo then becomes the one the
+    /// proposal left.
+    pub(crate) fn carries_into_term(&self, input: &ClusterInput<'_>) -> bool {
+        if carried_memo(MemoRole::Term, input) != self.memo_on_entry {
+            return false;
+        }
+        carry_memo(MemoRole::Term, input, self.memo_left);
+        true
+    }
+
     /// What `rewgt` reads of this event: the second call's clustering and scales,
     /// `q2bck`, and the first call's `μR`. `None` without matching, where
     /// `rewgt` returns `1` before reading anything.
