@@ -230,6 +230,8 @@ pub(crate) enum MemoRole {
 struct TileMemos {
     term: HashMap<MemoKey, JetMemo>,
     proposal: HashMap<MemoKey, JetMemo>,
+    #[cfg(test)]
+    probes: usize,
 }
 
 /// A channel of a channel set: the set's address, the subprocess and the
@@ -278,6 +280,19 @@ pub(crate) fn with_tile_memos<R>(f: impl FnOnce() -> R) -> R {
     }
     let _restore = Restore(TILE_MEMOS.with_borrow_mut(|t| t.replace(TileMemos::default())));
     f()
+}
+
+/// How many times this has been called in the innermost tile scope, this call
+/// included; `None` outside one. A driver's test reads it at every point to see
+/// which points share a scope.
+#[cfg(test)]
+pub(crate) fn tile_probe() -> Option<usize> {
+    TILE_MEMOS.with_borrow_mut(|t| {
+        t.as_mut().map(|t| {
+            t.probes += 1;
+            t.probes
+        })
+    })
 }
 
 /// The memo `role` carries for `input`'s channel: empty outside a tile scope
@@ -1881,6 +1896,148 @@ mod tests {
         assert_eq!(scales.mu_f, [50.0, 60.0]);
         assert_eq!(scales.mu_f_record, [50.0, 60.0]);
         assert!(scales.clustered_config.is_some());
+    }
+
+    /// MadEvent's `njetstore` lifetime inside a tile scope, and a fresh memo per
+    /// event outside one. Inside, the channel's first event stores its
+    /// restricted count and clusters restricted and then unrestricted; the next
+    /// event enters with that count and skips the restricted clustering, one
+    /// attempt fewer than the same event outside a scope, with the same scales,
+    /// because this channel's restricted count is one value. A nested scope
+    /// starts empty and the outer memo is back after it, and a proposal's memo
+    /// is not a term's.
+    ///
+    /// The scales of the second event are the same either way, so a memo that
+    /// was never carried would fail only on `memo_on_entry` and the attempt
+    /// count, which is what this pins; that the lifetime moves no scale on a
+    /// real row is the byte-identity runs' to show.
+    #[test]
+    fn the_jet_memo_carries_through_a_tile_scope_and_starts_empty_outside_one() {
+        use crate::coupling::cluster::setclscales::MemoStep;
+        let proc = process("u u~ > e+ e- g");
+        let choice = ScaleChoice::from_run_card(&card("")).expect("compiled");
+        let input = proc.input(1);
+        let (in1, out1) = llj_event(40.0);
+        let (in2, out2) = llj_event(60.0);
+        let first = ScaleEvent {
+            incoming: in1,
+            outgoing: &out1,
+        };
+        let second = ScaleEvent {
+            incoming: in2,
+            outgoing: &out2,
+        };
+        let alone = |ev: &ScaleEvent<'_>| choice.cluster_history(ev, &input).expect("clustered");
+        let (a1, a2) = (alone(&first), alone(&second));
+        for h in [&a1, &a2] {
+            assert_eq!(h.memo_on_entry, JetMemo(None), "outside a scope");
+            assert_eq!(h.first.attempts[0].memo, MemoStep::Stored);
+        }
+        assert_eq!(a1.memo_left, a2.memo_left, "the channel's restricted count");
+
+        with_tile_memos(|| {
+            let c1 = alone(&first);
+            assert_eq!(c1.memo_on_entry, JetMemo(None), "the tile's first event");
+            assert_eq!(c1.first.attempts, a1.first.attempts);
+            let c2 = alone(&second);
+            assert_eq!(c2.memo_on_entry, c1.memo_left, "carried from the first");
+            assert_ne!(c2.first.attempts[0].memo, MemoStep::Stored);
+            assert_eq!(c2.first.attempts.len(), a2.first.attempts.len() - 1);
+            assert_eq!(c2.first.attempts[..], a2.first.attempts[1..]);
+            let (carried, fresh) = (c2.event_scales(), a2.event_scales());
+            assert_eq!(carried.mu_r.to_bits(), fresh.mu_r.to_bits());
+            assert_eq!(carried.mu_f.map(f64::to_bits), fresh.mu_f.map(f64::to_bits));
+
+            let inner = with_tile_memos(|| alone(&second));
+            assert_eq!(
+                inner.memo_on_entry,
+                JetMemo(None),
+                "a nested scope is fresh"
+            );
+            assert_eq!(
+                alone(&second).memo_on_entry,
+                c1.memo_left,
+                "the outer is back"
+            );
+        });
+
+        with_tile_memos(|| {
+            let proposal = choice
+                .cluster_history_as(&first, &input, MemoRole::Proposal)
+                .expect("clustered");
+            assert_eq!(proposal.memo_on_entry, JetMemo(None));
+            assert_eq!(
+                alone(&second).memo_on_entry,
+                JetMemo(None),
+                "a term's own memo"
+            );
+            let again = choice
+                .cluster_history_as(&second, &input, MemoRole::Proposal)
+                .expect("clustered");
+            assert_eq!(
+                again.memo_on_entry, proposal.memo_left,
+                "a proposal's own memo"
+            );
+        });
+
+        // Under matching, `rewgt`'s second call starts from the memo the first
+        // left: after a storing first call that is the first's state after its
+        // storing attempt, and after a carried one it is the first's own.
+        let matched =
+            ScaleChoice::from_run_card(&card("1 = ickkw\n10 = xqcut\n")).expect("compiled");
+        with_tile_memos(|| {
+            let m1 = matched.cluster_history(&first, &input).expect("clustered");
+            let second_call = m1.second.as_ref().expect("matched");
+            assert_eq!(second_call.attempts[..], m1.first.attempts[1..]);
+            let m2 = matched.cluster_history(&second, &input).expect("clustered");
+            let second_call = m2.second.as_ref().expect("matched");
+            assert_ne!(m2.first.attempts[0].memo, MemoStep::Stored);
+            assert_eq!(second_call.attempts, m2.first.attempts);
+        });
+    }
+
+    /// A term takes a proposal's kept clustering only where the term's memo is
+    /// the one the proposal was entered with, and then carries the memo the
+    /// proposal left: that is when its own clustering would be the proposal's.
+    #[test]
+    fn a_term_takes_a_proposal_s_clustering_only_from_the_memo_it_entered_with() {
+        let proc = process("u u~ > e+ e- g");
+        let choice = ScaleChoice::from_run_card(&card("")).expect("compiled");
+        let input = proc.input(1);
+        let (in1, out1) = llj_event(40.0);
+        let (in2, out2) = llj_event(60.0);
+        let first = ScaleEvent {
+            incoming: in1,
+            outgoing: &out1,
+        };
+        let second = ScaleEvent {
+            incoming: in2,
+            outgoing: &out2,
+        };
+        let propose = |ev: &ScaleEvent<'_>| {
+            choice
+                .cluster_history_as(ev, &input, MemoRole::Proposal)
+                .expect("clustered")
+        };
+        let later = with_tile_memos(|| {
+            let p1 = propose(&first);
+            assert!(p1.carries_into_term(&input), "both memos empty");
+            assert_eq!(carried_memo(MemoRole::Term, &input), p1.memo_left);
+            let p2 = propose(&second);
+            assert!(p2.carries_into_term(&input), "both memos hold the count");
+            p2
+        });
+        with_tile_memos(|| {
+            assert!(
+                !later.carries_into_term(&input),
+                "an empty term memo is not the count the proposal entered with"
+            );
+            assert_eq!(carried_memo(MemoRole::Term, &input), JetMemo(None));
+        });
+        assert!(
+            !later.carries_into_term(&input),
+            "outside a scope the term's memo is empty"
+        );
     }
 
     /// `-1` reached through the generic entry point is an error, not a guess:

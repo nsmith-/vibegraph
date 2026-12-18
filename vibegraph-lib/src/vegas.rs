@@ -3231,6 +3231,76 @@ mod tests {
         }
     }
 
+    /// Every point of an iteration runs in the jet-memo scope of its share tile:
+    /// with the tile's earlier points, in draw order, and no other point, at
+    /// every lane width, lane window, chunk size and pool size. A window of
+    /// twelve does not divide a tile, so a window that ran on past a tile's end
+    /// would put its next points in the old scope.
+    #[test]
+    fn every_point_runs_in_the_memo_scope_of_its_share_tile() {
+        use crate::coupling::scales::tile_probe;
+        use std::sync::Mutex;
+        let seed = 0x7113_5EED;
+        let grids = [VegasGrid::new(2, 16, 1.5), VegasGrid::new(3, 16, 1.5)];
+        let nevals = [3 * SHARE_TILE + 77, SHARE_TILE + 3];
+        let mut runs = vec![(LaneWidth::One, LANE_WINDOW)];
+        for (width, n) in [
+            (LaneWidth::Two, 2),
+            (LaneWidth::Four, 4),
+            (LaneWidth::Eight, 8),
+        ] {
+            runs.extend([(width, n), (width, 3 * n), (width, LANE_WINDOW)]);
+        }
+        for nthreads in [1, 3] {
+            for chunk in [SHARE_TILE, 2 * SHARE_TILE] {
+                for &(width, window) in &runs {
+                    let plans: Vec<BlockPlan> = (0..2)
+                        .map(|b| BlockPlan {
+                            neval: nevals[b],
+                            first_point: 0,
+                            stream: 0xC7A0_0300 + b as u64,
+                            chunk_size: chunk,
+                        })
+                        .collect();
+                    let seen = Mutex::new(Vec::new());
+                    run_with_threads(nthreads, || {
+                        adapt_blocks_iteration_in_waves(
+                            &grids,
+                            &plans,
+                            seed,
+                            ShareWindows::NONE,
+                            usize::MAX,
+                            width,
+                            window,
+                            |_, first: u64| (first as usize, 0_usize),
+                            &PerPoint(|b, at: &mut (usize, usize), _: &[f64], _: &mut [f64]| {
+                                let index = at.0 + at.1;
+                                at.1 += 1;
+                                seen.lock().unwrap().push((b, index, tile_probe()));
+                                1.0
+                            }),
+                            |_, _| {},
+                        )
+                    });
+                    let mut seen = seen.into_inner().unwrap();
+                    seen.sort_unstable();
+                    for (b, &n) in nevals.iter().enumerate() {
+                        let points: Vec<_> = seen.iter().filter(|p| p.0 == b).collect();
+                        assert_eq!(points.len(), n, "block {b}");
+                        for &&(_, index, probe) in &points {
+                            assert_eq!(
+                                probe,
+                                Some(index % SHARE_TILE + 1),
+                                "block {b} point {index}: {width:?} window {window}, \
+                                 chunk {chunk}, {nthreads} threads"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// A block's `∫|f|` is its `∫f` to the bit where no value is negative, so a
     /// stop measured against it is the stop measured against `|σ|`; where values
     /// of both signs cancel it is the mean of their moduli, replayed one point at
