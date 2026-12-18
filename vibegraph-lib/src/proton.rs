@@ -4275,6 +4275,12 @@ impl<'a> ProtonIntegrand<'a> {
     /// The per-group configuration draws it makes are not the run's, so the
     /// fallback count they add is taken back out.
     fn calibrate_group_draw(&self) -> Vec<f64> {
+        // The calibration is one sequential draw, so one set of carried jet
+        // memos over it is fixed by its seed.
+        with_tile_memos(|| self.calibrate_group_draw_in_scope())
+    }
+
+    fn calibrate_group_draw_in_scope(&self) -> Vec<f64> {
         use rand::Rng;
         let n = self.groups.groups().len();
         let ndim = self.channel_grid_ndim();
