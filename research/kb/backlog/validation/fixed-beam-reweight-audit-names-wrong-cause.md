@@ -26,3 +26,11 @@ on a decay-chain set. That was not diagnosed.
 The pairing-weighted case (`cut_decays = F` with the core/decay overlap) is
 refused earlier, by name. This item covers the `T` case and other
 identical-particle chains. v0.2.1's release notes list it under Known issues.
+
+**Narrowed by `vg-sprint-O-physics` (2026-12-18, P4, reproduced on main
+53032721).** The failure needs a dynamic scale, not identical particles:
+`g g > z u u~, z > e+ e-` (no identical particles across the decay), with a
+no-op reweight card, fails the audit by up to 19% on 73 of 200 events at a
+dynamic scale, and is clean at a fixed scale. So the record's or the
+reweighter's αs differs from the one the integrand used. Proton-beam cards
+take a different code path and are not known to be affected.
