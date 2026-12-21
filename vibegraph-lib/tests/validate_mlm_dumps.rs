@@ -856,6 +856,19 @@ fn replay_call(
     call: &CallRecords<'_>,
     n_external: usize,
 ) -> Result<ClusterScales, String> {
+    let stored = call.memo_on_entry();
+    let mut memo = JetMemo((stored >= 0).then_some(stored as usize));
+    replay_call_from(row, set, call, n_external, &mut memo)
+}
+
+/// [`replay_call`] from `memo` in place of the memo MadEvent entered with.
+fn replay_call_from(
+    row: &Row,
+    set: &ChannelSet,
+    call: &CallRecords<'_>,
+    n_external: usize,
+    memo: &mut JetMemo,
+) -> Result<ClusterScales, String> {
     let tables = set.merge_tables(call.iconfig());
     let channel = Channel {
         set,
@@ -864,14 +877,12 @@ fn replay_call(
         this_config: call.iconfig(),
         iproc: call.iproc(),
     };
-    let stored = call.memo_on_entry();
-    let mut memo = JetMemo((stored >= 0).then_some(stored as usize));
     setclscales(
         &channel,
         row.choice.cluster_settings(),
         &row.settings,
         &call.momenta(n_external),
-        &mut memo,
+        memo,
         row.card.get("chcluster").expect("known").as_bool(),
         &[],
         call.entry(),
@@ -1185,6 +1196,7 @@ fn replay_row(name: &str) -> (Tally, BTreeMap<(String, usize), BTreeSet<usize>>)
     let matched = row.settings.ickkw > 0;
     let mut tally = Tally::default();
     let mut memo_counts: BTreeMap<(String, usize), BTreeSet<usize>> = BTreeMap::new();
+    let mut carried_memos: BTreeMap<(String, usize), JetMemo> = BTreeMap::new();
     // The banked event file the dump was replayed from, in the dump's order:
     // the matched record fields read it, and every row writing `<mgrwt>`.
     let use_syst = row.card.get("use_syst").expect("known").as_bool();
@@ -1267,6 +1279,52 @@ fn replay_row(name: &str) -> (Tally, BTreeMap<(String, usize), BTreeSet<usize>>)
                     compare_call(&mut tally, fields, i, call, &mine, row.settings.fixed_fac)
                 }
                 Err(_) => tally.check(fields[3], i, false),
+            }
+        }
+
+        // The memo's lifetime: one memo per job and channel, carried from empty
+        // through the job's dumped events in the dump's order, as `njetstore` is
+        // carried through the job. A job's first dumped call here stores a
+        // count, which must be the one the job had stored; every call after it
+        // must take MadEvent's own memo steps from the carried count, the
+        // re-cluster on a mismatch included. The dump's order is the event
+        // file's, not the order the job ran its points in, so this holds only
+        // where the count does not depend on which event stored it — which is
+        // what MadEvent's lifetime needs of every channel it runs.
+        for call in &calls {
+            let memo = carried_memos
+                .entry((event.directory.clone(), call.iconfig()))
+                .or_default();
+            let entered_empty = memo.0.is_none();
+            match replay_call_from(&row, &set, call, n_external, memo) {
+                Ok(mine) => {
+                    let steps: Vec<(&str, usize)> = mine
+                        .attempts
+                        .iter()
+                        .map(|a| (a.memo.name(), a.jets))
+                        .collect();
+                    let theirs = call.memo_steps();
+                    let taken = if entered_empty && call.memo_on_entry() >= 0 {
+                        tally.check(
+                            "carried memo: a job's first call stores njetstore",
+                            i,
+                            steps.first().map(|s| s.0) == Some("STORE_AND_RECLUSTER")
+                                && memo.0.map(|c| c as i64) == Some(call.memo_on_entry()),
+                        );
+                        &steps[1.min(steps.len())..]
+                    } else {
+                        &steps[..]
+                    };
+                    tally.check("carried memo: MadEvent's memo steps", i, taken == theirs);
+                    if call.reclustered() {
+                        tally.check(
+                            "carried memo: MadEvent's restricted re-clusters",
+                            i,
+                            taken == theirs,
+                        );
+                    }
+                }
+                Err(_) => tally.check("carried memo: MadEvent's memo steps", i, false),
             }
         }
 
@@ -2221,11 +2279,12 @@ fn matched_scales_reproduce_madevents_event_by_event() {
 }
 
 /// MadEvent's jet memo holds, per job and channel, the jet count its first point
-/// stored from a clustering restricted to that channel. The rule this crate
-/// uses — the restricted count of the event at hand — is that value exactly when
-/// the restricted count is the same on every point, which is what is measured
-/// here: every channel of every directory, on every dumped event of the
-/// directory, against the census of every job.
+/// stored from a clustering restricted to that channel. This crate carries the
+/// memo for one share tile, so the count it holds is the restricted count of
+/// the tile's first event in the channel; that is MadEvent's value whichever
+/// event comes first exactly when the restricted count is the same on every
+/// point, which is what is measured here: every channel of every directory, on
+/// every dumped event of the directory, against the census of every job.
 #[test]
 #[ignore = "oracle layer: the MLM dumps are outside the reference bundle; `pixi run validate-mlm-dumps` runs this against them"]
 fn the_jet_memo_is_the_channel_s_restricted_jet_count() {

@@ -32,6 +32,7 @@ use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
 use super::{AcceptedPoint, ChannelIntegrand, UnweightStats, Unweighter};
+use crate::coupling::scales::with_tile_memos;
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE, WORDS_PER_DRAW};
 
 /// Trials per block.
@@ -254,25 +255,29 @@ where
     let mut u = vec![0.0; unweighter.point_len()];
     let mut stats = UnweightStats::default();
     let mut events = VecDeque::new();
-    for trial in 0..BLOCK_TRIALS {
-        let accepted = unweighter.trial_with(
-            integrand,
-            &mut rng,
-            |_, out| trailing.fill_uniforms(out),
-            &mut u,
-            &mut stats,
-        );
-        if let Some(point) = accepted {
-            let draws: [f64; D] = std::array::from_fn(|_| rng.random());
-            let item = prepare(&point, draws);
-            events.push_back(BlockEvent {
-                trial,
-                point,
-                item,
-                stats: stats.clone(),
-            });
+    // One set of carried jet memos per block: a block's trials are a pure
+    // function of its index, so which trial fills a channel's memo is too.
+    with_tile_memos(|| {
+        for trial in 0..BLOCK_TRIALS {
+            let accepted = unweighter.trial_with(
+                integrand,
+                &mut rng,
+                |_, out| trailing.fill_uniforms(out),
+                &mut u,
+                &mut stats,
+            );
+            if let Some(point) = accepted {
+                let draws: [f64; D] = std::array::from_fn(|_| rng.random());
+                let item = prepare(&point, draws);
+                events.push_back(BlockEvent {
+                    trial,
+                    point,
+                    item,
+                    stats: stats.clone(),
+                });
+            }
         }
-    }
+    });
     debug_assert!(
         rng.get_word_pos() <= start + u128::from(BLOCK_TRIALS * layout.stride) * WORDS_PER_DRAW,
         "block {b} drew past its share of the trial stream"

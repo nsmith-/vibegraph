@@ -100,6 +100,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::budget::adapt::Adapt;
+use crate::coupling::scales::with_tile_memos;
 use crate::helas::eval::{LaneField, Lanes, SupportedLanes};
 use crate::helas::repr::lanewise::{LaneIndex, Lanewise};
 use crate::helas::repr::Real;
@@ -1041,6 +1042,12 @@ impl<A> BlockIteration<A> {
 /// run that accumulates shares holds a whole number of tiles.
 pub(crate) const SHARE_TILE: usize = 256;
 
+/// How many of the next `left` points, from point `at` of a block, lie in the
+/// share tile `at` is in.
+fn tile_len(at: usize, left: usize) -> usize {
+    (SHARE_TILE - at % SHARE_TILE).min(left)
+}
+
 /// One chunk of [`adapt_blocks_iteration`]: its points' weighted values, their
 /// draws' records (`record_len()` per point) and its share tiles.
 struct ChunkOutput<R> {
@@ -1055,7 +1062,8 @@ struct ChunkOutput<R> {
 /// integrand [`LANE_WINDOW`] points at a time, in point order, and a chunk
 /// whose length is not a multiple of the width ends in a pack padded with
 /// copies of its first point, whose values are discarded.
-/// A point's value depends on that point alone
+/// A point's value depends on that point and on its share tile's earlier
+/// points in draw order, never on how they are grouped
 /// ([`ChannelIntegrand::value_in_channel_lanes`](crate::unweight::ChannelIntegrand::value_in_channel_lanes)),
 /// so the grouping moves no value: what the width changes is only which
 /// evaluation code runs.
@@ -1272,12 +1280,15 @@ pub(crate) const LANE_WINDOW: usize = SHARE_TILE;
 /// A window holds points of this chunk only: it never reaches past the
 /// chunk's last point, so the next chunk's points, drawn from their own
 /// position in the stream and on their own state, never share a call with
-/// these. The last window of a chunk is as short as the chunk leaves it.
+/// these. Nor does it reach past the end of a share tile, each of which runs in
+/// its own [`with_tile_memos`] scope; `first` is the chunk's first point in its
+/// block. The last window of a tile is as short as the tile leaves it.
 #[allow(clippy::too_many_arguments)]
 fn run_lane_groups<const N: usize, G, S, E>(
     grid: &G,
     rng: &mut ChaCha8Rng,
     block: usize,
+    first: usize,
     state: &mut S,
     eval: &E,
     window: usize,
@@ -1306,60 +1317,61 @@ fn run_lane_groups<const N: usize, G, S, E>(
     let mut wgt = vec![0.0_f64; window];
     let mut out = vec![[0.0_f64; N]; packs];
     while sink.pushed < sink.len {
-        let live = (sink.len - sink.pushed).min(window);
-        debug_assert!(
-            sink.pushed + live <= sink.len,
-            "a window reaches past its chunk"
-        );
-        let used = live.div_ceil(N);
-        for i in 0..live {
-            let (p, k) = (i / N, i % N);
-            fill_uniforms(rng, &mut r);
-            wgt[i] = grid.draw_recorded(&r, &mut x, &mut drec);
-            grid.unpack(&drec, 0, &mut recs[i * nrec..(i + 1) * nrec]);
-            for (coord, &xi) in xl[p * ndim..(p + 1) * ndim].iter_mut().zip(&x) {
-                coord[k] = xi;
+        let tile_end = sink.pushed + tile_len(first + sink.pushed, sink.len - sink.pushed);
+        with_tile_memos(|| {
+            while sink.pushed < tile_end {
+                let live = (tile_end - sink.pushed).min(window);
+                let used = live.div_ceil(N);
+                for i in 0..live {
+                    let (p, k) = (i / N, i % N);
+                    fill_uniforms(rng, &mut r);
+                    wgt[i] = grid.draw_recorded(&r, &mut x, &mut drec);
+                    grid.unpack(&drec, 0, &mut recs[i * nrec..(i + 1) * nrec]);
+                    for (coord, &xi) in xl[p * ndim..(p + 1) * ndim].iter_mut().zip(&x) {
+                        coord[k] = xi;
+                    }
+                }
+                let tail = live - (used - 1) * N;
+                for coord in &mut xl[(used - 1) * ndim..used * ndim] {
+                    let first = coord[0];
+                    coord[tail..].fill(first);
+                }
+                eval.lanes::<N>(
+                    block,
+                    state,
+                    &xl[..used * ndim],
+                    live,
+                    &mut parts[..used * n_shares],
+                    &mut out[..used],
+                );
+                debug_assert!(
+                    parts[..used * n_shares]
+                        .chunks(n_shares.max(1))
+                        .all(|pack| pack[..window_parts.start]
+                            .iter()
+                            .chain(&pack[window_parts.end..])
+                            .all(|part| part.iter().all(|&q| q == 0.0))),
+                    "a point wrote a share outside its block's window"
+                );
+                for i in 0..live {
+                    let (p, k) = (i / N, i % N);
+                    let pack = &parts[p * n_shares..(p + 1) * n_shares];
+                    for (q, part) in point_parts[window_parts.clone()]
+                        .iter_mut()
+                        .zip(&pack[window_parts.clone()])
+                    {
+                        *q = part[k];
+                    }
+                    sink.push(
+                        out[p][k],
+                        wgt[i],
+                        &recs[i * nrec..(i + 1) * nrec],
+                        &mut point_parts,
+                    );
+                }
+                parts.fill([0.0; N]);
             }
-        }
-        let tail = live - (used - 1) * N;
-        for coord in &mut xl[(used - 1) * ndim..used * ndim] {
-            let first = coord[0];
-            coord[tail..].fill(first);
-        }
-        eval.lanes::<N>(
-            block,
-            state,
-            &xl[..used * ndim],
-            live,
-            &mut parts[..used * n_shares],
-            &mut out[..used],
-        );
-        debug_assert!(
-            parts[..used * n_shares]
-                .chunks(n_shares.max(1))
-                .all(|pack| pack[..window_parts.start]
-                    .iter()
-                    .chain(&pack[window_parts.end..])
-                    .all(|part| part.iter().all(|&q| q == 0.0))),
-            "a point wrote a share outside its block's window"
-        );
-        for i in 0..live {
-            let (p, k) = (i / N, i % N);
-            let pack = &parts[p * n_shares..(p + 1) * n_shares];
-            for (q, part) in point_parts[window_parts.clone()]
-                .iter_mut()
-                .zip(&pack[window_parts.clone()])
-            {
-                *q = part[k];
-            }
-            sink.push(
-                out[p][k],
-                wgt[i],
-                &recs[i * nrec..(i + 1) * nrec],
-                &mut point_parts,
-            );
-        }
-        parts.fill([0.0; N]);
+        });
     }
 }
 
@@ -1738,24 +1750,31 @@ where
                 let mut drec = vec![G::DrawRecord::default(); nrec];
                 let mut rec = vec![G::Record::default(); nrec];
                 let mut parts = vec![0.0_f64; n_shares];
-                for _ in 0..this_chunk {
-                    fill_uniforms(&mut rng, &mut r);
-                    let wgt = grid.draw_recorded(&r, &mut x, &mut drec);
-                    grid.unpack(&drec, 0, &mut rec);
-                    let value = eval.point(b, &mut state, &x, &mut parts);
-                    sink.push(value, wgt, &rec, &mut parts);
+                let mut done = 0;
+                while done < this_chunk {
+                    let tile = tile_len(offset + done, this_chunk - done);
+                    with_tile_memos(|| {
+                        for _ in 0..tile {
+                            fill_uniforms(&mut rng, &mut r);
+                            let wgt = grid.draw_recorded(&r, &mut x, &mut drec);
+                            grid.unpack(&drec, 0, &mut rec);
+                            let value = eval.point(b, &mut state, &x, &mut parts);
+                            sink.push(value, wgt, &rec, &mut parts);
+                        }
+                    });
+                    done += tile;
                 }
             }
             #[cfg(test)]
             LaneWidth::Two => run_lane_groups::<2, _, _, _>(
-                grid, &mut rng, b, &mut state, eval, window, &mut sink,
+                grid, &mut rng, b, offset, &mut state, eval, window, &mut sink,
             ),
             LaneWidth::Four => run_lane_groups::<4, _, _, _>(
-                grid, &mut rng, b, &mut state, eval, window, &mut sink,
+                grid, &mut rng, b, offset, &mut state, eval, window, &mut sink,
             ),
             #[cfg(test)]
             LaneWidth::Eight => run_lane_groups::<8, _, _, _>(
-                grid, &mut rng, b, &mut state, eval, window, &mut sink,
+                grid, &mut rng, b, offset, &mut state, eval, window, &mut sink,
             ),
         }
         sink.out
@@ -3208,6 +3227,76 @@ mod tests {
                         first, &out.shares,
                         "chunk {chunk} on {nthreads} threads moved a share"
                     ),
+                }
+            }
+        }
+    }
+
+    /// Every point of an iteration runs in the jet-memo scope of its share tile:
+    /// with the tile's earlier points, in draw order, and no other point, at
+    /// every lane width, lane window, chunk size and pool size. A window of
+    /// twelve does not divide a tile, so a window that ran on past a tile's end
+    /// would put its next points in the old scope.
+    #[test]
+    fn every_point_runs_in_the_memo_scope_of_its_share_tile() {
+        use crate::coupling::scales::tile_probe;
+        use std::sync::Mutex;
+        let seed = 0x7113_5EED;
+        let grids = [VegasGrid::new(2, 16, 1.5), VegasGrid::new(3, 16, 1.5)];
+        let nevals = [3 * SHARE_TILE + 77, SHARE_TILE + 3];
+        let mut runs = vec![(LaneWidth::One, LANE_WINDOW)];
+        for (width, n) in [
+            (LaneWidth::Two, 2),
+            (LaneWidth::Four, 4),
+            (LaneWidth::Eight, 8),
+        ] {
+            runs.extend([(width, n), (width, 3 * n), (width, LANE_WINDOW)]);
+        }
+        for nthreads in [1, 3] {
+            for chunk in [SHARE_TILE, 2 * SHARE_TILE] {
+                for &(width, window) in &runs {
+                    let plans: Vec<BlockPlan> = (0..2)
+                        .map(|b| BlockPlan {
+                            neval: nevals[b],
+                            first_point: 0,
+                            stream: 0xC7A0_0300 + b as u64,
+                            chunk_size: chunk,
+                        })
+                        .collect();
+                    let seen = Mutex::new(Vec::new());
+                    run_with_threads(nthreads, || {
+                        adapt_blocks_iteration_in_waves(
+                            &grids,
+                            &plans,
+                            seed,
+                            ShareWindows::NONE,
+                            usize::MAX,
+                            width,
+                            window,
+                            |_, first: u64| (first as usize, 0_usize),
+                            &PerPoint(|b, at: &mut (usize, usize), _: &[f64], _: &mut [f64]| {
+                                let index = at.0 + at.1;
+                                at.1 += 1;
+                                seen.lock().unwrap().push((b, index, tile_probe()));
+                                1.0
+                            }),
+                            |_, _| {},
+                        )
+                    });
+                    let mut seen = seen.into_inner().unwrap();
+                    seen.sort_unstable();
+                    for (b, &n) in nevals.iter().enumerate() {
+                        let points: Vec<_> = seen.iter().filter(|p| p.0 == b).collect();
+                        assert_eq!(points.len(), n, "block {b}");
+                        for &&(_, index, probe) in &points {
+                            assert_eq!(
+                                probe,
+                                Some(index % SHARE_TILE + 1),
+                                "block {b} point {index}: {width:?} window {window}, \
+                                 chunk {chunk}, {nthreads} threads"
+                            );
+                        }
+                    }
                 }
             }
         }
