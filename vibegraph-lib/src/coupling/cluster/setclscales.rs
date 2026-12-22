@@ -273,7 +273,7 @@ pub fn setclscales(
     let mut traces: Vec<Clustering> = Vec::new();
 
     let mut tables = WalkTables::lend();
-    let (clustering, walk) = loop {
+    let (clustering, mut walk) = loop {
         let used = chcluster;
         let clustering = cluster(channel, cluster_settings, p, used, carried_on_shell, trace)
             .map_err(ScaleRefusal::Clustering)?;
@@ -313,6 +313,8 @@ pub fn setclscales(
             }
         }
     };
+    // The loop ends on the accepted attempt's walk, so the tables hold it.
+    walk.keep(&tables.0, &clustering);
     scales_from_clustering(
         channel,
         settings,
@@ -674,6 +676,7 @@ pub(crate) fn ptclus(scales: &ClusterScales, colors: &ColorTable, etot: f64) -> 
         pdg,
         ipart,
         goodjet,
+        ..
     } = &mut tables.0;
     // Every leg set read below is one of the lines, written here first.
     for line in &scales.lines {
@@ -718,6 +721,8 @@ struct WalkTables {
     pdg: Vec<i64>,
     ipart: Vec<[usize; 2]>,
     goodjet: Vec<bool>,
+    /// The walk's jet tag per external leg, leg `1` first.
+    iqjets: Vec<i64>,
 }
 
 thread_local! {
@@ -778,6 +783,29 @@ struct Walk {
 }
 
 impl Walk {
+    /// Copy out of `tables`, which hold this walk of `clustering`, the jet tags
+    /// and the lines the scales read and the event keeps. [`walk_tree`] leaves
+    /// them in the tables, so an attempt the memo rejects allocates neither.
+    fn keep(&mut self, tables: &WalkTables, clustering: &Clustering) {
+        let WalkTables {
+            pdg,
+            ipart,
+            goodjet,
+            iqjets,
+        } = tables;
+        let n = iqjets.len();
+        self.iqjets = iqjets.clone();
+        self.lines = Vec::with_capacity(n + clustering.merges.len());
+        let legs = (1..=n).map(|leg| 1u32 << (leg - 1));
+        let mothers = clustering.merges.iter().map(|m| m.mother);
+        self.lines.extend(legs.chain(mothers).map(|mask| LineState {
+            mask,
+            pdg: pdg[mask as usize],
+            ipart: ipart[mask as usize],
+            goodjet: goodjet[mask as usize],
+        }));
+    }
+
     /// The line with leg set `mask`, as the walk left it: every external leg and
     /// every merge's mother is one.
     fn line(&self, mask: u32) -> &LineState {
@@ -804,6 +832,7 @@ fn walk_tree(
         pdg,
         ipart,
         goodjet,
+        iqjets,
     } = tables;
     match channel.table.pdg_row(graph) {
         Some(row) if row.len() == n_masks => pdg.copy_from_slice(row),
@@ -845,7 +874,8 @@ fn walk_tree(
         goodjet[mask] = channel.colors.is_jet(pdg[mask]);
     }
 
-    let mut iqjets: Vec<i64> = vec![0; n];
+    iqjets.clear();
+    iqjets.resize(n, 0);
     let mut jcode = 1i64;
     let mut increase = false;
     if n > 3 {
@@ -904,16 +934,7 @@ fn walk_tree(
                 }
             }
             if merge.mother != ibeam[0] && merge.mother != ibeam[1] {
-                final_state_vertex(
-                    channel,
-                    clustering,
-                    step,
-                    n,
-                    pdg,
-                    ipart,
-                    goodjet,
-                    &mut iqjets,
-                );
+                final_state_vertex(channel, clustering, step, n, pdg, ipart, goodjet, iqjets);
             }
         }
         if !partonline[0] || !partonline[1] {
@@ -937,25 +958,6 @@ fn walk_tree(
     let jets_stored = (3..=n).filter(|&leg| iqjets[leg - 1] > 0).count();
     let jets_counted = (1..=n).filter(|&leg| iqjets[leg - 1] > 0).count();
 
-    let mut lines: Vec<LineState> = Vec::with_capacity(n + clustering.merges.len());
-    for leg in 1..=n {
-        let mask = 1u32 << (leg - 1);
-        lines.push(LineState {
-            mask,
-            pdg: pdg[mask as usize],
-            ipart: ipart[mask as usize],
-            goodjet: goodjet[mask as usize],
-        });
-    }
-    for merge in &clustering.merges {
-        lines.push(LineState {
-            mask: merge.mother,
-            pdg: pdg[merge.mother as usize],
-            ipart: ipart[merge.mother as usize],
-            goodjet: goodjet[merge.mother as usize],
-        });
-    }
-
     Walk {
         jfirst_raw,
         jfirst,
@@ -964,8 +966,8 @@ fn walk_tree(
         jcode,
         jets_stored,
         jets_counted,
-        iqjets,
-        lines,
+        iqjets: Vec::new(),
+        lines: Vec::new(),
     }
 }
 

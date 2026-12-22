@@ -4855,6 +4855,7 @@ impl<'a> ProtonIntegrand<'a> {
             &buf,
             channel,
             &mut sc.kept_clustering.borrow_mut(),
+            sc.building_event.get(),
         ) {
             Ok(point) => point,
             Err(e) => {
@@ -9611,7 +9612,9 @@ mod tests {
                 let mut u = stream.uniforms::<f64>(integ.point_ndim());
                 let channel = trial % integ.channel_count();
                 integ.sum_every_group.store(true, Ordering::Relaxed);
+                integ.scratch().building_event.set(true);
                 let reference = integ.value_in_channel(channel, &u);
+                integ.scratch().building_event.set(false);
                 integ.sum_every_group.store(false, Ordering::Relaxed);
                 if reference == 0.0 {
                     continue;
@@ -10158,7 +10161,7 @@ mod tests {
                 channel: 1,
             };
             let fresh =
-                |at: &[[f64; 4]], ch| format!("{:?}", source.point_history(incoming, at, ch));
+                |at: &[[f64; 4]], ch| format!("{:?}", source.point_history(incoming, at, ch, true));
             let mut kept = KeptClustering::default();
             let propose = |kept: &mut KeptClustering| {
                 let proposed = source.point_scales_keeping(incoming, &outgoing, here, kept);
@@ -10172,7 +10175,7 @@ mod tests {
             propose(&mut kept);
             let taken = format!(
                 "{:?}",
-                source.point_history_keeping(incoming, &outgoing, here, &mut kept)
+                source.point_history_keeping(incoming, &outgoing, here, &mut kept, true)
             );
             assert_eq!(
                 kept.taken(),
@@ -10186,12 +10189,13 @@ mod tests {
             );
 
             propose(&mut kept);
-            let other = source.point_history_keeping(incoming, &outgoing, elsewhere, &mut kept);
+            let other =
+                source.point_history_keeping(incoming, &outgoing, elsewhere, &mut kept, true);
             assert_eq!(kept.taken(), 1, "ickkw {ickkw}: another channel took it");
             assert_eq!(format!("{other:?}"), fresh(&outgoing, elsewhere));
 
             propose(&mut kept);
-            let near = source.point_history_keeping(incoming, &nudged, here, &mut kept);
+            let near = source.point_history_keeping(incoming, &nudged, here, &mut kept, true);
             assert_eq!(
                 kept.taken(),
                 1,

@@ -763,6 +763,20 @@ impl ScaleChoice {
         self.cluster_history_as(event, input, MemoRole::Term)
     }
 
+    /// The run-card constants `setclscales` branches on.
+    fn scale_settings(&self) -> ScaleSettings {
+        ScaleSettings {
+            scalefact: self.scalefact,
+            fixed_ren: self.fixed_ren.is_some(),
+            fixed_fac: [self.fixed_fac[0].is_some(), self.fixed_fac[1].is_some()],
+            beam_has_pdf: self.beam_has_pdf,
+            ickkw: self.ickkw,
+            xqcut: self.xqcut,
+            xmtc: self.xmtc,
+            pdfwgt: self.pdfwgt,
+        }
+    }
+
     /// [`cluster_history`](Self::cluster_history) with the memo `role` carries.
     pub(crate) fn cluster_history_as(
         &self,
@@ -780,16 +794,7 @@ impl ScaleChoice {
                 got: event.outgoing.len(),
             });
         }
-        let settings = ScaleSettings {
-            scalefact: self.scalefact,
-            fixed_ren: self.fixed_ren.is_some(),
-            fixed_fac: [self.fixed_fac[0].is_some(), self.fixed_fac[1].is_some()],
-            beam_has_pdf: self.beam_has_pdf,
-            ickkw: self.ickkw,
-            xqcut: self.xqcut,
-            xmtc: self.xmtc,
-            pdfwgt: self.pdfwgt,
-        };
+        let settings = self.scale_settings();
         let built;
         let tables = match input.tables {
             Some(tables) => tables,
@@ -1994,6 +1999,123 @@ mod tests {
             assert_ne!(m2.first.attempts[0].memo, MemoStep::Stored);
             assert_eq!(second_call.attempts, m2.first.attempts);
         });
+    }
+
+    /// Matching's second call takes the first call's walk rather than walking
+    /// the clustering again. It must be the call `setclscales` itself makes on
+    /// the same momenta from the state the first left: the memo it stored or
+    /// held, and its scales on entry. Every field is compared bit for bit, on
+    /// every configuration of a matched `u u~ > e+ e- g` at several jet
+    /// momenta, so a walk taken from the wrong attempt, or a table read stale,
+    /// shows in the indices, the jet tags, the lines or the scales.
+    #[test]
+    fn the_second_call_is_setclscales_from_the_state_the_first_left() {
+        use crate::helas::repr::lorentz::LorentzVector;
+        use crate::phasespace::rambo::rambo_massless;
+        use rand::SeedableRng;
+        let matched =
+            ScaleChoice::from_run_card(&card("1 = ickkw\n10 = xqcut\n")).expect("compiled");
+        let settings = matched.scale_settings();
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0x5EC0_4D);
+        let (mut compared, mut central_apart, mut rewritten) = (0, 0, 0);
+        for spec in [
+            "u u~ > e+ e-",
+            "u u~ > e+ e- g",
+            "u u~ > e+ e- g g",
+            "u g > e+ e- u g",
+        ] {
+            let proc = process(spec);
+            let n_out = proc.derived.set.n_external - 2;
+            for _ in 0..60 {
+                let sqrt_s = 400.0;
+                let outgoing: Vec<[f64; 4]> = rambo_massless(sqrt_s, n_out, &mut rng)
+                    .iter()
+                    .map(|&p: &LorentzVector<f64>| [p.e(), p.px(), p.py(), p.pz()])
+                    .collect();
+                let half = sqrt_s / 2.0;
+                let ev = ScaleEvent {
+                    incoming: [[half, 0.0, 0.0, half], [half, 0.0, 0.0, -half]],
+                    outgoing: &outgoing,
+                };
+                for config in 1..=proc.derived.set.configs.len() {
+                    let input = proc.input(config);
+                    let Ok(history) = matched.cluster_history(&ev, &input) else {
+                        continue;
+                    };
+                    let second = history.second.as_ref().expect("matched");
+                    let tables = input.set.merge_tables(config);
+                    let channel = Channel {
+                        set: input.set,
+                        table: &tables[input.iproc - 1],
+                        colors: input.colors,
+                        this_config: config,
+                        iproc: input.iproc,
+                    };
+                    let mut memo = history.memo_left;
+                    let direct = setclscales(
+                        &channel,
+                        &matched.cluster,
+                        &settings,
+                        &history.momenta,
+                        &mut memo,
+                        false,
+                        &[],
+                        (history.first.mu_r, history.first.q2fact),
+                        false,
+                    )
+                    .expect("the second call clustered");
+                    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    let at = format!("{spec}, configuration {config}");
+                    assert_eq!(second.mu_r.to_bits(), direct.mu_r.to_bits(), "{at}");
+                    assert_eq!(bits(&second.q2fact), bits(&direct.q2fact), "{at}");
+                    assert_eq!(second.q2central, direct.q2central, "{at}");
+                    assert_eq!(
+                        (
+                            second.jfirst_raw,
+                            second.jfirst,
+                            second.jlast,
+                            second.jcentral
+                        ),
+                        (
+                            direct.jfirst_raw,
+                            direct.jfirst,
+                            direct.jlast,
+                            direct.jcentral
+                        ),
+                        "{at}"
+                    );
+                    assert_eq!(
+                        (second.mur_branch, second.muf_branch),
+                        (direct.mur_branch, direct.muf_branch),
+                        "{at}"
+                    );
+                    assert_eq!(
+                        (second.overrides, second.jcode),
+                        (direct.overrides, direct.jcode),
+                        "{at}"
+                    );
+                    assert_eq!(second.iqjets, direct.iqjets, "{at}");
+                    assert_eq!(bits(&second.pt2), bits(&direct.pt2), "{at}");
+                    assert_eq!(second.lines, direct.lines, "{at}");
+                    assert_eq!(second.attempts, direct.attempts, "{at}");
+                    assert_eq!(second.clustering.merges, direct.clustering.merges, "{at}");
+                    compared += 1;
+                    central_apart += usize::from(second.jcentral != second.jlast);
+                    rewritten += usize::from(second.overrides.iter().any(|&o| o));
+                }
+            }
+        }
+        // Fields the reused walk could get wrong only matter where they differ
+        // from one another and steer a rewrite; the sample must reach both.
+        // `jfirst` and `jfirst_raw` cannot differ: the walk sets `jlast` only on
+        // a step that has set `jfirst`, so the fill from `jlast` writes zero
+        // over zero.
+        println!(
+            "{compared} compared, {central_apart} with jcentral != jlast, {rewritten} rewritten"
+        );
+        assert!(compared >= 100, "only {compared} matched events clustered");
+        assert!(central_apart > 0, "no event with jcentral apart from jlast");
+        assert!(rewritten > 0, "no event with a rewritten vertex scale");
     }
 
     /// A term takes a proposal's kept clustering only where the term's memo is
