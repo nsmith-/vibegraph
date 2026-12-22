@@ -38,9 +38,30 @@ measured by `vg-validator`.
   0.864477700643 at the three points. The tables are on the validator host
   under `p4g3/bitexact/`.
 
-**Left:** vibegraph's reading of the patched ctG vertices against those tables,
-or something outside 2→2 production (the top decays, or the 1-jet gg/qg
-classes, where the residual is larger).
+**The patch is large:** at point 1, vibegraph on the *unpatched* SMEFTsim is
+bit-exact with MadGraph at ctG = 0 (225.7239039866450). At the card, though,
+its ctG part is 36.843 against MadGraph's 46.918 with the patched UFO, a
+factor of 1.27 (`vg-sprint-O-physics`). The repo's `gg_to_ttx_ctg` oracle holds
+vibegraph to MadGraph on the unpatched model, so the 27% is CMS's patch.
+vibegraph ran the gate-3 events with the patched UFO, where the ctG part
+differs only by about 1e-3, so it reads most of the patch. The check is
+`cargo test -p vibegraph-lib --test standalone_jamps gg_to_ttx_ctg`, with the
+table's UFO and card pointed at the patched model.
+
+**vibegraph reads all of the patch** (`vg-validator`, 2026-12-22, on main
+c91a7692). Pointed at the patched UFO and the gridpack's card,
+`standalone_jamps gg_to_ttx_ctg` passes at the card point and at ctG = 0:
+worst flow 4.6e-16, worst \|M\|² 9.4e-16. The patch changes only couplings.py
+and parameters.py: `Gstrong = G` (from `norm_chromo_gs = True`) multiplies the
+chromo-dipole couplings, which gain QCD order 1.
+
+**Left:**
+- **The αs fed to Gstrong per event:** MadGraph's reweighting takes the event's
+  AQCDUP/SCALUP. The card's ctG part scales with G and G², so a different αs
+  shifts r for every ctG = 0 hypothesis alike. The qq̄ agreement, which also
+  carries the dipole, has to be explained under this hypothesis.
+- **The top decays.**
+- **The 1-jet gg/qg matrix elements.**
 
 The 4 events of 2000 with a b from both the hard process and a top decay are
 the only ones where P4's pairing share is not 1. Read them against MadGraph
