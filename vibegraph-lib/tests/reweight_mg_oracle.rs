@@ -434,10 +434,17 @@ fn reweighting_matches_madgraphs_reweight_module_event_by_event() {
                         .collect()
                 });
                 assert_eq!(spin.is_some(), per_event, "{key}: banked SPINUP");
-                rw.ratios(sub, &momenta, Some(alpha_s), spin.as_deref(), &mut out)
-                    .unwrap_or_else(|e| panic!("{key} [{name}]: banked event {k}: {e}"));
+                rw.ratios(
+                    sub,
+                    &momenta,
+                    Some(alpha_s),
+                    spin.as_deref(),
+                    None,
+                    &mut out,
+                )
+                .unwrap_or_else(|e| panic!("{key} [{name}]: banked event {k}: {e}"));
                 if per_event {
-                    rs.ratios(sub, &momenta, Some(alpha_s), None, &mut whole)
+                    rs.ratios(sub, &momenta, Some(alpha_s), None, None, &mut whole)
                         .unwrap();
                 }
                 for (h, id) in ids.iter().enumerate() {

@@ -329,15 +329,19 @@ fn matched_mixed_multiplicity_reweighting_is_taken_in_the_drawn_subprocess() {
 }
 
 /// `generate --reweight-card` on a proton card whose `cut_decays = F` exemption
-/// is pairing-weighted (`g g > z u u~, z > u u~`) is refused before any event is
-/// written: a reweighting ratio is taken on the whole `|M|²`, while the event's
-/// weight also carries the pairing weight, which moves with the parameters
-/// reweighted.
+/// is pairing-weighted (`g g > z u u~, z > u u~`), helicity-summed: every event
+/// carries the card's weights, and the audit holds each event's card-point
+/// weight `|M|² · F`, which every ratio is taken against, to the integrand's,
+/// so the mask and pairing amplitudes the share is read from are the drawn
+/// ordering's. Each ratio's value is the engine's per-event oracle's.
+///
+/// Mutation: reading the share from the other ordering's mask fails the audit
+/// on every event.
 #[test]
-fn reweighting_a_pairing_weighted_card_is_refused() {
+fn a_pairing_weighted_card_is_reweighted() {
     if !pdf_dir().join(PDF_SET).is_dir() {
         vibegraph::validation::require(
-            "reweighting_a_pairing_weighted_card_is_refused",
+            "a_pairing_weighted_card_is_reweighted",
             "the fetched PDF set",
             PDF_SET,
         );
@@ -378,7 +382,7 @@ fn reweighting_a_pairing_weighted_card_is_refused() {
         common::stderr_of(&integrate)
     );
     let rw_card = dir.join("reweight_card.dat");
-    std::fs::write(&rw_card, CARD).unwrap();
+    std::fs::write(&rw_card, format!("change helicity False\n{CARD}")).unwrap();
     let lhe = dir.join("events.lhe");
     let generate = common::vibegraph_ambient()
         .arg("generate")
@@ -392,13 +396,32 @@ fn reweighting_a_pairing_weighted_card_is_refused() {
         .output()
         .expect("spawn vibegraph");
     let log = common::stderr_of(&generate);
+    assert!(generate.status.success(), "generate failed:\n{log}");
+    let audit = audit_of(&log);
+    assert_eq!(audit.m2_mismatches, 0, "{audit:?}");
+    assert_eq!(audit.flavour_mismatches, 0, "{audit:?}");
+    assert_eq!(audit.non_finite, 0, "{audit:?}");
+    let file = LheFile::parse(&std::fs::read_to_string(&lhe).unwrap()).expect("our file parses");
+    assert!(file.events.len() >= 50, "{} records", file.events.len());
+    // An overweight event is written as copies, each audited once.
     assert!(
-        !generate.status.success(),
-        "reweighting a pairing-weighted card must be refused:\n{log}"
+        audit.events > 0 && audit.events <= file.events.len(),
+        "{audit:?}"
     );
-    assert!(
-        log.contains("pairing") && log.contains("cut_decays = T"),
-        "got:\n{log}"
-    );
-    assert!(!lhe.exists(), "no event file is written");
+    for event in &file.events {
+        // MadGraph's default systematics weights, under numeric ids, come first.
+        let w: Vec<(String, f64)> = weights(&event.trailer)
+            .into_iter()
+            .filter(|(id, _)| id.parse::<u64>().is_err())
+            .collect();
+        let ids: Vec<&str> = w.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["wz", "nominal", "aew"]);
+        assert!(
+            (w[1].1 / event.weight - 1.0).abs() < 1e-7,
+            "the no-op launch's weight {} is not the event's {}",
+            w[1].1,
+            event.weight
+        );
+        assert!(w.iter().all(|(_, v)| *v > 0.0 && v.is_finite()), "{w:?}");
+    }
 }
