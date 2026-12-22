@@ -12,7 +12,6 @@ tags: [decay-chains, identical-particles, madgraph-parity, cut-decays, reweighti
 generated: {by: claude-code/claude-opus-5-5, at: 2026-12-11}
 sources:
   - {id: concept, resource: "../../process/identical-particles-across-decays.md", title: "Keep every pairing of identical particles across decays"}
-  - {id: rw, resource: "reweight-refused-with-pairing-weighted-cut-decays.md", title: "The reweight refusal on pairing-weighted cards"}
   - {id: veto, resource: "onshell-veto-with-pairing-weighted-cut-refused.md", title: "The '$' veto refusal on pairing-weighted cards"}
 ---
 Raised by the user on 2026-12-11, while placing the reweight refusal in v0.5.0.
@@ -22,11 +21,12 @@ and on `g g > z u u~, z > u u~` it reads +0.60% above MadGraph. The user expects
 the difference to be negligible on many cards, and wants a switch to measure
 it rather than infer it.
 
-A single-pairing mode would also sidestep both pairing-weighted refusals:
-with one pairing there is no per-pairing share, so a reweight card is a plain
-\|M\|² ratio ([reweight](reweight-refused-with-pairing-weighted-cut-decays.md))
-and a `$` veto applies to the one amplitude
-([veto](onshell-veto-with-pairing-weighted-cut-refused.md)).
+A single-pairing mode would also sidestep the `$` veto refusal on
+pairing-weighted cards: with one pairing there is no per-pairing share, so the
+veto applies to the one amplitude
+([veto](onshell-veto-with-pairing-weighted-cut-refused.md)). Reweighting such
+cards works since #349, which takes the ratio of the whole pairing-weighted
+weight.
 
 Decided by the user on 2026-12-11:
 - The option lives in the run card.

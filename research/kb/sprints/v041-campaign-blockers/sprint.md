@@ -414,6 +414,27 @@ Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
   point agrees with σ integrated directly there over ≥5 seeds a side; then
   TT01j2lBSMRef's reweight card runs.
 
+**Outcome (#349, merged aa6edc90 on 2026-12-22).**
+- **Design:** the reweight ratio is [\|M\|² ratio]·[F(θ′)/F(θ)], where F = Σ_p Θ_p\|M_p\|²/Σ_q\|M_q\|²
+  is the pairing-weighted share that passes the cuts. Each pairing gets its own node Grams.
+  One-pairing subprocesses are no longer refused; a hypothesis that revives a
+  pairing the card zeroes is refused (`PairingRevived`).
+- **Gate 1:** per-event tests.
+- **Gate 2:** σ reweighted against σ integrated directly, 20 seeds:
+  1.00002 ± 0.00161. The known-wrong \|M\|²-only ratio reads +1.52%.
+- **Gate 3, TT01j2lBSMRef against MadGraph 2.9.18** (CMS's version, measured by
+  `vg-validator`):
+  - 2.9.18 has no `get_all_momenta` and no flip-off; the refusal messages and
+    docs were corrected to cite it.
+  - qq̄ events agree with MadGraph's weights to 1e-8 on all 354 hypotheses.
+  - Gluon-initial events differ by 1e-4 to 1e-2, already at ctG = 0, where P4's
+    share is exactly 1.
+  - MG 2.9.18 and 3.7.1 agree on `g g > t t~` with the patched model to 1e-15.
+- **Merged without the gluon diagnosis,** by the user's decision of
+  2026-12-22. The gluon residual and the 4 ambiguous-b events (the only ones
+  where the share is not 1) moved to
+  [reweight-gluon-initial-ttbar-differs-from-cms-weights](../../backlog/validation/reweight-gluon-initial-ttbar-differs-from-cms-weights.md).
+
 ## Validator work
 
 ### V1: clustering and PDF cost against MadEvent
