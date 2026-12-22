@@ -11,7 +11,7 @@ opened: 2026-12-22
 tags: [reweighting, decay-chains, identical-particles, madgraph-parity, cms]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-12-22}
 sources:
-  - {id: gluon, resource: "../validation/reweight-gluon-initial-ttbar-differs-from-cms-weights.md", title: "The gluon-initial residual, which holds the 4 ambiguous events"}
+  - {id: sprint, resource: "../../sprints/v041-campaign-blockers/sprint.md", title: "Sprint O record, P4 gate 3 and the 4 ambiguous events"}
   - {id: concept, resource: "../../process/identical-particles-across-decays.md", title: "Identical particles across decays"}
 ---
 Found by `vg-sprint-O-physics` in P4 (#349).

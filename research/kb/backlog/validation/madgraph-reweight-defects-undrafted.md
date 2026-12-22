@@ -34,7 +34,7 @@ only in docstrings:
   generated with. On TT01j2lBSMRef it shifts gluon-initial weights by
   O((Γt/mt)²) at 0j. It shifts them by up to 1e-2 at 1j, where a t-channel line
   can be timelike near the pole. Measured in Sprint O P4's gate 3
-  ([residual](reweight-gluon-initial-ttbar-differs-from-cms-weights.md);
+  ([Sprint O record, P4](../../sprints/v041-campaign-blockers/sprint.md);
   `vg-validator`, `vg-sprint-O-physics`):
   - qq̄ events, which have no t-channel top, agree with vibegraph's weights to 1e-8.
   - Gluon-initial medians: 5e-5 (0j gg) and 2.5e-4 to 5e-4 (1j); worst 14.6%.
