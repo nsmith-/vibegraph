@@ -468,8 +468,19 @@ Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
   - (ii) the observed +1.2129e-2 is reproduced as +1.2103e-2, from the other
     pairing and the interference (+1.26e-2) and the width (−0.05%).
 
-  The other three are read from the event data at the same level. The
-  remaining difference is by design and is the question of
+  The same checks on all four (`vg-sprint-O-physics`, from MG tables that
+  `vg-validator` produced in a user-approved run):
+
+  | event | (i) ratio diff | (ii) predicted | (ii) observed |
+  |---|---|---|---|
+  | 344 | +1.9e-5 | +1.2103e-2 | +1.2129e-2 |
+  | 456 | −1.3e-5 | −1.7955e-3 | −1.7596e-3 |
+  | 1149 | +1.3e-5 | −2.47e-5 | −4.96e-5 |
+  | 1476 | +1.5e-5 | −5.2375e-4 | −5.2791e-4 |
+
+  The ≤4e-5 floor is set by the 8-digit weights and physics's hand-rebuilt
+  card. On 456 the other pairing dominates: the width alone predicts +1.6e-4.
+  The remaining difference is by design and is the question of
   [reweight-mg29-recorded-pairing-mode](../../backlog/feature/reweight-mg29-recorded-pairing-mode.md).
 
 ## Validator work
