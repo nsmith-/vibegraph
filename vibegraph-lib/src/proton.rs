@@ -2149,6 +2149,10 @@ pub struct ProtonEvent {
     /// `cut_decays` exemption ([`crate::pairing`]); empty where no group's
     /// filter is pairing-weighted, where every weight is one.
     pub(crate) group_pairing_weights: Vec<[f64; 2]>,
+    /// Per flavour group and beam ordering, `[direct, mirrored]`, the
+    /// [`Cuts::pass_pairings`] mask its pairing weight was taken from; empty
+    /// where `group_pairing_weights` is.
+    pub(crate) group_pairing_masks: Vec<[u64; 2]>,
     /// Lab-frame external momenta of the sampled configuration, beams first —
     /// what the event record reports under the direct ordering
     /// ([`ProtonIntegrand::record_momenta`] gives either ordering's).
@@ -2223,6 +2227,14 @@ pub struct ProtonSelection {
     /// the same momenta, must reproduce. Under the exchanged ordering it is also
     /// the member's mirrored subprocess at the written (rotated) event.
     pub m2: f64,
+    /// The drawn ordering's [`Cuts::pass_pairings`] mask where the drawn
+    /// group's filter is pairing-weighted, the mask its pairing weight was
+    /// taken from; `None` elsewhere.
+    pub pairings: Option<u64>,
+    /// The drawn group's pairing weight under that mask, the share of its
+    /// `|M|²` the drawn ordering's term carried; one where its filter is not
+    /// pairing-weighted.
+    pub pairing_weight: f64,
 }
 
 /// One accepted point's terms per flavour group
@@ -2650,6 +2662,9 @@ struct ProtonScratch<'a> {
     /// ([`ProtonEvent::group_pairing_weights`]); `[1, 1]` for a group whose
     /// filter is not pairing-weighted.
     pairing_weights: RefCell<Vec<[f64; 2]>>,
+    /// The masks those weights were taken from
+    /// ([`ProtonEvent::group_pairing_masks`]).
+    pairing_masks: RefCell<Vec<[u64; 2]>>,
     /// This thread's split of a point's value over configurations.
     shares: ShareSplit,
     /// This thread's state for evaluating a lane group, built on its first.
@@ -2661,6 +2676,15 @@ impl ProtonScratch<'_> {
     fn event_pairing_weights(&self) -> Vec<[f64; 2]> {
         if self.pairings.iter().any(Option::is_some) {
             self.pairing_weights.borrow().clone()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// [`ProtonEvent::group_pairing_masks`] at the last evaluated point.
+    fn event_pairing_masks(&self) -> Vec<[u64; 2]> {
+        if self.pairings.iter().any(Option::is_some) {
+            self.pairing_masks.borrow().clone()
         } else {
             Vec::new()
         }
@@ -3054,6 +3078,7 @@ impl<'a> ProtonIntegrand<'a> {
                     .map(|p| p.as_ref().map(PairingAmplitudes::bind))
                     .collect(),
                 pairing_weights: RefCell::new(vec![[1.0, 1.0]; self.groups.groups().len()]),
+                pairing_masks: RefCell::new(vec![[0, 0]; self.groups.groups().len()]),
                 shares: ShareSplit::new(
                     self.share_count(),
                     self.groups
@@ -3800,6 +3825,7 @@ impl<'a> ProtonIntegrand<'a> {
         let masks = sc.filter_passes.borrow()[self.group_filter[gi]];
         let weights = pairings.weights(masks, sub, cm);
         sc.pairing_weights.borrow_mut()[gi] = weights;
+        sc.pairing_masks.borrow_mut()[gi] = masks;
         Some(weights)
     }
     /// Group `gi`'s `[direct, mirrored]` luminosities with the ordering whose
@@ -4953,6 +4979,7 @@ impl<'a> ProtonIntegrand<'a> {
             group_records: sc.group_records.borrow().clone(),
             group_histories: sc.group_histories.borrow().clone(),
             group_pairing_weights: sc.event_pairing_weights(),
+            group_pairing_masks: sc.event_pairing_masks(),
             lab: sc.lab_buf.borrow().clone(),
             cm: sc.cm_buf.borrow().clone(),
         })
@@ -5294,6 +5321,16 @@ impl<'a> ProtonIntegrand<'a> {
             record: event.group_records[group][slot].clone(),
             rewgt,
             m2: m2[group][slot],
+            pairings: event
+                .group_pairing_masks
+                .get(group)
+                .filter(|_| g.pairing_split().is_some())
+                .map(|masks| masks[slot]),
+            pairing_weight: event
+                .group_pairing_weights
+                .get(group)
+                .filter(|_| g.pairing_split().is_some())
+                .map_or(1.0, |weights| weights[slot]),
         })
     }
 
@@ -7786,6 +7823,7 @@ mod tests {
             group_records: sc.group_records.borrow().clone(),
             group_histories: sc.group_histories.borrow().clone(),
             group_pairing_weights: sc.event_pairing_weights(),
+            group_pairing_masks: sc.event_pairing_masks(),
             lab: sc.lab_buf.borrow().clone(),
             cm: sc.cm_buf.borrow().clone(),
         };
@@ -12574,6 +12612,7 @@ mod tests {
             group_records: Vec::new(),
             group_histories: Vec::new(),
             group_pairing_weights: Vec::new(),
+            group_pairing_masks: Vec::new(),
             lab: sc.lab_buf.borrow().clone(),
             cm: sc.cm_buf.borrow().clone(),
         };

@@ -171,12 +171,17 @@ impl EventSource for SampleSource<'_, '_> {
                 &self.evaluation,
                 Some(alpha_qcd),
                 Some(&selection.helicity),
+                selection.pairings,
                 &mut reweights,
             );
             self.audit.check(
                 (0, BeamOrdering::Direct),
                 ratios,
-                (selection.m2, selection.helicity_m2),
+                (
+                    selection.m2,
+                    selection.helicity_m2,
+                    selection.pairing_weight,
+                ),
                 rw.pdgs(selection.subprocess),
                 &record,
                 (&reweights, rw.launches(), rw.helicity()),
@@ -777,12 +782,17 @@ impl ProtonSampleSource<'_, '_> {
                 &event.cm,
                 Some(alpha_qcd),
                 Some(&selection.cm_helicity),
+                selection.pairings,
                 &mut reweights,
             );
             self.audit.check(
                 (k, selection.ordering),
                 ratios,
-                (selection.m2, selection.helicity_m2),
+                (
+                    selection.m2,
+                    selection.helicity_m2,
+                    selection.pairing_weight,
+                ),
                 rw.pdgs(sub),
                 &record,
                 (&reweights, rw.launches(), rw.helicity()),
@@ -879,6 +889,8 @@ mod tests {
             record: None,
             rewgt: None,
             m2: 1.0,
+            pairings: None,
+            pairing_weight: 1.0,
         };
         let event = ProtonEvent {
             weight: 1.0,
@@ -888,6 +900,7 @@ mod tests {
             group_records: Vec::new(),
             group_histories: Vec::new(),
             group_pairing_weights: Vec::new(),
+            group_pairing_masks: Vec::new(),
             lab: Vec::new(),
             cm: Vec::new(),
         };
