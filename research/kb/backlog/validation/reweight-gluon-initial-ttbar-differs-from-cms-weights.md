@@ -1,11 +1,11 @@
 ---
 type: Backlog Item
-title: "On TT01j2lBSMRef, gluon-initial events' reweight ratios differ from MadGraph 2.9.18's by 1e-4 to 1e-2; qq̄ events agree to 1e-8"
-description: "P4's gate 3 on CMS's card: qq̄ ratios match MG 2.9.18 to 1e-8, gg/qg differ by 1e-4–1e-2 (14.6% worst) already at ctG = 0. MG 2.9.18 and 3.7.1 agree on gg > t t~, so the cause is ours or post-2→2."
+title: "On TT01j2lBSMRef, gluon-initial reweight ratios differ from MadGraph 2.9.18's through its t-channel top width; the 4 ambiguous-b events remain to read"
+description: "Cause found: MG's rw_me keeps Γt on t-channel tops that MadEvent and vibegraph zero (1e-15 match once zeroed). Left: read the 4 ambiguous-b events, where the two sides compute different ratios."
 area: validation
 state: open
 priority: medium
-closes_when: "The gg/qg difference is traced to a named cause (vibegraph's reading of the ctG-patched vertices, the decay chain, or the 1-jet classes) by a per-helicity or per-diagram comparison, and either fixed with gg/qg events agreeing as qq̄ does or recorded as a MadGraph defect; then the 4 ambiguous-b events are read."
+closes_when: "On each ambiguous-b event (344, 456, 1149, 1476; at least 344), MG width-zeroed at the recorded assignment equals vibegraph's |M_p|² for that pairing, and the observed mg/vg − 1 is reproduced by the product of the pairing-share, other-pairing and width factors."
 blocked_by: []
 opened: 2026-12-22
 tags: [reweighting, smeft, ctg, cms, madgraph-parity, decay-chains]
@@ -55,14 +55,38 @@ worst flow 4.6e-16, worst \|M\|² 9.4e-16. The patch changes only couplings.py
 and parameters.py: `Gstrong = G` (from `norm_chromo_gs = True`) multiplies the
 chromo-dipole couplings, which gain QCD order 1.
 
-**Left:**
-- **The αs fed to Gstrong per event:** MadGraph's reweighting takes the event's
-  AQCDUP/SCALUP. The card's ctG part scales with G and G², so a different αs
-  shifts r for every ctG = 0 hypothesis alike. The qq̄ agreement, which also
-  carries the dipole, has to be explained under this hypothesis.
-- **The top decays.**
-- **The 1-jet gg/qg matrix elements.**
+**Cause, found 2026-12-22** (`vg-validator`, user-approved runs):
+- **MadGraph's generation zeroes the width:** a fresh 2.9.18 generation from the gridpack's proc card zeroes
+  Γt on every top propagator whose momentum contains exactly one incoming leg,
+  in `output madevent`.
+- **Its reweighting keeps it:** `output standalone`, which `rw_me` is built
+  from, keeps it.
+- **vibegraph matches the generation:** it follows MadEvent. With those calls
+  zeroed, MG matches vibegraph to 1e-15 on the full decay chain, and at event
+  1246 (`g g > t t~ g`) to the 11-digit precision of the dumped momenta.
+- **The width accounts for the observed difference:** MG's width-on/zeroed
+  ratio predicts event 1246's observed difference to 6e-8.
 
-The 4 events of 2000 with a b from both the hard process and a top decay are
-the only ones where P4's pairing share is not 1. Read them against MadGraph
-once gluon-initial events agree.
+The defect is recorded in
+[madgraph-reweight-defects-undrafted](madgraph-reweight-defects-undrafted.md).
+vibegraph's ratio is the consistent one, and no option copies `rw_me`.
+
+**Left: the 4 ambiguous-b events** (344, 456, 1149, 1476, 1-based). On these
+the two sides compute different quantities by design:
+- **MadGraph** takes the recorded assignment's \|M_rec(θ′)\|²/\|M_rec(θ)\|², with its width defect.
+- **vibegraph** takes [\|M(θ′)\|²/\|M(θ)\|²]·[F(θ′)/F(θ)] over every pairing,
+  coherently, with interference.
+
+So a comparison of weights cannot settle them. Two identities can:
+- **(i)** MG width-zeroed at the recorded assignment equals vibegraph's \|M_p\|²
+  for that pairing.
+- **(ii)** The observed mg/vg − 1 equals the product of three factors computed
+  independently:
+  - F(θ′)/F(θ);
+  - R(θ′)/R(θ), where R = \|M\|²/\|M_rec\|²;
+  - Wt(θ)/Wt(θ′), MG's width-on/zeroed factor.
+
+On 344 the width alone predicts −4.88e-4 against an observed +1.213e-2, so the
+pairing part must supply about +1.26e-2. The reading of these events is
+[reweight-mg29-recorded-pairing-mode](../feature/reweight-mg29-recorded-pairing-mode.md)'s
+question too.
