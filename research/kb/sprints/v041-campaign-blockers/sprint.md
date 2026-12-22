@@ -432,8 +432,45 @@ Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
   - MG 2.9.18 and 3.7.1 agree on `g g > t t~` with the patched model to 1e-15.
 - **Merged without the gluon diagnosis,** by the user's decision of
   2026-12-22. The gluon residual and the 4 ambiguous-b events (the only ones
-  where the share is not 1) moved to
-  [reweight-gluon-initial-ttbar-differs-from-cms-weights](../../backlog/validation/reweight-gluon-initial-ttbar-differs-from-cms-weights.md).
+  where the share is not 1) moved to their own item, closed the same day:
+
+**Gate 3's gluon-initial residual, resolved 2026-12-22.** The measurements are
+`vg-validator`'s, from user-approved runs; the reading is `vg-sprint-O-physics`'s.
+- **Ruled out:**
+  - the model (byte-identical UFO);
+  - MadGraph's helicity filter;
+  - vibegraph's polynomial path;
+  - the MadGraph version: 2.9.18 and 3.7.1 agree on `g g > t t~` to 1e-15;
+  - vibegraph's reading of CMS's ctG patch (`Gstrong = G` on the chromo-dipole
+    couplings): `standalone_jamps gg_to_ttx_ctg` passes on the patched UFO to
+    9e-16;
+  - αs: every diagram is G², so r is αs-independent;
+  - the param cards: identical, 72 entries, widths included.
+- **Cause:** MadGraph's `output madevent` zeroes Γt on every top propagator
+  whose momentum contains exactly one incoming leg (`zerowidth_tchannel`, the
+  default since 2.8.0, and set in CMS's proc card). `output standalone`, which
+  the reweight module's `rw_me` is built from, keeps `MDL_WT` there; this was
+  confirmed on a fresh 2.9.18 generation from the gridpack's proc card.
+  vibegraph follows MadEvent.
+  - On `g g > t t~` with both decays, MG with those calls zeroed matches
+    vibegraph to 1e-15 per helicity and flow. As generated, it misses by 1e-4.
+  - At event 1246 (`g g > t t~ g`), MG's width-on/zeroed ratio predicts the
+    observed weight difference: +8.2433e-4 against +8.2439e-4.
+  - 0j gg medians (5–6e-5) match (Γt/mt)² ≈ 7e-5.
+  - qq̄ has no t-channel top and agrees to 1e-8.
+- **Recorded as a MadGraph defect** in
+  [madgraph-reweight-defects-undrafted](../../backlog/validation/madgraph-reweight-defects-undrafted.md).
+  vibegraph's ratio is the consistent one, and no option copies `rw_me`.
+- **The 4 ambiguous-b events** (344, 456, 1149, 1476): MadGraph takes the
+  recorded pairing's ratio, vibegraph the every-pairing ratio, so weights are
+  not compared directly. On 344:
+  - (i) the recorded-pairing ratio matches MG width-zeroed to 1.9e-5;
+  - (ii) the observed +1.2129e-2 is reproduced as +1.2103e-2, from the other
+    pairing and the interference (+1.26e-2) and the width (−0.05%).
+
+  The other three are read from the event data at the same level. The
+  remaining difference is by design and is the question of
+  [reweight-mg29-recorded-pairing-mode](../../backlog/feature/reweight-mg29-recorded-pairing-mode.md).
 
 ## Validator work
 
