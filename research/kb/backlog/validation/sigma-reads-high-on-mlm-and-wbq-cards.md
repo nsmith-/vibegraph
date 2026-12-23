@@ -57,3 +57,12 @@ the default survey, from three MadGraph seeds per mode, so *consistent*, not
 a calibrated pass. The measurement:
 [card 260 by MadEvent survey mode](../../sprints/v023-orders-majorana-timeouts/card-260-madgraph-survey-modes.md).
 This item now covers 188/189 only.
+
+**Likely cause for 188/189 (2026-12-23).** Both are MLM cards against a
+MadGraph 2.4.2 gridpack, and MadGraph 2.4.0–2.6.0 drops MLM's PDF compensation,
+so its references read low
+([the defect](../../validation/madgraph-24-mlm-pdfwgt-dropped.md)). On card 986
+the effect was 1.04 at @1 and grew with multiplicity. Other 2.4.2 MLM cards
+read about 1.03, the size of 188/189's +2.4%. Not confirmed: check first that
+the cards have `pdfwgt = T` with a dynamical factorization scale, then rerun
+MadGraph 2.4.3 with and without the reproducer patch on one card.

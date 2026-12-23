@@ -383,6 +383,14 @@ same essentials (`ebeam` 6800, `lhaid` 325500, `dynamical_scale_choice` −1,
 gridpacks carry. The measurements are in the
 [L-V1 report](../sprints/v023-orders-majorana-timeouts/sessions/L-V1-report.md).
 
+## In older reference versions
+
+- **MadGraph 2.4.0–2.6.0 drops MLM's PDF compensation** (fixed upstream in
+  2.6.1). References from those versions read low on MLM cards with
+  `pdfwgt = T`, by 1.04–1.40 per multiplicity on card 986. This is a registered
+  deviation: vibegraph follows the fix. See
+  [madgraph-24-mlm-pdfwgt-dropped](madgraph-24-mlm-pdfwgt-dropped.md).
+
 ## Also bounding how MadGraph numbers are read
 
 - **Measured inconsistencies inside MadEvent**, not located in code: quoted errors
