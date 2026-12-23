@@ -144,8 +144,11 @@ per-part `α_j` sums, `IDPRUP`, the sample split and the stale-version
 refusal.[^n41-m3] The banked σ gate on `pp_to_ll_0j2j_mlm` reads per `@N` and in
 total ([validation/mlm-sigma-gate](../validation/mlm-sigma-gate.md)).
 
-Per-point cost is dominated by the two-jet part's mixture density and per-group
-reclustering ([backlog](../backlog/performance/matched-mixture-reclustering-per-point-cost.md)).
+Per-point cost is dominated by the two-jet part's clustering. After #354
+(walk reuse, allocation-free `rewgt`), clustering is 32% of
+`pp_to_ll_0j2j_mlm`'s VEGAS phase. The group-draw prior's clustering is the
+largest remaining piece
+([backlog](../backlog/performance/group-draw-prior-clusters-every-point.md)).
 
 [^n41-33]: Note 41 §3.3: the composite design and the rejected padding.
 [^n41-m3]: Note 41 M3: `MultiplicitySum` as built, its tests and keys.
