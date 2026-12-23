@@ -27,7 +27,7 @@
   ],
   [
    "5b scales: term clustering",
-   "EventScaleSource>::point_history(_keeping)?$|ProtonIntegrand>::member_rewgt$|cluster::rewgt::rewgt::<"
+   "EventScaleSource>::point_history(_keeping)?$|ProtonIntegrand>::member_rewgt(_weight)?$|cluster::rewgt::rewgt(_weight|_in)?::<"
   ],
   [
    "5c scales: constant and closed form",

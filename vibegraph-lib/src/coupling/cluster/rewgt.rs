@@ -338,9 +338,6 @@ fn is_parton_vertex(
 ///   coupling came from.
 /// * `xfx` — `x·f(x, Q²)` of a flavour in the beam hadron, the densities the
 ///   matrix element reads.
-// `beam` and `leg` are physical indices into several parallel per-beam and
-// per-leg arrays at once, so an iterator over one of them would keep the index.
-#[allow(clippy::needless_range_loop)]
 pub fn rewgt(
     history: &RewgtHistory,
     colors: &ColorTable,
@@ -349,6 +346,65 @@ pub fn rewgt(
     x: [f64; 2],
     alpha_s: impl Fn(f64) -> f64,
     xfx: impl Fn(i64, f64, f64) -> f64,
+) -> Result<Rewgt, RewgtError> {
+    rewgt_in(history, colors, settings, flavours, x, alpha_s, xfx, true)
+}
+
+/// [`rewgt`]'s product alone, without the vertex and density records: the
+/// same factors multiplied in the same order, so the same bits, and nothing
+/// allocated.
+pub(crate) fn rewgt_weight(
+    history: &RewgtHistory,
+    colors: &ColorTable,
+    settings: &RewgtSettings,
+    flavours: &[i64],
+    x: [f64; 2],
+    alpha_s: impl Fn(f64) -> f64,
+    xfx: impl Fn(i64, f64, f64) -> f64,
+) -> Result<f64, RewgtError> {
+    rewgt_in(history, colors, settings, flavours, x, alpha_s, xfx, false).map(|r| r.weight)
+}
+
+/// The per-leg-set tables `rewgt` works in, kept between calls so a call
+/// allocates none of them. Every entry a call reads it writes first: the PDG
+/// row is copied in whole, and the others are reset over every leg set.
+#[derive(Default)]
+struct RewgtTables {
+    pdg: Vec<i64>,
+    goodjet: Vec<bool>,
+    ipart: Vec<[usize; 2]>,
+    pt2pdf: Vec<f64>,
+}
+
+thread_local! {
+    static REWGT: std::cell::RefCell<RewgtTables> = std::cell::RefCell::default();
+}
+
+/// The thread's [`RewgtTables`], taken for one call and handed back when the
+/// loan drops, whichever way the call returns.
+struct RewgtLoan(RewgtTables);
+
+impl Drop for RewgtLoan {
+    fn drop(&mut self) {
+        REWGT.set(std::mem::take(&mut self.0));
+    }
+}
+
+/// [`rewgt`], recording each vertex's decision and each density step only
+/// where `record` is set.
+// `beam` and `leg` are physical indices into several parallel per-beam and
+// per-leg arrays at once, so an iterator over one of them would keep the index.
+#[allow(clippy::needless_range_loop)]
+#[allow(clippy::too_many_arguments)]
+fn rewgt_in(
+    history: &RewgtHistory,
+    colors: &ColorTable,
+    settings: &RewgtSettings,
+    flavours: &[i64],
+    x: [f64; 2],
+    alpha_s: impl Fn(f64) -> f64,
+    xfx: impl Fn(i64, f64, f64) -> f64,
+    record: bool,
 ) -> Result<Rewgt, RewgtError> {
     if settings.ickkw <= 0 {
         return Ok(Rewgt::unit());
@@ -363,7 +419,15 @@ pub fn rewgt(
     let core = n - 2;
     let parton = |pdg: i64| is_parton(colors, settings.asrwgtflavor, pdg);
 
-    let mut pdg = history.pdg.clone();
+    let mut tables = RewgtLoan(REWGT.take());
+    let RewgtTables {
+        pdg,
+        goodjet,
+        ipart,
+        pt2pdf,
+    } = &mut tables.0;
+    pdg.clear();
+    pdg.extend_from_slice(&history.pdg);
     let n_masks = pdg.len();
     // The combination's incoming codes, and its jet codes on the final state
     // (`reweight.f:1531-1537`); every other line keeps the walk's code.
@@ -373,10 +437,13 @@ pub fn rewgt(
             pdg[mask] = flavours[leg - 1];
         }
     }
-    let mut goodjet = vec![false; n_masks];
-    let mut ipart = vec![[0usize; 2]; n_masks];
+    goodjet.clear();
+    goodjet.resize(n_masks, false);
+    ipart.clear();
+    ipart.resize(n_masks, [0; 2]);
     // `pt2pdf`: the density chain's scale per line, zero on every external leg.
-    let mut pt2pdf = vec![0.0f64; n_masks];
+    pt2pdf.clear();
+    pt2pdf.resize(n_masks, 0.0);
     for leg in 1..=n {
         let mask = 1usize << (leg - 1);
         let code = pdg[mask];
@@ -402,8 +469,8 @@ pub fn rewgt(
             &history.momenta,
             merge.mother,
             merge.daughters,
-            &mut pdg,
-            &mut ipart,
+            pdg,
+            ipart,
         ) {
             return Err(RewgtError::UnnamedColourStructure {
                 n: step,
@@ -436,8 +503,8 @@ pub fn rewgt(
                 mother,
                 d1,
                 d2,
-                &pdg,
-                &ipart,
+                pdg,
+                ipart,
                 false,
             ) {
                 VertexClass::FsrNotPartonVertex
@@ -449,7 +516,9 @@ pub fn rewgt(
             if decision.class.reweighted() {
                 let q2 = history.pt2[index];
                 if q2 <= ALPHA_S_KILL_Q2 {
-                    out.vertices.push(decision);
+                    if record {
+                        out.vertices.push(decision);
+                    }
                     out.kill = Some(RewgtKill::AlphaSScale { n: step, q2 });
                     out.weight = 0.0;
                     return Ok(out);
@@ -465,7 +534,9 @@ pub fn rewgt(
                 });
             }
         }
-        out.vertices.push(decision);
+        if record {
+            out.vertices.push(decision);
+        }
 
         if !settings.pdfwgt {
             continue;
@@ -504,20 +575,22 @@ pub fn rewgt(
                     let numerator = density(q2_now);
                     let denominator = density(q2_prev);
                     if denominator < PDF_DENOMINATOR_FLOOR {
-                        out.pdf_chain[beam].push(PdfStep {
-                            n: step,
-                            line: daughter,
-                            flavour,
-                            x: xnow[beam],
-                            x_entering,
-                            q2_prev,
-                            q2_now,
-                            outcome: PdfOutcome::Ratio {
-                                numerator,
-                                denominator,
-                                ratio: numerator / denominator,
-                            },
-                        });
+                        if record {
+                            out.pdf_chain[beam].push(PdfStep {
+                                n: step,
+                                line: daughter,
+                                flavour,
+                                x: xnow[beam],
+                                x_entering,
+                                q2_prev,
+                                q2_now,
+                                outcome: PdfOutcome::Ratio {
+                                    numerator,
+                                    denominator,
+                                    ratio: numerator / denominator,
+                                },
+                            });
+                        }
                         out.kill = Some(RewgtKill::PdfDenominator {
                             n: step,
                             beam,
@@ -547,16 +620,18 @@ pub fn rewgt(
                     pt2pdf[mother] = f64::NAN;
                     PdfOutcome::PastLast
                 };
-                out.pdf_chain[beam].push(PdfStep {
-                    n: step,
-                    line: daughter,
-                    flavour,
-                    x: xnow[beam],
-                    x_entering,
-                    q2_prev,
-                    q2_now,
-                    outcome,
-                });
+                if record {
+                    out.pdf_chain[beam].push(PdfStep {
+                        n: step,
+                        line: daughter,
+                        flavour,
+                        x: xnow[beam],
+                        x_entering,
+                        q2_prev,
+                        q2_now,
+                        outcome,
+                    });
+                }
                 break;
             }
         }
@@ -692,9 +767,18 @@ mod tests {
         assert_eq!(r.product_of_factors().to_bits(), r.weight.to_bits());
     }
 
+    /// `rewgt`, checked against its own record of factors and against the
+    /// weight-only entry, which must give the same bits without recording.
     fn run(h: &RewgtHistory, colors: &ColorTable, s: &RewgtSettings, flavours: &[i64]) -> Rewgt {
         let r = rewgt(h, colors, s, flavours, X, toy_alpha_s, toy_xfx).expect("reweights");
         check_product(&r);
+        let weight =
+            rewgt_weight(h, colors, s, flavours, X, toy_alpha_s, toy_xfx).expect("reweights");
+        assert_eq!(
+            weight.to_bits(),
+            r.weight.to_bits(),
+            "the weight-only entry"
+        );
         r
     }
 
@@ -869,6 +953,21 @@ mod tests {
         .expect("reweights");
         assert_eq!(r.weight, 0.0);
         check_product(&r);
+        let weight = rewgt_weight(
+            &h,
+            &colors(4),
+            &settings(),
+            &[U, G, -11, 11, U],
+            X,
+            toy_alpha_s,
+            xfx,
+        )
+        .expect("reweights");
+        assert_eq!(
+            weight.to_bits(),
+            r.weight.to_bits(),
+            "a killed event's weight"
+        );
         match r.kill {
             Some(RewgtKill::PdfDenominator {
                 n,

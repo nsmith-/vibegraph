@@ -125,7 +125,10 @@ use crate::budget::{
 };
 use crate::coupling::alphas::AlphaSSource;
 use crate::coupling::cluster::graph::ChannelSet;
-use crate::coupling::cluster::rewgt::{rewgt, Rewgt, RewgtError, RewgtHistory};
+use crate::coupling::cluster::graph::ColorTable;
+use crate::coupling::cluster::rewgt::{
+    rewgt, rewgt_weight, Rewgt, RewgtError, RewgtHistory, RewgtSettings,
+};
 use crate::coupling::cluster::setclscales::ScaleRefusal;
 use crate::coupling::scales::{
     with_tile_memos, ClosedForms, EventScales, MatchedRecord, ScaleError,
@@ -2646,6 +2649,10 @@ struct ProtonScratch<'a> {
     /// The last evaluated point's matched clusterings
     /// ([`ProtonEvent::group_histories`]).
     group_histories: RefCell<Vec<[Option<RewgtHistory>; 2]>>,
+    /// Whether the point being evaluated becomes an event
+    /// ([`ProtonIntegrand::event_in_channel`]), the only reader of
+    /// `group_records` and `group_histories`; a value alone fills neither.
+    building_event: Cell<bool>,
     /// This thread's copies of [`ProtonIntegrand::vetoes`], per group.
     vetoed: Vec<Option<BoundVetoed<'a>>>,
     /// This thread's count of the points it evaluated
@@ -3069,6 +3076,7 @@ impl<'a> ProtonIntegrand<'a> {
                 group_rewgt: RefCell::new(Vec::with_capacity(self.groups.groups().len())),
                 group_records: RefCell::new(Vec::with_capacity(self.groups.groups().len())),
                 group_histories: RefCell::new(Vec::with_capacity(self.groups.groups().len())),
+                building_event: Cell::new(false),
                 vetoed: bind_vetoes(&self.vetoes),
                 census: CensusCell::default(),
                 filter_passes: RefCell::new(vec![[1, 1]; self.filters.len()]),
@@ -4111,14 +4119,16 @@ impl<'a> ProtonIntegrand<'a> {
             cut_direct.then_some(scales),
             mirrored.then_some(exchanged_scales(scales)),
         ];
-        sc.group_records.borrow_mut()[gi] = [
-            record.clone().filter(|_| cut_direct),
-            record.filter(|_| mirrored),
-        ];
-        sc.group_histories.borrow_mut()[gi] = [
-            history.clone().filter(|_| cut_direct),
-            history.filter(|_| mirrored),
-        ];
+        if sc.building_event.get() {
+            sc.group_records.borrow_mut()[gi] = [
+                record.clone().filter(|_| cut_direct),
+                record.filter(|_| mirrored),
+            ];
+            sc.group_histories.borrow_mut()[gi] = [
+                history.clone().filter(|_| cut_direct),
+                history.filter(|_| mirrored),
+            ];
+        }
         sc.group_rewgt.borrow_mut()[gi] = [direct_rewgt.filter(|_| cut_direct), mirrored_rewgt];
         g.spin_color_average() * term
     }
@@ -4580,8 +4590,8 @@ impl<'a> ProtonIntegrand<'a> {
         let mut flavours: Vec<i64> = Vec::with_capacity(history.n_external);
         let mut factors = Vec::with_capacity(g.members().len());
         for i in 0..g.members().len() {
-            match self.member_rewgt(gi, g, i, history, x, &mut flavours) {
-                Ok(r) => factors.push(r.weight),
+            match self.member_rewgt_weight(gi, g, i, history, x, &mut flavours) {
+                Ok(weight) => factors.push(weight),
                 Err(fault) => {
                     self.record_fault(fault);
                     return vec![0.0; g.members().len()];
@@ -4609,6 +4619,59 @@ impl<'a> ProtonIntegrand<'a> {
         x: [f64; 2],
         flavours: &mut Vec<i64>,
     ) -> Result<Rewgt, SampledPointFault> {
+        let (settings, colors, alpha_s) = self.member_rewgt_inputs(gi, g, i, flavours);
+        rewgt(
+            history,
+            colors,
+            &settings,
+            flavours,
+            x,
+            |q| alpha_s.eval(q),
+            |pdg, x, q2| self.pdf.xfx_q2(pdg as i32, x, q2),
+        )
+        .map_err(|error| SampledPointFault::Rewgt {
+            member: g.members()[i].label(),
+            error,
+        })
+    }
+
+    /// [`member_rewgt`](Self::member_rewgt)'s weight alone, without the records
+    /// of how each factor was reached: the same bits, and nothing allocated.
+    fn member_rewgt_weight(
+        &self,
+        gi: usize,
+        g: &FlavorGroup,
+        i: usize,
+        history: &RewgtHistory,
+        x: [f64; 2],
+        flavours: &mut Vec<i64>,
+    ) -> Result<f64, SampledPointFault> {
+        let (settings, colors, alpha_s) = self.member_rewgt_inputs(gi, g, i, flavours);
+        rewgt_weight(
+            history,
+            colors,
+            &settings,
+            flavours,
+            x,
+            |q| alpha_s.eval(q),
+            |pdg, x, q2| self.pdf.xfx_q2(pdg as i32, x, q2),
+        )
+        .map_err(|error| SampledPointFault::Rewgt {
+            member: g.members()[i].label(),
+            error,
+        })
+    }
+
+    /// What member `i` of group `gi` is reweighted with: the card's settings,
+    /// the group's colour table and the running coupling, with the member's
+    /// codes written into `flavours`.
+    fn member_rewgt_inputs(
+        &self,
+        gi: usize,
+        g: &FlavorGroup,
+        i: usize,
+        flavours: &mut Vec<i64>,
+    ) -> (RewgtSettings, &ColorTable, &AlphaSSource) {
         let settings = self
             .scales
             .rewgt_settings()
@@ -4631,19 +4694,7 @@ impl<'a> ProtonIntegrand<'a> {
                 .chain(&member.outgoing)
                 .map(|&c| i64::from(c)),
         );
-        rewgt(
-            history,
-            colors,
-            &settings,
-            flavours,
-            x,
-            |q| alpha_s.eval(q),
-            |pdg, x, q2| self.pdf.xfx_q2(pdg as i32, x, q2),
-        )
-        .map_err(|error| SampledPointFault::Rewgt {
-            member: member.label(),
-            error,
-        })
+        (settings, colors, alpha_s)
     }
 
     /// One group's `avg_g · (L_g^direct Θ(q) + L_g^mirror Θ(R q)) · |M_g(q)|²` at
@@ -4830,6 +4881,7 @@ impl<'a> ProtonIntegrand<'a> {
             &buf,
             channel,
             &mut sc.kept_clustering.borrow_mut(),
+            sc.building_event.get(),
         ) {
             Ok(point) => point,
             Err(e) => {
@@ -4967,7 +5019,9 @@ impl<'a> ProtonIntegrand<'a> {
             .combiner
             .draw_in_channel_at(channel, m.sqrt_shat, &grid_u[OUTER_NDIM..]);
         let sc = self.scratch();
+        sc.building_event.set(true);
         let shape = self.shape(sc, &m, &point.momenta, channel, scale_u);
+        sc.building_event.set(false);
         if shape == 0.0 {
             return None;
         }
@@ -9596,7 +9650,9 @@ mod tests {
                 let mut u = stream.uniforms::<f64>(integ.point_ndim());
                 let channel = trial % integ.channel_count();
                 integ.sum_every_group.store(true, Ordering::Relaxed);
+                integ.scratch().building_event.set(true);
                 let reference = integ.value_in_channel(channel, &u);
+                integ.scratch().building_event.set(false);
                 integ.sum_every_group.store(false, Ordering::Relaxed);
                 if reference == 0.0 {
                     continue;
@@ -9631,7 +9687,18 @@ mod tests {
                     }
                     u[grid + 1] = below + 0.5 * qg;
                     below += qg;
+                    // A value alone keeps no record or history; an event's
+                    // evaluation keeps them, at the same value.
+                    let plain = integ.value_in_channel(channel, &u);
+                    assert!(
+                        integ.scratch().group_records.borrow()[gi] == [None, None]
+                            && integ.scratch().group_histories.borrow()[gi] == [None, None],
+                        "{prior:?}: a value kept group {gi}'s record"
+                    );
+                    integ.scratch().building_event.set(true);
                     let value = integ.value_in_channel(channel, &u);
+                    integ.scratch().building_event.set(false);
+                    assert_eq!(plain.to_bits(), value.to_bits(), "{prior:?}: group {gi}");
                     enumerated += qg * value;
                     drawn += usize::from(value != 0.0);
                     let sc = integ.scratch();
@@ -10132,7 +10199,7 @@ mod tests {
                 channel: 1,
             };
             let fresh =
-                |at: &[[f64; 4]], ch| format!("{:?}", source.point_history(incoming, at, ch));
+                |at: &[[f64; 4]], ch| format!("{:?}", source.point_history(incoming, at, ch, true));
             let mut kept = KeptClustering::default();
             let propose = |kept: &mut KeptClustering| {
                 let proposed = source.point_scales_keeping(incoming, &outgoing, here, kept);
@@ -10146,7 +10213,7 @@ mod tests {
             propose(&mut kept);
             let taken = format!(
                 "{:?}",
-                source.point_history_keeping(incoming, &outgoing, here, &mut kept)
+                source.point_history_keeping(incoming, &outgoing, here, &mut kept, true)
             );
             assert_eq!(
                 kept.taken(),
@@ -10160,12 +10227,13 @@ mod tests {
             );
 
             propose(&mut kept);
-            let other = source.point_history_keeping(incoming, &outgoing, elsewhere, &mut kept);
+            let other =
+                source.point_history_keeping(incoming, &outgoing, elsewhere, &mut kept, true);
             assert_eq!(kept.taken(), 1, "ickkw {ickkw}: another channel took it");
             assert_eq!(format!("{other:?}"), fresh(&outgoing, elsewhere));
 
             propose(&mut kept);
-            let near = source.point_history_keeping(incoming, &nudged, here, &mut kept);
+            let near = source.point_history_keeping(incoming, &nudged, here, &mut kept, true);
             assert_eq!(
                 kept.taken(),
                 1,

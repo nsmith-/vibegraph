@@ -601,9 +601,10 @@ impl EventScaleSource {
         outgoing: &[[f64; 4]],
         channel: SampledChannel,
         kept: &mut KeptClustering,
+        keep_record: bool,
     ) -> Result<PointHistory, ScaleError> {
         let Some(history) = kept.take(channel, &incoming, outgoing) else {
-            return self.point_history(incoming, outgoing, channel);
+            return self.point_history(incoming, outgoing, channel, keep_record);
         };
         let ScaleSourceKind::PerEvent {
             channels: Some(sets),
@@ -613,13 +614,15 @@ impl EventScaleSource {
             unreachable!("a clustering was kept for a prescription that does not cluster")
         };
         if !history.carries_into_term(&channel_input(sets, channel)) {
-            return self.point_history(incoming, outgoing, channel);
+            return self.point_history(incoming, outgoing, channel, keep_record);
         }
         Ok(match self.rewgt_settings() {
             Some(_) => PointHistory::Scales {
                 scales: history.event_scales(),
                 rewgt: history.rewgt_history(),
-                record: history.matched_record(sets[channel.group].colors()),
+                record: keep_record
+                    .then(|| history.matched_record(sets[channel.group].colors()))
+                    .flatten(),
             },
             None => PointHistory::Scales {
                 scales: history.event_scales(),
@@ -631,7 +634,9 @@ impl EventScaleSource {
 
     /// [`point_scales`](Self::point_scales), and under matching the clustering
     /// `rewgt` reads, from the same two `setclscales` calls that set the
-    /// scales. Without matching this is `point_scales` with no history.
+    /// scales. Without matching this is `point_scales` with no history. The
+    /// event record's fields are formed only where `keep_record` asks for
+    /// them: a point evaluated for its value alone reads none of them.
     ///
     /// # Panics
     ///
@@ -641,6 +646,7 @@ impl EventScaleSource {
         incoming: [[f64; 4]; 2],
         outgoing: &[[f64; 4]],
         channel: SampledChannel,
+        keep_record: bool,
     ) -> Result<PointHistory, ScaleError> {
         let (
             ScaleSourceKind::PerEvent {
@@ -664,7 +670,9 @@ impl EventScaleSource {
             Ok(history) => Ok(PointHistory::Scales {
                 scales: history.event_scales(),
                 rewgt: history.rewgt_history(),
-                record: history.matched_record(sets[channel.group].colors()),
+                record: keep_record
+                    .then(|| history.matched_record(sets[channel.group].colors()))
+                    .flatten(),
             }),
             Err(e) => match point_veto(&e) {
                 Some(veto) => Ok(PointHistory::Vetoed(veto)),
