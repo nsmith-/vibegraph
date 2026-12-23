@@ -281,6 +281,7 @@ impl OnShellVeto {
                 diagrams: kept,
                 mirrored: set.mirrored,
                 squared_orders: set.squared_orders.clone(),
+                madgraph_symmetry: set.madgraph_symmetry,
             };
             let part = compile_class(&subset, model, evaluated)?;
             let tags = part.color_flow_tags();
@@ -868,6 +869,7 @@ mod tests {
                 diagrams: kept,
                 mirrored: set.mirrored,
                 squared_orders: set.squared_orders.clone(),
+                madgraph_symmetry: set.madgraph_symmetry,
             };
             let reference = compile_class(&subset, model, &evaluated).unwrap();
             let (part, _) = veto.amplitude(pattern).unwrap();

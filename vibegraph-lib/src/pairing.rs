@@ -162,6 +162,7 @@ pub(crate) fn pairing_sets(
                 .collect(),
             mirrored: set.mirrored,
             squared_orders: set.squared_orders.clone(),
+            madgraph_symmetry: set.madgraph_symmetry,
         })
         .collect();
     Some(Ok(PairingSets { bits, sets }))

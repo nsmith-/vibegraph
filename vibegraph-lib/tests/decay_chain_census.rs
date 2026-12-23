@@ -320,3 +320,67 @@ fn decay_chain_census_matches_madgraph() {
         failures.join("\n  ")
     );
 }
+
+/// `identical_decay_pairing = single` against the same census: every subprocess keeps
+/// exactly MadGraph's diagrams (the stitched ones on MadGraph's blocks, and no other)
+/// and carries MadGraph's `identical_particle_factor`.
+///
+/// The blocks are read off MadGraph's own (process, decays) entries, not off the
+/// layout stitching records, so a layout recorded on the wrong legs keeps the wrong
+/// diagrams and fails the count. What it cannot see is the diagrams' values; the
+/// standalone matrix elements check those.
+#[test]
+fn single_pairing_matches_the_madgraph_census() {
+    use vibegraph::diagrams::decay_pairing::{select_pairing, DecayPairing};
+    let doc = reference();
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for case in doc["cases"].as_array().expect("cases") {
+        if case.get("error").is_some() {
+            continue;
+        }
+        let name = case["name"].as_str().unwrap();
+        let text = case["card"].as_str().unwrap();
+        let model = model_for(text);
+        let pdg = |name: &str| model.particles[name].pdg_code;
+        let card = match parse_proc_card_ast(text).map(|ast| check_supported(&ast)) {
+            Ok(Ok(card)) => card,
+            _ => continue,
+        };
+        let Ok(sets) = generate_from_proc_card(&card, &model) else {
+            // Refused as MadGraph drops a decay; the census test above covers it.
+            continue;
+        };
+        let sets = select_pairing(sets, DecayPairing::Single);
+        let theirs = banked(case);
+        for set in sets.iter().filter(|s| !s.diagrams.is_empty()) {
+            let mut initial: Vec<i64> = set.particles_in.iter().map(|n| pdg(n)).collect();
+            initial.sort_unstable();
+            let final_state: Vec<i64> = set.particles_out.iter().map(|n| pdg(n)).collect();
+            let key = (initial, final_state);
+            let Some((count, blocks, factor)) = theirs.get(&key) else {
+                failures.push(format!("{name} {key:?}: no MadGraph subprocess"));
+                continue;
+            };
+            checked += 1;
+            let on_blocks = unpermuted(set, blocks, &model);
+            if set.diagrams.len() != *count || on_blocks != *count {
+                failures.push(format!(
+                    "{name} {key:?}: MadGraph {count} diagrams, single pairing keeps {} ({} on \
+                     MadGraph's blocks)",
+                    set.diagrams.len(),
+                    on_blocks
+                ));
+            }
+            let ours = set.madgraph_symmetry.map(|s| (1.0 / s).round() as u64);
+            if ours != Some(*factor) {
+                failures.push(format!(
+                    "{name} {key:?}: MadGraph's factor {factor}, single pairing {ours:?}"
+                ));
+            }
+        }
+    }
+    eprintln!("{checked} subprocesses checked in single-pairing mode");
+    assert!(checked > 0, "no subprocess checked");
+    assert!(failures.is_empty(), "{}", failures.join("\n  "));
+}

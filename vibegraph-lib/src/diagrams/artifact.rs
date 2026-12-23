@@ -83,7 +83,12 @@ use crate::ufo::{ParsedModel, UfoError};
 /// integrate artifact's amplitude probe, which recompiles that embedded model,
 /// agrees with itself. Only this version refuses it. A card whose model spells
 /// the flag another way enumerates as in version 3.
-pub const ENUMERATION_VERSION: u32 = 4;
+///
+/// `5`: every stitched diagram records, per decay, the outgoing legs MadGraph puts
+/// that decay's products on (`DecayOrigin::layout`), which the run card's
+/// `identical_decay_pairing = single` selects MadGraph's pairing by. The graphs are
+/// those of version 4; only a decay-chain set's bytes, and so its digest, change.
+pub const ENUMERATION_VERSION: u32 = 5;
 
 /// The schema version of a [`DiagramArtifact`].
 ///
@@ -959,13 +964,13 @@ mod tests {
         (
             KnownModel::Sm,
             "generate e+ e- > z z, z > mu+ mu-\n",
-            "4fca8babc7e0baff31573fe706a99b824daa0ce3e7ac1f92447e8af861e84cc7",
+            "83ca33c3efcd4f8801545e7bb683e26614e8ebe1f21ca31050bf96c33f2adeb5",
             "8e7ac86a8a558c179465567b409cd30beee390d6686dfb2f37fc307bbca04bd5",
         ),
         (
             KnownModel::Sm,
             "generate p p > z j, z > e+ e-\n",
-            "840047ff15749001cca0f8c17bf4a8f6ed33150bec9b7fff828b4fb56e6474a5",
+            "aeac8c2eaae17502aae5e714fe6b1cdd334830b7f515de862773d2c02d11f7eb",
             "1c5a4fdfe718de09dfe70060a536fddf9d96654ee19dcb68eb108d9b2f35624c",
         ),
         (
@@ -983,13 +988,13 @@ mod tests {
         (
             KnownModel::Sm,
             "generate e+ e- > t t~, (t > w+ b, w+ > e+ ve), t~ > w- b~\n",
-            "6741d36d52845e61d0a98647c063e52726f32a0725da3563d773d672e1b6c6b5",
+            "bfe6ad5a43012c179279220682930f1c1bbb6a2caefb04d9e33ec383f5362983",
             "e32695af77e2374ac3e4ec3425ff4173dc589c3710efc035fefd46ab781fa366",
         ),
         (
             KnownModel::Sm,
             "generate h > z z, z > e+ e-, z > e+ e-\n",
-            "ca96b2ffd51940b444d30876eb965210780e8f967c9c524e2b1c466c7f540758",
+            "f9fdc9245272c3f0633efd989fde448c9172216dba16ce4fd7c5ed03c73f6d16",
             "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
         ),
         (
@@ -1002,7 +1007,7 @@ mod tests {
 
     /// The [`ENUMERATION_VERSION`] the digests of [`KNOWN_ANSWERS`] were
     /// recorded at.
-    const PINNED_ENUMERATION_VERSION: u32 = 4;
+    const PINNED_ENUMERATION_VERSION: u32 = 5;
 
     #[derive(Clone, Copy, Debug)]
     enum KnownModel {

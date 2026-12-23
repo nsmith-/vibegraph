@@ -70,11 +70,19 @@ impl ReweightAudit {
         (m2, helicity_m2, pairing_weight): (f64, f64, f64),
         pdgs: &[i32],
         record: &LheEvent,
-        (ratios, launches, helicity): (&[f64], &[Launch], HelicityRatio),
+        (ratios, launches, helicity, single_pairing): (&[f64], &[Launch], HelicityRatio, bool),
     ) {
         if helicity == HelicityRatio::Event {
             self.in_helicity += 1;
-            if let Some(pdg) = identical_under_different_mothers(record) {
+            // Under MadGraph's single pairing the amplitude is built on the one
+            // assignment the record gives, so the ratio read in it is MadGraph 2.9's
+            // (it reads only the recorded order, per helicity) and is the whole ratio.
+            let ambiguous = if single_pairing {
+                None
+            } else {
+                identical_under_different_mothers(record)
+            };
+            if let Some(pdg) = ambiguous {
                 self.ambiguous += 1;
                 self.first.get_or_insert_with(|| {
                     format!(

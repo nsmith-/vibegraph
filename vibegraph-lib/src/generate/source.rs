@@ -184,7 +184,12 @@ impl EventSource for SampleSource<'_, '_> {
                 ),
                 rw.pdgs(selection.subprocess),
                 &record,
-                (&reweights, rw.launches(), rw.helicity()),
+                (
+                    &reweights,
+                    rw.launches(),
+                    rw.helicity(),
+                    rw.single_pairing(selection.subprocess),
+                ),
             );
         }
         Some(WeightedEvent {
@@ -795,7 +800,12 @@ impl ProtonSampleSource<'_, '_> {
                 ),
                 rw.pdgs(sub),
                 &record,
-                (&reweights, rw.launches(), rw.helicity()),
+                (
+                    &reweights,
+                    rw.launches(),
+                    rw.helicity(),
+                    rw.single_pairing(sub),
+                ),
             );
         }
         let lo_record = match &self.records {

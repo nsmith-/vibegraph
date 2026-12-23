@@ -501,7 +501,7 @@ Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
   The ≤4e-5 floor is set by the 8-digit weights and physics's hand-rebuilt
   card. On 456 the other pairing dominates: the width alone predicts +1.6e-4.
   The remaining difference is by design and is the question of
-  [reweight-mg29-recorded-pairing-mode](../../backlog/feature/reweight-mg29-recorded-pairing-mode.md).
+  `reweight-mg29-recorded-pairing-mode` (closed by `identical_decay_pairing = single`).
 
 ### Card 986 (added 2026-12-23, `vg-sprint-O-physics`)
 

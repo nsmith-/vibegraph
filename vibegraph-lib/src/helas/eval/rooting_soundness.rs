@@ -1003,6 +1003,7 @@ fn literal_sigma_currents_are_rooting_invariant() {
                     diagrams: vec![(*diagram).clone()],
                     mirrored: set.mirrored,
                     squared_orders: set.squared_orders.clone(),
+                    madgraph_symmetry: set.madgraph_symmetry,
                 };
                 let ev = AmplitudeEvaluator::compile(&one, model.as_ref()).unwrap();
                 let bound = BoundAmplitude::<f64>::bind(&ev, &evaluated);

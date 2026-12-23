@@ -154,7 +154,8 @@ impl From<&ArtifactError> for ArtifactReason {
             | ArtifactError::Encode(_)
             | ArtifactError::UnwritableVersion { .. }
             | ArtifactError::Model(_)
-            | ArtifactError::Diagrams(_) => ArtifactReason::Other,
+            | ArtifactError::Diagrams(_)
+            | ArtifactError::DecayPairing(_) => ArtifactReason::Other,
         }
     }
 }

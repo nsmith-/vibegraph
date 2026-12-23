@@ -31,6 +31,7 @@ mod chain;
 #[cfg(test)]
 pub(crate) use chain::generate_chain_with_merges;
 pub mod check;
+pub mod decay_pairing;
 pub mod diagram;
 pub mod draw;
 pub mod parse;
@@ -177,6 +178,17 @@ pub struct DiagramSet {
     /// they were before the selection existed.
     #[serde(skip)]
     pub squared_orders: Option<squared::SquaredOrders>,
+    /// `Some(1 / identical_decay_chain_factor)` where the set holds MadGraph's single
+    /// pairing of identical particles across its decays
+    /// (`identical_decay_pairing = single`, [`decay_pairing::select_pairing`]): the
+    /// identical-particle factor that replaces the full final state's `1/Π_s n_s!`.
+    /// `None` for every other set.
+    ///
+    /// Not serialized: the run card an artifact records names the mode, and the
+    /// readers derive it again ([`decay_pairing::annotate_pairing`]), so a set's bytes
+    /// and digest are the diagrams alone.
+    #[serde(skip)]
+    pub madgraph_symmetry: Option<f64>,
 }
 
 impl DiagramSet {
@@ -214,10 +226,20 @@ impl DiagramSet {
             diagrams: self
                 .diagrams
                 .iter()
-                .map(|d| chain::relabelled(d, &to, n_in, model))
+                .map(|d| {
+                    let mut d = chain::relabelled(d, &to, n_in, model);
+                    // MadGraph's layout moves with the legs it names.
+                    for origin in &mut d.provenance.decays {
+                        origin.layout = (0..n_out)
+                            .filter(|&k| origin.layout >> k & 1 == 1)
+                            .fold(0u64, |m, k| m | 1u64 << to[k]);
+                    }
+                    d
+                })
                 .collect(),
             mirrored: self.mirrored,
             squared_orders: self.squared_orders.clone(),
+            madgraph_symmetry: self.madgraph_symmetry,
         })
     }
 
@@ -1438,6 +1460,7 @@ impl Walk<'_> {
                 diagrams,
                 mirrored,
                 squared_orders,
+                madgraph_symmetry: None,
             },
             enumerated,
             before_squared,

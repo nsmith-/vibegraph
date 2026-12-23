@@ -366,6 +366,7 @@ impl GraphLevel {
                         diagrams: vec![d.clone()],
                         mirrored: set.mirrored,
                         squared_orders: set.squared_orders.clone(),
+                        madgraph_symmetry: set.madgraph_symmetry,
                     },
                     model,
                 )
@@ -1785,6 +1786,7 @@ fn probe_one(key: &str) {
                     diagrams: vec![d.clone()],
                     mirrored: set.mirrored,
                     squared_orders: set.squared_orders.clone(),
+                    madgraph_symmetry: set.madgraph_symmetry,
                 },
                 model.as_ref(),
             )

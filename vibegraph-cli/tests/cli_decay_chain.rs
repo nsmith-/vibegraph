@@ -25,11 +25,17 @@
 //! seed's own pull, since a sampler that misses a region is confidently wrong
 //! on every seed at once.
 //!
-//! `zz_ee` (`e+ e- > z z, z > e+ e-`) has identical particles across its decays.
-//! MadGraph keeps one pairing of the four leptons and divides by an
-//! identical-decay-chain factor; this generator keeps both pairings, their
-//! interference and the final state's own identical-particle factor. The row is
-//! printed, not gated.
+//! `zz_ee` (`e+ e- > z z, z > e+ e-`) and `gg_zuu`/`gg_zuu_cut`
+//! (`g g > z u u~, z > u u~` at `cut_decays = F` and `T`) have identical particles
+//! across their decays. MadGraph keeps one pairing and divides by an
+//! identical-decay-chain factor; this generator keeps every pairing, their
+//! interference and the final state's own identical-particle factor. Those rows
+//! are printed, not gated, in the default mode, and gated under
+//! `identical_decay_pairing = single`, which is MadGraph's own treatment: there
+//! the pairing's diagrams, factor, windows and `cut_decays = F` exemption are
+//! MadGraph's, so σ must match with no attributed residual. Every other row has no
+//! identical particle across its decays, so `single` leaves its diagrams alone:
+//! one seed checks that its sets digest the same in both modes.
 
 #[path = "../../vibegraph-lib/tests/common/seeds.rs"]
 mod seeds;
@@ -54,8 +60,11 @@ const SEED_PULL_LIMIT: f64 = 4.0;
 /// This side's seeds about their own mean: the 0.1% and 99.9% points of χ²/dof
 /// at nine degrees of freedom.
 const SEED_CHI2_RANGE: (f64, f64) = (0.15, 3.1);
-/// Rows reported against MadEvent without a gate.
-const INFORMATIONAL: &[&str] = &["zz_ee"];
+/// Rows reported against MadEvent without a gate in the default mode.
+const INFORMATIONAL: &[&str] = &["zz_ee", "gg_zuu", "gg_zuu_cut"];
+/// Rows `identical_decay_pairing = single` changes, gated in that mode over
+/// [`SEEDS`]; every other row is checked to be unchanged by it.
+const SINGLE_PAIRING: &[&str] = &["zz_ee", "gg_zuu", "gg_zuu_cut"];
 
 #[derive(Deserialize)]
 struct Reference {
@@ -91,10 +100,17 @@ fn reference() -> Reference {
     serde_json::from_str(&text).expect("decay_chain_sigma_reference.json parses")
 }
 
-/// `(σ, error)` in pb of one seed, read from the artifact rather than the
-/// printed line, whose fixed six decimals do not resolve a femtobarn row.
+/// One seed's artifact: `(σ, error)` in pb, read from it rather than the printed
+/// line, whose fixed six decimals do not resolve a femtobarn row, and its diagram
+/// sets' digest.
 fn integrate(dir: &Path, card: &Path, run_card: &Path, seed: u64) -> (f64, f64) {
-    let out = dir.join(format!("run_{seed}"));
+    let (sigma, err, _) = integrate_artifact(dir, card, run_card, seed);
+    (sigma, err)
+}
+
+fn integrate_artifact(dir: &Path, card: &Path, run_card: &Path, seed: u64) -> (f64, f64, String) {
+    let tag = run_card.file_stem().unwrap().to_string_lossy();
+    let out = dir.join(format!("run_{tag}_{seed}"));
     let output = common::vibegraph_ambient()
         .arg("integrate")
         .arg(card)
@@ -116,7 +132,57 @@ fn integrate(dir: &Path, card: &Path, run_card: &Path, seed: u64) -> (f64, f64) 
     );
     let artifact =
         IntegrateArtifact::read_from_path(&out.join("grid.bin.zst")).expect("reload artifact");
-    (artifact.sigma_pb, artifact.sigma_err_pb)
+    (
+        artifact.sigma_pb,
+        artifact.sigma_err_pb,
+        artifact.diagram_set_digest,
+    )
+}
+
+/// `run_card` with `identical_decay_pairing = single` appended, written beside the
+/// row's process card.
+fn single_pairing_card(dir: &Path, run_card: &Path) -> PathBuf {
+    let text = std::fs::read_to_string(run_card).unwrap();
+    let stem = run_card.file_stem().unwrap().to_string_lossy();
+    let path = dir.join(format!("{stem}_single.dat"));
+    std::fs::write(
+        &path,
+        format!("{text}\n single = identical_decay_pairing\n"),
+    )
+    .unwrap();
+    path
+}
+
+/// The seed sweep's reading of one mode of one row against MadEvent, printed; `true`
+/// when it is inside the gate.
+fn read_row(name: &str, mode: &str, row: &Row, ours: &[(f64, f64)], gated: bool) -> bool {
+    let mg: Vec<(f64, f64)> = row.runs.iter().map(|r| (r.sigma_pb, r.err_pb)).collect();
+    let (mg_mean, mg_err) = seed_mean(&mg);
+    let (our_mean, our_err) = seed_mean(ours);
+    let chi2 = chi2_per_dof(ours);
+    let pull = (our_mean - mg_mean) / (our_err.powi(2) + mg_err.powi(2)).sqrt();
+    let worst_seed = ours
+        .iter()
+        .map(|(v, e)| ((v - mg_mean) / (e * e + mg_err * mg_err).sqrt()).abs())
+        .fold(0.0f64, f64::max);
+    println!(
+        "{name:<11} {mode:<6} {:<52} MG {mg_mean:.6e} ± {mg_err:.2e} ({} seeds, χ²/dof {:.2}) | \
+         ours {our_mean:.6e} ± {our_err:.2e} (χ²/dof {chi2:.2}) | ours/MG − 1 = {:+.3e} \
+         ± {:.1e} | pull {pull:+.2}, worst seed {worst_seed:.2}{}",
+        row.process,
+        mg.len(),
+        chi2_per_dof(&mg),
+        our_mean / mg_mean - 1.0,
+        (our_err.powi(2) + mg_err.powi(2)).sqrt() / mg_mean,
+        if gated { "" } else { " (informational)" },
+    );
+    for (v, e) in ours {
+        println!("                   seed {v:.6e} ± {e:.2e}");
+    }
+    !gated
+        || (pull.abs() <= MEAN_PULL_LIMIT
+            && worst_seed <= SEED_PULL_LIMIT
+            && (SEED_CHI2_RANGE.0..SEED_CHI2_RANGE.1).contains(&chi2))
 }
 
 /// The seed policy's reading of equal-budget seeds ([`seeds::combine`]): the
@@ -153,36 +219,30 @@ fn decay_chain_cross_sections_match_madevent_over_seeds() {
             .iter()
             .map(|&seed| integrate(tmp.path(), &card, &run_card, seed))
             .collect();
-        let mg: Vec<(f64, f64)> = row.runs.iter().map(|r| (r.sigma_pb, r.err_pb)).collect();
-        let (mg_mean, mg_err) = seed_mean(&mg);
-        let (our_mean, our_err) = seed_mean(&ours);
-        let chi2 = chi2_per_dof(&ours);
-        let pull = (our_mean - mg_mean) / (our_err.powi(2) + mg_err.powi(2)).sqrt();
-        let worst_seed = ours
-            .iter()
-            .map(|(v, e)| ((v - mg_mean) / (e * e + mg_err * mg_err).sqrt()).abs())
-            .fold(0.0f64, f64::max);
         let gated = !INFORMATIONAL.contains(&name.as_str());
-        println!(
-            "{name:<11} {:<52} MG {mg_mean:.6e} ± {mg_err:.2e} ({} seeds, χ²/dof {:.2}) | \
-             ours {our_mean:.6e} ± {our_err:.2e} (χ²/dof {chi2:.2}) | ours/MG − 1 = {:+.3e} \
-             ± {:.1e} | pull {pull:+.2}, worst seed {worst_seed:.2}{}",
-            row.process,
-            mg.len(),
-            chi2_per_dof(&mg),
-            our_mean / mg_mean - 1.0,
-            (our_err.powi(2) + mg_err.powi(2)).sqrt() / mg_mean,
-            if gated { "" } else { " (informational)" },
-        );
-        for (v, e) in &ours {
-            println!("            seed {v:.6e} ± {e:.2e}");
+        if !read_row(name, "all", row, &ours, gated) {
+            failures.push(format!("{name} (all)"));
         }
-        if gated
-            && (pull.abs() > MEAN_PULL_LIMIT
-                || worst_seed > SEED_PULL_LIMIT
-                || !(SEED_CHI2_RANGE.0..SEED_CHI2_RANGE.1).contains(&chi2))
-        {
-            failures.push(name.clone());
+        let single = single_pairing_card(tmp.path(), &run_card);
+        if SINGLE_PAIRING.contains(&name.as_str()) {
+            let ours: Vec<(f64, f64)> = SEEDS
+                .iter()
+                .map(|&seed| integrate(tmp.path(), &card, &single, seed))
+                .collect();
+            if !read_row(name, "single", row, &ours, true) {
+                failures.push(format!("{name} (single)"));
+            }
+        } else {
+            let seed = SEEDS[0];
+            let (_, _, all) = integrate_artifact(tmp.path(), &card, &run_card, seed);
+            let (_, _, one) = integrate_artifact(tmp.path(), &card, &single, seed);
+            println!(
+                "{name:<11} single: diagram sets digest {} the default's",
+                if all == one { "as" } else { "UNLIKE" }
+            );
+            if all != one {
+                failures.push(format!("{name} (single changes its diagrams)"));
+            }
         }
     }
     assert!(failures.is_empty(), "rows outside the gate: {failures:?}");

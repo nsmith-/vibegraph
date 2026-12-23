@@ -1401,8 +1401,14 @@ pub fn refuse_polarized_frame<'a>(
 /// `1 / Π_s n_s!` over a compiled subprocess's outgoing legs, two legs counting
 /// as identical when they are the same particle with the same polarization, as
 /// in MadGraph's `identical_particle_factor` (`base_objects.py:3742`, keyed on
-/// `(id, polarization)`): `z{0} z{0}` is `1/2`, `z{0} z{T}` is `1`.
+/// `(id, polarization)`): `z{0} z{0}` is `1/2`, `z{0} z{T}` is `1`. A set holding
+/// MadGraph's single pairing of identical particles across decays carries
+/// MadGraph's `identical_decay_chain_factor` instead
+/// ([`AmplitudeEvaluator::madgraph_symmetry`]).
 pub fn outgoing_symmetry_factor(eval: &AmplitudeEvaluator) -> f64 {
+    if let Some(factor) = eval.madgraph_symmetry() {
+        return factor;
+    }
     let n_in = eval.n_in();
     let legs: Vec<_> = eval.external_particles()[n_in..]
         .iter()

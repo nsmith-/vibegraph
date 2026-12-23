@@ -76,7 +76,9 @@ A decay whose particle appears in no core final state is **discarded with a warn
    *between* blocks (the core's legs and each decay's products) is applied and each graph
    kept once. This is a deliberate departure from MadGraph, which keeps one pairing and
    divides by `identical_decay_chain_factor`; see
-   [identical particles across decays](identical-particles-across-decays.md).
+   [identical particles across decays](identical-particles-across-decays.md). Each
+   stitched decay records the legs step 3 put its products on, so the run card's
+   `identical_decay_pairing = single` can keep MadGraph's pairing alone.
 
 **Why the sign is rebuilt.** A naive sign (core sign × decay signs) passes every case
 where block insertion leaves the pairing parity alone and crossed lines keep their flip.

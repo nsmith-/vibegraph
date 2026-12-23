@@ -56,6 +56,9 @@ const R_MAXJETFLAVOR: &str = "cuts::Cuts::compile, through the leg classificatio
                               colour table the clustering asks which flavours count as jets";
 const R_CUT_DECAYS: &str = "cuts::Cuts::compile_with, which at F switches the cuts off on every \
                             leg a decay chain's forced lines produce (setcuts.f:192)";
+const R_DECAY_PAIRING: &str = "diagrams::decay_pairing::select_pairing, which at 'single' keeps \
+                               MadGraph's one pairing of identical particles across a decay \
+                               chain's decays and its identical_decay_chain_factor";
 const R_BWCUTOFF: &str = "cuts::Cuts::compile_with, the half-width in widths of each decay-chain \
                           window (myamp.f:179) and of the channel maps' forced draws; and \
                           coupling::scales::ScaleChoice::from_run_card, whose clustering \
@@ -306,6 +309,7 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("auto_ptj_mjj",            Integrate, Consumed(R_AUTO_PTJ_MJJ)),
     ("bwcutoff",                Integrate, Consumed(R_BWCUTOFF)),
     ("cut_decays",              Integrate, Consumed(R_CUT_DECAYS)),
+    ("identical_decay_pairing", Integrate, Consumed(R_DECAY_PAIRING)),
     ("dsqrt_shat",              Integrate, Consumed(R_CUT_LITERAL)),
     ("dsqrt_shatmax",           Integrate, Consumed(R_CUT_LITERAL)),
     ("nhel",                    Integrate, IgnoredPhysics { why: P_NHEL }),

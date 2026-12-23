@@ -114,11 +114,19 @@ pub enum OnShell {
 pub(crate) struct ChainNode(pub(crate) usize);
 
 /// Where one decay of a stitched diagram hangs: the chain node whose enumeration it came
-/// from, and the propagator its decaying particle became.
+/// from, the propagator its decaying particle became, and the outgoing legs MadGraph puts
+/// the decay's products on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct DecayOrigin {
     pub(crate) node: ChainNode,
     pub(crate) prop: PropIdx,
+    /// The outgoing legs, bit `k` naming the `k`-th, that carry this decay's products
+    /// (its own decays' products included) in MadGraph's layout: each decay's products
+    /// take its particle's place in the final state, in the decay's order
+    /// (`Process.get_legs_with_decays`, `base_objects.py:3667`). A diagram whose `prop`
+    /// carries other legs is one of the permutations of identical particles between
+    /// decays that MadGraph does not generate.
+    pub(crate) layout: u64,
 }
 
 /// Where a diagram came from on the proc card.
