@@ -157,8 +157,9 @@ behaviour, kept as a consistency check in
   PDG that does not move the number. They are `lpp = 0` 2 → 3, so no boost
   fires and the merge graph is small.[^n28-k38]
 
-The per-point cost of re-clustering every member under matching is tracked in
-[matched-mixture-reclustering-per-point-cost](../backlog/performance/matched-mixture-reclustering-per-point-cost.md).
+The per-point cost of clustering under matching was cut by #354 (walk reuse,
+allocation-free `rewgt`). What remains is tracked in
+[group-draw-prior-clusters-every-point](../backlog/performance/group-draw-prior-clusters-every-point.md).
 
 [^n28-k4]: Note 28 §K4–K4.2.
 [^n28-k6]: Note 28 §K6.1–K6.3.

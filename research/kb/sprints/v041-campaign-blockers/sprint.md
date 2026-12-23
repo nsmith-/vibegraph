@@ -558,6 +558,48 @@ Concept: [MLM integration cost against MadEvent](../../performance/mlm-integrati
   `matched-mixture-reclustering-per-point-cost` closes, or records what
   remains.
 
+**Outcome (#354, merged 05b458ed on 2026-12-23; `vg-sprint-O-speed`).** The
+change reuses `rewgt`'s walk in the second `setclscales` call, makes `rewgt`
+allocation-free (thread-local tables; integration takes the weight alone),
+keeps only the accepted clustering attempt's walk, and builds no matched event
+record for value-only points. It is byte-identical on the 18 rows at both
+widths. Callgrind on mlm02: allocator share of the VEGAS phase 10.4% → 5.2%,
+clustering 37% → 32%. The item's "28 groups × 2" premise no longer held: there
+were 4.8 clusterings per @2 point at v0.4.0.
+
+x86 VEGAS ns/eval (`vg-validator`; base 59df3434 against head 02ca14a5, #351's
+harness, 7 shuffled repeats, x86-64-v3; median Δ):
+
+| row | `--lanes 1` | `--lanes 4` |
+|---|---|---|
+| pp_to_ll_0j2j_mlm | −9.30% | −12.66% |
+| llj_mlm_merged | −16.03% | −20.15% |
+| llj_dyn | −2.37% | −1.75% |
+| jj_default | −0.60% | −1.28% |
+| ttx_decay_chain_dyn | −0.20% | +0.38% |
+
+The jj row is at the edge of base's spread, and ttx is within noise. σ is
+bit-identical on all 5 rows at both widths.
+
+**Seed time, pp_to_ll_0j2j_mlm** (`generate_mlm_samples.sh`'s protocol, `-j 2`,
+same host):
+
+| | integrate + generate | σ |
+|---|---|---|
+| base | 18.8 s | 1066.03 ± 2.55 pb |
+| head | 16.8 s | 1066.03 ± 2.55 pb |
+| MadEvent 3.7.1, 3 seeds | 89–103 s | 1063.5–1067.9 pb |
+
+So a vibegraph seed is about 5.3× faster than MadEvent's, and the item's
+"about seven minutes" was stale.
+
+The user closed the item on 2026-12-23, although clustering is still the
+largest share. What remains is the group-draw prior's clustering (16–21%),
+filed as `group-draw-prior-clusters-every-point`.
+`mlm-walk-tree-pdg-table-rebuilt-per-point` closed on speed's base profile
+(8ca7e0cc): `walk_tree` has no BTreeMap frames at any depth, and the PDG lookup
+is a cached row copy.
+
 ## Exit criteria
 
 - Every claimed item's `closes_when` holds, with its oracle measured on the PR
