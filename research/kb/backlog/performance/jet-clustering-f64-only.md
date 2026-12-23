@@ -34,10 +34,8 @@ would save only about 1.5–3.5% of a row, so the user declined it for sprint N.
 Clustering runs per-lane scalar behind C4's gather, and this item stays open.
 
 **What is left:** an algorithmic reduction rather than a layout one. The
-largest candidate is
-[jet-memo-rebuilt-per-point](../validation/jet-memo-rebuilt-per-point.md):
-every point clusters at least twice, and up to half the cost may be
-redundant. A lane port is worth revisiting only if the arithmetic's share
+largest candidate, the jet memo rebuilt per point, was carried per share tile
+by #351 (jet rows 8–27% faster on x86). A lane port is worth revisiting only if the arithmetic's share
 grows after that.
 
 Related: [per-point-chain-f64-only](../../performance/per-point-chain-audit.md) (the rest of
