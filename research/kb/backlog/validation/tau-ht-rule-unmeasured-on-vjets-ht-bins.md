@@ -5,7 +5,7 @@ description: "Auto picks log τ on every card with 0 < htjmax < √s, including 
 area: validation
 state: open
 priority: medium
-closes_when: "One 0–4j DY or W HT-bin card (986 DYJets HT-70to100 first) reads within 2σ per multiplicity against MadGraph over at least 5 seeds under the rule, beside an inverse-square arm. If the rule loses, its criterion is narrowed."
+closes_when: "One 0–4j DY or W HT-bin card (986 DYJets HT-70to100 first) reads within 2σ per multiplicity against MadGraph 2.6.1 or later (not a 2.4.0–2.6.0 reference) over at least 5 seeds under the rule, beside an inverse-square arm. If the rule loses, its criterion is narrowed."
 blocked_by: []
 opened: 2026-12-05
 tags: [phase-space, tau-map, v-jets, ht-binned, batch]
@@ -29,6 +29,8 @@ run the check afterwards on a larger host (batch).
 this one: `auto_tau` (`phasespace/maps.rs`) checks a whole-state resonance
 first, and the process shape is OR-ed over multiplicities
 (`multiplicity.rs`), so @0's Z decides for every group. On DY and Z HT bins
-that include a 0-jet multiplicity, this rule never decides. Its σ is 1.35× MG
-([986](dy-ht-bin-card-986-high-rising-with-multiplicity.md)), which no τ map
-explains by itself.
+that include a 0-jet multiplicity, this rule never decides. Its σ read 1.35×
+MG, which is the reference's own error: MadGraph 2.4.0–2.6.0 drops MLM's PDF
+compensation ([the defect](../../validation/madgraph-24-mlm-pdfwgt-dropped.md)).
+So 2.4.2 gridpack references for these bins read low, and any gate here needs
+a reference from MadGraph 2.6.1 or later.

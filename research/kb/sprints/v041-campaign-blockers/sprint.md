@@ -503,6 +503,21 @@ Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
   The remaining difference is by design and is the question of
   [reweight-mg29-recorded-pairing-mode](../../backlog/feature/reweight-mg29-recorded-pairing-mode.md).
 
+### Card 986 (added 2026-12-23, `vg-sprint-O-physics`)
+
+Item `dy-ht-bin-card-986-high-rising-with-multiplicity` (DYJets_HT-70to100,
+1.35× MG, rising with multiplicity) was traced to the reference: MadGraph
+2.4.0–2.6.0 drops MLM's PDF compensation
+([the defect](../../validation/madgraph-24-mlm-pdfwgt-dropped.md)). On the
+card reduced to e+e-, vibegraph matches MG 3.7.1 at @1–@2. A 4-line patch
+moves 2.4.3 onto 3.7.1, and patched/unpatched reproduces the campaign's
+ratios at @1–@3.
+
+The user chose to explain rather than emulate, and closed the item on this
+diagnosis without the ≥5-seed gate against a corrected reference. The
+gridpack ships no Fortran, its survey took CMS 49 h on a cluster, and
+vibegraph's batch run took 15.85 GB and 13.8 h per seed (`vg-validator`).
+
 ## Validator work
 
 ### V1: clustering and PDF cost against MadEvent
