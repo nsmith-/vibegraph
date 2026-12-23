@@ -27,4 +27,4 @@ The proposal reads the sampling channel and the term reads the channel the
 point drew. Moving the proposal to the term's channel changes the prior that
 `group_prior` samples from, so σ's estimator changes even where its
 expectation does not: it needs a statistical gate, not byte identity.
-Related: [jet-memo-rebuilt-per-point](../validation/jet-memo-rebuilt-per-point.md).
+Related: the jet memo, carried per share tile since #351.

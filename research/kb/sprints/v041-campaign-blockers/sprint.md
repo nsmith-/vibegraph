@@ -194,6 +194,35 @@ Items: `clustered-points-cluster-twice`, `jet-memo-rebuilt-per-point`.
 - The change in clustered-row Ir is measured on llj_mlm, llj_dyn, jj_default
   and ttx_decay_chain_dyn with the stage tool.
 
+**Jet memo outcome (#351, merged 8ca7e0cc; item closed 2026-12-23).** The
+remembered jet count is carried through a share tile, a generation block, a
+scan, a survey chunk and calibration, as MadEvent's `njetstore` carries through
+a job. The user chose that design directly with `vg-sprint-O-speed`. The
+result is byte-identical on the 18 rows.
+
+x86 VEGAS ns/eval (`vg-validator`; base 55a0830a against head 2709b447, 7
+shuffled repeats, x86-64-v3):
+
+| row | `--lanes 1` | `--lanes 4` |
+|---|---|---|
+| ttx_decay_chain_dyn | −19.9% | −26.9% |
+| jj_default | −9.9% | −15.0% |
+| llj_dyn | −10.5% | −14.9% |
+| llj_mlm_merged | −7.9% | −10.2% |
+| dy_mmll | +0.3% | +1.4% |
+
+σ is bit-identical at both widths. The closing replay is
+`validate_mlm_dumps` on main 56fbf1b7 (M3 session, 2026-12-23). It ran the
+task's cargo command directly, because the M3's pixi predates the pin. Result:
+rc 0, 3 of 3 tests, 16.85 s with the binary built.
+- **Coverage:** 5 rows × 10 000 events.
+- **Memo:** MadEvent's memo steps, restricted re-clusters, first-call
+  `njetstore` stores and memo-equals-`njetstore` counts all agree, n/n.
+- **Scales:** every gated field agrees n/n (muR, q2fact, vertex scales,
+  Q2OVR, q2bck, mgrwt, rewgt).
+- **Info only:** two documented blocks print, neither gated: H1's moved first
+  call, and the permuted-P1 mgrwt class.
+
 ### S2: pack the clustered rows' PDFs (`sprinto-clustered-pdf-packs`)
 
 Item: `clustered-group-terms-scalar-pdf`.
