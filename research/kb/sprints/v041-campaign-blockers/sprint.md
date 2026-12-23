@@ -345,6 +345,26 @@ Item: `vbf-heavy-resonance-low-at-campaign-budget`.
 - If it does not close, the session names the missed region, from the
   per-channel weights. If it does, the item records the budget the cards need.
 
+**Outcome (closed 2026-12-23, by the user's decision to close and fix later).**
+The deficit does not close with budget. 665 was the stop rule's bias, removed by
+P3 (20 seeds 0.9934 ± 0.0036). 653's excess was the decay-chain window floor,
+fixed by #321 (10 seeds 0.9923 ± 0.0046). 667's deficit is a missed region,
+named by `vg-sprint-O-physics`:
+- **The region:** ch17 (group 159, `u u~ > u d~ ta- vt~ d d~`, diagram 0), the
+  double-peripheral VBF corner with both W exchanges at |t| ≲ m_W².
+- **σ share:** about 3.7% of MG.
+- **The cause:** the unadapted map samples |t| ~ 1/(m_W² − t), so at about 640
+  points per iteration the channel is starved at α ≈ 1e-4.
+- **Two-stage stop, 10 seeds** (`vg-validator`, main 59df3434):
+  - 0.9747 ± 0.0080 overall;
+  - ch17 found on 6 of 10: 0.9906;
+  - missed on 4: 0.9509.
+
+The fix moved to
+[vbf-double-peripheral-channel-starved](../../backlog/validation/vbf-double-peripheral-channel-starved.md),
+and the run's pilot-at-cap behaviour to
+[two-stage-pilot-exhausts-iteration-cap](../../backlog/performance/two-stage-pilot-exhausts-iteration-cap.md).
+
 ### P3: an unbiased target stop (`sprinto-two-stage-stop`)
 
 Item: `target-stop-biased-low-on-heavy-tails`. Added on 2026-12-09, when P2
