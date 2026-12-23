@@ -51,6 +51,23 @@ Card 667 is VBFZprimeTo2W M7000 narrow (Γ/M ≈ 1.4e-7).
 - read ch17's share and χ²/dof;
 - the winner gated by ≥20 seeds of σ on 667, 665 and 653 on `vg-validator`.
 
+**How MadEvent reaches the corner** (`vg-sprint-O-physics`, from the 3.7.1 source
+and the gridpack's channel files in valdb):
+- **The t grid:** MadEvent draws t uniformly on that invariant's VEGAS grid,
+  but `configure_integral` (`myamp.f`) presets the grid with `setgrid` itype 1
+  (`dsample.f`). That puts 90% of the bins log-spaced in |t| from the jets' ptj²
+  upwards, ignoring m_W². So each decade of |t| starts with about 14% of points,
+  against 2% in our map for 100–1000 GeV².
+- **The budget:** each channel is its own job with a fixed point budget and no α
+  floor.
+- **Both pairings in one channel:** they share one channel (`symfact.dat`
+  `2 -1`), with `DSIG` summing the permutations, where we have ch17 and ch18.
+- **A third fix candidate:** log-|t| sampling from ptj², as MadEvent does.
+
+The reference itself: MG's 1.5901e-05 ± 0.22% is the gridpack's survey total,
+with no refine or 3.7.1 check. Our seeds that find ch17 read 0.9906 ± 0.010 of
+it; they would sit near 1.04 if MG also missed the corner.
+
 **Scatter beyond ch17:** on ch17's found seeds, the other channels sum to the
 adapted-seed medians within 0.002 of MG. ch19, ch23 and ch25 are spiky on 4–10
 seeds, but each is ≲0.5% of MG.
