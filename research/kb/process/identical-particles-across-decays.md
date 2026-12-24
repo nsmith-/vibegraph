@@ -252,6 +252,21 @@ that the grid artifact records the mode and never mixes them.
 - The two modes' σ difference, `single`/`all` − 1, from these independent seeds:
   −0.49 % ± 0.09 % on `g g > z u u~, z > u u~` at `F`, −0.21 % ± 0.10 % at `T`, and
   −0.12 % ± 0.06 % on `e+ e- > z z, z > e+ e-`.
+- On a CMS card, TT01j2lBSMRef (MadGraph 2.9.18 gridpack, `p p > t t~` with both
+  tops decayed to leptons, plus `@1` one jet, SMEFTsim; vg-validator on ad74a3c0,
+  2026-12-24): only the `@1` subprocesses with a b jet beside the decay's b change,
+  2 of the 14 flavour groups (`g b > … b b`, `g b~ > … b~ b~`, 134 → 67 diagrams
+  each). On a card restricted to those subprocesses (`{g,b} {g,b} > t t~ b` and its
+  conjugate with the card's decays, `@1`; five seeds a mode at `--target-rel 0.005`),
+  `single`/`all` − 1 = −0.12 % ± 0.44 % (0.58693 ± 0.00178 against 0.58763 ± 0.00190
+  pb). The piece is 0.36 % of the full card's σ, so the full card moves by
+  −4e-6 ± 1.6e-5: zero, bounded at about 3e-5. The estimate beforehand, about 1e-4,
+  carried over `g g > z u u~`'s per-cent difference, where the core quark pair sits
+  close in phase space to the decay pair. The likely reason it is smaller here, argued
+  and not measured: a pairing other than MadGraph's needs the core b to rebuild a top
+  within its narrow window (Γ_t ≈ 1.5 GeV) with the decay's lepton and neutrino, which
+  little of the phase space does, so neither the interference nor the window union
+  reaches this precision.
 
 ## Reweighting
 

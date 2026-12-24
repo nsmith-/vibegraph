@@ -68,7 +68,7 @@ On 2026-12-11 the user added P4 to v0.5.0, after P3's first PR: the reweight
 refusal on pairing-weighted `cut_decays = F` decay chains, which blocks CMS's
 TT01j2lBSMRef sample. The same day the user asked for the every-pairing
 treatment of identical particles across decays to become a configurable choice,
-filed as `identical-decay-pairings-not-configurable`; it is not claimed here.
+filed as `identical-decay-pairings-not-configurable`; it is not claimed here (closed later in sprint O by `identical_decay_pairing = single`, with the CMS row in the [concept](../../process/identical-particles-across-decays.md#madgraphs-single-pairing-on-request)).
 
 ## Contract
 
