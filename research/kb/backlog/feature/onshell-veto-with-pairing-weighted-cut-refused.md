@@ -30,3 +30,9 @@ What would resolve it: form each pairing's weight from the same vetoed
 amplitude the integrand uses. That needs the veto applied per pairing subset.
 Then pin the result with a σ row against MadGraph on a small vetoed,
 identical-particle card.
+
+**A workaround exists (#362):** under `identical_decay_pairing = single`, no
+set is pairing-weighted, so the refusal does not fire. The veto then applies to
+MadGraph's one pairing, as MadGraph does. A test pins the refusal lifting on a
+vetoed identical-particle card. Whether the two Wto2Q-3Jets HT cards integrate
+that way is untested. This item stays open for `all` mode.
