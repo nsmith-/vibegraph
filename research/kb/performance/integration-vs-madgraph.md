@@ -1,7 +1,7 @@
 ---
 type: Measurement
 title: "Integration against MadGraph: throughput and time to accuracy"
-description: "Time to 0.1% on σ and points per CPU-second against MadEvent over 7 rows. v0.4.0: 0.27× MadEvent's CPU at equal accuracy on x86 (0.22× at v3), 0.19× on the M3 Max; the MLM row, 2.1× at v0.2.1, is now 0.25–0.27×."
+description: "Time to a 0.1% target on σ against MadEvent over 7 rows. v0.5.0: 0.60× MadEvent's CPU on x86 (0.46× at v3), 0.39× on the M3 Max, about twice v0.4.0's, from the two-stage stop and its unbiased error."
 status: draft
 tags: [performance, madgraph, integration, throughput, measurement]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -17,6 +17,8 @@ sources:
   - {id: cl-uncovered, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/mg-comparison-cascade-lake-results.md#L215-L226", title: "Cascade Lake comparison §5 (not covered)"}
   - {id: integrate-cli, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/vibegraph-cli/src/integrate.rs#L285-L335", title: "integrate CLI budget and convergence flags"}
 measured:
+  - {commit: 05b962ae, tag: v0.5.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "v0.5.0 plain and x86-64-v3 release assets, the v0.4.0 suite copied to tools-v050 (same cards, seeds, pinning), --output-ldjson; all 7 MadEvent rows rerun", data: "vg-validator host: ~/bench-v0.2.0/results-v0.5.0"}
+  - {commit: 05b962ae, tag: v0.5.0, host: "Apple M3 Max, macOS 15, interactive desktop (load1 < 4)", command: "v0.5.0 aarch64-apple-darwin asset (default --lanes 4), the v0.4.0 harness, --output-ldjson; dy13 MadEvent control", data: "M3 host: ~/bench-v050/results/{mgctl,phase1..4}"}
   - {commit: 346a61ee, tag: v0.4.0, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "v0.4.0 plain and x86-64-v3 release assets, the v0.2.1 cards, seeds and protocol (tools-v040/)", data: "nsmith-/vibegraph-valdb 359869c, steering/perf-suite-v040 (results-v0.4.0/SUMMARY.md)"}
   - {commit: 346a61ee, tag: v0.4.0, host: "Apple M3 Max, macOS 15, interactive desktop (load5 < 4)", command: "v0.4.0 aarch64-apple-darwin asset, the v0.2.0 M3 cards, seeds and harness", data: "M3 host: ~/bench-v040/results/phase{1,2,3,4}"}
   - {commit: e4a90128, tag: v0.2.1, host: "Intel Xeon (Ice Lake), 4-vCPU KVM guest, AlmaLinux 10.2", command: "taskset -c 2 <v0.2.1 release asset> integrate <row>.proc --run-card <row>.run --target-rel 0.001 --seed {20260719,20260720,20260721} -j 1 --no-network --no-tui; -j 4 unpinned; MadEvent reused from the v0.2.0 runs below (byte-identical copy)", data: "CERN host: /home/ncsmith/bench-v0.2.0/results-v0.2.1/ (SUMMARY.md, redelta.md, phase2a, phase2b, jscale, TABLES_EXTRA.md; tools-v021/redelta.py)"}
@@ -37,7 +39,63 @@ measurement, in [matrix element against MadGraph](../performance/matrix-element-
 the protocol rules are in
 [the end-to-end timing protocol](../performance/end-to-end-timing-protocol.md).
 
-## Current: v0.4.0 on both hosts
+## Current: v0.5.0 on both hosts
+
+`vg-validator` (x86) and the M3 Max session re-measured the 7 rows on the
+v0.5.0 release assets on 2026-12-24, with v0.4.0's cards, seeds and harness.
+CPU time to a 0.1% target on σ, ours over MadEvent's, mean of three seeds at
+consistency-scaled δ (`rel_err_scaled`):
+
+| row | x86 plain | x86 v3 | M3 Max (lanes 4) |
+|---|--:|--:|--:|
+| `e+ e- > mu+ mu-` | 0.433 | 0.325 | 0.28 |
+| dy13 | 0.357 | 0.267 | 0.24 |
+| `g g > g g` | 2.399 | 2.048 | 1.41 |
+| `p p > j j` | 0.496 | 0.442 | 0.31 |
+| `p p > l+ l- j` | 0.425 | 0.375 | 0.30 |
+| `u d > e+ e- u d` | 0.848 | 0.456 | 0.54 |
+| MLM 0–2 j | 0.418 | 0.306 | 0.31 |
+| geometric mean | 0.599 | 0.456 | 0.393 |
+
+On x86, measured at the quoted δ (σ_err/σ) instead, the geometric means are
+0.483 and 0.370.
+
+**Why the ratios doubled.** The two-stage stop (#335) is the cause, read from
+the result records:
+- **The pilot is v0.4.0's whole run.** On the M3, its iterations and points
+  equal the v0.4.0 logs seed for seed on six rows. The MLM pilots differ by a
+  few iterations.
+- **The reported stage adds 33–127% more points.**
+- **Mean CPU, x86, v0.4.0 → v0.5.0, plain:**
+  - ee 0.93 → 1.09 s;
+  - dy13 4.98 → 6.31 s;
+  - gg 8.43 → 10.01 s;
+  - jj 15.41 → 17.35 s;
+  - llj 48.0 → 78.3 s;
+  - ud 39.4 → 89.0 s;
+  - MLM 100.4 → 123.8 s.
+- **δ is now the reported stage's unbiased error,** larger than v0.4.0's
+  first-hit δ. For example: ee 0.073–0.087% against 0.041–0.049%; gg
+  0.083–0.125% against 0.062–0.066%. MadEvent's time scales as 1/δ², so a
+  larger δ shrinks it.
+- **The target is not always reached.** 22 of 42 x86 runs and 11 of 21 M3 runs
+  stopped as `target_forecast`, with δ above 0.1%.
+- **Per point, vibegraph is faster:** `p p > j j` on the M3 takes 2.8 µs a point
+  against 5.9 µs at v0.4.0.
+
+So v0.4.0's 0.27/0.22/0.19 rested partly on a biased-low δ.
+
+- **MadEvent side:**
+  - On x86, all 7 rows were rerun: σ bit-identical to v0.4.0's rerun,
+    `<cumulated_time>` within 0.3%.
+  - On the M3, the banked v0.2.0 runs were used, with a dy13 control at +0.3%
+    (92.87 s against 92.57 s).
+- **σ:** every run agrees with MadEvent. The largest |pull| is 2.30
+  (`e+ e- > mu+ mu-`, seed 20260719, all three builds), the only one above 2.
+- **Same sitting, M3, dy13 seed 20260719:** the v0.4.0 binary takes 2.19 s CPU,
+  v0.5.0 3.27 s.
+
+## v0.4.0 on both hosts
 
 `vg-validator` (x86) and the M3 Max session re-measured the 7 rows at v0.4.0 on
 2026-12-09, with the release assets and the same cards, seeds and protocol as

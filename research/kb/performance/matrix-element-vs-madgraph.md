@@ -1,7 +1,7 @@
 ---
 type: Measurement
 title: "Matrix element per point against MadGraph's MATRIX1"
-description: "ns per evaluation against MATRIX1 over 19 processes. v0.4.0: geomean 0.85× at default flags and 0.74× with both sides at x86-64-v3 on the Ice Lake VM (unchanged from v0.2.1); 0.77× on the M3 Max (0.80× at v0.2.0)."
+description: "ns per evaluation against MATRIX1 over 19 processes. v0.5.0: geomean 0.84× at default flags and 0.74× with both sides at x86-64-v3 on the Ice Lake VM; 0.77× on the M3 Max; unchanged since v0.4.0."
 status: draft
 tags: [performance, madgraph-comparison, matrix-element, benchmarks]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -48,7 +48,20 @@ lane batching. The earlier tables (0.87× on Cascade Lake and the M3 Max) predat
 collection and fused scaled sums, bare configuration amplitudes and real-pool folding
 (`fold.rs`).[^td6] See [constant collection](constant-collection-and-fused-sums.md).
 
-## Current: v0.4.0
+## Current: v0.5.0
+
+Re-measured on 2026-12-24 at tag v0.5.0 with the same script and processes,
+the MadGraph side rerun on x86.
+- **x86, geometric mean over two bench runs:** 0.84× at default flags, 0.74× at
+  x86-64-v3 (ranges 0.65–1.40× and 0.57–1.21×). The slowest rows are still
+  `uux_to_uux` 1.40×, `ee_to_wpwm` 1.31× and `gg_to_gg` 1.19× (default).
+- **M3 Max:** 0.767×, range 0.55–1.32×, 16 of 19 below 1.0. The two runs agree
+  within 1.1%. The MadGraph side is the banked v0.2.0 `MATRIX1` medians.
+
+These are v0.4.0's numbers within noise. The forward rows are scalar, so the
+lane default plays no part.
+
+## v0.4.0
 
 Re-measured on 2026-12-09 with the same script and processes. On x86 the
 geomean is 0.85× (default flags) and 0.74× (x86-64-v3), every row within

@@ -1,7 +1,7 @@
 ---
 type: Measurement
 title: "Systematics weights against MadGraph's systematics module"
-description: "On 20 000 pp_to_llj events, CMS's 926-weight request costs vibegraph 39.0 s against 455 s for MadGraph's systematics module on x86 at v0.4.0 (11.7×), and 14.5 s against 256 s on the M3 Max (17.7×), at about a quarter of the memory."
+description: "On 20 000 pp_to_llj events, CMS's 926-weight request costs vibegraph 39.0 s against 452 s for MadGraph's systematics module on x86 at v0.5.0 (11.6×), and 15.0 s against 256 s on the M3 Max (17.1×), at about a third of the memory."
 status: draft
 tags: [performance, madgraph-comparison, systematics, pdf, benchmarks]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-11-10}
@@ -27,7 +27,23 @@ MadGraph's module: **11.8×**. On the M3 Max at v0.2.0 it is 14.6 s against 256 
 9-point scale request adds about 0.5 s against 8.8 s on x86 (18×) and 0.21 s against 4.5 s
 on the M3 (about 22×, noisy at that size).
 
-## Current: v0.4.0
+## Current: v0.5.0
+
+Re-measured on 2026-12-24 on the release assets, the median of 5 runs, `-j 1`
+pinned.
+- **x86, the cms request:** it adds 38.96 s (plain) and 37.79 s (v3) over no
+  systematics, against MadGraph's 451.61 s: 11.59× and 11.95×.
+- **x86, scale9:** it adds 0.46 / 0.45 s against 8.68 s.
+- **M3 Max:** cms adds 14.99 s against the banked 256.1 s, 17.1×.
+- **Peak RSS for cms rose,** from 694 to 1026 MiB on x86, and from 700 to 992
+  MiB on the M3. MadGraph takes 3092 MiB. #345's PDF knots for all 16 flavour
+  slots are the likely cause, but it is undiagnosed
+  ([item](../backlog/performance/systematics-peak-rss-grew-at-v050.md)).
+- **Generation without systematics got faster:** 9.93 → 7.84 s on x86, and
+  5.32 → 4.25 s on the M3.
+- 0 of 2000 events differ between the twin artifacts.
+
+## v0.4.0
 
 Re-measured on 2026-12-09. On x86, the cms request adds 38.99 s (plain) and
 38.46 s (v3) over no systematics, against MadGraph's 455.15 s: 11.67× and

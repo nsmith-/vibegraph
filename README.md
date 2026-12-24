@@ -16,8 +16,8 @@ the strictest level each stage permits:
   runs frozen in the repository, apart from the documented
   [differences from MadGraph](#differences-from-madgraph).
 
-Reaching 0.1% on σ takes about half of MadEvent's CPU time on x86 and under a
-third on an Apple M3 Max, and EFT reweighting runs about 200–1000× faster than
+Reaching a 0.1% target on σ takes about half of MadEvent's CPU time on x86 and
+0.39× on an Apple M3 Max. EFT reweighting runs about 200–770× faster than
 MadGraph's reweight module ([Performance](#performance)).
 
 **Documentation:** <https://nsmith-.github.io/vibegraph/> — a guided tour of
@@ -265,57 +265,75 @@ as tracked rows, never as loosened tolerances.
 Ratios are costs, ours over MadGraph's, so **below 1.0× is faster than
 MadGraph** unless a figure says "faster". Each comparison runs both sides on
 the same host, against the pinned MadGraph 3.7.1 run through its own `launch`
-with its default compiler flags set explicitly. Two hosts, both with the v0.4.0
+with its default compiler flags set explicitly. Two hosts, both with the v0.5.0
 release binaries:
 - **x86:** a 4-vCPU Intel Ice Lake Xeon (KVM guest), the plain and x86-64-v3
   Linux assets;
-- **Apple M3 Max:** the `aarch64-apple-darwin` asset, at its default `--lanes 1`.
+- **Apple M3 Max:** the `aarch64-apple-darwin` asset, at its default `--lanes 4`.
 
 | measure | x86, plain / x86-64-v3 | M3 Max |
 |---|--:|--:|
-| CPU time to 0.1% on σ, geometric mean over 7 processes | **0.27×** / **0.22×** | **0.19×** |
-| matrix element per point, geometric mean over 19 processes | 0.85× / 0.74× | 0.77× |
-| EFT reweighting, 45 hypotheses on 1000 `e+ e- > t t~` events | 198×–574× faster (exact to polynomial path) | 307×–797× faster |
-| systematics, 926 weights on 20 000 `p p > l+ l- j` events | 11.7× faster | 17.7× faster |
+| CPU time to a 0.1% target on σ, geometric mean over 7 processes | **0.60×** / **0.46×** | **0.39×** |
+| matrix element per point, geometric mean over 19 processes | 0.84× / 0.74× | 0.77× |
+| EFT reweighting, 45 hypotheses on 1000 `e+ e- > t t~` events | 197×–559× faster (exact to polynomial path) | 306×–773× faster |
+| systematics, 926 weights on 20 000 `p p > l+ l- j` events | 11.6× faster | 17.1× faster |
 
-Time to 0.1% on σ, per process:
+Time to a 0.1% target on σ, per process:
 
 | process | x86, plain | x86, x86-64-v3 | M3 Max |
 |---|--:|--:|--:|
-| `e+ e- > mu+ mu-` | 0.12× | 0.09× | 0.08× |
-| `p p > e+ e-` (dy13) | 0.15× | 0.12× | 0.08× |
-| `g g > g g` | 0.76× | 0.64× | 0.45× |
-| `p p > j j` | 0.25× | 0.23× | 0.19× |
-| `p p > l+ l- j` | 0.29× | 0.26× | 0.22× |
-| `u d > e+ e- u d` (2→4) | 0.38× | 0.25× | 0.30× |
-| `p p > e+ e-` + 0–2 jets, MLM | 0.27× | 0.25× | 0.24× |
-| **geometric mean** | **0.27×** | **0.22×** | **0.19×** |
+| `e+ e- > mu+ mu-` | 0.43× | 0.33× | 0.28× |
+| `p p > e+ e-` (dy13) | 0.36× | 0.27× | 0.24× |
+| `g g > g g` | 2.40× | 2.05× | 1.41× |
+| `p p > j j` | 0.50× | 0.44× | 0.31× |
+| `p p > l+ l- j` | 0.43× | 0.38× | 0.30× |
+| `u d > e+ e- u d` (2→4) | 0.85× | 0.46× | 0.54× |
+| `p p > e+ e-` + 0–2 jets, MLM | 0.42× | 0.31× | 0.31× |
+| **geometric mean** | **0.60×** | **0.46×** | **0.39×** |
 
-Every σ in these timing runs agrees with MadEvent's within its 0.1% error (three
-seeds per row and build; largest pull 1.46 on each host); σ itself is validated
-separately, under [Validation](#validation). The gain over v0.2.1 (0.52×, 0.47×
-and 0.30×) is all outside the matrix element, whose cost per point barely moved:
-it comes from PDFs, scales, phase space and the event loop. **The MLM row is no
-longer a gap:** at v0.2.1 it was 2.1× MadEvent's CPU; a two-jet point now
-clusters 4.8 times against MadEvent's 34, at about the same cost per clustering
+**These ratios are about twice v0.4.0's (0.27×, 0.22× and 0.19×). vibegraph did
+not get slower per point; v0.4.0's figures were flattered.** Three things moved:
+- **v0.5.0's convergence target runs in two stages.** The first stage is
+  v0.4.0's whole run. A second stage of fresh iterations is then reported. That
+  adds 9–27% CPU on five rows, about 60% on `p p > l+ l- j` and about 2× on
+  `u d > e+ e- u d`.
+- **The second stage reports an unbiased error.** v0.4.0 reported the
+  iteration that first met the target, whose error reads low. MadEvent's time
+  is scaled to our error squared, so an honest, larger error shrinks it.
+- **`g g > g g` shows this most.** Its reported stage is two iterations, and its
+  error went from 0.06% to 0.08–0.12%. That moves its ratio from 0.76× to
+  2.40× on x86 plain. It now costs more than MadEvent.
+
+Per point, vibegraph is faster than at v0.4.0. `p p > j j` takes 2.8 µs a point
+on the M3 Max, against 5.9 µs. On the MLM row a 10 000-event seed (integrate and
+generate, two cores) takes 16.8 s on the x86 host against MadEvent's 89–103 s.
+
+Every σ in these timing runs agrees with MadEvent's (three seeds per row and
+build; the largest pull is 2.30, on one `e+ e- > mu+ mu-` seed, on both hosts).
+σ itself is validated separately, under [Validation](#validation). A two-jet MLM
+point clusters 4.8 times against MadEvent's 34
 ([per-point comparison](research/kb/performance/mlm-integration-cost-vs-madevent.md)).
 The matrix element is slowest relative to MadGraph on `u u~ > u u~`, `g g > g g`
 and `e+ e- > W+ W-` (1.1×–1.4×), where colour-flow contraction dominates.
 
 - **Our time is measured, MadGraph's derived:** ours is `integrate --target-rel
-  0.001 -j 1` over three seeds, model load and diagram enumeration included;
+  0.001 -j 1` over three seeds, model load and diagram enumeration included.
   MadEvent's `<cumulated_time>`, which excludes `output` and `compile`, is scaled
-  by 1/δ² to the accuracy our run reached. `e+ e- > mu+ mu-` and `g g > g g`
-  overshoot 0.1% at the six-iteration minimum and compare at the δ reached.
+  by 1/δ² to the accuracy our run reached, δ being the consistency-scaled error
+  in our result record.
+- **A 0.1% target is not always reached:** 22 of the 42 x86 runs and 11 of the
+  21 M3 runs stopped as `target_forecast`, with δ up to 0.15%. They compare at
+  the δ reached.
 - **The ratios are measurements, not constants:** they differ between the two
   hosts, mostly on MadEvent's side.
-- **MadGraph's timings are reused where they reproduce:** on x86, a fresh
-  MadEvent rerun matched the banked runs bit for bit in σ and within 0.3% in
-  `<cumulated_time>`; on the M3 Max, a one-row control matched within 0.09%,
-  and the matrix-element, reweighting and systematics sides are the banked
-  v0.2.0 runs on that Mac.
+- **MadGraph's timings are reused where they reproduce:** on x86, the ratios
+  use a fresh rerun of all seven MadEvent rows. It matched the banked runs bit
+  for bit in σ, and within 0.3% in `<cumulated_time>`.
+  - On the M3 Max, a one-row control matched within 0.3%.
+  - The M3's matrix-element, reweighting and systematics sides are the banked
+    v0.2.0 runs on that Mac.
 - **Reweighting is timed as wall time added to `generate`:** its CPU cost is
-  unchanged since v0.2.1 on x86 (196×–571× on CPU); the wall figure also moves
+  unchanged since v0.2.1 on x86 (196×–554× on CPU); the wall figure also moves
   with how well `generate` itself uses its threads.
 - **Use v0.2.1 or later on Linux:** v0.2.0's musl builds slowed down with more
   threads ([record](research/kb/performance/musl-allocator-thread-scaling.md)).
