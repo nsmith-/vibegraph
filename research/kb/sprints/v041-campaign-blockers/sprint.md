@@ -2,8 +2,8 @@
 type: Sprint
 title: "Sprint O: campaign blockers for v0.4.1, clustered-row cost, physics deviations"
 description: "Fix the three faults that keep 56 campaign cards from finishing and ship them as v0.4.1; cluster once per point and pack the clustered rows' PDFs; trace the polarised WZ excess and the VBF deficit; re-measure against MadEvent."
-status: draft
-active: true
+status: stable
+active: false
 tags: [v0.4.1, v0.5, campaign, stop, interference, memory, clustering, pdf, libm, polarization, vbf, sprint-o]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-12-09}
 sources:
