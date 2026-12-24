@@ -252,6 +252,7 @@ pub(super) fn single_diagram_amplitudes_at(
         diagrams: vec![diagram.clone()],
         mirrored: set.mirrored,
         squared_orders: set.squared_orders.clone(),
+        madgraph_symmetry: set.madgraph_symmetry,
     };
     let evaluator = AmplitudeEvaluator::compile(&single, model).expect("compile one diagram");
     let bound = BoundAmplitude::<f64>::bind(&evaluator, evaluated);

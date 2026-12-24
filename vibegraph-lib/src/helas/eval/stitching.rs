@@ -457,6 +457,7 @@ fn merged_stitched_diagrams_have_equal_amplitudes() {
                 diagrams: vec![m.kept.clone()],
                 mirrored: false,
                 squared_orders: None,
+                madgraph_symmetry: None,
             };
             let momenta = point(&set, &evaluated);
             let a = single_diagram_amplitudes(&set, &m.kept, &model, &evaluated, &momenta);

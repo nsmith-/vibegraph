@@ -168,10 +168,105 @@ unattributed. Unlike the `p p` study's +0.2%, it is not the interference.
 - On MadEvent's side, `NSYM = 1` and one pairing appear in its event records for identical
   decays (the two Z over legs (3,4) and (5,6)). Naming a parent Z per electron is
   bookkeeping that nothing physical could observe, not a different sample.
-- No switch reproduces MadGraph's single pairing, factor 2, per-pairing window and
-  configuration-1 exemption (sprint J, option A); that is site (d) of
-  [madgraph-compat-sites-unconditional](../backlog/feature/madgraph-compat-sites-unconditional.md),
-  the exemption being IR-safe only on the single-pairing \|M\|².
+- The run card's `identical_decay_pairing = single` selects MadGraph's single pairing,
+  its factor, its window and its configuration-1 exemption together
+  ([below](#madgraphs-single-pairing-on-request)); the default stays every pairing.
+
+## MadGraph's single pairing on request
+
+The run card's `identical_decay_pairing` (vibegraph's own key: MadGraph has none, its
+single pairing being fixed) takes `all`, the default above, or `single`
+(`diagrams/decay_pairing.rs`). The user decided on 2026-12-11 that the option lives in
+the run card, that every pairing stays the default as the more complete physics, and
+that the grid artifact records the mode and never mixes them.
+
+- **The pairing.** MadGraph puts each decay's products on the legs that replaced its
+  particle in the final state (`Process.get_legs_with_decays`, `base_objects.py:3667`)
+  and glues every core diagram to every combination of decay diagrams there, never
+  moving a particle between blocks (`HelasMatrixElement.insert_decay_chains`). Stitching
+  here builds exactly that layout before it closes the set under permutations
+  ([decay chains](decay-chains.md), steps 2–3 and 5). Every stitched decay records the
+  legs MadGraph puts its products on (`DecayOrigin::layout`, enumeration version 5), and
+  `single` keeps the diagrams whose forced lines carry those legs, up to an exchange of
+  whole decays of the same particle: one graph reached from the t- and u-channel cores
+  of `e+ e- > z z` trades the two Z between blocks and is still MadGraph's. A Z and a
+  Higgs trading blocks (`e+ e- > z h, z > b b~, h > b b~`) is not.
+- **The factor.** The full final state's `1/Π_s n_s!` is replaced by
+  `1 / identical_decay_chain_factor` (`helas_objects.py:4581–4664`): at a node with
+  decays, the factorial of each particle's count among its own legs, by particle and
+  not polarization; times the factorial of each group of equal decays
+  (`check_equal_decay_processes`, `helas_objects.py:5137`); times each decay's own
+  factor. It is 2 for `e+ e- > z z, z > e+ e-` and 1 for `g g > z u u~, z > u u~`,
+  where the full final state's is 4 for both. It is counted per flavour-group member,
+  on the member's own decays. MadGraph's branch dividing identical decays by their
+  parents' polarizations (L4635–4648) is never reached: a polarized decaying particle
+  is refused at the card check (`Unsupported::DecayedPolarization`).
+- **The window and the exemption** follow from the one pairing with no code of their
+  own: its forced lines are MadEvent's configuration-1 lines, so `cut_decays = F`
+  exempts their products (`check_decay`, `setcuts.f:961`) through the ordinary filter,
+  not the pairing-weighted one, and the window union over pairings is that pairing's
+  window. The limit guards run on the one pairing's diagrams; on
+  `g g > z u u~, z > u u~` the core quarks are cut and the exemption is IR-safe, as it
+  is on MadGraph's own single-pairing \|M\|².
+- **Interactions.** With one pairing no set is pairing-weighted, so the `$` veto's
+  refusal on pairing-weighted cards
+  ([backlog](../backlog/feature/onshell-veto-with-pairing-weighted-cut-refused.md)) does
+  not arise. A reweight's pairing share is 1 on every event, so its ratio is the plain
+  \|M\|² ratio; and the per-event-helicity audit accepts an event listing identical
+  particles under different mothers in a single-pairing subprocess, since its
+  amplitude is built on the one assignment the record gives: the ratio read in it is
+  MadGraph 2.9's. `all` keeps that refusal.
+- **The artifact.** The resolved run card the integration artifact records holds the
+  key, and the sets it records are the selected ones. Reading an artifact re-derives
+  the factor from its card and refuses a `single` card whose sets hold other pairings.
+  A diagram artifact always holds every pairing; `integrate` selects after reading it.
+  `generate` replays the integration artifact's own card, so no path mixes the modes.
+
+**Measured.**
+- Per point, against MadGraph 3.7.1's standalone `SMATRIX` (\|M\|² over `IDEN`) on
+  `e+ e- > z z, z > e+ e-` (IDEN 8), `g g > z u u~, z > u u~` (IDEN 256) and the
+  no-overlap control `e+ e- > z z, z > e+ e-, z > mu+ mu-`, on and off the poles and on
+  pairings MadGraph does not generate: worst relative difference 4.2e-14
+  (`decay_chain_amplitudes.rs`). Every-pairing mode misses by up to 2.6e4 at the
+  points where a pairing MadGraph lacks resonates, and matches the control.
+- Structurally, on the 33-card census: all 845 subprocesses keep exactly MadGraph's
+  diagram count, all on its blocks, and carry its `identical_particle_factor`
+  (`decay_chain_census.rs`).
+- σ against MadEvent, ten seeds a side here at `--target-rel 2e-3`, unweighted means
+  (`cli_decay_chain.rs`, release-debug build of the change; MadEvent's banked seeds):
+
+  | row | MadEvent | `single` | `single`/MG − 1 | `all` | `all`/MG − 1 |
+  |---|---|---|---|---|---|
+  | `g g > z u u~, z > u u~`, `cut_decays = F` | 7.2060 ± 0.0134 pb | 7.2066 ± 0.0049 | +0.01 % ± 0.20 % | 7.2420 ± 0.0047 | +0.50 % |
+  | the same, `cut_decays = T` | 5.2876 ± 0.0093 pb | 5.2771 ± 0.0040 | −0.20 % ± 0.19 % | 5.2883 ± 0.0033 | +0.01 % |
+  | `e+ e- > z z, z > e+ e-` | 4.7196e-4 ± 3.3e-7 pb | 4.7244e-4 ± 2.0e-7 | +0.10 % ± 0.08 % | 4.7301e-4 ± 2.0e-7 | +0.22 % |
+
+  The single-mode χ²/dof across seeds is 0.94, 1.16 and 0.33, the worst seed pull 2.74.
+  On `e+ e- > z z, z > e+ e-` single mode reads exactly half the no-overlap
+  `e+ e- > z z, z > e+ e-, z > mu+ mu-` on the same seeds (4.724378e-4 × 2 =
+  9.448756e-4 against 9.448755e-4), as MadGraph's own two rows do (4.71958e-4 × 2 =
+  9.43916e-4 against 9.43918e-4): its +0.10 % is the no-overlap row's own +0.10 %
+  ± 0.08 %, not a pairing effect. The `g g > z u u~` rows' MadEvent seeds are banked
+  from sprint J's J-W1 (iseed 1–5, `hard_survey 2`). On every row without identical
+  particles across its decays single mode leaves the diagram sets' digest unchanged.
+- The two modes' σ difference, `single`/`all` − 1, from these independent seeds:
+  −0.49 % ± 0.09 % on `g g > z u u~, z > u u~` at `F`, −0.21 % ± 0.10 % at `T`, and
+  −0.12 % ± 0.06 % on `e+ e- > z z, z > e+ e-`.
+- On a CMS card, TT01j2lBSMRef (MadGraph 2.9.18 gridpack, `p p > t t~` with both
+  tops decayed to leptons, plus `@1` one jet, SMEFTsim; vg-validator on ad74a3c0,
+  2026-12-24): only the `@1` subprocesses with a b jet beside the decay's b change,
+  2 of the 14 flavour groups (`g b > … b b`, `g b~ > … b~ b~`, 134 → 67 diagrams
+  each). On a card restricted to those subprocesses (`{g,b} {g,b} > t t~ b` and its
+  conjugate with the card's decays, `@1`; five seeds a mode at `--target-rel 0.005`),
+  `single`/`all` − 1 = −0.12 % ± 0.44 % (0.58693 ± 0.00178 against 0.58763 ± 0.00190
+  pb). The piece is 0.36 % of the full card's σ, so the full card moves by
+  −4e-6 ± 1.6e-5: zero, bounded at about 3e-5. The estimate beforehand, about 1e-4,
+  carried over `g g > z u u~`'s per-cent difference, where the core quark pair sits
+  close in phase space to the decay pair. The likely reason it is smaller here, argued
+  and not measured: a pairing other than MadGraph's needs the core b to rebuild a top
+  within its narrow window (Γ_t ≈ 1.5 GeV) with the decay's lepton and neutrino, which
+  little of the phase space does, so neither the interference nor the window union
+  reaches this precision.
 
 ## Reweighting
 
@@ -233,6 +328,10 @@ zero is refused: the card's events carry none of that pairing's share.
     TT01j2lBSMRef, 4 (0.2%) list a b both from the core and from a top decay
     (`b g > t t~ b`); vg-validator's check, sprint O P4. MadGraph 2.9.18's reweight
     of those events logged no ordering warning.
+  - **A single-pairing sample** (`identical_decay_pairing = single`) is reweighted as
+    MadGraph 2.9 reweights its own: the single pairing in the assignment the record
+    gives, per helicity where asked, and the audit accepts such events
+    ([above](#madgraphs-single-pairing-on-request)).
 
 The study's side findings bear on any comparison at this precision: MadEvent's quoted σ
 errors are unreliable at 0.1% (χ²/dof across seeds of 3–14, even for full-process runs),

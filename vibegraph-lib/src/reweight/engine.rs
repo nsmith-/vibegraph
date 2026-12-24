@@ -491,6 +491,14 @@ impl Reweighter<'_> {
         &self.plan.subs[sub].pdgs
     }
 
+    /// Whether subprocess `sub` holds MadGraph's single pairing of identical
+    /// particles across its decays (`identical_decay_pairing = single`): its
+    /// amplitude is built on the one assignment of those particles an event
+    /// records, so a ratio read in that assignment is the whole ratio.
+    pub fn single_pairing(&self, sub: usize) -> bool {
+        self.plan.subs[sub].evaluator.madgraph_symmetry().is_some()
+    }
+
     /// The ratio each weight carries.
     pub fn helicity(&self) -> HelicityRatio {
         self.plan.helicity

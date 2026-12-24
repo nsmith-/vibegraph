@@ -42,6 +42,7 @@ use vibegraph::config_share;
 use vibegraph::coupling::scales::{ClosedForms, ScaleChoice};
 use vibegraph::cuts::{detect_unimplemented, Cuts, ForcedResonances};
 use vibegraph::diagrams::artifact::{diagram_set_digest, DiagramArtifact, ENUMERATION_VERSION};
+use vibegraph::diagrams::decay_pairing::select_pairing;
 use vibegraph::diagrams::{
     enumerate_lines_in, forbidden_onshell_ids, generate_from_proc_card_in, parse_proc_card,
     DiagramSet, ParsingOptions, SupportedCard,
@@ -1259,6 +1260,10 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             sets
         }
     };
+    // `identical_decay_pairing = single` reduces each decay-chain set to MadGraph's
+    // one pairing before anything reads it, so the cuts, windows, integrand and
+    // artifact all see the same diagrams.
+    let sets = select_pairing(sets, rc.identical_decay_pairing());
     // Each set is compiled once, across the pool, for the probe and the integrand
     // alike, so the probe's phase holds the run's compiles.
     let mut probe_phase = phase::start(PhaseName::AmplitudeProbe);

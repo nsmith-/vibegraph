@@ -68,7 +68,7 @@ On 2026-12-11 the user added P4 to v0.5.0, after P3's first PR: the reweight
 refusal on pairing-weighted `cut_decays = F` decay chains, which blocks CMS's
 TT01j2lBSMRef sample. The same day the user asked for the every-pairing
 treatment of identical particles across decays to become a configurable choice,
-filed as `identical-decay-pairings-not-configurable`; it is not claimed here.
+filed as `identical-decay-pairings-not-configurable`; it is not claimed here (closed later in sprint O by `identical_decay_pairing = single`, with the CMS row in the [concept](../../process/identical-particles-across-decays.md#madgraphs-single-pairing-on-request)).
 
 ## Contract
 
@@ -530,7 +530,7 @@ Item: `reweight-refused-with-pairing-weighted-cut-decays`. Added on 2026-12-11.
   The ≤4e-5 floor is set by the 8-digit weights and physics's hand-rebuilt
   card. On 456 the other pairing dominates: the width alone predicts +1.6e-4.
   The remaining difference is by design and is the question of
-  [reweight-mg29-recorded-pairing-mode](../../backlog/feature/reweight-mg29-recorded-pairing-mode.md).
+  `reweight-mg29-recorded-pairing-mode` (closed by `identical_decay_pairing = single`).
 
 ### Card 986 (added 2026-12-23, `vg-sprint-O-physics`)
 

@@ -2185,7 +2185,7 @@ mod tests {
             (1.0, 1.0, 1.0),
             &[],
             &record,
-            (&[2.0], &launches, HelicityRatio::Summed),
+            (&[2.0], &launches, HelicityRatio::Summed, false),
         );
         clean.finish(&out).unwrap();
         assert!(out.exists());
@@ -2201,7 +2201,7 @@ mod tests {
             (1.0, 1.0, 1.0),
             &[],
             &record,
-            (&[f64::NAN], &launches, HelicityRatio::Summed),
+            (&[f64::NAN], &launches, HelicityRatio::Summed, false),
         );
         let why = refused.finish(&out).unwrap_err().to_string();
         assert!(
@@ -2266,16 +2266,17 @@ mod tests {
                 pairing_share: None,
             })
         };
-        let check = |audit: &mut ReweightAudit, m0, mothers| {
+        let check_in = |audit: &mut ReweightAudit, m0, mothers, single_pairing| {
             audit.check(
                 (0, BeamOrdering::Direct),
                 m0,
                 (2.0, 1.0, 1.0),
                 &[11, -11, 1, 1],
                 &record(mothers),
-                (&[1.0], &launches, event),
+                (&[1.0], &launches, event, single_pairing),
             )
         };
+        let check = |audit: &mut ReweightAudit, m0, mothers| check_in(audit, m0, mothers, false);
 
         std::fs::write(&out, "<LesHouchesEvents>").unwrap();
         let mut clean = ReweightAudit::default();
@@ -2303,6 +2304,13 @@ mod tests {
         assert!(why.contains("different mothers"), "{why}");
         assert_remedies(&why);
         assert!(!out.exists(), "{why}");
+
+        // Under MadGraph's single pairing the same event is accepted: its amplitude
+        // is built on the assignment the record gives.
+        std::fs::write(&out, "<LesHouchesEvents>").unwrap();
+        let mut single = ReweightAudit::default();
+        check_in(&mut single, card(1.0), [[1, 2], [5, 5]], true);
+        single.finish(&out).unwrap();
 
         // The card point's |M|^2 in the event's helicity is the integrand's.
         std::fs::write(&out, "<LesHouchesEvents>").unwrap();

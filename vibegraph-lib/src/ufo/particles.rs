@@ -29,7 +29,7 @@ const CHARGE_FORM: &str = "a number, or the `value` of a parameter imported from
 pub(crate) type ParameterValues<'a> = &'a dyn Fn(&str) -> Result<f64, String>;
 
 /// Strongly typed index for [`Particle`] lookup
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ParticleId(usize);
 
 impl From<usize> for ParticleId {

@@ -586,6 +586,7 @@ fn stitch_set(
             diagrams,
             mirrored: core.mirrored,
             squared_orders: core.squared_orders.clone(),
+            madgraph_symmetry: None,
         },
     })
 }
@@ -705,15 +706,24 @@ fn glue(core: &Diagram, parts: &[(usize, ChainNode, &Diagram)]) -> Diagram {
                 ..v.clone()
             }
         }));
+        // A product's bit in the stitched final state, from its outgoing position
+        // in the decay.
+        let bit = |j: usize| 1u64 << (product_leg[i][j].0 - n_in);
         provenance.decays.push(DecayOrigin {
             node,
             prop: glue_prop(i),
+            layout: (0..product_leg[i].len()).fold(0u64, |m, j| m | bit(j)),
         });
         provenance
             .decays
-            .extend(decay.provenance.decays.iter().map(|o| DecayOrigin {
-                node: o.node,
-                prop: PropIdx(o.prop.0 + prop_offset),
+            .extend(decay.provenance.decays.iter().map(|o| {
+                DecayOrigin {
+                    node: o.node,
+                    prop: PropIdx(o.prop.0 + prop_offset),
+                    layout: (0..product_leg[i].len())
+                        .filter(|&j| o.layout >> j & 1 == 1)
+                        .fold(0u64, |m, j| m | bit(j)),
+                }
             }));
         let core_end = core.leg_attachment(LegIdx(at));
         let (decay_vertex, decay_slot) = decay.leg_attachment(LegIdx(0));
@@ -966,6 +976,7 @@ mod tests {
             diagrams: Vec::new(),
             mirrored: false,
             squared_orders: None,
+            madgraph_symmetry: None,
         };
         let msg = opposite_signs_refusal(&core, &["b".into(), "W+".into()]);
         assert!(msg.contains("u u~ > b W+"), "{msg}");

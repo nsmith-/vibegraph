@@ -26,6 +26,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::diagrams::decay_pairing::DecayPairing;
 use crate::generate::{GenerateSettings, Systematics};
 use crate::systematics::request::{RequestError, VariationRequest};
 
@@ -245,6 +246,12 @@ pub enum RunCardError {
          (banner.py declares event_norm with allowed = ['sum', 'average', 'unity'])"
     )]
     UnsupportedEventNorm { value: String },
+    #[error(
+        "run card sets identical_decay_pairing = '{value}': the values are 'all', every pairing \
+         of identical particles across a decay chain's decays (the default), and 'single', \
+         MadGraph's one pairing with its identical_decay_chain_factor"
+    )]
+    UnsupportedDecayPairing { value: String },
     #[error("run card sets iseed = {iseed}: a seed is 0, for none, or a positive integer")]
     NegativeSeed { iseed: i64 },
     #[error("run card sets nevents = {nevents}: an event count is 0 or a positive integer")]
@@ -458,6 +465,19 @@ fn systematics_request(
 }
 
 impl RunCard {
+    /// `identical_decay_pairing`: which pairings of identical particles across a decay
+    /// chain's decays the amplitude keeps ([`DecayPairing`]). A card without the line
+    /// keeps every pairing.
+    pub fn identical_decay_pairing(&self) -> DecayPairing {
+        DecayPairing::parse(
+            self.values
+                .get("identical_decay_pairing")
+                .expect("known param")
+                .as_str(),
+        )
+        .expect("from_values admits only the two values")
+    }
+
     /// The beam preparation implied by `lpp1`/`lpp2`. The parser only admits the
     /// two supported combinations, so this never encounters an invalid pair.
     pub fn beam_mode(&self) -> BeamMode {
@@ -863,6 +883,15 @@ impl RunCard {
             classes::refuse_ignored_physics(&values)?;
         }
         frame_id_of(values.get("me_frame").expect("known param").as_str())?;
+        let pairing = values
+            .get("identical_decay_pairing")
+            .expect("known param")
+            .as_str();
+        if DecayPairing::parse(pairing).is_none() {
+            return Err(RunCardError::UnsupportedDecayPairing {
+                value: pairing.to_string(),
+            });
+        }
 
         let iseed = i("iseed");
         if iseed < 0 {
@@ -1104,6 +1133,8 @@ static PARAM_DEFAULTS: &[(&str, Def)] = &[
     ("auto_ptj_mjj", Def::B(true)),
     ("bwcutoff", Def::F(15.0)),
     ("cut_decays", Def::B(false)),
+    // vibegraph's own: MadGraph has no such key, its single pairing being fixed.
+    ("identical_decay_pairing", Def::S("all")),
     ("dsqrt_shat", Def::F(0.0)),
     ("dsqrt_shatmax", Def::F(-1.0)),
     ("nhel", Def::I(0)),
@@ -1373,6 +1404,24 @@ pub(crate) fn card_spelling(value: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `identical_decay_pairing` is vibegraph's own key: absent, it keeps every
+    /// pairing; `single` selects MadGraph's; any other value is refused at the parse.
+    /// It is an integration field, so the card an artifact records keeps it.
+    #[test]
+    fn identical_decay_pairing_reads_all_or_single() {
+        let unset = RunCard::parse("").unwrap();
+        assert_eq!(unset.identical_decay_pairing(), DecayPairing::All);
+        let single = RunCard::parse("single = identical_decay_pairing\n").unwrap();
+        assert_eq!(single.identical_decay_pairing(), DecayPairing::Single);
+        let (integration, _) = single.split().unwrap();
+        assert_eq!(integration.identical_decay_pairing(), DecayPairing::Single);
+        let err = RunCard::parse("both = identical_decay_pairing\n").unwrap_err();
+        assert!(
+            matches!(err, RunCardError::UnsupportedDecayPairing { ref value } if value == "both"),
+            "{err}"
+        );
+    }
 
     /// `event_norm` takes MadGraph's three values, spelled in any case, and an
     /// unset card resolves to `average`; a value outside the list is refused at
@@ -1986,7 +2035,16 @@ mod tests {
         let obj = dump.as_object().expect("oracle is a JSON object");
 
         let departures = departures();
+        // vibegraph's own keys, which MadGraph's card does not have.
+        let own = ["identical_decay_pairing"];
         for (name, def) in PARAM_DEFAULTS {
+            if own.contains(name) {
+                assert!(
+                    obj.get(*name).is_none(),
+                    "'{name}' is in MadGraph's card after all"
+                );
+                continue;
+            }
             let Some(actual) = obj.get(*name) else {
                 panic!("parameter '{name}' absent from banner.py dump");
             };

@@ -307,6 +307,70 @@
           "wall_s": 9
         }
       ]
+    },
+    "gg_zuu": {
+      "process": "g g > z u u~, z > u u~",
+      "run_card": "decay_chain_gg_zuu_run_card.dat",
+      "notes": "Banked from sprint J's J-W1 report (research/kb/sprints/v021-fixes/sessions/J-W1-report.md, section 4): MadGraph 3.7.1 (the pinned submodule) through madevent_seeds.sh, LHAPDF 6.5.6, a fresh process directory per seed, hard_survey 2, nevents 10000, nb_core 3; MadEvent read NNPDF23_lo_as_0130_qed (lhaid 247000) from its own LHAPDF directory. iseed 1-5. Not run by gen_decay_chain_sigma.sh; wall times were not recorded.",
+      "runs": [
+        {
+          "iseed": 1,
+          "sigma_pb": 7.2468,
+          "err_pb": 0.033
+        },
+        {
+          "iseed": 2,
+          "sigma_pb": 7.2003,
+          "err_pb": 0.027
+        },
+        {
+          "iseed": 3,
+          "sigma_pb": 7.1728,
+          "err_pb": 0.025
+        },
+        {
+          "iseed": 4,
+          "sigma_pb": 7.1854,
+          "err_pb": 0.025
+        },
+        {
+          "iseed": 5,
+          "sigma_pb": 7.2246,
+          "err_pb": 0.028
+        }
+      ]
+    },
+    "gg_zuu_cut": {
+      "process": "g g > z u u~, z > u u~",
+      "run_card": "decay_chain_gg_zuu_cutdecays_run_card.dat",
+      "notes": "Banked from sprint J's J-W1 report (research/kb/sprints/v021-fixes/sessions/J-W1-report.md, section 4): MadGraph 3.7.1 (the pinned submodule) through madevent_seeds.sh, LHAPDF 6.5.6, a fresh process directory per seed, hard_survey 2, nevents 10000, nb_core 3; MadEvent read NNPDF23_lo_as_0130_qed (lhaid 247000) from its own LHAPDF directory. iseed 1-5. Not run by gen_decay_chain_sigma.sh; wall times were not recorded.",
+      "runs": [
+        {
+          "iseed": 1,
+          "sigma_pb": 5.2853,
+          "err_pb": 0.023
+        },
+        {
+          "iseed": 2,
+          "sigma_pb": 5.2864,
+          "err_pb": 0.018
+        },
+        {
+          "iseed": 3,
+          "sigma_pb": 5.3067,
+          "err_pb": 0.019
+        },
+        {
+          "iseed": 4,
+          "sigma_pb": 5.2572,
+          "err_pb": 0.022
+        },
+        {
+          "iseed": 5,
+          "sigma_pb": 5.3025,
+          "err_pb": 0.021
+        }
+      ]
     }
   }
 }

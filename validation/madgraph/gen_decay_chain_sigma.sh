@@ -16,6 +16,12 @@
 #   ttx_nested      e+ e- > t t~, (t > w+ b, w+ > e+ ve), t~ > w- b~  ee500
 #   pp_ttx_lep      p p > t t~, t > b e+ ve, t~ > b~ mu- vm~          pp13
 #   zz_ee           e+ e- > z z, z > e+ e-                            ee500
+#   gg_zuu          g g > z u u~, z > u u~                            gg_zuu
+#   gg_zuu_cut      the same with cut_decays = T                      gg_zuu_cutdecays
+#
+# `gg_zuu` and `gg_zuu_cut` are banked from an earlier MadEvent run (iseed 1-5,
+# hard_survey 2; the rows' notes give its provenance), not from a default run of this
+# script; name them in ROWS to run them here.
 #
 # `zz_emu_cut` is banked over twenty seeds (20260926..20260945, its own list
 # below): MadEvent's seeds on it scatter four times wider than they quote, with
@@ -65,6 +71,8 @@ ALL_ROWS=(
   "ttx_nested|e+ e- > t t~, (t > w+ b, w+ > e+ ve), t~ > w- b~|decay_chain_ee500_run_card.dat|"
   "pp_ttx_lep|p p > t t~, t > b e+ ve, t~ > b~ mu- vm~|decay_chain_pp13_run_card.dat|"
   "zz_ee|e+ e- > z z, z > e+ e-|decay_chain_ee500_run_card.dat|"
+  "gg_zuu|g g > z u u~, z > u u~|decay_chain_gg_zuu_run_card.dat|1 2 3 4 5"
+  "gg_zuu_cut|g g > z u u~, z > u u~|decay_chain_gg_zuu_cutdecays_run_card.dat|1 2 3 4 5"
 )
 SELECTED="${ROWS:-zz_emu zz_emu_cut ttx_wb ttx_nested pp_ttx_lep zz_ee}"
 

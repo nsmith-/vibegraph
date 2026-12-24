@@ -136,6 +136,10 @@ pub struct AmplitudeEvaluator {
     /// survivors, so it is correct only under that method's kinematic contract
     /// (partonic-CM momenta, beams along ±z) — see [`Self::is_pruned`].
     pruned: bool,
+    /// The set's [`DiagramSet::madgraph_symmetry`]: MadGraph's identical-particle
+    /// factor where the set holds its single pairing of identical particles across
+    /// decays, `None` for the full final state's.
+    madgraph_symmetry: Option<f64>,
 }
 
 impl AmplitudeEvaluator {
@@ -258,7 +262,16 @@ impl AmplitudeEvaluator {
             config_ends,
             config_flows,
             pruned: false,
+            madgraph_symmetry: set.madgraph_symmetry,
         })
+    }
+
+    /// MadGraph's identical-particle factor `1 / identical_decay_chain_factor` where
+    /// the compiled set holds its single pairing of identical particles across decays
+    /// ([`DiagramSet::madgraph_symmetry`]); `None` where the full final state's
+    /// `1/Π_s n_s!` applies.
+    pub fn madgraph_symmetry(&self) -> Option<f64> {
+        self.madgraph_symmetry
     }
 
     /// The folded whole-amplitude skeleton (arena + pool specs).

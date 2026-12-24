@@ -505,6 +505,7 @@ impl Rounded {
                 diagrams: diagrams.iter().map(|&d| set.diagrams[d].clone()).collect(),
                 mirrored: set.mirrored,
                 squared_orders: set.squared_orders.clone(),
+                madgraph_symmetry: set.madgraph_symmetry,
             };
             parts.push((
                 AmplitudeEvaluator::compile(&subset, model)?,
@@ -1240,6 +1241,7 @@ fn measure(path: PathBuf, informational: bool) -> Result<AmplitudesRow, Failed> 
                         diagrams: vec![d.clone()],
                         mirrored: set.mirrored,
                         squared_orders: set.squared_orders.clone(),
+                        madgraph_symmetry: set.madgraph_symmetry,
                     },
                     model.as_ref(),
                 )

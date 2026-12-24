@@ -1528,14 +1528,16 @@ pub(crate) fn derive_flavor_groups_with(
                 );
                 let outgoing: Vec<i32> = legs[2..].iter().map(|l| l.pdg).collect();
                 let outgoing_polarizations = evaluator.polarizations()[2..].to_vec();
+                let member = sets[i].as_ref().expect("member unclaimed");
                 Subprocess {
-                    mirrored: sets[i].as_ref().expect("member unclaimed").mirrored,
+                    mirrored: member.mirrored,
                     process: processes[i],
                     incoming: [legs[0].pdg, legs[1].pdg],
-                    symmetry_factor: Subprocess::count_symmetry_factor(
-                        &outgoing,
-                        &outgoing_polarizations,
-                    ),
+                    // MadGraph's single pairing carries its own factor, counted on
+                    // the member's own decays.
+                    symmetry_factor: member.madgraph_symmetry.unwrap_or_else(|| {
+                        Subprocess::count_symmetry_factor(&outgoing, &outgoing_polarizations)
+                    }),
                     outgoing,
                     outgoing_polarizations,
                     colors: evaluator.external_colors().iter().map(|l| l.rep).collect(),

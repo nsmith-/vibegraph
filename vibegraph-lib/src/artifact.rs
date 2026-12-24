@@ -260,6 +260,10 @@ pub enum ArtifactError {
     /// selection its diagram sets were formed with.
     #[error("the artifact's diagram sets: {0}")]
     Diagrams(#[from] crate::diagrams::DiagramError),
+    /// The recorded run card's `identical_decay_pairing` does not describe the
+    /// recorded diagram sets.
+    #[error("{0}")]
+    DecayPairing(String),
 }
 
 /// A restricted model as an artifact carries it: the parsed model with its
@@ -967,6 +971,11 @@ impl IntegrateArtifact {
         artifact.check_embedded()?;
         let mut artifact = artifact;
         artifact.annotate_squared_orders()?;
+        crate::diagrams::decay_pairing::annotate_pairing(
+            &mut artifact.sets,
+            artifact.run_card.identical_decay_pairing(),
+        )
+        .map_err(ArtifactError::DecayPairing)?;
         Ok((artifact, sha256))
     }
 
