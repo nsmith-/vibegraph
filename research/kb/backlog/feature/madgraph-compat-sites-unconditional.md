@@ -47,6 +47,12 @@ fix.
 
 - (d) identical particles across decays, with the `cut_decays = F` exemption
   folded in (formerly site (g); [concept](../../process/identical-particles-across-decays.md)).
+  - **Now reachable without the flag.** The run-card key
+    `identical_decay_pairing = single` (#362, 2026-12-24) selects MadGraph's
+    single pairing, its factor, its window and its exemption. The default,
+    `all`, keeps vibegraph's behaviour. The flag, when built, sets this key
+    rather than implementing the site
+    ([concept §single pairing](../../process/identical-particles-across-decays.md#madgraphs-single-pairing-on-request)).
   - **On:** MadGraph's single pairing per block, its
     `identical_decay_chain_factor`, its per-pairing window and its
     configuration-1 exemption (`check_decay`, `setcuts.f:961`) together. It also
