@@ -1,7 +1,7 @@
 ---
 type: Measurement
 title: "Reweighting cost against MadGraph's reweight module"
-description: "On a 45-hypothesis EFT operator basis (1000 events), MadGraph's real run is 198–574× slower than vibegraph's on x86 at v0.4.0 (196–571× on CPU, as at v0.2.1) and 307–797× on the M3 Max; MadGraph pays ~320–550 µs per event and hypothesis."
+description: "On a 45-hypothesis EFT operator basis (1000 events), MadGraph's real run is 197–559× slower than vibegraph's on x86 at v0.5.0 (196–554× on CPU) and 306–773× on the M3 Max; MadGraph pays ~320–550 µs per event and hypothesis."
 status: draft
 tags: [performance, reweighting, madgraph-comparison, benchmarks]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -34,7 +34,24 @@ covers all of a row's hypotheses in 4–70 µs per event at 20 000 events.
 Every hypothesis on the four oracle rows agrees with MadGraph per event to ≤ 1e-7 on both
 hosts.
 
-## Current: v0.4.0
+## Current: v0.5.0
+
+Re-measured on 2026-12-24 with `bench_reweight.py` on the release assets. On
+x86, MadGraph's 45-launch wall time (71.65 s) over vibegraph's added time:
+
+| | exact | polynomial |
+|---|--:|--:|
+| wall, plain / v3 | 197× / 230× | 525× / 559× |
+| CPU, plain / v3 | 196× / 230× | 514× / 554× |
+
+All 48 hypothesis rows agree with MadGraph, the largest difference 1.00e-7.
+
+On the M3 Max, by wall, against the banked v0.2.0 MadGraph run (46.71 s): 306×
+exact and 773× polynomial. At 20 000 events the exact path adds 2.324 s and
+the polynomial path 0.728 s. At the card point, |M|² is unchanged on all 997
+events.
+
+## v0.4.0
 
 Re-measured on 2026-12-09 with `bench_reweight.py`. On x86, MadGraph's 45-launch
 wall time (71.57 s) over vibegraph's added time per path:
