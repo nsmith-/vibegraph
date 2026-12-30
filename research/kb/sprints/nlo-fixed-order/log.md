@@ -21,3 +21,12 @@
 * **C2 landed** and was merged; S1 dispatched on K1 + C1 + C2 while I1 runs.
 * **I1 landed** and was merged. Brief correction (from I1's report): the
   `1/ε` coefficient of `⟨I⟩` has the logarithm term with a minus sign.
+* **V1 landed** and was merged; the manager re-ran the `nlo::` unit tests on
+  the merged branch (47 pass). Two things it settled that the brief left open:
+  a quark line with one leg incoming and one outgoing is supported (the
+  deep-inelastic constant), and a Born with no coloured leg is admitted with a
+  zero virtual rather than refused. Brief corrections (from V1's report): the
+  two-jet expressions are the paper's `m21loop`, `I2ee` and `ee2`; `g g > h`
+  has no tree diagram in the SM, so it is not an admission example.
+* **M1 dispatched** ahead of X1 (it depends on no code session), capped at two
+  cores while S1 builds beside it.
