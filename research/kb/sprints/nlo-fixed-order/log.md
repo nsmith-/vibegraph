@@ -16,3 +16,5 @@
   initial-state colour-average factor `n_c(a)/n_c(ãi)` for dipoles and `K`/`P`
   terms that change the incoming parton's representation; the initial–initial
   map returns the recoil transformation instead of taking the whole event.
+* **C1 landed.** Design amendment (from C1's report): the correlation
+  matrices are built on request, as the brief said, not at compile time.
