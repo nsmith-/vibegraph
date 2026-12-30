@@ -9,3 +9,10 @@
 * **Toolchain**: `pixi install -e madgraph --locked` works in the cloud
   container, and the pinned MadGraph generates `e+ e- > j j [QCD]`; see the
   audit for the two launch defects found.
+* **O1, K1 landed.** O1 ran in wave 1 (it depends on nothing). The manager
+  re-ran `dy_closed_form.py --check` (matches the committed reference) before
+  merging.
+* **Design amendment** (from K1's report): the conventions table gains the
+  initial-state colour-average factor `n_c(a)/n_c(ãi)` for dipoles and `K`/`P`
+  terms that change the incoming parton's representation; the initial–initial
+  map returns the recoil transformation instead of taking the whole event.

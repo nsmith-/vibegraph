@@ -55,6 +55,7 @@ cross section, no events.
 |---|---|
 | Legs | Incoming first, in the subprocess's own order; a dipole names legs by that index. |
 | `B`, `R` | Colour- and helicity-**summed** `\|M\|²`, as `BoundAmplitude::eval_m2` returns it. Averaging, flux and identical-particle factors are applied by the integrand, once, as at LO. |
+| Initial-state colour average | The paper's matrix elements carry `1/n_c` per incoming parton; `B` and `R` here are colour-summed and the integrand averages once, over the **real** subprocess's incoming legs. An initial-state dipole (or a flavour-off-diagonal `K`, `P` term) whose Born has an incoming parton of another representation therefore carries `n_c(a)/n_c(ãi)`: `8/3` when a gluon beam feeds a quark Born, `3/8` for the reverse. The spin count is 2 for both and cancels. |
 | Colour-correlated Born | `B_ik = ⟨M\|T_i·T_k\|M⟩`, summed the same way. `T_i` is the paper's colour charge (`colam`, `cocon`): colour conservation reads `Σ_k T_k\|M⟩ = 0`, so `Σ_{k≠i} B_ik = −C_i B` with `C_q = C_F`, `C_g = C_A`. |
 | Spin correlation | For a gluon emitter the kernel is `−g^{μν}A + (q^μ q^ν/…)B` with a real vector `q`. The contraction needed is `⟨M_μ\|T_i·T_k\|M_ν⟩ q^μ q^ν`, computed from per-helicity, per-flow amplitudes as `\|Σ_λ (q·ε_λ) M_λ\|²` in colour space. The polarisation vectors are the evaluator's own (`VectorWf::vxxxxx`) at the mapped momentum. |
 | Dimensional regularisation | CDR, `d = 4 − 2ε`. Poles are coefficients of `1/ε²`, `1/ε` after factoring `(αs/2π)·(4π)^ε/Γ(1−ε)`, with `μR` inside the logarithms. The virtual provider and the `I` operator both use exactly this, so their poles cancel coefficient by coefficient. |
@@ -70,7 +71,7 @@ entry points, which belong to the amplitude layer they read.
 
 | Module | Contents | Depends on |
 |---|---|---|
-| `nlo/dipole/kinematics.rs` | The four momentum maps (final–final `dipff`/`pk`/`yijk`, final–initial `dipfi`, initial–final `dipif`, initial–initial `dipiif`/`ktilde`/`klor`) and, for tests and samplers, their inverses (build an `(m+1)` point from a Born point and three emission variables). | nothing |
+| `nlo/dipole/kinematics.rs` | The four momentum maps (final–final `dipff`/`pk`/`yijk`, final–initial `dipfi`, initial–final `dipif`, initial–initial `dipiif`/`ktilde`/`klor`, which returns the Lorentz transformation every other outgoing leg, colourless ones included, must undergo) and, for tests and samplers, their inverses (build an `(m+1)` point from a Born point and three emission variables). | nothing |
 | `nlo/dipole/kernels.rs` | The splitting kernels `V` at `ε = 0` (`Vqigjk`, `vqbqk`, `vggk`; `Vqigja`, `Vqibqja`; `Vqagik`, `Vgagik`; `Vqagib`, `Vgagib` and their siblings), each as a diagonal part plus, for a gluon emitter, the coefficient and vector of the `q^μ q^ν` part. | nothing |
 | `helas/color` + `helas/eval` | Exact matrices `⟨f\|T_i·T_k\|f'⟩` over the flow basis, built at compile time beside the colour-factor matrix; `BoundAmplitude` entry points for `B_ik` and the `q`-contracted `B_ik`. | existing colour algebra |
 | `nlo/subtraction.rs` | Dipole enumeration for a real subprocess (flavour rules, the reduced Born subprocess and its leg permutation) and `Σ D` at a real point, each dipole with its mapped momenta. | kinematics, kernels, correlated Born |
