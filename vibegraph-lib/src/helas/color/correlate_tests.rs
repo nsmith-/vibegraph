@@ -182,9 +182,9 @@ fn the_charges_of_every_flow_sum_to_zero() {
 
 /// `⟨f|T_i·T_i|f'⟩ = C_i CF_ff'`, exactly.
 ///
-/// Catches a wrong normalisation of a charge, which colour conservation passes when
-/// every charge shares it, and a colour-factor matrix that is not the one the
-/// overlaps use.
+/// Catches a wrong normalisation of a charge, which the vanishing sum of the charges
+/// passes when every charge shares it, and a colour-factor matrix that is not the
+/// one the overlaps use.
 #[test]
 fn the_charge_squared_is_the_casimir() {
     for process in PROCESSES {
@@ -222,8 +222,9 @@ fn the_charge_squared_is_the_casimir() {
 ///
 /// Catches a pair stored at another pair's index and any error the row sums see.
 /// Blind to one that preserves every row sum: with four coloured legs the six pairs
-/// obey four relations, so two combinations are free (exchanging two disjoint pairs
-/// of pairs is an example). [`matrices_match_explicit_generators`] covers those.
+/// obey four relations, so two combinations are free: with four equal Casimirs,
+/// `T_1·T_2 ↔ T_1·T_3` together with `T_3·T_4 ↔ T_2·T_4` keeps every sum.
+/// [`matrices_match_explicit_generators`] covers those.
 #[test]
 fn matrices_conserve_colour_exactly() {
     for process in PROCESSES {
@@ -408,12 +409,8 @@ fn matrices_match_explicit_generators() {
                         *acc += x;
                     }
                 }
-                for f in 0..n {
-                    let want: C64 = arrays[f]
-                        .iter()
-                        .zip(&acted)
-                        .map(|(x, y)| x.conj() * y)
-                        .sum();
+                for (f, bra) in arrays.iter().enumerate() {
+                    let want: C64 = bra.iter().zip(&acted).map(|(x, y)| x.conj() * y).sum();
                     let got = correlations.matrix(p)[f * n + g];
                     let got = *got.numer() as f64 / *got.denom() as f64;
                     assert!(
