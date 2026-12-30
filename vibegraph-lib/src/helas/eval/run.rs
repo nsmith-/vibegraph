@@ -7,6 +7,7 @@
 //! The generic [`apply`], which reduces one folded node over
 //! [`WaveformSlot`]s, serves constant folding and the test-only reference pass.
 
+use crate::helas::color::BoundColorCorrelations;
 use crate::helas::repr::lanewise::Mask;
 use crate::helas::repr::lorentz::{Bispinor, Bra, ComplexVector, Ket, LorentzVector, Multivector};
 use crate::helas::repr::numbers::{Charge, SpinorHelicity};
@@ -624,6 +625,64 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
             panic!("eval_hel_jamps on a program without a helicity-expanded root");
         };
         out.extend(locs.iter().map(|&l| scratch.scalars[l as usize]));
+    }
+
+    /// The colour-correlated squared amplitudes `⟨M|T_i·T_k|M⟩` of every pair of
+    /// coloured external legs, written to `out` in the order of
+    /// [`BoundColorCorrelations::pairs`]; returns the uncorrelated `⟨M|M⟩`, the value
+    /// [`eval_m2`](Self::eval_m2) has at the point.
+    ///
+    /// Both are summed over colour and helicity and not averaged. `T_i` is the colour
+    /// charge of leg `i` (Catani and Seymour, hep-ph/9605323, Eqs. `colam` and
+    /// `ccamp`, without the latter's `1/n_c` of the initial-state legs), so
+    /// `Σ_{k≠i} ⟨T_i·T_k⟩ = −C_i ⟨M|M⟩` for each coloured leg `i`.
+    ///
+    /// `momenta` are physical, incoming first, **in any frame**. `correlations` are
+    /// this amplitude's own
+    /// ([`AmplitudeEvaluator::color_correlations`](super::compile::AmplitudeEvaluator::color_correlations)
+    /// bound at `F`). One helicity pass serves every pair, and it is the pass
+    /// `eval_m2` makes, so calling `eval_m2` at the same point and scratch adds none.
+    /// A wrong number of momenta gives zeros, as `eval_m2` does.
+    ///
+    /// # Panics
+    /// If `out` does not hold one entry per pair, if `correlations` belong to a
+    /// subprocess whose legs carry other colours or with another number of flows, or if this
+    /// evaluator's helicities are pruned.
+    pub fn eval_color_correlated_m2(
+        &self,
+        correlations: &BoundColorCorrelations<F>,
+        momenta: &[LorentzVector<F>],
+        scratch: &mut ScratchSpace<F>,
+        out: &mut [F],
+    ) -> F {
+        assert_eq!(
+            out.len(),
+            correlations.pairs().len(),
+            "the output must hold one entry per pair of coloured legs"
+        );
+        assert!(
+            !self.eval.is_pruned(),
+            "a colour-correlated amplitude is evaluated on an unpruned evaluator"
+        );
+        assert!(
+            correlations.belong_to(self.eval.external_colors(), self.eval.n_jamps()),
+            "the correlations were built for another subprocess"
+        );
+        for slot in out.iter_mut() {
+            *slot = F::zero();
+        }
+        // Leaves the arenas holding every combination's JAMPs at `momenta`.
+        let m2 = self.eval_m2(momenta, scratch);
+        if momenta.len() != self.eval.n_ext() {
+            return m2;
+        }
+        let RootKind::Hels { n_flows, locs } = &self.eval.folded_hel().program().root else {
+            panic!("colour correlations on a program without a helicity-expanded root");
+        };
+        for jamps in locs.chunks_exact(*n_flows as usize) {
+            correlations.accumulate(|f| scratch.scalars[jamps[f] as usize], out);
+        }
+        m2
     }
 
     /// The weights [`eval_m2`](Self::eval_m2) contracts the JAMPs with:

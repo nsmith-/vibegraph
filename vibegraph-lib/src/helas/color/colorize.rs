@@ -57,7 +57,7 @@ use super::factor::{ColorFactor, ColorString, ImmutableString};
 use super::tensor::{ColorAlgebraError, ColorTensor, Idx};
 
 /// The number of colors SU(3) is evaluated at.
-const NC: i64 = 3;
+pub(super) const NC: i64 = 3;
 
 /// One contribution to a color flow's JAMP: an amplitude picked out by
 /// `(diagram, chain)` weighted by the exact color coefficient that survived
@@ -591,7 +591,7 @@ fn fix_summed_indices(s1: &ImmutableString, s2: &ImmutableString) -> ImmutableSt
 /// `Nc = 3`: multiply `struct1` by the conjugate of the (index-fixed)
 /// `struct2`, `full_simplify`, and sum the scalar result. The result is real;
 /// the imaginary parts must cancel.
-fn cf_entry(s1: &ImmutableString, s2: &ImmutableString) -> Ratio<i64> {
+pub(super) fn cf_entry(s1: &ImmutableString, s2: &ImmutableString) -> Ratio<i64> {
     let fixed2 = fix_summed_indices(s1, s2);
     let str1 = ColorString::from_immutable(s1);
     let str2 = ColorString::from_immutable(&fixed2).conj();

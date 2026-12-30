@@ -25,7 +25,9 @@ use crate::helas::color::flow_tags::{
     color_flow_tags, select_flow, select_flow_reached_by, ColorFlowTags, LeadingColorFlows,
     LegColor,
 };
-use crate::helas::color::{colorize_process, ColorBasis};
+use crate::helas::color::{
+    colorize_process, ColorBasis, ColorCorrelationError, ColorCorrelations, ImmutableString,
+};
 use crate::helas::repr::color::ColorRep;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::phasespace::rambo_massive;
@@ -86,6 +88,8 @@ pub struct AmplitudeEvaluator {
     /// Exact color-factor matrix `CF_{ij}` (row-major, `cf_matrix[i*n_flows + j]`),
     /// evaluated at `Nc = 3`.
     cf_matrix: Vec<Ratio<i64>>,
+    /// Per flow, the reduced colour structure that is its basis key.
+    flow_structures: Vec<ImmutableString>,
     /// The squared-order split of the JAMPs, when the subprocess's squared-order
     /// selection keeps some interference terms out of |M|²; `None` when |M|² is
     /// the whole amplitude squared.
@@ -249,6 +253,7 @@ impl AmplitudeEvaluator {
             polarizations,
             n_flows,
             cf_matrix: basis.cf_matrix,
+            flow_structures: basis.elements.into_iter().map(|e| e.structure).collect(),
             split,
             jamp_slots,
             jamp_cf,
@@ -470,6 +475,26 @@ impl AmplitudeEvaluator {
     /// `cf_matrix[i*n_flows + j]`, evaluated at `Nc = 3`).
     pub fn cf_matrix(&self) -> &[Ratio<i64>] {
         &self.cf_matrix
+    }
+
+    /// Build the exact matrices `⟨f|T_i·T_k|f'⟩` of every pair of coloured external
+    /// legs, over this evaluator's colour flows in JAMP order.
+    ///
+    /// They are computed here, on each call, and not at compile time: only a
+    /// colour-correlated squared amplitude
+    /// ([`BoundAmplitude::eval_color_correlated_m2`](super::run::BoundAmplitude::eval_color_correlated_m2))
+    /// reads them. Refused for a subprocess whose squared-order selection splits
+    /// `|M|²`, for a pruned evaluator, and for sextet or baryonic colour.
+    pub fn color_correlations(&self) -> Result<ColorCorrelations, ColorCorrelationError> {
+        if let Some(split) = &self.split {
+            return Err(ColorCorrelationError::SquaredOrderSplit(
+                split.selection.to_string(),
+            ));
+        }
+        if self.pruned {
+            return Err(ColorCorrelationError::PrunedHelicities);
+        }
+        ColorCorrelations::build(&self.flow_structures, &self.leg_colors)
     }
 
     /// The number of JAMPs the compiled root carries: [`n_flows`](Self::n_flows)
