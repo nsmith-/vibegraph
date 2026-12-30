@@ -1,0 +1,620 @@
+//! A process at next-to-leading order: its Born and real-emission subprocesses,
+//! and their matrix elements at a phase-space point.
+//!
+//! Nothing here depends on the beams. [`NloProcess`] expands and compiles,
+//! [`NloProcess::bind`] fixes the couplings, and the two bound types evaluate one
+//! point each:
+//!
+//! * [`BoundBorn`] at Born kinematics: `B`, the correlated Borns the insertion
+//!   operators read, and the finite sum of the one-loop amplitude and the
+//!   insertion operator `I`;
+//! * [`BoundReal`] at real-emission kinematics: `R·J − Σ D·J`, each dipole with the
+//!   observable on its own mapped momenta (equation `sNLOppfin`).
+//!
+//! # Normalisation
+//!
+//! Values are summed over the colours and helicities of every leg. `average` of a
+//! subprocess is the factor that turns them into the summand of a cross section: the
+//! spin and colour average over its **own** incoming legs times the
+//! identical-particle factor of its **own** final state. The dipoles take the real
+//! subprocess's, never their Born's. Flux, phase space and parton densities are the
+//! caller's. All powers of `αs` are inside, at the coupling given to `bind`.
+
+use std::collections::BTreeMap;
+use std::f64::consts::PI;
+use std::sync::Arc;
+
+use thiserror::Error;
+
+use super::super::dipole::kinematics::massless_dot;
+use super::super::insertion::BornPoint;
+use super::super::subtraction::{
+    BoundSubtraction, CorrelatedBorn, Legs, RealSubprocess, Subprocesses, SubtractionError,
+    SubtractionScratch,
+};
+use super::super::virtuals::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
+use super::observable::{colourless_legs, Observable};
+use crate::coupling::alphas::AlphaSSource;
+use crate::diagrams::diagram::OnShell;
+use crate::diagrams::resolve::particle_by_pdg;
+use crate::diagrams::DiagramSet;
+use crate::hadronic::{initial_spin_color_average, outgoing_symmetry_factor};
+use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude, ScratchSpace};
+use crate::helas::repr::lorentz::LorentzVector;
+use crate::ufo::{EvaluatedModel, UFOModel};
+
+type Momentum = LorentzVector<f64>;
+
+const GLUON: i64 = 21;
+
+/// Points on which some `2 p_i·p_k` of two partons is below this fraction of `ŝ` are
+/// left out of the real-emission part, matrix element and dipoles together.
+///
+/// Below about `1e-9` to `1e-10` rounding in the real matrix element, not the
+/// dipoles, sets the size of the difference. What is dropped scales as the square
+/// root of the cut.
+pub const TECHNICAL_CUT: f64 = 1e-9;
+
+/// Why a process has no next-to-leading-order cross section here.
+#[derive(Debug, Error)]
+pub enum NloError {
+    #[error("the process has no Born subprocess")]
+    NoBorn,
+    #[error(transparent)]
+    Virtual(#[from] VirtualRefusal),
+    #[error(transparent)]
+    Subtraction(#[from] SubtractionError),
+    /// One power of `αs` relative to the Born is defined only for a Born with one.
+    #[error(
+        "Born diagrams have different coupling orders ({first} and {other}); fix them with \
+         '==' in the process line"
+    )]
+    SeveralBornOrders { first: String, other: String },
+    /// The subprocess is not the whole amplitude for its external legs, and the
+    /// restriction has no counterpart in the real emission.
+    #[error("'{subprocess}': {what} is not supported at next-to-leading order")]
+    Restricted {
+        subprocess: String,
+        what: &'static str,
+    },
+    /// The dipole's integral would not be added back.
+    #[error(
+        "'{real}' radiates from the Born subprocess '{born}', which the process does not contain"
+    )]
+    MissingBorn { real: Legs, born: Legs },
+}
+
+/// The renormalisation scale and the coupling at it, which belong together.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Renormalisation {
+    mu_r: f64,
+    alpha_s: f64,
+}
+
+impl Renormalisation {
+    /// `αs` of `source` at the fixed scale `mu_r` (GeV).
+    pub fn at(source: &AlphaSSource, mu_r: f64) -> Self {
+        Self {
+            mu_r,
+            alpha_s: source.eval(mu_r),
+        }
+    }
+
+    pub fn mu_r(&self) -> f64 {
+        self.mu_r
+    }
+
+    pub fn alpha_s(&self) -> f64 {
+        self.alpha_s
+    }
+}
+
+/// The massless quarks of the model at its parameter card: their PDG codes, each
+/// flavour once. Their number is `n_f`.
+pub fn massless_quarks(evaluated: &EvaluatedModel) -> Vec<i64> {
+    let model = evaluated.model();
+    model
+        .particles
+        .values()
+        .filter(|p| p.pdg_code > 0 && p.color.abs() == 3 && p.spin == 2)
+        .filter(|p| {
+            model
+                .particle_id(&p.name)
+                .is_some_and(|id| evaluated.mass(id) == 0.0)
+        })
+        .map(|p| p.pdg_code)
+        .collect()
+}
+
+/// `legs` with the outgoing ones sorted: equal for two orderings of one subprocess.
+fn unordered(legs: &Legs) -> Legs {
+    let (incoming, outgoing) = legs.pdg().split_at(legs.n_in());
+    let mut outgoing = outgoing.to_vec();
+    outgoing.sort_unstable();
+    Legs::new(incoming, &outgoing)
+}
+
+/// Every subprocess with one more outgoing parton that has `born` as a soft or
+/// collinear limit: each of the Born's partons is replaced by each pair a QCD vertex
+/// splits it into, or, incoming, by each parton that splits into it.
+///
+/// The radiated parton is the last leg. Orderings of one subprocess can repeat.
+pub fn real_emissions(
+    born: &Legs,
+    quarks: &[i64],
+    model: &UFOModel,
+) -> Result<Vec<Legs>, SubtractionError> {
+    let (n_in, pdg) = (born.n_in(), born.pdg());
+    let replaced = |leg: usize, by: i64, radiated: i64| {
+        let mut legs = pdg.to_vec();
+        legs[leg] = by;
+        legs.push(radiated);
+        Legs::new(&legs[..n_in], &legs[n_in..])
+    };
+    let mut reals = Vec::new();
+    for (leg, &code) in pdg.iter().enumerate() {
+        let color = particle_by_pdg(model, code)
+            .ok_or(SubtractionError::UnknownParticle(code))?
+            .color;
+        if color == 1 {
+            continue;
+        }
+        reals.push(replaced(leg, code, GLUON));
+        let flavours = quarks.iter().flat_map(|&q| [q, -q]);
+        match (code == GLUON, leg < n_in) {
+            (true, true) => reals.extend(flavours.map(|q| replaced(leg, q, q))),
+            (true, false) => reals.extend(quarks.iter().map(|&q| replaced(leg, q, -q))),
+            (false, true) => reals.push(replaced(leg, GLUON, -code)),
+            (false, false) => {}
+        }
+    }
+    Ok(reals)
+}
+
+fn average(evaluator: &AmplitudeEvaluator, evaluated: &EvaluatedModel) -> f64 {
+    initial_spin_color_average(evaluator, evaluated.model(), evaluated)
+        * outgoing_symmetry_factor(evaluator)
+}
+
+/// A Born subprocess with everything its Born-kinematics terms need.
+#[derive(Debug)]
+pub struct BornSubprocess {
+    legs: Legs,
+    born: Arc<CorrelatedBorn>,
+    one_loop: Box<dyn VirtualAmplitude>,
+    colourless: Vec<usize>,
+    average: f64,
+}
+
+impl BornSubprocess {
+    pub fn legs(&self) -> &Legs {
+        &self.legs
+    }
+
+    pub fn correlated(&self) -> &CorrelatedBorn {
+        &self.born
+    }
+
+    /// The factor every value of the subprocess takes, see the [module](self).
+    pub fn average(&self) -> f64 {
+        self.average
+    }
+}
+
+/// A real-emission subprocess with its dipoles.
+#[derive(Debug)]
+pub struct RealTerm {
+    real: Arc<RealSubprocess>,
+    /// Positions of the outgoing colour singlets in the real subprocess and in every
+    /// dipole's Born.
+    colourless: Vec<usize>,
+    born_colourless: Vec<Vec<usize>>,
+    coloured: Vec<usize>,
+    average: f64,
+}
+
+impl RealTerm {
+    pub fn legs(&self) -> &Legs {
+        self.real.legs()
+    }
+
+    pub fn subprocess(&self) -> &RealSubprocess {
+        &self.real
+    }
+
+    /// The factor every value of the subprocess takes, see the [module](self).
+    pub fn average(&self) -> f64 {
+        self.average
+    }
+}
+
+/// A process expanded to next-to-leading order in QCD and compiled.
+pub struct NloProcess {
+    evaluated: EvaluatedModel,
+    quarks: Vec<i64>,
+    born: Vec<BornSubprocess>,
+    real: Vec<RealTerm>,
+}
+
+impl NloProcess {
+    /// Expand the Born process that `born` enumerates.
+    ///
+    /// `born` is what the ordinary enumeration returns for the Born process line.
+    /// The real subprocesses are the [`real_emissions`] of every Born subprocess at
+    /// the massless quark flavours of `evaluated`, each once, at one more power of
+    /// `QCD`. The masses of `evaluated` are final; its `αs` is not used.
+    ///
+    /// # Errors
+    ///
+    /// A Born subprocess `provider` has no one-loop amplitude for, a massive coloured
+    /// leg, Borns of more than one coupling order, or a line that selects part of an
+    /// amplitude (decay chains, excluded particles, polarised legs, squared orders).
+    pub fn new(
+        born: &[DiagramSet],
+        evaluated: &EvaluatedModel,
+        provider: &dyn VirtualProvider,
+    ) -> Result<Self, NloError> {
+        let model = evaluated.model();
+        let orders = born_orders(born, model)?;
+        let quarks = massless_quarks(evaluated);
+        let mut subprocesses = Subprocesses::new(evaluated, &orders);
+
+        let mut borns: Vec<BornSubprocess> = Vec::new();
+        for set in born {
+            let restricted = |what| NloError::Restricted {
+                subprocess: set.label(),
+                what,
+            };
+            if let Some(what) = restriction(set) {
+                return Err(restricted(what));
+            }
+            let one_loop = provider.amplitude(set, evaluated)?;
+            let legs = legs_of(set, model);
+            let compiled = subprocesses
+                .born(&legs)?
+                .filter(|full| full.diagrams().diagrams.len() == set.diagrams.len())
+                .ok_or_else(|| restricted("a selection among the diagrams"))?;
+            borns.push(BornSubprocess {
+                colourless: colourless_legs(&legs, evaluated)?,
+                average: average(compiled.evaluator(), evaluated),
+                legs,
+                born: compiled,
+                one_loop,
+            });
+        }
+
+        let known: Vec<Legs> = borns.iter().map(|b| unordered(&b.legs)).collect();
+        let mut seen: Vec<Legs> = Vec::new();
+        let mut reals = Vec::new();
+        for born in &borns {
+            for legs in real_emissions(&born.legs, &quarks, model)? {
+                let key = unordered(&legs);
+                if seen.contains(&key) {
+                    continue;
+                }
+                seen.push(key);
+                let real = subprocesses.real(&legs)?;
+                if let Some(dipole) = real
+                    .dipoles()
+                    .iter()
+                    .find(|d| !known.contains(&unordered(&d.born)))
+                {
+                    return Err(NloError::MissingBorn {
+                        real: legs,
+                        born: dipole.born.clone(),
+                    });
+                }
+                reals.push(real_term(real, evaluated)?);
+            }
+        }
+        Ok(Self {
+            evaluated: evaluated.clone(),
+            quarks,
+            born: borns,
+            real: reals,
+        })
+    }
+
+    pub fn evaluated(&self) -> &EvaluatedModel {
+        &self.evaluated
+    }
+
+    pub fn born(&self) -> &[BornSubprocess] {
+        &self.born
+    }
+
+    pub fn real(&self) -> &[RealTerm] {
+        &self.real
+    }
+
+    /// The number of massless quark flavours.
+    pub fn n_f(&self) -> u32 {
+        self.quarks.len() as u32
+    }
+
+    /// Fix the couplings: `αs` is moved to `renormalisation`'s before any amplitude is
+    /// bound, and its scale is the one `V` and `I` are both evaluated at.
+    pub fn bind(&self, renormalisation: Renormalisation) -> Result<BoundProcess<'_>, NloError> {
+        let mut evaluated = self.evaluated.clone();
+        evaluated
+            .set_alpha_s(renormalisation.alpha_s)
+            .map_err(|_| SubtractionError::NoStrongCoupling)?;
+        Ok(BoundProcess {
+            born: self
+                .born
+                .iter()
+                .map(|subprocess| BoundBorn {
+                    subprocess,
+                    amplitude: BoundAmplitude::bind(subprocess.born.evaluator(), &evaluated),
+                    renormalisation,
+                    n_f: self.n_f(),
+                })
+                .collect(),
+            real: self
+                .real
+                .iter()
+                .map(|term| {
+                    Ok(BoundReal {
+                        term,
+                        subtraction: term.real.bind(&evaluated)?,
+                        technical_cut: TECHNICAL_CUT,
+                    })
+                })
+                .collect::<Result<_, SubtractionError>>()?,
+        })
+    }
+}
+
+fn real_term(real: Arc<RealSubprocess>, evaluated: &EvaluatedModel) -> Result<RealTerm, NloError> {
+    let colourless = colourless_legs(real.legs(), evaluated)?;
+    let model = evaluated.model();
+    Ok(RealTerm {
+        born_colourless: real
+            .dipoles()
+            .iter()
+            .map(|d| colourless_legs(&d.born, evaluated))
+            .collect::<Result<_, _>>()?,
+        coloured: (0..real.legs().pdg().len())
+            .filter(|&leg| {
+                particle_by_pdg(model, real.legs().pdg()[leg]).is_some_and(|p| p.color != 1)
+            })
+            .collect(),
+        average: average(real.evaluator(), evaluated),
+        colourless,
+        real,
+    })
+}
+
+/// What `set` leaves out of the full amplitude for its legs, if its own record says.
+fn restriction(set: &DiagramSet) -> Option<&'static str> {
+    if set.polarizations.iter().any(Option::is_some) {
+        Some("a polarised leg")
+    } else if set.squared_orders.is_some() {
+        Some("a squared-order selection")
+    } else if set.madgraph_symmetry.is_some()
+        || set
+            .diagrams
+            .iter()
+            .any(|d| d.props.iter().any(|p| p.onshell == OnShell::Forced))
+    {
+        Some("a decay chain")
+    } else {
+        None
+    }
+}
+
+fn legs_of(set: &DiagramSet, model: &UFOModel) -> Legs {
+    let pdg = |names: &[String]| -> Vec<i64> {
+        names
+            .iter()
+            .map(|name| {
+                let id = model
+                    .particle_id(name)
+                    .expect("an enumerated leg is a particle of the model");
+                model.particle(id).pdg_code
+            })
+            .collect()
+    };
+    Legs::new(&pdg(&set.particles_in), &pdg(&set.particles_out))
+}
+
+/// The one coupling-order tuple of every Born diagram. Every order of the model is
+/// named, at zero where no vertex carries it, so the real emission cannot pick up
+/// one the Born does not have.
+fn born_orders(born: &[DiagramSet], model: &UFOModel) -> Result<BTreeMap<String, u32>, NloError> {
+    let mut found: Option<BTreeMap<String, u32>> = None;
+    let text = |orders: &BTreeMap<String, u32>| {
+        let terms: Vec<String> = orders
+            .iter()
+            .filter(|&(_, &n)| n > 0)
+            .map(|(name, n)| format!("{name}={n}"))
+            .collect();
+        terms.join(" ")
+    };
+    for set in born {
+        for diagram in &set.diagrams {
+            let mut orders: BTreeMap<String, u32> = model
+                .order_hierarchy
+                .keys()
+                .map(|name| (name.clone(), 0))
+                .collect();
+            for (name, n) in diagram.coupling_orders(model) {
+                let n = u32::try_from(n).map_err(|_| NloError::Restricted {
+                    subprocess: set.label(),
+                    what: "a negative coupling order",
+                })?;
+                orders.insert(name, n);
+            }
+            match &found {
+                None => found = Some(orders),
+                Some(first) if *first != orders => {
+                    return Err(NloError::SeveralBornOrders {
+                        first: text(first),
+                        other: text(&orders),
+                    })
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    found.ok_or(NloError::NoBorn)
+}
+
+/// Every subprocess at fixed couplings.
+pub struct BoundProcess<'a> {
+    /// In the order of [`NloProcess::born`].
+    pub born: Vec<BoundBorn<'a>>,
+    /// In the order of [`NloProcess::real`].
+    pub real: Vec<BoundReal<'a>>,
+}
+
+/// Reusable workspace of a point evaluation, one per thread.
+#[derive(Debug, Default)]
+pub struct PointScratch {
+    born: ScratchSpace<f64>,
+    correlated: Vec<f64>,
+    real: SubtractionScratch,
+    colourless: Vec<Momentum>,
+}
+
+impl PointScratch {
+    fn accepts(
+        &mut self,
+        observable: &dyn Observable,
+        legs: &[usize],
+        momenta: &[Momentum],
+    ) -> bool {
+        select(&mut self.colourless, legs, momenta);
+        observable.accepts(&self.colourless)
+    }
+}
+
+fn select(out: &mut Vec<Momentum>, legs: &[usize], momenta: &[Momentum]) {
+    out.clear();
+    out.extend(legs.iter().map(|&leg| momenta[leg]));
+}
+
+/// A Born subprocess at fixed couplings and renormalisation scale.
+pub struct BoundBorn<'a> {
+    subprocess: &'a BornSubprocess,
+    amplitude: BoundAmplitude<'a, f64>,
+    renormalisation: Renormalisation,
+    n_f: u32,
+}
+
+impl<'a> BoundBorn<'a> {
+    pub fn subprocess(&self) -> &'a BornSubprocess {
+        self.subprocess
+    }
+
+    /// Whether the observable accepts the point.
+    pub fn accepts(
+        &self,
+        momenta: &[Momentum],
+        observable: &dyn Observable,
+        scratch: &mut PointScratch,
+    ) -> bool {
+        scratch.accepts(observable, &self.subprocess.colourless, momenta)
+    }
+
+    /// `B` and its colour correlations at `momenta` (incoming first, any frame): the
+    /// input of the insertion operators.
+    pub fn point<'s>(
+        &'s self,
+        momenta: &'s [Momentum],
+        scratch: &'s mut PointScratch,
+    ) -> BornPoint<'s> {
+        let correlations = self.subprocess.born.correlations();
+        let pairs = correlations.pairs();
+        scratch.correlated.resize(pairs.len(), 0.0);
+        let born = self.amplitude.eval_color_correlated_m2(
+            correlations,
+            momenta,
+            &mut scratch.born,
+            &mut scratch.correlated,
+        );
+        BornPoint {
+            pairs,
+            momenta,
+            born,
+            correlated: &scratch.correlated,
+        }
+    }
+
+    /// The finite `V + ⟨B|I|B⟩`, `αs/2π` included (equations `finpp`, `meefin`).
+    ///
+    /// The provider and the operator are given one Born value and one scale. Their
+    /// poles are asserted to cancel in debug builds.
+    pub fn one_loop(&self, point: &BornPoint) -> f64 {
+        let mu_r2 = self.renormalisation.mu_r.powi(2);
+        let v = self
+            .subprocess
+            .one_loop
+            .interference(point.momenta, point.born, mu_r2);
+        let i = point.i_operator(mu_r2, self.n_f);
+        // Measured at 1e-15 of the double pole; each logarithm adds its own size.
+        debug_assert!(
+            (v.double_pole + i.double_pole).abs() <= 1e-10 * i.double_pole.abs()
+                && (v.single_pole + i.single_pole).abs()
+                    <= 1e-10 * (i.double_pole.abs() + i.single_pole.abs()),
+            "the poles of {:?} and {i:?} do not cancel for '{}'",
+            v,
+            self.subprocess.legs
+        );
+        self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite)
+    }
+}
+
+/// A real-emission subprocess at fixed couplings.
+pub struct BoundReal<'a> {
+    term: &'a RealTerm,
+    subtraction: BoundSubtraction<'a>,
+    technical_cut: f64,
+}
+
+impl<'a> BoundReal<'a> {
+    pub fn term(&self) -> &'a RealTerm {
+        self.term
+    }
+
+    /// Replace [`TECHNICAL_CUT`], to show a result does not depend on it.
+    pub fn set_technical_cut(&mut self, fraction: f64) {
+        self.technical_cut = fraction;
+    }
+
+    /// Whether the point is outside the [`TECHNICAL_CUT`].
+    pub fn resolved(&self, momenta: &[Momentum]) -> bool {
+        let threshold = self.technical_cut * (momenta[0] + momenta[1]).m2();
+        let coloured = &self.term.coloured;
+        coloured.iter().enumerate().all(|(n, &i)| {
+            coloured[n + 1..]
+                .iter()
+                .all(|&k| 2.0 * massless_dot(&momenta[i], &momenta[k]) > threshold)
+        })
+    }
+
+    /// `R·J(real) − Σ_d D_d·J(mapped_d)` at `momenta` (incoming first, in the frame
+    /// `observable` reads); zero inside the technical cut.
+    pub fn eval(
+        &self,
+        momenta: &[Momentum],
+        observable: &dyn Observable,
+        scratch: &mut PointScratch,
+    ) -> f64 {
+        if !self.resolved(momenta) {
+            return 0.0;
+        }
+        let mut value = 0.0;
+        if scratch.accepts(observable, &self.term.colourless, momenta) {
+            value += self.subtraction.eval_real(momenta, &mut scratch.real);
+        }
+        let dipoles = self.subtraction.eval_dipoles(momenta, &mut scratch.real);
+        for (dipole, legs) in dipoles.iter().zip(&self.term.born_colourless) {
+            select(&mut scratch.colourless, legs, &dipole.momenta);
+            if observable.accepts(&scratch.colourless) {
+                value -= dipole.value;
+            }
+        }
+        value
+    }
+}

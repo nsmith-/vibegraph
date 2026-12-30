@@ -52,7 +52,8 @@ use super::dipole::kernels::{FinalSplitting, InitialSplitting, Kernel, SpinCorre
 use super::dipole::kinematics::{FinalFinal, FinalInitial, InitialFinal, InitialInitial};
 use crate::diagrams::resolve::particle_by_pdg;
 use crate::diagrams::{
-    generate_from_proc_card_in, parse_proc_card, DiagramError, EnumerationPool, ParsingOptions,
+    generate_from_proc_card_in, parse_proc_card, DiagramError, DiagramSet, EnumerationPool,
+    ParsingOptions,
 };
 use crate::helas::color::{BoundColorCorrelations, ColorCorrelationError};
 use crate::helas::eval::{
@@ -408,6 +409,7 @@ pub fn dipoles(real: &Legs, evaluated: &EvaluatedModel) -> Result<Vec<Dipole>, S
 /// A Born subprocess with what its correlated squared amplitudes need.
 #[derive(Debug)]
 pub struct CorrelatedBorn {
+    diagrams: DiagramSet,
     evaluator: AmplitudeEvaluator,
     correlations: BoundColorCorrelations<f64>,
     /// Per leg; present on the gluons.
@@ -415,6 +417,11 @@ pub struct CorrelatedBorn {
 }
 
 impl CorrelatedBorn {
+    /// The diagrams the evaluator was compiled from, at the Born's coupling orders.
+    pub fn diagrams(&self) -> &DiagramSet {
+        &self.diagrams
+    }
+
     /// The unpruned evaluator, valid in any frame.
     pub fn evaluator(&self) -> &AmplitudeEvaluator {
         &self.evaluator
@@ -473,7 +480,7 @@ impl Subprocesses {
         let colors = colors(legs, &self.evaluated)?;
         let born = match compile(legs, &self.born_orders, self.evaluated.model())? {
             None => None,
-            Some(evaluator) => Some(Arc::new(CorrelatedBorn {
+            Some((diagrams, evaluator)) => Some(Arc::new(CorrelatedBorn {
                 correlations: evaluator.color_correlations()?.bind(),
                 gluons: colors
                     .iter()
@@ -484,6 +491,7 @@ impl Subprocesses {
                             .transpose()
                     })
                     .collect::<Result<_, _>>()?,
+                diagrams,
                 evaluator,
             })),
         };
@@ -498,7 +506,7 @@ impl Subprocesses {
             return Ok(known.clone());
         }
         let candidates = dipoles(legs, &self.evaluated)?;
-        let evaluator = compile(legs, &self.real_orders, self.evaluated.model())?
+        let (_, evaluator) = compile(legs, &self.real_orders, self.evaluated.model())?
             .ok_or_else(|| SubtractionError::NoRealAmplitude(legs.clone()))?;
         let mut dipoles = Vec::new();
         let mut borns: Vec<(Legs, Arc<CorrelatedBorn>)> = Vec::new();
@@ -533,21 +541,21 @@ fn compile(
     legs: &Legs,
     orders: &str,
     model: &UFOModel,
-) -> Result<Option<AmplitudeEvaluator>, SubtractionError> {
+) -> Result<Option<(DiagramSet, AmplitudeEvaluator)>, SubtractionError> {
     let card = parse_proc_card(
         &format!("generate {legs} {orders}"),
         &ParsingOptions::default(),
     )?;
-    let sets = match generate_from_proc_card_in(&card, model, EnumerationPool::Auto) {
+    let mut sets = match generate_from_proc_card_in(&card, model, EnumerationPool::Auto) {
         Ok(sets) => sets,
         Err(DiagramError::NoDiagrams { .. }) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let [set] = sets.as_slice() else {
+    let (Some(set), true) = (sets.pop(), sets.is_empty()) else {
         return Err(SubtractionError::UnexpectedEnumeration(legs.clone()));
     };
     let evaluator =
-        AmplitudeEvaluator::compile(set, model).map_err(|error| SubtractionError::Compile {
+        AmplitudeEvaluator::compile(&set, model).map_err(|error| SubtractionError::Compile {
             legs: legs.clone(),
             reason: error.to_string(),
         })?;
@@ -558,7 +566,7 @@ fn compile(
     if evaluator.n_in() != legs.n_in || !enumerated.eq(legs.pdg.iter().copied()) {
         return Err(SubtractionError::UnexpectedEnumeration(legs.clone()));
     }
-    Ok(Some(evaluator))
+    Ok(Some((set, evaluator)))
 }
 
 /// A real-emission subprocess with its compiled matrix element and dipoles.
@@ -585,6 +593,11 @@ impl RealSubprocess {
     /// The dipoles, in the order [`BoundSubtraction::eval_dipoles`] returns them.
     pub fn dipoles(&self) -> &[Dipole] {
         &self.dipoles
+    }
+
+    /// The reduced Born of a dipole of [`dipoles`](Self::dipoles).
+    pub fn born_of(&self, dipole: usize) -> &CorrelatedBorn {
+        &self.borns[self.born_of[dipole]]
     }
 
     /// Fix the couplings, `αs` included, to those of `evaluated`, which must hold
