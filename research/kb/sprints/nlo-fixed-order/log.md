@@ -18,3 +18,4 @@
   map returns the recoil transformation instead of taking the whole event.
 * **C1 landed.** Design amendment (from C1's report): the correlation
   matrices are built on request, as the brief said, not at compile time.
+* **C2 landed** and was merged; S1 dispatched on K1 + C1 + C2 while I1 runs.
