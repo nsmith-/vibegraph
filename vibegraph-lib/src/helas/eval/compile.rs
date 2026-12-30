@@ -40,6 +40,7 @@ use super::fold::{Folded, OperandFilter};
 use super::lower;
 use super::root_diagram::{compile_single_diagram, DiagramEval};
 use super::run::BoundAmplitude;
+use super::spin_correlation::{SpinCorrelatedLeg, SpinCorrelationError};
 
 /// What one colour flow is made of, as a structural key: per contribution to its
 /// JAMP, the `(diagram, colour-index chain, power of Nc, |rational coefficient|)`,
@@ -486,6 +487,13 @@ impl AmplitudeEvaluator {
     /// reads them. Refused for a subprocess whose squared-order selection splits
     /// `|M|²`, for a pruned evaluator, and for sextet or baryonic colour.
     pub fn color_correlations(&self) -> Result<ColorCorrelations, ColorCorrelationError> {
+        self.check_correlatable()?;
+        ColorCorrelations::build(&self.flow_structures, &self.leg_colors)
+    }
+
+    /// Whether correlated squared amplitudes can be read off this evaluator at all:
+    /// `|M|²` is one colour vector squared, and every helicity combination is there.
+    pub(super) fn check_correlatable(&self) -> Result<(), ColorCorrelationError> {
         if let Some(split) = &self.split {
             return Err(ColorCorrelationError::SquaredOrderSplit(
                 split.selection.to_string(),
@@ -494,7 +502,19 @@ impl AmplitudeEvaluator {
         if self.pruned {
             return Err(ColorCorrelationError::PrunedHelicities);
         }
-        ColorCorrelations::build(&self.flow_structures, &self.leg_colors)
+        Ok(())
+    }
+
+    /// Prepare the external gluon at position `leg` (incoming first, from 0) for
+    /// [`BoundAmplitude::eval_spin_correlated_m2`](super::run::BoundAmplitude::eval_spin_correlated_m2).
+    ///
+    /// Refused where [`color_correlations`](Self::color_correlations) refuses the
+    /// evaluator, for a leg that is not a gluon, and for a polarized gluon.
+    pub fn spin_correlated_leg(
+        &self,
+        leg: usize,
+    ) -> Result<SpinCorrelatedLeg, SpinCorrelationError> {
+        SpinCorrelatedLeg::build(self, leg)
     }
 
     /// The number of JAMPs the compiled root carries: [`n_flows`](Self::n_flows)

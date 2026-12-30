@@ -26,6 +26,9 @@
 //!   per-class result arenas. The generic `apply` reduces one node over
 //!   [`WaveformSlot`](waveform_slot::WaveformSlot)s; constant folding and the test-only
 //!   reference pass use it.
+//! - `spin_correlation.rs` — `SpinCorrelatedLeg`: the pairing of helicity combinations
+//!   with which `BoundAmplitude::eval_spin_correlated_m2` contracts one external gluon's
+//!   spin with a given vector.
 //! - `kernel.rs` — the Lorentz-primitive kernels: the slot-level fns `apply`
 //!   dispatches to, and the `*_bare` fns on momentum-stripped values that
 //!   `fill_arenas` calls.
@@ -82,6 +85,7 @@ mod root_lorentz;
 #[cfg(test)]
 mod rooting_soundness;
 mod run;
+mod spin_correlation;
 #[cfg(test)]
 mod stitching;
 // Alternative topological execution orders for the compiled instruction stream, and the
@@ -127,3 +131,4 @@ pub use rescale::{LaneRescaleError, LaneScaleAware, ScaleAwareAmplitude};
 pub use run::{
     eval_m2_lanes, eval_m2_lanes_packed, pack_lane_points, BoundAmplitude, ScratchSpace,
 };
+pub use spin_correlation::{SpinCorrelatedLeg, SpinCorrelationError};

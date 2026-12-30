@@ -1203,7 +1203,7 @@ pub(super) fn zero_operand_survivors(
                 ext_legs,
                 momenta: p,
                 helicities,
-                ward_leg: None,
+                replaced_polarization: None,
             };
             for id in 0..n {
                 let revert = match &new_kids[id] {
@@ -1259,7 +1259,7 @@ fn eval_probe(
         ext_legs,
         momenta,
         helicities,
-        ward_leg: None,
+        replaced_polarization: None,
     };
     out.clear();
     out.reserve(ast.len());
@@ -1290,7 +1290,7 @@ fn eval_const_subgraph<F: Real + FromPrimitive>(
         ext_legs: &[],
         momenta: &[],
         helicities: &[],
-        ward_leg: None,
+        replaced_polarization: None,
     };
     let mut res: Vec<WaveformSlot<F>> = Vec::with_capacity(const_ast.len());
     for id in const_ast.iter() {

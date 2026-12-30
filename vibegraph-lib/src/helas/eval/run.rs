@@ -26,6 +26,7 @@ use super::layout::{AmpWeight, Instr, RootKind, N_ARENAS};
 #[cfg(any(test, debug_assertions, feature = "extended-validation"))]
 use super::op::NodeId;
 use super::op::{Const, ConstKind, Node, Op};
+use super::spin_correlation::SpinCorrelatedLeg;
 #[cfg(test)]
 use super::tree::Tree;
 #[cfg(any(debug_assertions, feature = "extended-validation"))]
@@ -74,6 +75,9 @@ pub struct ScratchSpace<F: Real> {
     /// The external momenta the arenas were filled at, alongside `fill_token`. Compared
     /// bit-for-bit, so a hit implies identical inputs and therefore identical values.
     fill_moms: Vec<LorentzVector<F>>,
+    /// The flows of one spin-contracted colour vector. Empty until a spin-correlated
+    /// amplitude is evaluated.
+    contracted: Vec<C<F>>,
     /// Forward passes run against this workspace, for the reuse tests.
     #[cfg(test)]
     fills: u64,
@@ -163,7 +167,9 @@ pub(super) struct EvalEnv<'a, F: Real> {
     pub(crate) ext_legs: &'a [ExtLeg],
     pub(crate) momenta: &'a [LorentzVector<F>],
     pub(crate) helicities: &'a [i32],
-    pub(crate) ward_leg: Option<usize>,
+    /// Test-only: an external vector leg and the four-vector that stands in place of
+    /// its polarisation. Always `None` in production.
+    pub(crate) replaced_polarization: Option<(usize, &'a LorentzVector<F>)>,
 }
 
 /// A compiled amplitude bound to a parameter card at scalar precision `F`.
@@ -329,6 +335,7 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
             fills: 0,
             fill_token: 0,
             fill_moms: Vec::with_capacity(self.eval.n_ext()),
+            contracted: Vec::new(),
             #[cfg(any(debug_assertions, feature = "extended-validation"))]
             validated: false,
         }
@@ -685,6 +692,135 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
         m2
     }
 
+    /// The colour-correlated squared amplitudes with the spin of the gluon `gluon`
+    /// contracted with the real four-vector `q`, written to `out` in the order of
+    /// [`BoundColorCorrelations::pairs`]; returns the colour-diagonal one.
+    ///
+    /// Write the amplitude as `M = V_μ(λ) M^μ`, with `V(λ)` the leg's polarisation
+    /// vector as it enters: `ε(p,λ)` for an incoming gluon, `ε(p,λ)*` for an outgoing
+    /// one. The results are
+    ///
+    /// ```text
+    /// B(q)    = Σ' ⟨q·M | q·M⟩,     B_ik(q) = Σ' ⟨q·M | T_i·T_k | q·M⟩,
+    /// q·M = q_μ M^μ = −Σ_λ (q·V(λ)*) M(λ),
+    /// ```
+    ///
+    /// `Σ'` running over the helicities of the other legs and over colour, neither
+    /// averaged. So `q^μ q^ν` contracts the tensor whose contraction with `−g_μν` is
+    /// the ordinary `B` and `B_ik` of
+    /// [`eval_color_correlated_m2`](Self::eval_color_correlated_m2), with no sign and
+    /// no factor beside it: `B(q) ≥ 0`, and `B(q₁) + B(q₂) = B`,
+    /// `B_ik(q₁) + B_ik(q₂) = B_ik` for two orthogonal vectors with `q₁² = q₂² = −1`,
+    /// both orthogonal to the gluon's momentum. A dipole whose splitting kernel is
+    /// `a (−g^μν) + c q^μ q^ν` therefore needs `a B_ik + c B_ik(q)`. Every pair of
+    /// coloured legs is filled, those without the gluon too, and
+    /// `Σ_{k≠i} B_ik(q) = −C_i B(q)` for each coloured leg `i`.
+    ///
+    /// `q` is meant to be orthogonal to the gluon's momentum `p`. A multiple of `p` in
+    /// it drops out, up to rounding of that multiple's size; were `q·p ≠ 0`, the result
+    /// would be that of `q` projected on the span of the two polarisation vectors, which
+    /// is frame dependent. `q = 0` gives zeros.
+    ///
+    /// `momenta` are physical, incoming first, **in any frame**. The helicity pass is
+    /// the one `eval_m2` and `eval_color_correlated_m2` make, so a call at the same
+    /// point and scratch as either adds none. A wrong number of momenta gives zeros.
+    ///
+    /// # Panics
+    /// As [`eval_color_correlated_m2`](Self::eval_color_correlated_m2), and if `gluon`
+    /// was built for another subprocess.
+    pub fn eval_spin_correlated_m2(
+        &self,
+        correlations: &BoundColorCorrelations<F>,
+        gluon: &SpinCorrelatedLeg,
+        q: &LorentzVector<F>,
+        momenta: &[LorentzVector<F>],
+        scratch: &mut ScratchSpace<F>,
+        out: &mut [F],
+    ) -> F {
+        assert_eq!(
+            out.len(),
+            correlations.pairs().len(),
+            "the output must hold one entry per pair of coloured legs"
+        );
+        assert!(
+            correlations.belong_to(self.eval.external_colors(), self.eval.n_jamps()),
+            "the correlations were built for another subprocess"
+        );
+        for slot in out.iter_mut() {
+            *slot = F::zero();
+        }
+        let n = self.eval.n_jamps();
+        let mut diagonal = F::zero();
+        self.for_each_contracted_flows(gluon, q, momenta, scratch, |_, flows| {
+            for i in 0..n {
+                let mut ket = C::new(F::zero(), F::zero());
+                for (j, &jamp) in flows.iter().enumerate() {
+                    ket = ket + jamp.scale(self.cf[j * n + i]);
+                }
+                diagonal = diagonal + (ket * flows[i].conj()).re;
+            }
+            correlations.accumulate(|f| flows[f], out);
+        });
+        diagonal
+    }
+
+    /// Call `visit(combo, flows)` once per helicity assignment of the legs other than
+    /// `gluon`, with `flows` the per-flow `−Σ_λ (q·V(λ)*) J_f(λ)` of
+    /// [`eval_spin_correlated_m2`](Self::eval_spin_correlated_m2) and `combo` the index
+    /// of one of the two full combinations that have this assignment.
+    pub(super) fn for_each_contracted_flows(
+        &self,
+        gluon: &SpinCorrelatedLeg,
+        q: &LorentzVector<F>,
+        momenta: &[LorentzVector<F>],
+        scratch: &mut ScratchSpace<F>,
+        mut visit: impl FnMut(usize, &[C<F>]),
+    ) {
+        assert!(
+            !self.eval.is_pruned(),
+            "a spin-correlated amplitude is evaluated on an unpruned evaluator"
+        );
+        assert!(
+            gluon.belongs_to(self.eval),
+            "the spin-correlated leg was built for another subprocess"
+        );
+        if momenta.len() != self.eval.n_ext() {
+            return;
+        }
+        let folded = self.eval.folded_hel();
+        self.fill_for(folded, momenta, scratch);
+        let RootKind::Hels { n_flows, locs } = &folded.program().root else {
+            panic!("spin correlations on a program without a helicity-expanded root");
+        };
+        let n = *n_flows as usize;
+
+        let leg = gluon.leg();
+        let nsv = if leg < self.eval.n_in() { -1 } else { 1 };
+        // A real `q` contracted with V* is the conjugate of its contraction with V.
+        let [minus, plus] = [-1, 1].map(|helicity| {
+            -VectorWf::vxxxxx(momenta[leg], F::zero(), helicity, nsv)
+                .eps
+                .dot_lorentz(q)
+                .conj()
+        });
+
+        // Taken out of the workspace so the scalar arena stays readable beside it.
+        let mut flows = std::mem::take(&mut scratch.contracted);
+        for &[m, p] in gluon.combinations() {
+            flows.clear();
+            flows.extend(
+                locs[m * n..(m + 1) * n]
+                    .iter()
+                    .zip(&locs[p * n..(p + 1) * n])
+                    .map(|(&m, &p)| {
+                        scratch.scalars[m as usize] * minus + scratch.scalars[p as usize] * plus
+                    }),
+            );
+            visit(m, &flows);
+        }
+        scratch.contracted = flows;
+    }
+
     /// The weights [`eval_m2`](Self::eval_m2) contracts the JAMPs with:
     /// `n_jamps²` entries, `cf[j * n_jamps + i]` weighting `J_j` against
     /// `conj(J_i)`, so `|M|² = Σ_hel Re Σ_ij cf[j·n+i] J_j conj(J_i)`.
@@ -894,7 +1030,7 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
         folded: &'e Folded,
         momenta: &'e [LorentzVector<F>],
         helicities: &'e [i32],
-        ward_leg: Option<usize>,
+        replaced_polarization: Option<(usize, &'e LorentzVector<F>)>,
     ) -> EvalEnv<'e, F> {
         EvalEnv {
             consts_c: &self.consts_c,
@@ -902,22 +1038,22 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
             ext_legs: folded.ext_legs(),
             momenta,
             helicities,
-            ward_leg,
+            replaced_polarization,
         }
     }
 
-    /// Walk the folded arena for one (momenta, helicity) point. `ward_leg` gauge-
-    /// substitutes one external boson's polarisation with its momentum (test-only).
+    /// Walk the folded arena for one (momenta, helicity) point. `replaced`
+    /// substitutes one external boson's polarisation with a given vector (test-only).
     fn run(
         &self,
         momenta: &[LorentzVector<F>],
         helicities: &[i32],
-        ward_leg: Option<usize>,
+        replaced: Option<(usize, &LorentzVector<F>)>,
         scratch: &mut ScratchSpace<F>,
     ) -> C<F> {
         let folded = self.eval.folded();
         resolve_moms(folded, momenta, scratch);
-        let env = self.eval_env(folded, momenta, helicities, ward_leg);
+        let env = self.eval_env(folded, momenta, helicities, replaced);
         run_forward_typed(folded, &env, scratch)
     }
 
@@ -991,7 +1127,34 @@ impl<'a, F: Real> BoundAmplitude<'a, F> {
         ward_leg: usize,
         scratch: &mut ScratchSpace<F>,
     ) -> C<F> {
-        self.run(momenta, helicities, Some(ward_leg), scratch)
+        self.run(
+            momenta,
+            helicities,
+            Some((ward_leg, &momenta[ward_leg])),
+            scratch,
+        )
+    }
+
+    /// Test-only: the per-flow JAMPs at one helicity assignment with the polarisation
+    /// vector of the external boson `leg` replaced by `polarization`; the leg's own
+    /// helicity is not read. One entry where the process has a single flow.
+    #[cfg(test)]
+    pub(super) fn flows_with_polarization(
+        &self,
+        momenta: &[LorentzVector<F>],
+        helicities: &[i32],
+        leg: usize,
+        polarization: &LorentzVector<F>,
+        scratch: &mut ScratchSpace<F>,
+    ) -> Vec<C<F>> {
+        let replaced = Some((leg, polarization));
+        if self.eval.n_jamps() == 1 {
+            return vec![self.run(momenta, helicities, replaced, scratch)];
+        }
+        let folded = self.eval.folded();
+        resolve_moms(folded, momenta, scratch);
+        let env = self.eval_env(folded, momenta, helicities, replaced);
+        run_forward_flows_typed(folded, &env, scratch)
     }
 }
 
@@ -1097,7 +1260,7 @@ pub(super) fn run_forward_slot<F: Real>(
             id,
             &value,
             env.momenta,
-            env.ward_leg.is_none(),
+            env.replaced_polarization.is_none(),
         );
         res.push(value);
     }
@@ -1657,7 +1820,7 @@ fn fill_arenas<F: Real>(folded: &Folded, env: &EvalEnv<'_, F>, scratch: &mut Scr
 ///
 /// The checked properties are compiled-DAG invariants — independent of the phase-space
 /// point — so this runs once per workspace (guarded by `scratch.validated`) instead of per
-/// node per point, off the hot loop. It waits for an in-contract point (`ward_leg` unset,
+/// node per point, off the hot loop. It waits for an in-contract point (no polarisation replaced,
 /// so the momentum leg is active) before latching, so a workspace first exercised under the
 /// Ward gauge substitution is still fully validated on its first real point. Debug /
 /// `extended-validation` only; compiled out of release.
@@ -1698,9 +1861,15 @@ fn validate_arenas<F: Real>(folded: &Folded, env: &EvalEnv<'_, F>, scratch: &mut
                     WaveformSlot::FermionOut(OutDiracWf::from_spinor(scratch.fout[loc], mom))
                 }
             };
-            cross_check_node(an, id, &slot, env.momenta, env.ward_leg.is_none());
+            cross_check_node(
+                an,
+                id,
+                &slot,
+                env.momenta,
+                env.replaced_polarization.is_none(),
+            );
         }
-        if env.ward_leg.is_none() {
+        if env.replaced_polarization.is_none() {
             scratch.validated = true;
         }
     }
@@ -1711,21 +1880,21 @@ fn validate_arenas<F: Real>(folded: &Folded, env: &EvalEnv<'_, F>, scratch: &mut
 }
 
 /// Build one external wavefunction slot from the folded leg table, applying the
-/// (test-only) Ward gauge substitution when this leg is the chosen one. A leg entry
+/// (test-only) replacement of its polarisation vector when this leg is the chosen one. A leg entry
 /// with a baked helicity (helicity-expanded arenas) uses it; otherwise the helicity
 /// comes from the per-evaluation assignment.
 fn build_external_slot<F: Real>(env: &EvalEnv<'_, F>, leg_table_idx: usize) -> WaveformSlot<F> {
     let leg = env.ext_legs[leg_table_idx];
     let leg_idx = leg.leg_idx as usize;
-    // Ward-identity gauge substitution (test-only): replace the chosen external boson's
-    // polarisation ε^μ with its own 4-momentum q^μ. The coherent diagram sum must then
+    // Test-only. With its own 4-momentum in place of ε^μ, the coherent diagram sum must
     // vanish (current conservation).
-    if env.ward_leg == Some(leg_idx) {
-        let q = env.momenta[leg_idx];
-        return WaveformSlot::Vector(VectorWf {
-            eps: ComplexVector::from(q),
-            momentum: q,
-        });
+    if let Some((replaced, polarization)) = env.replaced_polarization {
+        if replaced == leg_idx {
+            return WaveformSlot::Vector(VectorWf {
+                eps: ComplexVector::from(*polarization),
+                momentum: env.momenta[leg_idx],
+            });
+        }
     }
     let helicity = match leg.hel {
         Some(h) => i32::from(h),
@@ -2054,7 +2223,7 @@ fn eval_single_diagram_slot<F: Real + FromPrimitive>(
         ext_legs: folded.ext_legs(),
         momenta,
         helicities,
-        ward_leg: None,
+        replaced_polarization: None,
     };
     run_forward_slot(&folded, &env, &mut Vec::new())
 }
@@ -3777,7 +3946,7 @@ mod tests {
                             ext_legs: f.ext_legs(),
                             momenta: &p,
                             helicities: hel,
-                            ward_leg: None,
+                            replaced_polarization: None,
                         };
                         match run_forward_slot(&f, &env, &mut res) {
                             WaveformSlot::Scalar(s) => s.value,
@@ -4023,7 +4192,7 @@ mod tests {
                                 ext_legs: f.ext_legs(),
                                 momenta: p,
                                 helicities: hel,
-                                ward_leg: None,
+                                replaced_polarization: None,
                             };
                             match run_forward_slot(&f, &env, &mut res) {
                                 WaveformSlot::Scalar(s) => s.value,
