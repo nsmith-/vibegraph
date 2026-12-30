@@ -1,0 +1,7 @@
+#*********************************************************************
+#  Drell–Yan proc card: p p > e+ e- in the Standard Model.
+#  Consumed by `vibegraph integrate` (model import + process check);
+#  the run cards of this directory go with it.
+#*********************************************************************
+import model sm
+generate p p > e+ e-
