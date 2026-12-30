@@ -447,6 +447,8 @@ fn only_vector_currents_have_the_form_factor() {
         "Gamma(3,2,1)*P(-1,3)*P(-1,3)",
         // The right γ, contracted with a momentum elsewhere.
         "Gamma(-1,2,1)*Epsilon(3,-1,-2,-3)*P(-2,1)*P(-3,2)",
+        // A γ whose index is not the vector's.
+        "Gamma(-1,2,1)",
         // Three γ matrices, one of them γ^μ.
         "Gamma(-1,2,-2)*Gamma(3,-2,-3)*Gamma(-1,-3,1)",
     ] {
