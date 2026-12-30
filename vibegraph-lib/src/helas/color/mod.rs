@@ -27,14 +27,22 @@
 //! [`flow_tags`] reads the resulting basis keys back as color *lines*, giving the
 //! `(color, anticolor)` label pair per external leg that a Les Houches event
 //! record carries.
+//!
+//! [`correlate`] inserts the colour charges of two external legs between the
+//! flows, giving the exact matrices `⟨f|T_i·T_k|f'⟩` of the colour-correlated
+//! squared amplitudes that infrared subtraction needs.
 
 pub(crate) mod coeff;
 pub(crate) mod colorize;
+pub(crate) mod correlate;
 pub(crate) mod factor;
 pub mod flow_tags;
 pub(crate) mod tensor;
 
 pub use colorize::{colorize_process, ColorBasis};
+pub use correlate::{
+    BoundColorCorrelations, ColorCorrelationError, ColorCorrelations, ColoredLegPairs,
+};
 pub use factor::ImmutableString;
 pub use flow_tags::LeadingColorFlows;
 pub(crate) use tensor::ColorAlgebraError;
