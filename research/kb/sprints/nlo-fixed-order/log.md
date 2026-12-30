@@ -30,3 +30,12 @@
   has no tree diagram in the SM, so it is not an admission example.
 * **M1 dispatched** ahead of X1 (it depends on no code session), capped at two
   cores while S1 builds beside it.
+* **S1 landed** and was merged; the manager re-ran the `nlo::` unit tests on
+  the merged branch (58 pass, 1 ignored). `R − ΣD` cancels in every soft and
+  collinear limit of sixteen real subprocesses, with the limits generated
+  independently of the dipole list. Design amendment (from S1's report):
+  oracle row 5 now states the Born-level observable each dipole must be
+  weighted by, and adds `u d > e+ e- u d`, the only real that exercises the
+  3/8 colour-average ratio. A1's brief now takes the Born-level `pT`
+  requirement from the start instead of as a fallback.
+* **X1 dispatched** on S1 + I1 + V1.
