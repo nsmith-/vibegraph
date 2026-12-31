@@ -113,9 +113,6 @@ pub struct MatchedSetup {
     /// The process, as an event file's header names it.
     pub process: String,
     pub proc_card: String,
-    /// The process numbers (`@N`) of the card's lines, in order: what events'
-    /// `IDPRUP` refer to.
-    pub process_ids: Vec<i32>,
     /// `IDBMUP`: the PDG codes of the beams' particles.
     pub beam_pdg: [i32; 2],
     pub model: ModelIdentity,

@@ -65,6 +65,18 @@ pub struct EventPart {
     pub channels: usize,
 }
 
+impl EventPart {
+    /// `IDPRUP` of the part's events, and the `LPRUP` they belong to: the Born
+    /// multiplicity in a merged sample, `0` for every event of an unmerged one.
+    pub fn process_id(&self, merged: bool) -> i32 {
+        if merged {
+            self.born_multiplicity as i32
+        } else {
+            0
+        }
+    }
+}
+
 /// An integrand whose accepted points are events of a matched cross section.
 ///
 /// The value at a point is `sign(w_i)·Σ|w|` for the contribution `i` that
@@ -144,8 +156,6 @@ pub struct CandidateResonance {
 /// it, and its Born multiplicity, which is its part's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventCandidate {
-    /// `IDPRUP`: the process number (`@N`) of the card line the event belongs to.
-    pub process_id: i32,
     pub incoming: [CandidateLeg; 2],
     pub outgoing: Vec<CandidateLeg>,
     pub resonances: Vec<CandidateResonance>,

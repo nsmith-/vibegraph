@@ -268,8 +268,25 @@ fn part_of(standin: &StandIn, event: &LheEvent) -> usize {
 /// and these wrong by up to half their size.
 #[test]
 fn flavours_whose_signs_differ_at_one_point_come_out_right() {
+    flavours_come_out_right(1.0);
+}
+
+/// The same where the maxima are far too low, so that most of the cross section
+/// lies above them: the file still estimates the integral, each point above its
+/// maximum by its copies. A file that dropped the excess would estimate the
+/// cross section with its peaks cut off.
+#[test]
+fn weight_above_the_maxima_is_kept() {
+    flavours_come_out_right(0.2);
+}
+
+/// With the artifact's maxima multiplied by `lowered`.
+fn flavours_come_out_right(lowered: f64) {
     let standin = StandIn::unmerged();
-    let artifact = integrated(&standin, 9);
+    let mut artifact = integrated(&standin, 9);
+    for c in &mut artifact.maxima.channels {
+        c.w_max *= lowered;
+    }
     let part = &standin.parts[0];
     let to = 0.35;
     let mut estimates = vec![Vec::new(); 2 * part.contributions.len()];
@@ -287,9 +304,11 @@ fn flavours_whose_signs_differ_at_one_point_come_out_right() {
                             && e.particles[1].pdg == c.incoming[1]
                             && e.particles[2].mass < below
                     })
-                    .fold((0.0, 0.0), |(s, q), e| {
-                        (s + e.weight / n, q + (e.weight / n).powi(2))
-                    });
+                    // The copies of an event follow each other and are one draw.
+                    .collect::<Vec<_>>()
+                    .chunk_by(|a, b| a.particles == b.particles)
+                    .map(|copies| copies.iter().map(|e| e.weight / n).sum::<f64>())
+                    .fold((0.0, 0.0), |(s, q), w| (s + w, q + w * w));
                 estimates[2 * i + slot].push((sum, (squares - sum * sum / n).sqrt()));
             }
         }
@@ -342,13 +361,16 @@ fn the_record_is_what_a_shower_reads() {
         let artifact = integrated(&standin, 7);
         let (_, text, file) = sample(&artifact, &standin, 600, Strategy::Quota, 1);
         assert_eq!(file.init.weight_strategy.as_i32(), -4);
-        let [process] = file.init.processes[..] else {
-            panic!("one process")
-        };
-        let (sigma, error) = artifact.sigma_pb();
-        assert!((process.xsec_pb / sigma - 1.0).abs() < 1e-6);
-        assert!((process.xerr_pb / error - 1.0).abs() < 1e-5);
-        assert!((process.xmax / artifact.sigma_abs_pb() - 1.0).abs() < 1e-6);
+        // A line per Born multiplicity, with its S and H parts' cross section.
+        let ids: Vec<i32> = file.init.processes.iter().map(|p| p.id).collect();
+        assert_eq!(ids, if merged { vec![0, 1] } else { vec![0] });
+        for (process, parts) in file.init.processes.iter().zip(artifact.parts.chunks(2)) {
+            let sigma = parts[0].sigma_pb + parts[1].sigma_pb;
+            let error = parts[0].sigma_err_pb.hypot(parts[1].sigma_err_pb);
+            assert!((process.xsec_pb / sigma - 1.0).abs() < 1e-6);
+            assert!((process.xerr_pb / error - 1.0).abs() < 1e-5);
+            assert!((process.xmax / artifact.sigma_abs_pb() - 1.0).abs() < 1e-6);
+        }
         assert_eq!(file.init.beam_pdg, [2212, 2212]);
         assert_eq!(file.init.beam_energy, [6500.0, 6500.0]);
         assert!(text.contains("<slha>"));
@@ -357,7 +379,8 @@ fn the_record_is_what_a_shower_reads() {
 
         let mut unmatched = 0;
         for e in &file.events {
-            assert_eq!(e.process_id, process.id);
+            let born = attribute(e, "npNLO").map_or(0, |n| n.parse().unwrap());
+            assert_eq!(e.process_id, born);
             let outgoing: Vec<usize> = (0..e.particles.len())
                 .filter(|&i| e.particles[i].status == 1)
                 .collect();

@@ -7,6 +7,13 @@
 //! `±σ_abs` (`IDWTUP = −4`) and the weights average to `σ`. Under
 //! [`Strategy::Quota`], the default, each part gives its share `σ_abs,k/σ_abs` of
 //! the events.
+//!
+//! What the weights estimate is the integral itself: a point above its channel's
+//! maximum is written more than once, in the mean as often as its modulus exceeds
+//! the maximum, so nothing is cut off at the maxima. Each part's modulus is the
+//! integration's and its sign balance the events' own.
+
+use std::collections::BTreeMap;
 
 use tracing::{info, warn};
 
@@ -90,6 +97,18 @@ pub fn generate<I: EventIntegrand>(
     let strategy = weight_strategy(options);
     let (sigma_pb, sigma_err_pb) = artifact.sigma_pb();
     let card = &setup.run_card;
+    // One `<init>` line per Born multiplicity, with the integration's own cross
+    // section: what a sample of each is normalised to by itself.
+    let mut processes: BTreeMap<i32, PartSigma> = BTreeMap::new();
+    for p in &artifact.parts {
+        let own = processes
+            .entry(p.layout().process_id(setup.merging.is_some()))
+            .or_insert(PartSigma::unsigned(0.0, 0.0));
+        own.sigma_pb += p.sigma_pb;
+        own.sigma_err_pb = own.sigma_err_pb.hypot(p.sigma_err_pb);
+        own.sigma_abs_pb += p.sigma_abs_pb;
+    }
+    let (process_ids, process_sigmas) = processes.into_iter().unzip();
     let plan = EmitPlan {
         nevents: settings.nevents as usize,
         sigma_pb,
@@ -108,7 +127,8 @@ pub fn generate<I: EventIntegrand>(
         beam_energy: [card.ebeam1, card.ebeam2],
         pdf_group: [0, 0],
         pdf_set: [card.pdfsup(); 2],
-        process_ids: setup.process_ids.clone(),
+        process_ids,
+        process_sigmas,
         trailer: vec![generator_element(
             "vibegraph",
             env!("CARGO_PKG_VERSION"),
@@ -146,10 +166,11 @@ pub fn generate<I: EventIntegrand>(
         stats.efficiency()
     );
     info!(
-        "overweight: rate {:.3e}, modulus share {:.3e}, largest |w|/w_max {:.3}, {} records \
-         repeating an event already written",
+        "overweight: rate {:.3e}, modulus share {:.3e} of which {:.3e} above the maxima and kept \
+         as copies, largest |w|/w_max {:.3}, {} records repeating an event already written",
         stats.overweight_fraction(),
         stats.overweight_weight_share(),
+        stats.excess_share(),
         stats.ratio_max,
         sample.duplicates
     );

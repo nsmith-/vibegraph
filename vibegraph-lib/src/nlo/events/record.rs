@@ -205,7 +205,7 @@ impl EventCandidate {
         );
         let mut event = LheEvent {
             attributes: Vec::new(),
-            process_id: self.process_id,
+            process_id: part.process_id(merged),
             weight: 0.0,
             scale: self.scale,
             alpha_qed: self.alpha_qed,
@@ -266,7 +266,6 @@ mod tests {
         let (s, c) = (60.0_f64.to_radians()).sin_cos();
         let at = |x: f64, y: f64| [20.0, 20.0 * x, 20.0 * y, 0.0];
         EventCandidate {
-            process_id: 1,
             incoming: [
                 leg(2, [501, 0], [30.0, 0.0, 0.0, 30.0]),
                 leg(-2, [0, 502], [30.0, 0.0, 0.0, -30.0]),

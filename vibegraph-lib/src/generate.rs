@@ -825,6 +825,7 @@ fn generate_sample(
         pdf_group: [0, 0],
         pdf_set: [rc.pdfsup(); 2],
         process_ids: process_ids(parsed),
+        process_sigmas: Vec::new(),
         trailer: vec![generator_element(
             "vibegraph",
             env!("CARGO_PKG_VERSION"),
@@ -1590,6 +1591,7 @@ fn generate_proton_sample(
         pdf_group: [0, 0],
         pdf_set: [rc.pdfsup(); 2],
         process_ids: process_ids(parsed),
+        process_sigmas: Vec::new(),
         trailer: vec![generator_element(
             "vibegraph",
             env!("CARGO_PKG_VERSION"),

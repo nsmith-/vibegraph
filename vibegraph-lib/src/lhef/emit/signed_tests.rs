@@ -172,6 +172,7 @@ fn plan(nevents: usize, norm: EventNorm, parts: bool) -> EmitPlan {
         pdf_group: [0, 0],
         pdf_set: [0, 0],
         process_ids: (1..=regions.len() as i32).collect(),
+        process_sigmas: Vec::new(),
         trailer: Vec::new(),
         header: None,
         header_blocks: Vec::new(),

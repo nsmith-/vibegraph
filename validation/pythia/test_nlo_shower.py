@@ -432,6 +432,9 @@ class VibegraphFiles(unittest.TestCase):
         self.assertEqual(n.check_inputs([f]), "fxfx")
         self.assertEqual(float(f.run_card["ptj"]), 10.0)
         self.assertEqual(set(f.npnlo), {0, 1})
+        lines = re.search(r"<init>\n(.*?)<", (DATA / "standin-fxfx.lhe").read_text(), re.S)[1].splitlines()
+        self.assertEqual([line.split()[3] for line in lines[1:]], ["0", "1"])
+        self.assertAlmostEqual(sum(float(line.split()[0]) for line in lines[1:]), f.xsecup, places=6)
         partons = f.n_match + f.n_weak
         # An S event has its Born multiplicity in partons, an H event one more.
         self.assertEqual(set(partons - f.npnlo), {0, 1})

@@ -289,7 +289,6 @@ impl EventIntegrand for StandIn {
             EventKind::H => jets.iter().map(|p| p[1].hypot(p[2])).fold(0.0, f64::max),
         };
         Ok(EventCandidate {
-            process_id: 1,
             incoming,
             outgoing,
             resonances: vec![CandidateResonance {
@@ -387,7 +386,6 @@ pub fn setup(integrand: &StandIn) -> MatchedSetup {
     MatchedSetup {
         process: "p p > e+ e- [QCD]".to_string(),
         proc_card: "import model sm\ngenerate p p > e+ e- [QCD]\n".to_string(),
-        process_ids: vec![1],
         beam_pdg: [2212, 2212],
         model: model.identity.clone(),
         embedded: EmbeddedModel::of(&model),
