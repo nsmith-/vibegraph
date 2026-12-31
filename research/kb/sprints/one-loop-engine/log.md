@@ -118,3 +118,15 @@
   colour gates (`validate-color-cf`, `validate-color-flow-tags`,
   `validate-amplitudes`) are owed and run with the banked layer on this host
   once the MadGraph reference queue has finished.
+* **L4 landed** (cloud session, `claude/one-loop-L4` at `2efccf2`) and was
+  merged. `oneloop::integrate_numerator(mu2, &propagators, &offsets,
+  &numerator, Accuracy { target, cut })` reduces from the first cyclic choice
+  of first propagator whose bound meets `target` and returns
+  `Unstable { best, cut }` when none meets `cut`. Through it L3's table is
+  reproduced cell by cell (one-mass box at 100 GeV, rank four, cut 1e-2: 36.3%
+  lost with a fixed first propagator, 0.9% with the best). For the assembly:
+  use `Accuracy { target: 1e-2, cut: 1e-2 }`; in a sum of diagrams do not drop
+  a point at the first `Unstable` (the cut is relative to that one integral):
+  take `best.estimate`, add up the errors and compare with the amplitude; add
+  up numerators over the same propagators before integrating, since every call
+  reduces anew.
