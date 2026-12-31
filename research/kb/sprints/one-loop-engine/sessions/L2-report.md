@@ -7,6 +7,7 @@ tags: [nlo, one-loop, virtual, tensor-reduction, report, sprint-one-loop-engine]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: commit, resource: "https://github.com/nsmith-/vibegraph/commit/bc13f2a555bcff046ac03f9f1c1e1dcc382f9cc4", title: "feat(oneloop): tensor reduction up to four propagators and rank four"}
+  - {id: collier, resource: "https://github.com/nsmith-/vibegraph/commit/5e3a14636938f570145ced8a9075a6f5351e79f3", title: "test(oneloop): the tensor reduction against COLLIER coefficients"}
 ---
 Branch `claude/one-loop-L2`, forked at `bb38edb`. Brief: [L2](L2.md). Code:
 `vibegraph-lib/src/oneloop/tensor/` (`mod.rs`, `reduction.rs`,
@@ -133,6 +134,68 @@ Agreement with the quadrature, worst of three points:
 The growth with rank is the quadrature's own last digits in `D_0`, multiplied by
 the inverse Gram matrix once per rank.
 
+## Against COLLIER
+
+Added after the hand-back, on the sprint branch merged at `e4fd239` or later (L1's
+`ClosedForm` and R1's tables): `vibegraph-lib/tests/oneloop_tensor_reference.rs`,
+hermetic. **No disagreement with the table**; no source file of the reduction
+changed.
+
+**Scalar integrals used.** `ClosedForm` wherever it does not refuse. Otherwise the
+table: an entry's own scalar is its `"0"`, and the massive triangles inside a box
+are solved from its `D_0`, `D_i` and `D_00` by the momentum and metric
+contractions. So rank 0 of the massive triangles and the four-mass boxes, and
+rank 0, rank 1 and `D_00` of the massive boxes, are identities there and no test.
+
+`coefficients_match_collier`: 57 entries away from the Gram sequences. Largest
+relative error / largest relative bound, by rank:
+
+| Configuration | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| bubbles (12 entries) | 4e-15 / 1e-14 | 8e-15 / 4e-14 | 1e-14 / 4e-13 | | |
+| `triangle.1m`, `2m`, `3m` | 6e-16 / 1e-14 | 3e-15 / 1e-13 | 1e-14 / 2e-12 | 6e-14 / 2e-11 | |
+| `triangle.massive` | identity | 7e-15 / 5e-13 | 9e-14 / 2e-11 | 1e-12 / 4e-10 | |
+| `box.0m` | 2e-16 / 1e-14 | 1e-15 / 5e-14 | 4e-15 / 4e-12 | 2e-14 / 2e-11 | 1e-13 / 1e-10 |
+| `box.1m` | 8e-16 / 1e-14 | 6e-15 / 1e-13 | 1e-14 / 7e-12 | 1e-13 / 2e-10 | 1e-12 / 6e-9 |
+| `box.2m-easy` | 1e-15 / 1e-14 | 2e-14 / 1e-12 | 2e-12 / 5e-10 | 1e-10 / 8e-8 | 1e-8 / 1e-5 |
+| `box.2m-hard` | 1e-15 / 1e-14 | 4e-15 / 3e-13 | 4e-14 / 3e-11 | 4e-13 / 8e-10 | 3e-12 / 1e-8 |
+| `box.3m` | 3e-14 / 1e-14 | 9e-13 / 1e-11 | 2e-11 / 3e-9 | 3e-10 / 2e-7 | 3e-9 / 9e-6 |
+| `box.4m` | identity | 8e-15 / 2e-13 | 4e-14 / 1e-11 | 3e-13 / 6e-10 | 3e-12 / 2e-8 |
+| `box.massive` | identity | identity | 1e-13 / 1e-10 | 7e-12 / 1e-8 | 2e-10 / 8e-7 |
+
+Tolerances 1e-13, 1e-11, 2e-10, 3e-9, 1.5e-7 by rank plus twice the table's
+`quad_rel`; the bound is asserted as well. The rank-0 bound of `box.3m` is below
+its error because the table's own error there is 3e-14.
+
+`components_match_collier`: all contravariant components of the seven entries that
+have them, one monomial at a time, 2.2e-14 at worst (tolerance 1e-12).
+
+`the_error_bound_covers_the_gram_sequences`: 42 entries. Boxes with massless lines,
+relative error / bound:
+
+| `gram_ratio` | rank 1 | rank 2 | rank 3 | rank 4 |
+|---|---|---|---|---|
+| 1.9e-1 | 2e-15 / 1e-13 | 1e-14 / 4e-12 | 2e-13 / 1e-10 | 2e-12 / 3e-9 |
+| 1.5e-2 | 2e-14 / 3e-12 | 4e-12 / 1e-9 | 1e-9 / 9e-7 | 4e-7 / 3e-4 |
+| 9.8e-4 | 1e-13 / 4e-11 | 4e-10 / 4e-7 | 2e-6 / 4e-3 | 1e-2 / 20 |
+| 6.1e-5 | 7e-12 / 7e-10 | 1e-7 / 1e-4 | 7e-3 / 20 | 6e2 / 1e6 |
+
+The largest error/bound over all sequences, judged where `quad_rel` is known, is
+0.043. The bound overstates by 10² to 10⁴ here.
+
+Mutations, the list below repeated against this file: 17 of 20 caught, the metric's
+sign and symmetry factor by `components_match_collier`. Not caught: the unrefined
+inverse, the accepted singular Gram matrix, the missing rank check. The unit tests
+catch those three.
+
+A first version integrated the massive triangles over a deformed contour. It did
+not converge above threshold (rank 0 off by up to 1e-3 before any reduction) and
+was replaced; the numbers above do not depend on it.
+
+Gate with this file: `cargo fmt --all --check` exit 0; `cargo clippy --workspace
+--all-targets -- -D warnings` exit 0; `cargo test --workspace --no-fail-fast` exit
+0, 2742 passed, 0 failed, 31 ignored.
+
 ## Where the plain reduction fails
 
 Massive box, `h` the distance of the third offset from the plane of the first
@@ -205,8 +268,8 @@ mutations were not repeated after it.
 - **`scalar_precision` for L1** should be the measured accuracy of its functions,
   not `f64::EPSILON`.
 - **COLLIER comparison (L3).** `get(&[0, 0, 1, 2])` is `D_0012`. COLLIER's
-  coefficient arrays count `00` pairs in the first index; that and its choice of
-  `Δ` normalisation were not checked here, no COLLIER being at hand.
+  coefficient arrays count `00` pairs in the first index; R1's table has already
+  converted that, and agrees (above).
 - **Exact zeros matter.** A massless bubble or triangle with no scale is skipped
   only if every argument is exactly `0.0`.
 - **Cost**, release build, massless rank-four box: 27 µs to reduce, 17 µs per
