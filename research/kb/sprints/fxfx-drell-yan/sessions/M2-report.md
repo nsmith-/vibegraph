@@ -244,24 +244,23 @@ gate profile).
 
 # Gates
 
-The table is for the lepton-pair state, up to `f5c13f15`. **The full and the hermetic run on
-`fe43f5bc`, with the loops, had not finished when this was written.**
+On `8cbbb938`, the last commit of code; the two lines with `extended-validation` on
+`fe43f5bc`, from which it differs in one test.
 
 | Command | Result |
 |---|---|
 | `cargo fmt --all --check` | clean |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| the same with `-p vibegraph-lib --features extended-validation`, and `-p vibegraph` | clean |
-| `cargo test --workspace --no-fail-fast` | 3111 passed, 0 failed, 47 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, checkout without the submodule | 3109 passed, 2 failed, 47 ignored; see below |
+| `cargo clippy -p vibegraph-lib --all-targets --features extended-validation -- -D warnings` | clean |
+| `cargo clippy -p vibegraph --all-targets --features extended-validation -- -D warnings` | clean |
+| `cargo test --workspace --no-fail-fast` | 3115 passed, 0 failed, 47 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, in `../hermetic` without the submodule | 3115 passed, 0 failed, 47 ignored |
 | `python3 scripts/kb.py lint` | 0 errors |
 
-The full run was on the first commit's tree, the hermetic one on the second's; later
-commits change tests and this report. The two failures are
-`cli_pdf_cache`'s tests that start the binary as another user, who could not enter the
-private directory that checkout was in ("Permission denied" on the proc card). From
-`../hermetic`, on the third commit, `cargo test --locked -p vibegraph --test cli_pdf_cache
---test cli_matched --test cli_reference_docs --test cli_nlo` passes: 12, 2, 1 and 14.
+**A hermetic checkout needs its own build directory.** With `CARGO_TARGET_DIR` shared,
+cargo took over library tests built for the main checkout, whose paths lead to the
+submodule, and once the binaries of a deleted checkout. This session's earlier hermetic
+runs were of that kind and are not counted here.
 
 **For the manager**, with the PDF set (`pixi run fetch-pdf-4f`). The numbers above are not
 this test's: its run card could not be read until `cec80e9d`.
