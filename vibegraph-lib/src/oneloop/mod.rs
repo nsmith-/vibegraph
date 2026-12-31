@@ -23,6 +23,7 @@
 
 pub mod amplitude;
 pub mod color;
+pub mod counterterm;
 pub mod diagrams;
 pub mod laurent;
 pub mod numerator;

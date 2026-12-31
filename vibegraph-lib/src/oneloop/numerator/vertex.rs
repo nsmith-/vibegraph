@@ -17,12 +17,12 @@ use crate::ufo::{EvaluatedModel, UFOModel};
 /// The structure trees are the evaluator's own ([`VertexInfo::from_ufo`]), and each of
 /// their nodes is evaluated by the evaluator's kernel of the same name.
 #[derive(Clone, Debug)]
-pub(super) struct RootedVertex {
+pub(in crate::oneloop) struct RootedVertex {
     info: VertexInfo,
     /// Positions, among the inputs, of the ghosts.
     ghosts: Vec<usize>,
     /// The vertex's factor in the diagram's sign: see [`RootedVertex::new`].
-    pub(super) sign: i8,
+    pub(in crate::oneloop) sign: i8,
 }
 
 impl RootedVertex {
@@ -42,7 +42,7 @@ impl RootedVertex {
     ///   puts each ghost in its antighost's slot, which for a closed ghost line is the
     ///   same loop run in the other direction;
     /// * the sign of a two-fermion contact with an odd number of structure constants.
-    pub(super) fn new(
+    pub(in crate::oneloop) fn new(
         model: &UFOModel,
         interaction: VertexId,
         colour: usize,
@@ -117,7 +117,7 @@ impl RootedVertex {
 
     /// The current leaving the vertex, with neither the vertex's [`sign`](Self::sign)
     /// nor a propagator. `inputs` are in slot order, without the output slot.
-    pub(super) fn current(
+    pub(in crate::oneloop) fn current(
         &self,
         model: &EvaluatedModel,
         inputs: &[WaveformSlot<f64>],
@@ -158,7 +158,7 @@ fn ghost_sign(model: &UFOModel, interaction: VertexId) -> i8 {
     }
 }
 
-fn is_supported(node: &LorentzEvalNode) -> bool {
+pub(in crate::oneloop) fn is_supported(node: &LorentzEvalNode) -> bool {
     use LorentzEvalNode::*;
     matches!(
         node,
@@ -183,7 +183,7 @@ fn is_supported(node: &LorentzEvalNode) -> bool {
     )
 }
 
-fn node_value(
+pub(in crate::oneloop) fn node_value(
     tree: &LorentzEvalTree,
     node: usize,
     inputs: &[WaveformSlot<f64>],

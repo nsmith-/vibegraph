@@ -71,7 +71,7 @@ use crate::ufo::particles::ParticleId;
 use crate::ufo::UFOModel;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::oneloop) mod tests;
 
 /// Why a diagram's colour has no overlap with the Born's.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -245,7 +245,7 @@ impl BornColor {
         self.project(colorize_network(&network, diagram.props().len())?)
     }
 
-    fn project(
+    pub(in crate::oneloop) fn project(
         &mut self,
         choices: Vec<(Vec<u8>, ColorString)>,
     ) -> Result<ColorProjection, LoopColorError> {

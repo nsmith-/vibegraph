@@ -158,3 +158,39 @@
   worktree of its own on the manager's host (`/home/user/wt/validate`), so that
   merges into the main checkout do not change its sources mid-run. A first
   attempt in the main checkout was stopped for that reason.
+* **R2 landed** (manager's host) and was merged:
+  `validation/oneloop/madloop_reference.json`, MadLoop with b and t forbidden
+  on the seven first-scope processes (four massless flavours) and with a
+  massless b on four of them, eight points each, summed and per helicity, and
+  **split into loop part, `R2` and UV counterterm** per point and helicity
+  (keys `loop_single_pole`, `loop_finite`, `r2_finite`, `uv_single_pole`;
+  MadLoop's own `SKIPLOOPEVAL` build reproduces `R2 + UV` to 8.1e-14). The
+  split parts are not gauge invariant separately: compare them only with HELAS
+  polarisations at the banked momenta. Forbidding b and t removes their
+  counterterms with their loops; the UV pole is exactly `−n β₀(4)`. The
+  manager recomputed each process's finite part from its helicity rows and the
+  UV pole from `n β₀`. Two corrections to the brief: `u u~ > g g` and
+  `u g > u g` see no quark loop at all, so only `g g > g g` and the four-quark
+  processes test the size of a light-quark loop (hence four-quark points at
+  five flavours); and the brief's pole measurement of what `/ b t` does was
+  blind, the UV part alone shows it. `u u~ > z g` needs complete light
+  doublets (one flavour's axial triangle is anomalous); its finite part
+  differs from M1's by the b–t splitting (inferred, not measured). The next
+  finer oracle, not banked: MadLoop's per-loop-group interference
+  (`ML5_0_LOOPRES`).
+* **C1 landed** (cloud session, `claude/one-loop-C1` at `fc96ffc`) and was
+  merged. `oneloop::counterterm::Counterterms::compile(..).bind(..)
+  .evaluate(momenta, helicities)` gives `[diagram][chain]` Laurent amplitudes
+  that multiply `(4π)^ε/Γ(1−ε)` with factor exactly one (no `i/(16π²)`, no
+  loop symmetry factor, no closed-line sign). **U1's normalisation claim now
+  has its test**: the UV poles cancel on the three-gluon vertex with off-shell
+  currents (in `g²/16π²ε` times the tree vertex: loops `+2/3`, counterterm
+  `−25/6`, three `½δZ` `+7/2`). Against R2's MadLoop split, `r2_finite` and
+  `uv_single_pole` agree per helicity at all eight points of all eleven
+  configurations (worst 9.9e-12 and 1.5e-11). Brief corrections: `loop_sm` has
+  no `UVtree` vertices (its coupling renormalisation is type `UV`, attached to
+  loops); `−2 C_F` is the interference ratio, the amplitude ratio is `−C_F`.
+  Blind spot: the gluons' own rational couplings are seen only by the MadLoop
+  comparison, which cannot see an imaginary part or colour outside the Born's.
+  The manager re-ran `oneloop::` on the merged branch (95 passed). P1 was told
+  that its second stage can start.

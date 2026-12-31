@@ -61,11 +61,11 @@
 //! leaves out are not included anywhere here.
 
 mod affine;
-mod vertex;
-mod walk;
+pub(in crate::oneloop) mod vertex;
+pub(in crate::oneloop) mod walk;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::oneloop) mod tests;
 
 use thiserror::Error;
 
