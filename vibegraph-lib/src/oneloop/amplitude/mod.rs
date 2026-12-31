@@ -149,7 +149,12 @@ struct Topology {
 
 impl Topology {
     /// The diagrams `diagrams` of `terms`, over the configurations `helicities`.
-    fn new(diagrams: &[usize], terms: &[Term], helicities: &[Vec<i32>]) -> Topology {
+    fn new(
+        diagrams: &[usize],
+        terms: &[Term],
+        helicities: &[Vec<i32>],
+        model: &EvaluatedModel,
+    ) -> Topology {
         let mut groups: Vec<Vec<usize>> = Vec::new();
         for &d in diagrams {
             let same =
@@ -162,7 +167,7 @@ impl Topology {
         let groups: Vec<_> = (groups.into_iter())
             .map(|group| {
                 let walks = group.iter().map(|&d| terms[d].walk.clone()).collect();
-                let sum = WalkSum::compile(walks, helicities);
+                let sum = WalkSum::compile(walks, helicities, model);
                 (group, sum)
             })
             .collect();
@@ -342,7 +347,7 @@ impl LoopAmplitude {
         }
         let topologies = topologies
             .values()
-            .map(|diagrams| Topology::new(diagrams, &terms, evaluator.helicities()));
+            .map(|diagrams| Topology::new(diagrams, &terms, evaluator.helicities(), model));
         Ok(LoopAmplitude {
             model: model.clone(),
             topologies: topologies.collect(),
@@ -503,7 +508,7 @@ impl LoopAmplitude {
     }
 
     fn alone(&self, diagram: usize) -> Topology {
-        Topology::new(&[diagram], &self.terms, self.helicities())
+        Topology::new(&[diagram], &self.terms, self.helicities(), &self.model)
     }
 
     /// The overlaps of the sum over `topologies` with every flow for the helicity

@@ -31,6 +31,7 @@ use std::sync::Arc;
 use num_complex::Complex64;
 
 use super::affine::{Affine, Step, ZERO_BLOCK};
+use super::table::StepTable;
 use super::walk::{propagator_operator, scale_of, Line, Passage};
 use super::{Input, LoopWalk};
 use crate::helas::eval::vertex_layer::WaveformSlot;
@@ -70,8 +71,8 @@ struct Node {
 struct Stage {
     /// The loop vertex.
     vertex: usize,
-    /// One choice each step occurs in.
-    steps: Vec<Choice>,
+    /// One choice each step occurs in, and the step's table if it has one.
+    steps: Vec<(Choice, Option<StepTable>)>,
     nodes: Vec<Node>,
     /// The highest power of the loop momentum in a step.
     power: usize,
@@ -97,7 +98,8 @@ pub(in crate::oneloop) struct BoundWalkSum<'a> {
 }
 
 impl WalkSum {
-    /// Prepare the sum of `walks` over the configurations `helicities`.
+    /// Prepare the sum of `walks` over the configurations `helicities`. The couplings of the
+    /// loop vertices are those of `model` for good.
     ///
     /// # Panics
     ///
@@ -105,6 +107,7 @@ impl WalkSum {
     pub(in crate::oneloop) fn compile(
         walks: Vec<Arc<LoopWalk>>,
         helicities: &[Vec<i32>],
+        model: &EvaluatedModel,
     ) -> WalkSum {
         let legs = |walk: &LoopWalk| -> Vec<Vec<usize>> {
             let mut legs = walk.entering.clone();
@@ -118,10 +121,18 @@ impl WalkSum {
             "walks round different loops"
         );
         let n = walks[0].lines.len();
-        (0..n)
+        let mut sum = (0..n)
             .map(|begin| WalkSum::beginning_at(begin, &walks, helicities))
             .min_by_key(WalkSum::cost)
-            .expect("a loop has a vertex")
+            .expect("a loop has a vertex");
+        for stage in &mut sum.stages {
+            for (Choice { walk, row, chain }, table) in &mut stage.steps {
+                let walk = &walks[*walk];
+                *table =
+                    walk.step_table(model, &helicities[*row], &walk.chains[*chain], stage.vertex);
+            }
+        }
+        sum
     }
 
     fn beginning_at(begin: usize, walks: &[Arc<LoopWalk>], helicities: &[Vec<i32>]) -> WalkSum {
@@ -145,7 +156,7 @@ impl WalkSum {
                     // From the last vertex to the first: a node is what is still to come.
                     let mut next = 0;
                     for stage in stages.iter_mut().rev() {
-                        let same = |a: &Choice| {
+                        let same = |(a, _): &(Choice, Option<StepTable>)| {
                             let (one, two) = (&walks[a.walk], compiled);
                             let one = (&**one, &one.chains[a.chain][..], &helicities[a.row][..]);
                             let two = (&**two, &structures[..], &helicities[row][..]);
@@ -153,7 +164,7 @@ impl WalkSum {
                         };
                         let found = stage.steps.iter().position(same);
                         let step = found.unwrap_or_else(|| {
-                            stage.steps.push(choice);
+                            stage.steps.push((choice, None));
                             stage.steps.len() - 1
                         });
                         let node = Node { step, next };
@@ -182,6 +193,17 @@ impl WalkSum {
     /// The degree of the sum in the loop momentum.
     pub(in crate::oneloop) fn rank(&self) -> usize {
         self.rank
+    }
+
+    /// The same sum with every step evaluated by the kernels at each point.
+    #[cfg(test)]
+    pub(super) fn without_tables(mut self) -> WalkSum {
+        for stage in &mut self.stages {
+            for (_, table) in &mut stage.steps {
+                assert!(table.take().is_some(), "a step of QCD has a table");
+            }
+        }
+        self
     }
 
     /// How many different steps there are at each vertex.
@@ -231,11 +253,19 @@ impl WalkSum {
             let mut tried = vec![false; stage.steps.len()];
             for (node, _) in stage.nodes.iter().zip(needed).filter(|(_, &needed)| needed) {
                 if !std::mem::replace(&mut tried[node.step], true) {
-                    let Choice { walk, row, chain } = stage.steps[node.step];
+                    let (Choice { walk, row, chain }, table) = &stage.steps[node.step];
+                    let (walk, row, chain) = (*walk, *row, *chain);
                     let walk = &self.walks[walk];
                     let external = external(walk, row);
                     let chain = &walk.chains[chain];
-                    steps[node.step] = walk.step(model, &external, chain, &offsets, stage.vertex);
+                    let attached = walk.attached_at(model, &external, chain, stage.vertex);
+                    steps[node.step] = match table {
+                        Some(table) => {
+                            let next = (stage.vertex + 1) % offsets.len();
+                            table.at(&attached, offsets[stage.vertex], offsets[next])
+                        }
+                        None => walk.step(model, &attached, chain, &offsets, stage.vertex),
+                    };
                 }
             }
             steps
@@ -339,17 +369,41 @@ fn same_vertex(v: usize, a: Chosen, w: usize, b: Chosen) -> bool {
 }
 
 impl LoopWalk {
-    /// Loop vertex `k` and the propagator numerator behind it as one operator, or `None` if
-    /// it vanishes.
+    /// The table of the step at loop vertex `k`.
+    fn step_table(
+        &self,
+        model: &EvaluatedModel,
+        helicities: &[i32],
+        chain: &[u8],
+        k: usize,
+    ) -> Option<StepTable> {
+        // Only the kinds of the attached currents matter, which no momentum decides.
+        let momenta: Vec<_> = (1..=self.legs.len())
+            .map(|i| LorentzVector::new(10.0 * i as f64, 1.0, i as f64, 2.0))
+            .collect();
+        let external = self.external_wavefunctions(model, &momenta, helicities);
+        let attached = self.attached_at(model, &external, chain, k);
+        let plan = &self.vertices[k];
+        StepTable::new(
+            model,
+            plan.at_colour(chain[k]),
+            plan.loop_position(),
+            self.lines[k],
+            self.lines[(k + 1) % self.lines.len()],
+            &attached,
+        )
+    }
+
+    /// Loop vertex `k` with `attached` and the propagator numerator behind it as one
+    /// operator, or `None` if it vanishes.
     fn step(
         &self,
         model: &EvaluatedModel,
-        external: &[WaveformSlot<f64>],
+        attached: &[WaveformSlot<f64>],
         chain: &[u8],
         offsets: &[LorentzVector<f64>],
         k: usize,
     ) -> Option<Step> {
-        let attached = self.attached_at(model, external, chain, k);
         let next = (k + 1) % self.lines.len();
         let unit =
             scale_of((attached.iter().map(super::walk::entering)).chain(offsets.iter().copied()));
@@ -359,7 +413,7 @@ impl LoopWalk {
             position: plan.loop_position(),
             line_in: self.lines[k],
         };
-        let vertex: Affine = passage.vertex_operator(model, &attached, offsets[k], unit);
+        let vertex: Affine = passage.vertex_operator(model, attached, offsets[k], unit);
         let line: Line = self.lines[next];
         let propagator = propagator_operator(line, offsets[next], unit);
         Step::composed(&vertex, &propagator)

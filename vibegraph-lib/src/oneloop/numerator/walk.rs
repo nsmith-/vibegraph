@@ -37,7 +37,7 @@ impl Line {
     /// carries into the next vertex. A ket stores what flows along its line, `+k`. A bra
     /// is walked against its line, and a boson stores what flows out of the vertex it
     /// enters: `−k`.
-    fn stored(self, k: LorentzVector<f64>) -> LorentzVector<f64> {
+    pub(super) fn stored(self, k: LorentzVector<f64>) -> LorentzVector<f64> {
         match self {
             Line::Quark(Adjoint::Ket) => k,
             _ => -k,

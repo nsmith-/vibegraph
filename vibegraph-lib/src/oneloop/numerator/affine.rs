@@ -98,6 +98,13 @@ pub(super) const ZERO_BLOCK: Block = Block {
     im: [[0.0; 4]; 4],
 };
 
+impl Block {
+    pub(super) fn add(&mut self, from: usize, to: usize, value: Complex64) {
+        self.re[from][to] += value.re;
+        self.im[from][to] += value.im;
+    }
+}
+
 /// The coefficient of one power of the loop momentum in a [`Step`]: a matrix, with the
 /// rows (of index `in`, each over `out`) that do not vanish.
 #[derive(Clone, Copy, Debug)]
@@ -117,12 +124,8 @@ pub(super) struct Step {
 }
 
 impl Step {
-    /// `second` after `first`, or `None` if that vanishes.
-    ///
-    /// # Panics
-    ///
-    /// If both depend on the loop momentum.
-    pub(super) fn composed(first: &Affine, second: &Affine) -> Option<Step> {
+    /// `constant + Σ_μ q^μ slopes[μ]`, or `None` if that vanishes.
+    pub(super) fn new(constant: Block, slopes: [Block; 4]) -> Option<Step> {
         let mut step = Step {
             terms: [Term {
                 raises: None,
@@ -131,42 +134,46 @@ impl Step {
             }; 5],
             count: 0,
         };
-        step.push(None, &first.constant, &second.constant);
-        match (&first.linear, &second.linear) {
-            (None, None) => {}
-            (Some(slopes), None) => {
-                for (mu, slope) in slopes.iter().enumerate() {
-                    step.push(Some(mu), slope, &second.constant);
-                }
+        let slopes = slopes.into_iter().enumerate().map(|(mu, m)| (Some(mu), m));
+        for (raises, matrix) in std::iter::once((None, constant)).chain(slopes) {
+            let vanishes = |part: &[f64; 4]| part.iter().all(|&x| x == 0.0);
+            let rows =
+                std::array::from_fn(|i| !(vanishes(&matrix.re[i]) && vanishes(&matrix.im[i])));
+            if rows != [false; 4] {
+                step.terms[step.count] = Term {
+                    raises,
+                    matrix,
+                    rows,
+                };
+                step.count += 1;
             }
-            (None, Some(slopes)) => {
-                for (mu, slope) in slopes.iter().enumerate() {
-                    step.push(Some(mu), &first.constant, slope);
-                }
-            }
-            (Some(_), Some(_)) => panic!("a step of second degree in the loop momentum"),
         }
         (step.count > 0).then_some(step)
     }
 
-    fn push(&mut self, raises: Option<usize>, first: &Matrix, second: &Matrix) {
-        let mut term = Term {
-            raises,
-            matrix: ZERO_BLOCK,
-            rows: [false; 4],
-        };
-        for from in 0..4 {
-            for to in 0..4 {
-                let entry: Complex64 = (0..4).map(|c| second[to][c] * first[c][from]).sum();
-                term.matrix.re[from][to] = entry.re;
-                term.matrix.im[from][to] = entry.im;
-                term.rows[from] |= entry != Complex64::ZERO;
+    /// `second` after `first`, or `None` if that vanishes.
+    ///
+    /// # Panics
+    ///
+    /// If both depend on the loop momentum.
+    pub(super) fn composed(first: &Affine, second: &Affine) -> Option<Step> {
+        let product = |first: &Matrix, second: &Matrix| {
+            let mut block = ZERO_BLOCK;
+            for from in 0..4 {
+                for to in 0..4 {
+                    let entry = (0..4).map(|c| second[to][c] * first[c][from]).sum();
+                    block.add(from, to, entry);
+                }
             }
-        }
-        if term.rows != [false; 4] {
-            self.terms[self.count] = term;
-            self.count += 1;
-        }
+            block
+        };
+        let slopes = match (&first.linear, &second.linear) {
+            (None, None) => [ZERO_BLOCK; 4],
+            (Some(slopes), None) => slopes.map(|slope| product(&slope, &second.constant)),
+            (None, Some(slopes)) => slopes.map(|slope| product(&first.constant, &slope)),
+            (Some(_), Some(_)) => panic!("a step of second degree in the loop momentum"),
+        };
+        Step::new(product(&first.constant, &second.constant), slopes)
     }
 
     fn terms(&self) -> &[Term] {

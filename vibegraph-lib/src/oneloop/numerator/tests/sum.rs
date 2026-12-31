@@ -25,10 +25,12 @@ fn by_shape(process: &str, model: &EvaluatedModel) -> (Vec<Leg>, Vec<Vec<Arc<Loo
 /// The sum with independent random complex weights for every configuration, diagram and
 /// chain is the sum of the [`LoopWalk::evaluate`] numerators with those weights,
 /// coefficient by coefficient, for every loop of the census. A second sum over a part of
-/// the configurations reuses the steps of the first.
+/// the configurations reuses the steps of the first. Both with the steps' tables and with
+/// steps from the kernels.
 ///
 /// Every pair of steps taken for the same and every merged partial product enters with
-/// weights that do not know of it, so a false one shows. Blind to steps that are the same
+/// weights that do not know of it, so a false one shows, and so does a wrong entry of a
+/// table. Blind to steps that are the same
 /// and were not recognised, which cost time only, and to everything inside a vertex, which
 /// the two share.
 #[test]
@@ -47,37 +49,39 @@ fn the_sum_in_the_walk_is_the_sum_of_the_walks() {
         let mut most = 0;
         for walks in shapes {
             most = most.max(walks.len());
-            let sum = WalkSum::compile(walks.clone(), &helicities);
-            assert!(sum.rank() <= walks[0].lines().len());
-            let bound = sum.bind(&model, &momenta, &all, &|walk, h| {
-                walk.external_wavefunctions(&model, &momenta, &helicities[h])
-            });
-            for rows in [&all, &some] {
-                let mut weight = BTreeMap::new();
-                let mut expected = Numerator::zero(sum.rank());
-                let mut size = 0.0f64;
-                for &h in rows {
-                    for (d, walk) in walks.iter().enumerate() {
-                        let integrand = walk.evaluate(&model, &momenta, &helicities[h]);
-                        for (c, chain) in integrand.numerators.iter().enumerate() {
-                            let w = Complex64::new(rng.random(), rng.random());
-                            weight.insert((h, d, c), w);
-                            expected.add_scaled(w, &chain.numerator);
-                            // Degrees differ in dimension: compare at a momentum of 100.
-                            size += largest_term(&chain.numerator);
+            let tabulated = WalkSum::compile(walks.clone(), &helicities, &model);
+            assert!(tabulated.rank() <= walks[0].lines().len());
+            for sum in [tabulated.clone(), tabulated.without_tables()] {
+                let bound = sum.bind(&model, &momenta, &all, &|walk, h| {
+                    walk.external_wavefunctions(&model, &momenta, &helicities[h])
+                });
+                for rows in [&all, &some] {
+                    let mut weight = BTreeMap::new();
+                    let mut expected = Numerator::zero(sum.rank());
+                    let mut size = 0.0f64;
+                    for &h in rows {
+                        for (d, walk) in walks.iter().enumerate() {
+                            let integrand = walk.evaluate(&model, &momenta, &helicities[h]);
+                            for (c, chain) in integrand.numerators.iter().enumerate() {
+                                let w = Complex64::new(rng.random(), rng.random());
+                                weight.insert((h, d, c), w);
+                                expected.add_scaled(w, &chain.numerator);
+                                // Degrees differ in dimension: compare at a momentum of 100.
+                                size += largest_term(&chain.numerator);
+                            }
                         }
                     }
+                    let got = bound.sum(rows, |h, d, c| weight[&(h, d, c)]);
+                    let mut difference = got;
+                    difference.add_scaled(-Complex64::ONE, &expected);
+                    let error = largest_term(&difference) / size;
+                    if size == 0.0 {
+                        assert_eq!(largest_term(&got), 0.0);
+                        continue;
+                    }
+                    assert!(error < 1e-12, "{process}: {error:.1e}");
+                    worst = worst.max(error);
                 }
-                let got = bound.sum(rows, |h, d, c| weight[&(h, d, c)]);
-                let mut difference = got;
-                difference.add_scaled(-Complex64::ONE, &expected);
-                let error = largest_term(&difference) / size;
-                if size == 0.0 {
-                    assert_eq!(largest_term(&got), 0.0);
-                    continue;
-                }
-                assert!(error < 1e-12, "{process}: {error:.1e}");
-                worst = worst.max(error);
             }
         }
         println!("{process}: up to {most} diagrams in a sum");
@@ -110,7 +114,7 @@ fn equal_steps_are_taken_once() {
     let mut quark_boxes = 0;
     for walks in shapes {
         let quarks = walks[0].lines().iter().all(|l| matches!(l, Line::Quark(_)));
-        let sum = WalkSum::compile(walks.clone(), &helicities);
+        let sum = WalkSum::compile(walks.clone(), &helicities, &model);
         if walks[0].lines().len() == 4 {
             assert_eq!(sum.steps(), [2; 4], "{:?}", walks[0].lines());
             if quarks {

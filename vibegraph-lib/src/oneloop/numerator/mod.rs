@@ -62,6 +62,7 @@
 
 mod affine;
 pub(in crate::oneloop) mod sum;
+mod table;
 pub(in crate::oneloop) mod vertex;
 pub(in crate::oneloop) mod walk;
 
