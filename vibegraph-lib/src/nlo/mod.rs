@@ -10,6 +10,7 @@
 pub mod born_draw;
 pub mod dipole;
 pub mod fks;
+pub mod fxfx;
 pub mod insertion;
 pub mod integrand;
 pub mod subtraction;
