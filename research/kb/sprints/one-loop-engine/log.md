@@ -135,3 +135,26 @@
   gives it. The nlo-fixed-order sprint's M1 banked MadLoop points with the
   heavy loops in; those serve its pole comparison but not this engine's finite
   parts. V1 is now the comparison alone.
+* **N1 landed** (cloud session, `claude/one-loop-N1` at `caae4ff`) and was
+  merged (one conflict, the visibility of `used_color_indices`, which Q1's
+  refactor and N1 both touched). `oneloop::numerator::LoopWalk::compile` /
+  `.evaluate` give each diagram's numerators per colour chain as polynomials in
+  `q`, in the tree evaluator's convention, so that the loop amplitude is
+  `i/(16π²)·(4π)^ε/Γ(1−ε)·Σ colour·Σ_r N·T`. The open fermion line through the
+  loop takes no extra sign (derived, then tested by one rule on 844 opened
+  loops, 7.5e-13). First physics out of the engine: the vertex correction of
+  `e+ e- > u u~` reproduces the analytic provider's poles per diagram and
+  helicity (2.3e-15), and its finite part once `−2 C_F` is added, which is the
+  rational term the counterterm session must supply. The ghost box has no
+  oracle of its own. The manager re-ran `oneloop::` (82 passed) and `helas::`
+  (310 passed) on the merged branch.
+* **C1 and P1 briefed and dispatched** to cloud sessions
+  (`claude/one-loop-C1`, `claude/one-loop-P1`), in parallel. P1's first stage
+  needs no counterterms: the unrenormalised loop sum's poles against the
+  insertion operator on every first-scope process, which for the four-parton
+  processes is the first test pairing the engine with the colour-correlated
+  Borns. Its second stage waits for C1's merge.
+* The banked validation layer is running on the merged branch (`e491858`) in a
+  worktree of its own on the manager's host (`/home/user/wt/validate`), so that
+  merges into the main checkout do not change its sources mid-run. A first
+  attempt in the main checkout was stopped for that reason.
