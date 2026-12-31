@@ -172,13 +172,16 @@ The last one survives: the branch is copied from the source and not tested.
 # Gates
 
 On `f6358ec`. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
-pass. **Still running when this was written:** `cargo test --workspace` and CI's
-hermetic job in a checkout without the submodule; no result is claimed for either.
+pass. `cargo test --workspace --no-fail-fast`: 89 suites, 2874 passed, 0 failed, 38 ignored.
+**Still running when this was written:** CI's hermetic job
+(`cargo test --locked --workspace --no-fail-fast` in a checkout without the submodule);
+no result is claimed for it.
 
 **Not run:** the `extended-validation` gates `validate_kt_cluster`, `validate_mlm_dumps`,
 `validate_mlm_records` and `validate_scales`. They need the pinned reference bundle,
-which is not in this container, and `fetch_refdata.sh` downloads it only with the
-owner's consent; the manager has been asked.
+which is not in this container; the manager decided against fetching it here and runs
+the four on the merged tree. Until then the hermetic `coupling::cluster` tests are the
+only evidence that the leading-order walk did not move.
 
 # For downstream sessions
 
