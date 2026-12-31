@@ -322,3 +322,27 @@
   run on `e5757c0` is what covers them, with CI's hermetic job in a worktree
   without the submodule beside it. Both started.
 * **Close-out draft** given to a local Opus agent in its own worktree.
+* **Close-out drafted** (a local Opus agent in its own worktree, reviewed by
+  the manager, merged): the sprint record, four measurement concepts, the
+  design, the licensing concept's `polylog` section and five other concepts,
+  fourteen items filed and notes on nine existing ones;
+  `loop-level-ufo-models-unsupported` kept and rewritten, since its condition
+  (a loop-UFO process from a process card, gated against aMC@NLO) is not met.
+  Statements of this log that the draft corrects or qualifies:
+  - the hermetic baseline is 2836 passed, 62 failed at `deea508` (the
+    manager's run) and 2837, 62 at `c78eff6` (H1's): different commits, both
+    right;
+  - the bare-pole comparison of P1's first stage ran on eight processes, not
+    seven (the crossing `u u~ > e+ e-` is the eighth);
+  - W1's point-by-point worst is 2.0e-15 after the merge with F1; the 2.4e-15
+    of the hand-back entry is the earlier measurement;
+  - "no value below `y ≈ 5e-6`" includes `5e-6` itself in W1's table;
+  - `g g > g g` before F1 reads 1597 ms in P1's session and 1698 ms in F1's;
+  - the sprint plan's exit criterion on scalar integrals says "any external
+    virtualities"; the box with four off-shell legs is refused by name, and
+    the record says "met but for one configuration". The plan's stage-B
+    criteria were never fixed beyond the outline and are read as written; the
+    MadLoop table used is R2's, not the sibling sprint's, which has heavy
+    quarks in its loops.
+  `tooling/licensing.md` went from `stable` to `draft` with the new section:
+  a person reviewed the rest in October, nobody has read the addition.
