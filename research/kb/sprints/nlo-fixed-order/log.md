@@ -93,3 +93,22 @@
   lepton cuts.
 * **A1 and P1 dispatched** to cloud sessions (`claude/nlo-A1`,
   `claude/nlo-P1`).
+* **A1 landed** (cloud session, `claude/nlo-A1` at `5ef922a`, gated on the
+  sprint tip with X2 in) and was merged: the dipole cut `α`.
+  `integrand.set_dipole_cut(DipoleCut::uniform(α)?)` on `FixedBeamNlo`,
+  `ProtonNlo` or `BoundProcess`. For α = 0.5 and 0.1, twenty seeds, the change
+  of the real-minus-dipole part cancels the change of the integrated terms in
+  every family and splitting (FF, FI, IF, II; 36 readings, relative to the
+  integrated change mostly within 0.3%, largest pull −2.9 on IF `g → g` at
+  α = 0.5, which reads −0.7 on forty other seeds). `e+ e- > j j` keeps
+  `K − 1 = αs/π` at α = 1, 0.5, 0.1. The terms are placed differently from
+  Nagy's (only final–final dipoles change `I`; everything with an incoming
+  parton sits in `K` at `x < 1`); the sum equals his printed `I(α) + K(x, α)`
+  to 1e-9. Code calling `k_operator` or `BoundBorn::collinear` directly at
+  α < 1 must add the restriction terms. Blind spots: α-independent constants
+  of the FI and IF integrated terms; `p p > e+ e-` with real PDFs was not run
+  at α < 1. For M2 to read: 19 of the 28 mixed-process readings are negative,
+  and four of the α = 0.5 readings sit near −2σ; the readings of one process
+  share samples, and the forty-seed repeat of the `u g` row is clean, so this
+  is recorded, not acted on. The manager re-ran `nlo::` (87 passed) and the
+  banked Drell–Yan test (4 passed) on the merged branch.
