@@ -32,16 +32,22 @@ def toy_record(f: n.NloFile, data: list[np.ndarray], seed: int = 0, **settings) 
     checks = [{"by_npNLO": n.veto_reasons(d, f.npnlo), "lost_to_errors": 0, "messages": []} for d in data]
     rows = [{"key": key, "value": v, "amcatnlo": v, "departure": None} for key, v in {"a": "1.0", **settings}.items()]
     record = {"format": k.FORMAT, "mode": "fxfx", "generator": {"seed": seed, "run_card": {"ptj": "10.0"}},
-              "integration_pb": {"xsecup": [f.xsecup, f.xerrup]}, "before_shower": k.before_shower(f),
+              "integration_pb": k.integration(f), "before_shower": k.before_shower(f),
               "showers": {"x": k.shower_summary(f, runs, checks, rows)}}
     return json.loads(json.dumps(record))
 
 
-def toy_bank(rng, files: int, n_events: int, negative: float = 0.1, norm: float = 0.003, **kw) -> tuple[k.Banked, n.Sample]:
+def toy_bank(rng, files: int, n_events: int, negative: float = 0.1, norm: float = 0.003, by_class: bool = True,
+             **kw) -> tuple[k.Banked, n.Sample]:
+    """Runs whose integration knows the sign fraction, with up to four jets.
+    `by_class`: the two multiplicities' cross sections are known apart, to twice
+    the relative error of the total."""
     made = [t.toy_file(rng, n_events, negative, norm=norm, **kw) for _ in range(files)]
     for f, runs in made:
-        # An integration that knows the sign fraction, and up to four jets.
         f.xsecup, f.xerrup = abs(f.weights[0]) * (1 - 2 * negative), norm * abs(f.weights[0])
+        if by_class:
+            half = kw.get("c", 5.0) * (1 - 2 * negative) / 2
+            f.processes = [(c, half * (1 + 2 * norm * rng.normal()), half * 2 * norm) for c in (1, 0)]
         for d in runs:
             d[:, n.COL["njet"]] = np.digitize(d[:, n.COL["ptj1"]], [20, 40, 60, 80])
     sample = n.Sample([f for f, _ in made], [r for _, r in made])
@@ -54,7 +60,7 @@ class Summary(unittest.TestCase):
         # cross sections, errors, bins and chi2. A covariance stored wrongly
         # (order, triangle, normalisation) moves every chi2.
         rng = np.random.default_rng(20270111)
-        (ba, sa), (bb, sb) = (toy_bank(rng, 2, 3000, norm=0.02) for _ in range(2))
+        (ba, sa), (bb, sb) = (toy_bank(rng, 2, 3000, norm=0.001, by_class=False) for _ in range(2))
         direct, banked = n.compare(sa, sb, 50), n.compare(ba, bb, 50)
         for key, row in direct["cross_sections_pb"].items():
             np.testing.assert_allclose(banked["cross_sections_pb"][key]["a"] + banked["cross_sections_pb"][key]["b"],
@@ -76,8 +82,8 @@ class Summary(unittest.TestCase):
         error = {name: e[0] for name, (_, e) in k.scalars(bank).items()}
         self.assertAlmostEqual(value["merged"], x.mean(), places=6)
         self.assertAlmostEqual(value["merged_1"], (x * (f.npnlo == 1)).mean(), places=6)
-        self.assertAlmostEqual(value["before_H"], (f.weights * (f.kind == 2)).mean(), places=6)
-        self.assertAlmostEqual(value["before_S"] + value["before_H"], f.sigma, places=6)
+        self.assertAlmostEqual(value["H"], (f.weights * (f.kind == 2)).mean(), places=6)
+        self.assertAlmostEqual(value["S"] + value["H"], f.sigma, places=6)
         self.assertGreater(jets[:, 4].mean(), 0)
         for name, group in {"0": [0], "1": [1], "2": [2], "3_or_more": [3, 4]}.items():
             x = jets[:, group].sum(1)
@@ -104,18 +110,32 @@ class Summary(unittest.TestCase):
         same["showers"]["x"]["settings"]["a"] = "1.00000001"
         k.Banked([good, same], "x")
 
-    def test_the_integration_is_summed_per_multiplicity(self):
-        table = ("\n\nCross section per integration channel:\n   P0_a   1.0   9.9e+02   1.0e+00   0.1%\n"
-                 "\n\nABS cross section per dir\n   P0_a   5.0e+00   3.0e-01 \n   P1_a   2.0e+00   1.0e-01 \n"
-                 "\n\nCross section per dir\n   P0_a   4.0e+00   3.0e-01 \n   P0_b   1.0e+00   4.0e-01 \n"
-                 "   P1_a   -1.0e+00   1.0e-01 \n\nTotal ABS and \nTotal: \n   7.0 +- 1.0  (1%)\n")
-        with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "res_1.txt").write_text(table)
-            (Path(d) / "vg_cpu_s.txt").write_text("12\n")
-            out = k.read_run_directory(Path(d))
-        self.assertEqual(out["integration"], {"sigma": {"0": [5.0, 0.5], "1": [-1.0, 0.1]},
-                                              "sigma_abs": {"0": [5.0, 0.3], "1": [2.0, 0.1]}})
-        self.assertEqual(out["cost"], {"cpu_s": 12})
+    def test_a_multiplicity_is_normalised_to_its_integral(self):
+        # A generator that loses a tenth of the negative one-jet events: the sum of
+        # the weights moves, the normalised cross sections do not, and the ratio of
+        # events to integral says so.
+        rng = np.random.default_rng(20270116)
+        f, runs = t.toy_file(rng, 40000, 0.2, norm=0.003)
+        keep = ~((f.npnlo == 1) & (f.weights < 0) & (rng.random(f.n_events) < 0.1))
+        f.weights, f.npnlo = f.weights[keep], f.npnlo[keep]
+        f.n_match, f.n_weak, runs = f.n_match[keep], f.n_weak[keep], [d[keep] for d in runs]
+        f.processes = [(1, 1.5, 0.003), (0, 1.5, 0.003)]
+        bank = k.Banked([toy_record(f, runs)], "x")
+        value = {name: (v[0], e[0]) for name, (v, e) in k.scalars(bank).items()}
+        for name, truth in {"merged": 0.7 * 3.0, "merged_1": 0.7 * 1.5, "H": 1.0, "S": 2.0}.items():
+            self.assertLess(abs(value[name][0] - truth), 4 * value[name][1], name)
+        self.assertGreater((value["events_over_integrated_1"][0] - 1) / value["events_over_integrated_1"][1], 3)
+        self.assertLess(abs(value["events_over_integrated_0"][0] - 1) / value["events_over_integrated_0"][1], 4)
+
+    def test_the_integration_by_multiplicity_needs_a_line_for_each(self):
+        f, _ = t.toy_file(np.random.default_rng(20270117), 50, 0.1)
+        for processes, sigma in (([(1, 2.0, 0.1), (0, 3.0, 0.2)], {"0": [3.0, 0.2], "1": [2.0, 0.1]}),
+                                 ([(1, 5.0, 0.1)], None), ([(1, 2.0, 0.1), (1, 1.0, 0.1), (0, 2.0, 0.1)], None),
+                                 ([(1, 2.0, 0.1), (2, 3.0, 0.2)], None)):
+            f.processes = processes
+            self.assertEqual(k.integration(f).get("sigma"), sigma)
+        f.npnlo = np.full(50, -1)
+        self.assertEqual(k.integration(f)["sigma"], {"all": [f.xsecup, f.xerrup]})
 
 
 class Verdict(unittest.TestCase):
@@ -126,12 +146,12 @@ class Verdict(unittest.TestCase):
         scalar, shape, dof = [], [], 0
         for _ in range(60):
             bank, _ = toy_bank(rng, 5, 1500, norm=0.02)
-            scalar.append(k.combine(*k.scalars(bank)["merged"])["chi2"] / 4)
+            scalar += [k.combine(*k.scalars(bank)[name])["chi2"] / 4 for name in ("merged_0", "merged_1")]
             s = k.shape_spread(bank, "ptll", 50)
             self.assertEqual(s["dof"], 4 * (len(s["bins"]) - 1))
             shape.append(s["chi2"] / s["dof"])
             dof += s["dof"]
-        self.assertAlmostEqual(np.mean(scalar), 1.0, delta=4 * math.sqrt(2 / 240))
+        self.assertAlmostEqual(np.mean(scalar), 1.0, delta=4 * math.sqrt(2 / 480))
         self.assertAlmostEqual(np.mean(shape), 1.0, delta=4 * math.sqrt(2 / dof))
 
     def test_the_scatter_of_runs_replaces_a_smaller_quoted_error(self):
@@ -179,13 +199,13 @@ class Committed(unittest.TestCase):
             self.assertEqual(path.stem, f"s{r['generator']['seed']}")
             for name in r["showers"]:
                 bank = k.Banked([r], name)
-                jets = bank.histogram("njet")[0].mean
-                values = k.scalars(bank)
-                np.testing.assert_allclose([x.mean for x in bank.rates(*(f"acc:.*:{j}" for j in range(k.N_JETS)))], [jets],
-                                           atol=1e-5)
-                (sigma,), (error,) = values["sigma_integrated"]
-                total = bank.rates("in:.*")[0]
-                self.assertLess(abs(total.mean[0] - sigma), 5 * math.hypot(error, math.sqrt(total.cov[0, 0] / total.n)))
+                np.testing.assert_allclose([x.mean[0] for j in range(k.N_JETS) for x in bank.rates(f"acc:.*:{j}")],
+                                           bank.histogram("njet")[0].mean, atol=1e-5)
+                sigma = r["integration_pb"]["sigma"]
+                self.assertAlmostEqual(sum(v for v, _ in sigma.values()), r["integration_pb"]["xsecup"][0], delta=1e-3)
+                for c in sigma:
+                    (ratio,), (error,) = k.events_over_integrated(bank, c)
+                    self.assertLess(abs(ratio - 1), 0.08, (path.name, c))
         for directory in {p.parent for p in paths}:
             for name in json.loads(min(directory.glob("s*.json")).read_text())["showers"]:
                 k.load_bank(directory, name)

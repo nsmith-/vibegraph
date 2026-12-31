@@ -256,6 +256,8 @@ class NloFile:
     n_weak: np.ndarray
     #: 1 for an S event, 2 for an H event, 0 where no `#aMCatNLO` line says.
     kind: np.ndarray | None = None
+    #: The `<init>` block's lines: process number (LPRUP), XSECUP, XERRUP.
+    processes: list[tuple[int, float, float]] | None = None
 
     @property
     def n_events(self) -> int:
@@ -355,7 +357,7 @@ def read_nlo(path: Path) -> NloFile:
         path, digest, run_card, run_masses(slha),
         sum(float(v[0]) for v in process), math.sqrt(sum(float(v[1]) ** 2 for v in process)),
         int(init[0][8]), np.array(weights), np.array(npnlo), np.array(n_match), np.array(n_weak),
-        np.array(kinds))
+        np.array(kinds), [(int(v[3]), float(v[0]), float(v[1])) for v in process])
 
 
 def same_masses(a: dict[str, str], b: dict[str, str]) -> bool:

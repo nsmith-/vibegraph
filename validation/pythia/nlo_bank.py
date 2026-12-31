@@ -11,9 +11,9 @@ A bank is a directory with one JSON per run (one event file, its own grids and
 seed). A run holds:
 
 * `generator`: program, seed, run card, the cost, and the digest of the file;
-* `integration_pb`: the cross section and its modulus as the generator
-  integrated them, per Born multiplicity where a run directory is given, and the
-  `<init>` block's XSECUP and XERRUP;
+* `integration_pb`: the cross section as the generator integrated it: the sum of
+  the `<init>` block's lines, and `sigma`, by Born multiplicity (`all` without
+  merging), when the block has one line per multiplicity with LPRUP = npNLO;
 * `before_shower`: events, negative events and SCALUP quantiles per Born
   multiplicity and type (S, H), and the partons the FxFx matching will leave
   unmatched ("weak");
@@ -24,9 +24,18 @@ seed). A run holds:
 `t` (S, H, or `-` where the file does not say), `in:c:t`, the signed weight in
 the file, and `acc:c:t:k`, that of the accepted events with exactly `k` jets
 (anti-kT R = 0.4, |y| < 4.5, pT > 20 GeV on the shower's partons), the last `k`
-counting it and more. A covariance is written as its lower triangle, row by row;
-it is the events' sample covariance, so the error of a mean is
-`sqrt(cov / events)`, and XERRUP / XSECUP is common to a file's events.
+counting it and more. A histogram is kept per Born multiplicity; its first entry
+is that multiplicity's signed weight in the file, the bins follow. A covariance
+is written as its lower triangle, row by row; it is the events' sample
+covariance, so the error of a mean is `sqrt(cov / events)`. Events of different
+multiplicities are different events, so what lies between two blocks follows
+from their means.
+
+Every rate and shape is normalised per multiplicity `c` to the integration,
+`sigma_c (accepted weight of c) / (weight of c in the file)`, when `sigma` is
+known, and otherwise read off the events. The first form does not carry the
+fluctuation of the signs, and a generator that loses events above its unweighting
+bound changes the sum of the weights but not the integral.
 
 The comparison's tolerance is `gate`'s docstring.
 
@@ -56,7 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import nlo_shower as n  # noqa: E402
 
-FORMAT = 1
+FORMAT = 2
 DIGITS = 9
 N_JETS = len(n.HISTOGRAMS["njet"][2]) + 1  # 0, 1, 2, 3, and 4 or more
 KINDS = {1: "S", 2: "H", 0: "-"}
@@ -138,22 +147,24 @@ def read_scalup(path: Path) -> np.ndarray:
     return np.array(out)
 
 
-def read_run_directory(run: Path) -> dict:
-    """What aMC@NLO leaves beside its event file: `res_1.txt`, the integration by
-    subprocess directory (`P<Born multiplicity>_...`), and the times the bank
-    script records."""
-    text = (run / "res_1.txt").read_text()
-    out: dict = {}
-    for title, key in (("\nCross section per dir", "sigma"), ("\nABS cross section per dir", "sigma_abs")):
-        rows = re.findall(r"^\s*P(\d+)_\S+\s+(\S+)\s+(\S+)\s*$", text.split(title, 1)[1].split("\n\n")[0], re.M)
-        if not rows:
-            raise ValueError(f"{run}/res_1.txt: no '{title.strip()}'")
-        for c in sorted({r[0] for r in rows}):
-            mine = [(float(v), float(e)) for d, v, e in rows if d == c]
-            out.setdefault(key, {})[c] = [number(sum(v for v, _ in mine)),
-                                          number(math.sqrt(sum(e * e for _, e in mine)))]
-    cost = {k: int(p.read_text()) for k in ("wall_s", "cpu_s") if (p := run / f"vg_{k}.txt").is_file()}
-    return {"integration": out, "cost": cost}
+def integration(f: n.NloFile) -> dict:
+    out: dict = {"xsecup": [f.xsecup, f.xerrup]}
+    by_number = {class_name(c): [v, e] for c, v, e in f.processes or []}
+    if f.npnlo.max() < 0:
+        out["sigma"] = {"all": out["xsecup"]}
+    elif len(by_number) == len(f.processes or []) and set(by_number) == {str(c) for c in set(f.npnlo.tolist())}:
+        out["sigma"] = dict(sorted(by_number.items()))
+    return out
+
+
+def cost(run: Path) -> dict:
+    """The times (s) the bank script leaves beside the event file."""
+    return {k: int(p.read_text()) for k in ("wall_s", "cpu_s") if (p := run / f"vg_{k}.txt").is_file()}
+
+
+def histogram_blocks(f: n.NloFile, data: list[np.ndarray], name: str) -> dict:
+    x = np.concatenate([f.weights[:, None], n.binned_weight(f.weights, data, name)], axis=1)
+    return {class_name(c): pack(n.moments(x * (f.npnlo == c)[:, None])) for c in sorted(set(f.npnlo.tolist()))}
 
 
 def shower_summary(f: n.NloFile, runs: list[dict], checks: list[dict], settings: list[dict]) -> dict:
@@ -173,7 +184,7 @@ def shower_summary(f: n.NloFile, runs: list[dict], checks: list[dict], settings:
         "lost_to_errors": sum(c["lost_to_errors"] for c in checks),
         "messages": sorted({msg for c in checks for msg in c["messages"]}),
         "rates": {"labels": labels, **pack(n.moments(x))},
-        "histograms": {name: {"edges": edges, **pack(n.moments(n.binned_weight(f.weights, data, name)))}
+        "histograms": {name: {"edges": edges, "classes": histogram_blocks(f, data, name)}
                        for name, (_, _, edges) in n.HISTOGRAMS.items()},
     }
 
@@ -198,13 +209,12 @@ def summarise(path: Path, name: str, pdf: Path, seeds: list[int], work: Path, jo
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         runs = [x.result() for x in n.shower([f], name, settings, seeds, exe, work, pool)[0]]
     checks = [n.check_run(f, r, True, mode) for r in runs]
-    beside = read_run_directory(run) if run else {"integration": {}, "cost": {}}
     return {
         "format": FORMAT, "mode": mode,
-        "generator": {"program": program, "seed": generator_seed, "cost": beside["cost"], "events_sha256": f.sha256,
+        "generator": {"program": program, "seed": generator_seed, "cost": cost(run) if run else {}, "events_sha256": f.sha256,
                       "pdf_member_0_sha256": hashlib.sha256((pdf / f"{pdf.name}_0000.dat").read_bytes()).hexdigest(),
                       "run_card": {k: v for k, v in sorted(f.run_card.items()) if k != "iseed"}},
-        "integration_pb": {"xsecup": [f.xsecup, f.xerrup], **beside["integration"]},
+        "integration_pb": integration(f),
         "before_shower": before_shower(f, read_scalup(path)),
         "showers": {name: shower_summary(f, runs, checks, settings)},
     }
@@ -251,26 +261,56 @@ class Banked:
     def select(self, files: slice) -> Banked:
         return Banked(self.records[files], self.shower)
 
-    def norm_errors(self) -> list[float]:
-        return [r["integration_pb"]["xsecup"][1] / abs(r["integration_pb"]["xsecup"][0]) for r in self.records]
+    def norm_errors(self) -> None:
+        """The integration's error is in the moments already."""
 
     def classes(self) -> list[int]:
         return sorted({int(c) for r in self.records for c in r["before_shower"]["classes"] if c != "all"})
+
+    def normalised(self, r: dict, blocks: dict[str, n.Moments]) -> n.Moments:
+        """One run's quantities summed over the multiplicities. Each block holds a
+        multiplicity's weight in the file and then the quantities. The module's
+        docstring says how they are normalised."""
+        sigma = r["integration_pb"].get("sigma")
+        size = len(next(iter(blocks.values())).mean) - 1
+        events, mean, cov = r["before_shower"]["events"], np.zeros(size), np.zeros((size, size))
+        for c, x in blocks.items():
+            if sigma:
+                ratio = x.mean[1:] / x.mean[0]
+                y = x.project(np.column_stack([-ratio, np.eye(size)]) * sigma[c][0] / x.mean[0])
+                mean += sigma[c][0] * ratio
+                cov += y.cov + events * sigma[c][1] ** 2 * np.outer(ratio, ratio)
+            else:
+                y = x.project(np.column_stack([np.zeros(size), np.eye(size)]))
+                # E[x_c x_c'] = 0 between multiplicities.
+                between = np.outer(mean, y.mean) * events / (events - 1)
+                mean, cov = mean + y.mean, cov + y.cov - between - between.T
+        if not sigma:
+            xsec, err = r["integration_pb"]["xsecup"]
+            cov = cov + events * (err / xsec) ** 2 * np.outer(mean, mean)
+        return n.Moments(events, mean, cov)
 
     def rates(self, *patterns: str) -> list[n.Moments]:
         """Per run, the sums of the rates whose labels match each pattern."""
         out = []
         for r in self.records:
             d = self.of(r)["rates"]
-            t = [[float(re.fullmatch(p, label) is not None) for label in d["labels"]] for p in patterns]
-            out.append(unpack(d, r["before_shower"]["events"]).project(np.array(t)))
+            x = unpack(d, r["before_shower"]["events"])
+            blocks = {}
+            for c in r["before_shower"]["classes"]:
+                rows = [[float(label.split(":")[1] == c and re.fullmatch(p, label) is not None)
+                         for label in d["labels"]] for p in ("in:.*", *patterns)]
+                blocks[c] = x.project(np.array(rows))
+            out.append(self.normalised(r, blocks))
         return out
 
     def contributions(self, classes: list[int]) -> list[n.Moments]:
         return self.rates("acc:.*", *(f"acc:{c}:.*" for c in classes))
 
     def histogram(self, name: str) -> list[n.Moments]:
-        return [unpack(self.of(r)["histograms"][name], r["before_shower"]["events"]) for r in self.records]
+        return [self.normalised(r, {c: unpack(b, r["before_shower"]["events"])
+                                    for c, b in self.of(r)["histograms"][name]["classes"].items()})
+                for r in self.records]
 
 
 def compatible(records: list[dict], shower: str) -> None:
@@ -320,26 +360,28 @@ def load_bank(path: Path, shower: str) -> Banked:
 def scalars(s: Banked) -> dict[str, tuple[list[float], list[float]]]:
     """Per run, the value and error (pb) of every number that is compared on its
     own; a fraction where the name says so."""
-    norm = s.norm_errors()
-    out: dict = {"sigma_integrated": ([r["integration_pb"]["xsecup"][0] for r in s.records],
-                                      [r["integration_pb"]["xsecup"][1] for r in s.records])}
+    out: dict = {"integrated": ([r["integration_pb"]["xsecup"][0] for r in s.records],
+                                [r["integration_pb"]["xsecup"][1] for r in s.records])}
 
-    def add(name: str, ms: list[n.Moments], common: bool = True):
-        out[name] = ([float(x.mean[0]) for x in ms],
-                     [math.sqrt(x.cov[0, 0] / x.n + (e * x.mean[0]) ** 2 * common) for x, e in zip(ms, norm)])
+    def add(name: str, ms: list[n.Moments]):
+        out[name] = [float(x.mean[0]) for x in ms], [math.sqrt(x.cov[0, 0] / x.n) for x in ms]
 
     kinds = sorted({x.split(":")[2] for r in s.records for x in s.of(r)["rates"]["labels"]} - {"-"})
+    for c in map(str, s.classes()):
+        each = [r["integration_pb"].get("sigma", {}).get(c) for r in s.records]
+        if all(each):
+            out[f"integrated_{c}"] = [v for v, _ in each], [e for _, e in each]
+    for k in kinds:
+        add(k, s.rates(f"in:.*:{k}"))
     if s.classes():
-        for c in s.classes():
-            add(f"before_{c}", s.rates(f"in:{c}:.*"))
         add("merged", s.rates("acc:.*"))
         for c in s.classes():
             add(f"merged_{c}", s.rates(f"acc:{c}:.*"))
-    for k in kinds:
-        add(f"before_{k}", s.rates(f"in:.*:{k}"))
     for k in range(3):
         add(f"jets_{k}", s.rates(f"acc:.*:{k}"))
     add("jets_3_or_more", s.rates(f"acc:.*:[3-{N_JETS - 1}]"))
+    for c in integrated_classes(s):
+        out[f"events_over_integrated_{c}"] = events_over_integrated(s, c)
     negative = []
     for r in s.records:
         rows = [v for c in r["before_shower"]["classes"].values() for t, v in c.items() if t in KINDS.values()]
@@ -353,6 +395,27 @@ def scalars(s: Banked) -> dict[str, tuple[list[float], list[float]]]:
 #: Reported beside the gate, not part of it: how the weights are generated, not
 #: what they predict.
 NOT_GATED = {"negative_fraction"}
+
+
+def integrated_classes(s: Banked) -> list[str]:
+    """The multiplicities whose integrated cross section every run gives."""
+    each = [set(r["integration_pb"].get("sigma", {})) for r in s.records]
+    return sorted(set.intersection(*each))
+
+
+def events_over_integrated(s: Banked, c: str) -> tuple[list[float], list[float]]:
+    """Per run, the signed weight of the events of one multiplicity over its
+    integrated cross section. It is 1 when the events are a fair sample of the
+    integrand; the error is the events' alone."""
+    values, errors = [], []
+    for r in s.records:
+        d = s.of(r)["rates"]
+        x = unpack(d, r["before_shower"]["events"]).project(
+            np.array([[float(re.fullmatch(f"in:{c}:.*", label) is not None) for label in d["labels"]]]))
+        sigma = r["integration_pb"]["sigma"][c][0]
+        values.append(float(x.mean[0]) / sigma)
+        errors.append(math.sqrt(x.cov[0, 0] / x.n) / sigma)
+    return values, errors
 
 
 def combine(values: list[float], errors: list[float]) -> dict:
@@ -434,7 +497,7 @@ def compare_samples(a: Banked, b: Banked, min_count: float) -> dict:
             row = n.pull_of(ca["mean"], ea, cb["mean"], eb)
             row["own_errors"] = [ca["error"], cb["error"]]
             row["seen_at_3_sigma"] = 3 * math.hypot(ea, eb) / abs(ca["mean"]) if ca["mean"] else None
-            out["reported" if name in NOT_GATED else "cross_sections_pb"][name] = row
+            out["reported" if name in NOT_GATED or name.startswith("events_over") else "cross_sections_pb"][name] = row
     return out
 
 
