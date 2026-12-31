@@ -548,3 +548,21 @@
   twenty LO seeds. About 0.6% of the virtual's points have no value; they
   carry a few 1e-5 of σ, but the count is close to the 1% at which a run
   is refused.
+* **CI's hermetic job on the tree with M2** (`60d9cf5`, the manager's run):
+  exit 0, 3111 passed, 0 failed, 47 ignored. M2 withdrew its own hermetic
+  numbers (its runs shared a build directory with a checkout that has the
+  submodule), so this is the only record.
+* **X3, interim** (`58e159c8`): the FxFx 0+1 integration per multiplicity
+  exists in the library, S and H of each, with the engine's virtual. Run so
+  far with made-up densities only; **the manager is running
+  `validate_fxfx_sigma` on this host** against R7's 1793.4 and 911.6 pb.
+  To know when reading it: the engine has no value at 14% and 5% of
+  one-jet Born points drawn uniformly, about 2% after adaptation, carrying
+  0.02 to 0.05% of the Born; X3 set the refusal limit to 5% of points for
+  matched runs. One-jet S and H have heavy tails (ten points of 1.5 M carry
+  half the sum of squares, also without merging).
+* R8: two-jet channels cost 142 CPU-s each for the grid step; all grids and
+  envelopes by about 08:00 UTC on 1 January. Its fixed-rule Sudakov patch
+  passed a same-seed control (3e-7, 2.3 times faster). **The first 60
+  two-jet channels hold 543 pb of modulus for 112 pb signed**: the two-jet
+  part of a merged sample is mostly cancellation, on both sides.
