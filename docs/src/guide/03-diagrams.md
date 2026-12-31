@@ -48,8 +48,7 @@ parser: an unspaced `p p>e+ e-`, a comparison MadGraph does not accept
 **2. Check once.** One pass over the parsed card reports *every* feature this
 generator does not honour, all at once, and only a card with none reaches
 enumeration — as a narrower type that has no place to put a refused feature.
-The refusals are the feature backlog against MadGraph's leading-order process
-language:
+The refusals are the feature backlog against MadGraph's process language:
 
 | Feature | Status |
 |---|---|
@@ -59,7 +58,13 @@ language:
 | propagator projections `{A}` `{G}` `{H}` `{Q}` `{W}` `{S}`, and a polarization on a particle a decay chain decays | refused |
 | squared-order constraints `NP^2==1`, `QCD^2<=4`, `aEW=2`, `aS=2` | supported (see below); refused on a decay chain, as MadGraph refuses them |
 | `WEIGHTED==n`, `WEIGHTED>n` | supported: the diagrams' weighted order filtered as MadGraph filters it |
-| `[QCD]`, `[real=QCD]`, `!a!` | refused: NLO |
+| `[QCD]`, `[all=QCD]` | supported for a class of processes (see [below](#next-to-leading-order)): a cross section, without events |
+| `[QED]`, `[QCD QED]` | refused: the only correction computed is the one in QCD |
+| `[real=QCD]`, `[virt=QCD]`, `[LOonly=QCD]`, `[sqrvirt=QCD]`, `[noborn=QCD]`, `[tree=QCD]`, `[only=QCD]` | refused: only the complete correction is computed |
+| `t > w+ b [QCD]` | refused: a width is computed at leading order only |
+| `[QCD]` with `> z >`, `/ a`, `$ z` or `$$ z` | refused: the selection has no counterpart in the loop and the real emission |
+| `[QCD]` on some lines of a card and not on others | refused: a card has one order |
+| `!a!` | refused: a tagged photon is for electroweak corrections |
 | `add process` with another final-state multiplicity | supported at proton beams: each multiplicity integrated on its own phase space and the events unweighted together (see below); refused at fixed-energy beams and for a decay |
 | `set` of a physics-bearing option off its default | refused |
 | run-card edits after `launch` | refused: the run card is its own file |
@@ -325,6 +330,74 @@ particle is enumerated as its incoming antiparticle. The HELAS layer undoes
 this when it builds wavefunctions, and it is the reason the fermion-flow
 bookkeeping described in the [helicity amplitudes](04-helicity-amplitudes.md)
 chapter has a `crossed` bit.
+
+## Next to leading order
+
+`[QCD]` at the end of a process line asks for the cross section with its first
+correction in $\alpha_s$:
+
+```text
+import model sm
+generate e+ e- > j j [QCD]
+```
+
+The diagrams enumerated from the line are the Born's. The rest is derived from
+them: the one-loop amplitude is known in closed form for the processes
+supported, and the real emission is every way a coloured leg of the Born can
+radiate or split. The two are infinite one by one. Catani and Seymour's
+[dipole subtraction](../bibliography.md#next-to-leading-order) makes each
+finite, and `integrate` reports the pieces:
+
+| Printed | What it is |
+|---|---|
+| `B` | the leading-order cross section, `σ_LO` |
+| `V + I` | the one-loop amplitude and the integrated dipoles, at Born kinematics |
+| `R - sum D` | the real emission less its dipoles, at the kinematics of one more parton |
+| `K + P` | what the parton densities leave of initial-state radiation; proton beams only |
+
+They sum to `σ_NLO`, and `K` is `σ_NLO/σ_LO`. The split between the last three
+depends on the subtraction and only their sum is physical. Both cross sections
+use the same couplings and the same parton densities, those of the run card, so
+`K` is the effect of the matrix elements alone.
+
+**Processes.** The one-loop amplitude is that of one massless quark line
+coupled once to a photon, a Z or a W. This covers `e+ e- > j j` and, at proton
+beams, a lepton pair or any other colourless final state made through such a
+boson: `p p > e+ e-`, `p p > e+ ve`. Everything else is refused, naming the leg
+or the diagram that keeps it out: more coloured legs (`p p > e+ e- j`), a
+massive one (`p p > t t~`), a Born with a power of $\alpha_s$, Born diagrams of
+more than one coupling order. At proton beams the final state must be
+colourless; at fixed-energy beams the beams must be.
+
+**The run card.** Its defaults are a leading-order run's, and a `[QCD]` run
+refuses them instead of changing them. It needs
+
+- fixed scales: `fixed_ren_scale = True` with `scale`, and at proton beams
+  `fixed_fac_scale = True` with `dsqrt_q2fact1` and `dsqrt_q2fact2`;
+- no cut on a parton. There is no jet algorithm, and without one such a cut is
+  not infrared safe: it would tell a quark from the quark and the collinear
+  gluon it split into. Five are on by default:
+
+```text
+  0 = ptj
+ -1 = etaj
+  0 = drjj
+  0 = draj
+  0 = drjl
+```
+
+- at proton beams, a lower bound on the mass of the final state, `mmll` or
+  `mmnl`. A bound on `dsqrt_shat` is refused, since the partonic energy counts
+  a radiated parton.
+
+One refusal lists every field to change with the value to set. Cuts on leptons
+and photons act on both orders and are honoured.
+
+**No events.** The result is a cross section at fixed order. The weights of
+`R - sum D` have either sign and belong to several kinematics at once, so
+there is nothing to unweight. `integrate` writes `nlo.json`, the numbers with
+the cards that gave them, and no grid artifact, and `generate` refuses the
+file.
 
 ## What is validated
 

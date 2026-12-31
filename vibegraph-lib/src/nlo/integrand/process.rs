@@ -355,15 +355,19 @@ impl NloProcess {
     ///
     /// # Errors
     ///
-    /// A Born subprocess `provider` has no one-loop amplitude for, a massive coloured
-    /// leg, Borns of more than one coupling order, or a line that selects part of an
-    /// amplitude (decay chains, excluded particles, polarised legs, squared orders).
+    /// A massive coloured leg, whatever `provider` covers; a Born subprocess `provider`
+    /// has no one-loop amplitude for; Borns of more than one coupling order; or a line
+    /// that selects part of an amplitude (decay chains, excluded particles, polarised
+    /// legs, squared orders).
     pub fn new(
         born: &[DiagramSet],
         evaluated: &EvaluatedModel,
         provider: &dyn VirtualProvider,
     ) -> Result<Self, NloError> {
         let model = evaluated.model();
+        for set in born {
+            refuse_massive_partons(&legs_of(set, model), evaluated)?;
+        }
         let orders = born_orders(born, model)?;
         let quarks = massless_quarks(evaluated);
         let mut subprocesses = Subprocesses::new(evaluated, &orders);
@@ -540,6 +544,26 @@ fn legs_of(set: &DiagramSet, model: &UFOModel) -> Legs {
             .collect()
     };
     Legs::new(&pdg(&set.particles_in), &pdg(&set.particles_out))
+}
+
+/// Refuse a coloured leg with a mass: the dipoles and their integrals are those of
+/// massless partons.
+fn refuse_massive_partons(legs: &Legs, evaluated: &EvaluatedModel) -> Result<(), SubtractionError> {
+    let model = evaluated.model();
+    for (leg, &pdg) in legs.pdg().iter().enumerate() {
+        let unknown = || SubtractionError::UnknownParticle(pdg);
+        let particle = particle_by_pdg(model, pdg).ok_or_else(unknown)?;
+        let mass = evaluated.mass(model.particle_id(&particle.name).ok_or_else(unknown)?);
+        if particle.color != 1 && mass != 0.0 {
+            return Err(SubtractionError::MassiveParton {
+                legs: legs.clone(),
+                leg,
+                pdg,
+                mass,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The one coupling-order tuple of every Born diagram. Every order of the model is

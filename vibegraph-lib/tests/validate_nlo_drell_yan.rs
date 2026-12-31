@@ -80,10 +80,6 @@ struct Class {
     qg: f64,
 }
 
-/// The committed cards leave the default parton cuts on, which have no parton to act on
-/// at leading order and are refused at next-to-leading.
-const NO_PARTON_CUTS: &str = "\n0 = ptj\n-1 = etaj\n0 = drjj\n0 = draj\n0 = drjl\n";
-
 fn validation() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation")
 }
@@ -135,7 +131,7 @@ impl Setup {
     /// The integrand of a row's own run card, with the lines `extra` added to it.
     fn integrand(&self, row: &Row, extra: &str) -> ProtonNlo<'_> {
         let text = std::fs::read_to_string(validation().join("nlo").join(&row.run_card)).unwrap();
-        let card = RunCard::parse(&(text + NO_PARTON_CUTS + extra)).unwrap();
+        let card = RunCard::parse(&(text + extra)).unwrap();
         assert!(card.fixed_ren_scale && card.fixed_fac_scale);
         let source = AlphaSSource::from_run_card(
             &card,

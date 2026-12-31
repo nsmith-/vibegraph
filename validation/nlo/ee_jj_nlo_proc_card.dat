@@ -1,0 +1,6 @@
+#*********************************************************************
+#  e+ e- > j j at next-to-leading order in QCD in the Standard Model, for
+#  the ee91_jj and ee500_jj run cards of this directory.
+#*********************************************************************
+import model sm
+generate e+ e- > j j [QCD]

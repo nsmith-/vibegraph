@@ -56,16 +56,26 @@ pub(super) fn colourless_legs(
     Ok(found)
 }
 
+/// An active run-card cut on a parton.
+#[derive(Clone, Copy, Debug, PartialEq, Error)]
+#[error("{field} = {value} (set {off})")]
+pub struct PartonCut {
+    pub field: &'static str,
+    pub value: f64,
+    /// The value that switches the cut off.
+    pub off: i32,
+}
+
 /// Why a run card's cuts cannot define an NLO cross section.
 #[derive(Debug, Error)]
 pub enum ObservableError {
-    /// The fields are listed with their values, every one that has to change.
+    /// Every field that has to change.
     #[error(
-        "the run card cuts on partons ({}), which is not infrared safe at next-to-leading order \
-         without a jet algorithm; switch these cuts off",
-        .0.iter().map(|(name, value)| format!("{name} = {value}")).collect::<Vec<_>>().join(", ")
+        "the run card cuts on partons, which is not infrared safe at next-to-leading order \
+         without a jet algorithm: {}",
+        .0.iter().map(PartonCut::to_string).collect::<Vec<_>>().join(", ")
     )]
-    PartonCuts(Vec<(&'static str, f64)>),
+    PartonCuts(Vec<PartonCut>),
     #[error(transparent)]
     Cuts(#[from] CutError),
     #[error(transparent)]
@@ -142,15 +152,19 @@ const PARTON_MAXIMA: &[&str] = &[
 ///
 /// A field counts whether or not the process has a leg of its class: the card is
 /// refused as written.
-fn parton_cuts(rc: &RunCard) -> Vec<(&'static str, f64)> {
-    let active = |names: &'static [&'static str], on: fn(f64) -> bool| {
-        names
+pub fn parton_cuts(rc: &RunCard) -> Vec<PartonCut> {
+    let active = |fields: &'static [&'static str], off: i32, on: fn(f64) -> bool| {
+        fields
             .iter()
-            .map(|&name| (name, rc.float(name)))
-            .filter(move |&(_, value)| on(value))
+            .map(move |&field| PartonCut {
+                field,
+                value: rc.float(field),
+                off,
+            })
+            .filter(move |cut| on(cut.value))
     };
-    active(PARTON_MINIMA, |v| v > 0.0)
-        .chain(active(PARTON_MAXIMA, |v| v >= 0.0))
+    active(PARTON_MINIMA, 0, |v| v > 0.0)
+        .chain(active(PARTON_MAXIMA, -1, |v| v >= 0.0))
         .collect()
 }
 

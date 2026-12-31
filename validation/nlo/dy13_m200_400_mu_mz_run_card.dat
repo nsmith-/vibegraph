@@ -36,5 +36,15 @@
   0.0   = drll
   200.0  = mmll
   400.0 = mmllmax
+#*********************************************************************
+# The cuts on partons, which default to on. A next-to-leading-order
+# run accepts none: they are not infrared safe without a jet algorithm.
+#*********************************************************************
+  0.0   = ptj
+  -1.0  = etaj
+  0.0   = drjj
+  0.0   = draj
+  0.0   = drjl
+#*********************************************************************
   4     = maxjetflavor
   False = use_syst

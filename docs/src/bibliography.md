@@ -152,9 +152,9 @@ more detail, and `research/refs/fetch-papers.sh` fetches the arXiv ones.
   [hep-ph/0609017](https://arxiv.org/abs/hep-ph/0609017). The `.lhe` file
   format.
 
-## Further reading
+## Next to leading order
 
 - S. Catani, M. H. Seymour, *A general algorithm for calculating jet cross
   sections in NLO QCD*, Nucl. Phys. B 485 (1997) 291,
-  [hep-ph/9605323](https://arxiv.org/abs/hep-ph/9605323). Not used at LO;
-  the reference for what an NLO extension would need.
+  [hep-ph/9605323](https://arxiv.org/abs/hep-ph/9605323). The dipoles, their
+  integrals and the subtraction formula of a `[QCD]` run.

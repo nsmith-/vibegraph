@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use vibegraph::diagrams::{parse_proc_card, ParsingOptions, SupportedCard};
+use vibegraph::diagrams::{parse_proc_card, ParsingOptions, PerturbativeOrder, SupportedCard};
 
 /// Only on musl, whose own allocator takes one process-wide lock per call: the
 /// glibc and macOS system allocators keep per-thread caches and scale already.
@@ -73,6 +73,16 @@ pub(crate) fn read_proc_card_text(
     Ok((parsed, card))
 }
 
+/// Say, where `card` asks for a next-to-leading-order process, that `report` covers its
+/// Born diagrams alone: the loops and the real emission are not among those enumerated.
+pub(crate) fn note_born_only(card: &SupportedCard, report: &str) {
+    if card.perturbative_order() == PerturbativeOrder::NloQcd {
+        tracing::warn!(
+            "the process card asks for next-to-leading order, and {report} its Born diagrams only"
+        );
+    }
+}
+
 /// `--version` output: version line, then every license notice the binary is
 /// required to carry. The binary is distributed bare (no accompanying files),
 /// so it is the only vehicle for the notices its contents demand: vibegraph's
@@ -102,7 +112,8 @@ const LONG_VERSION: &str = concat!(
 #[derive(Parser)]
 #[command(
     name = "vibegraph",
-    about = "Toy leading-order Monte-Carlo event generator",
+    about = "Toy Monte-Carlo event generator: leading-order events, and fixed-order NLO QCD cross \
+             sections",
     version = env!("VIBEGRAPH_VERSION"),
     long_version = LONG_VERSION
 )]
@@ -129,7 +140,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Integrate the cross section of a process, saving the adapted VEGAS grids.
+    /// Integrate the cross section of a process, saving the adapted VEGAS grids;
+    /// with [QCD] on the process line, at next-to-leading order, which saves the
+    /// numbers alone.
     Integrate(integrate::IntegrateArgs),
     /// Generate an unweighted event sample from a saved grid, as a Les Houches file.
     Generate(generate::GenerateArgs),

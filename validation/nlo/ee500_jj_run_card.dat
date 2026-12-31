@@ -29,6 +29,8 @@
   0.0   = ptj
   -1.0  = etaj
   0.0   = drjj
+  0.0   = draj
+  0.0   = drjl
   0.0   = mmjj
   4     = maxjetflavor
   False = use_syst

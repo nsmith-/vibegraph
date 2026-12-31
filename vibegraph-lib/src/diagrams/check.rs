@@ -21,7 +21,11 @@
 //! | [`DecayOnShellVeto`](Unsupported::DecayOnShellVeto) | `e+ e- > z h, h > e+ e- mu+ mu- $ z` | marking a decay's own propagators, per decay |
 //! | [`PropagatorPolarization`](Unsupported::PropagatorPolarization) | `{A}`, `{G}`, `{H}`, `{Q}`, `{W}`, `{S}` | helicity-projected propagators |
 //! | [`NegativeSquaredOrder`](Unsupported::NegativeSquaredOrder) | `QCD^2==-1`, `QCD^2>-1` | the resolved target recorded in the artifacts |
-//! | [`LoopSpec`](Unsupported::LoopSpec) | `[QCD]`, `[real=QCD]` | NLO |
+//! | [`LoopSpec`](Unsupported::LoopSpec) | `[QED]`, `[QCD QED]` | electroweak one-loop amplitudes and subtraction |
+//! | | `[real=QCD]`, `[virt=QCD]`, `[LOonly=QCD]`, `[sqrvirt=QCD]`, `[noborn=QCD]`, `[tree=QCD]`, `[only=QCD]` | a run that integrates part of a correction, or a loop-induced process |
+//! | | `t > w+ b [QCD]` | a next-to-leading-order width |
+//! | [`NloSelection`](Unsupported::NloSelection) | `e+ e- > z > j j [QCD]`, `/ a`, `$ z`, `$$ z` | the same selection applied to the loop and real-emission diagrams |
+//! | [`MixedPerturbativeOrders`](Unsupported::MixedPerturbativeOrders) | a `[QCD]` line beside one without | a run that adds the two |
 //! | [`PhotonTag`](Unsupported::PhotonTag) | `!a!` | NLO |
 //! | [`ProcessOption`](Unsupported::ProcessOption) | `--diagram_filter`, `--optimize`, `--standalone` | not planned |
 //! | [`SetOption`](Unsupported::SetOption) | a physics-bearing `set` off its default | per option |
@@ -33,6 +37,9 @@
 //! place to report: [`MixedInitialStates`](Unsupported::MixedInitialStates),
 //! [`InitialState`](Unsupported::InitialState) and
 //! [`ChainSquaredOrder`](Unsupported::ChainSquaredOrder).
+//!
+//! `[QCD]`, and `[all=QCD]`, its long spelling, are supported: they give the process
+//! [`PerturbativeOrder::NloQcd`].
 //!
 //! Squared-order constraints (`NP^2==1`, `QCD^2<=4`, `aEW=2`, `aS=2`) are supported:
 //! the amplitude is split by coupling order and only the interference terms the
@@ -49,8 +56,8 @@ use thiserror::Error;
 
 use super::alias::AliasTable;
 use super::parse::{
-    Command, CouplingConstraint, CouplingOp, LegParticle, LegState, ModelImport, ProcCardAst,
-    ProcessDefinition, ProcessLine,
+    Command, CouplingConstraint, CouplingOp, LegParticle, LegState, LoopSpec, ModelImport,
+    ProcCardAst, ProcessDefinition, ProcessLine,
 };
 
 // ── The narrow type ───────────────────────────────────────────────────────────
@@ -69,6 +76,14 @@ impl SupportedCard {
     /// guarantees all of them are when the first is.
     pub fn is_decay(&self) -> bool {
         self.processes.first().is_some_and(|p| p.initial.len() == 1)
+    }
+
+    /// The order every process of the card is computed to, which the check
+    /// guarantees is one order.
+    pub fn perturbative_order(&self) -> PerturbativeOrder {
+        self.processes
+            .first()
+            .map_or(PerturbativeOrder::Lo, |p| p.perturbative_order)
     }
 
     /// The canonical string of the card's processes, as artifacts record it: the
@@ -98,6 +113,19 @@ impl SupportedCard {
     }
 }
 
+/// The order in `αs`, relative to the Born, a process is computed to.
+///
+/// The diagram enumeration reads the process line's legs and constraints and not
+/// this: for either order it returns the tree diagrams of the line, which at next to
+/// leading order are the Born's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PerturbativeOrder {
+    /// The line has no loop specification.
+    Lo,
+    /// `[QCD]`: the Born and its whole first correction in `αs`.
+    NloQcd,
+}
+
 /// One process line of a [`SupportedCard`].
 #[derive(Debug, Clone)]
 pub struct SupportedProcess {
@@ -123,6 +151,8 @@ pub struct SupportedProcess {
     /// Squared-order constraints, left to right, as written: bounds on the order
     /// of the terms of |M|², not of any one diagram.
     pub(crate) squared_orders: Vec<SquaredOrder>,
+    /// The order the line asks for, `[QCD]` or none.
+    pub perturbative_order: PerturbativeOrder,
     /// The labels as defined when the line was read.
     pub aliases: AliasTable,
     /// The overall orders of a decay-chain line (`@1 QED=2`), as upper bounds on
@@ -199,8 +229,8 @@ impl Display for SquaredOrder {
 }
 
 impl Display for SupportedProcess {
-    /// The legs, the s-channel restrictions, the coupling-order constraints and
-    /// the decays, spelled the way MadGraph's own generate line spells them.
+    /// The legs, the s-channel restrictions, the coupling-order constraints, the
+    /// perturbative order and the decays, spelled the way MadGraph's own generate line spells them.
     /// Carrying everything that selects diagrams is what keeps two processes
     /// that differ only in a constraint from printing identically. The
     /// forbidden particles are not printed, nor the process number except before
@@ -233,6 +263,9 @@ impl Display for SupportedProcess {
         }
         for order in &self.squared_orders {
             write!(f, " {order}")?;
+        }
+        if self.perturbative_order == PerturbativeOrder::NloQcd {
+            write!(f, " [QCD]")?;
         }
         for decay in &self.decays {
             if decay.decays.is_empty() {
@@ -330,12 +363,27 @@ pub enum Unsupported {
          '==' or '>', which is not supported; a negative value is supported under '<='"
     )]
     NegativeSquaredOrder { process: String, constraint: String },
-    /// A loop / perturbation specification, `[QCD]`, `[real=QCD]`.
+    /// A loop specification other than `[QCD]` on a scattering process. One line can
+    /// be refused for more than one reason.
+    #[error("'{process}': {reason}")]
+    LoopSpec {
+        process: String,
+        reason: LoopSpecRefusal,
+    },
+    /// An s-channel or excluded-particle selection on a `[QCD]` line. The selection
+    /// would act on the Born diagrams alone, and the poles of a correction cancel only
+    /// between whole amplitudes.
     #[error(
-        "'{process}': '[...]' asks for NLO (or split-order) output, which this LO generator \
-         does not produce"
+        "'{process}': '{selection}' selects among the Born diagrams, which has no \
+         counterpart in the loop and the real emission of a [QCD] line; remove it"
     )]
-    LoopSpec { process: String },
+    NloSelection { process: String, selection: String },
+    /// A `[QCD]` line and a line without in one card.
+    #[error(
+        "'{nlo}' is at next-to-leading order and '{lo}' is not; a card has one order, so \
+         run the two separately"
+    )]
+    MixedPerturbativeOrders { nlo: String, lo: String },
     /// A tagged photon, `!a!`, which exists for NLO electroweak corrections.
     #[error("'{process}': tagged photons ('!a!') are an NLO feature, not supported")]
     PhotonTag { process: String },
@@ -369,6 +417,30 @@ pub enum Unsupported {
     /// Any other command that could change what the card means.
     #[error("'{command}' is not a command this generator reads")]
     Command { command: String },
+}
+
+/// What a loop specification asks for that is not the next-to-leading-order QCD cross
+/// section of a scattering process.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum LoopSpecRefusal {
+    /// The orders between the brackets are not `QCD` alone.
+    #[error(
+        "the perturbed order '{orders}' is not supported; the only correction computed is \
+         the one in QCD, '[QCD]'"
+    )]
+    Orders { orders: String },
+    /// A mode other than `all`.
+    #[error(
+        "the mode '{mode}' asks for part of a correction, or for a process without a Born; \
+         only the complete correction is computed, '[QCD]'"
+    )]
+    Mode { mode: String },
+    /// The line has one initial particle.
+    #[error(
+        "'[...]' is on a decay, whose width is computed at leading order only; remove the \
+         brackets"
+    )]
+    Decay,
 }
 
 /// Every [`Unsupported`] feature of a card, in the order they appear.
@@ -604,6 +676,8 @@ pub fn check_supported(ast: &ProcCardAst) -> Result<SupportedCard, UnsupportedCa
     // is the run card's business (`ickkw`, `xqcut`), not the process card's.
     let mut processes = Vec::new();
     let mut first: Option<(usize, String)> = None;
+    let mut nlo_line: Option<&str> = None;
+    let mut lo_line: Option<&str> = None;
     for card_process in ast.processes() {
         let line = card_process.line;
         let before = refused.len();
@@ -618,6 +692,12 @@ pub fn check_supported(ast: &ProcCardAst) -> Result<SupportedCard, UnsupportedCa
             }),
             Some(_) => {}
         }
+        let same_order = if def.loop_spec.is_some() {
+            &mut nlo_line
+        } else {
+            &mut lo_line
+        };
+        same_order.get_or_insert(&line.text);
         if refused.len() == before {
             let mut process = narrow(
                 def,
@@ -628,6 +708,13 @@ pub fn check_supported(ast: &ProcCardAst) -> Result<SupportedCard, UnsupportedCa
             process.chain_orders = overall_orders(&def.overall_orders);
             processes.push(process);
         }
+    }
+
+    if let (Some(nlo), Some(lo)) = (nlo_line, lo_line) {
+        refused.push(Unsupported::MixedPerturbativeOrders {
+            nlo: nlo.to_owned(),
+            lo: lo.to_owned(),
+        });
     }
 
     if refused.is_empty() {
@@ -701,8 +788,21 @@ fn check_definition(
     refused: &mut Vec<Unsupported>,
 ) {
     let process = || text.to_owned();
-    if def.loop_spec.is_some() {
-        refused.push(Unsupported::LoopSpec { process: process() });
+    if let Some(spec) = &def.loop_spec {
+        let reasons = loop_spec_refusals(spec, decay);
+        let supported = reasons.is_empty();
+        refused.extend(reasons.into_iter().map(|reason| Unsupported::LoopSpec {
+            process: process(),
+            reason,
+        }));
+        if supported {
+            refused.extend(diagram_selections(def).into_iter().map(|selection| {
+                Unsupported::NloSelection {
+                    process: process(),
+                    selection,
+                }
+            }));
+        }
     }
     if def.legs.iter().any(|l| l.tagged) {
         refused.push(Unsupported::PhotonTag { process: process() });
@@ -760,6 +860,45 @@ fn check_definition(
         }
         check_definition(decay, text, true, true, refused);
     }
+}
+
+/// Every reason `spec` is not `[QCD]` on a scattering process.
+fn loop_spec_refusals(spec: &LoopSpec, decay: bool) -> Vec<LoopSpecRefusal> {
+    let mut reasons = Vec::new();
+    if spec.orders != ["QCD"] {
+        reasons.push(LoopSpecRefusal::Orders {
+            orders: spec.orders.join(" "),
+        });
+    }
+    if let Some(mode) = spec.option.as_ref().filter(|mode| *mode != "all") {
+        reasons.push(LoopSpecRefusal::Mode { mode: mode.clone() });
+    }
+    if decay {
+        reasons.push(LoopSpecRefusal::Decay);
+    }
+    reasons
+}
+
+/// The parts of a line that keep some of its diagrams and drop, or veto, others,
+/// as written.
+fn diagram_selections(def: &ProcessDefinition) -> Vec<String> {
+    let mut found = Vec::new();
+    if !def.required_s_channels.is_empty() {
+        let alternatives: Vec<String> = (def.required_s_channels.iter())
+            .map(|names| names.join(" "))
+            .collect();
+        found.push(format!("> {} >", alternatives.join(" | ")));
+    }
+    for (sign, names) in [
+        ("$", &def.forbidden_onsh_s_channels),
+        ("$$", &def.forbidden_s_channels),
+        ("/", &def.forbidden_particles),
+    ] {
+        if !names.is_empty() {
+            found.push(format!("{sign} {}", names.join(" ")));
+        }
+    }
+    found
 }
 
 /// Whether a written constraint is a squared-order one: `NAME^2`, or one of
@@ -859,6 +998,10 @@ fn narrow(
         forbidden_onshell_s_channels: def.forbidden_onsh_s_channels.clone(),
         orders,
         squared_orders,
+        perturbative_order: match def.loop_spec {
+            Some(_) => PerturbativeOrder::NloQcd,
+            None => PerturbativeOrder::Lo,
+        },
         chain_orders: Vec::new(),
         decays: def
             .decay_chains
@@ -924,7 +1067,7 @@ mod tests {
         let all = refused(
             "set complex_mass_scheme True\n\
              generate p p > z > e+ e- $ a / h\n\
-             add process p p > w+{0} w- [QCD] QED^2<=4\n\
+             add process p p > w+{0} w- [real=QCD] QED^2<=4\n\
              add process t > w+ b\n\
              add process p p > t t~, t > w+ b\n\
              add process p p > e+ e- j\n\
@@ -937,10 +1080,112 @@ mod tests {
                 Unsupported::LoopSpec { .. } => "[]",
                 Unsupported::MixedInitialStates { .. } => "mixed",
                 Unsupported::LaunchDialogue { .. } => "launch",
+                Unsupported::MixedPerturbativeOrders { .. } => "orders",
                 other => panic!("unexpected {other:?}"),
             })
             .collect();
-        assert_eq!(kinds, ["set", "launch", "[]", "mixed"]);
+        assert_eq!(kinds, ["set", "launch", "[]", "mixed", "orders"]);
+    }
+
+    /// `[QCD]` and `[all=QCD]` are one order, carried to the narrow type and printed,
+    /// so a next-to-leading-order process and its Born have different names.
+    ///
+    /// Catches a bracket that is read and dropped, which would answer an NLO card with
+    /// the leading-order cross section.
+    #[test]
+    fn a_qcd_correction_is_carried() {
+        for card in [
+            "generate p p > e+ e- QED<=2 [QCD]",
+            "generate p p > e+ e- QED<=2 [all=QCD]",
+        ] {
+            let card = check(card).unwrap();
+            assert_eq!(card.perturbative_order(), PerturbativeOrder::NloQcd);
+            assert_eq!(card.process_string().unwrap(), "p p > e+ e- QED<=2 [QCD]");
+        }
+        let lo = check("generate p p > e+ e-").unwrap();
+        assert_eq!(lo.perturbative_order(), PerturbativeOrder::Lo);
+        assert_eq!(lo.process_string().unwrap(), "p p > e+ e-");
+    }
+
+    /// Every other loop specification is refused for its own reason, and for each of
+    /// them when it has several.
+    ///
+    /// Catches a mode or an order accepted as `[QCD]`: `[real=QCD]` answered with the
+    /// whole correction, or `[QCD QED]` with half of the one asked for.
+    #[test]
+    fn other_loop_specifications_are_refused_with_their_reason() {
+        use LoopSpecRefusal::{Decay, Mode, Orders};
+        let reasons = |spec: &str| -> Vec<LoopSpecRefusal> {
+            refused(&format!("generate {spec}"))
+                .into_iter()
+                .map(|u| match u {
+                    Unsupported::LoopSpec { reason, .. } => reason,
+                    other => panic!("{spec}: {other}"),
+                })
+                .collect()
+        };
+        for orders in ["QED", "QCD QED"] {
+            let orders = orders.to_owned();
+            assert_eq!(
+                reasons(&format!("p p > e+ e- [{orders}]")),
+                [Orders { orders }]
+            );
+        }
+        for mode in [
+            "real", "virt", "LOonly", "sqrvirt", "noborn", "tree", "only",
+        ] {
+            let mode = mode.to_owned();
+            assert_eq!(
+                reasons(&format!("p p > e+ e- [{mode}=QCD]")),
+                [Mode { mode }]
+            );
+        }
+        assert_eq!(reasons("t > w+ b [QCD]"), [Decay]);
+        assert_eq!(
+            reasons("t > w+ b [virt=QED]"),
+            [
+                Orders {
+                    orders: "QED".to_owned()
+                },
+                Mode {
+                    mode: "virt".to_owned()
+                },
+                Decay
+            ]
+        );
+    }
+
+    /// A line that selects among its Born diagrams has no next-to-leading order, and a
+    /// card has one order for all its lines.
+    ///
+    /// Catches `$ z`, which leaves every diagram in place and would otherwise go
+    /// unread, and `/ g`, which removes no Born diagram but is meant for the real
+    /// emission's too.
+    #[test]
+    fn selections_and_mixed_orders_are_refused_beside_a_qcd_correction() {
+        for (line, written) in [
+            ("e+ e- > z > j j [QCD]", "> z >"),
+            ("e+ e- > j j $ z [QCD]", "$ z"),
+            ("e+ e- > j j $$ z [QCD]", "$$ z"),
+            ("e+ e- > j j / g [QCD]", "/ g"),
+        ] {
+            let all = refused(&format!("generate {line}"));
+            assert!(
+                matches!(&all[..], [Unsupported::NloSelection { selection, .. }] if selection == written),
+                "{line}: {all:?}"
+            );
+        }
+        for card in [
+            "generate e+ e- > j j [QCD]\nadd process e+ e- > mu+ mu-",
+            "generate e+ e- > mu+ mu-\nadd process e+ e- > j j [QCD]",
+        ] {
+            let all = refused(card);
+            assert!(
+                matches!(&all[..], [Unsupported::MixedPerturbativeOrders { nlo, lo }]
+                    if nlo.contains("j j") && lo.contains("mu+ mu-")),
+                "{all:?}"
+            );
+        }
     }
 
     /// A decay chain's overall orders fold into every part as the lesser upper

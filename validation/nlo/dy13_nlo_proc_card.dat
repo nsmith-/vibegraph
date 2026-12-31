@@ -1,0 +1,6 @@
+#*********************************************************************
+#  p p > e+ e- at next-to-leading order in QCD in the Standard Model, for
+#  the dy13 run cards of this directory.
+#*********************************************************************
+import model sm
+generate p p > e+ e- [QCD]

@@ -30,7 +30,8 @@ use tracing::{debug, info};
 
 use crate::output::{self, Mode};
 
-/// The phases of `integrate` and `generate`, in the order a run enters them.
+/// The phases of `integrate` and `generate`, in the order a leading-order run enters
+/// them.
 ///
 /// A run enters each at most once, and a run that ends early (a refusal,
 /// `--check`) stops at the phase it ended in.
@@ -139,6 +140,25 @@ pub(crate) fn integrate_phases(enumerates: bool, proton: bool, check: bool) -> V
             PhaseName::Configurations,
             PhaseName::Bank,
         ]);
+    }
+    phases
+}
+
+/// The phases `integrate` executes on a `[QCD]` card, in order, from the same facts as
+/// [`integrate_phases`]. The process and the run card are settled before the densities
+/// are looked for; the channel weights stay uniform, so nothing is surveyed.
+pub(crate) fn nlo_phases(enumerates: bool, proton: bool, check: bool) -> Vec<PhaseName> {
+    let mut phases = vec![PhaseName::Input];
+    if enumerates {
+        phases.push(PhaseName::Enumerate);
+    }
+    phases.push(PhaseName::Compile);
+    if proton {
+        phases.push(PhaseName::Pdf);
+    }
+    phases.push(PhaseName::Channels);
+    if !check {
+        phases.extend([PhaseName::Vegas, PhaseName::Bank]);
     }
     phases
 }
@@ -281,6 +301,11 @@ mod tests {
             integrate_phases(true, true, true),
             [Input, Enumerate, AmplitudeProbe, Pdf, Compile, Channels]
         );
+        assert_eq!(
+            nlo_phases(true, true, false),
+            [Input, Enumerate, Compile, Pdf, Channels, Vegas, Bank]
+        );
+        assert_eq!(nlo_phases(false, false, true), [Input, Compile, Channels]);
         assert_eq!(generate_phases(), [Input, Pdf, Generate]);
     }
 

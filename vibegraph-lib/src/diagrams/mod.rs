@@ -41,7 +41,7 @@ pub mod schannel;
 pub(crate) mod selector;
 pub mod squared;
 
-pub use check::{check_supported, SupportedCard, Unsupported};
+pub use check::{check_supported, PerturbativeOrder, SupportedCard, Unsupported};
 use check::{AmplitudeOrder, SupportedLeg, SupportedProcess, UnsupportedCard};
 use diagram::ConvertError;
 pub use diagram::Diagram;

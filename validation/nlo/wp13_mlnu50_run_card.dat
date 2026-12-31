@@ -28,14 +28,25 @@
   91.1880 = dsqrt_q2fact2
 #*********************************************************************
 # The mass of the (e+ ve) pair is the only cut: a value of 0 (or a
-# negative upper bound) switches the others off. dsqrt_shat repeats it as
-# the lower limit the sampler needs on the partonic energy; the pair-mass
-# cut implies it with or without a jet.
+# negative upper bound) switches the others off. dsqrt_shat is among them:
+# it counts the mass of a radiated parton, so a next-to-leading-order run
+# refuses it. A leading-order `vibegraph integrate` takes its lower limit
+# on the partonic energy from there, and needs 50.0 = dsqrt_shat.
 #*********************************************************************
-  50.0  = dsqrt_shat
+  0.0   = dsqrt_shat
   0.0   = ptl
   -1.0  = etal
   0.0   = misset
   50.0  = mmnl
+#*********************************************************************
+# The cuts on partons, which default to on. A next-to-leading-order
+# run accepts none: they are not infrared safe without a jet algorithm.
+#*********************************************************************
+  0.0   = ptj
+  -1.0  = etaj
+  0.0   = drjj
+  0.0   = draj
+  0.0   = drjl
+#*********************************************************************
   4     = maxjetflavor
   False = use_syst

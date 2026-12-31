@@ -141,6 +141,10 @@ pub(crate) fn run(args: &ParametersArgs) -> Result<(), CliError> {
         }
     }
     let (parsed, _) = crate::read_proc_card_text(&args.proc_card, &ParsingOptions::default())?;
+    crate::note_born_only(
+        &parsed,
+        "the parameters reported as entering, which leave out aS, are read from",
+    );
     let config = GlobalConfig {
         ufo_search_path: assets::resolve_ufo_search_path(
             parsed.model.as_ref(),

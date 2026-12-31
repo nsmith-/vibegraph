@@ -90,8 +90,10 @@ workflow.
 
 ## What is not here
 
-This is a leading-order, tree-level generator. There are no loop
-amplitudes, no parton shower, no hadronisation, and no shower-side matching:
+Events are generated at leading order, from tree diagrams. A cross section can
+be computed at [next-to-leading order in QCD](03-diagrams.md#next-to-leading-order)
+for processes with one massless quark line, without events. There is no general
+one-loop amplitude, no parton shower, no hadronisation, and no shower-side matching:
 for MLM it does the matrix-element half (the `xqcut` cut, the clustering scales
 and reweighting, the `<scales>` record) and leaves the veto to the shower.
 The events it writes are the input a shower program such as Pythia 8 takes;
