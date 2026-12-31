@@ -108,6 +108,23 @@ bash research/refs/fetch-papers.sh
 | `nis` | Neural importance sampling (arXiv:2001.05478) | markdown |
 | `madnis` | MadNIS: neural multi-channel importance sampling (arXiv:2212.06172) | markdown |
 
+The papers behind the NLO code are read from their arXiv LaTeX source, since the
+code and the knowledge bundle cite equations by `\label`. The fetch script does
+not cover them; unpack one into `papers/` (gitignored) with
+
+```bash
+id=9605323; d=research/refs/papers/src_hep-ph_$id
+mkdir -p $d && curl -sSL https://arxiv.org/e-print/hep-ph/$id | tar xz -C $d
+```
+
+| arXiv | Description | Used for |
+|---|---|---|
+| hep-ph/9605323 | Catani & Seymour: dipole subtraction for NLO QCD | dipoles, `I`, `K`, `P`, the quark form factor |
+| hep-ph/0307268 | Nagy: NLO three-jet production in hadron collisions | the dipole cut `α` with incoming partons |
+| hep-ph/9806317 | Nagy & Trócsányi: NLO four-jet observables in electron–positron annihilation | the dipole cut `α` for outgoing partons |
+| hep-ph/0501178 | Blümlein & Ravindran: Mellin moments of the Drell–Yan and Higgs coefficient functions | the closed-form Drell–Yan reference |
+| hep-ph/0306192 | Anastasiou, Dixon, Melnikov & Petriello: dilepton rapidity distribution at NNLO | the same, `z`-space forms |
+
 The documentation site's bibliography (`docs/src/bibliography.md`) cites a few
 pre-arXiv or paywalled papers the script cannot fetch — RAMBO, Lepage's 1978
 VEGAS paper, QGRAF, Byckling & Kajantie, Neyman, Schwartz, Zippel — by journal

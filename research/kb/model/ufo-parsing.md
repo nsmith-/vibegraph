@@ -167,8 +167,8 @@ a custom propagator **propagates in a selected diagram** (`ConvertError::CustomP
 
 ## What the loader does not cover
 
-- **Loop UFOs.** Counterterm files and loop attributes are ignored, and `[QCD]`
-  processes are refused ([backlog](../backlog/feature/loop-level-ufo-models-unsupported.md)).
+- **Loop UFOs.** Counterterm files and loop attributes are ignored when a process card's
+  model is loaded; a `[QCD]` cross section takes nothing from them ([backlog](../backlog/feature/loop-level-ufo-models-unsupported.md)).
 - **Spin-3/2, spin-2, Majorana** fields load but cannot be evaluated; see
   [UFO spin codes](ufo-aloha-type-matrix.md).
 

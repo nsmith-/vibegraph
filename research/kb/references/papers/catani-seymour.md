@@ -1,7 +1,7 @@
 ---
 type: Paper
 title: Catani-Seymour dipole subtraction
-description: "hep-ph/9605323 (Catani, Seymour): the general dipole subtraction method for NLO QCD infrared divergences; the reference for what an NLO extension would need."
+description: "hep-ph/9605323 (Catani, Seymour): the general dipole subtraction method for NLO QCD infrared divergences; the scheme of vibegraph's NLO cross sections."
 resource: "https://arxiv.org/abs/hep-ph/9605323"
 status: draft
 tags: [nlo, subtraction, dipoles, paper, infrared]
@@ -50,10 +50,9 @@ extension by Catani, Dittmaier, Seymour and Trócsányi[^cdst].
 
 ## Relevance to vibegraph
 
-vibegraph is leading order, and NLO process requests are parsed and refused
-([nlo-generation-missing](../../backlog/feature/nlo-generation-missing.md)).
-This paper is the reference for what an NLO extension would add
-([beyond leading order](../../pipeline/beyond-leading-order.md)). Sherpa
+vibegraph's fixed-order NLO QCD cross sections use this method, for massless
+partons ([design](../../pipeline/nlo-subtraction-design.md)); what else NLO needs
+is in [beyond leading order](../../pipeline/beyond-leading-order.md). Sherpa
 implements Catani–Seymour dipoles; MadGraph5_aMC@NLO (MadFKS) and POWHEG-BOX use
 FKS-style subtraction instead ([POWHEG-BOX](../codebases/powheg-box.md),
 [generators compared](../codebases/generator-architectures-compared.md)).
