@@ -22,6 +22,7 @@
 //! passes an exact `0.0` for a vanishing invariant or mass.
 
 pub mod color;
+pub mod counterterm;
 pub mod diagrams;
 pub mod laurent;
 pub mod numerator;

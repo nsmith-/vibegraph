@@ -15,7 +15,7 @@ use crate::ufo::EvaluatedModel;
 
 /// What runs along a loop propagator, and the index it carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Line {
+pub(in crate::oneloop) enum Line {
     /// A gluon: a contravariant vector.
     Gluon,
     /// A ghost: no index.
@@ -45,7 +45,7 @@ impl Line {
     }
 
     /// The wavefunction with components `value` that carries `k` into the next vertex.
-    pub(super) fn wavefunction(
+    pub(in crate::oneloop) fn wavefunction(
         self,
         value: [Complex64; 4],
         k: LorentzVector<f64>,
@@ -89,7 +89,7 @@ fn slash<Adj: DiracAdjoint>(value: [Complex64; 4], q: &ComplexVector<f64>) -> [C
 }
 
 /// The components of a current, with a scalar's value first.
-pub(super) fn components(current: &WaveformSlot<f64>) -> [Complex64; 4] {
+pub(in crate::oneloop) fn components(current: &WaveformSlot<f64>) -> [Complex64; 4] {
     match current {
         WaveformSlot::FermionIn(f) => std::array::from_fn(|i| f.spinor.component(i)),
         WaveformSlot::FermionOut(f) => std::array::from_fn(|i| f.spinor.component(i)),

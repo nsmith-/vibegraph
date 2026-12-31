@@ -21,7 +21,7 @@ use crate::ufo::EvaluatedModel;
 
 type Q = Ratio<i64>;
 
-const PROCESSES: [&str; 9] = [
+pub(in crate::oneloop) const PROCESSES: [&str; 9] = [
     "e+ e- > u u~",
     "u u~ > e+ e-",
     "e+ e- > u u~ g",
@@ -35,7 +35,7 @@ const PROCESSES: [&str; 9] = [
 
 /// `loop_sm` under its default restriction: the bottom and the top are massive, and so in
 /// no loop.
-static LOOP_SM: LazyLock<LoopModel> = LazyLock::new(|| {
+pub(in crate::oneloop) static LOOP_SM: LazyLock<LoopModel> = LazyLock::new(|| {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
     LoopModel::load(&path, None).unwrap_or_else(|e| panic!("loop_sm: {e}"))
@@ -45,7 +45,7 @@ fn sm() -> &'static UFOModel {
     LOOP_SM.model()
 }
 
-fn light() -> LoopParticles {
+pub(in crate::oneloop) fn light() -> LoopParticles {
     LoopParticles::all_but(sm(), [5, 6])
 }
 
@@ -887,7 +887,7 @@ fn like_legs_fill_the_slots_in_ascending_order() {
 }
 
 /// `loop_sm` with one counterterm vertex changed.
-fn altered(vertex: &str, change: impl Fn(&mut CtVertex)) -> LoopModel {
+pub(in crate::oneloop) fn altered(vertex: &str, change: impl Fn(&mut CtVertex)) -> LoopModel {
     let mut loops = LOOP_SM.clone();
     change(loops.vertices.get_mut(vertex).unwrap());
     loops

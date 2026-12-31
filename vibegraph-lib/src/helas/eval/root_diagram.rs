@@ -727,7 +727,7 @@ fn closed_fermion_pairs(group: &FlowGroup, out_slot: Option<usize>) -> Vec<(usiz
 ///
 /// A property of the diagram's lines ([`Diagram::fermion_lines`]), so the live tree and
 /// the convention sign ([`external_bindings`]) read the same set at every rooting.
-fn mixed_line_final_legs(diagram: &Diagram, model: &UFOModel) -> HashSet<LegIdx> {
+pub(crate) fn mixed_line_final_legs(diagram: &Diagram, model: &UFOModel) -> HashSet<LegIdx> {
     let n_in = diagram.n_in;
     diagram
         .fermion_lines(model)
@@ -1023,7 +1023,7 @@ fn external_bindings(diagram: &Diagram, model: &UFOModel) -> Vec<Option<LegAdjoi
 }
 
 /// The external leg a fermion line reaches leaving vertex `v` through ray slot `slot`.
-fn line_end(diagram: &Diagram, model: &UFOModel, v: VtxIdx, slot: usize) -> LegIdx {
+pub(crate) fn line_end(diagram: &Diagram, model: &UFOModel, v: VtxIdx, slot: usize) -> LegIdx {
     let (mut v, mut slot) = (v, slot);
     loop {
         match diagram.vertex(v).rays[slot] {
@@ -1146,7 +1146,7 @@ pub(crate) fn structure_constant_vertex_sign(
 /// none. The fermion lines of a line with an initial-state end take theirs as the
 /// `(−1)^P` of [`Diagram::fermion_line_sign`], which leaves a crossed line's to this
 /// factor.
-fn propagator_phase_sign(diagram: &Diagram, model: &UFOModel) -> i8 {
+pub(crate) fn propagator_phase_sign(diagram: &Diagram, model: &UFOModel) -> i8 {
     let scalar_lines = diagram
         .props
         .iter()
