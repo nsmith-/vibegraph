@@ -112,18 +112,25 @@ pub fn matched_processes(
         let legs = set.particles_out.len();
         by_legs.entry(legs).or_default().push(set.clone());
     }
-    let processes = by_legs
+    let model = evaluated.model();
+    let coloured = |name: &String| {
+        let id = model.particle_id(name);
+        id.is_some_and(|id| model.particle(id).color != 1)
+    };
+    let partons: Vec<usize> = by_legs
         .values()
-        .map(|sets| FksProcess::new(sets, evaluated, provider))
-        .collect::<Result<Vec<_>, _>>()?;
-    let partons: Vec<usize> = processes.iter().map(partons).collect();
+        .map(|sets| sets[0].particles_out.iter().filter(|p| coloured(p)).count())
+        .collect();
     if partons.len() > 1 && !rc.merges_next_to_leading() {
         return Err(MatchedRunError::Unmerged(partons));
     }
     if partons.windows(2).any(|n| n[1] != n[0] + 1) {
         return Err(MatchedRunError::NotConsecutive(partons));
     }
-    Ok(processes)
+    let processes = by_legs
+        .values()
+        .map(|sets| FksProcess::new(sets, evaluated, provider));
+    Ok(processes.collect::<Result<_, _>>()?)
 }
 
 /// Outgoing in the Borns of `process`, which all have as many.

@@ -348,6 +348,9 @@ validate-pdf-grid = { cmd = "cargo test -p vibegraph-lib --features extended-val
 # FxFx Sudakov exponents: the hermetic comparisons with aMC@NLO's routine and dump,
 # and the integral with the fetched PDF sets' couplings
 validate-fxfx-sudakov = { cmd = "cargo test -p vibegraph-lib --features extended-validation --test fxfx_sudakov --test validate_fxfx_sudakov -- --nocapture", depends-on = ["fetch-pdf", "fetch-pdf-multigrid"] }
+# FxFx merging of p p > e+ e- + 0, 1 jets: the cross section of each multiplicity before
+# a shower against five aMC@NLO runs, the one-loop amplitudes from the engine
+validate-fxfx-sigma = { cmd = "cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_fxfx_sigma -- --nocapture", depends-on = ["fetch-pdf-4f"] }
 
 
 # The oracle layer's reference generation: one entry point over every generator,

@@ -25,7 +25,7 @@ use vibegraph::ufo::loaded::LoadedModel;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::unweight::ChannelIntegrand;
 
-use super::nlo::model_alpha_s;
+use super::nlo::{model_alpha_s, refuse_lost_points, warn_of_lost_points};
 use super::{measurement, IntegrateArgs, VirtualArg};
 use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
@@ -234,6 +234,10 @@ pub(super) fn run(
         })?;
     vegas.size("iterations", artifact.niter);
     vegas.end();
+    let members = integrand.members().iter();
+    let virtual_points = members.map(MatchedIntegrand::virtual_points).sum();
+    refuse_lost_points(virtual_points)?;
+    warn_of_lost_points(virtual_points);
 
     let (sigma, sigma_err) = artifact.sigma_pb();
     let shown = |value, error| measurement(Observable::CrossSection, value, error);

@@ -142,6 +142,58 @@ fn a_matched_run_is_integrated_and_generated() {
         .all(|e| e.particles.iter().any(|p| p.pdg == 23 && p.status == 2)));
 }
 
+/// A card with `ickkw = 3` gives an artifact that `generate` draws merged events from: of
+/// the multiplicity in the process number, with the merging in the header and a starting
+/// scale that is no larger than the pair's mass for an S event.
+///
+/// Catches a merged run that `generate` rebuilds without its merging, by the artifact's
+/// banked values, and a merging that the header does not tell the shower. Blind to the
+/// weights, and to a second multiplicity, which the analytic virtual does not have.
+#[test]
+fn a_merged_run_is_integrated_and_generated() {
+    let merged = "False = fixed_ren_scale\nFalse = fixed_fac_scale\n3 = ickkw\n12 = ptj\n\
+                  1 = jetradius\n";
+    let work = Work::new("generate p p > e+ e- [QCD]", merged);
+    let output = work.integrate(&["--matched", "pythia8"]);
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    let said = stdout_of(&output);
+    assert!(said.contains("S 0j") && said.contains("H 0j"), "{said}");
+    let generated = work.run(&[
+        "generate",
+        "out/matched.bin.zst",
+        "--nevents",
+        "1000",
+        "--seed",
+        "5",
+        "--out",
+        "events.lhe",
+    ]);
+    assert!(generated.status.success(), "{}", stderr_of(&generated));
+    let text = std::fs::read_to_string(work.path().join("events.lhe")).unwrap();
+    assert!(text.contains("3 = ickkw") && text.contains("12.0 = ptj"));
+    let file = LheFile::parse(&text).unwrap();
+    assert!(file.events.len() >= 1000);
+    let mut of_s = 0;
+    for event in &file.events {
+        let outgoing: Vec<_> = event.particles.iter().filter(|p| p.status == 1).collect();
+        if outgoing.len() > 2 {
+            continue;
+        }
+        let sum: [f64; 4] =
+            std::array::from_fn(|c| outgoing.iter().map(|p| p.momentum[c]).sum::<f64>());
+        let square = |c: usize| sum[c] * sum[c];
+        let energy = if sum[0] > sum[3].abs() { 0 } else { 3 };
+        let mass = (2.0 * square(energy) - (0..4).map(square).sum::<f64>()).sqrt();
+        assert!(
+            event.scale <= mass * (1.0 + 1e-6),
+            "{} above {mass}",
+            event.scale
+        );
+        of_s += 1;
+    }
+    assert!(of_s > 500);
+}
+
 /// What the option cannot do is refused before anything is integrated, naming the input
 /// to change.
 #[test]
@@ -154,9 +206,12 @@ fn what_cannot_be_matched_is_refused() {
         stderr_of(&output)
     };
     let nlo = "generate p p > e+ e- [QCD]";
+    let two = "generate u u~ > e+ e- [QCD]\nadd process u u~ > e+ e- g [QCD]";
     for (process, extra, more, why) in [
         ("generate p p > e+ e-", "", &[][..], "[QCD]"),
-        (nlo, "3 = ickkw\n", &[], "ickkw"),
+        (nlo, "1 = ickkw\n", &[], "ickkw"),
+        (nlo, "3 = ickkw\n", &[], "fixed_ren_scale = False"),
+        (two, "", &[], "[0, 1] outgoing partons"),
         (nlo, "", &["--virtual", "loops"], "--virtual loops"),
         (nlo, "", &["--no-maxima-scan"], "--no-maxima-scan"),
         (nlo, "", &["--lanes", "8"], "--lanes"),

@@ -20,6 +20,7 @@ use super::point::{measures, BornDrawn, BoundFks, FksProcess, FksScratch, Sector
 use super::test_support::Momentum;
 use crate::diagrams::DiagramSet;
 use crate::nlo::insertion::LaurentCoefficients;
+use crate::nlo::integrand::process::VirtualPoints;
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use crate::phasespace::GEV2_TO_PB;
@@ -511,6 +512,103 @@ impl VirtualAmplitude for Zero {
     fn interference(&self, _: &[Momentum], _: f64, _: f64) -> LaurentCoefficients {
         LaurentCoefficients::default()
     }
+}
+
+/// Another provider's amplitudes, with no value where the first outgoing leg goes against
+/// the first beam.
+struct Forward(&'static dyn VirtualProvider);
+
+#[derive(Debug)]
+struct ForwardAmplitude(Box<dyn VirtualAmplitude>);
+
+impl VirtualProvider for Forward {
+    fn amplitude(
+        &self,
+        born: &DiagramSet,
+        model: &EvaluatedModel,
+    ) -> Result<Box<dyn VirtualAmplitude>, VirtualRefusal> {
+        Ok(Box::new(ForwardAmplitude(self.0.amplitude(born, model)?)))
+    }
+}
+
+impl VirtualAmplitude for ForwardAmplitude {
+    fn interference(&self, momenta: &[Momentum], born: f64, mu_r2: f64) -> LaurentCoefficients {
+        let mut v = self.0.interference(momenta, born, mu_r2);
+        if momenta[2].pz() < 0.0 {
+            v.finite = f64::NAN;
+        }
+        v
+    }
+
+    fn rounding_bound(&self, momenta: &[Momentum], _: f64, _: f64) -> f64 {
+        if momenta[2].pz() < 0.0 {
+            f64::INFINITY
+        } else {
+            0.0
+        }
+    }
+}
+
+/// A point that the provider has no value for has a zero virtual and is counted; no other
+/// term changes.
+///
+/// Catches a `NaN` that reaches the weight, a point dropped with its Born, and a lost
+/// point that is not counted.
+#[test]
+fn a_point_without_a_virtual_keeps_its_other_terms_and_is_counted() {
+    let legs = Legs::new(&[2, -2], &[11, -11]);
+    let orders = BTreeMap::from([("QCD".into(), 0), ("QED".into(), 2)]);
+    let evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
+    let forward = Forward(&QuarkLineProvider);
+    let providers: [&dyn VirtualProvider; 2] = [&QuarkLineProvider, &forward];
+    let processes = providers.map(|provider| {
+        FksProcess::of_borns(&borns(0), &|b| *b == legs, &orders, &evaluated, provider).unwrap()
+    });
+    let [whole, forward] = processes.each_ref().map(FksProcess::bind);
+    let mut lost = 0;
+    for n in 0..20 {
+        let cos = f64::from(n) / 10.0 - 0.95;
+        let sin = (1.0 - cos * cos).sqrt();
+        let p = |e, x, z| Momentum::new(e, x, 0.0, z);
+        let momenta = [
+            p(50.0, 0.0, 50.0),
+            p(50.0, 0.0, -50.0),
+            p(50.0, 50.0 * sin, 50.0 * cos),
+            p(50.0, -50.0 * sin, -50.0 * cos),
+        ];
+        let born = BornDrawn {
+            born: 0,
+            momenta: &momenta,
+            fractions: [0.1; 2],
+            measure: 1.0,
+        };
+        let [all, without] = [&whole, &forward].map(|bound| {
+            let mut scratch = FksScratch::default();
+            let value = bound.born_value(&born, &mut scratch);
+            let mut terms = Vec::new();
+            bound.born_terms(&born, &value, &Subtraction::default(), 1e4, &mut terms);
+            terms
+        });
+        lost += u64::from(cos < 0.0);
+        assert_eq!(all.len(), without.len());
+        for (a, b) in all.iter().zip(&without) {
+            assert_eq!(a.term, b.term);
+            let gone = a.term == Term::Virtual && cos < 0.0;
+            assert_ne!(a.coefficients.constant, 0.0);
+            let want = if gone {
+                ScaleCoefficients::default()
+            } else {
+                a.coefficients
+            };
+            assert_eq!(b.coefficients, want);
+        }
+    }
+    let count = |evaluated, without_value| VirtualPoints {
+        evaluated,
+        without_value,
+    };
+    assert_eq!(whole.virtual_points(), count(20, 0));
+    assert_eq!(forward.virtual_points(), count(20, lost));
 }
 
 /// Every entry of the 40 points of `p p → e⁺e⁻`, the virtual from the quark form factor.
