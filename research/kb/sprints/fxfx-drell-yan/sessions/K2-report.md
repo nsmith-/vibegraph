@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "K2 report: FKS counterterms, n-body part and collinear remnants"
-description: "The local limits, the integrated n-body terms and the collinear remnants, agreeing with aMC@NLO's 319 banked points and with closed-form NLO coefficients."
+description: "The local limits, the integrated n-body terms and the collinear remnants, agreeing with aMC@NLO's 421 banked points and with closed-form NLO coefficients."
 status: draft
 tags: [nlo, fks, subtraction, report, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
@@ -10,13 +10,13 @@ sources:
   - {id: engine, resource: "https://github.com/nsmith-/vibegraph/commit/098453aa", title: "The n-body part with engine virtuals; absent configurations"}
   - {id: integral, resource: "https://github.com/nsmith-/vibegraph/commit/70b5469e", title: "The collinear constants against their integral"}
   - {id: reference, resource: "https://github.com/nsmith-/vibegraph/commit/212d0c66", title: "The comparisons with aMC@NLO's points"}
+  - {id: corrected, resource: "https://github.com/nsmith-/vibegraph/commit/0b22c7ff", title: "The same with the corrected bank, K1's modules merged"}
 ---
 `vibegraph-lib/src/nlo/fks/` holds `limits`, `nbody` and `remnant`, with 22
 tests that run by default and 2 behind `extended-validation`. Every formula of
 S1's sections 4 and 5 holds as printed except where the remnants exist
-([errors](#errors-found)). One thing is not pinned to the bank: the *constant* of
-the virtual with a jet, because the bank has bottom and top loops there and the
-engine does not ([below](#the-virtual-with-a-jet)).
+([errors](#errors-found)). K1's modules are merged in; `limits`, `nbody` and
+`remnant` do not call them.
 
 # Signatures
 
@@ -58,8 +58,8 @@ pub fn soft_collinear(/* the same */) -> ScaleCoefficients;
   k.emission.xi`, `xi_max = k.xi_max`, `range = k.width`, `jacobian =
   k.measure ×` the Born's measure, `s = k.real.s_hat`. A `None` is
   `Measure::ABSENT`, whose weight is zero. `soft` takes `real.direction`; `q̂`
-  is `real.transverse`. This is read from K1's branch; the two have not been
-  compiled together.
+  is `real.transverse`. The two compile together; no test yet feeds one with the
+  other's output.
 - **Signs.** `soft`, `collinear` and `soft_collinear` return positive limits:
   subtract the first two and add the third. The remnants and the n-body terms
   are added.
@@ -77,8 +77,8 @@ pub fn soft_collinear(/* the same */) -> ScaleCoefficients;
   integrand that evaluates them inside a sector and has no Born measure at hand;
   its `Measure::jacobian` must not contain `ς`.
 - `born_power` is the power of `α_s` in the Born, for the `β0` logarithm.
-- `fks/mod.rs` conflicts with K1's branch on merging; the union of the module
-  lines is right, and `nlo/mod.rs` needs its one line once.
+- The comparisons with the bank are in `term_reference_tests.rs`;
+  `reference_tests.rs` is K1's.
 
 # Decisions where the brief was silent
 
@@ -110,39 +110,40 @@ Tests without a prefix are hermetic; all paths are under `fks/`.
 | `nbody::loop_tests` (extended) | independence of `Q` with the engine's virtuals | constants |
 | `remnant`: four `…has_its_coefficient_function` | `q q̄`, `g q̄`, `g g`, `q g` coefficients on test luminosities, 5 settings of the parameters, 2 of the scales | the azimuthal term, which integrates to zero |
 | `remnant`: `kernels_are_the_splitting_functions` | the four-dimensional kernels | `P̂'` |
-| `reference_tests` (four, and one extended) | aMC@NLO's points, below | `δ ≠ δ_S`, `ξ_cut ≠ ξ_Scut`: the bank has one setting |
+| `term_reference_tests` (four, and one extended) | aMC@NLO's points, below | `δ ≠ δ_S`, `ξ_cut ≠ ξ_Scut`: the bank has one setting |
 
 # Against aMC@NLO
 
-319 points of 16 directories, in `validation/nlo/fks/`. The bank has 14 digits;
+421 points, in `validation/nlo/fks/` as corrected at `ddceca55`; none is skipped. The bank has 14 digits;
 deviations are divided by `1 + 10⁻³/(1 − y)`, the loss from reading `y`.
 
 | quantity | worst deviation | tolerance |
 |---|---|---|
 | `f_R, f_S, f_C, f_SC`, `f_dc, f_1 … f_4`, `f_n` | 3.7e-12 | 1e-11 |
 | Born, colour links, `σ̂` at soft, collinear and soft-collinear points | 4.3e-12 | 1e-9 (soft: 1e-11) |
-| `σ̂` of the event, 314 points | 3.1e-10 | 1e-9 |
+| `σ̂` of the event | 3.1e-10 | 1e-9 |
 | weights of types 1 to 6, each with its coefficients of 1, `ln μR²`, `ln μF²` | 3.7e-12 | 1e-11 |
 | the virtual of a lepton pair, 40 points | 3.4e-12 | 1e-9 |
-| the virtual with a jet: scale dependence, 36 points | 9.2e-10 | 1e-8 |
+| the virtual with a jet, variants without `b` and `t` loops, 72 points at two `Q` | 5.6e-12 | 1e-9 |
 
 A counter-event is active here exactly where the bank has its weight.
 
 ## The virtual with a jet
 
-aMC@NLO's differs from the engine's by up to `12 × (α_s/2π) B`. The bank's notes
-say its loops include bottom and top, which the engine leaves out. To check that
-this is all of it, I ran MadLoop (pinned MadGraph, `gen_madloop_poles.py`'s driver)
-at the bank's own momenta, outside the repository. In units of `(α_s/2π) B`:
+In the variants whose loops include bottom and top (`llj`, `llj_scales`,
+`llj_ptj100`) aMC@NLO's virtual differs from the engine's by up to
+`12 × (α_s/2π) B` in these points, and the test leaves them out. Before the
+variants without those loops were banked I ran MadLoop (pinned MadGraph,
+`gen_madloop_poles.py`'s driver) by hand at the bank's momenta. In units of
+`(α_s/2π) B`:
 
 | MadLoop | against | points | largest deviation |
 |---|---|---|---|
 | with `b` and `t` | the bank, `u ū → e⁺e⁻ g` and `u g → e⁺e⁻ u` | 175 | 7.7e-10 |
 | without | the engine, all four Borns with a jet | 211 | 7.9e-11 |
 
-So the engine and the bank are both right, for different loop content. This was
-run by hand and is not a test. The committed test uses that the heavy part is
-finite and hence the same at every scale.
+So the whole difference is those loops. No constant is needed between the virtual
+and the integrated terms, with a jet or without.
 
 # Mutations
 
@@ -184,21 +185,12 @@ What they taught:
 - An ungated remnant is not seen by the bank's prefactors, which aMC@NLO prints
   whether active or not and the test compares only where active.
 
+Both sets ran before the bank was corrected, on `212d0c66`'s tests or earlier.
+
 # Gate
 
-On `212d0c66`, the last commit with code.
-
-| command | result |
-|---|---|
-| `cargo fmt --all --check` | clean |
-| `cargo clippy --workspace --all-targets -- -D warnings` | `Finished`, no warning |
-| `cargo clippy -p vibegraph-lib --all-targets --features extended-validation -- -D warnings` | `Finished`, no warning |
-| `cargo test --workspace --no-fail-fast` | 89 test binaries: 2884 passed, 0 failed, 37 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, a checkout without the submodule | 89 test binaries: 2884 passed, 0 failed, 37 ignored |
-| `cargo test -p vibegraph-lib --lib --features extended-validation nlo::fks` at `opt-level = 0` | `test result: ok. 24 passed; 0 failed` |
-| `python3 scripts/kb.py lint` (`pixi` is absent here) | 0 errors, 11 warnings, none on this file |
-
-The other tests behind `extended-validation` were not run, nor `pixi run validate`.
+The full runs on `0b22c7ff` have not finished. Its FKS tests pass with
+`--features extended-validation`: 47 passed, 0 failed (K1's 23 among them).
 
 # Errors found
 
@@ -208,22 +200,15 @@ The other tests behind `extended-validation` were not run, nor `pixi run validat
   it. The bank and the coefficient functions both show it.
 - **The bank's `fks_parameters`** say that the collinear subtraction "covers the
   whole range of y". With `δ_S = 1` it covers `y > 0`.
-- **`points.json` is not JSON:** 24 entries of `born.poles` are `-Infinity`.
-  Python reads it, `serde_json` does not. The test replaces them before parsing.
-- **Five events of the bank have another process's `σ̂`:** `llj P0_ug_uemep` n =
-  692 and 1312; `llj_ptj100 P0_ug_uemep` n = 435 and 116; `llj_ptj100
-  P0_uux_emepg` n = 106. There the event fails the cuts, `y < 0` and `i` is a
-  quark, so that the sector contributes nothing and aMC@NLO leaves in place the
-  matrix element of its `nbody_sector`. The values equal that process's to 12
-  digits. The test skips these five and asserts the count.
+- **Two errors of the first bank (`3dc174f`),** met here and since corrected:
+  infinite `born.poles`, which made the file invalid JSON, and another process's
+  `σ̂` in five events whose sector contributes nothing. All events agree now.
 
 S1's open questions 2 (soft limit with four coloured legs) and 3 (`B(q̂)` from
 `eval_spin_correlated_m2`) are answered: both hold.
 
 # Found
 
-- The bank's `llj` variants need runs without `b` and `t` loops, as F2 decides,
-  before the virtual's constant with a jet can be a committed test.
 - `CorrelatedBorn` has no accessor for its spin-correlated legs; a caller goes
   through `evaluator()`.
 - `gen_madloop_poles.py` cannot run two generations at once on a fresh pinned
