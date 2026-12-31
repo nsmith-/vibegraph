@@ -27,6 +27,8 @@ use crate::phasespace::rambo_massive;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::vertices::VertexId;
 
+mod sum;
+
 /// Every process whose loop content the enumeration's census lists.
 const PROCESSES: [&str; 9] = [
     "e+ e- > u u~",

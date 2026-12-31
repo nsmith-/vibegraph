@@ -12,17 +12,53 @@ const MONOMIALS: usize = 70;
 /// Most monomials of one degree: 35, those of degree four.
 const MONOMIALS_OF_ONE_DEGREE: usize = 35;
 
-/// The number of monomials in four variables of degree below `degree`.
-const fn below(degree: usize) -> usize {
+/// Monomials of degree at most three: those a further factor of `q` keeps in range.
+const RAISABLE: usize = 35;
+
+/// The number of monomials in four variables of degree below `degree`: where those of
+/// `degree` begin among a [`Numerator`]'s coefficients.
+pub(in crate::oneloop) const fn below(degree: usize) -> usize {
     degree * (degree + 1) * (degree + 2) * (degree + 3) / 24
 }
 
 /// The position of a monomial among those of its own degree.
-fn position([_, e1, e2, e3]: [usize; 4]) -> usize {
+const fn position([_, e1, e2, e3]: [usize; 4]) -> usize {
     let three = e1 + e2 + e3;
     let two = e2 + e3;
     three * (three + 1) * (three + 2) / 6 + two * (two + 1) / 2 + e3
 }
+
+/// `RAISED[m][μ]` is the number of the monomial `q^μ` times monomial `m`, in the order of
+/// a [`Numerator`]'s coefficients.
+pub(in crate::oneloop) static RAISED: [[usize; 4]; RAISABLE] = {
+    let mut raised = [[0; 4]; RAISABLE];
+    let mut e0 = 0;
+    while e0 <= 3 {
+        let mut e1 = 0;
+        while e0 + e1 <= 3 {
+            let mut e2 = 0;
+            while e0 + e1 + e2 <= 3 {
+                let mut e3 = 0;
+                while e0 + e1 + e2 + e3 <= 3 {
+                    let degree = e0 + e1 + e2 + e3;
+                    let from = below(degree) + position([e0, e1, e2, e3]);
+                    let next = below(degree + 1);
+                    raised[from] = [
+                        next + position([e0 + 1, e1, e2, e3]),
+                        next + position([e0, e1 + 1, e2, e3]),
+                        next + position([e0, e1, e2 + 1, e3]),
+                        next + position([e0, e1, e2, e3 + 1]),
+                    ];
+                    e3 += 1;
+                }
+                e2 += 1;
+            }
+            e1 += 1;
+        }
+        e0 += 1;
+    }
+    raised
+};
 
 /// A polynomial in the loop momentum,
 /// `N(q) = Σ_P n_{μ1…μP} q^{μ1} … q^{μP}` for `P = 0 … rank`.
@@ -79,6 +115,17 @@ impl Numerator {
     pub fn coefficient_mut(&mut self, indices: &[usize]) -> &mut Complex64 {
         let index = self.index(indices);
         &mut self.coefficients[index]
+    }
+
+    /// The coefficients up to degree [`rank`](Self::rank), those of a lower degree first:
+    /// degree `P` begins at [`below`]`(P)`, and [`RAISED`] multiplies.
+    pub(in crate::oneloop) fn coefficients(&self) -> &[Complex64] {
+        &self.coefficients[..below(self.rank + 1)]
+    }
+
+    /// Mutable access to [`coefficients`](Self::coefficients).
+    pub(in crate::oneloop) fn coefficients_mut(&mut self) -> &mut [Complex64] {
+        &mut self.coefficients[..below(self.rank + 1)]
     }
 
     /// `self += weight · other`.

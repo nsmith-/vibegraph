@@ -376,7 +376,7 @@ fn the_interference_has_the_poles_of_the_insertion_operator() {
 fn the_order_of_summation_does_not_matter() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9004);
     let all = |i: &Interference| [i.value.double_pole, i.value.single_pole, i.value.finite];
-    for name in ["u u~ > z g", "u g > u g", "u u~ > u u~"] {
+    for name in ["u u~ > z g", "u g > u g", "u u~ > u u~", "g g > g g"] {
         let s = Subprocess::new(name);
         let momenta = s.point(&mut rng);
         let at_once = s.amplitude.interference(&momenta, 8100.0).unwrap();

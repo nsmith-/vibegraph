@@ -52,11 +52,16 @@
 //! alone, so numerators are added before they are integrated: over the chains always,
 //! over the helicities for [`interference`](LoopAmplitude::interference), and over the
 //! diagrams with the same trees round the loop in the same order, which have the same
-//! propagators. One integral that is inaccurate relative to its own size is kept, with
+//! propagators. The first two sums are done [inside the walk](super::numerator::sum), and
+//! the third there too for diagrams with the same lines round the loop, so that a point
+//! costs one trace per kind of loop and not one per diagram, chain and configuration.
+//!
+//! One integral that is inaccurate relative to its own size is kept, with
 //! its bound: only the bound on the sum says whether the sum is any good.
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 use num_complex::Complex64;
 use thiserror::Error;
@@ -66,9 +71,10 @@ use super::counterterm::CountertermError;
 use super::diagrams::{enumerate_loops, LoopContent, LoopDiagram, LoopRefusal, Omitted};
 use super::integrate_numerator;
 use super::laurent::Laurent;
-use super::numerator::{LoopIntegrand, LoopWalk, NumeratorError, LOOP_PREFACTOR};
+use super::numerator::sum::WalkSum;
+use super::numerator::{LoopWalk, NumeratorError, LOOP_PREFACTOR};
 use super::tensor::contraction::Numerator;
-use super::tensor::reduction::TensorError;
+use super::tensor::reduction::{Propagators, TensorError};
 use super::tensor::rotation::{Accuracy, IntegrationError};
 use super::tensor::Estimate;
 use crate::diagrams::DiagramSet;
@@ -126,18 +132,55 @@ pub enum LoopAmplitudeRefusal {
 /// A loop diagram ready to be evaluated.
 #[derive(Clone, Debug)]
 struct Term {
-    walk: LoopWalk,
+    walk: Arc<LoopWalk>,
     colour: BoundColorProjection<f64>,
     /// Per chain of the walk, the choice of `colour` with the same chain.
     choices: Vec<usize>,
 }
 
-/// Diagrams that share their propagators at every phase-space point, by index.
+/// Diagrams that share their propagators at every phase-space point.
 #[derive(Clone, Debug)]
 struct Topology {
-    diagrams: Vec<usize>,
+    /// The diagrams by index, in groups with the same lines round the loop.
+    groups: Vec<(Vec<usize>, WalkSum)>,
     /// The highest degree of their numerators.
     rank: usize,
+}
+
+impl Topology {
+    /// The diagrams `diagrams` of `terms`, over the configurations `helicities`.
+    fn new(
+        diagrams: &[usize],
+        terms: &[Term],
+        helicities: &[Vec<i32>],
+        model: &EvaluatedModel,
+    ) -> Topology {
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for &d in diagrams {
+            let same =
+                |group: &&mut Vec<usize>| terms[group[0]].walk.lines() == terms[d].walk.lines();
+            match groups.iter_mut().find(same) {
+                Some(group) => group.push(d),
+                None => groups.push(vec![d]),
+            }
+        }
+        let groups: Vec<_> = (groups.into_iter())
+            .map(|group| {
+                let walks = group.iter().map(|&d| terms[d].walk.clone()).collect();
+                let sum = WalkSum::compile(walks, helicities, model);
+                (group, sum)
+            })
+            .collect();
+        Topology {
+            rank: groups.iter().map(|(_, sum)| sum.rank()).max().unwrap_or(0),
+            groups,
+        }
+    }
+
+    /// The first of the diagrams.
+    fn first(&self) -> usize {
+        self.groups[0].0[0]
+    }
 }
 
 /// The one-loop diagrams of one Born subprocess at one parameter card.
@@ -273,7 +316,7 @@ impl LoopAmplitude {
 
         let mut flows = BornColor::new(evaluator.flow_structures().to_vec());
         let mut terms = Vec::with_capacity(diagrams.len());
-        let mut topologies: BTreeMap<Vec<Vec<usize>>, Topology> = BTreeMap::new();
+        let mut topologies: BTreeMap<Vec<Vec<usize>>, Vec<usize>> = BTreeMap::new();
         for (d, diagram) in diagrams.iter().enumerate() {
             let walk = LoopWalk::compile(diagram, model).map_err(|source| {
                 LoopAmplitudeRefusal::Numerator {
@@ -294,25 +337,22 @@ impl LoopAmplitude {
                     .choice(chain)
                     .expect("the colour walk visits the structures the vertices have couplings for")
             });
-            let topology = topologies
-                .entry(legs_by_vertex(diagram))
-                .or_insert(Topology {
-                    diagrams: Vec::new(),
-                    rank: 0,
-                });
-            topology.diagrams.push(d);
-            topology.rank = topology.rank.max(walk.rank());
+            let topology = topologies.entry(legs_by_vertex(diagram)).or_default();
+            topology.push(d);
             terms.push(Term {
                 choices: choices.collect(),
                 colour: projection.bind(),
-                walk,
+                walk: Arc::new(walk),
             });
         }
+        let topologies = topologies
+            .values()
+            .map(|diagrams| Topology::new(diagrams, &terms, evaluator.helicities(), model));
         Ok(LoopAmplitude {
             model: model.clone(),
+            topologies: topologies.collect(),
             born: evaluator,
             terms,
-            topologies: topologies.into_values().collect(),
             omitted,
             unit: alpha_s / (2.0 * PI),
         })
@@ -468,10 +508,7 @@ impl LoopAmplitude {
     }
 
     fn alone(&self, diagram: usize) -> Topology {
-        Topology {
-            diagrams: vec![diagram],
-            rank: self.terms[diagram].walk.rank(),
-        }
+        Topology::new(&[diagram], &self.terms, self.helicities(), &self.model)
     }
 
     /// The overlaps of the sum over `topologies` with every flow for the helicity
@@ -487,36 +524,59 @@ impl LoopAmplitude {
     ) -> Result<FlowAmplitudes, TensorError> {
         let n_flows = self.born.n_flows();
         let mut values = vec![Estimate::default(); self.helicities().len() * n_flows];
-        for &h in rows {
-            let row = &mut values[h * n_flows..(h + 1) * n_flows];
-            for topology in topologies {
-                let integrands: Vec<(usize, LoopIntegrand)> = topology
-                    .diagrams
-                    .iter()
-                    .map(|&d| {
-                        let walk = &self.terms[d].walk;
-                        let external = external(walk, h);
-                        let integrand = walk.evaluate_external(&self.model, momenta, &external);
-                        (d, integrand)
-                    })
-                    .collect();
-                for (f, sum) in row.iter_mut().enumerate() {
+        for topology in topologies {
+            let denominators = self.denominators(topology, momenta);
+            let bound: Vec<_> = (topology.groups.iter())
+                .map(|(group, sum)| (group, sum.bind(&self.model, momenta, rows, external)))
+                .collect();
+            for &h in rows {
+                for f in 0..n_flows {
                     let mut numerator = Numerator::zero(topology.rank);
-                    for (d, integrand) in &integrands {
-                        let weight = |colour: &BoundColorProjection<f64>, choice: usize| {
-                            colour.flows(choice)[f]
-                        };
-                        self.terms[*d].add_to(&mut numerator, integrand, weight);
+                    for (group, sum) in &bound {
+                        let weighted = sum.sum(&[h], |_, walk, chain| {
+                            let term = &self.terms[group[walk]];
+                            term.colour.flows(term.choices[chain])[f]
+                        });
+                        numerator.add_scaled(Complex64::ONE, &weighted);
                     }
-                    add(sum, integral(mu_r2, &integrands[0].1, &numerator)?);
+                    let term = integral(mu_r2, &denominators, &numerator)?;
+                    add(&mut values[h * n_flows + f], term);
                 }
             }
         }
         Ok(FlowTable::new(n_flows, values))
     }
 
-    /// The integral of the numerators of `topology`, weighted and summed over the
-    /// helicity configurations `rows`.
+    /// The propagators of the diagrams of `topology`, and their offsets.
+    fn denominators(&self, topology: &Topology, momenta: &[LorentzVector<f64>]) -> Denominators {
+        let walk = &self.terms[topology.first()].walk;
+        walk.denominators(&self.model, momenta)
+    }
+
+    /// The sum of the numerators of `topology`, weighted, over the helicity configurations
+    /// `rows`.
+    fn numerator(
+        &self,
+        topology: &Topology,
+        momenta: &[LorentzVector<f64>],
+        rows: &[usize],
+        weight: impl Fn(usize, &BoundColorProjection<f64>, usize) -> Complex64,
+    ) -> Numerator {
+        let mut numerator = Numerator::zero(topology.rank);
+        for (group, sum) in &topology.groups {
+            let bound = sum.bind(&self.model, momenta, rows, &|walk, h| {
+                walk.external_wavefunctions(&self.model, momenta, &self.helicities()[h])
+            });
+            let weighted = bound.sum(rows, |h, walk, chain| {
+                let term = &self.terms[group[walk]];
+                weight(h, &term.colour, term.choices[chain])
+            });
+            numerator.add_scaled(Complex64::ONE, &weighted);
+        }
+        numerator
+    }
+
+    /// The integral of the [`numerator`](Self::numerator) of `topology`.
     fn integral(
         &self,
         topology: &Topology,
@@ -525,38 +585,13 @@ impl LoopAmplitude {
         rows: &[usize],
         weight: impl Fn(usize, &BoundColorProjection<f64>, usize) -> Complex64,
     ) -> Result<Estimate, TensorError> {
-        let mut numerator = Numerator::zero(topology.rank);
-        let mut denominators = None;
-        for &d in &topology.diagrams {
-            let term = &self.terms[d];
-            for &h in rows {
-                let integrand = term
-                    .walk
-                    .evaluate(&self.model, momenta, &self.helicities()[h]);
-                term.add_to(&mut numerator, &integrand, |c, choice| weight(h, c, choice));
-                denominators.get_or_insert(integrand);
-            }
-        }
-        match denominators {
-            Some(integrand) => integral(mu_r2, &integrand, &numerator),
-            None => Ok(Estimate::default()),
-        }
+        let numerator = self.numerator(topology, momenta, rows, weight);
+        integral(mu_r2, &self.denominators(topology, momenta), &numerator)
     }
 }
 
-impl Term {
-    /// `sum += Σ_chain weight(chain) N_chain`.
-    fn add_to(
-        &self,
-        sum: &mut Numerator,
-        integrand: &LoopIntegrand,
-        weight: impl Fn(&BoundColorProjection<f64>, usize) -> Complex64,
-    ) {
-        for (chain, &choice) in integrand.numerators.iter().zip(&self.choices) {
-            sum.add_scaled(weight(&self.colour, choice), &chain.numerator);
-        }
-    }
-}
+/// The propagators of a loop, and the offsets `p_1 … p_{N−1}` behind their invariants.
+type Denominators = (Propagators, Vec<LorentzVector<f64>>);
 
 /// The external legs that enter at each loop vertex, in the order of the cycle: what
 /// fixes the loop's propagators and offsets.
@@ -592,17 +627,12 @@ fn projection(born: &[Complex64], amplitudes: &[Estimate]) -> Estimate {
     sum
 }
 
-/// `i/(16π²)` times the integral of `numerator` over the propagators of `integrand`.
+/// `i/(16π²)` times the integral of `numerator` over the propagators.
 fn integral(
     mu_r2: f64,
-    integrand: &LoopIntegrand,
+    (propagators, offsets): &Denominators,
     numerator: &Numerator,
 ) -> Result<Estimate, TensorError> {
-    let LoopIntegrand {
-        propagators,
-        offsets,
-        ..
-    } = integrand;
     let estimate = match integrate_numerator(mu_r2, propagators, offsets, numerator, ACCURACY) {
         Ok(integral) => integral.estimate,
         Err(IntegrationError::Unstable { best, .. }) => best.estimate,
