@@ -124,7 +124,8 @@ At `qCut = 20` the 0-jet multiplicity gives only events without a jet above
 20 GeV, as it must with `qCut` equal to the jet threshold. The merged σ is
 4.0 % (`qCut` 20) and 4.5 % (30) above the matched 1802.4 pb.
 
-Pythia lost no event and reported no error in any run.
+Pythia lost no event in any run; it printed only its end-of-file message and two
+notes that it ignores the file's mass and decay tables (the settings give both).
 
 # Shapes
 
