@@ -1,0 +1,186 @@
+"""The banked summaries of showered NLO samples (nlo_bank.py) on synthetic
+signed samples and on the committed runs; no Pythia run.
+
+    pixi run -e pythia test-nlo-pythia
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import nlo_bank as k  # noqa: E402
+import nlo_shower as n  # noqa: E402
+import test_nlo_shower as t  # noqa: E402
+
+BANK = n.m.ROOT / "validation/nlo/fxfx/bank"
+
+
+def toy_record(f: n.NloFile, data: list[np.ndarray], seed: int = 0, **settings) -> dict:
+    """A run's summary of a toy sample, through the functions a real one takes."""
+    f.kind = np.where(np.arange(f.n_events) % 3 == 0, 2, 1)
+    summary = {"version": ["8.3120e+00"], "jets": ["toy"]}
+    runs = [{"seed": i, "summary": summary, "data": d} for i, d in enumerate(data)]
+    checks = [{"by_npNLO": n.veto_reasons(d, f.npnlo), "lost_to_errors": 0, "messages": []} for d in data]
+    rows = [{"key": key, "value": v, "amcatnlo": v, "departure": None} for key, v in {"a": "1.0", **settings}.items()]
+    record = {"format": k.FORMAT, "mode": "fxfx", "generator": {"seed": seed, "run_card": {"ptj": "10.0"}},
+              "integration_pb": {"xsecup": [f.xsecup, f.xerrup]}, "before_shower": k.before_shower(f),
+              "showers": {"x": k.shower_summary(f, runs, checks, rows)}}
+    return json.loads(json.dumps(record))
+
+
+def toy_bank(rng, files: int, n_events: int, negative: float = 0.1, norm: float = 0.003, **kw) -> tuple[k.Banked, n.Sample]:
+    made = [t.toy_file(rng, n_events, negative, norm=norm, **kw) for _ in range(files)]
+    for f, runs in made:
+        # An integration that knows the sign fraction, and up to four jets.
+        f.xsecup, f.xerrup = abs(f.weights[0]) * (1 - 2 * negative), norm * abs(f.weights[0])
+        for d in runs:
+            d[:, n.COL["njet"]] = np.digitize(d[:, n.COL["ptj1"]], [20, 40, 60, 80])
+    sample = n.Sample([f for f, _ in made], [r for _, r in made])
+    return k.Banked([toy_record(f, r, i) for i, (f, r) in enumerate(made)], "x"), sample
+
+
+class Summary(unittest.TestCase):
+    def test_a_summary_compares_as_its_event_files_do(self):
+        # Both sides from the files against both from the written digits: the same
+        # cross sections, errors, bins and chi2. A covariance stored wrongly
+        # (order, triangle, normalisation) moves every chi2.
+        rng = np.random.default_rng(20270111)
+        (ba, sa), (bb, sb) = (toy_bank(rng, 2, 3000, norm=0.02) for _ in range(2))
+        direct, banked = n.compare(sa, sb, 50), n.compare(ba, bb, 50)
+        for key, row in direct["cross_sections_pb"].items():
+            np.testing.assert_allclose(banked["cross_sections_pb"][key]["a"] + banked["cross_sections_pb"][key]["b"],
+                                       row["a"] + row["b"], rtol=1e-6)
+        for name, h in direct["histograms"].items():
+            self.assertEqual(banked["histograms"][name]["bins"], h["bins"])
+            self.assertGreater(h["dof"], 0)
+            self.assertAlmostEqual(banked["histograms"][name]["chi2"], h["chi2"], delta=1e-4 * (1 + h["chi2"]))
+
+    def test_the_rates_split_the_cross_section_by_type_and_jets(self):
+        rng = np.random.default_rng(20270112)
+        f, runs = t.toy_file(rng, 2000, 0.2, norm=1e-9)
+        for d in runs:
+            d[:, n.COL["njet"]] = np.digitize(d[:, n.COL["ptj1"]], [20, 40, 60, 80])
+        bank = k.Banked([toy_record(f, runs)], "x")
+        x = n.accepted_weight(f.weights, runs)
+        jets = n.binned_weight(f.weights, runs, "njet")
+        value = {name: v[0] for name, (v, _) in k.scalars(bank).items()}
+        error = {name: e[0] for name, (_, e) in k.scalars(bank).items()}
+        self.assertAlmostEqual(value["merged"], x.mean(), places=6)
+        self.assertAlmostEqual(value["merged_1"], (x * (f.npnlo == 1)).mean(), places=6)
+        self.assertAlmostEqual(value["before_H"], (f.weights * (f.kind == 2)).mean(), places=6)
+        self.assertAlmostEqual(value["before_S"] + value["before_H"], f.sigma, places=6)
+        self.assertGreater(jets[:, 4].mean(), 0)
+        for name, group in {"0": [0], "1": [1], "2": [2], "3_or_more": [3, 4]}.items():
+            x = jets[:, group].sum(1)
+            self.assertAlmostEqual(value[f"jets_{name}"], x.mean(), places=6)
+            self.assertAlmostEqual(error[f"jets_{name}"], x.std(ddof=1) / math.sqrt(2000), places=6)
+        self.assertAlmostEqual(value["negative_fraction"], (f.weights < 0).mean())
+
+    def test_runs_that_differ_in_setup_are_refused(self):
+        rng = np.random.default_rng(20270113)
+        f, runs = t.toy_file(rng, 300, 0.1, norm=0.003)
+        good = toy_record(f, runs)
+        for change in (lambda r: r["showers"]["x"]["settings"].update(a="2.0"),
+                       lambda r: r["showers"]["x"]["settings"].pop("a"),
+                       lambda r: r["showers"]["x"].update(seeds=[7]),
+                       lambda r: r["generator"]["run_card"].update(ptj="8.0"),
+                       lambda r: r["showers"]["x"]["histograms"]["njet"].update(edges=[1, 2, 3, 4]),
+                       lambda r: r["integration_pb"]["xsecup"].__setitem__(1, 0.0),
+                       lambda r: r.update(format=0)):
+            bad = json.loads(json.dumps(good))
+            change(bad)
+            with self.assertRaises(ValueError):
+                k.Banked([good, bad], "x")
+        same = json.loads(json.dumps(good))
+        same["showers"]["x"]["settings"]["a"] = "1.00000001"
+        k.Banked([good, same], "x")
+
+    def test_the_integration_is_summed_per_multiplicity(self):
+        table = ("\n\nCross section per integration channel:\n   P0_a   1.0   9.9e+02   1.0e+00   0.1%\n"
+                 "\n\nABS cross section per dir\n   P0_a   5.0e+00   3.0e-01 \n   P1_a   2.0e+00   1.0e-01 \n"
+                 "\n\nCross section per dir\n   P0_a   4.0e+00   3.0e-01 \n   P0_b   1.0e+00   4.0e-01 \n"
+                 "   P1_a   -1.0e+00   1.0e-01 \n\nTotal ABS and \nTotal: \n   7.0 +- 1.0  (1%)\n")
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "res_1.txt").write_text(table)
+            (Path(d) / "vg_cpu_s.txt").write_text("12\n")
+            out = k.read_run_directory(Path(d))
+        self.assertEqual(out["integration"], {"sigma": {"0": [5.0, 0.5], "1": [-1.0, 0.1]},
+                                              "sigma_abs": {"0": [5.0, 0.3], "1": [2.0, 0.1]}})
+        self.assertEqual(out["cost"], {"cpu_s": 12})
+
+
+class Verdict(unittest.TestCase):
+    def test_the_spread_of_runs_is_calibrated(self):
+        # Runs of one distribution: chi2/dof of a scalar and of a shape average to
+        # one over 60 banks of five, within four standard errors.
+        rng = np.random.default_rng(20270114)
+        scalar, shape, dof = [], [], 0
+        for _ in range(60):
+            bank, _ = toy_bank(rng, 5, 1500, norm=0.02)
+            scalar.append(k.combine(*k.scalars(bank)["merged"])["chi2"] / 4)
+            s = k.shape_spread(bank, "ptll", 50)
+            shape.append(s["chi2"] / s["dof"])
+            dof += s["dof"]
+        self.assertAlmostEqual(np.mean(scalar), 1.0, delta=4 * math.sqrt(2 / 240))
+        self.assertAlmostEqual(np.mean(shape), 1.0, delta=4 * math.sqrt(2 / dof))
+
+    def test_a_tilt_of_the_quoted_size_is_three_standard_deviations(self):
+        h = np.array([0.3, 0.4, 0.2, 0.1])
+        # The covariance of a difference of two multinomial shapes.
+        cov = 2 * (np.diag(h) - np.outer(h, h)) / 1e4
+        e = k.tilt(h, cov)
+        tilted = h * (1 + e * np.linspace(-1, 1, 4))
+        d = (tilted / tilted.sum() - h)[:-1]
+        self.assertAlmostEqual(math.sqrt(d @ np.linalg.solve(cov[:-1, :-1], d)), 3.0, delta=0.1)
+
+    def test_the_gate_passes_the_same_and_fails_a_shape_a_rate_and_a_coarse_sample(self):
+        rng = np.random.default_rng(20270115)
+        bank, _ = toy_bank(rng, 4, 6000)
+        same, _ = toy_bank(rng, 4, 6000)
+        self.assertEqual(k.gate(bank, same, 50)["gate"]["status"], "pass")
+        shifted, _ = toy_bank(rng, 4, 6000, shift=0.2)
+        out = k.gate(bank, shifted, 50)
+        self.assertEqual((out["gate"]["status"], out["gate"]["distributions"]["verdict"]), ("fail", "fail"))
+        fewer, _ = toy_bank(rng, 4, 6000, accept=0.6)
+        self.assertIn("merged", k.gate(bank, fewer, 50)["gate"]["pulls_failed"])
+        small, _ = toy_bank(rng, 1, 3000)
+        out = k.gate(bank, small, 50)["gate"]
+        self.assertEqual((out["status"], out["pulls_failed"]), ("fail", []))
+        self.assertIn("merged", out["too_coarse"])
+
+
+class Committed(unittest.TestCase):
+    def test_the_committed_runs_are_whole_and_consistent(self):
+        # Each run against itself: the jet multiplicity is stored twice, as a
+        # histogram and within the rates, and the events' mean weight must agree
+        # with the integrated cross section.
+        paths = sorted(BANK.glob("*/s*.json"))
+        self.assertTrue(paths)
+        for path in paths:
+            r = json.loads(path.read_text())
+            self.assertEqual(path.stem, f"s{r['generator']['seed']}")
+            for name in r["showers"]:
+                bank = k.Banked([r], name)
+                jets = bank.histogram("njet")[0].mean
+                values = k.scalars(bank)
+                np.testing.assert_allclose([x.mean for x in bank.rates(*(f"acc:.*:{j}" for j in range(k.N_JETS)))], [jets],
+                                           atol=1e-5)
+                (sigma,), (error,) = values["sigma_integrated"]
+                total = bank.rates("in:.*")[0]
+                self.assertLess(abs(total.mean[0] - sigma), 5 * math.hypot(error, math.sqrt(total.cov[0, 0] / total.n)))
+        for directory in {p.parent for p in paths}:
+            for name in json.loads(min(directory.glob("s*.json")).read_text())["showers"]:
+                k.load_bank(directory, name)
+
+
+if __name__ == "__main__":
+    unittest.main()

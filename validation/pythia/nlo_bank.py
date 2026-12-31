@@ -1,0 +1,530 @@
+"""Bank showered NLO event samples as summaries, and compare new event files
+with a banked sample.
+
+An event file is too large to commit. What every statistic of `nlo_shower.py`
+needs of one is the number of events, the mean of the signed per-event
+contributions and their sample covariance, so that is what is kept: the
+comparison of a new file with a summary is the comparison with the file itself,
+to the digits written.
+
+A bank is a directory with one JSON per run (one event file, its own grids and
+seed). A run holds:
+
+* `generator`: program, seed, run card, the cost, and the digest of the file;
+* `integration_pb`: the cross section and its modulus as the generator
+  integrated them, per Born multiplicity where a run directory is given, and the
+  `<init>` block's XSECUP and XERRUP;
+* `before_shower`: events, negative events and SCALUP quantiles per Born
+  multiplicity and type (S, H), and the partons the FxFx matching will leave
+  unmatched ("weak");
+* `showers`: per named choice of settings, every setting, the vetoes, and the
+  moments of `rates` and of each histogram of `nlo_shower.HISTOGRAMS`, in pb.
+
+`rates` are, per Born multiplicity `c` (`all` without merging) and event type
+`t` (S, H, or `-` where the file does not say), `in:c:t`, the signed weight in
+the file, and `acc:c:t:k`, that of the accepted events with exactly `k` jets
+(anti-kT R = 0.4, |y| < 4.5, pT > 20 GeV on the shower's partons), the last `k`
+counting it and more. A covariance is written as its lower triangle, row by row;
+it is the events' sample covariance, so the error of a mean is
+`sqrt(cov / events)`, and XERRUP / XSECUP is common to a file's events.
+
+The comparison's tolerance is `gate`'s docstring.
+
+Usage (in the pythia environment):
+    nlo_bank.py add --events F.lhe.gz [--run DIR] --shower NAME [--qcut Q --njetmax N]
+                    [--qed] --pdf SET --out BANK/s101.json
+    nlo_bank.py null --bank BANK --shower NAME [--out null.json]
+    nlo_bank.py compare --bank BANK --shower NAME --b F.lhe ... --pdf SET [--out r.json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import nlo_shower as n  # noqa: E402
+
+FORMAT = 1
+DIGITS = 9
+N_JETS = len(n.HISTOGRAMS["njet"][2]) + 1  # 0, 1, 2, 3, and 4 or more
+KINDS = {1: "S", 2: "H", 0: "-"}
+#: A new sample must resolve what the bank resolves: each gated error at most
+#: this multiple of the bank's.
+MAX_ERROR_RATIO = 1.5
+
+
+# ───────────────────────────────── the summary ───────────────────────────────
+
+
+def number(x: float) -> float:
+    return float(f"{float(x):.{DIGITS}g}")
+
+
+def pack(mo: n.Moments) -> dict:
+    """The number of events is the run's."""
+    k = len(mo.mean)
+    return {"mean": [number(v) for v in mo.mean],
+            "cov": [number(mo.cov[i, j]) for i in range(k) for j in range(i + 1)]}
+
+
+def unpack(d: dict, events: int) -> n.Moments:
+    k = len(d["mean"])
+    cov = np.zeros((k, k))
+    cov[np.tril_indices(k)] = d["cov"]
+    return n.Moments(events, np.array(d["mean"]), cov + np.tril(cov, -1).T)
+
+
+def class_name(born: int) -> str:
+    return "all" if born < 0 else str(born)
+
+
+def rates(f: n.NloFile, runs: list[np.ndarray]) -> tuple[list[str], np.ndarray]:
+    """Labels and the events x labels matrix of `rates`."""
+    jets = n.binned_weight(f.weights, runs, "njet")
+    labels, columns = [], []
+    for born in sorted(set(f.npnlo.tolist())):
+        for kind in sorted(set(f.kind.tolist())):
+            here = (f.npnlo == born) & (f.kind == kind)
+            name = f"{class_name(born)}:{KINDS[kind]}"
+            labels += [f"in:{name}", *(f"acc:{name}:{k}" for k in range(N_JETS))]
+            columns += [f.weights * here, *(jets[:, k] * here for k in range(N_JETS))]
+    return labels, np.stack(columns, axis=1)
+
+
+def quantiles(v: np.ndarray) -> list[float]:
+    return [number(x) for x in np.quantile(v, [0, 0.1, 0.5, 0.9, 1])]
+
+
+def before_shower(f: n.NloFile, scalup: np.ndarray | None = None) -> dict:
+    out: dict = {"events": f.n_events, "weight_modulus_pb": sorted({number(x) for x in np.unique(abs(f.weights))}),
+                 "classes": {}}
+    if len(out["weight_modulus_pb"]) > 4:
+        raise ValueError(f"{f.path}: {len(out['weight_modulus_pb'])} different |XWGTUP|; the sample is not unweighted")
+    for born in sorted(set(f.npnlo.tolist())):
+        row = out["classes"][class_name(born)] = {}
+        for kind in sorted(set(f.kind.tolist())):
+            here = (f.npnlo == born) & (f.kind == kind)
+            row[KINDS[kind]] = {"events": int(here.sum()), "negative": int((f.weights[here] < 0).sum())}
+            if scalup is not None and here.any():
+                row[KINDS[kind]]["scalup_quantiles_0_10_50_90_100"] = quantiles(scalup[here])
+        if born >= 0:
+            here = f.npnlo == born
+            row["partons"] = {"matched": int(f.n_match[here].sum()), "weak": int(f.n_weak[here].sum()),
+                              "events_with_a_weak_one": int((f.n_weak[here] > 0).sum())}
+    return out
+
+
+def read_scalup(path: Path) -> np.ndarray:
+    out, head = [], False
+    with n.m.open_text(path) as lines:
+        for line in lines:
+            if head:
+                out.append(float(line.split()[3]))
+            head = line.lstrip().startswith("<event>") or line.lstrip().startswith("<event ")
+    return np.array(out)
+
+
+def read_run_directory(run: Path) -> dict:
+    """What aMC@NLO leaves beside its event file: `res_1.txt`, the integration by
+    subprocess directory (`P<Born multiplicity>_...`), and the times the bank
+    script records."""
+    text = (run / "res_1.txt").read_text()
+    out: dict = {}
+    for title, key in (("\nCross section per dir", "sigma"), ("\nABS cross section per dir", "sigma_abs")):
+        rows = re.findall(r"^\s*P(\d+)_\S+\s+(\S+)\s+(\S+)\s*$", text.split(title, 1)[1].split("\n\n")[0], re.M)
+        if not rows:
+            raise ValueError(f"{run}/res_1.txt: no '{title.strip()}'")
+        for c in sorted({r[0] for r in rows}):
+            mine = [(float(v), float(e)) for d, v, e in rows if d == c]
+            out.setdefault(key, {})[c] = [number(sum(v for v, _ in mine)),
+                                          number(math.sqrt(sum(e * e for _, e in mine)))]
+    cost = {k: int(p.read_text()) for k in ("wall_s", "cpu_s") if (p := run / f"vg_{k}.txt").is_file()}
+    return {"integration": out, "cost": cost}
+
+
+def shower_summary(f: n.NloFile, runs: list[dict], checks: list[dict], settings: list[dict]) -> dict:
+    data = [r["data"] for r in runs]
+    labels, x = rates(f, data)
+    first = runs[0]["summary"]
+    vetoes = {}
+    for born in checks[0]["by_npNLO"]:
+        keys = sorted({k for c in checks for k in c["by_npNLO"][born]})
+        vetoes[class_name(int(born))] = {k: sum(c["by_npNLO"][born].get(k, 0) for c in checks) for k in keys}
+    return {
+        "pythia": n.m.pythia_version(first["version"][0]), "pythia_build": n.m.pythia_build(),
+        "jets": first["jets"][0], "seeds": [r["seed"] for r in runs],
+        "settings": {s["key"]: portable(s["value"]) for s in settings},
+        "departures_from_amcatnlo": {s["key"]: s["amcatnlo"] for s in settings if s["departure"]},
+        "events_summed_over_seeds": vetoes,
+        "lost_to_errors": sum(c["lost_to_errors"] for c in checks),
+        "messages": sorted({msg for c in checks for msg in c["messages"]}),
+        "rates": {"labels": labels, **pack(n.moments(x))},
+        "histograms": {name: {"edges": edges, **pack(n.moments(n.binned_weight(f.weights, data, name)))}
+                       for name, (_, _, edges) in n.HISTOGRAMS.items()},
+    }
+
+
+def portable(value: str) -> str:
+    """A setting without the directory of this checkout."""
+    return re.sub(r"^(LHAGrid1:).*/", r"\1", value)
+
+
+def summarise(path: Path, name: str, pdf: Path, seeds: list[int], work: Path, jobs: int, run: Path | None = None,
+              qcut: float | None = None, njetmax: int | None = None, qed: bool = False,
+              generator_seed: int | None = None) -> dict:
+    """Shower one event file and reduce it to a run's summary."""
+    f = n.read_nlo(path)
+    mode = n.check_inputs([f])
+    if mode == "fxfx" and int(f.npnlo.max()) != njetmax:
+        raise ValueError(f"{path}: nJetMax = {njetmax} but the largest npNLO is {f.npnlo.max()}")
+    settings = n.settings_table(mode, pdf, f.masses, float(f.run_card["ptj"]) if mode == "fxfx" else None,
+                                qcut, njetmax, qed=qed)
+    work.mkdir(parents=True, exist_ok=True)
+    exe = n.m.build_driver(n.SOURCE, n.BUILD)
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        runs = [x.result() for x in n.shower([f], name, settings, seeds, exe, work, pool)[0]]
+    checks = [n.check_run(f, r, True, mode) for r in runs]
+    beside = read_run_directory(run) if run else {"integration": {}, "cost": {}}
+    return {
+        "format": FORMAT, "mode": mode,
+        "generator": {"seed": generator_seed, "cost": beside["cost"], "events_sha256": f.sha256,
+                      "run_card": {k: v for k, v in sorted(f.run_card.items()) if k != "iseed"}},
+        "integration_pb": {"xsecup": [f.xsecup, f.xerrup], **beside["integration"]},
+        "before_shower": before_shower(f, read_scalup(path)),
+        "showers": {name: shower_summary(f, runs, checks, settings)},
+    }
+
+
+def dump(record: dict, path: Path) -> None:
+    """JSON with one line per list, so a diff shows which quantity moved."""
+    text = json.dumps(record, indent=1)
+    text = re.sub(r"\[\s+([^\[\]{}]*?)\s+\]", lambda g: "[" + re.sub(r"\s*\n\s*", " ", g.group(1)) + "]", text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".part")
+    partial.write_text(text + "\n")
+    partial.replace(path)
+
+
+# ──────────────────────────────── a banked sample ────────────────────────────
+
+
+@dataclass
+class Banked:
+    """Runs of one bank at one shower choice, with the interface of
+    `nlo_shower.Sample` that its comparison uses."""
+    records: list[dict]
+    shower: str
+
+    def __post_init__(self):
+        if not self.records:
+            raise ValueError("no runs")
+        for r in self.records:
+            if r["format"] != FORMAT:
+                raise ValueError(f"summary format {r['format']}, this reader is for {FORMAT}")
+            if self.shower not in r["showers"]:
+                raise ValueError(f"a run has no shower '{self.shower}'")
+            if not r["integration_pb"]["xsecup"][1] > 0:
+                raise ValueError("XERRUP is not positive: the integration's error is unknown")
+            for name, h in self.of(r)["histograms"].items():
+                if h["edges"] != n.HISTOGRAMS[name][2]:
+                    raise ValueError(f"{name}: banked with other bin edges")
+        compatible(self.records, self.shower)
+
+    def of(self, r: dict) -> dict:
+        return r["showers"][self.shower]
+
+    def select(self, files: slice) -> Banked:
+        return Banked(self.records[files], self.shower)
+
+    def norm_errors(self) -> list[float]:
+        return [r["integration_pb"]["xsecup"][1] / abs(r["integration_pb"]["xsecup"][0]) for r in self.records]
+
+    def classes(self) -> list[int]:
+        return sorted({int(c) for r in self.records for c in r["before_shower"]["classes"] if c != "all"})
+
+    def rates(self, *patterns: str) -> list[n.Moments]:
+        """Per run, the sums of the rates whose labels match each pattern."""
+        out = []
+        for r in self.records:
+            d = self.of(r)["rates"]
+            t = [[float(re.fullmatch(p, label) is not None) for label in d["labels"]] for p in patterns]
+            out.append(unpack(d, r["before_shower"]["events"]).project(np.array(t)))
+        return out
+
+    def contributions(self, classes: list[int]) -> list[n.Moments]:
+        return self.rates("acc:.*", *(f"acc:{c}:.*" for c in classes))
+
+    def histogram(self, name: str) -> list[n.Moments]:
+        return [unpack(self.of(r)["histograms"][name], r["before_shower"]["events"]) for r in self.records]
+
+
+def compatible(records: list[dict], shower: str) -> None:
+    """Raise unless the runs were showered alike and generated with one setup."""
+    first = records[0]
+    for r in records[1:]:
+        for what, a, b in (("settings", first["showers"][shower]["settings"], r["showers"][shower]["settings"]),):
+            differ = {k for k in a.keys() | b.keys() if not same_value(a.get(k), b.get(k))}
+            if differ:
+                raise ValueError(f"{what} differ: {sorted(differ)}")
+        for key in ("mode",):
+            if r[key] != first[key]:
+                raise ValueError(f"{key} differs")
+        for key in ("jets", "seeds", "pythia"):
+            if r["showers"][shower][key] != first["showers"][shower][key]:
+                raise ValueError(f"{key} differs")
+        if r["mode"] == "fxfx" and float(r["generator"]["run_card"]["ptj"]) != float(first["generator"]["run_card"]["ptj"]):
+            raise ValueError("ptj differs")
+
+
+def same_value(a: str | None, b: str | None) -> bool:
+    if a is None or b is None:
+        return False
+    try:
+        return math.isclose(float(a), float(b), rel_tol=2e-6)
+    except ValueError:
+        return a == b
+
+
+def load_bank(path: Path, shower: str) -> Banked:
+    """Every run of the bank that has this shower choice, in file order."""
+    records = [json.loads(p.read_text()) for p in sorted(path.glob("s*.json"))]
+    return Banked([r for r in records if shower in r["showers"]], shower)
+
+
+# ───────────────────────────────── the gate ──────────────────────────────────
+
+
+def scalars(s: Banked) -> dict[str, tuple[list[float], list[float]]]:
+    """Per run, the value and error (pb) of every number that is compared on its
+    own; a fraction where the name says so."""
+    norm = s.norm_errors()
+    out: dict = {"sigma_integrated": ([r["integration_pb"]["xsecup"][0] for r in s.records],
+                                      [r["integration_pb"]["xsecup"][1] for r in s.records])}
+
+    def add(name: str, ms: list[n.Moments], common: bool = True):
+        out[name] = ([float(x.mean[0]) for x in ms],
+                     [math.sqrt(x.cov[0, 0] / x.n + (e * x.mean[0]) ** 2 * common) for x, e in zip(ms, norm)])
+
+    kinds = sorted({x.split(":")[2] for r in s.records for x in s.of(r)["rates"]["labels"]} - {"-"})
+    if s.classes():
+        for c in s.classes():
+            add(f"before_{c}", s.rates(f"in:{c}:.*"))
+        add("merged", s.rates("acc:.*"))
+        for c in s.classes():
+            add(f"merged_{c}", s.rates(f"acc:{c}:.*"))
+    for k in kinds:
+        add(f"before_{k}", s.rates(f"in:.*:{k}"))
+    for k in range(3):
+        add(f"jets_{k}", s.rates(f"acc:.*:{k}"))
+    add("jets_3_or_more", s.rates(f"acc:.*:[3-{N_JETS - 1}]"))
+    negative = []
+    for r in s.records:
+        rows = [v for c in r["before_shower"]["classes"].values() for t, v in c.items() if t in KINDS.values()]
+        events = sum(v["events"] for v in rows)
+        p = sum(v["negative"] for v in rows) / events
+        negative.append((p, math.sqrt(p * (1 - p) / events)))
+    out["negative_fraction"] = ([v for v, _ in negative], [e for _, e in negative])
+    return out
+
+
+#: Reported beside the gate, not part of it: how the weights are generated, not
+#: what they predict.
+NOT_GATED = {"negative_fraction"}
+
+
+def combine(values: list[float], errors: list[float]) -> dict:
+    """Unweighted mean of independent runs. `error` is the runs' own, propagated;
+    `spread_error` is the runs' scatter over sqrt(runs)."""
+    k = len(values)
+    mean = sum(values) / k
+    out = {"mean": mean, "error": math.sqrt(sum(e * e for e in errors)) / k, "runs": k}
+    if k > 1 and min(errors) > 0:
+        out["spread_error"] = float(np.std(values, ddof=1)) / math.sqrt(k)
+        out["chi2"] = sum(((v - mean) / e) ** 2 for v, e in zip(values, errors))
+        out["dof"] = k - 1
+        out["p_value"] = n.m.chi2_sf(out["chi2"], k - 1)
+        out["max_abs_pull"] = max(abs(v - mean) / e for v, e in zip(values, errors)) / math.sqrt(1 - 1 / k)
+    return out
+
+
+def shape_spread(s: Banked, name: str, min_count: float) -> dict:
+    """The runs' shapes against their unweighted mean: chi2 of `(runs - 1) x
+    (bins - 1)` degrees of freedom under the mean of their covariances, and what
+    the combined shape resolves."""
+    ms = s.histogram(name)
+    each = [n.merge_signed_bins([x], [x], min_count) for x in ms]
+    groups = min(each, key=len)
+    g = n.grouping(groups, len(ms[0].mean))
+    ms = [x.project(g) for x in ms]
+    shapes, covs = [], []
+    for x in ms:
+        h, j = n.shape([x])
+        shapes.append(h)
+        covs.append(x.project(j).cov / x.n)
+    centre = np.mean(shapes, axis=0)
+    dof = len(groups) - 1
+    inverse = np.linalg.inv(np.mean(covs, axis=0)[:-1, :-1])
+    chi2 = float(sum((h - centre)[:-1] @ inverse @ (h - centre)[:-1] for h in shapes))
+    out = {"bins": n.m.group_edges(np.array(n.HISTOGRAMS[name][2], dtype=float), groups),
+           "chi2": chi2, "dof": dof * (len(ms) - 1)}
+    out["p_value"] = n.m.chi2_sf(chi2, out["dof"])
+    combined, j = n.shape(ms)
+    cov = n.mean_and_cov([x.project(j) for x in ms])[1]
+    out["shape"] = [[number(v), number(math.sqrt(e))] for v, e in zip(combined, np.diag(cov))]
+    out["relative_error"] = [number(math.sqrt(e) / v) for v, e in zip(combined, np.diag(cov))]
+    out["tilt_seen_at_3_sigma"] = number(tilt(combined, 2 * cov))
+    return out
+
+
+def tilt(h: np.ndarray, cov: np.ndarray, sigmas: float = 3.0) -> float:
+    """The smallest `e` for which a ratio of two shapes running linearly over the
+    bins from `1 - e` to `1 + e` (renormalised) is `sigmas` standard deviations
+    away along that direction, `cov` being the covariance of their difference."""
+    x = np.linspace(-1.0, 1.0, len(h))
+    d = (h * (x - h @ x))[:-1]
+    return sigmas / math.sqrt(float(d @ np.linalg.solve(cov[:-1, :-1], d)))
+
+
+def halves(s: Banked, min_count: float) -> dict | None:
+    k = len(s.records)
+    if k < 2:
+        return None
+    return compare_samples(s.select(slice(0, (k + 1) // 2)), s.select(slice((k + 1) // 2, k)), min_count)
+
+
+def compare_samples(a: Banked, b: Banked, min_count: float) -> dict:
+    """The shapes, and each scalar's difference in standard deviations. An event
+    type one side does not mark is left out."""
+    out = n.compare(a, b, min_count)
+    sa, sb = scalars(a), scalars(b)
+    out["cross_sections_pb"], out["reported"] = {}, {}
+    for name in sa:
+        if name in sb:
+            ca, cb = combine(*sa[name]), combine(*sb[name])
+            row = n.pull_of(ca["mean"], ca["error"], cb["mean"], cb["error"])
+            row["seen_at_3_sigma"] = 3 * math.hypot(ca["error"], cb["error"]) / abs(ca["mean"]) if ca["mean"] else None
+            out["reported" if name in NOT_GATED else "cross_sections_pb"][name] = row
+    return out
+
+
+def gate(a: Banked, b: Banked, min_count: float) -> dict:
+    """The verdict on sample `b` against the bank `a`. It passes when
+
+    * every scalar's |pull| is below 3 (`scalars`, less `NOT_GATED`), the errors
+      being the runs' own, propagated to the unweighted mean of the runs;
+    * the shapes pass the two legs of `mlm_match.jet_rate_legs`, which count while
+      the bank's own first half against its second passes them;
+    * `b` resolves enough to fail: each scalar's error is at most
+      `MAX_ERROR_RATIO` times the bank's."""
+    comparison = compare_samples(a, b, min_count)
+    null = halves(a, min_count)
+    verdict = n.decide(comparison, null)
+    coarse = [k for k, v in comparison["cross_sections_pb"].items() if v["b"][1] > MAX_ERROR_RATIO * v["a"][1]]
+    verdict["too_coarse"] = coarse
+    if coarse:
+        verdict["status"] = "fail"
+    return {"gate": verdict, "comparison": comparison, "null": null}
+
+
+def null_report(s: Banked, min_count: float) -> dict:
+    """The bank against itself: every run against the mean, and half against half."""
+    table = {k: combine(v, e) for k, (v, e) in scalars(s).items()}
+    for k, row in table.items():
+        # Against a sample with the bank's own errors.
+        row["relative_seen_at_3_sigma"] = 3 * math.sqrt(2) * row["error"] / abs(row["mean"])
+    return {"runs": [r["generator"]["seed"] for r in s.records], "scalars": table,
+            "shapes": {k: shape_spread(s, k, min_count) for k in n.HISTOGRAMS}, "halves": halves(s, min_count)}
+
+
+# ─────────────────────────────────── main ────────────────────────────────────
+
+
+def print_null(r: dict) -> None:
+    print(f"{len(r['runs'])} runs: {r['runs']}")
+    print(f"{'quantity':>20} {'mean':>10} {'error':>9} {'spread':>9} {'chi2/dof':>10} {'p':>6} {'max|z|':>6} {'3 sigma':>8}")
+    for k, v in r["scalars"].items():
+        rest = (f"{v['spread_error']:9.3g} {v['chi2']:6.1f}/{v['dof']:<3d} {v['p_value']:6.3f} {v['max_abs_pull']:6.2f}"
+                if "chi2" in v else " " * 34)
+        print(f"{k:>20} {v['mean']:10.5g} {v['error']:9.3g} {rest} {100 * v['relative_seen_at_3_sigma']:7.2f}%")
+    for k, v in r["shapes"].items():
+        rel = [100 * x for x in v["relative_error"]]
+        print(f"{k:>20} chi2 {v['chi2']:6.1f}/{v['dof']:<4d} p {v['p_value'] if v['p_value'] is not None else 1:.3f}, "
+              f"bins {len(rel)}, errors {min(rel):.2f} to {max(rel):.2f}%, tilt {100 * v['tilt_seen_at_3_sigma']:.2f}%")
+    if r["halves"]:
+        n.print_comparison("first half against second", r["halves"])
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    add, null, cmp_ = (sub.add_parser(x) for x in ("add", "null", "compare"))
+    for p in (add, cmp_):
+        p.add_argument("--pdf", type=Path, required=True, help="directory of the LHAPDF set the files were made with")
+        p.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+        p.add_argument("--work", type=Path, default=n.BUILD / "work")
+    for p in (add, null, cmp_):
+        p.add_argument("--shower", required=True, help="name of the shower choice")
+    for p in (null, cmp_):
+        p.add_argument("--bank", type=Path, required=True)
+        p.add_argument("--min-count", type=float, default=50.0)
+        p.add_argument("--out", type=Path)
+    add.add_argument("--events", type=Path, help="the event file (default: events.lhe.gz of --run)")
+    add.add_argument("--run", type=Path, help="aMC@NLO's Events/<tag> directory")
+    add.add_argument("--seed", type=int, help="the generator's seed")
+    add.add_argument("--qcut", type=float)
+    add.add_argument("--njetmax", type=int)
+    add.add_argument("--qed", action="store_true")
+    add.add_argument("--seeds", nargs="+", type=int, default=n.DEFAULT_SEEDS)
+    add.add_argument("--out", type=Path, required=True)
+    cmp_.add_argument("--b", nargs="+", type=Path, required=True, help="event files, one per independent run")
+    args = ap.parse_args()
+
+    if args.command == "add":
+        if not args.events and not args.run:
+            ap.error("--events or --run")
+        record = summarise(args.events or args.run / "events.lhe.gz", args.shower, args.pdf, args.seeds, args.work,
+                           args.jobs, args.run, args.qcut, args.njetmax, args.qed, args.seed)
+        if args.out.is_file():
+            old = json.loads(args.out.read_text())
+            if old["generator"]["events_sha256"] == record["generator"]["events_sha256"]:
+                record["showers"] = {**old["showers"], **record["showers"]}
+        dump(record, args.out)
+        print(f"wrote {args.out} ({args.shower})")
+        return 0
+
+    bank = load_bank(args.bank, args.shower)
+    if args.command == "null":
+        report = null_report(bank, args.min_count)
+        print_null(report)
+        status = 0
+    else:
+        shower = bank.of(bank.records[0])
+        settings = shower["settings"]
+        qcut, njetmax = settings.get("JetMatching:qCut"), settings.get("JetMatching:nJetMax")
+        new = Banked([summarise(p, args.shower, args.pdf, shower["seeds"], args.work, args.jobs,
+                                qcut=float(qcut) if qcut else None, njetmax=int(njetmax) if njetmax else None,
+                                qed=settings["TimeShower:QEDshowerByL"] == "on") for p in args.b], args.shower)
+        compatible([bank.records[0], *new.records], args.shower)
+        report = gate(bank, new, args.min_count)
+        n.print_comparison("new files against the bank", report["comparison"])
+        print(f"verdict: {report['gate']['status'].upper()} {report['gate']['distributions']}, failed pulls "
+              f"{report['gate']['pulls_failed']}, too coarse {report['gate']['too_coarse']}")
+        status = 0 if report["gate"]["status"] == "pass" else 1
+    if args.out:
+        dump(report, args.out)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
