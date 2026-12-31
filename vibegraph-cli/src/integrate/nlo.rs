@@ -187,7 +187,7 @@ impl PdfObject {
 
 /// Where the one-loop amplitudes came from, and how often there was none.
 #[derive(Clone, Debug, Serialize)]
-struct VirtualObject {
+pub(super) struct VirtualObject {
     /// `analytic` or `loops`, as `--virtual` names them.
     provider: &'static str,
     /// The points an amplitude was asked for at, over every iteration of the run, those
@@ -195,6 +195,16 @@ struct VirtualObject {
     points: u64,
     /// How many of them had none and counted as zero.
     points_without_value: u64,
+}
+
+impl VirtualObject {
+    pub(super) fn new(provider: &'static str, points: VirtualPoints) -> Self {
+        VirtualObject {
+            provider,
+            points: points.evaluated,
+            points_without_value: points.without_value,
+        }
+    }
 }
 
 /// The result object of a next-to-leading-order run. The fields it shares with the
@@ -280,7 +290,7 @@ pub(super) fn run(
     let budget = args.budget()?;
 
     let mut compile = phase::start(PhaseName::Compile);
-    let (provider, amplitudes): (&str, Box<dyn VirtualProvider>) = match loops {
+    let (provider, amplitudes): (&'static str, Box<dyn VirtualProvider>) = match loops {
         None => ("analytic", Box::new(QuarkLineProvider)),
         Some(model) => ("loops", Box::new(OneLoopProvider::new(model))),
     };
@@ -394,12 +404,7 @@ pub(super) fn run(
     } = measured;
     refuse_unsupported(&sigma)?;
     let points = sigma.virtual_points;
-    if points.without_value > 0 {
-        warn!(
-            "{} of {} points had no one-loop amplitude to two digits and count as zero",
-            points.without_value, points.evaluated
-        );
-    }
+    warn_of_lost_points(points);
 
     let (lo, total, k) = (sigma.lo(), sigma.nlo(), sigma.k_factor());
     let report = &sigma.report;
@@ -470,11 +475,7 @@ pub(super) fn run(
                 chi2_per_dof: p.chi2_per_dof,
             })
             .collect(),
-        virtuals: VirtualObject {
-            provider,
-            points: points.evaluated,
-            points_without_value: points.without_value,
-        },
+        virtuals: VirtualObject::new(provider, points),
         mu_r,
         mu_f,
         alpha_s: renormalisation.alpha_s(),
@@ -592,7 +593,7 @@ fn sample(integrate: impl FnOnce(&StopSignal) -> NloCrossSection) -> NloCrossSec
 
 /// Refuse a run that had no one-loop amplitude at more than [`MAX_LOST_POINTS`] of its
 /// points.
-fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
+pub(super) fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
     if points.lost() <= MAX_LOST_POINTS {
         return Ok(());
     }
@@ -606,6 +607,15 @@ fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
             100.0 * MAX_LOST_POINTS
         ),
     ))
+}
+
+pub(super) fn warn_of_lost_points(points: VirtualPoints) {
+    if points.without_value > 0 {
+        warn!(
+            "{} of {} points had no one-loop amplitude to two digits and count as zero",
+            points.without_value, points.evaluated
+        );
+    }
 }
 
 /// Refuse a run whose points do not support a ratio to `σ_LO`.

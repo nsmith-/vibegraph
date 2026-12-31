@@ -50,7 +50,8 @@ use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::dipole::kernels::{FinalSplitting, InitialSplitting};
 use crate::nlo::insertion::kernels::Parton;
 use crate::nlo::integrand::process::{
-    born_orders, exchanged, legs_of, massless_quarks, restriction, NloError,
+    born_orders, exchanged, legs_of, massless_quarks, restriction, NloError, PointCount,
+    VirtualPoints,
 };
 use crate::nlo::subtraction::{
     CorrelatedBorn, Legs, RealSubprocess, Subprocesses, SubtractionError, GLUON,
@@ -333,6 +334,7 @@ impl FksProcess {
                 .iter()
                 .map(|r| BoundAmplitude::bind(r.evaluator(), &self.evaluated))
                 .collect(),
+            virtual_points: PointCount::default(),
         }
     }
 }
@@ -504,11 +506,17 @@ pub struct BoundFks<'a> {
     /// In the order of [`FksProcess::borns`].
     borns: Vec<BoundAmplitude<'a, f64>>,
     reals: Vec<BoundAmplitude<'a, f64>>,
+    virtual_points: PointCount,
 }
 
 impl<'a> BoundFks<'a> {
     pub fn process(&self) -> &'a FksProcess {
         self.process
+    }
+
+    /// The one-loop amplitudes evaluated since the process was bound.
+    pub fn virtual_points(&self) -> VirtualPoints {
+        self.virtual_points.read()
     }
 
     /// All contributions of a point: those on Born kinematics and those of one sector.
@@ -593,7 +601,8 @@ impl<'a> BoundFks<'a> {
         nbody::integrated(&self.linked(born, value), parameters, q2, n_f, born_power)
     }
 
-    /// The terms on Born kinematics.
+    /// The terms on Born kinematics. The virtual is zero, and counted, where the provider
+    /// has no value ([`virtual_points`](Self::virtual_points)).
     pub fn born_terms(
         &self,
         born: &BornDrawn,
@@ -605,7 +614,9 @@ impl<'a> BoundFks<'a> {
         let term = &self.process.borns[born.born];
         let s = (born.momenta[0].e() + born.momenta[1].e()).powi(2);
         let factor = born.measure * term.average / (2.0 * s);
-        let one_loop = nbody::one_loop(term.one_loop.as_ref(), born.momenta, value.born, q2);
+        let one_loop = (self.virtual_points)
+            .interference(term.one_loop.as_ref(), born.momenta, value.born, q2)
+            .map_or(0.0, |v| nbody::of_interference(&v));
         let integrated = self.integrated(born, value, parameters, q2);
         let power = 2 * self.process.born_power;
         out.extend(

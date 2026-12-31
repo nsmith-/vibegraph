@@ -317,8 +317,11 @@ of events with a negative weight, and writes `matched.bin.zst`. The sum is
 nothing by themselves. The events have to be showered with the settings
 aMC@NLO asks for (`TimeShower:globalRecoil = on` and what belongs to it): any
 other setting counts emissions twice or not at all. The run card is that of a
-fixed-order run, with one factorisation scale. `--virtual loops` and
-`--no-maxima-scan` are refused.
+fixed-order run, with one factorisation scale. `--no-maxima-scan` is refused.
+
+A process with a jet, such as `p p > e+ e- j [QCD]`, needs `--virtual loops`
+and a jet cut. The artifact holds the model and its counterterms, so
+`generate` needs neither option nor model.
 
 Massive quarks are left out of the loops. With no restriction named the `b` and
 the `t` are massive, so four flavours run in the loops: MadGraph's
@@ -668,8 +671,8 @@ kinds, bumps the version.
   digests; `artifact` is the path of `nlo.json`, whose `result` is this object.
   With `--matched` it has `matched` (`pythia8`), `sigma_abs`,
   `negative_fraction` (of the events `generate` writes), `parts` (each with
-  `events`, `S` or `H`; `sigma`, `sigma_err`, `sigma_abs`), `iterations` and
-  `artifact`, the path of `matched.bin.zst`.
+  `events`, `S` or `H`; `sigma`, `sigma_err`, `sigma_abs`), `virtual` as
+  above, `iterations` and `artifact`, the path of `matched.bin.zst`.
   `inspect --output-ldjson` prints the same
   object for a saved artifact, with `stop_reason`, `target_rel`,
   `rel_err_quoted`, `rel_err_scaled` and `stop_denominator` `null`, since the artifact does not

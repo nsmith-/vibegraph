@@ -24,7 +24,7 @@
 //! distribution of the events tests the weight's shape.
 
 use vibegraph::artifact::{EmbeddedModel, PdfInput, RunInputs};
-use vibegraph::nlo::events::artifact::{MatchedSetup, Merging};
+use vibegraph::nlo::events::artifact::{MatchedSetup, Merging, Virtuals};
 use vibegraph::nlo::events::{
     signed_pick, CandidateError, CandidateLeg, CandidateResonance, EventCandidate, EventIntegrand,
     EventPart, LABEL_DRAWS,
@@ -389,6 +389,7 @@ pub fn setup(integrand: &StandIn) -> MatchedSetup {
         beam_pdg: [2212, 2212],
         model: model.identity.clone(),
         embedded: EmbeddedModel::of(&model),
+        virtuals: Virtuals::Analytic,
         param_card: None,
         inputs: RunInputs::with_pdf(PdfInput::None),
         run_card,
