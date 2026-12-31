@@ -1732,8 +1732,8 @@ key = "nlo-madloop"
 layer = "hermetic"
 mode = "gate"
 targets = ["vibegraph-lib/tests/madloop_poles.rs"]
-inputs = ["validation/nlo/madloop_poles.json"]
-rationale = "The poles of -I x B and the one-loop provider against MadLoop, at two kinematic points and two mu_R of seven processes, per coefficient: the Born, 1/eps^2 and 1/eps everywhere, the finite part on the three processes in the provider's class. The four-parton processes are the independent test of the colour-correlated Borns inside I: exchanging B_i2 with B_i3 fails there and nowhere else. Blind to a finite error of I outside the provider's class, to K, P and the dipoles, and to an exchange of gamma_i between legs."
+inputs = ["validation/nlo/madloop_poles.json", "validation/oneloop/madloop_reference.json"]
+rationale = "The poles of -I x B and the one-loop provider against MadLoop, at two kinematic points and two mu_R of seven processes, per coefficient: the Born, 1/eps^2 and 1/eps everywhere, the finite part on the three processes in the provider's class. The Born and the two poles also at every point without heavy-quark loops, among them a lepton pair with one and with two partons. The four-parton processes are the independent test of the colour-correlated Borns inside I: exchanging B_i2 with B_i3 fails there and nowhere else. Blind to a finite error of I outside the provider's class, to K, P and the dipoles, and to an exchange of gamma_i between legs."
 note = "No conversion: MadLoop's coefficients have the prefactor (alpha_s/2pi) (4pi)^eps/Gamma(1-eps), mu_R inside and CDR, and are ratios to the Born; UV-renormalised with four massless flavours, which is what -I x B's poles are. Largest measured difference 3e-13 of the terms' size, bound 1e-10; MadLoop's own accuracy estimate is 3e-11 at its worst point. It writes no row file, so the report lists it without its numbers."
 
 [[standalone]]
