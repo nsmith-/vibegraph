@@ -346,3 +346,11 @@
     quarks in its loops.
   `tooling/licensing.md` went from `stable` to `draft` with the new section:
   a person reviewed the rest in October, nobody has read the addition.
+* **The final runs on `e5757c0`** (the last commit that changes code or tests),
+  each in its own worktree. CI's hermetic job without the submodule: exit 0,
+  2861 passed, 0 failed, 37 ignored. The banked layer: exit 0 after 90
+  minutes, 122 test binaries, 3492 passed, 0 failed; 84 rows, 225 cells
+  measured, 218 passing and the same 7 informational as at `40777b7`, every
+  gate cell passed; `color_cf_oracle` 127 passed, `nlo_loop_provider` 4, and
+  143 gated library tests of the engine, the loop model and the integrand's
+  loop accuracy. Exit criterion 6 is met. **The sprint is closed.**

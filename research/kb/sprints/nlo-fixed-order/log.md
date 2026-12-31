@@ -206,3 +206,10 @@
   later merges), every gate cell passed. **Exit criterion 4 is met at that
   commit**; the run is repeated on the branch's last commit at the sibling
   sprint's close. **The sprint is closed.**
+* **The banked layer on `e5757c0`**, the branch's last commit that changes
+  code or tests, after the hygiene review's refactor and the sibling sprint's
+  later merges: exit 0, 3492 tests, none failing, the same 225 measured cells
+  (218 passing, 7 informational), every gate cell passed;
+  `validate_nlo_amcatnlo` 5 passed, `validate_nlo_drell_yan` 6 passed. The
+  full account is in the
+  [one-loop-engine record](../one-loop-engine/closeout.md).

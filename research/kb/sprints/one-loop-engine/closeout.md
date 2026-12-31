@@ -116,7 +116,25 @@ planned"; no later text fixed them, so they are read as written.
    `40777b7`, which has everything up to P1 (3476 tests, 225 cells measured, 218 passing
    and the same 7 informational). F1, W1 and H1 came later. The final runs:
 
-MANAGER: final hermetic and banked-layer results here
+   Both ran on `e5757c0`, the last commit that changes code or tests (everything after
+   it is the knowledge bundle and `research/refs/README.md`), each in its own worktree.
+
+   - **CI's hermetic job** (`cargo test --locked --workspace`, a checkout without the
+     submodule or any fetched data): exit 0, 2861 passed, 0 failed, 37 ignored. It was
+     2836 passed and 62 failed at `deea508`.
+   - **The banked layer** (`pixi run --skip-deps validate`): exit 0 after 90 minutes, 122
+     test binaries, 3492 passed, 0 failed, 128 ignored. The report has 84 rows and 225
+     measured cells, 218 passing and the same 7 informational on the same six rows as at
+     `40777b7`; every gate cell passed. Inside it: `color_cf_oracle` 127 passed (the
+     reference bundle that covers the colour code this sprint refactored);
+     `nlo_loop_provider` 4 passed; 143 library tests under `oneloop::`,
+     `ufo::loop_model` and `nlo::integrand::loop_accuracy_tests` passed (120, 22, 1), the
+     only ones not run being the four measurements that print and assert nothing;
+     `validate_nlo_amcatnlo` 5 passed and `validate_nlo_drell_yan` 6 passed.
+
+   **Met.** What this shows is that the gates agree with their references as before; it
+   does not show the engine right anywhere those gates do not look, which is what the
+   sections on oracle coverage below are for.
 
 ## The hermetic layer was red, and every gate had passed
 
