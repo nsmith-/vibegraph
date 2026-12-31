@@ -62,11 +62,15 @@ fn laurent(value: &Value) -> Laurent {
     }
 }
 
+/// The largest of some non-negative numbers, `NaN` if one of them is: a
+/// comparison must not pass because `f64::max` drops what it cannot order.
+fn largest(values: impl IntoIterator<Item = f64>) -> f64 {
+    let pick = |a: f64, b: f64| if a.is_nan() || a > b { a } else { b };
+    values.into_iter().fold(0.0, pick)
+}
+
 fn magnitude(x: Laurent) -> f64 {
-    [x.double_pole, x.single_pole, x.finite]
-        .iter()
-        .map(|c| c.norm())
-        .fold(0.0, f64::max)
+    largest([x.double_pole, x.single_pole, x.finite].map(|c| c.norm()))
 }
 
 /// `size/of`, where nothing of nothing is nothing.
@@ -548,7 +552,7 @@ fn the_error_bound_covers_the_loss_near_a_vanishing_gram_determinant() {
     /// Rounding of the table's coefficients in [`from_table`].
     const ASSEMBLY: f64 = 1e-13;
     let mut rng = ChaCha8Rng::seed_from_u64(0x5EED_2);
-    let mut largest = 0.0_f64;
+    let mut worst_ratio = 0.0_f64;
     let mut judged = 0;
     let mut contractions = vec![];
     println!("coefficients: error, bound | contraction: error, bound (relative)");
@@ -562,7 +566,7 @@ fn the_error_bound_covers_the_loss_near_a_vanishing_gram_determinant() {
             let excess = deviation - 2.0 * entry.reference_error[rank] * size;
             error[rank] = error[rank].max(ratio(deviation, size));
             bound[rank] = bound[rank].max(ratio(ours.error, size));
-            largest = largest.max(ratio(excess.max(0.0), ours.error));
+            worst_ratio = worst_ratio.max(ratio(excess.max(0.0), ours.error));
             assert!(
                 excess <= ours.error,
                 "{} {:?} T_{key}: off by {deviation:e}, bound {:e}",
@@ -606,10 +610,10 @@ fn the_error_bound_covers_the_loss_near_a_vanishing_gram_determinant() {
             );
         }
     }
-    println!("largest error/bound of a coefficient: {largest:.1e}");
+    println!("largest error/bound of a coefficient: {worst_ratio:.1e}");
     for cut in CUTS {
         let kept: Vec<_> = contractions.iter().filter(|c| c.0 < cut).collect();
-        let error = kept.iter().map(|c| c.1).fold(0.0, f64::max);
+        let error = largest(kept.iter().map(|c| c.1));
         println!(
             "cut {cut:.0e} keeps {} of {} contractions, worst error {error:.1e}",
             kept.len(),
@@ -671,10 +675,11 @@ fn a_cut_on_the_error_bound_keeps_the_central_region() {
                         contract(reduced, offsets, &product(&shifted))
                     })
                     .collect();
-                let spread = values
-                    .iter()
-                    .map(|other| magnitude(other.value - values[0].value))
-                    .fold(0.0, f64::max);
+                let spread = largest(
+                    values
+                        .iter()
+                        .map(|other| magnitude(other.value - values[0].value)),
+                );
                 let size = magnitude(values[0].value);
                 points[rank].push((cos.abs(), values[0].relative_error(), spread / size));
             }
@@ -685,7 +690,7 @@ fn a_cut_on_the_error_bound_keeps_the_central_region() {
                     points.iter().copied().partition(|p| p.1 < cut);
                 let fraction = rejected.len() as f64 / POINTS as f64;
                 let edge = rejected.iter().map(|p| p.0).fold(1.0, f64::min);
-                let spread = kept.iter().map(|p| p.2).fold(0.0, f64::max);
+                let spread = largest(kept.iter().map(|p| p.2));
                 println!("{root_s:7} {rank}: {cut:.0e}: {fraction:.4} {edge:.4} {spread:.1e}");
                 assert!(
                     spread < cut,
