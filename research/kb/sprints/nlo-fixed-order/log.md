@@ -185,3 +185,18 @@
   a mutation breaks; the table is in H1's report and goes into the close-out.
   The manager re-ran on the merged branch: clippy with warnings denied, `fmt`,
   `nlo::` (91 passed), `oneloop::` (115 passed), the CLI's NLO tests.
+* **Close-out drafted** (a local Opus agent in its own worktree, reviewed by
+  the manager, merged): the sprint record, three measurement concepts, the
+  design and five other concepts brought in line with what was built,
+  `nlo-generation-missing` deleted, twenty items filed, notes on three
+  existing ones. Two statements of this log are corrected by it:
+  - the X2 entry's "every pull below 1.7" is wrong: X2's own table has the
+    leading-order reading of the 200–400 GeV window at −2.28 on one of its two
+    budgets (+0.03 on the other); the record states −2.3;
+  - the A1 entry's "19 of 28 mixed-process readings negative, four of the
+    α = 0.5 readings near −2σ" does not match A1's table as recounted (15 of
+    26 mixed readings negative, 20 of all 36; three α = 0.5 pulls at or beyond
+    −1.9). Neither count is used in the record; M2's re-run is what settles it.
+  Left for the owner: `decisions/release-scope-lo-mlm.md` (stable, reviewed
+  by a person) still puts NLO outside the release goal; the edited concepts
+  describe `[QCD]` as a capability outside that goal and do not change it.
