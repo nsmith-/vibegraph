@@ -607,3 +607,36 @@
 * **Next, dispatched to X3's session**: two jets in the Born (`njmax = 2`),
   on K4's two-jet sectors, sampled virtual and engine fix once K4 is
   merged. R8's reference is expected around midday UTC on 1 January.
+* **FxFx 0+1, cross section per multiplicity before the shower, against
+  aMC@NLO: PASS** (exit criterion 3, its second item, for zero and one jet).
+  The manager's run on this host of X3's `cargo test -p vibegraph-lib
+  --profile release-debug --features extended-validation --test
+  validate_fxfx_sigma` (`58e159c8`; 1 passed in 5370 s on shared cores),
+  real setup, `ptj = 10`, seeds 31 to 35:
+
+  | seed | S0 | H0 | V0 | S1 | H1 | V1 |
+  |---|---|---|---|---|---|---|
+  | 31 | 1248.1 ± 1.5 | 441.8 ± 1.0 | 105.49 ± 0.29 | 750.5 ± 2.5 | 56.2 ± 3.5 | 108.56 ± 0.42 |
+  | 32 | 1245.6 ± 1.3 | 440.8 ± 0.9 | 105.60 ± 0.29 | 749.6 ± 2.4 | 58.1 ± 5.8 | 108.18 ± 0.40 |
+  | 33 | 1248.1 ± 1.3 | 440.7 ± 0.9 | 105.83 ± 0.29 | 748.7 ± 2.4 | 61.4 ± 3.5 | 107.94 ± 0.40 |
+  | 34 | 1245.0 ± 1.3 | 439.5 ± 0.9 | 105.77 ± 0.29 | 749.9 ± 2.5 | 50.2 ± 2.9 | 108.15 ± 0.41 |
+  | 35 | 1245.8 ± 1.4 | 439.1 ± 1.0 | 105.32 ± 0.29 | 754.7 ± 2.5 | 53.5 ± 2.9 | 108.44 ± 0.40 |
+
+  (pb; S without its virtual, V the virtual's part of S.) Unweighted means:
+  **no jet 1792.51 ± 1.08 against 1793.37 ± 1.70, pull −0.43** (χ²/dof
+  1.98); **one jet 914.84 ± 2.06 against 911.55 ± 4.36, pull +0.68** (χ²/dof
+  0.94); negative fraction 19.51% against 20.0%; 55 051 of 6 348 028 points
+  without a one-loop amplitude. The χ²/dof of 1.98 on the no-jet part and
+  the scatter of H1 (50 to 61 with quoted errors of 3 to 6) say a single
+  seed's quoted error is somewhat low there, as X3 warned; the mean's error
+  is from the spread.
+  The command itself (`fb739ef7`, `integrate --matched pythia8 --virtual
+  loops`, seed 1, 6 × 2 000 000 points): S0 1353.0 ± 1.7, H0 440.2 ± 1.2, S1
+  857.7 ± 3.4, H1 50.0 ± 3.3, total 2700.9 ± 5.2 pb against 2704.9 ± 5.1,
+  negative 19.69%; 0.9% of points without an amplitude carry 1.1e-4 of the
+  leading order.
+* X3's list for two Born jets is the plan (folded flavour copies, the
+  sampled virtual inside S with its fit stored in the artifact, the share
+  re-tuned for events, K4's map in ξ, the lost-weight limit with sampling);
+  cost per point without the virtual 81 to 548 µs. Its request for
+  two-parton dump records went to R3's session.
