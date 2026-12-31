@@ -40,6 +40,7 @@ Usage (in the pythia environment):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -62,6 +63,8 @@ KINDS = {1: "S", 2: "H", 0: "-"}
 #: A new sample must resolve what the bank resolves: each gated error at most
 #: this multiple of the bank's.
 MAX_ERROR_RATIO = 1.5
+#: Fewer independent runs than this show no scatter worth the name.
+MIN_RUNS = 5
 
 
 # ───────────────────────────────── the summary ───────────────────────────────
@@ -182,7 +185,7 @@ def portable(value: str) -> str:
 
 def summarise(path: Path, name: str, pdf: Path, seeds: list[int], work: Path, jobs: int, run: Path | None = None,
               qcut: float | None = None, njetmax: int | None = None, qed: bool = False,
-              generator_seed: int | None = None) -> dict:
+              generator_seed: int | None = None, program: str | None = None) -> dict:
     """Shower one event file and reduce it to a run's summary."""
     f = n.read_nlo(path)
     mode = n.check_inputs([f])
@@ -198,7 +201,8 @@ def summarise(path: Path, name: str, pdf: Path, seeds: list[int], work: Path, jo
     beside = read_run_directory(run) if run else {"integration": {}, "cost": {}}
     return {
         "format": FORMAT, "mode": mode,
-        "generator": {"seed": generator_seed, "cost": beside["cost"], "events_sha256": f.sha256,
+        "generator": {"program": program, "seed": generator_seed, "cost": beside["cost"], "events_sha256": f.sha256,
+                      "pdf_member_0_sha256": hashlib.sha256((pdf / f"{pdf.name}_0000.dat").read_bytes()).hexdigest(),
                       "run_card": {k: v for k, v in sorted(f.run_card.items()) if k != "iseed"}},
         "integration_pb": {"xsecup": [f.xsecup, f.xerrup], **beside["integration"]},
         "before_shower": before_shower(f, read_scalup(path)),
@@ -272,14 +276,14 @@ class Banked:
 def compatible(records: list[dict], shower: str) -> None:
     """Raise unless the runs were showered alike and generated with one setup."""
     first = records[0]
+    a = first["showers"][shower]["settings"]
     for r in records[1:]:
-        for what, a, b in (("settings", first["showers"][shower]["settings"], r["showers"][shower]["settings"]),):
-            differ = {k for k in a.keys() | b.keys() if not same_value(a.get(k), b.get(k))}
-            if differ:
-                raise ValueError(f"{what} differ: {sorted(differ)}")
-        for key in ("mode",):
-            if r[key] != first[key]:
-                raise ValueError(f"{key} differs")
+        b = r["showers"][shower]["settings"]
+        differ = {k for k in a.keys() | b.keys() if not same_value(a.get(k), b.get(k))}
+        if differ:
+            raise ValueError(f"settings differ: {sorted(differ)}")
+        if r["mode"] != first["mode"]:
+            raise ValueError("mode differs")
         for key in ("jets", "seeds", "pythia"):
             if r["showers"][shower][key] != first["showers"][shower][key]:
                 raise ValueError(f"{key} differs")
@@ -299,7 +303,15 @@ def same_value(a: str | None, b: str | None) -> bool:
 def load_bank(path: Path, shower: str) -> Banked:
     """Every run of the bank that has this shower choice, in file order."""
     records = [json.loads(p.read_text()) for p in sorted(path.glob("s*.json"))]
-    return Banked([r for r in records if shower in r["showers"]], shower)
+    chosen = Banked([r for r in records if shower in r["showers"]], shower)
+    for r in chosen.records:
+        for key in ("run_card", "pdf_member_0_sha256", "program"):
+            if r["generator"][key] != chosen.records[0]["generator"][key]:
+                raise ValueError(f"{path}: the runs differ in {key}")
+    seeds = [r["generator"]["seed"] for r in chosen.records]
+    if len(set(seeds)) != len(seeds):
+        raise ValueError(f"{path}: a seed is banked twice: {seeds}")
+    return chosen
 
 
 # ───────────────────────────────── the gate ──────────────────────────────────
@@ -358,6 +370,12 @@ def combine(values: list[float], errors: list[float]) -> dict:
     return out
 
 
+def larger_error(c: dict) -> float:
+    """The larger of the runs' own error and their scatter: a generator's quoted
+    integration error can understate the scatter of independent runs."""
+    return max(c["error"], c.get("spread_error", 0.0))
+
+
 def shape_spread(s: Banked, name: str, min_count: float) -> dict:
     """The runs' shapes against their unweighted mean: chi2 of `(runs - 1) x
     (bins - 1)` degrees of freedom under the mean of their covariances, and what
@@ -412,8 +430,10 @@ def compare_samples(a: Banked, b: Banked, min_count: float) -> dict:
     for name in sa:
         if name in sb:
             ca, cb = combine(*sa[name]), combine(*sb[name])
-            row = n.pull_of(ca["mean"], ca["error"], cb["mean"], cb["error"])
-            row["seen_at_3_sigma"] = 3 * math.hypot(ca["error"], cb["error"]) / abs(ca["mean"]) if ca["mean"] else None
+            ea, eb = larger_error(ca), larger_error(cb)
+            row = n.pull_of(ca["mean"], ea, cb["mean"], eb)
+            row["own_errors"] = [ca["error"], cb["error"]]
+            row["seen_at_3_sigma"] = 3 * math.hypot(ea, eb) / abs(ca["mean"]) if ca["mean"] else None
             out["reported" if name in NOT_GATED else "cross_sections_pb"][name] = row
     return out
 
@@ -421,18 +441,21 @@ def compare_samples(a: Banked, b: Banked, min_count: float) -> dict:
 def gate(a: Banked, b: Banked, min_count: float) -> dict:
     """The verdict on sample `b` against the bank `a`. It passes when
 
-    * every scalar's |pull| is below 3 (`scalars`, less `NOT_GATED`), the errors
-      being the runs' own, propagated to the unweighted mean of the runs;
+    * every scalar's |pull| is below 3 (`scalars`, less `NOT_GATED`), each side
+      being the unweighted mean of its runs with `larger_error`;
     * the shapes pass the two legs of `mlm_match.jet_rate_legs`, which count while
       the bank's own first half against its second passes them;
-    * `b` resolves enough to fail: each scalar's error is at most
+    * `b` resolves enough to fail: at least `MIN_RUNS` independent runs, and each
+      scalar's own error (not the scatter, which few runs know badly) at most
       `MAX_ERROR_RATIO` times the bank's."""
     comparison = compare_samples(a, b, min_count)
     null = halves(a, min_count)
     verdict = n.decide(comparison, null)
-    coarse = [k for k, v in comparison["cross_sections_pb"].items() if v["b"][1] > MAX_ERROR_RATIO * v["a"][1]]
+    coarse = [k for k, v in comparison["cross_sections_pb"].items()
+              if v["own_errors"][1] > MAX_ERROR_RATIO * v["own_errors"][0]]
     verdict["too_coarse"] = coarse
-    if coarse:
+    verdict["runs"] = len(b.records)
+    if coarse or len(b.records) < MIN_RUNS:
         verdict["status"] = "fail"
     return {"gate": verdict, "comparison": comparison, "null": null}
 
@@ -442,7 +465,7 @@ def null_report(s: Banked, min_count: float) -> dict:
     table = {k: combine(v, e) for k, (v, e) in scalars(s).items()}
     for k, row in table.items():
         # Against a sample with the bank's own errors.
-        row["relative_seen_at_3_sigma"] = 3 * math.sqrt(2) * row["error"] / abs(row["mean"])
+        row["relative_seen_at_3_sigma"] = 3 * math.sqrt(2) * larger_error(row) / abs(row["mean"])
     return {"runs": [r["generator"]["seed"] for r in s.records], "scalars": table,
             "shapes": {k: shape_spread(s, k, min_count) for k in n.HISTOGRAMS}, "halves": halves(s, min_count)}
 
@@ -482,6 +505,7 @@ def main() -> int:
     add.add_argument("--events", type=Path, help="the event file (default: events.lhe.gz of --run)")
     add.add_argument("--run", type=Path, help="aMC@NLO's Events/<tag> directory")
     add.add_argument("--seed", type=int, help="the generator's seed")
+    add.add_argument("--program", help="the generator's name and version")
     add.add_argument("--qcut", type=float)
     add.add_argument("--njetmax", type=int)
     add.add_argument("--qed", action="store_true")
@@ -494,7 +518,8 @@ def main() -> int:
         if not args.events and not args.run:
             ap.error("--events or --run")
         record = summarise(args.events or args.run / "events.lhe.gz", args.shower, args.pdf, args.seeds, args.work,
-                           args.jobs, args.run, args.qcut, args.njetmax, args.qed, args.seed)
+                           args.jobs, args.run, args.qcut, args.njetmax, args.qed, args.seed,
+                           args.program)
         if args.out.is_file():
             old = json.loads(args.out.read_text())
             if old["generator"]["events_sha256"] == record["generator"]["events_sha256"]:
@@ -519,7 +544,8 @@ def main() -> int:
         report = gate(bank, new, args.min_count)
         n.print_comparison("new files against the bank", report["comparison"])
         print(f"verdict: {report['gate']['status'].upper()} {report['gate']['distributions']}, failed pulls "
-              f"{report['gate']['pulls_failed']}, too coarse {report['gate']['too_coarse']}")
+              f"{report['gate']['pulls_failed']}, too coarse {report['gate']['too_coarse']}, "
+              f"{report['gate']['runs']} runs")
         status = 0 if report["gate"]["status"] == "pass" else 1
     if args.out:
         dump(report, args.out)

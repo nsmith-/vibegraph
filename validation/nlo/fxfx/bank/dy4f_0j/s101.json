@@ -2,12 +2,14 @@
  "format": 1,
  "mode": "matched",
  "generator": {
+  "program": "MadGraph5_aMC@NLO 3.7.1 at b7687064b9a013317ca164aa1395bc9c0e39ae1e",
   "seed": 101,
   "cost": {
    "wall_s": 68,
    "cpu_s": 77
   },
   "events_sha256": "ef1d91a1379f4e9f8a3f3dfe238f194f79116faf474107c38b1047bca7a8e99a",
+  "pdf_member_0_sha256": "4f1b505ed169488d56f34d2bbb6537f5a3ac1cda32b814ab27496a5b85fb964d",
   "run_card": {
    "bwcutoff": "15.0",
    "custom_fcts": "Cards/custom_cuts.f",

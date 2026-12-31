@@ -128,10 +128,17 @@ class Verdict(unittest.TestCase):
             bank, _ = toy_bank(rng, 5, 1500, norm=0.02)
             scalar.append(k.combine(*k.scalars(bank)["merged"])["chi2"] / 4)
             s = k.shape_spread(bank, "ptll", 50)
+            self.assertEqual(s["dof"], 4 * (len(s["bins"]) - 1))
             shape.append(s["chi2"] / s["dof"])
             dof += s["dof"]
         self.assertAlmostEqual(np.mean(scalar), 1.0, delta=4 * math.sqrt(2 / 240))
         self.assertAlmostEqual(np.mean(shape), 1.0, delta=4 * math.sqrt(2 / dof))
+
+    def test_the_scatter_of_runs_replaces_a_smaller_quoted_error(self):
+        c = k.combine([1.0, 3.0], [0.1, 0.1])
+        self.assertAlmostEqual(c["error"], 0.1 / math.sqrt(2))
+        self.assertAlmostEqual(k.larger_error(c), 1.0)
+        self.assertAlmostEqual(k.larger_error(k.combine([1.0, 1.1], [1.0, 1.0])), 1 / math.sqrt(2))
 
     def test_a_tilt_of_the_quoted_size_is_three_standard_deviations(self):
         h = np.array([0.3, 0.4, 0.2, 0.1])
@@ -144,15 +151,17 @@ class Verdict(unittest.TestCase):
 
     def test_the_gate_passes_the_same_and_fails_a_shape_a_rate_and_a_coarse_sample(self):
         rng = np.random.default_rng(20270115)
-        bank, _ = toy_bank(rng, 4, 6000)
-        same, _ = toy_bank(rng, 4, 6000)
+        bank, _ = toy_bank(rng, 5, 5000)
+        same, _ = toy_bank(rng, 5, 5000)
         self.assertEqual(k.gate(bank, same, 50)["gate"]["status"], "pass")
-        shifted, _ = toy_bank(rng, 4, 6000, shift=0.2)
+        shifted, _ = toy_bank(rng, 5, 5000, shift=0.2)
         out = k.gate(bank, shifted, 50)
         self.assertEqual((out["gate"]["status"], out["gate"]["distributions"]["verdict"]), ("fail", "fail"))
-        fewer, _ = toy_bank(rng, 4, 6000, accept=0.6)
+        fewer, _ = toy_bank(rng, 5, 5000, accept=0.6)
         self.assertIn("merged", k.gate(bank, fewer, 50)["gate"]["pulls_failed"])
-        small, _ = toy_bank(rng, 1, 3000)
+        few = k.Banked(same.records[:4], "x")
+        self.assertEqual(k.gate(bank, few, 50)["gate"]["status"], "fail")
+        small, _ = toy_bank(rng, 5, 1500)
         out = k.gate(bank, small, 50)["gate"]
         self.assertEqual((out["status"], out["pulls_failed"]), ("fail", []))
         self.assertIn("merged", out["too_coarse"])

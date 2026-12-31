@@ -36,6 +36,8 @@ case "$PROC" in
   *) echo "!!! no bank recipe for $PROC" >&2; exit 2 ;;
 esac
 
+MG="$ROOT/research/refs/mg5amcnlo"
+PROGRAM="MadGraph5_aMC@NLO $(sed -n 's/^version = //p' "$MG/VERSION") at $(git -C "$MG" rev-parse HEAD)"
 mkdir -p "$VG_FXFX_WORK"
 STATUS="$VG_FXFX_WORK/$PROC.bank.status"
 echo $$ > "$VG_FXFX_WORK/$PROC.bank.pid"
@@ -65,7 +67,7 @@ one_seed() {
     [ "$name" != qed_on ] || [ "$seed" = "${QED_SEED:-101}" ] || continue
     # shellcheck disable=SC2086
     timeout "$LIMIT" pixi run -e pythia python "$ROOT/validation/pythia/nlo_bank.py" add \
-      --run "$run" --seed "$seed" --shower "$name" $flags \
+      --run "$run" --seed "$seed" --program "$PROGRAM" --shower "$name" $flags \
       --pdf "$ROOT/validation/pdf/NNPDF30_nlo_as_0118_nf_4" --out "$bank/$tag.json"
   done
   echo "$(date +%H:%M:%S) banked $PROC $tag"
