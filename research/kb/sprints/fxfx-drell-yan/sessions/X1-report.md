@@ -221,6 +221,20 @@ Each is one edit, run against all of the tests above.
 
 The last one survives: the branch is copied from the source and not tested.
 
+Second round, against the tests as they are now:
+
+| Mutation | Fails |
+|---|---|
+| the walk boosts to the partonic centre of mass itself | frame given, points |
+| every interval starts at `μ_1` | two gluons, pin, points |
+| gluon line classed as a quark | two gluons, pin, points |
+| `lowest()` the last `μ`, not the smallest | renormalisation scale, points |
+| `μ_R` without `μ_0` for a Born without `α_s` | 0 partons, 1 parton, renormalisation scale, points |
+| `μ_F = μ_0` | 1 parton, two gluons, pin, points |
+| H skips nothing | soft gluon, 1 parton, pin, points |
+| strict `<` on a tie | boost, exchange |
+| `E1` without the lower integral (X2's module) | points, of the tests in this file and `nlo::fxfx`; X2's were not run |
+
 # Gates
 
 **The second round (`3b50d83`, the dump and the unified types) has not been through
