@@ -19,6 +19,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import nlo_masses as nm  # noqa: E402
 import nlo_shower as n  # noqa: E402
 
 MG = n.m.ROOT / "research/refs/mg5amcnlo"
@@ -405,6 +406,111 @@ class Comparison(unittest.TestCase):
         parts = d["cross_sections_pb"]
         self.assertAlmostEqual(parts["0"]["accepted"][0] + parts["1"]["accepted"][0], s["accepted"][0])
         self.assertGreater(d["jet_fractions"][">=1"][0], d["jet_fractions"][">=2"][0])
+
+
+DATA = Path(__file__).resolve().parent / "data"
+
+
+class VibegraphFiles(unittest.TestCase):
+    """The reader on files vibegraph's event writer made: the committed samples of
+    `vibegraph-lib/tests/matched_events.rs`, which also checks that they are what
+    it writes now. Their cross sections mean nothing; their form is what a
+    comparison needs of a real sample."""
+
+    def test_an_unmerged_sample_is_taken_as_matched(self):
+        f = n.read_nlo(DATA / "standin-matched.lhe")
+        self.assertEqual(n.check_inputs([f]), "matched")
+        self.assertEqual(f.idwtup, -4)
+        self.assertGreaterEqual(f.n_events, 60)
+        self.assertTrue((f.npnlo == -1).all())
+        self.assertGreater((f.weights < 0).sum(), 0)
+        self.assertEqual(len(np.unique(abs(f.weights))), 1)
+        self.assertGreater(f.xerrup, 0)
+
+    def test_a_merged_sample_is_taken_as_fxfx_with_every_parton_classified(self):
+        f = n.read_nlo(DATA / "standin-fxfx.lhe")
+        self.assertEqual(n.check_inputs([f]), "fxfx")
+        self.assertEqual(float(f.run_card["ptj"]), 10.0)
+        self.assertEqual(set(f.npnlo), {0, 1})
+        partons = f.n_match + f.n_weak
+        # An S event has its Born multiplicity in partons, an H event one more.
+        self.assertEqual(set(partons - f.npnlo), {0, 1})
+        self.assertGreater(f.n_weak.sum(), 0)
+        n.settings_table("fxfx", Path("/x/SET"), f.masses, 10.0, 20.0, 1)
+
+    def test_the_masses_and_widths_are_those_of_an_amcatnlo_file(self):
+        """The parameter card of the Standard Model as both generators have it."""
+        ours = n.read_nlo(DATA / "standin-matched.lhe").masses
+        theirs = {"6:m0": "1.730000e+02", "23:m0": "9.118800e+01", "24:m0": "8.041900e+01",
+                  "25:m0": "1.250000e+02", "6:mWidth": "1.491500e+00", "23:mWidth": "2.441404e+00",
+                  "24:mWidth": "2.047600e+00", "25:mWidth": "6.382339e-03"}
+        self.assertTrue(n.same_masses(ours, theirs), ours)
+
+
+class MassVariants(unittest.TestCase):
+    """`nlo_masses` changes the shells and nothing else that it says it keeps."""
+
+    SHELLS = {1: 0.33, 4: 1.5, 11: 0.000511, 21: 0.0}
+
+    def event(self, jet: int | None) -> list[dict]:
+        """`u ubar` or `g c` to a pair of electrons on a resonance, with a charm."""
+        def leg(pid, status, mothers, p, mass):
+            return {"pid": pid, "status": status, "mothers": mothers, "head": [], "tail": [],
+                    "p": np.array(p, dtype=float), "mass": mass}
+
+        def shell(x, y, z, mass):
+            return [math.sqrt(x * x + y * y + z * z + mass * mass), x, y, z]
+
+        a, b = shell(20.0, 35.0, 60.0, 0.000511), shell(-25.0, -30.0, 10.0, 0.000511)
+        if jet is None:
+            b = shell(-20.0, -35.0, 10.0, 0.000511)
+        z = np.array(a) + np.array(b)
+        out = [leg(21 if jet else 2, -1, (0, 0), [0, 0, 0, 1], 0), leg(jet or -2, -1, (0, 0), [0, 0, 0, -1], 0),
+               leg(23, 2, (1, 2), z, math.sqrt(z[0] ** 2 - z[1:] @ z[1:])),
+               leg(11, 1, (3, 3), a, 0.000511), leg(-11, 1, (3, 3), b, 0.000511)]
+        if jet:
+            out.append(leg(jet, 1, (1, 2), shell(*(-z[1:3]), -40.0, 1.5), 1.5))
+        nm.set_beams(out, (self.SHELLS.get(abs(out[0]["pid"]), 0.33), self.SHELLS.get(abs(out[1]["pid"]), 0.33)))
+        return out
+
+    def check(self, legs):
+        square = {id(leg): leg["p"][0] ** 2 - leg["p"][1:] @ leg["p"][1:] for leg in legs}
+        for leg in legs:
+            self.assertAlmostEqual(square[id(leg)], leg["mass"] ** 2, delta=1e-9 * leg["p"][0] ** 2)
+        total = sum(leg["p"] for leg in legs if leg["status"] == -1)
+        final = sum(leg["p"] for leg in legs if leg["status"] == 1)
+        np.testing.assert_allclose(total, final, atol=1e-9)
+        pair = legs[3]["p"] + legs[4]["p"]
+        np.testing.assert_allclose(pair, legs[2]["p"], atol=1e-9)
+
+    def test_massless_keeps_the_outgoing_three_momenta(self):
+        for jet in (None, 4):
+            legs = self.event(jet)
+            made = nm.massless(legs)
+            self.check(made)
+            for before, after in zip(legs, made):
+                if after["status"] == 1:
+                    np.testing.assert_array_equal(before["p"][1:], after["p"][1:])
+                if after["status"] != 2:
+                    self.assertEqual(after["mass"], 0.0)
+
+    def test_reshuffled_is_on_the_shells_at_the_same_energy_and_pair_mass(self):
+        for jet in (None, 4):
+            start = nm.massless(self.event(jet))
+            made = nm.reshuffled(start, self.SHELLS)
+            self.check(made)
+            for leg in made:
+                if leg["status"] == 1:
+                    self.assertEqual(leg["mass"], self.SHELLS[abs(leg["pid"])])
+            self.assertAlmostEqual(made[2]["mass"], start[2]["mass"], places=9)
+            for legs in (start, made):
+                self.assertAlmostEqual(sum(leg["p"][0] for leg in legs if leg["status"] == 1),
+                                       sum(leg["p"][0] for leg in start if leg["status"] == 1), places=8)
+
+    def test_a_grid_file_names_itself(self):
+        rows = {r["key"]: r for r in n.settings_table("matched", Path("/x/SET_0000.dat"), MASSES)}
+        self.assertEqual(rows["PDF:pSet"]["value"], "LHAGrid1:/x/SET_0000.dat")
+        self.assertEqual(rows["PDF:pSet"]["amcatnlo"], "LHAPDF6:SET")
 
 
 if __name__ == "__main__":
