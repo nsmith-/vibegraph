@@ -430,3 +430,15 @@
   owner when the branch comes in. The four-flavour set was fetched on this
   host through the repository's script for that purpose (the consent the
   owner was told of for R0's runs here; R0's copy went with its worktree).
+* **CI's hermetic job on the tree with K3, E0, R7 and R6's rows**
+  (`24db71c`, the manager's run): exit 0, 3101 passed, 0 failed, 46 ignored.
+* **The Pythia environment installed on this host** (the repository's pixi
+  environment), so that showered comparisons do not depend on a cloud
+  container's permissions. `pixi run -e pythia test-nlo-pythia` on the merged
+  tree: 44 tests OK. **R7's nulls re-run by the manager**
+  (`nlo_bank.py null`, half of the bank against the other half): matched
+  `qed_off`, FxFx `qcut20` and `qcut30` all pass; largest scalar pull 1.91,
+  shape `p` values 0.08 to 0.98, largest bin pull 2.8 against a bound of 4.0.
+* Disk: the raw shards of the four finished kT-oracle rows dropped after
+  their extraction (the script's own `VG_KT_DROP_RAW`), the incremental
+  build cache removed; 27 GB free.
