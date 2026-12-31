@@ -74,7 +74,7 @@ pub fn initial_initial(splitting: InitialSplitting, alpha: f64, x: f64) -> f64 {
 /// [`PlusDistribution::above`](super::distribution::PlusDistribution::above) and
 /// has neither a plus part nor a `δ(1−x)`.
 #[derive(Clone, Copy, Debug)]
-pub struct KRestriction {
+pub(crate) struct KRestriction {
     splitting: InitialSplitting,
     cut: DipoleCut,
     n_f: u32,
@@ -130,7 +130,7 @@ impl Mul<f64> for KRestriction {
 impl BornPoint<'_> {
     /// The change of the finite part of [`i_operator`](Self::i_operator) under
     /// `cut`, from the final–final dipoles. The poles do not change.
-    pub fn i_restriction(&self, cut: &DipoleCut, n_f: u32) -> f64 {
+    pub(crate) fn i_restriction(&self, cut: &DipoleCut, n_f: u32) -> f64 {
         self.outgoing()
             .map(|i| self.i_restriction_of(i, cut, n_f))
             .sum()
@@ -138,7 +138,7 @@ impl BornPoint<'_> {
 
     /// The part of [`i_restriction`](Self::i_restriction) with the outgoing coloured
     /// leg `i` as the emitter.
-    pub fn i_restriction_of(&self, i: usize, cut: &DipoleCut, n_f: u32) -> f64 {
+    pub(crate) fn i_restriction_of(&self, i: usize, cut: &DipoleCut, n_f: u32) -> f64 {
         let alpha = cut.alpha(Configuration::FinalFinal);
         if alpha == 1.0 {
             return 0.0;
@@ -155,7 +155,7 @@ impl BornPoint<'_> {
     /// # Panics
     ///
     /// If `leg` is not an incoming leg carrying the splitting's Born parton.
-    pub fn k_restriction(
+    pub(crate) fn k_restriction(
         &self,
         leg: usize,
         splitting: InitialSplitting,

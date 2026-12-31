@@ -2,5 +2,5 @@
 //! kinematics, the splitting kernels, and the restriction of their phase space.
 
 pub mod cut;
-pub mod kernels;
-pub mod kinematics;
+pub(crate) mod kernels;
+pub(crate) mod kinematics;

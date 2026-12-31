@@ -51,9 +51,9 @@ use crate::helas::LorentzVector;
 use crate::nlo::dipole::kernels::InitialSplitting;
 use crate::nlo::dipole::kinematics::massless_dot;
 
-pub mod distribution;
-pub mod kernels;
-pub mod restriction;
+pub(crate) mod distribution;
+pub(crate) mod kernels;
+pub(crate) mod restriction;
 
 use distribution::PlusDistribution;
 use kernels::{color_average_ratio, emitter, incoming, Parton};
@@ -87,7 +87,7 @@ pub struct BornPoint<'a> {
 
 impl BornPoint<'_> {
     /// The coloured leg `leg`; `None` for a colourless one.
-    pub fn parton(&self, leg: usize) -> Option<Parton> {
+    pub(crate) fn parton(&self, leg: usize) -> Option<Parton> {
         let casimir = self.pairs.casimir(leg)?;
         if casimir == Ratio::new(4, 3) {
             Some(Parton::Quark)
@@ -143,7 +143,7 @@ impl BornPoint<'_> {
     /// # Panics
     ///
     /// If `leg` is not an incoming leg carrying the splitting's Born parton.
-    pub fn k_operator(
+    pub(crate) fn k_operator(
         &self,
         leg: usize,
         splitting: InitialSplitting,
@@ -175,7 +175,7 @@ impl BornPoint<'_> {
     /// # Panics
     ///
     /// If `leg` is not an incoming leg carrying the splitting's Born parton.
-    pub fn p_operator(
+    pub(crate) fn p_operator(
         &self,
         leg: usize,
         splitting: InitialSplitting,

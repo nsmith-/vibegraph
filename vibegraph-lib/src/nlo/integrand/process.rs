@@ -34,14 +34,13 @@ use super::super::insertion::kernels::color_average_ratio;
 use super::super::insertion::restriction::KRestriction;
 use super::super::insertion::BornPoint;
 use super::super::subtraction::{
-    BoundSubtraction, CorrelatedBorn, Legs, RealSubprocess, Subprocesses, SubtractionError,
-    SubtractionScratch,
+    is_coloured, particle_and_mass, BoundSubtraction, CorrelatedBorn, Legs, RealSubprocess,
+    Subprocesses, SubtractionError, SubtractionScratch, GLUON,
 };
 use super::super::virtuals::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use super::observable::{colourless_legs, Observable};
 use crate::coupling::alphas::AlphaSSource;
 use crate::diagrams::diagram::OnShell;
-use crate::diagrams::resolve::particle_by_pdg;
 use crate::diagrams::DiagramSet;
 use crate::hadronic::{initial_spin_color_average, outgoing_symmetry_factor};
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude, ScratchSpace};
@@ -49,8 +48,6 @@ use crate::helas::repr::lorentz::LorentzVector;
 use crate::ufo::{EvaluatedModel, UFOModel};
 
 type Momentum = LorentzVector<f64>;
-
-const GLUON: i64 = 21;
 
 /// Points on which some `2 p_i·p_k` of two partons is below this fraction of `ŝ` are
 /// left out of the real-emission part, matrix element and dipoles together.
@@ -151,7 +148,7 @@ fn unordered(legs: &Legs) -> Legs {
 /// splits it into, or, incoming, by each parton that splits into it.
 ///
 /// The radiated parton is the last leg. Orderings of one subprocess can repeat.
-pub fn real_emissions(
+pub(crate) fn real_emissions(
     born: &Legs,
     quarks: &[i64],
     model: &UFOModel,
@@ -165,10 +162,7 @@ pub fn real_emissions(
     };
     let mut reals = Vec::new();
     for (leg, &code) in pdg.iter().enumerate() {
-        let color = particle_by_pdg(model, code)
-            .ok_or(SubtractionError::UnknownParticle(code))?
-            .color;
-        if color == 1 {
+        if !is_coloured(code, model)? {
             continue;
         }
         reals.push(replaced(leg, code, GLUON));
@@ -187,7 +181,7 @@ pub fn real_emissions(
 /// kinematics: the insertion operators `K` and `P` of the incoming legs these beam
 /// partons differ from the Born's in, or of every coloured one where they do not.
 #[derive(Clone, Debug, PartialEq)]
-pub struct CollinearTerm {
+pub(crate) struct CollinearTerm {
     /// The real subprocess that has the same beam partons, the radiated one last.
     legs: Legs,
     /// The Born's incoming legs with a remainder, and what splits into each.
@@ -223,10 +217,7 @@ fn collinear_terms(
     let (incoming, outgoing) = born.pdg().split_at(born.n_in());
     let mut terms: Vec<CollinearTerm> = Vec::new();
     for (leg, &code) in incoming.iter().enumerate() {
-        let color = particle_by_pdg(model, code)
-            .ok_or(SubtractionError::UnknownParticle(code))?
-            .color;
-        if color == 1 {
+        if !is_coloured(code, model)? {
             continue;
         }
         // The beam's parton, the splitting, and the parton left in the final state.
@@ -300,7 +291,7 @@ impl BornSubprocess {
     }
 
     /// What factorising the initial-state singularities leaves at Born kinematics.
-    pub fn collinear(&self) -> &[CollinearTerm] {
+    pub(crate) fn collinear(&self) -> &[CollinearTerm] {
         &self.collinear
     }
 }
@@ -323,7 +314,7 @@ impl RealTerm {
         self.real.legs()
     }
 
-    pub fn subprocess(&self) -> &RealSubprocess {
+    pub(crate) fn subprocess(&self) -> &RealSubprocess {
         &self.real
     }
 
@@ -459,7 +450,10 @@ impl NloProcess {
 
     /// Fix the couplings: `αs` is moved to `renormalisation`'s before any amplitude is
     /// bound, and its scale is the one `V` and `I` are both evaluated at.
-    pub fn bind(&self, renormalisation: Renormalisation) -> Result<BoundProcess<'_>, NloError> {
+    pub(crate) fn bind(
+        &self,
+        renormalisation: Renormalisation,
+    ) -> Result<BoundProcess<'_>, NloError> {
         let mut evaluated = self.evaluated.clone();
         evaluated
             .set_alpha_s(renormalisation.alpha_s)
@@ -505,9 +499,7 @@ fn real_term(
             .map(|d| colourless_legs(&d.born, evaluated))
             .collect::<Result<_, _>>()?,
         coloured: (0..real.legs().pdg().len())
-            .filter(|&leg| {
-                particle_by_pdg(model, real.legs().pdg()[leg]).is_some_and(|p| p.color != 1)
-            })
+            .filter(|&leg| is_coloured(real.legs().pdg()[leg], model).unwrap_or(false))
             .collect(),
         average: average(real.evaluator(), evaluated),
         colourless,
@@ -552,11 +544,8 @@ fn legs_of(set: &DiagramSet, model: &UFOModel) -> Legs {
 /// Refuse a coloured leg with a mass: the dipoles and their integrals are those of
 /// massless partons.
 fn refuse_massive_partons(legs: &Legs, evaluated: &EvaluatedModel) -> Result<(), SubtractionError> {
-    let model = evaluated.model();
     for (leg, &pdg) in legs.pdg().iter().enumerate() {
-        let unknown = || SubtractionError::UnknownParticle(pdg);
-        let particle = particle_by_pdg(model, pdg).ok_or_else(unknown)?;
-        let mass = evaluated.mass(model.particle_id(&particle.name).ok_or_else(unknown)?);
+        let (particle, mass) = particle_and_mass(pdg, evaluated)?;
         if particle.color != 1 && mass != 0.0 {
             return Err(SubtractionError::MassiveParton {
                 legs: legs.clone(),
@@ -612,7 +601,7 @@ fn born_orders(born: &[DiagramSet], model: &UFOModel) -> Result<BTreeMap<String,
 }
 
 /// Every subprocess at fixed couplings.
-pub struct BoundProcess<'a> {
+pub(crate) struct BoundProcess<'a> {
     /// In the order of [`NloProcess::born`].
     pub born: Vec<BoundBorn<'a>>,
     /// In the order of [`NloProcess::real`].
@@ -635,7 +624,7 @@ impl BoundProcess<'_> {
 
 /// Reusable workspace of a point evaluation, one per thread.
 #[derive(Debug, Default)]
-pub struct PointScratch {
+pub(crate) struct PointScratch {
     born: ScratchSpace<f64>,
     correlated: Vec<f64>,
     real: SubtractionScratch,
@@ -660,7 +649,7 @@ fn select(out: &mut Vec<Momentum>, legs: &[usize], momenta: &[Momentum]) {
 }
 
 /// A Born subprocess at fixed couplings and renormalisation scale.
-pub struct BoundBorn<'a> {
+pub(crate) struct BoundBorn<'a> {
     subprocess: &'a BornSubprocess,
     amplitude: BoundAmplitude<'a, f64>,
     renormalisation: Renormalisation,
@@ -773,7 +762,7 @@ impl<'a> BoundBorn<'a> {
 }
 
 /// A real-emission subprocess at fixed couplings.
-pub struct BoundReal<'a> {
+pub(crate) struct BoundReal<'a> {
     term: &'a RealTerm,
     subtraction: BoundSubtraction<'a>,
     technical_cut: f64,

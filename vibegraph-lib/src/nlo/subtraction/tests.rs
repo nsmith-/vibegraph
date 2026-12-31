@@ -543,7 +543,7 @@ fn evaluate(
     scratch: &mut SubtractionScratch,
 ) -> (f64, Vec<f64>) {
     let real = bound.eval_real(point, scratch);
-    let specs = bound.subprocess().dipoles();
+    let specs = bound.subprocess.dipoles();
     let dipoles = bound.eval_dipoles(point, scratch);
     let observed = specs.iter().zip(dipoles).map(|(spec, dipole)| {
         if resolved(&spec.born, &dipole.momenta) {
