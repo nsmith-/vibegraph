@@ -461,7 +461,7 @@ fn the_density_is_positive_and_finite_in_every_corner() {
 /// In every channel: the Jacobian its walk accumulates is the inverse of the density
 /// recomputed from the momenta; the derivative of the energy map is the inverse of its
 /// density; the weight is the channel's share over the combined density, which is the
-/// average of the channels'; and the momenta conserve momentum on shell.
+/// average of the channels'; and leg 0 runs along `+z` and momentum is conserved.
 ///
 /// Catches a channel weighted with another map than it draws with, in the energy or in
 /// the final state, and a density with a factor its draw does not have. Blind to an
@@ -488,6 +488,7 @@ fn every_channel_draws_what_its_density_says() {
                     let u: Vec<f64> = stream.uniforms(draw.ndim());
                     let point = draw.draw(channel, &u);
                     let at = &point.configuration;
+                    assert!(at.momenta[0].pz() > 0.0 && at.momenta[1].pz() < 0.0);
                     let [a, b] = at.x;
                     let shat = at.sqrt_shat.powi(2);
                     assert!((a * b * S / shat - 1.0).abs() < 1e-12);
@@ -640,10 +641,10 @@ impl<F: Fn(&BornConfiguration) -> f64 + Sync> ChannelIntegrand for Sampled<'_, F
 /// and `m(e+ e−) > 50 GeV`, against the leading-order integrand, whose maps are built
 /// from those cuts: five seeds of each at the same number of points, as unweighted means.
 ///
-/// Catches what the volume cannot: an identification of the beams' momentum fractions
-/// with the wrong leg, and a loss of efficiency where the Born is large. The relative
-/// error per point may be 1.6 times the leading-order integrand's. Blind to an error in
-/// the matrix element or the densities, which both sides share.
+/// Catches what the volume cannot: a density that does not follow the Born where it is
+/// large. The relative error per point may be 1.6 times the leading-order integrand's.
+/// Blind to an error in the matrix element or the densities, which both sides share, and
+/// to an exchange of the incoming legs, which a symmetric rapidity range hides.
 #[test]
 fn born_cross_sections_are_the_leading_order_ones() {
     const NEVAL: usize = 40_000;
