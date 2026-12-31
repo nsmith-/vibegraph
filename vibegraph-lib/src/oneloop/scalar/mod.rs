@@ -48,6 +48,16 @@ pub struct ClosedForm {
 }
 
 impl ClosedForm {
+    /// The accuracy to assume of a value, relative to its largest Laurent
+    /// coefficient.
+    ///
+    /// Against COLLIER's values the worst case is a few `1e-14`, with a
+    /// tolerance of this size; two orderings of one box differ by less than
+    /// this for invariants spread over ten decades. It does not hold right
+    /// beside a leading Landau singularity `p20 p31 = p21 p30`, where the
+    /// integral is ill-conditioned in its arguments.
+    pub const PRECISION: f64 = 1e-13;
+
     /// # Panics
     ///
     /// If `mu2` is not a positive finite number.
