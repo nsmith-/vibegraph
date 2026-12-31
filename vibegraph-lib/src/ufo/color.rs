@@ -40,8 +40,8 @@ pub(crate) enum ColorAtom {
     /// index `i`, then the antifundamental index `j`.
     T(Vec<i32>, i32, i32),
     /// `Tr(a1,...,an)`: a trace over adjoint indices only, no fundamental
-    /// legs. Never appears in a raw UFO color string; only produced by
-    /// resolving an octet-octet `Identity`.
+    /// legs. What an octet-octet `Identity` resolves to; a loop UFO also writes
+    /// one directly (`loop_sm`'s gluon two-point counterterm, `Tr(1,2)`).
     Tr(Vec<i32>),
     /// `f(a,b,c)`: the totally antisymmetric SU(3) structure constant.
     F(i32, i32, i32),
@@ -136,6 +136,7 @@ pub(crate) enum ColorError {
 enum RawAtom {
     Identity(i32, i32),
     T(Vec<i32>, i32, i32),
+    Tr(Vec<i32>),
     F(i32, i32, i32),
     D(i32, i32, i32),
     Epsilon(i32, i32, i32),
@@ -157,6 +158,13 @@ peg::parser! {
 
         rule atom() -> RawAtom
             = "Identity(" m:int() "," n:int() ")" { RawAtom::Identity(m, n) }
+            / "Tr(" args:int_list() ")" {?
+                if args.len() < 2 {
+                    Err("Tr(...) needs at least two indices")
+                } else {
+                    Ok(RawAtom::Tr(args))
+                }
+            }
             / "T(" args:int_list() ")" {?
                 if args.len() < 2 {
                     Err("T(...) needs at least two indices")
@@ -244,6 +252,7 @@ fn resolve(atoms: Vec<RawAtom>, particle_colors: &[i32]) -> Result<ColorExpr, Co
                 resolved.push(a);
             }
             RawAtom::T(adj, i, j) => resolved.push(ColorAtom::T(adj, i, j)),
+            RawAtom::Tr(adj) => resolved.push(ColorAtom::Tr(adj)),
             RawAtom::F(a, b, c) => resolved.push(ColorAtom::F(a, b, c)),
             RawAtom::D(a, b, c) => resolved.push(ColorAtom::D(a, b, c)),
             RawAtom::Epsilon(a, b, c) => resolved.push(ColorAtom::Epsilon(a, b, c)),
@@ -347,6 +356,17 @@ mod tests {
     fn unknown_atom_is_hard_error() {
         let err = parse_color_string("Sextet(1,2)").unwrap_err();
         assert!(matches!(err, ColorError::Parse { .. }));
+    }
+
+    /// A trace written out is that trace, without the factor of two that makes
+    /// an octet `Identity` a delta.
+    #[test]
+    fn a_written_trace_is_half_the_octet_identity() {
+        let trace = parse_and_resolve("Tr(1,2)", &[8, 8]).unwrap();
+        let identity = parse_and_resolve("Identity(1,2)", &[8, 8]).unwrap();
+        assert_eq!((trace.coeff, identity.coeff), (1, 2));
+        assert_eq!(trace.atoms, identity.atoms);
+        assert!(parse_color_string("Tr(1)").is_err());
     }
 
     #[test]

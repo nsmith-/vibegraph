@@ -89,8 +89,9 @@ pub enum BinOp {
 /// `z.real` in `sec`, `csc`, `asec` and `acsc`, which
 /// [`FunctionLibrary::resolve`](super::functions::FunctionLibrary::resolve)
 /// selects as the `...Re` variants. Library functions with no variant here
-/// (`cot`, `theta_function`, `cond`, `reglog`) are refused when the value
-/// string is parsed.
+/// (`cot`, `theta_function`) are refused when the value string is parsed, and
+/// `cond` and `reglog` are read only in a loop model's counterterm files
+/// ([`parse_loop_expr`]).
 ///
 /// New variants go at the end: the interned SM model stores these by index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +138,12 @@ pub enum Func {
     ASecRe,
     /// `acsc` on `z.real`
     ACscRe,
+    /// `reglog(z)`: `0` at `z = 0`, and `log(z)` on its principal branch
+    /// otherwise. An imaginary part of `-0.0` is read as `+0.0`, as the
+    /// `reglog` MadGraph writes for its Fortran does
+    /// (`create_model_functions_def`, `madgraph/iolibs/export_v4.py`), so a
+    /// negative real argument has imaginary part `+π` whatever produced it.
+    RegLog,
 }
 
 impl Func {
@@ -283,6 +290,15 @@ pub(crate) fn eval(expr: &Expr, params: &HashMap<String, Complex64>) -> Complex6
                 Func::ASinh => a(0).asinh(),
                 Func::ACosh => a(0).acosh(),
                 Func::ATanh => a(0).atanh(),
+                Func::RegLog => {
+                    let z = a(0);
+                    if z == Complex64::ZERO {
+                        Complex64::ZERO
+                    } else {
+                        // Adding `+0.0` turns a `-0.0` into `+0.0`.
+                        Complex64::new(z.re, z.im + 0.0).ln()
+                    }
+                }
                 Func::Max | Func::Min => {
                     let pick_larger = matches!(func, Func::Max);
                     args.iter()
@@ -371,9 +387,42 @@ fn pow(base: Complex64, exp: Complex64) -> Complex64 {
     base.powc(exp)
 }
 
+/// `cond(condition, ExprTrue, ExprFalse)` and `reglog(z)` of a loop model's
+/// `function_library.py`, or `None` for another name.
+///
+/// `cond` is `ExprTrue if condition==0.0 else ExprFalse`: a condition that is
+/// **zero** selects the first value.
+fn loop_call(name: &str, args: &[Expr]) -> Option<Result<Expr, &'static str>> {
+    match (name, args) {
+        ("cond", [condition, zero, non_zero]) => Some(Ok(Expr::Cond(
+            Box::new(Expr::Cmp(
+                CmpOp::Eq,
+                Box::new(condition.clone()),
+                Box::new(Expr::Num(0.0)),
+            )),
+            Box::new(zero.clone()),
+            Box::new(non_zero.clone()),
+        ))),
+        ("reglog", [_]) => Some(Ok(Expr::Call(Func::RegLog, args.to_vec()))),
+        ("cond" | "reglog", _) => Some(Err("the function's argument count")),
+        _ => None,
+    }
+}
+
 /// The function a call names, with its arguments, if the name is one `cmath`
 /// (`cmath_prefixed`) or a UFO value string may use and the argument count fits.
-fn call(name: &str, cmath_prefixed: bool, args: Vec<Expr>) -> Result<Expr, &'static str> {
+/// `loop_functions` admits those of [`loop_call`].
+fn call(
+    name: &str,
+    cmath_prefixed: bool,
+    args: Vec<Expr>,
+    loop_functions: bool,
+) -> Result<Expr, &'static str> {
+    if loop_functions && !cmath_prefixed {
+        if let Some(parsed) = loop_call(name, &args) {
+            return parsed;
+        }
+    }
     // (function, bare spelling allowed, cmath spelling allowed)
     let (func, bare, cmath) = match name {
         "sqrt" => (Func::Sqrt, true, true),
@@ -422,7 +471,8 @@ peg::parser! {
     /// PEG grammar for UFO expression strings.
     ///
     /// Precedence (low to high): additive, multiplicative, unary, power, primary.
-    pub(crate) grammar ufo_expr() for str {
+    /// `loop_functions` admits `cond` and `reglog`.
+    pub(crate) grammar ufo_expr(loop_functions: bool) for str {
 
         // Entry point: Python's conditional expression, the loosest form.
         pub(crate) rule expression() -> Expr = conditional()
@@ -537,11 +587,11 @@ peg::parser! {
 
         // cmath.func(args) — `cmath.pi` is matched earlier as a constant
         rule cmath_call() -> Expr
-            = "cmath." name:ident() a:args() {? call(name, true, a) }
+            = "cmath." name:ident() _ a:args() {? call(name, true, a, loop_functions) }
 
         // function_library and other bare function names
         rule func_call() -> Expr
-            = name:ident() a:args() {? call(name, false, a) }
+            = name:ident() _ a:args() {? call(name, false, a, loop_functions) }
 
         rule ident_expr() -> Expr
             = !keyword() name:ident() { Expr::Param(name.to_owned()) }
@@ -557,7 +607,19 @@ peg::parser! {
 
 /// Parse a UFO expression string into an [`Expr`].
 pub(crate) fn parse_expr(s: &str) -> Result<Expr, peg::error::ParseError<peg::str::LineCol>> {
-    ufo_expr::expression(s.trim())
+    ufo_expr::expression(s.trim(), false)
+}
+
+/// Parse an expression string of a loop model's counterterm files, which may
+/// also call `cond` and `reglog`.
+///
+/// Their meaning is the one [`check_loop_functions`] verifies the model's
+/// `function_library.py` gives them; [`parse_expr`] refuses both, because a
+/// tree-level load does not make that check.
+///
+/// [`check_loop_functions`]: super::functions::check_loop_functions
+pub(crate) fn parse_loop_expr(s: &str) -> Result<Expr, peg::error::ParseError<peg::str::LineCol>> {
+    ufo_expr::expression(s.trim(), true)
 }
 
 #[cfg(test)]
@@ -710,6 +772,73 @@ mod tests {
                 (got.re - want).abs() < 1e-14 && got.im.abs() < 1e-14,
                 "{text}"
             );
+        }
+    }
+
+    /// Python allows a blank between a function and its arguments
+    /// (`loop_sm`'s `cmath.sqrt (2)`); a parenthesis after a keyword is not a
+    /// call.
+    #[test]
+    fn a_blank_may_separate_a_function_from_its_arguments() {
+        assert_eq!(
+            parse_expr("cmath.sqrt (a) + abs (b)").unwrap(),
+            parse_expr("cmath.sqrt(a) + abs(b)").unwrap()
+        );
+        assert_eq!(value("1 if (a) else (2)", &[("a", 0.0)]).re, 2.0);
+        assert_eq!(value("not (a) and (b)", &[("a", 0.0), ("b", 5.0)]).re, 5.0);
+        assert!(parse_expr("a (b)").is_err());
+    }
+
+    fn loop_value(text: &str, x: Complex64) -> Complex64 {
+        let values = HashMap::from([("x".to_owned(), x)]);
+        eval(
+            &parse_loop_expr(text).unwrap_or_else(|e| panic!("{text}: {e}")),
+            &values,
+        )
+    }
+
+    /// `cond` takes its second argument where the first is zero, of either
+    /// sign, and its third for anything else, a purely imaginary or negative
+    /// value included. The branch not taken is not evaluated into the result:
+    /// here it is a division by zero. A `cond` read as Python's truth of its
+    /// first argument would exchange the two values.
+    #[test]
+    fn cond_selects_its_second_argument_at_zero() {
+        let text = "cond(x, 10.0, 1.0/x)";
+        for zero in [0.0, -0.0] {
+            assert_eq!(loop_value(text, Complex64::new(zero, 0.0)).re, 10.0);
+        }
+        assert_eq!(loop_value(text, Complex64::new(-0.5, 0.0)).re, -2.0);
+        assert_close(
+            loop_value(text, Complex64::new(1e-9, 0.0)),
+            Complex64::new(1e9, 0.0),
+        );
+        assert_eq!(
+            loop_value(text, Complex64::new(0.0, 0.5)),
+            Complex64::new(0.0, -2.0)
+        );
+    }
+
+    /// `reglog` is zero at zero and the principal logarithm elsewhere; a
+    /// negative real argument is on the upper side of the cut even where its
+    /// imaginary part is a negative zero.
+    #[test]
+    fn reglog_is_the_logarithm_with_its_value_at_zero_set_to_zero() {
+        let log = |re: f64, im: f64| loop_value("reglog(x)", Complex64::new(re, im));
+        assert_eq!(log(0.0, 0.0), Complex64::ZERO);
+        assert_eq!(log(-0.0, -0.0), Complex64::ZERO);
+        assert_eq!(log(1.0, 0.0).re, 0.0);
+        assert_close(log(2.5, 0.0), Complex64::new(2.5_f64.ln(), 0.0));
+        for im in [0.0, -0.0] {
+            assert_close(log(-2.5, im), Complex64::new(2.5_f64.ln(), PI));
+        }
+        assert_close(log(0.0, -2.5), Complex64::new(2.5_f64.ln(), -PI / 2.0));
+    }
+
+    #[test]
+    fn the_loop_functions_take_their_own_argument_counts() {
+        for text in ["cond(x, 1)", "reglog(x, 1)", "reglog()", "cmath.reglog(x)"] {
+            assert!(parse_loop_expr(text).is_err(), "{text} parsed");
         }
     }
 
