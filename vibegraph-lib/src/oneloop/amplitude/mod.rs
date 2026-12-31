@@ -52,7 +52,9 @@
 //! alone, so numerators are added before they are integrated: over the chains always,
 //! over the helicities for [`interference`](LoopAmplitude::interference), and over the
 //! diagrams with the same trees round the loop in the same order, which have the same
-//! propagators. The first two sums are done [inside the walk](super::numerator::sum).
+//! propagators. The first two sums are done [inside the walk](super::numerator::sum), and
+//! the third there too for diagrams with the same lines round the loop, so that a point
+//! costs one trace per kind of loop and not one per diagram, chain and configuration.
 //!
 //! One integral that is inaccurate relative to its own size is kept, with
 //! its bound: only the bound on the sum says whether the sum is any good.
@@ -139,7 +141,7 @@ struct Term {
 /// Diagrams that share their propagators at every phase-space point.
 #[derive(Clone, Debug)]
 struct Topology {
-    /// The diagrams by index, in groups summed in one passage round the loop.
+    /// The diagrams by index, in groups with the same lines round the loop.
     groups: Vec<(Vec<usize>, WalkSum)>,
     /// The highest degree of their numerators.
     rank: usize,
@@ -148,8 +150,16 @@ struct Topology {
 impl Topology {
     /// The diagrams `diagrams` of `terms`, over the configurations `helicities`.
     fn new(diagrams: &[usize], terms: &[Term], helicities: &[Vec<i32>]) -> Topology {
-        let groups = diagrams.iter().map(|&d| vec![d]);
-        let groups: Vec<_> = groups
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for &d in diagrams {
+            let same =
+                |group: &&mut Vec<usize>| terms[group[0]].walk.lines() == terms[d].walk.lines();
+            match groups.iter_mut().find(same) {
+                Some(group) => group.push(d),
+                None => groups.push(vec![d]),
+            }
+        }
+        let groups: Vec<_> = (groups.into_iter())
             .map(|group| {
                 let walks = group.iter().map(|&d| terms[d].walk.clone()).collect();
                 let sum = WalkSum::compile(walks, helicities);
