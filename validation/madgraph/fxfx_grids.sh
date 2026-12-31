@@ -35,8 +35,8 @@ case "$1" in
         echo "$c/$f"
       done
     done > "$list"
-    printf '%s\n' SubProcesses/{job_status.pkl,randinit,subproc.mg,res_0.txt,res_1.txt} Cards/run_card.dat Cards/param_card.dat >> "$list"
-    tar -cJf "$ARCHIVE" -T "$list"
+    printf '%s\n' SubProcesses/{job_status.pkl,randinit,subproc.mg} Cards/run_card.dat Cards/param_card.dat >> "$list"
+    tar -cJf "$ARCHIVE.part" -T "$list" && mv "$ARCHIVE.part" "$ARCHIVE"
     echo "$(grep -c mint_grids "$list") channels, $(stat -c %s "$ARCHIVE") bytes, sha256 $(sha256sum "$ARCHIVE" | cut -d' ' -f1)"
     ;;
   restore)

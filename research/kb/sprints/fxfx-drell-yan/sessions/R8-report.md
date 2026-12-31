@@ -22,8 +22,8 @@ directories, never to the pinned tree. PDF set member 0 sha256 `4f1b505e…b964d
 | `fxfx-sudakov.patch` (`cluster.f`) | the exponent of the FxFx Sudakov factors with 16 Gauss points in log q instead of an adaptive rule in q at 1e-7 | the sixth digit |
 | `grid-floor.patch` (`mint_module.f90`) | with `VG_GRID_FLOOR=<pb>` the grid step asks max(3 %, min(floor/σ, 10 %)) of a channel instead of 3 %; without it nothing changes | how good a small channel's grids are |
 
-**The Sudakov exponent.** It took 30-70 % of a two-jet channel's time. At 40 000
-calls in one channel the factor moved by at most 2e-5, and by at most 2e-6 for
+**The Sudakov exponent.** The clustering took 29-69 % of a two-jet channel's
+time, five sixths of it this integral. At 40 000 calls in one channel the factor moved by at most 2e-5, and by at most 2e-6 for
 lower scales above 2 GeV. Control: from the same grids with the same seed,
 33 280 points each:
 
@@ -40,8 +40,8 @@ apart by up to the statistical error: the adaptation amplifies the seventh digit
 **The floor.** An absolute floor alone is not safe. Some two-jet channels have
 heavy tails: `uu` 2 climbs from 0.02 to 0.10 pb over eight iterations. Stopped at
 0.1 pb absolute it ends its grids with a 15 % error on 0.053 pb, and the envelope
-step, which normalises the events, then needs more than five times the time and
-starts out near 0.05 pb where the unpatched run gives 0.120 ± 0.004. Hence the
+step, which normalises the events, then had not finished after 830 CPU-seconds
+(174 with good grids) and started out near 0.05 pb where the unpatched run gives 0.120 ± 0.004. Hence the
 10 %. The envelope step itself is MadGraph's own.
 
 # The 0+1 control
