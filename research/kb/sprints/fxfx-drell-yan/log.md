@@ -587,3 +587,23 @@
   915.9 ± 6.3; negative fraction without the virtual 20.9% (aMC@NLO 20.0%
   with it). The five merged event runs for the showered comparison are
   running on this host.
+* **X3 merged** (`0e274e4e`): FxFx scales, Sudakov factors, the first-order
+  term, the cut and the shower scales on every contribution of the matched
+  point; several multiplicities in one run; merged 0+1 runs through
+  `integrate --matched pythia8 --virtual loops` and `generate`. Against
+  R3's dump: rows without a parton to 1.2e-12; with one, the types at fixed
+  coupling to 8.6e-13, the engine's virtual rows to 4.0e-13, rows with
+  `α_s` at another scale to 4.3e-6 (MadGraph interpolates its table),
+  Sudakov factors to 5.1e-6, first-order term 6.9e-13, shower scales
+  2.0e-12; two gluons in the Born: S factor 2.5e-6. Not compared: 11 real
+  rows whose Born fails its cuts. 26 mutations, 25 caught; the survivor
+  (`ALPHA_QCD` at `μ_F`) is invisible with fewer than two Born partons and
+  goes to the two-jet work. Its gates: workspace and a separate hermetic
+  run 3130 passed, 0 failed, 48 ignored.
+* **The merged command on this host, seed 1, four iterations**: 2704.3 ±
+  7.6 pb against aMC@NLO's 2704.9 ± 5.1 (both multiplicities, before the
+  shower). The warm-up iterations carried ±1.7% and ±3.8%: the tails X3
+  describes.
+* **Next, dispatched to X3's session**: two jets in the Born (`njmax = 2`),
+  on K4's two-jet sectors, sampled virtual and engine fix once K4 is
+  merged. R8's reference is expected around midday UTC on 1 January.
