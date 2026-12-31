@@ -1,0 +1,372 @@
+FxFx point dump for aMC@NLO's event mode (ickkw = 3): everything the merging
+computes for one integrand call.
+
+VG_FXFX_DUMP=<n> makes a channel write its first n integrand calls to
+fxfx_dump.dat (unit 77) in its run directory: for the Born kinematics and for the
+real kinematics of every FKS configuration evaluated, the momenta, the clustering
+with its nodal scales, the renormalisation and factorisation scales, the exponent
+and first-order term of every line's Sudakov factor, how the topology was chosen
+and what each alternative would have given, the merging cut with its jet count and
+smallest scale, the shower scales, the prefactors before and after the Sudakov
+factors multiply them, and every weight line of the call. A second table samples
+the strong coupling the Sudakov integrand reads.
+
+It changes no weight: the additions read and print, and with the variable unset
+they return at once. (The alternatives are evaluated on copies; they share only
+the Sudakov factors' cache of values with the integrator.) gen_fxfx_points.py
+runs one channel with and without the dump and compares the integrals.
+
+Applied by validation/madgraph/gen_fxfx_points.py to a copy of the pinned
+MadGraph 3.7.1 tree, never to the tree itself.
+
+--- a/Template/NLO/SubProcesses/cluster.f
++++ b/Template/NLO/SubProcesses/cluster.f
+@@ -40,7 +40,8 @@ C given by the to_mconfigs common block.
+       double precision cluster_scales(0:max_branch),qcd_fac_scale
+      $     ,qcd_ren_scale(0:nexternal),sudakov,expanded_sudakov,pcl(0:3
+      $     ,nexternal)
+-      logical firsttime(0:fks_configs),skip_first
++      logical firsttime(0:fks_configs),skip_first,vg_fxfx_on
++      external vg_fxfx_on
+       data (firsttime(i),i=0,fks_configs) /nfks1*.true./
+       save ipdg,cluster_list,cluster_pdg,cluster_type,firsttime
+       if (iproc.eq.0) then      ! n-body contribution
+@@ -110,9 +111,135 @@ c form factor and renormalisation and factorisation scales.
+      $     ,cluster_pdg(il_pdg),cluster_scales,iord,sudakov
+      $     ,expanded_sudakov,nqcdrenscale,qcd_ren_scale,qcd_fac_scale
+      $     ,need_matching(1))
++      if (vg_fxfx_on()) then
++         write(77,'(a,6(1x,i6))') 'PT',iproc,iconfig,cluster_conf,next
++     $        ,nbr,nqcdrenscale
++         do i=1,next
++            write(77,'(a,3(1x,i6),4(1x,es25.16e3))') 'P',i,ipdg(i,iproc)
++     $           ,need_matching(i),(pcl(j,i),j=0,3)
++         enddo
++         do i=1,nbr
++            write(77,'(a,3(1x,i6),1x,es25.16e3,3(1x,i6))') 'CL',i
++     $           ,cluster_ij(i),iord(i),cluster_scales(i)
++     $           ,(cluster_pdg(il_pdg+3*iord(i)+j),j=0,2)
++         enddo
++         write(77,'(a,1x,es25.16e3)') 'CL0',cluster_scales(0)
++         do i=0,nqcdrenscale
++            write(77,'(a,1x,i6,1x,es25.16e3)') 'MUR',i,qcd_ren_scale(i)
++         enddo
++         write(77,'(a,3(1x,es25.16e3))') 'W',qcd_fac_scale,sudakov
++     $        ,expanded_sudakov
++      endif
+       return
+       end
+       
++      logical function vg_fxfx_on()
++c True while the integrand call being evaluated is dumped (vg_fxfx_call).
++      implicit none
++      logical on
++      common /c_vg_fxfx/ on
++      vg_fxfx_on=on
++      return
++      end
++
++      subroutine vg_fxfx_log(tag,flag)
++c Dumps one cut decision. Here because cuts.o is also linked into
++c programs that have cluster.o but not fks_singular.o.
++      implicit none
++      character*3 tag
++      logical flag,vg_fxfx_on
++      external vg_fxfx_on
++      if (vg_fxfx_on()) write(77,'(a,1x,l1)') tag,flag
++      return
++      end
++
++      subroutine vg_fxfx_call
++c Starts a new integrand call. VG_FXFX_DUMP=<n> opens fxfx_dump.dat
++c (unit 77) in the channel's run directory and dumps the first n calls;
++c unset, nothing is written.
++      implicit none
++      include 'cuts.inc'
++      include 'run.inc'
++      integer nmax,ncall,i,nloop
++      double precision asmz
++      common/a_block/asmz,nloop
++      double precision alphas,get_mass_from_id,q
++      external alphas,get_mass_from_id
++      character*32 val
++      logical on,firsttime
++      common /c_vg_fxfx/ on
++      save nmax,ncall,firsttime
++      data firsttime/.true./,ncall/0/
++      if (firsttime) then
++         firsttime=.false.
++         nmax=0
++         call get_environment_variable('VG_FXFX_DUMP',val)
++         if (val.ne.' ') read(val,*) nmax
++         if (nmax.gt.0) then
++            open(unit=77,file='fxfx_dump.dat',status='unknown')
++            write(77,'(a,2(1x,i6),9(1x,es25.16e3))') 'RUN',maxjetflavor
++     $           ,nloop,ptj,bwcutoff,asmz,(get_mass_from_id(i),i=1,6)
++            do i=0,140
++               q=10d0**(dble(i)/35d0)
++               write(77,'(a,2(1x,es25.16e3))') 'ALS',q,alphas(q)
++            enddo
++         endif
++      endif
++      ncall=ncall+1
++      on=ncall.le.nmax
++      if (on) write(77,'(a,1x,i8)') 'CALL',ncall
++      return
++      end
++
++      subroutine vg_fxfx_alt(next,p,nbr,nconf,nvalid,valid_conf,iconfig
++     $     ,cluster_conf,cluster_list,cluster_pdg,cluster_ij
++     $     ,cluster_scales,p_inter,ipdg)
++c Dumps how the topology was chosen (1: the only one left, 2: the
++c integration channel, 3: the saved counter) and, if several were left,
++c the scales and Sudakov factors each of them gives.
++      implicit none
++      include 'nexternal.inc'
++      integer next,nbr,nconf,nvalid,iconfig,cluster_conf,ipdg(next)
++     $     ,cluster_list(2*nbr,nconf),cluster_pdg(0:2,0:2*nbr,nconf)
++     $     ,cluster_ij(nbr),ic,i,ihow,nren,nm(nexternal),io(0:nexternal)
++      logical valid_conf(nconf),on,save_on
++      common /c_vg_fxfx/ on
++      double precision p(0:3,next),cluster_scales(0:nbr)
++     $     ,p_inter(0:4,0:2,0:nbr),cs(0:nexternal),sud,esud
++     $     ,ren(0:nexternal),fac
++      if (.not.on) return
++      ihow=1
++      if (nvalid.gt.1) then
++         ihow=3
++         if (valid_conf(iconfig)) ihow=2
++      endif
++      write(77,'(a,5(1x,i6))') 'CONF',next,nconf,nvalid,cluster_conf
++     $     ,ihow
++      if (nvalid.le.1) return
++      save_on=on
++      do ic=1,nconf
++         if (.not.valid_conf(ic)) cycle
++         call link_clustering_to_iforest(nbr,cluster_ij,cluster_list(1
++     $        ,ic),io)
++         call set_cluster_pdg_2_1_process(next,nbr,ipdg,cluster_pdg(0,0
++     $        ,ic),cluster_ij,io)
++         cs(0:nbr)=cluster_scales(0:nbr)
++         call update_cluster_scales(nbr,p_inter,cs,cluster_pdg(0,0,ic)
++     $        ,cluster_ij,io)
++         nm(1:nexternal)=-99
++         on=.false.
++         call reweighting(next,p,nbr,next.eq.nexternal,cluster_ij,ipdg
++     $        ,cluster_pdg(0,0,ic),cs,io,sud,esud,nren,ren,fac,nm)
++         on=save_on
++         write(77,'(a,2(1x,i6),9(1x,es25.16e3))') 'ALT',ic,nren,fac,sud
++     $        ,esud,(ren(i),i=0,nren)
++         write(77,'(a,12(1x,i6))') 'ALN',ic,(nm(i),i=3,next)
++         write(77,'(a,30(1x,i6))') 'ALM',ic,(cluster_pdg(0,io(i),ic),i=1
++     $        ,nbr)
++      enddo
++      return
++      end
++
+       subroutine set_array_indices(iproc,iconf,il_list,il_pdg)
+ c Given 'iproc' and 'iconf', returns the corresponding location in the
+ c cluster_list and cluster_pdg arrays ('il_list' and 'il_pdg',
+@@ -407,6 +534,9 @@ c Set the cluster_scale of the final 2->1 process.
+ c Set the daughter momenta of the 2->1 process (do not need the mother)
+       p_inter(:,1,0)=pcl(:,1)
+       p_inter(:,2,0)=pcl(:,2)
++      call vg_fxfx_alt(next,p,nbr,nconf,nvalid,valid_conf,iconfig
++     $     ,cluster_conf,cluster_list,cluster_pdg,cluster_ij
++     $     ,cluster_scales,p_inter,ipdg)
+ c Link the cluster_ij values to the ordering used in cluster_pdg (which
+ c is similar to the one in iforest)
+       call link_clustering_to_iforest(nbr,cluster_ij,cluster_list(1
+@@ -1750,6 +1880,8 @@ c counting with NLO corrections to the main process).
+       double precision q0,q2,q1,mass(next),tmp1(next),tmp2(next)
+      $     ,expanded_QCDsudakov_exp,QCDsudakov_exp,expanded_sudakov_exp
+      $     ,sudakov_exp,q1tmp
++      logical vg_fxfx_on
++      external vg_fxfx_on
+       logical found
+       external sudakov_exp,expanded_sudakov_exp
+       do i=1,type(0)
+@@ -1783,6 +1915,8 @@ c$$$         q1tmp=q1
+          ! Add this sudakov to the result:
+          QCDsudakov_exp=QCDsudakov_exp+tmp1(i)
+          expanded_QCDsudakov_exp=expanded_QCDsudakov_exp+tmp2(i)
++         if (vg_fxfx_on()) write(77,'(a,2(1x,i6),6(1x,es25.16e3))') 'SUD'
++     $        ,i,type(i),mass(i),q0,q1tmp,q2,tmp1(i),tmp2(i)
+       enddo
+       return
+       end
+--- a/Template/NLO/SubProcesses/cuts.f
++++ b/Template/NLO/SubProcesses/cuts.f
+@@ -107,6 +107,7 @@ C***************************************************************
+       else
+          passcuts_user=passcuts_user .and.
+      $                  passcuts_fxfx(p_reco,pQCD,nQCD)
++         call vg_fxfx_log('FXC',passcuts_user)
+          if (.not.passcuts_user) return
+       endif
+ 
+@@ -461,6 +462,8 @@ c In case of FxFx merging, use the lowest clustering scale to apply the cut
+      $                 FxFx_fac_scale(2)
+       common/c_FxFx_scales/FxFx_ren_scales,nFxFx_ren_scales,
+      $                     FxFx_fac_scale
++      logical vg_fxfx_on
++      external vg_fxfx_on
+       passcuts_fxfx=.true.
+ c First apply a numerical stability cut
+ c Define jet clustering parameters with a pTmin=1 GeV
+@@ -472,6 +475,8 @@ c     call FASTJET to get all the jets
+       call amcatnlo_fastjetppgenkt_etamax_timed(
+      $     pQCD,nQCD,rfj,sycut,etaj_max,palg,pjet,njet,jet)
+ c     Apply the jet cut
++      if (vg_fxfx_on()) write(77,'(a,2(1x,i6),2(1x,es25.16e3))') 'CUT'
++     $     ,nQCD,njet,ptj,minval(FxFx_ren_scales(0:nFxFx_ren_scales))
+       if (njet .ne. nQCD .and. njet .ne. nQCD-1) then
+          passcuts_fxfx=.false.
+          return
+--- a/Template/NLO/SubProcesses/driver_mintMC.f
++++ b/Template/NLO/SubProcesses/driver_mintMC.f
+@@ -778,7 +778,10 @@ c "npNLO".
+          MCcntcalled=0
+          wgt_me_real=0d0
+          wgt_me_born=0d0
+-         if (ickkw.eq.3) call set_FxFx_scale(0,p)
++         if (ickkw.eq.3) then
++            if (ifl.eq.0) call vg_fxfx_call
++            call set_FxFx_scale(0,p)
++         endif
+          call update_vegas_x(xx,x)
+          do i=1,nndim
+             x_save(i,ifold_counter)=x(i)
+@@ -816,6 +819,7 @@ c 1/proc_map(0,0)*vol1)
+          call set_shower_scale_noshape(p,nFKS_picked_nbody*2-1)
+          if (ickkw.eq.3) call set_FxFx_scale(1,p1_cnt(0,1,0))
+          passcuts_nbody=passcuts(p1_cnt(0,1,0),rwgt)
++         call vg_fxfx_log('PSB',passcuts_nbody)
+          if (passcuts_nbody) then
+             pass_cuts_check=.true.
+             call set_alphaS(p1_cnt(0,1,0))
+@@ -881,9 +885,11 @@ c check if event or counter-event passes cuts
+             call set_cms_stuff(izero)
+             if (ickkw.eq.3) call set_FxFx_scale(-2,p1_cnt(0,1,0))
+             passcuts_nbody=passcuts(p1_cnt(0,1,0),rwgt)
++            call vg_fxfx_log('PSS',passcuts_nbody)
+             call set_cms_stuff(mohdr)
+             if (ickkw.eq.3) call set_FxFx_scale(-3,p)
+             passcuts_n1body=passcuts(p,rwgt)
++            call vg_fxfx_log('PSH',passcuts_n1body)
+             if (.not. (passcuts_nbody.or.passcuts_n1body)) cycle
+             if (passcuts_nbody .and. abrv.ne.'real') then
+                pass_cuts_check=.true.
+@@ -956,6 +962,7 @@ c Include PDFs and alpha_S and reweight to include the uncertainties
+          call include_PDF_and_alphas
+ c Include the weight from the bias_function
+          call include_bias_wgt
++         call vg_fxfx_wgt
+ c Sum the contributions that can be summed before taking the ABS value
+          call sum_identical_contributions
+ c Update the shower starting scale for the S-events after we have
+--- a/Template/NLO/SubProcesses/fks_singular.f
++++ b/Template/NLO/SubProcesses/fks_singular.f
+@@ -1205,6 +1205,7 @@ c     iterm= -3 : only restore scales for n+1-body w/o recomputing
+      &     ,pt_hardness
+       call cpu_time(tBefore)
+       ktscheme=1
++      if (iterm.gt.0) call vg_fxfx_fac('PRE',iterm)
+       if (iterm.eq.0) then
+          rewgt_mohdr_calculated=.false.
+          rewgt_izero_calculated=.false.
+@@ -1240,6 +1241,8 @@ c Sudakov factors are included.
+             shower_S_scale(nFKSprocess*2)=
+      $           shower_S_scale(nFKSprocess*2-1)
+          endif
++         call vg_fxfx_sho('SHS',nFKSprocess,rewgt_izero,fxfx_exp_rewgt
++     $        ,shower_S_scale(nFKSprocess*2),0d0)
+          rewgt_izero_calculated=.true.
+          iterm_last_izero=iterm
+          do i=1,nexternal
+@@ -1304,6 +1307,8 @@ c Update shower starting scale
+             ref_H_scale(nFKSprocess*2-1)=shower_H_scale(nFKSprocess*2-1)
+      $           +pthardness
+          endif
++         call vg_fxfx_sho('SHH',nFKSprocess,rewgt_mohdr,0d0
++     $        ,shower_H_scale(nFKSprocess*2),ref_H_scale(nFKSprocess*2))
+          rewgt_mohdr_calculated=.true.
+          iterm_last_mohdr=iterm
+          do i=1,nexternal
+@@ -1316,6 +1321,7 @@ c Update shower starting scale
+          f_s_MC_H =f_s_MC_H *rewgt_izero
+          f_c_MC_H =f_c_MC_H *rewgt_izero
+          f_sc_MC_H=f_sc_MC_H*rewgt_izero
++         call vg_fxfx_fac('PST',iterm)
+          nFxFx_ren_scales_mohdr=nFxFx_ren_scales
+          do i=0,nexternal
+             FxFx_ren_scales_mohdr(i)=FxFx_ren_scales(i)
+@@ -1351,10 +1357,68 @@ c Restore scales for the n+1-body FxFx terms
+          write (*,*) 'ERROR: unknown iterm in set_FxFx_scale',iterm
+          stop 1
+       endif
++      if (iterm.gt.0) call vg_fxfx_fac('PST',iterm)
+       call cpu_time(tAfter)
+       tFxFx=tFxFx+(tAfter-tBefore)
+       return
+       end
++
++      subroutine vg_fxfx_fac(tag,iterm)
++c Dumps the prefactors before (PRE) and after (PST) set_FxFx_scale
++c multiplies the Sudakov factors into them.
++      implicit none
++      character*3 tag
++      integer iterm,i
++      double precision f_r,f_s,f_c,f_dc,f_sc,f_dsc(4)
++      common/factor_n1body/f_r,f_s,f_c,f_dc,f_sc,f_dsc
++      double precision f_s_MC_S,f_s_MC_H,f_c_MC_S,f_c_MC_H,f_sc_MC_S
++     $     ,f_sc_MC_H,f_MC_S,f_MC_H
++      common/factor_n1body_NLOPS/f_s_MC_S,f_s_MC_H,f_c_MC_S,f_c_MC_H
++     $     ,f_sc_MC_S,f_sc_MC_H,f_MC_S,f_MC_H
++      double precision f_b,f_nb
++      common /factor_nbody/ f_b,f_nb
++      logical vg_fxfx_on
++      external vg_fxfx_on
++      if (.not.vg_fxfx_on()) return
++      if (iterm.eq.1) then
++         write(77,'(a,1x,i2,2(1x,es25.16e3))') tag,iterm,f_b,f_nb
++      else
++         write(77,'(a,1x,i2,17(1x,es25.16e3))') tag,iterm,f_r,f_s,f_c,f_dc
++     $        ,f_sc,(f_dsc(i),i=1,4),f_MC_S,f_s_MC_S,f_c_MC_S,f_sc_MC_S
++     $        ,f_MC_H,f_s_MC_H,f_c_MC_H,f_sc_MC_H
++      endif
++      return
++      end
++
++      subroutine vg_fxfx_sho(tag,ifks,sud,esud,shower,ref)
++c Dumps the capped Sudakov factor and expansion and the shower scales.
++      implicit none
++      character*3 tag
++      integer ifks
++      double precision sud,esud,shower,ref
++      logical vg_fxfx_on
++      external vg_fxfx_on
++      if (vg_fxfx_on()) write(77,'(a,1x,i6,4(1x,es25.16e3))') tag,ifks,sud
++     $     ,esud,shower,ref
++      return
++      end
++
++      subroutine vg_fxfx_wgt
++c Dumps every contribution of the call, with densities and couplings.
++      use weight_lines
++      implicit none
++      integer i
++      logical vg_fxfx_on
++      external vg_fxfx_on
++      if (.not.vg_fxfx_on()) return
++      do i=1,icontr
++         write(77,'(a,3(1x,i6),1x,l1,8(1x,es25.16e3))') 'WGT',itype(i)
++     $        ,nFKS(i),QCDpower(i),H_event(i),wgt(1,i),wgt(2,i),wgt(3,i)
++     $        ,g_strong(i),sqrt(scales2(1,i)),sqrt(scales2(2,i))
++     $        ,sqrt(scales2(3,i)),wgts(1,i)
++      enddo
++      return
++      end
+       
+       
+       subroutine compute_prefactors_nbody(vegas_wgt)

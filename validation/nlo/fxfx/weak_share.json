@@ -1,0 +1,74 @@
+{
+ "_comment": "Share of the cross section before the shower's veto in events with a quark the merging does not match (<scales> entry below SCALUP), per Born multiplicity (npNLO) and S/H kinematics, for pair masses of 60-120 and 81-101 GeV. p p > e+ e- + 0, 1 j, ickkw = 3.",
+ "generated_by": "validation/madgraph/gen_fxfx_points.py events",
+ "seed": 101,
+ "run_card": {"ickkw": "3", "parton_shower": "PYTHIA8", "pdlabel": "nn23nlo", "mll_sf": "60.0", "reweight_scale": "False", "reweight_PDF": "False", "store_rwgt_info": "False", "custom_fcts": "Cards/custom_cuts.f", "iseed": "101", "nevents": "10000", "req_acc": "0.03"},
+ "ptj": {
+  "10": {
+   "cross_section": "2.754e+03 +- 8.4e+00 pb",
+   "shares": {
+    "0j": {
+     "60-120": {"events": 4640, "with_unmatched_quark": 28, "signed_share": 0.007322175732218, "signed_share_error": 0.0013797703645553, "absolute_share": 0.0060344827586207},
+     "81-101": {"events": 4276, "with_unmatched_quark": 26, "signed_share": 0.007344632768362, "signed_share_error": 0.0014362050331986, "absolute_share": 0.0060804490177736}
+    },
+    "0j_H": {
+     "60-120": {"events": 1084, "with_unmatched_quark": 28, "signed_share": 0.030042918454935, "signed_share_error": 0.005605747251659, "absolute_share": 0.025830258302583},
+     "81-101": {"events": 991, "with_unmatched_quark": 26, "signed_share": 0.030267753201396, "signed_share_error": 0.0058594715394817, "absolute_share": 0.026236125126135}
+    },
+    "0j_S": {
+     "60-120": {"events": 3556, "with_unmatched_quark": 0, "signed_share": 0.0, "signed_share_error": 0.0, "absolute_share": 0.0},
+     "81-101": {"events": 3285, "with_unmatched_quark": 0, "signed_share": 0.0, "signed_share_error": 0.0, "absolute_share": 0.0}
+    },
+    "1j": {
+     "60-120": {"events": 5360, "with_unmatched_quark": 78, "signed_share": 0.024738344433872, "signed_share_error": 0.0041859771101019, "absolute_share": 0.01455223880597},
+     "81-101": {"events": 4982, "with_unmatched_quark": 71, "signed_share": 0.025257731958762, "signed_share_error": 0.004330868939307, "absolute_share": 0.014251304696909}
+    },
+    "1j_H": {
+     "60-120": {"events": 1597, "with_unmatched_quark": 27, "signed_share": 0.18987341772152, "signed_share_error": 0.1091266573897, "absolute_share": 0.016906700062617},
+     "81-101": {"events": 1485, "with_unmatched_quark": 25, "signed_share": 0.20547945205479, "signed_share_error": 0.12053658737288, "absolute_share": 0.016835016835017}
+    },
+    "1j_S": {
+     "60-120": {"events": 3763, "with_unmatched_quark": 51, "signed_share": 0.0182896688087, "signed_share_error": 0.0035090550564748, "absolute_share": 0.01355301621047},
+     "81-101": {"events": 3497, "with_unmatched_quark": 46, "signed_share": 0.018211033743974, "signed_share_error": 0.0036123232971666, "absolute_share": 0.01315413211324}
+    },
+    "all": {
+     "60-120": {"events": 10000, "with_unmatched_quark": 106, "signed_share": 0.013499831252111, "signed_share_error": 0.0017288259710369, "absolute_share": 0.0106},
+     "81-101": {"events": 9258, "with_unmatched_quark": 97, "signed_share": 0.013686131386863, "signed_share_error": 0.0017886843094694, "absolute_share": 0.01047742492979}
+    }
+   }
+  },
+  "30": {
+   "cross_section": "2.128e+03 +- 4.3e+00 pb",
+   "shares": {
+    "0j": {
+     "60-120": {"events": 7453, "with_unmatched_quark": 53, "signed_share": 0.0085774397151648, "signed_share_error": 0.0011741839614447, "absolute_share": 0.0071112303770294},
+     "81-101": {"events": 6897, "with_unmatched_quark": 49, "signed_share": 0.008555962982365, "signed_share_error": 0.0012181126663695, "absolute_share": 0.0071045382050167}
+    },
+    "0j_H": {
+     "60-120": {"events": 1800, "with_unmatched_quark": 53, "signed_share": 0.034105534105535, "signed_share_error": 0.0046170241026123, "absolute_share": 0.029444444444444},
+     "81-101": {"events": 1656, "with_unmatched_quark": 49, "signed_share": 0.034170153417016, "signed_share_error": 0.0048104454060218, "absolute_share": 0.029589371980676}
+    },
+    "0j_S": {
+     "60-120": {"events": 5653, "with_unmatched_quark": 0, "signed_share": 0.0, "signed_share_error": 0.0, "absolute_share": 0.0},
+     "81-101": {"events": 5241, "with_unmatched_quark": 0, "signed_share": 0.0, "signed_share_error": 0.0, "absolute_share": 0.0}
+    },
+    "1j": {
+     "60-120": {"events": 2547, "with_unmatched_quark": 159, "signed_share": 0.099906629318396, "signed_share_error": 0.011536179192926, "absolute_share": 0.062426383981154},
+     "81-101": {"events": 2367, "with_unmatched_quark": 138, "signed_share": 0.1015228426396, "signed_share_error": 0.01176859948585, "absolute_share": 0.05830164765526}
+    },
+    "1j_H": {
+     "60-120": {"events": 851, "with_unmatched_quark": 49, "signed_share": -1.1052631578947, "signed_share_error": 1.8208571899164, "absolute_share": 0.057579318448884},
+     "81-101": {"events": 790, "with_unmatched_quark": 42, "signed_share": -0.84615384615385, "signed_share_error": 1.0019937409394, "absolute_share": 0.053164556962025}
+    },
+    "1j_S": {
+     "60-120": {"events": 1696, "with_unmatched_quark": 110, "signed_share": 0.078899082568809, "signed_share_error": 0.0093199410743249, "absolute_share": 0.064858490566038},
+     "81-101": {"events": 1577, "with_unmatched_quark": 96, "signed_share": 0.077151335311574, "signed_share_error": 0.0094134768012977, "absolute_share": 0.060875079264426}
+    },
+    "all": {
+     "60-120": {"events": 10000, "with_unmatched_quark": 212, "signed_share": 0.022068965517241, "signed_share_error": 0.001986940243021, "absolute_share": 0.0212},
+     "81-101": {"events": 9264, "with_unmatched_quark": 187, "signed_share": 0.02219904648391, "signed_share_error": 0.0020169041125893, "absolute_share": 0.020185664939551}
+    }
+   }
+  }
+ }
+}
