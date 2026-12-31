@@ -119,6 +119,19 @@
 
 schema = 1
 
+# ──────────────────────────── pinned PDF sets ────────────────────────────────
+#
+# The archive SHA-256 of the LHAPDF sets validation/fetch_common.sh verifies, as
+# served at https://lhapdfsets.web.cern.ch/current/. The binary's own pins, in
+# vibegraph-lib/src/cache/pinned.rs, are the same; a test there compares them.
+#
+# NNPDF30_nlo_as_0118_nf_4 is the four-flavour set of the dy13_4f_* rows. The
+# AlphaS_MZ of its .info is 0.2228, alpha_s at the 4.18 GeV the file gives as MZ;
+# its table has alpha_s(91.188) = 0.1123.
+[pdf_sets]
+NNPDF23_lo_as_0130_qed = "60d3c1df1c31e5840f91f4217163ae30a256b9291a5adc894882e86607ef5d63"
+NNPDF30_nlo_as_0118_nf_4 = "24133e84c213491e8c51ed84c3d693543facdb59ad44ca117c5078fc27fe2460"
+
 # ──────────────────────── the banked-reference bundle ────────────────────────
 #
 # What the banked layer fetches instead of running MadGraph: the frozen event
@@ -134,7 +147,6 @@ schema = 1
 # `validation/fetch_common.sh` verifies the hash wherever the bytes came from —
 # a release asset, or a local file named by $VIBEGRAPH_REFDATA_SOURCE. Changing
 # the reference runs means a new `n`, a new archive and a new pin here.
-
 [refdata]
 version = 15
 archive = "vibegraph-refdata-15.tar.zst"
