@@ -351,6 +351,7 @@ impl ParsedLoopContent {
 #[derive(Clone)]
 pub struct LoopModel {
     model: Arc<UFOModel>,
+    content: Arc<ParsedLoopContent>,
     /// By UFO `name`.
     pub vertices: IndexMap<String, CtVertex>,
     /// By UFO `name`.
@@ -459,6 +460,7 @@ impl LoopModel {
             parameters,
             wavefunction,
             perturbative_expansion: orders.iter().filter(|(_, n)| *n > 0).cloned().collect(),
+            content: Arc::new(content.clone()),
             model,
         })
     }
@@ -466,6 +468,12 @@ impl LoopModel {
     /// The tree-level model the counterterms are read over.
     pub fn model(&self) -> &Arc<UFOModel> {
         &self.model
+    }
+
+    /// What the counterterms were read from: [`over`](Self::over) makes the model of it
+    /// again.
+    pub fn content(&self) -> &ParsedLoopContent {
+        &self.content
     }
 
     /// The name and definition of a coupling.

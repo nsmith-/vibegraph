@@ -449,6 +449,17 @@ class VibegraphFiles(unittest.TestCase):
         self.assertGreater(f.n_weak.sum(), 0)
         n.settings_table("fxfx", Path("/x/SET"), f.masses, 10.0, 20.0, 1)
 
+    def test_the_command_writes_a_matched_sample_with_a_jet(self):
+        """Sixty events of `integrate --matched pythia8 --virtual loops` and `generate` for
+        `p p > e+ e- j`, with made-up densities. Nothing checks that they are what the
+        command writes now."""
+        f = n.read_nlo(DATA / "matched-one-jet.lhe")
+        self.assertEqual(n.check_inputs([f]), "matched")
+        self.assertEqual(f.idwtup, -4)
+        self.assertGreaterEqual(f.n_events, 60)
+        self.assertGreater((f.weights < 0).sum(), 0)
+        self.assertEqual(len(np.unique(abs(f.weights))), 1)
+
     def test_the_masses_and_widths_are_those_of_an_amcatnlo_file(self):
         """The parameter card of the Standard Model as both generators have it."""
         ours = n.read_nlo(DATA / "standin-matched.lhe").masses

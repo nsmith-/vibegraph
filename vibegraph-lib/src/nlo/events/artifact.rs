@@ -11,6 +11,7 @@
 //! `u32`, then the bincode of the struct.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -18,17 +19,22 @@ use super::{EventIntegrand, EventPart};
 use crate::artifact::{ArtifactError, EmbeddedModel, RunInputs, StoredMaxima};
 use crate::generate::GenerateSettings;
 use crate::nlo::mcatnlo::scale::EventKind;
+use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::runcard::RunCard;
 use crate::ufo::identity::{digest_bytes, model_digest, ModelIdentity};
 use crate::ufo::loaded::LoadedModel;
+use crate::ufo::loop_model::{LoopModel, LoopModelError, ParsedLoopContent};
 use crate::ufo::reader_version::MODEL_READER_VERSION;
+use crate::ufo::UFOModel;
 use crate::vegas::VegasGrid;
 
 /// What a decompressed matched artifact starts with.
 const MAGIC: [u8; 8] = *b"VGMATCHD";
 
-/// The layout this build writes, and the only one it reads.
-pub const MATCHED_FORMAT_VERSION: u32 = 1;
+/// The layout this build writes, and the only one it reads. The counterterms of
+/// [`Virtuals::Loops`] are part of it.
+pub const MATCHED_FORMAT_VERSION: u32 = 2;
 
 const ZSTD_LEVEL: i32 = 19;
 
@@ -107,6 +113,31 @@ pub struct ProbePoint {
     pub value: f64,
 }
 
+/// Where the one-loop amplitudes of a run come from, with what it takes to have them again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Virtuals {
+    /// [`QuarkLineProvider`].
+    Analytic,
+    /// [`OneLoopProvider`], with the counterterms that go with the embedded model.
+    Loops(ParsedLoopContent),
+}
+
+impl Virtuals {
+    /// The amplitudes for evaluations of `model`, the artifact's embedded one.
+    pub fn provider(
+        &self,
+        model: &Arc<UFOModel>,
+    ) -> Result<Box<dyn VirtualProvider>, LoopModelError> {
+        Ok(match self {
+            Virtuals::Analytic => Box::new(QuarkLineProvider),
+            Virtuals::Loops(content) => Box::new(OneLoopProvider::new(LoopModel::over(
+                model.clone(),
+                content,
+            )?)),
+        })
+    }
+}
+
 /// What a matched run was set up from, as its artifact and event files record it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MatchedSetup {
@@ -117,6 +148,7 @@ pub struct MatchedSetup {
     pub beam_pdg: [i32; 2],
     pub model: ModelIdentity,
     pub embedded: EmbeddedModel,
+    pub virtuals: Virtuals,
     pub param_card: Option<String>,
     pub inputs: RunInputs,
     pub run_card: RunCard,

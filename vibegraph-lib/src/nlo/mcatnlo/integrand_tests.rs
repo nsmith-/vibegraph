@@ -5,6 +5,7 @@
 //! * **`σ_S + σ_H`** against `σ_NLO`, integrated with toy densities.
 //! * **The events**: that a record can be made of them, and their labels against the
 //!   colour flows of the compiled real process.
+//! * **An artifact with the loop engine's virtual** against the integrand it is of.
 //! * **aMC@NLO's dump** for the sector whose starting scale an S event takes.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,9 +21,12 @@ use super::integrand::{
 use super::modulation::CornerParameters;
 use super::scale::EventKind;
 use super::start::FromKinematics;
+use crate::artifact::{EmbeddedModel, PdfInput, RunInputs};
 use crate::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
 use crate::hadronic::VEGAS_ALPHA_MAPPED;
 use crate::helas::repr::lorentz::LorentzVector;
+use crate::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
+use crate::nlo::events::integrate::integrate as artifact_of;
 use crate::nlo::events::EventIntegrand;
 use crate::nlo::fks::integrand::{
     Beams, FksIntegrand, ScaleChoice, Scales, SectorChoice, Settings,
@@ -39,6 +43,9 @@ use crate::pdf::PdfMember;
 use crate::phasespace::GEV2_TO_PB;
 use crate::proton::ProtonBeams;
 use crate::runcard::RunCard;
+use crate::ufo::loaded::LoadedModel;
+use crate::ufo::loop_sm;
+use crate::ufo::names::ParticleNaming;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
@@ -650,4 +657,62 @@ fn the_sector_of_the_scale_is_that_of_the_reference() {
     }
     println!("{picked:?}");
     assert!(picked.len() > 5);
+}
+
+/// A written artifact has what it takes to build the integrand of `u u~ → e⁺e⁻ g` with the
+/// one-loop amplitudes of its loop diagrams, and tells it from one with another virtual.
+///
+/// Catches counterterms that change on the way to the file and back or are read over
+/// another model than the embedded one, and stored points that the virtual does not reach.
+/// Blind to an error in the amplitudes, which both sides have.
+#[test]
+fn an_artifact_gives_back_an_integrand_with_loops() {
+    const CARD: &str = "generate u u~ > e+ e- g [QCD]";
+    let of = |loaded: &LoadedModel, provider: &dyn VirtualProvider| {
+        let born = [Legs::new(&[2, -2], &[11, -11, 21])];
+        let orders = BTreeMap::from([("QCD".into(), 1), ("QED".into(), 2)]);
+        let evaluated = EvaluatedModel::from_model(loaded.model.clone());
+        FksProcess::of_borns(&born, &|_| true, &orders, &evaluated, provider).unwrap()
+    };
+    let pdf = toy_pdf(0.8);
+    let matched = |process| {
+        let fks = fixed_order(process, &pdf, Arc::new(Moving), 20.0);
+        MatchedIntegrand::new(fks, settings()).unwrap()
+    };
+
+    let loaded = LoadedModel::interned_loop_sm(SMRestrict::Default, ParticleNaming::default());
+    let loaded = loaded.unwrap();
+    let virtuals = Virtuals::Loops(loop_sm::parsed_content().clone());
+    let process = of(&loaded, virtuals.provider(&loaded.model).unwrap().as_ref());
+    let (run_card, generate) = card(20.0).split().unwrap();
+    let setup = MatchedSetup {
+        process: CARD.to_string(),
+        proc_card: CARD.to_string(),
+        beam_pdg: [2212; 2],
+        model: loaded.identity.clone(),
+        embedded: EmbeddedModel::of(&loaded),
+        virtuals,
+        param_card: None,
+        inputs: RunInputs::with_pdf(PdfInput::None),
+        run_card,
+        generate,
+        merging: None,
+    };
+    // As few points as there can be: only the stored ones matter.
+    let budget = Budget::Fixed { neval: 1, niter: 1 };
+    let artifact =
+        artifact_of(&matched(&process), setup, budget, 1, &StopSignal::default()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("matched.bin.zst");
+    artifact.write_to_path(&path, false).unwrap();
+
+    let (read, _) = MatchedArtifact::read_hashed(&path).unwrap();
+    assert_eq!(read.setup.virtuals, artifact.setup.virtuals);
+    let model = read.loaded_model().unwrap();
+    let provider = read.setup.virtuals.provider(&model.model).unwrap();
+    let again = of(&model, provider.as_ref());
+    read.check_integrand(&matched(&again)).unwrap();
+    let without = of(&model, &Left);
+    let said = read.check_integrand(&matched(&without)).unwrap_err();
+    assert!(said.to_string().contains("integrand"), "{said}");
 }
