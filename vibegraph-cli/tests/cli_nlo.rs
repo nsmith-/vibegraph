@@ -1,6 +1,6 @@
 //! `integrate` on a `[QCD]` process card, through the binary: the cross section it
 //! prints and saves, and every refusal in the words a user reads. Nothing here needs
-//! parton densities; `cli_nlo_proton.rs` has the row that does.
+//! fetched parton densities; `cli_nlo_proton.rs` has the row that does.
 
 mod common;
 
@@ -8,12 +8,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 
-use common::{fixed_beams, stderr_of, stdout_of, vibegraph};
+use common::{fixed_beams, stderr_of, stdout_of, synthetic_pdf_set, vibegraph, PdfDataPath};
 use serde_json::Value;
 
 /// The run-card lines a next-to-leading-order run asks for beyond the beams.
 const NLO_LINES: &str = "  True = fixed_ren_scale\n  True = fixed_fac_scale\n  91.188 = scale\n\
                          \u{20} 0 = ptj\n  -1 = etaj\n  0 = drjj\n  0 = draj\n  0 = drjl\n";
+
+/// Run-card lines that ask for as many anti-kT jets as the Born has partons.
+const THREE_JETS: &str = "  50 = ptj\n  -1 = jetalgo\n  0.4 = jetradius\n";
 
 fn cards() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo")
@@ -53,6 +56,13 @@ impl Bench {
             std::fs::write(&path, text).unwrap();
             command.arg("--run-card").arg(path);
         }
+        // `process` may start with a model of its own.
+        let card = match process.split_once('\n') {
+            Some((model, rest)) if model.starts_with("import model") => {
+                format!("{model}\ngenerate {rest}")
+            }
+            _ => format!("import model sm\ngenerate {process}"),
+        };
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -60,7 +70,7 @@ impl Bench {
             .spawn()
             .expect("spawn vibegraph");
         let mut stdin = child.stdin.take().expect("a piped stdin");
-        writeln!(stdin, "import model sm\ngenerate {process}").unwrap();
+        writeln!(stdin, "{card}").unwrap();
         drop(stdin);
         child.wait_with_output().expect("run vibegraph")
     }
@@ -233,6 +243,211 @@ fn a_colourless_process_has_no_correction() {
     let stdout = stdout_of(&output);
     assert_eq!(printed(&stdout, "K = σ_NLO/σ_LO = "), (1.0, 0.0));
     assert!(!stdout.contains("V + I"), "{stdout}");
+}
+
+/// `e+ e- → jets` on and above the `Z` pole with either source of the one-loop amplitude,
+/// at the same seed: every part of the cross section is the same number, whichever name the
+/// loop model is asked for by, and the record says which source it was and that it had a
+/// value everywhere. No model directory is there to be found.
+///
+/// Catches an option that is read and not used by the name in the record, a loop model with
+/// other parameters or at another scale, and points lost. Blind to what the two sources have
+/// in common, the integrand and its use of what they return.
+#[test]
+fn the_cross_section_is_the_same_with_either_virtual() {
+    for (name, beam) in [("ee91_jj", 45.594), ("ee500_jj", 250.0)] {
+        let run_card = std::fs::read_to_string(cards().join(format!("{name}_run_card.dat")));
+        let run_card = run_card.unwrap();
+        let mut results = Vec::new();
+        for (model, source) in [
+            ("sm", "analytic"),
+            ("sm", "loops"),
+            ("loop_sm", "loops"),
+            ("loop_sm", "analytic"),
+        ] {
+            let bench = Bench::new();
+            let process = format!("import model {model}\ne+ e- > j j [QCD]");
+            let budget = ["--fixed-budget", "--neval", "3000", "--niter", "4"];
+            let args = [&budget[..], &["--virtual", source]].concat();
+            let output = bench.integrate(&process, Some(&run_card), &args);
+            assert!(output.status.success(), "{}", stderr_of(&output));
+            let text = std::fs::read_to_string(bench.out().join("nlo.json")).unwrap();
+            let record: Value = serde_json::from_str(&text).unwrap();
+            let result = record["result"].clone();
+            assert_eq!(result["virtual"]["provider"], source);
+            assert_eq!(result["virtual"]["points_without_value"], 0);
+            let used = if source == "loops" { "loop_sm" } else { model };
+            let label = result["model"]["label"].as_str().unwrap();
+            assert!(label.starts_with(used), "{label} for {model}, {source}");
+            results.push(result);
+        }
+        let number = |v: &Value| v.as_f64().unwrap_or_else(|| panic!("{v}"));
+        let first = &results[0];
+        assert!((number(&first["sqrt_s"]) - 2.0 * beam).abs() < 1.0);
+        assert!(number(&first["virtual"]["points"]) > 1000.0);
+        for other in &results[1..] {
+            assert_eq!(other["virtual"]["points"], first["virtual"]["points"]);
+            assert_same_parts(name, first, other, 3);
+        }
+        // The one-loop part is a finite number the comparison can see.
+        let [born, virtuals] = [0, 1].map(|n| number(&first["parts"][n]["sigma"]));
+        assert!(virtuals.abs() > 1e-3 * born, "{virtuals} beside {born}");
+    }
+}
+
+/// `p p > e+ e-` with either source of the one-loop amplitude, over a stand-in for the parton
+/// densities: at one seed every part is the same number.
+///
+/// Catches the engine given other momenta, flavours or scales by the proton integrand than
+/// the closed form, for every light quark in either beam. Blind to what both are given
+/// wrongly, and the densities are nobody's, so the cross section means nothing.
+#[test]
+fn drell_yan_is_the_same_with_either_virtual() {
+    let [analytic, loops] = ["analytic", "loops"].map(|source| {
+        let bench = Bench::new();
+        let pdf = bench.cwd.path().join("pdf");
+        synthetic_pdf_set(&pdf);
+        let output = bench
+            .command(&["integrate"])
+            .pdf_data_path(&pdf)
+            .arg(cards().join("dy13_nlo_proc_card.dat"))
+            .arg("--run-card")
+            .arg(cards().join("dy13_m60_120_mu_mz_run_card.dat"))
+            .arg("--out")
+            .arg(bench.out())
+            .args(["--virtual", source, "--fixed-budget"])
+            .args(["--neval", "10000", "--niter", "4"])
+            .output()
+            .expect("spawn vibegraph");
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let text = std::fs::read_to_string(bench.out().join("nlo.json")).unwrap();
+        let record: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(record["result"]["virtual"]["provider"], source);
+        assert_eq!(record["result"]["virtual"]["points_without_value"], 0);
+        record["result"].clone()
+    });
+    assert!(loops["virtual"]["points"].as_u64().unwrap() > 1000);
+    assert_eq!(loops["virtual"]["points"], analytic["virtual"]["points"]);
+    assert_same_parts("p p > e+ e-", &analytic, &loops, 4);
+}
+
+/// Assert that two results have the same `count` parts, each the same number to rounding.
+#[track_caller]
+fn assert_same_parts(what: &str, a: &Value, b: &Value, count: usize) {
+    let [a, b] = [a, b].map(|r| r["parts"].as_array().unwrap());
+    assert_eq!((a.len(), b.len()), (count, count), "{what}");
+    for (a, b) in a.iter().zip(b) {
+        assert_eq!(a["part"], b["part"]);
+        let [x, y] = [a, b].map(|part| part["sigma"].as_f64().unwrap());
+        assert!(
+            (x - y).abs() < 1e-9 * x.abs(),
+            "{what}, {}: {x}, {y}",
+            a["part"]
+        );
+    }
+}
+
+/// `--virtual loops` where there are no loops to compute or none that can be: each refused
+/// with what to change, or with the reason.
+///
+/// Three partons are refused under a card that cuts on no jet, and accepted under one that
+/// does. The massless `b` is refused where its loops would couple to a `Z` without the `t`'s,
+/// and accepted where there is no such loop.
+#[test]
+fn loops_are_refused_where_there_are_none() {
+    let bench = Bench::new();
+    let card = beams_at_500();
+    let refused =
+        |process: &str| bench.refusal(process, Some(&card), &["--virtual", "loops", "--check"]);
+    contains(
+        &refused("e+ e- > j j"),
+        &["--virtual loops", "at leading order", "[QCD]"],
+    );
+    contains(
+        &refused("import model sm-ckm_no_b_mass\ne+ e- > u u~ [QCD]"),
+        &["ckm_no_b_mass", "loop_sm", "no_b_mass"],
+    );
+    contains(
+        &refused("import model sm-no_b_mass\ne+ e- > u u~ g [QCD]"),
+        &[
+            "closed loops of the massless quarks d, u, s, c, b with a 'Z' attached",
+            "do not cancel",
+        ],
+    );
+    contains(
+        &refused("e+ e- > j j j [QCD]"),
+        &["more than two outgoing partons", "cut on jets", "set ptj"],
+    );
+    let jets = card.clone() + THREE_JETS;
+    for (process, card) in [
+        ("import model sm-no_b_mass\ne+ e- > u u~ [QCD]", &card),
+        ("e+ e- > j j j [QCD]", &jets),
+        ("import model loop_sm\ne+ e- > j j j [QCD]", &jets),
+    ] {
+        let accepted = bench.integrate(process, Some(card), &["--virtual", "loops", "--check"]);
+        assert!(accepted.status.success(), "{}", stderr_of(&accepted));
+    }
+
+    let enumerated = bench
+        .command(&["enumerate", "--out"])
+        .arg(bench.cwd.path().join("diagrams"))
+        .arg(cards().join("ee_jj_nlo_proc_card.dat"))
+        .output()
+        .unwrap();
+    assert!(enumerated.status.success(), "{}", stderr_of(&enumerated));
+    let output = bench
+        .command(&["integrate", "--virtual", "loops"])
+        .arg(bench.cwd.path().join("diagrams/diagrams.bin.zst"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    contains(
+        &stderr_of(&output),
+        &["no one-loop counterterms", "integrate the proc card itself"],
+    );
+}
+
+/// Three jets at leading and next-to-leading order with the engine's amplitudes: the leading
+/// order is that of leading-order runs, one per flavour, whose `ptj` and `drjj` on three massless partons are
+/// the same cut as three anti-kT jets of that radius.
+///
+/// Catches a jet cut that leaves a divergent corner in, and a wrong Born or phase space of
+/// three partons. The correction has no reference here: it is only finite, with few points
+/// lost, and within what `αs` allows.
+#[test]
+fn three_jets_need_the_engine_and_a_jet_cut() {
+    let run = |process: &str, cuts: &str, options: &[&str]| {
+        let bench = Bench::new();
+        let card = beams_at_500() + cuts;
+        let budget = ["--fixed-budget", "--neval", "20000", "--niter", "3"];
+        let args = [&budget[..], options].concat();
+        let output = bench.integrate(process, Some(&card), &args);
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        (stdout_of(&output), bench)
+    };
+    let (nlo, bench) = run("e+ e- > j j j [QCD]", THREE_JETS, &["--virtual", "loops"]);
+    let mut reference = 0.0;
+    for process in ["e+ e- > u u~ g", "e+ e- > d d~ g"] {
+        let (lo, _) = run(process, "  50 = ptj\n  0.4 = drjj\n", &[]);
+        let (sigma, error) = printed(&lo, "σ = ");
+        assert!(error < 0.01 * sigma, "{process}: {sigma} ± {error}");
+        // The second generation is a copy of the first.
+        reference += 2.0 * sigma;
+    }
+    let (born, error) = printed(&nlo, "σ_LO = ");
+    println!("{nlo}\nleading-order runs: {reference}");
+    assert!(error < 0.04 * reference, "{born} ± {error}");
+    assert!(
+        (born - reference).abs() < 4.0 * error,
+        "{born}, {reference}"
+    );
+    let (k, k_error) = printed(&nlo, "K = σ_NLO/σ_LO = ");
+    assert!(k_error < 0.25 && (k - 1.0).abs() < 0.5, "{k} ± {k_error}");
+    let record = std::fs::read_to_string(bench.out().join("nlo.json")).unwrap();
+    let record: Value = serde_json::from_str(&record).unwrap();
+    let virtuals = &record["result"]["virtual"];
+    let [points, lost] = ["points", "points_without_value"].map(|f| virtuals[f].as_f64().unwrap());
+    assert!(points > 0.0 && lost < 1e-3 * points, "{virtuals}");
 }
 
 /// Under `--output-ldjson` the result is one object with the fields of a leading-order

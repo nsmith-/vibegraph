@@ -26,6 +26,7 @@ use vibegraph::cache::resolve::{locate, Located, Source};
 use vibegraph::cache::store::Fetch;
 use vibegraph::cache::{AssetKind, CACHE_ROOT_VAR, LHAPATH_VAR, RETIRED_PDF_DIR_VAR};
 use vibegraph::diagrams::ModelImport;
+use vibegraph::ufo::loop_sm;
 
 use crate::fetch::HttpFetch;
 use crate::network::{self, Consent, Download, NetworkPolicy};
@@ -122,7 +123,8 @@ fn retired_pdf_dir_warning() -> String {
 /// that is what [`vibegraph::config::GlobalConfig`] takes.
 ///
 /// `None` for the import means the interned Standard Model, which is compiled
-/// into the binary and needs no directory at all; the caller passes the returned
+/// into the binary and needs no directory at all. `loop_sm` is compiled in too, and
+/// needs none unless the user named one. The caller passes the returned
 /// path through regardless, so it must be harmless when nothing reads it.
 ///
 /// # Models are never downloaded
@@ -147,8 +149,13 @@ pub(crate) fn resolve_ufo_search_path(
     if import.name == "sm" {
         return Ok(PathBuf::from(DEV_UFO_FALLBACK));
     }
-    let root = cache_root().ok_or_else(|| no_home("--ufo-dir"))?;
     let env = std::env::var_os(AssetKind::Ufo.env_var());
+    let Some(root) = cache_root() else {
+        if import.name == loop_sm::NAME && ufo_dir.is_none() && env.is_none() {
+            return Ok(PathBuf::from(DEV_UFO_FALLBACK));
+        }
+        return Err(no_home("--ufo-dir"));
+    };
     ufo_search_path(&import.name, ufo_dir, env.as_deref(), &root)
 }
 
@@ -180,6 +187,8 @@ fn ufo_search_path(
             "--ufo-dir",
             &located,
         )),
+        // The model is built in, and used where the search path has no copy.
+        _ if name == loop_sm::NAME => Ok(PathBuf::from(DEV_UFO_FALLBACK)),
         _ => Err(format!(
             "model `{name}` was not found, and vibegraph does not download UFO models \
              (FeynRules publishes no per-model index a name could be resolved through, so there \
@@ -315,6 +324,20 @@ mod tests {
         let msg = retired_pdf_dir_warning();
         assert!(msg.starts_with("$VIBEGRAPH_PDF_DIR is set"), "{msg}");
         assert!(msg.contains("$LHAPDF_DATA_PATH"), "{msg}");
+    }
+
+    /// `loop_sm` is built in, so a miss by the default search is no error; a directory that
+    /// has it comes first, and one the user named has to have it.
+    #[test]
+    fn loop_sm_is_only_missed_where_it_was_asked_for() {
+        let tmp = tempfile::tempdir().unwrap();
+        let search = |flag| ufo_search_path("loop_sm", flag, None, tmp.path());
+        assert_eq!(search(None).unwrap(), PathBuf::from(DEV_UFO_FALLBACK));
+        let named = tmp.path().join("nowhere");
+        assert!(search(Some(&named)).unwrap_err().contains("--ufo-dir"));
+        let cache = tmp.path().join("ufo");
+        std::fs::create_dir_all(cache.join("loop_sm")).unwrap();
+        assert_eq!(search(None).unwrap(), cache);
     }
 
     /// The environment variable is honoured, and the flag outranks it.

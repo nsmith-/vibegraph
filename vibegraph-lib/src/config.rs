@@ -1,9 +1,10 @@
 //! Global configuration: resolves a proc-card `import model` directive to a
 //! loaded [`UFOModel`].
 //!
-//! For the Standard Model this returns the interned [`sm_model`](crate::ufo::sm::sm_model) (no filesystem
-//! access); for other models it falls back to reading a UFO directory under
-//! [`GlobalConfig::ufo_search_path`]. Choosing that directory (`--ufo-dir`, the
+//! For the Standard Model this returns the interned [`sm_model`](crate::ufo::sm::sm_model)
+//! (no filesystem access). Any other model is read from its UFO directory under
+//! [`GlobalConfig::ufo_search_path`], except `loop_sm` where there is no such directory:
+//! that one is interned too. Choosing that directory (`--ufo-dir`, the
 //! environment, the `~/.vibegraph` cache) is the caller's job; a UFO model is
 //! never downloaded.
 
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use thiserror::Error;
-use tracing::{debug, info, info_span, trace};
+use tracing::{debug, info, info_span, trace, warn};
 
 use crate::diagrams::check::SupportedProcess;
 use crate::diagrams::resolve::ResolveError;
@@ -29,8 +30,11 @@ use crate::runcard::process_defaults::ProcessFacts;
 use crate::runcard::{RunCard, RunCardError};
 use crate::ufo::identity::ModelIdentity;
 use crate::ufo::loaded::{LoadedModel, FULL_RESTRICTION};
+use crate::ufo::loop_model::{LoopModel, LoopModelError, ParsedLoopContent};
+use crate::ufo::loop_sm;
+use crate::ufo::names::ParticleNaming;
 use crate::ufo::sm::SMRestrict;
-use crate::ufo::{UFOModel, UfoError};
+use crate::ufo::{EvaluatedModel, UFOModel, UfoError};
 
 /// Report a resolved model and hand it straight back.
 ///
@@ -68,6 +72,95 @@ fn describe(loaded: LoadedModel) -> LoadedModel {
     loaded
 }
 
+/// A model an `import model` directive names, and where its files are.
+enum ModelSource {
+    /// A built-in model under a restriction, or `None` for none (`-full`).
+    InternedSm(Option<SMRestrict>),
+    InternedLoopSm(Option<SMRestrict>, ParticleNaming),
+    Directory {
+        dir: PathBuf,
+        restriction: DirectoryRestriction,
+        naming: ParticleNaming,
+        name: String,
+        /// The restriction's name in the model's identity.
+        label: String,
+    },
+}
+
+enum DirectoryRestriction {
+    /// No card is applied, not even the directory's `restrict_default.dat`.
+    Full,
+    /// This card, or the directory's default one.
+    Card(Option<PathBuf>),
+}
+
+impl ModelSource {
+    fn load(&self) -> Result<LoadedModel, UfoError> {
+        match self {
+            ModelSource::InternedSm(Some(restrict)) => Ok(LoadedModel::interned_sm(*restrict)),
+            ModelSource::InternedSm(None) => LoadedModel::interned_sm_full(),
+            ModelSource::InternedLoopSm(Some(restrict), naming) => {
+                LoadedModel::interned_loop_sm(*restrict, *naming)
+                    .ok_or_else(|| unknown_loop_sm(restrict.suffix().to_owned()))
+            }
+            ModelSource::InternedLoopSm(None, naming) => {
+                Ok(LoadedModel::interned_loop_sm_full(*naming))
+            }
+            ModelSource::Directory {
+                dir,
+                restriction: DirectoryRestriction::Full,
+                naming,
+                name,
+                ..
+            } => LoadedModel::from_dir_full(dir, *naming, name),
+            ModelSource::Directory {
+                dir,
+                restriction: DirectoryRestriction::Card(card),
+                naming,
+                name,
+                label,
+            } => LoadedModel::from_dir(dir, card.as_deref(), *naming, name, label),
+        }
+    }
+}
+
+/// The names of the Standard Model restrictions `has` selects, for a message.
+fn suffixes(has: impl Fn(SMRestrict) -> bool) -> String {
+    let names: Vec<&str> = (SMRestrict::ALL.iter())
+        .filter(|&&v| has(v))
+        .map(|v| v.suffix())
+        .collect();
+    names.join(", ")
+}
+
+fn unknown_loop_sm(variant: String) -> UfoError {
+    UfoError::UnknownLoopSmRestrict {
+        variant,
+        known: suffixes(|v| loop_sm::restrict_card_text(v).is_some()),
+    }
+}
+
+/// Warn where a parameter card entry both models have is at another value in `used`: their
+/// restriction cards of one name need not agree (`no_widths` has another Higgs mass).
+fn warn_of_other_defaults(asked: &LoadedModel, used: &LoadedModel) {
+    let values = |m: &LoadedModel| EvaluatedModel::from_model(m.model.clone()).param_values;
+    let (before, after) = (values(asked), values(used));
+    let moved: Vec<String> = (asked.model.params.externals.iter())
+        .filter_map(|p| {
+            let (a, b) = (before.get(&p.name)?.re, after.get(&p.name)?.re);
+            (a != b).then(|| format!("{} = {b} (was {a})", p.name))
+        })
+        .collect();
+    if !moved.is_empty() {
+        warn!(
+            "{} has other default parameters than {}: {}",
+            used.identity.label(),
+            asked.identity.label(),
+            moved.join(", ")
+        );
+    }
+}
+
 /// Coordinates model loading for the CLI: maps a parsed `import model` spec to a
 /// concrete [`UFOModel`].
 #[derive(Debug, Clone)]
@@ -87,6 +180,8 @@ impl GlobalConfig {
     ///
     /// - Absent directive → the interned SM default (`import model sm`).
     /// - `sm` (with optional `-<variant>` suffix) → the interned SM variant.
+    /// - `loop_sm`, where `ufo_search_path` has no directory of that name → the interned
+    ///   `loop_sm` variant.
     /// - Any other model name → loaded from `ufo_search_path/<name>/`.
     #[cfg(test)]
     pub(crate) fn load_ufo(&self, spec: &Option<ModelImport>) -> Result<Arc<UFOModel>, UfoError> {
@@ -112,28 +207,76 @@ impl GlobalConfig {
     pub fn load_model(&self, spec: &Option<ModelImport>) -> Result<LoadedModel, UfoError> {
         let _span = info_span!("ufo_load").entered();
         progress::step(progress::stage::UFO_LOAD, 0, Some(1));
-        let Some(import) = spec else {
-            return Ok(describe(LoadedModel::interned_sm(SMRestrict::Default)));
+        self.locate(spec.as_ref())?.load().map(describe)
+    }
+
+    /// Resolve an `import model` directive to a model with one-loop counterterms: its
+    /// tree-level part as [`load_model`](Self::load_model) gives it, and the counterterms
+    /// over that same load.
+    ///
+    /// `sm` has none, and stands for `loop_sm` under the restriction of the same name, as it
+    /// does in MadGraph when a process asks for loops (`validate_model`,
+    /// `madgraph/interface/loop_interface.py`).
+    ///
+    /// # Errors
+    ///
+    /// Those of `load_model`; [`LoopModelError::NoLoopContent`] for a model directory with a
+    /// tree-level model.
+    pub fn load_loop_model(
+        &self,
+        spec: &Option<ModelImport>,
+    ) -> Result<(LoadedModel, LoopModel), LoopModelError> {
+        let _span = info_span!("ufo_load").entered();
+        progress::step(progress::stage::UFO_LOAD, 0, Some(1));
+        let mut source = self.locate(spec.as_ref())?;
+        let asked = match source {
+            ModelSource::InternedSm(restriction) => {
+                let asked = source.load()?;
+                source = ModelSource::InternedLoopSm(restriction, ParticleNaming::default());
+                Some(asked)
+            }
+            _ => None,
         };
+        let loaded = source.load()?;
+        if let Some(asked) = asked {
+            info!(
+                "{} has no one-loop counterterms; using {}, as MadGraph does",
+                asked.identity.label(),
+                loaded.identity.label()
+            );
+            warn_of_other_defaults(&asked, &loaded);
+        }
+        let loops = match &source {
+            ModelSource::Directory { dir, .. } => {
+                LoopModel::over(loaded.model.clone(), &ParsedLoopContent::parse(dir)?)?
+            }
+            ModelSource::InternedSm(_) | ModelSource::InternedLoopSm(..) => loop_sm::over(&loaded),
+        };
+        Ok((describe(loaded), loops))
+    }
+
+    /// Which model an `import model` directive names.
+    fn locate(&self, spec: Option<&ModelImport>) -> Result<ModelSource, UfoError> {
+        let Some(import) = spec else {
+            return Ok(ModelSource::InternedSm(Some(SMRestrict::Default)));
+        };
+        // The restriction an interned model is asked for: `Some(None)` for the
+        // unrestricted model, `None` for a name that is not a restriction.
+        let restriction = || match import.restrict_variant.as_deref() {
+            Some(FULL_RESTRICTION) => Some(None),
+            suffix => SMRestrict::from_suffix(suffix).map(Some),
+        };
+        let unknown = || import.restrict_variant.clone().unwrap_or_default();
 
         // The SM's particle names are MadGraph's defaults, so `--modelname`
         // leaves the interned model as it is (`names::tests::the_sm_is_unchanged`).
         if import.name == "sm" {
-            if import.restrict_variant.as_deref() == Some(FULL_RESTRICTION) {
-                return LoadedModel::interned_sm_full().map(describe);
-            }
-            let restrict =
-                SMRestrict::from_suffix(import.restrict_variant.as_deref()).ok_or_else(|| {
-                    UfoError::UnknownSmRestrict {
-                        variant: import.restrict_variant.clone().unwrap_or_default(),
-                        known: SMRestrict::ALL
-                            .iter()
-                            .map(|v| v.suffix())
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    }
-                })?;
-            return Ok(describe(LoadedModel::interned_sm(restrict)));
+            return restriction().map(ModelSource::InternedSm).ok_or_else(|| {
+                UfoError::UnknownSmRestrict {
+                    variant: unknown(),
+                    known: suffixes(|_| true),
+                }
+            });
         }
 
         // Non-SM model: read from the UFO search path. As in MadGraph
@@ -152,22 +295,26 @@ impl GlobalConfig {
             None => (import.name.clone(), None),
         };
         let dir = self.ufo_search_path.join(&name);
-        if self.restrict_path_override.is_none() && variant == Some(FULL_RESTRICTION) {
-            return LoadedModel::from_dir_full(&dir, import.particle_naming, &name).map(describe);
+        // A directory the user has comes before the built-in copy.
+        if name == loop_sm::NAME && self.restrict_path_override.is_none() && !dir.is_dir() {
+            return restriction()
+                .map(|r| ModelSource::InternedLoopSm(r, import.particle_naming))
+                .ok_or_else(|| unknown_loop_sm(unknown()));
         }
-        let restrict = match &self.restrict_path_override {
-            Some(path) => Some(path.clone()),
-            None => variant.map(|v| dir.join(format!("restrict_{v}.dat"))),
+        let restriction = match (&self.restrict_path_override, variant) {
+            (Some(path), _) => DirectoryRestriction::Card(Some(path.clone())),
+            (None, Some(FULL_RESTRICTION)) => DirectoryRestriction::Full,
+            (None, v) => {
+                DirectoryRestriction::Card(v.map(|v| dir.join(format!("restrict_{v}.dat"))))
+            }
         };
-        let label = variant.unwrap_or("default");
-        let loaded = LoadedModel::from_dir(
-            &dir,
-            restrict.as_deref(),
-            import.particle_naming,
-            &name,
-            label,
-        )?;
-        Ok(describe(loaded))
+        Ok(ModelSource::Directory {
+            dir,
+            restriction,
+            naming: import.particle_naming,
+            name,
+            label: variant.unwrap_or("default").to_owned(),
+        })
     }
 
     /// Resolve the run card for the processes of `parsed`: parse
@@ -424,6 +571,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+    use crate::diagrams::resolve::particle_by_pdg;
     use crate::runcard::ParamValue;
     use crate::ufo::sm::sm_model;
 
@@ -462,6 +610,61 @@ mod tests {
             }))
             .unwrap();
         assert!(Arc::ptr_eq(&m, &sm_model(SMRestrict::LeptonMasses)));
+    }
+
+    /// `sm`, by name or by default, and `loop_sm` are one loop model under one restriction,
+    /// the counterterms are over the very model handed back with them, and without loops
+    /// `sm` is still `sm`. The massless quarks, which are the ones the loops have, are four
+    /// without a restriction named and five under `no_b_mass`.
+    ///
+    /// Catches a restriction lost between the two models, and counterterms over another load
+    /// of the model, which no amplitude would accept.
+    #[test]
+    fn sm_with_loops_is_loop_sm_under_the_same_restriction() {
+        let cfg = config();
+        for (spec, label, light) in [
+            (None, "loop_sm-default", 4),
+            (import("sm", None), "loop_sm-default", 4),
+            (import("loop_sm", None), "loop_sm-default", 4),
+            (import("sm", Some("no_b_mass")), "loop_sm-no_b_mass", 5),
+            (import("loop_sm", Some("no_b_mass")), "loop_sm-no_b_mass", 5),
+            (import("sm", Some("full")), "loop_sm-full", 3),
+        ] {
+            let (loaded, loops) = cfg.load_loop_model(&spec).unwrap();
+            assert_eq!(loaded.identity.label(), label);
+            assert!(Arc::ptr_eq(&loaded.model, loops.model()));
+            assert_eq!(loops.vertices.len(), 103);
+            let evaluated = EvaluatedModel::from_model(loaded.model.clone());
+            let massless = |pdg: &i64| {
+                let quark = particle_by_pdg(&loaded.model, *pdg).unwrap();
+                evaluated.mass(loaded.model.particle_id(&quark.name).unwrap()) == 0.0
+            };
+            assert_eq!((1..=6).filter(massless).count(), light, "{label}");
+            let tree = cfg.load_model(&spec).unwrap().identity;
+            let name = spec.map_or("sm".to_owned(), |s| s.name);
+            assert!(tree.label().starts_with(&format!("{name}-")));
+        }
+    }
+
+    /// A restriction `loop_sm` has no card for is refused with those it has, and a directory
+    /// with a tree-level model as one.
+    #[test]
+    fn models_without_loops_are_refused_by_name() {
+        let refusal = |cfg: &GlobalConfig, spec| {
+            let error = cfg.load_loop_model(&spec).err().unwrap();
+            error.to_string()
+        };
+        let text = refusal(&config(), import("sm", Some("ckm_no_b_mass")));
+        assert!(
+            text.contains("ckm_no_b_mass") && text.contains("zeromass_ckm"),
+            "{text}"
+        );
+        let toys = GlobalConfig {
+            ufo_search_path: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../validation/ufo"),
+            ..config()
+        };
+        let text = refusal(&toys, import("vibegraph_toy_UFO", None));
+        assert!(text.contains("it is a tree-level model"), "{text}");
     }
 
     /// The identity handed back describes the variant that was actually resolved,

@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use thiserror::Error;
@@ -479,6 +480,7 @@ impl NloProcess {
                     renormalisation,
                     n_f: self.n_f(),
                     dipole_cut: DipoleCut::default(),
+                    count: PointCount::default(),
                 })
                 .collect(),
             real: self
@@ -631,6 +633,16 @@ impl BoundProcess<'_> {
             real.subtraction.set_cut(cut);
         }
     }
+
+    /// The calls of [`BoundBorn::one_loop`] since the process was bound.
+    pub fn virtual_points(&self) -> VirtualPoints {
+        let mut sum = VirtualPoints::default();
+        for born in &self.born {
+            sum.evaluated += born.count.evaluated.load(Ordering::Relaxed);
+            sum.without_value += born.count.without_value.load(Ordering::Relaxed);
+        }
+        sum
+    }
 }
 
 /// Reusable workspace of a point evaluation, one per thread.
@@ -642,6 +654,37 @@ pub(crate) struct PointScratch {
     outgoing: FinalStateBuffer,
 }
 
+/// How many points the one-loop amplitudes were asked for, and at how many of them the
+/// provider had no value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VirtualPoints {
+    pub evaluated: u64,
+    /// Those among them that the provider gave up, which then contribute nothing.
+    pub without_value: u64,
+}
+
+impl VirtualPoints {
+    /// The points without a value as a fraction of all, zero of none.
+    pub fn lost(&self) -> f64 {
+        self.without_value as f64 / self.evaluated.max(1) as f64
+    }
+
+    /// The points counted after `earlier` was read.
+    pub(super) fn since(&self, earlier: VirtualPoints) -> VirtualPoints {
+        VirtualPoints {
+            evaluated: self.evaluated - earlier.evaluated,
+            without_value: self.without_value - earlier.without_value,
+        }
+    }
+}
+
+/// [`VirtualPoints`] counted from several threads.
+#[derive(Debug, Default)]
+struct PointCount {
+    evaluated: AtomicU64,
+    without_value: AtomicU64,
+}
+
 /// A Born subprocess at fixed couplings and renormalisation scale.
 pub(crate) struct BoundBorn<'a> {
     subprocess: &'a BornSubprocess,
@@ -649,6 +692,7 @@ pub(crate) struct BoundBorn<'a> {
     renormalisation: Renormalisation,
     n_f: u32,
     dipole_cut: DipoleCut,
+    count: PointCount,
 }
 
 impl<'a> BoundBorn<'a> {
@@ -705,13 +749,20 @@ impl<'a> BoundBorn<'a> {
     /// poles are asserted to cancel in debug builds, to the accuracy the provider states
     /// ([`rounding_bound`](VirtualAmplitude::rounding_bound)).
     ///
-    /// It is `NaN` where the provider has no value.
-    pub fn one_loop(&self, point: &BornPoint) -> f64 {
+    /// `None` where the provider announces, by an infinite bound, that its `NaN` is no
+    /// value. Any other `NaN` is an error of the provider and is returned as it is. Every
+    /// call is counted ([`BoundProcess::virtual_points`]).
+    pub fn one_loop(&self, point: &BornPoint) -> Option<f64> {
         let mu_r2 = self.renormalisation.mu_r.powi(2);
-        let v = self
-            .subprocess
-            .one_loop
-            .interference(point.momenta, point.born, mu_r2);
+        let one_loop = &self.subprocess.one_loop;
+        let v = one_loop.interference(point.momenta, point.born, mu_r2);
+        self.count.evaluated.fetch_add(1, Ordering::Relaxed);
+        if (v.double_pole + v.single_pole + v.finite).is_nan()
+            && one_loop.rounding_bound(point.momenta, point.born, mu_r2) == f64::INFINITY
+        {
+            self.count.without_value.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
         let i = point.i_operator(mu_r2, self.n_f);
         debug_assert!(
             self.poles_cancel(point, &v, &i),
@@ -720,7 +771,7 @@ impl<'a> BoundBorn<'a> {
             self.subprocess.legs
         );
         let restriction = point.i_restriction(&self.dipole_cut, self.n_f);
-        self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite + restriction)
+        Some(self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite + restriction))
     }
 
     /// Whether the poles of `v` and `i` add up to zero within the rounding of either.
@@ -742,8 +793,8 @@ impl<'a> BoundBorn<'a> {
             let mu_r2 = self.renormalisation.mu_r.powi(2);
             let one_loop = &self.subprocess.one_loop;
             let bound = one_loop.rounding_bound(point.momenta, point.born, mu_r2);
-            // No comparison holds for a `NaN`, which is an answer only if it is announced.
-            bound == f64::INFINITY || within(bound)
+            // No comparison holds for a `NaN`.
+            within(bound)
         }
     }
 

@@ -1,5 +1,6 @@
 //! The one-loop amplitudes as a [`VirtualProvider`].
 
+use super::anomaly::refuse_uncancelled;
 use super::renormalised::RenormalisedAmplitude;
 use super::LoopAmplitudeRefusal;
 use crate::diagrams::DiagramSet;
@@ -22,7 +23,9 @@ const CUT: f64 = 1e-2;
 /// Leaving a quark out breaks its doublet. If the partner stays (a massless `b` without the
 /// `t`), a closed loop with a `Z` attached keeps an axial anomaly in the current of the `Z`,
 /// which in the Standard Model the partner cancels: a finite part such as that of
-/// `u u~ > z g` then lacks the partner's share. Nothing here detects that.
+/// `u u~ > z g` would then lack the partner's share. A subprocess with such loops is refused
+/// ([`LoopAmplitudeRefusal::AxialAnomaly`]); one without them, such as `e+ e- > u u~`, is
+/// not.
 ///
 /// It answers only for evaluations of [`LoopModel::model`] itself: a UFO model without
 /// counterterms, another load of the same directory included, is refused.
@@ -49,7 +52,9 @@ impl OneLoopProvider {
         model: &EvaluatedModel,
     ) -> Result<RenormalisedAmplitude, LoopAmplitudeRefusal> {
         let content = LoopContent::massless_coloured(model);
-        RenormalisedAmplitude::compile(born, &self.model, model, &content)
+        let diagrams = RenormalisedAmplitude::diagrams(born, &self.model, model, &content)?;
+        refuse_uncancelled(born, model, &diagrams.diagrams)?;
+        RenormalisedAmplitude::of_diagrams(born, &self.model, model, &content, diagrams)
     }
 }
 

@@ -219,7 +219,7 @@ impl Site {
 
     /// The couplings evaluated with their multiplicities, one that several Lorentz
     /// structures of one colour share once.
-    #[cfg(all(test, feature = "extended-validation"))]
+    #[cfg(test)]
     pub(super) fn couplings(&self) -> Vec<(crate::ufo::loop_model::CtCouplingId, u32)> {
         let mut seen = std::collections::HashSet::new();
         let terms = self.structures.iter().flat_map(|s| {

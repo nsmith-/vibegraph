@@ -426,7 +426,7 @@ impl<'a> ProtonNlo<'a> {
             .iter()
             .map(|c| (c.part(), c.legs.clone()))
             .collect();
-        integrate_labelled(self, &labels, budget, seed, stop)
+        integrate_labelled(self, &self.process, &labels, budget, seed, stop)
     }
 
     /// `x f(x)` of parton `pdg` in `beam`, at that beam's factorisation scale.
@@ -500,7 +500,7 @@ impl<'a> ProtonNlo<'a> {
         let luminosity = |beams| self.luminosity(channel, beams, xi);
         let folded = match channel.term {
             Term::Born => at.born * sum(&luminosity),
-            Term::OneLoop => born.one_loop(&at) * sum(&luminosity),
+            Term::OneLoop => born.one_loop(&at).unwrap_or(0.0) * sum(&luminosity),
             Term::Collinear(n) => {
                 let splittings = born.subprocess().collinear()[n].splittings();
                 let pdg = channel.legs.pdg();

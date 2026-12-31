@@ -39,8 +39,10 @@ use thiserror::Error;
 use thread_local::ThreadLocal;
 
 use self::emission_map::FinalFinalChannel;
-use self::observable::{Observable, ObservableError, RunCardCuts};
-use self::process::{BoundProcess, NloError, NloProcess, PointScratch, Renormalisation};
+use self::observable::{JetCuts, Observable, ObservableError, RunCardCuts};
+use self::process::{
+    BoundProcess, NloError, NloProcess, PointScratch, Renormalisation, VirtualPoints,
+};
 use super::dipole::cut::DipoleCut;
 use super::subtraction::Legs;
 use crate::budget::{integrate_channels, BlockAllocation, Budget, ConvergenceReport, StopSignal};
@@ -140,6 +142,9 @@ pub struct NloCrossSection {
     pub parts: [PartResult; Part::ALL.len()],
     /// The same split by subprocess.
     pub terms: Vec<Term>,
+    /// The points of [`Part::OneLoop`], those of discarded iterations included. One without
+    /// a value counts as zero in the sums above, whose errors do not know what it left out.
+    pub virtual_points: VirtualPoints,
     pub report: ConvergenceReport,
 }
 
@@ -200,6 +205,7 @@ impl NloCrossSection {
     pub(crate) fn collect(
         labels: &[(Part, Legs)],
         channels: &[ChannelIntegration],
+        virtual_points: VirtualPoints,
         report: ConvergenceReport,
     ) -> Self {
         let estimate = |c: &ChannelIntegration| Estimate {
@@ -250,21 +256,24 @@ impl NloCrossSection {
         Self {
             parts,
             terms,
+            virtual_points,
             report,
         }
     }
 }
 
-/// Integrate every channel of `integrand` in one run and collect the parts, `labels`
-/// naming each channel's.
+/// Integrate every channel of `integrand`, which evaluates `process`, in one run and
+/// collect the parts, `labels` naming each channel's.
 fn integrate_labelled(
     integrand: &(impl ChannelIntegrand + Sync),
+    process: &BoundProcess,
     labels: &[(Part, Legs)],
     budget: Budget,
     seed: u64,
     stop: &StopSignal,
 ) -> NloCrossSection {
     let n = labels.len();
+    let earlier = process.virtual_points();
     let (channels, _, report) = integrate_channels(
         integrand,
         &vec![1.0 / n as f64; n],
@@ -275,7 +284,8 @@ fn integrate_labelled(
         seed,
         stop,
     );
-    NloCrossSection::collect(labels, &channels, report)
+    let virtual_points = process.virtual_points().since(earlier);
+    NloCrossSection::collect(labels, &channels, virtual_points, report)
 }
 
 /// The number of shares of [`split_by_sign`].
@@ -299,6 +309,13 @@ pub enum FixedBeamError {
          parton densities"
     )]
     ColouredBeam(Legs),
+    /// A quark and an antiquark cannot be soft or collinear at a fixed energy; with a third
+    /// parton some pair can, unless a cut asks for as many jets as there are partons.
+    #[error(
+        "'{0}' has more than two outgoing partons, so its leading-order cross section diverges \
+         without a cut on jets; set ptj to a positive value, with jetalgo and jetradius"
+    )]
+    UnresolvedPartons(Legs),
     #[error(transparent)]
     Process(#[from] NloError),
     #[error(transparent)]
@@ -340,7 +357,8 @@ pub struct FixedBeamNlo<'a> {
 
 impl<'a> FixedBeamNlo<'a> {
     /// `rc` supplies the cuts, which may act on colourless legs and on jets
-    /// ([`RunCardCuts`]). Its energies and scales are not read: they are `beams`
+    /// ([`RunCardCuts`]). A Born of more than two outgoing partons needs a cut on jets.
+    /// Energies and scales of the card are not read: they are `beams`
     /// and `renormalisation`.
     pub fn new(
         process: &'a NloProcess,
@@ -349,6 +367,15 @@ impl<'a> FixedBeamNlo<'a> {
         rc: &RunCard,
     ) -> Result<Self, FixedBeamError> {
         let evaluated = process.evaluated();
+        let jets = JetCuts::from_card(rc).map_err(ObservableError::from)?;
+        if jets.is_none() {
+            for born in process.born() {
+                let legs = born.legs();
+                if process.born_partons(legs) > 2 {
+                    return Err(FixedBeamError::UnresolvedPartons(legs.clone()));
+                }
+            }
+        }
         Self::with_observables(process, beams, renormalisation, &|legs| {
             let partons = process.born_partons(legs);
             Ok(Arc::new(RunCardCuts::compile(
@@ -439,7 +466,7 @@ impl<'a> FixedBeamNlo<'a> {
 
     /// Integrate every part in one run. The result is in pb.
     pub fn integrate(&self, budget: Budget, seed: u64, stop: &StopSignal) -> NloCrossSection {
-        integrate_labelled(self, &self.labels(), budget, seed, stop)
+        integrate_labelled(self, &self.process, &self.labels(), budget, seed, stop)
     }
 
     /// The part and the subprocess of every channel.
@@ -538,7 +565,7 @@ impl ChannelIntegrand for FixedBeamNlo<'_> {
                 if channel.part == Part::Born {
                     point.born
                 } else {
-                    born.one_loop(&point)
+                    born.one_loop(&point).unwrap_or(0.0)
                 }
             }
             Part::Real => self.process.real[channel.subprocess].eval(&momenta, observable, scratch),
@@ -565,5 +592,5 @@ mod jet_tests;
 #[cfg(test)]
 pub(super) mod tests;
 
-#[cfg(all(test, feature = "extended-validation"))]
+#[cfg(test)]
 mod loop_accuracy_tests;

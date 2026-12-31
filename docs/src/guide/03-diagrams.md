@@ -369,6 +369,11 @@ massive one (`p p > t t~`), a Born with a power of $\alpha_s$, Born diagrams of
 more than one coupling order. At proton beams the final state must be
 colourless; at fixed-energy beams the beams must be.
 
+With [`--virtual loops`](../cli/overview.md) the amplitude is computed from its
+loop diagrams instead. Where both apply the cross section is the same. The
+loops also have more coloured legs and powers of $\alpha_s$ in the Born, so at
+fixed-energy beams `e+ e- > j j j` runs too, if the run card cuts on jets.
+
 **The run card.** Its defaults are a leading-order run's, and a `[QCD]` run
 refuses them instead of changing them. It needs
 

@@ -84,6 +84,7 @@ use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::insertion::LaurentCoefficients;
 use crate::ufo::EvaluatedModel;
 
+mod anomaly;
 pub mod provider;
 pub mod renormalised;
 #[cfg(test)]
@@ -126,6 +127,18 @@ pub enum LoopAmplitudeRefusal {
     Counterterm {
         subprocess: String,
         source: CountertermError,
+    },
+    /// See [`anomaly`].
+    #[error(
+        "'{subprocess}' has closed loops of the massless quarks {quarks} with a '{boson}' \
+         attached, whose axial couplings to it do not cancel: the missing partner of a quark is \
+         massive, its loops are not implemented, and without them the result is anomalous"
+    )]
+    AxialAnomaly {
+        subprocess: String,
+        boson: String,
+        /// The names of the quarks, separated by commas.
+        quarks: String,
     },
 }
 

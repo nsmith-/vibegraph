@@ -4,11 +4,8 @@
 //! [`Comparison`] is a provider that answers with the analytic value, so the run it is
 //! used in is the analytic provider's to the last bit, and notes at every `stride`-th
 //! call what the loop engine says there. The points are therefore the sampler's own.
-//!
-//! Needs `loop_sm` of the MadGraph submodule.
 #![allow(dead_code)]
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -23,17 +20,15 @@ use vibegraph::nlo::virtuals::{
 use vibegraph::oneloop::amplitude::provider::OneLoopProvider;
 use vibegraph::oneloop::amplitude::renormalised::RenormalisedAmplitude;
 use vibegraph::ufo::loop_model::LoopModel;
+use vibegraph::ufo::loop_sm;
+use vibegraph::ufo::sm::SMRestrict;
 use vibegraph::ufo::EvaluatedModel;
 
 type Momentum = LorentzVector<f64>;
 
 /// `loop_sm` at its default restriction: `b` and `t` massive, four light flavours.
 pub fn loop_sm() -> LoopModel {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, None).unwrap_or_else(|e| {
-        panic!("{e}\nrun `git submodule update --init --depth=1 research/refs/mg5amcnlo`")
-    })
+    loop_sm::loop_sm(SMRestrict::Default).unwrap()
 }
 
 /// One evaluation of both providers.

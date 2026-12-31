@@ -23,16 +23,18 @@ use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::DiagramSet;
 use vibegraph::hadronic::{process_external_legs, FixedBeams, Observable};
 use vibegraph::multiplicity::{refuse_exchanged_beam_orderings, refuse_one_body_final_state};
-use vibegraph::nlo::integrand::process::{NloProcess, Renormalisation};
+use vibegraph::nlo::integrand::process::{NloProcess, Renormalisation, VirtualPoints};
 use vibegraph::nlo::integrand::proton::{ProtonNlo, ProtonNloError};
 use vibegraph::nlo::integrand::run_card::{fixed_scales, FixedScales};
 use vibegraph::nlo::integrand::{Estimate, FixedBeamError, FixedBeamNlo, NloCrossSection, Part};
-use vibegraph::nlo::virtuals::QuarkLineProvider;
+use vibegraph::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+use vibegraph::oneloop::amplitude::provider::OneLoopProvider;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
 use vibegraph::phasespace::DEFAULT_ALPHA_FLOOR;
 use vibegraph::proton::ProtonBeams;
 use vibegraph::runcard::{BeamMode, RunCard};
 use vibegraph::support::MIN_EFFECTIVE_POINTS;
+use vibegraph::ufo::loop_model::LoopModel;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
 use vibegraph::unweight::ChannelIntegrand;
 use vibegraph::vegas::LaneWidth;
@@ -57,6 +59,13 @@ const RECORD_NAME: &str = "vibegraph fixed-order NLO cross section";
 
 /// Raised when a field of [`NloRecord`] is removed, renamed or re-meant.
 const RECORD_VERSION: u32 = 1;
+
+/// The largest fraction of the points asked for a one-loop amplitude that may have none.
+///
+/// Each is left out of the cross section, so what is missing is of the order of the lost
+/// fraction of the one-loop part, and unlike the statistical error no larger budget
+/// reduces it.
+const MAX_LOST_POINTS: f64 = 0.01;
 
 /// Refuse the options that steer the leading-order sampler or its evaluation and have
 /// no counterpart here, all of them at once.
@@ -118,6 +127,9 @@ pub(super) struct NloInputs<'a> {
     pub(super) ufo: &'a UFOModel,
     pub(super) sets: &'a [DiagramSet],
     pub(super) evaluated: &'a EvaluatedModel,
+    /// The counterterms over `ufo` to compute the one-loop amplitudes with; `None` for the
+    /// analytic ones.
+    pub(super) loops: Option<LoopModel>,
     pub(super) rc: &'a RunCard,
     pub(super) seed: u64,
 }
@@ -173,6 +185,18 @@ impl PdfObject {
     }
 }
 
+/// Where the one-loop amplitudes came from, and how often there was none.
+#[derive(Clone, Debug, Serialize)]
+struct VirtualObject {
+    /// `analytic` or `loops`, as `--virtual` names them.
+    provider: &'static str,
+    /// The points an amplitude was asked for at, over every iteration of the run, those
+    /// not kept included.
+    points: u64,
+    /// How many of them had none and counted as zero.
+    points_without_value: u64,
+}
+
 /// The result object of a next-to-leading-order run. The fields it shares with the
 /// leading-order one have the same names and meanings; `sigma` is `σ_NLO`.
 #[derive(Clone, Debug, Serialize)]
@@ -192,6 +216,8 @@ struct NloResult {
     k_factor_err: f64,
     /// They are independent samples and sum to `sigma`.
     parts: Vec<PartObject>,
+    #[serde(rename = "virtual")]
+    virtuals: VirtualObject,
     mu_r: f64,
     mu_f: MuF,
     /// `αs(μR)`, the coupling of every part.
@@ -247,13 +273,18 @@ pub(super) fn run(
         ufo,
         sets,
         evaluated,
+        loops,
         rc,
         seed,
     } = inputs;
     let budget = args.budget()?;
 
     let mut compile = phase::start(PhaseName::Compile);
-    let nlo = NloProcess::new(sets, evaluated, &QuarkLineProvider).map_err(process_error)?;
+    let (provider, amplitudes): (&str, Box<dyn VirtualProvider>) = match loops {
+        None => ("analytic", Box::new(QuarkLineProvider)),
+        Some(model) => ("loops", Box::new(OneLoopProvider::new(model))),
+    };
+    let nlo = NloProcess::new(sets, evaluated, amplitudes.as_ref()).map_err(process_error)?;
     if rc.beam_mode() == BeamMode::FixedEnergy {
         refuse_several_beams(sets)?;
         refuse_one_body_final_state(sets).map_err(|e| err(ErrorKind::Process, e))?;
@@ -362,6 +393,13 @@ pub(super) fn run(
         pdf,
     } = measured;
     refuse_unsupported(&sigma)?;
+    let points = sigma.virtual_points;
+    if points.without_value > 0 {
+        warn!(
+            "{} of {} points had no one-loop amplitude to two digits and count as zero",
+            points.without_value, points.evaluated
+        );
+    }
 
     let (lo, total, k) = (sigma.lo(), sigma.nlo(), sigma.k_factor());
     let report = &sigma.report;
@@ -375,6 +413,7 @@ pub(super) fn run(
         renormalisation.alpha_s(),
         nlo.n_f()
     );
+    info!("virtual:  {provider}, at {} points", points.evaluated);
     info!(
         "VEGAS:    {} evals over {} iters, seed {seed}",
         report.points, report.iterations
@@ -431,6 +470,11 @@ pub(super) fn run(
                 chi2_per_dof: p.chi2_per_dof,
             })
             .collect(),
+        virtuals: VirtualObject {
+            provider,
+            points: points.evaluated,
+            points_without_value: points.without_value,
+        },
         mu_r,
         mu_f,
         alpha_s: renormalisation.alpha_s(),
@@ -546,11 +590,30 @@ fn sample(integrate: impl FnOnce(&StopSignal) -> NloCrossSection) -> NloCrossSec
     sigma
 }
 
+/// Refuse a run that had no one-loop amplitude at more than [`MAX_LOST_POINTS`] of its
+/// points.
+fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
+    if points.lost() <= MAX_LOST_POINTS {
+        return Ok(());
+    }
+    Err(err(
+        ErrorKind::Support,
+        format!(
+            "{} of {} points had no one-loop amplitude to two digits, more than {}% of them, so \
+             the cross section lacks a part its error does not show; nothing was written",
+            points.without_value,
+            points.evaluated,
+            100.0 * MAX_LOST_POINTS
+        ),
+    ))
+}
+
 /// Refuse a run whose points do not support a ratio to `σ_LO`.
 ///
 /// The leading-order part is the one with weights of one sign, so its relative error is
 /// a count of the points that carry it: `1/√n` for `n` of equal weight.
 fn refuse_unsupported(sigma: &NloCrossSection) -> Result<(), CliError> {
+    refuse_lost_points(sigma.virtual_points)?;
     let refuse = |why: String| {
         Err(err(
             ErrorKind::Support,
@@ -685,6 +748,24 @@ pub(crate) fn refuse_inspection(artifact: &Path) -> Result<(), CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A run stands with a hundredth of its points lost, and not with more; one that asked
+    /// for no amplitude has lost none.
+    #[test]
+    fn a_run_that_lost_too_many_points_is_refused() {
+        let lost = |without_value, evaluated| {
+            refuse_lost_points(VirtualPoints {
+                evaluated,
+                without_value,
+            })
+        };
+        for (without_value, evaluated) in [(0, 0), (0, 1000), (10, 1000)] {
+            lost(without_value, evaluated).unwrap();
+        }
+        let refused = lost(11, 1000).unwrap_err().to_string();
+        assert!(refused.contains("11 of 1000 points"), "{refused}");
+        assert!(refused.contains("more than 1%"), "{refused}");
+    }
 
     /// The value is cut where its error is, a ratio below one keeps its leading zero,
     /// and one that is exact is printed as it is.

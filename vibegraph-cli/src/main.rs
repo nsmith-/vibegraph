@@ -329,6 +329,9 @@ mod tests {
         assert!(LONG_VERSION.contains("Copyright (c) 2009, 2013, the MadTeam"));
         assert!(LONG_VERSION.contains("Redistributions in binary form must reproduce"));
         assert!(LONG_VERSION.contains("THE SOFTWARE IS PROVIDED \"AS IS\""));
+        // Both interned UFO models under it.
+        assert!(LONG_VERSION.contains("Standard Model UFO model (models/sm)"));
+        assert!(LONG_VERSION.contains("Standard Model UFO model (models/loop_sm)"));
         // polylog (LGPL-3.0, section 4): that the library is used, the way to
         // relink, and the texts of both GNU licenses.
         assert!(LONG_VERSION.contains("uses the library polylog"));

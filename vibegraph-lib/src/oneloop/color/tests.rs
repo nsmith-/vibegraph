@@ -19,7 +19,6 @@ use crate::ufo::color::{parse_and_resolve, ColorAtom, ColorExpr};
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 
-#[cfg(feature = "extended-validation")]
 pub(in crate::oneloop) mod counterterms;
 
 type Q = Ratio<i64>;

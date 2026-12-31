@@ -9,7 +9,11 @@
 //! To regenerate the blob after the submodule model changes, run the committed dev
 //! binary `gen_sm_blob` (see [`regenerate`]).
 
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
+
+use serde::de::DeserializeOwned;
+use serde::Serialize;
 
 use super::identity::model_digest;
 use super::loaded::{build_restricted, ModelNaming};
@@ -150,24 +154,25 @@ pub(crate) fn sm_restricted_parsed(restrict: SMRestrict) -> Arc<ParsedModel> {
     sm_restricted(restrict).0.clone()
 }
 
-/// zstd + bincode (de)serialization of the pre-restriction parsed model.
+/// zstd + bincode serialization of interned model data.
 ///
 /// Shared by the runtime loader and the `gen_sm_blob` dev binary so both agree
 /// on the on-disk format.
-pub(crate) fn serialize_parsed(model: &ParsedModel) -> Vec<u8> {
-    let raw = bincode::serialize(model).expect("serialize ParsedModel");
-    zstd::encode_all(raw.as_slice(), 19).expect("zstd-compress ParsedModel blob")
+pub(super) fn pack(data: &impl Serialize) -> Vec<u8> {
+    let raw = bincode::serialize(data).expect("serialize interned model data");
+    zstd::encode_all(raw.as_slice(), 19).expect("zstd-compress interned model data")
 }
 
-fn deserialize_parsed(blob: &[u8]) -> ParsedModel {
-    let raw = zstd::decode_all(blob).expect("zstd-decompress interned SM blob");
-    bincode::deserialize(&raw).expect("deserialize interned SM ParsedModel")
+/// The inverse of [`pack`].
+pub(super) fn unpack<T: DeserializeOwned>(blob: &[u8]) -> T {
+    let raw = zstd::decode_all(blob).expect("zstd-decompress an interned model blob");
+    bincode::deserialize(&raw).expect("deserialize an interned model blob")
 }
 
 /// The shared pre-restriction parsed model, deserialized once.
 fn sm_parsed() -> &'static ParsedModel {
     static PARSED: OnceLock<ParsedModel> = OnceLock::new();
-    PARSED.get_or_init(|| deserialize_parsed(SM_PARSED_BLOB))
+    PARSED.get_or_init(|| unpack(SM_PARSED_BLOB))
 }
 
 /// A copy of the interned pre-restriction SM, for callers that need a model the baked
@@ -206,33 +211,33 @@ pub fn sm_model(restrict: SMRestrict) -> Arc<UFOModel> {
 /// `src/ufo/sm_assets/` tree). A vendored card is not in `sm_dir` and is left as it
 /// is. Normal builds only read these via `include_bytes!`/`include_str!`; the
 /// submodule is needed only here.
-pub fn regenerate(sm_dir: &std::path::Path, out_dir: &std::path::Path) -> Result<(), UfoError> {
-    std::fs::create_dir_all(out_dir).map_err(|e| UfoError::Io {
-        file: out_dir.display().to_string(),
-        cause: e,
-    })?;
+pub fn regenerate(sm_dir: &Path, out_dir: &Path) -> Result<(), UfoError> {
+    let blob = pack(&ParsedModel::parse(sm_dir)?);
+    let cards = (SMRestrict::ALL.into_iter()).filter(|v| v.ships_with_madgraph());
+    write_assets(sm_dir, out_dir, "sm_parsed.bin.zst", &blob, cards)
+}
 
-    let parsed = ParsedModel::parse(sm_dir)?;
-    let blob = serialize_parsed(&parsed);
-    let blob_path = out_dir.join("sm_parsed.bin.zst");
-    std::fs::write(&blob_path, &blob).map_err(|e| UfoError::Io {
-        file: blob_path.display().to_string(),
-        cause: e,
-    })?;
-
-    for variant in SMRestrict::ALL
-        .into_iter()
-        .filter(|v| v.ships_with_madgraph())
-    {
+/// Write `blob` under `blob_name` into `out_dir`, and beside it a byte-for-byte copy of the
+/// restriction card of each of `cards` in `model_dir`.
+pub(super) fn write_assets(
+    model_dir: &Path,
+    out_dir: &Path,
+    blob_name: &str,
+    blob: &[u8],
+    cards: impl Iterator<Item = SMRestrict>,
+) -> Result<(), UfoError> {
+    let io = |path: &Path| {
+        let file = path.display().to_string();
+        move |cause| UfoError::Io { file, cause }
+    };
+    std::fs::create_dir_all(out_dir).map_err(io(out_dir))?;
+    let blob_path = out_dir.join(blob_name);
+    std::fs::write(&blob_path, blob).map_err(io(&blob_path))?;
+    for variant in cards {
         let card = format!("restrict_{}.dat", variant.suffix());
-        let src = sm_dir.join(&card);
-        let dst = out_dir.join(&card);
-        std::fs::copy(&src, &dst).map_err(|e| UfoError::Io {
-            file: src.display().to_string(),
-            cause: e,
-        })?;
+        let source = model_dir.join(&card);
+        std::fs::copy(&source, out_dir.join(&card)).map_err(io(&source))?;
     }
-
     Ok(())
 }
 

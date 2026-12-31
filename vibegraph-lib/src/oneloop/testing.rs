@@ -1,24 +1,18 @@
 //! What the tests of several modules here share.
 
 use std::f64::consts::PI;
-#[cfg(feature = "extended-validation")]
-use std::path::PathBuf;
-#[cfg(feature = "extended-validation")]
 use std::sync::LazyLock;
 
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
-#[cfg(feature = "extended-validation")]
 use crate::ufo::loop_model::LoopModel;
+use crate::ufo::loop_sm::loop_sm;
+use crate::ufo::sm::SMRestrict;
 use crate::ufo::UFOModel;
 
 /// MadGraph's `loop_sm` under its default restriction: the bottom and the top are massive,
 /// and so in no loop.
-#[cfg(feature = "extended-validation")]
-pub(super) static LOOP_SM: LazyLock<LoopModel> = LazyLock::new(|| {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, None).unwrap_or_else(|e| panic!("loop_sm: {e}"))
-});
+pub(super) static LOOP_SM: LazyLock<LoopModel> =
+    LazyLock::new(|| loop_sm(SMRestrict::Default).unwrap());
 
 /// Every class of loop and counterterm that the engine admits up to four loop propagators,
 /// with the Born orders a card has to give.
@@ -36,7 +30,6 @@ pub(super) const PROCESSES: [&str; 9] = [
 
 /// The processes of `validation/oneloop/madloop_reference.json` that need loops of five
 /// propagators.
-#[cfg(feature = "extended-validation")]
 pub(super) const FIVE_POINT_PROCESSES: [&str; 7] = [
     "u u~ > z g g",
     "u u~ > e+ e- g g",
@@ -49,7 +42,6 @@ pub(super) const FIVE_POINT_PROCESSES: [&str; 7] = [
 
 /// Whether the comparisons with MadLoop on [`FIVE_POINT_PROCESSES`] must hold. While it is
 /// `false` they accept a refusal of five propagators, and print what they measure otherwise.
-#[cfg(feature = "extended-validation")]
 pub(super) const ENFORCE_FIVE_POINT_PROCESSES: bool = true;
 
 /// Processes with five partons and bosons, whose loops have up to five propagators: a

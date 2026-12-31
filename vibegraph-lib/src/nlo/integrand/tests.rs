@@ -516,7 +516,7 @@ fn one_loop_points_do_not_depend_on_the_scale() {
                 momenta.extend(rambo_massless(200.0, 2, &mut rng));
                 let point = born.point(&momenta, &mut scratch);
                 assert!(point.born > 0.0);
-                let got = born.one_loop(&point);
+                let got = born.one_loop(&point).expect("a closed form has a value");
                 let want = coefficient * renormalisation.alpha_s() / (2.0 * PI) * point.born;
                 assert!(
                     (got - want).abs() <= 1e-11 * point.born,
@@ -588,14 +588,109 @@ fn the_poles_cancel_to_the_accuracy_the_provider_states() {
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(evaluate)).ok()
     };
+    // `None` is a run stopped, `Some(None)` a point without a value.
     let exact = value(0.0, 0.0).expect("the closed form cancels");
     assert_eq!(value(1e-6, 1e-5), Some(exact));
     assert_eq!(value(1e-6, 1e-7), None);
     assert_eq!(value(1e-6, 0.0), None);
     assert_eq!(value(0.1, 1e-5), None);
-    assert!(value(f64::NAN, f64::INFINITY).unwrap().is_nan());
+    assert_eq!(value(f64::NAN, f64::INFINITY), Some(None));
     assert_eq!(value(f64::NAN, 1e-5), None);
     assert_eq!(value(f64::NAN, f64::NAN), None);
+}
+
+/// The quark form factor, with no value where the first outgoing leg goes against the first
+/// beam.
+#[derive(Clone, Copy, Debug)]
+struct Forward;
+
+impl VirtualProvider for Forward {
+    fn amplitude(
+        &self,
+        born: &DiagramSet,
+        model: &EvaluatedModel,
+    ) -> Result<Box<dyn VirtualAmplitude>, VirtualRefusal> {
+        QuarkLineProvider.admit(born, model)?;
+        Ok(Box::new(*self))
+    }
+}
+
+impl VirtualAmplitude for Forward {
+    fn interference(&self, momenta: &[Momentum], born: f64, mu_r2: f64) -> LaurentCoefficients {
+        let exact = QuarkFormFactor::TimeLike { legs: [2, 3] };
+        let mut v = exact.interference(momenta, born, mu_r2);
+        if momenta[2].pz() < 0.0 {
+            v.finite = f64::NAN;
+        }
+        v
+    }
+
+    fn rounding_bound(&self, momenta: &[Momentum], _: f64, _: f64) -> f64 {
+        if momenta[2].pz() < 0.0 {
+            f64::INFINITY
+        } else {
+            0.0
+        }
+    }
+}
+
+/// A point the provider has no value for is worth zero in the one-loop part and is counted,
+/// and nothing else changes. A run reports the points of that run.
+///
+/// Catches a `NaN` in the sum, a point dropped uncounted or counted twice, a loss in another
+/// part, and a count carried over from an earlier run of the same integrand.
+#[test]
+fn points_without_a_virtual_are_counted_and_contribute_nothing() {
+    let whole = process("e+ e- > j j");
+    let model = whole.evaluated().model().clone();
+    let card = parse_proc_card("generate e+ e- > j j", &ParsingOptions::default()).unwrap();
+    let sets = generate_from_proc_card(&card, &model).unwrap();
+    let forward = NloProcess::new(&sets, whole.evaluated(), &Forward).unwrap();
+    let [whole, forward] = [&whole, &forward].map(|process| {
+        let beams = FixedBeams::massless(500.0);
+        let card = card_without_parton_cuts();
+        FixedBeamNlo::new(process, beams, renormalisation(91.0), &card).unwrap()
+    });
+
+    let mut rng = ChaCha8Rng::seed_from_u64(29);
+    let (mut asked, mut lost) = (0, 0);
+    for (n, (part, _)) in whole.labels().iter().enumerate() {
+        for _ in 0..40 {
+            let u: Vec<f64> = (0..whole.channel_grid_ndim(n))
+                .map(|_| rng.random())
+                .collect();
+            let [all, some] = [&whole, &forward].map(|i| i.value_in_channel(n, &u));
+            if *part == Part::OneLoop {
+                asked += 1;
+                if some == 0.0 && all != 0.0 {
+                    lost += 1;
+                    continue;
+                }
+            }
+            assert_eq!(some, all, "{part}");
+        }
+    }
+    assert!(0 < lost && lost < asked, "{lost} of {asked}");
+    let expected = |without_value| VirtualPoints {
+        evaluated: asked,
+        without_value,
+    };
+    assert_eq!(whole.process.virtual_points(), expected(0));
+    assert_eq!(forward.process.virtual_points(), expected(lost));
+
+    let budget = Budget::Fixed {
+        neval: 6000,
+        niter: 2,
+    };
+    let sigma = forward.integrate(budget, 3, &StopSignal::default());
+    let total = forward.process.virtual_points();
+    let of_this_run = VirtualPoints {
+        evaluated: total.evaluated - asked,
+        without_value: total.without_value - lost,
+    };
+    assert_eq!(sigma.virtual_points, of_this_run);
+    assert!((0.2..0.8).contains(&sigma.virtual_points.lost()));
+    assert!(sigma.nlo().value.is_finite() && sigma.part(Part::OneLoop).sigma.value > 0.0);
 }
 
 // ---------------------------------------------------------------------------

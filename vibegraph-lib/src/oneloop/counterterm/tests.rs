@@ -24,6 +24,8 @@ use crate::oneloop::scalar::ClosedForm;
 use crate::oneloop::testing::{
     trees, worst_of, ENFORCE_FIVE_POINT_PROCESSES, FIVE_POINT_PROCESSES, LOOP_SM, PROCESSES,
 };
+use crate::ufo::loop_sm::loop_sm;
+use crate::ufo::sm::SMRestrict;
 
 const MU_R: f64 = 90.0;
 
@@ -401,9 +403,7 @@ fn rational_and_ultraviolet_parts_are_madloops() {
         "/../validation/oneloop/madloop_reference.json"
     )))
     .unwrap();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../research/refs/mg5amcnlo/models/loop_sm");
-    let massless_b = LoopModel::load(&path, Some(&path.join("restrict_no_b_mass.dat"))).unwrap();
+    let massless_b = loop_sm(SMRestrict::NoBMass).unwrap();
     let mut worst = [0.0f64; 3];
     let mut compared = BTreeMap::new();
     for reference_process in &reference.processes {

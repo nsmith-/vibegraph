@@ -1647,7 +1647,7 @@ key = "sm-interned-blob"
 layer = "banked"
 targets = ["vibegraph-lib/tests/sm_interned_blob.rs"]
 inputs = ["research/refs/mg5amcnlo submodule"]
-rationale = "The committed interned SM model against a fresh parse of the pinned submodule, field by field plus every restrict card byte-for-byte. The committed blob is the hermetic truth; this is what catches it going stale after a submodule bump."
+rationale = "The committed interned sm and loop_sm models, the latter with its one-loop counterterms, against a fresh parse of the pinned submodule, field by field plus every restrict card byte-for-byte. The committed blobs are the hermetic truth; this is what catches them going stale after a submodule bump."
 
 [[standalone]]
 key = "ufo-models"
@@ -1717,15 +1717,15 @@ rationale = "The hadronic cross sections, assembled from the PDF luminosity, the
 key = "nlo-drell-yan"
 layer = "banked"
 targets = ["vibegraph-lib/tests/validate_nlo_drell_yan.rs"]
-inputs = ["fetched PDF set", "validation/nlo/dy_closed_form_reference.json", "research/refs/mg5amcnlo submodule"]
+inputs = ["fetched PDF set", "validation/nlo/dy_closed_form_reference.json"]
 rationale = "p p > e+ e- at next-to-leading order in QCD against the closed-form O(alpha_s) coefficient functions, separately for the q qbar and q g initial states and for up- and down-type quarks, in two mass windows and at three scales. Five seeds a row, and one row again at four times the budget. Blind to what integrates to zero over the lepton angles or the pair's rapidity, and to mu_R exchanged with mu_F, which are equal in every row. The Z window once more with the one-loop engine as the virtual over loop_sm, against the analytic virtual at the same points."
 
 [[standalone]]
 key = "nlo-loop-provider"
-layer = "banked"
+layer = "hermetic"
 targets = ["vibegraph-lib/tests/nlo_loop_provider.rs"]
-inputs = ["research/refs/mg5amcnlo submodule", "validation/nlo run cards"]
-rationale = "The one-loop engine as the virtual of e+ e- > j j at next-to-leading order, against the analytic form factor point by point and as a cross section, and loop_sm's parameters and Born amplitudes against the interned Standard Model's. Blind to every loop but one vertex correction, and to an argument the integrand gives both providers wrongly."
+inputs = ["validation/nlo run cards"]
+rationale = "The one-loop engine as the virtual of e+ e- > j j at next-to-leading order, against the analytic form factor point by point and as a cross section, and loop_sm's parameters and Born amplitudes against the interned Standard Model's. Its ignored test holds the ratio of three jets fixed under the size of the dipoles' region. Blind to every loop but one vertex correction, and to an argument the integrand gives both providers wrongly."
 
 [[standalone]]
 key = "nlo-madloop"

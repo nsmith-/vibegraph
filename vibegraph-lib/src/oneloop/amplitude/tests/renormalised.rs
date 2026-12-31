@@ -13,6 +13,7 @@ use crate::oneloop::testing::{
     ENFORCE_FIVE_POINT_PROCESSES, FIVE_POINT_PROCESSES, LOOP_SM as COUNTERTERMS,
 };
 use crate::ufo::loop_model::LoopModel;
+use crate::ufo::loop_sm::loop_sm;
 
 static LOOP_SM: LazyLock<EvaluatedModel> =
     LazyLock::new(|| EvaluatedModel::from_model(COUNTERTERMS.model().clone()));
@@ -31,9 +32,7 @@ fn subprocess_with(name: &str, content: &LoopContent) -> Subprocess {
 
 /// The loop model with a massless `b`.
 fn without_b_mass() -> LoopModel {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, Some(&path.join("restrict_no_b_mass.dat"))).unwrap()
+    loop_sm(SMRestrict::NoBMass).unwrap()
 }
 
 fn renormalised(name: &str, content: &LoopContent) -> RenormalisedAmplitude {
@@ -254,6 +253,19 @@ fn the_provider_refuses_with_the_reason() {
         "no one-loop amplitude for 'u u~ > t t~': 'u u~ > t t~' has the massive coloured \
          external leg 't~'; one-loop amplitudes are implemented for massless coloured legs"
     );
+    let massless_b = without_b_mass();
+    let model = EvaluatedModel::from_model(massless_b.model().clone());
+    let engine_b = OneLoopProvider::new(massless_b);
+    let refused = (engine_b.amplitude(&trees("u u~ > z g", model.model()), &model)).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "no one-loop amplitude for 'u u~ > Z G': 'u u~ > Z G' has closed loops of the massless \
+         quarks d, u, s, c, b with a 'Z' attached, whose axial couplings to it do not cancel: \
+         the missing partner of a quark is massive, its loops are not implemented, and without \
+         them the result is anomalous"
+    );
+    let set = trees("e+ e- > u u~", model.model());
+    engine_b.amplitude(&set, &model).unwrap();
     // The same physics, without the counterterms of the loop model.
     let interned = sm_model(SMRestrict::Default);
     let set = &trees("e+ e- > u u~", &interned);

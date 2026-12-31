@@ -82,6 +82,7 @@ use vibegraph::support::{check_support, zero_coupling_subprocesses, PointCensus,
 use vibegraph::systematics::request::VariationRequest;
 use vibegraph::ufo::bind::{bind_card_under, IgnoredBecause};
 use vibegraph::ufo::loaded::LoadedModel;
+use vibegraph::ufo::loop_model::LoopModel;
 use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
 use vibegraph::unweight::{ChannelIntegrand, ScanBudget};
@@ -546,9 +547,19 @@ pub(crate) struct IntegrateArgs {
     /// Directory containing the proc card's UFO model directory; defaults to
     /// `$VIBEGRAPH_UFO_DIR`, then the `~/.vibegraph` cache, then the current
     /// directory. Unused for the built-in Standard Model, and refused with a
-    /// diagram artifact, which embeds its model.
+    /// diagram artifact, which embeds its model. The built-in `loop_sm` is used
+    /// where none of the defaults has a directory of that name.
     #[arg(long)]
     pub(crate) ufo_dir: Option<PathBuf>,
+
+    /// Source of the one-loop amplitudes, for a `[QCD]` process card.
+    ///
+    /// Where both cover a process the cross sections agree. A subprocess the
+    /// chosen one does not cover is refused by name. The result object and
+    /// `nlo.json` record which was used, at how many points it was asked, and at
+    /// how many it had no value; those count as zero, with a warning.
+    #[arg(long = "virtual", value_enum, value_name = "SOURCE", default_value_t = VirtualArg::Analytic)]
+    pub(crate) virtuals: VirtualArg,
 
     /// VEGAS evaluations per adaptation iteration.
     ///
@@ -676,6 +687,18 @@ pub(crate) struct IntegrateArgs {
     pub(crate) grid: GridRuleArgs,
 }
 
+/// Where the one-loop amplitudes of a next-to-leading-order run come from.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum VirtualArg {
+    /// The closed form of the one vertex correction on a massless quark line, for a
+    /// process whose coloured legs are one quark and one antiquark.
+    Analytic,
+    /// The loop diagrams, generated and reduced numerically, over a model with one-loop
+    /// counterterms. `sm` stands for `loop_sm`, as in MadGraph, and `loop_sm` is built in.
+    /// Slower. Massive quarks are left out of the loops.
+    Loops,
+}
+
 /// The card's forbidden on-shell s-channels (`$`) as PDG codes, empty for a card
 /// without them.
 pub(crate) fn forbidden_onshell(
@@ -792,6 +815,8 @@ struct Input {
     /// The proc card's text, as given or as the diagram artifact records it.
     proc_card: String,
     loaded: LoadedModel,
+    /// The one-loop counterterms over the same model, for `--virtual loops`.
+    loops: Option<LoopModel>,
     /// The diagram artifact's sets; `None` from a proc card, which is enumerated
     /// once, either for the default run card's facts or after a given run card
     /// is read.
@@ -811,6 +836,15 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
     let path = &args.input;
     if !is_diagram_artifact(path) {
         let (parsed, proc_card) = crate::read_proc_card_text(path, &ParsingOptions::default())?;
+        if args.virtuals == VirtualArg::Loops
+            && parsed.perturbative_order() != PerturbativeOrder::NloQcd
+        {
+            return Err(err(
+                ErrorKind::Usage,
+                "--virtual loops asks for one-loop amplitudes, and the process card is at \
+                 leading order; write the process with [QCD], or drop the option",
+            ));
+        }
         let config = GlobalConfig {
             ufo_search_path: assets::resolve_ufo_search_path(
                 parsed.model.as_ref(),
@@ -820,13 +854,25 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
             restrict_path_override: None,
             run_card_path: args.run_card.clone(),
         };
-        let loaded = config
-            .load_model(&parsed.model)
-            .map_err(|e| err(ErrorKind::Model, format!("failed to load model: {e}")))?;
+        let failed =
+            |e: &dyn std::fmt::Display| err(ErrorKind::Model, format!("failed to load model: {e}"));
+        let (loaded, loops) = match args.virtuals {
+            VirtualArg::Analytic => {
+                let loaded = config.load_model(&parsed.model).map_err(|e| failed(&e))?;
+                (loaded, None)
+            }
+            VirtualArg::Loops => {
+                let (loaded, loops) = config
+                    .load_loop_model(&parsed.model)
+                    .map_err(|e| failed(&e))?;
+                (loaded, Some(loops))
+            }
+        };
         return Ok(Input {
             parsed,
             proc_card,
             loaded,
+            loops,
             sets: None,
             facts: None,
             config,
@@ -840,6 +886,16 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
                  model its diagrams were enumerated against, and no UFO directory is read; drop \
                  --ufo-dir, or integrate the proc card itself to use another model",
                 dir.display(),
+                path.display()
+            ),
+        ));
+    }
+    if args.virtuals == VirtualArg::Loops {
+        return Err(err(
+            ErrorKind::Usage,
+            format!(
+                "--virtual loops with the diagram artifact {}: the model it embeds has no \
+                 one-loop counterterms; integrate the proc card itself",
                 path.display()
             ),
         ));
@@ -883,6 +939,7 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
         parsed,
         proc_card: artifact.proc_card,
         loaded,
+        loops: None,
         sets: Some(artifact.sets),
         facts: artifact.process_facts,
         config: GlobalConfig {
@@ -1181,6 +1238,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         parsed,
         proc_card,
         loaded,
+        loops,
         sets,
         facts,
         config,
@@ -1287,6 +1345,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             ufo: &model,
             sets: &sets,
             evaluated: &evaluated,
+            loops,
             rc: &rc,
             seed,
         };

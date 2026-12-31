@@ -132,6 +132,25 @@ impl LorentzOp {
 }
 
 impl LorentzStructure {
+    /// The structure as a current `γ^μ (c_L P_L + c_R P_R)` of its fermion pair, with `μ` the
+    /// index of slot `vector`: `(c_L, c_R)`. The slots are 0-indexed, and those of the two
+    /// fermions may be given in either order. `None` for a structure with anything else in
+    /// it.
+    pub(crate) fn chiral_current(&self, fermions: [usize; 2], vector: usize) -> Option<(f64, f64)> {
+        let [a, b] = fermions;
+        let mut sum = (0.0, 0.0);
+        for term in &self.expr {
+            let chain = (term.spinor_chain(a, b)).or_else(|| term.spinor_chain(b, a))?;
+            let (carrier, (l, r)) = chirality(&chain)?;
+            if carrier != Some(Carrier::Gamma(vector as isize)) || chain.len() != term.ops.len() {
+                return None;
+            }
+            sum.0 += term.coeff * l;
+            sum.1 += term.coeff * r;
+        }
+        Some(sum)
+    }
+
     /// The structure's parity under charge conjugation of its fermion pair: `c` with
     /// `C Γᵀ C⁻¹ = c Γ`, where `Γ` is the structure read as a matrix from the `bra` slot
     /// (row) to the `ket` slot (column), legs 0-indexed. `None` when the structure is not
@@ -168,46 +187,16 @@ impl LorentzStructure {
                 .collect();
             others.sort();
             let chain = term.spinor_chain(bra, ket)?;
-            let mut carrier: Option<(bool, String)> = None;
-            let (mut l, mut r) = (1.0, 1.0);
-            for op in &chain {
-                let (cl, cr) = match op {
-                    LorentzOp::Gamma { mu, .. } => {
-                        if carrier.is_some() {
-                            return None;
-                        }
-                        carrier = Some((false, format!("Gamma({mu})")));
-                        continue;
-                    }
-                    LorentzOp::Sigma { mu, nu, .. } => {
-                        if carrier.is_some() {
-                            return None;
-                        }
-                        carrier = Some((true, format!("Sigma({mu},{nu})")));
-                        continue;
-                    }
-                    LorentzOp::Identity { .. } => continue,
-                    LorentzOp::ProjM { .. } => (1.0, 0.0),
-                    LorentzOp::ProjP { .. } => (0.0, 1.0),
-                    LorentzOp::Gamma5 { .. } => (-1.0, 1.0),
-                    _ => return None,
-                };
-                // Left of a gamma, the chirality moves through it to the right.
-                let before_gamma =
-                    carrier.is_none() && chain.iter().any(|o| matches!(o, LorentzOp::Gamma { .. }));
-                let (cl, cr) = if before_gamma { (cr, cl) } else { (cl, cr) };
-                l *= cl;
-                r *= cr;
-            }
+            let (carrier, (l, r)) = chirality(&chain)?;
             let key = (
                 others.join("*"),
-                carrier.as_ref().map(|c| c.1.clone()).unwrap_or_default(),
+                carrier.map(|c| format!("{c:?}")).unwrap_or_default(),
             );
             let (l, r) = (term.coeff * l, term.coeff * r);
             add(&mut original, &key, (l, r));
             let conj = match carrier {
-                Some((false, _)) => (-r, -l),
-                Some((true, _)) => (-l, -r),
+                Some(Carrier::Gamma(_)) => (-r, -l),
+                Some(Carrier::Sigma(..)) => (-l, -r),
                 None => (l, r),
             };
             add(&mut conjugate, &key, conj);
@@ -230,6 +219,49 @@ impl LorentzStructure {
             None
         }
     }
+}
+
+/// The Dirac matrix of a chain that is not a chirality matrix, by its Lorentz indices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Carrier {
+    Gamma(isize),
+    Sigma(isize, isize),
+}
+
+/// A chain of spinor operators as `Γ₀ X`: its one `Gamma` or `Sigma` (or none), and the
+/// chirality `X` to the right of it by its eigenvalues `(c_L, c_R)`. `None` for more than
+/// one, or for another operator.
+fn chirality(chain: &[&LorentzOp]) -> Option<(Option<Carrier>, (f64, f64))> {
+    let mut carrier = None;
+    let (mut l, mut r) = (1.0, 1.0);
+    for op in chain {
+        let (cl, cr) = match op {
+            LorentzOp::Gamma { mu, .. } => {
+                if carrier.replace(Carrier::Gamma(*mu)).is_some() {
+                    return None;
+                }
+                continue;
+            }
+            LorentzOp::Sigma { mu, nu, .. } => {
+                if carrier.replace(Carrier::Sigma(*mu, *nu)).is_some() {
+                    return None;
+                }
+                continue;
+            }
+            LorentzOp::Identity { .. } => continue,
+            LorentzOp::ProjM { .. } => (1.0, 0.0),
+            LorentzOp::ProjP { .. } => (0.0, 1.0),
+            LorentzOp::Gamma5 { .. } => (-1.0, 1.0),
+            _ => return None,
+        };
+        // Left of a gamma, the chirality moves through it to the right.
+        let before_gamma =
+            carrier.is_none() && chain.iter().any(|o| matches!(o, LorentzOp::Gamma { .. }));
+        let (cl, cr) = if before_gamma { (cr, cl) } else { (cl, cr) };
+        l *= cl;
+        r *= cr;
+    }
+    Some((carrier, (l, r)))
 }
 
 /// A term in a Lorentz structure: `coeff * op1 * op2 * ...`

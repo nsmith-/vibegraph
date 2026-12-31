@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use rustpython_parser::ast;
+use serde::{Deserialize, Serialize};
 
 use super::LoopModelError;
 use crate::ufo::ast_util::{
@@ -15,7 +16,7 @@ use crate::ufo::functions::FunctionLibrary;
 
 /// A particle of a loop content: a `P.<variable>` reference, the bare variable
 /// (inside `particles.py`) or a PDG code.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) enum ParticleRef {
     Variable(String),
     Pdg(i64),
@@ -26,19 +27,21 @@ pub(super) enum ParticleRef {
 pub(super) type RawGroups = Vec<Vec<Vec<ParticleRef>>>;
 
 /// A `value` field: one string, or a string per power of `ε`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) enum RawValue {
     Single(Expr),
     /// `(double pole, single pole, finite)`.
     Series([Option<Expr>; 3]),
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct RawCtParameter {
     pub(super) variable: String,
     pub(super) name: String,
     pub(super) value: RawValue,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct RawCtCoupling {
     pub(super) variable: String,
     pub(super) name: String,
@@ -46,6 +49,7 @@ pub(super) struct RawCtCoupling {
     pub(super) orders: BTreeMap<String, i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct RawCtVertex {
     pub(super) name: String,
     pub(super) kind: String,
@@ -57,7 +61,7 @@ pub(super) struct RawCtVertex {
 }
 
 /// What `particles.py` attaches to one particle variable after defining it.
-#[derive(Default)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct RawParticleLoops {
     pub(super) groups: Option<RawGroups>,
     /// `(powers of the coupling orders, then the group index) → CTParam variable`.

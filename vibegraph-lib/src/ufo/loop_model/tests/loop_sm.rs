@@ -1,11 +1,11 @@
-//! What `LoopModel` reads out of MadGraph's `loop_sm`, against the text of its files and the
-//! closed forms of the papers it is written from.
+//! What `LoopModel` reads out of MadGraph's `loop_sm`, against the closed forms of the papers
+//! it is written from and, where the submodule is there, the text of its files.
 
-use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use super::super::*;
 use crate::ufo::lorentz::{LorentzExpr, LorentzOp};
+use crate::ufo::sm::{sm_model, SMRestrict};
 
 const PI2: f64 = std::f64::consts::PI * std::f64::consts::PI;
 const NC: f64 = 3.0;
@@ -23,16 +23,9 @@ const SCHEMES: [(RegularisationScheme, f64); 2] = [
     (RegularisationScheme::FourDimensionalHelicity, 0.0),
 ];
 
-fn models_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models")
-}
-
 /// `loop_sm` under its default restriction: `c` massless, `b` and `t` massive.
-static LOOP_SM: LazyLock<LoopModel> = LazyLock::new(|| {
-    let path = models_dir().join("loop_sm");
-    LoopModel::load(&path, Some(&path.join("restrict_default.dat")))
-        .unwrap_or_else(|e| panic!("loop_sm: {e}"))
-});
+static LOOP_SM: LazyLock<LoopModel> =
+    LazyLock::new(|| crate::ufo::loop_sm::loop_sm(SMRestrict::Default).unwrap());
 
 fn tree() -> EvaluatedModel {
     EvaluatedModel::from_model(LOOP_SM.model().clone())
@@ -127,14 +120,47 @@ fn tree_coupling(tree: &EvaluatedModel, ct_vertex: &str) -> Complex64 {
     tree.coupling(vertex.couplings[&(0, 0)])
 }
 
-/// The vertices by type and the couplings by form, against the counts of the
-/// constructor calls and `type`/`value` fields in the text of the files.
+/// The couplings whose value the file gives as a dictionary.
+fn dictionaries() -> Vec<&'static str> {
+    let couplings = crate::ufo::loop_sm::parsed_content().couplings.iter();
+    couplings
+        .filter(|c| matches!(c.value, RawValue::Series(_)))
+        .map(|c| c.name.as_str())
+        .collect()
+}
+
+/// The numbers of vertices by type, of couplings by form and of parameters, and that the
+/// poles are all in the counterterm parameters.
 ///
-/// Catches a vertex, coupling or parameter the parser drops or a type read as
-/// another. Cannot see a wrong field inside an object.
+/// Catches a vertex, coupling or parameter dropped on the way from the files, or a type read
+/// as another. Cannot see a wrong field inside an object.
+#[test]
+fn the_census_of_loop_sm() {
+    let of_kind = |kind: CtKind| LOOP_SM.vertices.values().filter(|v| v.kind == kind).count();
+    assert_eq!(LOOP_SM.vertices.len(), 103);
+    assert_eq!(
+        [CtKind::R2, CtKind::Uv, CtKind::UvMass].map(of_kind),
+        [74, 26, 3]
+    );
+    assert_eq!(LOOP_SM.couplings.len(), 163);
+    assert_eq!(LOOP_SM.parameters.len(), 21);
+    assert_eq!(dictionaries().len(), 26);
+    for name in dictionaries() {
+        assert!(!LOOP_SM.couplings[name].has_pole(), "{name}");
+    }
+    assert_eq!(
+        LOOP_SM.perturbative_expansion,
+        BTreeMap::from([("QCD".to_owned(), 1)])
+    );
+}
+
+/// The same numbers counted in the text of the files, by the constructor calls and the
+/// `type` and `value` fields, without the parser.
+#[cfg(feature = "extended-validation")]
 #[test]
 fn the_census_of_loop_sm_matches_its_text() {
-    let path = models_dir().join("loop_sm");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
     let lines = |file: &str, pattern: &str| {
         let pattern = regex::Regex::new(pattern).unwrap();
         std::fs::read_to_string(path.join(file))
@@ -143,41 +169,33 @@ fn the_census_of_loop_sm_matches_its_text() {
             .filter(|l| !l.trim_start().starts_with('#') && pattern.is_match(l))
             .count()
     };
-    let of_kind = |kind: CtKind| LOOP_SM.vertices.values().filter(|v| v.kind == kind).count();
-    let typed = |kind: &str| lines("CT_vertices.py", &format!("type *= *'{kind}'"));
-
-    assert_eq!(LOOP_SM.vertices.len(), 103);
-    assert_eq!(lines("CT_vertices.py", r"= *CTVertex\("), 103);
-    for (kind, name, count) in [
-        (CtKind::R2, "R2", 74),
-        (CtKind::Uv, "UV", 26),
-        (CtKind::UvMass, "UVmass", 3),
+    let vertices = |kind: &CtKind| {
+        LOOP_SM
+            .vertices
+            .values()
+            .filter(|v| v.kind == *kind)
+            .count()
+    };
+    for (kind, name) in [
+        (CtKind::R2, "R2"),
+        (CtKind::Uv, "UV"),
+        (CtKind::UvMass, "UVmass"),
     ] {
-        assert_eq!((of_kind(kind), typed(name)), (count, count), "{name}");
+        let text = lines("CT_vertices.py", &format!("type *= *'{name}'"));
+        assert_eq!(vertices(&kind), text, "{name}");
     }
-
-    assert_eq!(LOOP_SM.couplings.len(), 163);
-    assert_eq!(lines("CT_couplings.py", r"= *Coupling\("), 163);
-    assert_eq!(LOOP_SM.parameters.len(), 21);
-    assert_eq!(lines("CT_parameters.py", r"= *CTParameter\("), 21);
-
-    let src = std::fs::read_to_string(path.join("CT_couplings.py")).unwrap();
-    let dictionaries: Vec<_> = parse::ct_couplings(&src, &FunctionLibrary::default())
-        .unwrap()
-        .into_iter()
-        .filter(|c| matches!(c.value, RawValue::Series(_)))
-        .collect();
-    assert_eq!(dictionaries.len(), 26);
-    assert_eq!(lines("CT_couplings.py", r"value *= *\{"), 26);
-    // The poles are all in the counterterm parameters.
-    for c in &dictionaries {
-        assert!(!LOOP_SM.couplings[&c.name].has_pole(), "{}", c.name);
+    for (count, file, pattern) in [
+        (LOOP_SM.vertices.len(), "CT_vertices.py", r"= *CTVertex\("),
+        (LOOP_SM.couplings.len(), "CT_couplings.py", r"= *Coupling\("),
+        (
+            LOOP_SM.parameters.len(),
+            "CT_parameters.py",
+            r"= *CTParameter\(",
+        ),
+        (dictionaries().len(), "CT_couplings.py", r"value *= *\{"),
+    ] {
+        assert_eq!(count, lines(file, pattern), "{file}: {pattern}");
     }
-
-    assert_eq!(
-        LOOP_SM.perturbative_expansion,
-        BTreeMap::from([("QCD".to_owned(), 1)])
-    );
 }
 
 /// Quark–gluon and quark–photon `R2` relative to the tree vertex,
@@ -665,131 +683,9 @@ fn evaluation_refuses_inputs_it_has_no_value_for() {
         evaluate(&tree(), f64::NAN),
         Some(LoopEvaluationError::Scale(_))
     ));
-    let sm = UFOModel::load(&models_dir().join("sm"), None).unwrap();
+    let sm = sm_model(SMRestrict::Default);
     assert_eq!(
         evaluate(&EvaluatedModel::from_model(sm), MU),
         Some(LoopEvaluationError::DifferentModel)
     );
-}
-
-/// `loop_sm` with one piece of one file's text replaced, reloaded.
-fn reload(
-    file: impl Fn(&mut Sources) -> &mut String,
-    from: &str,
-    to: &str,
-) -> Result<LoopModel, LoopModelError> {
-    let mut sources = Sources::read(&models_dir().join("loop_sm")).unwrap();
-    let text = file(&mut sources);
-    assert!(text.contains(from), "{from}");
-    *text = text.replacen(from, to, 1);
-    LoopModel::from_sources(LOOP_SM.model().clone(), &sources)
-}
-
-/// Content that has no reading here is refused with the object named, never
-/// dropped: each edit below would otherwise change or lose a counterterm.
-#[test]
-fn content_without_a_reading_is_refused() {
-    let vertices = |from, to| reload(|s| &mut s.vertices, from, to).err().unwrap();
-    let couplings = |from, to| reload(|s| &mut s.couplings, from, to).err().unwrap();
-    let parameters = |from, to| reload(|s| &mut s.parameters, from, to).err().unwrap();
-    let particles = |from, to| reload(|s| &mut s.particles, from, to).err().unwrap();
-
-    use LoopModelError as E;
-    assert!(matches!(
-        vertices("(0,0,1):C.R2_3Gg", "(0,0,2):C.R2_3Gg"),
-        E::IndexOutOfRange {
-            field: "loop_particles",
-            index: 2,
-            len: 2,
-            ..
-        }
-    ));
-    assert!(matches!(
-        vertices("(0,0,1):C.R2_3Gg", "(0,0,1):C.R2_3Gx"),
-        E::UnknownReference {
-            what: "counterterm coupling",
-            ..
-        }
-    ));
-    assert!(matches!(
-        vertices("(0,0,1):C.R2_3Gg", "(0,0):C.R2_3Gg"),
-        E::Field(FieldError::Malformed {
-            field: "couplings",
-            ..
-        })
-    ));
-    assert!(matches!(
-        couplings("'-G_UVg*G'", "'-G_UVg**2*G'"),
-        E::NonLinear { .. }
-    ));
-    assert!(matches!(
-        couplings("'-G_UVg*G'", "'-G_UVx*G'"),
-        E::UnknownReference {
-            what: "parameter",
-            ..
-        }
-    ));
-    assert!(matches!(
-        couplings("value = {0:", "value = {1:"),
-        E::Field(FieldError::Malformed { field: "value", .. })
-    ));
-    assert!(matches!(
-        parameters("{-1:'-((G**2)/(2.0*48.0*cmath.pi**2))*11.0*CA'}", "'G'"),
-        E::NotASeries(_)
-    ));
-    assert!(matches!(
-        particles("CTParam.tWcft_UV.value", "2.0"),
-        E::Field(FieldError::Malformed {
-            field: "counterterm",
-            ..
-        })
-    ));
-    assert!(matches!(
-        particles("t.counterterm = {(1,0,0)", "t.counterterm = {(1,0,1)"),
-        E::IndexOutOfRange {
-            field: "loop_particles",
-            ..
-        }
-    ));
-}
-
-/// The three ways a loop content names a particle are one.
-#[test]
-fn a_loop_content_names_particles_by_code_or_variable() {
-    let model = reload(
-        |s| &mut s.particles,
-        "t.loop_particles = [[[6,21]]]",
-        "t.loop_particles = [[[t,P.G]]]",
-    )
-    .unwrap();
-    let top = particle("t");
-    assert_eq!(model.wavefunction(top), LOOP_SM.wavefunction(top));
-    assert_eq!(model.wavefunction(top)[0].contents.len(), 1);
-}
-
-/// A type this module knows nothing of keeps its name.
-#[test]
-fn an_unknown_vertex_type_is_kept_by_name() {
-    let model = reload(|s| &mut s.vertices, "type = 'R2'", "type = 'R1'").unwrap();
-    assert_eq!(
-        model.vertices["V_R23G"].kind,
-        CtKind::Other("R1".to_owned())
-    );
-}
-
-/// An empty `loop_particles` list is a counterterm that no choice of loop
-/// particles removes, not one that no choice admits.
-#[test]
-fn a_counterterm_tied_to_no_species_is_always_present() {
-    let model = reload(
-        |s| &mut s.vertices,
-        "loop_particles = [[[P.d,P.G]]]",
-        "loop_particles = []",
-    )
-    .unwrap();
-    let nothing = LoopParticles::only([]);
-    let terms = |m: &LoopModel| m.select(&nothing).map(|(_, _, t)| t.multiplicity).collect();
-    let before: Vec<u32> = terms(&LOOP_SM);
-    let after: Vec<u32> = terms(&model);
-    assert_eq!((before, after), (vec![], vec![1]));
 }

@@ -58,10 +58,13 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use num_complex::Complex64;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use self::laurent_expr::LaurentExpr;
-use self::parse::{ParticleRef, RawGroups, RawValue};
+use self::parse::{
+    ParticleRef, RawCtCoupling, RawCtParameter, RawCtVertex, RawGroups, RawParticleLoops, RawValue,
+};
 use super::ast_util::FieldError;
 use super::color::{self, ColorExpr};
 use super::functions::{check_loop_functions, FunctionLibrary, FunctionLibraryError};
@@ -297,6 +300,53 @@ pub struct WavefunctionCt {
     parameter: usize,
 }
 
+/// The loop content of a UFO directory as its files state it: every reference is still a
+/// name, so it depends on no tree-level model and no restriction. [`LoopModel::over`]
+/// resolves it.
+///
+/// It holds no map without an order, so its serialized form is the same in every process.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParsedLoopContent {
+    parameters: Vec<RawCtParameter>,
+    couplings: Vec<RawCtCoupling>,
+    vertices: Vec<RawCtVertex>,
+    /// By particle variable.
+    particles: BTreeMap<String, RawParticleLoops>,
+    /// `perturbative_expansion` of every coupling order, in file order.
+    orders: Vec<(String, u32)>,
+}
+
+impl ParsedLoopContent {
+    /// Parse the counterterm files of the model at `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`LoopModelError::NoLoopContent`] for a model without `CT_vertices.py`.
+    pub fn parse(path: &Path) -> Result<Self, LoopModelError> {
+        Self::from_sources(&Sources::read(path)?)
+    }
+
+    fn from_sources(src: &Sources) -> Result<Self, LoopModelError> {
+        refuse_conditional_definitions("CT_vertices.py", &src.vertices, "CTVertex")?;
+        refuse_conditional_definitions("CT_couplings.py", &src.couplings, "Coupling")?;
+        refuse_conditional_definitions("CT_parameters.py", &src.parameters, "CTParameter")?;
+        let library = match &src.function_library {
+            Some(text) => {
+                check_loop_functions(text)?;
+                FunctionLibrary::parse(text)?
+            }
+            None => FunctionLibrary::default(),
+        };
+        Ok(ParsedLoopContent {
+            parameters: parse::ct_parameters(&src.parameters, &library)?,
+            couplings: parse::ct_couplings(&src.couplings, &library)?,
+            vertices: parse::ct_vertices(&src.vertices)?,
+            particles: parse::particle_loops(&src.particles)?,
+            orders: parse::perturbative_expansions(&src.coupling_orders)?,
+        })
+    }
+}
+
 /// A UFO model with its counterterms.
 #[derive(Clone)]
 pub struct LoopModel {
@@ -322,37 +372,21 @@ impl LoopModel {
     ///
     /// [`LoopModelError::NoLoopContent`] for a model without `CT_vertices.py`.
     pub fn load(path: &Path, restrict_card: Option<&Path>) -> Result<Self, LoopModelError> {
-        Self::over(UFOModel::load(path, restrict_card)?, path)
+        let content = ParsedLoopContent::parse(path)?;
+        Self::over(UFOModel::load(path, restrict_card)?, &content)
     }
 
-    /// Read the counterterms at `path` over `model`, which must have been
-    /// loaded from the same directory: the counterterm vertices name its
-    /// particles, parameters and Lorentz structures.
-    fn over(model: Arc<UFOModel>, path: &Path) -> Result<Self, LoopModelError> {
-        Self::from_sources(model, &Sources::read(path)?)
-    }
-
-    fn from_sources(model: Arc<UFOModel>, src: &Sources) -> Result<Self, LoopModelError> {
-        refuse_conditional_definitions("CT_vertices.py", &src.vertices, "CTVertex")?;
-        refuse_conditional_definitions("CT_couplings.py", &src.couplings, "Coupling")?;
-        refuse_conditional_definitions("CT_parameters.py", &src.parameters, "CTParameter")?;
-
-        let library = match &src.function_library {
-            Some(text) => {
-                check_loop_functions(text)?;
-                FunctionLibrary::parse(text)?
-            }
-            None => FunctionLibrary::default(),
-        };
-
-        let raw_parameters = parse::ct_parameters(&src.parameters, &library)?;
-        let parameter_index: HashMap<String, usize> = raw_parameters
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.variable.clone(), i))
+    /// Resolve `content` over `model`, the tree-level model of the same directory under any
+    /// restriction: the counterterm vertices name its particles, parameters and Lorentz
+    /// structures.
+    ///
+    /// The amplitudes built on the result answer for evaluations of this very `model`.
+    pub fn over(model: Arc<UFOModel>, content: &ParsedLoopContent) -> Result<Self, LoopModelError> {
+        let parameter_index: HashMap<&str, usize> = (content.parameters.iter().enumerate())
+            .map(|(i, p)| (p.variable.as_str(), i))
             .collect();
         let mut parameters = IndexMap::new();
-        for raw in raw_parameters {
+        for raw in content.parameters.iter().cloned() {
             let RawValue::Series([double_pole, single_pole, finite]) = raw.value else {
                 return Err(LoopModelError::NotASeries(raw.variable));
             };
@@ -369,7 +403,7 @@ impl LoopModel {
             parameters.iter().map(|(n, v)| (n.as_str(), v)).collect();
         let mut coupling_ids = HashMap::new();
         let mut couplings = IndexMap::new();
-        for raw in parse::ct_couplings(&src.couplings, &library)? {
+        for raw in content.couplings.iter().cloned() {
             let value = match raw.value {
                 RawValue::Single(expr) => {
                     LaurentExpr::expand(&expr, &by_name).map_err(|_| LoopModelError::NonLinear {
@@ -390,28 +424,29 @@ impl LoopModel {
 
         let resolver = Resolver::new(&model, coupling_ids);
         let mut vertices = IndexMap::new();
-        for raw in parse::ct_vertices(&src.vertices)? {
+        for raw in content.vertices.iter().cloned() {
             let name = raw.name.clone();
             vertices.insert(name, resolver.vertex(raw)?);
         }
 
-        let orders = parse::perturbative_expansions(&src.coupling_orders)?;
+        let orders = &content.orders;
         let mut wavefunction = BTreeMap::new();
-        for (variable, raw) in parse::particle_loops(&src.particles)? {
+        for (variable, raw) in content.particles.clone() {
             let pdg = resolver.species(&variable, &ParticleRef::Variable(variable.clone()))?;
             let groups = resolver.groups(&variable, raw.groups.unwrap_or_default())?;
             let terms = raw
                 .counterterm
                 .into_iter()
                 .map(|(key, parameter)| {
-                    wavefunction_ct(&variable, &key, &groups, &orders, || {
-                        parameter_index.get(&parameter).copied().ok_or_else(|| {
-                            LoopModelError::UnknownReference {
+                    wavefunction_ct(&variable, &key, &groups, orders, || {
+                        parameter_index
+                            .get(parameter.as_str())
+                            .copied()
+                            .ok_or_else(|| LoopModelError::UnknownReference {
                                 object: variable.clone(),
                                 what: "counterterm parameter",
                                 name: parameter.clone(),
-                            }
-                        })
+                            })
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -423,7 +458,7 @@ impl LoopModel {
             couplings,
             parameters,
             wavefunction,
-            perturbative_expansion: orders.into_iter().filter(|(_, n)| *n > 0).collect(),
+            perturbative_expansion: orders.iter().filter(|(_, n)| *n > 0).cloned().collect(),
             model,
         })
     }
@@ -763,7 +798,7 @@ impl<'a> Resolver<'a> {
             .collect()
     }
 
-    fn vertex(&self, raw: parse::RawCtVertex) -> Result<CtVertex, LoopModelError> {
+    fn vertex(&self, raw: RawCtVertex) -> Result<CtVertex, LoopModelError> {
         let unknown = |what: &'static str, name: &str| LoopModelError::UnknownReference {
             object: raw.name.clone(),
             what,

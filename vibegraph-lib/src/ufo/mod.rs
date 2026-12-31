@@ -11,6 +11,7 @@ pub(crate) mod functions;
 pub mod identity;
 pub mod loaded;
 pub mod loop_model;
+pub mod loop_sm;
 pub mod lorentz;
 pub mod names;
 pub mod parameters;
@@ -254,6 +255,11 @@ pub enum UfoError {
     Several(Vec<UfoError>),
     #[error("unknown SM restrict variant '{variant}' (the built-in SM has: {known})")]
     UnknownSmRestrict { variant: String, known: String },
+    #[error(
+        "the built-in loop_sm has no restriction '{variant}' (it has: {known}), and no model \
+         directory of that name was found"
+    )]
+    UnknownLoopSmRestrict { variant: String, known: String },
     #[error("{0}")]
     DefaultName(#[from] DefaultNameConflict),
 }
