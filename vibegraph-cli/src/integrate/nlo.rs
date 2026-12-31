@@ -520,7 +520,7 @@ fn part_name(part: Part) -> &'static str {
     }
 }
 
-fn model_alpha_s(evaluated: &EvaluatedModel) -> Result<f64, CliError> {
+pub(super) fn model_alpha_s(evaluated: &EvaluatedModel) -> Result<f64, CliError> {
     evaluated.alpha_s().ok_or_else(|| {
         err(
             ErrorKind::Model,
@@ -721,8 +721,8 @@ pub(crate) fn refuse_events(artifact: &Path) -> Result<(), CliError> {
             format!(
                 "{} is a fixed-order next-to-leading-order cross section, which has no events: \
                  its real-emission and subtraction weights have either sign and are not \
-                 unweighted. To generate leading-order events, integrate the process without \
-                 [QCD]",
+                 unweighted. Integrate the process with --matched pythia8 for the events of a \
+                 shower matched to it, or without [QCD] for leading-order events",
                 record.display()
             ),
         )),

@@ -68,6 +68,12 @@ impl ResonanceLine {
             .sqrt()
     }
 
+    /// Whether the line is narrow and inside its window: what lists it in an event if no
+    /// decay chain forces it and none of its daughters has its flavour.
+    pub(crate) fn is_resonant(&self, bwcutoff: f64, outgoing: &[[f64; 4]]) -> bool {
+        self.width < NARROW_WIDTH_RATIO * self.mass && self.in_window(bwcutoff, outgoing)
+    }
+
     /// Whether the line is inside its window, `|√p² − M| < bwcutoff·Γ`.
     fn in_window(&self, bwcutoff: f64, outgoing: &[[f64; 4]]) -> bool {
         (self.invariant_mass(outgoing) - self.mass).abs() < bwcutoff * self.width

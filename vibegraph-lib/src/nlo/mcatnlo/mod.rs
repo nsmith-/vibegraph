@@ -31,13 +31,24 @@
 //! The formulae are read from MadGraph5_aMC@NLO 3.7.1,
 //! `Template/NLO/SubProcesses/montecarlocounter.f` and `fks_singular.f`; each function
 //! names its routine.
+//!
+//! [`point`] puts them together with an FKS point into contributions to S and to H
+//! events, and [`integrand`] these into what events are drawn from.
 
 pub mod colour;
+pub mod integrand;
 pub mod kernel;
 pub mod modulation;
+pub mod point;
+pub mod run_card;
 pub mod scale;
 pub mod shower;
+pub mod start;
 
+#[cfg(test)]
+mod integrand_tests;
+#[cfg(test)]
+mod point_tests;
 #[cfg(test)]
 mod reference_tests;
 #[cfg(test)]
