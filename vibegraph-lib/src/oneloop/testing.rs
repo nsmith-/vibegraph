@@ -34,6 +34,11 @@ pub(super) const PROCESSES: [&str; 9] = [
     "u u~ > u u~",
 ];
 
+/// Processes with five partons and bosons, whose loops have up to five propagators: a
+/// quark line through the pentagon, two quark lines, and three external gluons and quarks
+/// crossed.
+pub(super) const WITH_PENTAGONS: [&str; 3] = ["u u~ > z g g", "u u~ > z d d~", "g g > z u u~"];
+
 /// The Born diagrams of `process`, which must be one subprocess.
 pub(super) fn trees(process: &str, model: &UFOModel) -> DiagramSet {
     let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();

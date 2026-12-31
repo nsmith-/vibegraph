@@ -3,6 +3,7 @@
 //! The work is in two layers. [`reduction::reduce`] turns the scalar integrals
 //! into the Lorentz-covariant coefficients (`B_1`, `C_00`, `D_0011`, …) of
 //! every rank up to the one asked for; it sees only invariants.
+//! Five propagators go to four by [`pentagon`]'s formulas.
 //! [`contraction::contract`] folds the coefficients with the offset momenta and
 //! a polynomial [`contraction::Numerator`] into the integral of that numerator.
 //!
@@ -12,11 +13,13 @@
 //! Every number carries a bound on its own rounding error, an [`Estimate`]:
 //! the reduction divides by Gram determinants, so near a kinematic boundary it
 //! loses digits, and the caller has to be able to tell.
+//! That of five propagators is never divided by.
 //!
 //! Equation labels in this module's documentation are those of A. Denner and
 //! S. Dittmaier, Nucl. Phys. B734 (2006) 62 (hep-ph/0509141).
 
 pub mod contraction;
+mod pentagon;
 pub mod reduction;
 pub mod rotation;
 

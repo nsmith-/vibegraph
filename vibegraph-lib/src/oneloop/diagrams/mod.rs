@@ -72,8 +72,8 @@ use crate::ufo::{EvaluatedModel, UFOModel};
 #[cfg(test)]
 mod tests;
 
-/// The most propagators a loop may have: the scalar integrals stop at the box.
-pub const MAX_LOOP_PROPAGATORS: usize = 4;
+/// The most propagators a loop may have: the tensor reduction stops at the pentagon.
+pub const MAX_LOOP_PROPAGATORS: usize = crate::oneloop::tensor::reduction::MAX_PROPAGATORS;
 
 /// The coupling order the correction is in.
 const QCD: &str = "QCD";
