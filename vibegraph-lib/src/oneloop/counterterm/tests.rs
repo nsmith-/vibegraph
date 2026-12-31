@@ -359,6 +359,136 @@ fn a_coupling_counterterm_is_inserted_at_every_vertex_of_the_born() {
     ));
 }
 
+/// The rational and ultraviolet parts of the interference with the Born, per helicity
+/// assignment, against MadLoop's: `2 Re⟨M_0|M_R2⟩` and the pole of `2 Re⟨M_0|M_UV⟩` over the
+/// Born of the assignment, in units of `αs/2π`, at every banked point of every process,
+/// with four massless flavours and with five.
+///
+/// The only comparison here that sees the values of the gluons' own rational vertices, of
+/// three and of four gluons. A rational part by itself depends on the gluons' polarisation
+/// vectors, so agreement needs the reference's vectors and momenta. Blind to an imaginary
+/// part, to a phase shared with the Born, and to colour the Born does not have.
+#[test]
+fn rational_and_ultraviolet_parts_are_madloops() {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        h: Vec<i32>,
+        born: f64,
+        r2_finite: f64,
+        uv_single_pole: f64,
+    }
+    #[derive(serde::Deserialize)]
+    struct Point {
+        momenta: Vec<[f64; 4]>,
+        mu_r: f64,
+        born_summed: f64,
+        helicities: Vec<Row>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Process {
+        process: String,
+        variant: String,
+        points: Vec<Point>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        alpha_s: f64,
+        processes: Vec<Process>,
+    }
+    let reference: Reference = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../validation/oneloop/madloop_reference.json"
+    )))
+    .unwrap();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../research/refs/mg5amcnlo/models/loop_sm");
+    let massless_b = LoopModel::load(&path, Some(&path.join("restrict_no_b_mass.dat"))).unwrap();
+    let mut worst = [0.0f64; 3];
+    let mut compared = BTreeMap::new();
+    for reference_process in &reference.processes {
+        let (loops, forbidden): (&LoopModel, &[i64]) = match &reference_process.variant[..] {
+            "nf4" => (&LOOP_SM, &[5, 6]),
+            "nf5" => (&massless_b, &[6]),
+            other => panic!("variant {other}"),
+        };
+        let name = format!(
+            "{} {}",
+            reference_process.process, reference_process.variant
+        );
+        let mut model = EvaluatedModel::from_model(loops.model().clone());
+        model.set_alpha_s(reference.alpha_s).unwrap();
+        let born = trees(&reference_process.process, model.model());
+        let basis = colorize_process(model.model(), &born.diagrams).unwrap();
+        let diagrams = self::loops(&reference_process.process, &model);
+        let allowed = LoopParticles::all_but(model.model(), forbidden.iter().copied());
+        let mut colour = BornColor::from(&basis);
+        let counterterms =
+            Counterterms::compile(&born, &diagrams, loops, &allowed, &mut colour).unwrap();
+        let evaluator = AmplitudeEvaluator::compile(&born, model.model()).unwrap();
+        let amplitude = BoundAmplitude::<f64>::bind(&evaluator, &model);
+        let n_flows = basis.elements.len();
+        for point in &reference_process.points {
+            let momenta: Vec<LorentzVector<f64>> = point
+                .momenta
+                .iter()
+                .map(|p| LorentzVector::new(p[0], p[1], p[2], p[3]))
+                .collect();
+            let inputs = LoopInputs {
+                mu_r: point.mu_r,
+                ..inputs()
+            };
+            let bound = counterterms.bind(&model, inputs).unwrap();
+            let mut jamps = Vec::new();
+            amplitude.eval_hel_jamps(&momenta, &mut amplitude.scratch_space(), &mut jamps);
+            for row in &point.helicities {
+                let h = evaluator.helicities().iter().position(|h| *h == row.h);
+                let h = h.unwrap_or_else(|| panic!("{name}: no helicities {:?}", row.h));
+                let jamps = &jamps[h * n_flows..(h + 1) * n_flows];
+                let mut squared = Complex64::ZERO;
+                for (f, jf) in jamps.iter().enumerate() {
+                    for (g, jg) in jamps.iter().enumerate() {
+                        let cf = basis.cf(f, g);
+                        squared += jf.conj() * jg * (*cf.numer() as f64 / *cf.denom() as f64);
+                    }
+                }
+                let (mut rational, mut ultraviolet) = (Laurent::ZERO, Laurent::ZERO);
+                let amplitudes = bound.evaluate(&momenta, &row.h);
+                for (diagram, chains) in counterterms.diagrams().iter().zip(amplitudes) {
+                    let colour = diagram.projection.bind::<f64>();
+                    let sum = if is_r2(diagram) {
+                        &mut rational
+                    } else {
+                        &mut ultraviolet
+                    };
+                    for (c, k) in chains.into_iter().enumerate() {
+                        *sum = *sum + k * colour.against_born(c, |f| jamps[f]);
+                    }
+                }
+                // `2 Re` over the Born in units of `αs/2π = 2 g²/(16π²)`.
+                let ratio = |value: Complex64| value.re / (squared.re * unit(&model));
+                let errors = [
+                    (squared.re - row.born) / point.born_summed,
+                    ratio(rational.finite) - row.r2_finite,
+                    ratio(ultraviolet.single_pole) - row.uv_single_pole,
+                ];
+                for (worst, error) in worst.iter_mut().zip(errors) {
+                    *worst = worst.max(error.abs());
+                }
+                if errors[1..].iter().any(|e| e.abs() > 1e-9) {
+                    println!("{name} {:?}: born, r2, uv off by {errors:?}", row.h);
+                }
+                *compared.entry(name.clone()).or_insert(0) += 1;
+            }
+        }
+    }
+    println!("{compared:?}\nworst {worst:?}");
+    assert_eq!(compared.len(), 11);
+    assert!(
+        worst[0] < 1e-12 && worst[1] < 1e-9 && worst[2] < 1e-9,
+        "{worst:?}"
+    );
+}
+
 // ── Arbitrary currents, with the loops ──────────────────────────────────────────
 
 /// `i/(16π²)` times what [`loop_alone`] returns is the loop's contribution.
