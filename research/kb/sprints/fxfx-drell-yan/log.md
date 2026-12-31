@@ -640,3 +640,15 @@
   re-tuned for events, K4's map in ξ, the lost-weight limit with sampling);
   cost per point without the virtual 81 to 548 µs. Its request for
   two-parton dump records went to R3's session.
+* **The kT clustering oracle, rebuilt and run** (the manager's detached job
+  on this host, six and a half hours of MadGraph replays; the tree at
+  `a32b404`, which has X1's edit of `coupling/cluster/kt.rs`):
+  `validate_kt_cluster -- --ignored`, 2 passed. 80 000 events over eight
+  runs, 2 235 998 candidate pairs; 80 000 merge sequences and 80 000 scale
+  pairs reproduced with worst differences of exactly zero; 124 merge tables
+  derived and checked whole. So the MLM clustering engine is unmoved by the
+  FxFx work that touched it (exit criterion 4, for that file). Not run:
+  `validate-mlm-dumps`, whose dumps are outside the bundle.
+* R3 banked two-parton FxFx records in minutes
+  (`validation/nlo/fxfx/points_two_partons.json`, five Borns, nine calls
+  each, and `sectors.json`); merged, X3 told.
