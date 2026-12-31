@@ -154,7 +154,18 @@ Each was run by hand on the built binary. Common text is shortened with `…`.
 
 ## Gate
 
-PENDING: the workspace and extended tests have not finished; clippy and fmt are clean.
+At `a7b9542`, before the merge of the sprint branch:
+
+```text
+cargo fmt --all --check                                        clean
+cargo clippy --workspace --all-targets -- -D warnings          clean
+  the same with --features extended-validation of both crates  clean
+cargo test --workspace --no-fail-fast                          2858 passed, 0 failed, 34 ignored (88 binaries)
+cargo test -p vibegraph-lib --features extended-validation --test validate_nlo_drell_yan   4 passed, 1 ignored
+cargo test -p vibegraph --features extended-validation --test cli_nlo_proton               1 passed
+```
+
+On the tree merged with the sprint tip `9cdc0ff`: PENDING, running.
 
 `pixi run validate` was not run, as briefed. The CLI reference was regenerated with
 `bash scripts/gen-cli-docs.sh`; the book itself was not built (`mdbook` is not
@@ -176,9 +187,26 @@ installed), so its new links were checked by reading only.
 
 ## Mutations
 
-Each applied alone and reverted.
+Each applied alone, in a copy of the tree, over the new tests of both crates. With no
+mutation all of them pass.
 
-PENDING: not run yet.
+| change | tests that fail |
+|---|---|
+| the card's order is always LO | `a_qcd_correction_is_carried`, eight CLI tests, the proton smoke test |
+| a mode (`real`, …) is not a reason | two in `check.rs`, `other_loop_specifications…` of both layers |
+| `> z >` accepted beside `[QCD]` | `selections_and_mixed_orders…` |
+| `μR` read from `dsqrt_q2fact1` | `the_scales_are_read_from_their_own_fields` only |
+| `fixed_fac_scale1`/`2` unread | `a_factorisation_scale_is_asked_for…` only |
+| parton cuts left out when a scale is refused too | `the_default_card_is_refused…`, two CLI tests |
+| no mass check before the provider | `processes_outside_the_scope…`, `processes_outside_the_class…`, the `cli_hard_errors` stdin test |
+| one phase too many in the plan | the phase unit test, `the_ldjson_result…` |
+| `R - sum D` left out of σ_NLO and K | `two_jets…`, the proton smoke test |
+| `generate` does not recognise the record | `two_jets…` |
+| K printed with one digit too few | `a_ratio_is_printed_to_its_error` |
+| parts printed for a process that has none | `a_colourless_process…` |
+| LO sampler options ignored | `leading_order_sampler_options…` |
+| `--check` answers before the run card is checked | `check_accepts_without_sampling…` |
+| densities at `2 μF` | the proton smoke test |
 
 ## Bundle concepts to update
 
