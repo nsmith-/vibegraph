@@ -91,7 +91,7 @@ fn the_engine_states_the_accuracy_of_its_poles() {
     let set = born.subprocess().correlated().diagrams();
     let engine = engine.amplitude(set, &evaluated).unwrap();
     let mut scratch = PointScratch::default();
-    for (small, has_value) in [(5e-5, true), (5e-7, false)] {
+    for (small, has_value) in [(5e-5, true), (5e-11, false)] {
         for momenta in singular(small, false, 3) {
             let point = born.point(&momenta, &mut scratch);
             assert_eq!(born.one_loop(&point).is_some(), has_value, "{small:e}");

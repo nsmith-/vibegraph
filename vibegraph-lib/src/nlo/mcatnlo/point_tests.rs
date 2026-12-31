@@ -27,7 +27,7 @@ use crate::nlo::born_draw::BornDraw;
 use crate::nlo::dipole::kinematics::massless_dot;
 use crate::nlo::fks::limits::Subtraction;
 use crate::nlo::fks::nbody::ScaleCoefficients;
-use crate::nlo::fks::point::{BornDrawn, FksProcess, Needed, SectorDrawn, Term};
+use crate::nlo::fks::point::{BornDrawn, FksProcess, Needed, SectorDrawn, Term, VirtualSample};
 use crate::nlo::fks::point_tests::{borns, two_parton_borns, Left};
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
@@ -588,6 +588,7 @@ fn points_are_those_of_the_reference() {
                     &value,
                     &parameters,
                     q2,
+                    VirtualSample::Exact,
                     &mut scratch,
                     &mut out,
                 );

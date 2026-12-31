@@ -99,7 +99,7 @@ pub fn matched_scales(rc: &RunCard) -> Result<MatchedScales, MatchedRunError> {
 ///
 /// # Errors
 ///
-/// What [`FksProcess::new`] refuses; more than one multiplicity without merging, or
+/// What [`FksProcess::folded`] refuses; more than one multiplicity without merging, or
 /// multiplicities that are not consecutive.
 pub fn matched_processes(
     sets: &[DiagramSet],
@@ -129,7 +129,7 @@ pub fn matched_processes(
     }
     let processes = by_legs
         .values()
-        .map(|sets| FksProcess::new(sets, evaluated, provider));
+        .map(|sets| FksProcess::folded(sets, evaluated, provider));
     Ok(processes.collect::<Result<_, _>>()?)
 }
 

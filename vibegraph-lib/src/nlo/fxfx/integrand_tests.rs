@@ -90,6 +90,8 @@ pub(super) fn unmerged<'a>(
         Settings {
             jet_pt: ptj,
             sectors,
+            // The tests take the emission from the uniforms themselves.
+            beam_draw: false,
             ..Settings::default()
         },
         &|legs| {

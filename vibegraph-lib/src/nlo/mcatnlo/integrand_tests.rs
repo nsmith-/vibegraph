@@ -193,8 +193,10 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                     u[ndim - 1] = (group as f64 + 0.5) / groups as f64;
                     for (kind, seen) in seen.iter_mut().enumerate() {
                         let weights = integrand.weights(channel + kind * n, &u);
-                        size += weights.born.abs();
-                        size += weights.sectors.iter().map(|s| s.weight.abs()).sum::<f64>();
+                        let of_sectors = weights.sectors.iter().flat_map(|s| &s.weights);
+                        size += (weights.born.iter().chain(of_sectors))
+                            .map(|w| w.abs())
+                            .sum::<f64>();
                         *seen += weights.sum() / groups as f64;
                         got += weights.sum() / groups as f64;
                     }
@@ -543,7 +545,11 @@ fn the_events_are_those_of_the_picked_weight() {
             let energies = event.incoming.each_ref().map(|leg| leg.momentum[0]);
             let of_event = integrand.weights(channel, &u);
             let fractions = match kind {
-                EventKind::S => vec![fixed.channels()[channel % channels].born(&u).fractions],
+                EventKind::S => vec![
+                    fixed
+                        .draw_born(&fixed.channels()[channel % channels], &u)
+                        .fractions,
+                ],
                 EventKind::H => {
                     let events = of_event.sectors.iter().filter_map(|s| s.event.as_ref());
                     events.map(|e| e.real.fractions).collect()
@@ -625,12 +631,15 @@ fn the_sector_of_the_scale_is_that_of_the_reference() {
                     continue;
                 }
                 let mut sums: BTreeMap<u64, f64> = BTreeMap::new();
-                let mut weights = MatchedWeights::default();
+                let mut weights = MatchedWeights {
+                    born: vec![0.0],
+                    ..MatchedWeights::default()
+                };
                 for w in point["weights"].as_array().unwrap() {
                     let kind = w[1].as_u64().unwrap();
                     let weight = w[10].as_f64().unwrap();
                     if w[3] == 0 && [2, 3, 14, 15].contains(&kind) {
-                        weights.born += weight;
+                        weights.born[0] += weight;
                     } else if w[3] == 0 {
                         *sums.entry(w[2].as_u64().unwrap()).or_default() += weight;
                     }
@@ -638,12 +647,12 @@ fn the_sector_of_the_scale_is_that_of_the_reference() {
                 for (&sector, &weight) in &sums {
                     weights.sectors.push(SectorWeight {
                         sector: sector as usize,
-                        weight,
+                        weights: vec![weight],
                         ..of_a_sector.clone()
                     });
                 }
                 let want = draw["sector"].as_u64().unwrap();
-                let got = weights.sector_of_scale(draw["r_sector"].as_f64().unwrap());
+                let got = weights.sector_of_scale(0, draw["r_sector"].as_f64().unwrap());
                 if let Some(got) = got {
                     assert_eq!(
                         got.sector as u64, want,

@@ -668,7 +668,7 @@ impl VirtualPoints {
     }
 
     /// The points counted after `earlier` was read.
-    pub(super) fn since(&self, earlier: VirtualPoints) -> VirtualPoints {
+    pub(in crate::nlo) fn since(&self, earlier: VirtualPoints) -> VirtualPoints {
         VirtualPoints {
             evaluated: self.evaluated - earlier.evaluated,
             without_value: self.without_value - earlier.without_value,

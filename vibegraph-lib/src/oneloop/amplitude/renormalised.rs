@@ -9,8 +9,9 @@ use super::{
 };
 use crate::diagrams::DiagramSet;
 use crate::helas::eval::vertex_layer::WaveformSlot;
+use crate::helas::eval::BoundAmplitude;
 use crate::helas::repr::lorentz::LorentzVector;
-use crate::nlo::insertion::LaurentCoefficients;
+use crate::nlo::insertion::{BornPoint, LaurentCoefficients};
 use crate::oneloop::color::{BornColor, BoundColorProjection};
 use crate::oneloop::counterterm::{CountertermError, Counterterms};
 use crate::oneloop::diagrams::{enumerate_loops, LoopContent, LoopDiagramSet};
@@ -47,6 +48,8 @@ pub struct RenormalisedAmplitude {
     counterterms: Counterterms,
     /// Per counterterm diagram.
     colours: Vec<BoundColorProjection<f64>>,
+    /// Quark flavours in the loops.
+    n_f: u32,
     /// `⟨C_f|C_g⟩`, row-major.
     overlaps: Vec<f64>,
 }
@@ -114,6 +117,7 @@ impl RenormalisedAmplitude {
                 .collect(),
             loops,
             counterterms,
+            n_f: content.quark_flavours(model.model()),
         })
     }
 
@@ -261,21 +265,9 @@ impl RenormalisedAmplitude {
         mu_r2: f64,
         cut: f64,
     ) -> Result<Interference, PointError> {
-        self.accurate_interference_and_born(momenta, mu_r2, cut)
-            .map(|(i, _)| i)
-    }
-
-    /// [`interference_to`](Self::interference_to), and [`born_squared`](Self::born_squared) at
-    /// the same couplings.
-    pub(super) fn accurate_interference_and_born(
-        &self,
-        momenta: &[LorentzVector<f64>],
-        mu_r2: f64,
-        cut: f64,
-    ) -> Result<(Interference, f64), PointError> {
-        let (best, born) = self.interference_and_born(momenta, mu_r2)?;
+        let best = self.interference(momenta, mu_r2)?;
         if best.is_accurate_to(cut) {
-            Ok((best, born))
+            Ok(best)
         } else {
             Err(PointError::Inaccurate { best, cut })
         }
@@ -283,7 +275,7 @@ impl RenormalisedAmplitude {
 
     /// [`interference`](Self::interference), and [`born_squared`](Self::born_squared) at the
     /// same couplings.
-    fn interference_and_born(
+    pub(super) fn interference_and_born(
         &self,
         momenta: &[LorentzVector<f64>],
         mu_r2: f64,
@@ -293,6 +285,33 @@ impl RenormalisedAmplitude {
         let counterterms = self.loops.interfere(&born, &counterterms);
         let loops = self.loops.interference(momenta, mu_r2)?;
         Ok((plus(loops, counterterms), self.born_squared(&born)))
+    }
+
+    /// The double and the single pole that [`interference`](Self::interference) has, from the
+    /// insertion operator on the colour-correlated Borns: accurate wherever the Born is.
+    /// `None` if the Born's colours have no correlations.
+    pub(super) fn exact_poles(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+    ) -> Option<[f64; 2]> {
+        let born = BoundAmplitude::<f64>::bind(&self.loops.born, &self.loops.model);
+        let correlations = self.loops.born.color_correlations().ok()?;
+        let mut correlated = vec![0.0; correlations.pairs().len()];
+        let b = born.eval_color_correlated_m2(
+            &correlations.bind(),
+            momenta,
+            &mut born.scratch_space(),
+            &mut correlated,
+        );
+        let i = BornPoint {
+            pairs: correlations.pairs(),
+            momenta,
+            born: b,
+            correlated: &correlated,
+        }
+        .i_operator(mu_r2, self.n_f);
+        Some([-i.double_pole, -i.single_pole])
     }
 
     /// The contribution of each helicity configuration to

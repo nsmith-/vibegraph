@@ -27,7 +27,9 @@ use crate::nlo::fks::integrand::ScaleChoice;
 use crate::nlo::fks::limits::Subtraction;
 use crate::nlo::fks::map::{project, Born, RadiationMap, RealPoint};
 use crate::nlo::fks::nbody::ScaleCoefficients;
-use crate::nlo::fks::point::{measures, BornDrawn, BoundFks, FksProcess, SectorDrawn, Term};
+use crate::nlo::fks::point::{
+    measures, BornDrawn, BoundFks, FksProcess, SectorDrawn, Term, VirtualSample,
+};
 use crate::nlo::fks::point_tests::{borns, Left};
 use crate::nlo::integrand::observable::FinalState;
 use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
@@ -631,6 +633,7 @@ fn compare_call(
                 value,
                 &parameters,
                 q2,
+                VirtualSample::Exact,
                 &mut scratch,
                 &mut contributions,
             );

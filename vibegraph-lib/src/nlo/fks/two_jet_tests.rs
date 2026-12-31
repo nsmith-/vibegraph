@@ -1,0 +1,348 @@
+//! The assembled point of `p p → e⁺e⁻ j j`: Borns with four partons, for which no point of
+//! a reference program is banked.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+
+use super::jet_tests::process;
+use super::limits::Subtraction;
+use super::map::{project, Born, RadiationMap};
+use super::point::{BornDrawn, BoundFks, FksProcess, FksScratch, SectorDrawn, Term};
+use super::point_tests::Left;
+use super::test_support::Momentum;
+use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+use crate::hadronic::{initial_spin_color_average, outgoing_symmetry_factor};
+use crate::helas::eval::{BoundAmplitude, ScratchSpace};
+use crate::nlo::subtraction::{Legs, Subprocesses};
+use crate::phasespace::rambo_massless;
+use crate::ufo::sm::{sm_model, SMRestrict};
+use crate::ufo::EvaluatedModel;
+
+const CARD: &str = "generate p p > e+ e- j j";
+/// Two flavours of quark in the Borns; a gluon still splits into four.
+const TWO_FLAVOURS: &str =
+    "define p = g u u~ d d~\ndefine j = g u u~ d d~\ngenerate p p > e+ e- j j";
+const FRACTIONS: [f64; 2] = [0.08, 0.15];
+
+fn sets(card: &str) -> (Vec<crate::diagrams::DiagramSet>, EvaluatedModel) {
+    let model = sm_model(SMRestrict::Default);
+    let card = parse_proc_card(card, &ParsingOptions::default()).unwrap();
+    let sets = generate_from_proc_card(&card, &model).unwrap();
+    (sets, EvaluatedModel::from_model(model))
+}
+
+/// Massless momenta in their centre of mass, no two legs nearly parallel and none soft.
+fn hard_point(sqrt_s: f64, n_out: usize, rng: &mut ChaCha8Rng) -> Vec<Momentum> {
+    let half = 0.5 * sqrt_s;
+    loop {
+        let mut momenta = vec![
+            Momentum::new(half, 0.0, 0.0, half),
+            Momentum::new(half, 0.0, 0.0, -half),
+        ];
+        momenta.extend(rambo_massless(sqrt_s, n_out, rng));
+        let apart = (0..momenta.len()).all(|k| {
+            (0..k).all(|l| {
+                let (a, b) = (&momenta[k], &momenta[l]);
+                let cosine =
+                    (a.px() * b.px() + a.py() * b.py() + a.pz() * b.pz()) / (a.e() * b.e());
+                cosine < 0.95
+            })
+        });
+        if apart && momenta.iter().all(|k| k.e() > 0.05 * sqrt_s) {
+            return momenta;
+        }
+    }
+}
+
+/// Every assignment of `to`'s legs to those of `from` with the same particle at the same
+/// end, each as the position in `from` of each leg.
+fn assignments(from: &[i64], to: &[i64]) -> Vec<Vec<usize>> {
+    let mut found = vec![Vec::new()];
+    for (n, pdg) in to.iter().enumerate() {
+        found = found
+            .into_iter()
+            .flat_map(|taken: Vec<usize>| {
+                let candidates = if n < 2 { n..n + 1 } else { 2..from.len() };
+                candidates
+                    .filter(|k| from[*k] == *pdg && !taken.contains(k))
+                    .map(|k| [taken.clone(), vec![k]].concat())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+    }
+    found
+}
+
+/// `|M|²` of a real process with its averages, as the event of one sector has it:
+/// `S_ij ς |M|²`, from a real configuration. It is projected onto the sector's Born and
+/// built up again from the emission's uniforms.
+fn event(
+    bound: &BoundFks,
+    (born, sector): (usize, usize),
+    real: &[Momentum],
+    scratch: &mut FksScratch,
+) -> f64 {
+    let term = &bound.process().borns()[born].sectors()[sector];
+    let projected = project(real, FRACTIONS, term.sector().j);
+    let at = Born {
+        momenta: &projected.momenta,
+        fractions: projected.fractions,
+    };
+    let emission = projected.emission;
+    let xi_max = RadiationMap::new(at, term.sector().j).xi_max(emission.one_minus_y);
+    // The inverse of the draw of `RadiationMap::point`.
+    let uniform = |value: f64, least: f64| ((value - least) / (1.0 - least)).sqrt();
+    let drawn = SectorDrawn {
+        sector,
+        probability: 1.0,
+        radiation: [
+            uniform(emission.xi / xi_max, 1e-6),
+            uniform(0.5 * emission.one_minus_y, 5e-7),
+            emission.phi / (2.0 * std::f64::consts::PI),
+        ],
+        tau_min: 0.0,
+    };
+    let at = BornDrawn {
+        born,
+        momenta: &projected.momenta,
+        fractions: projected.fractions,
+        measure: 1.0,
+    };
+    let point = bound.point(&at, &drawn, &Subtraction::default(), 1e4, scratch);
+    let event = point.kinematics.event.unwrap();
+    let found = point.contributions.iter().find(|c| c.term == Term::Event);
+    found.unwrap().coefficients.constant / (event.measure * event.width * event.emission.xi)
+}
+
+/// At a real configuration the events of all the sectors that reach it, over every Born
+/// and every exchange of identical partons, add up to the real process's `|M|²` with its
+/// own averages and symmetry factor.
+///
+/// Catches a sector missing or counted twice, a partition that differs between the Borns
+/// of one real process, wrong averages, identical-particle factors or `ς`, and an event
+/// whose momenta are not on the legs its amplitude expects. Cannot see how the partition
+/// is made, nor the measure of the emission, which is divided out.
+#[test]
+fn the_events_of_two_jet_borns_add_to_the_real_process() {
+    let (sets, evaluated) = sets(TWO_FLAVOURS);
+    let process = FksProcess::new(&sets, &evaluated, &Left).unwrap();
+    let bound = process.bind();
+    let orders = BTreeMap::from([("QCD".into(), 2), ("QED".into(), 2)]);
+    let mut subprocesses = Subprocesses::new(process.evaluated(), &orders);
+
+    // The sectors of each real process, whatever its order of the legs.
+    let mut reals: BTreeMap<Vec<i64>, Vec<(usize, usize)>> = BTreeMap::new();
+    for (b, born) in process.borns().iter().enumerate() {
+        for (s, sector) in born.sectors().iter().enumerate() {
+            let mut key = sector.sector().real.pdg().to_vec();
+            key[2..].sort_unstable();
+            reals.entry(key).or_default().push((b, s));
+        }
+    }
+    let several = reals.values().filter(|sectors| {
+        let borns: BTreeSet<usize> = sectors.iter().map(|at| at.0).collect();
+        borns.len() > 1
+    });
+    println!(
+        "{} Borns, {} real processes",
+        process.borns().len(),
+        reals.len()
+    );
+    assert!(several.count() > 20);
+    let mut rng = ChaCha8Rng::seed_from_u64(21);
+    let mut scratch = FksScratch::default();
+    let mut worst: f64 = 0.0;
+    for (key, sectors) in &reals {
+        let legs = Legs::new(&key[..2], &key[2..]);
+        let real = subprocesses.real(&legs).unwrap();
+        let evaluator = real.evaluator();
+        let amplitude = BoundAmplitude::<f64>::bind(evaluator, process.evaluated());
+        let average = initial_spin_color_average(evaluator, evaluated.model(), process.evaluated())
+            * outgoing_symmetry_factor(evaluator);
+        let momenta = hard_point(600.0, key.len() - 2, &mut rng);
+        let want = average * amplitude.eval_m2(&momenta, &mut ScratchSpace::default());
+        let mut sum = 0.0;
+        for &at in sectors {
+            let order = process.borns()[at.0].sectors()[at.1].sector().real.pdg();
+            let orders = assignments(key, order);
+            let n = orders.len() as f64;
+            for order in orders {
+                let real: Vec<Momentum> = order.iter().map(|&k| momenta[k]).collect();
+                sum += event(&bound, at, &real, &mut scratch) / n;
+            }
+        }
+        worst = worst.max((sum / want - 1.0).abs());
+        assert!(
+            (sum / want - 1.0).abs() < 1e-8,
+            "{legs}: {sum} against {want}"
+        );
+    }
+    println!("worst {worst:.1e}");
+}
+
+/// Along each limit the event and its counter-events cancel, in every sector of every
+/// two-parton Born (up to the names of the flavours): as `ξ → 0`, as `y → 1`, and as both.
+///
+/// Their sum over the largest of them has to end small and to fall: with `ξ` in the soft
+/// limit, with `√(1−y)` in the collinear one.
+///
+/// Catches a counter-event of the wrong Born, colour link, spin correlation, momentum
+/// fraction, average or sign, and a missing one. Blind to a factor common to all four and
+/// to what is finite in the limit.
+#[test]
+fn counter_events_of_two_jet_borns_cancel_the_event_in_every_limit() {
+    let (sets, evaluated) = sets(CARD);
+    let process = FksProcess::folded(&sets, &evaluated, &Left).unwrap();
+    let bound = process.bind();
+    let mut rng = ChaCha8Rng::seed_from_u64(22);
+    let mut scratch = FksScratch::default();
+    let is_real = |term: Term| {
+        matches!(
+            term,
+            Term::Event | Term::Soft | Term::Collinear | Term::SoftCollinear
+        )
+    };
+    let mut classes: BTreeSet<String> = BTreeSet::new();
+    let mut worst: BTreeMap<(String, &str), [f64; 3]> = BTreeMap::new();
+    for (b, born) in process.borns().iter().enumerate() {
+        for (s, sector) in born.sectors().iter().enumerate() {
+            let momenta = hard_point(500.0, born.legs().pdg().len() - 2, &mut rng);
+            let at = BornDrawn {
+                born: b,
+                momenta: &momenta,
+                fractions: FRACTIONS,
+                measure: 1.0,
+            };
+            let [r_xi, r_y, r_phi] = std::array::from_fn(|_| rng.random_range(0.3..0.6));
+            let class = format!("{:?}", sector.splitting());
+            for (limit, soft, collinear) in [
+                ("ξ → 0", true, false),
+                ("y → 1", false, true),
+                ("both", true, true),
+            ] {
+                if soft && !collinear && !sector.sector().is_soft_singular() {
+                    continue;
+                }
+                let left = [1e-1, 1e-2, 1e-3].map(|r| {
+                    let drawn = SectorDrawn {
+                        sector: s,
+                        probability: 1.0,
+                        radiation: [
+                            if soft { r } else { r_xi },
+                            if collinear { r } else { r_y },
+                            r_phi,
+                        ],
+                        tau_min: 0.0,
+                    };
+                    let parameters = Subtraction::default();
+                    let point = bound.point(&at, &drawn, &parameters, 1e4, &mut scratch);
+                    let terms = point.contributions.iter().filter(|c| is_real(c.term));
+                    let values: Vec<f64> = terms.map(|c| c.coefficients.constant).collect();
+                    let largest = values.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+                    values.iter().sum::<f64>().abs() / largest
+                });
+                classes.insert(class.clone());
+                let worst = worst.entry((class.clone(), limit)).or_default();
+                for (worst, left) in worst.iter_mut().zip(left) {
+                    *worst = worst.max(left);
+                }
+            }
+        }
+    }
+    for (what, worst) in &worst {
+        // Each step is a hundredth of the distance to a limit; the soft one is linear in
+        // it, the collinear one goes as its square root.
+        let (fall, last) = if what.1 == "ξ → 0" {
+            (0.05, 1e-4)
+        } else {
+            (0.25, 0.05)
+        };
+        assert!(worst[2] < last, "{what:?}: {worst:?}");
+        assert!(
+            worst[2] < (fall * worst[1]).max(1e-3),
+            "{what:?}: {worst:?}"
+        );
+        println!("{what:?}: {:?}", worst.map(|w| format!("{w:.1e}")));
+    }
+    assert_eq!(classes.len(), 7, "{classes:?}");
+}
+
+/// The virtual of the one-loop engine and the integrated counter-events have the same
+/// poles for Borns with four partons: their sum does not depend on the Ellis–Sexton scale
+/// `Q`, whose first and second logarithm the single and the double pole multiply.
+///
+/// One Born of each kind. Catches poles of another scheme or normalisation on either side,
+/// a colour link of the wrong pair, and a wrong power of `α_s` in the Born. Blind to the
+/// finite parts.
+#[test]
+fn the_ellis_sexton_scale_drops_out_with_two_jets() {
+    let (sets, evaluated, provider) = process("p p > e+ e- j j");
+    let all = FksProcess::folded(&sets, &evaluated, &Left).unwrap();
+    let all: Vec<Legs> = all.borns().iter().map(|b| b.legs().clone()).collect();
+    let kinds: [&[i64]; 7] = [
+        &[21, 21, 2, -2],
+        &[2, 21, 2, 21],
+        &[1, -1, 21, 21],
+        &[2, 2, 2, 2],
+        &[2, 1, 2, 1],
+        &[2, -2, 2, -2],
+        &[2, -2, 1, -1],
+    ];
+    // Without the leptons, in any order of the outgoing legs.
+    let partons = |legs: &Legs| {
+        let mut pdg: Vec<i64> = (legs.pdg().iter().copied())
+            .filter(|pdg| pdg.abs() != 11)
+            .collect();
+        pdg[2..].sort_unstable();
+        pdg
+    };
+    let wanted = |legs: &Legs| {
+        kinds.iter().any(|kind| {
+            let mut kind = kind.to_vec();
+            kind[2..].sort_unstable();
+            kind == partons(legs)
+        })
+    };
+    let orders = BTreeMap::from([("QCD".into(), 2), ("QED".into(), 2)]);
+    let process = FksProcess::of_borns(&all, &wanted, &orders, &evaluated, &provider).unwrap();
+    assert_eq!(process.borns().len(), kinds.len());
+    let bound = process.bind();
+    let mut rng = ChaCha8Rng::seed_from_u64(23);
+    let mut scratch = FksScratch::default();
+    for (b, born) in process.borns().iter().enumerate() {
+        let momenta = hard_point(500.0, 4, &mut rng);
+        let at = BornDrawn {
+            born: b,
+            momenta: &momenta,
+            fractions: FRACTIONS,
+            measure: 1.0,
+        };
+        let value = bound.born_value(&at, &mut scratch);
+        let parameters = Subtraction::default();
+        // At μR = 91 and μF = 145 GeV: the correction, and the virtual alone.
+        let of = |q2: f64| {
+            let mut terms = Vec::new();
+            bound.born_terms(&at, &value, &parameters, q2, &mut terms);
+            let sum = |wanted: &dyn Fn(Term) -> bool| -> f64 {
+                let terms = terms.iter().filter(|c| wanted(c.term));
+                terms.map(|c| c.coefficients.at(8315.0, 2.1e4, q2)).sum()
+            };
+            let born = sum(&|t| t == Term::Born) * super::limits::ALPHA_S_OVER_2PI;
+            (
+                sum(&|t| t != Term::Born) / born,
+                sum(&|t| t == Term::Virtual) / born,
+            )
+        };
+        // Three scales, for a first and a second logarithm.
+        let (sums, virtuals): (Vec<f64>, Vec<f64>) =
+            [400.0, 1e4, 2.5e5].map(of).into_iter().unzip();
+        println!("{}: {sums:.8?}, virtual {virtuals:.3?}", born.legs());
+        let largest = virtuals.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+        for n in 0..2 {
+            assert!((sums[n] - sums[2]).abs() < 1e-6 * largest, "{sums:?}");
+        }
+        assert!((virtuals[0] - virtuals[1]).abs() > 1.0, "{virtuals:?}");
+    }
+}

@@ -26,6 +26,7 @@ use crate::nlo::integrand::process::{exchanged, legs_of};
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use crate::phasespace::GEV2_TO_PB;
+use crate::ufo::loop_sm::loop_sm;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::{EvaluatedModel, UFOModel};
 
@@ -128,7 +129,6 @@ struct Point {
     label: String,
     jets: u32,
     /// Whether loops of bottom and top quarks are in its virtual.
-    #[cfg(feature = "extended-validation")]
     heavy_loops: bool,
     /// The real subprocess with `i` last, and those of its flavour copies.
     real: Vec<i64>,
@@ -174,7 +174,6 @@ fn points() -> Vec<Point> {
                 points.push(Point {
                     label: format!("{variant} {directory} ({i}, {j}) n = {}", record["n"]),
                     jets,
-                    #[cfg(feature = "extended-validation")]
                     heavy_loops: entry["heavy_loops_in_virtual"].as_bool().unwrap(),
                     real: with_i_last(integers(&row["real"]), i),
                     copies: copies.iter().map(|c| with_i_last(integers(c), i)).collect(),
@@ -702,7 +701,6 @@ fn one_jet_points_are_those_of_the_reference() {
 
 /// Whether the one-loop engine, which leaves out loops of bottom and top quarks, has the
 /// virtual of a point: with a jet in the Born they contribute, between the `Z` and gluons.
-#[cfg(feature = "extended-validation")]
 fn has_massless_loops_only(point: &Point) -> bool {
     point.jets == 0 || !point.heavy_loops
 }
@@ -711,11 +709,10 @@ fn has_massless_loops_only(point: &Point) -> bool {
 /// the one-loop engine.
 ///
 /// Catches what the test without it does, and a virtual of the wrong legs, scale or
-/// normalisation. Needs `loop_sm` of the MadGraph submodule.
-#[cfg(feature = "extended-validation")]
+/// normalisation.
 #[test]
 fn points_with_the_engines_virtual_are_those_of_the_reference() {
-    let loop_model = super::test_support::loop_sm();
+    let loop_model = loop_sm(SMRestrict::Default).unwrap();
     let model = loop_model.model().clone();
     let counts = compare(
         &model,

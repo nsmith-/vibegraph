@@ -124,8 +124,10 @@ fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
                 for kind in [0, n] {
                     let weights = matched.weights(channel + kind, &u);
                     got += weights.sum() / groups as f64;
-                    size += weights.born.abs();
-                    size += weights.sectors.iter().map(|s| s.weight.abs()).sum::<f64>();
+                    let of_sectors = weights.sectors.iter().flat_map(|s| &s.weights);
+                    size += (weights.born.iter().chain(of_sectors))
+                        .map(|w| w.abs())
+                        .sum::<f64>();
                 }
             }
             let drawn = draw.draw(channel, &u);

@@ -1548,6 +1548,20 @@ amplitudes = { tier = "uncovered", note = "no amplitude table for a charged-curr
 integrals = { tier = "banked", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo, which reads sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 400000 x 6 points on the committed cards: |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). The cell carries LO and NLO as two measurements; K is gated too; the collator has no column for it, so a run's value is in the nlo cell file's note and the measured one is below. Card correspondence: the lower edge in the row's cuts.f is mmnl, muR_ref_fixed and muF_ref_fixed are scale and dsqrt_q2fact1/2, both at M_Z; NNPDF23_lo_as_0130_qed and its own alpha_s (0.130002711) on both sides. Measured 2026-12-31: LO 9373.748 +- 2.2 against 9369.67 +- 2.8 (pull +1.17, chi2/dof 0.98); NLO 10452.92 +- 4.8 against 10443.86 +- 3 (pull +1.60, chi2/dof 1.59); K 1.115128 +- 0.00066 against 1.114645 +- 0.00046 (pull +0.60, chi2/dof 3.86). 20 other seeds at 400000 x 6: pulls LO +0.76, NLO +0.81, K +0.10; 20 other seeds at 1600000 x 6: pulls LO +0.54, NLO +0.81, K +0.20." }
 samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
 
+[[process]]
+key = "nlo_dy13_4f_j_ptj30"
+process = "p p > e+ e- j [QCD]"
+script = "validation/madgraph/scripts/nlo_pp_to_llj_nobt.mg5"
+class = "multi-channel"
+n_final = 3
+rationale = "A lepton pair in m(ll) in [60, 120] GeV with an anti-kT jet of pT > 30 GeV at next-to-leading order, four flavours: the FKS sectors with an outgoing and an incoming j, spin correlations, the jet algorithm on the real emission, and the one-loop engine's amplitudes in a cross section."
+artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#dy13_4f_j_ptj30", "validation/nlo/dy13_4f_jets_ptj30_run_card.dat", "validation/nlo/amcatnlo/dy13_4f_j_ptj30_run_card.dat"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "the Born diagrams are not banked for this process line without b and t" }
+amplitudes = { tier = "covered-by", rows = ["uux_to_epemg"], note = "the Born; Born, real emission, counter-events and one-loop amplitude are compared with aMC@NLO's at 381 points by the library's nlo::fks::point_tests" }
+integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 2000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). aMC@NLO's side is / b t, whose loops have no heavy quark, as the engine's here. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. The gate has not been run: the density set was not at hand where it was written." }
+samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
+
 # ─────────────────────────── standalone gates ────────────────────────────────
 #
 # Process-independent checks, run once per invocation of their layer and
