@@ -248,3 +248,17 @@
   extended `VIBEGRAPH_FETCH_CONSENT=1` to these three sessions for the one
   public set `NNPDF30_nlo_as_0118_nf_4` through the repository's script, as
   for R0; reported to the owner.
+* **K2's addendum merged**: on the two variants without heavy loops the
+  one-jet virtual of the bank equals the engine's to 5.6e-12 at both values
+  of `Q_ES` (72 points), with no conversion constant; all 421 points
+  re-compared, no deviation grew.
+* **The manager's gates on the merged tree** (`b5fa6b1`, the worktree with
+  the reference bundle, `release-debug`, `--features extended-validation`):
+  `validate_mlm_records` 2 passed; `validate_scales` 10 passed, 1 ignored;
+  `validate_nlo_drell_yan` 6 passed, 1 ignored; `validate_nlo_amcatnlo` 5
+  passed; `cli_nlo_proton` 1 passed; `validate_fxfx_sudakov` 1 passed; the
+  gated library tests under `nlo::` and `oneloop::` 298 passed, 0 failed, 10
+  ignored. **Not evidence yet**: `validate_kt_cluster` and
+  `validate_mlm_dumps` are oracle-layer tests that ran 0 of 2 and 0 of 3
+  (ignored without their MadGraph dumps); the kT oracle is being rebuilt
+  through MadGraph on the merged tree, because X1 edited `kt.rs`.
