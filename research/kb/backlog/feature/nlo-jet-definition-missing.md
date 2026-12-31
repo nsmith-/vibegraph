@@ -23,3 +23,6 @@ refusal comes from `parton_cuts` in `nlo/integrand/observable.rs`, read by
 also needs sampling maps
 ([nlo-coloured-final-states-at-proton-beams-refused](nlo-coloured-final-states-at-proton-beams-refused.md))
 and a virtual outside the analytic provider's class.
+
+2026-12-31: a virtual outside the analytic class is available in the library, not in the
+[CLI](cli-cannot-use-the-loop-engine.md); the sampling maps are not.

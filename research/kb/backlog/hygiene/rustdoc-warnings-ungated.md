@@ -24,3 +24,6 @@ Re-counted by `vg-sprint-N-core` on 2026-12-08 (sprint N, C4 ii-a2): main has 8 
 2026-12-31: with `--document-private-items` a session counted 20 broken links in
 `vibegraph-lib`, in `lhef/mod.rs`, `vegas.rs` and `budget.rs` among others
 ([K1](../../sprints/nlo-fixed-order/sessions/K1-report.md)).
+
+2026-12-31, later: 21 with `--document-private-items`, none from the one-loop engine
+([H1](../../sprints/one-loop-engine/sessions/H1-report.md)).
