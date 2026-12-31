@@ -7,7 +7,7 @@ use super::*;
 use crate::diagrams::generate_from_proc_card;
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualProvider};
 use crate::oneloop::amplitude::provider::OneLoopProvider;
-use crate::oneloop::amplitude::renormalised::RenormalisedAmplitude;
+use crate::oneloop::amplitude::renormalised::{PointError, RenormalisedAmplitude};
 use crate::ufo::sm::{sm_model, SMRestrict};
 
 /// The loop model with a massless `b`.
@@ -209,7 +209,13 @@ fn an_inaccurate_answer_is_not_a_number() {
         let coefficients = [v.double_pole, v.single_pole, v.finite];
         assert!(coefficients.iter().all(|c| c.is_nan() != accurate), "{v:?}");
         let i = whole.interference(&momenta, 8100.0).unwrap();
-        assert_eq!(i.is_accurate_to(1e-2), accurate);
+        match whole.interference_to(&momenta, 8100.0, 1e-2) {
+            Ok(same) => assert!(accurate && same == i),
+            Err(PointError::Inaccurate { best, cut }) => {
+                assert!(!accurate && best == i && best.error > cut * best.value.finite.abs());
+            }
+            Err(other) => panic!("{other}"),
+        }
     }
 }
 
@@ -421,4 +427,65 @@ fn every_helicity_is_madloops() {
             });
         }
     });
+}
+
+/// Measures where the time of a point goes: the walks of the numerators, their sum weighted
+/// with colour and Born, the integrals, and the counterterms. Milliseconds per point.
+#[test]
+#[ignore = "a measurement: prints a table and asserts nothing"]
+fn where_the_time_goes() {
+    use std::time::{Duration, Instant};
+    const POINTS: u32 = 5;
+    let mut rng = ChaCha8Rng::seed_from_u64(0x9106);
+    println!(
+        "process: diagrams, integrals, helicities; walks, colour sum, integrals, counterterms"
+    );
+    for name in PROCESSES {
+        let whole = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
+        let loops = whole.loops();
+        let s = Subprocess::new(name);
+        let [mut walk, mut weigh, mut reduce, mut counter] = [Duration::ZERO; 4];
+        let mut rows = Vec::new();
+        for _ in 0..POINTS {
+            let momenta = s.point(&mut rng);
+            let born = loops.born_flows(&momenta);
+            rows = interfering(&born);
+            for topology in &loops.topologies {
+                let mut numerator = Numerator::zero(topology.rank);
+                let mut last = None;
+                for &d in &topology.diagrams {
+                    for &h in &rows {
+                        let start = Instant::now();
+                        let term = &loops.terms[d];
+                        let helicities = &loops.helicities()[h];
+                        let integrand = term.walk.evaluate(&LOOP_SM, &momenta, helicities);
+                        walk += start.elapsed();
+                        let start = Instant::now();
+                        term.add_to(&mut numerator, &integrand, |c, choice| {
+                            c.against_born(choice, |f| born.flows(h)[f])
+                        });
+                        weigh += start.elapsed();
+                        last = Some(integrand);
+                    }
+                }
+                let start = Instant::now();
+                std::hint::black_box(integral(8100.0, &last.unwrap(), &numerator).unwrap());
+                reduce += start.elapsed();
+            }
+            let start = Instant::now();
+            std::hint::black_box(whole.counterterm_flows(&momenta, &born, 8100.0).unwrap());
+            counter += start.elapsed();
+        }
+        let ms = [walk, weigh, reduce, counter].map(|t| 1e3 * (t / POINTS).as_secs_f64());
+        println!(
+            "{name:14}: {} {} {}; {:.2} {:.2} {:.2} {:.2}",
+            loops.n_diagrams(),
+            loops.topologies.len(),
+            rows.len(),
+            ms[0],
+            ms[1],
+            ms[2],
+            ms[3]
+        );
+    }
 }

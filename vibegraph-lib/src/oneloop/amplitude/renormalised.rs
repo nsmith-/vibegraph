@@ -26,6 +26,9 @@ pub enum PointError {
     Integral(#[from] TensorError),
     #[error(transparent)]
     Counterterm(#[from] CountertermError),
+    /// The value is there, with its bound, for a caller that has a use for it.
+    #[error("the rounding bound {:.1e} is above {cut:.0e} of the result {:?}", .best.error, .best.value)]
+    Inaccurate { best: Interference, cut: f64 },
 }
 
 /// The renormalised one-loop amplitude of one Born subprocess at one parameter card.
@@ -192,9 +195,37 @@ impl RenormalisedAmplitude {
         self.interference_and_born(momenta, mu_r2).map(|(i, _)| i)
     }
 
+    /// [`interference`](Self::interference), or [`PointError::Inaccurate`] where its bound is
+    /// not below `cut` times the largest coefficient.
+    pub fn interference_to(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+        cut: f64,
+    ) -> Result<Interference, PointError> {
+        self.accurate_interference_and_born(momenta, mu_r2, cut)
+            .map(|(i, _)| i)
+    }
+
+    /// [`interference_to`](Self::interference_to), and [`born_squared`](Self::born_squared) at
+    /// the same couplings.
+    pub(super) fn accurate_interference_and_born(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+        cut: f64,
+    ) -> Result<(Interference, f64), PointError> {
+        let (best, born) = self.interference_and_born(momenta, mu_r2)?;
+        if best.is_accurate_to(cut) {
+            Ok((best, born))
+        } else {
+            Err(PointError::Inaccurate { best, cut })
+        }
+    }
+
     /// [`interference`](Self::interference), and [`born_squared`](Self::born_squared) at the
     /// same couplings.
-    pub(super) fn interference_and_born(
+    fn interference_and_born(
         &self,
         momenta: &[LorentzVector<f64>],
         mu_r2: f64,

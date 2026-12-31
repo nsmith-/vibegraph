@@ -74,17 +74,18 @@ impl VirtualAmplitude for RenormalisedAmplitude {
     ///
     /// The three coefficients are `NaN` where an integral has no value or the result no two
     /// certain digits: there is no better answer, and a number would be taken for one.
-    /// [`interference`](RenormalisedAmplitude::interference) says which it is.
+    /// [`interference_to`](RenormalisedAmplitude::interference_to) says which it is.
     fn interference(
         &self,
         momenta: &[LorentzVector<f64>],
         born: f64,
         mu_r2: f64,
     ) -> LaurentCoefficients {
-        let (value, factor) = match self.interference_and_born(momenta, mu_r2) {
+        let (value, factor) = match self.accurate_interference_and_born(momenta, mu_r2, CUT) {
+            // Without coloured legs there is no correction, whatever the Born is.
             Ok((i, _)) if i.value == LaurentCoefficients::default() => return i.value,
-            Ok((i, own)) if i.is_accurate_to(CUT) => (i.value, born / own),
-            _ => (LaurentCoefficients::default(), f64::NAN),
+            Ok((i, own)) => (i.value, born / own),
+            Err(_) => (LaurentCoefficients::default(), f64::NAN),
         };
         LaurentCoefficients {
             double_pole: factor * value.double_pole,
