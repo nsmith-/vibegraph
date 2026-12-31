@@ -1432,7 +1432,10 @@ mod tests {
             fields["iseed"], "20261021",
             "iseed is the generation's seed"
         );
-        assert_eq!(fields.len(), parsed.iter().filter(|(_, v)| !matches!(v, ParamValue::Opaque(s) | ParamValue::Str(s) if s.trim().is_empty())).count());
+        // The jets of a next-to-leading-order run are no part of MadGraph's card.
+        let jets = ["jetalgo", "jetradius"];
+        assert!(jets.iter().all(|name| !fields.contains_key(*name)));
+        assert_eq!(fields.len(), parsed.iter().filter(|(name, _)| !jets.contains(name)).filter(|(_, v)| !matches!(v, ParamValue::Opaque(s) | ParamValue::Str(s) if s.trim().is_empty())).count());
     }
 
     /// The record joins the integration card with the generation's settings as
