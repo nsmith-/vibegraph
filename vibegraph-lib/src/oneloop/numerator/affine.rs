@@ -85,6 +85,13 @@ fn add_product(
     }
 }
 
+/// `second` after `first`.
+pub(super) fn product(second: &Matrix, first: &Matrix) -> Matrix {
+    std::array::from_fn(|to| {
+        std::array::from_fn(|from| (0..4).map(|c| second[to][c] * first[c][from]).sum())
+    })
+}
+
 /// A 4×4 block of partial products at one monomial: `[i][out]`, for the basis value `i`
 /// the line began with. Real and imaginary parts are apart, so that a row is a vector.
 #[derive(Clone, Copy, Debug)]
@@ -157,11 +164,10 @@ impl Step {
     ///
     /// If both depend on the loop momentum.
     pub(super) fn composed(first: &Affine, second: &Affine) -> Option<Step> {
-        let product = |first: &Matrix, second: &Matrix| {
+        let after = |second: &Matrix, first: &Matrix| {
             let mut block = ZERO_BLOCK;
-            for from in 0..4 {
-                for to in 0..4 {
-                    let entry = (0..4).map(|c| second[to][c] * first[c][from]).sum();
+            for (to, row) in product(second, first).iter().enumerate() {
+                for (from, &entry) in row.iter().enumerate() {
                     block.add(from, to, entry);
                 }
             }
@@ -169,11 +175,11 @@ impl Step {
         };
         let slopes = match (&first.linear, &second.linear) {
             (None, None) => [ZERO_BLOCK; 4],
-            (Some(slopes), None) => slopes.map(|slope| product(&slope, &second.constant)),
-            (None, Some(slopes)) => slopes.map(|slope| product(&first.constant, &slope)),
+            (Some(slopes), None) => slopes.map(|slope| after(&second.constant, &slope)),
+            (None, Some(slopes)) => slopes.map(|slope| after(&slope, &first.constant)),
             (Some(_), Some(_)) => panic!("a step of second degree in the loop momentum"),
         };
-        Step::new(product(&first.constant, &second.constant), slopes)
+        Step::new(after(&second.constant, &first.constant), slopes)
     }
 
     fn terms(&self) -> &[Term] {

@@ -9,7 +9,7 @@
 
 use num_complex::Complex64;
 
-use super::affine::{Block, Matrix, Step, ZERO, ZERO_BLOCK};
+use super::affine::{product, Block, Matrix, Step, ZERO, ZERO_BLOCK};
 use super::vertex::RootedVertex;
 use super::walk::{components, propagator_operator, Line};
 use crate::helas::eval::vertex_layer::{Adjoint, WaveformSlot};
@@ -234,11 +234,4 @@ impl StepTable {
         }
         Step::new(constant, slopes)
     }
-}
-
-/// `second` after `first`.
-fn product(second: &Matrix, first: &Matrix) -> Matrix {
-    std::array::from_fn(|to| {
-        std::array::from_fn(|from| (0..4).map(|c| second[to][c] * first[c][from]).sum())
-    })
 }
