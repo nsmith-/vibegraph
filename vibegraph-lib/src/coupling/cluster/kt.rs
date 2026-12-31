@@ -36,7 +36,7 @@ pub(crate) const NO_MEASURE: f64 = 1.0e37;
 
 /// The squared boost invariant below which `cluster.f:736` declines to change
 /// frame, in GeV².
-const BOOST_FLOOR: f64 = 100.0;
+pub(crate) const BOOST_FLOOR: f64 = 100.0;
 
 /// Which arm of the measure a candidate took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,10 +273,6 @@ pub(crate) fn dj(
         }
         return (0.0, Measure::Degenerate);
     }
-    let pt1 = p1[1] * p1[1] + p1[2] * p1[2];
-    let pt2 = p2[1] * p2[1] + p2[2] * p2[2];
-    let a1 = (pt1 + p1[3] * p1[3]).sqrt();
-    let a2 = (pt2 + p2[3] * p2[3]).sqrt();
     let maxjetflavor = colors.maxjetflavor();
     let massive = |m2: f64| (m2 >= 3.0 && maxjetflavor > 4) || (m2 >= 1.0 && maxjetflavor > 3);
     if p1[4] < 1.0 && massive(p2[4]) {
@@ -285,14 +281,20 @@ pub(crate) fn dj(
     if p2[4] < 1.0 && massive(p1[4]) {
         return (djb(settings, p2) * TIE_BREAK, Measure::MasslessMassive(2));
     }
+    (dj_hadronic(settings.d_parameter, p1, p2), Measure::Hadronic)
+}
+
+/// `dj`'s hadronic arm: `max(m₁², m₂²) + 2 min(pT₁², pT₂²)(cosh Δη − cos Δφ)/D²`,
+/// with `p[4]` the line's squared mass.
+pub(crate) fn dj_hadronic(d: f64, p1: &[f64; 5], p2: &[f64; 5]) -> f64 {
+    let pt1 = p1[1] * p1[1] + p1[2] * p1[2];
+    let pt2 = p2[1] * p2[1] + p2[2] * p2[2];
+    let a1 = (pt1 + p1[3] * p1[3]).sqrt();
+    let a2 = (pt2 + p2[3] * p2[3]).sqrt();
     let eta1 = 0.5 * ((a1 + p1[3]) / (a1 - p1[3])).ln();
     let eta2 = 0.5 * ((a2 + p2[3]) / (a2 - p2[3])).ln();
     let angle = (eta1 - eta2).cosh() - (p1[1] * p2[1] + p1[2] * p2[2]) / (pt1 * pt2).sqrt();
-    let d = settings.d_parameter;
-    (
-        p1[4].max(p2[4]) + pt1.min(pt2) * 2.0 * angle / (d * d),
-        Measure::Hadronic,
-    )
+    p1[4].max(p2[4]) + pt1.min(pt2) * 2.0 * angle / (d * d)
 }
 
 /// `zclus`: the Pythia initial-state evolution variable a beam–leg merge records.
@@ -312,7 +314,7 @@ fn zclus(p2: &[f64; 5], p1: &[f64; 5], part: &[f64; 5]) -> f64 {
 }
 
 /// Fortran's `sign(1d0, x)`, which is `+1` at `+0.0` and `−1` at `−0.0`.
-fn fortran_sign(x: f64) -> f64 {
+pub(crate) fn fortran_sign(x: f64) -> f64 {
     if x >= 0.0 {
         1.0
     } else {
@@ -321,7 +323,7 @@ fn fortran_sign(x: f64) -> f64 {
 }
 
 /// `boostx`: `p`, given in the rest frame of `q`, expressed in `q`'s frame.
-fn boost(p: &[f64; 4], q: &[f64; 4]) -> [f64; 4] {
+pub(crate) fn boost(p: &[f64; 4], q: &[f64; 4]) -> [f64; 4] {
     let qq = q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
     if qq == 0.0 {
         return *p;
@@ -339,11 +341,11 @@ fn boost(p: &[f64; 4], q: &[f64; 4]) -> [f64; 4] {
 
 /// The rotation `constr` builds to carry `p1` onto `p2`.
 #[derive(Clone, Copy, Debug, Default)]
-struct Rotation {
+pub(crate) struct Rotation {
     axis: [f64; 3],
-    norm2: f64,
+    pub(crate) norm2: f64,
     cos: f64,
-    sin: f64,
+    pub(crate) sin: f64,
 }
 
 fn cross<F: Real>(p1: &[F; 4], p2: &[F; 4]) -> [F; 3] {
@@ -354,7 +356,7 @@ fn cross<F: Real>(p1: &[F; 4], p2: &[F; 4]) -> [F; 3] {
     ]
 }
 
-fn constr(p1: &[f64; 4], p2: &[f64; 4]) -> Rotation {
+pub(crate) fn constr(p1: &[f64; 4], p2: &[f64; 4]) -> Rotation {
     let mut cos = p1[1] * p2[1] + p1[2] * p2[2] + p1[3] * p2[3];
     cos /= (p1[1] * p1[1] + p1[2] * p1[2] + p1[3] * p1[3]).sqrt();
     cos /= (p2[1] * p2[1] + p2[2] * p2[2] + p2[3] * p2[3]).sqrt();
@@ -378,7 +380,7 @@ fn constr(p1: &[f64; 4], p2: &[f64; 4]) -> Rotation {
     }
 }
 
-fn rotate(p: &[f64; 4], r: &Rotation, forward: bool) -> [f64; 4] {
+pub(crate) fn rotate(p: &[f64; 4], r: &Rotation, forward: bool) -> [f64; 4] {
     if r.norm2 == 0.0 {
         return *p;
     }
