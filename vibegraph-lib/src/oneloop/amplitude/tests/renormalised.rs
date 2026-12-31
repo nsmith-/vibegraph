@@ -467,7 +467,8 @@ fn where_the_time_goes() {
                     std::hint::black_box(integral(8100.0, &denominators, &numerator).unwrap());
                     stop(1);
                 }
-                std::hint::black_box(whole.counterterm_flows(momenta, &born, 8100.0).unwrap());
+                let counterterms = whole.interfering_counterterm_flows(momenta, &born, 8100.0);
+                std::hint::black_box(counterterms.unwrap());
                 stop(2);
             }
             evaluated += POINTS;
