@@ -180,10 +180,13 @@ subprocess.
 ```
 $ cargo fmt --all --check                                   # rc 0
 $ cargo clippy --workspace --all-targets -- -D warnings     # rc 0
-$ cargo test --workspace --no-fail-fast                     # still running at this commit
+$ cargo test --workspace --no-fail-fast                     # rc 0
+  sum of the "test result" lines: 86 suites, 2796 passed, 0 failed, 31 ignored
+  oneloop::color: 12 passed
 ```
 
-`pixi` is absent here; `python3 scripts/kb.py lint`: 0 errors, 11 warnings.
+Run on the tree of the code commit at the workspace profile, debug info and
+incremental builds off. `pixi` is absent here; `python3 scripts/kb.py lint`: 0 errors, 11 warnings.
 Not run: `pixi run validate` and the feature-gated MadGraph comparisons.
 
 ## For downstream sessions
