@@ -92,7 +92,7 @@ RUNS = {
     "poles": [(p, "massive_b_t") for p in PROCESSES
               if p not in ("u u~ > d d~", "u u~ > u u~")],
     "reference": [(p, "nf4") for p in PROCESSES if p not in ("u u~ > e+ e-", "d u~ > e- ve~")]
-    + [("u u~ > g g", "nf5"), ("g g > g g", "nf5")],
+    + [(p, "nf5") for p in ("u u~ > g g", "g g > g g", "u u~ > d d~", "u u~ > u u~")],
 }
 
 
@@ -479,8 +479,19 @@ def reference_document(runs, checks):
                 base = single_nf4[key]
                 step = legs.count("g") * 2.0 / 3.0 * TR
                 pairs = [(p["c"], base["c"]), *zip(p["helicities"], base["helicities"])]
+                # The fifth flavour's finite part, where it is known: a
+                # renormalised vacuum polarisation on the one s-channel gluon of
+                # u u~ > d d~; nothing in u u~ > g g, where a virtual gluon
+                # coupled to the gluon pair has no overlap with the helicities
+                # that have a Born.
+                finite = {
+                    "u u~ > d d~": -4.0 / 3.0 * TR * (math.log(key[2] ** 2 / key[1] ** 2) + 5.0 / 3.0),
+                    "u u~ > g g": 0.0,
+                }.get(process)
                 for x, y in pairs:
                     checks.close("single_pole_per_flavour", what, x["single_pole"] - y["single_pole"], step)
+                    if finite is not None:
+                        checks.close("finite_per_flavour", what, x["finite"] - y["finite"], finite)
             entry["zero_born_helicities"] = p["zeros"]
             entry["helicities"] = p["helicities"]
             out.append(entry)
