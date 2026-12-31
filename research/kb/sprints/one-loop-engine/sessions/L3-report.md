@@ -36,9 +36,12 @@ These two items are the only library changes. The rest is
 `vibegraph-lib/tests/oneloop_tensor_reference.rs`, and one line in L1's
 `oneloop_scalar_reference.rs` (below).
 
-**One test file.** The merged `oneloop_tensor_reference.rs` is this session's, which
-made every comparison L2's makes on the same entries and calls the library
-function instead of wiring the parts by hand. It adds to L2's: the relabelling
+## Merged with L2's comparison
+
+The merged `oneloop_tensor_reference.rs` is this session's, which
+already made every comparison of L2's on the same entries: **no check of L2's was missing
+from it**, so none was folded in. It calls the library function instead of wiring
+the parts by hand. It adds to L2's: the relabelling
 test, a bound on every component, contractions against an independent assembly on
 the Gram sequences, the closed-form triangles and the phase-space scan.
 
