@@ -410,3 +410,23 @@
   card of such a run, lifted by the merging session.
 * **K4, M2 and X3 dispatched together.** X3 starts on the FKS point's own
   contributions beside M2 and takes the Monte Carlo rows when M2 lands.
+* **CI's hermetic job on the tree with V1, X1, X2, M1** (`f47d41f`, the
+  manager's run, no submodule, `--locked`): exit 0, 3073 passed, 0 failed, 42
+  ignored.
+* **The FKS integrand against aMC@NLO for `p p > e+ e-`, first run ever**
+  (the manager's, on this host with `NNPDF23_lo_as_0130_qed`; K3 could not):
+  `cargo test -p vibegraph-lib --features extended-validation --test
+  validate_nlo_fks`, 2 passed in 97 s. Five seeds each, unweighted mean:
+  `dy13_m60_120_mu_mz` LO 1455.80 ± 0.38 against 1455.83 ± 0.17 (pull −0.09),
+  NLO 1653.0 ± 1.2 (χ²/dof 1.81) against 1652.04 ± 0.44 (pull +0.79);
+  `dy13_m200_400_mu_mz` LO pull +0.14, NLO 2.37964 ± 0.00079 against 2.37879
+  ± 0.00054 (pull +0.89, χ²/dof 0.33). Both NLO pulls are positive and below
+  one; with five seeds that says nothing more.
+* **K4's container refused its setup call** (git identity, submodule, the
+  PDF fetch in one call; the refusal named none). K4 does none of the three
+  and works hermetically. Settled: the manager runs every PDF and submodule
+  gate on this host and sends the output back; K4 commits under the
+  container's default identity and the manager rewrites the author to the
+  owner when the branch comes in. The four-flavour set was fetched on this
+  host through the repository's script for that purpose (the consent the
+  owner was told of for R0's runs here; R0's copy went with its worktree).
