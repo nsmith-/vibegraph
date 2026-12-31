@@ -496,3 +496,29 @@
   against 2138.7 ± 1.1, inside its 2%; negative 7.77% against 7.80%); and
   `validate_nlo_fks` again after M2's refactor of the FKS point: 2 passed,
   numbers as before to the fourth digit (NLO pulls +0.76, +0.89).
+* **K4, interim** (`bad17cf`): `p p > e+ e- j [QCD]` integrates through the
+  command over FKS sectors (proton beams with a coloured leg in the Born's
+  final state take the sectors; everything else keeps the dipoles). With a
+  synthetic density set of its own, five seeds: LO spread 0.074 pb at
+  223.6, NLO 318.68 with χ²/dof 0.09, which K4 calls suspiciously low and
+  is calibrating; 89 s a seed; points without a one-loop value carry 3 to
+  5e-5 of σ_LO. The row against R6's `dy13_4f_j_ptj30` was not run there
+  (no PDF set); **the manager is running it on this host**. Two jets:
+  sectors of all 122 real processes of a two-flavour version sum to the
+  real `|M|²` (8e-14), event and counter-events cancel in all seven
+  splitting classes, the Ellis–Sexton scale drops out for seven kinds of
+  four-parton Born; it runs through the command but **the spread per point
+  is about 120 times σ** (8.4 with one jet), hours per seed for a precise
+  row; K4 is diagnosing.
+* **R6, stage 3**: `dy13_4f_jj_ptj30`, first seed: LO 77.88 ± 0.20 pb, NLO
+  83.95 ± 0.52 pb, 5.6 CPU-h; four more seeds running, about seven hours.
+  R0's "roughly 104 pb" does not hold. One unrelated intermittent failure
+  seen on its loaded machine (`cli_batch_stop::
+  a_second_signal_takes_the_default_action`, 1 of 12 repeats).
+* **M2, follow-up** (pushed, its gates running): `--matched pythia8
+  --virtual loops` works; the artifact (format 2) stores the loop model's
+  counterterms; a one-jet round trip with made-up densities passes and the
+  driver's reader accepts the file. **To watch**: at 13 TeV with made-up
+  densities 1.2% of the points had no amplitude (above 1 TeV with
+  `pT²/ŝ` below about 1e-3) and the run was refused at the 1% limit; the
+  share with real densities is not measured.
