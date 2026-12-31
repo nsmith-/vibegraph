@@ -1,0 +1,7 @@
+
+   --------------------------------------------------------------
+      Final results and run summary:
+      Process p p > e+ e- j j / b t [QCD]
+      Run at p-p collider (6500.0 + 6500.0 GeV)
+      Total cross section: 7.788e+01 +- 2.0e-01 pb
+   --------------------------------------------------------------
