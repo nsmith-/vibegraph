@@ -394,12 +394,7 @@ pub(super) fn run(
     } = measured;
     refuse_unsupported(&sigma)?;
     let points = sigma.virtual_points;
-    if points.without_value > 0 {
-        warn!(
-            "{} of {} points had no one-loop amplitude to two digits and count as zero",
-            points.without_value, points.evaluated
-        );
-    }
+    warn_of_lost_points(points);
 
     let (lo, total, k) = (sigma.lo(), sigma.nlo(), sigma.k_factor());
     let report = &sigma.report;
@@ -592,7 +587,7 @@ fn sample(integrate: impl FnOnce(&StopSignal) -> NloCrossSection) -> NloCrossSec
 
 /// Refuse a run that had no one-loop amplitude at more than [`MAX_LOST_POINTS`] of its
 /// points.
-fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
+pub(super) fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
     if points.lost() <= MAX_LOST_POINTS {
         return Ok(());
     }
@@ -606,6 +601,15 @@ fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
             100.0 * MAX_LOST_POINTS
         ),
     ))
+}
+
+pub(super) fn warn_of_lost_points(points: VirtualPoints) {
+    if points.without_value > 0 {
+        warn!(
+            "{} of {} points had no one-loop amplitude to two digits and count as zero",
+            points.without_value, points.evaluated
+        );
+    }
 }
 
 /// Refuse a run whose points do not support a ratio to `σ_LO`.

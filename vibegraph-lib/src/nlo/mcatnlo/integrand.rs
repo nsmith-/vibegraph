@@ -46,6 +46,7 @@ use crate::nlo::fks::map::Kinematics;
 use crate::nlo::fks::point::{BornDrawn, BornTerm, SectorDrawn, Term};
 use crate::nlo::fxfx::scales::Matching;
 use crate::nlo::integrand::observable::FinalStateBuffer;
+use crate::nlo::integrand::process::VirtualPoints;
 use crate::sampler::CoordRole;
 use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
@@ -371,6 +372,12 @@ impl<'a> MatchedIntegrand<'a> {
             EventKind::S => vec![weights.sum()],
             EventKind::H => weights.sectors.iter().map(|s| s.weight).collect(),
         }
+    }
+
+    /// The one-loop amplitudes evaluated so far, of which those without a value count as
+    /// zero.
+    pub fn virtual_points(&self) -> VirtualPoints {
+        self.fks.process().virtual_points()
     }
 }
 

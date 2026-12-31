@@ -639,12 +639,7 @@ impl BoundProcess<'_> {
 
     /// The calls of [`BoundBorn::one_loop`] since the process was bound.
     pub fn virtual_points(&self) -> VirtualPoints {
-        let mut sum = VirtualPoints::default();
-        for born in &self.born {
-            sum.evaluated += born.count.evaluated.load(Ordering::Relaxed);
-            sum.without_value += born.count.without_value.load(Ordering::Relaxed);
-        }
-        sum
+        self.born.iter().map(|born| born.count.read()).sum()
     }
 }
 
@@ -681,11 +676,50 @@ impl VirtualPoints {
     }
 }
 
+impl std::iter::Sum for VirtualPoints {
+    fn sum<I: Iterator<Item = Self>>(all: I) -> Self {
+        all.fold(Self::default(), |sum, n| VirtualPoints {
+            evaluated: sum.evaluated + n.evaluated,
+            without_value: sum.without_value + n.without_value,
+        })
+    }
+}
+
 /// [`VirtualPoints`] counted from several threads.
 #[derive(Debug, Default)]
-struct PointCount {
+pub(in crate::nlo) struct PointCount {
     evaluated: AtomicU64,
     without_value: AtomicU64,
+}
+
+impl PointCount {
+    pub fn read(&self) -> VirtualPoints {
+        VirtualPoints {
+            evaluated: self.evaluated.load(Ordering::Relaxed),
+            without_value: self.without_value.load(Ordering::Relaxed),
+        }
+    }
+
+    /// [`interference`](VirtualAmplitude::interference) at one more point. `None` where
+    /// the provider announces, by an infinite bound, that its `NaN` is no value. Any
+    /// other `NaN` is an error of the provider and is returned as it is.
+    pub fn interference(
+        &self,
+        one_loop: &dyn VirtualAmplitude,
+        momenta: &[Momentum],
+        born: f64,
+        mu_r2: f64,
+    ) -> Option<LaurentCoefficients> {
+        let v = one_loop.interference(momenta, born, mu_r2);
+        self.evaluated.fetch_add(1, Ordering::Relaxed);
+        if (v.double_pole + v.single_pole + v.finite).is_nan()
+            && one_loop.rounding_bound(momenta, born, mu_r2) == f64::INFINITY
+        {
+            self.without_value.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        Some(v)
+    }
 }
 
 /// A Born subprocess at fixed couplings and renormalisation scale.
@@ -752,20 +786,12 @@ impl<'a> BoundBorn<'a> {
     /// poles are asserted to cancel in debug builds, to the accuracy the provider states
     /// ([`rounding_bound`](VirtualAmplitude::rounding_bound)).
     ///
-    /// `None` where the provider announces, by an infinite bound, that its `NaN` is no
-    /// value. Any other `NaN` is an error of the provider and is returned as it is. Every
-    /// call is counted ([`BoundProcess::virtual_points`]).
+    /// `None` where the provider [has no value](PointCount::interference). Every call is
+    /// counted ([`BoundProcess::virtual_points`]).
     pub fn one_loop(&self, point: &BornPoint) -> Option<f64> {
         let mu_r2 = self.renormalisation.mu_r.powi(2);
-        let one_loop = &self.subprocess.one_loop;
-        let v = one_loop.interference(point.momenta, point.born, mu_r2);
-        self.count.evaluated.fetch_add(1, Ordering::Relaxed);
-        if (v.double_pole + v.single_pole + v.finite).is_nan()
-            && one_loop.rounding_bound(point.momenta, point.born, mu_r2) == f64::INFINITY
-        {
-            self.count.without_value.fetch_add(1, Ordering::Relaxed);
-            return None;
-        }
+        let one_loop = self.subprocess.one_loop.as_ref();
+        let v = (self.count).interference(one_loop, point.momenta, point.born, mu_r2)?;
         let i = point.i_operator(mu_r2, self.n_f);
         debug_assert!(
             self.poles_cancel(point, &v, &i),
