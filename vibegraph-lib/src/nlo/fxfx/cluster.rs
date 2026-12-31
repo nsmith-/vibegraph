@@ -284,17 +284,16 @@ impl Topologies {
                 n: self.len(),
             });
         }
-        let p = momenta;
         let resonances = match channel {
-            Some(channel) => self.on_shell_resonances(channel, &p),
+            Some(channel) => self.on_shell_resonances(channel, momenta),
             None => (0..self.len())
-                .map(|t| self.on_shell_resonances(t, &p))
+                .map(|t| self.on_shell_resonances(t, momenta))
                 .find(|r| !r.is_empty())
                 .unwrap_or_default(),
         };
         let mut valid = self.topologies_with(&resonances)?;
 
-        let mut lines: Vec<Line> = p
+        let mut lines: Vec<Line> = momenta
             .iter()
             .zip(&self.external_pdg)
             .enumerate()
