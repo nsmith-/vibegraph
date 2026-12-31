@@ -50,7 +50,7 @@ stage_pdf() {
 }
 
 generate() {
-  local proc="$1" dir="$WORK/$1" t0 cfg
+  local proc="$1" dir="$WORK/$1" t0
   [ -x "$dir/bin/generate_events" ] && return 0
   {
     printf 'set fastjet %s --no_save\n' "$(command -v fastjet-config)"

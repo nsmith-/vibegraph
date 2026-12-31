@@ -11,6 +11,9 @@
 // events accepted, and the accepted cross section as sum(w)/N in pb with its
 // statistical error, followed by the mean pT of the lepton pair.
 //
+// Build, with the Pythia and LHAPDF of one pixi environment at $P:
+//   c++ -O2 -std=c++17 -I$P/include nlo_shower.cc -o nlo_shower (one line)
+//     -L$P/lib -Wl,-rpath,$P/lib -lpythia8 -lz -ldl
 // Usage: nlo_shower <settings.cmnd> <events.lhe[.gz]> [max_events]
 #include "Pythia8/Pythia.h"
 #include "Pythia8Plugins/CombineMatchingInput.h"
