@@ -10,6 +10,7 @@ sources:
   - {id: mass, resource: "https://github.com/nsmith-/vibegraph/commit/5a7d782", title: "test(pythia): measure what the partons' mass shells matter to the shower"}
   - {id: cli, resource: "https://github.com/nsmith-/vibegraph/commit/8c7c6f9", title: "feat(cli): generate and inspect take the artifact of a matched integration"}
   - {id: tests, resource: "https://github.com/nsmith-/vibegraph/commit/e9fdfc6", title: "test(nlo): refuse a candidate that is no event for what it is"}
+  - {id: lines, resource: "https://github.com/nsmith-/vibegraph/commit/ed47afe", title: "feat(nlo): one process line per Born multiplicity in a merged event file"}
 ---
 Brief: [E0](E0.md). Branch `claude/fxfx-E0`, from `af87f74`. Deliverables 1 to
 6 are in, with one limit: **no process can be run from the command line yet**.
@@ -41,7 +42,7 @@ trait EventIntegrand: ChannelIntegrand + Sync {
 }
 fn signed_pick(weights: &[f64], draw: f64) -> Option<SignedPick>;   // {index, value: sign(w_i)·Σ|w|}
 
-struct EventCandidate { process_id, incoming: [CandidateLeg; 2], outgoing: Vec<CandidateLeg>,
+struct EventCandidate { incoming: [CandidateLeg; 2], outgoing: Vec<CandidateLeg>,
     resonances: Vec<CandidateResonance>, scale, matching: Vec<fxfx::scales::Matching>, alpha_qed, alpha_qcd }
 struct CandidateLeg { pdg, color: [i32; 2], momentum: [f64; 4], mass }    // laboratory frame
 
@@ -52,9 +53,9 @@ generate::matched::generate(&MatchedArtifact, &I, &MatchedAssets, &GenerateSetti
     -> Result<GenerateSummary, GenerateError>;
 ```
 
-Values are in GeV⁻². `npNLO`, `XWGTUP` and the `<scales>` line are not the
-integrand's to give: the first is its part's, the second the accept/reject's, the
-third follows from `scale` and `matching`.
+Values are in GeV⁻². `IDPRUP`, `npNLO`, `XWGTUP` and the `<scales>` line are not the
+integrand's to give: the first two are its part's, the third the accept/reject's,
+the last follows from `scale` and `matching`.
 
 ## Worked example
 
@@ -113,6 +114,34 @@ lines of a gluon, `labels[2]` is the draw
   `MatchedSetup::merging {ptj, max_multiplicity}`; the event file's run card
   then says `ickkw = 3` and `ptj`.
 
+# What a file's weights estimate
+
+**The integral, exactly in expectation, weight above the maxima included.**
+
+- Every event weighs `±σ_abs`. An accepted point whose modulus is `r > 1` times
+  its channel's maximum is written `⌊r⌋` times plus once more with probability
+  `frac(r)`. Nothing is cut off. aMC@NLO drops the excess (the manager's note
+  from R7: 944 ± 10 pb in the events against 904 ± 7 integrated for a one-jet
+  part), so its raw weights are not comparable with these; its samples
+  normalised to `<init>` are.
+- Under `quota` a part's number of events is its share of the *integration's*
+  `σ_abs`, and only the signs come from the events. A file therefore carries
+  the integration's error on each `σ_abs,k` and the binomial error of its signs.
+- `XSECUP` and `XERRUP` are the integration's. A merged file has one line per
+  Born multiplicity, `LPRUP` = `IDPRUP` = `npNLO`, each with the summed `σ` of
+  its S and H parts. An unmerged file has one line, number 0, as aMC@NLO's. The
+  writer could so far only split the total by the sample's own shares;
+  `EmitPlan::process_sigmas` is new, and empty for leading order.
+- The log gives the share of the modulus above the maxima
+  (`UnweightStats::excess_share`), and the result `overweight_share` (all the
+  weight of the points concerned) and `duplicate_share`.
+- Copies are identical events, so a file with many has a larger error than its
+  event count suggests.
+
+`weight_above_the_maxima_is_kept` lowers the maxima to a fifth and still finds
+the closed-form cross section of each flavour, whole and in part of the mass
+range.
+
 # Masses
 
 **The writer writes massless partons as they are.** aMC@NLO's own events,
@@ -169,12 +198,12 @@ download**: `bash validation/pdf/fetch.sh NNPDF30_nlo_as_0118_nf_4`, remove
 
 # Gate
 
-On `e9fdfc6` unless said otherwise:
+On `ed47afe` unless said otherwise:
 
 ```
 cargo fmt --all --check                                   clean
 cargo clippy --workspace --all-targets -- -D warnings     PENDING
-cargo test --workspace --no-fail-fast                     PENDING (on 8c7c6f9: 3023 passed, 0 failed, 39 ignored)
+cargo test --workspace --no-fail-fast                     PENDING
 cargo test --locked --workspace --no-fail-fast            PENDING (checkout without the submodule)
 pixi run -e pythia test-nlo-pythia                        Ran 33 tests, OK
 pixi run -e pythia test-mlm-pythia                        Ran 30 tests, OK
@@ -194,6 +223,7 @@ Tests in `matched_events.rs` unless named.
 | `a_files_weights_estimate_…_binomial_error` | closed-form `σ`, `½(1 − σ/σ_abs)`, G1's error; ten seeds | flavours, momenta |
 | `each_part_has_its_share_…_sign_balance` | each part's `σ_abs` share and sign balance | which flavours |
 | `flavours_whose_signs_differ_…` | closed-form `σ` per flavour combination, whole and part of the mass range | colour, scales |
+| `weight_above_the_maxima_is_kept` | the same closed forms, maxima lowered to a fifth | the size of the loss at ordinary maxima |
 | `the_record_is_what_a_shower_reads` | D1's list, field by field | whether the integrand's numbers are right |
 | `VibegraphFiles` (`test_nlo_shower.py`) | the driver's own reader, on the committed files; an aMC@NLO file's masses and widths | Pythia itself |
 | `the_files_…_are_current` | those files against the writer now | |
@@ -206,7 +236,7 @@ I also ran Pythia on the two committed files through `nlo_shower.py`: both are
 showered, and in the merged one the hook's class counts equal the file's (24
 matched, 8 weak, 0 events that differ).
 
-Leading-order output: the binaries of `af87f74` and `8c7c6f9` gave 30 files of
+Leading-order output: the binaries of `af87f74` and `ed47afe` gave 30 files of
 equal SHA-256 (`e+ e- > mu+ mu-`, `> u u~ g`, `> w+ w-` with decays; the grid and
 2000 events for each of `quota`, `unit`, `buffer` at `average`, `sum`, `unity`).
 Fixed beams only: no density set is on this machine.
@@ -226,6 +256,8 @@ fails at least one test; the unchanged code fails none.
 | `npNLO` and `<scales>` written unmerged | the record, the committed files |
 | an unmatched leg's scale at `SCALUP` | the record, the committed files |
 | `ickkw` and `ptj` not written for a merged sample | the record, the committed files |
+| the `<init>` lines split by the sample's shares | PENDING (lines) |
+| a weight above the maximum cut to one | PENDING (cut) |
 | no comparison with the stored values | `another_integrand_is_refused` |
 | a point without an event passed over | `a_point_without_an_event_…` |
 | the deviation quoted relative to `σ` | `a_cancelling_cross_section_…` |
@@ -252,6 +284,9 @@ What the matched integrand must still supply:
 
 `summary(&artifact)` and `outcome(&artifact, &sample)` give the text lines for
 both commands. Errors are quoted in pb and as percentages of `σ_abs`.
+
+The process line must leave `/ b t` out: R6 reports that vibegraph refuses it on a
+`[QCD]` line (its loops have no heavy quark).
 
 # Errors found
 
