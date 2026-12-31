@@ -7,6 +7,7 @@ tags: [nlo, fxfx, merging, clustering, report, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: code, resource: "https://github.com/nsmith-/vibegraph/commit/f6358eceb78bb8ee6361d5763617a6bb7202f236", title: "f6358ec: the FxFx clustering walk and its scales"}
+  - {id: second, resource: "https://github.com/nsmith-/vibegraph/commit/1b0fa16eb17d50831898bfef42100baca5ee46fa", title: "1b0fa16: one interval type, the frame, and R3's points"}
   - {id: s3, resource: "S3-report.md", title: "S3: FxFx in aMC@NLO and Pythia 8"}
   - {id: design, resource: "../../../pipeline/nlo-fxfx-design.md", title: "FxFx merging: the design"}
 ---
@@ -237,15 +238,15 @@ Second round, against the tests as they are now:
 
 # Gates
 
-**The second round (`3b50d83`, the dump and the unified types) has not been through
-the full gate yet**, and its mutations are still running. The lines below are the first
-round's.
+All on `1b0fa16`, whose Rust is what is handed over:
 
-On `f6358ec`. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
-pass. `cargo test --workspace --no-fail-fast`: 89 suites, 2874 passed, 0 failed, 38 ignored.
-CI's hermetic job (`cargo test --locked --workspace --no-fail-fast` in a second worktree
-at the same commit, the submodule directory empty): 89 suites, 2874 passed, 0 failed,
-38 ignored. `python3 scripts/kb.py lint`: 0 errors (`pixi` is absent here).
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| `cargo test --workspace --no-fail-fast` | 92 suites, 2984 passed, 0 failed, 38 ignored |
+| CI's hermetic job, `cargo test --locked --workspace --no-fail-fast`, second worktree, submodule directory empty | the same counts |
+| `python3 scripts/kb.py lint` (`pixi` is absent here) | 0 errors |
 
 **Not run:** the `extended-validation` gates `validate_kt_cluster`, `validate_mlm_dumps`,
 `validate_mlm_records` and `validate_scales`. They need the pinned reference bundle,
