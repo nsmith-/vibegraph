@@ -105,3 +105,20 @@
   session of its own and ahead of R3's dump on closed forms: **X1** (the
   clustering walk and scales), **X2** (the Sudakov factors), **D1** (the
   Pythia driver for NLO event files).
+* **R1's first delivery merged** (`claude/fxfx-S1` at `b3d4b12`): the dump
+  patch, a generator with `--check`, `validation/nlo/fks/points.json` (319
+  points in four variants: no jet; one jet at `ptj` 20; the same with three
+  different scales; `ptj` 100) and `sectors.json` (the sector tables of all 16
+  subprocess directories). The session reports S1's formulae reproducing about
+  7000 dumped values to 3e-12, the three-scale variant included, and
+  `ξ_min > 0` in 6 to 7% of initial-`j` points already at `ptj` 20, with
+  S1's formula holding. One slip in S1 §9 (the first real of `POINT` is the
+  sector's probability, not its inverse). Not re-checked on the new points:
+  the gluon-mother collinear term and the virtual. Its report and remaining
+  checks follow. K1 and K2 told to merge.
+* **R5 merged** (host, `fxfx/R5`): MadLoop points per helicity for a lepton
+  pair with one parton (four processes, enforced at 1e-9: the engine agrees,
+  worst 1.4e-11 on a finite part) and with two partons (seven processes,
+  banked, informational until five-point integrals land; one switch enforces
+  them). Its claims as reported; the manager re-ran the targeted tests after
+  the merge (next entry).
