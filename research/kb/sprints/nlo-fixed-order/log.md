@@ -112,3 +112,30 @@
   share samples, and the forty-seed repeat of the `u g` row is clean, so this
   is recorded, not acted on. The manager re-ran `nlo::` (87 passed) and the
   banked Drell–Yan test (4 passed) on the merged branch.
+* **P1 landed** (cloud session, `claude/nlo-P1` at `9bb18a9`, gated on the
+  sprint tip with A1 in) and was merged: `[QCD]` process cards through
+  `vibegraph integrate`. **Exit criterion 1 is met**: the manager ran
+  `vibegraph integrate validation/nlo/ee_jj_nlo_proc_card.dat --run-card
+  validation/nlo/ee500_jj_run_card.dat` on the merged branch and read
+  `σ_LO = 2.1724 ± 0.0015 pb`, `σ_NLO = 2.2536 ± 0.0018 pb`,
+  `K = 1.03739 ± 0.00047` (`1 + αs/π = 1.03756`), the integration itself in
+  0.75 s; the session's transcript of `p p > e+ e- [QCD]` on the Z-window card
+  reads `K = 1.1340 ± 0.0014` (closed form 1.13495), and over seeds 1–20
+  `σ_LO = 1454.96(37)` against 1455.61 and `σ_NLO = 1651.37(52)` against
+  1652.05. Decisions the session took: a result-only `nlo.json` record, which
+  `generate` and `inspect` refuse; the NLO path accepts a multiparticle final
+  state at fixed-energy beams, the LO refusal stays; no user option for the
+  dipole cut. The committed Drell–Yan cards now carry the lines that switch
+  the parton cuts off; `wp13_mlnu50_run_card.dat` has `dsqrt_shat = 0` since an
+  NLO run refuses 50. The report lists the bundle concepts to update at
+  close-out.
+* **The leading-order Drell–Yan number reads low three times**: X2's five
+  seeds −0.9σ, the manager's re-run the same seeds, P1's twenty seeds through
+  the CLI −1.8σ (−4.5e-4 of σ_LO), while aMC@NLO's ten seeds read +1.3σ against
+  the same closed form. O1 recorded an unexplained 3.5e-4 in its own `μF`
+  self-test. None is significant alone; together they are M2's first
+  question, to be settled on the established LO path (`integrate` without
+  `[QCD]`) with seeds and budget of its own before any NLO pull is read.
+* **M2 dispatched** to a cloud session (`claude/nlo-M2`): the references are
+  banked, so it needs no MadGraph. The banked layer's no-regression run is the
+  manager's, on this host.
