@@ -948,7 +948,8 @@ fn compare(row: &Row, points: usize, seeds: std::ops::Range<u64>) -> Vec<Compari
 /// Catches a wrong `α` term of any family, a cut on another variable than the one
 /// integrated over, a cut on one side only, a wrong colour ratio or flux of a rescaled
 /// beam. Blind to terms without `α`, and to a change of a term below about four times
-/// its error: that is 1.7% of the term in the median reading and 4.3% in the worst.
+/// its error. The error is 1.7% of the term in the median reading and 4.3% in the
+/// worst.
 #[test]
 fn restricting_the_dipoles_moves_nothing() {
     let mut covered = Vec::new();
