@@ -23,12 +23,12 @@
 //!
 //! # What is and is not in the sum
 //!
-//! [`LoopAmplitude`] is the bare part: the diagrams of [`enumerate_loops`](super::diagrams::enumerate_loops) with
-//! four-dimensional numerators and `D`-dimensional integrals, so neither the rational
-//! terms of the numerators' other dimensions nor any counterterm. The
-//! self-energies on the external legs, which the enumeration leaves out, vanish in
-//! dimensional regularisation on massless legs: their ultraviolet and infrared poles
-//! cancel. With both kinds of pole in the one `ε`, and in the normalisation of
+//! [`LoopAmplitude`] is the bare part: the diagrams of
+//! [`enumerate_loops`](super::diagrams::enumerate_loops) with four-dimensional numerators
+//! and `D`-dimensional integrals, so neither the rational terms of the numerators' other
+//! dimensions nor any counterterm. The self-energies on the external legs, which the
+//! enumeration leaves out, vanish in dimensional regularisation on massless legs: their
+//! ultraviolet and infrared poles cancel. With both kinds of pole in the one `ε`, and in the normalisation of
 //! [`crate::nlo::virtuals`],
 //!
 //! ```text
