@@ -1,0 +1,136 @@
+{
+  "forbidden": [
+    5,
+    6
+  ],
+  "processes": [
+    {
+      "process": "e+ e- > u u~",
+      "QCD": 0,
+      "QED": 2,
+      "by_loop": {
+        "mixed:3": 2
+      },
+      "after_furry": 2,
+      "after_identification": 2
+    },
+    {
+      "process": "u u~ > e+ e-",
+      "QCD": 0,
+      "QED": 2,
+      "by_loop": {
+        "mixed:3": 2
+      },
+      "after_furry": 2,
+      "after_identification": 2
+    },
+    {
+      "process": "e+ e- > u u~ g",
+      "QCD": 1,
+      "QED": 2,
+      "by_loop": {
+        "mixed:2": 4,
+        "mixed:3": 12,
+        "mixed:4": 6,
+        "quark:3": 16
+      },
+      "after_furry": 30,
+      "after_identification": 26
+    },
+    {
+      "process": "u u~ > z g",
+      "QCD": 1,
+      "QED": 1,
+      "by_loop": {
+        "mixed:2": 2,
+        "mixed:3": 6,
+        "mixed:4": 3,
+        "quark:3": 8
+      },
+      "after_furry": 19,
+      "after_identification": 15
+    },
+    {
+      "process": "u u~ > g g",
+      "QCD": 2,
+      "QED": 0,
+      "by_loop": {
+        "ghost:2": 1,
+        "ghost:3": 2,
+        "gluon:2": 4,
+        "gluon:3": 1,
+        "mixed:2": 2,
+        "mixed:3": 11,
+        "mixed:4": 6,
+        "quark:2": 4,
+        "quark:3": 8
+      },
+      "after_furry": 39,
+      "after_identification": 30
+    },
+    {
+      "process": "u g > u g",
+      "QCD": 2,
+      "QED": 0,
+      "by_loop": {
+        "ghost:2": 1,
+        "ghost:3": 2,
+        "gluon:2": 4,
+        "gluon:3": 1,
+        "mixed:2": 2,
+        "mixed:3": 11,
+        "mixed:4": 6,
+        "quark:2": 4,
+        "quark:3": 8
+      },
+      "after_furry": 39,
+      "after_identification": 30
+    },
+    {
+      "process": "g g > g g",
+      "QCD": 2,
+      "QED": 0,
+      "by_loop": {
+        "ghost:2": 3,
+        "ghost:3": 12,
+        "ghost:4": 6,
+        "gluon:2": 24,
+        "gluon:3": 12,
+        "gluon:4": 3,
+        "quark:2": 12,
+        "quark:3": 48,
+        "quark:4": 24
+      },
+      "after_furry": 144,
+      "after_identification": 81
+    },
+    {
+      "process": "u u~ > d d~",
+      "QCD": 2,
+      "QED": 0,
+      "by_loop": {
+        "ghost:2": 1,
+        "gluon:2": 1,
+        "mixed:3": 4,
+        "mixed:4": 2,
+        "quark:2": 4
+      },
+      "after_furry": 12,
+      "after_identification": 9
+    },
+    {
+      "process": "u u~ > u u~",
+      "QCD": 2,
+      "QED": 0,
+      "by_loop": {
+        "ghost:2": 2,
+        "gluon:2": 2,
+        "mixed:3": 8,
+        "mixed:4": 4,
+        "quark:2": 8
+      },
+      "after_furry": 24,
+      "after_identification": 18
+    }
+  ]
+}
