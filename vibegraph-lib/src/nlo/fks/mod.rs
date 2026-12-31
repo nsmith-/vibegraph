@@ -35,3 +35,6 @@
 pub mod map;
 pub mod sectors;
 pub mod sfunction;
+
+#[cfg(test)]
+mod reference_tests;
