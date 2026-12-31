@@ -9,6 +9,7 @@ sources:
   - {id: brief, resource: "V1.md", title: "V1 brief"}
   - {id: work, resource: "https://github.com/nsmith-/vibegraph/commit/9d8fd4b", title: "feat(nlo): the one-loop engine as the virtual of integrate, over a built-in loop_sm"}
   - {id: h1, resource: "../../one-loop-engine/sessions/H1-report.md", title: "one-loop-engine H1 report, the hermetic baseline"}
+  - {id: merge, resource: "https://github.com/nsmith-/vibegraph/commit/da83a27", title: "Merge the fxfx-drell-yan sprint branch: jets, five-point loops, FKS pieces"}
 ---
 
 Branch `claude/fxfx-V1`, forked at `fc1ddeb`. Brief: [V1](V1.md). Paths are under
@@ -231,3 +232,100 @@ No mutant was built for the refusal of more than two outgoing partons; before th
    `e+ e- > j j` at 24576 points takes 1.5 s with `loops` and 0.27 s with `analytic`.
 5. The refusals name the process twice ("no one-loop amplitude for 'u u~ > Z G': 'u u~ > Z G' has …").
 6. Flavour-changing attachments (a `W` on a closed loop) are not looked at by the anomaly check.
+
+# Addendum, 2026-12-31: merged with the sprint branch
+
+`da83a27` merges `772b3f2`. Where it contradicts the text above, this section holds.
+
+**The merge.** Five files conflicted (the four named, and `vibegraph-lib/Cargo.toml`), each by both sides'
+additions. R5's five-point comparisons with MadLoop were gated for want of the model; over the interned
+one they are hermetic, and `ENFORCE_FIVE_POINT_PROCESSES` stays on.
+
+## Three partons and a jet definition
+
+`FixedBeamNlo::new` refuses a Born of more than two outgoing partons **only under a card without a cut
+on jets** (`JetCuts::from_card` is `None`: `ptj` at zero). With one, J1's `RunCardCuts` asks for as many
+jets as the Born has partons, on the real point and on each dipole's mapped one, so no parton can be
+soft or collinear. `e+ e- > j j j [QCD] --virtual loops` with `ptj > 0` runs. Two outgoing partons need no
+cut, as before.
+
+Measured at 500 GeV, `μR = M_Z`, three anti-kT jets, `R = 0.4`, `ptj = 50`:
+
+| | value |
+|---|---|
+| Born of the `[QCD]` run, 3 seeds | 567.7 ± 4.0 fb |
+| leading-order `integrate`, one flavour at a time, `ptj = 50`, `drjj = 0.4`, 5 seeds each | 567.75 ± 0.19 fb |
+| K, dipoles unrestricted (`α = 1`), 5 seeds, error from their spread | 0.8766 ± 0.0121 |
+| K, `α = 0.1` | 0.8774 ± 0.0055 |
+| points without a value | 0 of 27 700 to 28 900 per seed |
+
+Between the two `α`, `V + I` goes from +0.098 to −0.10 pb and `R − ΣD` compensates. That sees a dipole or
+an insertion operator missing; it cannot see a finite error of the virtual, which MadLoop's points
+for its crossing `u u~ > e+ e- g` cover. **No aMC@NLO cross section for three jets was compared.**
+
+**Drell–Yan with a jet is not reached by this.** At proton beams the dipole integrand takes no
+coloured final state, with or without a jet cut; my refusal is in the fixed-beam integrand and does
+not touch it. `p p > e+ e- j [QCD] --virtual loops` stops even earlier, with a misleading message (Found 7).
+
+## Four flavours: what a user writes
+
+**`import model loop_sm`, or `sm`, or no model line, with `--virtual loops`, and no `/ b t`.** All three
+resolve to `loop_sm-default`, where `b` and `t` are massive, and massive quarks are in no loop here. That is
+`nf4` of `gen_madloop_poles.py` (`loop_sm` with ` / b t`). Evidence: the renormalised amplitude is compared
+with MadLoop's `nf4` points, the lepton pair with one and two partons among them, over
+`loop_sm(SMRestrict::Default)`; `sm_with_loops_is_loop_sm_under_the_same_restriction` pins that the
+three spellings give this model, with four massless quarks; `e+ e- > j j j` passes the anomaly check
+through the command, the crossing of `u u~ > e+ e- g`.
+
+- A `[QCD]` line that has `/ b t` is refused ("selects among the Born diagrams … remove it"), so a
+  card of the reference runs needs that taken off. I left the rule: it would be right to accept
+  exclusions that touch nothing but massive-quark loops, but that is the card reader's and not this
+  session's. The overview page says what to write.
+- Fact 2 of my hand-back stands and does not reach the reference setup: only a **massless** `b`
+  (`no_b_mass`) is refused.
+- The run card still needs `maxjetflavor = 4` or more, and the proton must have no `b`: the default `p` and `j`
+  have none.
+
+## Tests and mutants
+
+New: `three_jets_need_the_engine_and_a_jet_cut` (`cli_nlo`; the leading order against leading-order runs) and
+`the_three_jet_rate_does_not_depend_on_the_dipoles_cut` (`nlo_loop_provider`, ignored, 10 min in a release
+build, passed). Changed: `loops_are_refused_where_there_are_none`, `sm_with_loops_…`.
+
+| Mutant | Killed by |
+|---|---|
+| refused whatever the card's jets | both `cli_nlo` tests |
+| never refused | `loops_are_refused_where_there_are_none` |
+| two jets asked for where the Born has three partons | `three_jets_need_the_engine_and_a_jet_cut` |
+| the default card of `loop_sm` with a massless `b` | `sm_with_loops_is_loop_sm_…` |
+
+Without a mutant all three pass.
+
+## Gate on `da83a27`
+
+```
+$ cargo fmt --all --check                                    # exit 0
+$ cargo clippy --workspace --all-targets -- -D warnings      # exit 0
+$ cargo clippy -p vibegraph-lib -p vibegraph --all-targets \
+    --features vibegraph-lib/extended-validation,vibegraph/extended-validation -- -D warnings   # exit 0
+$ cargo test --workspace --no-fail-fast                      # in the checkout
+3044 passed; 0 failed; 42 ignored
+$ cargo test --locked --workspace --no-fail-fast             # bare worktree, no submodule
+3044 passed; 0 failed; 42 ignored                            # the same tests
+$ cargo test -p vibegraph-lib --features extended-validation --test sm_interned_blob --lib \
+    -- loop_sm interned loop_model anomaly
+37 passed; 0 failed (library)   3 passed; 0 failed (sm_interned_blob)
+```
+
+Built with `CARGO_INCREMENTAL=0` and debug info off; the feature-gated tests at `opt-level = 1`. The other
+banked gates, `cli_nlo_proton` and `validate_nlo_drell_yan` among them, were not run here.
+
+## Found, continued
+
+7. `p p > e+ e- j [QCD] --virtual loops` is refused with "'21 2 > …' radiates from the Born subprocess
+   '-2 2 > -11 11 21', which the process does not contain". It does: it is stored as `u u~`, standing for
+   both beam orders, and `NloProcess::new` compares the order of the incoming legs as written. The
+   refusal is right for another reason (a coloured final state at proton beams), the words are not. Whoever
+   takes this process through `NloProcess` meets it first.
+8. The real part of three jets has a heavy tail: at `α = 1` one seed of five quotes 0.052 on K where the
+   others quote 0.009 to 0.018. `α = 0.1` is steadier. A sampling matter, not looked into.
