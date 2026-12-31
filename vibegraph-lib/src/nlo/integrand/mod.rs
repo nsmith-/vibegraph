@@ -252,6 +252,9 @@ pub enum FixedBeamError {
     Observable(#[from] ObservableError),
 }
 
+/// The observable of each subprocess, real ones included.
+pub type ObservableOf<'a> = dyn Fn(&Legs) -> Result<Arc<dyn Observable>, ObservableError> + 'a;
+
 /// One integration channel: a map of one phase space, for one part of one
 /// subprocess.
 struct NloChannel {
@@ -298,13 +301,12 @@ impl<'a> FixedBeamNlo<'a> {
         })
     }
 
-    /// With the observable that `observable` gives for each subprocess, real ones
-    /// included.
+    /// With any observable in place of a card's cuts.
     pub fn with_observables(
         process: &'a NloProcess,
         beams: FixedBeams,
         renormalisation: Renormalisation,
-        observable: &dyn Fn(&Legs) -> Result<Arc<dyn Observable>, ObservableError>,
+        observable: &ObservableOf,
     ) -> Result<Self, FixedBeamError> {
         let evaluated = process.evaluated();
         let sqrt_s = beams.sqrt_s();
