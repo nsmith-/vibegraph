@@ -23,7 +23,7 @@ use crate::nlo::dipole::kernels::C_F;
 use crate::nlo::dipole::kinematics::FinalFinal;
 use crate::nlo::subtraction::{Subprocesses, SubtractionScratch};
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualRefusal};
-use crate::phasespace::channel::RamboChannel;
+use crate::phasespace::channel::{PhaseSpaceMap, RamboChannel};
 use crate::phasespace::rambo_massless;
 use crate::ufo::sm::{sm_model, SMRestrict};
 
@@ -485,13 +485,32 @@ fn one_loop_points_do_not_depend_on_the_scale() {
 // ---------------------------------------------------------------------------
 // The emission map
 
-/// The density a channel reports at its own points is the reciprocal of their weight,
-/// momenta are conserved, and the volume of three- and four-body phase space comes
-/// out right.
+/// Outgoing momenta are massless and add up to the centre-of-mass energy, and the
+/// density at each point is the reciprocal of its weight.
+fn check_points(map: &dyn Channel<f64>, sqrt_s: f64, rng: &mut ChaCha8Rng) {
+    let s = sqrt_s * sqrt_s;
+    let rest = Momentum::new(-sqrt_s, 0.0, 0.0, 0.0);
+    for _ in 0..50 {
+        let u: Vec<f64> = (0..map.ndim()).map(|_| rng.random()).collect();
+        let point = map.sample(&u);
+        let sum = point.momenta.iter().fold(rest, |a, p| a + *p);
+        assert!(sum.e().abs() + sum.p3() < 1e-9 * sqrt_s, "{sum:?}");
+        assert!(point.momenta.iter().all(|p| p.m2().abs() < 1e-9 * s));
+        close(
+            map.density(&point.momenta) * point.weight,
+            1.0,
+            1e-6,
+            "density × weight",
+        );
+    }
+}
+
+/// Every single channel has the volume of three- and four-body phase space, wherever
+/// the emitter, the gluon and the spectator stand among the legs.
 ///
-/// Catches a wrong Jacobian, a leg put back in the wrong place, and a density read at
-/// the wrong Born point. The real part would show it as a wrong integral with a
-/// small error.
+/// Catches a wrong Jacobian and a leg put back in the wrong place. The volume of the
+/// mixture of all channels would not do: without the `√y` it is right to a percent,
+/// the errors of its three terms compensating, where one channel is 4/3 of it.
 #[test]
 fn emission_channels_sample_the_whole_phase_space() {
     let sqrt_s: f64 = 400.0;
@@ -505,54 +524,61 @@ fn emission_channels_sample_the_whole_phase_space() {
         (vec![21, 2, 11, -2], (PI / 2.0).powi(3) * s * s / 12.0),
     ] {
         let real = Legs::new(&[-11, 11], &outgoing);
-        let maps: Vec<Box<dyn Channel<f64>>> = crate::nlo::subtraction::dipoles(&real, &evaluated)
-            .unwrap()
-            .iter()
-            .map(|dipole| {
-                let born = RamboChannel::new(sqrt_s, vec![0.0; outgoing.len() - 1]);
-                let map = FinalFinalChannel::new(dipole, Box::new(born)).unwrap();
-                Box::new(map) as Box<dyn Channel<f64>>
-            })
-            .collect();
-        assert!(maps.len() >= 2);
-        let total = Momentum::new(sqrt_s, 0.0, 0.0, 0.0);
-        for map in &maps {
-            for _ in 0..50 {
-                let u: Vec<f64> = (0..map.ndim()).map(|_| rng.random()).collect();
-                let point = map.sample(&u);
-                assert_eq!(point.momenta.len(), outgoing.len());
-                let sum = point.momenta.iter().fold(total * 0.0, |a, p| a + *p);
-                assert!((sum + total * -1.0).e().abs() < 1e-9 * sqrt_s);
-                assert!((sum.p3()) < 1e-9 * sqrt_s);
-                for p in &point.momenta {
-                    assert!(p.m2().abs() < 1e-9 * s);
-                }
-                close(
-                    map.density(&point.momenta) * point.weight,
-                    1.0,
-                    1e-6,
-                    "density × weight",
-                );
-            }
-        }
-        let map = MultiChannel::uniform(maps);
-        let n = 20_000;
-        let (mut mean, mut square) = (0.0, 0.0);
-        for k in 0..map.alphas().len() {
+        let dipoles = crate::nlo::subtraction::dipoles(&real, &evaluated).unwrap();
+        assert_eq!(dipoles.len(), 3, "each pair of the three partons");
+        for dipole in &dipoles {
+            let born = RamboChannel::new(sqrt_s, vec![0.0; outgoing.len() - 1]);
+            let map = FinalFinalChannel::new(dipole, Box::new(born)).unwrap();
+            check_points(&map, sqrt_s, &mut rng);
+            let n = 20_000;
+            let (mut mean, mut square) = (0.0_f64, 0.0_f64);
             for _ in 0..n {
-                let u: Vec<f64> = (0..map.channel_ndim()).map(|_| rng.random()).collect();
-                let weight = map.channel_weight(k, &map.draw_in_channel(k, &u).momenta);
+                let u: Vec<f64> = (0..map.ndim()).map(|_| rng.random()).collect();
+                let weight = map.sample(&u).weight / volume;
                 mean += weight / n as f64;
                 square += weight * weight / n as f64;
             }
+            let error = (square / n as f64).sqrt();
+            assert!(
+                error < 0.02 && (mean - 1.0).abs() < 4.0 * error,
+                "{outgoing:?}, {dipole:?}: {mean} ± {error} of the volume"
+            );
         }
-        let error = (square / n as f64).sqrt();
-        assert!(error < 0.02 * volume);
-        assert!(
-            (mean - volume).abs() < 4.0 * error,
-            "{outgoing:?}: {mean:e} ± {error:e} against {volume:e}"
-        );
     }
+}
+
+/// Channels on top of the diagram maps of `e+ e− → u ū μ+ μ−`, whose densities tell
+/// the quark from the antiquark, are normalised at their own points.
+///
+/// Catches a density read with emitter and spectator exchanged, which a Born map
+/// symmetric in the two, that of every other test here, does not see.
+#[test]
+fn emission_channels_read_the_born_density_at_the_mapped_point() {
+    let sqrt_s = 400.0;
+    let evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
+    let orders = [("QCD".to_owned(), 0), ("QED".to_owned(), 4)].into();
+    let legs = Legs::new(&[-11, 11], &[2, -2, -13, 13]);
+    let born = Subprocesses::new(&evaluated, &orders)
+        .born(&legs)
+        .unwrap()
+        .unwrap();
+    let real = Legs::new(&[-11, 11], &[2, -2, -13, 13, 21]);
+    let mut rng = ChaCha8Rng::seed_from_u64(23);
+    let mut asymmetric = 0;
+    for dipole in crate::nlo::subtraction::dipoles(&real, &evaluated).unwrap() {
+        if dipole.born != legs {
+            continue;
+        }
+        for map in born_maps(born.diagrams(), &evaluated, sqrt_s) {
+            let mut momenta = rambo_massless(sqrt_s, 4, &mut rng);
+            let density = map.density(&momenta);
+            momenta.swap(0, 1);
+            asymmetric += usize::from((map.density(&momenta) / density - 1.0).abs() > 0.1);
+            let map = FinalFinalChannel::new(&dipole, Box::new(map)).unwrap();
+            check_points(&map, sqrt_s, &mut rng);
+        }
+    }
+    assert!(asymmetric > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -878,8 +904,8 @@ fn a_colourless_process_has_its_leading_order_rate() {
     assert!(uncut > 1.05 * sigma, "the cuts act: {sigma} of {uncut}");
 }
 
-/// Three energies, two budgets eight apart, twenty seeds; then the errors themselves,
-/// at one energy over hundreds of seeds.
+/// Three energies and two budgets eight apart, with twenty seeds and then with
+/// hundreds, and the technical cut over eight decades.
 #[test]
 #[ignore = "minutes; prints the convergence study"]
 fn two_jet_rate_converges() {
@@ -892,20 +918,10 @@ fn two_jet_rate_converges() {
     for cut in [1e-11, 1e-9, 1e-7, 1e-5, 1e-3] {
         sweep(&process, ENERGIES[1], (160_000, 6), 100..105, cut);
     }
-    sweep(
-        &process,
-        ENERGIES[0],
-        (20_000, 6),
-        1000..1400,
-        TECHNICAL_CUT,
-    );
-    sweep(
-        &process,
-        ENERGIES[0],
-        (160_000, 6),
-        1000..1200,
-        TECHNICAL_CUT,
-    );
+    for energy in ENERGIES {
+        sweep(&process, energy, (20_000, 6), 1000..1200, TECHNICAL_CUT);
+        sweep(&process, energy, (160_000, 6), 1000..1100, TECHNICAL_CUT);
+    }
 }
 
 /// The spread of the real part's weights under flat sampling and under the emission
