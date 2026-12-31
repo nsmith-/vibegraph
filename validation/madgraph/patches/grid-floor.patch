@@ -1,0 +1,62 @@
+An absolute accuracy at which aMC@NLO's event mode may stop training the grids
+of one integration channel.
+
+The grid step (MINT step 0) asks 3 % of every channel, however small
+(amcatnlo_run_interface.py, create_jobs_to_run), and doubles the points until it
+is met. With VG_GRID_FLOOR=<pb> in the environment a channel also stops once its
+error, scaled by its chi2 as MadGraph scales it, is below that many pb; the
+minimum of four iterations still holds. Unset, the program is the unpatched one.
+
+Only the grid step reads it. The next step (MINT step 1) takes the grids as they
+are, integrates every channel again from scratch at an accuracy of its own (never
+looser than 20 % of the channel), and it is that integral which normalises the
+events. So the floor cannot shift a cross section except through what a grid
+missed; it makes the grids and the upper envelopes of small channels coarser.
+fxfx_grid_check.py reads both effects off a finished run.
+
+Applied to a copy of the pinned MadGraph 3.7.1 tree, never to the tree itself.
+
+--- a/Template/NLO/SubProcesses/mint_module.f90
++++ b/Template/NLO/SubProcesses/mint_module.f90
+@@ -312,6 +312,7 @@
+     implicit none
+     logical :: iterations_done
+     integer :: i
++    double precision :: floor
+ ! Quit if the desired accuracy has been reached
+     iterations_done=.false.
+     if (nit_included.ge.min_it .and. accuracy.gt.0d0) then
+@@ -328,8 +329,33 @@
+              chi2(i,0)=chi2_l3(i)*dble(nit_included-1)
+           enddo
+        endif
++       call vg_grid_floor(floor)
++       if (.not.iterations_done .and. floor.gt.0d0) then
++          if (unc(1,0)*max(1d0,chi2(1,0)/dble(nit_included-1)).lt.floor) then
++             write (*,*) 'Found absolute accuracy (VG_GRID_FLOOR)',floor
++             iterations_done=.true.
++          endif
++       endif
+     endif
+   end subroutine check_desired_accuracy
++
++  subroutine vg_grid_floor(floor)
++! The absolute accuracy (pb) at which the grid step of the event mode may stop,
++! from the environment; zero, which changes nothing, everywhere else.
++    implicit none
++    double precision, intent(out) :: floor
++    character(len=32) :: value
++    integer :: length,ios
++    floor=0d0
++    if (fixed_order .or. imode.ne.0) return
++    call get_environment_variable('VG_GRID_FLOOR',value,length)
++    if (length.le.0) return
++    read (value,*,iostat=ios) floor
++    if (ios.ne.0 .or. floor.lt.0d0) then
++       write (*,*) 'VG_GRID_FLOOR is not a cross section: ',value
++       stop 1
++    endif
++  end subroutine vg_grid_floor
+   
+   subroutine update_integration_grids
+     implicit none
