@@ -10,6 +10,7 @@ pub mod diagrams;
 pub mod generate;
 pub mod hadronic;
 pub mod helas;
+pub mod jets;
 #[cfg(test)]
 mod lane_close;
 pub mod lhef;
