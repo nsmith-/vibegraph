@@ -412,14 +412,14 @@ of amplitudes: in the squared `g g > g g` its poles cancel.
 At the workspace profile, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 CARGO_PROFILE_TEST_DEBUG=0`.
 
-Stage 2, on `561ef48`: the run is in progress and
-its result is not recorded yet. The table is stage 1's gate, on `c1196b2`.
+Stage 2 is on `561ef48`, stage 1 on `c1196b2`.
 
-| Command | Result |
-|---|---|
-| `cargo fmt --all --check` | rc 0, no output |
-| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
-| `cargo test --workspace --no-fail-fast` | rc 0; summed over its `test result` lines: 87 lines, 2844 passed, 0 failed, 35 ignored; `oneloop::amplitude`: 10 passed, 1 ignored |
+| Command | Stage 2 | Stage 1 |
+|---|---|---|
+| `cargo fmt --all --check` | rc 0 | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 | rc 0 |
+| `cargo test --workspace --no-fail-fast` | rc 0; 87 result lines, 2879 passed, 0 failed, 37 ignored | rc 0; 87, 2844, 0, 35 |
+| of these `oneloop::amplitude` | 18 passed, 2 ignored | 10 passed, 1 ignored |
 
 `pixi` is not installed here; `python3 scripts/kb.py lint`: 0 errors, 11 warnings (none in this file). Not run: `pixi run validate`
 and the feature-gated MadGraph comparisons. No evaluation path changed.
