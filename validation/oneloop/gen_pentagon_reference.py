@@ -225,7 +225,9 @@ def tensors(coefficients, mom, shift):
     and a last one for the six numbers of a series, for the loop momentum
     q = l - shift where the box's offsets `mom` go with l."""
     vectors = [np.array([decimal(c) for c in v], dtype=object) for v in mom]
-    metric = np.array([[Decimal(int(m * (i == j))) for j in range(4)] for i, m in enumerate(METRIC)])
+    metric = np.array(
+        [[Decimal(int(m * (i == j))) for j in range(4)] for i, m in enumerate(METRIC)]
+    )
 
     def own(rank, key=""):
         """Splits off the first index: a momentum, or a metric tensor with another."""
@@ -302,10 +304,7 @@ def independent(evaluator, pts):
         yield tuple(
             reduce_pentagon(
                 p,
-                [
-                    tensors(results[j][which], moms[j], shifts[j])
-                    for j in range(5 * i, 5 * i + 5)
-                ],
+                [tensors(results[j][which], moms[j], shifts[j]) for j in range(5 * i, 5 * i + 5)],
             )
             for which in ("V", "N")
         )
