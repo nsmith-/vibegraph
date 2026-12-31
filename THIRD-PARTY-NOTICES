@@ -50,6 +50,29 @@ above were last regenerated from commit `b7687064b9a013317ca164aa1395bc9c0e39ae1
 of that submodule — rerun `gen_sm_blob` and update that commit reference
 here if the assets are regenerated from a newer checkout).
 
+MadGraph5_aMC@NLO loop Standard Model UFO model (models/loop_sm)
+----------------------------------------------------------------
+
+vibegraph also interns the `models/loop_sm` directory of MadGraph5_aMC@NLO,
+the Standard Model UFO model with its one-loop counterterms, committed at
+`vibegraph-lib/src/ufo/loop_sm_assets/` and compiled into every `vibegraph`
+binary in the same way (`vibegraph-lib/src/ufo/loop_sm.rs`):
+
+  * Nine of its `restrict_*.dat` restriction cards, those of the same names
+    as the cards of `models/sm` listed above, are copied verbatim, byte for
+    byte, from `models/loop_sm/restrict_*.dat`.
+  * `loop_sm_parsed.bin.zst` is a compressed serialization of vibegraph's own
+    parse of `particles.py`, `parameters.py`, `vertices.py`, `lorentz.py`,
+    `couplings.py`, `coupling_orders.py`, `function_library.py`,
+    `CT_parameters.py`, `CT_couplings.py` and `CT_vertices.py` of
+    `models/loop_sm` — a derivative work of that UFO model definition,
+    produced by the `gen_sm_blob` dev binary
+    (`vibegraph-lib/src/ufo/loop_sm.rs::regenerate`) and checked in.
+
+`models/loop_sm` carries no license of its own either, and is covered by the
+same license, reproduced below in full. These assets were last regenerated
+from commit `b7687064b9a013317ca164aa1395bc9c0e39ae1e` as well.
+
 MadGraph5_aMC@NLO default particle names (input/particles_name_default.txt)
 ---------------------------------------------------------------------------
 

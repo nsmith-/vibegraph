@@ -28,7 +28,6 @@ use crate::phasespace::rambo_massive;
 use crate::ufo::particles::ParticleId;
 use crate::ufo::sm::{sm_model, SMRestrict};
 
-#[cfg(feature = "extended-validation")]
 mod renormalised;
 
 type Momentum = LorentzVector<f64>;

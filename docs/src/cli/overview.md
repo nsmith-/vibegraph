@@ -287,6 +287,17 @@ is always split by variance; the budget options, `--seed`, `--param-card` and
 `--check` mean what they do at leading order. `--target-rel` is the error
 relative to the integral of the weight's modulus, summed over the parts.
 
+`--virtual` chooses where the one-loop amplitudes come from. `analytic`, the
+default, is the closed form for one massless quark line. `loops` generates the
+loop diagrams and reduces them numerically; it is slower, and gives the same
+cross sections where both apply. It needs a model with one-loop counterterms:
+`sm` then stands for `loop_sm` under the same restriction, as in MadGraph, and
+`loop_sm` is built in. Massive quarks are left out of the loops, and a process
+whose closed quark loops couple to a `Z` is refused when that breaks a doublet
+(a massless `b` without the `t`), because the result would have an axial
+anomaly. A point at which the reduction finds no two certain digits counts as
+zero and is reported; a run that loses more than 1% of its points is refused.
+
 A third card is optional: **`--param-card`** takes an SLHA `param_card.dat`
 and evaluates the model at its values instead of the restriction's defaults.
 A gridpack's `Cards/param_card.dat` is the card to give, since it carries
@@ -622,6 +633,8 @@ kinds, bumps the version.
   `virtual_plus_insertion`, `real_minus_dipoles` and, at proton beams,
   `collinear`; `sigma`, `sigma_err`, `sigma_abs`, `chi2_per_dof`), `mu_r`,
   `alpha_s` at it, `n_f`, `sqrt_s`, `pdf` (`lhaid`, `set`, `member`, or `null`),
+  `virtual` (`provider`, `analytic` or `loops`; `points`, those a one-loop
+  amplitude was asked for at; `points_without_value`, how many of them had none),
   `iterations` and `points`. It has no channels, no format versions and no
   digests; `artifact` is the path of `nlo.json`, whose `result` is this object.
   `inspect --output-ldjson` prints the same

@@ -1,24 +1,18 @@
 //! What the tests of several modules here share.
 
 use std::f64::consts::PI;
-#[cfg(feature = "extended-validation")]
-use std::path::PathBuf;
-#[cfg(feature = "extended-validation")]
 use std::sync::LazyLock;
 
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
-#[cfg(feature = "extended-validation")]
 use crate::ufo::loop_model::LoopModel;
+use crate::ufo::loop_sm::loop_sm;
+use crate::ufo::sm::SMRestrict;
 use crate::ufo::UFOModel;
 
 /// MadGraph's `loop_sm` under its default restriction: the bottom and the top are massive,
 /// and so in no loop.
-#[cfg(feature = "extended-validation")]
-pub(super) static LOOP_SM: LazyLock<LoopModel> = LazyLock::new(|| {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, None).unwrap_or_else(|e| panic!("loop_sm: {e}"))
-});
+pub(super) static LOOP_SM: LazyLock<LoopModel> =
+    LazyLock::new(|| loop_sm(SMRestrict::Default).unwrap());
 
 /// Every class of loop and counterterm that the engine admits up to four loop propagators,
 /// with the Born orders a card has to give.

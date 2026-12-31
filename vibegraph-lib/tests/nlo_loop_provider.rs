@@ -7,10 +7,7 @@
 //! vertex correction. What it does test is the wiring: the momenta, Born, scale and
 //! normalisation an integrand hands to a provider.
 //!
-//! Needs `loop_sm` of the MadGraph submodule, and no other data:
-//!
-//!     cargo test -p vibegraph-lib --features extended-validation \
-//!                --test nlo_loop_provider -- --nocapture
+//! `--nocapture` shows the numbers.
 
 #[path = "common/loop_provider.rs"]
 mod loop_provider;

@@ -50,7 +50,7 @@
 
 mod graph;
 mod site;
-#[cfg(all(test, feature = "extended-validation"))]
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeSet, VecDeque};

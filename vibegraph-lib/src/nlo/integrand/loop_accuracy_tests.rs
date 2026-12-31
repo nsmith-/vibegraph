@@ -1,9 +1,5 @@
 //! The poles of the one-loop engine against those of the insertion operator beyond the
 //! class of the analytic provider, near singular kinematics of the Born.
-//!
-//! Needs `loop_sm` of the MadGraph submodule.
-
-use std::path::Path;
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
@@ -17,15 +13,11 @@ use crate::nlo::virtuals::VirtualProvider;
 use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::phasespace::rambo_massless;
 use crate::ufo::loop_model::LoopModel;
+use crate::ufo::loop_sm::loop_sm;
+use crate::ufo::sm::SMRestrict;
 use crate::ufo::EvaluatedModel;
 
 type Momentum = LorentzVector<f64>;
-
-fn loop_sm() -> LoopModel {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, None).unwrap()
-}
 
 fn largest(v: &LaurentCoefficients) -> f64 {
     let coefficients = [v.double_pole, v.single_pole, v.finite];
@@ -87,7 +79,7 @@ fn singular(small: f64, soft: bool, turns: u32) -> Vec<Vec<Momentum>> {
 /// seen is tested with a made-up provider.
 #[test]
 fn the_engine_states_the_accuracy_of_its_poles() {
-    let model = loop_sm();
+    let model = loop_sm(SMRestrict::Default).unwrap();
     let process = three_jets(&model);
     let mu_r = 91.188;
     let bound = process.bind(renormalisation(mu_r)).unwrap();
@@ -102,7 +94,7 @@ fn the_engine_states_the_accuracy_of_its_poles() {
     for (small, has_value) in [(5e-5, true), (5e-7, false)] {
         for momenta in singular(small, false, 3) {
             let point = born.point(&momenta, &mut scratch);
-            assert_eq!(born.one_loop(&point).is_finite(), has_value, "{small:e}");
+            assert_eq!(born.one_loop(&point).is_some(), has_value, "{small:e}");
             let stated = engine.rounding_bound(&momenta, point.born, mu_r * mu_r);
             let v = engine.interference(&momenta, point.born, mu_r * mu_r);
             if has_value {
@@ -124,7 +116,7 @@ fn the_engine_states_the_accuracy_of_its_poles() {
 #[test]
 #[ignore = "prints the poles of V + I near singular Born kinematics"]
 fn poles_near_singular_kinematics() {
-    let model = loop_sm();
+    let model = loop_sm(SMRestrict::Default).unwrap();
     let process = three_jets(&model);
     let mu_r = 91.188;
     let mu_r2 = mu_r * mu_r;

@@ -20,9 +20,9 @@
 /// vendored SMEFTsim under two restrict cards to this version. A reader change
 /// that moves none of them is not seen there.
 ///
-/// The interned SM is not read through this path at run time: it is a committed
-/// [`ParsedModel`](super::ParsedModel) blob, and the banked layer's
-/// `check-sm-blob` task is what fails when a reader change would rewrite it.
+/// The interned `sm` and `loop_sm` are not read through this path at run time: each is a
+/// committed blob of parsed content, and the banked layer's `check-sm-blob` task is what
+/// fails when a reader change would rewrite one.
 ///
 /// `1`: the reader of v0.2.3, which takes a particle as a Goldstone when any
 /// of `goldstoneboson`, `GoldstoneBoson` or `goldstone` is true. Artifacts
@@ -184,7 +184,7 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
     /// reading bumps it.
     ///
     /// Cannot detect a reader change that moves no model in the set, nor a
-    /// change to the interned SM blob (see [`MODEL_READER_VERSION`]).
+    /// change to an interned model's blob (see [`MODEL_READER_VERSION`]).
     #[test]
     fn model_reader_output_matches_the_pinned_version() {
         let scratch = tempfile::tempdir().unwrap();

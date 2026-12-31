@@ -13,7 +13,7 @@ use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::insertion::LaurentCoefficients;
 use crate::oneloop::color::{BornColor, BoundColorProjection};
 use crate::oneloop::counterterm::{CountertermError, Counterterms};
-use crate::oneloop::diagrams::{enumerate_loops, LoopContent};
+use crate::oneloop::diagrams::{enumerate_loops, LoopContent, LoopDiagramSet};
 use crate::oneloop::laurent::Laurent;
 use crate::oneloop::tensor::reduction::TensorError;
 use crate::oneloop::tensor::Estimate;
@@ -61,25 +61,39 @@ impl std::fmt::Debug for RenormalisedAmplitude {
 }
 
 impl RenormalisedAmplitude {
-    /// Prepare the loop diagrams of `born` with lines of `content`, and their counterterms.
+    /// The loop diagrams of `born` with lines of `content`, for
+    /// [`of_diagrams`](Self::of_diagrams) with the same arguments.
     ///
     /// `model` must be an evaluation of `counterterms.model()`, and `born` enumerated over
     /// it.
-    pub(crate) fn compile(
+    pub(super) fn diagrams(
         born: &DiagramSet,
         counterterms: &LoopModel,
         model: &EvaluatedModel,
         content: &LoopContent,
+    ) -> Result<LoopDiagramSet, LoopAmplitudeRefusal> {
+        // Everything that can fail in the couplings at a point fails here, except the scale.
+        counterterms.evaluate(model, inputs(1.0)).map_err(|error| {
+            LoopAmplitudeRefusal::Counterterm {
+                subprocess: born.label(),
+                source: error.into(),
+            }
+        })?;
+        Ok(enumerate_loops(born, model, content)?)
+    }
+
+    /// Prepare `diagrams` and their counterterms.
+    pub(super) fn of_diagrams(
+        born: &DiagramSet,
+        counterterms: &LoopModel,
+        model: &EvaluatedModel,
+        content: &LoopContent,
+        diagrams: LoopDiagramSet,
     ) -> Result<Self, LoopAmplitudeRefusal> {
         let refused = |source| LoopAmplitudeRefusal::Counterterm {
             subprocess: born.label(),
             source,
         };
-        // Everything that can fail in the couplings at a point fails here, except the scale.
-        counterterms
-            .evaluate(model, inputs(1.0))
-            .map_err(|error| refused(error.into()))?;
-        let diagrams = enumerate_loops(born, model, content)?;
         let loops = LoopAmplitude::of_diagrams(born, model, &diagrams.diagrams, diagrams.omitted)?;
         let mut flows = BornColor::new(loops.born.flow_structures().to_vec());
         let counterterms = Counterterms::compile(
@@ -101,6 +115,18 @@ impl RenormalisedAmplitude {
             loops,
             counterterms,
         })
+    }
+
+    /// The amplitude of any `content`, one with an axial anomaly included.
+    #[cfg(test)]
+    pub(crate) fn compile(
+        born: &DiagramSet,
+        counterterms: &LoopModel,
+        model: &EvaluatedModel,
+        content: &LoopContent,
+    ) -> Result<Self, LoopAmplitudeRefusal> {
+        let diagrams = Self::diagrams(born, counterterms, model, content)?;
+        Self::of_diagrams(born, counterterms, model, content, diagrams)
     }
 
     /// The bare part.

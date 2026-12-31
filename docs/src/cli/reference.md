@@ -300,7 +300,21 @@ Options:
           Check the run and stop before sampling: read every card, resolve the model and the parton densities, enumerate, build the flavour groups, the cuts and the phase-space guards, then print `check ok` or fail with the refusal the full run would have ended in. No point is drawn and no artifact is written. The refusal is the same object `integrate` emits, so a run that passes the check is not refused later for any reason the check looks at
 
       --ufo-dir <UFO_DIR>
-          Directory containing the proc card's UFO model directory; defaults to `$VIBEGRAPH_UFO_DIR`, then the `~/.vibegraph` cache, then the current directory. Unused for the built-in Standard Model, and refused with a diagram artifact, which embeds its model
+          Directory containing the proc card's UFO model directory; defaults to `$VIBEGRAPH_UFO_DIR`, then the `~/.vibegraph` cache, then the current directory. Unused for the built-in Standard Model, and refused with a diagram artifact, which embeds its model. The built-in `loop_sm` is used where none of the defaults has a directory of that name
+
+      --no-network
+          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
+
+      --virtual <SOURCE>
+          Source of the one-loop amplitudes, for a `[QCD]` process card.
+          
+          Where both cover a process the cross sections agree. A subprocess the chosen one does not cover is refused by name. The result object and `nlo.json` record which was used, at how many points it was asked, and at how many it had no value; those count as zero, with a warning.
+
+          Possible values:
+          - analytic: The closed form of the one vertex correction on a massless quark line, for a process whose coloured legs are one quark and one antiquark
+          - loops:    The loop diagrams, generated and reduced numerically, over a model with one-loop counterterms. `sm` stands for `loop_sm`, as in MadGraph, and `loop_sm` is built in. Slower. Massive quarks are left out of the loops
+          
+          [default: analytic]
 
       --neval <NEVAL>
           VEGAS evaluations per adaptation iteration.
@@ -309,16 +323,19 @@ Options:
           
           [default: 120000]
 
-      --no-network
-          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
+  -y, --yes
+          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
 
       --niter <NITER>
           VEGAS adaptation iterations under `--fixed-budget`. The default convergence mode decides its own iteration count, capped by `--max-iters`
           
           [default: 12]
 
-  -y, --yes
-          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
+  -v, --verbose...
+          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
+
+  -q, --quiet
+          Report only warnings and errors
 
       --target-rel <REL>
           Integrate until σ's relative uncertainty reaches this.
@@ -329,31 +346,25 @@ Options:
           
           [default: 0.001]
 
-  -v, --verbose...
-          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
-
       --fixed-budget
           Spend a fixed `--neval × --niter` and stop, instead of converging to `--target-rel`.
           
           The mode a banked run is reproducible under: a fixed budget draws the same points from the same seed every time, where a convergence run's length depends on the variance it measures.
-
-  -q, --quiet
-          Report only warnings and errors
 
       --log-level <LEVEL>
           Report at this level, instead of counting `-v`s
           
           [possible values: off, error, warn, info, debug, trace]
 
-      --min-iters <MIN_ITERS>
-          Iterations that must run before the convergence target may stop a run
-          
-          [default: 6]
-
       --log-file <PATH>
           Also record every event, at `trace`, to this file.
           
           The file is written whatever the terminal is showing, which is what makes a run reviewable afterwards at a level nobody chose to watch it at.
+
+      --min-iters <MIN_ITERS>
+          Iterations that must run before the convergence target may stop a run
+          
+          [default: 6]
 
       --max-iters <MAX_ITERS>
           Iteration cap for `--target-rel`, for each of its two stages.
@@ -362,6 +373,9 @@ Options:
           
           [default: 500]
 
+      --tui
+          Draw the live status pane even where one would not be drawn by default
+
       --max-points <MAX_POINTS>
           Evaluation cap for `--target-rel`, over all channels, iterations and both stages.
           
@@ -369,8 +383,8 @@ Options:
           
           [default: 400000000]
 
-      --tui
-          Draw the live status pane even where one would not be drawn by default
+      --no-tui
+          Never draw the live status pane; report in plain lines
 
       --allocate <ALLOCATE>
           How the per-iteration budget is split across channels.
@@ -381,8 +395,8 @@ Options:
           - by-alpha: `Nⱼ ∝ αⱼ`, the split the channel weights imply
           - neyman:   Neyman: `Nⱼ ∝ αⱼ σⱼ`, driven by the variance each channel measures
 
-      --no-tui
-          Never draw the live status pane; report in plain lines
+      --output-ldjson
+          Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
 
       --alpha-floor <FLOOR>
           Raise every channel's selection weight to at least this after the α-survey, and renormalise; `off` installs the survey's weights as they came out.
@@ -390,9 +404,6 @@ Options:
           A channel whose peak the survey's draws never reach measures no variance, and its weight falls geometrically over the survey to `1e-11` and below; the integration's rare points in that peak then carry a mixture density set by channels that do not follow it. A survey that leaves every weight above the floor installs its weights unchanged. The floor a run used is recorded in its artifact.
           
           [default: 1e-4]
-
-      --output-ldjson
-          Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
 
       --lanes <N>
           Evaluate the integration's points N at a time: 1 or 4.

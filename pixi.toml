@@ -38,10 +38,10 @@ docs-cli-reference = "bash scripts/gen-cli-docs.sh"
 # disk: an exported tree carries that content but no `.git`, and there
 # `git submodule update` has nothing to do and no repository to do it in.
 init-sm-submodule = "bash -c '. validation/fetch_common.sh && vg_ensure_submodule'"
-# Fail if the committed interned SM blob (src/ufo/sm_assets/, written by the
-# gen_sm_blob dev binary) disagrees with a fresh parse of the pinned submodule —
-# catches a stale blob after a submodule bump or an SM UFO source edit. The blob
-# is what a bare clone reads, so the comparison sits in the banked layer and this
+# Fail if a committed interned blob (src/ufo/sm_assets/ or src/ufo/loop_sm_assets/,
+# written by the gen_sm_blob dev binary) disagrees with a fresh parse of the pinned
+# submodule — catches a stale blob after a submodule bump or an edit of either UFO
+# source. The blob is what a bare clone reads, so the comparison sits in the banked layer and this
 # task checks the submodule out first.
 check-sm-blob-fresh = { cmd = "cargo test -p vibegraph-lib --features extended-validation --test sm_interned_blob", depends-on = [
     "init-sm-submodule",

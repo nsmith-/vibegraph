@@ -15,7 +15,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::identity::{model_digest, ModelIdentity};
+use super::loop_sm;
 use super::names::ParticleNaming;
+use super::slha::ParamCard;
 use super::sm::{sm_model, sm_parsed_model, sm_restricted_parsed, SMRestrict};
 use super::{ParsedModel, UFOModel, UfoError};
 
@@ -139,6 +141,35 @@ impl LoadedModel {
             "sm",
             FULL_RESTRICTION,
         )
+    }
+
+    /// The interned `loop_sm`'s tree-level part under `restrict`, equal in identity and
+    /// content to the same directory loaded by [`from_dir`](Self::from_dir); `None` for a
+    /// restriction it does not come with ([`loop_sm::restrict_card_text`]). Built afresh on
+    /// each call.
+    pub fn interned_loop_sm(restrict: SMRestrict, naming: ParticleNaming) -> Option<Self> {
+        let card: ParamCard = loop_sm::restrict_card_text(restrict)?
+            .parse()
+            .expect("parse an interned loop_sm restriction card");
+        let mut parsed = loop_sm::parsed_model().clone();
+        parsed
+            .apply_restriction(&card)
+            .expect("apply an interned loop_sm restriction card");
+        Some(Self::interned_loop_sm_as(parsed, naming, restrict.suffix()))
+    }
+
+    /// The interned `loop_sm` with no restriction applied (`import model loop_sm-full`).
+    pub(crate) fn interned_loop_sm_full(naming: ParticleNaming) -> Self {
+        Self::interned_loop_sm_as(loop_sm::parsed_model().clone(), naming, FULL_RESTRICTION)
+    }
+
+    fn interned_loop_sm_as(parsed: ParsedModel, naming: ParticleNaming, restrict: &str) -> Self {
+        let naming = ModelNaming {
+            naming,
+            model_name: loop_sm::NAME.to_owned(),
+        };
+        Self::from_restricted(parsed, naming, loop_sm::NAME, restrict)
+            .expect("build the interned loop_sm")
     }
 
     /// An interned SM variant: the cached [`sm_model`], the cached restricted

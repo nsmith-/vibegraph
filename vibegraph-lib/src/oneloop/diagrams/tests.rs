@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::oneloop::testing::{trees, PROCESSES};
+use crate::ufo::loop_sm::loop_sm;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::vertices::VertexId;
 
@@ -569,14 +570,10 @@ fn the_counts_are_madloops() {
 
 /// The same with MadGraph's `loop_sm`, the model MadLoop itself was run on: its ghosts and
 /// vertices are those of the built-in `sm`.
-#[cfg(feature = "extended-validation")]
 #[test]
 fn the_counts_over_loop_sm_are_madloops() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../research/refs/mg5amcnlo/models/loop_sm");
-    assert_madloops_counts(&EvaluatedModel::from_model(
-        UFOModel::load(&path, None).unwrap(),
-    ));
+    let loops = loop_sm(SMRestrict::Default).unwrap();
+    assert_madloops_counts(&EvaluatedModel::from_model(loops.model().clone()));
 }
 
 fn assert_madloops_counts(evaluated: &EvaluatedModel) {

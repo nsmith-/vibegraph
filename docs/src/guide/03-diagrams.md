@@ -367,7 +367,9 @@ boson: `p p > e+ e-`, `p p > e+ ve`. Everything else is refused, naming the leg
 or the diagram that keeps it out: more coloured legs (`p p > e+ e- j`), a
 massive one (`p p > t t~`), a Born with a power of $\alpha_s$, Born diagrams of
 more than one coupling order. At proton beams the final state must be
-colourless; at fixed-energy beams the beams must be.
+colourless; at fixed-energy beams the beams must be. The same amplitude can be
+computed from its loop diagrams instead, with
+[`--virtual loops`](../cli/overview.md); the cross section is the same.
 
 **The run card.** Its defaults are a leading-order run's, and a `[QCD]` run
 refuses them instead of changing them. It needs

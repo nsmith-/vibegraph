@@ -229,10 +229,6 @@ name = "validate_nlo_drell_yan"
 required-features = ["extended-validation"]
 
 [[test]]
-name = "nlo_loop_provider"
-required-features = ["extended-validation"]
-
-[[test]]
 name = "validate_vegas"
 required-features = ["extended-validation"]
 
