@@ -8,6 +8,7 @@ generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - commit ca2bc5e (the jet module, its FastJet table and generator)
   - commit 0b8aaf0 (the jet cuts of a [QCD] run, the reference row's cards)
+  - commit 1e2cad0 (the run-card record's test)
 ---
 Branch `claude/fxfx-J1`, from `fc1ddeb`. Cloud container, 4 cores.
 
@@ -161,7 +162,30 @@ and its dipoles, and that change rejects them all.
 
 # Gates
 
-Pending (GATE): still running, not yet recorded.
+All at `1e2cad0`; the commits after it touch this report only.
+
+```
+$ cargo fmt --all --check                                   # no output, rc 0
+$ cargo clippy --workspace --all-targets -- -D warnings     # rc 0
+    Finished `dev` profile [optimized] target(s) in 58.66s
+$ cargo test --workspace --no-fail-fast                     # rc 0
+    90 test results: 2879 passed, 0 failed, 37 ignored
+$ cd ../hermetic   # git worktree at 1e2cad0, submodule not initialised (0 files)
+$ cargo test --locked --workspace --no-fail-fast            # rc 0
+    90 test results: 2879 passed, 0 failed, 37 ignored
+$ pixi run kb-lint
+    1664 concepts, 614 backlog items; 0 errors, 11 warnings   # none on this file
+```
+
+The builds ran with `CARGO_INCREMENTAL=0` and debug info off
+(`CARGO_PROFILE_{DEV,TEST}_DEBUG=0`) at the workspace's `opt-level = 2`: with debug
+info the two target directories (36 and 19 GB) filled the disk and the first hermetic
+run died of it. The first workspace run also found the `<MGRunCard>` test above.
+
+No new test is behind `extended-validation`. **Not run**: the banked gates,
+`validate_nlo_amcatnlo` and `validate_nlo_drell_yan` among them (no PDF sets or
+reference bundle here). The run cards of their rows cut on no jet, so they should not
+move, but that is an inference.
 
 # For downstream sessions
 
