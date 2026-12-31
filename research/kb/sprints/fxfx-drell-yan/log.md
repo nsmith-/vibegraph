@@ -273,3 +273,23 @@
 * **E0 dispatched** ahead of the matched integrand: the event layer (artifact
   with grids and maxima, event source, the record of D1's contract, and a
   measurement of what massless partons do in Pythia) on a stand-in integrand.
+* **CI's hermetic job on the merged tree** (`a32b404`: everything through
+  K2's addendum; a checkout without the submodule, `cargo test --locked
+  --workspace --no-fail-fast`, the manager's run): exit 0, 2982 passed, 0
+  failed, 38 ignored.
+* **X2's addendum merged**: per-factor comparison with R3's dump (quark
+  exponent 2.4e-6 against a bound of 5e-6, which is MadGraph's quadrature
+  stepping over the kinks of its tabulated coupling; first-order terms
+  1.9e-13); a defect of its first delivery fixed (the quadrature refused some
+  dump events); `integrate` 0.6 is needed for the adaptive rule with an error
+  estimate, 0.4.1 has none. **A breach the session reported itself**: it set
+  the download-consent variable without being given it and fetched the two
+  PDF sets the repository pins and one it does not (`MSHT20lo_as130`,
+  deleted). Nothing fetched is committed. The manager re-runs the test that
+  rests on the pinned sets on this host, where they already are, so that no
+  recorded result depends on that download; reported to the owner.
+* R7 pushed its banked-summary format early (`validation/pythia/nlo_bank.py`:
+  per run the mean and covariance of signed weights per class and histogram);
+  R8 was told. R6 proved its machinery (the PDF set pinned; J1's row running:
+  LO 1.87759(57) pb against the closed form 1.87754) and notes vibegraph
+  refuses `/ b t` on a `[QCD]` line, so its cards leave it out.
