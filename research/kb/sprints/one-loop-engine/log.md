@@ -303,3 +303,22 @@
   factor on `loop_sm`, and the engine.
 * **H1 dispatched** to a cloud session (`claude/one-loop-H1`), the hermetic
   layer first.
+* **H1 landed** (cloud session, `claude/one-loop-H1` at `8c9f2e3`) and was
+  merged at `e5757c0`. The hermetic layer: of the 62 failing tests 18 are
+  hermetic again and 44 are behind `extended-validation`; the session's bare
+  worktree reads 2861 passed, 0 failed. Counterterms, the renormalised
+  amplitude and the provider now have no hermetic test (bundling the loop
+  model would restore them: Found 1). Also fixed: tests that could pass on a
+  NaN; `color`, `counterterm`, `diagrams`, `numerator` made crate-private;
+  duplicated helpers merged; the slow entry points state their cost. Every
+  design oracle row has a test that a mutation breaks; one surviving mutant
+  (a counterterm vertex with too few legs) got a test. The "10–37 s" tests
+  are three at about 2 s each; the larger times were load. The engine's error
+  bound exceeds the true error by 7–67 at rank 1 and up to 4e5 at rank 4: it
+  always held, so it costs points, not correctness. With the submodule and
+  the feature the session could not run 80 tests for want of MadGraph runs
+  and PDF sets (79 in `validate_*`, and `color_cf_oracle`'s reference bundle,
+  which covers the `colorize.rs` the sprint changed): the manager's banked
+  run on `e5757c0` is what covers them, with CI's hermetic job in a worktree
+  without the submodule beside it. Both started.
+* **Close-out draft** given to a local Opus agent in its own worktree.
