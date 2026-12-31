@@ -7,7 +7,7 @@ name starts with, P<n>_...):
 
 * the cross section of the envelope step (MINT step 1), which normalises the
   events, and of the grid step (step 0), with the CPU time of all three steps;
-* how many channels stopped at VG_GRID_FLOOR (patches/grid-floor.patch), and how
+* how many channels were asked for less than 3 % (VG_GRID_FLOOR, patches/grid-floor.patch), and how
   much cross section they hold;
 * step 1 against step 0. The two integrate with different random numbers, so in
   each group the summed difference should be zero within its error; a region the
@@ -26,7 +26,7 @@ import math
 import re
 from pathlib import Path
 
-FLOOR = "Found absolute accuracy (VG_GRID_FLOOR)"
+FLOOR = "Accuracy asked (VG_GRID_FLOOR)"
 FAILURE = re.compile(r"upper bound failure, \w+:\s*(\d+)")
 WRITTEN = re.compile(r"events generated, \w+:\s*(\d+)")
 CALLS = re.compile(r"another call to the function:\s*(\d+)")

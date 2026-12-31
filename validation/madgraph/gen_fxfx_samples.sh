@@ -22,10 +22,11 @@
 # a run card there, without `_run_card.dat`; KEY=VALUE replaces a value of the
 # card. `run` compiles what is not compiled yet. Every log line carries the time
 # it was written, so build and run are separated afterwards.
-# `patch` applies patches/grid-floor.patch to the generated directory (not to the
-# MadGraph tree); after it, VG_GRID_FLOOR=<pb> in the environment of an MC run
-# lets the grid step stop at that absolute accuracy, and without it nothing
-# changes.
+# `patch` applies patches/grid-floor.patch and patches/fxfx-sudakov.patch to the
+# generated directory (not to the MadGraph tree). The first does nothing until
+# VG_GRID_FLOOR=<pb> is in the environment of an MC run; it then asks less than 3 %
+# of the small channels in the grid step. The second halves the time of the
+# two-jet channels and moves the Sudakov factors in the sixth digit.
 # VG_FXFX_WORK is the work area, VG_NLO_CORES the number of cores (default 4),
 # VG_FXFX_REUSE=1 skips compilation in an MC run (the run card is compiled in, so
 # only iseed, nevents, nevt_job and req_acc may differ from the compiled run's),
@@ -116,18 +117,23 @@ run() {
   grep 'Total cross section\|absolute cross' "$dir/Events/$tag/summary.txt"
 }
 
-patch_grids() {
-  local dir="$WORK/$1"
-  grep -q VG_GRID_FLOOR "$dir/SubProcesses/mint_module.f90" && return 0
-  patch -s "$dir/SubProcesses/mint_module.f90" "$HERE/patches/grid-floor.patch" || die "[$1] the patch does not apply"
+patch_process() {
+  local sub="$WORK/$1/SubProcesses" patch file mark
+  while read -r patch file mark; do
+    grep -q "$mark" "$sub/$file" && continue
+    patch -s "$sub/$file" "$HERE/patches/$patch" || die "[$1] $patch does not apply"
+  done <<'END'
+grid-floor.patch mint_module.f90 VG_GRID_FLOOR
+fxfx-sudakov.patch cluster.f vg_log_gauss
+END
   # Rebuilt by the next run, whatever the time stamps say.
-  rm -f "$dir"/SubProcesses/P*/{mint_module.o,mint_module.mod,madevent_mintMC}
+  rm -f "$sub"/P*/{mint_module.o,mint_module.mod,cluster.o,madevent_mintMC}
 }
 
 stage_pdf
 case "${1:-}" in
   generate) shift; for p in "$@"; do generate "$p"; done ;;
-  patch) shift; for p in "$@"; do patch_grids "$p"; done ;;
+  patch) shift; for p in "$@"; do patch_process "$p"; done ;;
   run) shift; [ $# -ge 4 ] || die "run PROC MODE CARD TAG [KEY=VALUE...]"; run "$@" ;;
   *) sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,37p' >&2; exit 2 ;;
 esac

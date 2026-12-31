@@ -1,0 +1,110 @@
+A cheaper quadrature for the exponent of the FxFx Sudakov factors.
+
+cluster.f integrates the exponent with DGAUSS to a relative 1e-7 at every phase
+space point, for every set of clustering scales, and the adaptive rule halves its
+interval many times because it works in q and not in log(q). In the two-jet
+channels of p p > e+ e- + 0,1,2 jets that is more than half of the whole
+integration time. The patch takes 16 Gauss-Legendre points in log(q), in up to
+four pieces that end where the running coupling is not smooth (0.5 GeV, where
+MadGraph freezes it, and the lowest thresholds of NNPDF30_nlo_as_0118_nf_4: other
+sets have others).
+
+It changes numbers in the sixth digit only: against DGAUSS at 1e-7 over 40 000
+exponents of one two-jet channel the Sudakov factor moved by at most 2e-5, and by
+at most 2e-6 for lower scales above 2 GeV, and the same seed gave the same
+integral to 3e-7.
+
+Applied to a copy of the pinned MadGraph 3.7.1 tree or to a generated process
+directory, never to the tree itself.
+
+--- a/Template/NLO/SubProcesses/cluster.f
++++ b/Template/NLO/SubProcesses/cluster.f
+@@ -1788,6 +1788,46 @@
+       end
+ 
+ 
++      double precision function vg_log_gauss(f,a,b)
++c The integral of f from a to b (both positive) with 16 Gauss-Legendre
++c points in log(q) on each side of the points where Gamma or the running
++c coupling is not smooth: the freeze-out at 0.5 GeV and, in the
++c table of NNPDF30_nlo_as_0118_nf_4, 1 GeV and the charm threshold.
++      implicit none
++      integer nsplit,i,j
++      parameter (nsplit=3)
++      double precision f,a,b,c,h,u,x(8),w(8),lo,hi,split(nsplit)
++      external f
++      data split/0.5d0,1d0,1.275d0/
++      data x/9.8940093499164993d-1,9.4457502307323258d-1,
++     $     8.6563120238783174d-1,7.5540440835500303d-1,
++     $     6.1787624440264375d-1,4.5801677765722739d-1,
++     $     2.8160355077925891d-1,9.5012509837637440d-2/
++      data w/2.7152459411754095d-2,6.2253523938647893d-2,
++     $     9.5158511682492785d-2,1.2462897125553387d-1,
++     $     1.4959598881657673d-1,1.6915651939500254d-1,
++     $     1.8260341504492359d-1,1.8945061045506850d-1/
++      vg_log_gauss=0d0
++      lo=a
++      do j=1,nsplit+1
++         hi=b
++         if (j.le.nsplit) hi=min(b,split(j))
++         if (hi.gt.lo) then
++            c=0.5d0*(log(hi)+log(lo))
++            h=0.5d0*(log(hi)-log(lo))
++            do i=1,8
++               u=exp(c+h*x(i))
++               vg_log_gauss=vg_log_gauss+h*w(i)*u*f(u)
++               u=exp(c-h*x(i))
++               vg_log_gauss=vg_log_gauss+h*w(i)*u*f(u)
++            enddo
++            lo=hi
++         endif
++      enddo
++      return
++      end
++
++
+       double precision function sudakov_exp(q0,Q11,itype,imass)
+ c Wrapper code for computation of the exponent of the Sudakov Form
+ c Factor numerically using Gaussian integration. It also saves the last
+@@ -1798,9 +1838,8 @@
+       integer itype
+       double precision q0,Q11,imass
+ c Gauss
+-      double precision DGAUSS,eps
+-      parameter (eps=1d-7)
+-      external DGAUSS
++      double precision vg_log_gauss
++      external vg_log_gauss
+ c Function to integrate
+       double precision Gamma
+       external Gamma
+@@ -1846,7 +1885,7 @@
+       type=itype
+       mass=imass
+       mode=2
+-      sudakov_exp=DGAUSS(Gamma,q0,Q1,eps)
++      sudakov_exp=vg_log_gauss(Gamma,q0,Q1)
+ c Calculated a new value: replace the value in cache computed longest
+ c ago with the newly computed one
+       i_replace=mod(i_replace,20)+1
+@@ -1870,9 +1909,8 @@
+       integer itype
+       double precision q0,Q11,imass
+ c Gauss
+-      double precision DGAUSS,eps
+-      parameter (eps=1d-7)
+-      external DGAUSS
++      double precision vg_log_gauss
++      external vg_log_gauss
+ c Function to integrate
+       double precision Gamma
+       external Gamma
+@@ -1918,7 +1956,7 @@
+       type=itype
+       mass=imass
+       mode=1
+-      expanded_sudakov_exp=DGAUSS(Gamma,q0,Q1,eps)
++      expanded_sudakov_exp=vg_log_gauss(Gamma,q0,Q1)
+ c Calculated a new value: replace the value in cache computed longest
+ c ago with the newly computed one
+       i_replace=mod(i_replace,20)+1
