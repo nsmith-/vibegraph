@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "L1 report: the massless-propagator scalar integrals, in every channel"
-description: "All A0 and B0, massless C0 and D0 up to three off-shell legs, checked in every channel by integration and against COLLIER; the polylog crate is LGPL-3.0-only and needs a decision."
+description: "All A0 and B0, massless C0 and D0 up to three off-shell legs, checked in every channel by integration and against COLLIER; the polylog crate is LGPL-3.0-only and kept by the owner."
 status: draft
 tags: [nlo, one-loop, virtual, feature, report, sprint-one-loop-engine]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
@@ -11,9 +11,10 @@ sources:
 ---
 The brief is [L1](L1.md), extended while it ran by the manager's request to
 compare with [R1's COLLIER table](R1-report.md). Everything it asks for is implemented and tested.
-**One decision is needed before a release**: the `polylog` crate the brief and
+The `polylog` crate the brief and
 [E1](../decisions/E1-in-tree-tensor-integrals.md) name is licensed
-LGPL-3.0-only, and this workspace is `MIT OR Apache-2.0` (see Found, 1).
+LGPL-3.0-only, and this workspace is `MIT OR Apache-2.0`. The owner decided on
+2026-12-31 to keep it and extend `THIRD-PARTY-NOTICES` (see Found, 1).
 
 ## Public interface
 
@@ -76,8 +77,8 @@ CARGO_PROFILE_TEST_DEBUG=0` (disk use only).
 ```text
 $ cargo fmt --all --check                                   -> rc 0, no output
 $ cargo clippy --workspace --all-targets -- -D warnings     -> Finished `dev` profile; rc 0
-$ cargo test --workspace --no-fail-fast                     -> rc 0; 85 test binaries,
-                                                               2721 passed, 0 failed, 31 ignored
+$ cargo test --workspace --no-fail-fast                     -> rc 0; 86 test binaries,
+                                                               2722 passed, 0 failed, 31 ignored
 $ cargo test --workspace --test oneloop_scalar_reference
 test closed_forms_match_collier ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
@@ -85,8 +86,7 @@ $ cargo test --workspace --lib oneloop
 test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 1792 filtered out; finished in 4.95s
 ```
 
-The COLLIER test was written after the full run had started, so it ran by itself;
-the library sources are the same in both. The totals are sums over the run's
+The full run is of the final tree, notices and COLLIER test included. The totals are sums over the run's
 `test result` lines. `kb.py lint`, run with a private Python environment because
 `pixi` is absent here, gives 0 errors. The `extended-validation` gates were not
 run: they need reference data this session does not have.
@@ -202,14 +202,13 @@ Each was applied to a scratch copy of the module; the tests named failed.
 
 ## Found
 
-1. **`polylog` is LGPL-3.0-only.** Evidence: `cargo info polylog` and the
-   `license` field of its `Cargo.toml` (2.6.0). Every `vibegraph` binary would
-   link it statically, `THIRD-PARTY-NOTICES` does not mention it, and
-   `research/kb/tooling/licensing.md` does not cover a copyleft dependency. The
-   owner should accept its terms (and extend the notices) or replace it. It is
-   used at one place each in `dilog.rs` and `triangle.rs`, through real and
-   complex `Li₂`; a crates.io search for alternatives turned up only general
-   special-function libraries, which I did not evaluate.
+1. **`polylog` is LGPL-3.0-only** (`license` in its `Cargo.toml`, 2.6.0), and
+   every `vibegraph` binary links it statically. Kept by the owner's decision.
+   `THIRD-PARTY-NOTICES`, and so `vibegraph --version`, now carries the notice,
+   how to relink, and the texts of the LGPL and GPL, version 3; the README says
+   it too. Still to do: `research/kb/tooling/licensing.md` does not cover a
+   copyleft dependency, and the notice names version 2.6.0, so a bump of the
+   crate has to change it.
 2. **`research/refs/README.md` does not list this sprint's papers**
    (arXiv:0712.1851, hep-ph/9306240, arXiv:1005.2076). AGENTS.md asks for it to
    be kept current; the file is outside this session's files.

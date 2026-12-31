@@ -430,7 +430,9 @@ dual-licensed on the same terms, with no additional conditions.
 
 Not everything shipped is vibegraph's own code. The MadGraph5\_aMC@NLO
 Standard Model assets interned into the binary keep their own NCSA-derived
-license; [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES) identifies exactly what
+license, and the statically linked library
+[polylog](https://github.com/Expander/polylog) is covered by the GNU LGPL,
+version 3; [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES) identifies exactly what
 is redistributed and reproduces those terms. That file and both of
 vibegraph's own license texts are compiled into every binary and printed by
 `vibegraph --version`, so the notices accompany even a bare downloaded

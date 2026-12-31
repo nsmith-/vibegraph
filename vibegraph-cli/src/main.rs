@@ -79,11 +79,14 @@ pub(crate) fn read_proc_card_text(
 /// own MIT/Apache-2.0 texts, and THIRD-PARTY-NOTICES for the MadGraph5_aMC@NLO
 /// SM model interned via `vibegraph-lib/src/ufo/sm_assets/` — its license
 /// requires binary redistributions to reproduce the notice, conditions and
-/// disclaimers. `-V` still prints just the version line.
+/// disclaimers — and for the statically linked LGPL-3.0 library polylog, whose
+/// license asks for a prominent notice, both GNU license texts and the means to
+/// relink. `-V` still prints just the version line.
 const LONG_VERSION: &str = concat!(
     env!("VIBEGRAPH_VERSION"),
     "\n\nvibegraph is dual-licensed MIT OR Apache-2.0, and embeds material derived\n\
-     from the MadGraph5_aMC@NLO Standard Model UFO model. All notices follow.\n\n\
+     from the MadGraph5_aMC@NLO Standard Model UFO model. It uses the library\n\
+     polylog, covered by the GNU LGPL version 3. All notices follow.\n\n\
      ================================================================================\n\n",
     include_str!("../../THIRD-PARTY-NOTICES"),
     "\n================================================================================\n\
@@ -313,6 +316,14 @@ mod tests {
         assert!(LONG_VERSION.contains("Copyright (c) 2009, 2013, the MadTeam"));
         assert!(LONG_VERSION.contains("Redistributions in binary form must reproduce"));
         assert!(LONG_VERSION.contains("THE SOFTWARE IS PROVIDED \"AS IS\""));
+        // polylog (LGPL-3.0, section 4): that the library is used, the way to
+        // relink, and the texts of both GNU licenses.
+        assert!(LONG_VERSION.contains("uses the library polylog"));
+        assert!(LONG_VERSION.contains("[patch.crates-io]"));
+        assert!(LONG_VERSION.contains("GNU LESSER GENERAL PUBLIC LICENSE"));
+        assert!(LONG_VERSION.contains("4. Combined Works."));
+        assert!(LONG_VERSION.contains("GNU GENERAL PUBLIC LICENSE"));
+        assert!(LONG_VERSION.contains("15. Disclaimer of Warranty."));
         // vibegraph's own dual license texts.
         assert!(LONG_VERSION.contains("Permission is hereby granted, free of charge"));
         assert!(LONG_VERSION.contains("Apache License"));
