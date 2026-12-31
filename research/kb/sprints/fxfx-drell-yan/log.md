@@ -474,3 +474,25 @@
   by 10% shows only in the two-jet rate (which it does here at −0.81σ, so a
   10% error is excluded, a 3% one is not); colour flows at this multiplicity
   are trivial.
+* **M2 merged** (`8b909c8`): the matched point (`nlo::mcatnlo::point`,
+  `start`, `integrand`), `integrate --matched pythia8`. Its oracles: S + H =
+  the FKS point and integrand to 3e-16 with default and deliberately wrong
+  modulations and scales, zero and one jet; every coefficient, momentum
+  fraction and S/H scale of R2's dump within 4e-11; ten mutations caught;
+  the dump caught one error of its own (whether the shower scale is drawn
+  is decided before the factor Π). Deviations accepted: all sectors of one
+  mother leg at a point (aMC@NLO's rule, on which its modulus depends);
+  terms on Born kinematics carry aMC@NLO's radiation density. **Limits**: the
+  command runs matched `p p > V` only (`--virtual loops` is refused with
+  `--matched`; M2 is asked to lift it); no one-jet matched cross section has
+  been checked. Its gate: workspace 3111 passed, 0 failed, 47 ignored; its
+  hermetic run had 2 failures from its own checkout's directory permissions,
+  re-run in part only, so the manager's hermetic run on the merged tree is
+  the record (running).
+  The manager fixed the run card's tag line on the sprint branch and ran, on
+  this host: `cargo test -p vibegraph --features extended-validation --test
+  validate_matched_amcatnlo`: 1 passed (five seeds: σ 1801.91 ± 0.78 against
+  1802.41 ± 1.17, pull −0.36; S pull +0.11; H pull −0.56; Σ|w| 2133.6
+  against 2138.7 ± 1.1, inside its 2%; negative 7.77% against 7.80%); and
+  `validate_nlo_fks` again after M2's refactor of the FKS point: 2 passed,
+  numbers as before to the fourth digit (NLO pulls +0.76, +0.89).
