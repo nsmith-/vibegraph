@@ -8,6 +8,12 @@
 //! and both depend on every scale, cut and factor of the merging. The virtual is the
 //! one-loop engine's.
 //!
+//! The one-loop amplitudes take nine tenths of the time and add little to the variance,
+//! so the cross sections are the sum of two integrals: S and H without the virtual at
+//! many points, and the virtual with its factor, scales and cut at few. A run of whole
+//! events, at few points too, gives the share of negative weights and is compared with
+//! that sum.
+//!
 //! What it cannot see: how the starting scales written into events are drawn, colour
 //! flows, and two errors that compensate in the sum over initial states.
 //!
@@ -22,36 +28,50 @@ mod loop_provider;
 mod seeds;
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use loop_provider::loop_sm;
 use seeds::combine;
 use serde_json::Value;
 use vibegraph::artifact::{EmbeddedModel, PdfInput, RunInputs};
-use vibegraph::budget::{Budget, StopSignal};
+use vibegraph::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
 use vibegraph::coupling::alphas::AlphaSSource;
-use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
-use vibegraph::nlo::events::artifact::MatchedSetup;
+use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
+use vibegraph::hadronic::VEGAS_ALPHA_MAPPED;
+use vibegraph::helas::LorentzVector;
+use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup};
 use vibegraph::nlo::events::integrate::integrate;
+use vibegraph::nlo::fks::integrand::FksIntegrand;
+use vibegraph::nlo::fks::point::Term;
 use vibegraph::nlo::fxfx::sample::Multiplicities;
+use vibegraph::nlo::insertion::LaurentCoefficients;
 use vibegraph::nlo::integrand::process::VirtualPoints;
+use vibegraph::nlo::mcatnlo::integrand::MatchedIntegrand;
 use vibegraph::nlo::mcatnlo::run_card::{matched_processes, merged_sample};
-use vibegraph::nlo::mcatnlo::scale::EventKind;
+use vibegraph::nlo::virtuals::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use vibegraph::oneloop::amplitude::provider::OneLoopProvider;
 use vibegraph::pdf::PdfSet;
+use vibegraph::phasespace::GEV2_TO_PB;
 use vibegraph::runcard::RunCard;
+use vibegraph::sampler::CoordRole;
 use vibegraph::ufo::loaded::LoadedModel;
 use vibegraph::ufo::sm::SMRestrict;
 use vibegraph::ufo::EvaluatedModel;
+use vibegraph::unweight::ChannelIntegrand;
+use vibegraph::vegas::{IterationCombination, VegasConfig, VegasResult};
 
 const SEEDS: std::ops::Range<u64> = 31..36;
-const BUDGET: Budget = Budget::Fixed {
-    neval: 400_000,
-    niter: 6,
-};
+const fn budget(neval: usize, niter: usize) -> Budget {
+    Budget::Fixed { neval, niter }
+}
+/// Of S and H without the virtual, of the virtual, and of whole events.
+const WITHOUT_VIRTUAL: Budget = budget(4_000_000, 8);
+const VIRTUAL: Budget = budget(100_000, 5);
+const WHOLE: Budget = budget(400_000, 5);
 const SET: &str = "NNPDF30_nlo_as_0118_nf_4";
-/// Largest pull, relative error of a reading and seed scatter.
+/// Largest pull, relative error per multiplicity and seed scatter.
 const MAX_PULL: f64 = 3.5;
-const MAX_ERROR: f64 = 0.005;
+const MAX_ERROR: [f64; 2] = [0.002, 0.012];
 const MAX_CHI2_PER_DOF: f64 = 5.0;
 /// Of the events of the reference before the shower. The modulus depends on how points
 /// are grouped into weights, which the sampling may do differently by a per cent.
@@ -60,6 +80,101 @@ const NEGATIVE_WITHIN: f64 = 0.015;
 /// Points whose virtual counts as zero, of all that ask for one. They carry less than a
 /// thousandth of the leading-order weight.
 const MAX_LOST: f64 = 0.05;
+
+/// No one-loop amplitude: zero.
+struct Left;
+
+#[derive(Debug)]
+struct Zero;
+
+impl VirtualProvider for Left {
+    fn amplitude(
+        &self,
+        _: &DiagramSet,
+        _: &EvaluatedModel,
+    ) -> Result<Box<dyn VirtualAmplitude>, VirtualRefusal> {
+        Ok(Box::new(Zero))
+    }
+}
+
+impl VirtualAmplitude for Zero {
+    fn interference(&self, _: &[LorentzVector<f64>], _: f64, _: f64) -> LaurentCoefficients {
+        LaurentCoefficients::default()
+    }
+}
+
+/// The virtual alone of a fixed-order integrand.
+struct VirtualOf<'i, 'a>(&'i FksIntegrand<'a>);
+
+impl ChannelIntegrand for VirtualOf<'_, '_> {
+    fn channel_count(&self) -> usize {
+        self.0.channel_count()
+    }
+
+    fn channel_grid_ndim(&self, channel: usize) -> usize {
+        self.0.channel_grid_ndim(channel)
+    }
+
+    fn scale_draw_ndim(&self) -> usize {
+        self.0.scale_draw_ndim()
+    }
+
+    fn keeps_negative_values(&self) -> bool {
+        true
+    }
+
+    fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        self.0.coordinate_roles(channel)
+    }
+
+    fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
+        let terms = self.0.weighted(channel, u);
+        let of_virtual = terms
+            .iter()
+            .filter(|w| w.contribution.term == Term::Virtual);
+        of_virtual.map(|w| w.weight).sum()
+    }
+}
+
+/// Of the virtual, pb.
+fn virtual_part(integrand: &FksIntegrand, seed: u64) -> (f64, f64) {
+    let part = VirtualOf(integrand);
+    let (channels, ..) = integrate_channels(
+        &part,
+        &vec![1.0 / part.channel_count() as f64; part.channel_count()],
+        &VegasConfig::new(VEGAS_ALPHA_MAPPED),
+        IterationCombination::default(),
+        VIRTUAL,
+        BlockAllocation::Neyman,
+        seed,
+        &StopSignal::default(),
+    );
+    let of = |f: &dyn Fn(&VegasResult) -> f64| channels.iter().map(|c| f(&c.result)).sum::<f64>();
+    (
+        of(&|r| r.integral) * GEV2_TO_PB,
+        of(&|r| r.std_dev * r.std_dev).sqrt() * GEV2_TO_PB,
+    )
+}
+
+/// The cross section of the parts with `jets` partons in the Born, pb.
+fn of_multiplicity(artifact: &MatchedArtifact, jets: u32) -> (f64, f64) {
+    let own = || (artifact.parts.iter()).filter(move |p| p.born_multiplicity == jets);
+    (
+        own().map(|p| p.sigma_pb).sum(),
+        own().map(|p| p.sigma_err_pb).fold(0.0, f64::hypot),
+    )
+}
+
+fn report(what: &str, artifact: &MatchedArtifact, start: Instant) {
+    print!("{what}, {:.0} s:", start.elapsed().as_secs_f64());
+    for part in &artifact.parts {
+        print!(
+            " {:?}{} {:.1} ± {:.1} (Σ|w| {:.1})",
+            part.kind, part.born_multiplicity, part.sigma_pb, part.sigma_err_pb, part.sigma_abs_pb
+        );
+    }
+    println!("; negative {:.2}%", 100.0 * artifact.negative_fraction());
+}
 
 fn validation() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation")
@@ -90,11 +205,15 @@ fn each_multiplicity_is_that_of_amcatnlo() {
     let parsed = parse_proc_card(&proc_card, &ParsingOptions::default()).unwrap();
     let sets = generate_from_proc_card(&parsed, &model).unwrap();
     let provider = OneLoopProvider::new(loops);
-    let processes = matched_processes(&sets, &evaluated, &provider, &run_card).unwrap();
+    let providers: [&dyn VirtualProvider; 2] = [&provider, &Left];
+    let processes = providers
+        .map(|provider| matched_processes(&sets, &evaluated, provider, &run_card).unwrap());
     let info = Some(&set.info.alpha_s);
     let alpha_s =
         AlphaSSource::from_run_card(&run_card, evaluated.alpha_s().unwrap(), info).unwrap();
-    let integrand = Multiplicities::from_run_card(&processes, &member, alpha_s, &run_card).unwrap();
+    let [whole, without] = processes.each_ref().map(|processes| {
+        Multiplicities::from_run_card(processes, &member, alpha_s.clone(), &run_card).unwrap()
+    });
     // Recorded in the artifact, which is not written.
     let loaded = LoadedModel::interned_sm(SMRestrict::Default);
     let setup = MatchedSetup {
@@ -105,41 +224,41 @@ fn each_multiplicity_is_that_of_amcatnlo() {
         embedded: EmbeddedModel::of(&loaded),
         param_card: None,
         inputs: RunInputs::with_pdf(PdfInput::None),
-        merging: merged_sample(&processes, &run_card),
+        merging: merged_sample(&processes[0], &run_card),
         run_card,
         generate,
     };
 
-    let mut readings: [Vec<(f64, f64)>; 2] = Default::default();
-    let mut negative = Vec::new();
-    for seed in SEEDS {
-        let start = std::time::Instant::now();
-        let artifact = integrate(
-            &integrand,
+    let run = |integrand: &Multiplicities<MatchedIntegrand>, budget, seed| {
+        integrate(
+            integrand,
             setup.clone(),
-            BUDGET,
+            budget,
             seed,
             &StopSignal::default(),
         )
-        .unwrap();
+        .unwrap()
+    };
+
+    let start = Instant::now();
+    let events = run(&whole, WHOLE, 77);
+    report("whole events", &events, start);
+    let mut readings: [Vec<(f64, f64)>; 2] = Default::default();
+    for seed in SEEDS {
+        let start = Instant::now();
+        let artifact = run(&without, WITHOUT_VIRTUAL, seed);
+        report(
+            &format!("seed {seed} without the virtual"),
+            &artifact,
+            start,
+        );
         for (jets, readings) in readings.iter_mut().enumerate() {
-            let own = |p: &&vibegraph::nlo::events::artifact::MatchedPart| {
-                p.born_multiplicity as usize == jets
-            };
-            let sigma = artifact.parts.iter().filter(own).map(|p| p.sigma_pb).sum();
-            let error = artifact.parts.iter().filter(own).map(|p| p.sigma_err_pb);
-            readings.push((sigma, error.fold(0.0, f64::hypot)));
+            let (rest, error) = of_multiplicity(&artifact, jets as u32);
+            let fixed_order = whole.members()[jets].fixed_order();
+            let (of_virtual, its_error) = virtual_part(fixed_order, 1000 + seed);
+            println!("  the virtual with {jets} jets: {of_virtual:.2} ± {its_error:.2}");
+            readings.push((rest + of_virtual, error.hypot(its_error)));
         }
-        negative.push(artifact.negative_fraction());
-        print!("seed {seed}, {:.0} s:", start.elapsed().as_secs_f64());
-        for part in &artifact.parts {
-            let kind = if part.kind == EventKind::S { 'S' } else { 'H' };
-            print!(
-                " {kind}{} {:.1} ± {:.1} (Σ|w| {:.1})",
-                part.born_multiplicity, part.sigma_pb, part.sigma_err_pb, part.sigma_abs_pb
-            );
-        }
-        println!("; negative {:.2}%", 100.0 * artifact.negative_fraction());
     }
     let mut failed = Vec::new();
     for (jets, readings) in readings.iter().enumerate() {
@@ -157,20 +276,27 @@ fn each_multiplicity_is_that_of_amcatnlo() {
             ours.chi2_per_dof
         );
         if pull.abs() > MAX_PULL
-            || ours.err > MAX_ERROR * want
+            || ours.err > MAX_ERROR[jets] * want
             || ours.chi2_per_dof > MAX_CHI2_PER_DOF
         {
             failed.push(jets);
         }
+        let direct = of_multiplicity(&events, jets as u32);
+        let pull = ours.pull(direct.0, direct.1);
+        println!(
+            "  whole events: {:.1} ± {:.1}, pull {pull:+.2}",
+            direct.0, direct.1
+        );
+        assert!(pull.abs() < 4.0, "the two ways to integrate differ");
     }
-    let members = integrand.members().iter();
+    let members = whole.members().iter();
     let points: VirtualPoints = members.map(|m| m.virtual_points()).sum();
     println!(
         "{} of {} points without a one-loop amplitude",
         points.without_value, points.evaluated
     );
     assert!(points.lost() < MAX_LOST);
-    let negative = negative.iter().sum::<f64>() / negative.len() as f64;
+    let negative = events.negative_fraction();
     println!("negative {negative:.4} against {NEGATIVE}");
     assert!(failed.is_empty(), "multiplicities {failed:?}");
     assert!((negative - NEGATIVE).abs() < NEGATIVE_WITHIN);
