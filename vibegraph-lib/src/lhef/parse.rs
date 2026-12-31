@@ -18,7 +18,8 @@
 
 use std::ops::Range;
 
-use quick_xml::events::Event as XmlEvent;
+use quick_xml::escape::resolve_xml_entity;
+use quick_xml::events::{BytesStart, Event as XmlEvent};
 use quick_xml::Reader;
 
 use super::record::{BlockSource, LheEvent, LheInit, LheParticle, LheProcess, WeightStrategy};
@@ -49,13 +50,24 @@ impl LheFile {
                         b"event" => Block::Event,
                         _ => continue,
                     };
+                    let tag = match block {
+                        Block::Init => None,
+                        Block::Event => start_tag(text, &start, reader.buffer_position())?,
+                    };
                     let span = reader.read_to_end(start.name()).map_err(LhefError::xml)?;
                     let body = &text[span.clone()];
                     match block {
                         Block::Init => {
                             init = Some(locate(text, &span, parse_init(body))?);
                         }
-                        Block::Event => events.push(locate(text, &span, parse_event(body))?),
+                        Block::Event => {
+                            let mut event = locate(text, &span, parse_event(body))?;
+                            if let Some((attributes, spelling)) = tag {
+                                event.attributes = attributes;
+                                event.source = event.source.map(|s| s.with_tag(&spelling));
+                            }
+                            events.push(event);
+                        }
                     }
                 }
                 _ => {}
@@ -66,6 +78,55 @@ impl LheFile {
             events,
         })
     }
+}
+
+/// An element's attributes as `(name, unescaped value)`, in the order written.
+type Attributes = Vec<(String, String)>;
+
+/// The attributes a start tag carries and its text between `<` and `>`, or `None`
+/// for a tag of the element's name alone. `end` is the offset just past the tag.
+fn start_tag(
+    text: &str,
+    start: &BytesStart<'_>,
+    end: usize,
+) -> Result<Option<(Attributes, String)>, LhefError> {
+    if start.len() == start.name().as_ref().len() {
+        return Ok(None);
+    }
+    let malformed = |reason: String| LhefError::Malformed {
+        line: text[..end].matches('\n').count() + 1,
+        reason,
+    };
+    let spelling = std::str::from_utf8(start)
+        .map_err(|e| malformed(format!("the start tag: {e}")))?
+        .to_string();
+    let attributes = attributes_of(start).map_err(malformed)?;
+    Ok(Some((attributes, spelling)))
+}
+
+fn attributes_of(start: &BytesStart<'_>) -> Result<Attributes, String> {
+    start
+        .attributes()
+        .map(|attribute| {
+            let attribute = attribute.map_err(|e| format!("a start-tag attribute: {e}"))?;
+            let name = std::str::from_utf8(attribute.key.as_ref())
+                .map_err(|e| format!("a start-tag attribute's name: {e}"))?;
+            let value = attribute
+                .unescape_value_with(resolve_xml_entity)
+                .map_err(|e| format!("the start-tag attribute {name}: {e}"))?;
+            Ok((name.to_string(), value.into_owned()))
+        })
+        .collect()
+}
+
+/// The attributes the start-tag text `tag` spells for the element `name`, or
+/// `None` where it is not a well-formed start tag of that element.
+pub(super) fn decode_start_tag(name: &str, tag: &str) -> Option<Attributes> {
+    let start = BytesStart::from_content(tag, name.len());
+    (tag.strip_prefix(name)?
+        .starts_with(|c: char| c.is_ascii_whitespace()))
+    .then(|| attributes_of(&start).ok())
+    .flatten()
 }
 
 enum Block {
@@ -369,6 +430,7 @@ fn parse_event(body: &str) -> Result<LheEvent, RecordError> {
     }
     let source = lines.source();
     Ok(LheEvent {
+        attributes: Vec::new(),
         process_id: head.process_id,
         weight: head.weight,
         scale: head.scale,

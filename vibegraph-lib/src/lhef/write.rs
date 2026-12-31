@@ -13,8 +13,8 @@ use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event as XmlEvent};
 use quick_xml::Writer;
 
 use super::parse::{
-    decode_event_info, decode_event_particle, decode_init_head, decode_init_process, EventInfo,
-    InitHead,
+    decode_event_info, decode_event_particle, decode_init_head, decode_init_process,
+    decode_start_tag, EventInfo, InitHead,
 };
 use super::record::{BlockSource, LheEvent, LheInit, LheParticle, LheProcess};
 use super::LHE_VERSION;
@@ -232,12 +232,13 @@ fn to_io(error: quick_xml::Error) -> io::Error {
 
 /// An element whose body is a fixed-format record block, plus the newline that
 /// separates it from the next element.
-fn write_block(out: &mut impl Write, name: &str, body: &str) -> io::Result<()> {
+fn write_block(out: &mut impl Write, start: BytesStart<'_>, body: &str) -> io::Result<()> {
+    let end = start.to_end().into_owned();
     let mut writer = Writer::new(out);
     for event in [
-        XmlEvent::Start(BytesStart::new(name)),
+        XmlEvent::Start(start),
         XmlEvent::Text(BytesText::from_escaped(body)),
-        XmlEvent::End(BytesEnd::new(name)),
+        XmlEvent::End(end),
         XmlEvent::Text(BytesText::from_escaped("\n")),
     ] {
         writer.write_event(event).map_err(to_io)?;
@@ -247,12 +248,52 @@ fn write_block(out: &mut impl Write, name: &str, body: &str) -> io::Result<()> {
 
 /// Write the `<init>` block, tags included.
 pub fn write_init(out: &mut impl Write, init: &LheInit) -> io::Result<()> {
-    write_block(out, "init", &init_body(init))
+    write_block(out, BytesStart::new("init"), &init_body(init))
 }
 
 /// Write one `<event>` block, tags included.
+///
+/// An attribute that repeats, or whose name is not one XML allows, is refused
+/// before anything is written.
 pub fn write_event(out: &mut impl Write, event: &LheEvent) -> io::Result<()> {
-    write_block(out, "event", &event_body(event))
+    write_block(out, event_start(event)?, &event_body(event))
+}
+
+/// The `<event>` start tag: the event's attributes in the order it lists them, or
+/// the tag the source spelled where that still decodes to them.
+fn event_start(event: &LheEvent) -> io::Result<BytesStart<'_>> {
+    const NAME: &str = "event";
+    if let Some(tag) = event.source.as_ref().and_then(BlockSource::tag) {
+        if decode_start_tag(NAME, tag).as_ref() == Some(&event.attributes) {
+            return Ok(BytesStart::from_content(tag, NAME.len()));
+        }
+    }
+    let mut start = BytesStart::new(NAME);
+    for (k, (name, value)) in event.attributes.iter().enumerate() {
+        let refuse = |why: &str| {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("the <event> attribute {name:?} {why}"),
+            ))
+        };
+        if !is_attribute_name(name) {
+            return refuse("is not an XML attribute name");
+        }
+        if event.attributes[..k].iter().any(|(n, _)| n == name) {
+            return refuse("is given twice");
+        }
+        start.push_attribute((name.as_str(), value.as_str()));
+    }
+    Ok(start)
+}
+
+/// Whether `name` is an XML attribute name of ASCII letters, digits, `_`, `-`, `.`
+/// and `:`, the subset every Les Houches reader takes.
+fn is_attribute_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == ':')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
 }
 
 /// The `<generator>` element the accord expects inside `<init>`, ready to be put
@@ -1164,6 +1205,7 @@ mod tests {
             spin: 1.0,
         };
         LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight: 15.95319,
             scale: 250.0,
@@ -1214,6 +1256,95 @@ mod tests {
              -1.6006634300e+02 2.5000000000e+02 1.7300000000e+02 0.0000e+00 9.0000e+00\n\
              </event>\n"
         );
+    }
+
+    fn with_attributes(attributes: &[(&str, &str)]) -> LheEvent {
+        LheEvent {
+            attributes: attributes
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+            ..event()
+        }
+    }
+
+    /// One event read back out of a document holding only it and an `<init>`.
+    fn reread(block: &str) -> Result<LheEvent, crate::lhef::LhefError> {
+        let head = rendered(|out| write_init(out, &init()));
+        let text =
+            format!("<LesHouchesEvents version=\"3.0\">\n{head}{block}</LesHouchesEvents>\n");
+        LheFile::parse(&text).map(|mut file| file.events.remove(0))
+    }
+
+    /// Attributes come out on the tag in the order the event lists them, with the
+    /// characters XML reserves escaped, and leave the block below the tag as it is
+    /// without them; reading gives back the same list.
+    ///
+    /// Catches an attribute dropped, reordered or left unescaped on either side.
+    /// Blind to what a shower makes of the names.
+    #[test]
+    fn event_attributes_are_written_in_order_and_read_back() {
+        let tagged = with_attributes(&[("npNLO", "1"), ("npLO", "-1"), ("note", "a<b & \"c\"")]);
+        let text = rendered(|out| write_event(out, &tagged));
+        let (tag, body) = text.split_once('\n').unwrap();
+        assert_eq!(
+            tag,
+            "<event npNLO=\"1\" npLO=\"-1\" note=\"a&lt;b &amp; &quot;c&quot;\">"
+        );
+        let plain = rendered(|out| write_event(out, &event()));
+        assert_eq!(plain.split_once('\n').unwrap(), ("<event>", body));
+        assert_eq!(reread(&text).unwrap(), tagged);
+        assert_ne!(reread(&plain).unwrap(), tagged);
+    }
+
+    /// aMC@NLO's own tag, `<event npLO=' -1 ' npNLO=' 1 '>`, comes back byte for
+    /// byte, and in this writer's spelling once an attribute has changed.
+    #[test]
+    fn a_tag_that_was_read_keeps_its_spelling_until_it_is_edited() {
+        let ours = rendered(|out| write_event(out, &event()));
+        let theirs = ours.replacen("<event>", "<event npLO=' -1 ' npNLO=' 1 '>", 1);
+        let mut read = reread(&theirs).unwrap();
+        assert_eq!(
+            read.attributes,
+            with_attributes(&[("npLO", " -1 "), ("npNLO", " 1 ")]).attributes
+        );
+        assert_eq!(rendered(|out| write_event(out, &read)), theirs);
+
+        read.attributes[1].1 = "2".to_string();
+        assert_eq!(
+            rendered(|out| write_event(out, &read)),
+            ours.replacen("<event>", "<event npLO=\" -1 \" npNLO=\"2\">", 1)
+        );
+        read.attributes.clear();
+        assert_eq!(rendered(|out| write_event(out, &read)), ours);
+    }
+
+    /// A tag XML does not allow is refused in both directions: on writing before a
+    /// byte is out, on reading with the line it stands on.
+    #[test]
+    fn a_malformed_event_tag_is_refused() {
+        for attributes in [
+            &[("npLO", "1"), ("npLO", "2")][..],
+            &[("", "1")],
+            &[("np LO", "1")],
+            &[("1np", "1")],
+            &[("np>", "1")],
+        ] {
+            let mut out = Vec::new();
+            let why = write_event(&mut out, &with_attributes(attributes)).unwrap_err();
+            assert_eq!(why.kind(), io::ErrorKind::InvalidInput, "{attributes:?}");
+            assert!(out.is_empty());
+        }
+        let ours = rendered(|out| write_event(out, &event()));
+        for tag in [
+            "<event npLO='1' npLO='2'>",
+            "<event npLO>",
+            "<event n='&x;'>",
+        ] {
+            let why = reread(&ours.replacen("<event>", tag, 1)).unwrap_err();
+            // The document's tag, five lines of `<init>`, then the event's.
+            assert!(why.to_string().contains("line 7"), "{tag}: {why}");
+        }
     }
 
     /// The document a full run produces, read back by the same reader that reads
@@ -1432,7 +1563,10 @@ mod tests {
             fields["iseed"], "20261021",
             "iseed is the generation's seed"
         );
-        assert_eq!(fields.len(), parsed.iter().filter(|(_, v)| !matches!(v, ParamValue::Opaque(s) | ParamValue::Str(s) if s.trim().is_empty())).count());
+        // The jets of a next-to-leading-order run are no part of MadGraph's card.
+        let jets = ["jetalgo", "jetradius"];
+        assert!(jets.iter().all(|name| !fields.contains_key(*name)));
+        assert_eq!(fields.len(), parsed.iter().filter(|(name, _)| !jets.contains(name)).filter(|(_, v)| !matches!(v, ParamValue::Opaque(s) | ParamValue::Str(s) if s.trim().is_empty())).count());
     }
 
     /// The record joins the integration card with the generation's settings as

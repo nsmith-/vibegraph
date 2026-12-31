@@ -158,3 +158,6 @@ more detail, and `research/refs/fetch-papers.sh` fetches the arXiv ones.
   sections in NLO QCD*, Nucl. Phys. B 485 (1997) 291,
   [hep-ph/9605323](https://arxiv.org/abs/hep-ph/9605323). The dipoles, their
   integrals and the subtraction formula of a `[QCD]` run.
+- M. Cacciari, G. P. Salam, G. Soyez, *The anti-kt jet clustering algorithm*,
+  JHEP 04 (2008) 063, [0802.1189](https://arxiv.org/abs/0802.1189). The jets
+  that `ptj` and `etaj` cut on in a `[QCD]` run.

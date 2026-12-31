@@ -15,6 +15,7 @@ use num_complex::Complex64;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
+use super::observable::{ColourlessCuts, FinalState};
 use super::process::{massless_quarks, real_emissions, BoundReal, TECHNICAL_CUT};
 use super::*;
 use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
@@ -268,8 +269,8 @@ fn processes_outside_the_scope_are_refused() {
 // ---------------------------------------------------------------------------
 // Cuts
 
-/// A card that cuts on partons is refused with every such field named; one that cuts
-/// on leptons only is compiled over them.
+/// A card that cuts on partons and not on jets is refused with every such field named;
+/// one that cuts on leptons only is compiled over them.
 ///
 /// Catches a parton cut that is ignored, or applied to a real point and not to its
 /// Born, which the uncut two-jet rate cannot see.
@@ -287,13 +288,12 @@ fn cuts_on_partons_are_refused_by_name() {
         Ok(_) => panic!("the card was accepted"),
     };
     let names = |card: &RunCard| -> Vec<&str> { refusal(card).iter().map(|c| c.field).collect() };
-    assert_eq!(
-        names(&RunCard::default()),
-        ["ptj", "drjj", "draj", "drjl", "etaj"]
-    );
+    assert_eq!(names(&RunCard::default()), ["drjj", "draj", "drjl"]);
     let inclusive = "0 = ptj\n-1 = etaj\n0 = drjj\n0 = draj\n0 = drjl\n";
     for (field, value) in [
-        ("ptj", 1.0),
+        ("ptjmax", 100.0),
+        ("etajmin", 0.5),
+        ("ej", 1.0),
         ("etab", 2.0),
         ("drjl", 0.1),
         ("mmjj", 5.0),
@@ -308,7 +308,7 @@ fn cuts_on_partons_are_refused_by_name() {
     }
     let text = ObservableError::PartonCuts(refusal(&RunCard::default())).to_string();
     assert!(
-        text.contains("ptj = 20 (set 0)") && text.contains("etaj = 5 (set -1)"),
+        text.contains("drjj = 0.4 (set 0)") && text.contains("drjl = 0.4 (set 0)"),
         "{text}"
     );
 
@@ -321,8 +321,14 @@ fn cuts_on_partons_are_refused_by_name() {
             Momentum::new(pt, -pt, 0.0, 0.0),
         ]
     };
-    assert!(cuts.accepts(&pair(11.0)));
-    assert!(!cuts.accepts(&pair(9.0)), "the default ptl is 10 GeV");
+    let accepts = |pt: f64| {
+        cuts.accepts(&FinalState {
+            colourless: &pair(pt),
+            partons: &[],
+        })
+    };
+    assert!(accepts(11.0));
+    assert!(!accepts(9.0), "the default ptl is 10 GeV");
 }
 
 /// On `u ū → e+ e− g` the leptons recoil against the gluon in the real event and have
@@ -696,7 +702,7 @@ fn emission_channels_read_the_born_density_at_the_mapped_point() {
 
 /// `σ(e+ e− → q q̄)` in pb for massless quarks of flavours `quarks`: three colours
 /// times the `γ`/`Z` helicity amplitudes, `πα²/s · Σ_ij |Q_e Q_q + g_i g_j χ|²`.
-fn closed_form_lo(sqrt_s: f64, quarks: &[i64], evaluated: &EvaluatedModel) -> f64 {
+pub(super) fn closed_form_lo(sqrt_s: f64, quarks: &[i64], evaluated: &EvaluatedModel) -> f64 {
     let param = |name: &str| evaluated.param_values[name].re;
     let (alpha, mz, wz, sw2) = (param("aEW"), param("MZ"), param("WZ"), param("sw2"));
     let s = sqrt_s * sqrt_s;
@@ -752,7 +758,7 @@ impl Sweep {
     }
 }
 
-fn run(
+pub(super) fn run(
     integrand: &FixedBeamNlo,
     (neval, niter): (usize, usize),
     seeds: std::ops::Range<u64>,

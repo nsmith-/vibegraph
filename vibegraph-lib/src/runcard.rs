@@ -181,6 +181,11 @@ pub enum RunCardError {
         path: String,
         source: std::io::Error,
     },
+    #[error(
+        "run card sets {name} = {value}, which defines the jets of a [QCD] run; a leading-order \
+         run has none, and its ptj and etaj cut on each parton. Drop the line"
+    )]
+    JetDefinitionAtLeadingOrder { name: &'static str, value: String },
     #[error("unknown run-card parameter '{name}' (line {line}) — check for a typo")]
     UnknownParam { name: String, line: usize },
     #[error(
@@ -487,6 +492,21 @@ impl RunCard {
         }
     }
 
+    /// Refuse a jet algorithm or radius off its default. For a leading-order run, whose
+    /// `ptj` and `etaj` cut on partons: the setting would have no effect.
+    pub fn refuse_jet_definition(&self) -> Result<(), RunCardError> {
+        for name in JET_DEFINITION {
+            let value = self.values.get(name);
+            if let Some(value) = value.filter(|v| Some(*v) != param_default(name).as_ref()) {
+                return Err(RunCardError::JetDefinitionAtLeadingOrder {
+                    name,
+                    value: card_text(value),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Look up a resolved parameter by name. `None` only for names absent from
     /// the recognized inventory.
     pub fn get(&self, name: &str) -> Option<&ParamValue> {
@@ -607,6 +627,8 @@ impl RunCard {
     /// the generation's `settings`, the generate-stage fields that are refused
     /// off their default at that default, and `iseed` as the generation's
     /// `seed` where it fits MadGraph's 32-bit integer (the card's own otherwise).
+    /// [`JET_DEFINITION`] is left out: events are leading order, and MadGraph's card for
+    /// them has no such keys.
     pub(crate) fn banner_with(
         &self,
         settings: &GenerateSettings,
@@ -614,6 +636,7 @@ impl RunCard {
     ) -> BTreeMap<String, ParamValue> {
         let mut out: BTreeMap<String, ParamValue> = self
             .banner_values()
+            .filter(|(name, _)| !JET_DEFINITION.contains(name))
             .map(|(name, value)| (name.to_string(), value.clone()))
             .collect();
         for name in classes::generate_fields() {
@@ -1053,6 +1076,9 @@ fn strip_quotes(tok: &str) -> &str {
     }
 }
 
+/// The parameters that define the jets of a next-to-leading-order run.
+const JET_DEFINITION: [&str; 2] = ["jetalgo", "jetradius"];
+
 /// The MadGraph LO defaults, transcribed from `RunCardLO.default_setup`
 /// (`madgraph/various/banner.py`). This table is both the source of default
 /// values and the set of recognized parameter names (typo protection).
@@ -1163,6 +1189,10 @@ static PARAM_DEFAULTS: &[(&str, Def)] = &[
     ("elmax", Def::F(-1.0)),
     // ── single-leg η ─────────────────────────────────────────────────────
     ("etaj", Def::F(5.0)),
+    // The jets of a [QCD] run. MadGraph's leading-order card has no such keys; these are
+    // the names and defaults of aMC@NLO's (`RunCardNLO.default_setup`, banner.py).
+    ("jetalgo", Def::F(1.0)),
+    ("jetradius", Def::F(0.7)),
     ("etab", Def::F(-1.0)),
     ("etaa", Def::F(2.5)),
     ("etal", Def::F(2.5)),
@@ -2035,8 +2065,8 @@ mod tests {
         let obj = dump.as_object().expect("oracle is a JSON object");
 
         let departures = departures();
-        // vibegraph's own keys, which MadGraph's card does not have.
-        let own = ["identical_decay_pairing"];
+        // Keys MadGraph's leading-order card does not have.
+        let own = ["identical_decay_pairing", "jetalgo", "jetradius"];
         for (name, def) in PARAM_DEFAULTS {
             if own.contains(name) {
                 assert!(

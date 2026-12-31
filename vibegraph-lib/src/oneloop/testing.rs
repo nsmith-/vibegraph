@@ -50,7 +50,12 @@ pub(super) const FIVE_POINT_PROCESSES: [&str; 7] = [
 /// Whether the comparisons with MadLoop on [`FIVE_POINT_PROCESSES`] must hold. While it is
 /// `false` they accept a refusal of five propagators, and print what they measure otherwise.
 #[cfg(feature = "extended-validation")]
-pub(super) const ENFORCE_FIVE_POINT_PROCESSES: bool = false;
+pub(super) const ENFORCE_FIVE_POINT_PROCESSES: bool = true;
+
+/// Processes with five partons and bosons, whose loops have up to five propagators: a
+/// quark line through the pentagon, two quark lines, and three external gluons and quarks
+/// crossed.
+pub(super) const WITH_PENTAGONS: [&str; 3] = ["u u~ > z g g", "u u~ > z d d~", "g g > z u u~"];
 
 /// The Born diagrams of `process`, which must be one subprocess.
 pub(super) fn trees(process: &str, model: &UFOModel) -> DiagramSet {

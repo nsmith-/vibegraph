@@ -1,0 +1,9 @@
+# MadGraph5_aMC@NLO batch script: p p > e+ e- j at NLO QCD, matched to Pythia 8.
+# built-by: validation/madgraph/gen_mcatnlo_points.sh
+#
+# p and j are g u c d s and antiquarks, massless; excluding b and t leaves a
+# four-flavour process, virtual quark loops included. No launch block: the
+# generator installs the cards and runs the integration of single subprocesses.
+import model loop_sm
+generate p p > e+ e- j / b t [QCD]
+output nlo_mcatnlo_pp_to_llj -nojpeg

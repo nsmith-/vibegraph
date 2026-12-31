@@ -991,6 +991,7 @@ mod tests {
 
     fn one_event(weight: f64) -> LheEvent {
         LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight,
             scale: 91.188,

@@ -51,7 +51,9 @@ use crate::helas::repr::lorentz::LorentzVector;
 ///
 /// The scalar integrals are the closed forms of [`ClosedForm`], and their
 /// refusals are this function's: any masses in tadpoles and bubbles, but
-/// massless propagators and at most three off-shell legs beyond that.
+/// massless propagators and at most three off-shell legs beyond that. A pentagon is
+/// made of the boxes that two neighbouring legs merged into one leave, so it may have
+/// two off-shell legs; its scalar integral is the coefficient of rank zero.
 ///
 /// Every coefficient carries a bound on its error. Nothing is refused for
 /// being inaccurate, so close to a vanishing Gram determinant the caller has to

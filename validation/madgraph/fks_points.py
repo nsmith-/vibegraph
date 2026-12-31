@@ -4,7 +4,7 @@
   points.json   a few phase-space points of every sector, with every ingredient
                 of the subtracted cross section aMC@NLO evaluates there.
   sectors.json  the sector lists of the generated code, for every subprocess
-                directory of the two processes.
+                directory of the processes.
 
 The dump's line format is that of patches/fks-point-dump.patch; what the two
 files hold is described in their own `records` and `notes` entries. A file is
@@ -21,6 +21,11 @@ import sys
 from pathlib import Path
 
 BEAM = 6500.0
+PROCESSES = {
+    "ll": "p p > e+ e- [QCD]",
+    "llj": "p p > e+ e- j [QCD]",
+    "llj_nobt": "p p > e+ e- j / b t [QCD]",
+}
 # Points kept per sector: how many, and of those how many places for points at
 # which only the event, or only the Born, passes the cuts.
 PLACES = {
@@ -28,6 +33,8 @@ PLACES = {
     "llj": (8, 2, 2),
     "llj_scales": (3, 1, 0),
     "llj_ptj100": (4, 2, 1),
+    "llj_nobt": (3, 1, 0),
+    "llj_nobt_scales": (3, 1, 0),
 }
 # A sector, or a whole directory, that repeats another with other light flavours.
 COPY = (2, 0, 0)
@@ -35,11 +42,13 @@ COPY_DIRECTORIES = {"P0_dxd_emep", "P0_dxd_emepg", "P0_gdx_dxemep"}
 KIN = {-1: "event", 0: "soft", 1: "collinear", 2: "soft_collinear"}
 
 # Relative differences `--check` allows. The numbers come from the same random
-# sequence, so what is left is the rounding of another compiler or library.
-# The subtracted matrix elements are the worst conditioned: near a limit the
-# integrator works with 1 - y and xi down to 1e-6.
+# sequence, so what is left is rounding. With `-O3 -march=native -ffast-math`
+# instead of `-O` the event's |M|^2 moves by up to 8e-10 (close to a limit it is
+# a large cancellation), the virtual by 2e-9 and everything else by 7e-12.
 TOLERANCE = 1e-9
-TOLERANCE_LOOP = 1e-5
+TOLERANCE_REAL = 1e-7
+TOLERANCE_LOOP = 1e-6
+REAL_TYPE = 1
 LOOP_TYPES = (14, 15)
 
 POINT_RECORDS = {
@@ -99,7 +108,14 @@ POINT_NOTES = [
     "cuts, and those with xi_min > 0; `points` keeps a few of each.",
     "The points are the first iteration of a fresh grid (one integration channel, RESTART = 0), "
     "where the virtual is evaluated rather than approximated.",
-    "The virtual is that of loop_sm: massive b and t loops are in it.",
+    "The virtual summed over helicities, averaged as `born.me2` and with its couplings, is "
+    "c_1 g^power / f_n of the weight of type 14 (c_1 and the power of g are that weight's). It is "
+    "renormalised at Q_ES with four flavours: between two values of Q_ES it moves by the poles "
+    "and by beta0. No helicity is drawn at random in these processes.",
+    "The virtual contains loops of massive b and t in the variants with "
+    "`heavy_loops_in_virtual`: ll, llj, llj_scales and llj_ptj100, whose processes do not "
+    "exclude those quarks. llj_nobt and llj_nobt_scales have massless loops only; "
+    "they are the ones to compare a four-flavour virtual with.",
 ]
 SECTOR_RECORDS = {
     "ij": "legs i and j, 1-based (1 and 2 incoming)",
@@ -112,10 +128,6 @@ SECTOR_RECORDS = {
 }
 
 
-def fmt(x):
-    return float(f"{x:.14g}")
-
-
 class Failure(Exception):
     pass
 
@@ -123,6 +135,18 @@ class Failure(Exception):
 def require(ok, *what):
     if not ok:
         raise Failure(" ".join(map(str, what)))
+
+
+def fmt(x, *where):
+    require(math.isfinite(x), "/".join(where), "is not finite:", x)
+    return float(f"{x:.14g}")
+
+
+def strict(name):
+    """For json.loads, which otherwise accepts Infinity and NaN."""
+    def refuse(constant):
+        raise Failure(f"{name} holds {constant}, which is not JSON")
+    return refuse
 
 
 # ── the generated sector lists ───────────────────────────────────────────────
@@ -218,8 +242,10 @@ def convert(raw, sectors):
         else:
             entry["p"] = p
         kin[KIN[k]] = entry
-    for (k, *_), (s, sigma) in raw["SIGMA"]:
+    for (k, evaluated, *_), (s, sigma) in raw["SIGMA"]:
+        require(evaluated == sector, "sigma of point", n, "is that of sector", evaluated)
         kin[KIN[k]].update(S=s, sigma=sigma)
+    require(("LINK" in raw) == (table["real"][i - 1] == 21), "links of point", n)
     me2, double, single, qes2, g = raw["BORN"][0][1]
     weights = raw.get("WEIGHT", [])
     require(len(weights) == count, "number of weights")
@@ -264,6 +290,40 @@ def select(points, total, event_only, born_only):
     return sorted(chosen, key=lambda p: p["n"])
 
 
+def in_loop_units(point, value):
+    return value / (point["born"]["g"] ** 2 / (8 * math.pi**2) * point["born"]["me2"])
+
+
+def check_poles(process, points):
+    """The double pole is -sum(C) over the coloured Born legs."""
+    expected = -8 / 3 if process == "ll" else -17 / 3
+    for p in points:
+        if p["cuts"][0]:
+            double = in_loop_units(p, p["born"]["poles"][0])
+            require(abs(double / expected - 1) < 1e-9, "double pole of point", p["n"], double)
+
+
+def check_scale_dependence(at_mz, elsewhere):
+    """The virtual at another Q_ES follows from the poles and beta0 of four flavours."""
+    beta0 = (33 - 2 * 4) / 6
+    log = 2 * math.log(elsewhere["scales"]["Q_ES"] / at_mz["scales"]["Q_ES"])
+    compared = 0
+    for name, directory in elsewhere["directories"].items():
+        other = {p["n"]: p for p in at_mz["directories"][name]["points"]}
+        for q in directory["points"]:
+            p = other.get(q["n"])
+            if p is None or not q["cuts"][0]:
+                continue
+            v = [in_loop_units(x, w[3] * x["born"]["g"] ** w[2] / x["f_n"])
+                 for x in (p, q) for w in x["weights"] if w[0] == 14]
+            double, single = (in_loop_units(p, x) for x in p["born"]["poles"])
+            moved = v[0] + (single + beta0) * log + double * log**2 / 2
+            require(abs(moved - v[1]) < TOLERANCE_LOOP * 10, "virtual at Q_ES of", name, q["n"],
+                    moved, v[1])
+            compared += 1
+    require(compared, "no point to compare the scale dependence of the virtual at")
+
+
 def build(work, variants):
     sectors = {}
     for process in dict.fromkeys(v[1] for v in variants):
@@ -292,16 +352,21 @@ def build(work, variants):
                     "event_only": sum(category(p) == "event_only" for p in mine),
                     "xi_min_positive": sum(p["xi_max"] - p["delta"] > 1e-9 for p in mine),
                 }
+            check_poles(process, kept)
             directories[path.stem] = {"census": census, "points": kept}
         require(directories, "no dump of", name)
         require(len(scales) == 1, name, "has scales", scales)
         out[name] = {
-            "process": {"ll": "p p > e+ e- [QCD]", "llj": "p p > e+ e- j [QCD]"}[process],
+            "process": PROCESSES[process],
+            "heavy_loops_in_virtual": process != "llj_nobt",
             "sector_table": process,
             "run_card": dict(kv.split("=") for kv in card.split(",")),
             "scales": dict(zip(("Q_ES", "mu_R", "mu_F"), scales.pop())),
             "directories": directories,
         }
+    for one_scale, three_scales in (("llj", "llj_scales"), ("llj_nobt", "llj_nobt_scales")):
+        if one_scale in out and three_scales in out:
+            check_scale_dependence(out[one_scale], out[three_scales])
     source = ("aMC@NLO (MadGraph 3.7.1, the pinned mg5amcnlo tree) with "
               "patches/fks-point-dump.patch; model loop_sm, four massless flavours")
     points = {
@@ -330,13 +395,13 @@ def build(work, variants):
 
 # ── writing and comparing ────────────────────────────────────────────────────
 
-def rounded(x):
+def rounded(x, *where):
     if isinstance(x, float):
-        return fmt(x)
+        return fmt(x, *where)
     if isinstance(x, dict):
-        return {k: rounded(v) for k, v in x.items()}
+        return {k: rounded(v, *where, k) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
-        return [rounded(v) for v in x]
+        return [rounded(v, *where, f"[{k}]") for k, v in enumerate(x)]
     return x
 
 
@@ -348,7 +413,7 @@ def dump(x, indent=0):
         return "{\n" + body + "\n" + " " * indent + "}"
     if isinstance(x, list) and x and isinstance(x[0], (dict, str)):
         return "[\n" + ",\n".join(pad + dump(v, indent + 1) for v in x) + "\n" + " " * indent + "]"
-    return json.dumps(x, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(x, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
 class Comparison:
@@ -372,20 +437,23 @@ class Comparison:
         elif isinstance(a, dict) and isinstance(b, dict):
             require(a.keys() == b.keys(), name, "has other entries")
             for k in a:
-                # A momentum sum holds to the size of the momenta, and the two
-                # poles are one quantity's.
-                self.walk(a[k], b[k], where + (k,), 0.0, tol)
+                real = where[-1:] == ("event",) and k == "sigma"
+                self.walk(a[k], b[k], where + (k,), 0.0, TOLERANCE_REAL if real else tol)
         elif isinstance(a, list) and isinstance(b, list):
             require(len(a) == len(b), name, "has another length")
             floats = [abs(v) for v in a if isinstance(v, float)]
             if where[-1] == "weights" and a and a[0] and isinstance(a[0], list):
                 for k, (u, v) in enumerate(zip(a, b)):
-                    loose = TOLERANCE_LOOP if u[0] in LOOP_TYPES else tol
+                    loose = (TOLERANCE_LOOP if u[0] in LOOP_TYPES else
+                             TOLERANCE_REAL if u[0] == REAL_TYPE else tol)
                     require(u[:3] == v[:3], name, k)
                     self.walk(u[3:6], v[3:6], where + (f"type {u[0]}",), max(map(abs, u[3:6])), loose)
                     self.walk(u[6:], v[6:], where + (f"type {u[0]} pb",), 0.0, loose)
                 return
-            if "p" in where and len(a) == 4 and floats:
+            # The components of a momentum and the degenerate prefactors are held
+            # to their largest one: f_3 is a difference that vanishes for
+            # xi_max >= xi_cut, up to rounding.
+            if floats and ("p" in where or where[-1] == "f_deg"):
                 scale = max(floats)
             for k, (u, v) in enumerate(zip(a, b)):
                 self.walk(u, v, where + (f"[{k}]",), scale, tol)
@@ -400,8 +468,10 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--verbose", action="store_true",
+                        help="with --check, print the worst difference of every field")
     args = parser.parse_args()
-    documents = {k: rounded(v) for k, v in
+    documents = {k: rounded(v, k) for k, v in
                  build(args.work, [v.split(":") for v in args.variants]).items()}
     failed = False
     for name, doc in documents.items():
@@ -412,8 +482,10 @@ def main():
             print(f"wrote {path.name}: {path.stat().st_size // 1024} kB")
             continue
         comparison = Comparison()
-        comparison.walk(json.loads(path.read_text()), doc)
+        comparison.walk(json.loads(path.read_text(), parse_constant=strict(name)), doc)
         for field, (err, tol, where) in sorted(comparison.worst.items()):
+            if args.verbose:
+                print(f"  {field:40s} {err:.1e} of {tol:.0e}")
             if err > tol:
                 failed = True
                 print(f"!!! {where}: differs by {err:.1e}, allowed {tol:.0e}")

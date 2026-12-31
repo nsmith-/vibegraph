@@ -122,3 +122,66 @@
   banked, informational until five-point integrals land; one switch enforces
   them). Its claims as reported; the manager re-ran the targeted tests after
   the merge (next entry).
+* **R1 complete and merged** (`82fdf3b`): its correction to its own first
+  message (worst difference 5e-11, in the soft limit; the rest below 1e-11
+  over 6933 values), nine mutations caught, the integral byte-identical with
+  the hook on and off, `--check` from an empty work area in 5 min 48 s. Not
+  run: the pixi task itself (the session had no pixi), and the manager has not
+  re-run the generator. **A gap the manager found on reading**: the one-jet
+  variants were generated without `/ b t`, so their virtual holds the massive
+  loops the engine does not have and F2 removes; R1's session was asked for a
+  variant with `/ b t`, which is what K2's comparison of the virtual needs.
+  The targeted tests of R5's merge re-run by the manager in the main checkout:
+  `cargo fmt --all --check` exit 0, `madloop_poles` 2 passed (the library's
+  `oneloop::` tests were still running at this entry).
+* **P5 merged: five-point integrals, and the two-jet virtuals agree with
+  MadLoop.** The merge joined P5's and R5's process lists and turned R5's
+  switch on. The manager's run of `cargo test -p vibegraph-lib --features
+  extended-validation --lib -- oneloop::` on the merged tree: 129 passed, 0
+  failed, 3 ignored, with the line `ENFORCED: 7 of 7 processes agree with
+  MadLoop to 1e-9` (per helicity, finite parts worst 4.5e-10 on `g g > e+ e-
+  u u~`). P5 reports 15 ms per point for the two-gluon processes and an error
+  bound too pessimistic at five points to cut on. The backlog item
+  `one-loop-five-propagators-refused` is deleted. Clippy on the merged tree:
+  exit 0.
+* **G1 merged**: signed weights through unweighting, every emission strategy
+  and the event file; `LheEvent.attributes`; leading-order files byte-identical
+  on 36 configurations (the session's claim).
+* **J1 merged**: `vibegraph::jets` (kT, Cambridge/Aachen, anti-kT against a
+  FastJet table) and `ptj`/`etaj` as jet cuts in a `[QCD]` run. Left for the
+  manager: the aMC@NLO row `ee500_jj_ptj100_etaj15` must be generated and
+  extracted before its gate exists, and the banked NLO gates re-run.
+* **K1 merged**: sectors, sector functions, maps. Against the dump: the sector
+  tables of all 16 directories equal; all 319 points agree (momenta 1.2e-11,
+  Jacobian ratios 9.5e-13, `S` 2.5e-14), 55 with `ξ_min > 0`; no formula of
+  S1 §1–3 found wrong. It found the banked `points.json` is not strict JSON
+  (24 `-Infinity` values); R1's session was asked to fix the generator.
+* **D1 merged**: the Pythia 8 driver for NLO event files, with the contract a
+  vibegraph file must meet (its report). Its controls behaved (leg scales off
+  turns every unmatched quark into a matched one; `nJetMax` one too high
+  raises the vetoes from 50% to 64%); its nulls are at 4000 FxFx events and
+  find gross errors only. It notes the four-flavour set runs with
+  `α_s(m_Z) = 0.1122`, the same on both sides.
+* **R2 merged**: S2's counterterm patch compiled and banked
+  (`validation/nlo/mcatnlo/`). The session reports S2's formulae agreeing with
+  MadGraph at 9793 points to 3e-10 after five corrections, and S + H equal to
+  MadGraph's fixed-order integrand at each to 2e-12. Its densities are a
+  five-flavour built-in set (no download consent in that session), and the
+  files do not exercise a Born with several colour flows, doubly connected
+  gluons, the final `q → g q` kernel, or the `z` window of a final emitter.
+* **R1's addendum merged** (`77aa32a`): two errors in the first banked file,
+  found by its own session after K1 reported non-finite values. `born.poles`
+  was wrong in 158 of 319 points (the hook read whichever sector the generated
+  code was in) and the event's `sigma` in 5 points; weights, prefactors,
+  momenta and `S` were right. Two variants without heavy loops added
+  (`llj_nobt`, `llj_nobt_scales`); `/ b t` changes only the finite part of the
+  virtual, by up to 40 in units of `(α_s/2π) B`. The file is strict JSON now
+  (the manager parsed it with non-finite constants refused). The manager
+  updated K1's reference test for the new variants and counts and removed its
+  workaround: `cargo test -p vibegraph-lib --lib -- nlo::fks`, 23 passed, all
+  421 points within K1's unchanged tolerances.
+* **Disk**: the manager's hermetic build with debug info filled the disk at
+  16:32 UTC and cut R0's last measurement; the build directory and R5's
+  finished worktree were removed (27 GB free). Builds on the host run without
+  debug info from here on. The hermetic job on the merged tree is to be
+  re-run.

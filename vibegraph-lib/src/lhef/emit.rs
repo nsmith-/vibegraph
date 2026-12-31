@@ -1,8 +1,8 @@
 //! Turning an accept/reject sample into the events a Les Houches file carries.
 //!
 //! The unweighting pass produces events whose weight is `1` almost always and
-//! `w/w_max > 1` for a point that exceeded its channel's estimated maximum. A file
-//! has to represent that tail somehow, and there is more than one honest way to do
+//! `w/w_max > 1` for a point that exceeded its channel's estimated maximum, each with
+//! a minus sign where the integrand is negative. A file has to represent that tail somehow, and there is more than one honest way to do
 //! it. [`UnweightStrategy`] is the choice, and the two implemented here differ in
 //! what they put in `IDWTUP`:
 //!
@@ -21,6 +21,33 @@
 //!   card's `event_norm` names. Each part's share of the file is the realised
 //!   sample's, which is unbiased: the pass draws every channel of every part
 //!   against one summed maximum, so a weight means the same thing in every part.
+//!
+//! # Samples of both signs
+//!
+//! An integrand of either sign is unweighted on its modulus
+//! ([`crate::unweight`]), so its events carry `±1` (or `±|w|/w_max` beyond) and
+//! stand for the absolute cross section `σ_abs = ∫|f|`, while the file is worth
+//! the signed `σ`. The plan states both ([`PartSigma`]), and they are equal where
+//! no weight is negative; every rule below then reduces to its unsigned form.
+//!
+//! * The positive and the negative events of a part are two strata, with cross
+//!   sections `σ± = (σ_abs ± σ)/2`. An event whose sign the plan gives no cross
+//!   section to is refused ([`EmitError::UndeclaredSign`]): the plan was made
+//!   without the integral of the modulus, and every weight in the file would be
+//!   off by `σ_abs/σ`.
+//! * [`Buffer`] normalises each stratum to its `σ±`, so the mean (`average`) or the
+//!   sum (`sum`) of the written weights is `σ` exactly, as in an unsigned file.
+//! * [`UnitWeight`] and [`Quota`] write every event at `±` one modulus, `σ_abs`
+//!   (`average`), `σ_abs/N` (`sum`) or `1` (`unity`), aMC@NLO's rule
+//!   (`driver_mintMC.f`, `event_weight`). The mean or the sum of the weights is
+//!   then an unbiased estimate of `σ`, with the binomial error of the negative
+//!   count: `2·σ_abs·√(s(1 − s)/N)` at a negative share `s`. A quota is a part's
+//!   share of `σ_abs`, so a part of negative net cross section is an ordinary one.
+//! * [`StochasticRounding`] refuses a signed plan: its `IDWTUP = +3` tells a reader
+//!   that every weight is `+1`.
+//!
+//! In `<init>`, `XSECUP` is the signed cross section and `XMAXUP` the largest
+//! modulus written, as aMC@NLO has them.
 //!
 //! # Why the `<init>` block decides the shape of this interface
 //!
@@ -71,7 +98,8 @@ const ORDER_STREAM: u64 = 0x004F_5244;
 
 /// One accepted event together with the dimensionless weight the accept/reject
 /// pass gave it: `1` for an ordinary event, `w/w_max > 1` for one that exceeded
-/// its channel's estimated maximum.
+/// its channel's estimated maximum, and the negative of either where the
+/// integrand is negative.
 ///
 /// The record's own `XWGTUP` is not yet meaningful. The file's weight convention
 /// is the strategy's to impose, and under `IDWTUP = -4` it is not even known until
@@ -118,6 +146,12 @@ pub trait EventSource {
     /// than trying to rebuild it from the weights it was given.
     fn sigma_pb(&self) -> f64;
 
+    /// [`sigma_pb`](Self::sigma_pb) with every event's weight taken by its
+    /// modulus: the absolute cross section the source has accumulated, the same
+    /// number where no event is negative. The statistical error of either
+    /// estimate is read against this one, which does not cancel.
+    fn sigma_abs_pb(&self) -> f64;
+
     /// Whether the source draws each part on a pass of its own, so that
     /// [`next_event_in`](Self::next_event_in) can be asked for any part. A
     /// source that draws every part in one pass answers `false`.
@@ -140,6 +174,14 @@ pub trait EventSource {
         let _ = part;
         None
     }
+
+    /// [`part_sigma_pb`](Self::part_sigma_pb) of the modulus, as
+    /// [`sigma_abs_pb`](Self::sigma_abs_pb) is for the whole. A source that
+    /// answers one answers the other.
+    fn part_sigma_abs_pb(&self, part: usize) -> Option<f64> {
+        let _ = part;
+        None
+    }
 }
 
 /// Everything about the emitted file that does not depend on which events come
@@ -153,6 +195,10 @@ pub struct EmitPlan {
     /// The integration's cross section and its uncertainty, in picobarns.
     pub sigma_pb: f64,
     pub sigma_err_pb: f64,
+    /// The integral of the weight's modulus, in picobarns: `sigma_pb` itself
+    /// where the source gives no event of negative weight, and larger otherwise
+    /// ([`PartSigma::sigma_abs_pb`]).
+    pub sigma_abs_pb: f64,
     /// The integration's cross section per part of the sample, one entry per
     /// phase space of a sum over several, in the integrand's part
     /// order; every event names its entry by [`WeightedEvent::part`]. Empty
@@ -194,8 +240,43 @@ pub struct EmitPlan {
 /// One integrated part's cross section and its uncertainty, in picobarns.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PartSigma {
+    /// The signed cross section, which may be negative or zero.
     pub sigma_pb: f64,
     pub sigma_err_pb: f64,
+    /// The integral of the weight's modulus. Equal to `sigma_pb`, bit for bit,
+    /// where the part has no event of negative weight; never below `|σ|`.
+    pub sigma_abs_pb: f64,
+}
+
+impl PartSigma {
+    /// A part no event of which is negative.
+    pub fn unsigned(sigma_pb: f64, sigma_err_pb: f64) -> Self {
+        PartSigma {
+            sigma_pb,
+            sigma_err_pb,
+            sigma_abs_pb: sigma_pb,
+        }
+    }
+
+    /// The moduli of the cross sections its positive and its negative events
+    /// carry, `[σ₊, σ₋] = (σ_abs ± σ)/2`: `[σ, 0]` exactly for an unsigned part.
+    fn by_sign(&self) -> [f64; 2] {
+        [
+            0.5 * (self.sigma_abs_pb + self.sigma_pb),
+            0.5 * (self.sigma_abs_pb - self.sigma_pb),
+        ]
+    }
+
+    /// Whether the part's integration saw negative weights.
+    fn is_signed(&self) -> bool {
+        self.sigma_abs_pb != self.sigma_pb
+    }
+}
+
+/// Which of a `[positive, negative]` pair an event of generator weight `weight`
+/// belongs to.
+fn sign_slot(weight: f64) -> usize {
+    usize::from(weight < 0.0)
 }
 
 impl EmitPlan {
@@ -203,14 +284,60 @@ impl EmitPlan {
     /// whole integration as the one part when that is empty.
     pub(crate) fn part_sigmas(&self) -> Vec<PartSigma> {
         if self.parts.is_empty() {
-            vec![PartSigma {
-                sigma_pb: self.sigma_pb,
-                sigma_err_pb: self.sigma_err_pb,
-            }]
+            vec![self.total()]
         } else {
             self.parts.clone()
         }
     }
+
+    /// The whole integration as one part.
+    fn total(&self) -> PartSigma {
+        PartSigma {
+            sigma_pb: self.sigma_pb,
+            sigma_err_pb: self.sigma_err_pb,
+            sigma_abs_pb: self.sigma_abs_pb,
+        }
+    }
+
+    /// Refuse a plan whose absolute cross section, or a part's, is below the
+    /// modulus of the signed one it belongs to.
+    fn check_moduli(&self) -> Result<(), EmitError> {
+        match std::iter::once(self.total())
+            .chain(self.parts.iter().copied())
+            .find(|p| p.sigma_abs_pb < p.sigma_pb.abs())
+        {
+            Some(p) => Err(EmitError::ModulusBelowSigma {
+                sigma_pb: p.sigma_pb,
+                sigma_abs_pb: p.sigma_abs_pb,
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the integration, or a part of it, saw negative weights.
+    fn is_signed(&self) -> bool {
+        self.total().is_signed() || self.parts.iter().any(PartSigma::is_signed)
+    }
+}
+
+/// Refuse `event` where its part is not one of `parts`, or where that part has no
+/// cross section of the event's sign. A part of no cross section at all is not
+/// held against a positive event.
+fn admit(parts: &[PartSigma], event: &WeightedEvent) -> Result<(), EmitError> {
+    let part = parts
+        .get(event.part)
+        .ok_or(EmitError::UndeclaredPart(event.part))?;
+    let by_sign = part.by_sign();
+    let slot = sign_slot(event.weight);
+    if by_sign[slot] > 0.0 || (slot == 0 && !(by_sign[1] > 0.0)) {
+        return Ok(());
+    }
+    Err(EmitError::UndeclaredSign {
+        part: event.part,
+        weight: event.weight,
+        sigma_pb: part.sigma_pb,
+        sigma_abs_pb: part.sigma_abs_pb,
+    })
 }
 
 /// What an emission that writes copies drew and wrote in one part.
@@ -250,13 +377,18 @@ pub struct EmitSummary {
     /// statistical error (see [`sample_estimate_error`]).
     pub sample_sigma_pb: f64,
     pub sample_sigma_err_pb: f64,
-    /// The `XMAXUP` the file declares.
+    /// The absolute cross section the sample estimated
+    /// ([`EventSource::sigma_abs_pb`]).
+    pub sample_sigma_abs_pb: f64,
+    /// Event records written with a negative weight.
+    pub negative: u64,
+    /// The `XMAXUP` the file declares: the largest modulus of a written weight.
     pub xmax: f64,
     /// Event records written as a further copy of an event already written:
     /// `Σ max(k − 1, 0)` over the multiplicities `k` a strategy that writes the
     /// overweight tail as copies drew. `0` for [`Buffer`].
     pub duplicates: u64,
-    /// The mean generator weight over the events drawn — `1` when nothing went
+    /// The mean modulus of the generator weight over the events drawn — `1` when nothing went
     /// overweight, and the mean multiplicity a stochastic-rounding pass has to
     /// reproduce.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -292,6 +424,24 @@ pub enum EmitError {
         strategy: &'static str,
         norm: EventNorm,
     },
+    /// The plan's integration has negative weights, which this strategy's
+    /// `IDWTUP` cannot declare.
+    SignUnsupported {
+        strategy: &'static str,
+    },
+    /// An event's sign carries no cross section in its part, as the plan states
+    /// it: the plan's modulus integral does not belong to this sample.
+    UndeclaredSign {
+        part: usize,
+        weight: f64,
+        sigma_pb: f64,
+        sigma_abs_pb: f64,
+    },
+    /// The plan states an absolute cross section below the signed one's modulus.
+    ModulusBelowSigma {
+        sigma_pb: f64,
+        sigma_abs_pb: f64,
+    },
     /// An event's systematics weights could not be computed.
     Systematics {
         event: usize,
@@ -320,6 +470,31 @@ impl std::fmt::Display for EmitError {
                 "{strategy} writes unit weights under IDWTUP = +3 and cannot honour \
                  event_norm = {}; use the buffered strategy",
                 norm.as_str()
+            ),
+            EmitError::SignUnsupported { strategy } => write!(
+                f,
+                "{strategy} writes unit weights under IDWTUP = +3, which declares every weight to \
+                 be +1, and cannot write a sample with negative weights; the unit or quota \
+                 strategy under event_norm = unity writes weights of +1 and -1 under IDWTUP = -3"
+            ),
+            EmitError::UndeclaredSign {
+                part,
+                weight,
+                sigma_pb,
+                sigma_abs_pb,
+            } => write!(
+                f,
+                "an event of integrated part {part} has weight {weight}, but the part's cross \
+                 section {sigma_pb} pb and the integral of its modulus {sigma_abs_pb} pb leave no \
+                 cross section of that sign"
+            ),
+            EmitError::ModulusBelowSigma {
+                sigma_pb,
+                sigma_abs_pb,
+            } => write!(
+                f,
+                "the emission plan gives the weight's modulus the integral {sigma_abs_pb} pb, below \
+                 the cross section {sigma_pb} pb"
             ),
             EmitError::Systematics { event, why } => write!(
                 f,
@@ -361,13 +536,9 @@ pub trait UnweightStrategy {
     ) -> Result<EmitSummary, EmitError>;
 }
 
-/// One process's share of a sample: the summed generator weight of its events
-/// and the largest one among them.
-#[derive(Clone, Copy, Debug, Default)]
-struct ProcessShare {
-    weight: f64,
-    max_weight: f64,
-}
+/// One process's share of a sample: the records written for it, by the sign of
+/// their weight.
+type ProcessShare = [f64; 2];
 
 /// Assemble the `<init>` block from the plan and the per-process entries a
 /// strategy has resolved.
@@ -384,63 +555,84 @@ fn init_block(plan: &EmitPlan, strategy: WeightStrategy, processes: Vec<LheProce
     }
 }
 
-/// The process entries of a file whose total is `xsec_pb`, split by each process
-/// id's share of the sample.
+/// The process entries of a file at one weight modulus `xmax`, split by each
+/// process id's share of the sample.
 ///
 /// A single process takes the whole cross section and the integration's error.
-/// With several, process `p` takes `XSECUP_p = σ·f_p`, `f_p` its share of the
-/// sample's generator weight, and `XERRUP_p` the integration's relative error on
-/// that plus the share's own sampling error over `n` events,
-/// `√((f_p·Δσ)² + σ²·f_p(1 − f_p)/n)`: the process split is measured by the
-/// sample, not by the integration, whose channels sum every process at once.
-/// `XMAXUP_p` is `xmax` of the process's own largest weight.
-fn shared_processes(
-    plan: &EmitPlan,
-    xsec_pb: f64,
-    shares: &[ProcessShare],
-    events: usize,
-    xmax: impl Fn(f64) -> f64,
-) -> Vec<LheProcess> {
-    let total: f64 = shares.iter().map(|s| s.weight).sum();
+/// With several, process `p` takes `XSECUP_p = σ₊·f₊ − σ₋·f₋`, `f±` its share of the
+/// written events of each sign and `σ±` the cross section of that sign
+/// ([`PartSigma::by_sign`]), so the entries sum to the signed `σ`; without
+/// negative weights that is `σ·f`. `XERRUP_p` is [`process_share`]'s: the process
+/// split is measured by the sample, not by the integration, whose channels sum
+/// every process at once.
+///
+/// Where the file holds no event of one sign, that sign's cross section is split
+/// by the shares of the other, the only ones the sample measured.
+fn shared_processes(plan: &EmitPlan, shares: &[ProcessShare], xmax: f64) -> Vec<LheProcess> {
+    let total = plan.total();
     if plan.process_ids.len() <= 1 {
-        let max_weight = shares.iter().map(|s| s.max_weight).fold(0.0f64, f64::max);
         return vec![LheProcess {
-            xsec_pb,
-            xerr_pb: plan.sigma_err_pb,
-            xmax: xmax(max_weight),
+            xsec_pb: total.sigma_pb,
+            xerr_pb: total.sigma_err_pb,
+            xmax,
             id: plan.process_ids.first().copied().unwrap_or(1),
         }];
     }
+    let events = [0, 1].map(|sign| shares.iter().map(|s| s[sign]).sum::<f64>());
+    let measured = [0, 1].map(|sign| if events[sign] > 0.0 { sign } else { 1 - sign });
     plan.process_ids
         .iter()
         .zip(shares)
         .map(|(&id, share)| {
-            let f = if total > 0.0 {
-                share.weight / total
-            } else {
-                0.0
-            };
+            let (xsec_pb, variance) = process_share(
+                &total,
+                measured.map(|sign| ratio(share[sign], events[sign])),
+                measured.map(|sign| events[sign]),
+            );
             LheProcess {
-                xsec_pb: xsec_pb * f,
-                xerr_pb: share_variance(xsec_pb, plan.sigma_err_pb, f, events).sqrt(),
-                xmax: xmax(share.max_weight),
+                xsec_pb,
+                xerr_pb: variance.sqrt(),
+                xmax,
                 id,
             }
         })
         .collect()
 }
 
-/// The variance of the cross section `σ·f` a process takes as its share `f` of
-/// `n` events integrated to `σ ± Δσ`: the integration's relative error on that
-/// share and the share's own binomial sampling error, `(f·Δσ)² + σ²·f(1 − f)/n`.
-/// A share of a sample of no events carries the integration's error alone.
-fn share_variance(sigma: f64, sigma_err: f64, f: f64, events: usize) -> f64 {
-    let sampling = if events > 0 {
-        sigma * sigma * f * (1.0 - f) / events as f64
+/// `num/den`, or `0` where `den` is not positive.
+fn ratio(num: f64, den: f64) -> f64 {
+    if den > 0.0 {
+        num / den
     } else {
         0.0
+    }
+}
+
+/// The cross section `σ₊·f₊ − σ₋·f₋` a process takes of `part`, `f±` its share of the
+/// part's weight of each sign, and its variance.
+///
+/// The variance is the integration's, the part's error scaled by the process's
+/// share `(σ₊f₊ + σ₋f₋)/σ_abs` of the modulus, and each share's own binomial
+/// sampling error over the `events` of its sign, `σ±²·f±(1 − f±)/n±`. The modulus
+/// sets the first because it is what the error of a signed integral scales with:
+/// a share of `σ` itself has no bound where the signs cancel. A share of a sample
+/// of no events carries the integration's error alone. Without negative weights
+/// this is `(f·Δσ)² + σ²·f(1 − f)/n`.
+fn process_share(part: &PartSigma, f: [f64; 2], events: [f64; 2]) -> (f64, f64) {
+    let sigma = part.by_sign();
+    let of_modulus = if part.sigma_abs_pb > 0.0 {
+        f[0] * (sigma[0] / part.sigma_abs_pb) + f[1] * (sigma[1] / part.sigma_abs_pb)
+    } else {
+        f[0]
     };
-    (f * sigma_err).powi(2) + sampling
+    let sampling: f64 = [0, 1]
+        .map(|s| ratio(sigma[s] * sigma[s] * f[s] * (1.0 - f[s]), events[s]))
+        .iter()
+        .sum();
+    (
+        sigma[0] * f[0] - sigma[1] * f[1],
+        (of_modulus * part.sigma_err_pb).powi(2) + sampling,
+    )
 }
 
 /// The words [`Buffer`]'s header line opens with, before the sample's own
@@ -458,31 +650,79 @@ pub fn sample_estimate_in(text: &str) -> Option<(f64, f64)> {
 }
 
 /// The statistical error of an accept/reject sample's own cross-section
-/// estimate, from the generator weights `weights` of the events it accepted.
+/// estimate, from the generator weights `weights` of the events it accepted and
+/// its estimate `sigma_abs` of the absolute cross section.
 ///
 /// The estimate is `σ̂ = W·Σwᵢ/T` over `T` trials against summed maxima `W`
 /// frozen before the first trial: each trial contributes `W·wᵢ` if accepted and
-/// `0` if not. Its variance `(E[x²] − E[x]²)/T` is estimated by
-/// `σ̂²·(Σwᵢ²/(Σwᵢ)² − 1/T)`. The `1/T` term is the unweighting efficiency times
-/// smaller than the first and is dropped, which overstates the error by a
-/// factor of about `1 + ε/2` — 1–2 % at the efficiencies these samples run at —
-/// and leaves an expression of the accepted weights alone:
-/// `σ̂·√(Σwᵢ²)/Σwᵢ`. The same holds for any subset of the events, a part's or a
-/// process's, with `σ̂` that subset's share.
-pub(crate) fn sample_estimate_error(sigma: f64, weights: impl IntoIterator<Item = f64>) -> f64 {
-    let (sum, sum_sq) = weights
-        .into_iter()
-        .fold((0.0f64, 0.0f64), |(s, q), w| (s + w, q + w * w));
-    estimate_error_from_sums(sigma, sum, sum_sq)
+/// `0` if not. Its variance is `(E[x²] − E[x]²)/T`, whose second term is the
+/// unweighting efficiency times smaller than the first and is dropped. That
+/// overstates the error by a factor of about `1 + ε/2` — 1–2 % at the
+/// efficiencies these samples run at, and less where the signs cancel in `E[x]` —
+/// and leaves `(W/T)·√(Σwᵢ²)`. `W/T` is `σ̂_abs/Σ|wᵢ|`, which unlike `σ̂/Σwᵢ`
+/// stays defined where the weights cancel, so the error is
+/// `σ̂_abs·√(Σwᵢ²)/Σ|wᵢ|`, whatever the signs. The same holds for any subset of
+/// the events, a part's or a process's, with `σ̂_abs` that subset's share.
+pub(crate) fn sample_estimate_error(sigma_abs: f64, weights: impl IntoIterator<Item = f64>) -> f64 {
+    let mut sums = WeightSums::default();
+    weights.into_iter().for_each(|w| sums.add(w));
+    sums.estimate_error(sigma_abs)
 }
 
-/// [`sample_estimate_error`] from the weights' sum `Σwᵢ` and sum of squares
-/// `Σwᵢ²`, already accumulated: `σ̂·√(Σwᵢ²)/Σwᵢ`, and `0` with no weight.
-fn estimate_error_from_sums(sigma: f64, sum: f64, sum_sq: f64) -> f64 {
-    if sum > 0.0 {
-        sigma.abs() * sum_sq.sqrt() / sum
-    } else {
-        0.0
+/// Accumulated generator weights: what a sample's estimates and their errors are
+/// made of.
+#[derive(Clone, Copy, Debug, Default)]
+struct WeightSums {
+    /// `Σ|wᵢ|` of the positive and of the negative weights.
+    modulus: [f64; 2],
+    /// `Σwᵢ²`.
+    squares: f64,
+    /// How many of each sign.
+    events: [u64; 2],
+}
+
+impl WeightSums {
+    fn add(&mut self, weight: f64) {
+        let sign = sign_slot(weight);
+        self.modulus[sign] += weight.abs();
+        self.squares += weight * weight;
+        self.events[sign] += 1;
+    }
+
+    fn absorb(&mut self, other: &WeightSums) {
+        for sign in 0..2 {
+            self.modulus[sign] += other.modulus[sign];
+            self.events[sign] += other.events[sign];
+        }
+        self.squares += other.squares;
+    }
+
+    /// `Σwᵢ`.
+    fn net(&self) -> f64 {
+        self.modulus[0] - self.modulus[1]
+    }
+
+    /// `Σ|wᵢ|`.
+    fn total(&self) -> f64 {
+        self.modulus[0] + self.modulus[1]
+    }
+
+    fn count(&self) -> u64 {
+        self.events[0] + self.events[1]
+    }
+
+    /// `Σ|wᵢ|/n`, and `0` with no weight.
+    fn mean_modulus(&self) -> f64 {
+        ratio(self.total(), self.count() as f64)
+    }
+
+    /// See [`sample_estimate_error`]; `0` with no weight.
+    fn estimate_error(&self, sigma_abs: f64) -> f64 {
+        if self.total() > 0.0 {
+            sigma_abs * self.squares.sqrt() / self.total()
+        } else {
+            0.0
+        }
     }
 }
 
@@ -611,6 +851,14 @@ fn draw_all(source: &mut dyn EventSource, n: usize) -> Result<Vec<WeightedEvent>
 /// level keeps every part normalised over at least the events of its share of
 /// the sample rather than over a handful.
 ///
+/// In a part of both signs the positive and the negative events are normalised
+/// apart, each to the cross section of its sign (`σ₊` and `σ₋` of
+/// [`PartSigma`]), so the part still contributes exactly its signed `σₖ`, whatever
+/// the sample's own balance of signs and however nearly they cancel, and its
+/// weights' moduli its `σ_abs`. The two factors differ by the statistical
+/// fluctuation of that balance, so an ordinary positive and an ordinary negative
+/// event do not have quite the same modulus.
+///
 /// The rescale changes no event's weight relative to the others of its part, so
 /// overweight events keep their weight (rescaled) and the shape within a part is
 /// the sample's own. Nothing is truncated: truncating the overweights at unit
@@ -624,21 +872,23 @@ fn draw_all(source: &mut dyn EventSource, n: usize) -> Result<Vec<WeightedEvent>
 /// file now declares the integration's σ and error per part, `XSECUP` and
 /// `XERRUP` per `LPRUP`. The sample's own estimate before the normalisation is
 /// still measured and written to the header as
-/// `sample estimate before normalisation <σ̂> +- <error>`, so a comparison of
+/// `sample estimate before normalisation <σ̂> +- <error>` (`σ̂` signed), so a comparison of
 /// the accept/reject pass against its integration keeps something to compare.
 ///
-/// A part whose integration is nonzero but which drew no event cannot carry its
-/// cross section and is missing from the file's total; the emission warns.
+/// A part whose integration is nonzero but which drew no event, or none of one
+/// sign, cannot carry that cross section, which is then missing from the file's
+/// total; the emission warns.
 ///
 /// # Process entries
 ///
-/// Process `p` declares `XSECUP_p = Σₖ σₖ·f_{pk}`, `f_{pk}` its share of part
+/// Without negative weights, process `p` declares `XSECUP_p = Σₖ σₖ·f_{pk}`, `f_{pk}` its share of part
 /// `k`'s generator weight, which is exactly the written weights of its events
 /// over `N`; where a process number is one part, as `@N` is one multiplicity, it
 /// is that part's integrated `σₖ`. `XERRUP_p = √(Σₖ (f_{pk}Δσₖ)² + σₖ²f_{pk}(1 −
 /// f_{pk})/nₖ)`: the integration's error, and the share's sampling error where a
 /// part holds several processes. A single process entry takes the file's whole
-/// total.
+/// total. With them, both sums run over the two signs of each part
+/// ([`process_share`]), the negative one's cross section subtracted.
 ///
 /// # What buffering costs
 ///
@@ -654,13 +904,10 @@ pub struct Buffer;
 /// A part's events and how they normalise.
 #[derive(Clone, Copy, Debug, Default)]
 struct PartTally {
-    /// Summed generator weight, and summed squared weight.
-    weight: f64,
-    weight_sq: f64,
-    events: usize,
-    /// The factor each of the part's generator weights is multiplied by to give
-    /// its `XWGTUP`.
-    scale: f64,
+    sums: WeightSums,
+    /// The factor each of the part's positive and each of its negative generator
+    /// weights is multiplied by to give its `XWGTUP`; neither is negative.
+    scale: [f64; 2],
 }
 
 impl UnweightStrategy for Buffer {
@@ -681,6 +928,7 @@ impl UnweightStrategy for Buffer {
         plan: &EmitPlan,
         sink: &mut dyn Write,
     ) -> Result<EmitSummary, EmitError> {
+        plan.check_moduli()?;
         let events = draw_all(source, plan.nevents)?;
         let n = events.len();
         let parts = plan.part_sigmas();
@@ -688,10 +936,16 @@ impl UnweightStrategy for Buffer {
         let norm = plan.event_norm;
 
         let sample_sigma_pb = source.sigma_pb();
-        let total_weight: f64 = tally.iter().map(|t| t.weight).sum();
+        let sample_sigma_abs_pb = source.sigma_abs_pb();
         let sample_sigma_err_pb =
-            sample_estimate_error(sample_sigma_pb, events.iter().map(|e| e.weight));
-        let header = buffered_header(plan, &tally, &parts, sample_sigma_pb, sample_sigma_err_pb);
+            sample_estimate_error(sample_sigma_abs_pb, events.iter().map(|e| e.weight));
+        let header = buffered_header(
+            plan,
+            &tally,
+            &parts,
+            (sample_sigma_pb, sample_sigma_err_pb),
+            sample_sigma_abs_pb,
+        );
 
         let processes = buffered_processes(plan, &events, &tally, &parts, &by_process)?;
         let xsec_pb: f64 = processes.iter().map(|p| p.xsec_pb).sum();
@@ -704,7 +958,7 @@ impl UnweightStrategy for Buffer {
                 .par_iter()
                 .enumerate()
                 .map(|(i, event)| {
-                    let xwgtup = written_weight(norm, tally[event.part].scale, event.weight);
+                    let xwgtup = written_weight(norm, &tally[event.part], event.weight);
                     finished_record(event, xwgtup, plan, c * FINISH_CHUNK + i)
                 })
                 .collect::<Result<_, _>>()?;
@@ -715,15 +969,19 @@ impl UnweightStrategy for Buffer {
         let written = writer.events_written();
         writer.finish()?;
 
+        let mut sums = WeightSums::default();
+        tally.iter().for_each(|t| sums.absorb(&t.sums));
         Ok(EmitSummary {
             drawn: n,
             written,
             xsec_pb,
             sample_sigma_pb,
             sample_sigma_err_pb,
+            sample_sigma_abs_pb,
+            negative: sums.events[1],
             xmax,
             duplicates: 0,
-            mean_source_weight: if n > 0 { total_weight / n as f64 } else { 0.0 },
+            mean_source_weight: sums.mean_modulus(),
             parts: Vec::new(),
         })
     }
@@ -744,8 +1002,8 @@ struct NormRule {
     /// Whether a part's weights sum to its `σₖ` (`sum`), and not to `N σₖ` over
     /// the file's `N` events (the mean is then `σₖ`).
     sums_to_sigma: bool,
-    /// Whether every event is written at weight one, an overweight event keeping
-    /// no weight above the rest.
+    /// Whether every event is written at weight one, or minus one, an overweight
+    /// event keeping no weight above the rest.
     flatten: bool,
 }
 
@@ -769,35 +1027,35 @@ fn norm_rule(norm: EventNorm) -> NormRule {
     }
 }
 
-/// The `XWGTUP` of an event of generator weight `w` in a part whose weights are
-/// scaled by `scale`, under `norm`.
-fn written_weight(norm: EventNorm, scale: f64, w: f64) -> f64 {
+/// The `XWGTUP` of an event of generator weight `w` in the part of `tally`, under
+/// `norm`; its sign is `w`'s.
+fn written_weight(norm: EventNorm, tally: &PartTally, w: f64) -> f64 {
     if norm_rule(norm).flatten {
-        1.0
+        1f64.copysign(w)
     } else {
-        scale * w
+        tally.scale[sign_slot(w)] * w
     }
 }
 
-/// Each part's tally of `events`, its normalising scale set, and the generator
-/// weight per `(process slot, part)`. An event naming a part or a process the
-/// plan does not declare is refused.
+/// The modulus of the generator weight by process slot, part and sign.
+type ProcessModuli = Vec<Vec<[f64; 2]>>;
+
+/// Each part's tally of `events`, its normalising scales set, and the modulus of
+/// the generator weight per `(process slot, part)` and sign. An event naming a
+/// part, a sign or a process the plan does not declare is refused.
 fn tally_parts(
     plan: &EmitPlan,
     events: &[WeightedEvent],
     parts: &[PartSigma],
-) -> Result<(Vec<PartTally>, Vec<Vec<f64>>), EmitError> {
+) -> Result<(Vec<PartTally>, ProcessModuli), EmitError> {
     let slots = plan.process_ids.len().max(1);
     let mut tally = vec![PartTally::default(); parts.len()];
-    let mut by_process = vec![vec![0.0f64; parts.len()]; slots];
+    let mut by_process = vec![vec![[0.0f64; 2]; parts.len()]; slots];
     for event in events {
-        let t = tally
-            .get_mut(event.part)
-            .ok_or(EmitError::UndeclaredPart(event.part))?;
-        t.weight += event.weight;
-        t.weight_sq += event.weight * event.weight;
-        t.events += 1;
-        by_process[process_slot(plan, event.record.process_id)?][event.part] += event.weight;
+        admit(parts, event)?;
+        tally[event.part].sums.add(event.weight);
+        by_process[process_slot(plan, event.record.process_id)?][event.part]
+            [sign_slot(event.weight)] += event.weight.abs();
     }
     let n = events.len();
     for (t, part) in tally.iter_mut().zip(parts) {
@@ -809,11 +1067,8 @@ fn tally_parts(
         } else {
             n as f64
         };
-        t.scale = if t.weight > 0.0 {
-            part.sigma_pb * events_per_weight / t.weight
-        } else {
-            0.0
-        };
+        let sigma = part.by_sign();
+        t.scale = [0, 1].map(|sign| ratio(sigma[sign] * events_per_weight, t.sums.modulus[sign]));
     }
     Ok((tally, by_process))
 }
@@ -821,36 +1076,35 @@ fn tally_parts(
 /// [`Buffer`]'s `<header>` text: the plan's own header, the sample's estimate
 /// before normalisation, and with several parts each part's estimate against
 /// the integration it is normalised to. Each part's comparison is also logged,
-/// with a warning for a part that drew no event and so is missing from the
-/// file's total.
+/// with a warning for a part that drew no event, or none of one sign, and so
+/// is missing from the file's total.
 fn buffered_header(
     plan: &EmitPlan,
     tally: &[PartTally],
     parts: &[PartSigma],
-    sample_sigma_pb: f64,
-    sample_sigma_err_pb: f64,
+    (sample_sigma_pb, sample_sigma_err_pb): (f64, f64),
+    sample_sigma_abs_pb: f64,
 ) -> String {
-    let total_weight: f64 = tally.iter().map(|t| t.weight).sum();
+    let total_weight: f64 = tally.iter().map(|t| t.sums.total()).sum();
     let mut header = plan.header.clone().map(|h| h + "\n").unwrap_or_default();
     header += &format!("{SAMPLE_ESTIMATE_LINE} {sample_sigma_pb:.6e} +- {sample_sigma_err_pb:.6e}");
     for (k, (t, part)) in tally.iter().zip(parts).enumerate() {
-        let own = if total_weight > 0.0 {
-            sample_sigma_pb * t.weight / total_weight
-        } else {
-            0.0
-        };
-        let own_err = estimate_error_from_sums(own, t.weight, t.weight_sq);
+        // The sample's `W/T` times the part's own summed weights.
+        let own = ratio(sample_sigma_abs_pb * t.sums.net(), total_weight);
+        let own_err = t
+            .sums
+            .estimate_error(ratio(sample_sigma_abs_pb * t.sums.total(), total_weight));
+        let events = t.sums.count();
         if parts.len() > 1 {
             header += &format!(
-                "\npart {k}: {} events, sample estimate before normalisation {own:.6e} +- \
+                "\npart {k}: {events} events, sample estimate before normalisation {own:.6e} +- \
                  {own_err:.6e}, normalised to {:.6e} +- {:.6e}",
-                t.events, part.sigma_pb, part.sigma_err_pb
+                part.sigma_pb, part.sigma_err_pb
             );
         }
         tracing::info!(
-            "part {k}: {} events, sample estimate {own:.6e} ± {own_err:.6e} against the \
+            "part {k}: {events} events, sample estimate {own:.6e} ± {own_err:.6e} against the \
              integration's {:.6e} ± {:.6e} ({:+.3}%)",
-            t.events,
             part.sigma_pb,
             part.sigma_err_pb,
             if part.sigma_pb != 0.0 {
@@ -859,11 +1113,15 @@ fn buffered_header(
                 0.0
             }
         );
-        if t.events == 0 && part.sigma_pb != 0.0 {
-            tracing::warn!(
-                "part {k} drew no event, so its integrated {:.6e} is missing from the file",
-                part.sigma_pb
-            );
+        let missing = part.by_sign();
+        for (sign, name) in ["positive", "negative"].into_iter().enumerate() {
+            if t.sums.events[sign] == 0 && missing[sign] != 0.0 {
+                tracing::warn!(
+                    "part {k} drew no event of {name} weight, so the {:.6e} integrated there is \
+                     missing from the file",
+                    missing[sign]
+                );
+            }
         }
     }
     header
@@ -871,19 +1129,19 @@ fn buffered_header(
 
 /// [`Buffer`]'s process entries (see its "Process entries" section): each
 /// process's share of every part's integrated cross section and error, and as
-/// its `XMAXUP` the largest weight it writes.
+/// its `XMAXUP` the largest modulus of a weight it writes.
 fn buffered_processes(
     plan: &EmitPlan,
     events: &[WeightedEvent],
     tally: &[PartTally],
     parts: &[PartSigma],
-    by_process: &[Vec<f64>],
+    by_process: &[Vec<[f64; 2]>],
 ) -> Result<Vec<LheProcess>, EmitError> {
     let mut max_written = vec![0.0f64; by_process.len()];
     for event in events {
         let slot = process_slot(plan, event.record.process_id)?;
-        let w = written_weight(plan.event_norm, tally[event.part].scale, event.weight);
-        max_written[slot] = max_written[slot].max(w);
+        let w = written_weight(plan.event_norm, &tally[event.part], event.weight);
+        max_written[slot] = max_written[slot].max(w.abs());
     }
     Ok(by_process
         .iter()
@@ -891,15 +1149,14 @@ fn buffered_processes(
         .enumerate()
         .map(|(p, (weights, xmax))| {
             let (mut xsec, mut var) = (0.0f64, 0.0f64);
-            for ((t, part), &w) in tally.iter().zip(parts).zip(weights) {
-                if t.weight <= 0.0 {
-                    continue;
-                }
-                let f = w / t.weight;
-                if f > 0.0 {
-                    xsec += part.sigma_pb * f;
-                    var += share_variance(part.sigma_pb, part.sigma_err_pb, f, t.events);
-                }
+            for ((t, part), w) in tally.iter().zip(parts).zip(weights) {
+                let (own, variance) = process_share(
+                    part,
+                    [0, 1].map(|sign| ratio(w[sign], t.sums.modulus[sign])),
+                    t.sums.events.map(|n| n as f64),
+                );
+                xsec += own;
+                var += variance;
             }
             LheProcess {
                 xsec_pb: xsec,
@@ -911,8 +1168,8 @@ fn buffered_processes(
         .collect())
 }
 
-/// How many copies of an event of weight `w` a stochastic-rounding pass writes:
-/// `floor(w)` certainly, plus one more with probability `frac(w)`.
+/// How many copies of an event of weight modulus `w` a stochastic-rounding pass
+/// writes: `floor(w)` certainly, plus one more with probability `frac(w)`.
 ///
 /// The mean is exactly `w`, so the multiplicity carries the weight without
 /// distorting the cross section, and the variance is `f(1−f) ≤ ¼` with
@@ -944,6 +1201,10 @@ pub(crate) fn stochastic_multiplicity(weight: f64, rng: &mut impl Rng) -> u64 {
 /// The multiplicity is drawn from a stream of its own off `seed`, so the same
 /// seed reproduces the same file and the coin flips never disturb the generator's
 /// own stream.
+///
+/// A sample with negative weights is refused: `IDWTUP = +3` declares every weight
+/// to be `+1`. The same file with signs is [`UnitWeight`]'s under
+/// `event_norm = unity`, which declares `-3`.
 #[derive(Clone, Copy, Debug)]
 pub struct StochasticRounding {
     pub(crate) seed: u64,
@@ -965,7 +1226,7 @@ impl StochasticRounding {
 
 /// Run a rounding pass over `source` without writing, its multiplicities drawn
 /// off `seed` as the writing pass will draw them, and return each process's
-/// written-event count as its share and the total written.
+/// written-event count of each sign as its share and the total written.
 fn count_written(
     seed: u64,
     source: &mut dyn EventSource,
@@ -984,14 +1245,11 @@ fn count_written(
             });
         };
         drawn += 1;
-        let copies = stochastic_multiplicity(event.weight, &mut rng);
+        let copies = stochastic_multiplicity(event.weight.abs(), &mut rng);
         written += copies as usize;
         if copies > 0 {
-            // Every written copy carries the one weight, so a process's largest
-            // written weight is that weight.
             let slot = process_slot(plan, event.record.process_id)?;
-            shares[slot].weight += copies as f64;
-            shares[slot].max_weight = 1.0;
+            shares[slot][sign_slot(event.weight)] += copies as f64;
         }
     }
     Ok((shares, written))
@@ -1029,21 +1287,27 @@ impl UnweightStrategy for StochasticRounding {
                 parts: plan.parts.len(),
             });
         }
+        plan.check_moduli()?;
+        if plan.is_signed() {
+            return Err(EmitError::SignUnsupported {
+                strategy: "stochastic rounding",
+            });
+        }
         // Several processes need their shares in `<init>` before the first event
         // is written, so the sample is drawn once to count them and then again, the
         // source restarted and the rounding stream reseeded, to write it: the two
         // passes are the same sequence, so the shares are the file's own.
-        let (shares, counted) = if plan.process_ids.len() > 1 {
-            let counted = count_written(self.seed, source, plan)?;
+        let shares = if plan.process_ids.len() > 1 {
+            let (shares, _) = count_written(self.seed, source, plan)?;
             source.restart();
-            counted
+            shares
         } else {
-            (vec![ProcessShare::default()], 0)
+            Vec::new()
         };
         let init = init_block(
             plan,
             self.weight_strategy(plan.event_norm),
-            shared_processes(plan, plan.sigma_pb, &shares, counted, |_| 1.0),
+            shared_processes(plan, &shares, 1.0),
         );
         let mut writer = begin(sink, &init, plan.header.as_deref(), plan)?;
 
@@ -1053,8 +1317,7 @@ impl UnweightStrategy for StochasticRounding {
         let _span = tracing::info_span!("unweight").entered();
         let mut drawn = 0usize;
         let mut duplicates = 0u64;
-        let mut weight_total = 0.0f64;
-        let mut weight_sq = 0.0f64;
+        let mut sums = WeightSums::default();
         progress::unweighting(0, plan.nevents as u64);
         while writer.events_written() < plan.nevents as u64 {
             let Some(event) = source.next_event() else {
@@ -1064,8 +1327,12 @@ impl UnweightStrategy for StochasticRounding {
                 });
             };
             drawn += 1;
-            weight_total += event.weight;
-            weight_sq += event.weight * event.weight;
+            if event.weight < 0.0 {
+                return Err(EmitError::SignUnsupported {
+                    strategy: "stochastic rounding",
+                });
+            }
+            sums.add(event.weight);
             // Every copy of an event is written before the loop re-checks the
             // budget: truncating an event's copies mid-way would bias exactly the
             // overweight tail this strategy exists to represent.
@@ -1077,19 +1344,18 @@ impl UnweightStrategy for StochasticRounding {
         }
         let written = writer.events_written();
         let sample_sigma_pb = source.sigma_pb();
+        let sample_sigma_abs_pb = source.sigma_abs_pb();
         let summary = EmitSummary {
             drawn,
             written,
             xsec_pb: plan.sigma_pb,
             sample_sigma_pb,
-            sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
+            sample_sigma_err_pb: sums.estimate_error(sample_sigma_abs_pb),
+            sample_sigma_abs_pb,
+            negative: 0,
             xmax: 1.0,
             duplicates,
-            mean_source_weight: if drawn > 0 {
-                weight_total / drawn as f64
-            } else {
-                0.0
-            },
+            mean_source_weight: sums.mean_modulus(),
             parts: Vec::new(),
         };
         writer.finish_with_record(Some(&sample_record("stochastic-rounding", plan, &summary)))?;
@@ -1122,7 +1388,17 @@ impl UnweightStrategy for StochasticRounding {
 /// | `unity` | `-3` | `1` | — (`XSECUP`) |
 ///
 /// with σ the integration's total cross section and N the file's written
-/// events. `XSECUP` per process is σ split by the process's share of the
+/// events. A sample with negative weights has σ_abs, the integral of the weight's
+/// modulus, in σ's place in the third column, and an event the sign of its
+/// generator weight: the file's mean or sum is then an unbiased estimate of the
+/// signed σ, off it by the fluctuation of the negative count,
+/// `2·σ_abs·√(s(1 − s)/N)` at a negative share `s`. One modulus is kept in
+/// preference to a mean of exactly σ, which would need the count before the
+/// first event and would give every shard of a run its own weight, or none where
+/// the counts cancel. `XSECUP` states the integration's signed σ, so a reader
+/// loses nothing.
+///
+/// `XSECUP` per process is σ split by the process's share of the
 /// written events (with the share's sampling error in `XERRUP`), and `XMAXUP`
 /// is the one weight.
 ///
@@ -1169,6 +1445,7 @@ impl UnweightStrategy for UnitWeight {
         plan: &EmitPlan,
         sink: &mut dyn Write,
     ) -> Result<EmitSummary, EmitError> {
+        plan.check_moduli()?;
         let norm = plan.event_norm;
         let parts = plan.part_sigmas();
         let (shares, counted) = if plan.process_ids.len() > 1 || norm == EventNorm::Sum {
@@ -1176,17 +1453,13 @@ impl UnweightStrategy for UnitWeight {
             source.restart();
             counted
         } else {
-            (vec![ProcessShare::default()], 0)
+            (Vec::new(), 0)
         };
-        let xwgtup = match norm {
-            EventNorm::Average => plan.sigma_pb,
-            EventNorm::Sum => plan.sigma_pb / counted.max(1) as f64,
-            EventNorm::Unity => 1.0,
-        };
+        let modulus = one_modulus(plan, counted);
         let init = init_block(
             plan,
             self.weight_strategy(norm),
-            shared_processes(plan, plan.sigma_pb, &shares, counted, |_| xwgtup),
+            shared_processes(plan, &shares, modulus),
         );
         let mut writer = begin(sink, &init, plan.header.as_deref(), plan)?;
 
@@ -1196,8 +1469,8 @@ impl UnweightStrategy for UnitWeight {
         let _span = tracing::info_span!("unweight").entered();
         let mut drawn = 0usize;
         let mut duplicates = 0u64;
-        let mut weight_total = 0.0f64;
-        let mut weight_sq = 0.0f64;
+        let mut sums = WeightSums::default();
+        let mut negative = 0u64;
         let mut part_written = vec![0u64; parts.len()];
         let mut part_drawn = vec![0u64; parts.len()];
         let mut part_duplicates = vec![0u64; parts.len()];
@@ -1210,39 +1483,39 @@ impl UnweightStrategy for UnitWeight {
                 });
             };
             drawn += 1;
-            weight_total += event.weight;
-            weight_sq += event.weight * event.weight;
+            admit(&parts, &event)?;
+            sums.add(event.weight);
             // Every copy is written before the budget is re-checked, as in
             // [`StochasticRounding`]: truncating an event's copies would bias
             // the overweight tail.
-            let copies = stochastic_multiplicity(event.weight, &mut rng);
-            *part_written
-                .get_mut(event.part)
-                .ok_or(EmitError::UndeclaredPart(event.part))? += copies;
+            let copies = stochastic_multiplicity(event.weight.abs(), &mut rng);
+            part_written[event.part] += copies;
+            if event.weight < 0.0 {
+                negative += copies;
+            }
             part_drawn[event.part] += 1;
             part_duplicates[event.part] += copies.saturating_sub(1);
             duplicates += copies.saturating_sub(1);
-            let record = finished_record(&event, xwgtup, plan, drawn - 1)?;
+            let record = finished_record(&event, modulus.copysign(event.weight), plan, drawn - 1)?;
             write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
         }
         let written = writer.events_written();
-        log_part_shares(&parts, &part_written, plan.sigma_pb, written);
+        log_part_shares(&parts, &part_written, plan.sigma_abs_pb, written);
 
         let sample_sigma_pb = source.sigma_pb();
+        let sample_sigma_abs_pb = source.sigma_abs_pb();
         let summary = EmitSummary {
             drawn,
             written,
             xsec_pb: plan.sigma_pb,
             sample_sigma_pb,
-            sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
-            xmax: xwgtup,
+            sample_sigma_err_pb: sums.estimate_error(sample_sigma_abs_pb),
+            sample_sigma_abs_pb,
+            negative,
+            xmax: modulus,
             duplicates,
-            mean_source_weight: if drawn > 0 {
-                weight_total / drawn as f64
-            } else {
-                0.0
-            },
+            mean_source_weight: sums.mean_modulus(),
             parts: (0..parts.len())
                 .map(|k| PartSample {
                     integration_sigma_pb: parts[k].sigma_pb,
@@ -1257,6 +1530,16 @@ impl UnweightStrategy for UnitWeight {
         };
         writer.finish_with_record(Some(&sample_record("unit", plan, &summary)))?;
         Ok(summary)
+    }
+}
+
+/// The modulus of every `XWGTUP` of a file at one weight, under the plan's
+/// `event_norm`: `σ_abs`, `σ_abs/N` over the `written` events, or `1`.
+fn one_modulus(plan: &EmitPlan, written: usize) -> f64 {
+    match plan.event_norm {
+        EventNorm::Average => plan.sigma_abs_pb,
+        EventNorm::Sum => plan.sigma_abs_pb / written.max(1) as f64,
+        EventNorm::Unity => 1.0,
     }
 }
 
@@ -1320,6 +1603,12 @@ fn next_part(remaining: &[u64], v: f64) -> usize {
 ///
 /// # The counts
 ///
+/// With negative weights every σ here is the integral of the weight's modulus,
+/// `σ_abs`: it is what the events of a part are drawn from, whatever the sign of
+/// the part's net cross section. The counts are pinned part by part, not sign by
+/// sign, so the file's mean scatters about the signed σ by the negative count
+/// alone, as [`UnitWeight`]'s does.
+///
 /// Part `k` gets `nₖ` events, `N·σₖ/σ` rounded systematically
 /// ([`part_quotas`]) on one uniform from a stream of its own: `⌊N·σₖ/σ⌋` or
 /// one more, with that mean, summing to `N` exactly. σₖ is the part's
@@ -1354,7 +1643,8 @@ fn next_part(remaining: &[u64], v: f64) -> usize {
 ///
 /// As [`UnitWeight`]: under `event_norm` `average` every `XWGTUP` is σ
 /// (`IDWTUP = -4`), under `sum` σ/N (`-3`), under `unity` `1` (`-3`), with σ
-/// the integration's. Shards of one grid under `average` or `unity` therefore
+/// the integration's, or `±` those with σ_abs for σ in a sample with negative
+/// weights. Shards of one grid under `average` or `unity` therefore
 /// carry one weight whatever their size; under `sum` each shard is
 /// normalised to its own N.
 #[derive(Clone, Copy, Debug)]
@@ -1371,7 +1661,7 @@ impl Quota {
     fn quotas(&self, plan: &EmitPlan, n: usize) -> Result<Vec<usize>, EmitError> {
         let mut rng = ChaCha8Rng::seed_from_u64(self.seed);
         rng.set_stream(QUOTA_STREAM);
-        let sigmas: Vec<f64> = plan.parts.iter().map(|p| p.sigma_pb).collect();
+        let sigmas: Vec<f64> = plan.parts.iter().map(|p| p.sigma_abs_pb).collect();
         part_quotas(n, &sigmas, rng.random()).ok_or(EmitError::PartsUnsupported {
             strategy: "quota (no part carries cross section)",
             parts: plan.parts.len(),
@@ -1402,7 +1692,7 @@ impl Quota {
                     ..PartSample::default()
                 })
                 .collect(),
-            sums: vec![(0.0, 0.0); quotas.len()],
+            sums: vec![WeightSums::default(); quotas.len()],
             ..QuotaPass::default()
         };
         let mut remaining: Vec<u64> = quotas.iter().map(|&q| q as u64).collect();
@@ -1418,7 +1708,8 @@ impl Quota {
             if event.part != k {
                 return Err(EmitError::UndeclaredPart(event.part));
             }
-            let copies = stochastic_multiplicity(event.weight, &mut rounding);
+            admit(&plan.parts, &event)?;
+            let copies = stochastic_multiplicity(event.weight.abs(), &mut rounding);
             visit(&event, copies, out.drawn)?;
             out.drawn += 1;
             out.duplicates += copies.saturating_sub(1);
@@ -1426,8 +1717,10 @@ impl Quota {
             part.drawn += 1;
             part.written += copies;
             part.duplicates += copies.saturating_sub(1);
-            out.sums[k].0 += event.weight;
-            out.sums[k].1 += event.weight * event.weight;
+            out.sums[k].add(event.weight);
+            if event.weight < 0.0 {
+                out.negative += copies;
+            }
             remaining[k] = quota_of(part).saturating_sub(part.written);
         }
         Ok(out)
@@ -1440,8 +1733,10 @@ struct QuotaPass {
     drawn: usize,
     duplicates: u64,
     parts: Vec<PartSample>,
-    /// Per part, the summed generator weight and its square.
-    sums: Vec<(f64, f64)>,
+    /// Records written with a negative weight.
+    negative: u64,
+    /// Per part, the generator weights drawn.
+    sums: Vec<WeightSums>,
 }
 
 impl UnweightStrategy for Quota {
@@ -1468,6 +1763,7 @@ impl UnweightStrategy for Quota {
         if plan.parts.len() < 2 {
             return UnitWeight::new(self.seed).emit(source, plan, sink);
         }
+        plan.check_moduli()?;
         if !source.draws_by_part() {
             return Err(EmitError::PartsUnsupported {
                 strategy: "quota (the source draws its parts in one pass)",
@@ -1485,8 +1781,7 @@ impl UnweightStrategy for Quota {
             let counted = self.pass(source, plan, &quotas, |event, copies, _| {
                 if copies > 0 {
                     let slot = process_slot(plan, event.record.process_id)?;
-                    shares[slot].weight += copies as f64;
-                    shares[slot].max_weight = 1.0;
+                    shares[slot][sign_slot(event.weight)] += copies as f64;
                 }
                 Ok(())
             })?;
@@ -1494,24 +1789,20 @@ impl UnweightStrategy for Quota {
             let written = counted.parts.iter().map(|p| p.written).sum::<u64>() as usize;
             (shares, written)
         } else {
-            (vec![ProcessShare::default()], 0)
+            (Vec::new(), 0)
         };
-        let xwgtup = match norm {
-            EventNorm::Average => plan.sigma_pb,
-            EventNorm::Sum => plan.sigma_pb / counted.max(1) as f64,
-            EventNorm::Unity => 1.0,
-        };
+        let modulus = one_modulus(plan, counted);
         let init = init_block(
             plan,
             self.weight_strategy(norm),
-            shared_processes(plan, plan.sigma_pb, &shares, counted, |_| xwgtup),
+            shared_processes(plan, &shares, modulus),
         );
         let mut writer = begin(sink, &init, plan.header.as_deref(), plan)?;
 
         let _span = tracing::info_span!("unweight").entered();
         progress::unweighting(0, plan.nevents as u64);
         let pass = self.pass(source, plan, &quotas, |event, copies, index| {
-            let record = finished_record(event, xwgtup, plan, index)?;
+            let record = finished_record(event, modulus.copysign(event.weight), plan, index)?;
             write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
             Ok(())
@@ -1523,35 +1814,33 @@ impl UnweightStrategy for Quota {
             .iter()
             .zip(&pass.sums)
             .enumerate()
-            .map(|(k, (part, &(sum, sum_sq)))| {
+            .map(|(k, (part, sums))| {
                 let sigma = source.part_sigma_pb(k);
                 PartSample {
                     sample_sigma_pb: sigma,
-                    sample_sigma_err_pb: sigma
-                        .map(|sigma| estimate_error_from_sums(sigma, sum, sum_sq)),
+                    sample_sigma_err_pb: source
+                        .part_sigma_abs_pb(k)
+                        .map(|modulus| sums.estimate_error(modulus)),
                     ..*part
                 }
             })
             .collect();
         log_part_quotas(&plan.parts, &parts);
-        let (weight_total, weight_sq) = pass
-            .sums
-            .iter()
-            .fold((0.0, 0.0), |(a, b), &(s, q)| (a + s, b + q));
+        let mut sums = WeightSums::default();
+        pass.sums.iter().for_each(|part| sums.absorb(part));
         let sample_sigma_pb = source.sigma_pb();
+        let sample_sigma_abs_pb = source.sigma_abs_pb();
         let summary = EmitSummary {
             drawn: pass.drawn,
             written,
             xsec_pb: plan.sigma_pb,
             sample_sigma_pb,
-            sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
-            xmax: xwgtup,
+            sample_sigma_err_pb: sums.estimate_error(sample_sigma_abs_pb),
+            sample_sigma_abs_pb,
+            negative: pass.negative,
+            xmax: modulus,
             duplicates: pass.duplicates,
-            mean_source_weight: if pass.drawn > 0 {
-                weight_total / pass.drawn as f64
-            } else {
-                0.0
-            },
+            mean_source_weight: sums.mean_modulus(),
             parts,
         };
         writer.finish_with_record(Some(&sample_record("quota", plan, &summary)))?;
@@ -1619,7 +1908,9 @@ pub const SAMPLE_RECORD: &str = "vibegraph sample record";
 
 /// The sample's closing record: the strategy, the events drawn and the
 /// records written and copied, the sample's own estimate against the
-/// integration, and per part the same, as `key value` pairs, a line each.
+/// integration, for a sample with negative weights the records of negative weight
+/// and the same comparison of the absolute cross section, and per part the first
+/// one again, as `key value` pairs, a line each.
 /// Written after the last event, so it needs no extra pass, and read back by
 /// [`sample_records_in`].
 ///
@@ -1639,6 +1930,12 @@ fn sample_record(strategy: &str, plan: &EmitPlan, summary: &EmitSummary) -> Stri
             summary.sample_sigma_pb, summary.sample_sigma_err_pb, plan.sigma_pb, plan.sigma_err_pb
         ),
     ];
+    if plan.is_signed() {
+        lines.push(format!(
+            "modulus negative {} sample {:.6e} integration {:.6e}",
+            summary.negative, summary.sample_sigma_abs_pb, plan.sigma_abs_pb
+        ));
+    }
     for (k, (part, sample)) in plan.parts.iter().zip(&summary.parts).enumerate() {
         let quota = sample
             .quota
@@ -1665,7 +1962,19 @@ pub struct SampleRecord {
     pub duplicates: u64,
     pub sample: (f64, f64),
     pub integration: (f64, f64),
+    /// The sample's negative weights; `None` where its integration had none.
+    pub modulus: Option<ModulusRecord>,
     pub parts: Vec<PartRecord>,
+}
+
+/// The line of a [`SampleRecord`] a sample with negative weights has: its records
+/// of negative weight, and the absolute cross section as the sample estimated it
+/// and as it was integrated, in picobarns.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ModulusRecord {
+    pub negative: u64,
+    pub sample_pb: f64,
+    pub integration_pb: f64,
 }
 
 /// One part's line of a [`SampleRecord`].
@@ -1713,6 +2022,14 @@ pub fn sample_records_in(text: &str) -> Vec<SampleRecord> {
                     record.sample = pair("sample").unwrap_or_default();
                     record.integration = pair("integration").unwrap_or_default();
                 }
+                Some("modulus") => {
+                    let number = |key| value(key).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                    record.modulus = Some(ModulusRecord {
+                        negative: count("negative"),
+                        sample_pb: number("sample"),
+                        integration_pb: number("integration"),
+                    });
+                }
                 Some("part") => record.parts.push(PartRecord {
                     quota: value("quota").and_then(|v| v.parse().ok()),
                     drawn: count("drawn"),
@@ -1729,31 +2046,35 @@ pub fn sample_records_in(text: &str) -> Vec<SampleRecord> {
 }
 
 /// Log each part's share of a unit-weight file against its integration: the
-/// file's `σ·nₖ/N` beside `σₖ`, and the pull of the difference on the binomial
+/// file's `σ·nₖ/N` beside `σₖ`, both of the weight's modulus, and the pull of the difference on the binomial
 /// error of the share, `σ·√(fₖ(1 − fₖ)/N)` with `fₖ = σₖ/σ`, and the
 /// integration's own errors.
-fn log_part_shares(parts: &[PartSigma], written: &[u64], sigma_pb: f64, total: u64) {
-    if parts.len() < 2 || total == 0 || sigma_pb == 0.0 {
+fn log_part_shares(parts: &[PartSigma], written: &[u64], sigma_abs_pb: f64, total: u64) {
+    if parts.len() < 2 || total == 0 || sigma_abs_pb == 0.0 {
         return;
     }
     let n = total as f64;
     for (k, (part, &nk)) in parts.iter().zip(written).enumerate() {
-        let file = sigma_pb * nk as f64 / n;
-        let f = part.sigma_pb / sigma_pb;
-        let err = (sigma_pb * sigma_pb * f * (1.0 - f) / n + part.sigma_err_pb.powi(2)).sqrt();
+        let file = sigma_abs_pb * nk as f64 / n;
+        let f = part.sigma_abs_pb / sigma_abs_pb;
+        let err =
+            (sigma_abs_pb * sigma_abs_pb * f * (1.0 - f) / n + part.sigma_err_pb.powi(2)).sqrt();
         let pull = if err > 0.0 {
-            (file - part.sigma_pb) / err
+            (file - part.sigma_abs_pb) / err
         } else {
             0.0
         };
         tracing::info!(
             "part {k}: {nk} of {total} events, the file's {file:.6e} against the integration's \
              {:.6e} ± {:.6e} (pull {pull:+.2})",
-            part.sigma_pb,
+            part.sigma_abs_pb,
             part.sigma_err_pb
         );
     }
 }
+
+#[cfg(test)]
+mod signed_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1796,6 +2117,7 @@ mod tests {
             spin: 1.0,
         };
         LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight: f64::NAN,
             scale: 91.188,
@@ -1828,6 +2150,9 @@ mod tests {
         fn restart(&mut self) {
             self.next = 0;
         }
+        fn sigma_abs_pb(&self) -> f64 {
+            self.sigma_pb()
+        }
         fn sigma_pb(&self) -> f64 {
             self.sigma_pb
         }
@@ -1838,6 +2163,7 @@ mod tests {
             nevents,
             sigma_pb,
             sigma_err_pb: 0.01 * sigma_pb,
+            sigma_abs_pb: sigma_pb,
             parts: Vec::new(),
             beam_pdg: [-11, 11],
             beam_energy: [45.6, 45.6],
@@ -2031,6 +2357,9 @@ mod tests {
         fn restart(&mut self) {
             self.next = 0;
         }
+        fn sigma_abs_pb(&self) -> f64 {
+            self.sigma_pb()
+        }
         fn sigma_pb(&self) -> f64 {
             self.sigma_pb
         }
@@ -2109,14 +2438,8 @@ mod tests {
         let mut plan = plan(11_000, sigma);
         plan.process_ids = vec![1, 2];
         plan.parts = vec![
-            PartSigma {
-                sigma_pb: 8.8,
-                sigma_err_pb: 0.01,
-            },
-            PartSigma {
-                sigma_pb: 2.2,
-                sigma_err_pb: 0.01,
-            },
+            PartSigma::unsigned(8.8, 0.01),
+            PartSigma::unsigned(2.2, 0.01),
         ];
         let source = || PartedWeights {
             events: events.clone(),
@@ -2155,14 +2478,8 @@ mod tests {
         let mut plan = plan(5000, sigma);
         plan.process_ids = vec![1, 2];
         plan.parts = vec![
-            PartSigma {
-                sigma_pb: 2.0,
-                sigma_err_pb: 0.01,
-            },
-            PartSigma {
-                sigma_pb: 1.0,
-                sigma_err_pb: 0.01,
-            },
+            PartSigma::unsigned(2.0, 0.01),
+            PartSigma::unsigned(1.0, 0.01),
         ];
         plan.event_norm = EventNorm::Sum;
         let write = |seed| {
@@ -2262,6 +2579,9 @@ mod tests {
             fn restart(&mut self) {
                 self.0.restart();
             }
+            fn sigma_abs_pb(&self) -> f64 {
+                self.sigma_pb()
+            }
             fn sigma_pb(&self) -> f64 {
                 self.0.sigma_pb()
             }
@@ -2325,6 +2645,9 @@ mod tests {
                 })
             }
             fn restart(&mut self) {}
+            fn sigma_abs_pb(&self) -> f64 {
+                self.sigma_pb()
+            }
             fn sigma_pb(&self) -> f64 {
                 1.0
             }
@@ -2357,6 +2680,9 @@ mod tests {
         }
         fn restart(&mut self) {
             self.inner.restart();
+        }
+        fn sigma_abs_pb(&self) -> f64 {
+            self.sigma_pb()
         }
         fn sigma_pb(&self) -> f64 {
             self.inner.sigma_pb()
@@ -2670,6 +2996,9 @@ mod tests {
         fn restart(&mut self) {
             self.inner.restart();
         }
+        fn sigma_abs_pb(&self) -> f64 {
+            self.sigma_pb()
+        }
         fn sigma_pb(&self) -> f64 {
             self.inner.sigma_pb()
         }
@@ -2687,14 +3016,8 @@ mod tests {
         };
         let mut two = plan(20, 40.0);
         two.parts = vec![
-            PartSigma {
-                sigma_pb: 31.0,
-                sigma_err_pb: 0.2,
-            },
-            PartSigma {
-                sigma_pb: 9.0,
-                sigma_err_pb: 0.15,
-            },
+            PartSigma::unsigned(31.0, 0.2),
+            PartSigma::unsigned(9.0, 0.15),
         ];
         two.process_ids = vec![10, 11];
         let rounding = StochasticRounding::new(7);
@@ -2738,10 +3061,7 @@ mod tests {
             let mut two = plan(600, 40.0);
             two.parts = sigmas
                 .iter()
-                .map(|&sigma_pb| PartSigma {
-                    sigma_pb,
-                    sigma_err_pb: 0.1,
-                })
+                .map(|&sigma_pb| PartSigma::unsigned(sigma_pb, 0.1))
                 .collect();
             two.process_ids = vec![10, 11];
             two.event_norm = norm;
@@ -2778,14 +3098,8 @@ mod tests {
         };
         let mut two = plan(600, 40.0);
         two.parts = vec![
-            PartSigma {
-                sigma_pb: 31.0,
-                sigma_err_pb: 0.2,
-            },
-            PartSigma {
-                sigma_pb: 9.0,
-                sigma_err_pb: 0.15,
-            },
+            PartSigma::unsigned(31.0, 0.2),
+            PartSigma::unsigned(9.0, 0.15),
         ];
         two.process_ids = vec![10, 11];
         two.header = Some("process test".to_string());
@@ -2854,14 +3168,8 @@ mod tests {
         };
         let mut split = plan(1200, 20.0);
         split.parts = vec![
-            PartSigma {
-                sigma_pb: 12.0,
-                sigma_err_pb: 0.1,
-            },
-            PartSigma {
-                sigma_pb: 8.0,
-                sigma_err_pb: 0.1,
-            },
+            PartSigma::unsigned(12.0, 0.1),
+            PartSigma::unsigned(8.0, 0.1),
         ];
         split.process_ids = vec![1, 2];
         let (text, _) = emit_to_string(&Buffer, &mut source, &split);
@@ -2985,6 +3293,9 @@ mod tests {
         fn restart(&mut self) {
             self.next.iter_mut().for_each(|n| *n = 0);
         }
+        fn sigma_abs_pb(&self) -> f64 {
+            self.sigma_pb()
+        }
         fn sigma_pb(&self) -> f64 {
             self.sigma_pb.iter().sum()
         }
@@ -3006,6 +3317,9 @@ mod tests {
                 lo_record: None,
             })
         }
+        fn part_sigma_abs_pb(&self, part: usize) -> Option<f64> {
+            self.part_sigma_pb(part)
+        }
         fn part_sigma_pb(&self, part: usize) -> Option<f64> {
             self.sigma_pb.get(part).copied()
         }
@@ -3015,10 +3329,7 @@ mod tests {
         EmitPlan {
             parts: sigmas
                 .iter()
-                .map(|&s| PartSigma {
-                    sigma_pb: s,
-                    sigma_err_pb: 0.01 * s,
-                })
+                .map(|&s| PartSigma::unsigned(s, 0.01 * s))
                 .collect(),
             process_ids: (1..=sigmas.len() as i32).collect(),
             ..plan(nevents, sigmas.iter().sum())

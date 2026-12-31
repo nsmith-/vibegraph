@@ -6,14 +6,14 @@ use super::reduction::{exponents_of_degree, TensorCoefficients, MAX_MOMENTA, MAX
 use super::Estimate;
 use crate::helas::repr::lorentz::LorentzVector;
 
-/// Monomials of degree at most four in the four components of `q`.
-const MONOMIALS: usize = 70;
+/// Monomials of degree at most five in the four components of `q`.
+const MONOMIALS: usize = below(MAX_PROPAGATORS + 1);
 
-/// Most monomials of one degree: 35, those of degree four.
-const MONOMIALS_OF_ONE_DEGREE: usize = 35;
+/// Most monomials of one degree: those of the highest.
+const MONOMIALS_OF_ONE_DEGREE: usize = MONOMIALS - RAISABLE;
 
-/// Monomials of degree at most three: those a further factor of `q` keeps in range.
-const RAISABLE: usize = 35;
+/// Monomials that a further factor of `q` keeps in range.
+const RAISABLE: usize = below(MAX_PROPAGATORS);
 
 /// The number of monomials in four variables of degree below `degree`: where those of
 /// `degree` begin among a [`Numerator`]'s coefficients.
@@ -33,13 +33,13 @@ const fn position([_, e1, e2, e3]: [usize; 4]) -> usize {
 pub(in crate::oneloop) static RAISED: [[usize; 4]; RAISABLE] = {
     let mut raised = [[0; 4]; RAISABLE];
     let mut e0 = 0;
-    while e0 <= 3 {
+    while e0 < MAX_PROPAGATORS {
         let mut e1 = 0;
-        while e0 + e1 <= 3 {
+        while e0 + e1 < MAX_PROPAGATORS {
             let mut e2 = 0;
-            while e0 + e1 + e2 <= 3 {
+            while e0 + e1 + e2 < MAX_PROPAGATORS {
                 let mut e3 = 0;
-                while e0 + e1 + e2 + e3 <= 3 {
+                while e0 + e1 + e2 + e3 < MAX_PROPAGATORS {
                     let degree = e0 + e1 + e2 + e3;
                     let from = below(degree) + position([e0, e1, e2, e3]);
                     let next = below(degree + 1);
@@ -64,10 +64,10 @@ pub(in crate::oneloop) static RAISED: [[usize; 4]; RAISABLE] = {
 /// `N(q) = Σ_P n_{μ1…μP} q^{μ1} … q^{μP}` for `P = 0 … rank`.
 ///
 /// A symmetric tensor of rank `P` in four dimensions has `C(P+3, 3)` distinct
-/// components (1, 4, 10, 20, 35), one per monomial in the contravariant
+/// components (1, 4, 10, 20, 35, 56), one per monomial in the contravariant
 /// components `q^μ = [E, x, y, z]`. What is stored is the **coefficient of the
 /// monomial**, that is `n_{μ1…μP}` times the number of its distinct index
-/// permutations: 70 numbers for rank four instead of 341, `N(q)` for a numeric
+/// permutations: 126 numbers for rank five instead of 1365, `N(q)` for a numeric
 /// `q` is a plain sum over them, and multiplying two numerators needs no
 /// multiplicities. The lower indices mean that no metric appears either:
 /// the numerator `a·q` has coefficients `[a⁰, −a¹, −a², −a³]`.
@@ -86,7 +86,7 @@ impl Numerator {
     ///
     /// # Panics
     ///
-    /// If `rank` exceeds four.
+    /// If `rank` exceeds five.
     pub fn zero(rank: usize) -> Numerator {
         assert!(rank <= MAX_PROPAGATORS, "a numerator of rank {rank}");
         Numerator {
@@ -257,17 +257,18 @@ fn monomials(rank: usize) -> impl Iterator<Item = [usize; 4]> {
     })
 }
 
-fn monomial_index(exponents: [usize; 4]) -> usize {
+pub(super) fn monomial_index(exponents: [usize; 4]) -> usize {
     below(exponents.iter().sum()) + position(exponents)
 }
 
 /// The binomial coefficients `C(n, k)` for the exponents that occur.
-const BINOMIAL: [[f64; 5]; 5] = [
-    [1.0, 0.0, 0.0, 0.0, 0.0],
-    [1.0, 1.0, 0.0, 0.0, 0.0],
-    [1.0, 2.0, 1.0, 0.0, 0.0],
-    [1.0, 3.0, 3.0, 1.0, 0.0],
-    [1.0, 4.0, 6.0, 4.0, 1.0],
+const BINOMIAL: [[f64; 6]; 6] = [
+    [1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [1.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+    [1.0, 2.0, 1.0, 0.0, 0.0, 0.0],
+    [1.0, 3.0, 3.0, 1.0, 0.0, 0.0],
+    [1.0, 4.0, 6.0, 4.0, 1.0, 0.0],
+    [1.0, 5.0, 10.0, 10.0, 5.0, 1.0],
 ];
 
 /// The coefficients of `q ↦ N(q − p)`.
@@ -277,8 +278,8 @@ const BINOMIAL: [[f64; 5]; 5] = [
 fn translated(numerator: &Numerator, p: &[f64; 4]) -> [Weight; MONOMIALS] {
     // powers[μ][n] = (−p^μ)^n
     let powers = p.map(|x| {
-        let mut powers = [1.0; 5];
-        for n in 1..5 {
+        let mut powers = [1.0; 6];
+        for n in 1..6 {
             powers[n] = powers[n - 1] * -x;
         }
         powers
@@ -354,7 +355,7 @@ impl Form {
 }
 
 /// `1/n!` for the exponents that occur.
-const INVERSE_FACTORIAL: [f64; 5] = [1.0, 1.0, 0.5, 1.0 / 6.0, 1.0 / 24.0];
+const INVERSE_FACTORIAL: [f64; 6] = [1.0, 1.0, 0.5, 1.0 / 6.0, 1.0 / 24.0, 1.0 / 120.0];
 
 /// `1/(2^m m!)` for `m` metric tensors.
 const METRIC_SYMMETRY: [f64; 3] = [1.0, 0.5, 0.125];

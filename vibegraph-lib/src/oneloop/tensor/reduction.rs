@@ -18,19 +18,26 @@
 //! which is `2(3 + P − N) ≥ 2` at `D = 4` for every rank `P ≥ 2` and `N ≤ 4`;
 //! nothing divides by `D − 4`. Its expansion in `ε` against the poles is where
 //! the rational terms come from.
+//!
+//! Five propagators are not reduced this way but to four, without their Gram
+//! matrix: see [`super::pentagon`].
 
 use nalgebra::Matrix3;
 use num_complex::Complex64;
 
 use super::super::laurent::Laurent;
 use super::super::{ScalarIntegralError, ScalarIntegrals};
+use super::pentagon::{self, PentagonTable};
 use super::{magnitude, Estimate};
 
 /// Most propagators, and highest rank, the reduction covers.
-pub const MAX_PROPAGATORS: usize = 4;
+pub const MAX_PROPAGATORS: usize = 5;
 
-/// Most independent momenta: one offset momentum per propagator but the first.
+/// Most offset momenta: one per propagator but the first.
 pub(super) const MAX_MOMENTA: usize = MAX_PROPAGATORS - 1;
+
+/// Most momenta whose Gram matrix is inverted: those of four propagators.
+const GRAM_MOMENTA: usize = 3;
 
 /// Why a tensor integral has no value.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -42,6 +49,10 @@ pub enum TensorError {
     /// reduction passes through every lower-point integral.
     #[error("the Gram matrix of propagators {propagators:?} is singular")]
     SingularGram { propagators: Vec<usize> },
+    /// The matrix `m_i² + m_j² − (p_i − p_j)²` of five propagators, which their
+    /// integral is reduced with, cannot be inverted.
+    #[error("the modified Cayley matrix of five propagators is singular")]
+    SingularCayley,
     #[error("rank {rank} exceeds the {propagators} propagators")]
     RankTooHigh { rank: usize, propagators: usize },
 }
@@ -102,9 +113,40 @@ impl Propagators {
         )
     }
 
+    /// The five-propagator integral, with invariants in the order
+    /// `p10, p21, p32, p43, p40, p20, p31, p42, p30, p41` of COLLIER's `E0_cll`.
+    pub fn pentagon(
+        [p10, p21, p32, p43, p40, p20, p31, p42, p30, p41]: [f64; 10],
+        masses: [f64; 5],
+    ) -> Propagators {
+        Propagators::new(
+            &masses,
+            &[
+                (1, 0, p10),
+                (2, 1, p21),
+                (3, 2, p32),
+                (4, 3, p43),
+                (4, 0, p40),
+                (2, 0, p20),
+                (3, 1, p31),
+                (4, 2, p42),
+                (3, 0, p30),
+                (4, 1, p41),
+            ],
+        )
+    }
+
     /// The number of propagators `N`.
     pub fn count(&self) -> usize {
         self.count
+    }
+
+    pub(super) fn mass(&self, k: usize) -> f64 {
+        self.masses[k]
+    }
+
+    pub(super) fn invariant(&self, j: usize, k: usize) -> f64 {
+        self.invariants[j][k]
     }
 
     /// The same propagators in the same cyclic order, beginning with number
@@ -137,19 +179,21 @@ impl Propagators {
 /// How many times each momentum index occurs in a coefficient's name.
 pub(super) type Exponents = [usize; MAX_MOMENTA];
 
-/// Number of coefficients `T_{0…0 i…}` of rank at most four over three
-/// momenta: 35 without a metric tensor, 10 with one, 1 with two.
-const SLOTS: usize = 46;
+/// Number of coefficients `T_{0…0 i…}` over three momenta: 35 without a metric
+/// tensor, up to rank four, and up to rank five 20 with one and 4 with two.
+const SLOTS: usize = 59;
 
 /// The number of multi-indices over three momenta of degree below `degree`.
 const fn below(degree: usize) -> usize {
     degree * (degree + 1) * (degree + 2) / 6
 }
 
-/// The position of `T_{0…0 i…}` with `metrics` index pairs `00`.
-fn slot(metrics: usize, [e1, e2, e3]: Exponents) -> usize {
+/// The position of `T_{0…0 i…}` with `metrics` index pairs `00`, over the first
+/// three momenta.
+fn slot(metrics: usize, [e1, e2, e3, e4]: Exponents) -> usize {
+    debug_assert_eq!(e4, 0);
     let tail = e2 + e3;
-    [0, 35, 45][metrics] + below(e1 + tail) + tail * (tail + 1) / 2 + e3
+    [0, 35, 55][metrics] + below(e1 + tail) + tail * (tail + 1) / 2 + e3
 }
 
 /// The multi-indices of degree `degree` over the first `momenta` momenta.
@@ -157,29 +201,43 @@ pub(super) fn exponents_of_degree(
     momenta: usize,
     degree: usize,
 ) -> impl Iterator<Item = Exponents> {
-    (0..=degree)
-        .rev()
-        .flat_map(move |e1| (0..=degree - e1).map(move |e3| [e1, degree - e1 - e3, e3]))
+    let last = if momenta == MAX_MOMENTA { degree } else { 0 };
+    (0..=last)
+        .flat_map(move |e4| {
+            let degree = degree - e4;
+            (0..=degree)
+                .rev()
+                .flat_map(move |e1| (0..=degree - e1).map(move |e3| [e1, degree - e1 - e3, e3, e4]))
+        })
         .filter(move |exponents| exponents[momenta..].iter().all(|&e| e == 0))
 }
 
-fn raised(mut exponents: Exponents, index: usize) -> Exponents {
+pub(super) fn raised(mut exponents: Exponents, index: usize) -> Exponents {
     exponents[index] += 1;
     exponents
 }
 
-fn lowered(mut exponents: Exponents, index: usize) -> Exponents {
+pub(super) fn lowered(mut exponents: Exponents, index: usize) -> Exponents {
     exponents[index] -= 1;
     exponents
 }
 
-/// The coefficients of one integral.
+/// Coefficients by number of metric tensors and momentum exponents.
+pub(super) trait Coefficients {
+    fn at(&self, metrics: usize, exponents: Exponents) -> &Estimate;
+
+    fn set(&mut self, metrics: usize, exponents: Exponents, estimate: Estimate);
+}
+
+/// The coefficients of one integral of at most four propagators.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Table([Estimate; SLOTS]);
+pub(super) struct Table([Estimate; SLOTS]);
 
 impl Table {
     const ZERO: Table = Table([Estimate::ZERO; SLOTS]);
+}
 
+impl Coefficients for Table {
     fn at(&self, metrics: usize, exponents: Exponents) -> &Estimate {
         &self.0[slot(metrics, exponents)]
     }
@@ -189,13 +247,26 @@ impl Table {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+enum AnyTable {
+    UpToFour(Box<Table>),
+    Five(PentagonTable),
+}
+
 /// The covariant coefficients of one tensor integral, for every rank up to
 /// [`rank`](Self::rank).
-#[derive(Clone, Copy, Debug, PartialEq)]
+///
+/// Those of five propagators from rank two on are a choice. Four independent
+/// momenta express the four-dimensional metric tensor, so its coefficients can
+/// be traded for others; the ones here need no division by the determinant that
+/// this takes. Only the sum over all covariants, contracted with four-dimensional
+/// vectors, is comparable with another reduction, and only it has the right
+/// `ε`-dependence.
+#[derive(Clone, Debug, PartialEq)]
 pub struct TensorCoefficients {
     count: usize,
     rank: usize,
-    table: Table,
+    table: AnyTable,
 }
 
 impl TensorCoefficients {
@@ -239,11 +310,14 @@ impl TensorCoefficients {
             zeros % 2 == 0,
             "coefficient {indices:?} has an unpaired zero"
         );
-        *self.table.at(zeros / 2, exponents)
+        *self.at(zeros / 2, exponents)
     }
 
     pub(super) fn at(&self, metrics: usize, exponents: Exponents) -> &Estimate {
-        self.table.at(metrics, exponents)
+        match &self.table {
+            AnyTable::UpToFour(table) => table.at(metrics, exponents),
+            AnyTable::Five(table) => table.at(metrics, exponents),
+        }
     }
 }
 
@@ -271,24 +345,73 @@ pub fn reduce(
     // Indexed by the set of propagators kept, as a bit mask. Removing one
     // propagator gives a smaller mask, so ascending order meets every
     // lower-point integral before the integrals that need it.
-    let mut tables = [Table::ZERO; 1 << MAX_PROPAGATORS];
+    let mut tables = vec![Table::ZERO; 1 << count];
     let full = (1 << count) - 1;
-    for kept in 1..=full {
+    let five = count == MAX_PROPAGATORS;
+    for kept in 1..=(if five { full - 1 } else { full }) {
         let removed = count - (kept as u32).count_ones() as usize;
-        if let Some(rank) = rank.checked_sub(removed) {
+        let needed = if five && removed == 1 {
+            // A scalar pentagon is a sum of scalar boxes.
+            Some((rank.saturating_sub(1), rank))
+        } else {
+            rank.checked_sub(removed).map(|rank| (rank, rank))
+        };
+        if let Some((rank, metric_rank)) = needed {
             tables[kept] = Subintegral::new(propagators, kept).coefficients(
                 scalars,
                 scalar_precision,
                 rank,
+                metric_rank,
                 &tables,
             )?;
         }
     }
-    Ok(TensorCoefficients {
-        count,
-        rank,
-        table: tables[full],
-    })
+    let table = if five && Subintegral::new(propagators, full).is_scaleless() {
+        AnyTable::Five(PentagonTable::zero())
+    } else if five {
+        let boxes = std::array::from_fn(|removed| &tables[full & !(1 << removed)]);
+        AnyTable::Five(pentagon::reduce_to_boxes(propagators, boxes, rank)?)
+    } else {
+        AnyTable::UpToFour(Box::new(tables[full]))
+    };
+    Ok(TensorCoefficients { count, rank, table })
+}
+
+/// The coefficients, on an integral's own `momenta`, of the integral without its
+/// first propagator, for every degree up to `degree(metrics)`.
+///
+/// The table `shifted` refers to the loop momentum `q + p_1`; eq. `TNaux`
+/// undoes the shift, one index `1` at a time.
+pub(super) fn undo_shift(
+    result: &mut impl Coefficients,
+    shifted: &Table,
+    momenta: usize,
+    metrics: std::ops::RangeInclusive<usize>,
+    degree: impl Fn(usize) -> usize,
+) {
+    for metrics in metrics {
+        for degree in 0..=degree(metrics) {
+            for ones in 0..=degree {
+                for exponents in
+                    exponents_of_degree(momenta, degree).filter(|exponents| exponents[0] == ones)
+                {
+                    let value = if ones == 0 {
+                        let [_, e2, e3, e4] = exponents;
+                        *shifted.at(metrics, [e2, e3, e4, 0])
+                    } else {
+                        let rest = lowered(exponents, 0);
+                        let mut sum = Estimate::ZERO;
+                        sum.add_real(-1.0, 1.0, result.at(metrics, rest));
+                        for r in 1..momenta {
+                            sum.add_real(-1.0, 1.0, result.at(metrics, raised(rest, r)));
+                        }
+                        sum
+                    };
+                    result.set(metrics, exponents, value);
+                }
+            }
+        }
+    }
 }
 
 /// A kinematic combination and the size of the terms it was summed from.
@@ -358,22 +481,25 @@ impl Subintegral<'_> {
         }
     }
 
-    /// Every coefficient up to `rank`, given the tables of the integrals with
-    /// one propagator fewer up to `rank − 1`.
+    /// Every coefficient up to `rank`, and those with a metric tensor up to
+    /// `metric_rank`, which may exceed `rank` by one, given the tables of the
+    /// integrals with one propagator fewer up to `rank − 1`.
     fn coefficients(
         &self,
         scalars: &dyn ScalarIntegrals,
         scalar_precision: f64,
         rank: usize,
+        metric_rank: usize,
         tables: &[Table],
     ) -> Result<Table, TensorError> {
+        debug_assert!(metric_rank == rank || metric_rank == rank + 1);
         let mut table = Table::ZERO;
         if self.is_scaleless() {
             return Ok(table);
         }
         table.set(
             0,
-            [0; 3],
+            [0; MAX_MOMENTA],
             Estimate::with_precision(self.scalar(scalars)?, scalar_precision),
         );
         if rank == 0 {
@@ -382,7 +508,7 @@ impl Subintegral<'_> {
 
         let momenta = self.count - 1;
         let first_removed = self.first_removed(tables, rank - 1);
-        let mut f = [Combination::default(); MAX_MOMENTA];
+        let mut f = [Combination::default(); GRAM_MOMENTA];
         for (n, f) in f.iter_mut().enumerate().take(momenta) {
             *f = Combination::sum([self.invariant(n + 1, 0), -self.mass(n + 1), self.mass(0)]);
         }
@@ -393,7 +519,8 @@ impl Subintegral<'_> {
             Some(self.gram(&f)?)
         };
 
-        for rank in 1..=rank {
+        let highest = rank;
+        for rank in 1..=metric_rank {
             for metrics in 1..=rank / 2 {
                 for exponents in exponents_of_degree(momenta, rank - 2 * metrics) {
                     let value = self.metric_coefficient(
@@ -407,12 +534,15 @@ impl Subintegral<'_> {
                     table.set(metrics, exponents, value);
                 }
             }
+            if rank > highest {
+                continue;
+            }
             if let Some(gram) = &gram {
                 self.momentum_coefficients(&mut table, tables, &first_removed, gram, rank);
             } else if light_like_bubble {
                 let value =
                     light_like_bubble_coefficient(scalars.mu2(), self.mass(0), self.mass(1), rank);
-                table.set(0, [rank, 0, 0], value);
+                table.set(0, [rank, 0, 0, 0], value);
             }
         }
         Ok(table)
@@ -429,7 +559,7 @@ impl Subintegral<'_> {
         &self,
         table: &Table,
         first_removed: &Table,
-        f: &[Combination; MAX_MOMENTA],
+        f: &[Combination; GRAM_MOMENTA],
         rank: usize,
         metrics: usize,
         exponents: Exponents,
@@ -469,7 +599,7 @@ impl Subintegral<'_> {
         let momenta = self.count - 1;
         let mut found = [false; SLOTS];
         for exponents in exponents_of_degree(momenta, rank - 1) {
-            let mut own = [(0.0, Estimate::ZERO); MAX_MOMENTA];
+            let mut own = [(0.0, Estimate::ZERO); GRAM_MOMENTA];
             for (n, own) in own.iter_mut().enumerate().take(momenta) {
                 *own = if exponents[n] == 0 {
                     let mut remaining = [0; MAX_MOMENTA];
@@ -501,42 +631,17 @@ impl Subintegral<'_> {
 
     /// The coefficients, on this integral's own momenta, of the integral
     /// without the first propagator.
-    ///
-    /// Its table refers to the shifted loop momentum `q + p_1`; eq. `TNaux`
-    /// undoes the shift, one index `1` at a time.
     fn first_removed(&self, tables: &[Table], rank: usize) -> Table {
         let mut result = Table::ZERO;
-        if self.count == 1 {
-            return result;
-        }
-        let momenta = self.count - 1;
-        let shifted = &tables[self.kept & !(1 << self.members[0])];
-        for metrics in 0..=rank / 2 {
-            for degree in 0..=rank - 2 * metrics {
-                for ones in 0..=degree {
-                    for exponents in exponents_of_degree(momenta, degree)
-                        .filter(|exponents| exponents[0] == ones)
-                    {
-                        let value = if ones == 0 {
-                            *shifted.at(metrics, [exponents[1], exponents[2], 0])
-                        } else {
-                            let rest = lowered(exponents, 0);
-                            let mut sum = Estimate::ZERO;
-                            sum.add_real(-1.0, 1.0, result.at(metrics, rest));
-                            for r in 1..momenta {
-                                sum.add_real(-1.0, 1.0, result.at(metrics, raised(rest, r)));
-                            }
-                            sum
-                        };
-                        result.set(metrics, exponents, value);
-                    }
-                }
-            }
+        if self.count > 1 {
+            let shifted = &tables[self.kept & !(1 << self.members[0])];
+            let degree = |metrics| rank - 2 * metrics;
+            undo_shift(&mut result, shifted, self.count - 1, 0..=rank / 2, degree);
         }
         result
     }
 
-    fn gram(&self, f: &[Combination; MAX_MOMENTA]) -> Result<Gram, TensorError> {
+    fn gram(&self, f: &[Combination; GRAM_MOMENTA]) -> Result<Gram, TensorError> {
         let momenta = self.count - 1;
         // Unused rows are those of the unit matrix, which leaves the block of
         // the momenta that exist, and its inverse, alone.
@@ -572,9 +677,9 @@ struct Gram {
     /// `Z` of the unrounded invariants.
     defect: Matrix3<f64>,
     /// `Σ_n Z⁻¹_mn`.
-    row_sums: [Combination; MAX_MOMENTA],
+    row_sums: [Combination; GRAM_MOMENTA],
     /// `Σ_n Z⁻¹_mn f_n`.
-    f_projections: [Combination; MAX_MOMENTA],
+    f_projections: [Combination; GRAM_MOMENTA],
 }
 
 impl Gram {
@@ -589,14 +694,14 @@ impl Gram {
         matrix: &Matrix3<f64>,
         approximate: &Matrix3<f64>,
         scale: &Matrix3<f64>,
-        f: &[Combination; MAX_MOMENTA],
+        f: &[Combination; GRAM_MOMENTA],
         momenta: usize,
     ) -> Gram {
         let unit = Matrix3::identity();
         let inverse = approximate + (unit - approximate * matrix) * approximate;
         let defect = (unit - inverse * matrix).abs() + inverse.abs() * scale * (2.0 * f64::EPSILON);
-        let mut row_sums = [Combination::default(); MAX_MOMENTA];
-        let mut f_projections = [Combination::default(); MAX_MOMENTA];
+        let mut row_sums = [Combination::default(); GRAM_MOMENTA];
+        let mut f_projections = [Combination::default(); GRAM_MOMENTA];
         for m in 0..momenta {
             for n in 0..momenta {
                 let entry = inverse[(m, n)];
@@ -629,9 +734,9 @@ impl Gram {
         own: &[(f64, Estimate)],
         first_removed: &Estimate,
         lower_rank: &Estimate,
-    ) -> [Estimate; MAX_MOMENTA] {
+    ) -> [Estimate; GRAM_MOMENTA] {
         let momenta = own.len();
-        let mut solution = [Estimate::ZERO; MAX_MOMENTA];
+        let mut solution = [Estimate::ZERO; GRAM_MOMENTA];
         for (m, x) in solution.iter_mut().enumerate().take(momenta) {
             for (n, (weight, term)) in own.iter().enumerate() {
                 let weight = self.inverse[(m, n)] * weight;
