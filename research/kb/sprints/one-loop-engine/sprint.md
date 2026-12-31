@@ -20,9 +20,9 @@ make progress on new features in parallel, farming work out to other sessions.
 So this sprint's first stage runs beside nlo-fixed-order's last sessions, in
 code that sprint does not touch.
 
-The sprint is staged. Stage A is planned here; stage B is planned when the
-survey of the amplitude code's seams is in (the manager's audit, to be written
-beside this file).
+The sprint is staged. Stage A was planned first; stage B follows [the audit](audit.md) and
+[the design](../../pipeline/one-loop-engine-design.md). N1, C1, P1 and V1 are
+briefed when the sessions they depend on report.
 
 **Stage A: the integral library** (`vibegraph-lib/src/oneloop/`). Exit:
 
@@ -34,7 +34,7 @@ beside this file).
 3. Both gated hermetically (numerical Feynman-parameter integration, dimension
    shifts, closed forms) and then against a banked table from COLLIER.
 
-**Stage B: the engine.** A `VirtualProvider` for QCD corrections to processes
+**Stage B: the engine**, by [the design](../../pipeline/one-loop-engine-design.md). A `VirtualProvider` for QCD corrections to processes
 with massless coloured partons, first for four-leg amplitudes. Exit criteria in
 outline (fixed when stage B is planned): the provider's poles cancel the
 insertion operator's on processes outside the analytic provider's class
@@ -49,7 +49,12 @@ agrees with the MadLoop table the nlo-fixed-order sprint banks.
 | L2 | Tensor reduction | feature-dev (Opus) | its own cloud session | — (a test double stands in for L1) |
 | R1 | COLLIER reference tables | validation-dev (Opus) | the manager's host | — |
 | L3 | L1 + L2 joined, gated on R1's tables | validation-dev (Opus) | either | L1, L2, R1 |
-| — | Stage B sessions | | | planned after the audit |
+| U1 | The loop UFO's counterterm content | feature-dev (Opus) | its own cloud session | — |
+| G1 | One-loop diagram enumeration | feature-dev (Opus) | its own cloud session | — |
+| N1 | Numerators polynomial in the loop momentum | feature-dev (Opus) | | G1 |
+| C1 | Counterterm and R2 diagrams, two-point insertions | feature-dev (Opus) | | U1 |
+| P1 | Colour, assembly and the provider; reproduce the analytic provider, cancel the insertion operator's poles | feature-dev (Opus) | | L3, N1, C1 |
+| V1 | MadLoop references with heavy-quark loops excluded, and the comparison | validation-dev (Opus) | the manager's host | P1 |
 
 ## Rules for every session
 
