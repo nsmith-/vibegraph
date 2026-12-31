@@ -41,3 +41,44 @@
   dispatched in a cloud session of its own. The manager's reading, to be
   confirmed by S4: the standard construction first, since it has the oracles,
   with the seam the technique needs kept open in the matching design.
+* **The four surveys landed** and were merged (reports only; no Rust). None
+  contradicts F1; each amends it or F2:
+  - **S1 (FKS)**: formulae coded independently and compared with numbers the
+    running MadGraph printed, 867 points, 2.4e-12 or better (the session's
+    claim; the comparison scripts were not kept). One Born per sector and
+    point; the virtual needs no constant; denominators of `S` depend on the
+    whole process generated; a hook that prints every piece of a point, built
+    and run. F2 needs a user cut for the upper mass edge, `maxjetflavor = 4`
+    and one `μF`.
+  - **S2 (MC@NLO for Pythia 8)**: the Born under a counterterm is the
+    FKS-mapped one; the default matching has a damping in the shower scale, a
+    "no-emission" factor that moves part of `R` into S events below 10 GeV,
+    and `G` functions near the corners, so F1's formula for the S weight was
+    incomplete; aMC@NLO's default shower card has the QED shower on. Its dump
+    patch applies and has not been compiled.
+  - **S3 (FxFx)**: the code has no `D` function at the matrix-element level
+    but a sharp cut on the smallest scale and a kT jet count; the merging
+    changes the Monte Carlo counterterm's scale; clustering goes to 2 → 1;
+    electroweak-emitted quarks are unmatched; the automatic `njmax` is one too
+    high at the pin; MadGraph refuses Pythia 8.312 for its own shower step, so
+    the driver is ours; fixed order with `ickkw = 3` is refused, so S+H is
+    checked against fixed order with `ickkw = 0`. Its dump patch was built and
+    run.
+  - **S4 (ARCANE)**: build the standard matching first; the technique takes
+    the finished S and H weights, the counterterm and the shower's density as
+    inputs. It names the seam to keep (above all: colour flow and starting
+    scales of S events drawn from the Born point only). It also reports two
+    recent papers the manager checked exist on arXiv: Frederix and Torrielli,
+    arXiv:2611.06769 (S-event starting scales that depend on the radiation
+    point cost formal accuracy and bias folding, Born spreading and ARCANE),
+    and Frixione and Hirschi, arXiv:2612.46139 (a generator-side emission for
+    Pythia 8 with almost no negative weights, which changes the prediction
+    beyond NLO). **Open for the matching design**: mirror the pin's starting
+    scales for the per-point gate and use Born-level ones for events, as S4
+    recommends, or mirror the pin throughout.
+* **The FKS design** written from S1 ([design](../../pipeline/nlo-fks-design.md)):
+  pieces as pure functions each gated on the dump with inputs from the dump, a
+  point that returns labelled contributions and sums nothing, subtraction
+  parameters as arguments, a Born draw that covers all of the Born phase
+  space. **Stage B dispatched**: R1 (the dump banked) as a continuation of
+  S1's session; K1, K2 and B1 each in a cloud session of its own.

@@ -12,6 +12,7 @@ sources:
   - {id: f1, resource: "decisions/F1-mirror-amcatnlo-in-fks-sectors.md", title: "F1: the matched mode mirrors aMC@NLO sector by sector"}
   - {id: f2, resource: "decisions/F2-reference-setup.md", title: "F2: the reference setup"}
   - {id: audit, resource: "audit.md", title: "The audit of the seams"}
+  - {id: fks, resource: "../../pipeline/nlo-fks-design.md", title: "NLO in FKS sectors: the design"}
 ---
 ## Goal and exit criteria
 
@@ -106,6 +107,12 @@ Later rows are added when the stage before them reports.
 | J1 | Jet algorithms and infrared-safe jet cuts | feature-dev (Opus) | its own cloud session | — |
 | R5 | MadLoop points for the virtuals of a lepton pair with one and two partons | validation-dev (Opus) | the manager's host | — |
 | G1 | Signed weights through unweighting and the event file | feature-dev (Opus) | its own cloud session | — |
+| R1 | The FKS per-point dump of aMC@NLO, banked | validation-dev (Opus) | S1's cloud session, continued | S1 |
+| K1 | FKS sectors, sector functions, maps | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
+| K2 | FKS local limits, n-body part, remnants | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
+| B1 | A Born draw for proton beams with partons in the final state | feature-dev (Opus) | its own cloud session | — |
+| K3 | The FKS point and integrand; σ against the dipoles | feature-dev (Opus) | to be briefed | K1, K2, B1 |
+| K4 | `p p > e+ e- j` at fixed order against aMC@NLO | validation-dev (Opus) | to be briefed | K3, J1, V1, R5 |
 
 ## Rules for every session
 
