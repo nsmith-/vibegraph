@@ -8,3 +8,8 @@
   one-loop engine and to run new feature work beside the nlo-fixed-order
   sprint's long validation runs. No person has approved E1; it stays `draft`.
   Stage B is planned when the survey of the amplitude code's seams is in.
+* **Audit** written from an Explore survey of the amplitude code's seams.
+* **Stage A dispatched**: L1 (scalar integrals) and L2 (tensor reduction) each
+  in a cloud session of its own (branches `claude/one-loop-L1`,
+  `claude/one-loop-L2`, forked at `bb38edb`), R1 (COLLIER tables) in a worktree
+  on the manager's host.
