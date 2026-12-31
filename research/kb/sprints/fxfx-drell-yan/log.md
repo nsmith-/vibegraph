@@ -652,3 +652,28 @@
 * R3 banked two-parton FxFx records in minutes
   (`validation/nlo/fxfx/points_two_partons.json`, five Borns, nine calls
   each, and `sectors.json`); merged, X3 told.
+* R3's second bank merged: `validation/nlo/mcatnlo/pp_to_lljj.json`, 89
+  points of five two-parton Borns with two leading colour flows each, in the
+  counterterm format ("using only a partner's first flow fails on this file
+  and passes on the other two"). M1's session is asked to extend its
+  piece-by-piece tests to it; X3 keeps the matched point and the merging.
+* **X3, two partons, interim**: against R3's two-parton dump every
+  comparable call agrees (44 of 45; the one left out is a round-off tie
+  MadGraph broke the other way): histories, cuts, scales and shower scales
+  to 1e-9, Sudakov factors to 6e-6, weights of types 1, 3 to 6, 8 to 13 to
+  1e-9. No physics code changed. Not compared: the virtual, and types 5 and
+  9 in three sectors. **The tails, by 12 seeds** (one jet, stand-in
+  densities): a map of ξ towards its endpoint takes the seed spread of S
+  from 6.5 to 1.8 pb and of H from 5.2 to 2.8; the means of H differ by
+  2.2σ between the two maps (32.6 ± 1.5 without, 36.3 ± 0.8 with), the
+  direction a missed tail gives. Adopted. X3 is merging K4's `381e04a`
+  (folded flavour copies, the sampled virtual, the engine fix) for the
+  two-jet parts; K4 has not gated that commit itself yet.
+* Two merged 0+1 runs through the command so far: totals 2700.9 ± 5.2 and
+  2713.1 ± 6.4 pb; the one-jet H part reads 50.0 ± 3.3 and 60.2 ± 5.1, the
+  same scatter. These five runs stay on `fb739ef7` for the showered gate
+  and are repeated with the ξ map afterwards.
+* Authorship: K4's commits carry its container's default identity. They
+  reach the sprint branch through merges with their ancestry; the manager
+  rewrites authors on the sprint branch before any pull request, with the
+  owner's word, rather than by squashing now.
