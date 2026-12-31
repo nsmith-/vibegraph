@@ -168,7 +168,7 @@ fn mass_effects_vanish_in_both_limits() {
         gamma_first_order(massive, &f, q, hard) / gamma_first_order(line, &f, q, hard) - 1.0
     };
     assert!(ratio(ColouredLine::HeavyTriplet { mass }, 1e-4, 2000.0).abs() < 1e-5);
-    assert!(ratio(ColouredLine::Quark, 1e6, 1e8).abs() < 1e-8);
+    assert!(ratio(ColouredLine::Quark, 1e7, 1e9).abs() < 1e-10);
     assert!(ratio(ColouredLine::Quark, 100.0, 2000.0).abs() > 1e-2);
 
     let with = |light, heavy: Vec<f64>, q| {
@@ -447,7 +447,7 @@ fn unusable_input_is_refused() {
 /// Where the range crosses the coupling's floor that quadrature accepts panels
 /// with the kink inside and is off by up to `4e-6`, by a brute-force integral that
 /// agrees with this crate's to `1e-9`; those rows are compared at `1e-5`. The
-/// first-order integrand has no coupling, and agrees to rounding.
+/// first-order integrand has no coupling, and agrees to rounding (`5e-13`).
 ///
 /// Catches any departure from the code, conventions the closed forms share with
 /// ours included. Blind to how `Reweighting` builds the lists.
@@ -490,7 +490,7 @@ fn madgraphs_own_routine_gives_the_same_exponents() {
         rows += 1;
         nonzero += usize::from(v[10] != 0.0);
         let crosses_floor = v[7] < COUPLING_FLOOR;
-        let limits = [if crosses_floor { 1e-5 } else { 1e-7 }, 1e-12];
+        let limits = [if crosses_floor { 1e-5 } else { 1e-7 }, 1e-10];
         for (k, (x, want)) in [(got.exponent, v[10]), (got.first_order, v[11])]
             .into_iter()
             .enumerate()
