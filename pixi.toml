@@ -259,6 +259,9 @@ generate-grammar-sigma = "bash validation/madgraph/gen_grammar_sigma.sh"
 # (validation/nlo/fks/), from a patched copy of the pinned tree; about ten
 # minutes from nothing. Append `--check` to compare a fresh run instead.
 generate-fks-points = { cmd = "bash validation/madgraph/gen_fks_points.sh", depends-on = ["init-sm-submodule", "fetch-pdf"] }
+# aMC@NLO's Sudakov exponents (validation/nlo/fxfx_sudakov/reference.csv), from the
+# routine in the pinned submodule; needs gfortran, which the madgraph environment has
+generate-fxfx-sudakov = { cmd = "bash validation/nlo/fxfx_sudakov/gen_reference.sh", depends-on = ["init-sm-submodule"] }
 # MadEvent per-channel (G-directory) cross sections and channel propagators for
 # the configuration-share oracle, one fresh process directory per seed
 generate-config-share = "bash validation/madgraph/gen_config_share.sh"
@@ -339,6 +342,9 @@ generate-pdf-oracle = { cmd = "bash validation/pdf/gen_oracle.sh", depends-on = 
 # PDF grid gate: our log-bicubic interpolation and subgrid walk against the
 # committed LHAPDF values, over the fetched sets
 validate-pdf-grid = { cmd = "cargo test -p vibegraph-lib --features extended-validation --test validate_pdf_grid", depends-on = ["fetch-pdf", "fetch-pdf-multigrid"] }
+# FxFx Sudakov exponents: the hermetic comparisons with aMC@NLO's routine and dump,
+# and the integral with the fetched PDF sets' couplings
+validate-fxfx-sudakov = { cmd = "cargo test -p vibegraph-lib --features extended-validation --test fxfx_sudakov --test validate_fxfx_sudakov -- --nocapture", depends-on = ["fetch-pdf", "fetch-pdf-multigrid"] }
 
 
 # The oracle layer's reference generation: one entry point over every generator,
