@@ -100,3 +100,21 @@
   [E1](decisions/E1-in-tree-tensor-integrals.md). For close-out:
   `tooling/licensing.md` describes only the MadGraph material and needs a
   section on this dependency.
+* **Q1 landed** (cloud session, `claude/one-loop-Q1` at `6c1dc05`) and was
+  merged. `oneloop::color`: `BornColor::loop_diagram` / `.counterterm` give
+  `⟨C_f|C_choice⟩` exactly (complex rationals: each `f` brings an `i`), equal
+  to explicit SU(3) contractions on all 319 loop diagrams of nine processes
+  and on every counterterm attachment; `attach_counterterms` reproduces
+  MadLoop's own attachment list on the same nine (banked from its generation
+  code, `validation/madgraph/loop_counterterms.json`). The overlaps carry no
+  symmetry factor, closed-line or pairing sign, nor counterterm multiplicity.
+  The leg-order convention of a counterterm vertex is fixed here and binds the
+  session that evaluates its Lorentz structure: `attachment.roots[s]` stands
+  in slot `s`. Nothing yet checks that a colour chain is paired with the right
+  kinematics; the assembled amplitude's first gauge check must.
+  Deviation: `helas/color/colorize.rs` was refactored (the walk takes vertices
+  and propagators, so that a cyclic graph can use it), not only added to. The
+  manager re-ran the 98 colour unit tests on the merged branch; the banked
+  colour gates (`validate-color-cf`, `validate-color-flow-tags`,
+  `validate-amplitudes`) are owed and run with the banked layer on this host
+  once the MadGraph reference queue has finished.
