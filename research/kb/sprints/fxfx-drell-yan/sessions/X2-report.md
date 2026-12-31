@@ -135,7 +135,7 @@ above in order, and *input* is `unusable_input_is_refused`.
    absolute for the small exponents that occur, and per panel.
 2. **The pin's quadrature misses its tolerance across the 0.5 GeV floor**, by up to
    `4e-6` relative (`1e-4` in the exponent) for a gluon from 0.3 to 100 GeV; a brute-force
-   integral sides with this module to `1e-10`. FxFx scales never go there. From 2 GeV
+   integral sides with this module to `4e-10`. FxFx scales never go there. From 2 GeV
    up the two agree to `6.4e-8`.
 3. **§2.4, caps.** "`E1 > 0` exactly when `ℓ < 3/2`" holds for quark lines only; a
    gluon line with four light flavours alone changes sign at `ℓ = 11/6 − 4/9 = 1.39`.
@@ -156,7 +156,18 @@ equality with MiNLO, now numerically.
 
 # Gate
 
-**Pending: the test suites were still running when this was committed.**
+At `78710e3`, whose Rust is `e413cfd`'s, with
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`:
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| `cargo test --workspace --no-fail-fast` | 90 targets, 2872 passed, 0 failed, 37 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, checkout without the submodule | 90 targets, 2872 passed, 0 failed, 37 ignored |
+| `cargo test -p vibegraph-lib --features extended-validation --test validate_fxfx_sudakov` | 1 passed, worst departure 1.2e-9 |
+
+Only that one `extended-validation` target was run, not the rest of that layer.
 
 `pixi` is not in this container; `python3 scripts/kb.py lint` was run instead: 0 errors, 11 warnings, none in this file.
 
