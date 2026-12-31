@@ -1,0 +1,105 @@
+{
+  "forbidden": [5, 6, 25],
+  "processes": [
+    {"process": "e+ e- > u u~", "counterterms": [
+      {"trees": [[1, 2], [3], [4]], "type": "R2", "couplings": {"R2_UUA": 1, "R2_UUZ_V2": 1, "R2_UUZ_V5": 1}}
+    ]},
+    {"process": "u u~ > e+ e-", "counterterms": [
+      {"trees": [[1], [2], [3, 4]], "type": "R2", "couplings": {"R2_UUA": 1, "R2_UUZ_V2": 1, "R2_UUZ_V5": 1}}
+    ]},
+    {"process": "e+ e- > u u~ g", "counterterms": [
+      {"trees": [[1, 2, 3], [4, 5]], "type": "R2", "couplings": {"R2_QQq": 2}},
+      {"trees": [[1, 2, 3], [4], [5]], "type": "R2", "couplings": {"R2_GQQ": 2}},
+      {"trees": [[1, 2, 4], [3, 5]], "type": "R2", "couplings": {"R2_QQq": 2}},
+      {"trees": [[1, 2, 4], [3], [5]], "type": "R2", "couplings": {"R2_GQQ": 2}},
+      {"trees": [[1, 2], [3, 4], [5]], "type": "R2", "couplings": {"R2_GGZdown": 2, "R2_GGZup": 2}},
+      {"trees": [[1, 2], [3, 5], [4]], "type": "R2", "couplings": {"R2_UUA": 1, "R2_UUZ_V2": 1, "R2_UUZ_V5": 1}},
+      {"trees": [[1, 2], [3], [4, 5]], "type": "R2", "couplings": {"R2_UUA": 1, "R2_UUZ_V2": 1, "R2_UUZ_V5": 1}},
+      {"trees": [[1, 2, 3], [4], [5]], "type": "UVloop", "couplings": {"UV_GQQc": 2, "UV_GQQg": 2, "UV_GQQq": 6}},
+      {"trees": [[1, 2, 4], [3], [5]], "type": "UVloop", "couplings": {"UV_GQQc": 2, "UV_GQQg": 2, "UV_GQQq": 6}}
+    ]},
+    {"process": "u u~ > z g", "counterterms": [
+      {"trees": [[1, 2], [3], [4]], "type": "R2", "couplings": {"R2_GGZdown": 2, "R2_GGZup": 2}},
+      {"trees": [[1, 3], [2, 4]], "type": "R2", "couplings": {"R2_QQq": 1}},
+      {"trees": [[1, 3], [2], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1, 4], [2, 3]], "type": "R2", "couplings": {"R2_QQq": 1}},
+      {"trees": [[1, 4], [2], [3]], "type": "R2", "couplings": {"R2_UUZ_V2": 1, "R2_UUZ_V5": 1}},
+      {"trees": [[1], [2, 3], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2, 4], [3]], "type": "R2", "couplings": {"R2_UUZ_V2": 1, "R2_UUZ_V5": 1}},
+      {"trees": [[1, 3], [2], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2, 3], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}}
+    ]},
+    {"process": "u u~ > g g", "counterterms": [
+      {"trees": [[1, 2], [3, 4]], "type": "R2", "couplings": {"R2_GGc": 1, "R2_GGg_1": 1, "R2_GGg_2": 1, "R2_GGq": 4}},
+      {"trees": [[1, 2], [3], [4]], "type": "R2", "couplings": {"R2_3Gg": 1, "R2_3Gq": 4}},
+      {"trees": [[1, 3], [2, 4]], "type": "R2", "couplings": {"R2_QQq": 1}},
+      {"trees": [[1, 3], [2], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1, 4], [2, 3]], "type": "R2", "couplings": {"R2_QQq": 1}},
+      {"trees": [[1, 4], [2], [3]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2, 3], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2, 4], [3]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2], [3, 4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1, 2], [3], [4]], "type": "UVloop", "couplings": {"UV_3Gc": 1, "UV_3Gg": 1, "UV_3Gq": 3}},
+      {"trees": [[1, 3], [2], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1, 4], [2], [3]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2, 3], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2, 4], [3]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2], [3, 4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}}
+    ]},
+    {"process": "u g > u g", "counterterms": [
+      {"trees": [[1, 2], [3, 4]], "type": "R2", "couplings": {"R2_QQq": 1}},
+      {"trees": [[1, 2], [3], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1, 3], [2, 4]], "type": "R2", "couplings": {"R2_GGc": 1, "R2_GGg_1": 1, "R2_GGg_2": 1, "R2_GGq": 4}},
+      {"trees": [[1, 3], [2], [4]], "type": "R2", "couplings": {"R2_3Gg": 1, "R2_3Gq": 4}},
+      {"trees": [[1, 4], [2, 3]], "type": "R2", "couplings": {"R2_QQq": 1}},
+      {"trees": [[1, 4], [2], [3]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2, 3], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2, 4], [3]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2], [3, 4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1, 2], [3], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1, 3], [2], [4]], "type": "UVloop", "couplings": {"UV_3Gc": 1, "UV_3Gg": 1, "UV_3Gq": 3}},
+      {"trees": [[1, 4], [2], [3]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2, 3], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2, 4], [3]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2], [3, 4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}}
+    ]},
+    {"process": "g g > g g", "counterterms": [
+      {"trees": [[1, 2], [3, 4]], "type": "R2", "couplings": {"R2_GGc": 1, "R2_GGg_1": 1, "R2_GGg_2": 1, "R2_GGq": 4}},
+      {"trees": [[1, 2], [3], [4]], "type": "R2", "couplings": {"R2_3Gg": 1, "R2_3Gq": 4}},
+      {"trees": [[1, 3], [2, 4]], "type": "R2", "couplings": {"R2_GGc": 1, "R2_GGg_1": 1, "R2_GGg_2": 1, "R2_GGq": 4}},
+      {"trees": [[1, 3], [2], [4]], "type": "R2", "couplings": {"R2_3Gg": 1, "R2_3Gq": 4}},
+      {"trees": [[1, 4], [2, 3]], "type": "R2", "couplings": {"R2_GGc": 1, "R2_GGg_1": 1, "R2_GGg_2": 1, "R2_GGq": 4}},
+      {"trees": [[1, 4], [2], [3]], "type": "R2", "couplings": {"R2_3Gg": 1, "R2_3Gq": 4}},
+      {"trees": [[1], [2, 3], [4]], "type": "R2", "couplings": {"R2_3Gg": 1, "R2_3Gq": 4}},
+      {"trees": [[1], [2, 4], [3]], "type": "R2", "couplings": {"R2_3Gg": 1, "R2_3Gq": 4}},
+      {"trees": [[1], [2], [3, 4]], "type": "R2", "couplings": {"R2_3Gg": 1, "R2_3Gq": 4}},
+      {"trees": [[1], [2], [3], [4]], "type": "R2", "couplings": {"R2GC_137_43": 8, "R2GC_137_44": 2, "R2GC_138_45": 8, "R2GC_138_46": 2, "R2GC_139_47": 1, "R2GC_140_48": 8, "R2GC_140_49": 2, "R2GC_141_50": 4, "R2GC_141_51": 1, "R2GC_142_52": 4, "R2GC_142_53": 1, "R2GC_143_54": 8, "R2GC_143_55": 2, "R2GC_144_56": 8, "R2GC_144_57": 2, "R2GC_145_58": 16, "R2GC_145_59": 4}},
+      {"trees": [[1, 2], [3], [4]], "type": "UVloop", "couplings": {"UV_3Gc": 1, "UV_3Gg": 1, "UV_3Gq": 3}},
+      {"trees": [[1, 3], [2], [4]], "type": "UVloop", "couplings": {"UV_3Gc": 1, "UV_3Gg": 1, "UV_3Gq": 3}},
+      {"trees": [[1, 4], [2], [3]], "type": "UVloop", "couplings": {"UV_3Gc": 1, "UV_3Gg": 1, "UV_3Gq": 3}},
+      {"trees": [[1], [2, 3], [4]], "type": "UVloop", "couplings": {"UV_3Gc": 1, "UV_3Gg": 1, "UV_3Gq": 3}},
+      {"trees": [[1], [2, 4], [3]], "type": "UVloop", "couplings": {"UV_3Gc": 1, "UV_3Gg": 1, "UV_3Gq": 3}},
+      {"trees": [[1], [2], [3, 4]], "type": "UVloop", "couplings": {"UV_3Gc": 1, "UV_3Gg": 1, "UV_3Gq": 3}},
+      {"trees": [[1], [2], [3], [4]], "type": "UVloop", "couplings": {"UV_4Gc": 3, "UV_4Gg": 3, "UV_4Gq": 9}}
+    ]},
+    {"process": "u u~ > d d~", "counterterms": [
+      {"trees": [[1, 2], [3, 4]], "type": "R2", "couplings": {"R2_GGc": 1, "R2_GGg_1": 1, "R2_GGg_2": 1, "R2_GGq": 4}},
+      {"trees": [[1, 2], [3], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2], [3, 4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1, 2], [3], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2], [3, 4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}}
+    ]},
+    {"process": "u u~ > u u~", "counterterms": [
+      {"trees": [[1, 2], [3, 4]], "type": "R2", "couplings": {"R2_GGc": 1, "R2_GGg_1": 1, "R2_GGg_2": 1, "R2_GGq": 4}},
+      {"trees": [[1, 2], [3], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1, 3], [2, 4]], "type": "R2", "couplings": {"R2_GGc": 1, "R2_GGg_1": 1, "R2_GGg_2": 1, "R2_GGq": 4}},
+      {"trees": [[1, 3], [2], [4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2, 4], [3]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1], [2], [3, 4]], "type": "R2", "couplings": {"R2_GQQ": 1}},
+      {"trees": [[1, 2], [3], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1, 3], [2], [4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2, 4], [3]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}},
+      {"trees": [[1], [2], [3, 4]], "type": "UVloop", "couplings": {"UV_GQQc": 1, "UV_GQQg": 1, "UV_GQQq": 3}}
+    ]}
+  ]
+}
