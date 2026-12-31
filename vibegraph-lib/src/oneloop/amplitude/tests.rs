@@ -9,10 +9,10 @@
 //! * the analytic quark form factor and MadLoop's poles.
 //!
 //! None sees a finite part except the form factor's, where the missing rational term is a
-//! known number.
+//! known number. The finite parts are tested in [`renormalised`], with the rational terms.
 
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
@@ -23,8 +23,11 @@ use crate::helas::color::{BoundColorCorrelations, ColorCorrelations};
 use crate::nlo::insertion::kernels::Parton;
 use crate::nlo::insertion::BornPoint;
 use crate::phasespace::rambo_massive;
+use crate::ufo::loop_model::LoopModel;
 use crate::ufo::particles::ParticleId;
 use crate::ufo::UFOModel;
+
+mod renormalised;
 
 type Momentum = LorentzVector<f64>;
 
@@ -44,11 +47,14 @@ const N_F: u32 = 4;
 
 const SQRT_S: f64 = 500.0;
 
-static LOOP_SM: LazyLock<EvaluatedModel> = LazyLock::new(|| {
+static COUNTERTERMS: LazyLock<LoopModel> = LazyLock::new(|| {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    EvaluatedModel::from_model(UFOModel::load(&path, None).unwrap())
+    LoopModel::load(&path, None).unwrap()
 });
+
+static LOOP_SM: LazyLock<EvaluatedModel> =
+    LazyLock::new(|| EvaluatedModel::from_model(COUNTERTERMS.model().clone()));
 
 struct Subprocess {
     born: DiagramSet,
@@ -60,8 +66,12 @@ struct Subprocess {
 }
 
 fn born(process: &str) -> DiagramSet {
+    born_over(process, LOOP_SM.model())
+}
+
+fn born_over(process: &str, model: &Arc<UFOModel>) -> DiagramSet {
     let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();
-    let mut sets = generate_from_proc_card(&card, LOOP_SM.model()).unwrap();
+    let mut sets = generate_from_proc_card(&card, model).unwrap();
     assert_eq!(sets.len(), 1, "{process} is one subprocess");
     sets.remove(0)
 }
@@ -123,13 +133,15 @@ fn poles(value: LaurentCoefficients) -> [f64; 2] {
 }
 
 /// The poles the bare one-loop amplitude must have, projected on every Born flow of one
-/// helicity configuration.
+/// helicity configuration, for a squared Born of order `αs^n`. Those of the renormalised
+/// amplitude are at `n = 0`.
 fn expected_poles(
     s: &Subprocess,
     jamps: &[Complex64],
     momenta: &[Momentum],
     mu2: f64,
     n_f: u32,
+    order: f64,
 ) -> Vec<Laurent> {
     let n = jamps.len();
     let pairs = s.charges.pairs();
@@ -168,7 +180,7 @@ fn expected_poles(
                 }
             }
             let own = act(f, s.amplitude.born.cf_matrix());
-            sum.single_pole += own * half * s.n * Parton::Gluon.gamma(n_f);
+            sum.single_pole += own * half * order * Parton::Gluon.gamma(n_f);
             sum
         })
         .collect()
@@ -183,18 +195,31 @@ fn pole_size(table: &[Vec<Laurent>]) -> f64 {
     sizes.fold(0.0, f64::max)
 }
 
-/// The worst deviation of the loop sum's poles from [`expected_poles`], over every flow of
-/// every helicity configuration, relative to the largest pole expected of any.
+/// The worst deviation of the loop sum's poles from [`expected_poles`]: see
+/// [`worst_deviation`].
 fn worst_pole_deviation(s: &Subprocess, momenta: &[Momentum], mu2: f64, n_f: u32) -> f64 {
-    let jamps = s.amplitude.born_flows(momenta);
     let loops = s.amplitude.flow_amplitudes(momenta, mu2).unwrap();
+    worst_deviation(s, &loops, momenta, mu2, n_f, s.n)
+}
+
+/// The worst deviation of the poles of `amplitudes` from [`expected_poles`], over every flow
+/// of every helicity configuration, relative to the largest pole expected of any.
+fn worst_deviation(
+    s: &Subprocess,
+    amplitudes: &FlowAmplitudes,
+    momenta: &[Momentum],
+    mu2: f64,
+    n_f: u32,
+    order: f64,
+) -> f64 {
+    let jamps = s.amplitude.born_flows(momenta);
     let expected: Vec<Vec<Laurent>> = (0..jamps.n_helicities())
-        .map(|h| expected_poles(s, jamps.flows(h), momenta, mu2, n_f))
+        .map(|h| expected_poles(s, jamps.flows(h), momenta, mu2, n_f, order))
         .collect();
     let size = pole_size(&expected);
     let mut worst = 0.0_f64;
     for (h, row) in expected.iter().enumerate() {
-        for (&got, &want) in loops.flows(h).iter().zip(row) {
+        for (&got, &want) in amplitudes.flows(h).iter().zip(row) {
             let [double, single, _] = over(got.value - want, size);
             assert!(!double.is_nan() && !single.is_nan());
             worst = worst.max(double).max(single);
@@ -467,31 +492,71 @@ fn a_quark_line_has_the_form_factor_at_each_helicity() {
     }
 }
 
-/// The loop amplitude with the polarisation vector of the external gluon `leg` replaced by
-/// its momentum, over the energy.
-fn with_momentum_for_polarisation(
-    s: &Subprocess,
-    topologies: &[Topology],
+/// Replaces the polarisation vector of the external gluon `leg` by its momentum, over the
+/// energy.
+fn longitudinal(external: &mut [WaveformSlot<f64>], leg: usize, momenta: &[Momentum]) {
+    use crate::helas::repr::lorentz::ComplexVector;
+    let WaveformSlot::Vector(gluon) = &mut external[leg] else {
+        panic!("leg {leg} is a vector");
+    };
+    let p = momenta[leg];
+    gluon.eps = ComplexVector::new([p.e(), p.px(), p.py(), p.pz()].map(|c| (c / p.e()).into()));
+}
+
+/// The loop amplitude with the gluon `leg` [`longitudinal`], in parts with different
+/// propagators.
+fn longitudinal_loops(
+    amplitude: &LoopAmplitude,
     leg: usize,
     momenta: &[Momentum],
     mu2: f64,
-) -> FlowAmplitudes {
-    use crate::helas::repr::lorentz::ComplexVector;
+) -> Vec<FlowAmplitudes> {
     let external = |walk: &LoopWalk, h: usize| {
-        let helicities = &s.amplitude.helicities()[h];
-        let mut external = walk.external_wavefunctions(&LOOP_SM, momenta, helicities);
-        let WaveformSlot::Vector(gluon) = &mut external[leg] else {
-            panic!("leg {leg} is a vector");
-        };
-        let p = momenta[leg];
-        gluon.eps = ComplexVector::new([p.e(), p.px(), p.py(), p.pz()].map(|c| (c / p.e()).into()));
+        let mut external =
+            walk.external_wavefunctions(&LOOP_SM, momenta, &amplitude.helicities()[h]);
+        longitudinal(&mut external, leg, momenta);
         external
     };
-    let amplitude = &s.amplitude;
-    amplitude
-        .projected(topologies, momenta, mu2, &external)
-        .unwrap()
+    let rows: Vec<usize> = (0..amplitude.helicities().len()).collect();
+    let parts = amplitude.topologies.iter().map(|t| {
+        amplitude
+            .projected(std::slice::from_ref(t), &rows, momenta, mu2, &external)
+            .unwrap()
+    });
+    parts.collect()
 }
+
+/// The largest of the coefficients of the sum of `parts`, over flows and helicity
+/// configurations, over the largest sum of their moduli.
+fn cancellation(parts: &[FlowAmplitudes]) -> [f64; 3] {
+    let mut natural = [0.0_f64; 3];
+    let mut left = [0.0_f64; 3];
+    for i in 0..parts[0].values.len() {
+        let mut moduli = [0.0; 3];
+        let mut sum = Laurent::ZERO;
+        for part in parts {
+            let value = part.values[i].value;
+            sum = sum + value;
+            for (m, c) in moduli.iter_mut().zip(over(value, 1.0)) {
+                *m += c;
+            }
+        }
+        for c in 0..3 {
+            natural[c] = natural[c].max(moduli[c]);
+            left[c] = left[c].max(over(sum, 1.0)[c]);
+        }
+    }
+    std::array::from_fn(|c| left[c] / natural[c])
+}
+
+/// The external gluons the Ward identity is tested on.
+static LONGITUDINAL: [(&str, usize); 5] = [
+    ("u u~ > g g", 2),
+    ("u u~ > g g", 3),
+    ("u u~ > z g", 3),
+    ("u g > u g", 1),
+    ("g g > g g", 0),
+];
 
 /// The Ward identity of an external gluon, the other external bosons physical: with its
 /// momentum for its polarisation vector the poles of the loop sum vanish, in every flow
@@ -505,41 +570,11 @@ fn with_momentum_for_polarisation(
 #[test]
 fn a_longitudinal_gluon_decouples_from_the_poles() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9007);
-    for (name, leg) in [
-        ("u u~ > g g", 2),
-        ("u u~ > g g", 3),
-        ("u u~ > z g", 3),
-        ("u g > u g", 1),
-        ("g g > g g", 0),
-    ] {
+    for (name, leg) in LONGITUDINAL {
         let s = Subprocess::new(name);
         let momenta = s.point(&mut rng);
-        let parts: Vec<FlowAmplitudes> = (s.amplitude.topologies.iter())
-            .map(|t| {
-                let t = std::slice::from_ref(t);
-                with_momentum_for_polarisation(&s, t, leg, &momenta, 8100.0)
-            })
-            .collect();
-        let mut natural = [0.0_f64; 3];
-        let mut left = [0.0_f64; 3];
-        for h in 0..parts[0].n_helicities() {
-            for f in 0..parts[0].n_flows() {
-                let mut moduli = [0.0; 3];
-                let mut sum = Laurent::ZERO;
-                for part in &parts {
-                    let value = part.flows(h)[f].value;
-                    sum = sum + value;
-                    for (m, c) in moduli.iter_mut().zip(over(value, 1.0)) {
-                        *m += c;
-                    }
-                }
-                for c in 0..3 {
-                    natural[c] = natural[c].max(moduli[c]);
-                    left[c] = left[c].max(over(sum, 1.0)[c]);
-                }
-            }
-        }
-        let [double, single, finite] = std::array::from_fn(|c| left[c] / natural[c]);
+        let parts = longitudinal_loops(&s.amplitude, leg, &momenta, 8100.0);
+        let [double, single, finite] = cancellation(&parts);
         println!("{name} leg {leg}: double {double:.1e} single {single:.1e} finite {finite:.3e}");
         assert!(double < 1e-11 && single < 1e-11, "{name} leg {leg}");
     }

@@ -64,6 +64,7 @@ use crate::diagrams::diagram::{
     Vertex, VtxIdx,
 };
 use crate::diagrams::DiagramSet;
+use crate::ufo::loop_model::LoopParticles;
 use crate::ufo::particles::{Particle, ParticleId};
 use crate::ufo::topo::{build_loop_feyngraph_model, flow_groups, TopoError};
 use crate::ufo::{EvaluatedModel, UFOModel};
@@ -280,6 +281,13 @@ impl LoopContent {
     ) -> Self {
         self.forbidden = with_antiparticles(model, forbidden);
         self
+    }
+
+    /// The same species as the counterterms of `model` name them, the forbidden ones left
+    /// out.
+    pub fn species(&self, model: &UFOModel) -> LoopParticles {
+        let allowed = self.allowed.difference(&self.forbidden);
+        LoopParticles::only(allowed.map(|&p| model.particle(p).pdg_code))
     }
 }
 

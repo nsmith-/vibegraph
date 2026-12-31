@@ -23,9 +23,9 @@
 //!
 //! # What is and is not in the sum
 //!
-//! The diagrams of [`enumerate_loops`] with four-dimensional numerators and
-//! `D`-dimensional integrals, so neither the rational terms of the numerators' other
-//! dimensions nor any counterterm. The poles are those of the bare amplitude. The
+//! [`LoopAmplitude`] is the bare part: the diagrams of [`enumerate_loops`] with
+//! four-dimensional numerators and `D`-dimensional integrals, so neither the rational
+//! terms of the numerators' other dimensions nor any counterterm. The
 //! self-energies on the external legs, which the enumeration leaves out, vanish in
 //! dimensional regularisation on massless legs: their ultraviolet and infrared poles
 //! cancel. With both kinds of pole in the one `ε`, and in the normalisation of
@@ -39,6 +39,9 @@
 //! squared is of order `αs^n`, and `n_f` counts the quark flavours of the loops. The
 //! second term is what the MS-bar renormalisation of the coupling subtracts: the Born
 //! amplitude is of order `g^n` and `δg/g = −(αs/2π) γ_g/(2ε)`.
+//!
+//! [`RenormalisedAmplitude`](renormalised::RenormalisedAmplitude) adds the rational terms and
+//! the counterterms, and has the poles `−⟨I⟩`. [`provider`] offers it to the subtraction.
 //!
 //! The poles of a helicity configuration without a Born vanish; its finite part need not,
 //! and does not interfere.
@@ -59,6 +62,7 @@ use num_complex::Complex64;
 use thiserror::Error;
 
 use super::color::{BornColor, BoundColorProjection, LoopColorError};
+use super::counterterm::CountertermError;
 use super::diagrams::{enumerate_loops, LoopContent, LoopDiagram, LoopRefusal, Omitted};
 use super::integrate_numerator;
 use super::laurent::Laurent;
@@ -74,6 +78,8 @@ use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::insertion::LaurentCoefficients;
 use crate::ufo::EvaluatedModel;
 
+pub mod provider;
+pub mod renormalised;
 #[cfg(test)]
 mod tests;
 
@@ -109,6 +115,11 @@ pub enum LoopAmplitudeRefusal {
         subprocess: String,
         diagram: usize,
         source: LoopColorError,
+    },
+    #[error("in the counterterms of '{subprocess}': {source}")]
+    Counterterm {
+        subprocess: String,
+        source: CountertermError,
     },
 }
 
@@ -385,9 +396,34 @@ impl LoopAmplitude {
         momenta: &[LorentzVector<f64>],
         mu_r2: f64,
     ) -> Result<FlowAmplitudes, TensorError> {
-        self.projected(&self.topologies, momenta, mu_r2, &|walk, h| {
+        let all: Vec<usize> = (0..self.helicities().len()).collect();
+        self.flow_amplitudes_of(&all, momenta, mu_r2)
+    }
+
+    /// [`flow_amplitudes`](Self::flow_amplitudes) of the helicity configurations `rows`,
+    /// the other rows zero.
+    fn flow_amplitudes_of(
+        &self,
+        rows: &[usize],
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+    ) -> Result<FlowAmplitudes, TensorError> {
+        self.projected(&self.topologies, rows, momenta, mu_r2, &|walk, h| {
             walk.external_wavefunctions(&self.model, momenta, &self.helicities()[h])
         })
+    }
+
+    /// The contribution of each helicity configuration to
+    /// [`interference`](Self::interference), in the order of
+    /// [`helicities`](Self::helicities).
+    pub fn interference_by_helicity(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+    ) -> Result<Vec<Interference>, TensorError> {
+        let born = self.born_flows(momenta);
+        let flows = self.flow_amplitudes_of(&interfering(&born), momenta, mu_r2)?;
+        Ok(self.interfere_by_helicity(&born, &flows))
     }
 
     /// The part `amplitudes` of the one-loop amplitude interfered with the Born,
@@ -438,19 +474,21 @@ impl LoopAmplitude {
         }
     }
 
-    /// The overlaps of the sum over `topologies` with every flow, with `external` giving
-    /// the external wavefunctions of a helicity configuration.
+    /// The overlaps of the sum over `topologies` with every flow for the helicity
+    /// configurations `rows`, with `external` giving the external wavefunctions of one. The
+    /// other rows are zero.
     fn projected(
         &self,
         topologies: &[Topology],
+        rows: &[usize],
         momenta: &[LorentzVector<f64>],
         mu_r2: f64,
         external: &dyn Fn(&LoopWalk, usize) -> Vec<WaveformSlot<f64>>,
     ) -> Result<FlowAmplitudes, TensorError> {
         let n_flows = self.born.n_flows();
-        let mut values = Vec::with_capacity(self.helicities().len() * n_flows);
-        for h in 0..self.helicities().len() {
-            let mut row = vec![Estimate::default(); n_flows];
+        let mut values = vec![Estimate::default(); self.helicities().len() * n_flows];
+        for &h in rows {
+            let row = &mut values[h * n_flows..(h + 1) * n_flows];
             for topology in topologies {
                 let integrands: Vec<(usize, LoopIntegrand)> = topology
                     .diagrams
@@ -473,7 +511,6 @@ impl LoopAmplitude {
                     add(sum, integral(mu_r2, &integrands[0].1, &numerator)?);
                 }
             }
-            values.extend(row);
         }
         Ok(FlowTable::new(n_flows, values))
     }

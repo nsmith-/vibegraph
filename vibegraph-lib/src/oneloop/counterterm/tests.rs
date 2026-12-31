@@ -633,7 +633,7 @@ fn the_quark_self_energy_has_its_finite_part_with_its_rational_term() {
                 continue;
             }
             // The kind of spinor in each slot, from the currents of the process.
-            let there = diagram.site_currents(&model, &momenta, &[1; 5][..momenta.len()]);
+            let there = diagram.site_currents(&model, &momenta, &[1; 5][..momenta.len()], &|_| {});
             let (_, there) = &there[0];
             let adjoint = |slot: usize| match there[slot] {
                 WaveformSlot::FermionIn(_) => Adjoint::Ket,
@@ -877,7 +877,7 @@ fn exchanging_like_gluons_flips_colour_and_structure_together() {
         for helicities in [[1, -1, 1, 1], [1, -1, -1, -1], [-1, 1, 1, 1]] {
             let k = |d: &CountertermDiagram| {
                 let strengths = d.site.strengths(&values);
-                d.evaluate(&model, &strengths, &momenta, &helicities)[0].finite
+                d.evaluate(&model, &strengths, &momenta, &helicities, &|_| {})[0].finite
             };
             let (a, b) = (k(diagram), k(&other));
             assert!(
