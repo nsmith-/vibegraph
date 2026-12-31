@@ -23,7 +23,9 @@
 //! The Ellis–Sexton scale is no scale of the merging: it stays
 //! [half the summed transverse masses](HalfTransverseMass) of the Born.
 
+use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 use thiserror::Error;
 
@@ -39,7 +41,9 @@ use crate::nlo::fks::integrand::{Coupling, ScaleChoice, Scales};
 use crate::nlo::fks::point::{Contribution, FksProcess, Term};
 use crate::nlo::integrand::observable::{FinalState, JetCardError};
 use crate::nlo::integrand::process::massless_quarks;
-use crate::nlo::mcatnlo::scale::ShowerScales;
+use crate::nlo::mcatnlo::point::{MatchedContribution, Part};
+use crate::nlo::mcatnlo::scale::{EventKind, ShowerScales};
+use crate::nlo::mcatnlo::start::{ShowerStart, StartPoint, StartingScales};
 use crate::nlo::subtraction::{is_coloured, particle_and_mass, SubtractionError};
 use crate::ufo::EvaluatedModel;
 
@@ -136,6 +140,17 @@ impl From<Term> for Role {
     }
 }
 
+impl From<&MatchedContribution> for Role {
+    fn from(c: &MatchedContribution) -> Self {
+        match (c.part, c.event) {
+            (Part::FixedOrder, _) => c.contribution.term.into(),
+            (Part::Limit, _) => Self::Projected,
+            (Part::MonteCarlo { .. }, EventKind::S) => Self::MonteCarloS,
+            (Part::MonteCarlo { .. }, EventKind::H) => Self::MonteCarloH,
+        }
+    }
+}
+
 /// One configuration of a point, clustered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clustered {
@@ -196,6 +211,9 @@ pub struct Merging {
     /// Per Born and sector an index into `reals`.
     sectors: Vec<Vec<usize>>,
     reals: Vec<Topologies>,
+    /// The entries of `borns` and `reals` by the PDG codes of their legs.
+    borns_by_legs: HashMap<Vec<i64>, usize>,
+    reals_by_legs: HashMap<Vec<i64>, usize>,
 }
 
 fn topologies(
@@ -289,6 +307,12 @@ impl Merging {
                 .map(|born| born.sectors().iter().map(|s| s.real()).collect())
                 .collect(),
             reals,
+            borns_by_legs: (process.borns().iter().enumerate())
+                .map(|(n, born)| (born.legs().pdg().to_vec(), n))
+                .collect(),
+            reals_by_legs: (process.reals().iter().enumerate())
+                .map(|(n, real)| (real.legs().pdg().to_vec(), n))
+                .collect(),
         })
     }
 
@@ -361,17 +385,22 @@ impl Merging {
 /// It is made from the Born among `contributions`, so it has the factor `Δ_S` if they
 /// have been multiplied by it, and lacks it like them if not. `sudakov` is the exponent
 /// of the S configuration. Nothing is added where the capped `E₁` is zero.
-pub fn subtract_first_order(contributions: &mut [Contribution], sudakov: &SudakovExponent) {
-    let first_order = sudakov.subtracted_first_order();
-    let born: f64 = (contributions.iter())
-        .filter(|c| c.term == Term::Born)
-        .map(|c| c.coefficients.constant)
-        .sum();
-    // The two powers of g_s that the integrated terms have more are 4π α_s.
-    let term = -first_order * born / (4.0 * PI);
-    let integrated = (contributions.iter_mut()).find(|c| c.term == Term::Integrated);
+pub fn subtract_first_order<'c>(
+    contributions: impl IntoIterator<Item = &'c mut Contribution>,
+    sudakov: &SudakovExponent,
+) {
+    let mut born = 0.0;
+    let mut integrated = None;
+    for c in contributions {
+        match c.term {
+            Term::Born => born += c.coefficients.constant,
+            Term::Integrated => integrated = Some(&mut c.coefficients.constant),
+            _ => {}
+        }
+    }
     if let Some(integrated) = integrated {
-        integrated.coefficients.constant += term;
+        // The two powers of g_s that the integrated terms have more are 4π α_s.
+        *integrated -= sudakov.subtracted_first_order() * born / (4.0 * PI);
     }
 }
 
@@ -393,6 +422,45 @@ pub fn shower_scales(
         h_event,
         h_reference: h_event + (unmerged.h_reference - unmerged.h_event),
         radiation: unmerged.radiation,
+    }
+}
+
+/// The [shower scales](shower_scales) of a merged sample, for the matching.
+#[derive(Clone)]
+pub struct MergedStart {
+    pub merging: Arc<Merging>,
+    /// The starting scales without merging. The range the starting scale is drawn from
+    /// stays theirs.
+    pub unmerged: Arc<dyn StartingScales>,
+}
+
+impl StartingScales for MergedStart {
+    /// # Panics
+    /// At a point of another process than the merging's, or one that has no clustering,
+    /// which finite momenta always have.
+    fn start(&self, point: &StartPoint) -> ShowerStart {
+        let ShowerStart { range, scales } = self.unmerged.start(point);
+        let Merging {
+            borns,
+            reals,
+            borns_by_legs,
+            reals_by_legs,
+            ..
+        } = &*self.merging;
+        let of = |topologies: &Topologies, kinematics, momenta: &[Momentum]| {
+            (self.merging.clustered(topologies, kinematics, momenta))
+                .unwrap_or_else(|e| panic!("the clustering of a point: {e}"))
+        };
+        let born = &borns[borns_by_legs[point.born.legs().pdg()]];
+        let born = of(born, Kinematics::S, point.momenta);
+        let event = point.event.map(|event| {
+            let real = &reals[reals_by_legs[point.sector.real.pdg()]];
+            of(real, Kinematics::H, &event.momenta)
+        });
+        ShowerStart {
+            range,
+            scales: shower_scales(&scales, &born, event.as_ref()),
+        }
     }
 }
 

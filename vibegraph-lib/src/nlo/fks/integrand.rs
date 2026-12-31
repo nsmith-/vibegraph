@@ -423,11 +423,29 @@ impl<'a> FksIntegrand<'a> {
         merging: &Merging,
         clustered: Result<Clustered, FxfxError>,
     ) -> Option<Reweighting> {
+        let (reweighting, passes) = self.reweighting(merging, clustered, |passes| passes)?;
+        passes.then_some(reweighting)
+    }
+
+    /// The same whether or not the configuration passes the cut, with the verdict, where
+    /// `wanted` of the verdict holds.
+    pub(in crate::nlo) fn reweighting(
+        &self,
+        merging: &Merging,
+        clustered: Result<Clustered, FxfxError>,
+        wanted: impl FnOnce(bool) -> bool,
+    ) -> Option<(Reweighting, bool)> {
         let clustered = clustered.unwrap_or_else(|e| panic!("the clustering of a point: {e}"));
-        clustered.cut.passes.then(|| {
-            (merging.reweighting(&clustered, &*self.alpha_s))
-                .unwrap_or_else(|e| panic!("the Sudakov factor of a point: {e}"))
+        let passes = clustered.cut.passes;
+        wanted(passes).then(|| {
+            let reweighting = (merging.reweighting(&clustered, &*self.alpha_s))
+                .unwrap_or_else(|e| panic!("the Sudakov factor of a point: {e}"));
+            (reweighting, passes)
         })
+    }
+
+    pub(in crate::nlo) fn merging(&self) -> Option<&Arc<Merging>> {
+        self.merging.as_ref()
     }
 
     pub fn process(&self) -> &BoundFks<'a> {
@@ -570,7 +588,7 @@ impl<'a> FksIntegrand<'a> {
             self.process
                 .born_terms(&born, &value, parameters, q2, contributions);
             if let Some(s) = &s {
-                subtract_first_order(contributions, &s.sudakov);
+                subtract_first_order(contributions.iter_mut(), &s.sudakov);
             }
             value
         });

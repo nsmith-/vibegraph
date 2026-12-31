@@ -8,7 +8,7 @@
 //! [`Merging`]. The file does not state the measure of a point; it is read off the
 //! prefactors printed *before* a Sudakov factor multiplies them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::path::Path;
 use std::sync::Arc;
@@ -18,22 +18,21 @@ use serde::Deserialize;
 use super::scales::Kinematics;
 use super::sudakov::SudakovExponent;
 use super::weights::{
-    shower_scales, subtract_first_order, Clustered, HalfTransverseMass, Merging, MergingSettings,
+    subtract_first_order, Clustered, HalfTransverseMass, MergedStart, Merging, MergingSettings,
     PointReweighting, Reweighting, Role,
 };
 use crate::coupling::alphas::{NLoop, RunningAlphaS, BMASS};
 use crate::helas::repr::lorentz::LorentzVector;
-use crate::jets::{Algorithm, JetDefinition};
 use crate::nlo::fks::integrand::ScaleChoice;
 use crate::nlo::fks::limits::Subtraction;
-use crate::nlo::fks::map::{project, Born, RadiationMap};
+use crate::nlo::fks::map::{project, Born, RadiationMap, RealPoint};
 use crate::nlo::fks::nbody::ScaleCoefficients;
-use crate::nlo::fks::point::{
-    measures, BornDrawn, BoundFks, FksProcess, FksScratch, SectorDrawn, Term,
-};
+use crate::nlo::fks::point::{measures, BornDrawn, BoundFks, FksProcess, SectorDrawn, Term};
 use crate::nlo::fks::point_tests::{borns, Left};
 use crate::nlo::integrand::observable::FinalState;
-use crate::nlo::mcatnlo::scale::ShowerScales;
+use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
+use crate::nlo::mcatnlo::scale::EventKind;
+use crate::nlo::mcatnlo::start::{FromKinematics, StartPoint, StartingScales};
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
 use crate::ufo::sm::{sm_model, SMRestrict};
@@ -203,7 +202,9 @@ impl Worst {
 /// Everything one variant's calls are compared with.
 struct Setup<'a> {
     bound: BoundFks<'a>,
-    merging: Merging,
+    merging: Arc<Merging>,
+    start: MergedStart,
+    matched: MatchedPoint,
     coupling: RunningAlphaS,
     ptj: f64,
     mass_window: [f64; 2],
@@ -430,39 +431,6 @@ fn half_transverse_mass(outgoing: &[Momentum]) -> f64 {
     })
 }
 
-/// The point's scales without merging, as the matching has them.
-fn unmerged(
-    born: &[Momentum],
-    real: &[Momentum],
-    born_pdg: &[i64],
-    real_pdg: &[i64],
-) -> ShowerScales {
-    let partons = |pdg: &[i64], momenta: &[Momentum]| -> Vec<Momentum> {
-        let legs = pdg.iter().zip(momenta).skip(2);
-        legs.filter(|(pdg, _)| pdg.abs() != 11)
-            .map(|(_, p)| *p)
-            .collect()
-    };
-    let (of_the_born, of_the_event) = (partons(born_pdg, born), partons(real_pdg, real));
-    if of_the_born.is_empty() {
-        let root_s = |p: &[Momentum]| 2.0 * (p[0].e() * p[1].e()).sqrt();
-        let radiated = &of_the_event[0];
-        return ShowerScales::without_jets(
-            root_s(born),
-            root_s(real),
-            radiated.px().hypot(radiated.py()),
-        );
-    }
-    let resolutions = |partons: &[Momentum]| -> Vec<f64> {
-        let kt = JetDefinition::new(Algorithm::Kt, 1.0).unwrap();
-        let sequence = kt.cluster(partons);
-        (0..partons.len())
-            .map(|n| sequence.max_distance_to(n).sqrt())
-            .collect()
-    };
-    ShowerScales::with_jets(&resolutions(&of_the_born), &resolutions(&of_the_event))
-}
-
 /// Compares one integrand call, and returns the types of its weights that were.
 #[allow(clippy::too_many_lines)]
 fn compare_call(
@@ -522,11 +490,21 @@ fn compare_call(
             h: Some(h),
         };
 
-        let start = shower_scales(
-            &unmerged(&momenta, &real, &call.born.pdg, &pdg),
-            &of_the_born,
-            Some(&of_the_event),
-        );
+        let event = RealPoint {
+            momenta: real.clone(),
+            s_hat: 4.0 * real[0].e() * real[1].e(),
+            fractions: [0.0; 2],
+            direction: real[0],
+            transverse: real[0],
+            jacobian: 0.0,
+        };
+        let start = setup.start.start(&StartPoint {
+            born: &process.borns()[born],
+            momenta: &momenta,
+            sector: sectors[sector].sector(),
+            event: Some(&event),
+        });
+        let start = start.scales;
         worst.relative(
             "shower_S",
             start.s_event,
@@ -641,46 +619,65 @@ fn compare_call(
             fractions: rebuilt.fractions,
             measure: f_born * 2.0 * root_s * root_s / rebuilt.sampling,
         };
-        let mut contributions = setup
-            .bound
-            .point(
+        let mut scratch = MatchedScratch::default();
+        let matched = &setup.matched;
+        let value = born_passes.then(|| matched.born(&setup.bound, &drawn_born, &mut scratch));
+        let mut contributions = Vec::new();
+        let parameters = Subtraction::default();
+        if let Some(value) = &value {
+            matched.born_terms(
+                &setup.bound,
                 &drawn_born,
-                &rebuilt.drawn,
-                &Subtraction::default(),
+                value,
+                &parameters,
                 q2,
-                &mut FksScratch::default(),
-            )
-            .contributions;
-        subtract_first_order(&mut contributions, &s.sudakov);
+                &mut scratch,
+                &mut contributions,
+            );
+            let born_terms = contributions.iter_mut().map(|c| &mut c.contribution);
+            subtract_first_order(born_terms, &s.sudakov);
+        }
+        matched.sector_terms(
+            &setup.bound,
+            &drawn_born,
+            value.as_ref(),
+            &rebuilt.drawn,
+            &setup.bound.kinematics(&drawn_born, &rebuilt.drawn),
+            event_passes,
+            Wanted::Both,
+            &parameters,
+            q2,
+            &mut scratch,
+            &mut contributions,
+        );
 
         // Per aMC@NLO's entry: the sum of ours, without the multi-channel weight.
         let mut ours: BTreeMap<u32, ScaleCoefficients> = BTreeMap::new();
-        for c in &contributions {
-            let role = Role::from(c.term);
-            let passes = match role.cut() {
-                Kinematics::S => born_passes,
-                Kinematics::H => event_passes,
-            };
-            let kind = match c.term {
-                Term::Born => 2,
-                Term::Virtual => 14,
-                Term::Integrated => 3,
-                Term::Event => 1,
-                Term::Soft => 4,
-                Term::Collinear | Term::CollinearRemnant => 5,
-                Term::SoftCollinear | Term::SoftCollinearRemnant => 6,
+        for m in &contributions {
+            let c = &m.contribution;
+            let in_s = m.event == EventKind::S;
+            let kind = match (m.part, c.term) {
+                (Part::MonteCarlo { .. }, _) if in_s => 12,
+                (Part::MonteCarlo { .. }, _) => 13,
+                (_, Term::Born) => 2,
+                (_, Term::Virtual) => 14,
+                (_, Term::Integrated) => 3,
+                (_, Term::Event) if in_s => 11,
+                (_, Term::Event) => 1,
+                (_, Term::Soft) if in_s => 4,
+                (_, Term::Soft) => 8,
+                (_, Term::Collinear | Term::CollinearRemnant) if in_s => 5,
+                (_, Term::Collinear | Term::CollinearRemnant) => 9,
+                (_, Term::SoftCollinear | Term::SoftCollinearRemnant) if in_s => 6,
+                (_, Term::SoftCollinear | Term::SoftCollinearRemnant) => 10,
             };
             assert_eq!(c.coupling_power, power + if kind == 2 { 0 } else { 2 });
-            if passes {
-                let (_, sudakov) = point.of(role);
-                let sampling = if c.sector.is_none() {
-                    rebuilt.sampling
-                } else {
-                    1.0
-                };
-                let sum = ours.entry(kind).or_default();
-                *sum = *sum + c.coefficients * (sudakov * sampling);
-            }
+            assert_eq!(Role::from(m), role(kind), "{m:?}");
+            let (_, sudakov) = point.of(Role::from(m));
+            let on_the_born = c.sector.is_none();
+            let sampling = if on_the_born { rebuilt.sampling } else { 1.0 };
+            let sum = ours.entry(kind).or_default();
+            *sum = *sum + c.coefficients * (sudakov * sampling);
         }
         if let (Some(ours), Some(theirs)) = (ours.get(&2), entry(&[2])) {
             let found = theirs[0] / ours.constant;
@@ -691,18 +688,9 @@ fn compare_call(
             if (*kind == 14 && !virtual_is_known) || ([2, 3, 14].contains(kind) && !first) {
                 continue;
             }
-            // The share of the real that S events take, and the FKS limits that replace
-            // the Monte Carlo term, have a counterpart of opposite sign or a complement
-            // among the entries of H events: together they are the plain FKS terms.
-            let (kinds, what): (&[u32], _) = match kind {
-                1 => (&[1, 11], "type  1 + 11".to_string()),
-                4 => (&[4, 8], "type  4 +  8".to_string()),
-                5 => (&[5, 9], "type  5 +  9".to_string()),
-                6 => (&[6, 10], "type  6 + 10".to_string()),
-                n => (std::slice::from_ref(n), format!("type {n:2}")),
-            };
+            let what = format!("type {kind:2}");
             let got = [ours.constant, ours.mu_r, ours.mu_f];
-            let Some(want) = entry(kinds) else {
+            let Some(want) = entry(&[*kind]) else {
                 assert_eq!(got, [0.0; 3], "{at}: {what} is missing there");
                 continue;
             };
@@ -723,9 +711,10 @@ fn compare_call(
             let size = want.iter().fold(0.0, |m: f64, c| m.max(c.abs()));
             let of = |capped: &SudakovExponent| capped.exponent >= 0.0;
             // The entry is relative to the Born's, so only a ratio of two factors is off.
-            let exact = *kind != 1 || (of(&s.sudakov) && of(&h.sudakov));
+            let of_the_event = role(*kind).factor() == Kinematics::H;
+            let exact = !of_the_event || (of(&s.sudakov) && of(&h.sudakov));
             let tolerance = if exact { KINEMATIC } else { 2.0 * EXPONENT };
-            let powers = rows.iter().find(|w| kinds.contains(&w.0)).unwrap().2;
+            let powers = rows.iter().find(|w| w.0 == *kind).unwrap().2;
             assert_eq!(powers, power + 2);
             for (part, (got, want)) in ["1", "ln μR²", "ln μF²"].iter().zip(got.iter().zip(want))
             {
@@ -734,14 +723,11 @@ fn compare_call(
                 worst.add(format!("{what} × {part}"), off, tolerance, &at);
             }
         }
-        let known: BTreeSet<u32> = rows.iter().map(|w| w.0).collect();
-        for kind in known
-            .into_iter()
-            .filter(|k| [2, 3, 4, 5, 6, 14].contains(k))
-        {
+        for row in &rows {
             assert!(
-                ours.contains_key(&kind),
-                "{at}: type {kind} is missing here"
+                ours.contains_key(&row.0),
+                "{at}: type {} is missing here",
+                row.0
             );
         }
     }
@@ -796,9 +782,18 @@ fn compare(
         )
         .unwrap();
         assert_eq!(content.settings.quark_masses[4..], [4.7, 173.0]);
+        let merging = Arc::new(merging);
+        let start = MergedStart {
+            merging: merging.clone(),
+            unmerged: Arc::new(FromKinematics::new(COLLIDER_ENERGY)),
+        };
+        let bound = process.bind();
+        let shared = Arc::new(start.clone());
         let setup = Setup {
-            bound: process.bind(),
+            matched: MatchedPoint::new(&bound, Modulations::default(), shared),
+            bound,
             merging,
+            start,
             coupling: RunningAlphaS::new(content.settings.alpha_s_mz, NLoop::Two).unwrap(),
             ptj: content.ptj,
             mass_window: reference.pair_mass_window,
@@ -834,7 +829,7 @@ fn compare(
 #[test]
 fn calls_without_a_parton_are_those_of_the_reference() {
     let worst = compare(sm_model(SMRestrict::Default), &QuarkLineProvider, 0, true);
-    assert!(worst.count("type  1 + 11 × 1") >= 4);
+    assert!(worst.count("type  1 × 1") >= 4);
     assert!(worst.count("type 14 × 1") >= 4);
 }
 
@@ -850,7 +845,7 @@ fn calls_without_a_parton_are_those_of_the_reference() {
 fn calls_with_one_parton_are_those_of_the_reference() {
     let worst = compare(sm_model(SMRestrict::Default), &Left, 1, false);
     assert!(worst.count("type  3 × 1") >= 20);
-    assert!(worst.count("type  1 + 11 × 1") >= 15);
+    assert!(worst.count("type  1 × 1") >= 15);
     assert!(worst.count("Monte Carlo term, H over S") >= 40);
 }
 

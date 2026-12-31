@@ -19,6 +19,14 @@
 //!
 //! Both follow aMC@NLO (`driver_mintMC.f`), and so do the moduli, on which the fraction of
 //! events with negative weight depends. The cross section depends on neither.
+//!
+//! # Merging
+//!
+//! Over a [merged](FksIntegrand::merged) fixed-order integrand the contributions take
+//! their scales, their Sudakov factor and the merging cut by their
+//! [role](crate::nlo::fxfx::weights::Role), and the starting scales follow from the
+//! clustering. S and H events then have different factors on the counterterm, so the
+//! cross section depends on it, beyond next-to-leading order.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -44,7 +52,10 @@ use crate::nlo::fks::integrand::{
 };
 use crate::nlo::fks::map::Kinematics;
 use crate::nlo::fks::point::{BornDrawn, BornTerm, SectorDrawn, Term};
-use crate::nlo::fxfx::scales::Matching;
+use crate::nlo::fxfx::cluster::FxfxError;
+use crate::nlo::fxfx::weights::{
+    subtract_first_order, Clustered, MergedStart, PointReweighting, Reweighting, Role,
+};
 use crate::nlo::integrand::observable::FinalStateBuffer;
 use crate::sampler::CoordRole;
 use crate::ufo::EvaluatedModel;
@@ -197,7 +208,14 @@ impl<'a> MatchedIntegrand<'a> {
             .iter()
             .map(|born| BornEvents::new(born, evaluated, settings.bwcutoff))
             .collect::<Result<_, _>>()?;
-        let point = MatchedPoint::new(fks.process(), settings.modulations, settings.start);
+        let start = match fks.merging() {
+            Some(merging) => Arc::new(MergedStart {
+                merging: merging.clone(),
+                unmerged: settings.start,
+            }),
+            None => settings.start,
+        };
+        let point = MatchedPoint::new(fks.process(), settings.modulations, start);
         Ok(Self {
             point,
             borns,
@@ -270,7 +288,16 @@ impl<'a> MatchedIntegrand<'a> {
         };
 
         let at_born = at_born.select(&channel.born_outgoing, &in_laboratory(&drawn.momenta));
-        let born_passes = channel.observable.accepts(&at_born);
+        let merging = fks.merging();
+        let mut born_passes = channel.observable.accepts(&at_born);
+        let mut s = None::<Reweighting>;
+        if let (Some(merging), true) = (merging, born_passes) {
+            let clustered = merging.born(channel.born, &drawn.momenta);
+            s = fks
+                .reweighting(merging, clustered, |passes| passes)
+                .map(|(s, _)| s);
+            born_passes = s.is_some();
+        }
         if kind == EventKind::S && !born_passes {
             return out;
         }
@@ -282,13 +309,14 @@ impl<'a> MatchedIntegrand<'a> {
         };
         let value = born_passes.then(|| self.point.born(process, &born, matched));
         let mut weigher = Weigher::default();
-        let mut weigh = |c: &MatchedContribution, at_event: Option<Scales>| {
+        let mut weigh = |c: &MatchedContribution, at_event: Option<Scales>, h| {
             let term = c.contribution.term;
-            let scales = match (term, at_event) {
-                (Term::Event, Some(scales)) => scales,
-                _ => scale_choice.scales(term, &at_born),
+            let (scales, sudakov) = match (merging, term, at_event) {
+                (Some(_), ..) => PointReweighting { s, h }.of(Role::from(c)),
+                (None, Term::Event, Some(scales)) => (scales, 1.0),
+                _ => (scale_choice.scales(term, &at_born), 1.0),
             };
-            weigher.weight(fks, &c.contribution, scales, q2)
+            sudakov * weigher.weight(fks, &c.contribution, scales, q2)
         };
 
         let ndim = channel.draw.ndim();
@@ -304,11 +332,18 @@ impl<'a> MatchedIntegrand<'a> {
                 matched,
                 contributions,
             );
+            if let Some(s) = &s {
+                let born_terms = contributions.iter_mut().map(|c| &mut c.contribution);
+                subtract_first_order(born_terms, &s.sudakov);
+            }
             let spread = match self.born_spread {
                 BornSpread::LikeEmission => 4.0 * r_xi * r_y,
                 BornSpread::Flat => 1.0,
             };
-            out.born = spread * contributions.iter().map(|c| weigh(c, None)).sum::<f64>();
+            out.born = spread
+                * (contributions.iter())
+                    .map(|c| weigh(c, None, None))
+                    .sum::<f64>();
         }
 
         let cut = fks.settings().technical_cut;
@@ -330,12 +365,24 @@ impl<'a> MatchedIntegrand<'a> {
             };
             let kinematics = process.kinematics(&born, &sector_drawn);
             let mut event_passes = false;
-            let event_scales = kinematics.event.as_ref().map(|event| {
+            let mut event_scales = None;
+            let mut h = None::<Reweighting>;
+            if let Some(event) = &kinematics.event {
                 let momenta = in_laboratory(&event.real.momenta);
                 let point = at_event.select(&channel.real_outgoing, &momenta);
                 event_passes = channel.observable.accepts(&point);
-                scale_choice.scales(Term::Event, &point)
-            });
+                if let Some(merging) = merging {
+                    let clustered = merging.event(channel.born, sector, &event.real.momenta);
+                    // The counterterm takes the scales and the factor of an event that
+                    // fails, too.
+                    let wanted = |passes: bool| born_passes || (event_passes && passes);
+                    let found = fks.reweighting(merging, clustered, wanted);
+                    event_passes &= found.is_some_and(|(_, passes)| passes);
+                    h = found.map(|(h, _)| h);
+                } else {
+                    event_scales = Some(scale_choice.scales(Term::Event, &point));
+                }
+            }
             if !born_passes && !event_passes {
                 continue;
             }
@@ -354,7 +401,7 @@ impl<'a> MatchedIntegrand<'a> {
                 contributions,
             );
             weights.clear();
-            weights.extend(contributions.iter().map(|c| weigh(c, event_scales)));
+            weights.extend(contributions.iter().map(|c| weigh(c, event_scales, h)));
             out.sectors.push(SectorWeight {
                 sector,
                 shower,
@@ -454,7 +501,13 @@ impl EventIntegrand for MatchedIntegrand<'_> {
             .index;
         let flow = term.correlated().evaluator().color_flow_tags().flow(flow);
 
-        let (pdg, flow, momenta, scale): (_, _, &[Momentum], _) = match kind {
+        // What a merged event tells the shower of its legs, and its renormalisation scale.
+        let merged = |clustered: Result<Clustered, FxfxError>| {
+            let clustered = clustered.map_err(|e| failed(format!("its clustering: {e}")))?;
+            Ok((clustered.fxfx.matching, clustered.scales.mu_r))
+        };
+        let merging = fks.merging();
+        let (pdg, flow, momenta, scale, merged): (_, _, &[Momentum], _, _) = match kind {
             EventKind::S => {
                 let scale = match weights.sector_of_scale(labels[SECTOR_OF_START]) {
                     Some(sector) => sector.shower.written(kind, labels[START]),
@@ -464,7 +517,11 @@ impl EventIntegrand for MatchedIntegrand<'_> {
                         .map(|sector| sector.shower.written_for_born(labels[START]))
                         .ok_or_else(|| failed("no sector starts a shower".to_string()))?,
                 };
-                (term.legs().pdg(), flow.to_vec(), &drawn.momenta, scale)
+                let merged = merging
+                    .map(|m| merged(m.born(channel.born, &drawn.momenta)))
+                    .transpose()?;
+                let pdg = term.legs().pdg();
+                (pdg, flow.to_vec(), &drawn.momenta, scale, merged)
             }
             EventKind::H => {
                 let picked = &weights.sectors[pick.index];
@@ -482,12 +539,12 @@ impl EventIntegrand for MatchedIntegrand<'_> {
                     real[sector.j],
                     labels[GLUON_ORDER] < 0.5,
                 );
-                (
-                    real,
-                    flow,
-                    &event.real.momenta,
-                    picked.shower.written(kind, labels[START]),
-                )
+                let momenta = &event.real.momenta;
+                let merged = merging
+                    .map(|m| merged(m.event(channel.born, picked.sector, momenta)))
+                    .transpose()?;
+                let scale = picked.shower.written(kind, labels[START]);
+                (real, flow, momenta, scale, merged)
             }
         };
         let beta = fks.laboratory(drawn.fractions);
@@ -504,22 +561,22 @@ impl EventIntegrand for MatchedIntegrand<'_> {
             })
             .collect();
         let outgoing = legs[2..].to_vec();
-        let scales = {
+        let (matching, mu_r) = merged.unwrap_or_else(|| {
             let (legs, term) = match kind {
                 EventKind::S => (&channel.born_outgoing, Term::Born),
                 EventKind::H => (&channel.real_outgoing, Term::Event),
             };
             let at = scratch.at_event.select(legs, &momenta);
-            fks.scale_choice().scales(term, &at)
-        };
+            (Vec::new(), fks.scale_choice().scales(term, &at).mu_r)
+        });
         Ok(EventCandidate {
             incoming: [legs[0], legs[1]],
             resonances: resonances(&own.resonances, self.bwcutoff, &outgoing),
             outgoing,
             scale,
-            matching: Vec::<Matching>::new(),
+            matching,
             alpha_qed: self.alpha_qed,
-            alpha_qcd: fks.alpha_s(scales.mu_r),
+            alpha_qcd: fks.alpha_s(mu_r),
         })
     }
 }
