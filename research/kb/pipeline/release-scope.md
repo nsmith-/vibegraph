@@ -23,7 +23,9 @@ generation at arbitrary leg multiplicity with MLM merging, including the full
 proc-card grammar, decay chains, 1→n decays, the s-channel restrictions,
 polarized legs and `add process`. Beam polarization, beams other than
 unpolarized proton–proton or fixed-energy partonic, CKKW-L and NLO stay in the
-backlog. This concept covers the rest: how that boundary is enforced, and how
+backlog. One NLO capability exists outside that goal: a fixed-order QCD cross
+section, without events, for the processes
+[the NLO design](nlo-subtraction-design.md) admits. This concept covers the rest: how that boundary is enforced, and how
 a feature crosses it. The pipeline it guards is in [the overview](overview.md).
 
 ## The hard-error rule
@@ -50,7 +52,8 @@ card at once rather than the first.
 | Restrict card | `ParsedModel::apply_restriction`, `UFOModel::load` | The same reader, classified for the restriction ([restrict-card classification](../model/restrict-card-classification.md)); `UfoError::Several` lists every problem. |
 | Reweight card | `reweight::card` and `reweight::resolve` | Every command and `change` option of MadGraph's reweight module is classified ([reweight-card classification](../events/reweight-card-classification.md)); the parser reports every refused line at once. |
 | Integration result | `support::check_support`, called by `integrate` after the integration and before σ is printed or the artifact written | No point of nonzero weight: `CutsRejectAll` when none passed the cuts (the run card's, or a decay chain's `bwcutoff` window), `MatrixElementZero` when some did. An effective sample size `(Σw)²/Σw²` of the kept points below `MIN_EFFECTIVE_POINTS` (20): `TooFewEffective`, with the nonzero and cut-pass counts. |
-| Integrate artifact | `generate`'s artifact read | An artifact recording `σ = 0`. |
+| NLO run (`[QCD]`) | `nlo::integrand::run_card::fixed_scales`, `NloProcess::new`, `FixedBeamNlo`, `ProtonNlo` | Dynamical scales, matching and cuts on partons (every field at once, with the value to set); a process outside the supported class ([what is refused](nlo-subtraction-design.md#what-is-refused)). |
+| Integrate artifact | `generate`'s artifact read | An artifact recording `σ = 0`; the record of an NLO run, which has no events. |
 
 `SupportedCard` is a **narrower type**: it has no field for a refused feature,
 so code downstream cannot read a `$` on a decay or a squared-order constraint,
@@ -74,7 +77,7 @@ suppression.[^n29-rulings]
 Each variant of `Unsupported` carries the MadGraph feature and the work that
 would lift it. Its doc table in `check.rs` replaces scattered "descoped" lists.
 Variants today include `SquaredOrder`, `WeightedOrder` (`==`/`>`), `LoopSpec`
-and `PhotonTag` (NLO), `DecayedPolarization`, `PropagatorPolarization`,
+(everything but `[QCD]`), `NloSelection`, `MixedPerturbativeOrders` and `PhotonTag` (NLO), `DecayedPolarization`, `PropagatorPolarization`,
 `DecayOnShellVeto`, `ChainOrders`, `ProcessOption`, `SetOption`,
 `LaunchDialogue`, `ModelOption` and `Command`. Two more, `MixedInitialStates` and
 `InitialState`, report MadGraph errors rather than missing features.
@@ -85,8 +88,8 @@ and `PhotonTag` (NLO), `DecayedPolarization`, `PropagatorPolarization`,
 2. Remove its `Unsupported` variant.
 3. Add the gate that validates it against MadGraph.
 
-The data structures are built not to block MLM and NLO. Loop specs, squared
-orders and photon tags are parsed and refused rather than dropped, and
+The data structures are built not to block later features. Unsupported loop
+specs and photon tags are parsed and refused rather than dropped, and
 `SupportedCard` holds a list of processes, each with its own legs and `@N`. A
 single final-state multiplicity is never assumed at the type level.[^n38-check]
 
@@ -106,7 +109,8 @@ Some refusals are in scope and open as backlog items:
 
 MLM matching on a 1→n decay is refused permanently: a decay has no incoming
 partons to cluster against ([mlm-not-on-decays](../decisions/mlm-not-on-decays.md)).
-NLO is out of scope ([beyond leading order](beyond-leading-order.md)).
+NLO events, and every NLO process outside the supported class, are not in the
+release goal ([beyond leading order](beyond-leading-order.md)).
 
 `time_of_flight` at its off value, `-1`, is the only reading supported; any
 value of 0 or more is refused by name. MadGraph reads such a value as a

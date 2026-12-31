@@ -36,3 +36,8 @@ bias oracle in [cut-implied timelike floors](../../phase-space/cut-implied-timel
 because a floor that rises above the cuts' support biases σ. The νν̄ refusals
 have a different cause:
 [zero-tau-floor-refuses-finite-cross-sections](zero-tau-floor-refuses-finite-cross-sections.md).
+
+2026-12-31: `p p > e+ ve` with `mmnl = 50` was met again when the aMC@NLO W row was
+made; the leading-order run needs `dsqrt_shat = 50` beside it
+([M1](../../sprints/nlo-fixed-order/sessions/M1-report.md)). A `[QCD]` run takes its mass floor from `mmnl`
+(`Observable::mass_range` in `nlo/integrand/observable.rs`) and needs no such line.

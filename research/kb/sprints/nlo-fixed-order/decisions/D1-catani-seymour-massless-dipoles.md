@@ -8,7 +8,7 @@ status: draft
 tags: [nlo, subtraction, dipoles, scope, sprint-nlo-fixed-order]
 generated: {by: claude-code/claude-fable-5-2, at: 2026-12-30}
 sources:
-  - {id: item, resource: "../../../backlog/feature/nlo-generation-missing.md", title: "nlo-generation-missing"}
+  - {id: item, resource: "https://github.com/nsmith-/vibegraph/blob/6a2d868/research/kb/backlog/feature/nlo-generation-missing.md", title: "nlo-generation-missing"}
   - {id: cs, resource: "../../../references/papers/catani-seymour.md", title: "Catani–Seymour dipole subtraction"}
 ---
 The manager's decision, taken on the user's instruction of 2026-12-30 to choose

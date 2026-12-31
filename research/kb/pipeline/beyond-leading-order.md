@@ -1,7 +1,7 @@
 ---
 type: Overview
 title: What NLO and beyond would add to an LO pipeline
-description: "Components NLO adds to an LO generator (virtuals, UV renormalisation, IR subtraction, matching to showers), NNLO tooling and computer algebra; out of release scope."
+description: "Components NLO adds to an LO generator (virtuals, UV renormalisation, IR subtraction, matching to showers), which of them vibegraph has, NNLO tooling and computer algebra."
 status: draft
 tags: [nlo, scope, background, pipeline]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -10,30 +10,37 @@ sources:
   - {id: n00-nlo, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/00-overview.md#L70-L139", title: "Note 00: Beyond LO — NLO and fixed-order calculations"}
   - {id: n03-powheg, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/03-sherpa-powheg.md#L351-L368", title: "Note 03 §2.11: POWHEG-BOX relevance to vibegraph"}
   - {id: n38-room, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/38-process-grammar-sprint-plan.md#L227-L253", title: "Note 38 §3.2: room for MLM and NLO"}
+  - {id: design, resource: "nlo-subtraction-design.md", title: "Fixed-order NLO QCD by Catani–Seymour dipole subtraction"}
   - {id: check-rs, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/vibegraph-lib/src/diagrams/check.rs#L12-L37", title: "Unsupported variants table (check.rs)"}
 ---
-vibegraph generates leading-order (tree-level) matrix elements only. NLO is
-outside the release goal ([release-scope decision](../decisions/release-scope-lo-mlm.md);
-its enforcement is in [release scope](release-scope.md));
-it is tracked as the backlog items
-[nlo-generation-missing](../backlog/feature/nlo-generation-missing.md) and
-[loop-level-ufo-models-unsupported](../backlog/feature/loop-level-ufo-models-unsupported.md).
-This concept records what an NLO extension would need, so that the boundary
-stays visible and the LO data structures are not built in a way that blocks it.
+vibegraph generates events at leading order (tree level) only. At
+next-to-leading order it computes one thing, a **fixed-order QCD cross section**
+for a class of processes with massless partons ([design](nlo-subtraction-design.md)).
+NLO is outside the release goal ([release-scope decision](../decisions/release-scope-lo-mlm.md);
+its enforcement is in [release scope](release-scope.md)). Still missing are
+[events and matching to a shower](../backlog/feature/nlo-events-and-shower-matching-missing.md),
+[massive partons](../backlog/feature/nlo-massive-coloured-partons-refused.md),
+[a jet definition](../backlog/feature/nlo-jet-definition-missing.md),
+[electroweak corrections](../backlog/feature/nlo-electroweak-corrections-missing.md)
+and [loop-level models](../backlog/feature/loop-level-ufo-models-unsupported.md) on
+a process card. This concept records what NLO needs in general, so that the
+boundary stays visible.
 
 ## Where the boundary sits in the code
 
-- **The proc card parses NLO syntax and refuses it.** `[QCD]`, `[real=QCD]` and
-  the `!a!` photon tag are in the AST and refused by `check_supported` as
-  `Unsupported::LoopSpec` and `Unsupported::PhotonTag`
-  (`vibegraph-lib/src/diagrams/check.rs`). They are not parse errors.[^check-rs]
-- **Loop UFOs load as LO models.** The parser skips the `.counterterm` and
+- **The proc card honours `[QCD]` and refuses the rest of the NLO syntax.**
+  Other orders and modes (`[QED]`, `[real=QCD]`) and the `!a!` photon tag are in
+  the AST and refused by `check_supported` as `Unsupported::LoopSpec` and
+  `Unsupported::PhotonTag` (`vibegraph-lib/src/diagrams/check.rs`). They are not
+  parse errors.[^check-rs]
+- **Loop UFOs load as LO models on a process card.** That parser skips the `.counterterm` and
   `.loop_particles` attributes of `loop_sm`-style models, and never reads
   `CT_vertices.py`, `CT_couplings.py` or `CT_parameters.py`.
-- **There is a slot for Born/real bookkeeping.** The diagram container handed
-  to `helas` records each diagram's provenance (which `@N`, which decay-chain
-  node, each propagator's on-shell flag). The same slot is where NLO's
-  Born/real bookkeeping would attach.[^n38-room] No other design exists.
+- **Born and real subprocesses are separate enumerations.** The diagram
+  container handed to `helas` records each diagram's provenance (which `@N`,
+  which decay-chain node, each propagator's on-shell flag), a slot foreseen for
+  Born/real bookkeeping.[^n38-room] The NLO code does not use it: it enumerates
+  each real subprocess and each dipole's Born from a process line of its own.
 
 ## What NLO adds
 
@@ -57,8 +64,9 @@ NLO:  UFO → diagrams → analytic reduction (CAS)
 | Matching to a shower | MC@NLO subtraction, or POWHEG's B̃ function plus hardest-emission generation | MadGraph5_aMC@NLO, POWHEG-BOX |
 
 Subtraction also needs **colour- and spin-correlated Born** matrix elements
-(POWHEG's `bornjk` and `bmunu`). LO never needs them, so vibegraph's evaluator
-does not produce them. See [Catani–Seymour](../references/papers/catani-seymour.md)
+(POWHEG's `bornjk` and `bmunu`). LO never needs them; vibegraph's evaluator
+produces them on request (`BoundAmplitude::eval_color_correlated_m2` and
+`eval_spin_correlated_m2`). See [Catani–Seymour](../references/papers/catani-seymour.md)
 and the [POWHEG-BOX survey](../references/codebases/powheg-box.md).
 
 POWHEG-BOX is the reference for how NLO+PS is organised:[^n03-powheg]

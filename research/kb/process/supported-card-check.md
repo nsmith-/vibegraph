@@ -72,7 +72,10 @@ restrict and reweight cards have the same classification
 | `DecayedPolarization` | `p p > w+{0} w-, w+ > e+ ve`; `t{L} > w+ b` | [backlog](../backlog/feature/polarized-intermediate-resonances-refused.md) |
 | `PropagatorPolarization` | `{A}`, `{G}`, `{H}`, `{Q}`, `{W}`, `{S}` | same item |
 | `DecayOnShellVeto` | `$` inside a decay | [backlog](../backlog/feature/onshell-veto-on-decay-refused.md) |
-| `LoopSpec`, `PhotonTag` | `[QCD]`, `[real=QCD]`, `!a!` | NLO ([backlog](../backlog/feature/nlo-generation-missing.md)) |
+| `LoopSpec` | `[QED]`, `[QCD QED]`; `[real=QCD]` and every other mode but `all`; `[QCD]` on a decay | orders: [backlog](../backlog/feature/nlo-electroweak-corrections-missing.md); modes and decays: [backlog](../backlog/feature/nlo-loop-modes-and-selections-refused.md) |
+| `NloSelection` | `[QCD]` with `> z >`, `/ a`, `$ z` or `$$ z` | same item as the modes |
+| `MixedPerturbativeOrders` | a `[QCD]` line beside one without | run the two cards separately (same item) |
+| `PhotonTag` | `!a!` | [backlog](../backlog/feature/nlo-electroweak-corrections-missing.md) |
 | `ProcessOption` | `--diagram_filter`, `--optimize`, … (not `--no_warning=duplicate`) | not planned |
 | `SetOption` | a physics-bearing `set` off its default | per option |
 | `LaunchDialogue` | run- or param-card edits after `launch` | not planned: the cards are their own files |
@@ -82,7 +85,12 @@ restrict and reweight cards have the same classification
 The module table in `check.rs` still marks `SquaredOrder`, `WeightedOrder`, `ChainOrders`
 and `PropagatorPolarization` "not planned". Squared-order constraints were put in scope by
 the user on 2026-10-09, and the other two have open backlog items (linked above); the
-backlog, not that column, is current. Card-level refusals that need the
+backlog, not that column, is current. `[QCD]`, and its long spelling `[all=QCD]`, are supported: each `SupportedProcess`
+carries a `perturbative_order` (`Lo` or `NloQcd`), one for the whole card
+(`SupportedCard::perturbative_order`). What an NLO run refuses beyond the card's
+grammar is in [the NLO design](../pipeline/nlo-subtraction-design.md#what-is-refused).
+
+Card-level refusals that need the
 model live in `DiagramError` (for example `MixedOnShellVeto`,
 [backlog](../backlog/feature/onshell-veto-lists-differing-per-line-refused.md)).
 
@@ -110,7 +118,7 @@ and it is a refactor of `helas/eval`. [^n38-decisions]
 ## Room for what is not built
 
 Constructs not yet supported are parsed and refused, not parse errors, so supporting one
-extends a type instead of re-threading the pipeline: the loop spec, perturbation orders,
+extends a type instead of re-threading the pipeline: loop modes, perturbation orders,
 squared and split orders, photon tags and polarizations are all in the AST. [^n38-design]
 
 - **Several processes, several multiplicities.** `SupportedCard` holds a list of

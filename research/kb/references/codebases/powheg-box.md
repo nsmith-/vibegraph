@@ -25,8 +25,8 @@ POWHEG-BOX-V2 is not a matrix-element generator. It is a Fortran 77/90
 framework that turns a user's Born, virtual and real matrix elements into
 NLO+PS events: it supplies the subtraction, the integration, the Sudakov
 (POWHEG) emission and the LHEF output. The method is Nason's[^nason]; the
-framework paper is Alioli, Nason, Oleari and Re[^powheg-box]. vibegraph is
-leading order, so POWHEG-BOX matters here as the reference for how NLO+PS is
+framework paper is Alioli, Nason, Oleari and Re[^powheg-box]. vibegraph
+generates events at leading order only, so POWHEG-BOX matters here as the reference for how NLO+PS is
 organised ([beyond leading order](../../pipeline/beyond-leading-order.md)).
 
 The submodule `research/refs/powheg-box-v2` is pinned at

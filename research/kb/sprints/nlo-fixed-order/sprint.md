@@ -3,7 +3,7 @@ type: Sprint
 title: "nlo-fixed-order: a fixed-order NLO QCD cross section by dipole subtraction"
 description: "A [QCD] process line gives an NLO σ: Catani–Seymour dipoles for massless partons, correlated Borns, insertion operators, an analytic virtual for the single-quark-line class, gated hermetically first and against aMC@NLO last."
 status: draft
-active: true
+active: false
 tags: [nlo, subtraction, dipoles, feature, sprint-nlo-fixed-order]
 generated: {by: claude-code/claude-fable-5-2, at: 2026-12-30}
 sources:
@@ -37,7 +37,7 @@ fixed scales, colourless cuts, the existing run card.
 
 Backlog items claimed:
 
-- `nlo-generation-missing`
+- `nlo-generation-missing` (closed and deleted; [close-out](closeout.md))
 
 No draft PR carries the claim: the user's session instructions forbid opening a
 pull request unasked. The work is on branch `claude/keen-lovelace-k3ytoj`.
