@@ -732,11 +732,6 @@ fn sample(integrate: impl FnOnce(&StopSignal) -> Outcome) -> Outcome {
     sigma
 }
 
-/// Refuse a run that had no one-loop amplitude at more than [`MAX_LOST`] of its points.
-pub(super) fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
-    refuse_lost(points, points.lost(), "the points")
-}
-
 /// Refuse a run that had no one-loop amplitude for more than [`MAX_LOST`].
 fn refuse_lost(points: VirtualPoints, lost: f64, of: &str) -> Result<(), CliError> {
     if lost <= MAX_LOST {
@@ -754,15 +749,6 @@ fn refuse_lost(points: VirtualPoints, lost: f64, of: &str) -> Result<(), CliErro
             100.0 * MAX_LOST
         ),
     ))
-}
-
-pub(super) fn warn_of_lost_points(points: VirtualPoints) {
-    if points.without_value > 0 {
-        warn!(
-            "{} of {} points had no one-loop amplitude to two digits and count as zero",
-            points.without_value, points.evaluated
-        );
-    }
 }
 
 /// Refuse a run whose points do not support a ratio to `σ_LO`.
@@ -914,7 +900,7 @@ mod tests {
             evaluated,
             without_value,
         };
-        let counted = refuse_lost_points;
+        let counted = |points: VirtualPoints| refuse_lost(points, points.lost(), "the points");
         for (without_value, evaluated) in [(0, 0), (0, 1000), (10, 1000)] {
             counted(points(without_value, evaluated)).unwrap();
         }

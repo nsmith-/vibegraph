@@ -149,6 +149,11 @@ impl SectorTerm {
         self.splitting
     }
 
+    /// Index into [`FksProcess::reals`]; sectors of one real process share it.
+    pub(in crate::nlo) fn real(&self) -> usize {
+        self.real
+    }
+
     pub fn function(&self) -> &SectorFunction {
         &self.function
     }
@@ -394,6 +399,11 @@ impl FksProcess {
     /// The number of real-emission amplitudes, each compiled once.
     pub fn real_count(&self) -> usize {
         self.reals.len()
+    }
+
+    /// The distinct real processes of all sectors.
+    pub(in crate::nlo) fn reals(&self) -> &[Arc<RealSubprocess>] {
+        &self.reals
     }
 
     /// The power of `g_s²` in the Born matrix element.
@@ -703,7 +713,7 @@ impl<'a> BoundFks<'a> {
     }
 
     /// The terms on Born kinematics. The virtual is zero, and counted, where the provider
-    /// has no value ([`virtual_points`](Self::virtual_points)).
+    /// has no value ([`virtual_points`](Self::virtual_points)); returns whether it had one.
     pub fn born_terms(
         &self,
         born: &BornDrawn,
@@ -711,12 +721,12 @@ impl<'a> BoundFks<'a> {
         parameters: &Subtraction,
         q2: f64,
         out: &mut Vec<Contribution>,
-    ) {
-        self.born_terms_sampled(born, value, parameters, q2, VirtualSample::Exact, out);
+    ) -> bool {
+        self.born_terms_sampled(born, value, parameters, q2, VirtualSample::Exact, out)
     }
 
     /// [`born_terms`](Self::born_terms) with the one-loop amplitude as `sample` says.
-    /// Returns whether it was asked for and had no value.
+    /// Returns whether it had its value or was not asked for.
     pub fn born_terms_sampled(
         &self,
         born: &BornDrawn,
@@ -729,10 +739,10 @@ impl<'a> BoundFks<'a> {
         let term = &self.process.borns[born.born];
         let s = (born.momenta[0].e() + born.momenta[1].e()).powi(2);
         let factor = born.measure * term.average / (2.0 * s);
-        let mut lost = false;
+        let mut has_value = true;
         let mut exact = || {
             let found = self.one_loop(born, value, q2);
-            lost = found.is_none();
+            has_value = found.is_some();
             found
         };
         let near = |ratio: f64| self.near_one_loop(born, value, q2, ratio);
@@ -762,7 +772,7 @@ impl<'a> BoundFks<'a> {
                 coupling_power,
             }),
         );
-        lost
+        has_value
     }
 
     /// The one-loop amplitude over `g_s²`, without the average and the measure; `None` where

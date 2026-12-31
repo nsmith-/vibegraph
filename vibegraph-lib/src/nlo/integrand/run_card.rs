@@ -12,6 +12,7 @@ use std::fmt;
 use thiserror::Error;
 
 use super::observable::{parton_cuts, JetCuts, ObservableError};
+use crate::nlo::fxfx::weights::MergingSettings;
 use crate::runcard::RunCard;
 
 /// The scales of a run, GeV.
@@ -44,6 +45,22 @@ pub enum RunCardRefusal {
         "ickkw = {ickkw} matches leading-order samples of different multiplicity; set ickkw = 0"
     )]
     Matching { ickkw: i64 },
+    #[error(
+        "ickkw = 3 merges samples of events for a shower, and a fixed-order run has none; \
+         match the run to a shower, or set ickkw = 0"
+    )]
+    MergedFixedOrder,
+    /// The merging reads scales off its clustering, and its cut has one jet definition.
+    #[error("ickkw = 3 chooses the scales and the jets itself, and has no {field} = {value}; set {field} = {only}")]
+    OfTheMerging {
+        field: &'static str,
+        value: String,
+        only: &'static str,
+    },
+    #[error(
+        "ickkw = 3 merges at the transverse momentum ptj, which cannot be {0}; set a positive one"
+    )]
+    NoMergingCut(f64),
     #[error(transparent)]
     Observable(#[from] ObservableError),
 }
@@ -120,7 +137,9 @@ pub fn fixed_scales(rc: &RunCard) -> Result<FixedScales, UnsupportedRunCard> {
     refused.splice(0..0, per_event);
 
     let ickkw = rc.int("ickkw");
-    if ickkw != 0 {
+    if rc.merges_next_to_leading() {
+        refused.push(RunCardRefusal::MergedFixedOrder);
+    } else if ickkw != 0 {
         refused.push(RunCardRefusal::Matching { ickkw });
     }
     let cuts = parton_cuts(rc);
@@ -134,6 +153,72 @@ pub fn fixed_scales(rc: &RunCard) -> Result<FixedScales, UnsupportedRunCard> {
         Ok(FixedScales {
             mu_r: rc.scale,
             mu_f: [rc.dsqrt_q2fact1, rc.dsqrt_q2fact2],
+        })
+    } else {
+        Err(UnsupportedRunCard(refused))
+    }
+}
+
+/// The settings of the merging of `rc`, a card with `ickkw = 3`, or everything that it
+/// cannot honour.
+///
+/// MadGraph sets the scale flags and the jet definition of such a card itself; here a card
+/// that says otherwise is refused.
+pub fn merging_settings(rc: &RunCard) -> Result<MergingSettings, UnsupportedRunCard> {
+    let mut refused = Vec::new();
+    let flags = [
+        "fixed_ren_scale",
+        "fixed_fac_scale",
+        "fixed_fac_scale1",
+        "fixed_fac_scale2",
+    ];
+    for field in flags {
+        if rc.get(field).is_some_and(|v| v.as_bool()) {
+            refused.push(RunCardRefusal::OfTheMerging {
+                field,
+                value: "True".to_string(),
+                only: "False",
+            });
+        }
+    }
+    let values = [
+        ("dynamical_scale_choice", "-1", -1.0),
+        ("scalefact", "1", 1.0),
+        ("jetalgo", "1", 1.0),
+        ("jetradius", "1", 1.0),
+    ];
+    for (field, only, wanted) in values {
+        let value = rc.float(field);
+        if value != wanted {
+            refused.push(RunCardRefusal::OfTheMerging {
+                field,
+                value: value.to_string(),
+                only,
+            });
+        }
+    }
+    let ptj = rc.float("ptj");
+    if !(ptj > 0.0) {
+        refused.push(RunCardRefusal::NoMergingCut(ptj));
+    }
+    let etaj = rc.float("etaj");
+    if etaj >= 0.0 {
+        refused.push(RunCardRefusal::OfTheMerging {
+            field: "etaj",
+            value: etaj.to_string(),
+            only: "-1",
+        });
+    }
+    let cuts = parton_cuts(rc);
+    if !cuts.is_empty() {
+        refused.push(ObservableError::PartonCuts(cuts).into());
+    }
+    if refused.is_empty() {
+        Ok(MergingSettings {
+            ptj,
+            maxjetflavor: rc.int("maxjetflavor"),
+            bwcutoff: rc.float("bwcutoff"),
+            sudakov: true,
         })
     } else {
         Err(UnsupportedRunCard(refused))
@@ -235,5 +320,43 @@ mod tests {
         let text = read(&format!("{NO_PARTON_CUTS}{FIXED}1 = ickkw\n0 = scale\n")).unwrap_err();
         assert!(text.contains("set ickkw = 0"), "{text}");
         assert!(text.contains("scale = 0 GeV"), "{text}");
+        let text = read(&format!("{NO_PARTON_CUTS}{FIXED}3 = ickkw\n")).unwrap_err();
+        assert!(text.contains("match the run to a shower"), "{text}");
+    }
+
+    /// A merged card is read field by field, and refused with every setting the merging
+    /// has its own value for. Catches a scale or a jet definition of the card that the run
+    /// would silently not have, and the cut of the merging applied as a cut on jets.
+    #[test]
+    fn a_merged_card_is_read_or_refused_with_every_setting_named() {
+        let merged = "3 = ickkw\n12 = ptj\n-1 = etaj\n0 = drjj\n0 = draj\n0 = drjl\n";
+        let card = |lines: &str| RunCard::parse(&format!("{merged}{lines}")).unwrap();
+        let good = card("1 = jetradius\n7 = bwcutoff\n");
+        assert_eq!(
+            merging_settings(&good).unwrap(),
+            MergingSettings {
+                ptj: 12.0,
+                maxjetflavor: 4,
+                bwcutoff: 7.0,
+                sudakov: true
+            }
+        );
+        assert!(JetCuts::from_card(&good).unwrap().is_none());
+        let lines = "True = fixed_ren_scale\nTrue = fixed_fac_scale\n3 = dynamical_scale_choice\n\
+                     2 = scalefact\n-1 = jetalgo\n0 = ptj\n4 = etaj\n0.4 = drjj\n";
+        let text = merging_settings(&card(lines)).unwrap_err().to_string();
+        for expected in [
+            "fixed_ren_scale = False",
+            "fixed_fac_scale = False",
+            "dynamical_scale_choice = -1",
+            "scalefact = 1",
+            "jetalgo = 1",
+            "jetradius = 1",
+            "etaj = -1",
+            "set a positive one",
+            "drjj = 0.4 (set 0)",
+        ] {
+            assert!(text.contains(expected), "no {expected:?} in:\n{text}");
+        }
     }
 }

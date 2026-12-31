@@ -24,10 +24,11 @@ use vibegraph::nlo::events::artifact::{
     MatchedArtifact, MatchedArtifactError, MATCHED_FORMAT_VERSION,
 };
 use vibegraph::nlo::events::integrate::{integrate, summary, MatchedIntegrationError};
-use vibegraph::nlo::events::EventIntegrand;
+use vibegraph::nlo::events::{EventIntegrand, LABEL_DRAWS};
+use vibegraph::nlo::fxfx::sample::Multiplicities;
 use vibegraph::nlo::mcatnlo::scale::EventKind;
 use vibegraph::ufo::bind::bind_recorded;
-use vibegraph::unweight::ScanBudget;
+use vibegraph::unweight::{ChannelIntegrand, ScanBudget};
 
 const SEEDS: std::ops::Range<u64> = 1..11;
 
@@ -424,6 +425,43 @@ fn the_record_is_what_a_shower_reads() {
         }
         assert_eq!(unmatched > 0, merged);
     }
+}
+
+/// Two integrands of one multiplicity each, side by side, are the integrand that has
+/// both: the same parts, values and events, and an integration that is the same to the
+/// bit, since the channel weights are too.
+///
+/// Catches a part listed with another member's channels or multiplicity, and an event
+/// made by another member than its value.
+#[test]
+fn multiplicities_side_by_side_make_the_same_events() {
+    let whole = StandIn::merged();
+    let member = |parts: std::ops::Range<usize>| StandIn {
+        parts: whole.parts[parts].to_vec(),
+        no_events: false,
+    };
+    let sum = Multiplicities::new(vec![member(0..2), member(2..4)]).unwrap();
+    assert_eq!(sum.parts(), whole.parts());
+    let multiplicities: Vec<u32> = sum.parts().iter().map(|p| p.born_multiplicity).collect();
+    assert_eq!(multiplicities, [0, 0, 1, 1]);
+    for channel in 0..whole.channel_count() {
+        let ndim = whole.channel_grid_ndim(channel);
+        assert_eq!(sum.channel_grid_ndim(channel), ndim);
+        let u = vec![0.3; ndim + whole.scale_draw_ndim()];
+        let value = whole.value_in_channel(channel, &u);
+        assert_eq!(sum.value_in_channel(channel, &u), value);
+        let labels = [0.4; LABEL_DRAWS];
+        let event = whole.candidate(channel, &u, &labels).unwrap();
+        assert_eq!(sum.candidate(channel, &u, &labels).unwrap(), event);
+    }
+    let budget = Budget::Fixed {
+        neval: 2_000,
+        niter: 3,
+    };
+    let stop = StopSignal::default();
+    let of_the_whole = integrate(&whole, setup(&whole), budget, 5, &stop).unwrap();
+    let of_the_sum = integrate(&sum, setup(&whole), budget, 5, &stop).unwrap();
+    assert_eq!(of_the_sum.parts, of_the_whole.parts);
 }
 
 /// The messages stay readable where `σ` is a fiftieth of `σ_abs`: deviations are

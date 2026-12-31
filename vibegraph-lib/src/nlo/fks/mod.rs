@@ -47,12 +47,12 @@ mod integrand_tests;
 #[cfg(test)]
 pub(super) mod jet_tests;
 #[cfg(test)]
-pub(super) mod point_tests;
+pub(in crate::nlo) mod point_tests;
 #[cfg(test)]
 mod reference_tests;
 #[cfg(test)]
 mod term_reference_tests;
 #[cfg(test)]
-mod test_support;
+pub(in crate::nlo) mod test_support;
 #[cfg(test)]
 mod two_jet_tests;
