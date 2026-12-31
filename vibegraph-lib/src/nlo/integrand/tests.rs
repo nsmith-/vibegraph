@@ -702,7 +702,11 @@ fn emission_channels_read_the_born_density_at_the_mapped_point() {
 
 /// `σ(e+ e− → q q̄)` in pb for massless quarks of flavours `quarks`: three colours
 /// times the `γ`/`Z` helicity amplitudes, `πα²/s · Σ_ij |Q_e Q_q + g_i g_j χ|²`.
-pub(super) fn closed_form_lo(sqrt_s: f64, quarks: &[i64], evaluated: &EvaluatedModel) -> f64 {
+pub(in crate::nlo) fn closed_form_lo(
+    sqrt_s: f64,
+    quarks: &[i64],
+    evaluated: &EvaluatedModel,
+) -> f64 {
     let param = |name: &str| evaluated.param_values[name].re;
     let (alpha, mz, wz, sw2) = (param("aEW"), param("MZ"), param("WZ"), param("sw2"));
     let s = sqrt_s * sqrt_s;

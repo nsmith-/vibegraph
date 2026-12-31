@@ -232,6 +232,10 @@ name = "validate_nlo_drell_yan"
 required-features = ["extended-validation"]
 
 [[test]]
+name = "validate_nlo_fks"
+required-features = ["extended-validation"]
+
+[[test]]
 name = "validate_fxfx_sudakov"
 required-features = ["extended-validation"]
 

@@ -548,6 +548,20 @@ impl<'a> BoundFks<'a> {
         }
     }
 
+    /// The integrated counterterms, without the average and the measure.
+    pub(super) fn integrated(
+        &self,
+        born: &BornDrawn,
+        value: &BornValue,
+        parameters: &Subtraction,
+        q2: f64,
+    ) -> ScaleCoefficients {
+        let FksProcess {
+            n_f, born_power, ..
+        } = *self.process;
+        nbody::integrated(&self.linked(born, value), parameters, q2, n_f, born_power)
+    }
+
     /// The terms on Born kinematics.
     pub fn born_terms(
         &self,
@@ -561,13 +575,7 @@ impl<'a> BoundFks<'a> {
         let s = (born.momenta[0].e() + born.momenta[1].e()).powi(2);
         let factor = born.measure * term.average / (2.0 * s);
         let one_loop = nbody::one_loop(term.one_loop.as_ref(), born.momenta, value.born, q2);
-        let integrated = nbody::integrated(
-            &self.linked(born, value),
-            parameters,
-            q2,
-            self.process.n_f,
-            self.process.born_power,
-        );
+        let integrated = self.integrated(born, value, parameters, q2);
         let power = 2 * self.process.born_power;
         out.extend(
             [

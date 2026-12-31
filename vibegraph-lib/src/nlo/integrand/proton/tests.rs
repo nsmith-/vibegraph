@@ -45,7 +45,7 @@ fn evolution(growth: f64, flavour: i32) -> f64 {
 }
 
 /// A density with every flavour different in size, slope and evolution.
-fn toy_pdf(growth: f64) -> PdfMember {
+pub(in crate::nlo) fn toy_pdf(growth: f64) -> PdfMember {
     let mut xf = Vec::new();
     for at_one in [false, true] {
         for high in [false, true] {
@@ -66,7 +66,7 @@ fn toy_pdf(growth: f64) -> PdfMember {
 }
 
 /// The same density written out.
-fn toy(growth: f64, flavour: i64, x: f64, mu_f: f64) -> f64 {
+pub(in crate::nlo) fn toy(growth: f64, flavour: i64, x: f64, mu_f: f64) -> f64 {
     let (end, rise) = shape(flavour as i32);
     let scale = (mu_f * mu_f / Q2[0]).ln() / (Q2[1] / Q2[0]).ln();
     (end + rise * x.ln() / X_MIN.ln()) * (1.0 + evolution(growth, flavour as i32) * scale)

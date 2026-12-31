@@ -1,0 +1,587 @@
+//! The fixed-order cross section over FKS sectors.
+//!
+//! One point of the unit hypercube is a Born configuration, a sector and the three
+//! radiation variables. The [point](super::point) made of them is a list of
+//! contributions, each of which is counted by the cuts, takes its scales and reads its
+//! densities on its **own** kinematics; their sum is the weight.
+//!
+//! The terms on Born kinematics, the counter-events and the remnants all have the final
+//! state of the Born: a soft parton and a collinear pair are not resolved by an
+//! infrared-safe observable. They pass or fail the cuts together and share their scales,
+//! but not their momentum fractions. The event has the real final state. Where the Born
+//! fails and the event passes, the event alone contributes.
+
+use std::cell::RefCell;
+use std::f64::consts::PI;
+use std::sync::Arc;
+
+use thiserror::Error;
+use thread_local::ThreadLocal;
+
+use super::limits::Subtraction;
+use super::point::{
+    BornDrawn, BoundFks, Configuration, Contribution, FksProcess, FksScratch, Needed, SectorDrawn,
+    Term,
+};
+use crate::budget::{integrate_channels, BlockAllocation, Budget, ConvergenceReport, StopSignal};
+use crate::hadronic::{boost_z, FixedBeams, VEGAS_ALPHA_MAPPED};
+use crate::helas::repr::lorentz::LorentzVector;
+use crate::nlo::born_draw::{BornDraw, BornDrawError};
+use crate::nlo::integrand::observable::{
+    FinalState, FinalStateBuffer, Observable, ObservableError, OutgoingLegs, RunCardCuts,
+};
+use crate::nlo::integrand::Estimate;
+use crate::nlo::subtraction::{is_coloured, Legs, SubtractionError};
+use crate::pdf::PdfMember;
+use crate::phasespace::GEV2_TO_PB;
+use crate::proton::ProtonBeams;
+use crate::runcard::RunCard;
+use crate::sampler::CoordRole;
+use crate::unweight::ChannelIntegrand;
+use crate::vegas::{IterationCombination, VegasConfig};
+
+type Momentum = LorentzVector<f64>;
+
+/// The uniforms after the Born's: `ξ̂`, `y`, `φ` and the sector.
+const EMISSION_NDIM: usize = 4;
+
+/// Why an FKS cross section cannot be set up.
+#[derive(Debug, Error)]
+pub enum FksIntegrandError {
+    /// A parton of one beam and a lepton of the other, or a lepton pair at protons.
+    #[error("the beams do not supply the incoming legs of '{0}'")]
+    WrongBeams(Legs),
+    #[error(
+        "at beams without densities only two outgoing legs are drawn; '{0}' has another number"
+    )]
+    NotTwoOutgoing(Legs),
+    #[error(transparent)]
+    Draw(#[from] BornDrawError),
+    #[error(transparent)]
+    Observable(#[from] ObservableError),
+    #[error(transparent)]
+    Legs(#[from] SubtractionError),
+}
+
+/// Renormalisation and factorisation scale, GeV.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scales {
+    pub mu_r: f64,
+    pub mu_f: f64,
+}
+
+/// The scales as functions of a configuration.
+///
+/// `momenta` are laboratory momenta: the Born's for the terms on its kinematics, the
+/// counter-events and the remnants, the real ones for the event. An implementation has
+/// to be infrared safe, or the event and its counter-events do not cancel.
+pub trait ScaleChoice: Send + Sync {
+    fn scales(&self, momenta: &FinalState) -> Scales;
+
+    /// The Ellis–Sexton scale `Q` of a point, on which nothing depends, from its Born.
+    fn ellis_sexton(&self, born: &FinalState) -> f64;
+}
+
+/// The same scales everywhere, GeV.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConstantScales {
+    pub scales: Scales,
+    pub ellis_sexton: f64,
+}
+
+impl ConstantScales {
+    /// With `Q` at the renormalisation scale.
+    pub fn new(scales: Scales) -> Self {
+        Self {
+            scales,
+            ellis_sexton: scales.mu_r,
+        }
+    }
+}
+
+impl ScaleChoice for ConstantScales {
+    fn scales(&self, _: &FinalState) -> Scales {
+        self.scales
+    }
+
+    fn ellis_sexton(&self, _: &FinalState) -> f64 {
+        self.ellis_sexton
+    }
+}
+
+/// `α_s(μR)`.
+pub type Coupling = dyn Fn(f64) -> f64 + Send + Sync;
+
+/// What the partons come from.
+#[derive(Clone, Copy)]
+pub enum Beams<'a> {
+    /// Colourless particles at fixed energies.
+    Fixed(FixedBeams),
+    Protons {
+        beams: ProtonBeams,
+        densities: &'a PdfMember,
+    },
+}
+
+/// Which sectors a point evaluates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SectorChoice {
+    /// One, picked with equal probabilities by a uniform of its own, to which the
+    /// integrator's grid adapts.
+    #[default]
+    Draw,
+    /// All of them, at the same radiation variables.
+    Sum,
+}
+
+/// How a cross section is computed. The defaults are aMC@NLO's subtraction, and no jet.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Settings {
+    pub subtraction: Subtraction,
+    pub sectors: SectorChoice,
+    /// The least transverse momentum the cuts ask of every parton of the Born, as a jet
+    /// of the event; 0 without such a cut. It bounds the partonic energy of an event
+    /// from below, and shapes the draw of the Born.
+    pub jet_pt: f64,
+    /// Emissions with `ξ̂` or `(1 − y)`, as a fraction of its range, below this are left
+    /// out, events and counter-events together. The map has its own bounds of `10⁻⁶` and
+    /// `5·10⁻⁷`; what they leave out is added back in its measure.
+    pub technical_cut: f64,
+}
+
+/// How a channel draws its Born.
+enum Draw {
+    /// The direction of the first of two outgoing legs, at this energy.
+    Direction(f64),
+    Protons(Arc<BornDraw>),
+}
+
+impl Draw {
+    fn ndim(&self) -> usize {
+        match self {
+            Self::Direction(_) => 2,
+            Self::Protons(draw) => draw.ndim(),
+        }
+    }
+}
+
+/// One Born, drawn by one of its phase-space maps.
+struct FksChannel {
+    born: usize,
+    draw: Draw,
+    /// Of `draw`.
+    map: usize,
+    tau_min: f64,
+    observable: Arc<dyn Observable>,
+    born_outgoing: OutgoingLegs,
+    /// Of every real process of the Born: the Born's legs and one more parton.
+    real_outgoing: OutgoingLegs,
+}
+
+/// A contribution with what it was evaluated at.
+#[derive(Clone, Copy, Debug)]
+pub struct Weighted {
+    pub contribution: Contribution,
+    pub scales: Scales,
+    /// Its part of the weight, GeV⁻².
+    pub weight: f64,
+}
+
+#[derive(Default)]
+struct Scratch {
+    fks: FksScratch,
+    outgoing: FinalStateBuffer,
+    contributions: Vec<Contribution>,
+    weighted: Vec<Weighted>,
+}
+
+/// `σ_NLO` of a process over its FKS sectors, one channel for each Born and phase-space
+/// map.
+pub struct FksIntegrand<'a> {
+    process: BoundFks<'a>,
+    beams: Beams<'a>,
+    scales: Arc<dyn ScaleChoice>,
+    alpha_s: Arc<Coupling>,
+    settings: Settings,
+    channels: Vec<FksChannel>,
+    scratch: ThreadLocal<RefCell<Scratch>>,
+}
+
+/// The cuts of a Born of a process.
+pub type CutsOf<'a> = dyn Fn(&Legs) -> Result<Arc<dyn Observable>, ObservableError> + 'a;
+
+/// The integral of the weight, pb.
+#[derive(Clone, Debug)]
+pub struct FksCrossSection {
+    pub nlo: Estimate,
+    /// Of the same points as [`nlo`](Self::nlo).
+    pub lo: Estimate,
+    /// `σ_NLO − σ_LO`, of the same points too.
+    pub correction: Estimate,
+    pub report: ConvergenceReport,
+}
+
+impl<'a> FksIntegrand<'a> {
+    /// With a run card's cuts ([`RunCardCuts`]) and its `ptj` as
+    /// [`Settings::jet_pt`]. Its energies and scales are not read.
+    pub fn new(
+        process: &'a FksProcess,
+        beams: Beams<'a>,
+        scales: Arc<dyn ScaleChoice>,
+        alpha_s: Arc<Coupling>,
+        settings: Settings,
+        rc: &RunCard,
+    ) -> Result<Self, FksIntegrandError> {
+        let evaluated = process.evaluated();
+        let cuts = |legs: &Legs| -> Result<Arc<dyn Observable>, ObservableError> {
+            let partons = OutgoingLegs::of(legs, evaluated)?.partons.len();
+            Ok(Arc::new(RunCardCuts::compile(
+                rc, legs, partons, evaluated,
+            )?))
+        };
+        let settings = Settings {
+            jet_pt: rc.float("ptj").max(0.0),
+            ..settings
+        };
+        Self::with_cuts(process, beams, scales, alpha_s, settings, &cuts)
+    }
+
+    /// With any infrared-safe observable. It has to require a hard jet for every parton
+    /// of the Born.
+    pub fn with_cuts(
+        process: &'a FksProcess,
+        beams: Beams<'a>,
+        scales: Arc<dyn ScaleChoice>,
+        alpha_s: Arc<Coupling>,
+        settings: Settings,
+        cuts: &CutsOf,
+    ) -> Result<Self, FksIntegrandError> {
+        let evaluated = process.evaluated();
+        let mut channels = Vec::new();
+        for (index, born) in process.borns().iter().enumerate() {
+            let legs = born.legs();
+            let coloured = |leg: usize| is_coloured(legs.pdg()[leg], evaluated.model());
+            let want = matches!(beams, Beams::Protons { .. });
+            if coloured(0)? != want || coloured(1)? != want {
+                return Err(FksIntegrandError::WrongBeams(legs.clone()));
+            }
+            let observable = cuts(legs)?;
+            let born_outgoing = OutgoingLegs::of(legs, evaluated)?;
+            let mut real_outgoing = born_outgoing.clone();
+            real_outgoing.partons.push(legs.pdg().len());
+            let mut push = |draw, map, tau_min| {
+                channels.push(FksChannel {
+                    born: index,
+                    draw,
+                    map,
+                    tau_min,
+                    observable: observable.clone(),
+                    born_outgoing: born_outgoing.clone(),
+                    real_outgoing: real_outgoing.clone(),
+                });
+            };
+            match &beams {
+                Beams::Fixed(beams) => {
+                    if legs.pdg().len() != 4 {
+                        return Err(FksIntegrandError::NotTwoOutgoing(legs.clone()));
+                    }
+                    push(Draw::Direction(beams.sqrt_s()), 0, 0.0);
+                }
+                Beams::Protons { beams, .. } => {
+                    let sqrt_s = beams.sqrt_s();
+                    let window = observable.mass_range();
+                    let set = born.correlated().diagrams();
+                    let draw = Arc::new(BornDraw::new(
+                        set,
+                        legs,
+                        evaluated,
+                        sqrt_s,
+                        window,
+                        settings.jet_pt,
+                    )?);
+                    let least = window[0] + settings.jet_pt * born.outgoing_partons() as f64;
+                    for map in 0..draw.channel_count() {
+                        let tau_min = (least / sqrt_s).powi(2);
+                        push(Draw::Protons(draw.clone()), map, tau_min);
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            process: process.bind(),
+            beams,
+            scales,
+            alpha_s,
+            settings,
+            channels,
+            scratch: ThreadLocal::new(),
+        })
+    }
+
+    pub fn process(&self) -> &BoundFks<'a> {
+        &self.process
+    }
+
+    /// Integrate every channel in one run.
+    pub fn integrate(&self, budget: Budget, seed: u64, stop: &StopSignal) -> FksCrossSection {
+        let n = self.channels.len();
+        let (channels, _, report) = integrate_channels(
+            self,
+            &vec![1.0 / n as f64; n],
+            &VegasConfig::new(VEGAS_ALPHA_MAPPED),
+            IterationCombination::default(),
+            budget,
+            BlockAllocation::Neyman,
+            seed,
+            stop,
+        );
+        let in_pb = |value: f64, error: f64| Estimate {
+            value: value * GEV2_TO_PB,
+            error: error * GEV2_TO_PB,
+        };
+        let share = |n: usize| {
+            let share = report.shares.get(n);
+            share.map_or(Estimate::default(), |s| in_pb(s.integral, s.std_dev))
+        };
+        let (lo, correction) = (share(0), share(1));
+        FksCrossSection {
+            nlo: Estimate::sum(
+                channels
+                    .iter()
+                    .map(|c| in_pb(c.result.integral, c.result.std_dev)),
+            ),
+            lo,
+            correction,
+            report,
+        }
+    }
+
+    /// The contributions of the point `u` of a channel that pass the cuts, with their
+    /// weights. Their sum is [`value_in_channel`](ChannelIntegrand::value_in_channel).
+    pub fn weighted(&self, channel: usize, u: &[f64]) -> Vec<Weighted> {
+        let scratch = &mut *self.scratch.get_or_default().borrow_mut();
+        self.evaluate(&self.channels[channel], u, scratch);
+        scratch.weighted.clone()
+    }
+
+    /// `f_a(x₁) f_b(x₂)`; 1 for colourless beams.
+    fn luminosity(&self, incoming: [i64; 2], x: [f64; 2], mu_f: f64) -> f64 {
+        match self.beams {
+            Beams::Fixed(_) => 1.0,
+            Beams::Protons { densities, .. } => {
+                let density = |leg: usize| {
+                    // A fraction at its upper limit can round to just above one.
+                    let x = x[leg].min(1.0);
+                    densities.xfx_q2(incoming[leg] as i32, x, mu_f * mu_f) / x
+                };
+                density(0) * density(1)
+            }
+        }
+    }
+
+    /// The velocity that takes the frame of a point's momenta to the laboratory. It is
+    /// the same for the event and the counter-events of one Born.
+    fn laboratory(&self, fractions: [f64; 2]) -> f64 {
+        match self.beams {
+            Beams::Fixed(beams) => beams.lab_beta(),
+            Beams::Protons { beams, .. } => {
+                let [e_1, e_2] = beams.energies();
+                let (along, against) = (fractions[0] * e_1, fractions[1] * e_2);
+                (along - against) / (along + against)
+            }
+        }
+    }
+
+    fn evaluate(&self, channel: &FksChannel, u: &[f64], scratch: &mut Scratch) {
+        let Scratch {
+            fks,
+            outgoing,
+            contributions,
+            weighted,
+        } = scratch;
+        weighted.clear();
+        contributions.clear();
+        let ndim = channel.draw.ndim();
+        let (momenta, fractions, measure) = match &channel.draw {
+            Draw::Direction(sqrt_s) => {
+                let (momenta, measure) = back_to_back(*sqrt_s, u[0], u[1]);
+                (momenta, [1.0; 2], measure)
+            }
+            Draw::Protons(draw) => {
+                let drawn = draw.draw(channel.map, u);
+                let at = drawn.configuration;
+                (at.momenta, at.x, drawn.weight)
+            }
+        };
+        if measure == 0.0 {
+            return;
+        }
+        let born = BornDrawn {
+            born: channel.born,
+            momenta: &momenta,
+            fractions,
+            measure,
+        };
+        let beta = self.laboratory(fractions);
+        let in_laboratory = |momenta: &[Momentum]| -> Vec<Momentum> {
+            momenta.iter().map(|p| boost_z(*p, beta)).collect()
+        };
+
+        let at_born = in_laboratory(&momenta);
+        let at_born = outgoing.select(&channel.born_outgoing, &at_born);
+        let born_scales = channel.observable.accepts(&at_born).then(|| {
+            (
+                self.scales.scales(&at_born),
+                self.scales.ellis_sexton(&at_born).powi(2),
+            )
+        });
+        // The coefficients of an event have no logarithm, so without its Born `Q` is free.
+        let q2 = born_scales.map_or(1.0, |(_, q2)| q2);
+        let parameters = &self.settings.subtraction;
+        let value = born_scales.is_some().then(|| {
+            let value = self.process.born_value(&born, fks);
+            self.process
+                .born_terms(&born, &value, parameters, q2, contributions);
+            value
+        });
+
+        let [r_xi, r_y, r_phi, pick] = [0, 1, 2, 3].map(|n| u[ndim + n]);
+        let n = self.process.process().borns()[channel.born].sectors().len();
+        let drawn = |sector: usize, probability: f64| SectorDrawn {
+            sector,
+            probability,
+            radiation: [r_xi, r_y, r_phi],
+            tau_min: channel.tau_min,
+        };
+        let (sectors, probability) = match self.settings.sectors {
+            SectorChoice::Draw => {
+                let one = ((pick * n as f64) as usize).min(n.saturating_sub(1));
+                (one..(one + 1).min(n), 1.0 / n as f64)
+            }
+            SectorChoice::Sum => (0..n, 1.0),
+        };
+        let cut = self.settings.technical_cut;
+        let resolved = r_xi * r_xi >= cut && r_y * r_y >= cut;
+        // The scales of each contribution's configuration.
+        let mut scales_at = vec![born_scales.map(|(s, _)| s); contributions.len()];
+        for sector in sectors.filter(|_| resolved) {
+            let drawn = drawn(sector, probability);
+            let kinematics = self.process.kinematics(&born, &drawn);
+            let event_scales = kinematics.event.as_ref().and_then(|event| {
+                let momenta = in_laboratory(&event.real.momenta);
+                let point = outgoing.select(&channel.real_outgoing, &momenta);
+                (channel.observable.accepts(&point)).then(|| self.scales.scales(&point))
+            });
+            let needed = Needed {
+                event: event_scales.is_some(),
+                counter_events: value.is_some(),
+            };
+            self.process.sector_terms(
+                &born,
+                value.as_ref(),
+                &drawn,
+                &kinematics,
+                needed,
+                parameters,
+                q2,
+                fks,
+                contributions,
+            );
+            scales_at.extend(contributions[scales_at.len()..].iter().map(|c| {
+                match c.term.configuration() {
+                    Configuration::Event => event_scales,
+                    _ => born_scales.map(|(s, _)| s),
+                }
+            }));
+        }
+
+        // Contributions of one configuration follow each other.
+        let mut last: Option<([i64; 2], [f64; 2], Scales, f64)> = None;
+        let mut coupling: Option<(f64, f64)> = None;
+        for (c, scales) in contributions.iter().zip(scales_at) {
+            let scales = scales.expect("a contribution passed the cuts");
+            let luminosity = match last {
+                Some((incoming, x, s, l))
+                    if (incoming, x, s) == (c.incoming, c.fractions, scales) =>
+                {
+                    l
+                }
+                _ => self.luminosity(c.incoming, c.fractions, scales.mu_f),
+            };
+            last = Some((c.incoming, c.fractions, scales, luminosity));
+            let g2 = match coupling {
+                Some((mu_r, g2)) if mu_r == scales.mu_r => g2,
+                _ => 4.0 * PI * (self.alpha_s)(scales.mu_r),
+            };
+            coupling = Some((scales.mu_r, g2));
+            let coefficient =
+                c.coefficients
+                    .at(scales.mu_r * scales.mu_r, scales.mu_f * scales.mu_f, q2);
+            weighted.push(Weighted {
+                contribution: *c,
+                scales,
+                weight: coefficient * g2.powi((c.coupling_power / 2) as i32) * luminosity,
+            });
+        }
+    }
+}
+
+/// Two massless legs in the direction of two uniforms, with
+/// `dΦ₂ = d cos θ dφ/(32π²)` per unit of them; incoming legs first.
+fn back_to_back(sqrt_s: f64, u: f64, v: f64) -> (Vec<Momentum>, f64) {
+    let half = 0.5 * sqrt_s;
+    let cos = 2.0 * u - 1.0;
+    let sin = 2.0 * (u * (1.0 - u)).sqrt();
+    let (sin_phi, cos_phi) = (2.0 * PI * v).sin_cos();
+    let (x, y, z) = (half * sin * cos_phi, half * sin * sin_phi, half * cos);
+    let momenta = vec![
+        Momentum::new(half, 0.0, 0.0, half),
+        Momentum::new(half, 0.0, 0.0, -half),
+        Momentum::new(half, x, y, z),
+        Momentum::new(half, -x, -y, -z),
+    ];
+    (momenta, 1.0 / (8.0 * PI))
+}
+
+impl ChannelIntegrand for FksIntegrand<'_> {
+    fn channel_count(&self) -> usize {
+        self.channels.len()
+    }
+
+    fn channel_grid_ndim(&self, channel: usize) -> usize {
+        self.channels[channel].draw.ndim() + EMISSION_NDIM
+    }
+
+    fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        let channel = &self.channels[channel];
+        let mut roles = match &channel.draw {
+            Draw::Direction(_) => vec![CoordRole::Polar, CoordRole::Azimuth],
+            Draw::Protons(draw) => draw.roles(channel.map),
+        };
+        roles.extend([CoordRole::Flat; EMISSION_NDIM]);
+        roles
+    }
+
+    fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
+        let mut shares = [0.0; 2];
+        self.value_in_channel_shared(channel, u, &mut shares)
+    }
+
+    /// The Born, and the correction to it.
+    fn share_count(&self) -> usize {
+        2
+    }
+
+    fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
+        let scratch = &mut *self.scratch.get_or_default().borrow_mut();
+        self.evaluate(&self.channels[channel], u, scratch);
+        let mut sums = [0.0; 2];
+        for w in &scratch.weighted {
+            sums[usize::from(w.contribution.term != Term::Born)] += w.weight;
+        }
+        for (share, sum) in shares.iter_mut().zip(sums) {
+            *share += sum;
+        }
+        sums[0] + sums[1]
+    }
+}
