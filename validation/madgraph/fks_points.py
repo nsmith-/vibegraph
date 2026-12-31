@@ -35,11 +35,13 @@ COPY_DIRECTORIES = {"P0_dxd_emep", "P0_dxd_emepg", "P0_gdx_dxemep"}
 KIN = {-1: "event", 0: "soft", 1: "collinear", 2: "soft_collinear"}
 
 # Relative differences `--check` allows. The numbers come from the same random
-# sequence, so what is left is the rounding of another compiler or library.
-# The subtracted matrix elements are the worst conditioned: near a limit the
-# integrator works with 1 - y and xi down to 1e-6.
+# sequence, so what is left is rounding. With `-O3 -march=native -ffast-math`
+# instead of `-O` the event's |M|^2 moves by up to 8e-10 (close to a limit it is
+# a large cancellation), the virtual by 2e-9 and everything else by 7e-12.
 TOLERANCE = 1e-9
-TOLERANCE_LOOP = 1e-5
+TOLERANCE_REAL = 1e-7
+TOLERANCE_LOOP = 1e-6
+REAL_TYPE = 1
 LOOP_TYPES = (14, 15)
 
 POINT_RECORDS = {
@@ -372,20 +374,23 @@ class Comparison:
         elif isinstance(a, dict) and isinstance(b, dict):
             require(a.keys() == b.keys(), name, "has other entries")
             for k in a:
-                # A momentum sum holds to the size of the momenta, and the two
-                # poles are one quantity's.
-                self.walk(a[k], b[k], where + (k,), 0.0, tol)
+                real = where[-1:] == ("event",) and k == "sigma"
+                self.walk(a[k], b[k], where + (k,), 0.0, TOLERANCE_REAL if real else tol)
         elif isinstance(a, list) and isinstance(b, list):
             require(len(a) == len(b), name, "has another length")
             floats = [abs(v) for v in a if isinstance(v, float)]
             if where[-1] == "weights" and a and a[0] and isinstance(a[0], list):
                 for k, (u, v) in enumerate(zip(a, b)):
-                    loose = TOLERANCE_LOOP if u[0] in LOOP_TYPES else tol
+                    loose = (TOLERANCE_LOOP if u[0] in LOOP_TYPES else
+                             TOLERANCE_REAL if u[0] == REAL_TYPE else tol)
                     require(u[:3] == v[:3], name, k)
                     self.walk(u[3:6], v[3:6], where + (f"type {u[0]}",), max(map(abs, u[3:6])), loose)
                     self.walk(u[6:], v[6:], where + (f"type {u[0]} pb",), 0.0, loose)
                 return
-            if "p" in where and len(a) == 4 and floats:
+            # The components of a momentum and the degenerate prefactors are held
+            # to their largest one: f_3 is a difference that vanishes for
+            # xi_max >= xi_cut, up to rounding.
+            if floats and ("p" in where or where[-1] == "f_deg"):
                 scale = max(floats)
             for k, (u, v) in enumerate(zip(a, b)):
                 self.walk(u, v, where + (f"[{k}]",), scale, tol)
@@ -400,6 +405,8 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--verbose", action="store_true",
+                        help="with --check, print the worst difference of every field")
     args = parser.parse_args()
     documents = {k: rounded(v) for k, v in
                  build(args.work, [v.split(":") for v in args.variants]).items()}
@@ -414,6 +421,8 @@ def main():
         comparison = Comparison()
         comparison.walk(json.loads(path.read_text()), doc)
         for field, (err, tol, where) in sorted(comparison.worst.items()):
+            if args.verbose:
+                print(f"  {field:40s} {err:.1e} of {tol:.0e}")
             if err > tol:
                 failed = True
                 print(f"!!! {where}: differs by {err:.1e}, allowed {tol:.0e}")
