@@ -1,17 +1,19 @@
 ---
 type: Session Report
 title: "K1 report: FKS sectors, sector functions and phase-space maps"
-description: "The sector enumeration, S_ij with its limits and both radiation maps are in and pass hermetic oracles; the comparison with aMC@NLO's dump waits for the dump."
+description: "Sector enumeration, S_ij with its limits and both radiation maps, agreeing with aMC@NLO on every sector table and at all 319 banked points."
 status: draft
 tags: [nlo, fks, subtraction, phase-space, report, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: code, resource: "https://github.com/nsmith-/vibegraph/commit/869e3e7", title: "FKS sectors, sector functions and maps"}
+  - {id: reference, resource: "https://github.com/nsmith-/vibegraph/commit/7a4a4f1", title: "The comparisons with aMC@NLO's points"}
 ---
-`vibegraph-lib/src/nlo/fks/` holds `sectors`, `sfunction` and `map`, 19 hermetic
-tests, and one new line in `nlo/mod.rs`. **Nothing has been compared with a
-number printed by aMC@NLO yet**, except the sector lists, which are those S1
-copied from generated code ([missing comparisons](#not-done)).
+`vibegraph-lib/src/nlo/fks/` holds `sectors`, `sfunction` and `map`, 23 tests
+that all run by default, and one new line in `nlo/mod.rs`. The sectors equal
+those of the generated code, one for one, and the maps and `S` agree with
+aMC@NLO at all 319 banked points ([comparison](#against-amcnlo)). No formula of
+S1's sections 1 to 3 was found wrong.
 
 # Signatures
 
@@ -104,7 +106,40 @@ This holds if the Born is given in aMC@NLO's leg order (`u g > u e- e+`).
 - `PLATEAU`, the exponents and the sampling shifts are constants. `ξ_cut` and
   `δ` do not enter these modules.
 
+# Against aMC@NLO
+
+`reference_tests.rs` reads `validation/nlo/fks/` and takes the Born and
+`(ξ, y, φ)` from it. The file has 14 digits.
+
+| quantity | values | largest deviation | tolerance |
+|---|---|---|---|
+| sector tables: pair, real legs, denominators, symmetry factor, whether `i` is a gluon | every flavour copy of 16 directories, no sector left over on either side | equal | exact |
+| which of the four kinematics exist | 319 points, 55 with `ξ_min > 0` | equal | exact |
+| momenta of event and collinear point, over `√ŝ` | 14992 | 1.2e-11 | 1e-10 |
+| `ŝ`, `x1`, `x2` of event and collinear point | 1914 | 1.2e-11 | 1e-10 |
+| the same of the soft and soft-collinear points | 1584 | 9.8e-14 | 1e-12 |
+| `ξ`, `ξ_max`, `Δ` | 3498 | 1.4e-12 | 1e-11 |
+| `J` over the event's `J` | 1166 | 9.5e-13 | 1e-11 |
+| `S` at the four kinematics | 1166 | 2.5e-14 | 1e-12 |
+| `ς` and `iden_comp` per point | 319 | equal | exact |
+
+`ξ_min = 1 − τ̄/τ_low` holds with `τ_low = (60 GeV + ptj)²/S`, for a mass window
+that starts at 60 GeV. That is the `tau_min` to pass to `RadiationMap::point`.
+
+What this does not see:
+
+- **the absolute `J`.** Only ratios are compared, so a factor common to the four
+  kinematics (the Born's weight, the sampling) is tested by the hermetic
+  determinant and volumes alone;
+- **the range of `y` when `ξ_min > 0`.** It cancels in the ratios, and the
+  mutation that ignores it passes here. The incoming volume test catches it;
+- an absent collinear counter-event: all 319 points have one;
+- Borns with two partons.
+
 # Oracles
+
+The hermetic ones, which need no reference file:
+
 
 | test | compares with | cannot see |
 |---|---|---|
@@ -124,12 +159,8 @@ This holds if the Born is given in aMC@NLO's leg order (`u g > u e- e+`).
 | `incoming_sampling_fills_the_volume_above_a_cut` | `∫ dτ ln(1/τ) Φ₃(τS)` above `τ_min`, `2e-3` | the momenta |
 | `xi_max_is_where_a_fraction_reaches_one`, `counter_events_share_the_draw` | the definitions | – |
 
-The incoming volume tests `ξ_min` and the range of `y`, which S1's dump did not
-exercise (its open question 4). It shows that they cover the region once, not
-that aMC@NLO's code gives the same numbers.
-
-**Mutations**, each made in the production code; all 16 were caught, and the
-unmutated build of the same binary passed 19 of 19.
+**Mutations**, each made in the production code. All 16 were caught by the
+hermetic tests; the unmutated build passed 19 of 19.
 
 | mutation | caught by |
 |---|---|
@@ -150,28 +181,31 @@ unmutated build of the same binary passed 19 of 19.
 | transverse recoil in the wrong direction | `real_points..` only |
 | the Born's `ŝ` in the flux | `counter_events..`, volume |
 
+Ten were also run against the reference tests alone. Caught: the exponent and
+the plateaus (`S`); denominators that ignore the list and `ς = 1` (sector table
+and `S`); `φ` measured from the opposite axis (momenta and soft `S`);
+`E_j/Ē_m` and `1/(1−ξ)` dropped, `ξ_min = 0` (kinematics); `ω` inverted in the
+fractions (both map tests). Not caught: the range of `y`, as above. The axis of
+`φ` is seen by no hermetic test.
+
 # Gates
 
-Running when this was committed; the results replace this line.
-
-# Not done
-
-These wait for `validation/nlo/fks/`, which was not on the sprint branch:
-
-1. the sector table: sectors, real legs, pairs and factors of the whole run;
-2. `SECTOR` and `KIN`: `ξ, y, φ, ξ_max, Δ, ŝ, x1, x2`, and ratios of `J`;
-3. `P`: the momenta of the four kinematics from `PBORN`;
-4. `SIGMA`'s `S` at the four kinematics;
-5. the variant with `ξ_min > 0`.
-
-S1's one printed point cannot stand in for any of them: it has no momenta.
+Running on `7a4a4f1` when this was committed; the results replace this line.
 
 # Errors found in the brief or the formulae
 
-None in S1's sections 1 to 3. The brief points to S1's point "in full" as an
-interim oracle; it lacks the momenta that `S` and the maps need.
+None in S1's sections 1 to 3. The brief offers S1's printed point as an interim
+oracle, but it lacks the momenta that `S` and the maps need.
 
 # Found
+
+- `validation/nlo/fks/points.json` is not valid JSON: 24 single poles
+  (`born.poles[1]`, sectors of `d~ d` and `u u~ > e- e+ g`) are `-Infinity`.
+  Python reads it and `serde_json` refuses the whole file. The tests here
+  replace the token by `null`. All 24 are in the sectors with a quark `i` and an
+  incoming `j`, `(5, 1)` and `(5, 2)`, and every banked point of those is
+  affected. I did not look for the cause; the generator should at least write
+  valid JSON. K2 will meet the same.
 
 - `subtraction::colors` decides which legs are massless partons from the model
   and is private. The code that builds the FKS integrand from a model needs the
