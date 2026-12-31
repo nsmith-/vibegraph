@@ -17,7 +17,8 @@
 #
 # PROC is a script of validation/nlo/fxfx/ (dy4f_0j, dy4f_1j, dy4f_2j, dy4f_fxfx01,
 # dy4f_fxfx012); MODE is NLO (fixed order) or MC (events, not showered) or EV (more
-# events on the grids a finished MC run left in the directory); CARD is
+# events on the grids a finished MC run left in the directory; an MC run with
+# nevents=0 and a req_acc stops after the upper envelopes and writes none); CARD is
 # a run card there, without `_run_card.dat`; KEY=VALUE replaces a value of the
 # card. `run` compiles what is not compiled yet. Every log line carries the time
 # it was written, so build and run are separated afterwards.
@@ -26,6 +27,8 @@
 # lets the grid step stop at that absolute accuracy, and without it nothing
 # changes.
 # VG_FXFX_WORK is the work area, VG_NLO_CORES the number of cores (default 4),
+# VG_FXFX_REUSE=1 skips compilation in an MC run (the run card is compiled in, so
+# only iseed, nevents, nevt_job and req_acc may differ from the compiled run's),
 # VG_FXFX_LIMIT the time limit of one MadGraph call in seconds (default a day):
 # MadGraph waits for ever when a parallel compile job fails.
 set -Eeuo pipefail
@@ -99,7 +102,7 @@ run() {
   # `-p`: stop at the event file, no shower.
   case "$mode" in
     NLO) set -- ./bin/calculate_xsect NLO -f -n "$tag" ;;
-    MC) set -- ./bin/generate_events aMC@NLO -p -f -n "$tag" ;;
+    MC) set -- ./bin/generate_events aMC@NLO -p -f ${VG_FXFX_REUSE:+-x} -n "$tag" ;;
     EV) set -- ./bin/generate_events aMC@NLO -p -f -x -o -n "$tag" ;;
     *) die "MODE is NLO, MC or EV" ;;
   esac
@@ -108,7 +111,7 @@ run() {
   echo "$(date +%H:%M:%S) end [$proc] $tag" >> "$log"
   # MadGraph exits 0 after an internal traceback: only the output counts.
   grep -q 'Total cross section' "$dir/Events/$tag/summary.txt" 2> /dev/null || die "[$tag] no cross section; see $log"
-  [ "$mode" = NLO ] || [ -s "$dir/Events/$tag/events.lhe.gz" ] || die "[$tag] no event file; see $log"
+  [ "$mode" = NLO ] || grep -qE '^ *0 *= *nevents' "$out" || [ -s "$dir/Events/$tag/events.lhe.gz" ] || die "[$tag] no event file; see $log"
   echo "[$proc] $tag $(sed -n '1p;$p' "$log" | cut -d' ' -f1 | paste -sd'-') du=$(du -sh "$dir" | cut -f1)"
   grep 'Total cross section\|absolute cross' "$dir/Events/$tag/summary.txt"
 }
@@ -126,5 +129,5 @@ case "${1:-}" in
   generate) shift; for p in "$@"; do generate "$p"; done ;;
   patch) shift; for p in "$@"; do patch_grids "$p"; done ;;
   run) shift; [ $# -ge 4 ] || die "run PROC MODE CARD TAG [KEY=VALUE...]"; run "$@" ;;
-  *) sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,34p' >&2; exit 2 ;;
+  *) sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,37p' >&2; exit 2 ;;
 esac
