@@ -605,17 +605,23 @@ fn every_term_is_counted_on_its_own_kinematics() {
         let (leptons, partons) = split(&at.momenta);
         let q = 30.0 + Transverse::sum(&partons);
         let picked = (u[ndim - 1] * sectors.len() as f64) as usize;
-        // With an incoming j, `x^{u²}` is `1 − ξ` at `y = 1`, where `ξ̂ = ξ/(1 − x)`.
+        // With an incoming j, `x^{u²}` is `1 − ξ` at `y = 1`, where `ξ̂ = ξ/(1 − x)`, and
+        // `1 − y` goes as the cube of its uniform, not as the square.
         let r_xi = |u: f64| match sectors[picked].sector().j {
             j @ (0 | 1) => ((1.0 - at.x[j].powf(u * u)) / (1.0 - at.x[j])).sqrt(),
             _ => u,
         };
         let r = u[ndim - 4];
-        let slope = (r_xi(r + 1e-5) - r_xi(r - 1e-5)) / 2e-5;
+        let v = u[ndim - 3];
+        let (r_y, slope_y) = match sectors[picked].sector().j {
+            0 | 1 => (v.powi(3).sqrt(), 1.5 * v.sqrt()),
+            _ => (v, 1.0),
+        };
+        let slope = (r_xi(r + 1e-5) - r_xi(r - 1e-5)) / 2e-5 * slope_y;
         let sector = SectorDrawn {
             sector: picked,
             probability: 1.0 / sectors.len() as f64 / slope,
-            radiation: [r_xi(r), u[ndim - 3], u[ndim - 2]],
+            radiation: [r_xi(r), r_y, u[ndim - 2]],
             tau_min: ((MASS + PT_JET) / sqrt_s).powi(2),
         };
         let point = integrand.process().point(

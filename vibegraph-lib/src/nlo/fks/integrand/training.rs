@@ -248,12 +248,12 @@ impl FksIntegrand<'_> {
         let value = self.process.born_value(&born, &mut FksScratch::default());
         let exact = self.process.one_loop(&born, &value, q2)?;
         let near = self.process.near_one_loop(&born, &value, q2, 0.0);
-        let ratio = (exact - near) / (ALPHA_S_OVER_2PI * value.summed());
+        let ratio = (exact - near) / (ALPHA_S_OVER_2PI * value.born());
         let term = &self.process.process().borns()[channel.born];
         let incoming = [term.legs().pdg()[0], term.legs().pdg()[1]];
         let luminosity = self.luminosity(term.copies(), incoming, at.x, mu_f);
         let s = at.sqrt_shat * at.sqrt_shat;
-        let weight = (drawn.weight * value.summed() * luminosity / s).abs();
+        let weight = (drawn.weight * value.born() * luminosity / s).abs();
         (weight > 0.0 && ratio.is_finite()).then(|| RatioPoint {
             weight,
             ratio,

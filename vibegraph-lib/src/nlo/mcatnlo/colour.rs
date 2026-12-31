@@ -145,6 +145,60 @@ impl BornColour {
     }
 }
 
+/// The colour flow of a real event that comes from the flow of its Born by the splitting
+/// of one leg (`fill_icolor_H` of `add_write_info.f`).
+///
+/// The `n_in` incoming legs are first in `flow`. In the result the sister `j`, of flavour
+/// `sister`, has the place of `father`, and `i`, of flavour `radiated`, is the last leg. A
+/// splitting has one flow at leading colour, but for a gluon into two gluons, which has
+/// two: `i` takes over the anticolour line of the father, or if `along_colour` his colour
+/// line.
+pub fn emission_flow(
+    flow: &[[u32; 2]],
+    n_in: usize,
+    father: usize,
+    radiated: i64,
+    sister: i64,
+    along_colour: bool,
+) -> Vec<[u32; 2]> {
+    const GLUON: i64 = 21;
+    let new = flow.iter().flatten().max().map_or(1, |line| line + 1);
+    // An incoming father is an outgoing antiparticle that splits into the antiparticle of
+    // the incoming sister.
+    let cross = |[colour, anticolour]: [u32; 2]| {
+        if father < n_in {
+            [anticolour, colour]
+        } else {
+            [colour, anticolour]
+        }
+    };
+    let is_quark = |pdg: i64, crossed: bool| (pdg > 0) != crossed;
+    let [colour, anticolour] = cross(flow[father]);
+    // Of a gluon and a quark, or antiquark, that a quark turned into.
+    let with_gluon = |quark: bool| {
+        if quark {
+            ([colour, new], [new, 0])
+        } else {
+            ([new, anticolour], [0, new])
+        }
+    };
+    let (of_radiated, of_sister) = match (radiated == GLUON, sister == GLUON) {
+        (true, true) if along_colour => ([colour, new], [new, anticolour]),
+        (true, true) => ([new, anticolour], [colour, new]),
+        (true, false) => with_gluon(is_quark(sister, father < n_in)),
+        (false, true) => {
+            let (gluon, quark) = with_gluon(is_quark(radiated, false));
+            (quark, gluon)
+        }
+        (false, false) if is_quark(radiated, false) => ([colour, 0], [0, anticolour]),
+        (false, false) => ([0, anticolour], [colour, 0]),
+    };
+    let mut real = flow.to_vec();
+    real[father] = cross(of_sister);
+    real.push(of_radiated);
+    real
+}
+
 /// The spin-correlated Born `B̃ = B/2 − B(q)` that `K̃` multiplies, from the Born and
 /// its value `along_direction = B(q)` with the father gluon's spin contracted with the
 /// unit vector `q` of the emission

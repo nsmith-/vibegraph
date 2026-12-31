@@ -2,22 +2,23 @@
 //! integration: S and H events of either sign, for a shower that is matched to
 //! them.
 //!
-//! Everything but the integrand is here: which flags apply, the inputs the
-//! artifact names, and the result. [`integrand`] is the one place that builds the
-//! integrand of an artifact's process.
+//! The integrand is the one of `integrate --matched`
+//! ([`crate::integrate::matched::integrand`]), of a process enumerated again from the
+//! artifact's card. That it is the same one is checked by the values the artifact
+//! banked.
 
+use std::sync::Arc;
+
+use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use vibegraph::generate::matched::{generate, MatchedAssets};
 use vibegraph::generate::{GenerateSummary, MaximaSource};
 use vibegraph::lhef::write::InputsRead;
 use vibegraph::nlo::events::artifact::MatchedArtifact;
-use vibegraph::nlo::events::{
-    CandidateError, EventCandidate, EventIntegrand, EventPart, LABEL_DRAWS,
-};
+use vibegraph::nlo::events::EventIntegrand;
+use vibegraph::nlo::fks::point::FksProcess;
 use vibegraph::pdf::select::load_recorded;
-use vibegraph::pdf::PdfMember;
 use vibegraph::ufo::bind::bind_recorded;
-use vibegraph::ufo::EvaluatedModel;
-use vibegraph::unweight::ChannelIntegrand;
+use vibegraph::ufo::{EvaluatedModel, UFOModel};
 
 use super::{cli_error, sample_options, GenerateArgs, OutputEncoding};
 use crate::assets;
@@ -26,53 +27,32 @@ use crate::network::NetworkPolicy;
 use crate::output::{self, GenerateResult, ObservableName, PartResult, SignsResult};
 use crate::phase::{self, PhaseName};
 
-/// The integrand of a process this build can match to a shower. It has none, so
-/// this has no value.
-enum MatchedIntegrand {}
-
-impl ChannelIntegrand for MatchedIntegrand {
-    fn channel_count(&self) -> usize {
-        match *self {}
-    }
-    fn channel_grid_ndim(&self, _: usize) -> usize {
-        match *self {}
-    }
-    fn value_in_channel(&self, _: usize, _: &[f64]) -> f64 {
-        match *self {}
-    }
-}
-
-impl EventIntegrand for MatchedIntegrand {
-    fn parts(&self) -> Vec<EventPart> {
-        match *self {}
-    }
-    fn channel_weights(&self) -> Vec<f64> {
-        match *self {}
-    }
-    fn candidate(
-        &self,
-        _: usize,
-        _: &[f64],
-        _: &[f64; LABEL_DRAWS],
-    ) -> Result<EventCandidate, CandidateError> {
-        match *self {}
-    }
-}
-
-/// The integrand `artifact` was integrated with, built from what it records.
-fn integrand(
+/// The process of `artifact`, enumerated again from its card.
+fn process(
     artifact: &MatchedArtifact,
-    _evaluated: &EvaluatedModel,
-    _densities: Option<&PdfMember>,
-) -> Result<MatchedIntegrand, CliError> {
-    Err(err(
-        ErrorKind::Process,
-        format!(
-            "this build cannot evaluate the matched cross section of {}: it reads the \
-             artifact, but has no integrand to draw its events from",
-            artifact.setup.process
-        ),
-    ))
+    model: &Arc<UFOModel>,
+    evaluated: &EvaluatedModel,
+) -> Result<FksProcess, CliError> {
+    let setup = &artifact.setup;
+    let refused = |e: String| {
+        err(
+            ErrorKind::Process,
+            format!(
+                "this build cannot evaluate the matched cross section of {}: {e}",
+                setup.process
+            ),
+        )
+    };
+    if setup.merging.is_some() {
+        return Err(refused("it merges several jet multiplicities".to_string()));
+    }
+    let parsed = parse_proc_card(&setup.proc_card, &ParsingOptions::default())
+        .map_err(|e| refused(format!("cannot parse its process card: {e}")))?;
+    let sets = generate_from_proc_card(&parsed, model)
+        .map_err(|e| refused(format!("cannot enumerate it: {e}")))?;
+    let provider = (setup.virtuals.provider(model))
+        .map_err(|e| refused(format!("cannot build its one-loop amplitudes: {e}")))?;
+    crate::integrate::matched::process(&sets, evaluated, provider.as_ref())
 }
 
 pub(super) fn run(
@@ -96,7 +76,7 @@ pub(super) fn run(
         .loaded_model()
         .map_err(|e| unusable(e.to_string()))?;
     let recorded = &artifact.setup.inputs;
-    let evaluated = bind_recorded(model.model, &recorded.params, &recorded.decays)
+    let evaluated = bind_recorded(model.model.clone(), &recorded.params, &recorded.decays)
         .map_err(|e| unusable(e.to_string()))?;
     input_phase.end();
 
@@ -113,7 +93,14 @@ pub(super) fn run(
         grid_sha256,
         systematics: Vec::new(),
     };
-    let integrand = integrand(&artifact, &evaluated, pdf.as_ref().map(|p| &p.member))?;
+    let process = process(&artifact, &model.model, &evaluated)?;
+    let pdf = pdf.as_ref().ok_or_else(|| {
+        unusable(
+            "it records no parton densities, which every matched integration reads".to_string(),
+        )
+    })?;
+    let rc = &artifact.setup.run_card;
+    let integrand = crate::integrate::matched::integrand(&process, &pdf.set, &pdf.member, rc)?;
     let assets = MatchedAssets {
         evaluated: &evaluated,
         inputs: &inputs,
@@ -305,8 +292,8 @@ mod tests {
         assert!(negative > 0);
     }
 
-    /// Without an integrand the command says so, by the process, and what only a
-    /// leading-order sample can carry is refused by its flag.
+    /// An artifact of a run this command cannot repeat is refused in words, and what only
+    /// a leading-order sample can carry by its flag.
     #[test]
     fn what_this_build_cannot_do_is_refused_in_words() {
         let dir = tempfile::tempdir().unwrap();
@@ -326,10 +313,7 @@ mod tests {
             error.message().to_string()
         };
         let said = refusal(&[]);
-        assert!(
-            said.contains("the matched cross section of p p > e+ e- [QCD]"),
-            "{said}"
-        );
+        assert!(said.contains("records no parton densities"), "{said}");
         assert!(refusal(&["--systematics", "--mur=1"]).starts_with("--systematics: "));
         assert!(refusal(&["--reweight-card", "card"]).starts_with("--reweight-card: "));
     }

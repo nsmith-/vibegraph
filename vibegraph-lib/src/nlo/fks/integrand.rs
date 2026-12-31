@@ -50,7 +50,7 @@ pub use training::Survey;
 type Momentum = LorentzVector<f64>;
 
 /// The uniforms after the Born's: `ξ̂`, `y`, `φ` and the sector.
-const EMISSION_NDIM: usize = 4;
+pub(in crate::nlo) const EMISSION_NDIM: usize = 4;
 
 /// Why an FKS cross section cannot be set up.
 #[derive(Debug, Error)]
@@ -159,6 +159,9 @@ pub struct Settings {
     /// the others take what is [near](VirtualSample) it, and the difference at a point that
     /// evaluates it is divided by the share. The integral does not depend on it.
     pub virtual_share: f64,
+    /// Whether emissions from a parton of a proton have a draw of their own
+    /// (`from_a_beam`), rather than that of all others. The integral does not depend on it.
+    pub beam_draw: bool,
 }
 
 impl Default for Settings {
@@ -169,6 +172,7 @@ impl Default for Settings {
             jet_pt: 0.0,
             technical_cut: 0.0,
             virtual_share: 1.0,
+            beam_draw: true,
         }
     }
 }
@@ -181,7 +185,7 @@ enum Draw {
 }
 
 impl Draw {
-    fn ndim(&self) -> usize {
+    pub(in crate::nlo) fn ndim(&self) -> usize {
         match self {
             Self::Direction(_) => 2,
             Self::Protons(draw) => draw.ndim(),
@@ -190,15 +194,71 @@ impl Draw {
 }
 
 /// One Born, drawn by one of its phase-space maps.
-struct FksChannel {
-    born: usize,
+pub(in crate::nlo) struct FksChannel {
+    pub born: usize,
     /// Of the Born's [`Draw`].
     map: usize,
-    tau_min: f64,
-    observable: Arc<dyn Observable>,
-    born_outgoing: OutgoingLegs,
+    pub tau_min: f64,
+    pub observable: Arc<dyn Observable>,
+    pub born_outgoing: OutgoingLegs,
     /// Of every real process of the Born: the Born's legs and one more parton.
-    real_outgoing: OutgoingLegs,
+    pub real_outgoing: OutgoingLegs,
+}
+
+/// A Born configuration that a channel drew.
+pub(in crate::nlo) struct DrawnBorn {
+    pub momenta: Vec<Momentum>,
+    pub fractions: [f64; 2],
+    /// Of [`BornDrawn::measure`]; zero outside of phase space.
+    pub measure: f64,
+}
+
+/// Turns the contributions of a point into weights. Those of one configuration follow
+/// each other, and share their densities and coupling.
+pub(in crate::nlo) struct Weigher<'t> {
+    copies: &'t [FlavourMap],
+    densities: Option<([i64; 2], [f64; 2], f64, f64)>,
+    coupling: Option<(f64, f64)>,
+}
+
+impl<'t> Weigher<'t> {
+    /// For the contributions of a Born with these [`copies`](BornTerm::copies).
+    pub fn new(copies: &'t [FlavourMap]) -> Self {
+        Self {
+            copies,
+            densities: None,
+            coupling: None,
+        }
+    }
+
+    /// The weight of `c` at `scales`, GeV⁻², with `q2` the square of the Ellis–Sexton
+    /// scale its coefficients are for.
+    pub fn weight(
+        &mut self,
+        integrand: &FksIntegrand,
+        c: &Contribution,
+        scales: Scales,
+        q2: f64,
+    ) -> f64 {
+        let luminosity = match self.densities {
+            Some((incoming, x, mu_f, l))
+                if (incoming, x, mu_f) == (c.incoming, c.fractions, scales.mu_f) =>
+            {
+                l
+            }
+            _ => integrand.luminosity(self.copies, c.incoming, c.fractions, scales.mu_f),
+        };
+        self.densities = Some((c.incoming, c.fractions, scales.mu_f, luminosity));
+        let g2 = match self.coupling {
+            Some((mu_r, g2)) if mu_r == scales.mu_r => g2,
+            _ => 4.0 * PI * (integrand.alpha_s)(scales.mu_r),
+        };
+        self.coupling = Some((scales.mu_r, g2));
+        let coefficient =
+            c.coefficients
+                .at(scales.mu_r * scales.mu_r, scales.mu_f * scales.mu_f, q2);
+        coefficient * g2.powi((c.coupling_power / 2) as i32) * luminosity
+    }
 }
 
 /// A contribution with what it was evaluated at.
@@ -394,6 +454,23 @@ impl<'a> FksIntegrand<'a> {
         &self.process
     }
 
+    pub(in crate::nlo) fn channels(&self) -> &[FksChannel] {
+        &self.channels
+    }
+
+    pub(in crate::nlo) fn scale_choice(&self) -> &dyn ScaleChoice {
+        self.scales.as_ref()
+    }
+
+    /// `α_s(μR)`.
+    pub(in crate::nlo) fn alpha_s(&self, mu_r: f64) -> f64 {
+        (self.alpha_s)(mu_r)
+    }
+
+    pub(in crate::nlo) fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// Integrate every channel in one run.
     pub fn integrate(&self, budget: Budget, seed: u64, stop: &StopSignal) -> FksCrossSection {
         let n = self.channels.len();
@@ -441,6 +518,33 @@ impl<'a> FksIntegrand<'a> {
         scratch.weighted.clone()
     }
 
+    /// The uniforms that the Born of a channel takes.
+    pub(in crate::nlo) fn born_ndim(&self, channel: &FksChannel) -> usize {
+        self.draws[channel.born].ndim()
+    }
+
+    /// The Born of a channel at the first uniforms of `u`.
+    pub(in crate::nlo) fn draw_born(&self, channel: &FksChannel, u: &[f64]) -> DrawnBorn {
+        match &self.draws[channel.born] {
+            Draw::Direction(sqrt_s) => {
+                let (momenta, measure) = back_to_back(*sqrt_s, u[0], u[1]);
+                DrawnBorn {
+                    momenta,
+                    fractions: [1.0; 2],
+                    measure,
+                }
+            }
+            Draw::Protons(draw) => {
+                let drawn = draw.draw(channel.map, u);
+                DrawnBorn {
+                    momenta: drawn.configuration.momenta,
+                    fractions: drawn.configuration.x,
+                    measure: drawn.weight,
+                }
+            }
+        }
+    }
+
     /// `f_a(x₁) f_b(x₂)` summed over the copies; their number for colourless beams.
     fn luminosity(&self, copies: &[FlavourMap], incoming: [i64; 2], x: [f64; 2], mu_f: f64) -> f64 {
         match self.beams {
@@ -483,7 +587,7 @@ impl<'a> FksIntegrand<'a> {
 
     /// The velocity that takes the frame of a point's momenta to the laboratory. It is
     /// the same for the event and the counter-events of one Born.
-    fn laboratory(&self, fractions: [f64; 2]) -> f64 {
+    pub(in crate::nlo) fn laboratory(&self, fractions: [f64; 2]) -> f64 {
         match self.beams {
             Beams::Fixed(beams) => beams.lab_beta(),
             Beams::Protons { beams, .. } => {
@@ -506,19 +610,12 @@ impl<'a> FksIntegrand<'a> {
         *lost = 0.0;
         weighted.clear();
         contributions.clear();
-        let draw = &self.draws[channel.born];
-        let ndim = draw.ndim();
-        let (momenta, fractions, measure) = match draw {
-            Draw::Direction(sqrt_s) => {
-                let (momenta, measure) = back_to_back(*sqrt_s, u[0], u[1]);
-                (momenta, [1.0; 2], measure)
-            }
-            Draw::Protons(draw) => {
-                let drawn = draw.draw(channel.map, u);
-                let at = drawn.configuration;
-                (at.momenta, at.x, drawn.weight)
-            }
-        };
+        let ndim = self.born_ndim(channel);
+        let DrawnBorn {
+            momenta,
+            fractions,
+            measure,
+        } = self.draw_born(channel, u);
         if measure == 0.0 {
             return;
         }
@@ -567,9 +664,11 @@ impl<'a> FksIntegrand<'a> {
         let n = term.sectors().len();
         let drawn = |sector: usize, probability: f64| {
             let j = term.sectors()[sector].sector().j;
-            let (r_xi, slope) = match self.beams {
-                Beams::Protons { .. } if j < 2 => towards_the_endpoint(r_xi, fractions[j]),
-                _ => (r_xi, 1.0),
+            let ([r_xi, r_y], slope) = match self.beams {
+                Beams::Protons { .. } if j < 2 && self.settings.beam_draw => {
+                    from_a_beam([r_xi, r_y], fractions[j])
+                }
+                _ => ([r_xi, r_y], 1.0),
             };
             SectorDrawn {
                 sector,
@@ -625,34 +724,32 @@ impl<'a> FksIntegrand<'a> {
             }));
         }
 
-        // Contributions of one configuration follow each other.
-        let mut last: Option<([i64; 2], [f64; 2], Scales, f64)> = None;
-        let mut coupling: Option<(f64, f64)> = None;
-        for (c, scales) in contributions.iter().zip(scales_at) {
-            let luminosity = match last {
-                Some((incoming, x, s, l))
-                    if (incoming, x, s) == (c.incoming, c.fractions, scales) =>
-                {
-                    l
-                }
-                _ => self.luminosity(term.copies(), c.incoming, c.fractions, scales.mu_f),
-            };
-            last = Some((c.incoming, c.fractions, scales, luminosity));
-            let g2 = match coupling {
-                Some((mu_r, g2)) if mu_r == scales.mu_r => g2,
-                _ => 4.0 * PI * (self.alpha_s)(scales.mu_r),
-            };
-            coupling = Some((scales.mu_r, g2));
-            let coefficient =
-                c.coefficients
-                    .at(scales.mu_r * scales.mu_r, scales.mu_f * scales.mu_f, q2);
-            weighted.push(Weighted {
-                contribution: *c,
-                scales,
-                weight: coefficient * g2.powi((c.coupling_power / 2) as i32) * luminosity,
-            });
-        }
+        let mut weigher = Weigher::new(term.copies());
+        weighted.extend(
+            contributions
+                .iter()
+                .zip(scales_at)
+                .map(|(c, scales)| Weighted {
+                    contribution: *c,
+                    scales,
+                    weight: weigher.weight(self, c, scales, q2),
+                }),
+        );
     }
+}
+
+/// The uniforms of `ξ̂` and of `y` for an emission from a parton of the proton with the
+/// Born fraction `x`, as functions of two others, and the determinant of their derivatives.
+///
+/// The recoil against a collinear emission moves the jets by the order of `√(1 − y)`, so
+/// that is the probability that a cut keeps the event and not its counter-events, or these
+/// alone. What it keeps grows as `1/(1 − y)`. With `1 − y` the square of a uniform the
+/// variance of such points diverges, logarithmically; with a higher power it does not.
+fn from_a_beam([u, v]: [f64; 2], x: f64) -> ([f64; 2], f64) {
+    const POWER: f64 = 1.5;
+    let (r_xi, slope) = towards_the_endpoint(u, x);
+    let r_y = v.powf(POWER);
+    ([r_xi, r_y], slope * POWER * v.powf(POWER - 1.0))
 }
 
 /// The uniform of `ξ̂`, whose square it is, as a function of another uniform `u`, and its

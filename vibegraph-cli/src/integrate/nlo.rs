@@ -264,7 +264,7 @@ impl PdfObject {
 
 /// Where the one-loop amplitudes came from, and how often there was none.
 #[derive(Clone, Debug, Serialize)]
-struct VirtualObject {
+pub(super) struct VirtualObject {
     /// `analytic` or `loops`, as `--virtual` names them.
     provider: &'static str,
     /// The points an amplitude was asked for at, over every iteration of the run, those
@@ -275,6 +275,17 @@ struct VirtualObject {
     points_without_value: u64,
     /// What they are a fraction of: the points by dipoles, `σ_LO` over sectors.
     fraction_without_value: f64,
+}
+
+impl VirtualObject {
+    pub(super) fn new(provider: &'static str, points: VirtualPoints) -> Self {
+        VirtualObject {
+            provider,
+            points: points.evaluated,
+            points_without_value: points.without_value,
+            fraction_without_value: points.lost(),
+        }
+    }
 }
 
 /// The result object of a next-to-leading-order run. The fields it shares with the
@@ -363,7 +374,7 @@ pub(super) fn run(
     let budget = args.budget()?;
 
     let mut compile = phase::start(PhaseName::Compile);
-    let (provider, amplitudes): (&str, Box<dyn VirtualProvider>) = match loops {
+    let (provider, amplitudes): (&'static str, Box<dyn VirtualProvider>) = match loops {
         None => ("analytic", Box::new(QuarkLineProvider)),
         Some(model) => ("loops", Box::new(OneLoopProvider::new(model))),
     };
@@ -651,7 +662,7 @@ fn part_name(part: Part) -> &'static str {
     }
 }
 
-fn model_alpha_s(evaluated: &EvaluatedModel) -> Result<f64, CliError> {
+pub(super) fn model_alpha_s(evaluated: &EvaluatedModel) -> Result<f64, CliError> {
     evaluated.alpha_s().ok_or_else(|| {
         err(
             ErrorKind::Model,
@@ -721,6 +732,11 @@ fn sample(integrate: impl FnOnce(&StopSignal) -> Outcome) -> Outcome {
     sigma
 }
 
+/// Refuse a run that had no one-loop amplitude at more than [`MAX_LOST`] of its points.
+pub(super) fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
+    refuse_lost(points, points.lost(), "the points")
+}
+
 /// Refuse a run that had no one-loop amplitude for more than [`MAX_LOST`].
 fn refuse_lost(points: VirtualPoints, lost: f64, of: &str) -> Result<(), CliError> {
     if lost <= MAX_LOST {
@@ -738,6 +754,15 @@ fn refuse_lost(points: VirtualPoints, lost: f64, of: &str) -> Result<(), CliErro
             100.0 * MAX_LOST
         ),
     ))
+}
+
+pub(super) fn warn_of_lost_points(points: VirtualPoints) {
+    if points.without_value > 0 {
+        warn!(
+            "{} of {} points had no one-loop amplitude to two digits and count as zero",
+            points.without_value, points.evaluated
+        );
+    }
 }
 
 /// Refuse a run whose points do not support a ratio to `σ_LO`.
@@ -853,8 +878,8 @@ pub(crate) fn refuse_events(artifact: &Path) -> Result<(), CliError> {
             format!(
                 "{} is a fixed-order next-to-leading-order cross section, which has no events: \
                  its real-emission and subtraction weights have either sign and are not \
-                 unweighted. To generate leading-order events, integrate the process without \
-                 [QCD]",
+                 unweighted. Integrate the process with --matched pythia8 for the events of a \
+                 shower matched to it, or without [QCD] for leading-order events",
                 record.display()
             ),
         )),
@@ -889,7 +914,7 @@ mod tests {
             evaluated,
             without_value,
         };
-        let counted = |points: VirtualPoints| refuse_lost(points, points.lost(), "the points");
+        let counted = refuse_lost_points;
         for (without_value, evaluated) in [(0, 0), (0, 1000), (10, 1000)] {
             counted(points(without_value, evaluated)).unwrap();
         }

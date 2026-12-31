@@ -27,6 +27,7 @@
 //! default that has every cut removed — and so does this command
 //! ([`RunCard::decay_default`], [`RunCard::for_decay`]).
 
+pub(crate) mod matched;
 pub(crate) mod nlo;
 
 use std::path::{Path, PathBuf};
@@ -561,6 +562,15 @@ pub(crate) struct IntegrateArgs {
     #[arg(long = "virtual", value_enum, value_name = "SOURCE", default_value_t = VirtualArg::Analytic)]
     pub(crate) virtuals: VirtualArg,
 
+    /// Match a next-to-leading-order cross section to this shower, for events.
+    ///
+    /// For a process card with `[QCD]` at proton beams. The cross section is
+    /// integrated as MC@NLO's S and H events, which `generate` then draws from the
+    /// artifact, `matched.bin.zst`. Without the option the run is a fixed-order one,
+    /// which has no events.
+    #[arg(long, value_enum, value_name = "SHOWER")]
+    pub(crate) matched: Option<ShowerArg>,
+
     /// VEGAS evaluations per adaptation iteration.
     ///
     /// Split across the channels by their selection weights, but every channel
@@ -685,6 +695,13 @@ pub(crate) struct IntegrateArgs {
 
     #[command(flatten)]
     pub(crate) grid: GridRuleArgs,
+}
+
+/// The shower whose emissions a matched cross section leaves out.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum ShowerArg {
+    /// Pythia 8, with the shower settings aMC@NLO asks for.
+    Pythia8,
 }
 
 /// Where the one-loop amplitudes of a next-to-leading-order run come from.
@@ -1246,7 +1263,12 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     input_phase.end();
     let next_to_leading = parsed.perturbative_order() == PerturbativeOrder::NloQcd;
     // Refuse to clobber an existing artifact before spending the integration.
-    let out_path = args.out.join(if next_to_leading {
+    if args.matched.is_some() {
+        matched::refuse_options(args, next_to_leading)?;
+    }
+    let out_path = args.out.join(if args.matched.is_some() {
+        matched::ARTIFACT_FILENAME
+    } else if next_to_leading {
         nlo::RECORD_FILENAME
     } else {
         GRID_FILENAME
@@ -1334,6 +1356,22 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         }
     };
     if next_to_leading {
+        if args.matched.is_some() {
+            let setup = matched::Setup {
+                process,
+                proc_card,
+                param_card,
+                loaded: &loaded,
+                loops,
+                sets: &sets,
+                evaluated: &evaluated,
+                moved,
+                run_card: rc,
+                generate: generate_settings,
+                seed,
+            };
+            return matched::run(args, setup, &out_path, network);
+        }
         let inputs = nlo::NloInputs {
             process,
             proc_card,

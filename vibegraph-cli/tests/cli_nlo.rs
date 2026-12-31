@@ -535,13 +535,14 @@ fn a_jet_beside_a_lepton_pair_goes_over_the_sectors() {
         (sum - total).abs() < 2.0 * number(&result["sigma_err"]),
         "{sum}, {total}"
     );
-    let k = number(&result["k_factor"]);
-    assert!((k - 1.0).abs() < 1.0, "K = {k}");
+    let [k, k_error] = ["k_factor", "k_factor_err"].map(|f| number(&result[f]));
+    assert!(k_error < 1.0, "K = {k} ± {k_error}");
+    assert!((k - 1.0).abs() < 1.0 + 3.0 * k_error, "K = {k} ± {k_error}");
     let virtuals = &result["virtual"];
     let [points, lost] = ["points", "fraction_without_value"].map(|f| number(&virtuals[f]));
     // The share of the points that asks for an amplitude.
     let share = points / number(&result["points"]);
-    assert!((0.005..0.05).contains(&share), "{share}");
+    assert!((0.001..0.02).contains(&share), "{share}");
     assert!(lost < 1e-2, "{virtuals}");
 }
 

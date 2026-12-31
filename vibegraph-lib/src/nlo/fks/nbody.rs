@@ -26,6 +26,7 @@ use crate::helas::LorentzVector;
 use crate::nlo::dipole::kernels::{C_A, C_F, T_R};
 use crate::nlo::dipole::kinematics::massless_dot;
 use crate::nlo::insertion::kernels::Parton;
+use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::virtuals::VirtualAmplitude;
 
 /// A contribution as a function of the scales: the coefficients of 1, of `ln(μR²/Q²)`
@@ -166,7 +167,12 @@ pub fn one_loop(
     born: f64,
     q2: f64,
 ) -> f64 {
-    amplitude.interference(momenta, born, q2).finite * ALPHA_S_OVER_2PI
+    of_interference(&amplitude.interference(momenta, born, q2))
+}
+
+/// [`one_loop`] of an amplitude already evaluated at `μR = Q`.
+pub fn of_interference(v: &LaurentCoefficients) -> f64 {
+    v.finite * ALPHA_S_OVER_2PI
 }
 
 /// The weight of the Born and of the other n-body terms at a point of a sector:

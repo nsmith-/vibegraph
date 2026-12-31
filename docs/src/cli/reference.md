@@ -316,6 +316,17 @@ Options:
           
           [default: analytic]
 
+      --matched <SHOWER>
+          Match a next-to-leading-order cross section to this shower, for events.
+          
+          For a process card with `[QCD]` at proton beams. The cross section is integrated as MC@NLO's S and H events, which `generate` then draws from the artifact, `matched.bin.zst`. Without the option the run is a fixed-order one, which has no events.
+
+          Possible values:
+          - pythia8: Pythia 8, with the shower settings aMC@NLO asks for
+
+  -y, --yes
+          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
+
       --neval <NEVAL>
           VEGAS evaluations per adaptation iteration.
           
@@ -323,19 +334,21 @@ Options:
           
           [default: 120000]
 
-  -y, --yes
-          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
+  -v, --verbose...
+          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
 
       --niter <NITER>
           VEGAS adaptation iterations under `--fixed-budget`. The default convergence mode decides its own iteration count, capped by `--max-iters`
           
           [default: 12]
 
-  -v, --verbose...
-          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
-
   -q, --quiet
           Report only warnings and errors
+
+      --log-level <LEVEL>
+          Report at this level, instead of counting `-v`s
+          
+          [possible values: off, error, warn, info, debug, trace]
 
       --target-rel <REL>
           Integrate until σ's relative uncertainty reaches this.
@@ -351,11 +364,6 @@ Options:
           
           The mode a banked run is reproducible under: a fixed budget draws the same points from the same seed every time, where a convergence run's length depends on the variance it measures.
 
-      --log-level <LEVEL>
-          Report at this level, instead of counting `-v`s
-          
-          [possible values: off, error, warn, info, debug, trace]
-
       --log-file <PATH>
           Also record every event, at `trace`, to this file.
           
@@ -366,6 +374,9 @@ Options:
           
           [default: 6]
 
+      --tui
+          Draw the live status pane even where one would not be drawn by default
+
       --max-iters <MAX_ITERS>
           Iteration cap for `--target-rel`, for each of its two stages.
           
@@ -373,8 +384,8 @@ Options:
           
           [default: 500]
 
-      --tui
-          Draw the live status pane even where one would not be drawn by default
+      --no-tui
+          Never draw the live status pane; report in plain lines
 
       --max-points <MAX_POINTS>
           Evaluation cap for `--target-rel`, over all channels, iterations and both stages.
@@ -383,8 +394,8 @@ Options:
           
           [default: 400000000]
 
-      --no-tui
-          Never draw the live status pane; report in plain lines
+      --output-ldjson
+          Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
 
       --allocate <ALLOCATE>
           How the per-iteration budget is split across channels.
@@ -394,9 +405,6 @@ Options:
           Possible values:
           - by-alpha: `Nⱼ ∝ αⱼ`, the split the channel weights imply
           - neyman:   Neyman: `Nⱼ ∝ αⱼ σⱼ`, driven by the variance each channel measures
-
-      --output-ldjson
-          Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
 
       --alpha-floor <FLOOR>
           Raise every channel's selection weight to at least this after the α-survey, and renormalise; `off` installs the survey's weights as they came out.
