@@ -10,6 +10,7 @@
 pub mod dipole;
 pub mod insertion;
 pub mod integrand;
+pub mod mcatnlo;
 pub mod subtraction;
 pub mod virtuals;
 
