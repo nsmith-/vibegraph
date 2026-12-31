@@ -39,3 +39,10 @@
   3/8 colour-average ratio. A1's brief now takes the Born-level `pT`
   requirement from the start instead of as a fallback.
 * **X1 dispatched** on S1 + I1 + V1.
+
+## 2026-12-31
+* **Next scope, from the user** (while X1 and M1 run): once this sprint's scope
+  is done, start a general one-loop engine, "building a tensor integral
+  reduction library or using an existing one". It replaces D2's "follow-up"
+  status for the general provider; it is a new sprint, planned at this one's
+  close-out, and does not change this sprint's scope or exit criteria.
