@@ -89,6 +89,9 @@ mapped ones for each dipole. Read off `cuts.f` (`passcuts_jets`) and
   amplitude); `cli_nlo` now pins that.
 - An observable that reads partons must be infrared safe by its own
   construction; the trait says so and cannot check it.
+- `lhef::write::tests::mg_run_card_carries_what_set_mad_reads` counted the fields
+  of `<MGRunCard>` against all parameters. It now leaves the two jet keys out and
+  asserts that they are absent.
 - Changed outside the brief: the two reference scripts know the new row, and
   `docs/`, `validation/manifest.toml`, the `extended-validation` skill and
   `research/refs/README.md` have the lines that belong to the above.
@@ -110,7 +113,11 @@ then `gate("ee500_jj_ptj100_etaj15", "ee_jj_nlo_proc_card.dat")` in
 in this branch, because each needs the reference to exist. `extract` over all
 rows fails until the new row has been run.
 
-Pending (AMC): still running, not yet recorded.
+**Informal, not banked**: the same script, less its PDF staging, on this machine
+with MadGraph at `b7687064`, seeds 101–103. aMC@NLO LO 1.87709 ± 0.00038 pb,
+NLO 1.81293 ± 0.00031 pb, K 0.96582 ± 0.00026 (quoted errors). Here, from
+the five-seed test below: LO 1.87795 ± 0.00100 pb, K 0.96552 ± 0.00050. K differs by
+-0.5 σ. Three seeds and a small budget here: it does not replace the row.
 
 # Oracles
 
