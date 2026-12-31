@@ -20,3 +20,7 @@ Remaining sites: `coupling/cluster/configs.rs:4`, `phasespace/channel.rs` (`Scal
 Filed at the close-out of the [hygiene sprint](../../sprints/hygiene/sprint.md); evidence in [F-B](../../sprints/hygiene/sessions/F-B-report.md), [F-C](../../sprints/hygiene/sessions/F-C-report.md), [F-G2](../../sprints/hygiene/sessions/F-G2-report.md).
 
 Re-counted by `vg-sprint-N-core` on 2026-12-08 (sprint N, C4 ii-a2): main has 8 broken intra-doc links, and `cargo doc -D warnings` fails on them.
+
+2026-12-31: with `--document-private-items` a session counted 20 broken links in
+`vibegraph-lib`, in `lhef/mod.rs`, `vegas.rs` and `budget.rs` among others
+([K1](../../sprints/nlo-fixed-order/sessions/K1-report.md)).
