@@ -111,14 +111,18 @@ class Summary(unittest.TestCase):
         k.Banked([good, same], "x")
 
     def test_a_multiplicity_is_normalised_to_its_integral(self):
-        # A generator that loses a tenth of the negative one-jet events: the sum of
+        # A generator that loses half of the negative one-jet events: the sum of
         # the weights moves, the normalised cross sections do not, and the ratio of
         # events to integral says so.
         rng = np.random.default_rng(20270116)
         f, runs = t.toy_file(rng, 40000, 0.2, norm=0.003)
-        keep = ~((f.npnlo == 1) & (f.weights < 0) & (rng.random(f.n_events) < 0.1))
-        f.weights, f.npnlo = f.weights[keep], f.npnlo[keep]
-        f.n_match, f.n_weak, runs = f.n_match[keep], f.n_weak[keep], [d[keep] for d in runs]
+        one = np.flatnonzero(f.npnlo == 1)
+        lost = one[(f.weights[one] < 0) & (rng.random(len(one)) < 0.5)]
+        # Each is replaced by another event of its multiplicity, as the generator
+        # goes on until it has the number it was asked for.
+        pick = np.arange(f.n_events)
+        pick[lost] = rng.choice(np.setdiff1d(one, lost), len(lost))
+        f.weights, f.npnlo, runs = f.weights[pick], f.npnlo[pick], [d[pick] for d in runs]
         f.processes = [(1, 1.5, 0.003), (0, 1.5, 0.003)]
         bank = k.Banked([toy_record(f, runs)], "x")
         value = {name: (v[0], e[0]) for name, (v, e) in k.scalars(bank).items()}
