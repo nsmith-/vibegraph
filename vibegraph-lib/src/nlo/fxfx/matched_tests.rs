@@ -23,7 +23,7 @@ use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
 use crate::helas::LorentzVector;
 use crate::nlo::born_draw::BornDraw;
-use crate::nlo::events::artifact::MatchedSetup;
+use crate::nlo::events::artifact::{MatchedSetup, Virtuals};
 use crate::nlo::events::integrate::integrate;
 use crate::nlo::events::{EventCandidate, EventIntegrand};
 use crate::nlo::fks::integrand::SectorChoice;
@@ -407,6 +407,7 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
         beam_pdg: [2212, 2212],
         model: loaded.identity.clone(),
         embedded: EmbeddedModel::of(&loaded),
+        virtuals: Virtuals::Analytic,
         param_card: None,
         inputs: RunInputs::with_pdf(PdfInput::None),
         merging: merged_sample(&processes, &run_card),

@@ -38,7 +38,7 @@ use vibegraph::budget::{Budget, StopSignal};
 use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
 use vibegraph::helas::LorentzVector;
-use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup};
+use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
 use vibegraph::nlo::events::integrate::integrate;
 use vibegraph::nlo::events::{
     CandidateError, EventCandidate, EventIntegrand, EventPart, LABEL_DRAWS,
@@ -225,6 +225,7 @@ fn each_multiplicity_is_that_of_amcatnlo() {
         beam_pdg: [2212, 2212],
         model: loaded.identity.clone(),
         embedded: EmbeddedModel::of(&loaded),
+        virtuals: Virtuals::Analytic,
         param_card: None,
         inputs: RunInputs::with_pdf(PdfInput::None),
         merging: merged_sample(&processes[0], &run_card),

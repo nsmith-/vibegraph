@@ -522,3 +522,47 @@
   densities 1.2% of the points had no amplitude (above 1 TeV with
   `pT²/ŝ` below about 1e-3) and the run was refused at the 1% limit; the
   share with real densities is not measured.
+* **`p p > e+ e- j [QCD]` at fixed order against aMC@NLO: PASS** (exit
+  criterion 1, one jet). Run by the manager on this host on K4's `bad17cf`:
+  `cargo test -p vibegraph --profile release-debug --features
+  extended-validation --test validate_nlo_amcatnlo -- --ignored --nocapture
+  --test-threads 1`, 1 passed in 1275 s (the machine was shared with two
+  other jobs). FKS sectors, the engine's virtual, anti-kT `R = 0.4`, `pT >
+  30`, `|η| < 4.5`, four flavours, `NNPDF30_nlo_as_0118_nf_4`, `μ = m_Z`,
+  seeds 11 to 15, 8 × 2 000 000 points.
+
+  | seed | σ_LO (pb) | σ_NLO (pb) | virtual points without a value |
+  |---|---|---|---|
+  | 11 | 224.89 ± 0.16 | 307.96 ± 0.57 | 1024 of 185 948, 1.6e-5 of σ |
+  | 12 | 225.16 ± 0.16 | 308.12 ± 0.53 | 1068 of 186 413, 5.9e-6 |
+  | 13 | 224.73 ± 0.16 | 308.25 ± 0.71 | 1149 of 183 922, 8.4e-6 |
+  | 14 | 224.77 ± 0.16 | 307.26 ± 0.65 | 1049 of 185 781, 2.8e-6 |
+  | 15 | 224.76 ± 0.16 | 307.92 ± 0.76 | 1030 of 186 566, 3.9e-5 |
+  | unweighted mean | 224.860 ± 0.079 (χ²/dof 1.25) | 307.90 ± 0.29 (spread 0.17, χ²/dof 0.35) | |
+  | aMC@NLO, five seeds | 224.555 ± 0.161 (0.92) | 308.10 ± 0.30 (1.19) | |
+  | pull | +1.70 (+0.14%) | −0.48 (−0.065%) | |
+
+  `K = 1.3693 ± 0.0013` against `1.3720 ± 0.0017`, pull −1.32. Read with
+  care: the LO side is 1.7σ high (R6's own informal vibegraph run gave
+  224.78 ± 0.22), which five seeds cannot tell from chance; K4 is asked for
+  twenty LO seeds. About 0.6% of the virtual's points have no value; they
+  carry a few 1e-5 of σ, but the count is close to the 1% at which a run
+  is refused.
+* **CI's hermetic job on the tree with M2** (`60d9cf5`, the manager's run):
+  exit 0, 3111 passed, 0 failed, 47 ignored. M2 withdrew its own hermetic
+  numbers (its runs shared a build directory with a checkout that has the
+  submodule), so this is the only record.
+* **X3, interim** (`58e159c8`): the FxFx 0+1 integration per multiplicity
+  exists in the library, S and H of each, with the engine's virtual. Run so
+  far with made-up densities only; **the manager is running
+  `validate_fxfx_sigma` on this host** against R7's 1793.4 and 911.6 pb.
+  To know when reading it: the engine has no value at 14% and 5% of
+  one-jet Born points drawn uniformly, about 2% after adaptation, carrying
+  0.02 to 0.05% of the Born; X3 set the refusal limit to 5% of points for
+  matched runs. One-jet S and H have heavy tails (ten points of 1.5 M carry
+  half the sum of squares, also without merging).
+* R8: two-jet channels cost 142 CPU-s each for the grid step; all grids and
+  envelopes by about 08:00 UTC on 1 January. Its fixed-rule Sudakov patch
+  passed a same-seed control (3e-7, 2.3 times faster). **The first 60
+  two-jet channels hold 543 pb of modulus for 112 pb signed**: the two-jet
+  part of a merged sample is mostly cancellation, on both sides.

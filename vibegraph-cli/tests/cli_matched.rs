@@ -65,6 +65,10 @@ impl Work {
     }
 
     fn integrate(&self, more: &[&str]) -> std::process::Output {
+        self.integrate_points("20000", more)
+    }
+
+    fn integrate_points(&self, neval: &str, more: &[&str]) -> std::process::Output {
         let fixed = [
             "integrate",
             "proc_card.dat",
@@ -74,11 +78,58 @@ impl Work {
             "out",
             "--fixed-budget",
             "--neval",
-            "20000",
+            neval,
             "--niter",
             "4",
         ];
         self.run(&[&fixed, more].concat())
+    }
+
+    /// The events of the artifact, whose integration said `said`, with their number of S,
+    /// of H and of negative ones. The Born process has `legs` outgoing legs.
+    ///
+    /// The weights average to the cross sections of S and of H: between unit weights of
+    /// either sign the error is at most the binomial one of the whole sample.
+    fn generate(&self, said: &str, legs: usize, nevents: &str) -> (LheFile, [usize; 3]) {
+        let generated = self.run(&[
+            "generate",
+            "out/matched.bin.zst",
+            "--nevents",
+            nevents,
+            "--seed",
+            "5",
+            "--out",
+            "events.lhe",
+        ]);
+        assert!(generated.status.success(), "{}", stderr_of(&generated));
+        println!("{}", stdout_of(&generated));
+        let text = std::fs::read_to_string(self.path().join("events.lhe")).unwrap();
+        let file = LheFile::parse(&text).unwrap();
+        // `  S         = 383.1 ± 2.0 pb`, in pb.
+        let sigma = |name: &str| -> [f64; 2] {
+            let line = said.lines().find(|l| l.trim_start().starts_with(name));
+            let words: Vec<&str> = line.unwrap().split_whitespace().collect();
+            let unit = match words[5] {
+                "pb" => 1.0,
+                "fb" => 1e-3,
+                other => panic!("{other} in {words:?}"),
+            };
+            [words[2], words[4]].map(|value| unit * value.parse::<f64>().unwrap())
+        };
+        let n = file.events.len() as f64;
+        let unit = file.events[0].weight.abs();
+        let [s, h] = [("S ", legs), ("H ", legs + 1)].map(|(name, legs)| {
+            let own = file.events.iter().filter(|e| outgoing_legs(e) == legs);
+            let mean = own.clone().map(|e| e.weight).sum::<f64>() / n;
+            let [value, error] = sigma(name);
+            println!("{name}: {mean} from the events, {value} ± {error} integrated");
+            assert!((mean - value).abs() < 5.0 * error.hypot(unit / n.sqrt()));
+            own.count()
+        });
+        assert_eq!(s + h, file.events.len());
+        let negative = file.events.iter().filter(|e| e.weight < 0.0).count();
+        println!("{s} S, {h} H, {negative} negative");
+        (file, [s, h, negative])
     }
 }
 
@@ -116,42 +167,9 @@ fn a_matched_run_is_integrated_and_generated() {
     let inspected = work.run(&["inspect", "out/matched.bin.zst"]);
     assert!(inspected.status.success(), "{}", stderr_of(&inspected));
 
-    let generated = work.run(&[
-        "generate",
-        "out/matched.bin.zst",
-        "--nevents",
-        "2000",
-        "--seed",
-        "5",
-        "--out",
-        "events.lhe",
-    ]);
-    assert!(generated.status.success(), "{}", stderr_of(&generated));
-    println!("{}", stdout_of(&generated));
-    let text = std::fs::read_to_string(work.path().join("events.lhe")).unwrap();
-    let file = LheFile::parse(&text).unwrap();
+    let (file, [s, h, negative]) = work.generate(&said, 2, "2000");
     assert!(file.events.len() >= 2000);
-    let negative = file.events.iter().filter(|e| e.weight < 0.0).count();
-    let outgoing = |n: usize| file.events.iter().filter(|e| outgoing_legs(e) == n).count();
-    let (s, h) = (outgoing(2), outgoing(3));
-    println!("{s} S, {h} H, {negative} negative");
-    assert_eq!(s + h, file.events.len());
     assert!(s > h && h > 50 && negative > 10);
-    // Each part's events carry its cross section. Between unit weights of either sign the
-    // error is at most the binomial one of the whole sample.
-    let sigma = |name: &str| -> f64 {
-        let line = said.lines().find(|l| l.trim_start().starts_with(name));
-        let value = line.unwrap().split(" = ").nth(1).unwrap();
-        value.split(' ').next().unwrap().parse().unwrap()
-    };
-    let n = file.events.len() as f64;
-    for (name, legs) in [("S ", 2), ("H ", 3)] {
-        let own = file.events.iter().filter(|e| outgoing_legs(e) == legs);
-        let mean = own.map(|e| e.weight).sum::<f64>() / n;
-        let unit = file.events[0].weight.abs();
-        println!("{name}: {mean} from the events, {} integrated", sigma(name));
-        assert!((mean - sigma(name)).abs() < 5.0 * unit / n.sqrt());
-    }
     assert!(file
         .events
         .iter()
@@ -210,6 +228,117 @@ fn a_merged_run_is_integrated_and_generated() {
     assert!(of_s > 500);
 }
 
+/// The same with a jet in the Born process, whose one-loop amplitudes only the loop
+/// diagrams give: `generate` builds them again from the counterterms in the artifact.
+///
+/// The banked values catch a loop model that `generate` puts together differently, and the
+/// last lines that nothing but the artifact is read for it. Blind to the virtual's size:
+/// that is compared with other programs where the amplitudes are tested.
+#[test]
+fn a_matched_run_with_a_jet_has_its_virtuals_from_the_loops() {
+    let process = "define p = g u u~\ndefine j = g u u~\ngenerate p p > e+ e- j [QCD]";
+    // The made-up densities do not fall with x as real ones do. At 13 TeV a per cent of the
+    // points would be far above 1 TeV with a jet near the cut, where the loop integrals lose
+    // their digits and the run is refused.
+    let card = "20 = ptj\n0.7 = jetradius\n-1 = jetalgo\n1000 = ebeam1\n1000 = ebeam2\n";
+    let work = Work::new(process, card);
+    let analytic = work.integrate(&["--matched", "pythia8"]);
+    assert!(!analytic.status.success(), "no closed form covers a jet");
+
+    let loops = ["--matched", "pythia8", "--virtual", "loops"];
+    let output = work.integrate_points("4000", &loops);
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    let said = stdout_of(&output);
+    println!("{said}");
+    let inspected = stdout_of(&work.run(&["inspect", "out/matched.bin.zst"]));
+    assert!(inspected.contains("virtual:  loops"), "{inspected}");
+    assert!(inspected.contains("loop_sm"), "{inspected}");
+
+    // Neither card is read again.
+    for card in ["proc_card.dat", "run_card.dat"] {
+        std::fs::remove_file(work.path().join(card)).unwrap();
+    }
+    let (_, [s, h, negative]) = work.generate(&said, 3, "300");
+    assert!(s > 50 && h > 20 && negative > 5);
+}
+
+/// No jet and one jet merged in one file, with the loop diagrams' virtual: a process line
+/// and a process number per multiplicity whose cross sections are those printed, `npNLO`
+/// on every event, at most one parton beyond it, and a shower scale on every outgoing leg.
+///
+/// Catches a multiplicity missing from the file or mislabelled, weights that share the
+/// events out wrongly between the two, and events without the marks the shower's matching
+/// reads. Blind to whether a leg's mark is the right one.
+#[test]
+fn a_merged_run_of_two_multiplicities_is_one_file() {
+    let process = "define p = g u u~\ndefine j = g u u~\ngenerate p p > e+ e- [QCD] @0\n\
+                   add process p p > e+ e- j [QCD] @1";
+    let card = "False = fixed_ren_scale\nFalse = fixed_fac_scale\n3 = ickkw\n20 = ptj\n\
+                1 = jetradius\n1000 = ebeam1\n1000 = ebeam2\n";
+    let work = Work::new(process, card);
+    let output = work.integrate_points(
+        "8000",
+        &[
+            "--matched",
+            "pythia8",
+            "--virtual",
+            "loops",
+            "--output-ldjson",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    let said = stdout_of(&output);
+    println!("{said}");
+    let result: serde_json::Value = (said.lines())
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .find(|v: &serde_json::Value| v.get("parts").is_some())
+        .expect("a result");
+    let lost = result["leading_order_without_virtual"].as_f64().unwrap();
+    assert!(lost < 0.005, "{lost}");
+
+    let generated = work.run(&[
+        "generate",
+        "out/matched.bin.zst",
+        "--nevents",
+        "600",
+        "--seed",
+        "5",
+        "--out",
+        "events.lhe",
+    ]);
+    assert!(generated.status.success(), "{}", stderr_of(&generated));
+    let text = std::fs::read_to_string(work.path().join("events.lhe")).unwrap();
+    let file = LheFile::parse(&text).unwrap();
+    let n = file.events.len() as f64;
+    let unit = file.events[0].weight.abs();
+    assert_eq!(file.init.processes.len(), 2);
+    for (jets, line) in file.init.processes.iter().enumerate() {
+        assert_eq!(line.id, jets as i32);
+        let parts = result["parts"].as_array().unwrap().iter();
+        let own = parts.filter(|part| part["born_multiplicity"] == jets);
+        let sigma: f64 = own.map(|part| part["sigma"].as_f64().unwrap()).sum();
+        assert!(
+            (line.xsec_pb / sigma - 1.0).abs() < 1e-5,
+            "{line:?} {sigma}"
+        );
+        let events = file.events.iter().filter(|e| e.process_id == line.id);
+        let mean = events.clone().map(|e| e.weight).sum::<f64>() / n;
+        println!(
+            "{jets}: {mean} from {} events, {sigma}",
+            events.clone().count()
+        );
+        assert!((mean - sigma).abs() < 5.0 * line.xerr_pb.hypot(unit / n.sqrt()));
+        for event in events {
+            let of_born = event.attributes.iter().find(|(name, _)| name == "npNLO");
+            assert_eq!(of_born.unwrap().1, jets.to_string());
+            let outgoing = outgoing_legs(event);
+            assert!(outgoing == 2 + jets || outgoing == 3 + jets, "{event:?}");
+            let marks = event.trailer.iter().map(|l| l.matches("pt_clust_").count());
+            assert_eq!(marks.sum::<usize>(), outgoing);
+        }
+    }
+}
+
 /// What the option cannot do is refused before anything is integrated, naming the input
 /// to change.
 #[test]
@@ -228,7 +357,6 @@ fn what_cannot_be_matched_is_refused() {
         (nlo, "1 = ickkw\n", &[], "ickkw"),
         (nlo, "3 = ickkw\n", &[], "fixed_ren_scale = False"),
         (two, "", &[], "[0, 1] outgoing partons"),
-        (nlo, "", &["--virtual", "loops"], "--virtual loops"),
         (nlo, "", &["--no-maxima-scan"], "--no-maxima-scan"),
         (nlo, "", &["--lanes", "8"], "--lanes"),
     ] {

@@ -1362,6 +1362,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
                 proc_card,
                 param_card,
                 loaded: &loaded,
+                loops,
                 sets: &sets,
                 evaluated: &evaluated,
                 moved,

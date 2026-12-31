@@ -9,7 +9,7 @@ use clap::Args;
 use serde::Serialize;
 use vibegraph::artifact::{ConfigShare, IntegrateArtifact};
 use vibegraph::hadronic::Observable;
-use vibegraph::nlo::events::artifact::MatchedArtifact;
+use vibegraph::nlo::events::artifact::{MatchedArtifact, Virtuals};
 use vibegraph::nlo::events::integrate::summary;
 use vibegraph::vegas::Chi2PerDof;
 
@@ -77,6 +77,11 @@ fn inspect_matched(args: &InspectArgs) -> Result<(), CliError> {
         artifact.setup.model.label(),
         artifact.setup.model.digest
     ));
+    let virtuals = match artifact.setup.virtuals {
+        Virtuals::Analytic => "analytic",
+        Virtuals::Loops(_) => "loops",
+    };
+    output::text_line(format_args!("virtual:  {virtuals}"));
     for line in summary(&artifact) {
         output::text_line(format_args!("{line}"));
     }

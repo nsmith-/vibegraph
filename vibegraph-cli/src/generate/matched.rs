@@ -7,6 +7,8 @@
 //! artifact's card. That it is the same one is checked by the values the artifact
 //! banked.
 
+use std::sync::Arc;
+
 use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use vibegraph::generate::matched::{generate, MatchedAssets};
 use vibegraph::generate::{GenerateSummary, MaximaSource};
@@ -28,7 +30,7 @@ use crate::phase::{self, PhaseName};
 /// The processes of `artifact`, enumerated again from its card.
 fn processes(
     artifact: &MatchedArtifact,
-    model: &UFOModel,
+    model: &Arc<UFOModel>,
     evaluated: &EvaluatedModel,
 ) -> Result<Vec<FksProcess>, CliError> {
     let setup = &artifact.setup;
@@ -45,7 +47,9 @@ fn processes(
         .map_err(|e| refused(format!("cannot parse its process card: {e}")))?;
     let sets = generate_from_proc_card(&parsed, model)
         .map_err(|e| refused(format!("cannot enumerate it: {e}")))?;
-    crate::integrate::matched::processes(&sets, evaluated, &setup.run_card)
+    let provider = (setup.virtuals.provider(model))
+        .map_err(|e| refused(format!("cannot build its one-loop amplitudes: {e}")))?;
+    crate::integrate::matched::processes(&sets, evaluated, provider.as_ref(), &setup.run_card)
 }
 
 pub(super) fn run(

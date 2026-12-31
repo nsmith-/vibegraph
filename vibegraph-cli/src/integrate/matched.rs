@@ -10,7 +10,7 @@ use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::DiagramSet;
 use vibegraph::generate::GenerateSettings;
 use vibegraph::hadronic::Observable;
-use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup};
+use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
 use vibegraph::nlo::events::integrate::{integrate, MatchedIntegrationError};
 use vibegraph::nlo::fks::point::FksProcess;
 use vibegraph::nlo::fxfx::sample::Multiplicities;
@@ -19,16 +19,17 @@ use vibegraph::nlo::mcatnlo::integrand::MatchedIntegrand;
 use vibegraph::nlo::mcatnlo::run_card::{
     matched_processes, matched_scales, merged_sample, MatchedRunError,
 };
-use vibegraph::nlo::virtuals::QuarkLineProvider;
+use vibegraph::nlo::virtuals::VirtualProvider;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
 use vibegraph::pdf::{PdfMember, PdfSet};
 use vibegraph::runcard::RunCard;
 use vibegraph::ufo::loaded::LoadedModel;
+use vibegraph::ufo::loop_model::LoopModel;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::unweight::ChannelIntegrand;
 
-use super::nlo::model_alpha_s;
-use super::{measurement, IntegrateArgs, VirtualArg};
+use super::nlo::{model_alpha_s, VirtualObject};
+use super::{measurement, IntegrateArgs};
 use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
@@ -82,13 +83,6 @@ pub(super) fn refuse_options(args: &IntegrateArgs, next_to_leading: bool) -> Res
              order; write the process with [QCD], or drop the option",
         ));
     }
-    if args.virtuals == VirtualArg::Loops {
-        return Err(err(
-            ErrorKind::Usage,
-            "--matched with --virtual loops: the artifact does not carry the counterterms that \
-             generate would need to evaluate the one-loop amplitudes again; use the analytic ones",
-        ));
-    }
     if args.no_maxima_scan {
         return Err(err(
             ErrorKind::Usage,
@@ -99,13 +93,15 @@ pub(super) fn refuse_options(args: &IntegrateArgs, next_to_leading: bool) -> Res
     Ok(())
 }
 
-/// The Born and real processes of `sets`, one per multiplicity that `rc` merges.
+/// The Born and real processes of `sets`, one per multiplicity that `rc` merges, with the
+/// one-loop amplitudes of `provider`.
 pub(crate) fn processes(
     sets: &[DiagramSet],
     evaluated: &EvaluatedModel,
+    provider: &dyn VirtualProvider,
     rc: &RunCard,
 ) -> Result<Vec<FksProcess>, CliError> {
-    matched_processes(sets, evaluated, &QuarkLineProvider, rc).map_err(refused)
+    matched_processes(sets, evaluated, provider, rc).map_err(refused)
 }
 
 /// The integrand of `processes` with the settings of `rc`.
@@ -144,6 +140,8 @@ pub(super) struct Setup<'a> {
     pub(super) proc_card: String,
     pub(super) param_card: Option<String>,
     pub(super) loaded: &'a LoadedModel,
+    /// The counterterms over the same model, for `--virtual loops`.
+    pub(super) loops: Option<LoopModel>,
     pub(super) sets: &'a [DiagramSet],
     pub(super) evaluated: &'a EvaluatedModel,
     pub(super) moved: Vec<MovedParam>,
@@ -184,6 +182,8 @@ struct MatchedResult {
     /// Of the leading-order cross section, at points that had no one-loop amplitude.
     leading_order_without_virtual: f64,
     parts: Vec<EventsObject>,
+    #[serde(rename = "virtual")]
+    virtuals: VirtualObject,
     seed: u64,
     iterations: usize,
     artifact: String,
@@ -202,6 +202,7 @@ pub(super) fn run(
         proc_card,
         param_card,
         loaded,
+        loops,
         sets,
         evaluated,
         moved,
@@ -211,8 +212,15 @@ pub(super) fn run(
     } = setup;
     let budget = args.budget()?;
     let mut compile = phase::start(PhaseName::Compile);
+    let (source, virtuals) = match loops {
+        None => ("analytic", Virtuals::Analytic),
+        Some(model) => ("loops", Virtuals::Loops(model.content().clone())),
+    };
+    let provider = virtuals
+        .provider(&loaded.model)
+        .map_err(|e| err(ErrorKind::Model, format!("failed to load model: {e}")))?;
     matched_scales(&run_card).map_err(refused)?;
-    let processes = processes(sets, evaluated, &run_card)?;
+    let processes = processes(sets, evaluated, provider.as_ref(), &run_card)?;
     let borns = processes.iter().map(|process| process.borns().len());
     compile.size("subprocesses", borns.sum());
     compile.end();
@@ -257,6 +265,7 @@ pub(super) fn run(
         beam_pdg: [run_card.lpp1, run_card.lpp2].map(|lpp| 2212 * lpp.signum() as i32),
         model: loaded.identity.clone(),
         embedded: EmbeddedModel::of(loaded),
+        virtuals,
         param_card,
         inputs,
         merging: merged_sample(&processes, &run_card),
@@ -273,8 +282,8 @@ pub(super) fn run(
     vegas.size("iterations", artifact.niter);
     vegas.end();
     let members = integrand.members().iter();
-    let virtual_points: VirtualPoints = members.map(MatchedIntegrand::virtual_points).sum();
-    check_virtuals(artifact.without_virtual(), virtual_points)?;
+    let points: VirtualPoints = members.map(MatchedIntegrand::virtual_points).sum();
+    check_virtuals(artifact.without_virtual(), points)?;
 
     let (sigma, sigma_err) = artifact.sigma_pb();
     let shown = |value, error| measurement(Observable::CrossSection, value, error);
@@ -320,6 +329,7 @@ pub(super) fn run(
                 sigma_abs: part.sigma_abs_pb,
             })
             .collect(),
+        virtuals: VirtualObject::new(source, points),
         seed,
         iterations: artifact.niter,
         artifact: path.display().to_string(),
