@@ -128,10 +128,6 @@ SECTOR_RECORDS = {
 }
 
 
-def fmt(x):
-    return float(f"{x:.14g}")
-
-
 class Failure(Exception):
     pass
 
@@ -139,6 +135,18 @@ class Failure(Exception):
 def require(ok, *what):
     if not ok:
         raise Failure(" ".join(map(str, what)))
+
+
+def fmt(x, *where):
+    require(math.isfinite(x), "/".join(where), "is not finite:", x)
+    return float(f"{x:.14g}")
+
+
+def strict(name):
+    """For json.loads, which otherwise accepts Infinity and NaN."""
+    def refuse(constant):
+        raise Failure(f"{name} holds {constant}, which is not JSON")
+    return refuse
 
 
 # ── the generated sector lists ───────────────────────────────────────────────
@@ -387,13 +395,13 @@ def build(work, variants):
 
 # ── writing and comparing ────────────────────────────────────────────────────
 
-def rounded(x):
+def rounded(x, *where):
     if isinstance(x, float):
-        return fmt(x)
+        return fmt(x, *where)
     if isinstance(x, dict):
-        return {k: rounded(v) for k, v in x.items()}
+        return {k: rounded(v, *where, k) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
-        return [rounded(v) for v in x]
+        return [rounded(v, *where, f"[{k}]") for k, v in enumerate(x)]
     return x
 
 
@@ -463,7 +471,7 @@ def main():
     parser.add_argument("--verbose", action="store_true",
                         help="with --check, print the worst difference of every field")
     args = parser.parse_args()
-    documents = {k: rounded(v) for k, v in
+    documents = {k: rounded(v, k) for k, v in
                  build(args.work, [v.split(":") for v in args.variants]).items()}
     failed = False
     for name, doc in documents.items():
@@ -474,7 +482,7 @@ def main():
             print(f"wrote {path.name}: {path.stat().st_size // 1024} kB")
             continue
         comparison = Comparison()
-        comparison.walk(json.loads(path.read_text()), doc)
+        comparison.walk(json.loads(path.read_text(), parse_constant=strict(name)), doc)
         for field, (err, tol, where) in sorted(comparison.worst.items()):
             if args.verbose:
                 print(f"  {field:40s} {err:.1e} of {tol:.0e}")
