@@ -21,8 +21,12 @@ use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::nlo::dipole::kernels::C_F;
 use crate::nlo::dipole::kinematics::FinalFinal;
+use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::subtraction::{MappedDipole, Subprocesses, SubtractionError, SubtractionScratch};
-use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualRefusal};
+use crate::nlo::virtuals::{
+    OutsideClass, QuarkFormFactor, QuarkLineProvider, VirtualAmplitude, VirtualProvider,
+    VirtualRefusal,
+};
 use crate::phasespace::channel::{PhaseSpaceMap, RamboChannel};
 use crate::phasespace::rambo_massless;
 use crate::ufo::sm::{sm_model, SMRestrict};
@@ -500,6 +504,77 @@ fn one_loop_points_do_not_depend_on_the_scale() {
             }
         }
     }
+}
+
+/// The quark form factor with an error `off` in its single pole, or no value but `NaN` for
+/// that error, and a stated rounding bound, both in units of the Born.
+#[derive(Clone, Copy, Debug)]
+struct Inexact {
+    off: f64,
+    bound: f64,
+}
+
+impl VirtualProvider for Inexact {
+    fn amplitude(
+        &self,
+        born: &DiagramSet,
+        model: &EvaluatedModel,
+    ) -> Result<Box<dyn VirtualAmplitude>, VirtualRefusal> {
+        assert!(matches!(
+            QuarkLineProvider.admit(born, model)?,
+            QuarkFormFactor::TimeLike { legs: [2, 3] }
+        ));
+        Ok(Box::new(*self))
+    }
+}
+
+impl VirtualAmplitude for Inexact {
+    fn interference(&self, momenta: &[Momentum], born: f64, mu_r2: f64) -> LaurentCoefficients {
+        let exact = QuarkFormFactor::TimeLike { legs: [2, 3] };
+        let mut v = exact.interference(momenta, born, mu_r2);
+        v.single_pole += self.off * born;
+        if self.off.is_nan() {
+            v.finite = f64::NAN;
+        }
+        v
+    }
+
+    fn rounding_bound(&self, _: &[Momentum], born: f64, _: f64) -> f64 {
+        self.bound * born
+    }
+}
+
+/// The debug assertion on the poles holds a provider to the accuracy it states, and
+/// accepts a missing value only from one that announces it.
+///
+/// Catches an assertion that no longer fires, that ignores the bound, and one that stops
+/// a run at a point the provider declines.
+#[test]
+#[cfg(debug_assertions)]
+fn the_poles_cancel_to_the_accuracy_the_provider_states() {
+    let model = sm_model(SMRestrict::Default);
+    let card = parse_proc_card("generate e+ e- > u u~", &ParsingOptions::default()).unwrap();
+    let sets = generate_from_proc_card(&card, &model).unwrap();
+    let evaluated = EvaluatedModel::from_model(model);
+    let mut momenta = beams_along_z(500.0);
+    momenta.extend(rambo_massless(500.0, 2, &mut ChaCha8Rng::seed_from_u64(3)));
+    let value = |off: f64, bound: f64| {
+        let process = NloProcess::new(&sets, &evaluated, &Inexact { off, bound }).unwrap();
+        let bound = process.bind(renormalisation(91.0)).unwrap();
+        let evaluate = || {
+            let mut scratch = PointScratch::default();
+            bound.born[0].one_loop(&bound.born[0].point(&momenta, &mut scratch))
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(evaluate)).ok()
+    };
+    let exact = value(0.0, 0.0).expect("the closed form cancels");
+    assert_eq!(value(1e-6, 1e-5), Some(exact));
+    assert_eq!(value(1e-6, 1e-7), None);
+    assert_eq!(value(1e-6, 0.0), None);
+    assert_eq!(value(0.1, 1e-5), None);
+    assert!(value(f64::NAN, f64::INFINITY).unwrap().is_nan());
+    assert_eq!(value(f64::NAN, 1e-5), None);
+    assert_eq!(value(f64::NAN, f64::NAN), None);
 }
 
 // ---------------------------------------------------------------------------

@@ -73,6 +73,16 @@ pub trait VirtualAmplitude: Debug + Send + Sync {
         born: f64,
         mu_r2: f64,
     ) -> LaurentCoefficients;
+
+    /// A bound on the rounding error of every coefficient of
+    /// [`interference`](Self::interference) at the same arguments: infinite where it gives
+    /// no value but `NaN`, and zero, the default, for a closed form.
+    ///
+    /// It may cost as much as the value itself.
+    fn rounding_bound(&self, momenta: &[LorentzVector<f64>], born: f64, mu_r2: f64) -> f64 {
+        let _ = (momenta, born, mu_r2);
+        0.0
+    }
 }
 
 /// A Born subprocess no provider has a one-loop amplitude for.

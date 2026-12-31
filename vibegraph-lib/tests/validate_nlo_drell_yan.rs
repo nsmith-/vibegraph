@@ -10,17 +10,25 @@
 //! the pair's rapidity, `μR` exchanged with `μF` except through `αs` (every row has them
 //! equal), and terms with an outgoing coloured Born leg, which the process lacks.
 //!
-//! Needs the fetched PDF set:
+//! One row is integrated again with the one-loop engine as the virtual, against the
+//! analytic provider at the same points.
+//!
+//! Needs the fetched PDF set and, for the engine, `loop_sm` of the MadGraph submodule:
 //!
 //!     cargo test -p vibegraph-lib --features extended-validation \
 //!                --test validate_nlo_drell_yan -- --nocapture
 
+#[path = "common/loop_provider.rs"]
+mod loop_provider;
 #[path = "common/seeds.rs"]
 mod seeds;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
+use loop_provider::{loop_sm, report, Comparison};
 use seeds::{combine, SeedMean};
 use serde::Deserialize;
 use vibegraph::budget::{Budget, StopSignal};
@@ -30,12 +38,13 @@ use vibegraph::nlo::integrand::process::{NloProcess, Renormalisation};
 use vibegraph::nlo::integrand::proton::ProtonNlo;
 use vibegraph::nlo::integrand::{Estimate, NloCrossSection, Part};
 use vibegraph::nlo::subtraction::Legs;
-use vibegraph::nlo::virtuals::QuarkLineProvider;
+use vibegraph::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+use vibegraph::oneloop::amplitude::provider::OneLoopProvider;
 use vibegraph::pdf::{PdfMember, PdfSet};
 use vibegraph::proton::ProtonBeams;
 use vibegraph::runcard::RunCard;
 use vibegraph::ufo::sm::{sm_model, SMRestrict};
-use vibegraph::ufo::EvaluatedModel;
+use vibegraph::ufo::{EvaluatedModel, UFOModel};
 
 #[derive(Deserialize)]
 struct Reference {
@@ -94,6 +103,11 @@ struct Setup {
 
 impl Setup {
     fn load() -> Self {
+        Self::over(sm_model(SMRestrict::Default), &QuarkLineProvider)
+    }
+
+    /// With the process expanded over `model` and its virtuals from `provider`.
+    fn over(model: Arc<UFOModel>, provider: &dyn VirtualProvider) -> Self {
         let path = validation().join("nlo/dy_closed_form_reference.json");
         let reference: Reference =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -106,12 +120,11 @@ impl Setup {
             )
         });
         let pdf = set.member(reference.pdf.member).unwrap();
-        let model = sm_model(SMRestrict::Default);
         let card = std::fs::read_to_string(validation().join("nlo/dy13_proc_card.dat")).unwrap();
         let card = parse_proc_card(&card, &ParsingOptions::default()).unwrap();
         let sets = generate_from_proc_card(&card, &model).unwrap();
         let evaluated = EvaluatedModel::from_model(model);
-        let process = NloProcess::new(&sets, &evaluated, &QuarkLineProvider).unwrap();
+        let process = NloProcess::new(&sets, &evaluated, provider).unwrap();
         Self {
             reference,
             process,
@@ -128,8 +141,8 @@ impl Setup {
             .unwrap_or_else(|| panic!("no row {name}"))
     }
 
-    /// The integrand of a row's own run card, with the lines `extra` added to it.
-    fn integrand(&self, row: &Row, extra: &str) -> ProtonNlo<'_> {
+    /// A row's own run card with the lines `extra` added to it, and its scale and coupling.
+    fn card(&self, row: &Row, extra: &str) -> (RunCard, Renormalisation) {
         let text = std::fs::read_to_string(validation().join("nlo").join(&row.run_card)).unwrap();
         let card = RunCard::parse(&(text + extra)).unwrap();
         assert!(card.fixed_ren_scale && card.fixed_fac_scale);
@@ -147,6 +160,12 @@ impl Setup {
             row.name,
             row.alpha_s_mu_r
         );
+        (card, renormalisation)
+    }
+
+    /// The integrand of [`card`](Self::card).
+    fn integrand(&self, row: &Row, extra: &str) -> ProtonNlo<'_> {
+        let (card, renormalisation) = self.card(row, extra);
         ProtonNlo::new(
             &self.process,
             &self.pdf,
@@ -346,6 +365,84 @@ fn a_window_above_the_z_agrees() {
 fn the_scale_dependence_agrees() {
     gate("m60_120_mu_2mz", 400_000);
     gate("m60_120_mu_halfmz", 400_000);
+}
+
+const ENGINE_ROW: &str = "m60_120_mu_mz";
+
+/// `V` of the one-loop engine at the points the `Z` window visits, every light flavour,
+/// against the analytic provider's.
+///
+/// Catches incoming legs, a Born or a scale handed over differently from what the engine
+/// takes them for. Blind to an argument the integrand gives both wrongly, and to what it
+/// does with the result.
+#[test]
+fn the_engine_gives_the_analytic_virtual_in_the_z_window() {
+    let model = loop_sm();
+    let comparison = Comparison::new(model.clone(), 5);
+    let setup = Setup::over(model.model().clone(), &comparison);
+    let row = setup.row(ENGINE_ROW);
+    let budget = Budget::Fixed {
+        neval: 100_000,
+        niter: 3,
+    };
+    setup
+        .integrand(row, "")
+        .integrate(budget, 1, &StopSignal::default());
+    let (_, renormalisation) = setup.card(row, "");
+    let bound = setup.process.bind(renormalisation).unwrap();
+    let visits = report("p p > e+ e-", &comparison, &bound, setup.process.n_f());
+    assert!(visits.len() > 2_000, "{} points", visits.len());
+    let flavours: BTreeSet<&str> = visits.iter().map(|v| v.subprocess.as_str()).collect();
+    assert_eq!(flavours.len(), 4, "{flavours:?}");
+    for visit in &visits {
+        let off = visit.deviation();
+        assert!(off < 1e-11, "off by {off:e} at {visit:?}");
+    }
+}
+
+/// The `Z` window with the engine as the virtual and `loop_sm` as the model, against the
+/// closed form, and against the analytic virtual over either model at the same seeds.
+///
+/// The budget is small, because the engine takes milliseconds a point; what holds the
+/// result is the second comparison, in which nothing statistical is left.
+#[test]
+fn the_z_window_agrees_with_the_engine() {
+    let model = loop_sm();
+    let engine = OneLoopProvider::new(model.clone());
+    let counted = Comparison::new(model.clone(), u64::MAX);
+    let setups = [
+        ("sm, form factor", Setup::load()),
+        (
+            "loop_sm, form factor",
+            Setup::over(model.model().clone(), &counted),
+        ),
+        (
+            "loop_sm, engine",
+            Setup::over(model.model().clone(), &engine),
+        ),
+    ];
+    let runs = setups.each_ref().map(|(name, setup)| {
+        println!("{name}");
+        let row = setup.row(ENGINE_ROW);
+        sweep(&setup.integrand(row, ""), row, (40_000, 6), 1..6)
+    });
+    println!("{} virtual points in the five runs", counted.calls());
+    let row = setups[0].1.row(ENGINE_ROW);
+    for r in &runs[2].1 {
+        let pull = r.seeds.pull(r.reference, row.quadrature_error.sigma_nlo);
+        assert!(pull.abs() < 4.0, "{}: off by {pull:+.2} σ", r.name);
+    }
+    for (name, (other, _)) in setups.iter().map(|(n, _)| n).zip(&runs).skip(1) {
+        let mut worst = [0.0_f64; 4];
+        for (a, b) in other.iter().zip(&runs[0].0) {
+            for (worst, part) in worst.iter_mut().zip(Part::ALL) {
+                let (a, b) = (a.part(part).sigma, b.part(part).sigma);
+                *worst = worst.max((a.value - b.value).abs() / b.error);
+            }
+        }
+        println!("{name}: largest shift of B, V+I, R-D, K+P in errors {worst:?}");
+        assert!(worst.iter().all(|&w| w < 1e-6), "{name}: {worst:?}");
+    }
 }
 
 /// One row at any budget, from `NLO_DY_ROW`, `NLO_DY_NEVAL`, `NLO_DY_NITER`,
