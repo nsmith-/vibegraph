@@ -10,6 +10,7 @@
 //! * [`cut`] is the merging cut on the matrix elements.
 //! * [`weights`] puts all of it on the contributions of a subtracted point, and hands
 //!   the shower scales to the matching.
+//! * [`sample`] runs several Born multiplicities side by side.
 //!
 //! The method is Frederix and Frixione, JHEP 12 (2012) 061 (arXiv:1209.6215);
 //! the rules are those of `Template/NLO/SubProcesses/cluster.f`, which differ
@@ -17,10 +18,13 @@
 
 pub mod cluster;
 pub mod cut;
+pub mod sample;
 pub mod scales;
 pub mod sudakov;
 pub mod weights;
 
+#[cfg(test)]
+mod integrand_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
