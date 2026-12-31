@@ -10,6 +10,7 @@ pub(crate) mod expr;
 pub(crate) mod functions;
 pub mod identity;
 pub mod loaded;
+pub mod loop_model;
 pub mod lorentz;
 pub mod names;
 pub mod parameters;

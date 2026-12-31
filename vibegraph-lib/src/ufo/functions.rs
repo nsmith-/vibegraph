@@ -54,9 +54,46 @@ const DEFINITIONS: &[(&str, &str, bool)] = &[
     ("acsc", "cmath.asin(1./(z.real))", true),
 ];
 
+/// `(name, arguments, spelling)` of the two auxiliary functions of a loop UFO
+/// as the expression language evaluates them (`loop_sm/function_library.py`).
+const LOOP_DEFINITIONS: &[(&str, &[&str], &str)] = &[
+    (
+        "cond",
+        &["condition", "ExprTrue", "ExprFalse"],
+        "(ExprTrueifcondition==0.0elseExprFalse)",
+    ),
+    ("reglog", &["z"], "(0.0ifz==0.0elsecmath.log(z))"),
+];
+
+/// Refuse a `function_library.py` that defines `cond` or `reglog` as anything
+/// but what [`parse_loop_expr`](super::expr::parse_loop_expr) reads them as.
+pub(crate) fn check_loop_functions(src: &str) -> Result<(), FunctionLibraryError> {
+    let stmts = parse_stmts(src).map_err(|e| FunctionLibraryError::Parse(e.to_string()))?;
+    for (variable, keywords) in constructor_calls(&stmts, "Function") {
+        let fields = Fields::new("function", variable, keywords);
+        let name = fields.str("name")?;
+        let Some((_, arguments, spelling)) = LOOP_DEFINITIONS.iter().find(|(n, ..)| *n == name)
+        else {
+            continue;
+        };
+        let expression = fields.str("expression")?;
+        let given = argument_names(&fields)?;
+        let compact: String = expression.split_whitespace().collect();
+        if given != *arguments || compact != *spelling {
+            return Err(FunctionLibraryError::UnknownDefinition {
+                name,
+                expression,
+                arguments: given.join(", "),
+            });
+        }
+    }
+    Ok(())
+}
+
 impl FunctionLibrary {
     /// Read `function_library.py`. A function this loader does not evaluate
-    /// (`cot`, `cond`, `theta_function`, ...) is not read, so defining it is
+    /// (`cot`, `theta_function`, ...) or evaluates only in a loop model's
+    /// counterterm files (`cond`, `reglog`) is not read, so defining it is
     /// not an error: using it in a value string is refused when that string is
     /// parsed.
     pub(crate) fn parse(src: &str) -> Result<Self, FunctionLibraryError> {
@@ -213,6 +250,29 @@ mod tests {
             "{:?}",
             FunctionLibrary::parse(two_args).map(|_| ())
         );
+    }
+
+    /// A `cond` that selects on a non-zero condition, or a `reglog` of the real
+    /// part, is refused by name rather than evaluated as the usual one.
+    #[test]
+    fn a_loop_function_defined_otherwise_is_refused() {
+        let cond = |body: &str| {
+            format!(
+                "cond = Function(name = 'cond', arguments = ('condition','ExprTrue','ExprFalse'), \
+                 expression = '{body}')\n"
+            )
+        };
+        check_loop_functions(&cond("(ExprTrue if condition==0.0 else ExprFalse)")).unwrap();
+        check_loop_functions(&library(&[("reglog", "(0.0 if z==0.0 else cmath.log(z))")])).unwrap();
+        for src in [
+            cond("(ExprTrue if condition!=0.0 else ExprFalse)"),
+            library(&[("reglog", "(0.0 if z==0.0 else cmath.log(z.real))")]),
+        ] {
+            assert!(matches!(
+                check_loop_functions(&src),
+                Err(FunctionLibraryError::UnknownDefinition { .. })
+            ));
+        }
     }
 
     #[test]
