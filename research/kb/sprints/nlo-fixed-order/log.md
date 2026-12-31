@@ -58,3 +58,19 @@
 * **X2 dispatched** to a cloud session of its own (`claude/nlo-X2`), on the
   user's instruction of 2026-12-31 to farm work out so the long runs on the
   manager's host do not hold up the rest.
+* **M1 landed** and was merged: five aMC@NLO rows with per-seed values
+  (`validation/nlo/amcatnlo_sigma_reference.json`) and MadLoop pole
+  coefficients at four points each of seven processes
+  (`validation/nlo/madloop_poles.json`). Every row's K agrees with a closed
+  form within 1.4σ (`ee91_jj` 1.03747(10) and `ee500_jj` 1.03770(13) against
+  1.037561; the Z-window Drell–Yan row 1.13477(33) against O1's 1.134951; the
+  200–400 GeV row 1.26182(40) against 1.261537; `wp13_mlnu50` 1.11465(46)
+  against 1.114767). The manager recomputed each row's seed mean from the
+  banked per-seed values. aMC@NLO's quoted NLO error is about half the seed
+  scatter on the Z-window row (χ²/dof 3.67 over ten seeds): comparisons use
+  the seed spread. MadLoop's coefficients are already in the design's
+  convention. For the CLI session: fixed-energy beams refuse a multiparticle
+  final state (`e+ e- > j j`) even at LO, and exit criterion 1 needs that line;
+  the W row carries `m(e⁺ν) > 50 GeV` through `mmnl` and `dsqrt_shat`. The
+  closed forms M1 used for the `e+ e-` and W rows came from scripts it did not
+  commit; O1's committed reference covers Drell–Yan only.
