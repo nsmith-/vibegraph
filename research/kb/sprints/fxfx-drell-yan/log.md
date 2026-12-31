@@ -293,3 +293,25 @@
   R8 was told. R6 proved its machinery (the PDF set pinned; J1's row running:
   LO 1.87759(57) pb against the closed form 1.87754) and notes vibegraph
   refuses `/ b t` on a `[QCD]` line, so its cards leave it out.
+* **X1's addendum merged**: all 105 records of R3's dump agree, from the
+  diagrams to the Sudakov factor (merges, scales, flags, the cut's count and
+  scale, intervals, exponent to 8.6e-6 which is MadGraph's interpolated
+  coupling, `μ_R` and `μ_F` on all 310 weight rows). **A bug of its first
+  delivery, fixed**: the walk boosted H kinematics to their own centre of
+  mass, where aMC@NLO clusters in the Born's frame; that moved a scale or
+  the count at 1 to 2% of H points. The interval types of X1 and X2 are one.
+  **The tie question settled by measurement**: no contradiction with R3
+  (whose alternatives keep the merge order). Ties are 0.5 to 2% of sampled
+  points with one or two jets, MadGraph takes the other end at about half of
+  them, and the applied Sudakov factor never differs; `μ_F` moves by more
+  than 0.5% at 26 of 32 084 points. The fixed rule stays. The manager's run
+  of the new hermetic test on the merged tree: `cargo test -p vibegraph-lib
+  --test fxfx_points`, 1 passed.
+* **R7, interim**: matched Drell–Yan, ten independent aMC@NLO runs, `σ =
+  1802.4 ± 1.2 pb`, χ²/dof 10.1/9, against 1802.46 pb from the closed-form
+  NLO. **aMC@NLO's event files do not sum to its integral**: the event step
+  drops the part of the integrand above the unweighting bound (+0.1% matched;
+  in FxFx run 1 the one-jet part has 944 ± 10 pb in events against 904 ± 7
+  integrated, being measured). The banked summaries keep multiplicities
+  apart and normalise each to its `<init>` line. vibegraph keeps overweights;
+  E0 and R8 were told.
