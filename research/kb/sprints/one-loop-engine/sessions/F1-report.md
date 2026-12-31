@@ -12,6 +12,7 @@ sources:
   - {id: c4, resource: "https://github.com/nsmith-/vibegraph/commit/57a0429c872d5c043c5b6087a8c10127abd4d8ab", title: "perf(oneloop): one passage per loop content, not per diagram"}
   - {id: c5, resource: "https://github.com/nsmith-/vibegraph/commit/2cebc4ddc5455255335f4f9c1fdb9d6ebe07be88", title: "perf(oneloop): counterterms for the interfering configurations only"}
   - {id: c6, resource: "https://github.com/nsmith-/vibegraph/commit/7303cd18d9f4339c5c704bdbffd21424aa2109af", title: "perf(oneloop): tabulate the steps of the walk"}
+  - {id: c8, resource: "https://github.com/nsmith-/vibegraph/commit/698863ee2a9015521fd7cb8bd18db894787d71cf", title: "refactor(oneloop): one matrix product for steps and their tables"}
   - {id: c7, resource: "https://github.com/nsmith-/vibegraph/commit/2ce89aad3acc84d022fdf373a20d190fe1e0d61b", title: "test(oneloop): the order of summation for four gluons"}
 ---
 Branch `claude/one-loop-F1`, forked at `da3c531`. Brief: [F1](F1.md).
@@ -149,13 +150,13 @@ both visible in `oneloop` only. No value there changes.
 
 # Gate
 
-At the workspace profile, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (disk use only):
+At the workspace profile, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (disk use only), on 698863e:
 
 | Command | Result |
 |---|---|
-| `cargo fmt --all --check` | pending |
-| `cargo clippy --workspace --all-targets -- -D warnings` | pending |
-| `cargo test --workspace --no-fail-fast` | pending |
+| `cargo fmt --all --check` | rc 0, no output |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0, ``Finished `dev` profile [optimized] target(s) in 25.02s`` |
+| `cargo test --workspace --no-fail-fast` | rc 0; summed over its `test result` lines: 88 lines, 2897 passed, 0 failed, 38 ignored |
 
 The `oneloop::` suite also passed after the polynomials, after the sum in the walk, and after the merged diagrams with the counterterm
 lever (113, 115 and 115 tests); the tables are
@@ -165,6 +166,7 @@ tree-level code changed.
 
 # Deviations and notes
 
+- 698863e, a lint fix that moves a helper used at compile time only, came after the timings; they were not repeated.
 - The counterterm lever was measured in one binary with the merged diagrams; the split by part separates them.
 - "Skip vanishing helicities" is not a lever of its own: the interference already skipped configurations without a Born,
   and a step that vanishes now ends every product it is in.
