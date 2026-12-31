@@ -566,3 +566,24 @@
   passed a same-seed control (3e-7, 2.3 times faster). **The first 60
   two-jet channels hold 543 pb of modulus for 112 pb signed**: the two-jet
   part of a merged sample is mostly cancellation, on both sides.
+* **M2's follow-up merged** (`ee4c0805`): `--matched pythia8 --virtual
+  loops`, artifact format 2 carrying the loop model's counterterms. Its
+  gates, with a hermetic run in its own build directory this time: 3115
+  passed, 0 failed, 47 ignored, both.
+* **X3, second interim** (`fb739ef7`, not gated yet): M2's follow-up merged
+  and the CLI conflicts resolved; **FxFx 0+1 runs through the command**
+  (`ickkw = 3`, `ptj = 10`; artifact format 3). The limit on points without
+  an amplitude is now on weight for matched runs: refused above 0.5% of the
+  leading order, measured from the same points (a test with a provider
+  blind below 80 GeV: 5.03% of the weight against 5.06% summed
+  independently, 11.4% of the points). **Where the one-jet tails sit**: not
+  at the jet threshold; hard radiation with ξ near its maximum (`r_ξ > 0.9`
+  carries 94% and 88% of the sum of squares of S and H), about half close
+  to the beam.
+* **First FxFx numbers per multiplicity, the manager's run on this host of
+  X3's `validate_fxfx_sigma`** (`58e159c8`, still running; real setup,
+  `ptj = 10`), against R7's integrated 1793.4 ± 1.7 and 911.6 ± 4.4 pb:
+  seed 31: no jet 1795.4 ± 1.9, one jet 915.3 ± 4.3; seed 32: 1792.0 ± 1.6,
+  915.9 ± 6.3; negative fraction without the virtual 20.9% (aMC@NLO 20.0%
+  with it). The five merged event runs for the showered comparison are
+  running on this host.
