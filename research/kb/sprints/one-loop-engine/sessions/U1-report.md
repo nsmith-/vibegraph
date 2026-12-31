@@ -125,7 +125,17 @@ infrared poles: an on-shell massive quark's `½ δZ` holds both.
 
 ## Gate
 
-GATE_PENDING: `cargo fmt --check` and workspace clippy pass; the workspace tests are still running.
+Run on the tree of `c9f8efa`, workspace profile.
+
+```
+$ cargo fmt --all --check                                       # rc=0
+$ cargo clippy --workspace --all-targets -- -D warnings         # rc=0
+$ cargo test --workspace --no-fail-fast                         # rc=0
+  sum of the "test result" lines: 85 suites, 2729 passed, 0 failed, 31 ignored
+```
+
+The feature-gated MadGraph gates were not run: no tree-level amplitude changes,
+and the reference bundle is not in this container.
 
 ## Oracles
 
@@ -163,7 +173,31 @@ Tolerance 1e-13 relative. The largest difference measured is 1.2e-14, where
 
 ## Mutations
 
-MUTATION_PENDING: runs in progress.
+One source change at a time, `cargo test -p vibegraph-lib --lib ufo::` after each.
+All 21 were caught.
+
+| change | failing tests |
+|---|---|
+| groups of `loop_particles` in reverse order | `gluon_two_point…`, `three_gluon…`, `the_strong_coupling…`, `the_four_gluon_counterterm…`, `the_four_gluon_r2…` |
+| a group counted once, not per content | `three_gluon…`, `the_strong_coupling…`, `leaving_out…` |
+| selection ignores the content | `three_gluon…`, `leaving_out…` and four more |
+| content admitted when it only overlaps | `leaving_out…`, `a_counterterm_tied_to_no_species…` |
+| `lhv` not set | `quark_vector…`, `three_gluon…`, `gluon_two_point…`, `quark_two_point…`, `the_four_gluon_r2…` |
+| `MU_R` not set | `massive_quark_constants…`, `the_strong_coupling…` |
+| `1/ε` and finite entries exchanged | `counterterms_follow…`, `the_four_gluon_counterterm…`, the census and three more |
+| `cond` on a non-zero condition | `cond_selects…`, `massive_quark_constants…` and three more |
+| `reglog` a plain logarithm; `reglog` keeping `−0` | `reglog_is…` (both) |
+| sign lost on a lone subtrahend | `laurent_expr::tests::a_linear_value_expands…` |
+| `Tr` read as the octet delta | `a_written_trace…` |
+| Lorentz references off by one | `counterterm_structures_fit…` and six more |
+| missing `CT_vertices.py` reported as an I/O error | `a_tree_level_model_is_refused…` |
+| parameters of another model accepted | `evaluation_refuses…` |
+| unknown `type` read as `R2` | `an_unknown_vertex_type…` |
+| empty `loop_particles` never counted | `a_counterterm_tied_to_no_species…` |
+| first vertex dropped | the census and four more |
+| `cond`/`reglog` definitions unchecked | `functions::tests::a_loop_function_defined_otherwise…` |
+| `½ δZ` of the other order | `massive_quark_constants…`, `the_strong_coupling…`, `leaving_out…` |
+| index range off by one | `content_without_a_reading…` |
 
 ## For downstream sessions
 
