@@ -125,6 +125,16 @@ mkdir -p $d && curl -sSL https://arxiv.org/e-print/hep-ph/$id | tar xz -C $d
 | hep-ph/0501178 | Blümlein & Ravindran: Mellin moments of the Drell–Yan and Higgs coefficient functions | the closed-form Drell–Yan reference |
 | hep-ph/0306192 | Anastasiou, Dixon, Melnikov & Petriello: dilepton rapidity distribution at NNLO | the same, `z`-space forms |
 
+The FKS subtraction ([design](../kb/pipeline/nlo-fks-design.md)) follows the generated
+code of aMC@NLO; these are the papers its formulas come from.
+
+| arXiv | Description | Used for |
+|---|---|---|
+| hep-ph/9512328 | Frixione, Kunszt & Signer: three-jet cross sections to next-to-leading order | the partition into sectors, the subtracted real, the integrated terms |
+| hep-ph/9706545 | Frixione: a general approach to jet cross sections in QCD | the same with incoming hadrons, the degenerate remnants |
+| 0908.4272 | Frederix, Frixione, Maltoni & Stelzer: MadFKS | the sector functions `S_ij`, the symmetry reduction, the integrated terms as coded |
+| 1405.0301 | Alwall et al.: MadGraph5_aMC@NLO | the short-distance cross sections, the integration over sectors, scale dependence |
+
 The one-loop engine (`vibegraph-lib/src/oneloop/`,
 [design](../kb/pipeline/one-loop-engine-design.md)) cites these the same way. The snippet
 above serves the `hep-ph` ones; for the others use `https://arxiv.org/e-print/$id`.

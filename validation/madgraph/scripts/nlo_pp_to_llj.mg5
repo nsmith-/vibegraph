@@ -1,0 +1,9 @@
+# MadGraph5_aMC@NLO batch script: p p > e+ e- j at NLO QCD, fixed order.
+# built-by: validation/madgraph/gen_fks_points.sh
+#
+# The model, its four massless flavours and the perturbation are those of
+# nlo_pp_to_ll.mg5. The Born has a coloured final-state leg, so its
+# real-emission sectors include the final-state collinear ones.
+import model loop_sm
+generate p p > e+ e- j [QCD]
+output nlo_pp_to_llj -nojpeg
