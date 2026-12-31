@@ -178,6 +178,7 @@ class Reader(unittest.TestCase):
                          "fxfx")
         self.refuse("ickkw", good, lhe([plain], ickkw=0))
         self.refuse("npNLO", lhe([plain]))
+        self.refuse("unmerged", lhe([H_WEAK, S_ZERO, S_ONE], ickkw=0))
         self.refuse("IDWTUP", lhe([H_WEAK, S_ZERO, S_ONE], idwtup=3))
         self.refuse("average", lhe([H_WEAK, S_ZERO, S_ONE], xsec="0.3E+02"))
         self.refuse("ptj", good, good.replace("10.0 = ptj", "8.0 = ptj"))

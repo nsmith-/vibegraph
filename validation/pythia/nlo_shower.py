@@ -369,6 +369,9 @@ def check_inputs(files: list[NloFile]) -> str:
                              "the weights must average to the cross section")
         if mode == "fxfx" and f.npnlo.min() < 0:
             raise ValueError(f"{f.path}: {(f.npnlo < 0).sum()} events have no npNLO attribute")
+        if mode == "matched" and f.npnlo.max() >= 0:
+            raise ValueError(f"{f.path}: npNLO on the events of an unmerged sample; aMC@NLO writes none, and "
+                             "Pythia's global recoil in H events depends on it")
     for key in ("ptj",) if mode == "fxfx" else ():
         if len({float(f.run_card[key]) for f in files}) != 1:
             raise ValueError(f"run card '{key}' differs across the inputs")
