@@ -78,9 +78,8 @@ const MAX_CHI2_PER_DOF: f64 = 5.0;
 /// are grouped into weights, which the sampling may do differently by a per cent.
 const NEGATIVE: f64 = 0.200;
 const NEGATIVE_WITHIN: f64 = 0.015;
-/// Points whose virtual counts as zero, of all that ask for one. They carry less than a
-/// thousandth of the leading-order weight.
-const MAX_LOST: f64 = 0.05;
+/// Of the leading-order cross section, at points that count without a virtual.
+const MAX_WITHOUT_VIRTUAL: f64 = 0.005;
 
 /// No one-loop amplitude: zero.
 struct Left;
@@ -293,10 +292,12 @@ fn each_multiplicity_is_that_of_amcatnlo() {
     let members = whole.members().iter();
     let points: VirtualPoints = members.map(|m| m.virtual_points()).sum();
     println!(
-        "{} of {} points without a one-loop amplitude",
-        points.without_value, points.evaluated
+        "{} of {} points without a one-loop amplitude; {:.2e} of the leading order",
+        points.without_value,
+        points.evaluated,
+        events.without_virtual()
     );
-    assert!(points.lost() < MAX_LOST);
+    assert!(events.without_virtual() < MAX_WITHOUT_VIRTUAL);
     let negative = events.negative_fraction();
     println!("negative {negative:.4} against {NEGATIVE}");
     assert!(failed.is_empty(), "multiplicities {failed:?}");

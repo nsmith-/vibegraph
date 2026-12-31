@@ -612,7 +612,7 @@ impl<'a> BoundFks<'a> {
     }
 
     /// The terms on Born kinematics. The virtual is zero, and counted, where the provider
-    /// has no value ([`virtual_points`](Self::virtual_points)).
+    /// has no value ([`virtual_points`](Self::virtual_points)); returns whether it had one.
     pub fn born_terms(
         &self,
         born: &BornDrawn,
@@ -620,19 +620,19 @@ impl<'a> BoundFks<'a> {
         parameters: &Subtraction,
         q2: f64,
         out: &mut Vec<Contribution>,
-    ) {
+    ) -> bool {
         let term = &self.process.borns[born.born];
         let s = (born.momenta[0].e() + born.momenta[1].e()).powi(2);
         let factor = born.measure * term.average / (2.0 * s);
         let one_loop = (self.virtual_points)
             .interference(term.one_loop.as_ref(), born.momenta, value.born, q2)
-            .map_or(0.0, |v| nbody::of_interference(&v));
+            .map(|v| nbody::of_interference(&v));
         let integrated = self.integrated(born, value, parameters, q2);
         let power = 2 * self.process.born_power;
         out.extend(
             [
                 (Term::Born, constant(value.born), power),
-                (Term::Virtual, constant(one_loop), power + 2),
+                (Term::Virtual, constant(one_loop.unwrap_or(0.0)), power + 2),
                 (Term::Integrated, integrated, power + 2),
             ]
             .map(|(kind, coefficients, coupling_power)| Contribution {
@@ -644,6 +644,7 @@ impl<'a> BoundFks<'a> {
                 coupling_power,
             }),
         );
+        one_loop.is_some()
     }
 
     /// The terms of one sector: the event, the counter-events that are active at the

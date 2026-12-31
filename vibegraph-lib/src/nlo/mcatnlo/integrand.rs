@@ -45,7 +45,7 @@ use crate::lhef::resonance::{ResonanceLine, SubprocessResonances};
 use crate::lhef::LhefError;
 use crate::nlo::events::{
     signed_pick, CandidateError, CandidateLeg, CandidateResonance, EventCandidate, EventIntegrand,
-    EventPart, LABEL_DRAWS,
+    EventPart, LeadingOrder, LABEL_DRAWS,
 };
 use crate::nlo::fks::integrand::{
     DrawnBorn, FksChannel, FksIntegrand, Scales, Weigher, EMISSION_NDIM,
@@ -123,6 +123,7 @@ pub struct SectorWeight {
 pub struct MatchedWeights {
     /// Of the terms on Born kinematics, GeV⁻²; zero for H.
     pub born: f64,
+    pub leading_order: LeadingOrder,
     pub sectors: Vec<SectorWeight>,
 }
 
@@ -324,7 +325,7 @@ impl<'a> MatchedIntegrand<'a> {
         let [r_xi, r_y, r_phi, pick] = [0, 1, 2, 3].map(|n| u[ndim + n]);
         if let (EventKind::S, Some(value)) = (kind, &value) {
             contributions.clear();
-            self.point.born_terms(
+            let has_virtual = self.point.born_terms(
                 process,
                 &born,
                 value,
@@ -341,10 +342,13 @@ impl<'a> MatchedIntegrand<'a> {
                 BornSpread::LikeEmission => 4.0 * r_xi * r_y,
                 BornSpread::Flat => 1.0,
             };
-            out.born = spread
-                * (contributions.iter())
-                    .map(|c| weigh(c, None, None))
-                    .sum::<f64>();
+            for c in contributions.iter() {
+                let weight = spread * weigh(c, None, None);
+                out.born += weight;
+                if c.contribution.term == Term::Born {
+                    out.leading_order = LeadingOrder::new(weight, has_virtual);
+                }
+            }
         }
 
         let cut = fks.settings().technical_cut;
@@ -448,11 +452,7 @@ impl ChannelIntegrand for MatchedIntegrand<'_> {
     }
 
     fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
-        let (kind, channel) = self.channel(channel);
-        let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        let weights = self.evaluate(kind, channel, u, &channel.born(u), scratch, false);
-        signed_pick(&Self::picked_from(kind, &weights), u[u.len() - 1])
-            .map_or(0.0, |pick| pick.value)
+        self.value_and_leading_order(channel, u).0
     }
 }
 
@@ -476,6 +476,14 @@ impl EventIntegrand for MatchedIntegrand<'_> {
     fn channel_weights(&self) -> Vec<f64> {
         let n = self.channel_count();
         vec![1.0 / n as f64; n]
+    }
+
+    fn value_and_leading_order(&self, channel: usize, u: &[f64]) -> (f64, LeadingOrder) {
+        let (kind, channel) = self.channel(channel);
+        let scratch = &mut *self.scratch.get_or_default().borrow_mut();
+        let weights = self.evaluate(kind, channel, u, &channel.born(u), scratch, false);
+        let pick = signed_pick(&Self::picked_from(kind, &weights), u[u.len() - 1]);
+        (pick.map_or(0.0, |pick| pick.value), weights.leading_order)
     }
 
     fn candidate(

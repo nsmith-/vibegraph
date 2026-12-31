@@ -10,7 +10,9 @@ use std::ops::Range;
 
 use thiserror::Error;
 
-use crate::nlo::events::{CandidateError, EventCandidate, EventIntegrand, EventPart, LABEL_DRAWS};
+use crate::nlo::events::{
+    CandidateError, EventCandidate, EventIntegrand, EventPart, LeadingOrder, LABEL_DRAWS,
+};
 use crate::sampler::CoordRole;
 use crate::unweight::ChannelIntegrand;
 
@@ -140,6 +142,11 @@ impl<I: EventIntegrand> EventIntegrand for Multiplicities<I> {
         let n = self.members.len() as f64;
         let of_each = self.members.iter().flat_map(I::channel_weights);
         of_each.map(|weight| weight / n).collect()
+    }
+
+    fn value_and_leading_order(&self, channel: usize, u: &[f64]) -> (f64, LeadingOrder) {
+        let (member, channel) = self.locate(channel);
+        self.members[member].value_and_leading_order(channel, u)
     }
 
     fn candidate(

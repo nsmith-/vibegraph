@@ -17,14 +17,20 @@ use super::integrand_tests::{fks, merging, unmerged, BEAMS, GROWTH, WINDOW};
 use super::sample::Multiplicities;
 use super::scales::Matching;
 use super::weights::{Clustered, MergedStart};
+use crate::artifact::{EmbeddedModel, PdfInput, RunInputs};
+use crate::budget::{Budget, StopSignal};
 use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
-use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
+use crate::helas::LorentzVector;
 use crate::nlo::born_draw::BornDraw;
+use crate::nlo::events::artifact::MatchedSetup;
+use crate::nlo::events::integrate::integrate;
 use crate::nlo::events::{EventCandidate, EventIntegrand};
 use crate::nlo::fks::integrand::SectorChoice;
 use crate::nlo::fks::limits::Subtraction;
-use crate::nlo::fks::point::{BornDrawn, SectorDrawn};
+use crate::nlo::fks::point::{BornDrawn, SectorDrawn, Term};
 use crate::nlo::fks::point_tests::Left;
+use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::integrand::proton::tests::{toy, toy_pdf};
 use crate::nlo::mcatnlo::integrand::{BornSpread, MatchedIntegrand, MatchedSettings};
 use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
@@ -32,7 +38,9 @@ use crate::nlo::mcatnlo::run_card::{matched_processes, merged_sample, MatchedRun
 use crate::nlo::mcatnlo::scale::EventKind;
 use crate::nlo::mcatnlo::start::{FromKinematics, ShowerStart, StartPoint, StartingScales};
 use crate::nlo::subtraction::Legs;
+use crate::nlo::virtuals::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use crate::runcard::RunCard;
+use crate::ufo::loaded::LoadedModel;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
@@ -309,6 +317,121 @@ fn merged_events_carry_their_own_clustering() {
         assert!(count(false) > 300 && count(true) > 300, "{seen:?}");
         assert!(partons == 0 || limited > 20, "{limited}");
     }
+}
+
+/// No virtual, and no value for one below a pair mass.
+struct LostBelow(f64);
+
+#[derive(Debug)]
+struct NoValueBelow(f64);
+
+impl VirtualProvider for LostBelow {
+    fn amplitude(
+        &self,
+        _: &DiagramSet,
+        _: &EvaluatedModel,
+    ) -> Result<Box<dyn VirtualAmplitude>, VirtualRefusal> {
+        Ok(Box::new(NoValueBelow(self.0)))
+    }
+}
+
+impl NoValueBelow {
+    fn is_lost(&self, momenta: &[LorentzVector<f64>]) -> bool {
+        momenta[0].e() + momenta[1].e() < self.0
+    }
+}
+
+impl VirtualAmplitude for NoValueBelow {
+    fn interference(&self, momenta: &[LorentzVector<f64>], _: f64, _: f64) -> LaurentCoefficients {
+        LaurentCoefficients {
+            finite: if self.is_lost(momenta) { f64::NAN } else { 0.0 },
+            ..Default::default()
+        }
+    }
+
+    fn rounding_bound(&self, momenta: &[LorentzVector<f64>], _: f64, _: f64) -> f64 {
+        if self.is_lost(momenta) {
+            f64::INFINITY
+        } else {
+            0.0
+        }
+    }
+}
+
+/// The share of the leading order at points without a one-loop amplitude that an
+/// integration states, with amplitudes missing below 80 GeV, against the leading-order
+/// term of the fixed-order integrand on both sides of 80 GeV at uniform points.
+///
+/// Catches a share counted in points, which is another number here, one that lacks the
+/// Jacobian of the adapted grids, and the weight of H counted along. It cannot see how
+/// large the missing amplitudes are.
+#[test]
+fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
+    const EDGE: f64 = 80.0;
+    let card = format!(
+        "1 = lpp1\n1 = lpp2\n700 = ebeam1\n400 = ebeam2\n{PTJ} = ptj\n-1 = etaj\n0 = drjj\n\
+         0 = draj\n0 = drjl\n60 = mmll\n120 = mmllmax\n0 = ptl\n-1 = etal\n0 = drll\n\
+         3 = ickkw\n1 = jetradius\n"
+    );
+    let proc_card = "import model sm\ngenerate u u~ > e+ e- [QCD] @0\n";
+    let (run_card, generate) = RunCard::parse(&card).unwrap().split().unwrap();
+    let loaded = LoadedModel::interned_sm(SMRestrict::Default);
+    let evaluated = EvaluatedModel::from_model(loaded.model.clone());
+    let parsed = parse_proc_card(proc_card, &ParsingOptions::default()).unwrap();
+    let sets = generate_from_proc_card(&parsed, &loaded.model).unwrap();
+    let processes = matched_processes(&sets, &evaluated, &LostBelow(EDGE), &run_card).unwrap();
+    let pdf = toy_pdf(GROWTH);
+    let coupling = AlphaSSource::Running(RunningAlphaS::new(ALPHA_S, NLoop::Two).unwrap());
+    let run = Multiplicities::from_run_card(&processes, &pdf, coupling, &run_card).unwrap();
+
+    let fixed_order = run.members()[0].fixed_order();
+    let mut rng = ChaCha8Rng::seed_from_u64(29);
+    let (mut all, mut below) = (0.0, 0.0);
+    for k in 0..60_000 {
+        let channel = k % fixed_order.channel_count();
+        let ndim = fixed_order.channel_grid_ndim(channel) + fixed_order.scale_draw_ndim();
+        let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
+        let before = fixed_order.process().virtual_points();
+        let terms = fixed_order.weighted(channel, &u);
+        let born = terms.iter().find(|w| w.contribution.term == Term::Born);
+        let weight = born.map_or(0.0, |w| w.weight.abs());
+        all += weight;
+        if fixed_order.process().virtual_points().without_value > before.without_value {
+            below += weight;
+        }
+    }
+
+    let setup = MatchedSetup {
+        process: "u u~ > e+ e- [QCD]".to_string(),
+        proc_card: proc_card.to_string(),
+        beam_pdg: [2212, 2212],
+        model: loaded.identity.clone(),
+        embedded: EmbeddedModel::of(&loaded),
+        param_card: None,
+        inputs: RunInputs::with_pdf(PdfInput::None),
+        merging: merged_sample(&processes, &run_card),
+        run_card,
+        generate,
+    };
+    let budget = Budget::Fixed {
+        neval: 40_000,
+        niter: 4,
+    };
+    let counted = || run.members()[0].virtual_points();
+    let before = counted();
+    let artifact = integrate(&run, setup, budget, 5, &StopSignal::default()).unwrap();
+    let points = counted();
+    let of_points = (points.without_value - before.without_value) as f64
+        / (points.evaluated - before.evaluated) as f64;
+    let (share, want) = (artifact.without_virtual(), below / all);
+    println!("{share:.4} of the leading order, {want:.4} at uniform points; {of_points:.4} of the points");
+    assert!((share / want - 1.0).abs() < 0.05);
+    assert!((of_points / want - 1.0).abs() > 0.3);
+    let [s, h] = &artifact.parts[..] else {
+        panic!("two parts");
+    };
+    assert!(s.leading_order_pb > 0.0);
+    assert_eq!((h.leading_order_pb, h.without_virtual_pb), (0.0, 0.0));
 }
 
 /// The run of a card with `ickkw = 3` and process lines with no and with one parton: its

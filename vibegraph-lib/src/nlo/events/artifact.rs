@@ -28,7 +28,7 @@ use crate::vegas::VegasGrid;
 const MAGIC: [u8; 8] = *b"VGMATCHD";
 
 /// The layout this build writes, and the only one it reads.
-pub const MATCHED_FORMAT_VERSION: u32 = 1;
+pub const MATCHED_FORMAT_VERSION: u32 = 2;
 
 const ZSTD_LEVEL: i32 = 19;
 
@@ -67,6 +67,11 @@ pub struct MatchedPart {
     /// The integral of the integrand's modulus: `sigma_pb` itself where no value
     /// was negative.
     pub sigma_abs_pb: f64,
+    /// The integral of the leading-order weight's modulus, which is part of S; zero for
+    /// an integrand that does not say.
+    pub leading_order_pb: f64,
+    /// That of it at points without a one-loop amplitude.
+    pub without_virtual_pb: f64,
 }
 
 impl MatchedPart {
@@ -177,6 +182,17 @@ impl MatchedArtifact {
     /// The parts' moduli together: the weight, up to its sign, of every event.
     pub fn sigma_abs_pb(&self) -> f64 {
         self.parts.iter().map(|p| p.sigma_abs_pb).sum()
+    }
+
+    /// The share of the leading-order cross section at points that had no one-loop
+    /// amplitude and count without one.
+    pub fn without_virtual(&self) -> f64 {
+        let sum = |of: fn(&MatchedPart) -> f64| self.parts.iter().map(of).sum::<f64>();
+        let all = sum(|p| p.leading_order_pb);
+        if all == 0.0 {
+            return 0.0;
+        }
+        sum(|p| p.without_virtual_pb) / all
     }
 
     /// The share of events of negative weight a sample of this artifact has.

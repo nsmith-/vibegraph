@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use serde::Serialize;
+use tracing::warn;
 use vibegraph::artifact::{EmbeddedModel, MovedParam, RunInputs};
 use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::DiagramSet;
@@ -13,6 +14,7 @@ use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup};
 use vibegraph::nlo::events::integrate::{integrate, MatchedIntegrationError};
 use vibegraph::nlo::fks::point::FksProcess;
 use vibegraph::nlo::fxfx::sample::Multiplicities;
+use vibegraph::nlo::integrand::process::VirtualPoints;
 use vibegraph::nlo::mcatnlo::integrand::MatchedIntegrand;
 use vibegraph::nlo::mcatnlo::run_card::{
     matched_processes, matched_scales, merged_sample, MatchedRunError,
@@ -25,7 +27,7 @@ use vibegraph::ufo::loaded::LoadedModel;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::unweight::ChannelIntegrand;
 
-use super::nlo::{model_alpha_s, refuse_lost_points, warn_of_lost_points};
+use super::nlo::model_alpha_s;
 use super::{measurement, IntegrateArgs, VirtualArg};
 use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
@@ -37,12 +39,39 @@ use crate::{signals, tui};
 /// Name of the artifact written inside the output directory.
 pub(super) const ARTIFACT_FILENAME: &str = "matched.bin.zst";
 
-/// The largest fraction of the points asked for a one-loop amplitude that may have none.
+/// The largest share of the leading-order cross section that may be at points without a
+/// one-loop amplitude.
 ///
-/// The engine gives up on Borns near the beam and far from the peak of the densities. Of
-/// `p p > e+ e- j` they are a few per cent of the points and below a thousandth of the
-/// leading-order weight, so the count overstates what is missing by far.
-const MAX_LOST_POINTS: f64 = 0.05;
+/// What such points leave out of the cross section is this share times the size of the
+/// one-loop part there, which is below the leading order's: less than half a per cent. The
+/// number of points says little about it. Of `p p > e+ e- j` the points in question are a
+/// few per cent, far from where the weight is, and a grid moves its points, not their
+/// weight.
+const MAX_WITHOUT_VIRTUAL: f64 = 0.005;
+
+/// Refuse a run that lacks more than [`MAX_WITHOUT_VIRTUAL`], the share `without`, and
+/// warn of a smaller one.
+fn check_virtuals(without: f64, points: VirtualPoints) -> Result<(), CliError> {
+    let lost = format!(
+        "{} of {} points, with {:.2e} of the leading-order cross section, had no one-loop \
+         amplitude to two digits",
+        points.without_value, points.evaluated, without
+    );
+    if without > MAX_WITHOUT_VIRTUAL {
+        return Err(err(
+            ErrorKind::Support,
+            format!(
+                "{lost}; more than {}% of that cross section, so the result lacks a part its \
+                 error does not show; nothing was written",
+                100.0 * MAX_WITHOUT_VIRTUAL
+            ),
+        ));
+    }
+    if points.without_value > 0 {
+        warn!("{lost} and count as zero");
+    }
+    Ok(())
+}
 
 /// Refuse what a matched run has no use for or cannot reproduce from its artifact.
 pub(super) fn refuse_options(args: &IntegrateArgs, next_to_leading: bool) -> Result<(), CliError> {
@@ -152,6 +181,8 @@ struct MatchedResult {
     sigma_abs: f64,
     /// Of the events `generate` writes.
     negative_fraction: f64,
+    /// Of the leading-order cross section, at points that had no one-loop amplitude.
+    leading_order_without_virtual: f64,
     parts: Vec<EventsObject>,
     seed: u64,
     iterations: usize,
@@ -242,9 +273,8 @@ pub(super) fn run(
     vegas.size("iterations", artifact.niter);
     vegas.end();
     let members = integrand.members().iter();
-    let virtual_points = members.map(MatchedIntegrand::virtual_points).sum();
-    refuse_lost_points(virtual_points, MAX_LOST_POINTS)?;
-    warn_of_lost_points(virtual_points);
+    let virtual_points: VirtualPoints = members.map(MatchedIntegrand::virtual_points).sum();
+    check_virtuals(artifact.without_virtual(), virtual_points)?;
 
     let (sigma, sigma_err) = artifact.sigma_pb();
     let shown = |value, error| measurement(Observable::CrossSection, value, error);
@@ -278,6 +308,7 @@ pub(super) fn run(
         sigma_err,
         sigma_abs: artifact.sigma_abs_pb(),
         negative_fraction: artifact.negative_fraction(),
+        leading_order_without_virtual: artifact.without_virtual(),
         parts: artifact
             .parts
             .iter()
@@ -310,4 +341,24 @@ fn write(out: &Path, path: &Path, force: bool, artifact: &MatchedArtifact) -> Re
             format!("cannot write {}: {e}", path.display()),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The weight decides, whatever the number of points.
+    #[test]
+    fn a_run_is_refused_by_the_weight_it_lacks() {
+        let points = |without_value| VirtualPoints {
+            evaluated: 1000,
+            without_value,
+        };
+        check_virtuals(0.0, points(0)).unwrap();
+        check_virtuals(0.0004, points(200)).unwrap();
+        check_virtuals(MAX_WITHOUT_VIRTUAL, points(1)).unwrap();
+        let refused = check_virtuals(0.006, points(1)).unwrap_err().to_string();
+        assert!(refused.contains("1 of 1000 points"), "{refused}");
+        assert!(refused.contains("more than 0.5%"), "{refused}");
+    }
 }

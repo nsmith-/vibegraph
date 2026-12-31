@@ -33,8 +33,13 @@ pub enum MatchedIntegrationError {
     NoWeight(#[from] NoUsableWeight),
 }
 
+/// Shares per part: the positive and the negative values, the leading-order weight and
+/// the part of it without a one-loop amplitude.
+const SHARES: usize = 4;
+
 /// An integrand's value split by part and sign, so that the integration measures
-/// each part's modulus from the same points as its cross section.
+/// each part's modulus from the same points as its cross section, with the
+/// leading-order weight beside it.
 struct SplitBySign<'a, I> {
     integrand: &'a I,
     /// Per channel, its part.
@@ -62,16 +67,19 @@ impl<I: EventIntegrand> ChannelIntegrand for SplitBySign<'_, I> {
         self.integrand.value_in_channel(channel, u)
     }
     fn share_count(&self) -> usize {
-        2 * self.parts
+        SHARES * self.parts
     }
     fn share_window(&self, channel: usize) -> std::ops::Range<usize> {
-        let first = 2 * self.part[channel];
-        first..first + 2
+        let first = SHARES * self.part[channel];
+        first..first + SHARES
     }
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
-        let value = self.integrand.value_in_channel(channel, u);
+        let (value, leading_order) = self.integrand.value_and_leading_order(channel, u);
         if value != 0.0 {
-            shares[2 * self.part[channel] + usize::from(value < 0.0)] += value;
+            let own = &mut shares[SHARES * self.part[channel]..][..SHARES];
+            own[usize::from(value < 0.0)] += value;
+            own[2] += leading_order.all;
+            own[3] += leading_order.without_virtual;
         }
         value
     }
@@ -137,7 +145,8 @@ pub fn integrate<I: EventIntegrand>(
         first += p.channels;
         let sigma: f64 = own.iter().map(|c| c.result.integral).sum();
         let variance: f64 = own.iter().map(|c| c.result.std_dev.powi(2)).sum();
-        let [positive, negative] = [0, 1].map(|s| report.shares[2 * k + s].integral);
+        let [positive, negative, all, without_virtual] =
+            [0, 1, 2, 3].map(|s| report.shares[SHARES * k + s].integral);
         // Without a negative value the modulus is σ itself, to the bit: the event
         // strategies read an inequality as a sample with signs.
         let modulus = if negative == 0.0 {
@@ -155,6 +164,8 @@ pub fn integrate<I: EventIntegrand>(
             sigma_pb: sigma * GEV2_TO_PB,
             sigma_err_pb: variance.sqrt() * GEV2_TO_PB,
             sigma_abs_pb: modulus * GEV2_TO_PB,
+            leading_order_pb: all * GEV2_TO_PB,
+            without_virtual_pb: without_virtual * GEV2_TO_PB,
         });
     }
 
