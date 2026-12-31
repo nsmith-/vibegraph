@@ -265,3 +265,26 @@
   branch (115 passed, the enforced MadLoop comparison among them) and the
   timing table on its own host: `g g > g g` 3.3 ms, `u u~ > z g` 0.65 ms,
   `u u~ > g g` 0.78 ms.
+* **W1 handed back** (cloud session, `claude/one-loop-W1` at `9d9ee5a`), not
+  yet merged. Its results, as reported: the engine's `V` against the analytic
+  provider's on 9376 Born points from the integrands' own sampling, worst
+  2.4e-15, none failed or flagged; `e+ e- > j j` and the Z-window Drell–Yan
+  cross sections identical with either provider (largest shift 5.8e-14 of a
+  part's error); `loop_sm`'s tree model has the interned SM's parameters
+  exactly and 14 Borns are bit-identical, so the whole integrand runs on it;
+  a design for a CLI option, not wired. Found: the engine's error bound is
+  about 1e6 too large in collinear limits (NaN below `y ≈ 5e-6`); nothing
+  counts NaN points in the integrand.
+  **It does not build on the sprint tip**: the session gated on its fork point,
+  and its two integration tests use items the NLO hygiene review made
+  `pub(crate)`. The manager's merge was aborted and the session sent back to
+  merge the tip, adapt, re-measure the cost with F1's numerator and gate again.
+* **The hermetic layer is red on this branch** (W1's finding, confirmed by the
+  manager): `cargo test --locked --workspace` in a worktree with no submodule
+  at `deea508` gives 2836 passed, 62 failed, all library unit tests of
+  `ufo::loop_model` and `oneloop::{counterterm, color, amplitude, diagrams}`
+  that read `loop_sm` from the submodule with no feature gate. The manager's
+  dispatch notes told every cloud session to populate the submodule, so each
+  session's gate passed; no one ran CI's own job. Nothing of the NLO sprint
+  fails there. The fix goes first in H1's brief; from now on a session's gate
+  includes the hermetic job in a checkout without the submodule.
