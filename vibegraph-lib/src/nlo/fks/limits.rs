@@ -408,6 +408,28 @@ impl Subtraction {
         }
     }
 
+    /// The prefactors of the same four configurations at every `ξ` and `y`, and without
+    /// the logarithms: what the event's `f_R` becomes at the limits. A shower's
+    /// counterterm is replaced by the limits with these (`f_s_MC_H`, `f_c_MC_H` and
+    /// `f_sc_MC_H` of `compute_prefactors_n1body`).
+    pub fn bare_prefactors(point: &PointMeasures) -> Prefactors {
+        let in_xi = |m: &Measure| m.range / m.xi;
+        let in_y = point.one_minus_y.recip();
+        let PointMeasures {
+            event,
+            soft,
+            collinear,
+            soft_collinear,
+            ..
+        } = point;
+        Prefactors {
+            real: event.jacobian * in_xi(event) * in_y,
+            soft: soft.jacobian * in_xi(event) * in_y,
+            collinear: collinear.jacobian * in_xi(collinear) * in_y,
+            soft_collinear: soft_collinear.jacobian * in_xi(collinear) * in_y,
+        }
+    }
+
     /// `min(ξ_max, ξ_Scut)`: where the soft counter-event's range ends.
     pub(super) fn soft_end(&self, measure: &Measure) -> f64 {
         measure.xi_max.min(self.soft_range)

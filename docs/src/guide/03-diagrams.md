@@ -411,11 +411,14 @@ jet inside the acceptance could then be arbitrarily soft. A massless quark that
 there `ptj` and `etaj` cut on each parton, and `jetalgo` and `jetradius` off
 their defaults are refused.
 
-**No events.** The result is a cross section at fixed order. The weights of
+**Events only when matched.** The result is a cross section at fixed order. The weights of
 `R - sum D` have either sign and belong to several kinematics at once, so
 there is nothing to unweight. `integrate` writes `nlo.json`, the numbers with
 the cards that gave them, and no grid artifact, and `generate` refuses the
-file.
+file. With `--matched pythia8` a process at proton beams is integrated as the
+S and H events of MC@NLO, on FKS sectors instead of dipoles and with a
+counterterm for Pythia 8, and `generate` writes events of either sign for that
+shower ([command line](../cli/overview.md)).
 
 ## What is validated
 

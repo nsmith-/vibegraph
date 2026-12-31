@@ -44,7 +44,7 @@ pub mod sfunction;
 #[cfg(test)]
 mod integrand_tests;
 #[cfg(test)]
-mod point_tests;
+pub(super) mod point_tests;
 #[cfg(test)]
 mod reference_tests;
 #[cfg(test)]
