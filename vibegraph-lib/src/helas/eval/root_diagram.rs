@@ -747,7 +747,7 @@ fn mixed_line_final_legs(diagram: &Diagram, model: &UFOModel) -> HashSet<LegIdx>
 /// (`None` for a boson). A final-state leg of [`mixed_line_final_legs`] (`uncrossed`)
 /// is typed by its physical particle; every other leg keeps the identity diagram
 /// enumeration gives it, which puts a final-state fermion on a crossed line.
-fn external_leg(
+pub(crate) fn external_leg(
     model: &UFOModel,
     particle: ParticleId,
     leg_idx: LegIdx,
@@ -964,7 +964,10 @@ impl std::fmt::Display for DiagramEval {
 /// `Epsilon` contracts an even number, so the count has the parity of the vector legs
 /// and is the same in every term. A vertex whose terms disagree is not such a scalar,
 /// its sign is not defined, and it is refused.
-fn momentum_parity_sign(model: &UFOModel, interaction: VertexId) -> Result<i8, RootLorentzError> {
+pub(crate) fn momentum_parity_sign(
+    model: &UFOModel,
+    interaction: VertexId,
+) -> Result<i8, RootLorentzError> {
     use crate::ufo::lorentz::LorentzOp;
     let def = model.vertex_def(interaction);
     let boson_self_conjugate = def.particles.iter().all(|&p| {
@@ -1098,7 +1101,7 @@ fn fermion_structure_constant_sign(
 /// refusal for every other vertex with a fermion leg and an odd number of `f` (a
 /// colour-octet fermion's gauge vertex, with one vector leg), whose sign against
 /// MadGraph nothing has measured.
-pub(super) fn structure_constant_vertex_sign(
+pub(crate) fn structure_constant_vertex_sign(
     model: &UFOModel,
     interaction: VertexId,
     color_idx: usize,
@@ -1260,7 +1263,7 @@ pub(super) fn boson_momentum_sign(diagram: &Diagram, model: &UFOModel) -> Result
 /// `fermi_sign` — the diagram's own relative Fermi sign ([`Diagram::sign`]) times its
 /// [`convention_sign`], both functions of the graph alone, so the product is the same
 /// whichever vertex the tree is rooted at and however the legs are labelled.
-pub(super) fn compile_single_diagram(
+pub(crate) fn compile_single_diagram(
     diagram: &Diagram,
     model: &UFOModel,
     chain: &[u8],

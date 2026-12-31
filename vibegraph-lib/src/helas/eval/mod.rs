@@ -53,7 +53,7 @@ mod diagram_eval;
 mod egraph;
 mod error;
 mod fold;
-mod kernel;
+pub(crate) mod kernel;
 // SIMD lane batching: `F = LaneField<N>` runs one `eval_m2` pass over N
 // phase-space points. See the module doc for the lane-uniformity contract.
 mod lane_field;
@@ -112,6 +112,31 @@ pub mod bench_internals {
     };
     pub use super::run::mul_apply;
     pub use super::waveform_slot::WaveformSlot;
+}
+
+/// The single-vertex layer of the evaluator: a UFO vertex rooted at one of its legs, the
+/// kernels its rooted structure names, and the external wavefunctions and per-vertex
+/// signs that go with them. A one-loop walk evaluates its vertices through these, so a
+/// loop vertex and the same vertex in a tree are one piece of code.
+pub(crate) mod vertex_layer {
+    pub(crate) use super::diagram_eval::{vertex_flow_group, ExtLegInfo, VertexInfo};
+    pub(crate) use super::kernel;
+    pub(crate) use super::root_diagram::{
+        external_leg, momentum_parity_sign, structure_constant_vertex_sign,
+    };
+    pub(crate) use super::root_lorentz::{Adjoint, LegAdjoint, LorentzEvalNode, LorentzEvalTree};
+    pub(crate) use super::run::{build_external_core, mul_apply};
+    pub(crate) use super::tree::Tree;
+    pub(crate) use super::waveform_slot::WaveformSlot;
+
+    pub use super::root_lorentz::RootLorentzError;
+
+    /// The compiled tree diagram and its amplitude: the reference an opened loop is
+    /// compared with.
+    #[cfg(test)]
+    pub(crate) use super::root_diagram::compile_single_diagram;
+    #[cfg(test)]
+    pub(crate) use super::run::eval_single_diagram;
 }
 
 /// Per-model op-coverage census: which evaluator primitives a model's gated
