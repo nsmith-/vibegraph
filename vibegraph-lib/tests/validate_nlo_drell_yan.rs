@@ -372,9 +372,9 @@ const ENGINE_ROW: &str = "m60_120_mu_mz";
 /// `V` of the one-loop engine at the points the `Z` window visits, every light flavour,
 /// against the analytic provider's.
 ///
-/// Catches incoming legs, a Born or a scale handed over differently from what the engine
-/// takes them for. Blind to an argument the integrand gives both wrongly, and to what it
-/// does with the result.
+/// Catches a Born or a scale handed over differently from what the engine takes them for;
+/// and by the engine's Born, the incoming legs in another order. Blind to an argument the
+/// integrand gives both wrongly, and to what it does with the result.
 #[test]
 fn the_engine_gives_the_analytic_virtual_in_the_z_window() {
     let model = loop_sm();
@@ -397,6 +397,8 @@ fn the_engine_gives_the_analytic_virtual_in_the_z_window() {
     for visit in &visits {
         let off = visit.deviation();
         assert!(off < 1e-11, "off by {off:e} at {visit:?}");
+        let off = visit.born_deviation();
+        assert!(off < 1e-11, "the Born is off by {off:e} at {visit:?}");
     }
 }
 

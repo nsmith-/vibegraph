@@ -43,6 +43,8 @@ pub struct Visit {
     pub subprocess: String,
     pub momenta: Vec<Momentum>,
     pub born: f64,
+    /// The engine's own Born at the same momenta.
+    pub own_born: f64,
     pub mu_r2: f64,
     pub analytic: LaurentCoefficients,
     pub engine: LaurentCoefficients,
@@ -71,6 +73,14 @@ impl Visit {
             .zip(e)
             .fold(0.0, |m: f64, (a, e)| m.max((a - e).abs()));
         worst / largest(&self.analytic)
+    }
+
+    /// The relative deviation of the engine's Born from the integrand's.
+    ///
+    /// `V` over the Born of a quark line depends on nothing but `s`, so this is what sees
+    /// momenta in another order than the diagrams' legs.
+    pub fn born_deviation(&self) -> f64 {
+        (self.own_born / self.born - 1.0).abs()
     }
 }
 
@@ -159,6 +169,7 @@ impl VirtualAmplitude for Both {
             subprocess: self.subprocess.clone(),
             momenta: momenta.to_vec(),
             born,
+            own_born: (self.engine).born_squared(&self.engine.loops().born_flows(momenta)),
             mu_r2,
             analytic,
             engine,
@@ -242,6 +253,10 @@ pub fn report(what: &str, comparison: &Comparison, process: &BoundProcess, n_f: 
     let bounds = each(&|v| v.bound);
     let above = |values: &[f64], cut: f64| values.iter().filter(|&&b| !(b <= cut)).count();
     println!("  V:          {}", distribution(each(&|v| v.deviation())));
+    println!(
+        "  Born:       {}",
+        distribution(each(&|v| v.born_deviation()))
+    );
     println!("  own bound:  {}", distribution(bounds.clone()));
     println!(
         "  no value at {failed}; bound above 1e-10, 1e-8, 1e-6, 1e-4 at {}, {}, {}, {}",

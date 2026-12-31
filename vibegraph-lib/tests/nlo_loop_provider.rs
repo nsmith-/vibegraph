@@ -97,10 +97,10 @@ fn run(integrand: &FixedBeamNlo, (neval, niter): (usize, usize), seed: u64) -> N
 /// `V` of the engine at the points two integrations of `e+ e− → j j` visit, all three
 /// coefficients, every light flavour.
 ///
-/// Catches momenta, a Born, a scale or a normalisation handed over differently from what
-/// the engine takes them for, and a flavour with another's amplitude. Blind to an argument
-/// the integrand gives both wrongly, which the poles of `V + I` see, and to anything done
-/// with the result.
+/// Catches a Born, a scale or a normalisation handed over differently from what the engine
+/// takes them for; and by the engine's Born, momenta in another order than its legs, and a
+/// flavour with another's amplitude. Blind to an argument the integrand gives both wrongly,
+/// which the poles of `V + I` see, and to anything done with the result.
 #[test]
 fn the_engine_gives_the_analytic_virtual_at_the_points_of_the_two_jet_rate() {
     let model = loop_sm();
@@ -121,6 +121,8 @@ fn the_engine_gives_the_analytic_virtual_at_the_points_of_the_two_jet_rate() {
         for visit in &visits {
             let off = visit.deviation();
             assert!(off < 1e-11, "off by {off:e} at {visit:?}");
+            let off = visit.born_deviation();
+            assert!(off < 1e-11, "the Born is off by {off:e} at {visit:?}");
         }
     }
 }
@@ -345,25 +347,6 @@ fn the_born_amplitudes_are_those_of_the_interned_model() {
 
 // ---------------------------------------------------------------------------
 // Studies
-
-/// The comparison of the first test on as many points as an ordinary run has.
-#[test]
-#[ignore = "minutes; prints the distribution over many points"]
-fn many_points() {
-    let model = loop_sm();
-    for card in CARDS {
-        let comparison = Comparison::new(model.clone(), 1);
-        let process = expand("e+ e- > j j", model.model(), &comparison);
-        run(&integrand(&process, model.model(), card), (40_000, 6), 2);
-        let bound = process.bind(run_card(card).1).unwrap();
-        report(
-            &format!("e+ e- > j j on {card}"),
-            &comparison,
-            &bound,
-            process.n_f(),
-        );
-    }
-}
 
 /// `u ū g` production over `loop_sm` with the engine: a Born the analytic provider does
 /// not cover, whose own collinear and soft limits spoil the reduction.
