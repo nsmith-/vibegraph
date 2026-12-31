@@ -61,6 +61,7 @@
 //! leaves out are not included anywhere here.
 
 mod affine;
+pub(in crate::oneloop) mod sum;
 pub(in crate::oneloop) mod vertex;
 pub(in crate::oneloop) mod walk;
 
@@ -173,7 +174,7 @@ impl VertexPlan {
 }
 
 /// The propagator that leads from a tree vertex towards the loop.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct TreeLine {
     particle: ParticleId,
     /// Whether the line is spacelike, where the tree evaluator gives it no width.
@@ -193,7 +194,10 @@ pub struct LoopWalk {
     entering: Vec<Vec<usize>>,
     /// The part of `N` that is a number of the graph.
     factor: f64,
-    /// The degree of `N`.
+    /// The highest power of the loop momentum at each loop vertex, with the propagator
+    /// numerator behind it.
+    powers: Vec<usize>,
+    /// The degree of `N`, the sum of the powers.
     rank: usize,
     chains: Vec<Vec<u8>>,
 }
@@ -258,7 +262,7 @@ impl LoopWalk {
             vertices.push(VertexPlan { by_colour, inputs });
         }
 
-        let mut rank = 0;
+        let mut loop_powers = Vec::with_capacity(n);
         for k in 0..n {
             let plan = &vertices[k];
             let position = [plan.loop_position()];
@@ -274,7 +278,7 @@ impl LoopWalk {
                     power,
                 });
             }
-            rank += power;
+            loop_powers.push(power);
         }
 
         let mut chains: Vec<Vec<u8>> = vec![Vec::new()];
@@ -302,7 +306,8 @@ impl LoopWalk {
                 .map(|v| v.trees.iter().flat_map(|t| &t.legs).map(|l| l.0).collect())
                 .collect(),
             factor: graph_factor(diagram, ufo),
-            rank,
+            rank: loop_powers.iter().sum(),
+            powers: loop_powers,
             chains,
         })
     }
@@ -331,7 +336,8 @@ impl LoopWalk {
         momenta: &[LorentzVector<f64>],
         external: &[WaveformSlot<f64>],
     ) -> LoopIntegrand {
-        let offsets = self.offsets(momenta);
+        let (propagators, offsets) = self.denominators(model, momenta);
+        let from_first = self.offsets(momenta);
         let numerators = self
             .chains
             .iter()
@@ -339,21 +345,37 @@ impl LoopWalk {
                 let attached = self.attached_currents(model, external, chain);
                 ChainNumerator {
                     chain: chain.clone(),
-                    numerator: self.numerator(model, chain, &attached, &offsets),
+                    numerator: self.numerator(model, chain, &attached, &from_first),
                 }
             })
             .collect();
         LoopIntegrand {
-            propagators: self.propagators(model, momenta),
-            offsets: offsets[1..].to_vec(),
+            propagators,
+            offsets,
             numerators,
         }
+    }
+
+    /// The propagators and offsets of the [`LoopIntegrand`], which no helicity or chain
+    /// enters.
+    pub(in crate::oneloop) fn denominators(
+        &self,
+        model: &EvaluatedModel,
+        momenta: &[LorentzVector<f64>],
+    ) -> (Propagators, Vec<LorentzVector<f64>>) {
+        let offsets = self.offsets(momenta)[1..].to_vec();
+        (self.propagators(model, momenta), offsets)
     }
 
     /// The chains of colour structures [`evaluate`](Self::evaluate) returns numerators
     /// for, in its order.
     pub fn chains(&self) -> &[Vec<u8>] {
         &self.chains
+    }
+
+    /// What runs along each loop propagator.
+    pub(in crate::oneloop) fn lines(&self) -> &[Line] {
+        &self.lines
     }
 
     /// The degree of the numerators in the loop momentum.
@@ -389,45 +411,56 @@ impl LoopWalk {
             .collect()
     }
 
-    /// The currents attached at each loop vertex, in slot order, each with its trees'
-    /// vertices and propagators but without their signs, which are in
-    /// [`numerator`](Self::numerator)'s factor.
+    /// The currents attached at each loop vertex, as [`attached_at`](Self::attached_at)
+    /// gives them.
     fn attached_currents(
         &self,
         model: &EvaluatedModel,
         external: &[WaveformSlot<f64>],
         chain: &[u8],
     ) -> Vec<Vec<WaveformSlot<f64>>> {
-        let n = self.lines.len();
-        // A tree vertex is listed after the one nearer to the loop, so the last ones
-        // have external legs only.
-        let mut trees = vec![WaveformSlot::Empty; self.vertices.len()];
-        let gather = |plan: &VertexPlan, trees: &[WaveformSlot<f64>]| -> Vec<WaveformSlot<f64>> {
-            plan.inputs
-                .iter()
-                .filter_map(|input| match *input {
-                    Input::LoopLine => None,
-                    Input::Leg(leg) => Some(external[leg]),
-                    Input::Tree(v) => Some(trees[v]),
-                })
-                .collect()
-        };
-        for v in (n..self.vertices.len()).rev() {
-            let plan = &self.vertices[v];
-            let inputs = gather(plan, &trees);
-            let current = plan.at_colour(chain[v]).current(model, &inputs);
-            let line = self.tree_lines[v - n];
-            let width = if line.spacelike {
-                0.0
-            } else {
-                model.width(line.particle)
-            };
-            trees[v] = kernel::propagate_core(&current, model.mass(line.particle), width);
-        }
-        self.vertices[..n]
-            .iter()
-            .map(|plan| gather(plan, &trees))
+        (0..self.lines.len())
+            .map(|k| self.attached_at(model, external, chain, k))
             .collect()
+    }
+
+    /// The currents entering vertex `v` other than by the loop line, in slot order, each
+    /// with its trees' vertices and propagators but without their signs, which are in
+    /// [`constant`](Self::constant).
+    fn attached_at(
+        &self,
+        model: &EvaluatedModel,
+        external: &[WaveformSlot<f64>],
+        chain: &[u8],
+        v: usize,
+    ) -> Vec<WaveformSlot<f64>> {
+        let inputs = self.vertices[v].inputs.iter();
+        inputs
+            .filter_map(|input| match *input {
+                Input::LoopLine => None,
+                Input::Leg(leg) => Some(external[leg]),
+                Input::Tree(tree) => Some(self.tree_current(model, external, chain, tree)),
+            })
+            .collect()
+    }
+
+    /// The propagated current leaving tree vertex `v` towards the loop.
+    fn tree_current(
+        &self,
+        model: &EvaluatedModel,
+        external: &[WaveformSlot<f64>],
+        chain: &[u8],
+        v: usize,
+    ) -> WaveformSlot<f64> {
+        let inputs = self.attached_at(model, external, chain, v);
+        let current = self.vertices[v].at_colour(chain[v]).current(model, &inputs);
+        let line = self.tree_lines[v - self.lines.len()];
+        let width = if line.spacelike {
+            0.0
+        } else {
+            model.width(line.particle)
+        };
+        kernel::propagate_core(&current, model.mass(line.particle), width)
     }
 
     /// The vertices and propagator numerators the walk meets, `V_0, D_1, V_1, …, D_0`,

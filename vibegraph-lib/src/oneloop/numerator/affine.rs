@@ -85,6 +85,154 @@ fn add_product(
     }
 }
 
+/// A 4×4 block of partial products at one monomial: `[i][out]`, for the basis value `i`
+/// the line began with. Real and imaginary parts are apart, so that a row is a vector.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Block {
+    re: [[f64; 4]; 4],
+    im: [[f64; 4]; 4],
+}
+
+pub(super) const ZERO_BLOCK: Block = Block {
+    re: [[0.0; 4]; 4],
+    im: [[0.0; 4]; 4],
+};
+
+/// The coefficient of one power of the loop momentum in a [`Step`]: a matrix, with the
+/// rows (of index `in`, each over `out`) that do not vanish.
+#[derive(Clone, Copy, Debug)]
+struct Term {
+    /// `None` for the constant term, or the component of `q` it multiplies.
+    raises: Option<usize>,
+    matrix: Block,
+    rows: [bool; 4],
+}
+
+/// A vertex and the propagator numerator behind it: an operator affine in the loop
+/// momentum, without its vanishing parts.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Step {
+    terms: [Term; 5],
+    count: usize,
+}
+
+impl Step {
+    /// `second` after `first`, or `None` if that vanishes.
+    ///
+    /// # Panics
+    ///
+    /// If both depend on the loop momentum.
+    pub(super) fn composed(first: &Affine, second: &Affine) -> Option<Step> {
+        let mut step = Step {
+            terms: [Term {
+                raises: None,
+                matrix: ZERO_BLOCK,
+                rows: [false; 4],
+            }; 5],
+            count: 0,
+        };
+        step.push(None, &first.constant, &second.constant);
+        match (&first.linear, &second.linear) {
+            (None, None) => {}
+            (Some(slopes), None) => {
+                for (mu, slope) in slopes.iter().enumerate() {
+                    step.push(Some(mu), slope, &second.constant);
+                }
+            }
+            (None, Some(slopes)) => {
+                for (mu, slope) in slopes.iter().enumerate() {
+                    step.push(Some(mu), &first.constant, slope);
+                }
+            }
+            (Some(_), Some(_)) => panic!("a step of second degree in the loop momentum"),
+        }
+        (step.count > 0).then_some(step)
+    }
+
+    fn push(&mut self, raises: Option<usize>, first: &Matrix, second: &Matrix) {
+        let mut term = Term {
+            raises,
+            matrix: ZERO_BLOCK,
+            rows: [false; 4],
+        };
+        for from in 0..4 {
+            for to in 0..4 {
+                let entry: Complex64 = (0..4).map(|c| second[to][c] * first[c][from]).sum();
+                term.matrix.re[from][to] = entry.re;
+                term.matrix.im[from][to] = entry.im;
+                term.rows[from] |= entry != Complex64::ZERO;
+            }
+        }
+        if term.rows != [false; 4] {
+            self.terms[self.count] = term;
+            self.count += 1;
+        }
+    }
+
+    fn terms(&self) -> &[Term] {
+        &self.terms[..self.count]
+    }
+
+    /// `to += weight · self`, the product of this step alone.
+    pub(super) fn begin(&self, weight: Complex64, to: &mut [Block]) {
+        for term in self.terms() {
+            let to = &mut to[term.raises.map_or(0, |mu| RAISED[0][mu])];
+            for from in (0..4).filter(|&from| term.rows[from]) {
+                add_row(to, from, weight, term, from);
+            }
+        }
+    }
+
+    /// `to += self · products`, block by block of the monomials.
+    pub(super) fn multiply(&self, products: &[Block], to: &mut [Block]) {
+        for term in self.terms() {
+            for (m, product) in products.iter().enumerate() {
+                let to = &mut to[term.raises.map_or(m, |mu| RAISED[m][mu])];
+                for i in 0..4 {
+                    for c in (0..4).filter(|&c| term.rows[c]) {
+                        let factor = Complex64::new(product.re[i][c], product.im[i][c]);
+                        if factor != Complex64::ZERO {
+                            add_row(to, i, factor, term, c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `to += tr(self · products)`, a polynomial.
+    pub(super) fn close(&self, products: &[Block], to: &mut [Complex64]) {
+        for term in self.terms() {
+            // The matrix by `out`, so that both factors run along `in`.
+            let transposed = |part: &[[f64; 4]; 4]| -> [[f64; 4]; 4] {
+                std::array::from_fn(|out| std::array::from_fn(|c| part[c][out]))
+            };
+            let (re, im) = (transposed(&term.matrix.re), transposed(&term.matrix.im));
+            for (m, product) in products.iter().enumerate() {
+                let mut trace = [[0.0; 4]; 2];
+                for i in 0..4 {
+                    for c in 0..4 {
+                        trace[0][c] += product.re[i][c] * re[i][c] - product.im[i][c] * im[i][c];
+                        trace[1][c] += product.re[i][c] * im[i][c] + product.im[i][c] * re[i][c];
+                    }
+                }
+                let [re, im] = trace.map(|part| part.iter().sum());
+                to[term.raises.map_or(m, |mu| RAISED[m][mu])] += Complex64::new(re, im);
+            }
+        }
+    }
+}
+
+/// Row `i` of `to` `+= factor ·` row `c` of the term's matrix.
+#[inline(always)]
+fn add_row(to: &mut Block, i: usize, factor: Complex64, term: &Term, c: usize) {
+    let (re, im) = (&term.matrix.re[c], &term.matrix.im[c]);
+    for out in 0..4 {
+        to.re[i][out] += factor.re * re[out] - factor.im * im[out];
+        to.im[i][out] += factor.re * im[out] + factor.im * re[out];
+    }
+}
+
 /// Every monomial in the four components of `q` up to degree `rank`, as the ascending
 /// list of its indices.
 #[cfg(test)]

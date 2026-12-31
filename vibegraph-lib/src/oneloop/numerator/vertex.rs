@@ -115,6 +115,20 @@ impl RootedVertex {
             .unwrap_or(0)
     }
 
+    /// Whether this is the same function of its inputs as `other`, by structure: vertices
+    /// of two particles with one coupling and the same Lorentz structures are.
+    pub(super) fn is_same(&self, other: &RootedVertex) -> bool {
+        self.sign == other.sign
+            && self.ghosts == other.ghosts
+            && self.info.terms.len() == other.info.terms.len()
+            && self.info.terms.iter().zip(&other.info.terms).all(|(a, b)| {
+                a.coupling_id == b.coupling_id
+                    && a.terms.len() == b.terms.len()
+                    && (a.terms.iter().zip(&b.terms))
+                        .all(|(a, b)| a.coeff == b.coeff && a.tree == b.tree)
+            })
+    }
+
     /// The current leaving the vertex, with neither the vertex's [`sign`](Self::sign)
     /// nor a propagator. `inputs` are in slot order, without the output slot.
     pub(in crate::oneloop) fn current(
