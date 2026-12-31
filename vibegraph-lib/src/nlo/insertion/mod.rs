@@ -53,6 +53,7 @@ use crate::nlo::dipole::kinematics::massless_dot;
 
 pub mod distribution;
 pub mod kernels;
+pub mod restriction;
 
 use distribution::PlusDistribution;
 use kernels::{color_average_ratio, emitter, incoming, Parton};

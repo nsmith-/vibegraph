@@ -50,7 +50,7 @@ use std::ops::{Add, AddAssign, Mul};
 pub(super) struct Powers(pub(super) [f64; 4]);
 
 impl Powers {
-    fn at(&self, x: f64) -> f64 {
+    pub(super) fn at(&self, x: f64) -> f64 {
         let [inverse, constant, linear, quadratic] = self.0;
         inverse / x + constant + x * (linear + x * quadratic)
     }

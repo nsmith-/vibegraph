@@ -48,6 +48,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use super::dipole::cut::{Configuration, DipoleCut};
 use super::dipole::kernels::{FinalSplitting, InitialSplitting, Kernel, SpinCorrelation, C_A, C_F};
 use super::dipole::kinematics::{FinalFinal, FinalInitial, InitialFinal, InitialInitial};
 use crate::diagrams::resolve::particle_by_pdg;
@@ -191,6 +192,16 @@ pub struct Dipole {
 }
 
 impl Dipole {
+    pub fn configuration(&self) -> Configuration {
+        let outgoing_spectator = self.spectator >= self.born.n_in;
+        match (self.splitting, outgoing_spectator) {
+            (Splitting::Final { .. }, true) => Configuration::FinalFinal,
+            (Splitting::Final { .. }, false) => Configuration::FinalInitial,
+            (Splitting::Initial { .. }, true) => Configuration::InitialFinal,
+            (Splitting::Initial { .. }, false) => Configuration::InitialInitial,
+        }
+    }
+
     /// The Born position of a real leg other than the one that disappears.
     fn born_leg(&self, leg: usize) -> usize {
         leg - usize::from(leg > self.splitting.pair().1)
@@ -242,14 +253,16 @@ impl Dipole {
         born.extend_from_slice(real);
         let k = self.spectator;
         let p_k = &real[k];
-        let (emitter, spectator, kernel, denominator) = match self.splitting {
-            Splitting::Final { kind, i, j } if k >= n_in => {
+        let configuration = self.configuration();
+        let (emitter, spectator, kernel, denominator, variable) = match self.splitting {
+            Splitting::Final { kind, i, j } if configuration == Configuration::FinalFinal => {
                 let point = FinalFinal::map(&real[i], &real[j], p_k);
                 (
                     point.emitter,
                     point.spectator,
                     kind.final_final(&point),
                     point.pair_invariant,
+                    point.y,
                 )
             }
             Splitting::Final { kind, i, j } => {
@@ -259,15 +272,17 @@ impl Dipole {
                     point.spectator,
                     kind.final_initial(&point),
                     point.pair_invariant * point.x,
+                    point.one_minus_x,
                 )
             }
-            Splitting::Initial { kind, a, i } if k >= n_in => {
+            Splitting::Initial { kind, a, i } if configuration == Configuration::InitialFinal => {
                 let point = InitialFinal::map(&real[a], &real[i], p_k);
                 (
                     point.emitter,
                     point.spectator,
                     kind.initial_final(&point),
                     point.pair_invariant * point.x,
+                    point.u_i,
                 )
             }
             Splitting::Initial { kind, a, i } => {
@@ -280,6 +295,7 @@ impl Dipole {
                     point.spectator,
                     kind.initial_initial(&point),
                     point.pair_invariant * point.x,
+                    point.v_i,
                 )
             }
         };
@@ -289,6 +305,7 @@ impl Dipole {
         MappedKernel {
             kernel,
             prefactor: -self.color_average_ratio() / (2.0 * denominator * self.emitter_casimir()),
+            variable,
         }
     }
 }
@@ -298,6 +315,8 @@ impl Dipole {
 struct MappedKernel {
     kernel: Kernel,
     prefactor: f64,
+    /// What a [`DipoleCut`] restricts.
+    variable: f64,
 }
 
 /// What a leg is to QCD.
@@ -612,6 +631,7 @@ impl RealSubprocess {
         Ok(BoundSubtraction {
             subprocess: self,
             emission_coupling: 8.0 * PI * alpha_s,
+            cut: DipoleCut::default(),
             real: BoundAmplitude::bind(&self.evaluator, evaluated),
             borns: self
                 .borns
@@ -625,7 +645,8 @@ impl RealSubprocess {
 /// One dipole at a real point.
 #[derive(Clone, Debug, Default)]
 pub struct MappedDipole {
-    /// `D`, to be subtracted from the real matrix element.
+    /// `D`, to be subtracted from the real matrix element; zero outside the
+    /// [`DipoleCut`].
     pub value: f64,
     /// The Born point the dipole belongs to, in the order of its
     /// [`Dipole::born`]: where the observable is evaluated for this dipole. Its
@@ -651,6 +672,7 @@ pub struct BoundSubtraction<'a> {
     subprocess: &'a RealSubprocess,
     /// `8π αs`.
     emission_coupling: f64,
+    cut: DipoleCut,
     real: BoundAmplitude<'a, f64>,
     borns: Vec<BoundAmplitude<'a, f64>>,
 }
@@ -660,12 +682,19 @@ impl<'a> BoundSubtraction<'a> {
         self.subprocess
     }
 
+    /// Restrict the dipoles' phase space. Their integrals have to be given the same
+    /// cut; see [`cut`](super::dipole::cut).
+    pub fn set_cut(&mut self, cut: DipoleCut) {
+        self.cut = cut;
+    }
+
     /// The real matrix element `R`.
     pub fn eval_real(&self, momenta: &[Momentum], scratch: &mut SubtractionScratch) -> f64 {
         self.real.eval_m2(momenta, &mut scratch.real)
     }
 
-    /// Every dipole, in the order of [`RealSubprocess::dipoles`].
+    /// Every dipole, in the order of [`RealSubprocess::dipoles`]. One that the
+    /// [cut](Self::set_cut) removes has its mapped momenta and the value zero.
     ///
     /// On an exactly singular point (a vanishing invariant) the affected values
     /// are not finite.
@@ -687,6 +716,10 @@ impl<'a> BoundSubtraction<'a> {
         mapped.resize_with(subprocess.dipoles.len(), MappedDipole::default);
         for (n, (dipole, out)) in subprocess.dipoles.iter().zip(&mut mapped).enumerate() {
             let point = dipole.map(momenta, &mut out.momenta);
+            if !self.cut.keeps(dipole.configuration(), point.variable) {
+                out.value = 0.0;
+                continue;
+            }
             let contracted = self.contract(n, &point.kernel, &out.momenta, scratch);
             out.value = self.emission_coupling * point.prefactor * contracted;
         }

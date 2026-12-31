@@ -26,10 +26,12 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use super::super::dipole::cut::DipoleCut;
 use super::super::dipole::kernels::InitialSplitting;
 use super::super::dipole::kinematics::massless_dot;
 use super::super::insertion::distribution::PlusDistribution;
 use super::super::insertion::kernels::color_average_ratio;
+use super::super::insertion::restriction::KRestriction;
 use super::super::insertion::BornPoint;
 use super::super::subtraction::{
     BoundSubtraction, CorrelatedBorn, Legs, RealSubprocess, Subprocesses, SubtractionError,
@@ -471,6 +473,7 @@ impl NloProcess {
                     amplitude: BoundAmplitude::bind(subprocess.born.evaluator(), &evaluated),
                     renormalisation,
                     n_f: self.n_f(),
+                    dipole_cut: DipoleCut::default(),
                 })
                 .collect(),
             real: self
@@ -616,6 +619,20 @@ pub struct BoundProcess<'a> {
     pub real: Vec<BoundReal<'a>>,
 }
 
+impl BoundProcess<'_> {
+    /// Restrict the dipoles and, in [`BoundBorn::one_loop`], what is added back for
+    /// them. For incoming partons [`BoundBorn::collinear`] does not change; what is
+    /// added back there is [`BoundBorn::collinear_restriction`].
+    pub fn set_dipole_cut(&mut self, cut: DipoleCut) {
+        for born in &mut self.born {
+            born.dipole_cut = cut;
+        }
+        for real in &mut self.real {
+            real.subtraction.set_cut(cut);
+        }
+    }
+}
+
 /// Reusable workspace of a point evaluation, one per thread.
 #[derive(Debug, Default)]
 pub struct PointScratch {
@@ -648,6 +665,7 @@ pub struct BoundBorn<'a> {
     amplitude: BoundAmplitude<'a, f64>,
     renormalisation: Renormalisation,
     n_f: u32,
+    dipole_cut: DipoleCut,
 }
 
 impl<'a> BoundBorn<'a> {
@@ -723,7 +741,8 @@ impl<'a> BoundBorn<'a> {
             v,
             self.subprocess.legs
         );
-        self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite)
+        let restriction = point.i_restriction(&self.dipole_cut, self.n_f);
+        self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite + restriction)
     }
 
     /// `⟨B| K + P |B⟩` of the incoming leg `leg` at factorisation scale `mu_f`,
@@ -738,6 +757,18 @@ impl<'a> BoundBorn<'a> {
         let k = point.k_operator(leg, splitting, self.n_f);
         let p = point.p_operator(leg, splitting, mu_f * mu_f, self.n_f);
         (k + p) * (self.renormalisation.alpha_s / (2.0 * PI))
+    }
+
+    /// What the restriction of the dipoles adds to [`collinear`](Self::collinear) at
+    /// `x < 1`, `αs/2π` included; zero without a restriction.
+    pub fn collinear_restriction(
+        &self,
+        point: &BornPoint,
+        leg: usize,
+        splitting: InitialSplitting,
+    ) -> KRestriction {
+        point.k_restriction(leg, splitting, &self.dipole_cut, self.n_f)
+            * (self.renormalisation.alpha_s / (2.0 * PI))
     }
 }
 

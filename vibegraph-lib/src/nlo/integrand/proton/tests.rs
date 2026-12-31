@@ -644,11 +644,26 @@ fn coefficient_functions(quark: i64, tau: f64, m: f64, mu_f: f64) -> (f64, f64) 
 /// error shared by the parts and compensating between them within one initial state.
 #[test]
 fn z_production_matches_the_coefficient_functions() {
+    check_z_production(DipoleCut::default());
+}
+
+/// The same closed forms with the dipoles restricted to `ṽ ≤ 0.1`, which moves rate
+/// between the collinear and the real part.
+///
+/// Catches a cut that reaches only one of the two, and a wrong `α`-dependent term of
+/// the initial–initial dipoles of either flavour change. Blind to every dipole with an
+/// outgoing emitter or spectator.
+#[test]
+fn z_production_does_not_depend_on_the_dipole_cut() {
+    check_z_production(DipoleCut::uniform(0.1).unwrap());
+}
+
+fn check_z_production(cut: DipoleCut) {
     let production = process("p p > z");
     let pdf = toy_pdf(GROWTH);
     let mu_f = 130.0;
     let card = card_without_parton_cuts();
-    let integrand = ProtonNlo::new(
+    let mut integrand = ProtonNlo::new(
         &production,
         &pdf,
         BEAMS,
@@ -657,6 +672,7 @@ fn z_production_matches_the_coefficient_functions() {
         &card,
     )
     .unwrap();
+    integrand.set_dipole_cut(cut);
     let runs: Vec<NloCrossSection> = (1..6)
         .map(|seed| {
             let budget = Budget::Fixed {
