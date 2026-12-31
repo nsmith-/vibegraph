@@ -8,7 +8,8 @@ patches/fxfx-point-dump.patch. For each value of the merging cut `ptj` the event
 mode (`ickkw = 3`) is compiled for a few subprocesses, and the first iteration of
 each integration channel is run directly with the dump on. `u u~ > e+ e- g g`,
 generated without its virtuals, supplies the gluon lines of the Sudakov factors,
-which no Born with fewer partons has.
+which no Born with fewer partons has, and five Borns with two partons, also
+without virtuals, supply whole calls at that multiplicity.
 
 Every record is checked before it is written (`Checks` below): the Sudakov
 exponents against an integration written here, the prefactors, scales and cut
@@ -18,8 +19,9 @@ Usage (inside the madgraph environment):
   python validation/madgraph/gen_fxfx_points.py [--work DIR] [--check]
   python validation/madgraph/gen_fxfx_points.py [--work DIR] events
 
-The first form writes validation/nlo/fxfx/points.json, or with `--check` compares
-a fresh run with it. `events` makes an event sample of the whole process per
+The first form writes validation/nlo/fxfx/points.json, and for the Borns with two
+partons points_two_partons.json in the same layout and sectors.json; with `--check` it compares a fresh run
+with them. `events` makes an event sample of the whole process per
 `ptj` and writes validation/nlo/fxfx/weak_share.json: the share of the cross
 section with a quark the merging does not match.
 
@@ -39,6 +41,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from fks_points import SECTOR_RECORDS, read_sectors
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 OUT = HERE.parent / "nlo" / "fxfx"
@@ -57,12 +61,21 @@ add process p p > e+ e- j / b t [QCD] @1
     "uugg": """import model loop_sm
 generate u u~ > e+ e- g g / b t [real=QCD]
 """,
+    "jj": """import model loop_sm
+generate g u > e+ e- u g / b t [real=QCD]
+add process u u > e+ e- u u / b t [real=QCD]
+add process u u~ > e+ e- g g / b t [real=QCD]
+add process g g > e+ e- u u~ / b t [real=QCD]
+add process u u~ > e+ e- d d~ / b t [real=QCD]
+""",
 }
 # variant: (process, ptj, subprocess directories dumped)
 VARIANTS = {
     "ptj10": ("dy01", 10.0, ["P0_uux_emep_no_bt", "P1_uux_emepg_no_bt", "P1_ug_uemep_no_bt", "P1_gdx_dxemep_no_bt"]),
     "ptj30": ("dy01", 30.0, ["P0_uux_emep_no_bt", "P1_uux_emepg_no_bt", "P1_ug_uemep_no_bt", "P1_gdx_dxemep_no_bt"]),
     "gluon_lines": ("uugg", 10.0, ["P0_uux_emepgg_no_bt"]),
+    "two_partons": ("jj", 10.0, ["P0_gu_uemepg_no_bt", "P0_uu_uuemep_no_bt", "P0_uux_emepgg_no_bt",
+                                "P0_gg_emuuxep_no_bt", "P0_uux_emddxep_no_bt"]),
 }
 # nn23nlo, not MadGraph's default nn23lo1: aMC@NLO runs the coupling at two loops
 # for both, and from 0.130 at M_Z that has no solution below 0.7 GeV, while the
@@ -405,7 +418,7 @@ class Checks:
     """Largest deviation and number of comparisons per named check."""
 
     # Tolerances: 1e-9 where the same expression is recomputed from printed
-    # numbers; 5e-6 absolute for the exponents, whose integrand has a kink at
+    # numbers; 5e-6 (1 + |exponent|) for the exponents, whose integrand has a kink at
     # every node of the coupling table that aMC@NLO's adaptive rule steps over;
     # 1e-6 for its Newton step in the coupling (5e-4, squared); 2e-6 for a nodal
     # scale that can carry its tie-breaking factor of 1 + 1e-6.
@@ -458,9 +471,10 @@ def check_calls(checks, settings, table, calls):
                 continue
             for what, field, alpha in (("exponent", "exponent", coupling.table), ("expansion", "expansion", None)):
                 hi, lo = (exponent(kind, t["q0"], t[q], alpha) for q in ("q2", "q1"))
-                # Absolute: the exponent passes through zero, and what the
-                # event weight sees is its exponential.
-                checks.close("%s_%s" % (kind, what), t[field], hi - lo, scale=1.0)
+                # aMC@NLO's rule aims at an error of eps (1 + |integral|): the
+                # exponent passes through zero, and the event weight sees its
+                # exponential.
+                checks.close("%s_%s" % (kind, what), t[field], hi - lo, scale=1.0 + max(abs(hi), abs(lo)))
         checks.close("sudakov_is_exp_of_sum", k["sudakov"], math.exp(sum(t["exponent"] for t in terms)))
         total = sum(t["expansion"] for t in terms)
         checks.close("expansion_is_sum", k["expansion"], total,
@@ -596,9 +610,9 @@ def select(calls):
     return sorted(chosen, key=lambda c: (c["channel"], c["call"]))
 
 
-def compact(c, sectors=3):
-    """One call as banked: the Born kinematics once, at most `sectors` FKS
-    configurations, the features' own ones first."""
+def compact(c, sectors=3, every=False):
+    """One call as banked: the Born kinematics once, and at most `sectors` FKS
+    configurations, the features' own ones first, or all of `c`."""
     def strip(k):
         k = dict(k)
         k["unmatched_quarks"] = weak_quarks(k)
@@ -613,7 +627,7 @@ def compact(c, sectors=3):
         if f or not keep:
             keep.append(s)
             seen |= f
-    keep = keep[:sectors]
+    keep = c["sectors"] if every else keep[:sectors]
     out = {"channel": c["channel"], "call": c["call"], "S": strip(c["born"]) if c["born"] else None, "sectors": []}
     fields = ["momenta", "mu", "mu_f", "sudakov_applied", "expansion_applied", "need_matching"]
     for s in keep:
@@ -639,7 +653,10 @@ def compact(c, sectors=3):
 
 COMMENT = [
     "One integrand call of aMC@NLO's event mode with ickkw = 3 per entry of `calls`. Energies in GeV, momenta "
-    "[E, px, py, pz] in the partonic centre of mass, incoming legs first; weights in pb.",
+    "[E, px, py, pz], incoming legs first; weights in pb. Frame: the centre of mass of the Born that belongs to the "
+    "record. The S kinematics are at rest in it. So are H kinematics whose emission is off an outgoing leg; with an "
+    "emission off a beam they are not: the incoming legs have different energies, and boosting such a record to its "
+    "own centre of mass can change the clustering.",
     "S: the Born kinematics. sectors[].H: the real kinematics of FKS configuration `fks` (MadGraph's nFKSprocess, "
     "from 1). sectors[].S repeats the Born kinematics for the counterterms; {\"as\": \"S\"} means every number equals S "
     "(the topology may not).",
@@ -707,6 +724,74 @@ def build(name, work):
     return vdir
 
 
+def check_frame(checks, sectors, calls):
+    for _, k in kinematics(calls):
+        if not k["real"]:
+            checks.close("born_at_rest", k["momenta"][0][0], k["momenta"][1][0])
+    for c in calls:
+        for s in c["sectors"]:
+            if "H" in s and sectors[s["fks"] - 1]["ij"][1] > 2:
+                a, b = s["H"]["momenta"][:2]
+                checks.close("outgoing_emission_at_rest", a[0], b[0])
+
+
+def sector_tags(call, s, table):
+    """What one FKS configuration of a call shows, both kinematics together."""
+    ij = table[s["fks"] - 1]["ij"]
+    tags = {"sector_%d" % s["fks"], "outgoing" if ij[1] > 2 else "incoming"}
+    for side in "SH":
+        k = s[side]
+        weak = bool(weak_quarks(k))
+        tags.add("%s_%s" % (side, "unmatched" if weak else "all_matched"))
+        tags.add("%s_%s" % (side, "capped" if k["sudakov"] > 1 else "suppressed"))
+        tags.add("%s_%s" % (side, "gluon_line" if any(t["type"] == 3 for t in k["sudakov_terms"]) else "quark_lines"))
+        if ij[1] > 2 and weak:
+            tags.add(side + "_unmatched_outgoing")
+    where = "outgoing" if ij[1] > 2 else "incoming"
+    for row in call["weights"]:
+        if row[1] == s["fks"] and row[0] not in (2, 3):
+            tags |= {"type_%d" % row[0], "type_%d_%s" % (row[0], where)}
+    return tags
+
+
+def two_parton_calls(calls, table, passing=6, failing=3, sectors=3):
+    """Calls whose kept configurations all pass the cuts in S and in H, and calls
+    in which only S, only H, and neither does. Each time the call that adds the
+    most not yet shown; the first of equals."""
+    def outcome(call, s):
+        return call["born"]["passes_all_cuts"], s["H"]["passes_all_cuts"]
+    groups = [((True, True), passing)] + [(o, failing // 3) for o in ((False, True), (True, False), (False, False))]
+    chosen = []
+    for want, count in groups:
+        shown = {}
+        pool = []
+        for c in calls:
+            if c["born"] and (c["weights"] or not any(want)):
+                usable = [s for s in c["sectors"] if "H" in s and outcome(c, s) == want]
+                if usable:
+                    pool.append((c, [(s, sector_tags(c, s, table)) for s in usable]))
+        for _ in range(count):
+            best = None
+            for c, usable in pool:
+                seen, keep, gain = dict(shown), [], 0.0
+                for _ in range(min(sectors, len(usable))):
+                    def worth(tags):
+                        return sum(4.0 ** -seen.get(t, 0) for t in tags)
+                    s, tags = max((u for u in usable if u[0] not in keep), key=lambda u: worth(u[1]))
+                    gain += worth(tags)
+                    keep.append(s)
+                    for t in tags:
+                        seen[t] = seen.get(t, 0) + 1
+                if best is None or gain > best[0]:
+                    best = (gain, c, keep, seen)
+            if best is None:
+                sys.exit("!!! no call with S, H passing = %s, %s" % want)
+            _, c, keep, shown = best
+            pool = [p for p in pool if p[0] is not c]
+            chosen.append(dict(c, sectors=sorted(keep, key=lambda s: s["fks"])))
+    return [compact(c, every=True) for c in sorted(chosen, key=lambda c: (c["channel"], c["call"]))]
+
+
 def gluon_calls(calls, n=6):
     """Born points whose factors hold a gluon line, one per hard scale."""
     out = []
@@ -724,6 +809,7 @@ def reference(work, calls):
            "mg_version": re.search(r"version\s*=\s*(\S+)", (PINNED / "VERSION").read_text()).group(1),
            "pdf": "nn23nlo, MadGraph's internal copy of NNPDF23_nlo_as_0119_qed", "seed": SEED,
            "run_card": RUN_CARD, "pair_mass_window": [60.0, 120.0], "weight_columns": COLUMNS, "variants": {}}
+    lists = {}
     for name, (process, ptj, subs) in VARIANTS.items():
         vdir = build(name, work)
         variant = {"process": SCRIPTS[process].strip().splitlines()[1:], "ptj": ptj, "subprocesses": {}}
@@ -734,8 +820,16 @@ def reference(work, calls):
             if settings["ptj"] != ptj:
                 sys.exit("!!! %s ran with ptj = %s" % (s, settings["ptj"]))
             check_calls(checks, settings, table, got)
+            sectors = read_sectors(vdir / "SubProcesses" / s)
+            check_frame(checks, sectors, got)
             everything += got
-            picked = gluon_calls(got) if name == "gluon_lines" else [compact(c) for c in select(got)]
+            if name == "gluon_lines":
+                picked = gluon_calls(got)
+            elif name == "two_partons":
+                picked = two_parton_calls(got, sectors)
+                lists[s] = sectors
+            else:
+                picked = [compact(c) for c in select(got)]
             variant["subprocesses"][s] = {"calls": picked}
         variant["settings"] = settings
         variant["alpha_s"] = [r for r in table if 1.0 <= r[0] <= 2000][::4]
@@ -745,7 +839,12 @@ def reference(work, calls):
         checks.report()
         print("    " + json.dumps(variant["statistics"]))
         doc["variants"][name] = variant
-    return doc
+    two = {"two_partons": doc["variants"].pop("two_partons")}
+    return {"points.json": doc, "points_two_partons.json": dict(doc, variants=two), "sectors.json": {
+        "description": "The FKS sectors of the generated code for points_two_partons.json, whose `fks` counts"
+                       " them from 1. Each subprocess was generated by itself, so no sector sums flavour copies.",
+        "source": "aMC@NLO (MadGraph 3.7.1, the pinned mg5amcnlo tree); model loop_sm, four massless flavours",
+        "records": SECTOR_RECORDS, "processes": {"two_partons": lists}}}
 
 
 # --- the event sample -----------------------------------------------------------
@@ -871,16 +970,16 @@ def main():
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / "weak_share.json").write_text(dump_json(event_shares(work)) + "\n")
         return
-    out = OUT / "points.json"
-    doc = json.loads(dump_json(reference(work, args.calls)))
+    docs = {name: json.loads(dump_json(doc)) for name, doc in reference(work, args.calls).items()}
     if args.check:
-        diff = compare(json.loads(out.read_text()), doc)
+        diff = [name + d for name, doc in docs.items() for d in compare(json.loads((OUT / name).read_text()), doc)]
         for d in diff[:20]:
             print("   ", d)
-        sys.exit("!!! %d differences from %s" % (len(diff), out) if diff else 0)
+        sys.exit("!!! %d differences from %s" % (len(diff), OUT) if diff else 0)
     OUT.mkdir(parents=True, exist_ok=True)
-    out.write_text(dump_json(doc) + "\n")
-    print("wrote", out)
+    for name, doc in docs.items():
+        (OUT / name).write_text(dump_json(doc) + "\n")
+        print("wrote", OUT / name)
 
 
 if __name__ == "__main__":
