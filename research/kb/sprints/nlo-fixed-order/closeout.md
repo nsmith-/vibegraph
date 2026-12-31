@@ -90,9 +90,21 @@ last is equivalent, a change of a sampling map only ([H1](sessions/H1-report.md)
    gates (`nlo_ee91_jj`, `nlo_ee500_jj`, `nlo_dy13_m60_120_mu_mz`,
    `nlo_dy13_m200_400_mu_mz`, `nlo_wp13_mlnu50`), with the standalone gates
    `nlo-drell-yan` (banked) and `nlo-madloop` (hermetic).
-4. **No enforced cell of the existing layers moves:**
-
-   MANAGER: banked-layer run result here
+4. **No enforced cell of the existing layers moves: met at `40777b7`.**
+   *Manager-verified:* `pixi run --skip-deps validate` on the sprint branch at
+   `40777b7` (every session's code but the hygiene review's refactor) exited 0
+   after 81 minutes: 122 test binaries, 3476 tests passed, none failed; 84
+   rows × 4 categories, 225 cells measured, 218 passing and 7 informational,
+   "every gate cell passed". A run at `e491858`, before the proton integrand,
+   the dipole cut and the CLI landed, had 79 rows and 220 measured cells, 213
+   passing and the same 7 informational; the five cells gained are the five
+   NLO rows. The informational cells sit on six rows that predate the sprint
+   (`ee_to_mumua`, `ee_to_wpwm`, `ee_to_wpwm_cw`, `ee_to_zh_smeft`, `gg_to_gg`,
+   `gg_to_gg_cg`). The hygiene review's refactor is covered by its own gate
+   and by the manager's re-run of the `nlo::` and CLI tests, not by this run;
+   the layer is run once more on the branch's last commit when the
+   [one-loop-engine](../one-loop-engine/sprint.md) sprint closes, and that
+   result is recorded there.
 
 ## Oracle coverage
 

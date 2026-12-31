@@ -200,3 +200,9 @@
   Left for the owner: `decisions/release-scope-lo-mlm.md` (stable, reviewed
   by a person) still puts NLO outside the release goal; the edited concepts
   describe `[QCD]` as a capability outside that goal and do not change it.
+* **The banked layer on `40777b7`**: `pixi run --skip-deps validate` exit 0
+  after 81 minutes, 122 test binaries and 3476 tests, none failing; 84 rows,
+  225 cells measured (218 passing, 7 informational, as before the sprint's
+  later merges), every gate cell passed. **Exit criterion 4 is met at that
+  commit**; the run is repeated on the branch's last commit at the sibling
+  sprint's close. **The sprint is closed.**
