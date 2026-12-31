@@ -277,7 +277,8 @@ echo 'generate e+ e- > j j [QCD]' > proc_card.dat
 vibegraph integrate proc_card.dat --run-card run_card.dat --out ee_to_jets/
 ```
 
-The run card has to fix its scales and switch off its cuts on partons. The run
+The run card has to fix its scales and switch off its cuts on partons; `ptj`
+and `etaj` stay, as cuts on the jets of `jetalgo` and `jetradius`. The run
 prints `σ_LO`, `σ_NLO`, their ratio `K` and each part of `σ_NLO`, and writes
 them with the text of the cards to `ee_to_jets/nlo.json`. That file has no
 grids and no events: `generate` and `inspect` refuse it. The options that steer

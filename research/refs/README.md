@@ -125,6 +125,9 @@ mkdir -p $d && curl -sSL https://arxiv.org/e-print/hep-ph/$id | tar xz -C $d
 | hep-ph/0501178 | Blümlein & Ravindran: Mellin moments of the Drell–Yan and Higgs coefficient functions | the closed-form Drell–Yan reference |
 | hep-ph/0306192 | Anastasiou, Dixon, Melnikov & Petriello: dilepton rapidity distribution at NNLO | the same, `z`-space forms |
 
+The jet algorithms (`vibegraph-lib/src/jets.rs`) are written from 0802.1189 (Cacciari,
+Salam & Soyez: the anti-kt jet clustering algorithm), equation `eq:genkt`.
+
 The one-loop engine (`vibegraph-lib/src/oneloop/`,
 [design](../kb/pipeline/one-loop-engine-design.md)) cites these the same way. The snippet
 above serves the `hep-ph` ones; for the others use `https://arxiv.org/e-print/$id`.

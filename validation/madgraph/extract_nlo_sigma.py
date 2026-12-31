@@ -19,6 +19,7 @@ NUM = r"([-+0-9.eE]+)"
 ROWS = {
     "ee91_jj": ("nlo_ee_to_jj", "ee91_jj_run_card.dat"),
     "ee500_jj": ("nlo_ee_to_jj", "ee500_jj_run_card.dat"),
+    "ee500_jj_ptj100_etaj15": ("nlo_ee_to_jj", "ee500_jj_ptj100_etaj15_run_card.dat"),
     "dy13_m60_120_mu_mz": ("nlo_pp_to_ll", "dy13_m60_120_mu_mz_run_card.dat"),
     "dy13_m200_400_mu_mz": ("nlo_pp_to_ll", "dy13_m200_400_mu_mz_run_card.dat"),
     "wp13_mlnu50": ("nlo_pp_to_wp_enu", "wp13_mlnu50_run_card.dat"),

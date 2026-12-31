@@ -100,6 +100,16 @@ const VALUE_REFUSALS: &[(&str, &str)] = &[
     ),
     ("ickkw", "any value outside 0 and 1"),
     ("maxjetflavor", "6 together with ickkw = 1"),
+    (
+        "jetalgo",
+        "anything but 1, 0 and -1 in a [QCD] run with a jet cut; any value but the default in \
+         a leading-order run",
+    ),
+    (
+        "jetradius",
+        "zero and below in a [QCD] run with a jet cut; any value but the default in a \
+         leading-order run",
+    ),
     ("event_norm", "any value outside average, sum and unity"),
     ("iseed", "a negative seed"),
     ("nevents", "a negative event count"),

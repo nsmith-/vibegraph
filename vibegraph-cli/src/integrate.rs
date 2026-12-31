@@ -1238,6 +1238,10 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         card.split()
     };
     let (rc, generate_settings) = split.map_err(|e| err(ErrorKind::Card, e.to_string()))?;
+    if !next_to_leading {
+        rc.refuse_jet_definition()
+            .map_err(|e| err(ErrorKind::Card, e.to_string()))?;
+    }
     let seed = rc.integration_seed(args.seed);
     let proton = !parsed.is_decay() && rc.beam_mode() == BeamMode::Proton;
     phase::plan(&if next_to_leading {

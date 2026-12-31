@@ -16,7 +16,7 @@
 //!
 //! * [`process`] expands a Born process and evaluates single points; it does not know
 //!   the beams.
-//! * [`observable`] is what a point is counted by, a function of colourless momenta.
+//! * [`observable`] is what a point is counted by: cuts on colour singlets and on jets.
 //! * [`run_card`] is what a run card must say, and all that it may not.
 //! * [`emission_map`] samples the real emission through the dipoles' variables.
 //! * [`FixedBeamNlo`] puts them behind [`ChannelIntegrand`] for two colourless beams,
@@ -39,7 +39,7 @@ use thiserror::Error;
 use thread_local::ThreadLocal;
 
 use self::emission_map::FinalFinalChannel;
-use self::observable::{ColourlessCuts, Observable, ObservableError};
+use self::observable::{Observable, ObservableError, RunCardCuts};
 use self::process::{BoundProcess, NloError, NloProcess, PointScratch, Renormalisation};
 use super::dipole::cut::DipoleCut;
 use super::subtraction::Legs;
@@ -339,8 +339,8 @@ pub struct FixedBeamNlo<'a> {
 }
 
 impl<'a> FixedBeamNlo<'a> {
-    /// `rc` supplies the cuts, which may act on colourless legs only
-    /// ([`ColourlessCuts`]). Its energies and scales are not read: they are `beams`
+    /// `rc` supplies the cuts, which may act on colourless legs and on jets
+    /// ([`RunCardCuts`]). Its energies and scales are not read: they are `beams`
     /// and `renormalisation`.
     pub fn new(
         process: &'a NloProcess,
@@ -350,7 +350,10 @@ impl<'a> FixedBeamNlo<'a> {
     ) -> Result<Self, FixedBeamError> {
         let evaluated = process.evaluated();
         Self::with_observables(process, beams, renormalisation, &|legs| {
-            Ok(Arc::new(ColourlessCuts::compile(rc, legs, evaluated)?))
+            let partons = process.born_partons(legs);
+            Ok(Arc::new(RunCardCuts::compile(
+                rc, legs, partons, evaluated,
+            )?))
         })
     }
 
@@ -557,6 +560,8 @@ impl ChannelIntegrand for FixedBeamNlo<'_> {
     }
 }
 
+#[cfg(test)]
+mod jet_tests;
 #[cfg(test)]
 pub(super) mod tests;
 

@@ -298,7 +298,7 @@ fn check_accepts_without_sampling_and_refuses_with_the_same_words() {
     contains(&stdout_of(&output), &["check ok: e+ e- > j j [QCD]"]);
     assert!(!bench.out().exists());
     let refused = bench.refusal("e+ e- > j j [QCD]", None, &["--check"]);
-    contains(&refused, &["ptj = 20 (set 0)"]);
+    contains(&refused, &["drjj = 0.4 (set 0)"]);
 }
 
 /// Every setting of a run card without a next-to-leading-order meaning is named in one
@@ -310,11 +310,9 @@ fn check_accepts_without_sampling_and_refuses_with_the_same_words() {
 fn a_leading_order_run_card_is_refused_with_every_setting_to_change() {
     let bench = Bench::new();
     let cuts = [
-        "ptj = 20 (set 0)",
         "drjj = 0.4 (set 0)",
         "draj = 0.4 (set 0)",
         "drjl = 0.4 (set 0)",
-        "etaj = 5 (set -1)",
         "set fixed_ren_scale = True",
     ];
     let written = bench.refusal("e+ e- > j j [QCD]", Some(&fixed_beams(250, 250)), &[]);
@@ -336,7 +334,79 @@ fn a_leading_order_run_card_is_refused_with_every_setting_to_change() {
         &[],
     );
     contains(&one, &["mmjj = 15 (set 0)"]);
-    assert!(!one.contains("ptj ="), "{one}");
+    assert!(!one.contains("drjj ="), "{one}");
+}
+
+/// The committed cards of the 500 GeV row with a jet cut run through the binary: the
+/// leading order is the uncut closed form's share within the cut, and the ratio is not
+/// the uncut `1 + αs/π`. The card's text is in the record.
+///
+/// Catches `ptj` and `etaj` read as switched off, and a card whose jet fields do not
+/// reach the observable. One seed is a smoke test, and the ratio's value has no
+/// reference here.
+#[test]
+fn a_jet_cut_from_the_committed_card_reaches_the_cross_section() {
+    let run = |card: &str| {
+        let bench = Bench::new();
+        let output = bench
+            .command(&["integrate"])
+            .arg(cards().join("ee_jj_nlo_proc_card.dat"))
+            .arg("--run-card")
+            .arg(cards().join(card))
+            .arg("--out")
+            .arg(bench.out())
+            .args(["--fixed-budget", "--neval", "20000", "--niter", "6"])
+            .output()
+            .expect("spawn vibegraph");
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let record = std::fs::read_to_string(bench.out().join("nlo.json")).unwrap();
+        let record: Value = serde_json::from_str(&record).unwrap();
+        (stdout_of(&output), record)
+    };
+    let (uncut, _) = run("ee500_jj_run_card.dat");
+    let (cut, record) = run("ee500_jj_ptj100_etaj15_run_card.dat");
+    let accepted = {
+        let cos = 1.5_f64.tanh().min((1.0 - 0.4_f64 * 0.4).sqrt());
+        0.75 * (cos + cos.powi(3) / 3.0)
+    };
+    let ((lo, lo_error), (uncut_lo, _)) = (printed(&cut, "σ_LO = "), printed(&uncut, "σ_LO = "));
+    assert!(lo_error < 5e-3 * lo);
+    assert!(
+        (lo / uncut_lo / accepted - 1.0).abs() < 2e-2,
+        "{lo}, {uncut_lo}"
+    );
+    let ((k, k_error), (uncut_k, _)) = (
+        printed(&cut, "K = σ_NLO/σ_LO = "),
+        printed(&uncut, "K = σ_NLO/σ_LO = "),
+    );
+    assert!(k < uncut_k - 5.0 * k_error, "{k} ± {k_error}, {uncut_k}");
+    assert!(record.to_string().contains("100.0 = ptj"), "{record:#}");
+}
+
+/// A jet algorithm or radius off its default is refused by a leading-order run, whose
+/// jet cuts act on partons, and one that is none by a `[QCD]` run.
+///
+/// Catches a setting that has no effect and says nothing.
+#[test]
+fn jet_definitions_without_an_effect_are_refused() {
+    let bench = Bench::new();
+    for (line, expected) in [
+        ("-1 = jetalgo", "jetalgo = -1"),
+        ("0.4 = jetradius", "jetradius = 0.4"),
+    ] {
+        let card = format!("{}  {line}\n", fixed_beams(250.0, 250.0));
+        let text = bench.refusal("e+ e- > u u~", Some(&card), &["--check"]);
+        contains(&text, &[expected, "[QCD]"]);
+    }
+    let defaults = fixed_beams(250.0, 250.0) + "  1 = jetalgo\n  0.7 = jetradius\n";
+    let output = bench.integrate("e+ e- > u u~", Some(&defaults), &["--check"]);
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    let text = bench.refusal(
+        "e+ e- > j j [QCD]",
+        Some(&(beams_at_500() + "  20 = ptj\n  2 = jetalgo\n")),
+        &[],
+    );
+    contains(&text, &["jetalgo = 2 is no jet algorithm"]);
 }
 
 /// Processes without a next-to-leading-order cross section here, each refused for its
@@ -367,6 +437,10 @@ fn processes_outside_the_class_are_refused_with_their_reason() {
         (
             "l+ l- > j j [QCD]",
             &["different incoming particles", "name one initial state"],
+        ),
+        (
+            "p p > e+ e- j [QCD]",
+            &["no one-loop amplitude", "coloured external legs"],
         ),
         ("e+ e- > z [QCD]", &["single outgoing particle"]),
         (

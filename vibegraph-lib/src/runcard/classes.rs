@@ -63,6 +63,9 @@ const R_BWCUTOFF: &str = "cuts::Cuts::compile_with, the half-width in widths of 
                           window (myamp.f:179) and of the channel maps' forced draws; and \
                           coupling::scales::ScaleChoice::from_run_card, whose clustering \
                           reads it for the on-shell test";
+const R_JETS: &str = "nlo::integrand::observable::JetCuts, the jets that ptj and etaj cut on in a \
+                      [QCD] run. A leading-order run has no jet algorithm and refuses a value off \
+                      the default";
 const R_CUT_LITERAL: &str = "cuts::Cuts::compile, by literal name";
 const R_CUT_SINGLE: &str = "cuts::Cuts::compile's single-leg block; the name is built as \
                             pt{c} / e{c}max / eta{c}min and so on over the jet, b, photon and \
@@ -335,6 +338,8 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("eamax",                   Integrate, Consumed(R_CUT_SINGLE)),
     ("elmax",                   Integrate, Consumed(R_CUT_SINGLE)),
     ("etaj",                    Integrate, Consumed(R_CUT_SINGLE)),
+    ("jetalgo",                 Integrate, Consumed(R_JETS)),
+    ("jetradius",               Integrate, Consumed(R_JETS)),
     ("etab",                    Integrate, Consumed(R_CUT_SINGLE)),
     ("etaa",                    Integrate, Consumed(R_CUT_SINGLE)),
     ("etal",                    Integrate, Consumed(R_CUT_SINGLE)),

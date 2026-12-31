@@ -38,7 +38,7 @@ use super::super::dipole::kinematics::InitialInitialEmission;
 use super::super::insertion::distribution::PlusDistribution;
 use super::super::insertion::restriction::KRestriction;
 use super::super::subtraction::{particle_and_mass, Legs, Splitting};
-use super::observable::{ColourlessCuts, Observable, ObservableError};
+use super::observable::{FinalState, Observable, ObservableError, RunCardCuts};
 use super::process::{BoundProcess, NloError, NloProcess, PointScratch, Renormalisation};
 use super::{
     born_maps, integrate_labelled, split_by_sign, two_pi_powers, NloCrossSection, ObservableOf,
@@ -293,8 +293,8 @@ pub struct ProtonNlo<'a> {
 }
 
 impl<'a> ProtonNlo<'a> {
-    /// `rc` supplies the cuts, which may act on colourless legs only
-    /// ([`ColourlessCuts`]) and have to bound the final state's mass from below. Its
+    /// `rc` supplies the cuts, which may act on colourless legs and on jets
+    /// ([`RunCardCuts`]) and have to bound the final state's mass from below. Its
     /// energies and scales are not read: they are `beams`, `renormalisation` and `mu_f`,
     /// one factorisation scale per beam.
     pub fn new(
@@ -307,7 +307,10 @@ impl<'a> ProtonNlo<'a> {
     ) -> Result<Self, ProtonNloError> {
         let evaluated = process.evaluated();
         Self::with_observables(process, pdf, beams, renormalisation, mu_f, &|legs| {
-            Ok(Arc::new(ColourlessCuts::compile(rc, legs, evaluated)?))
+            let partons = process.born_partons(legs);
+            Ok(Arc::new(RunCardCuts::compile(
+                rc, legs, partons, evaluated,
+            )?))
         })
     }
 
@@ -459,17 +462,19 @@ impl<'a> ProtonNlo<'a> {
             .collect()
     }
 
-    /// The channel's beam orderings in which the observable accepts the colourless
+    /// The channel's beam orderings in which the observable accepts the outgoing
     /// momenta, given in the frame of a Born point with fractions `xi`.
     fn accepted<'c>(
         &'c self,
         channel: &'c NloChannel,
         xi: [f64; 2],
-        colourless: &'c [Momentum],
+        outgoing: FinalState<'c>,
     ) -> impl Iterator<Item = [usize; 2]> + 'c {
         channel.orderings().iter().copied().filter(move |&beams| {
-            let momenta = self.laboratory(xi, beams, colourless);
-            channel.observable.accepts(&momenta)
+            channel.observable.accepts(&FinalState {
+                colourless: &self.laboratory(xi, beams, outgoing.colourless),
+                partons: &self.laboratory(xi, beams, outgoing.partons),
+            })
         })
     }
 
@@ -483,8 +488,8 @@ impl<'a> ProtonNlo<'a> {
     ) -> f64 {
         let born = &self.process.born[channel.born];
         let xi = point.xi;
-        let colourless = born.colourless(&point.momenta, scratch);
-        let orderings: Vec<[usize; 2]> = self.accepted(channel, xi, colourless).collect();
+        let outgoing = born.final_state(&point.momenta, scratch);
+        let orderings: Vec<[usize; 2]> = self.accepted(channel, xi, outgoing).collect();
         if orderings.is_empty() || point.weight == 0.0 {
             return 0.0;
         }
@@ -563,8 +568,8 @@ impl<'a> ProtonNlo<'a> {
         let luminosity: Vec<f64> = (channel.orderings().iter())
             .map(|&beams| self.luminosity(channel, beams, eta))
             .collect();
-        let weight = |colourless: &[Momentum]| {
-            self.accepted(channel, point.xi, colourless)
+        let weight = |outgoing: &FinalState| {
+            self.accepted(channel, point.xi, *outgoing)
                 .map(|beams| luminosity[beams[0]])
                 .sum()
         };
