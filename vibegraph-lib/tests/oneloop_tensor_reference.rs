@@ -26,8 +26,13 @@ use vibegraph::oneloop::laurent::Laurent;
 use vibegraph::oneloop::scalar::ClosedForm;
 use vibegraph::oneloop::tensor::contraction::{contract, Numerator};
 use vibegraph::oneloop::tensor::reduction::{reduce, Propagators, TensorCoefficients};
+use vibegraph::oneloop::tensor::rotation::{
+    integrate_from, Accuracy, IntegrationError, StableIntegral,
+};
 use vibegraph::oneloop::tensor::Estimate;
-use vibegraph::oneloop::{tensor_integrals, ScalarIntegralError, ScalarIntegrals};
+use vibegraph::oneloop::{
+    integrate_numerator, tensor_integrals, ScalarIntegralError, ScalarIntegrals,
+};
 
 const REFERENCE: &str = include_str!("../../validation/oneloop/tensor_reference.json");
 
@@ -238,6 +243,14 @@ impl Supplied {
     fn from_entry(entry: &Entry) -> (Supplied, BTreeSet<&'static str>) {
         let closed = ClosedForm::new(entry.mu2);
         let scalar = entry.coefficients["0"];
+        if entry.core {
+            let supplied = Supplied {
+                closed,
+                triangles: vec![],
+                box_: None,
+            };
+            return (supplied, BTreeSet::new());
+        }
         if entry.count() == 3 {
             let triangle = (fixed(&entry.invariants), fixed(&entry.masses), scalar);
             let supplied = Supplied {
@@ -298,9 +311,14 @@ impl ScalarIntegrals for Supplied {
 
     fn c0(&self, invariants: [f64; 3], masses: [f64; 3]) -> Result<Laurent, ScalarIntegralError> {
         self.closed.c0(invariants, masses).or_else(|refusal| {
+            // Also from another of its propagators, in the same cyclic order.
+            let turned =
+                |x: &[f64; 3], by: usize| -> [f64; 3] { std::array::from_fn(|k| x[(k + by) % 3]) };
             self.triangles
                 .iter()
-                .find(|(p, m, _)| *p == invariants && *m == masses)
+                .find(|(p, m, _)| {
+                    (0..3).any(|by| turned(p, by) == invariants && turned(m, by) == masses)
+                })
                 .map(|&(_, _, value)| value)
                 .ok_or(refusal)
         })
@@ -470,6 +488,62 @@ fn tensor_components_match_collier() {
     }
     // 14 distinct components up to rank two, 34 up to three, 69 up to four.
     assert_eq!((tested, compared), (7, 2 * 14 + 2 * 34 + 3 * 69));
+}
+
+/// The same components from every choice of first propagator: the shifted
+/// numerator and the permuted invariants against COLLIER's tensors, whose loop
+/// momentum is measured from the table's first propagator.
+///
+/// Sees a shift that is wrong in a way the choices have in common, which their
+/// agreement with each other would not show.
+#[test]
+fn tensor_components_match_collier_from_every_first_propagator() {
+    let mut compared = 0;
+    println!("configuration, first propagator: worst relative error for ranks from 1");
+    for entry in entries() {
+        if entry.components.is_empty() {
+            continue;
+        }
+        let (supplied, _) = Supplied::from_entry(&entry);
+        let (propagators, offsets) = (entry.propagators(), vectors(&entry.offsets));
+        for first in 0..entry.count() {
+            let mut worst = [0.0_f64; 5];
+            for (rank, worst) in worst.iter_mut().enumerate().skip(1) {
+                let of_rank = || entry.components.iter().filter(|(key, _)| key.len() == rank);
+                let size = largest(of_rank().map(|(_, &x)| magnitude(x)));
+                for (key, &reference) in of_rank() {
+                    let lorentz: Vec<_> = key.bytes().map(|mu| usize::from(mu - b'0')).collect();
+                    let mut unit = Numerator::zero(rank);
+                    *unit.coefficient_mut(&lorentz) = Complex64::ONE;
+                    let ours = integrate_from(
+                        &supplied,
+                        ClosedForm::PRECISION,
+                        &propagators,
+                        &offsets,
+                        &unit,
+                        first,
+                    )
+                    .unwrap();
+                    let error = magnitude(ours.value - reference);
+                    assert!(
+                        error < 1e-12 * size && error < ours.error + 1e-14 * size,
+                        "{} T^{key} from {first}: {:?} for {reference:?}, bound {:e}, largest {size:e}",
+                        entry.config,
+                        ours.value,
+                        ours.error
+                    );
+                    *worst = worst.max(error / size);
+                    compared += 1;
+                }
+            }
+            println!(
+                "{:16} {first} {}",
+                entry.config,
+                row(&worst[1..=entry.count()])
+            );
+        }
+    }
+    assert_eq!(compared, 2 * 2 * 14 + 3 * 2 * 34 + 4 * 3 * 69);
 }
 
 /// `a·q + b`.
@@ -730,21 +804,15 @@ impl Scattering {
     }
 }
 
-/// How much of a two-to-two phase space a cut on the bound removes, and whether
-/// what it keeps is good: boxes with massless lines and none, one or two massive
-/// legs, flat in the cosine of the scattering angle, random numerators of
-/// every rank. Each integral is reduced from all four choices of the first
-/// propagator, and judged both for the first choice and for the one with the
-/// smallest bound.
-///
-/// No reference exists on these points. The difference from the best-bounded of
-/// the other three choices stands for the error; it is blind to an error all
-/// four share.
-#[test]
-fn a_cut_on_the_error_bound_keeps_the_central_region() {
-    const POINTS: usize = 1000;
-    const M2: f64 = 91.1876 * 91.1876;
-    let mut rng = ChaCha8Rng::seed_from_u64(0x5EED_3);
+/// Angles per scan.
+const POINTS: usize = 1000;
+
+/// The squared mass of a massive leg, and the scale `μ²` of the scans.
+const M2: f64 = 91.1876 * 91.1876;
+
+/// None, one or two massive legs, at three energies each, seen as the three
+/// boxes that differ in more than a rotation or a reflection.
+fn scatterings() -> Vec<Scattering> {
     let mut scatterings = vec![];
     for (name, out, energies) in [
         ("massless", [0.0, 0.0], [50.0, 500.0, 14000.0]),
@@ -762,6 +830,23 @@ fn a_cut_on_the_error_bound_keeps_the_central_region() {
             }
         }
     }
+    scatterings
+}
+
+/// How much of a two-to-two phase space a cut on the bound removes, and whether
+/// what it keeps is good: boxes with massless lines and none, one or two massive
+/// legs, flat in the cosine of the scattering angle, random numerators of
+/// every rank. Each integral is reduced from all four choices of the first
+/// propagator, and judged both for the first choice and for the one with the
+/// smallest bound.
+///
+/// No reference exists on these points. The difference from the best-bounded of
+/// the other three choices stands for the error; it is blind to an error all
+/// four share.
+#[test]
+fn a_cut_on_the_error_bound_keeps_the_central_region() {
+    let mut rng = ChaCha8Rng::seed_from_u64(0x5EED_3);
+    let scatterings = scatterings();
     println!("legs √s cycle rank | cut: % rejected, smallest |cos θ| rejected, worst error kept");
     for scattering in &scatterings {
         // |cos θ|, bound and error of every point, by rank; for the first
@@ -850,5 +935,92 @@ fn a_cut_on_the_error_bound_keeps_the_central_region() {
                 );
             }
         }
+    }
+}
+
+/// The per cent of a scan that no choice of first propagator gives with a
+/// bound below each cut, as [`integrate_numerator`] reports it, beside the per cent
+/// whose first choice alone is not below it. Numerators of rank four.
+fn percent_lost(scattering: &Scattering, cuts: &[f64], rng: &mut ChaCha8Rng) -> Vec<[f64; 2]> {
+    let mut lost = vec![[0; 2]; cuts.len()];
+    for i in 0..POINTS {
+        let y = (i as f64 + 0.5) / POINTS as f64;
+        let (offsets, invariants) = scattering.at(y);
+        let factors: Vec<_> = (0..4)
+            .map(|_| Linear::random(rng, scattering.root_s))
+            .collect();
+        let numerator = product(&factors);
+        for (lost, &cut) in lost.iter_mut().zip(cuts) {
+            let result = integrate_numerator(
+                M2,
+                &Propagators::quadrangle(invariants, [0.0; 4]),
+                &vectors(&offsets[1..]),
+                &numerator,
+                Accuracy { target: cut, cut },
+            );
+            match result {
+                Ok(StableIntegral { estimate, first }) => {
+                    assert!(estimate.relative_error() < cut);
+                    lost[0] += usize::from(first != 0);
+                }
+                Err(IntegrationError::Unstable { best, .. }) => {
+                    assert!(!(best.estimate.relative_error() < cut));
+                    *lost = lost.map(|count| count + 1);
+                }
+                Err(error) => panic!("{} at {y}: {error}", scattering.name),
+            }
+        }
+    }
+    lost.iter()
+        .map(|lost| lost.map(|count| 100.0 * count as f64 / POINTS as f64))
+        .collect()
+}
+
+/// The scan where the choice matters most: one massive leg, 9 GeV above
+/// threshold, in the leg order whose propagator 0 is a bad choice. A third of
+/// the points fails a cut of 1e-2 from there, and about one in a hundred from
+/// the best choice.
+///
+/// Sees a search that returns the first choice. The bands are a few times the
+/// counting error; what is counted is the bound, not the error, so a wrong
+/// value with the right bound passes here.
+#[test]
+fn the_choice_of_first_propagator_saves_a_box_near_threshold() {
+    let mut rng = ChaCha8Rng::seed_from_u64(0x5EED_7);
+    let scattering = Scattering {
+        name: "one-mass",
+        out: [0.0, M2],
+        root_s: 100.0,
+        cycle: [0, 1, 2, 3],
+    };
+    let [first, best] = percent_lost(&scattering, &[1e-2], &mut rng)[0];
+    println!("lost at 1e-2: {first} % from the first choice, {best} % from the best");
+    assert!((30.0..42.0).contains(&first), "{first} %");
+    assert!((0.1..2.0).contains(&best), "{best} %");
+}
+
+/// The fractions of [`a_cut_on_the_error_bound_keeps_the_central_region`] at
+/// rank four, on its points and numerators, from the library's own search.
+#[test]
+#[ignore = "prints a table; its one informative row is a test of its own"]
+fn percentages_lost_after_the_choice_of_first_propagator() {
+    let cuts = [1e-2, 1e-4, 1e-6];
+    let mut rng = ChaCha8Rng::seed_from_u64(0x5EED_3);
+    println!("legs √s cycle | cut: % lost from the first choice, from the best");
+    for scattering in scatterings() {
+        let lost = percent_lost(&scattering, &cuts, &mut rng);
+        let cells: Vec<_> = cuts
+            .iter()
+            .zip(&lost)
+            .map(|(cut, [first, best])| format!("{cut:.0e}: {first:5.1} {best:5.1}"))
+            .collect();
+        println!(
+            "{:8} {:5} {:?} | {}",
+            scattering.name,
+            scattering.root_s,
+            scattering.cycle,
+            cells.join(" | ")
+        );
+        assert!(lost[0][1] < 2.0, "{} %", lost[0][1]);
     }
 }

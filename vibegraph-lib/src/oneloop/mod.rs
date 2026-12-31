@@ -28,7 +28,11 @@ pub mod tensor;
 
 use laurent::Laurent;
 use scalar::ClosedForm;
+use tensor::contraction::Numerator;
 use tensor::reduction::{reduce, Propagators, TensorCoefficients, TensorError};
+use tensor::rotation::{integrate, Accuracy, IntegrationError, StableIntegral};
+
+use crate::helas::repr::lorentz::LorentzVector;
 
 /// The tensor integrals over `propagators` at the scale `μ² = mu2`: the
 /// covariant coefficients of every rank up to `rank`, for
@@ -55,6 +59,35 @@ pub fn tensor_integrals(
         ClosedForm::PRECISION,
         propagators,
         rank,
+    )
+}
+
+/// The integral of `numerator` over `propagators` at the scale `μ² = mu2`,
+/// reduced from whichever propagator loses the fewest digits.
+///
+/// This is [`integrate`] on the closed forms of [`ClosedForm`], whose refusals
+/// are those described at [`tensor_integrals`]. `offsets` are the momenta
+/// `p_1 … p_{N−1}` behind the invariants of `propagators`, and the numerator is
+/// a polynomial in the `q` of `D_0 = q² − m_0²`.
+///
+/// # Panics
+///
+/// If `mu2` is not a positive finite number, or the number of offsets is not
+/// `N − 1`.
+pub fn integrate_numerator(
+    mu2: f64,
+    propagators: &Propagators,
+    offsets: &[LorentzVector<f64>],
+    numerator: &Numerator,
+    accuracy: Accuracy,
+) -> Result<StableIntegral, IntegrationError> {
+    integrate(
+        &ClosedForm::new(mu2),
+        ClosedForm::PRECISION,
+        propagators,
+        offsets,
+        numerator,
+        accuracy,
     )
 }
 

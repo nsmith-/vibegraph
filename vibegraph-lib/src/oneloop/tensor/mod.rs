@@ -6,6 +6,9 @@
 //! [`contraction::contract`] folds the coefficients with the offset momenta and
 //! a polynomial [`contraction::Numerator`] into the integral of that numerator.
 //!
+//! [`rotation::integrate`] does both, from whichever of the integral's
+//! propagators loses the fewest digits.
+//!
 //! Every number carries a bound on its own rounding error, an [`Estimate`]:
 //! the reduction divides by Gram determinants, so near a kinematic boundary it
 //! loses digits, and the caller has to be able to tell.
@@ -15,6 +18,7 @@
 
 pub mod contraction;
 pub mod reduction;
+pub mod rotation;
 
 #[cfg(test)]
 mod tests;

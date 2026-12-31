@@ -106,6 +106,32 @@ impl Propagators {
     pub fn count(&self) -> usize {
         self.count
     }
+
+    /// The same propagators in the same cyclic order, beginning with number
+    /// `first`.
+    ///
+    /// The masses and invariants are moved, not recomputed: one that is
+    /// exactly zero stays so.
+    ///
+    /// # Panics
+    ///
+    /// If `first` is not the index of a propagator.
+    pub fn beginning_with(&self, first: usize) -> Propagators {
+        assert!(
+            first < self.count,
+            "propagator {first} of a {}-point integral",
+            self.count
+        );
+        let from = |k: usize| (first + k) % self.count;
+        let mut rotated = *self;
+        for j in 0..self.count {
+            rotated.masses[j] = self.masses[from(j)];
+            for k in 0..self.count {
+                rotated.invariants[j][k] = self.invariants[from(j)][from(k)];
+            }
+        }
+        rotated
+    }
 }
 
 /// How many times each momentum index occurs in a coefficient's name.
