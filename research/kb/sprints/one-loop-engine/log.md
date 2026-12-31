@@ -250,3 +250,18 @@
 * **Next**: F1, a performance session on the numerator walk, and W1, the
   engine as the virtual of the NLO integrand on the rows the analytic provider
   already covers, both to cloud sessions; then hygiene and close-out.
+* **F1 landed** (cloud session, `claude/one-loop-F1` at `f1c9b09`) and was
+  merged: a renormalised `g g > g g` point takes 4.2 ms instead of 1698 ms on
+  one core (×400 against a target of ×10); `u u~ > z g` 322.7 → 0.78 ms,
+  `u u~ > g g` 179.3 → 0.95 ms, `e+ e- > u u~` 5.99 → 0.117 ms. About 90% of
+  the old time was the allocation of monomial index lists, not vertex
+  evaluation. No tolerance changed and the deviations from MadLoop are as
+  before. Nothing dominates now (`g g > g g`: about 2.0 ms numerators, 1.0
+  integrals, 0.9 counterterms); the next gains are in `reduce` and in
+  `LoopModel::evaluate`, which reruns at every point although it depends only
+  on `μR` and the parameters. No threads: the integrators are parallel over
+  points. The per-helicity and per-diagram entry points remain slow; an
+  integrator uses `interference`. The manager re-ran `oneloop::` on the merged
+  branch (115 passed, the enforced MadLoop comparison among them) and the
+  timing table on its own host: `g g > g g` 3.3 ms, `u u~ > z g` 0.65 ms,
+  `u u~ > g g` 0.78 ms.
