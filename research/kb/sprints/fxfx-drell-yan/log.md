@@ -442,3 +442,35 @@
 * Disk: the raw shards of the four finished kT-oracle rows dropped after
   their extraction (the script's own `VG_KT_DROP_RAW`), the incremental
   build cache removed; 27 GB free.
+* **First end-to-end matched result: `p p > e+ e- [QCD]` through
+  `integrate --matched pythia8`, `generate`, Pythia 8, against aMC@NLO's
+  bank: PASS.** Run by the manager on this host on M2's interim state
+  (`379dc43`, release build), the reference setup (13 TeV, four flavours,
+  `NNPDF30_nlo_as_0118_nf_4`, `60 < m(ee) < 120`, `μ = m_Z`), five
+  independent runs (integration seeds 21 to 25, 6 × 400 000 points, 10 s
+  each; 100 000 events each, 8 s). M2's run card had its tag line the wrong
+  way round and was refused by the reader; a corrected copy was used (M2 is
+  told).
+
+  | seed | σ (pb) | S (pb) | H (pb) | negative |
+  |---|---|---|---|---|
+  | 21 | 1802.2 ± 1.7 | 1355.3 ± 1.4 | 446.91 ± 0.95 | 7.78% |
+  | 22 | 1802.6 ± 1.8 | 1354.3 ± 1.5 | 448.30 ± 0.95 | 7.75% |
+  | 23 | 1803.4 ± 1.8 | 1356.2 ± 1.5 | 447.20 ± 0.98 | 7.77% |
+  | 24 | 1799.6 ± 1.7 | 1354.2 ± 1.4 | 445.45 ± 0.93 | 7.81% |
+  | 25 | 1801.7 ± 1.7 | 1355.4 ± 1.4 | 446.23 ± 0.96 | 7.75% |
+  | unweighted mean | 1801.9 ± 0.6 | 1355.1 ± 0.4 | 446.8 ± 0.5 | |
+  | aMC@NLO, ten runs | 1802.4 ± 1.2 | 1354.9 ± 1.3 | 447.5 ± 1.1 | 7.80% |
+
+  (The mean's error is the seed spread over √5.) After the shower
+  (`nlo_bank.py compare --shower qed_off --bank
+  validation/nlo/fxfx/bank/dy4f_0j`, the gate fixed above): σ pull −0.36;
+  jets 0, 1, 2, ≥3: 1420 ± 1.2, 314.9 ± 0.84, 57.78 ± 0.31, 9.708 ± 0.11 pb
+  against 1419 ± 1.1, 315.6 ± 0.9, 58.08 ± 0.21, 9.509 ± 0.076, pulls +0.17,
+  −0.55, −0.81, +1.50; seven shapes `p` = 0.07 to 0.81, largest bin pull
+  2.63 against a bound of 4.03 at 89 bins; verdict PASS, 5 runs. The events'
+  signs reproduce each integration (pulls +1.35, −0.10, +0.69, +1.22,
+  −1.40). What this does not see is in R7's report: a starting scale wrong
+  by 10% shows only in the two-jet rate (which it does here at −0.81σ, so a
+  10% error is excluded, a 3% one is not); colour flows at this multiplicity
+  are trivial.
