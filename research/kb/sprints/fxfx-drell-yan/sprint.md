@@ -80,6 +80,15 @@ The stages overlap; the table says what waits for what.
 - **Stage D, merging.** FxFx scales, Sudakov weights and the merging-scale
   function at the matrix-element level; the Pythia 8 driver; the gate (exit
   criterion 3).
+- **Stage E, negative weights.** The user asked on 2026-12-31 that the sprint
+  consider ARCANE reweighting (Shyamsundar, arXiv:2502.08053 and its companion
+  2502.08052), which redistributes weight between the standard and the
+  hard-remainder pathways to one final configuration. S4 reads it. The
+  standard construction is built and gated first, because it is the one with
+  point-by-point oracles in aMC@NLO; the matching design keeps the seam S4
+  names, and the technique is added on top and gated on leaving every
+  distribution unchanged while the negative fraction falls. If S4 shows it has
+  to shape the event generator from the start, the order changes.
 
 ## Sessions
 
@@ -90,6 +99,7 @@ Later rows are added when the stage before them reports.
 | S1 | Survey: FKS subtraction as aMC@NLO implements it | validation-dev (Opus) | its own cloud session | — |
 | S2 | Survey: MC@NLO for Pythia 8 in aMC@NLO, counterterms to event file | validation-dev (Opus) | its own cloud session | — |
 | S3 | Survey: FxFx in aMC@NLO and in Pythia 8 | validation-dev (Opus) | its own cloud session | — |
+| S4 | Survey: ARCANE reweighting against negative weights (arXiv:2502.08052, 2502.08053) | validation-dev (Opus) | its own cloud session | — |
 | R0 | What aMC@NLO's event runs cost here, and the reference setup | validation-dev (Opus) | the manager's host | — |
 | P5 | Five-point one-loop integrals | feature-dev (Opus) | its own cloud session | — |
 | V1 | The engine as `vibegraph integrate`'s virtual; the loop model compiled in | feature-dev (Opus) | its own cloud session | — |

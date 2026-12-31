@@ -35,3 +35,9 @@
   set (`NNPDF30_nlo_as_0118_nf_4`) through the repository's script: a public
   set from the LHAPDF server, not committed. Recorded here because the consent
   variable stands for the owner's.
+* **The user's message**: "Consider also https://arxiv.org/abs/2502.08053 for
+  minimizing negative weights" (ARCANE reweighting, demonstrated on
+  `e+ e- > q q~ + 1 jet`). The plan gains a stage E and a survey, **S4**,
+  dispatched in a cloud session of its own. The manager's reading, to be
+  confirmed by S4: the standard construction first, since it has the oracles,
+  with the seam the technique needs kept open in the matching design.
