@@ -87,3 +87,11 @@
   the check S1 gave its own) and the FxFx per-event dump, each banked with a
   generator, while the sessions that wrote the patches still have them in
   hand.
+* **The matching design** written from S2 and S4
+  ([design](../../pipeline/nlo-matching-design.md)): the pin's default
+  matching mirrored, modulations and all; pieces as pure functions; the shower
+  scale behind one function, the pin's radiation-dependent choice as the
+  default because it has the oracle, a Born-level choice (arXiv:2611.06769)
+  for the negative-weights stage; S-event colour from the Born point only.
+  **M1** (the counterterm's pieces) dispatched in a cloud session of its own,
+  ahead of R2's dump, on hermetic oracles first.

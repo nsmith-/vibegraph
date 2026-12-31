@@ -13,6 +13,7 @@ sources:
   - {id: f2, resource: "decisions/F2-reference-setup.md", title: "F2: the reference setup"}
   - {id: audit, resource: "audit.md", title: "The audit of the seams"}
   - {id: fks, resource: "../../pipeline/nlo-fks-design.md", title: "NLO in FKS sectors: the design"}
+  - {id: matching, resource: "../../pipeline/nlo-matching-design.md", title: "MC@NLO matching to Pythia 8: the design"}
 ---
 ## Goal and exit criteria
 
@@ -113,6 +114,7 @@ Later rows are added when the stage before them reports.
 | K1 | FKS sectors, sector functions, maps | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
 | K2 | FKS local limits, n-body part, remnants | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
 | B1 | A Born draw for proton beams with partons in the final state | feature-dev (Opus) | its own cloud session | — |
+| M1 | The pieces of the Pythia 8 Monte Carlo counterterm | feature-dev (Opus) | its own cloud session | S2; R2 for its banked oracle |
 | K3 | The FKS point and integrand; σ against the dipoles | feature-dev (Opus) | to be briefed | K1, K2, B1 |
 | K4 | `p p > e+ e- j` at fixed order against aMC@NLO | validation-dev (Opus) | to be briefed | K3, J1, V1, R5 |
 
