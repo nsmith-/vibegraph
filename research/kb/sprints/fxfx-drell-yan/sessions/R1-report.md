@@ -10,6 +10,11 @@ sources:
   - {id: tol, resource: "https://github.com/nsmith-/vibegraph/commit/cbc2d5dc7ed94053cc55fd463453d38b05c552b6", title: "Tolerances of --check"}
   - {id: mg5, resource: "https://github.com/mg5amcnlo/mg5amcnlo/commit/b7687064", title: "MadGraph5_aMC@NLO 3.7.1, the pinned tree"}
 ---
+> **Corrected on 2026-12-31**, in the last section: the files at `b3d4b12` held wrong
+> `born.poles` in 158 points and a wrong event `sigma` in 5, and could not be read by a
+> strict JSON parser. Use the current ones. The sizes and counts before that section
+> are those of the first version.
+
 No Rust was written, so the Rust gate was not run. All four variants of the brief
 are banked, and `--check` reproduces them from an empty work area.
 
@@ -158,3 +163,65 @@ second. No other compiler or platform was tried.
   `vendor/StdHEP/fail` in the submodule. I removed it. Running on a copy, as the
   generators with a patch do, would avoid it.
 - `mes_p1d_tree` names every patched copy `mg5amcnlo-p1d`, whatever the patch.
+
+# Addendum, 2026-12-31: massless-loop variants, and two errors in the first files
+
+## `llj_nobt` and `llj_nobt_scales`
+
+Generated as `p p > e+ e- j / b t [QCD]`, with the cards of `llj` and of
+`llj_scales`: `uux` and `ug`, 3 points per sector, 102 points. `heavy_loops_in_virtual`
+in each variant says which virtual it holds: **false for these two, true for the other
+four**. `points.json` is now 1060 kB (421 points), `sectors.json` 39 kB.
+
+**The random sequence is the same,** so `llj` and `llj_nobt` can be compared line by
+line. Over every dumped point (458 thousand lines, both scale choices), the
+finite part of the virtual (type 14, `c_1`) is the only thing `/ b t` changes. Every other
+number is identical to the last digit:
+
+- the sector tables, after removing the `_no_bt` that MadGraph appends to the
+  directory names;
+- `c_R` and `c_F` of every weight, zero for type 14 in both;
+- the integrated terms (type 3), which have `N_f = 4` in both;
+- the poles, and the renormalisation: b and t are decoupled in `loop_sm`.
+
+The heavy loops are not small everywhere: they move the virtual by up to 4 (`uux`) and
+40 (`ug`) in units of `(α_s/2π) B`, and by less than 2 below `√ŝ = 150 GeV`.
+
+**Comparing the virtual.** No helicity is drawn at random here, so the helicity-summed
+virtual is `c_1 g^power / f_n` of the type-14 weight, normalised as `born.me2`. Between
+`Q_ES = 91.188` and 120 it moves as the banked poles and four-flavour `β0` say,
+
+    V(Q') = V(Q) + (α_s/2π) B [(c_−1 + β0) L + c_−2 L²/2],   L = ln(Q'²/Q²),   β0 = 25/6
+
+to 2e-11. Without `β0` it misses by order one, with `N_f = 5` by up to 0.35 of the
+virtual. This fixes the scale convention from aMC@NLO's side; it cannot see a constant. The converter
+now enforces it for both pairs of variants.
+
+## Errors in the files at `b3d4b12`
+
+Both came from the hook reading the generated code's current sector.
+
+| field | wrong in | why | now |
+|---|---|---|---|
+| `born.poles` | 158 of 319 points, all in sectors whose `i` is not a gluon; 24 of them `-Infinity`, which is not valid JSON | `getpoles` takes the flavours of the legs from the sector, and was called in the real's sector instead of the n-body one | evaluated in the n-body sector; the double pole is checked to be `−ΣC` |
+| `sigma` of the event, and `links` | 5 points: `llj/ug` 692 and 1312, `llj_ptj100/ug` 116 and 435, `llj_ptj100/uux` 106; only the Born passes there | the integrator had left the code in the n-body sector | the hook selects the picked sector and prints it with each `sigma`; the converter compares |
+
+- No weight, prefactor, momentum or `S` was affected, nor any cross section. Apart from these
+  fields the four first variants are unchanged.
+- The oracle table above missed both. The poles were never compared with anything,
+  and the event's `sigma` was tested only through its weight, which does not exist
+  where the event fails the cuts.
+- Undoing either fix in the hook makes the generator fail.
+- The hook printed in S1's report calls `getpoles` in the same wrong way.
+
+## Gate
+
+| command | result |
+|---|---|
+| `gen_fks_points.sh --check`, processes generated | passes: 61934 numbers, difference 0.0 |
+| the same from an empty work area, `FFLAGS="-O3 -march=native -ffast-math"` | passes; worst difference 8e-10, a real matrix element |
+| hook on against off, both `llj_nobt` directories, 4 iterations | results and grids byte-identical |
+| S1's formulae on the new dumps of all six variants | worst 5e-11, as before |
+| `python3 scripts/kb.py lint` | 0 errors |
+
+The pixi task was still not run.
