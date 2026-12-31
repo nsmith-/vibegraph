@@ -44,14 +44,14 @@ fn model() -> EvaluatedModel {
     EvaluatedModel::from_model(sm_model(SMRestrict::Default))
 }
 
-fn trees(process: &str, model: &UFOModel) -> DiagramSet {
+pub(in crate::oneloop) fn trees(process: &str, model: &UFOModel) -> DiagramSet {
     let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();
     let mut sets = generate_from_proc_card(&card, model).unwrap();
     assert_eq!(sets.len(), 1, "{process} is one subprocess");
     sets.remove(0)
 }
 
-fn loops(process: &str, model: &EvaluatedModel) -> Vec<LoopDiagram> {
+pub(in crate::oneloop) fn loops(process: &str, model: &EvaluatedModel) -> Vec<LoopDiagram> {
     let born = trees(process, model.model());
     enumerate_loops(&born, model, &LoopContent::massless_coloured(model))
         .unwrap()
@@ -59,7 +59,10 @@ fn loops(process: &str, model: &EvaluatedModel) -> Vec<LoopDiagram> {
 }
 
 /// The loop's lines, the closed kind first, as the census names them.
-fn content(diagram: &LoopDiagram, model: &UFOModel) -> (&'static str, usize) {
+pub(in crate::oneloop) fn content(
+    diagram: &LoopDiagram,
+    model: &UFOModel,
+) -> (&'static str, usize) {
     let quarks = diagram
         .loop_props()
         .iter()
@@ -75,7 +78,11 @@ fn content(diagram: &LoopDiagram, model: &UFOModel) -> (&'static str, usize) {
 }
 
 /// A phase-space point of `legs`, away from every collinear and soft limit.
-fn point(legs: &[Leg], model: &EvaluatedModel, rng: &mut ChaCha8Rng) -> Vec<LorentzVector<f64>> {
+pub(in crate::oneloop) fn point(
+    legs: &[Leg],
+    model: &EvaluatedModel,
+    rng: &mut ChaCha8Rng,
+) -> Vec<LorentzVector<f64>> {
     let e = 250.0;
     let masses: Vec<f64> = legs[2..].iter().map(|l| model.mass(l.particle)).collect();
     let (s, c) = (0.6, 0.8);
@@ -547,10 +554,10 @@ fn the_polynomial_is_the_walk_at_numerical_loop_momenta() {
 
 // ── Ultraviolet poles with arbitrary off-shell currents attached ────────────────
 
-const C_A: f64 = 3.0;
-const C_F: f64 = 4.0 / 3.0;
-const T_R: f64 = 0.5;
-const MASSLESS_FLAVOURS: f64 = 4.0;
+pub(in crate::oneloop) const C_A: f64 = 3.0;
+pub(in crate::oneloop) const C_F: f64 = 4.0 / 3.0;
+pub(in crate::oneloop) const T_R: f64 = 0.5;
+pub(in crate::oneloop) const MASSLESS_FLAVOURS: f64 = 4.0;
 
 type Generator = [[Complex64; 3]; 3];
 
@@ -592,7 +599,7 @@ fn structure_constant(t: &[Generator; 8], [a, b, c]: [usize; 3]) -> f64 {
 /// loop vertex in slot order, with every vertex's structure read slot by slot. A `T` is
 /// read with its two fundamental indices exchanged, as the tree code reads it: its slots
 /// name what enters the vertex.
-fn loop_colour(
+pub(in crate::oneloop) fn loop_colour(
     diagram: &LoopDiagram,
     chain: &[u8],
     outer: &[Vec<usize>],
@@ -681,7 +688,7 @@ fn integrated(
 /// [`LoopWalk::constant`] holds the signs of the whole graph; those of the trees, of the
 /// open lines' pairing and of their crossing belong to what has been replaced and are
 /// divided out.
-fn loop_alone(
+pub(in crate::oneloop) fn loop_alone(
     diagram: &LoopDiagram,
     model: &EvaluatedModel,
     attached: &[Vec<WaveformSlot<f64>>],
@@ -733,24 +740,27 @@ fn loop_alone(
     sum
 }
 
-fn random_vector(rng: &mut ChaCha8Rng) -> [Complex64; 4] {
+pub(in crate::oneloop) fn random_vector(rng: &mut ChaCha8Rng) -> [Complex64; 4] {
     std::array::from_fn(|_| Complex64::new(rng.random::<f64>() - 0.5, rng.random::<f64>() - 0.5))
 }
 
 /// A gluon current that brings `k` into the vertex it enters.
-fn gluon_current(eps: [Complex64; 4], k: LorentzVector<f64>) -> WaveformSlot<f64> {
+pub(in crate::oneloop) fn gluon_current(
+    eps: [Complex64; 4],
+    k: LorentzVector<f64>,
+) -> WaveformSlot<f64> {
     Line::Gluon.wavefunction(eps, k)
 }
 
-fn dot(a: [Complex64; 4], b: [Complex64; 4]) -> Complex64 {
+pub(in crate::oneloop) fn dot(a: [Complex64; 4], b: [Complex64; 4]) -> Complex64 {
     a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3]
 }
 
-fn complex(p: LorentzVector<f64>) -> [Complex64; 4] {
+pub(in crate::oneloop) fn complex(p: LorentzVector<f64>) -> [Complex64; 4] {
     [p.e(), p.px(), p.py(), p.pz()].map(Complex64::from)
 }
 
-fn strong_coupling_squared(model: &EvaluatedModel) -> f64 {
+pub(in crate::oneloop) fn strong_coupling_squared(model: &EvaluatedModel) -> f64 {
     4.0 * std::f64::consts::PI * model.alpha_s().unwrap()
 }
 

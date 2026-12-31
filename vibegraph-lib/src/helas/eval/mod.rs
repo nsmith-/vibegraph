@@ -122,7 +122,8 @@ pub(crate) mod vertex_layer {
     pub(crate) use super::diagram_eval::{vertex_flow_group, ExtLegInfo, VertexInfo};
     pub(crate) use super::kernel;
     pub(crate) use super::root_diagram::{
-        external_leg, momentum_parity_sign, structure_constant_vertex_sign,
+        external_leg, line_end, mixed_line_final_legs, momentum_parity_sign, propagator_phase_sign,
+        structure_constant_vertex_sign,
     };
     pub(crate) use super::root_lorentz::{Adjoint, LegAdjoint, LorentzEvalNode, LorentzEvalTree};
     pub(crate) use super::run::{build_external_core, mul_apply};
