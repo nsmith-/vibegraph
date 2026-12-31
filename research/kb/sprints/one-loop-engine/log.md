@@ -84,3 +84,12 @@
 * **Q1 (colour) briefed and dispatched** to a cloud session of its own
   (`claude/one-loop-Q1`). C1 (counterterm attachments) now waits for N1, whose
   attached-current driver it reuses.
+* **L3 landed** (`claude/one-loop-L3` at `879e003`, folded with L2's test) and
+  was merged. It corrected its own first figure: the 1e-2 cut loses under 1%
+  only on the massless box; a one-mass box with a fixed first propagator loses
+  36% at rank four. Taking the best of the four cyclic choices of first
+  propagator brings every scan to at most 1.1%. No rescue method is needed
+  next; the missing piece is a library function making that choice: **L4**,
+  briefed and dispatched to a cloud session (`claude/one-loop-L4`). L3 also
+  found that L2's table test passed with a NaN finite part in every `C_0`; the
+  folded test catches it.
