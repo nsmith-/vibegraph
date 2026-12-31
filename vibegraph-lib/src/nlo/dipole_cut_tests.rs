@@ -982,6 +982,25 @@ fn restricting_the_dipoles_moves_nothing_at_high_statistics() {
     }
 }
 
+/// One process of the table at any budget, from `NLO_ALPHA_ROW` (a row's name),
+/// `NLO_ALPHA_POINTS`, `NLO_ALPHA_SEEDS` and `NLO_ALPHA_FIRST_SEED`. Prints and does not
+/// judge: whether a reading's offset shrinks with the points is read off two runs.
+#[test]
+#[ignore = "prints a budget study; minutes"]
+fn restricting_the_dipoles_budget_study() {
+    let read = |name: &str, default: &str| std::env::var(name).unwrap_or(default.to_owned());
+    let number = |name: &str, default: &str| read(name, default).parse::<usize>().unwrap();
+    let name = read("NLO_ALPHA_ROW", "u g > e+ e- + jet");
+    let first = number("NLO_ALPHA_FIRST_SEED", "1000") as u64;
+    let seeds = first..first + number("NLO_ALPHA_SEEDS", "40") as u64;
+    let points = number("NLO_ALPHA_POINTS", "100000");
+    let rows = rows();
+    let row = rows.iter().find(|r| r.name == name);
+    let row = row.unwrap_or_else(|| panic!("no row {name}"));
+    println!("{points} points, seeds {seeds:?}");
+    compare(row, points, seeds);
+}
+
 // ---------------------------------------------------------------------------
 // The cross section
 
