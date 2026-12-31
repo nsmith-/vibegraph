@@ -14,7 +14,7 @@ Brief: [X1](X1.md). Built: `vibegraph-lib/src/nlo/fxfx/{mod,cluster,scales,tests
 and the comparison data in `vibegraph-lib/tests/data/fxfx_clustering/`.
 
 **Not done: the comparison with R3's dump.** `validation/nlo/fxfx/` was not on
-the sprint branch (`47b91a3`) when this was written. What is missing is listed
+the sprint branch (`0f63328`) when this was written. What is missing is listed
 under "For downstream sessions".
 
 `cluster.f` below is `Template/NLO/SubProcesses/cluster.f` of the pinned tree
@@ -173,9 +173,9 @@ The last one survives: the branch is copied from the source and not tested.
 
 On `f6358ec`. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
 pass. `cargo test --workspace --no-fail-fast`: 89 suites, 2874 passed, 0 failed, 38 ignored.
-**Still running when this was written:** CI's hermetic job
-(`cargo test --locked --workspace --no-fail-fast` in a checkout without the submodule);
-no result is claimed for it.
+CI's hermetic job (`cargo test --locked --workspace --no-fail-fast` in a second worktree
+at the same commit, the submodule directory empty): 89 suites, 2874 passed, 0 failed,
+38 ignored. `python3 scripts/kb.py lint`: 0 errors (`pixi` is absent here).
 
 **Not run:** the `extended-validation` gates `validate_kt_cluster`, `validate_mlm_dumps`,
 `validate_mlm_records` and `validate_scales`. They need the pinned reference bundle,
