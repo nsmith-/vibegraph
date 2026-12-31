@@ -47,3 +47,10 @@ re-evaluation) is later work, measured against COLLIER on the same points.
 stays unacceptable after the rescue work: then a linked library behind the
 same `ScalarIntegrals`/tensor interface is the fallback, and the interface is
 written so that it could be one.
+
+**The dilogarithm crate's licence (owner's decision, 2026-12-31).** `polylog`
+is LGPL-3.0-only; the workspace is `MIT OR Apache-2.0`. The owner chose to keep
+it and carry the notice: `THIRD-PARTY-NOTICES` names the crate and its version
+(2.6.0), says how to relink against a modified copy, and reproduces the LGPL-3
+and GPL-3 texts; `vibegraph --version` prints them and a test pins that. A
+version bump of the crate must update the notice.

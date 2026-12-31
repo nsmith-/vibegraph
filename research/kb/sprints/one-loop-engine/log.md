@@ -93,3 +93,10 @@
   briefed and dispatched to a cloud session (`claude/one-loop-L4`). L3 also
   found that L2's table test passed with a NaN finite part in every `C_0`; the
   folded test catches it.
+* **The dilogarithm licence is decided.** The owner answered in the L1
+  session: keep `polylog`, extend `THIRD-PARTY-NOTICES`. L1 did that
+  (`claude/one-loop-L1` at `9722644`: the notice, the relink recipe, both GNU
+  texts, the `--version` test, one README sentence), merged. Recorded in
+  [E1](decisions/E1-in-tree-tensor-integrals.md). For close-out:
+  `tooling/licensing.md` describes only the MadGraph material and needs a
+  section on this dependency.
