@@ -333,7 +333,7 @@ impl Record<'_> {
 }
 
 /// The largest deviation of one quantity over all points.
-struct Worst {
+pub(super) struct Worst {
     name: String,
     deviation: f64,
     at: String,
@@ -342,7 +342,7 @@ struct Worst {
 }
 
 impl Worst {
-    fn new(name: impl Into<String>) -> Self {
+    pub(super) fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             deviation: 0.0,
@@ -353,7 +353,7 @@ impl Worst {
     }
 
     /// Adds `|got − want|/scale`.
-    fn add_scaled(&mut self, got: f64, want: f64, scale: f64, what: &str) {
+    pub(super) fn add_scaled(&mut self, got: f64, want: f64, scale: f64, what: &str) {
         let deviation = if got == want {
             0.0
         } else {
@@ -369,12 +369,24 @@ impl Worst {
     }
 
     /// Adds the deviation relative to the reference.
-    fn add(&mut self, got: f64, want: f64, what: &str) {
+    pub(super) fn add(&mut self, got: f64, want: f64, what: &str) {
         self.add_scaled(got, want, want.abs(), what);
     }
 
+    /// Asserts the largest deviation, and how many comparisons had a nonzero reference.
     #[track_caller]
     fn within(&self, tolerance: f64, nonzero: usize) {
+        assert_eq!(
+            self.assert_below(tolerance),
+            nonzero,
+            "{}: nonzero references",
+            self.name
+        );
+    }
+
+    /// Asserts the largest deviation; how many comparisons had a nonzero reference.
+    #[track_caller]
+    pub(super) fn assert_below(&self, tolerance: f64) -> usize {
         println!(
             "{:44} {:4} compared, {:4} nonzero, off by {:.1e} (limit {tolerance:.0e}): {}",
             self.name, self.compared, self.nonzero, self.deviation, self.at
@@ -386,7 +398,7 @@ impl Worst {
             self.deviation,
             self.at
         );
-        assert_eq!(self.nonzero, nonzero, "{}: nonzero references", self.name);
+        self.nonzero
     }
 }
 

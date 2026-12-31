@@ -301,6 +301,25 @@ points is refused.
 `e+ e- > j j j [QCD]`. With more than two outgoing partons the run card has to
 cut on jets (`ptj` above zero).
 
+`--matched pythia8` integrates a `[QCD]` process at proton beams for events
+instead: as the S and the H events of MC@NLO, with the counterterm of
+Pythia 8's shower, as aMC@NLO matches to it.
+
+```bash
+echo 'generate p p > e+ e- [QCD]' > proc_card.dat
+vibegraph integrate proc_card.dat --run-card run_card.dat --matched pythia8 --out ll/
+vibegraph generate ll/matched.bin.zst --nevents 10000 --out ll/events.lhe
+```
+
+The run prints the cross section, that of each kind of event and the fraction
+of events with a negative weight, and writes `matched.bin.zst`. The sum is
+`σ_NLO`; its split and the negative fraction depend on the shower and mean
+nothing by themselves. The events have to be showered with the settings
+aMC@NLO asks for (`TimeShower:globalRecoil = on` and what belongs to it): any
+other setting counts emissions twice or not at all. The run card is that of a
+fixed-order run, with one factorisation scale. `--virtual loops` and
+`--no-maxima-scan` are refused.
+
 Massive quarks are left out of the loops. With no restriction named the `b` and
 the `t` are massive, so four flavours run in the loops: MadGraph's
 `import model loop_sm` with `/ b t` on the process line. Here the `/ b t` is
@@ -647,6 +666,10 @@ kinds, bumps the version.
   amplitude was asked for at; `points_without_value`, how many of them had none),
   `iterations` and `points`. It has no channels, no format versions and no
   digests; `artifact` is the path of `nlo.json`, whose `result` is this object.
+  With `--matched` it has `matched` (`pythia8`), `sigma_abs`,
+  `negative_fraction` (of the events `generate` writes), `parts` (each with
+  `events`, `S` or `H`; `sigma`, `sigma_err`, `sigma_abs`), `iterations` and
+  `artifact`, the path of `matched.bin.zst`.
   `inspect --output-ldjson` prints the same
   object for a saved artifact, with `stop_reason`, `target_rel`,
   `rel_err_quoted`, `rel_err_scaled` and `stop_denominator` `null`, since the artifact does not

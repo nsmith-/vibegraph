@@ -81,6 +81,10 @@ name = "cli_nlo_proton"
 required-features = ["extended-validation"]
 
 [[test]]
+name = "validate_matched_amcatnlo"
+required-features = ["extended-validation"]
+
+[[test]]
 name = "validate_nlo_amcatnlo"
 required-features = ["extended-validation"]
 

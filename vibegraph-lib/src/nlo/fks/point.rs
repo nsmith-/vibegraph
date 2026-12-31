@@ -35,8 +35,10 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use super::limits::{self, partons, LinkedBorn, Measure, PointMeasures, Splitting, Subtraction};
-use super::map::{Born, Kinematics, PointKinematics, RadiationMap};
+use super::limits::{
+    self, partons, LinkedBorn, Measure, PointMeasures, Prefactors, Splitting, Subtraction,
+};
+use super::map::{Born, Emission, Kinematics, PointKinematics, RadiationMap};
 use super::nbody::{self, ScaleCoefficients};
 use super::remnant;
 use super::sectors::{sectors, Sector, SectorError};
@@ -118,6 +120,17 @@ impl SectorTerm {
     pub fn splitting(&self) -> Splitting {
         self.splitting
     }
+
+    pub fn function(&self) -> &SectorFunction {
+        &self.function
+    }
+
+    /// What the summed Born takes in the counter-events, the remnants and a shower's
+    /// counterterm: the average over its incoming partons, the identical-particle factor
+    /// of the real process and `ς`.
+    pub fn counter_factor(&self) -> f64 {
+        self.counter_factor
+    }
 }
 
 /// A Born subprocess, for one assignment of its incoming partons to the beams.
@@ -143,6 +156,11 @@ impl BornTerm {
 
     pub fn sectors(&self) -> &[SectorTerm] {
         &self.sectors
+    }
+
+    /// What each leg is to QCD; `None` for a colourless one.
+    pub fn partons(&self) -> &[Option<Parton>] {
+        &self.partons
     }
 
     /// The number of outgoing partons.
@@ -452,6 +470,13 @@ pub struct BornValue {
     linked: Vec<f64>,
 }
 
+impl BornValue {
+    /// `B`.
+    pub fn born(&self) -> f64 {
+        self.born
+    }
+}
+
 /// A point with all its contributions.
 #[derive(Clone, Debug)]
 pub struct FksPoint {
@@ -630,42 +655,136 @@ impl<'a> BoundFks<'a> {
         let one_minus_y = event.emission.one_minus_y;
         let measures = measures(kinematics, one_minus_y, common);
         let f = parameters.prefactors(kind, &measures);
-        let mut push = |kind: Term, at: &Kinematics, coefficients: ScaleCoefficients| {
-            out.push(Contribution {
-                term: kind,
-                sector: Some(drawn.sector),
-                incoming: incoming(&term.sector.real),
-                fractions: at.real.fractions,
-                coefficients,
-                coupling_power: 2 * self.process.born_power + 2,
-            });
-        };
-
         if needed.event {
-            let xi = event.emission.xi;
-            let momenta = &event.real.momenta;
-            let m2 = self.reals[term.real].eval_m2(momenta, &mut scratch.amplitude);
-            let sigma = xi * xi * one_minus_y * m2 * term.event_factor;
-            let weight = f.real * term.function.event(momenta);
-            push(Term::Event, event, constant(weight * sigma));
+            let value = constant(f.real * self.event_value(born, drawn, event, scratch));
+            out.push(self.emission(Term::Event, born.born, drawn.sector, event, value));
         }
         if !needed.counter_events {
             return;
         }
         let value = value.expect("the counter-events need the Born");
+        let active = CounterEvents {
+            soft: f.soft != 0.0,
+            collinear: f.collinear != 0.0,
+            soft_collinear: f.soft_collinear != 0.0,
+        };
+        let limits = self.sector_limits(born, value, drawn, kinematics, active, scratch);
+        self.counter_terms(
+            value, drawn, born.born, kinematics, &limits, &measures, &f, parameters, q2, out,
+        );
+    }
+
+    /// The counter-events and the remnants, from the
+    /// [limits](Self::sector_limits) and the prefactors `f` of the point.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::nlo) fn counter_terms(
+        &self,
+        value: &BornValue,
+        drawn: &SectorDrawn,
+        born: usize,
+        kinematics: &PointKinematics,
+        limits: &CounterEvents<Option<f64>>,
+        measures: &PointMeasures,
+        f: &Prefactors,
+        parameters: &Subtraction,
+        q2: f64,
+        out: &mut Vec<Contribution>,
+    ) {
+        let term = &self.process.borns[born].sectors[drawn.sector];
+        let mut push = |kind: Term, at: &Kinematics, coefficients: ScaleCoefficients| {
+            out.push(self.emission(kind, born, drawn.sector, at, coefficients));
+        };
         let b = value.born * term.counter_factor;
-        if let (Some(soft), true) = (&kinematics.soft, f.soft != 0.0 && kind.emits_a_gluon()) {
+        let active = |factor: f64, limit: Option<f64>| limit.filter(|_| factor != 0.0);
+        if let (Some(at), Some(limit)) = (&kinematics.soft, active(f.soft, limits.soft)) {
+            push(Term::Soft, at, constant(-f.soft * limit));
+        }
+        if let (Some(at), Some(limit)) =
+            (&kinematics.collinear, active(f.collinear, limits.collinear))
+        {
+            push(Term::Collinear, at, constant(-f.collinear * limit));
+            if let Splitting::Initial(kind) = term.splitting {
+                let remnant = remnant::collinear(parameters, kind, measures, q2, b);
+                push(Term::CollinearRemnant, at, remnant);
+            }
+        }
+        if let (Some(at), Some(limit)) = (
+            &kinematics.soft_collinear,
+            active(f.soft_collinear, limits.soft_collinear),
+        ) {
+            push(Term::SoftCollinear, at, constant(f.soft_collinear * limit));
+            if let Splitting::Initial(kind) = term.splitting {
+                let remnant = remnant::soft_collinear(parameters, kind, measures, q2, b);
+                push(Term::SoftCollinearRemnant, at, remnant);
+            }
+        }
+    }
+
+    /// A contribution of a sector on the configuration `at`.
+    pub(in crate::nlo) fn emission(
+        &self,
+        term: Term,
+        born: usize,
+        sector: usize,
+        at: &Kinematics,
+        coefficients: ScaleCoefficients,
+    ) -> Contribution {
+        Contribution {
+            term,
+            sector: Some(sector),
+            incoming: incoming(&self.process.borns[born].sectors[sector].sector.real),
+            fractions: at.real.fractions,
+            coefficients,
+            coupling_power: 2 * self.process.born_power + 2,
+        }
+    }
+
+    /// `S ξ²(1−y)|M|²` of the real process at the event, with its average and symmetry
+    /// factors, at `g_s = 1`: what the prefactor `f_R` multiplies.
+    pub(in crate::nlo) fn event_value(
+        &self,
+        born: &BornDrawn,
+        drawn: &SectorDrawn,
+        event: &Kinematics,
+        scratch: &mut FksScratch,
+    ) -> f64 {
+        let term = &self.process.borns[born.born].sectors[drawn.sector];
+        let momenta = &event.real.momenta;
+        let m2 = self.reals[term.real].eval_m2(momenta, &mut scratch.amplitude);
+        let Emission {
+            xi, one_minus_y, ..
+        } = event.emission;
+        term.function.event(momenta) * xi * xi * one_minus_y * m2 * term.event_factor
+    }
+
+    /// `S σ̂` at the counter-events of a sector that `active` asks for, with the Born's
+    /// average and the symmetry factors, at `g_s = 1`: what the prefactors `f_S`, `f_C`
+    /// and `f_SC` multiply. A limit is absent if the point has no such configuration or
+    /// the matrix element no such singularity.
+    pub(in crate::nlo) fn sector_limits(
+        &self,
+        born: &BornDrawn,
+        value: &BornValue,
+        drawn: &SectorDrawn,
+        kinematics: &PointKinematics,
+        active: CounterEvents<bool>,
+        scratch: &mut FksScratch,
+    ) -> CounterEvents<Option<f64>> {
+        let term = &self.process.borns[born.born].sectors[drawn.sector];
+        let kind = term.splitting;
+        let b = value.born * term.counter_factor;
+        fn wanted(at: &Option<Kinematics>, on: bool) -> Option<&Kinematics> {
+            at.as_ref().filter(|_| on)
+        }
+        let gluon = kind.emits_a_gluon();
+        let soft = wanted(&kinematics.soft, active.soft && gluon).map(|soft| {
             let direction = &soft.real.direction;
             let linked = self.linked(born, value);
+            let one_minus_y = soft.emission.one_minus_y;
             let sigma = limits::soft(&linked, term.sector.j, direction, one_minus_y);
-            let weight = f.soft * term.function.soft(born.momenta, direction);
-            push(
-                Term::Soft,
-                soft,
-                constant(-weight * sigma * term.counter_factor),
-            );
-        }
-        if let (Some(collinear), true) = (&kinematics.collinear, f.collinear != 0.0) {
+            sigma * term.counter_factor * term.function.soft(born.momenta, direction)
+        });
+        let collinear = wanted(&kinematics.collinear, active.collinear).map(|collinear| {
             let real = &collinear.real;
             let z = if kind.is_initial() {
                 1.0 - collinear.emission.xi
@@ -676,45 +795,73 @@ impl<'a> BoundFks<'a> {
                 );
                 e_j / (e_i + e_j)
             };
-            let along_q = term.gluon.as_ref().map(|leg| {
-                let correlations = self.process.borns[born.born].born.correlations();
-                scratch.contracted.resize(value.linked.len(), 0.0);
-                term.counter_factor
-                    * self.borns[born.born].eval_spin_correlated_m2(
-                        correlations,
-                        leg,
-                        &real.transverse,
-                        born.momenta,
-                        &mut scratch.amplitude,
-                        &mut scratch.contracted,
-                    )
+            let along_q = self
+                .born_along(born, value, drawn.sector, &real.transverse, scratch)
+                .map(|along| term.counter_factor * along);
+            limits::collinear(kind, z, real.s_hat, b, along_q)
+                * term.function.collinear(&real.momenta)
+        });
+        let soft_collinear = wanted(&kinematics.soft_collinear, active.soft_collinear && gluon)
+            .map(|limit| {
+                limits::soft_collinear(kind, limit.real.s_hat, b) * term.function.soft_collinear()
             });
-            let sigma = limits::collinear(kind, z, real.s_hat, b, along_q);
-            let weight = f.collinear * term.function.collinear(&real.momenta);
-            push(Term::Collinear, collinear, constant(-weight * sigma));
-            if let Splitting::Initial(kind) = kind {
-                let remnant = remnant::collinear(parameters, kind, &measures, q2, b);
-                push(Term::CollinearRemnant, collinear, remnant);
-            }
-        }
-        if let (Some(limit), true) = (
-            &kinematics.soft_collinear,
-            f.soft_collinear != 0.0 && kind.emits_a_gluon(),
-        ) {
-            let sigma = limits::soft_collinear(kind, limit.real.s_hat, b);
-            let weight = f.soft_collinear * term.function.soft_collinear();
-            push(Term::SoftCollinear, limit, constant(weight * sigma));
-            if let Splitting::Initial(kind) = kind {
-                let remnant = remnant::soft_collinear(parameters, kind, &measures, q2, b);
-                push(Term::SoftCollinearRemnant, limit, remnant);
-            }
+        CounterEvents {
+            soft,
+            collinear,
+            soft_collinear,
         }
     }
+
+    /// The Born with the spin of a sector's mother contracted with the unit vector
+    /// `direction`; `None` for a mother that is no gluon.
+    pub(in crate::nlo) fn born_along(
+        &self,
+        born: &BornDrawn,
+        value: &BornValue,
+        sector: usize,
+        direction: &Momentum,
+        scratch: &mut FksScratch,
+    ) -> Option<f64> {
+        let term = &self.process.borns[born.born];
+        let leg = term.sectors[sector].gluon.as_ref()?;
+        scratch.contracted.resize(value.linked.len(), 0.0);
+        Some(self.borns[born.born].eval_spin_correlated_m2(
+            term.born.correlations(),
+            leg,
+            direction,
+            born.momenta,
+            &mut scratch.amplitude,
+            &mut scratch.contracted,
+        ))
+    }
+
+    /// `JAMP2` of every colour flow of the Born at a configuration, written to `out`.
+    pub(in crate::nlo) fn born_jamp2(
+        &self,
+        born: &BornDrawn,
+        scratch: &mut FksScratch,
+        out: &mut Vec<f64>,
+    ) {
+        let bound = &self.borns[born.born];
+        out.resize(
+            self.process.borns[born.born].born.evaluator().n_flows(),
+            0.0,
+        );
+        bound.eval_jamp2(born.momenta, &mut scratch.amplitude, out);
+    }
+}
+
+/// Something for each of the three counter-events of a point.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::nlo) struct CounterEvents<T> {
+    pub soft: T,
+    pub collinear: T,
+    pub soft_collinear: T,
 }
 
 /// The measures of a point's kinematics, each with `common` in its Jacobian: the Born's
 /// measure over the probability of the sector.
-pub(super) fn measures(
+pub(in crate::nlo) fn measures(
     kinematics: &PointKinematics,
     one_minus_y: f64,
     common: f64,
@@ -737,7 +884,7 @@ pub(super) fn measures(
     }
 }
 
-fn constant(constant: f64) -> ScaleCoefficients {
+pub(in crate::nlo) fn constant(constant: f64) -> ScaleCoefficients {
     ScaleCoefficients {
         constant,
         ..Default::default()

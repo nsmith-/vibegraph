@@ -42,7 +42,7 @@ use crate::vegas::{IterationCombination, VegasConfig};
 type Momentum = LorentzVector<f64>;
 
 /// The uniforms after the Born's: `ξ̂`, `y`, `φ` and the sector.
-const EMISSION_NDIM: usize = 4;
+pub(in crate::nlo) const EMISSION_NDIM: usize = 4;
 
 /// Why an FKS cross section cannot be set up.
 #[derive(Debug, Error)]
@@ -150,14 +150,14 @@ pub struct Settings {
 }
 
 /// How a channel draws its Born.
-enum Draw {
+pub(in crate::nlo) enum Draw {
     /// The direction of the first of two outgoing legs, at this energy.
     Direction(f64),
     Protons(Arc<BornDraw>),
 }
 
 impl Draw {
-    fn ndim(&self) -> usize {
+    pub(in crate::nlo) fn ndim(&self) -> usize {
         match self {
             Self::Direction(_) => 2,
             Self::Protons(draw) => draw.ndim(),
@@ -166,16 +166,87 @@ impl Draw {
 }
 
 /// One Born, drawn by one of its phase-space maps.
-struct FksChannel {
-    born: usize,
-    draw: Draw,
+pub(in crate::nlo) struct FksChannel {
+    pub born: usize,
+    pub draw: Draw,
     /// Of `draw`.
     map: usize,
-    tau_min: f64,
-    observable: Arc<dyn Observable>,
-    born_outgoing: OutgoingLegs,
+    pub tau_min: f64,
+    pub observable: Arc<dyn Observable>,
+    pub born_outgoing: OutgoingLegs,
     /// Of every real process of the Born: the Born's legs and one more parton.
-    real_outgoing: OutgoingLegs,
+    pub real_outgoing: OutgoingLegs,
+}
+
+impl FksChannel {
+    /// The Born at the first uniforms of `u`.
+    pub(in crate::nlo) fn born(&self, u: &[f64]) -> DrawnBorn {
+        match &self.draw {
+            Draw::Direction(sqrt_s) => {
+                let (momenta, measure) = back_to_back(*sqrt_s, u[0], u[1]);
+                DrawnBorn {
+                    momenta,
+                    fractions: [1.0; 2],
+                    measure,
+                }
+            }
+            Draw::Protons(draw) => {
+                let drawn = draw.draw(self.map, u);
+                DrawnBorn {
+                    momenta: drawn.configuration.momenta,
+                    fractions: drawn.configuration.x,
+                    measure: drawn.weight,
+                }
+            }
+        }
+    }
+}
+
+/// A Born configuration that a channel drew.
+pub(in crate::nlo) struct DrawnBorn {
+    pub momenta: Vec<Momentum>,
+    pub fractions: [f64; 2],
+    /// Of [`BornDrawn::measure`]; zero outside of phase space.
+    pub measure: f64,
+}
+
+/// Turns the contributions of a point into weights. Those of one configuration follow
+/// each other, and share their densities and coupling.
+#[derive(Default)]
+pub(in crate::nlo) struct Weigher {
+    densities: Option<([i64; 2], [f64; 2], f64, f64)>,
+    coupling: Option<(f64, f64)>,
+}
+
+impl Weigher {
+    /// The weight of `c` at `scales`, GeV⁻², with `q2` the square of the Ellis–Sexton
+    /// scale its coefficients are for.
+    pub fn weight(
+        &mut self,
+        integrand: &FksIntegrand,
+        c: &Contribution,
+        scales: Scales,
+        q2: f64,
+    ) -> f64 {
+        let luminosity = match self.densities {
+            Some((incoming, x, mu_f, l))
+                if (incoming, x, mu_f) == (c.incoming, c.fractions, scales.mu_f) =>
+            {
+                l
+            }
+            _ => integrand.luminosity(c.incoming, c.fractions, scales.mu_f),
+        };
+        self.densities = Some((c.incoming, c.fractions, scales.mu_f, luminosity));
+        let g2 = match self.coupling {
+            Some((mu_r, g2)) if mu_r == scales.mu_r => g2,
+            _ => 4.0 * PI * (integrand.alpha_s)(scales.mu_r),
+        };
+        self.coupling = Some((scales.mu_r, g2));
+        let coefficient =
+            c.coefficients
+                .at(scales.mu_r * scales.mu_r, scales.mu_f * scales.mu_f, q2);
+        coefficient * g2.powi((c.coupling_power / 2) as i32) * luminosity
+    }
 }
 
 /// A contribution with what it was evaluated at.
@@ -323,6 +394,23 @@ impl<'a> FksIntegrand<'a> {
         &self.process
     }
 
+    pub(in crate::nlo) fn channels(&self) -> &[FksChannel] {
+        &self.channels
+    }
+
+    pub(in crate::nlo) fn scale_choice(&self) -> &dyn ScaleChoice {
+        self.scales.as_ref()
+    }
+
+    /// `α_s(μR)`.
+    pub(in crate::nlo) fn alpha_s(&self, mu_r: f64) -> f64 {
+        (self.alpha_s)(mu_r)
+    }
+
+    pub(in crate::nlo) fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// Integrate every channel in one run.
     pub fn integrate(&self, budget: Budget, seed: u64, stop: &StopSignal) -> FksCrossSection {
         let n = self.channels.len();
@@ -382,7 +470,7 @@ impl<'a> FksIntegrand<'a> {
 
     /// The velocity that takes the frame of a point's momenta to the laboratory. It is
     /// the same for the event and the counter-events of one Born.
-    fn laboratory(&self, fractions: [f64; 2]) -> f64 {
+    pub(in crate::nlo) fn laboratory(&self, fractions: [f64; 2]) -> f64 {
         match self.beams {
             Beams::Fixed(beams) => beams.lab_beta(),
             Beams::Protons { beams, .. } => {
@@ -404,17 +492,11 @@ impl<'a> FksIntegrand<'a> {
         weighted.clear();
         contributions.clear();
         let ndim = channel.draw.ndim();
-        let (momenta, fractions, measure) = match &channel.draw {
-            Draw::Direction(sqrt_s) => {
-                let (momenta, measure) = back_to_back(*sqrt_s, u[0], u[1]);
-                (momenta, [1.0; 2], measure)
-            }
-            Draw::Protons(draw) => {
-                let drawn = draw.draw(channel.map, u);
-                let at = drawn.configuration;
-                (at.momenta, at.x, drawn.weight)
-            }
-        };
+        let DrawnBorn {
+            momenta,
+            fractions,
+            measure,
+        } = channel.born(u);
         if measure == 0.0 {
             return;
         }
@@ -497,33 +579,17 @@ impl<'a> FksIntegrand<'a> {
             }));
         }
 
-        // Contributions of one configuration follow each other.
-        let mut last: Option<([i64; 2], [f64; 2], Scales, f64)> = None;
-        let mut coupling: Option<(f64, f64)> = None;
-        for (c, scales) in contributions.iter().zip(scales_at) {
-            let luminosity = match last {
-                Some((incoming, x, s, l))
-                    if (incoming, x, s) == (c.incoming, c.fractions, scales) =>
-                {
-                    l
-                }
-                _ => self.luminosity(c.incoming, c.fractions, scales.mu_f),
-            };
-            last = Some((c.incoming, c.fractions, scales, luminosity));
-            let g2 = match coupling {
-                Some((mu_r, g2)) if mu_r == scales.mu_r => g2,
-                _ => 4.0 * PI * (self.alpha_s)(scales.mu_r),
-            };
-            coupling = Some((scales.mu_r, g2));
-            let coefficient =
-                c.coefficients
-                    .at(scales.mu_r * scales.mu_r, scales.mu_f * scales.mu_f, q2);
-            weighted.push(Weighted {
-                contribution: *c,
-                scales,
-                weight: coefficient * g2.powi((c.coupling_power / 2) as i32) * luminosity,
-            });
-        }
+        let mut weigher = Weigher::default();
+        weighted.extend(
+            contributions
+                .iter()
+                .zip(scales_at)
+                .map(|(c, scales)| Weighted {
+                    contribution: *c,
+                    scales,
+                    weight: weigher.weight(self, c, scales, q2),
+                }),
+        );
     }
 }
 
