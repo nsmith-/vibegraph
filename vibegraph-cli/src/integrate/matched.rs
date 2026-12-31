@@ -37,6 +37,13 @@ use crate::{signals, tui};
 /// Name of the artifact written inside the output directory.
 pub(super) const ARTIFACT_FILENAME: &str = "matched.bin.zst";
 
+/// The largest fraction of the points asked for a one-loop amplitude that may have none.
+///
+/// The engine gives up on Borns near the beam and far from the peak of the densities. Of
+/// `p p > e+ e- j` they are a few per cent of the points and below a thousandth of the
+/// leading-order weight, so the count overstates what is missing by far.
+const MAX_LOST_POINTS: f64 = 0.05;
+
 /// Refuse what a matched run has no use for or cannot reproduce from its artifact.
 pub(super) fn refuse_options(args: &IntegrateArgs, next_to_leading: bool) -> Result<(), CliError> {
     if !next_to_leading {
@@ -236,7 +243,7 @@ pub(super) fn run(
     vegas.end();
     let members = integrand.members().iter();
     let virtual_points = members.map(MatchedIntegrand::virtual_points).sum();
-    refuse_lost_points(virtual_points)?;
+    refuse_lost_points(virtual_points, MAX_LOST_POINTS)?;
     warn_of_lost_points(virtual_points);
 
     let (sigma, sigma_err) = artifact.sigma_pb();

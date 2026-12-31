@@ -585,10 +585,10 @@ fn sample(integrate: impl FnOnce(&StopSignal) -> NloCrossSection) -> NloCrossSec
     sigma
 }
 
-/// Refuse a run that had no one-loop amplitude at more than [`MAX_LOST_POINTS`] of its
+/// Refuse a run that had no one-loop amplitude at more than the fraction `at_most` of its
 /// points.
-pub(super) fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
-    if points.lost() <= MAX_LOST_POINTS {
+pub(super) fn refuse_lost_points(points: VirtualPoints, at_most: f64) -> Result<(), CliError> {
+    if points.lost() <= at_most {
         return Ok(());
     }
     Err(err(
@@ -598,7 +598,7 @@ pub(super) fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> 
              the cross section lacks a part its error does not show; nothing was written",
             points.without_value,
             points.evaluated,
-            100.0 * MAX_LOST_POINTS
+            100.0 * at_most
         ),
     ))
 }
@@ -617,7 +617,7 @@ pub(super) fn warn_of_lost_points(points: VirtualPoints) {
 /// The leading-order part is the one with weights of one sign, so its relative error is
 /// a count of the points that carry it: `1/√n` for `n` of equal weight.
 fn refuse_unsupported(sigma: &NloCrossSection) -> Result<(), CliError> {
-    refuse_lost_points(sigma.virtual_points)?;
+    refuse_lost_points(sigma.virtual_points, MAX_LOST_POINTS)?;
     let refuse = |why: String| {
         Err(err(
             ErrorKind::Support,
@@ -758,10 +758,13 @@ mod tests {
     #[test]
     fn a_run_that_lost_too_many_points_is_refused() {
         let lost = |without_value, evaluated| {
-            refuse_lost_points(VirtualPoints {
-                evaluated,
-                without_value,
-            })
+            refuse_lost_points(
+                VirtualPoints {
+                    evaluated,
+                    without_value,
+                },
+                MAX_LOST_POINTS,
+            )
         };
         for (without_value, evaluated) in [(0, 0), (0, 1000), (10, 1000)] {
             lost(without_value, evaluated).unwrap();

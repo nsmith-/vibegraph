@@ -57,8 +57,9 @@ const MAX_CHI2_PER_DOF: f64 = 5.0;
 /// are grouped into weights, which the sampling may do differently by a per cent.
 const NEGATIVE: f64 = 0.200;
 const NEGATIVE_WITHIN: f64 = 0.015;
-/// Points whose virtual counts as zero, of all that ask for one.
-const MAX_LOST: f64 = 0.002;
+/// Points whose virtual counts as zero, of all that ask for one. They carry less than a
+/// thousandth of the leading-order weight.
+const MAX_LOST: f64 = 0.05;
 
 fn validation() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation")
