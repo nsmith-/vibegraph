@@ -1,14 +1,16 @@
 ---
 type: Session Report
 title: "L1 report: the massless-propagator scalar integrals, in every channel"
-description: "ClosedForm implements ScalarIntegrals: all A0 and B0, massless C0 and D0 up to three off-shell legs; checked numerically in 76 box sign patterns; polylog is LGPL-3.0-only, which needs a decision."
+description: "ClosedForm implements ScalarIntegrals: all A0 and B0, massless C0 and D0 up to three off-shell legs; checked by numerical integration in every channel and on R1's COLLIER table; polylog is LGPL-3.0-only, which needs a decision."
 status: draft
 tags: [nlo, one-loop, virtual, feature, report, sprint-one-loop-engine]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: impl, resource: "https://github.com/nsmith-/vibegraph/commit/a81968a", title: "Commit a81968a: the scalar integrals and their tests"}
+  - {id: collier, resource: "https://github.com/nsmith-/vibegraph/commit/6ab65f0", title: "Commit 6ab65f0: the comparison with COLLIER's table"}
 ---
-The brief is [L1](L1.md). Everything it asks for is implemented and tested.
+The brief is [L1](L1.md), extended while it ran by the manager's request to
+compare with [R1's COLLIER table](R1-report.md). Everything it asks for is implemented and tested.
 **One decision is needed before a release**: the `polylog` crate the brief and
 [E1](../decisions/E1-in-tree-tensor-integrals.md) name is licensed
 LGPL-3.0-only, and this workspace is `MIT OR Apache-2.0` (see Found, 1).
@@ -71,7 +73,23 @@ arXiv was reachable; the sources were fetched and read.
 At the workspace profile, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 CARGO_PROFILE_TEST_DEBUG=0` (disk use only).
 
-**Pending**: the workspace run has not finished; no result is claimed here yet.
+```text
+$ cargo fmt --all --check                                   -> rc 0, no output
+$ cargo clippy --workspace --all-targets -- -D warnings     -> Finished `dev` profile; rc 0
+$ cargo test --workspace --no-fail-fast                     -> rc 0; 85 test binaries,
+                                                               2721 passed, 0 failed, 31 ignored
+$ cargo test --workspace --test oneloop_scalar_reference
+test closed_forms_match_collier ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+$ cargo test --workspace --lib oneloop
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 1792 filtered out; finished in 4.95s
+```
+
+The COLLIER test was written after the full run had started, so it ran by itself;
+the library sources are the same in both. The totals are sums over the run's
+`test result` lines. `kb.py lint`, run with a private Python environment because
+`pixi` is absent here, gives 0 errors. The `extended-validation` gates were not
+run: they need reference data this session does not have.
 
 ## Oracles
 
@@ -97,6 +115,30 @@ Agreement is the worst case measured; "off" is relative.
 | `scaleless_integrals_vanish`, `unsupported_configurations_are_refused` | exact values; the refusal's name and reason | exact | nothing numerical |
 | `segment_mean_is_a_divided_difference` | a computed Gauss–Legendre rule | passes at 1e-14 | |
 
+## The COLLIER table
+
+`vibegraph-lib/tests/oneloop_scalar_reference.rs` reads
+`validation/oneloop/scalar_reference.json`. All 359 `core` entries agree and
+all 87 `extended` ones are refused. The agreement came at the first run; no
+code was changed for it.
+
+| Configurations | Entries | Worst, relative to the largest coefficient |
+|---|---|---|
+| tadpoles, bubbles | 58 | 7.9e-16 |
+| triangles, up to two legs | 42 | 9.7e-16 |
+| triangle, three legs | 24 | 1.8e-14 |
+| boxes, no leg and one leg | 39 | 1.2e-15 |
+| box, two adjacent legs | 48 | 3.0e-15 |
+| box, two opposite legs | 51 | 5.8e-12 (one entry; the rest below 1.9e-14) |
+| box, three legs | 97 | 1.6e-14 |
+
+The one large difference is `D_0(0, −12, 0, −20, −15, −16.0001)`, next to
+`s t = p₂² p₄²`. It is COLLIER's: the table records the same 5.8e-12 between
+COLLIER and OneLOop in quadruple precision. The tolerance is 1e-13 plus twice
+the entry's own `oneloop_rel`. The entries tagged `special` are all computed
+through their limits, none refused. The test cannot see an error shared by the
+table's conversion and the module's conventions.
+
 ## Mutations
 
 Each was applied to a scratch copy of the module; the tests named failed.
@@ -121,6 +163,7 @@ Each was applied to a scratch copy of the module; the tests named failed.
 | One coefficient of `polylog`'s real `Li₂` changed by 1e-11 (a patched copy) | the dependency's known values, path integral, smoothness |
 | Mass refusal removed; Landau refusal removed | the refusals test |
 | `B_0(0; 0, 0)` given a constant | the scaleless test |
+| `+i0` flipped; equal-argument limit removed | the COLLIER table (256 and 2 entries off) |
 | A Gauss weight changed by 1e-10 | rule, path integral, smoothness, triangle |
 
 ## For downstream sessions
@@ -141,8 +184,8 @@ Each was applied to a scratch copy of the module; the tests named failed.
 - **Range.** Ratios and pairwise products of the non-zero arguments must be
   representable; beyond about 150 decades of spread a result can be non-finite.
   The rustdoc says so.
-- **For the COLLIER comparison**: arguments are in the trait's order
-  throughout, and the normalisation is pinned independently of COLLIER.
+- **The normalisation is pinned twice**, by the integral at `ε < 0` and by
+  COLLIER.
 - Iterating on this module alone is fast in a scratch crate whose `lib.rs` has
   `#[path = ".../oneloop/mod.rs"] pub mod oneloop;` (about 8 s for a build and
   all its tests, against minutes for the library crate).
