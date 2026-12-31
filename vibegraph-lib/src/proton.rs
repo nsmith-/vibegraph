@@ -2055,7 +2055,7 @@ impl TauMixture {
     }
 
     /// The mixture's density in `τ`.
-    fn density<F: Real>(&self, tau: F) -> F {
+    pub(crate) fn density<F: Real>(&self, tau: F) -> F {
         cast::<F>(self.log_weight) / (tau * cast(self.ln_range))
             + self.poles.iter().fold(F::neg_zero(), |sum, p| {
                 sum + cast::<F>(p.weight) * p.density(tau)

@@ -957,6 +957,20 @@ impl<F: Real> DiagramChannel<F> {
         self
     }
 
+    /// Raise the pole (GeV²) each peripheral rung draws its transfer against to at
+    /// least `floor`: the density `1/(floor + |t|)` then flattens out below `floor`,
+    /// where more of the draw would otherwise go the closer the transfer is to zero.
+    ///
+    /// The floor moves the density and not the support, so any value is unbiased.
+    pub(crate) fn with_pole_floor(mut self, floor: F) -> Self {
+        if let ChannelTopology::Spine(spine) = &mut self.topology {
+            for rung in &mut spine.rungs {
+                rung.t_mass2 = rung.t_mass2.max(floor);
+            }
+        }
+        self
+    }
+
     /// Lower each peripheral rung's transfer bound to what the cuts prove for the
     /// line that rung draws, dropping it where they prove nothing.
     ///

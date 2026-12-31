@@ -7,6 +7,7 @@
 //! Formulae follow Catani and Seymour, Nucl. Phys. B485 (1997) 291
 //! (hep-ph/9605323), for massless partons.
 
+pub mod born_draw;
 pub mod dipole;
 pub mod fks;
 pub mod insertion;
