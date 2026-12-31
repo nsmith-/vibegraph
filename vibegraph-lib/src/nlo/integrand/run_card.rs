@@ -2,15 +2,16 @@
 //! it cannot honour, found in one pass.
 //!
 //! A run card's defaults are those of a leading-order run: scales chosen per event and
-//! cuts on jets. Neither has a meaning here, so the default card is refused. The
-//! refusal names each field with the value that would be accepted; nothing is switched
-//! off on the card's behalf.
+//! cuts on the separation of partons. Neither has a meaning here, so the default card is
+//! refused. The refusal names each field with the value that would be accepted; nothing
+//! is switched off on the card's behalf. `ptj` and `etaj` are read as cuts on jets
+//! ([`JetCuts`]).
 
 use std::fmt;
 
 use thiserror::Error;
 
-use super::observable::{parton_cuts, ObservableError};
+use super::observable::{parton_cuts, JetCuts, ObservableError};
 use crate::runcard::RunCard;
 
 /// The scales of a run, GeV.
@@ -64,8 +65,8 @@ impl fmt::Display for UnsupportedRunCard {
 /// The scales of `rc`, or everything that keeps it from a next-to-leading-order run.
 ///
 /// A factorisation scale is asked for only of a beam that has parton densities. What
-/// the cuts on colourless legs may be depends on the process and is checked where they
-/// are compiled ([`ColourlessCuts`](super::observable::ColourlessCuts)).
+/// the cuts may be on the legs of a process is checked where they are compiled
+/// ([`RunCardCuts`](super::observable::RunCardCuts)).
 pub fn fixed_scales(rc: &RunCard) -> Result<FixedScales, UnsupportedRunCard> {
     let mut refused = Vec::new();
     let mut scale = |field, value: f64| {
@@ -126,6 +127,9 @@ pub fn fixed_scales(rc: &RunCard) -> Result<FixedScales, UnsupportedRunCard> {
     if !cuts.is_empty() {
         refused.push(ObservableError::PartonCuts(cuts).into());
     }
+    if let Err(error) = JetCuts::from_card(rc) {
+        refused.push(ObservableError::Jets(error).into());
+    }
     if refused.is_empty() {
         Ok(FixedScales {
             mu_r: rc.scale,
@@ -162,23 +166,54 @@ mod tests {
         );
     }
 
-    /// The default card is refused with both scales and all five of its parton cuts in
-    /// one message, each with the value to set. Catches a refusal that stops at the
-    /// first setting, or a default quietly replaced.
+    /// The default card is refused with both scales and its three cuts on the separation
+    /// of partons in one message, each with the value to set, and not for its cuts on
+    /// jets. Catches a refusal that stops at the first setting, or a default quietly
+    /// replaced.
     #[test]
     fn the_default_card_is_refused_with_every_setting_named() {
         let text = read("").unwrap_err();
         for expected in [
             "fixed_ren_scale = True and scale",
             "fixed_fac_scale = True and dsqrt_q2fact1 and dsqrt_q2fact2",
-            "ptj = 20 (set 0)",
             "drjj = 0.4 (set 0)",
             "draj = 0.4 (set 0)",
             "drjl = 0.4 (set 0)",
-            "etaj = 5 (set -1)",
         ] {
             assert!(text.contains(expected), "no {expected:?} in:\n{text}");
         }
+        assert!(
+            !text.contains("ptj =") && !text.contains("etaj ="),
+            "{text}"
+        );
+    }
+
+    /// A jet definition that is none is refused beside the other settings, and only where
+    /// a cut reads it. Catches a value of `jetalgo` quietly taken for a default, and a
+    /// rapidity cut on arbitrarily soft jets let through.
+    #[test]
+    fn jet_definitions_are_checked_where_a_cut_reads_them() {
+        let base = "0 = drjj\n0 = draj\n0 = drjl\n";
+        let card = |lines: &str| read(&format!("{base}{FIXED}{lines}"));
+        assert!(
+            card("").is_ok(),
+            "the default ptj and etaj are cuts on jets"
+        );
+        for algorithm in ["1", "0", "-1", "1.0"] {
+            assert!(card(&format!("{algorithm} = jetalgo\n")).is_ok());
+        }
+        let refused = |lines: &str, reason: &str| {
+            let text = card(lines).unwrap_err();
+            assert!(text.contains(reason), "{lines:?}: {text}");
+            assert_eq!(text.matches("\n  - ").count(), 1, "{text}");
+        };
+        refused("2 = jetalgo\n", "jetalgo = 2 is no jet algorithm");
+        refused(
+            "0 = jetradius\n",
+            "a jet radius is a positive number, not 0",
+        );
+        refused("0 = ptj\n", "etaj = 5 acts on jets");
+        assert!(card("0 = ptj\n-1 = etaj\n2 = jetalgo\n").is_ok());
     }
 
     /// A factorisation scale is needed by the beams that have densities, and by one of

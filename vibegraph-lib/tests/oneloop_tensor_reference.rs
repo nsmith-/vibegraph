@@ -1024,3 +1024,130 @@ fn percentages_lost_after_the_choice_of_first_propagator() {
         assert!(lost[0][1] < 2.0, "{} %", lost[0][1]);
     }
 }
+
+const PENTAGONS: &str = include_str!("../../validation/oneloop/pentagon_reference.json");
+
+/// An entry of the table of five-point tensors.
+struct Pentagon {
+    config: String,
+    mu2: f64,
+    propagators: Propagators,
+    offsets: Vec<LorentzVector<f64>>,
+    /// By rank, with the Lorentz indices.
+    components: [Vec<(Vec<usize>, Laurent)>; 6],
+    /// Relative error of the reference per rank.
+    reference_error: [f64; 6],
+    smallest_box_gram_ratio: f64,
+}
+
+impl Pentagon {
+    fn new(json: &Value) -> Pentagon {
+        let mut components = <[Vec<_>; 6]>::default();
+        for (key, value) in json["components"].as_object().expect("components") {
+            let lorentz: Vec<_> = match key.as_str() {
+                "scalar" => vec![],
+                key => key.bytes().map(|mu| usize::from(mu - b'0')).collect(),
+            };
+            components[lorentz.len()].push((lorentz, laurent(value)));
+        }
+        assert_eq!(components.each_ref().map(Vec::len), [1, 4, 10, 20, 35, 56]);
+        let offsets = json["momenta"].as_array().expect("offsets").iter();
+        let offsets: Vec<[f64; 4]> = offsets.map(|p| fixed(&floats(p))).collect();
+        Pentagon {
+            config: json["config"].as_str().expect("a name").to_owned(),
+            mu2: json["mu2"].as_f64().expect("a scale"),
+            propagators: Propagators::pentagon(
+                fixed(&floats(&json["invariants"])),
+                fixed(&floats(&json["masses2"])),
+            ),
+            offsets: vectors(&offsets),
+            components,
+            reference_error: fixed(&floats(&json["quad_rel"])),
+            smallest_box_gram_ratio: json["smallest_box_gram_ratio"].as_f64().expect("a number"),
+        }
+    }
+
+    /// Per rank, the worst error and the worst bound of a component reduced from
+    /// propagator `first`, relative to the rank's largest component. Asserts that every
+    /// bound covers its error.
+    fn compare(&self, first: usize) -> [[f64; 6]; 2] {
+        let closed = ClosedForm::new(self.mu2);
+        let mut result = [[0.0; 6]; 2];
+        for (rank, of_rank) in self.components.iter().enumerate() {
+            let size = largest(of_rank.iter().map(|(_, x)| magnitude(*x)));
+            for (lorentz, reference) in of_rank {
+                let mut unit = Numerator::zero(rank);
+                *unit.coefficient_mut(lorentz) = Complex64::ONE;
+                let ours = integrate_from(
+                    &closed,
+                    ClosedForm::PRECISION,
+                    &self.propagators,
+                    &self.offsets,
+                    &unit,
+                    first,
+                )
+                .expect("a supported integral");
+                let error = magnitude(ours.value - *reference);
+                let slack = (2.0 * self.reference_error[rank] + 1e-14) * size;
+                assert!(
+                    error <= ours.error + slack,
+                    "{} T^{lorentz:?} from {first}: off by {error:e}, bound {:e}, largest {size:e}",
+                    self.config,
+                    ours.error
+                );
+                for (worst, x) in result.iter_mut().zip([error, ours.error]) {
+                    worst[rank] = largest([worst[rank], x / size]);
+                }
+            }
+        }
+        result
+    }
+}
+
+/// The components of five-point tensors up to rank five, from every choice of first
+/// propagator, and on the way to kinematic boundaries: a collinear and a soft
+/// massless leg, where boxes inside the pentagon lose their Gram determinant, and momenta
+/// that become coplanar, where only the pentagon does.
+///
+/// The reference reduces tensors, or divides by the Gram determinant in fifty digits, where
+/// the code compared divides by that of `Y` alone, so this sees every weight and the
+/// rational term. Its boxes are the closed forms here and other libraries' there. Blind to
+/// internal masses, and to what the table's conversion shares with the module's
+/// conventions.
+#[test]
+fn pentagon_tensors_match_collier() {
+    let table: Value = serde_json::from_str(PENTAGONS).expect("the table is JSON");
+    let entries = table["entries"].as_array().expect("a list of entries");
+    assert_eq!(entries.len(), 24);
+    println!("configuration, smallest Gram ratio of a box; error, bound per rank from 0, best first propagator");
+    for entry in entries.iter().map(Pentagon::new) {
+        let from = [0, 1, 2, 3, 4].map(|first| entry.compare(first));
+        let best = |which: usize, rank: usize| {
+            from.iter()
+                .map(|result| result[which][rank])
+                .fold(f64::INFINITY, f64::min)
+        };
+        let [errors, bounds] = [0, 1].map(|which| [0, 1, 2, 3, 4, 5].map(|rank| best(which, rank)));
+        println!(
+            "{:20} {:.0e}  {} | {}",
+            entry.config,
+            entry.smallest_box_gram_ratio,
+            row(&errors),
+            row(&bounds)
+        );
+        if !entry.config.starts_with("gram.") {
+            for (rank, result) in from.iter().flat_map(|r| r[0].iter().enumerate()) {
+                let tolerance = PENTAGON_TOLERANCE[rank] + 2.0 * entry.reference_error[rank];
+                assert!(
+                    *result < tolerance,
+                    "{} rank {rank}: {result:e}",
+                    entry.config
+                );
+            }
+        }
+    }
+}
+
+/// Largest accepted deviation of a component per rank, relative to the rank's largest, away
+/// from the kinematic boundaries.
+const PENTAGON_TOLERANCE: [f64; 6] = [1e-12, 1e-12, 1e-11, 1e-10, 1e-9, 1e-7];

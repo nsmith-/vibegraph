@@ -17,3 +17,215 @@
   approved F1 or F2; both stay `draft` and both are provisional until the
   surveys and R0 report. The designs of the FKS, matching and merging stages
   are written when the surveys are in.
+* **Stage 0 and stage A dispatched** at `fc1ddeb`: S1, S2, S3, P5, V1 and J1
+  each in a cloud session of its own (branches `claude/fxfx-<ID>`), R0 in a
+  worktree on the manager's host (`fxfx/R0`).
+* **R5 briefed and dispatched** on the manager's host (`fxfx/R5`): MadLoop
+  points per helicity for the lepton-pair virtuals with one and two partons.
+  It shares the host's four cores with R0, whose timings are read with that in
+  mind.
+* **Audit** written from an Explore survey of the seams NLO events meet
+  ([audit](audit.md)). What it changes in the plan: unweighting and emission
+  assume positive weights and the writer cannot put attributes on `<event>`,
+  which is work that needs no design from the surveys, so **G1** (signed
+  weights) is briefed and dispatched now in a cloud session of its own. A bare
+  Born draw and the combination of the parts at one Born point wait for S1.
+* **A four-flavour PDF set**: R0 found none on the host and asked before
+  setting the fetch script's consent variable. The manager allowed that one
+  set (`NNPDF30_nlo_as_0118_nf_4`) through the repository's script: a public
+  set from the LHAPDF server, not committed. Recorded here because the consent
+  variable stands for the owner's.
+* **The user's message**: "Consider also https://arxiv.org/abs/2502.08053 for
+  minimizing negative weights" (ARCANE reweighting, demonstrated on
+  `e+ e- > q q~ + 1 jet`). The plan gains a stage E and a survey, **S4**,
+  dispatched in a cloud session of its own. The manager's reading, to be
+  confirmed by S4: the standard construction first, since it has the oracles,
+  with the seam the technique needs kept open in the matching design.
+* **The four surveys landed** and were merged (reports only; no Rust). None
+  contradicts F1; each amends it or F2:
+  - **S1 (FKS)**: formulae coded independently and compared with numbers the
+    running MadGraph printed, 867 points, 2.4e-12 or better (the session's
+    claim; the comparison scripts were not kept). One Born per sector and
+    point; the virtual needs no constant; denominators of `S` depend on the
+    whole process generated; a hook that prints every piece of a point, built
+    and run. F2 needs a user cut for the upper mass edge, `maxjetflavor = 4`
+    and one `μF`.
+  - **S2 (MC@NLO for Pythia 8)**: the Born under a counterterm is the
+    FKS-mapped one; the default matching has a damping in the shower scale, a
+    "no-emission" factor that moves part of `R` into S events below 10 GeV,
+    and `G` functions near the corners, so F1's formula for the S weight was
+    incomplete; aMC@NLO's default shower card has the QED shower on. Its dump
+    patch applies and has not been compiled.
+  - **S3 (FxFx)**: the code has no `D` function at the matrix-element level
+    but a sharp cut on the smallest scale and a kT jet count; the merging
+    changes the Monte Carlo counterterm's scale; clustering goes to 2 → 1;
+    electroweak-emitted quarks are unmatched; the automatic `njmax` is one too
+    high at the pin; MadGraph refuses Pythia 8.312 for its own shower step, so
+    the driver is ours; fixed order with `ickkw = 3` is refused, so S+H is
+    checked against fixed order with `ickkw = 0`. Its dump patch was built and
+    run.
+  - **S4 (ARCANE)**: build the standard matching first; the technique takes
+    the finished S and H weights, the counterterm and the shower's density as
+    inputs. It names the seam to keep (above all: colour flow and starting
+    scales of S events drawn from the Born point only). It also reports two
+    recent papers the manager checked exist on arXiv: Frederix and Torrielli,
+    arXiv:2611.06769 (S-event starting scales that depend on the radiation
+    point cost formal accuracy and bias folding, Born spreading and ARCANE),
+    and Frixione and Hirschi, arXiv:2612.46139 (a generator-side emission for
+    Pythia 8 with almost no negative weights, which changes the prediction
+    beyond NLO). **Open for the matching design**: mirror the pin's starting
+    scales for the per-point gate and use Born-level ones for events, as S4
+    recommends, or mirror the pin throughout.
+* **The FKS design** written from S1 ([design](../../pipeline/nlo-fks-design.md)):
+  pieces as pure functions each gated on the dump with inputs from the dump, a
+  point that returns labelled contributions and sums nothing, subtraction
+  parameters as arguments, a Born draw that covers all of the Born phase
+  space. **Stage B dispatched**: R1 (the dump banked) as a continuation of
+  S1's session; K1, K2 and B1 each in a cloud session of its own.
+* **R2 and R3 briefed** as continuations of S2's and S3's sessions: the Monte
+  Carlo counterterm dump (S2's patch has never been compiled; its formulae get
+  the check S1 gave its own) and the FxFx per-event dump, each banked with a
+  generator, while the sessions that wrote the patches still have them in
+  hand.
+* **The matching design** written from S2 and S4
+  ([design](../../pipeline/nlo-matching-design.md)): the pin's default
+  matching mirrored, modulations and all; pieces as pure functions; the shower
+  scale behind one function, the pin's radiation-dependent choice as the
+  default because it has the oracle, a Born-level choice (arXiv:2611.06769)
+  for the negative-weights stage; S-event colour from the Born point only.
+  **M1** (the counterterm's pieces) dispatched in a cloud session of its own,
+  ahead of R2's dump, on hermetic oracles first.
+* **The FxFx design** written from S3 ([design](../../pipeline/nlo-fxfx-design.md)):
+  the pinned code is the target, not the 2012 paper (they differ, and only the
+  code has an oracle); mirrored are the sharp cut, the walk to 2 → 1, the
+  unmatched electroweak-emitted quark, the capped NLL Sudakov factors with the
+  pin's heavy flavours in the gluon line; **not** mirrored is the saved
+  counter that chooses among remaining topologies (a fixed rule instead, those
+  points left out of the per-event comparison). Dispatched, each in a cloud
+  session of its own and ahead of R3's dump on closed forms: **X1** (the
+  clustering walk and scales), **X2** (the Sudakov factors), **D1** (the
+  Pythia driver for NLO event files).
+* **R1's first delivery merged** (`claude/fxfx-S1` at `b3d4b12`): the dump
+  patch, a generator with `--check`, `validation/nlo/fks/points.json` (319
+  points in four variants: no jet; one jet at `ptj` 20; the same with three
+  different scales; `ptj` 100) and `sectors.json` (the sector tables of all 16
+  subprocess directories). The session reports S1's formulae reproducing about
+  7000 dumped values to 3e-12, the three-scale variant included, and
+  `ξ_min > 0` in 6 to 7% of initial-`j` points already at `ptj` 20, with
+  S1's formula holding. One slip in S1 §9 (the first real of `POINT` is the
+  sector's probability, not its inverse). Not re-checked on the new points:
+  the gluon-mother collinear term and the virtual. Its report and remaining
+  checks follow. K1 and K2 told to merge.
+* **R5 merged** (host, `fxfx/R5`): MadLoop points per helicity for a lepton
+  pair with one parton (four processes, enforced at 1e-9: the engine agrees,
+  worst 1.4e-11 on a finite part) and with two partons (seven processes,
+  banked, informational until five-point integrals land; one switch enforces
+  them). Its claims as reported; the manager re-ran the targeted tests after
+  the merge (next entry).
+* **R1 complete and merged** (`82fdf3b`): its correction to its own first
+  message (worst difference 5e-11, in the soft limit; the rest below 1e-11
+  over 6933 values), nine mutations caught, the integral byte-identical with
+  the hook on and off, `--check` from an empty work area in 5 min 48 s. Not
+  run: the pixi task itself (the session had no pixi), and the manager has not
+  re-run the generator. **A gap the manager found on reading**: the one-jet
+  variants were generated without `/ b t`, so their virtual holds the massive
+  loops the engine does not have and F2 removes; R1's session was asked for a
+  variant with `/ b t`, which is what K2's comparison of the virtual needs.
+  The targeted tests of R5's merge re-run by the manager in the main checkout:
+  `cargo fmt --all --check` exit 0, `madloop_poles` 2 passed (the library's
+  `oneloop::` tests were still running at this entry).
+* **P5 merged: five-point integrals, and the two-jet virtuals agree with
+  MadLoop.** The merge joined P5's and R5's process lists and turned R5's
+  switch on. The manager's run of `cargo test -p vibegraph-lib --features
+  extended-validation --lib -- oneloop::` on the merged tree: 129 passed, 0
+  failed, 3 ignored, with the line `ENFORCED: 7 of 7 processes agree with
+  MadLoop to 1e-9` (per helicity, finite parts worst 4.5e-10 on `g g > e+ e-
+  u u~`). P5 reports 15 ms per point for the two-gluon processes and an error
+  bound too pessimistic at five points to cut on. The backlog item
+  `one-loop-five-propagators-refused` is deleted. Clippy on the merged tree:
+  exit 0.
+* **G1 merged**: signed weights through unweighting, every emission strategy
+  and the event file; `LheEvent.attributes`; leading-order files byte-identical
+  on 36 configurations (the session's claim).
+* **J1 merged**: `vibegraph::jets` (kT, Cambridge/Aachen, anti-kT against a
+  FastJet table) and `ptj`/`etaj` as jet cuts in a `[QCD]` run. Left for the
+  manager: the aMC@NLO row `ee500_jj_ptj100_etaj15` must be generated and
+  extracted before its gate exists, and the banked NLO gates re-run.
+* **K1 merged**: sectors, sector functions, maps. Against the dump: the sector
+  tables of all 16 directories equal; all 319 points agree (momenta 1.2e-11,
+  Jacobian ratios 9.5e-13, `S` 2.5e-14), 55 with `ξ_min > 0`; no formula of
+  S1 §1–3 found wrong. It found the banked `points.json` is not strict JSON
+  (24 `-Infinity` values); R1's session was asked to fix the generator.
+* **D1 merged**: the Pythia 8 driver for NLO event files, with the contract a
+  vibegraph file must meet (its report). Its controls behaved (leg scales off
+  turns every unmatched quark into a matched one; `nJetMax` one too high
+  raises the vetoes from 50% to 64%); its nulls are at 4000 FxFx events and
+  find gross errors only. It notes the four-flavour set runs with
+  `α_s(m_Z) = 0.1122`, the same on both sides.
+* **R2 merged**: S2's counterterm patch compiled and banked
+  (`validation/nlo/mcatnlo/`). The session reports S2's formulae agreeing with
+  MadGraph at 9793 points to 3e-10 after five corrections, and S + H equal to
+  MadGraph's fixed-order integrand at each to 2e-12. Its densities are a
+  five-flavour built-in set (no download consent in that session), and the
+  files do not exercise a Born with several colour flows, doubly connected
+  gluons, the final `q → g q` kernel, or the `z` window of a final emitter.
+* **R1's addendum merged** (`77aa32a`): two errors in the first banked file,
+  found by its own session after K1 reported non-finite values. `born.poles`
+  was wrong in 158 of 319 points (the hook read whichever sector the generated
+  code was in) and the event's `sigma` in 5 points; weights, prefactors,
+  momenta and `S` were right. Two variants without heavy loops added
+  (`llj_nobt`, `llj_nobt_scales`); `/ b t` changes only the finite part of the
+  virtual, by up to 40 in units of `(α_s/2π) B`. The file is strict JSON now
+  (the manager parsed it with non-finite constants refused). The manager
+  updated K1's reference test for the new variants and counts and removed its
+  workaround: `cargo test -p vibegraph-lib --lib -- nlo::fks`, 23 passed, all
+  421 points within K1's unchanged tolerances.
+* **Disk**: the manager's hermetic build with debug info filled the disk at
+  16:32 UTC and cut R0's last measurement; the build directory and R5's
+  finished worktree were removed (27 GB free). Builds on the host run without
+  debug info from here on. The hermetic job on the merged tree is to be
+  re-run.
+* **K2 merged**: FKS limits, n-body terms, remnants. Against the bank
+  (first version, 319 points): prefactors, Borns, links, every limit including
+  the gluon-mother spin term, and weight types 1 to 6 with their scale
+  coefficients to 4.3e-12; event matrix elements to 3.1e-10 at 314 points (the
+  other 5 were the bank's defect). The lepton-pair virtual agrees to 3.4e-12
+  with **no conversion constant**. For one jet the session ran MadLoop by hand
+  at the bank's momenta: with b and t it equals the bank (175 points, 7.7e-10),
+  without them it equals the engine (211 points, 7.9e-11); its committed test
+  pins only the scale dependence there, and the variants without heavy loops
+  are now in the bank for the constant. `B(q̂)` is `eval_spin_correlated_m2`
+  unmodified in every crossing. One correction to S1 (remnants exist only for
+  `y > 1 − δ`).
+* **B1 merged**: `nlo::born_draw`, a Born draw with density on the whole Born
+  phase space. Error per point relative to the leading-order integrand at
+  `pT > 20`: 1.1 to 1.3 with one parton and for `g g > e+ e- u u~`, 1.63 for
+  `u u~ > e+ e- g g` (one measurement, untrained channel shares). Weak spot:
+  two nearly collinear final gluons.
+* **R3 merged**: the FxFx per-event dump banked (`validation/nlo/fxfx/`, 48
+  integrand calls: 0+1 jets at `ptj` 10 and 30, and gluon lines). MadGraph's
+  saved counter picks the topology at 26% of one-jet Born points, but every
+  open topology gives the same scales, Sudakov factors and flags (only the
+  photon/Z label differs), so no point has to be left out. Unmatched quarks
+  carry 1.35(17)% of the cross section before the veto at `ptj` 10 and
+  2.21(20)% at 30. Its densities are a built-in five-flavour set.
+* **X1 merged**: the FxFx clustering walk and scales, with nine corrections
+  to S3 and an oracle of its own (the pin's `cluster.f` compiled on 440
+  events: 414 equal on every field, 26 are exact ties where the pin's
+  round-off picks). **Open, the manager's to decide**: at such a tie the pin's
+  choice changes `n`, `μ_F`, `μ_R` and the Sudakov factors; X1 uses a fixed
+  rule (fewer external legs wins). It edited `coupling/cluster/kt.rs`; the
+  four MLM gates are the manager's to run on the merged tree.
+* **X2 merged**: the FxFx Sudakov factors, against closed forms, MiNLO, and
+  the pin's own routine compiled unmodified (360 rows, gluon included: 6.4e-8
+  on the exponent, the pin's quadrature tolerance; 4.5e-13 on the first-order
+  term). Five corrections to S3 §2.4. **A dependency to weigh**: `integrate`
+  0.6.0 (MIT) for adaptive quadrature. The crate dates from 2024 (26 000
+  downloads), but this release is five days old with four releases in two
+  days before it; the session read its adaptive code for unsafe, file,
+  network and process use and found none. Recorded for the owner.
+* **V1 not merged yet**: it conflicts with J1, P5 and R5 in four files; its
+  session is asked to merge the sprint branch itself and re-run its gate.
+* The manager's run on the merged tree (K2, B1, R3, X1, X2 in):
+  `cargo test -p vibegraph-lib --lib -- nlo::`, 167 passed, 0 failed, 6
+  ignored; `cargo fmt --all --check` exit 0.

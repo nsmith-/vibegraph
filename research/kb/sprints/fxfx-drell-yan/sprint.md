@@ -11,6 +11,10 @@ sources:
   - {id: loop, resource: "../one-loop-engine/closeout.md", title: "one-loop-engine record"}
   - {id: f1, resource: "decisions/F1-mirror-amcatnlo-in-fks-sectors.md", title: "F1: the matched mode mirrors aMC@NLO sector by sector"}
   - {id: f2, resource: "decisions/F2-reference-setup.md", title: "F2: the reference setup"}
+  - {id: audit, resource: "audit.md", title: "The audit of the seams"}
+  - {id: fks, resource: "../../pipeline/nlo-fks-design.md", title: "NLO in FKS sectors: the design"}
+  - {id: matching, resource: "../../pipeline/nlo-matching-design.md", title: "MC@NLO matching to Pythia 8: the design"}
+  - {id: fxfxdesign, resource: "../../pipeline/nlo-fxfx-design.md", title: "FxFx merging: the design"}
 ---
 ## Goal and exit criteria
 
@@ -79,6 +83,15 @@ The stages overlap; the table says what waits for what.
 - **Stage D, merging.** FxFx scales, Sudakov weights and the merging-scale
   function at the matrix-element level; the Pythia 8 driver; the gate (exit
   criterion 3).
+- **Stage E, negative weights.** The user asked on 2026-12-31 that the sprint
+  consider ARCANE reweighting (Shyamsundar, arXiv:2502.08053 and its companion
+  2502.08052), which redistributes weight between the standard and the
+  hard-remainder pathways to one final configuration. S4 reads it. The
+  standard construction is built and gated first, because it is the one with
+  point-by-point oracles in aMC@NLO; the matching design keeps the seam S4
+  names, and the technique is added on top and gated on leaving every
+  distribution unchanged while the negative fraction falls. If S4 shows it has
+  to shape the event generator from the start, the order changes.
 
 ## Sessions
 
@@ -89,10 +102,25 @@ Later rows are added when the stage before them reports.
 | S1 | Survey: FKS subtraction as aMC@NLO implements it | validation-dev (Opus) | its own cloud session | — |
 | S2 | Survey: MC@NLO for Pythia 8 in aMC@NLO, counterterms to event file | validation-dev (Opus) | its own cloud session | — |
 | S3 | Survey: FxFx in aMC@NLO and in Pythia 8 | validation-dev (Opus) | its own cloud session | — |
+| S4 | Survey: ARCANE reweighting against negative weights (arXiv:2502.08052, 2502.08053) | validation-dev (Opus) | its own cloud session | — |
 | R0 | What aMC@NLO's event runs cost here, and the reference setup | validation-dev (Opus) | the manager's host | — |
 | P5 | Five-point one-loop integrals | feature-dev (Opus) | its own cloud session | — |
 | V1 | The engine as `vibegraph integrate`'s virtual; the loop model compiled in | feature-dev (Opus) | its own cloud session | — |
 | J1 | Jet algorithms and infrared-safe jet cuts | feature-dev (Opus) | its own cloud session | — |
+| R5 | MadLoop points for the virtuals of a lepton pair with one and two partons | validation-dev (Opus) | the manager's host | — |
+| G1 | Signed weights through unweighting and the event file | feature-dev (Opus) | its own cloud session | — |
+| R1 | The FKS per-point dump of aMC@NLO, banked | validation-dev (Opus) | S1's cloud session, continued | S1 |
+| R2 | The Monte Carlo counterterm dump of aMC@NLO, built and banked | validation-dev (Opus) | S2's cloud session, continued | S2 |
+| R3 | The FxFx per-event dump of aMC@NLO, banked | validation-dev (Opus) | S3's cloud session, continued | S3 |
+| K1 | FKS sectors, sector functions, maps | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
+| K2 | FKS local limits, n-body part, remnants | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
+| B1 | A Born draw for proton beams with partons in the final state | feature-dev (Opus) | its own cloud session | — |
+| M1 | The pieces of the Pythia 8 Monte Carlo counterterm | feature-dev (Opus) | its own cloud session | S2; R2 for its banked oracle |
+| X1 | The FxFx clustering walk and its scales | feature-dev (Opus) | its own cloud session | S3; R3 for its banked oracle |
+| X2 | The FxFx Sudakov factors | feature-dev (Opus) | its own cloud session | S3; R3 for its banked oracle |
+| D1 | The Pythia 8 driver for NLO event files | validation-dev (Opus) | its own cloud session | S2, S3 |
+| K3 | The FKS point and integrand; σ against the dipoles | feature-dev (Opus) | to be briefed | K1, K2, B1 |
+| K4 | `p p > e+ e- j` at fixed order against aMC@NLO | validation-dev (Opus) | to be briefed | K3, J1, V1, R5 |
 
 ## Rules for every session
 

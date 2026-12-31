@@ -2055,7 +2055,7 @@ impl TauMixture {
     }
 
     /// The mixture's density in `τ`.
-    fn density<F: Real>(&self, tau: F) -> F {
+    pub(crate) fn density<F: Real>(&self, tau: F) -> F {
         cast::<F>(self.log_weight) / (tau * cast(self.ln_range))
             + self.poles.iter().fold(F::neg_zero(), |sum, p| {
                 sum + cast::<F>(p.weight) * p.density(tau)
@@ -5693,6 +5693,12 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
 
     fn scale_draw_ndim(&self) -> usize {
         ProtonIntegrand::scale_draw_ndim(self)
+    }
+
+    /// A density below zero can take a point's summed luminosity below zero,
+    /// where [`select_event`](Self::select_event) has no subprocess to draw.
+    fn keeps_negative_values(&self) -> bool {
+        false
     }
 
     fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {

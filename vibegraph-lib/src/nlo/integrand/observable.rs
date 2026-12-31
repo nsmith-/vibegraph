@@ -1,29 +1,43 @@
-//! What a point is counted by: a function of its colourless final-state momenta.
+//! What a point is counted by: a function of its outgoing momenta.
 //!
 //! The subtraction is finite only for an infrared-safe observable: one whose value
 //! on a real point tends to its value on the Born point as a parton goes soft or
-//! collinear. There is no jet algorithm here, so partons are not offered to an
-//! observable at all. The colourless legs are the same, in the same order, in a real
+//! collinear. The colourless legs are the same, in the same order, in a real
 //! subprocess and in each of its reduced Borns, and their mapped momenta tend to the
-//! real ones in every limit, so any function of them qualifies.
+//! real ones in every limit, so any function of them qualifies. The partons differ in
+//! number, and only a function of the hard [jets](crate::jets) they form does.
+//!
+//! [`RunCardCuts`] is the observable of a run card: its cuts on colour singlets, and
+//! `ptj` and `etaj` as cuts on jets. Every other cut on a parton is refused.
 
 use thiserror::Error;
 
-use super::super::subtraction::{is_coloured, particle_and_mass, Legs, SubtractionError};
+use super::super::subtraction::{is_coloured, particle_and_mass, Legs, SubtractionError, GLUON};
 use crate::cuts::{CutError, Cuts, ExternalLeg};
 use crate::helas::repr::lorentz::LorentzVector;
+use crate::jets::{pseudorapidity, transverse_momentum, Algorithm, BadRadius, JetDefinition};
 use crate::runcard::RunCard;
 use crate::ufo::EvaluatedModel;
 
 type Momentum = LorentzVector<f64>;
 
-/// Whether a point counts.
+/// The outgoing momenta of a point in the laboratory frame: the real ones for the real
+/// matrix element, and for each dipole those of the Born point it is mapped to.
+#[derive(Clone, Copy, Debug)]
+pub struct FinalState<'a> {
+    /// The colour singlets, in leg order.
+    pub colourless: &'a [Momentum],
+    /// The partons, in leg order: one more on a real point than on a Born one. Their
+    /// order and number say nothing infrared safe.
+    pub partons: &'a [Momentum],
+}
+
+/// Whether a point counts. A function of the colourless momenta alone is one, given as a
+/// closure.
 ///
-/// `colourless` are the outgoing colour-singlet momenta in the laboratory frame, in
-/// leg order: the real ones for the real matrix element, and for each dipole those
-/// of the Born point it is mapped to.
+/// An implementation that reads the partons has to be infrared safe in them.
 pub trait Observable: Send + Sync {
-    fn accepts(&self, colourless: &[Momentum]) -> bool;
+    fn accepts(&self, point: &FinalState) -> bool;
 
     /// Bounds on the invariant mass of the whole colourless final state (GeV): no
     /// point outside them is accepted. They may be wider than the accepted region;
@@ -34,26 +48,56 @@ pub trait Observable: Send + Sync {
 }
 
 impl<F: Fn(&[Momentum]) -> bool + Send + Sync> Observable for F {
-    fn accepts(&self, colourless: &[Momentum]) -> bool {
-        self(colourless)
+    fn accepts(&self, point: &FinalState) -> bool {
+        self(point.colourless)
     }
 }
 
-/// Positions of the outgoing colour singlets among `legs`.
-pub(super) fn colourless_legs(
-    legs: &Legs,
-    evaluated: &EvaluatedModel,
-) -> Result<Vec<usize>, SubtractionError> {
-    let mut found = Vec::new();
-    for (leg, &pdg) in legs.pdg().iter().enumerate().skip(legs.n_in()) {
-        if !is_coloured(pdg, evaluated.model())? {
-            found.push(leg);
+/// Positions of the outgoing legs of a subprocess, by colour.
+#[derive(Clone, Debug, Default)]
+pub(super) struct OutgoingLegs {
+    pub colourless: Vec<usize>,
+    pub partons: Vec<usize>,
+}
+
+impl OutgoingLegs {
+    pub fn of(legs: &Legs, evaluated: &EvaluatedModel) -> Result<Self, SubtractionError> {
+        let mut found = Self::default();
+        for (leg, &pdg) in legs.pdg().iter().enumerate().skip(legs.n_in()) {
+            if is_coloured(pdg, evaluated.model())? {
+                found.partons.push(leg);
+            } else {
+                found.colourless.push(leg);
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// Reusable storage of a [`FinalState`].
+#[derive(Debug, Default)]
+pub(super) struct FinalStateBuffer {
+    colourless: Vec<Momentum>,
+    partons: Vec<Momentum>,
+}
+
+impl FinalStateBuffer {
+    /// The outgoing legs `legs` of `momenta`.
+    pub fn select(&mut self, legs: &OutgoingLegs, momenta: &[Momentum]) -> FinalState<'_> {
+        let pick = |out: &mut Vec<Momentum>, legs: &[usize]| {
+            out.clear();
+            out.extend(legs.iter().map(|&leg| momenta[leg]));
+        };
+        pick(&mut self.colourless, &legs.colourless);
+        pick(&mut self.partons, &legs.partons);
+        FinalState {
+            colourless: &self.colourless,
+            partons: &self.partons,
         }
     }
-    Ok(found)
 }
 
-/// An active run-card cut on a parton.
+/// An active run-card cut on a parton that has no counterpart on jets here.
 #[derive(Clone, Copy, Debug, PartialEq, Error)]
 #[error("{field} = {value} (set {off})")]
 pub struct PartonCut {
@@ -68,22 +112,45 @@ pub struct PartonCut {
 pub enum ObservableError {
     /// Every field that has to change.
     #[error(
-        "the run card cuts on partons, which is not infrared safe at next-to-leading order \
-         without a jet algorithm: {}",
+        "the run card cuts on partons, which is not infrared safe at next-to-leading order; \
+         only ptj and etaj act on jets: {}",
         .0.iter().map(PartonCut::to_string).collect::<Vec<_>>().join(", ")
     )]
     PartonCuts(Vec<PartonCut>),
+    #[error(transparent)]
+    Jets(#[from] JetCardError),
     #[error(transparent)]
     Cuts(#[from] CutError),
     #[error(transparent)]
     Legs(#[from] SubtractionError),
 }
 
+/// Why a run card's `ptj`, `etaj`, `jetalgo` and `jetradius` define no jets.
+#[derive(Clone, Copy, Debug, PartialEq, Error)]
+pub enum JetCardError {
+    #[error("jetalgo = {0} is no jet algorithm; set 1 (kT), 0 (Cambridge/Aachen) or -1 (anti-kT)")]
+    Algorithm(f64),
+    #[error("jetradius: {0}")]
+    Radius(#[from] BadRadius),
+    /// A soft parton can be one of the jets counted.
+    #[error(
+        "etaj = {0} acts on jets, and without a minimum ptj a jet can be arbitrarily soft, which \
+         is not infrared safe; set ptj to a positive value or etaj = -1"
+    )]
+    RapidityAlone(f64),
+    /// `ptj` would act on some of the massless partons only, and a jet algorithm that
+    /// leaves one of them out is not infrared safe.
+    #[error(
+        "the process radiates or contains a massless quark (PDG code {pdg}) that maxjetflavor = \
+         {maxjetflavor} keeps out of the jets; set maxjetflavor = {}", .pdg.abs()
+    )]
+    MasslessQuarkOutsideJets { pdg: i64, maxjetflavor: i64 },
+}
+
 /// Lower bounds that act on a parton, off at zero and below. `dsqrt_shat` is among
 /// them because the partonic invariant mass includes the collinear radiation of an
 /// incoming parton.
 const PARTON_MINIMA: &[&str] = &[
-    "ptj",
     "ptb",
     "ej",
     "eb",
@@ -118,7 +185,6 @@ const PARTON_MINIMA: &[&str] = &[
 
 /// Upper bounds that act on a parton, off at any negative value.
 const PARTON_MAXIMA: &[&str] = &[
-    "etaj",
     "etab",
     "ptjmax",
     "ptbmax",
@@ -145,7 +211,7 @@ const PARTON_MAXIMA: &[&str] = &[
     "dsqrt_shatmax",
 ];
 
-/// Every active cut of `rc` that acts on a parton.
+/// Every active cut of `rc` that acts on a parton and not on [jets](JetCuts).
 ///
 /// A field counts whether or not the process has a leg of its class: the card is
 /// refused as written.
@@ -219,7 +285,8 @@ impl ColourlessCuts {
         if !on_partons.is_empty() {
             return Err(ObservableError::PartonCuts(on_partons));
         }
-        let colourless: Vec<ExternalLeg> = colourless_legs(legs, evaluated)?
+        let colourless: Vec<ExternalLeg> = OutgoingLegs::of(legs, evaluated)?
+            .colourless
             .into_iter()
             .map(|leg| {
                 let pdg = legs.pdg()[leg];
@@ -235,11 +302,128 @@ impl ColourlessCuts {
 }
 
 impl Observable for ColourlessCuts {
-    fn accepts(&self, colourless: &[Momentum]) -> bool {
-        self.cuts.pass(colourless)
+    fn accepts(&self, point: &FinalState) -> bool {
+        self.cuts.pass(point.colourless)
     }
 
     fn mass_range(&self) -> [f64; 2] {
         self.mass_range
+    }
+}
+
+/// The jets a run card counts: those of its algorithm and radius with at least `ptj` of
+/// transverse momentum and, where `etaj` is not negative, at most `etaj` of absolute
+/// pseudorapidity.
+///
+/// The fields are read as aMC@NLO's `cuts.f` reads them (`passcuts_jets`, and
+/// `fastjetfortran_madfks_core.cc` for the pseudorapidity). At leading order `etaj` acts
+/// on rapidity, which is the same for a massless parton but not for a jet of two.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JetCuts {
+    definition: JetDefinition,
+    pt_min: f64,
+    eta_max: Option<f64>,
+}
+
+impl JetCuts {
+    /// `None` for a card that cuts on no jet: `ptj` at zero or below, `etaj` negative. Its
+    /// `jetalgo` and `jetradius` are not read then.
+    pub fn from_card(rc: &RunCard) -> Result<Option<Self>, JetCardError> {
+        let (pt_min, eta) = (rc.float("ptj"), rc.float("etaj"));
+        let eta_max = (eta >= 0.0).then_some(eta);
+        if !(pt_min > 0.0) {
+            return match eta_max {
+                Some(eta) => Err(JetCardError::RapidityAlone(eta)),
+                None => Ok(None),
+            };
+        }
+        let algorithm = match rc.float("jetalgo") {
+            1.0 => Algorithm::Kt,
+            0.0 => Algorithm::CambridgeAachen,
+            -1.0 => Algorithm::AntiKt,
+            other => return Err(JetCardError::Algorithm(other)),
+        };
+        Ok(Some(Self {
+            definition: JetDefinition::new(algorithm, rc.float("jetradius"))?,
+            pt_min,
+            eta_max,
+        }))
+    }
+
+    pub fn definition(&self) -> JetDefinition {
+        self.definition
+    }
+
+    /// The number of jets of `partons` that pass.
+    pub fn count(&self, partons: &[Momentum]) -> usize {
+        self.definition
+            .cluster(partons)
+            .jet_momenta()
+            .filter(|jet| {
+                transverse_momentum(jet) >= self.pt_min
+                    && self
+                        .eta_max
+                        .is_none_or(|max| pseudorapidity(jet).abs() <= max)
+            })
+            .count()
+    }
+}
+
+/// A run card's cuts on a subprocess: [`ColourlessCuts`], and at least as many jets that
+/// pass its [`JetCuts`] as the Born process has partons.
+///
+/// The jets are those of the momenta a point is evaluated at, all outgoing partons
+/// clustered together. Requiring the Born's number keeps every Born parton resolved, on
+/// a dipole's mapped momenta too, which is what the subtraction needs of an observable.
+#[derive(Debug)]
+pub struct RunCardCuts {
+    colourless: ColourlessCuts,
+    jets: Option<(JetCuts, usize)>,
+}
+
+impl RunCardCuts {
+    /// For the subprocess `legs`, a Born or a real one, of a process whose Born has
+    /// `born_partons` outgoing partons.
+    ///
+    /// # Errors
+    ///
+    /// What [`ColourlessCuts::compile`] and [`JetCuts::from_card`] refuse, and a massless
+    /// quark that the card's `maxjetflavor` does not count as a jet's.
+    pub fn compile(
+        rc: &RunCard,
+        legs: &Legs,
+        born_partons: usize,
+        evaluated: &EvaluatedModel,
+    ) -> Result<Self, ObservableError> {
+        let colourless = ColourlessCuts::compile(rc, legs, evaluated)?;
+        let jets = JetCuts::from_card(rc)?.filter(|_| born_partons > 0);
+        if jets.is_some() {
+            for leg in OutgoingLegs::of(legs, evaluated)?.partons {
+                let pdg = legs.pdg()[leg];
+                if pdg != GLUON && pdg.abs() > rc.maxjetflavor {
+                    return Err(JetCardError::MasslessQuarkOutsideJets {
+                        pdg,
+                        maxjetflavor: rc.maxjetflavor,
+                    }
+                    .into());
+                }
+            }
+        }
+        Ok(Self {
+            colourless,
+            jets: jets.map(|cuts| (cuts, born_partons)),
+        })
+    }
+}
+
+impl Observable for RunCardCuts {
+    fn accepts(&self, point: &FinalState) -> bool {
+        self.colourless.accepts(point)
+            && (self.jets.as_ref())
+                .is_none_or(|(cuts, at_least)| cuts.count(point.partons) >= *at_least)
+    }
+
+    fn mass_range(&self) -> [f64; 2] {
+        self.colourless.mass_range()
     }
 }

@@ -23,7 +23,7 @@ The seam is one line of `vibegraph-cli/src/integrate/nlo.rs`, which names
 the [design](../../pipeline/nlo-subtraction-design.md): conventional dimensional regularisation, `μR` inside the coefficients.
 
 2026-12-31: an in-tree provider exists in the library, `OneLoopProvider`
-([design](../../pipeline/one-loop-engine-design.md)), for massless QCD loops of up to four
+([design](../../pipeline/one-loop-engine-design.md)), for massless QCD loops of up to five
 propagators. The case for an external one is now what that refuses:
-[massive loops](one-loop-massive-quark-loops-missing.md),
-[five propagators](one-loop-five-propagators-refused.md), electroweak loops.
+[massive loops](one-loop-massive-quark-loops-missing.md), six propagators,
+electroweak loops.

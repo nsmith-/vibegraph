@@ -1,0 +1,40 @@
+#*********************************************************************
+#  e+ e- > j j at sqrt(s) = 500 GeV, muR fixed at M_Z,
+#  with at least two anti-kT jets (R = 0.4) of pT > 100 GeV and
+#  |eta| < 1.5. amcatnlo/ee500_jj_ptj100_etaj15_run_card.dat holds the same
+#  settings for aMC@NLO. No PDF, so alpha_s is the parameter card's
+#  0.118 at M_Z.
+#*********************************************************************
+  tag_1   = run_tag  ! name of the run
+  10000   = nevents  ! number of unweighted events requested
+  33      = iseed    ! rnd seed (fixed for reproducibility)
+#*********************************************************************
+# Collider: unpolarized lepton beams, no PDF
+#*********************************************************************
+  0       = lpp1
+  0       = lpp2
+  250.0   = ebeam1
+  250.0   = ebeam2
+#*********************************************************************
+# Fixed renormalization and factorization scales
+#*********************************************************************
+  True    = fixed_ren_scale
+  True    = fixed_fac_scale
+  91.1880 = scale
+  91.1880 = dsqrt_q2fact1
+  91.1880 = dsqrt_q2fact2
+#*********************************************************************
+# Cuts: on jets, and on nothing else. A value of 0 (or a negative upper
+# bound) switches one off.
+#*********************************************************************
+  0.0   = dsqrt_shat
+  -1    = jetalgo    ! 1: kT, 0: Cambridge/Aachen, -1: anti-kT
+  0.4   = jetradius
+  100.0 = ptj
+  1.5   = etaj
+  0.0   = drjj
+  0.0   = draj
+  0.0   = drjl
+  0.0   = mmjj
+  4     = maxjetflavor
+  False = use_syst

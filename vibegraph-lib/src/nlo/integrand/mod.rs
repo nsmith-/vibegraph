@@ -16,7 +16,7 @@
 //!
 //! * [`process`] expands a Born process and evaluates single points; it does not know
 //!   the beams.
-//! * [`observable`] is what a point is counted by, a function of colourless momenta.
+//! * [`observable`] is what a point is counted by: cuts on colour singlets and on jets.
 //! * [`run_card`] is what a run card must say, and all that it may not.
 //! * [`emission_map`] samples the real emission through the dipoles' variables.
 //! * [`FixedBeamNlo`] puts them behind [`ChannelIntegrand`] for two colourless beams,
@@ -39,7 +39,7 @@ use thiserror::Error;
 use thread_local::ThreadLocal;
 
 use self::emission_map::FinalFinalChannel;
-use self::observable::{ColourlessCuts, Observable, ObservableError};
+use self::observable::{JetCuts, Observable, ObservableError, RunCardCuts};
 use self::process::{
     BoundProcess, NloError, NloProcess, PointScratch, Renormalisation, VirtualPoints,
 };
@@ -310,10 +310,10 @@ pub enum FixedBeamError {
     )]
     ColouredBeam(Legs),
     /// A quark and an antiquark cannot be soft or collinear at a fixed energy; with a third
-    /// parton some pair can, and a card's cuts do not keep it from being so.
+    /// parton some pair can, unless a cut asks for as many jets as there are partons.
     #[error(
         "'{0}' has more than two outgoing partons, so its leading-order cross section diverges \
-         without a jet definition, and there is no jet algorithm here"
+         without a cut on jets; set ptj to a positive value, with jetalgo and jetradius"
     )]
     UnresolvedPartons(Legs),
     #[error(transparent)]
@@ -356,10 +356,9 @@ pub struct FixedBeamNlo<'a> {
 }
 
 impl<'a> FixedBeamNlo<'a> {
-    /// `rc` supplies the cuts, which may act on colourless legs only
-    /// ([`ColourlessCuts`]), so a Born of more than two outgoing partons is refused: with
-    /// an observable that resolves them it takes
-    /// [`with_observables`](Self::with_observables). Its energies and scales are not read: they are `beams`
+    /// `rc` supplies the cuts, which may act on colourless legs and on jets
+    /// ([`RunCardCuts`]). A Born of more than two outgoing partons needs a cut on jets.
+    /// Energies and scales of the card are not read: they are `beams`
     /// and `renormalisation`.
     pub fn new(
         process: &'a NloProcess,
@@ -368,17 +367,20 @@ impl<'a> FixedBeamNlo<'a> {
         rc: &RunCard,
     ) -> Result<Self, FixedBeamError> {
         let evaluated = process.evaluated();
-        for born in process.born() {
-            let legs = born.legs();
-            let outgoing = legs.pdg()[legs.n_in()..].iter();
-            let coloured =
-                |&&pdg: &&i64| particle_by_pdg(evaluated.model(), pdg).is_none_or(|p| p.color != 1);
-            if outgoing.filter(coloured).count() > 2 {
-                return Err(FixedBeamError::UnresolvedPartons(legs.clone()));
+        let jets = JetCuts::from_card(rc).map_err(ObservableError::from)?;
+        if jets.is_none() {
+            for born in process.born() {
+                let legs = born.legs();
+                if process.born_partons(legs) > 2 {
+                    return Err(FixedBeamError::UnresolvedPartons(legs.clone()));
+                }
             }
         }
         Self::with_observables(process, beams, renormalisation, &|legs| {
-            Ok(Arc::new(ColourlessCuts::compile(rc, legs, evaluated)?))
+            let partons = process.born_partons(legs);
+            Ok(Arc::new(RunCardCuts::compile(
+                rc, legs, partons, evaluated,
+            )?))
         })
     }
 
@@ -585,6 +587,8 @@ impl ChannelIntegrand for FixedBeamNlo<'_> {
     }
 }
 
+#[cfg(test)]
+mod jet_tests;
 #[cfg(test)]
 pub(super) mod tests;
 

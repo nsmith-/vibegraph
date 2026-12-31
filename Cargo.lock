@@ -1402,6 +1402,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "integrate"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81d34a5544973647c53e1f68511450920abdd343928048005d7386ff27ec0b6a"
+dependencies = [
+ "num",
+ "num-traits",
+]
+
+[[package]]
 name = "is-macro"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3603,6 +3613,7 @@ dependencies = [
  "flate2",
  "hashbrown 0.16.1",
  "indexmap",
+ "integrate",
  "itertools 0.14.0",
  "libm",
  "libtest-mimic",

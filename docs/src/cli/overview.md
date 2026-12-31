@@ -277,7 +277,8 @@ echo 'generate e+ e- > j j [QCD]' > proc_card.dat
 vibegraph integrate proc_card.dat --run-card run_card.dat --out ee_to_jets/
 ```
 
-The run card has to fix its scales and switch off its cuts on partons. The run
+The run card has to fix its scales and switch off its cuts on partons; `ptj`
+and `etaj` stay, as cuts on the jets of `jetalgo` and `jetradius`. The run
 prints `σ_LO`, `σ_NLO`, their ratio `K` and each part of `σ_NLO`, and writes
 them with the text of the cards to `ee_to_jets/nlo.json`. That file has no
 grids and no events: `generate` and `inspect` refuse it. The options that steer
@@ -292,11 +293,20 @@ default, is the closed form for one massless quark line. `loops` generates the
 loop diagrams and reduces them numerically; it is slower, and gives the same
 cross sections where both apply. It needs a model with one-loop counterterms:
 `sm` then stands for `loop_sm` under the same restriction, as in MadGraph, and
-`loop_sm` is built in. Massive quarks are left out of the loops, and a process
-whose closed quark loops couple to a `Z` is refused when that breaks a doublet
-(a massless `b` without the `t`), because the result would have an axial
-anomaly. A point at which the reduction finds no two certain digits counts as
-zero and is reported; a run that loses more than 1% of its points is refused.
+`loop_sm` is built in. A point at which the reduction finds no two certain
+digits counts as zero and is reported; a run that loses more than 1% of its
+points is refused.
+
+`loops` also reaches processes that `analytic` does not, such as
+`e+ e- > j j j [QCD]`. With more than two outgoing partons the run card has to
+cut on jets (`ptj` above zero).
+
+Massive quarks are left out of the loops. With no restriction named the `b` and
+the `t` are massive, so four flavours run in the loops: MadGraph's
+`import model loop_sm` with `/ b t` on the process line. Here the `/ b t` is
+left off, and a `[QCD]` line with one is refused. With a massless `b`
+(`sm-no_b_mass`) a process whose closed quark loops couple to a `Z` is refused,
+because without the `t` its result would have an axial anomaly.
 
 A third card is optional: **`--param-card`** takes an SLHA `param_card.dat`
 and evaluates the model at its values instead of the restriction's defaults.

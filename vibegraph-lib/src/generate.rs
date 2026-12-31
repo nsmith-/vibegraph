@@ -812,6 +812,8 @@ fn generate_sample(
         nevents,
         sigma_pb: artifact.sigma_pb,
         sigma_err_pb: artifact.sigma_err_pb,
+        // The integrand's negative values, if it has any, are not drawn.
+        sigma_abs_pb: artifact.sigma_pb,
         // One final-state multiplicity: the whole file is normalised to the
         // integration.
         parts: Vec::new(),
@@ -1578,6 +1580,8 @@ fn generate_proton_sample(
         nevents,
         sigma_pb: artifact.sigma_pb,
         sigma_err_pb: artifact.sigma_err_pb,
+        // The integrand's negative values, if it has any, are not drawn.
+        sigma_abs_pb: artifact.sigma_pb,
         parts: part_sigmas(artifact, integ.offsets()),
         beam_pdg,
         beam_energy: [rc.ebeam1, rc.ebeam2],
@@ -1837,14 +1841,14 @@ fn part_sigmas(artifact: &IntegrateArtifact, offsets: &[usize]) -> Vec<PartSigma
         .windows(2)
         .map(|range| {
             let channels = &artifact.channels[range[0]..range[1]];
-            PartSigma {
-                sigma_pb: channels.iter().map(|c| c.sigma_pb).sum(),
-                sigma_err_pb: channels
+            PartSigma::unsigned(
+                channels.iter().map(|c| c.sigma_pb).sum(),
+                channels
                     .iter()
                     .map(|c| c.sigma_err_pb * c.sigma_err_pb)
                     .sum::<f64>()
                     .sqrt(),
-            }
+            )
         })
         .collect()
 }
@@ -2163,6 +2167,7 @@ mod tests {
             values: vec![("aEWM1".to_string(), 0.0)],
         }];
         let record = crate::lhef::record::LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight: 1.0,
             scale: 0.0,
@@ -2244,6 +2249,7 @@ mod tests {
             spin: 1.0,
         };
         let record = |mothers: [[i32; 2]; 2]| crate::lhef::record::LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight: 1.0,
             scale: 0.0,

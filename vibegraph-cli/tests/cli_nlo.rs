@@ -15,6 +15,9 @@ use serde_json::Value;
 const NLO_LINES: &str = "  True = fixed_ren_scale\n  True = fixed_fac_scale\n  91.188 = scale\n\
                          \u{20} 0 = ptj\n  -1 = etaj\n  0 = drjj\n  0 = draj\n  0 = drjl\n";
 
+/// Run-card lines that ask for as many anti-kT jets as the Born has partons.
+const THREE_JETS: &str = "  50 = ptj\n  -1 = jetalgo\n  0.4 = jetradius\n";
+
 fn cards() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo")
 }
@@ -347,9 +350,9 @@ fn assert_same_parts(what: &str, a: &Value, b: &Value, count: usize) {
 /// `--virtual loops` where there are no loops to compute or none that can be: each refused
 /// with what to change, or with the reason.
 ///
-/// Three jets are refused although the engine has their amplitude, because the card can cut
-/// on no parton. The massless `b` is refused where its loops would couple to a `Z` without the `t`'s, and
-/// accepted where there is no such loop.
+/// Three partons are refused under a card that cuts on no jet, and accepted under one that
+/// does. The massless `b` is refused where its loops would couple to a `Z` without the `t`'s,
+/// and accepted where there is no such loop.
 #[test]
 fn loops_are_refused_where_there_are_none() {
     let bench = Bench::new();
@@ -371,17 +374,19 @@ fn loops_are_refused_where_there_are_none() {
             "do not cancel",
         ],
     );
-    // The engine has the amplitude; the cross section does not exist.
     contains(
         &refused("e+ e- > j j j [QCD]"),
-        &["more than two outgoing partons", "jet definition"],
+        &["more than two outgoing partons", "cut on jets", "set ptj"],
     );
-    let accepted = bench.integrate(
-        "import model sm-no_b_mass\ne+ e- > u u~ [QCD]",
-        Some(&card),
-        &["--virtual", "loops", "--check"],
-    );
-    assert!(accepted.status.success(), "{}", stderr_of(&accepted));
+    let jets = card.clone() + THREE_JETS;
+    for (process, card) in [
+        ("import model sm-no_b_mass\ne+ e- > u u~ [QCD]", &card),
+        ("e+ e- > j j j [QCD]", &jets),
+        ("import model loop_sm\ne+ e- > j j j [QCD]", &jets),
+    ] {
+        let accepted = bench.integrate(process, Some(card), &["--virtual", "loops", "--check"]);
+        assert!(accepted.status.success(), "{}", stderr_of(&accepted));
+    }
 
     let enumerated = bench
         .command(&["enumerate", "--out"])
@@ -400,6 +405,49 @@ fn loops_are_refused_where_there_are_none() {
         &stderr_of(&output),
         &["no one-loop counterterms", "integrate the proc card itself"],
     );
+}
+
+/// Three jets at leading and next-to-leading order with the engine's amplitudes: the leading
+/// order is that of leading-order runs, one per flavour, whose `ptj` and `drjj` on three massless partons are
+/// the same cut as three anti-kT jets of that radius.
+///
+/// Catches a jet cut that leaves a divergent corner in, and a wrong Born or phase space of
+/// three partons. The correction has no reference here: it is only finite, with few points
+/// lost, and within what `αs` allows.
+#[test]
+fn three_jets_need_the_engine_and_a_jet_cut() {
+    let run = |process: &str, cuts: &str, options: &[&str]| {
+        let bench = Bench::new();
+        let card = beams_at_500() + cuts;
+        let budget = ["--fixed-budget", "--neval", "20000", "--niter", "3"];
+        let args = [&budget[..], options].concat();
+        let output = bench.integrate(process, Some(&card), &args);
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        (stdout_of(&output), bench)
+    };
+    let (nlo, bench) = run("e+ e- > j j j [QCD]", THREE_JETS, &["--virtual", "loops"]);
+    let mut reference = 0.0;
+    for process in ["e+ e- > u u~ g", "e+ e- > d d~ g"] {
+        let (lo, _) = run(process, "  50 = ptj\n  0.4 = drjj\n", &[]);
+        let (sigma, error) = printed(&lo, "σ = ");
+        assert!(error < 0.01 * sigma, "{process}: {sigma} ± {error}");
+        // The second generation is a copy of the first.
+        reference += 2.0 * sigma;
+    }
+    let (born, error) = printed(&nlo, "σ_LO = ");
+    println!("{nlo}\nleading-order runs: {reference}");
+    assert!(error < 0.04 * reference, "{born} ± {error}");
+    assert!(
+        (born - reference).abs() < 4.0 * error,
+        "{born}, {reference}"
+    );
+    let (k, k_error) = printed(&nlo, "K = σ_NLO/σ_LO = ");
+    assert!(k_error < 0.25 && (k - 1.0).abs() < 0.5, "{k} ± {k_error}");
+    let record = std::fs::read_to_string(bench.out().join("nlo.json")).unwrap();
+    let record: Value = serde_json::from_str(&record).unwrap();
+    let virtuals = &record["result"]["virtual"];
+    let [points, lost] = ["points", "points_without_value"].map(|f| virtuals[f].as_f64().unwrap());
+    assert!(points > 0.0 && lost < 1e-3 * points, "{virtuals}");
 }
 
 /// Under `--output-ldjson` the result is one object with the fields of a leading-order
@@ -465,7 +513,7 @@ fn check_accepts_without_sampling_and_refuses_with_the_same_words() {
     contains(&stdout_of(&output), &["check ok: e+ e- > j j [QCD]"]);
     assert!(!bench.out().exists());
     let refused = bench.refusal("e+ e- > j j [QCD]", None, &["--check"]);
-    contains(&refused, &["ptj = 20 (set 0)"]);
+    contains(&refused, &["drjj = 0.4 (set 0)"]);
 }
 
 /// Every setting of a run card without a next-to-leading-order meaning is named in one
@@ -477,11 +525,9 @@ fn check_accepts_without_sampling_and_refuses_with_the_same_words() {
 fn a_leading_order_run_card_is_refused_with_every_setting_to_change() {
     let bench = Bench::new();
     let cuts = [
-        "ptj = 20 (set 0)",
         "drjj = 0.4 (set 0)",
         "draj = 0.4 (set 0)",
         "drjl = 0.4 (set 0)",
-        "etaj = 5 (set -1)",
         "set fixed_ren_scale = True",
     ];
     let written = bench.refusal("e+ e- > j j [QCD]", Some(&fixed_beams(250, 250)), &[]);
@@ -503,7 +549,79 @@ fn a_leading_order_run_card_is_refused_with_every_setting_to_change() {
         &[],
     );
     contains(&one, &["mmjj = 15 (set 0)"]);
-    assert!(!one.contains("ptj ="), "{one}");
+    assert!(!one.contains("drjj ="), "{one}");
+}
+
+/// The committed cards of the 500 GeV row with a jet cut run through the binary: the
+/// leading order is the uncut closed form's share within the cut, and the ratio is not
+/// the uncut `1 + αs/π`. The card's text is in the record.
+///
+/// Catches `ptj` and `etaj` read as switched off, and a card whose jet fields do not
+/// reach the observable. One seed is a smoke test, and the ratio's value has no
+/// reference here.
+#[test]
+fn a_jet_cut_from_the_committed_card_reaches_the_cross_section() {
+    let run = |card: &str| {
+        let bench = Bench::new();
+        let output = bench
+            .command(&["integrate"])
+            .arg(cards().join("ee_jj_nlo_proc_card.dat"))
+            .arg("--run-card")
+            .arg(cards().join(card))
+            .arg("--out")
+            .arg(bench.out())
+            .args(["--fixed-budget", "--neval", "20000", "--niter", "6"])
+            .output()
+            .expect("spawn vibegraph");
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let record = std::fs::read_to_string(bench.out().join("nlo.json")).unwrap();
+        let record: Value = serde_json::from_str(&record).unwrap();
+        (stdout_of(&output), record)
+    };
+    let (uncut, _) = run("ee500_jj_run_card.dat");
+    let (cut, record) = run("ee500_jj_ptj100_etaj15_run_card.dat");
+    let accepted = {
+        let cos = 1.5_f64.tanh().min((1.0 - 0.4_f64 * 0.4).sqrt());
+        0.75 * (cos + cos.powi(3) / 3.0)
+    };
+    let ((lo, lo_error), (uncut_lo, _)) = (printed(&cut, "σ_LO = "), printed(&uncut, "σ_LO = "));
+    assert!(lo_error < 5e-3 * lo);
+    assert!(
+        (lo / uncut_lo / accepted - 1.0).abs() < 2e-2,
+        "{lo}, {uncut_lo}"
+    );
+    let ((k, k_error), (uncut_k, _)) = (
+        printed(&cut, "K = σ_NLO/σ_LO = "),
+        printed(&uncut, "K = σ_NLO/σ_LO = "),
+    );
+    assert!(k < uncut_k - 5.0 * k_error, "{k} ± {k_error}, {uncut_k}");
+    assert!(record.to_string().contains("100.0 = ptj"), "{record:#}");
+}
+
+/// A jet algorithm or radius off its default is refused by a leading-order run, whose
+/// jet cuts act on partons, and one that is none by a `[QCD]` run.
+///
+/// Catches a setting that has no effect and says nothing.
+#[test]
+fn jet_definitions_without_an_effect_are_refused() {
+    let bench = Bench::new();
+    for (line, expected) in [
+        ("-1 = jetalgo", "jetalgo = -1"),
+        ("0.4 = jetradius", "jetradius = 0.4"),
+    ] {
+        let card = format!("{}  {line}\n", fixed_beams(250.0, 250.0));
+        let text = bench.refusal("e+ e- > u u~", Some(&card), &["--check"]);
+        contains(&text, &[expected, "[QCD]"]);
+    }
+    let defaults = fixed_beams(250.0, 250.0) + "  1 = jetalgo\n  0.7 = jetradius\n";
+    let output = bench.integrate("e+ e- > u u~", Some(&defaults), &["--check"]);
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    let text = bench.refusal(
+        "e+ e- > j j [QCD]",
+        Some(&(beams_at_500() + "  20 = ptj\n  2 = jetalgo\n")),
+        &[],
+    );
+    contains(&text, &["jetalgo = 2 is no jet algorithm"]);
 }
 
 /// Processes without a next-to-leading-order cross section here, each refused for its
@@ -534,6 +652,10 @@ fn processes_outside_the_class_are_refused_with_their_reason() {
         (
             "l+ l- > j j [QCD]",
             &["different incoming particles", "name one initial state"],
+        ),
+        (
+            "p p > e+ e- j [QCD]",
+            &["no one-loop amplitude", "coloured external legs"],
         ),
         ("e+ e- > z [QCD]", &["single outgoing particle"]),
         (

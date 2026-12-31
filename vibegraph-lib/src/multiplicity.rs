@@ -1041,6 +1041,11 @@ impl ChannelIntegrand for MultiplicitySum<'_> {
         MultiplicitySum::scale_draw_ndim(self)
     }
 
+    /// The parts' own answer, [`ProtonIntegrand`]'s.
+    fn keeps_negative_values(&self) -> bool {
+        false
+    }
+
     fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
         MultiplicitySum::value_in_channel(self, channel, u)
     }

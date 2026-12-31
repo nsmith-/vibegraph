@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
-use crate::oneloop::testing::{trees, PROCESSES};
+use crate::oneloop::testing::{trees, PROCESSES, WITH_PENTAGONS};
 use crate::ufo::loop_sm::loop_sm;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::vertices::VertexId;
@@ -684,7 +684,7 @@ fn coupling_orders(diagram: &LoopDiagram, model: &UFOModel) -> BTreeMap<String, 
 fn every_diagram_closes() {
     let evaluated = evaluated(SMRestrict::Default);
     let model = evaluated.model().as_ref();
-    for process in PROCESSES {
+    for process in PROCESSES.into_iter().chain(WITH_PENTAGONS) {
         let born = trees(process, model);
         let mut orders = born_orders(&born, model).unwrap();
         *orders.entry(QCD.to_owned()).or_default() += 2;
@@ -1001,9 +1001,9 @@ fn what_the_integrals_do_not_cover_is_refused_by_name() {
     let light = LoopContent::massless_coloured(&evaluated);
     let id = |name: &str| model.particle_id(name).unwrap();
 
-    let refused = refusal("u u~ > g g g", &evaluated, &light);
+    let refused = refusal("u u~ > z z z g", &evaluated, &light);
     assert!(
-        matches!(&refused, LoopRefusal::TooManyPropagators { n: 5, .. }),
+        matches!(&refused, LoopRefusal::TooManyPropagators { n: 6, .. }),
         "{refused}"
     );
     let refused = refusal("g g > t t~", &evaluated, &light);

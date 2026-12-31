@@ -571,6 +571,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+    use crate::diagrams::resolve::particle_by_pdg;
     use crate::runcard::ParamValue;
     use crate::ufo::sm::sm_model;
 
@@ -613,25 +614,32 @@ mod tests {
 
     /// `sm`, by name or by default, and `loop_sm` are one loop model under one restriction,
     /// the counterterms are over the very model handed back with them, and without loops
-    /// `sm` is still `sm`.
+    /// `sm` is still `sm`. The massless quarks, which are the ones the loops have, are four
+    /// without a restriction named and five under `no_b_mass`.
     ///
     /// Catches a restriction lost between the two models, and counterterms over another load
     /// of the model, which no amplitude would accept.
     #[test]
     fn sm_with_loops_is_loop_sm_under_the_same_restriction() {
         let cfg = config();
-        for (spec, label) in [
-            (None, "loop_sm-default"),
-            (import("sm", None), "loop_sm-default"),
-            (import("loop_sm", None), "loop_sm-default"),
-            (import("sm", Some("no_b_mass")), "loop_sm-no_b_mass"),
-            (import("loop_sm", Some("no_b_mass")), "loop_sm-no_b_mass"),
-            (import("sm", Some("full")), "loop_sm-full"),
+        for (spec, label, light) in [
+            (None, "loop_sm-default", 4),
+            (import("sm", None), "loop_sm-default", 4),
+            (import("loop_sm", None), "loop_sm-default", 4),
+            (import("sm", Some("no_b_mass")), "loop_sm-no_b_mass", 5),
+            (import("loop_sm", Some("no_b_mass")), "loop_sm-no_b_mass", 5),
+            (import("sm", Some("full")), "loop_sm-full", 3),
         ] {
             let (loaded, loops) = cfg.load_loop_model(&spec).unwrap();
             assert_eq!(loaded.identity.label(), label);
             assert!(Arc::ptr_eq(&loaded.model, loops.model()));
             assert_eq!(loops.vertices.len(), 103);
+            let evaluated = EvaluatedModel::from_model(loaded.model.clone());
+            let massless = |pdg: &i64| {
+                let quark = particle_by_pdg(&loaded.model, *pdg).unwrap();
+                evaluated.mass(loaded.model.particle_id(&quark.name).unwrap()) == 0.0
+            };
+            assert_eq!((1..=6).filter(massless).count(), light, "{label}");
             let tree = cfg.load_model(&spec).unwrap().identity;
             let name = spec.map_or("sm".to_owned(), |s| s.name);
             assert!(tree.label().starts_with(&format!("{name}-")));

@@ -27,6 +27,7 @@ use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, 
 use vibegraph::hadronic::{process_external_legs, FixedBeams};
 use vibegraph::helas::eval::BoundAmplitude;
 use vibegraph::helas::LorentzVector;
+use vibegraph::nlo::dipole::cut::DipoleCut;
 use vibegraph::nlo::integrand::process::{NloProcess, Renormalisation};
 use vibegraph::nlo::integrand::{Estimate, FixedBeamNlo, NloCrossSection, Part};
 use vibegraph::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
@@ -70,11 +71,20 @@ fn run_card(name: &str) -> (RunCard, Renormalisation) {
 
 fn integrand<'a>(process: &'a NloProcess, model: &UFOModel, card: &str) -> FixedBeamNlo<'a> {
     let (card, renormalisation) = run_card(card);
+    integrand_under(process, model, &card, renormalisation)
+}
+
+fn integrand_under<'a>(
+    process: &'a NloProcess,
+    model: &UFOModel,
+    card: &RunCard,
+    renormalisation: Renormalisation,
+) -> FixedBeamNlo<'a> {
     let evaluator = process.born()[0].correlated().evaluator();
     let evaluated = process.evaluated();
     let beams =
-        FixedBeams::from_run_card(&card, &process_external_legs(evaluator, model, evaluated));
-    FixedBeamNlo::new(process, beams, renormalisation, &card).unwrap()
+        FixedBeams::from_run_card(card, &process_external_legs(evaluator, model, evaluated));
+    FixedBeamNlo::new(process, beams, renormalisation, card).unwrap()
 }
 
 /// Two massless incoming momenta along the beam axis.
@@ -331,4 +341,61 @@ fn the_born_amplitudes_are_those_of_the_interned_model() {
         println!("{line:22} diagrams {diagrams:?}, worst {worst:.1e}");
         assert!(worst < 1e-11, "{line}: {worst:e}");
     }
+}
+
+/// `e+ e- → j j j` at 500 GeV with three anti-kT jets, at two sizes of the region the
+/// dipoles act in: `V + I` and `R − ΣD` each move, and the ratio to the leading order must
+/// not.
+///
+/// Catches a dipole or an insertion operator missing or miscounted in a subprocess of two
+/// quark lines, and a virtual whose poles are right in the wrong normalisation of `I`. Blind
+/// to a finite error of the virtual, which is the same at both.
+#[test]
+#[ignore = "minutes in a release build"]
+fn the_three_jet_rate_does_not_depend_on_the_dipoles_cut() {
+    let model = loop_sm();
+    let process = expand(
+        "e+ e- > j j j",
+        model.model(),
+        &OneLoopProvider::new(model.clone()),
+    );
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo/ee500_jj_run_card.dat"),
+    )
+    .unwrap();
+    let jets = "\n  50 = ptj\n  -1 = jetalgo\n  0.4 = jetradius\n";
+    let card = RunCard::parse(&(text + jets)).unwrap();
+    let ratios: Vec<(f64, f64)> =
+        [1.0, 0.1]
+            .into_iter()
+            .map(|alpha| {
+                let mut integrand =
+                    integrand_under(&process, model.model(), &card, renormalisation(card.scale));
+                integrand.set_dipole_cut(DipoleCut::uniform(alpha).unwrap());
+                let k: Vec<f64> =
+                    (1..=5)
+                        .map(|seed| {
+                            let r = run(&integrand, (200_000, 6), seed);
+                            let [v, real] = [Part::OneLoop, Part::Real].map(|p| r.part(p).sigma);
+                            let k = r.k_factor();
+                            println!(
+                        "alpha {alpha}, seed {seed}: K {:.4} ± {:.4}, V + I {:.4e} ± {:.1e}, \
+                         R - sum D {:.4e} ± {:.1e}, {:?}",
+                        k.value, k.error, v.value, v.error, real.value, real.error,
+                        r.virtual_points
+                    );
+                            k.value
+                        })
+                        .collect();
+                let mean = k.iter().sum::<f64>() / 5.0;
+                let spread = k.iter().map(|k| (k - mean).powi(2)).sum::<f64>() / (5.0 * 4.0);
+                println!("alpha {alpha}: K = {mean:.4} ± {:.4}", spread.sqrt());
+                (mean, spread.sqrt())
+            })
+            .collect();
+    let [(a, da), (b, db)] = ratios[..] else {
+        unreachable!()
+    };
+    assert!(da.hypot(db) < 0.02, "{da}, {db}");
+    assert!((a - b).abs() < 4.0 * da.hypot(db), "{a} ± {da}, {b} ± {db}");
 }
