@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
+use super::super::remnant;
 use super::super::test_support::{close, towards};
 use super::*;
 use crate::helas::eval::{BoundAmplitude, ScratchSpace};
@@ -473,7 +474,7 @@ fn the_limits_meet() {
             let at_collinear = soft(&point, sister, &hard[sister], 0.0);
             close(at_collinear / unit, both / unit, 1e-10, &sector.name);
             // Opening angle 1e-4 between the emission and j.
-            let q = transverse_direction(&hard[sister], 0.4);
+            let q = transverse_part(&towards(0.8, 0.4), &hard[sister]);
             let near = hard[sister] * hard[sister].e().recip() + q * 1e-4;
             let near = Momentum::new(near.p3(), near.px(), near.py(), near.pz());
             let one_minus_y = 1.0 - 1.0 / near.e();
@@ -481,36 +482,6 @@ fn the_limits_meet() {
             close(beside / unit, both / unit, 1e-2, &sector.name);
         });
     }
-}
-
-/// The transverse directions are those of aMC@NLO's emission,
-/// `R_z(φ_m) R_y(θ_m) (cos φ, sin φ, 0)`: at `φ = 0` down the mother's meridian, at
-/// `φ = π/2` along the azimuth.
-///
-/// Catches a turned or mirrored azimuth, which every other test here is blind to: they
-/// read `q̂` off the momenta.
-#[test]
-fn transverse_directions_follow_the_azimuth() {
-    for (theta, azimuth) in [(0.7_f64, 2.1_f64), (2.8, -1.3)] {
-        let direction = |theta: f64, azimuth: f64| {
-            let (s, c) = theta.sin_cos();
-            Momentum::new(1.0, s * azimuth.cos(), s * azimuth.sin(), c)
-        };
-        let mother = direction(theta, azimuth) * 45.0;
-        let h = 1e-6;
-        let down =
-            (direction(theta + h, azimuth) + direction(theta - h, azimuth) * -1.0) * (0.5 / h);
-        let around = (direction(theta, azimuth + h) + direction(theta, azimuth - h) * -1.0)
-            * (0.5 / h / theta.sin());
-        for phi in [0.0, 0.9, 4.0_f64] {
-            let want = down * phi.cos() + around * phi.sin();
-            let off = transverse_direction(&mother, phi) + want * -1.0;
-            assert!(off.p3() < 1e-9, "{theta} {azimuth} {phi}: {off}");
-        }
-    }
-    // A mother along the beam: the azimuth is the beam's.
-    let up = transverse_direction(&towards(0.0, 0.0), 0.9);
-    assert!((up + beam_transverse_direction(0.9) * -1.0).p3() < 1e-15);
 }
 
 /// The three counter-events' weights of one point of `u g → u e- e+` in the sector `(6, 3)`
@@ -547,4 +518,50 @@ fn prefactors_reproduce_a_point_of_the_reference() {
     let soft_collinear = 6.9713483241e-8 * f.soft_collinear / 27.930500;
     close(soft / soft_collinear, 1.0, 1e-7, "soft");
     close(collinear / soft_collinear, 1.0, 1e-7, "collinear");
+}
+
+/// Without some configurations a point has no weights for them, the others keep theirs,
+/// and nothing divides by zero.
+#[test]
+fn absent_configurations_have_no_weight() {
+    let measure = |xi: f64, jacobian: f64| Measure {
+        xi,
+        xi_max: 0.6,
+        range: 0.2,
+        jacobian,
+        s: 1.0,
+    };
+    let full = PointMeasures {
+        one_minus_y: 0.3,
+        event: measure(0.45, 1.0),
+        soft: measure(0.0, 1.1),
+        collinear: measure(0.47, 1.2),
+        soft_collinear: measure(0.0, 1.3),
+    };
+    let without_soft = PointMeasures {
+        soft: Measure::ABSENT,
+        soft_collinear: Measure::ABSENT,
+        ..full
+    };
+    let event_alone = PointMeasures {
+        collinear: Measure::ABSENT,
+        ..without_soft
+    };
+    let parameters = Subtraction::default();
+    let (kind, q2) = (InitialSplitting::QuarkToQuark, 1.0);
+    let weights = |point: &PointMeasures| {
+        let f = parameters.prefactors(Q_TO_Q, point);
+        let remnants = [
+            remnant::collinear(&parameters, kind, point, q2, 1.0).constant,
+            remnant::soft_collinear(&parameters, kind, point, q2, 1.0).constant,
+        ];
+        ([f.real, f.soft, f.collinear, f.soft_collinear], remnants)
+    };
+    let ([real, soft, collinear, soft_collinear], remnants) = weights(&full);
+    assert!([soft, soft_collinear, remnants[1]]
+        .iter()
+        .all(|w| *w != 0.0));
+    let want = ([real, 0.0, collinear, 0.0], [remnants[0], 0.0]);
+    assert_eq!(weights(&without_soft), want);
+    assert_eq!(weights(&event_alone), ([real, 0.0, 0.0, 0.0], [0.0; 2]));
 }

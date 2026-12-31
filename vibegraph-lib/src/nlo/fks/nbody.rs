@@ -180,5 +180,7 @@ pub fn born_prefactor(soft: &Measure) -> f64 {
     soft.jacobian * soft.range * 16.0 * PI * PI / (soft.xi_max.min(1.0) * soft.s)
 }
 
+#[cfg(all(test, feature = "extended-validation"))]
+mod loop_tests;
 #[cfg(test)]
 mod tests;

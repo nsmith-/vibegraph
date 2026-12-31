@@ -169,36 +169,6 @@ impl LinkedBorn<'_> {
     }
 }
 
-/// The unit vector transverse to the outgoing momentum `mother` at azimuth `phi`: `x̂`
-/// rotated by `phi` about `ẑ`, then by the rotation about `ŷ` and `ẑ` that takes `ẑ` to
-/// the mother.
-///
-/// In a sector with an outgoing `j` this is the direction in which `i` leaves the mother
-/// when `phi` is the azimuth of MadGraph's `generate_momenta_massless_final`. `mother` is
-/// in the partonic centre of mass.
-pub fn transverse_direction(mother: &Momentum, phi: f64) -> Momentum {
-    let k_t = mother.px().hypot(mother.py());
-    let (sin, cos) = (k_t / mother.p3(), mother.pz() / mother.p3());
-    let (sin_phi, cos_phi) = if k_t > 0.0 {
-        (mother.py() / k_t, mother.px() / k_t)
-    } else {
-        (0.0, 1.0)
-    };
-    let (y, x) = phi.sin_cos();
-    Momentum::new(
-        0.0,
-        cos_phi * cos * x - sin_phi * y,
-        sin_phi * cos * x + cos_phi * y,
-        -sin * x,
-    )
-}
-
-/// The unit vector transverse to beams along `z` at azimuth `phi`: the direction of `i`
-/// in a sector with an incoming `j`, for either beam.
-pub fn beam_transverse_direction(phi: f64) -> Momentum {
-    Momentum::new(0.0, phi.cos(), phi.sin(), 0.0)
-}
-
 /// `σ̂` at `y = 1`, over `g_s²`: equation `MEcolllim2`, routines `sborncol_fsr` and
 /// `sborncol_isr`,
 ///
@@ -334,8 +304,20 @@ pub struct Measure {
     pub s: f64,
 }
 
+impl Measure {
+    /// For a configuration that the phase space does not have at the point, as where a
+    /// lower bound on `ŝ` excludes the soft one: every weight made with it is zero.
+    pub const ABSENT: Self = Self {
+        xi: 0.5,
+        xi_max: 0.5,
+        range: 0.5,
+        jacobian: 0.0,
+        s: 1.0,
+    };
+}
+
 /// A point of a sector: the event and the three counter-events made from the same random
-/// numbers.
+/// numbers. The soft-collinear one can only exist where the soft and the collinear do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointMeasures {
     /// `1 − y` of the event.
