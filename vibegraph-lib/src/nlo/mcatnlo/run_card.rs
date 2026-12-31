@@ -108,4 +108,16 @@ mod tests {
             .to_string();
         assert!(said.contains("dsqrt_q2fact2 = 95"), "{said}");
     }
+
+    /// The committed card of the comparison with aMC@NLO is one that a matched run takes,
+    /// at the reference's scales and densities. The comparison itself needs the densities.
+    #[test]
+    fn the_card_of_the_reference_setup_is_read() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../validation/nlo/dy13_4f_matched_run_card.dat");
+        let rc = RunCard::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let scales = matched_scales(&rc).unwrap();
+        assert_eq!((scales.mu_r, scales.mu_f), (91.188, 91.188));
+        assert_eq!(rc.lhaid, 260400);
+    }
 }
