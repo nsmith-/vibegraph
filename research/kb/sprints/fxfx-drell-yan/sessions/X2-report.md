@@ -7,6 +7,7 @@ tags: [nlo, fxfx, merging, sudakov, report, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: code, resource: "https://github.com/nsmith-/vibegraph/commit/670c171", title: "The module, its tests and the reference table"}
+  - {id: dump, resource: "https://github.com/nsmith-/vibegraph/commit/d5c5adc", title: "The dump comparison and the quadrature fix"}
   - {id: s3, resource: "S3-report.md", title: "S3: FxFx in aMC@NLO and Pythia 8"}
   - {id: minlo, resource: "https://arxiv.org/abs/1206.3572", title: "Hamilton, Nason, Zanderighi: MINLO, appendix A"}
 ---
@@ -211,7 +212,18 @@ equality with MiNLO, now numerically.
 
 # Gate
 
-**Pending: the suites are running on the merged branch.**
+Run on `d5c5adc`, the merged branch; the only later commit is this report.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| `cargo test --workspace --no-fail-fast` | 91 targets, 2984 passed, 0 failed, 38 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, in a second worktree without the submodule | 91 targets, 2984 passed, 0 failed, 38 ignored |
+| `cargo test -p vibegraph-lib --features extended-validation --test fxfx_sudakov --test validate_fxfx_sudakov` | 13 and 1 passed, 0 failed |
+
+Of the extended-validation layer only the last row's two targets were run.
+The new pixi tasks and manifest rows were not run through pixi.
 
 `pixi` is not in this container; `python3 scripts/kb.py lint` was run instead: 0 errors, 11 warnings, none in this file.
 
