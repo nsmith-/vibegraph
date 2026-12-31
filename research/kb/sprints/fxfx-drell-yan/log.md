@@ -17,3 +17,6 @@
   approved F1 or F2; both stay `draft` and both are provisional until the
   surveys and R0 report. The designs of the FKS, matching and merging stages
   are written when the surveys are in.
+* **Stage 0 and stage A dispatched** at `fc1ddeb`: S1, S2, S3, P5, V1 and J1
+  each in a cloud session of its own (branches `claude/fxfx-<ID>`), R0 in a
+  worktree on the manager's host (`fxfx/R0`).
