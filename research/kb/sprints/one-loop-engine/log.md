@@ -130,3 +130,8 @@
   take `best.estimate`, add up the errors and compare with the amplitude; add
   up numerators over the same propagators before integrating, since every call
   reduces anew.
+* **R2 briefed and dispatched** on the manager's host: MadLoop points for the
+  first-scope processes with b and t forbidden, per helicity where MadLoop
+  gives it. The nlo-fixed-order sprint's M1 banked MadLoop points with the
+  heavy loops in; those serve its pole comparison but not this engine's finite
+  parts. V1 is now the comparison alone.

@@ -56,7 +56,8 @@ agrees with the MadLoop table the nlo-fixed-order sprint banks.
 | Q1 | Colour of loop and counterterm diagrams against the Born basis | feature-dev (Opus) | its own cloud session | G1, U1 |
 | C1 | Counterterm and R2 attachments evaluated on a loop's attached currents | feature-dev (Opus) | | U1, N1, Q1 |
 | P1 | Assembly and the provider; reproduce the analytic provider, cancel the insertion operator's poles | feature-dev (Opus) | | L3, N1, C1 |
-| V1 | MadLoop references with heavy-quark loops excluded, and the comparison | validation-dev (Opus) | the manager's host | P1 |
+| R2 | MadLoop reference points without heavy-quark loops, summed and per helicity | validation-dev (Opus) | the manager's host | — |
+| V1 | The comparison with MadLoop | validation-dev (Opus) | | P1, R2 |
 
 ## Rules for every session
 
