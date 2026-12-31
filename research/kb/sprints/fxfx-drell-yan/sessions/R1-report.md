@@ -212,6 +212,13 @@ Both came from the hook reading the generated code's current sector.
   and the event's `sigma` was tested only through its weight, which does not exist
   where the event fails the cuts.
 - Undoing either fix in the hook makes the generator fail.
+- **For readers of the file:** the 24 `-Infinity` were the single pole, `born.poles[1]`,
+  at points of the `q q̄ → e− e+ g` directories. The number exists and is now there. Nothing is `null`
+  and no key was renamed, so a reader can drop any substitution. The only new key is
+  `heavy_loops_in_virtual`.
+- The writer refuses a non-finite number, and so does `--check`, in the dump and in the
+  committed file. Before, `--check` passed a file holding `-Infinity`: its relative
+  difference is NaN, which is never larger than a tolerance.
 - The hook printed in S1's report calls `getpoles` in the same wrong way.
 
 ## Gate
