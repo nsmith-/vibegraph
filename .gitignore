@@ -15,6 +15,7 @@ target/
 # Fetched LHAPDF6 sets and the compiled oracle generator (its output is committed)
 /validation/pdf/NNPDF23_lo_as_0130_qed/
 /validation/pdf/NNPDF31_lo_as_0130/
+/validation/pdf/NNPDF30_nlo_as_0118_nf_4/
 /validation/pdf/cms/
 /validation/pdf/*.tar.gz
 /validation/pdf/gen_oracle
