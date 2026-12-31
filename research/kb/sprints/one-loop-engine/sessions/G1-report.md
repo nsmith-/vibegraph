@@ -175,8 +175,25 @@ rather than by an assertion.
 
 ## Gate
 
-Clippy and the workspace tests are still running; their results are not in yet.
-`cargo fmt --all --check` passes.
+Run at the workspace profile, with debug info and incremental builds off:
+
+```
+$ cargo fmt --all --check
+(no output, exit 0)
+$ cargo clippy --workspace --all-targets -- -D warnings
+    Finished `dev` profile [optimized] target(s)          exit 0
+$ cargo test --workspace --no-fail-fast
+85 `test result: ok` lines, summed: 2719 passed; 0 failed; 31 ignored          exit 0
+  vibegraph-lib unit tests: 1791 passed; 0 failed; 18 ignored; finished in 61.22s
+$ cargo test -p vibegraph-lib --lib oneloop::diagrams
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1793 filtered out
+```
+
+The first clippy run failed on three style lints in `tests.rs`; a follow-up commit
+fixes them (type aliases, `isolate_lowest_one`), and the lines above are from after it.
+The mutations ran before that commit and at `opt-level = 0`.
+
+Not run: `pixi run validate` and the feature-gated MadGraph comparisons.
 
 `pixi` is absent on this machine; `python3 scripts/kb.py lint`, the command behind
 `pixi run kb-lint`, was run directly: 0 errors, 11 warnings.
