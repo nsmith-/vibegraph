@@ -22,3 +22,7 @@
   branches by an independent quadruple-precision reduction and OneLOop, and
   each tensor entry carries that measured error. L1 and L2 were told the tables
   are on the sprint branch, to compare against after their hermetic oracles.
+* **Plan, stage B**: the design (`pipeline/one-loop-engine-design.md`) and the
+  briefs of U1 and G1; both dispatched to cloud sessions of their own
+  (`claude/one-loop-U1`, `claude/one-loop-G1`). The later sessions are briefed
+  when these report.
