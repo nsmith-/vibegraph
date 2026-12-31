@@ -63,6 +63,13 @@ struct Tree {
     text: String,
 }
 
+/// Trees joined at a vertex: the vertex, the particles of the slots left open, the trees
+/// and the orders.
+type Joint = (VertexId, Vec<ParticleId>, Vec<Tree>, (i64, i64));
+
+/// A bead, the line that leaves it and its orders.
+type LinkedBead = (Bead, ParticleId, (i64, i64));
+
 /// A loop vertex with the line that enters it.
 #[derive(Clone, Debug)]
 struct Bead {
@@ -114,7 +121,7 @@ fn partitions(set: u32, parts: usize) -> Vec<Vec<u32>> {
     if parts == 1 {
         return vec![vec![set]];
     }
-    let lowest = set & set.wrapping_neg();
+    let lowest = set.isolate_lowest_one();
     let rest = set ^ lowest;
     let mut found = Vec::new();
     let mut other = rest;
@@ -220,11 +227,7 @@ impl<'a> Builder<'a> {
     /// Every way to join trees that hold exactly `legs` at one vertex with `open` lines
     /// left over (at least two trees where only one line is): the vertex, the particles
     /// of the slots left open, the trees and the orders.
-    fn joined(
-        &self,
-        legs: u32,
-        open: usize,
-    ) -> Vec<(VertexId, Vec<ParticleId>, Vec<Tree>, (i64, i64))> {
+    fn joined(&self, legs: u32, open: usize) -> Vec<Joint> {
         let mut found = Vec::new();
         for n_trees in (3 - open)..=(4 - open) {
             if (legs.count_ones() as usize) < n_trees {
@@ -275,7 +278,7 @@ impl<'a> Builder<'a> {
         let all = self.trees.len() as u32 - 1;
         // The vertices a set of legs can sit on a ring with: the bead and the line that
         // leaves it.
-        let beads: Vec<Vec<(Bead, ParticleId, (i64, i64))>> = (0..=all)
+        let beads: Vec<Vec<LinkedBead>> = (0..=all)
             .map(|legs| {
                 self.joined(legs, 2)
                     .into_iter()
