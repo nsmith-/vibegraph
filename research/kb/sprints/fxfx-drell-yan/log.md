@@ -522,3 +522,29 @@
   densities 1.2% of the points had no amplitude (above 1 TeV with
   `pT²/ŝ` below about 1e-3) and the run was refused at the 1% limit; the
   share with real densities is not measured.
+* **`p p > e+ e- j [QCD]` at fixed order against aMC@NLO: PASS** (exit
+  criterion 1, one jet). Run by the manager on this host on K4's `bad17cf`:
+  `cargo test -p vibegraph --profile release-debug --features
+  extended-validation --test validate_nlo_amcatnlo -- --ignored --nocapture
+  --test-threads 1`, 1 passed in 1275 s (the machine was shared with two
+  other jobs). FKS sectors, the engine's virtual, anti-kT `R = 0.4`, `pT >
+  30`, `|η| < 4.5`, four flavours, `NNPDF30_nlo_as_0118_nf_4`, `μ = m_Z`,
+  seeds 11 to 15, 8 × 2 000 000 points.
+
+  | seed | σ_LO (pb) | σ_NLO (pb) | virtual points without a value |
+  |---|---|---|---|
+  | 11 | 224.89 ± 0.16 | 307.96 ± 0.57 | 1024 of 185 948, 1.6e-5 of σ |
+  | 12 | 225.16 ± 0.16 | 308.12 ± 0.53 | 1068 of 186 413, 5.9e-6 |
+  | 13 | 224.73 ± 0.16 | 308.25 ± 0.71 | 1149 of 183 922, 8.4e-6 |
+  | 14 | 224.77 ± 0.16 | 307.26 ± 0.65 | 1049 of 185 781, 2.8e-6 |
+  | 15 | 224.76 ± 0.16 | 307.92 ± 0.76 | 1030 of 186 566, 3.9e-5 |
+  | unweighted mean | 224.860 ± 0.079 (χ²/dof 1.25) | 307.90 ± 0.29 (spread 0.17, χ²/dof 0.35) | |
+  | aMC@NLO, five seeds | 224.555 ± 0.161 (0.92) | 308.10 ± 0.30 (1.19) | |
+  | pull | +1.70 (+0.14%) | −0.48 (−0.065%) | |
+
+  `K = 1.3693 ± 0.0013` against `1.3720 ± 0.0017`, pull −1.32. Read with
+  care: the LO side is 1.7σ high (R6's own informal vibegraph run gave
+  224.78 ± 0.22), which five seeds cannot tell from chance; K4 is asked for
+  twenty LO seeds. About 0.6% of the virtual's points have no value; they
+  carry a few 1e-5 of σ, but the count is close to the 1% at which a run
+  is refused.
