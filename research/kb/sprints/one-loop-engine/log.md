@@ -41,3 +41,12 @@
   in-tree continuation), or an in-tree complex dilogarithm against the
   no-hand-written-primitives rule. Until the owner decides, `polylog` stays on
   the sprint branch and nothing here is a release.
+* **L2 landed** (cloud session, `claude/one-loop-L2` at `a4f6f9d`) and was
+  merged. API: `tensor::reduction::reduce`, `tensor::contraction::contract`,
+  values with an error bound. It did not compare with COLLIER (no table at
+  hand when it finished); L3 does, and measures the bound against real error:
+  L2 reports it overstating by 10² to 10⁵ at rank four. Brief correction (from
+  L2's report): the shift-covariance oracle cannot see the metric tensor's
+  sign or symmetry factor in the contraction; the propagator-cancellation
+  tests do.
+* **L3 dispatched** to a cloud session of its own (`claude/one-loop-L3`).
