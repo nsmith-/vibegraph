@@ -82,3 +82,43 @@
   parameters as arguments, a Born draw that covers all of the Born phase
   space. **Stage B dispatched**: R1 (the dump banked) as a continuation of
   S1's session; K1, K2 and B1 each in a cloud session of its own.
+* **R2 and R3 briefed** as continuations of S2's and S3's sessions: the Monte
+  Carlo counterterm dump (S2's patch has never been compiled; its formulae get
+  the check S1 gave its own) and the FxFx per-event dump, each banked with a
+  generator, while the sessions that wrote the patches still have them in
+  hand.
+* **The matching design** written from S2 and S4
+  ([design](../../pipeline/nlo-matching-design.md)): the pin's default
+  matching mirrored, modulations and all; pieces as pure functions; the shower
+  scale behind one function, the pin's radiation-dependent choice as the
+  default because it has the oracle, a Born-level choice (arXiv:2611.06769)
+  for the negative-weights stage; S-event colour from the Born point only.
+  **M1** (the counterterm's pieces) dispatched in a cloud session of its own,
+  ahead of R2's dump, on hermetic oracles first.
+* **The FxFx design** written from S3 ([design](../../pipeline/nlo-fxfx-design.md)):
+  the pinned code is the target, not the 2012 paper (they differ, and only the
+  code has an oracle); mirrored are the sharp cut, the walk to 2 → 1, the
+  unmatched electroweak-emitted quark, the capped NLL Sudakov factors with the
+  pin's heavy flavours in the gluon line; **not** mirrored is the saved
+  counter that chooses among remaining topologies (a fixed rule instead, those
+  points left out of the per-event comparison). Dispatched, each in a cloud
+  session of its own and ahead of R3's dump on closed forms: **X1** (the
+  clustering walk and scales), **X2** (the Sudakov factors), **D1** (the
+  Pythia driver for NLO event files).
+* **R1's first delivery merged** (`claude/fxfx-S1` at `b3d4b12`): the dump
+  patch, a generator with `--check`, `validation/nlo/fks/points.json` (319
+  points in four variants: no jet; one jet at `ptj` 20; the same with three
+  different scales; `ptj` 100) and `sectors.json` (the sector tables of all 16
+  subprocess directories). The session reports S1's formulae reproducing about
+  7000 dumped values to 3e-12, the three-scale variant included, and
+  `ξ_min > 0` in 6 to 7% of initial-`j` points already at `ptj` 20, with
+  S1's formula holding. One slip in S1 §9 (the first real of `POINT` is the
+  sector's probability, not its inverse). Not re-checked on the new points:
+  the gluon-mother collinear term and the virtual. Its report and remaining
+  checks follow. K1 and K2 told to merge.
+* **R5 merged** (host, `fxfx/R5`): MadLoop points per helicity for a lepton
+  pair with one parton (four processes, enforced at 1e-9: the engine agrees,
+  worst 1.4e-11 on a finite part) and with two partons (seven processes,
+  banked, informational until five-point integrals land; one switch enforces
+  them). Its claims as reported; the manager re-ran the targeted tests after
+  the merge (next entry).

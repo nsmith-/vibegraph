@@ -16,9 +16,13 @@ convention they are stated in:
 A file is written only if every check passes. `--check` compares with the
 committed file instead of writing it. The reference bank reads the committed
 poles bank to compare the poles and record what the heavy loops contribute.
+`--only PROCESS` (repeatable) runs that process of the reference bank alone and
+keeps the committed entries of the others: a process with two partons beside a
+lepton pair takes much longer to build than all the smaller ones together.
 
 Usage (inside the madgraph environment):
-  python validation/madgraph/gen_madloop_poles.py [--work DIR] [--check] [poles] [reference]
+  python validation/madgraph/gen_madloop_poles.py [--work DIR] [--check]
+      [--only PROCESS]... [poles] [reference]
 
 The process directories under the work area are a cache; delete one to
 regenerate it.
@@ -77,41 +81,116 @@ PROCESSES = {
     "g g > g g": (["g", "g", "g", "g"], (0.0, 0.0), 2, 256, 2),
     "u u~ > d d~": (["q", "q", "q", "q"], (0.0, 0.0), 2, 36, 1),
     "u u~ > u u~": (["q", "q", "q", "q"], (0.0, 0.0), 2, 36, 1),
+    "u u~ > e+ e- g": (["q", "q", None, None, "g"], (0.0,) * 3, 1, 36, 1),
+    "d d~ > e+ e- g": (["q", "q", None, None, "g"], (0.0,) * 3, 1, 36, 1),
+    "u g > e+ e- u": (["q", "g", None, None, "q"], (0.0,) * 3, 1, 96, 1),
+    "g u~ > e+ e- u~": (["g", "q", None, None, "q"], (0.0,) * 3, 1, 96, 1),
+    "u u~ > z g g": (["q", "q", None, "g", "g"], (MZ, 0.0, 0.0), 2, 36, 2),
+    "u u~ > e+ e- g g": (["q", "q", None, None, "g", "g"], (0.0,) * 4, 2, 36, 2),
+    "u g > e+ e- u g": (["q", "g", None, None, "q", "g"], (0.0,) * 4, 2, 96, 1),
+    "g g > e+ e- u u~": (["g", "g", None, None, "q", "q"], (0.0,) * 4, 2, 256, 1),
+    "u u~ > e+ e- d d~": (["q", "q", None, None, "q", "q"], (0.0,) * 4, 2, 36, 1),
+    "u u~ > e+ e- u u~": (["q", "q", None, None, "q", "q"], (0.0,) * 4, 2, 36, 1),
+    "u d > e+ e- u d": (["q", "q", None, None, "q", "q"], (0.0,) * 4, 2, 36, 1),
 }
 SPIN_AVERAGE = 4
 
-# (sqrt(s), cos theta, phi) of leg 3 in the partonic centre-of-mass frame, and
-# whether the momenta are then rotated and boosted off the z axis.
-POINTS = {
-    "poles": [(200.0, 0.31, 0.7, False), (640.0, -0.62, 2.9, False)],
-    "reference": [(200.0, 0.31, 0.7, False), (640.0, -0.62, 2.9, False),
-                  (430.0, 0.47, 4.1, True), (1000.0, -0.25, 5.2, False)],
+
+def two_body(sqrt_s, cos_theta, phi, generic_frame):
+    return {"sqrt_s": sqrt_s, "cos_theta": cos_theta, "phi": phi, "generic_frame": generic_frame}
+
+
+# Two final legs: the direction of leg 3 in the partonic centre-of-mass frame.
+# More: a colourless pair (or a Z of mass pair_mass) recoils against one parton,
+# or against two of invariant mass recoil_mass. Each direction is [cos theta, phi]
+# in the rest frame of what decays: the pair's in the partonic centre of mass, the
+# positron's in the pair's rest frame, the first parton's in the recoil's.
+# generic_frame: the momenta are then rotated and boosted off the z axis.
+POLES_POINTS = [two_body(200.0, 0.31, 0.7, False), two_body(640.0, -0.62, 2.9, False)]
+REFERENCE_POINTS = {
+    "two_body": POLES_POINTS + [two_body(430.0, 0.47, 4.1, True), two_body(1000.0, -0.25, 5.2, False)],
+    "pair_and_parton": [
+        {"sqrt_s": 200.0, "pair_mass": MZ, "pair": [0.31, 0.7], "lepton": [-0.43, 1.9], "generic_frame": False},
+        {"sqrt_s": 640.0, "pair_mass": 250.0, "pair": [-0.52, 2.9], "lepton": [0.22, 4.4], "generic_frame": False},
+        {"sqrt_s": 430.0, "pair_mass": 60.0, "pair": [0.47, 4.1], "lepton": [0.35, 0.6], "generic_frame": True},
+        {"sqrt_s": 1000.0, "pair_mass": MZ, "pair": [-0.25, 5.2], "lepton": [0.58, 2.5], "generic_frame": False},
+    ],
+    "pair_and_two_partons": [
+        {"sqrt_s": 500.0, "pair_mass": MZ, "pair": [0.28, 0.9], "lepton": [-0.37, 2.2],
+         "recoil_mass": 260.0, "parton": [0.41, 1.3], "generic_frame": False},
+        {"sqrt_s": 800.0, "pair_mass": 220.0, "pair": [-0.45, 3.7], "lepton": [0.31, 5.1],
+         "recoil_mass": 350.0, "parton": [-0.24, 0.8], "generic_frame": True},
+    ],
 }
 MU_R = [91.188, 350.0]
+IN_POLES = ("e+ e- > u u~", "u u~ > e+ e-", "d u~ > e- ve~", "u u~ > z g", "u u~ > g g",
+            "u g > u g", "g g > g g")
 RUNS = {
-    "poles": [(p, "massive_b_t") for p in PROCESSES
-              if p not in ("u u~ > d d~", "u u~ > u u~")],
+    "poles": [(p, "massive_b_t") for p in IN_POLES],
     "reference": [(p, "nf4") for p in PROCESSES if p not in ("u u~ > e+ e-", "d u~ > e- ve~")]
     + [(p, "nf5") for p in ("u u~ > g g", "g g > g g", "u u~ > d d~", "u u~ > u u~")],
 }
 
 
-def momenta(sqrt_s, cos_theta, phi, generic_frame, masses):
-    m3, m4 = masses
-    e3 = (sqrt_s**2 + m3**2 - m4**2) / (2 * sqrt_s)
-    p = math.sqrt(e3**2 - m3**2)
+def points_of(bank, process):
+    if bank == "poles":
+        return POLES_POINTS
+    legs, masses = PROCESSES[process][:2]
+    if len(masses) == 2:
+        return REFERENCE_POINTS["two_body"]
+    partons = sum(k is not None for k in legs[2:])
+    points = REFERENCE_POINTS["pair_and_parton" if partons == 1 else "pair_and_two_partons"]
+    if len(masses) == partons + 2:
+        return points
+    # One Z in the place of the pair: always on its shell, and no decay.
+    return [{k: masses[0] if k == "pair_mass" else v for k, v in p.items() if k != "lepton"} for p in points]
+
+
+def direction(cos_theta, phi):
     sin_theta = math.sqrt(1 - cos_theta**2)
-    v = [p * sin_theta * math.cos(phi), p * sin_theta * math.sin(phi), p * cos_theta]
+    return [sin_theta * math.cos(phi), sin_theta * math.sin(phi), cos_theta]
+
+
+def momenta(kin, masses):
+    """The incoming legs along the z axis, then the final legs in order."""
+    sqrt_s = kin["sqrt_s"]
     half = sqrt_s / 2
-    moms = [
-        [half, 0.0, 0.0, half],
-        [half, 0.0, 0.0, -half],
-        [e3] + v,
-        [sqrt_s - e3] + [-x for x in v],
-    ]
-    if not generic_frame:
+    moms = [[half, 0.0, 0.0, half], [half, 0.0, 0.0, -half]]
+    if "pair_mass" not in kin:
+        m3, m4 = masses
+        e3 = (sqrt_s**2 + m3**2 - m4**2) / (2 * sqrt_s)
+        p = math.sqrt(e3**2 - m3**2)
+        cos_theta, phi = kin["cos_theta"], kin["phi"]
+        sin_theta = math.sqrt(1 - cos_theta**2)
+        v = [p * sin_theta * math.cos(phi), p * sin_theta * math.sin(phi), p * cos_theta]
+        moms += [[e3] + v, [sqrt_s - e3] + [-x for x in v]]
+    else:
+        pair, recoil = decay([sqrt_s, 0.0, 0.0, 0.0], sqrt_s, kin["pair_mass"],
+                             kin.get("recoil_mass", 0.0), kin["pair"])
+        moms += decay(pair, kin["pair_mass"], 0.0, 0.0, kin["lepton"]) if "lepton" in kin else [pair]
+        moms += decay(recoil, kin["recoil_mass"], 0.0, 0.0, kin["parton"]) if "parton" in kin else [recoil]
+    if not kin["generic_frame"]:
         return moms
-    return [rotate_and_boost(p, m) for p, m in zip(moms, (0.0, 0.0, m3, m4))]
+    return [rotate_and_boost(p, m) for p, m in zip(moms, (0.0, 0.0, *masses))]
+
+
+def decay(parent, mass, m1, m2, angles):
+    """Two bodies from one, the first along angles in the rest frame. The energies
+    are those of the mass shells."""
+    e1 = (mass**2 + m1**2 - m2**2) / (2 * mass)
+    p = math.sqrt(e1**2 - m1**2)
+    v = [p * x for x in direction(*angles)]
+    beta = [x / parent[0] for x in parent[1:]]
+    first = boost(v, e1, m1, beta)
+    second = [a - b for a, b in zip(parent[1:], first[1:])]
+    return [first, [math.sqrt(sum(q * q for q in second) + m2 * m2)] + second]
+
+
+def boost(v, energy, mass, beta):
+    g = 1 / math.sqrt(1 - sum(b * b for b in beta))
+    bp = sum(b * q for b, q in zip(beta, v))
+    v = [q + (g * g / (g + 1) * bp + g * energy) * b for b, q in zip(beta, v)]
+    return [math.sqrt(sum(q * q for q in v) + mass * mass)] + v
 
 
 def rotate_and_boost(p, mass):
@@ -123,10 +202,7 @@ def rotate_and_boost(p, mass):
     c, s = math.cos(2.3), math.sin(2.3)
     x, y = c * x - s * y, s * x + c * y
     beta = (0.28, -0.21, 0.35)
-    g = 1 / math.sqrt(1 - sum(b * b for b in beta))
-    bp = sum(b * q for b, q in zip(beta, (x, y, z)))
-    v = [q + (g * g / (g + 1) * bp + g * p[0]) * b for b, q in zip(beta, (x, y, z))]
-    return [math.sqrt(sum(q * q for q in v) + mass * mass)] + v
+    return boost((x, y, z), p[0], mass, beta)
 
 
 def dot(a, b):
@@ -356,11 +432,11 @@ def run(bank, process, variant, work, checks):
                        for f in sorted(pdir.glob(pattern)))
     if not massive and re.search(r"\bMDL_M[BT]\b", diagrams):
         sys.exit(f"!!! {process} ({variant}): a massive quark runs in the loops")
-    inputs = [(p, momenta(*p, masses), mu_r) for p in POINTS[bank] for mu_r in MU_R]
+    inputs = [(p, momenta(p, masses), mu_r) for p in points_of(bank, process) for mu_r in MU_R]
     results = evaluate(pdir, [(moms, mu_r) for _, moms, mu_r in inputs])
     points = []
     for (kin, moms, mu_r), r in zip(inputs, results):
-        what = f"{process} ({variant}) sqrt(s)={kin[0]} muR={mu_r}"
+        what = f"{process} ({variant}) sqrt(s)={kin['sqrt_s']} muR={mu_r}"
         s = r["SUM"]
         stable(what, s)
         c = coefficients(s["ans"], r["ao2pi"])
@@ -376,11 +452,11 @@ def run(bank, process, variant, work, checks):
             for h in point["helicities"]:
                 check_closed_forms(checks, f"{what} {h['h']}", process, nf, moms, mu_r, h)
         points.append(point)
-        print(process, variant, kin[0], mu_r, s["ans"][0], c["double_pole"], c["single_pole"],
+        print(process, variant, kin["sqrt_s"], mu_r, s["ans"][0], c["double_pole"], c["single_pole"],
               c["finite"], s["accuracy"], s["code"], flush=True)
     log = 2 * math.log(MU_R[1] / MU_R[0])
     for a, b in zip(points[::2], points[1::2]):
-        what = f"{process} ({variant}) sqrt(s)={a['kin'][0]}"
+        what = f"{process} ({variant}) sqrt(s)={a['kin']['sqrt_s']}"
         check_mu_dependence(checks, what, process, nf, a["c"], b["c"], log)
         for x, y in zip(a.get("helicities", []), b.get("helicities", [])):
             assert x["h"] == y["h"]
@@ -399,7 +475,7 @@ def common_alpha_s(checks, runs):
 def poles_document(runs, checks):
     entries = [{
         "process": process,
-        "sqrt_s": p["kin"][0],
+        "sqrt_s": p["kin"]["sqrt_s"],
         "mu_r": p["mu_r"],
         "momenta": p["momenta"],
         "born_averaged": p["born_averaged"],
@@ -447,10 +523,11 @@ def poles_document(runs, checks):
     }
 
 
-def reference_document(runs, checks):
+def reference_document(runs, checks, committed=None):
+    """The bank. With `committed`, its processes that are not in `runs` are kept."""
     heavy = {(e["process"], e["sqrt_s"], e["mu_r"]): e
              for e in json.loads(OUT["poles"].read_text())["points"]}
-    single_nf4 = {(process, p["kin"][0], p["mu_r"]): p
+    single_nf4 = {(process, p["kin"]["sqrt_s"], p["mu_r"]): p
                   for process, variant, _, points in runs if variant == "nf4" for p in points}
     processes = []
     for process, variant, counts, points in runs:
@@ -458,11 +535,10 @@ def reference_document(runs, checks):
         model, forbidden, nf, _ = VARIANTS[variant]
         out = []
         for p in points:
-            key = (process, p["kin"][0], p["mu_r"])
+            key = (process, p["kin"]["sqrt_s"], p["mu_r"])
             what = f"{process} ({variant}) sqrt(s)={key[1]} muR={key[2]}"
             entry = {
-                "sqrt_s": p["kin"][0], "cos_theta": p["kin"][1], "phi": p["kin"][2],
-                "generic_frame": p["kin"][3], "mu_r": p["mu_r"], "momenta": p["momenta"],
+                **p["kin"], "mu_r": p["mu_r"], "momenta": p["momenta"],
                 "born_summed": p["born_summed"], **p["c"],
                 "madloop_accuracy": p["accuracy"], "madloop_return_code": p["code"],
             }
@@ -504,6 +580,13 @@ def reference_document(runs, checks):
             "points": out,
         })
     alpha_s = common_alpha_s(checks, runs)
+    if committed is not None:
+        checks.close("alpha_s", "the committed value", alpha_s, committed["alpha_s"], 1e-14)
+        kept = {(p["process"], p["variant"]): p for p in committed["processes"]}
+        kept.update({(p["process"], p["variant"]): p for p in processes})
+        processes = [kept[key] for key in RUNS["reference"] if key in kept]
+        for name, err in committed["checks"].items():
+            checks.worst[name] = max(checks.worst.get(name, 0.0), err)
     return {
         "_comment": "MadLoop (pinned MadGraph5_aMC@NLO 3.7.1) standalone virtuals with gluon, ghost "
                     "and massless-quark loops only, written by "
@@ -550,9 +633,12 @@ def reference_document(runs, checks):
                                          "exclude.",
             "variants": "nf4: u, d, s, c. nf5: u, d, s, c, b, all massless.",
             "momenta": "[E, px, py, pz] in GeV, in the order of the process string, incoming first. "
-                       "generic_frame: rotated and boosted from the partonic centre of mass.",
+                       "generic_frame: rotated and boosted from the partonic centre of mass. "
+                       "pair_mass: the invariant mass of the lepton pair, or the Z's; "
+                       "recoil_mass: that of the two final partons.",
             "couplings": "QCD Born only for the all-parton processes (no electroweak exchange); "
-                         "photon and Z for e+ e-.",
+                         "photon and Z for e+ e-, with the Z width in the propagator, and the "
+                         "highest power of alpha_s.",
             "diagrams": "MadGraph's own counts; loop_identified_with_another are not in loop.",
         },
         "param_card": "validation/nlo/amcatnlo/param_card.dat",
@@ -616,18 +702,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("banks", nargs="*", help="poles, reference; both by default")
     parser.add_argument("--work", type=Path, default=HERE / "work" / "nlo")
+    parser.add_argument("--only", action="append", metavar="PROCESS",
+                        help="run this process of the reference bank and keep the others as committed")
     parser.add_argument("--check", action="store_true",
                         help="compare with the committed file instead of writing it")
     args = parser.parse_args()
     if not set(args.banks) <= set(OUT):
         parser.error(f"unknown bank in {args.banks}")
+    if args.only and (args.banks != ["reference"] or not set(args.only) <= {p for p, _ in RUNS["reference"]}):
+        parser.error("--only takes processes of the reference bank, and that bank alone")
     args.work.mkdir(parents=True, exist_ok=True)
 
     for bank in args.banks or OUT:
         checks = Checks()
         runs = [(process, variant, *run(bank, process, variant, args.work.resolve(), checks))
-                for process, variant in RUNS[bank]]
-        doc = (poles_document if bank == "poles" else reference_document)(runs, checks)
+                for process, variant in RUNS[bank] if not args.only or process in args.only]
+        if bank == "poles":
+            doc = poles_document(runs, checks)
+        else:
+            doc = reference_document(runs, checks, json.loads(OUT[bank].read_text()) if args.only else None)
         print("worst deviation of each check:")
         for name, err in sorted(checks.worst.items()):
             print(f"  {name:28s} {err:.1e}")

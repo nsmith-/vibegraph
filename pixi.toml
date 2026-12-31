@@ -255,6 +255,10 @@ generate-decay-chain-events = "bash validation/madgraph/gen_decay_chain_events.s
 generate-onshell-veto = "bash validation/madgraph/gen_onshell_veto.sh"
 # MadEvent cross sections for `> A`, `$$ A` and polarized W rows, one run per seed
 generate-grammar-sigma = "bash validation/madgraph/gen_grammar_sigma.sh"
+# aMC@NLO's FKS subtraction at single phase-space points and its sector lists
+# (validation/nlo/fks/), from a patched copy of the pinned tree; about ten
+# minutes from nothing. Append `--check` to compare a fresh run instead.
+generate-fks-points = { cmd = "bash validation/madgraph/gen_fks_points.sh", depends-on = ["init-sm-submodule", "fetch-pdf"] }
 # MadEvent per-channel (G-directory) cross sections and channel propagators for
 # the configuration-share oracle, one fresh process directory per seed
 generate-config-share = "bash validation/madgraph/gen_config_share.sh"

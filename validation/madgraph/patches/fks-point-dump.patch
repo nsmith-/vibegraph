@@ -1,0 +1,229 @@
+A per-point dump of the FKS subtraction in aMC@NLO's fixed-order integrator.
+
+With VG_FKS_DUMP=N in the environment, `madevent_mintFO` writes the first N
+phase-space points at which the Born or the event passes the cuts to
+`vg_fks_dump.dat` in its working directory: the sector and its variables, the
+momenta of the event and of the soft, collinear and soft-collinear
+configurations, S_ij and the subtracted matrix element at each, the Born, the
+colour-linked Borns, the prefactors, and every term the integrator adds up. Each
+line is a keyword, four integers and up to eight reals; the fields are documented
+in the `records` entry of validation/nlo/fks/points.json.
+
+The routine runs after a point's terms are complete and before they are summed.
+It evaluates matrix elements again, into variables of its own, and restores what
+it recomputes, so it changes no weight and draws no random number: a run gives
+the same cross section with and without it. Without VG_FKS_DUMP it returns at
+once.
+
+Applied by validation/madgraph/gen_fks_points.sh to a copy of the pinned
+MadGraph 3.7.1 tree, never to the tree itself.
+
+--- a/Template/NLO/SubProcesses/driver_mintFO.f
++++ b/Template/NLO/SubProcesses/driver_mintFO.f
+@@ -546,6 +546,10 @@
+      $        ,abs(sig)*vol)
+       endif
+ 
++c Print the pieces of this point (inactive unless VG_FKS_DUMP is set)
++      call vg_fks_dump(nFKS_picked,nFKS_born,vol,vegas_wgt,jac,x
++     $     ,passcuts_nbody,passcuts_n1body)
++
+ c Finalize PS point
+       call fill_plots
+       call fill_mint_function(f)
+@@ -939,3 +943,195 @@
+       lbw(0)=0
+       end
+ c
++
++
++      subroutine vg_fks_dump(nFKS_picked,nFKS_born,vol,vegas_wgt,jac_ev
++     $     ,x,passcuts_nbody,passcuts_n1body)
++c Prints, for the first VG_FKS_DUMP phase-space points at which the Born
++c or the event passes the cuts, every ingredient of the subtracted cross
++c section, to vg_fks_dump.dat. One record per line: a keyword, four
++c integers, then reals. Changes no weight.
++      use weight_lines
++      use mint_module
++      implicit none
++      include 'nexternal.inc'
++      include 'run.inc'
++      include 'coupl.inc'
++      include 'q_es.inc'
++      integer nFKS_picked,nFKS_born
++      double precision vol,vegas_wgt,jac_ev,x(99)
++      logical passcuts_nbody,passcuts_n1body
++      integer nmax,ndone,i,k,m,n,ic,ios
++      save nmax,ndone
++      data nmax/-1/,ndone/0/
++      character*32 env
++      double precision s,sig,xi,y,wgt1,dbl,sgl
++      double precision fks_Sij
++      external fks_Sij
++      double precision pi
++      parameter (pi=3.1415926535897932385d0)
++      integer i_fks,j_fks
++      common/fks_indices/i_fks,j_fks
++      double precision p1_cnt(0:3,nexternal,-2:2),wgt_cnt(-2:2)
++     $     ,pswgt_cnt(-2:2),jac_cnt(-2:2)
++      common/counterevnts/p1_cnt,wgt_cnt,pswgt_cnt,jac_cnt
++      double precision p_born(0:3,nexternal-1)
++      common/pborn/p_born
++      double precision p_ev(0:3,nexternal)
++      common/pev/p_ev
++      double precision xi_i_fks_ev,y_ij_fks_ev,p_i_fks_ev(0:3)
++     $     ,p_i_fks_cnt(0:3,-2:2)
++      common/fksvariables/xi_i_fks_ev,y_ij_fks_ev,p_i_fks_ev,p_i_fks_cnt
++      double precision xi_i_fks_cnt(-2:2)
++      common/cxiifkscnt/xi_i_fks_cnt
++      double precision xiimax_ev,xinorm_ev
++      common/cxiimaxev/xiimax_ev
++      common/cxinormev/xinorm_ev
++      double precision xiimax_cnt(-2:2),xinorm_cnt(-2:2)
++      common/cxiimaxcnt/xiimax_cnt
++      common/cxinormcnt/xinorm_cnt
++      double precision xbjrk_ev(2),xbjrk_cnt(2,-2:2)
++      common/cbjorkenx/xbjrk_ev,xbjrk_cnt
++      double precision ybst_til_tolab,ybst_til_tocm,sqrtshat,shat
++      common/parton_cms_stuff/ybst_til_tolab,ybst_til_tocm,sqrtshat,shat
++      double precision f_r,f_s,f_c,f_dc,f_sc,f_dsc(4)
++      common/factor_n1body/f_r,f_s,f_c,f_dc,f_sc,f_dsc
++      double precision f_b,f_nb,f_sav(9),enhance
++      common/factor_nbody/f_b,f_nb
++      double precision fkssymmetryfactor,fkssymmetryfactorBorn
++     $     ,fkssymmetryfactorDeg
++      integer ngluons,nquarks(-6:6),nphotons
++      common/numberofparticles/fkssymmetryfactor,fkssymmetryfactorBorn
++     $     ,fkssymmetryfactorDeg,ngluons,nquarks,nphotons
++      double precision iden_comp
++      common/c_iden_comp/iden_comp
++      logical calculatedBorn
++      common/ccalculatedBorn/calculatedBorn
++      integer fks_j_from_i(nexternal,0:nexternal)
++     $     ,particle_type(nexternal),pdg_type(nexternal)
++      common/c_fks_inc/fks_j_from_i,particle_type,pdg_type
++      logical need_color_links,need_charge_links
++      common/c_need_links/need_color_links,need_charge_links
++      if (nmax.lt.0) then
++         nmax=0
++         call get_environment_variable('VG_FKS_DUMP',env)
++         read(env,*,iostat=ios) i
++         if (ios.eq.0) nmax=i
++         if (nmax.gt.0) open(unit=97,file='vg_fks_dump.dat'
++     $        ,status='replace')
++      endif
++      if (ndone.ge.nmax .or. p_born(0,1).lt.0d0 .or. .not.
++     $     (passcuts_nbody.or.passcuts_n1body)) return
++      ndone=ndone+1
++ 10   format(a,1x,4(i4,1x),8(es24.16e3,1x))
++      write (97,10) 'POINT',ndone,nFKS_picked,nFKS_born
++     $     ,merge(1,0,passcuts_nbody),vol,vegas_wgt
++     $     ,jac_ev
++      write (97,10) 'SECTOR',i_fks,j_fks,merge(1,0,passcuts_n1body)
++     $     ,icontr,xi_i_fks_ev,y_ij_fks_ev,2d0*pi*x(ndim),xiimax_ev
++     $     ,xinorm_ev
++      write (97,10) 'SYMM',0,0,0,0,fkssymmetryfactor
++     $     ,fkssymmetryfactorBorn,fkssymmetryfactorDeg,iden_comp
++      do i=1,nexternal
++         write (97,10) 'LEG',i,pdg_type(i),particle_type(i)
++     $        ,fks_j_from_i(i,0)
++         do k=1,fks_j_from_i(i,0)
++            write (97,10) 'PAIR',i,fks_j_from_i(i,k),0,0
++         enddo
++      enddo
++c The prefactors without the multichannel factor, then that factor. The
++c integrator multiplies f_s, f_c, f_sc, f_dc and f_dsc by it only if the
++c Born passed the cuts, and f_r only if the event did.
++      do i=1,4
++         f_sav(i)=f_dsc(i)
++      enddo
++      f_sav(5)=f_r
++      f_sav(6)=f_s
++      f_sav(7)=f_c
++      f_sav(8)=f_sc
++      f_sav(9)=f_dc
++      call compute_prefactors_n1body(vegas_wgt,jac_ev)
++      write (97,10) 'PREF_R',0,0,0,0,f_r,f_s,f_c,f_sc
++      write (97,10) 'PREF_DEG',0,0,0,0,f_dc,(f_dsc(i),i=1,4)
++      enhance=0d0
++      if (passcuts_nbody .and. f_s.ne.0d0) enhance=f_sav(6)/f_s
++      if (.not.passcuts_nbody .and. f_r.ne.0d0) enhance=f_sav(5)/f_r
++      write (97,10) 'ENHANCE',0,0,0,0,enhance
++      do i=1,4
++         f_dsc(i)=f_sav(i)
++      enddo
++      f_r=f_sav(5)
++      f_s=f_sav(6)
++      f_c=f_sav(7)
++      f_sc=f_sav(8)
++      f_dc=f_sav(9)
++      write (97,10) 'PREF_B',0,0,0,0,f_b
++c kinematics: -100 event, 0 soft, 1 collinear, 2 soft-collinear
++      do k=-1,2
++         if (k.eq.-1) then
++            if (jac_ev.le.0d0) cycle
++            call set_cms_stuff(-100)
++            xi=xi_i_fks_ev
++            y=y_ij_fks_ev
++            write (97,10) 'KIN',k,0,0,0,xi,xiimax_ev,xinorm_ev,jac_ev
++     $           ,shat,xbjrk_ev(1),xbjrk_ev(2),ybst_til_tolab
++            do i=1,nexternal
++               write (97,10) 'P',k,i,0,0,(p_ev(m,i),m=0,3)
++            enddo
++            s=fks_Sij(p_ev,i_fks,j_fks,xi,y)
++            calculatedBorn=.false.
++            call sreal(p_ev,xi,y,sig)
++         else
++            if (jac_cnt(k).le.0d0) cycle
++            call set_cms_stuff(k)
++            xi=xi_i_fks_cnt(k)
++            if (k.ne.1) xi=0d0
++            y=y_ij_fks_ev
++            if (k.ge.1) y=1d0
++            write (97,10) 'KIN',k,0,0,0,xi,xiimax_cnt(k),xinorm_cnt(k)
++     $           ,jac_cnt(k),shat,xbjrk_cnt(1,k),xbjrk_cnt(2,k)
++     $           ,ybst_til_tolab
++            do i=1,nexternal
++               write (97,10) 'P',k,i,0,0,(p1_cnt(m,i,k),m=0,3)
++            enddo
++            s=fks_Sij(p1_cnt(0,1,k),i_fks,j_fks,xi,y)
++            calculatedBorn=.false.
++            call sreal(p1_cnt(0,1,k),xi,y,sig)
++         endif
++         write (97,10) 'SIGMA',k,0,0,0,s,sig
++      enddo
++      do i=1,nexternal-1
++         write (97,10) 'PBORN',i,0,0,0,(p_born(m,i),m=0,3)
++      enddo
++      calculatedBorn=.false.
++      call sborn(p_born,wgt1)
++      dbl=0d0
++      sgl=0d0
++      if (jac_cnt(0).gt.0d0) then
++         call set_cms_stuff(0)
++         call getpoles(p1_cnt(0,1,0),QES2,dbl,sgl,.true.)
++      endif
++      write (97,10) 'BORN',0,0,0,0,wgt1,dbl,sgl,QES2,g
++      if (need_color_links) then
++         do m=1,nexternal-1
++            do n=m+1,nexternal-1
++               if (abs(particle_type(m)).eq.1) cycle
++               if (abs(particle_type(n)).eq.1) cycle
++               call sborn_sf(p_born,m,n,wgt1)
++               write (97,10) 'LINK',m,n,0,0,wgt1
++            enddo
++         enddo
++      endif
++c what the integrator adds up: wgt(1:3) are the coefficients of 1,
++c ln(muR^2/Q^2) and ln(muF^2/Q^2), without g**QCDpower and densities;
++c wgts includes both and is in pb.
++      do ic=1,icontr
++         write (97,10) 'WEIGHT',itype(ic),nFKS(ic),QCDpower(ic)
++     $        ,0,(wgt(m,ic),m=1,3),g_strong(ic),(sqrt(scales2(m,ic)),m=1
++     $        ,3),wgts(1,ic)
++      enddo
++      flush(97)
++      call set_cms_stuff(-100)
++      calculatedBorn=.false.
++      return
++      end
