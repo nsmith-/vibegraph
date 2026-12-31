@@ -172,3 +172,16 @@
 * The banked layer's no-regression run (M2's item 4) is the manager's: started
   on the merged tip `40777b7` in `/home/user/wt/validate`.
 * **H1 dispatched** to a cloud session (`claude/nlo-H1`).
+* **H1 landed** (cloud session, `claude/nlo-H1` at `15c1580`) and was merged.
+  No physics fault found. Fixed: the colour-average ratio and emitter Casimir,
+  `(2π)^(4−3n)`, the parton mass/colour lookup and the gluon code each said
+  once; the final-state channel's phase-space weight is now the function the
+  kinematics test checks; a `usize::MAX` sentinel removed; kernels,
+  kinematics, distributions and bound evaluators narrowed to `pub(crate)`;
+  two tests' cost cut (11.6 s → 0.09 s; 35 s → 9.8 s, the latter by a quarter
+  of the points per seed, its worst error rising from 2.1% to 4.3% of a term
+  under an unchanged 5% bound, the five α mutants still caught). **Exit
+  criterion 2 is met**: every oracle row 1–10 has a test that passed and that
+  a mutation breaks; the table is in H1's report and goes into the close-out.
+  The manager re-ran on the merged branch: clippy with warnings denied, `fmt`,
+  `nlo::` (91 passed), `oneloop::` (115 passed), the CLI's NLO tests.
