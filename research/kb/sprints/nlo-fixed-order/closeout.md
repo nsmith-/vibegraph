@@ -195,7 +195,7 @@ Filed:
   [electroweak corrections](../../backlog/feature/nlo-electroweak-corrections-missing.md),
   [other loop modes and selections](../../backlog/feature/nlo-loop-modes-and-selections-refused.md),
   [an external one-loop provider](../../backlog/feature/external-one-loop-provider-not-connected.md),
-  [the virtual trait's accuracy](../../backlog/feature/virtual-trait-has-no-accuracy-channel.md).
+  the virtual trait's accuracy (closed by the fxfx-drell-yan sprint).
 - **Validation:**
   [unequal scales](../../backlog/validation/nlo-no-reference-with-unequal-scales.md),
   [lepton cuts](../../backlog/validation/nlo-no-reference-with-lepton-cuts.md),

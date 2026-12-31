@@ -29,11 +29,11 @@ It depends on:
 - one shared rule for `<name>-<variant>` as a directory or a restriction, which
   `load_model` holds today;
 - counting points without a value: one `NaN` spoils the sum
-  ([the trait's accuracy](virtual-trait-has-no-accuracy-channel.md));
+  (the trait's accuracy (closed by the fxfx-drell-yan sprint));
 - a decision on massless `b`
-  ([axial anomaly](../validation/one-loop-massless-b-axial-anomaly-undetected.md)).
+  (axial anomaly (closed by the fxfx-drell-yan sprint)).
 
 Inside the analytic class the option gives the same numbers, slower. It pays with
 processes outside it, which need a [jet definition](nlo-jet-definition-missing.md) or
 [sampling maps](nlo-coloured-final-states-at-proton-beams-refused.md) first.
-[Bundling the loop model](loop-model-not-bundled.md) would remove the directory.
+Bundling the loop model (closed by the fxfx-drell-yan sprint) would remove the directory.

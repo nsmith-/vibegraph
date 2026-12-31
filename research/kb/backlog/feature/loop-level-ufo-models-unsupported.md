@@ -26,7 +26,7 @@ What remains:
 - **A process card.** The loader of a card's model skips `.counterterm` and
   `.loop_particles` and does not read the `CT_*` files. `[QCD]` uses a tree-level model
   and the analytic virtual. The [CLI](cli-cannot-use-the-loop-engine.md) and the
-  [bundled model](loop-model-not-bundled.md) have items of their own.
+  bundled model (closed by the fxfx-drell-yan sprint) have items of their own.
 - **Other loop UFOs**, by what stops each today ([U1](../../sprints/one-loop-engine/sessions/U1-report.md)):
   - MadGraph's test model `DM_pion` defines `reglog` as `cmath.log(z.real)` and is
     refused; for a real argument that equals the accepted form.

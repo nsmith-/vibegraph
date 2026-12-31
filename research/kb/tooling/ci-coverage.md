@@ -74,7 +74,7 @@ library unit tests that need banked inputs use
 `#[cfg(feature = "extended-validation")]` instead; integration tests never do. Most of
 them read `loop_sm` from the submodule: the one-loop engine's counterterms, renormalised
 amplitude and provider have no hermetic test
-([backlog](../backlog/feature/loop-model-not-bundled.md)).
+(backlog (closed by the fxfx-drell-yan sprint)).
 
 The tests that need the submodule are gated targets that fail loudly when it
 is absent, never soft-skipping:

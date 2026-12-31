@@ -150,7 +150,7 @@ tests hermetic and put 44 behind `extended-validation`: 2861 passed, none failed
   ([agent dispatch](../../workflow/agent-dispatch-and-worktrees.md)).
 - **What it costs today:** the counterterms, the renormalised amplitude and the provider
   have no hermetic test, until the loop model is
-  [bundled](../../backlog/feature/loop-model-not-bundled.md).
+  bundled (closed by the fxfx-drell-yan sprint).
 
 The nlo-fixed-order review had handed over "five hermetic tests of 10–37 s". Alone they
 are three of about 2 s; the rest was load on the machine (H1). They stay: a cheaper
@@ -247,13 +247,13 @@ condition asks for a process card gated against aMC@NLO, and the loader is a lib
 Filed:
 
 - **Features:**
-  [the loop model is not bundled](../../backlog/feature/loop-model-not-bundled.md),
+  the loop model is not bundled (closed by the fxfx-drell-yan sprint),
   [no command uses the engine](../../backlog/feature/cli-cannot-use-the-loop-engine.md),
   [massive quark loops](../../backlog/feature/one-loop-massive-quark-loops-missing.md),
   five propagators (closed since by the
   [fxfx-drell-yan](../fxfx-drell-yan/sprint.md) sprint).
 - **Validation:**
-  [axial anomaly of a massless b](../../backlog/validation/one-loop-massless-b-axial-anomaly-undetected.md),
+  axial anomaly of a massless b (closed by the fxfx-drell-yan sprint),
   [no per-diagram MadLoop oracle](../../backlog/validation/one-loop-no-per-diagram-madloop-oracle.md),
   [finite parts without a reference](../../backlog/validation/one-loop-finite-parts-without-reference.md),
   [content beyond the Standard Model](../../backlog/validation/one-loop-code-unexercised-beyond-the-sm.md),
@@ -267,7 +267,7 @@ Filed:
   [duplicated test constants](../../backlog/hygiene/one-loop-test-duplicates.md).
 
 Noted on existing items:
-[points without a virtual](../../backlog/feature/virtual-trait-has-no-accuracy-channel.md),
+points without a virtual (closed by the fxfx-drell-yan sprint),
 [an external provider](../../backlog/feature/external-one-loop-provider-not-connected.md),
 [electroweak corrections](../../backlog/feature/nlo-electroweak-corrections-missing.md),
 [coloured final states at proton beams](../../backlog/feature/nlo-coloured-final-states-at-proton-beams-refused.md),

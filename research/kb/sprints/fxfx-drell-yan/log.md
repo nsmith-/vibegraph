@@ -315,3 +315,34 @@
   integrated, being measured). The banked summaries keep multiplicities
   apart and normalise each to its `<init>` line. vibegraph keeps overweights;
   E0 and R8 were told.
+* **V1 merged** (it merged the sprint branch itself and resolved the four
+  conflicts): `loop_sm` with its counterterms compiled in, `--virtual loops`
+  on the command, lost points counted and a run refused above 1%, the axial
+  anomaly refused. Its gate on its merge: workspace and hermetic job 3044
+  passed, 0 failed, 42 ignored (R5's five-point comparisons are hermetic
+  now). The refusal of more than two outgoing partons now applies only
+  without a jet cut: `e+ e- > j j j [QCD]` runs, Born 567.7 ± 4.0 fb against
+  567.75 ± 0.19 from tree-level runs, `K = 0.877` at two values of the
+  dipole `α` while `V + I` changes sign; no aMC@NLO row for it. The
+  reference setup is reached through `loop_sm` without `/ b t` (b and t
+  massive, in no loop), compared with MadLoop's `nf4` points. The manager's
+  checks on the merged tree: `cargo fmt --all --check` exit 0, `cargo clippy
+  --workspace --all-targets -- -D warnings` exit 0.
+  Backlog: `loop-model-not-bundled`, `virtual-trait-has-no-accuracy-channel`
+  and `one-loop-massless-b-axial-anomaly-undetected` are deleted (their
+  conditions are met, each with a test named in V1's report).
+  `cli-cannot-use-the-loop-engine` stays: its condition asks for an aMC@NLO
+  row of a process outside the analytic class, which the one-jet row will
+  be. **Found by V1, for the one-jet session**: `NloProcess::new` compares a
+  Born's incoming order literally and refuses `p p > e+ e- j`.
+* **R6, stage 2**: `p p > e+ e- j` (five seeds): LO 224.56 ± 0.16 pb, NLO
+  308.10 ± 0.30 pb, `K = 1.3720 ± 0.0017`; a vibegraph tree-level run gives
+  224.78 ± 0.22. J1's row (`e+ e- > j j`, ten seeds): `K = 0.96576 ±
+  0.00015` from aMC@NLO against 0.96513 ± 0.00014 from 20 vibegraph seeds
+  (−3.2σ) and 0.96528 ± 0.00004 from an independent dipole integral R6
+  wrote: aMC@NLO reads 0.06% high there, a fifth of the gate's tolerance,
+  possibly a budget effect (R6 will test it). The two-jet run has started.
+* **R8**: 62 directories, 600 channels (544 with two jets); about 60 CPU-h
+  for grids and envelopes with the patch. The 0+1 control is nearly empty
+  (53 of 56 channels stop at MadGraph's minimum of iterations whatever the
+  target), so R8 adds a control on two-jet channels where the patch acts.

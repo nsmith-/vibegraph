@@ -86,7 +86,7 @@ tested on the bare poles before any counterterm enters.
    propagators, a massive loop line or a coloured massive leg is refused by
    name. Leaving a quark out breaks its doublet: a massless `b` without the `t`
    leaves an axial anomaly in a `Z` amplitude that nothing detects
-   ([backlog](../backlog/validation/one-loop-massless-b-axial-anomaly-undetected.md)).
+   (backlog (closed by the fxfx-drell-yan sprint)).
 6. **Renormalisation.** MS-bar for `αs` with the light flavours, from the UFO's
    `UV` vertices, which stand in the place of a loop and are attached to the loop
    diagrams, once per loop content they name. `loop_sm` has no counterterm vertex of the

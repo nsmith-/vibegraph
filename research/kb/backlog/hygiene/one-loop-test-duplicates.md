@@ -17,5 +17,5 @@ sources:
 `nlo/virtuals/tests.rs` (5). The path of `loop_sm` is in `oneloop/testing.rs`, three test
 modules of `oneloop/`, `nlo/integrand/loop_accuracy_tests.rs` and
 `tests/common/loop_provider.rs`; the last two cannot see a `cfg(test)` item of the engine.
-[Bundling the loop model](../feature/loop-model-not-bundled.md) would remove most of the
+Bundling the loop model (closed by the fxfx-drell-yan sprint) would remove most of the
 second kind.
