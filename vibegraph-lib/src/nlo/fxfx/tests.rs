@@ -342,7 +342,8 @@ fn two_gluons_off_the_beams_give_running_maxima_and_a_gluon_line() {
 /// Born's S scales: the splitting H kinematics skip is the unresolved one.
 ///
 /// Catches a start vertex counted or skipped once too often, and a boost that
-/// spoils a soft emission. It says nothing about hard emissions, and it leaves
+/// spoils a soft emission: the softest turn the beam by `1e-11`, less than a
+/// cosine resolves. It says nothing about hard emissions, and it leaves
 /// out the Born events whose last two partons tie: a gluon however soft gives
 /// one of them a mass and so decides the tie.
 #[test]
@@ -362,7 +363,7 @@ fn a_soft_gluon_takes_h_scales_to_s_scales() {
                 continue;
             }
             let mut with_gluon = p.clone();
-            let soft = 1e-5;
+            let soft = 10f64.powi(-rng.random_range(5..10));
             with_gluon.push([soft, 0.6 * soft, 0.0, 0.8 * soft]);
             let (_, h) = read(&tr, &with_gluon, Kinematics::H);
             assert_eq!(h.matching.last(), Some(&Matching::Matched));
@@ -619,9 +620,10 @@ fn bad_input_is_refused() {
 }
 
 /// Processes of the comparison with MadGraph's own routines, and whether the
-/// outgoing state is a lepton pair and partons. The last three have massive
-/// coloured lines, a core that is `s`-channel QCD, and no lepton at all.
-const PIN_PROCESSES: [(&str, bool); 13] = [
+/// outgoing state is one lepton pair and partons. The others have massive
+/// coloured lines, a core that is `s`-channel QCD, no lepton at all, or two
+/// resonances whose merged masses enter a later measure.
+const PIN_PROCESSES: [(&str, bool); 14] = [
     ("u u~ > e+ e-", true),
     ("u u~ > e+ e- g", true),
     ("g d~ > e+ e- d~", true),
@@ -635,6 +637,7 @@ const PIN_PROCESSES: [(&str, bool); 13] = [
     ("u u~ > g g g", false),
     ("g g > t t~ g", false),
     ("u u~ > t t~ d d~", false),
+    ("u u~ > e+ e- mu+ mu-", false),
 ];
 
 const PIN_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/fxfx_clustering/");
@@ -883,7 +886,7 @@ fn the_walk_and_its_scales_are_those_of_the_pinned_routines() {
         }
     }
     assert!(output.next().is_none());
-    assert_eq!(events, 410);
+    assert_eq!(events, 440);
     assert!(by_counter > 0 && seen["SUD"] > 300, "{by_counter} {seen:?}");
     println!(
         "{events} events, {by_counter} by MadGraph's counter, {tied} tied of which \
