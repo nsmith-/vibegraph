@@ -16,7 +16,7 @@ use serde_json::Value;
 use super::limits::Subtraction;
 use super::map::{Born, RadiationMap};
 use super::nbody::ScaleCoefficients;
-use super::point::{BornDrawn, BoundFks, FksProcess, FksScratch, SectorDrawn, Term};
+use super::point::{measures, BornDrawn, BoundFks, FksProcess, FksScratch, SectorDrawn, Term};
 use super::test_support::Momentum;
 use crate::diagrams::DiagramSet;
 use crate::nlo::insertion::LaurentCoefficients;
@@ -364,6 +364,28 @@ fn compare_point(
         fractions: point.fractions,
         measure,
     };
+    // The prefactors of the event and its counter-events from the map's own kinematics.
+    // The reference has the sector's symmetry factor in them, and prints them whether or
+    // not the counter-event is active.
+    let one_minus_y = kinematics.event.as_ref().unwrap().emission.one_minus_y;
+    let common = measure / drawn.probability;
+    let splitting = process.borns()[born].sectors()[sector].splitting();
+    let f =
+        Subtraction::default().prefactors(splitting, &measures(&kinematics, one_minus_y, common));
+    let symmetry = number(&point.record["symmetry"][0]);
+    let printed = numbers(&point.record["f"]);
+    for (what, got, want) in [
+        ("f_R", f.real, printed[0]),
+        ("f_S", f.soft, printed[1]),
+        ("f_C", f.collinear, printed[2]),
+        ("f_SC", f.soft_collinear, printed[3]),
+    ] {
+        if got != 0.0 {
+            let want = want / symmetry;
+            worst.add(what.into(), got, want, want.abs(), point);
+        }
+    }
+
     let [q2, mu_r2, mu_f2] = point.scales;
     let ours = bound.point(
         &drawn_born,

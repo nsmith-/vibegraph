@@ -492,8 +492,8 @@ fn picking_a_sector_is_an_unbiased_sum() {
     assert!(nonzero > 50, "{nonzero}");
 }
 
-/// Scales that differ from point to point: the transverse energy of the colourless legs
-/// for `μR` and the total for `μF`, which a soft parton or a collinear pair leave alone.
+/// Scales that differ from point to point and from term to term: the transverse energy of
+/// the colourless legs for `μR` and the total for `μF`, both above a floor of the term's.
 struct Transverse;
 
 impl Transverse {
@@ -503,11 +503,12 @@ impl Transverse {
 }
 
 impl ScaleChoice for Transverse {
-    fn scales(&self, point: &FinalState) -> Scales {
+    fn scales(&self, term: Term, point: &FinalState) -> Scales {
+        let floor = 5.0 + Term::ALL.iter().position(|t| *t == term).unwrap() as f64;
         let leptons = Self::sum(point.colourless);
         Scales {
-            mu_r: 5.0 + leptons,
-            mu_f: 5.0 + leptons + Self::sum(point.partons),
+            mu_r: floor + leptons,
+            mu_f: floor + leptons + Self::sum(point.partons),
         }
     }
 
@@ -522,7 +523,7 @@ impl ScaleChoice for Transverse {
 /// final state has a hard jet.
 ///
 /// Catches a term counted by another configuration's cut, a scale taken from another
-/// one or in another frame, densities at the Born's fractions or with the Born's parton
+/// one, for another term or in another frame, densities at the Born's fractions or with the Born's parton
 /// where the real's is meant, and the lack of events whose Born fails.
 #[test]
 fn every_term_is_counted_on_its_own_kinematics() {
@@ -602,14 +603,6 @@ fn every_term_is_counted_on_its_own_kinematics() {
             }
         };
         let (leptons, partons) = split(&at.momenta);
-        let of = |leptons: &[Momentum], partons: &[Momentum]| {
-            let point = FinalState {
-                colourless: leptons,
-                partons,
-            };
-            passes(partons).then(|| Transverse.scales(&point))
-        };
-        let born_scales = of(&leptons, &partons);
         let q = 30.0 + Transverse::sum(&partons);
         let sector = SectorDrawn {
             sector: (u[ndim - 1] * sectors.len() as f64) as usize,
@@ -629,22 +622,27 @@ fn every_term_is_counted_on_its_own_kinematics() {
             q * q,
             &mut FksScratch::default(),
         );
-        let event_scales = point.kinematics.event.as_ref().and_then(|event| {
-            let (leptons, partons) = split(&event.real.momenta);
-            of(&leptons, &partons)
-        });
-        seen[usize::from(born_scales.is_none()) + 2 * usize::from(event_scales.is_none())] += 1;
+        let event = point.kinematics.event.as_ref();
+        let event = event.map(|event| split(&event.real.momenta));
+        let born_passes = passes(&partons);
+        let event_passes = event.as_ref().is_some_and(|(_, partons)| passes(partons));
+        seen[usize::from(!born_passes) + 2 * usize::from(!event_passes)] += 1;
         let mut got: Vec<Weighted> = got;
         for c in &point.contributions {
-            let scales = match c.term.configuration() {
-                Configuration::Event => event_scales,
-                _ => born_scales,
+            let (counts, (colourless, partons)) = match (c.term.configuration(), &event) {
+                (Configuration::Event, Some((l, p))) => (event_passes, (l, p)),
+                _ => (born_passes, (&leptons, &partons)),
             };
             let position = got.iter().position(|w| w.contribution.term == c.term);
-            let Some(scales) = scales else {
+            if !counts {
                 assert!(position.is_none(), "{:?} fails the cuts", c.term);
                 continue;
+            }
+            let point = FinalState {
+                colourless,
+                partons,
             };
+            let scales = Transverse.scales(c.term, &point);
             let found = got.swap_remove(position.unwrap_or_else(|| panic!("no {:?}", c.term)));
             assert_eq!(found.scales, scales);
             let [f_1, f_2] = [0, 1]

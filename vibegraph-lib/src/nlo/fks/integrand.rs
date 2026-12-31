@@ -20,8 +20,7 @@ use thread_local::ThreadLocal;
 
 use super::limits::Subtraction;
 use super::point::{
-    BornDrawn, BoundFks, Configuration, Contribution, FksProcess, FksScratch, Needed, SectorDrawn,
-    Term,
+    BornDrawn, BoundFks, Contribution, FksProcess, FksScratch, Needed, SectorDrawn, Term,
 };
 use crate::budget::{integrate_channels, BlockAllocation, Budget, ConvergenceReport, StopSignal};
 use crate::hadronic::{boost_z, FixedBeams, VEGAS_ALPHA_MAPPED};
@@ -70,13 +69,14 @@ pub struct Scales {
     pub mu_f: f64,
 }
 
-/// The scales as functions of a configuration.
+/// The scales as functions of a term and its configuration.
 ///
 /// `momenta` are laboratory momenta: the Born's for the terms on its kinematics, the
 /// counter-events and the remnants, the real ones for the event. An implementation has
-/// to be infrared safe, or the event and its counter-events do not cancel.
+/// to be infrared safe, and to give the event and its counter-events the same scales in
+/// the limits, or they do not cancel. It is called for every contribution.
 pub trait ScaleChoice: Send + Sync {
-    fn scales(&self, momenta: &FinalState) -> Scales;
+    fn scales(&self, term: Term, momenta: &FinalState) -> Scales;
 
     /// The Ellis–Sexton scale `Q` of a point, on which nothing depends, from its Born.
     fn ellis_sexton(&self, born: &FinalState) -> f64;
@@ -100,7 +100,7 @@ impl ConstantScales {
 }
 
 impl ScaleChoice for ConstantScales {
-    fn scales(&self, _: &FinalState) -> Scales {
+    fn scales(&self, _: Term, _: &FinalState) -> Scales {
         self.scales
     }
 
@@ -190,7 +190,8 @@ pub struct Weighted {
 #[derive(Default)]
 struct Scratch {
     fks: FksScratch,
-    outgoing: FinalStateBuffer,
+    at_born: FinalStateBuffer,
+    at_event: FinalStateBuffer,
     contributions: Vec<Contribution>,
     weighted: Vec<Weighted>,
 }
@@ -395,7 +396,8 @@ impl<'a> FksIntegrand<'a> {
     fn evaluate(&self, channel: &FksChannel, u: &[f64], scratch: &mut Scratch) {
         let Scratch {
             fks,
-            outgoing,
+            at_born,
+            at_event,
             contributions,
             weighted,
         } = scratch;
@@ -427,18 +429,16 @@ impl<'a> FksIntegrand<'a> {
             momenta.iter().map(|p| boost_z(*p, beta)).collect()
         };
 
-        let at_born = in_laboratory(&momenta);
-        let at_born = outgoing.select(&channel.born_outgoing, &at_born);
-        let born_scales = channel.observable.accepts(&at_born).then(|| {
-            (
-                self.scales.scales(&at_born),
-                self.scales.ellis_sexton(&at_born).powi(2),
-            )
-        });
+        let at_born = at_born.select(&channel.born_outgoing, &in_laboratory(&momenta));
+        let born_passes = channel.observable.accepts(&at_born);
         // The coefficients of an event have no logarithm, so without its Born `Q` is free.
-        let q2 = born_scales.map_or(1.0, |(_, q2)| q2);
+        let q2 = if born_passes {
+            self.scales.ellis_sexton(&at_born).powi(2)
+        } else {
+            1.0
+        };
         let parameters = &self.settings.subtraction;
-        let value = born_scales.is_some().then(|| {
+        let value = born_passes.then(|| {
             let value = self.process.born_value(&born, fks);
             self.process
                 .born_terms(&born, &value, parameters, q2, contributions);
@@ -462,15 +462,17 @@ impl<'a> FksIntegrand<'a> {
         };
         let cut = self.settings.technical_cut;
         let resolved = r_xi * r_xi >= cut && r_y * r_y >= cut;
-        // The scales of each contribution's configuration.
-        let mut scales_at = vec![born_scales.map(|(s, _)| s); contributions.len()];
+        // The scales of each contribution.
+        let on_born = |c: &Contribution| self.scales.scales(c.term, &at_born);
+        let mut scales_at: Vec<Scales> = contributions.iter().map(on_born).collect();
         for sector in sectors.filter(|_| resolved) {
             let drawn = drawn(sector, probability);
             let kinematics = self.process.kinematics(&born, &drawn);
             let event_scales = kinematics.event.as_ref().and_then(|event| {
                 let momenta = in_laboratory(&event.real.momenta);
-                let point = outgoing.select(&channel.real_outgoing, &momenta);
-                (channel.observable.accepts(&point)).then(|| self.scales.scales(&point))
+                let point = at_event.select(&channel.real_outgoing, &momenta);
+                (channel.observable.accepts(&point))
+                    .then(|| self.scales.scales(Term::Event, &point))
             });
             let needed = Needed {
                 event: event_scales.is_some(),
@@ -488,9 +490,9 @@ impl<'a> FksIntegrand<'a> {
                 contributions,
             );
             scales_at.extend(contributions[scales_at.len()..].iter().map(|c| {
-                match c.term.configuration() {
-                    Configuration::Event => event_scales,
-                    _ => born_scales.map(|(s, _)| s),
+                match (c.term, event_scales) {
+                    (Term::Event, Some(scales)) => scales,
+                    _ => on_born(c),
                 }
             }));
         }
@@ -499,7 +501,6 @@ impl<'a> FksIntegrand<'a> {
         let mut last: Option<([i64; 2], [f64; 2], Scales, f64)> = None;
         let mut coupling: Option<(f64, f64)> = None;
         for (c, scales) in contributions.iter().zip(scales_at) {
-            let scales = scales.expect("a contribution passed the cuts");
             let luminosity = match last {
                 Some((incoming, x, s, l))
                     if (incoming, x, s) == (c.incoming, c.fractions, scales) =>

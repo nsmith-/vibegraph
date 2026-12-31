@@ -375,6 +375,12 @@ impl Term {
 }
 
 /// One term of a point.
+///
+/// The momenta of its [configuration](Term::configuration) are in the frame of the
+/// Born's, the partonic centre of mass of the **Born**, for the event and the
+/// counter-events alike. For an emission off an incoming leg that is not the centre of
+/// mass of the event. One boost, with the Born's `½ ln(x̄₁/x̄₂)`, takes all of them to
+/// the laboratory.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Contribution {
     pub term: Term,
@@ -621,23 +627,8 @@ impl<'a> BoundFks<'a> {
         let term = &self.process.borns[born.born].sectors[drawn.sector];
         let kind = term.splitting;
         let common = born.measure / drawn.probability;
-        let measure = |configuration: &Option<Kinematics>| {
-            configuration.as_ref().map_or(Measure::ABSENT, |k| Measure {
-                xi: k.emission.xi,
-                xi_max: k.xi_max,
-                range: k.width,
-                jacobian: k.measure * common,
-                s: k.real.s_hat,
-            })
-        };
         let one_minus_y = event.emission.one_minus_y;
-        let measures = PointMeasures {
-            one_minus_y,
-            event: measure(&kinematics.event),
-            soft: measure(&kinematics.soft),
-            collinear: measure(&kinematics.collinear),
-            soft_collinear: measure(&kinematics.soft_collinear),
-        };
+        let measures = measures(kinematics, one_minus_y, common);
         let f = parameters.prefactors(kind, &measures);
         let mut push = |kind: Term, at: &Kinematics, coefficients: ScaleCoefficients| {
             out.push(Contribution {
@@ -718,6 +709,31 @@ impl<'a> BoundFks<'a> {
                 push(Term::SoftCollinearRemnant, limit, remnant);
             }
         }
+    }
+}
+
+/// The measures of a point's kinematics, each with `common` in its Jacobian: the Born's
+/// measure over the probability of the sector.
+pub(super) fn measures(
+    kinematics: &PointKinematics,
+    one_minus_y: f64,
+    common: f64,
+) -> PointMeasures {
+    let measure = |configuration: &Option<Kinematics>| {
+        configuration.as_ref().map_or(Measure::ABSENT, |k| Measure {
+            xi: k.emission.xi,
+            xi_max: k.xi_max,
+            range: k.width,
+            jacobian: k.measure * common,
+            s: k.real.s_hat,
+        })
+    };
+    PointMeasures {
+        one_minus_y,
+        event: measure(&kinematics.event),
+        soft: measure(&kinematics.soft),
+        collinear: measure(&kinematics.collinear),
+        soft_collinear: measure(&kinematics.soft_collinear),
     }
 }
 
