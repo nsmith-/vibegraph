@@ -50,3 +50,11 @@
   sign or symmetry factor in the contraction; the propagator-cancellation
   tests do.
 * **L3 dispatched** to a cloud session of its own (`claude/one-loop-L3`).
+* **G1 landed** (cloud session, `claude/one-loop-G1` at `15f521c`) and was
+  merged. `oneloop::diagrams::enumerate_loops`; the counts equal MadLoop's own
+  generation before its Furry and flavour-merging steps on nine processes, and
+  a second enumeration in the tests agrees diagram by diagram. It left one
+  convention open for N1: the sign of an open fermion line that runs through
+  the loop.
+* **N1 briefed and dispatched** to a cloud session of its own
+  (`claude/one-loop-N1`).
