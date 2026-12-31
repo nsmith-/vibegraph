@@ -366,6 +366,7 @@ mod tests {
             source: None,
         };
         let event = LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight: 2000.0,
             scale: 2.0 * e,
