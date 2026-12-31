@@ -268,30 +268,35 @@ fn part_of(standin: &StandIn, event: &LheEvent) -> usize {
 /// and these wrong by up to half their size.
 #[test]
 fn flavours_whose_signs_differ_at_one_point_come_out_right() {
-    flavours_come_out_right(1.0);
+    flavours_come_out_right(1.0, Strategy::Quota);
 }
 
-/// The same where the maxima are far too low, so that most of the cross section
-/// lies above them: the file still estimates the integral, each point above its
-/// maximum by its copies. A file that dropped the excess would estimate the
-/// cross section with its peaks cut off.
+/// The same where the S events' maxima are far too low, so that most of their
+/// cross section lies above them: the file still estimates the integral, each
+/// point above its maximum by its copies. A file that dropped the excess would
+/// hold too few S events.
+///
+/// Every part is drawn in one pass, and the H events' maxima are left alone: a
+/// loss that is the same everywhere, or that a part's fixed number of events
+/// makes up for, would not show.
 #[test]
 fn weight_above_the_maxima_is_kept() {
-    flavours_come_out_right(0.2);
+    flavours_come_out_right(0.2, Strategy::Unit);
 }
 
-/// With the artifact's maxima multiplied by `lowered`.
-fn flavours_come_out_right(lowered: f64) {
+/// With the maxima of the S events' channels multiplied by `lowered`.
+fn flavours_come_out_right(lowered: f64, strategy: Strategy) {
     let standin = StandIn::unmerged();
     let mut artifact = integrated(&standin, 9);
-    for c in &mut artifact.maxima.channels {
+    let of_s = artifact.parts[0].channels;
+    for c in &mut artifact.maxima.channels[..of_s] {
         c.w_max *= lowered;
     }
     let part = &standin.parts[0];
     let to = 0.35;
     let mut estimates = vec![Vec::new(); 2 * part.contributions.len()];
     for seed in SEEDS {
-        let (_, _, file) = sample(&artifact, &standin, 8000, Strategy::Quota, seed);
+        let (_, _, file) = sample(&artifact, &standin, 8000, strategy, seed);
         let n = file.events.len() as f64;
         for (i, c) in part.contributions.iter().enumerate() {
             for (slot, below) in [f64::INFINITY, pair_mass(to)].into_iter().enumerate() {
