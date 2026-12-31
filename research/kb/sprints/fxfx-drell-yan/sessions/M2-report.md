@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "M2 report: the matched point, S and H weights and their events"
-description: "S and H contributions agree with aMC@NLO at every banked point and add up to the FKS integrand; integrate --matched pythia8 and generate run; the comparison with the banked samples waits for its PDF set."
+description: "S and H contributions agree with aMC@NLO at every banked point and add up to the FKS integrand; integrate --matched pythia8 and generate run; with the reference densities S, H and the negative fraction are those of the banked samples."
 status: draft
 tags: [nlo, matching, mc-at-nlo, pythia, report, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
@@ -9,16 +9,19 @@ sources:
   - {id: code, resource: "https://github.com/nsmith-/vibegraph/commit/379dc43", title: "The matched point, the integrand, the command and their oracles"}
   - {id: tests, resource: "https://github.com/nsmith-/vibegraph/commit/fb75521", title: "The frame of the events and the draw of the scale's sector"}
   - {id: signs, resource: "https://github.com/nsmith-/vibegraph/commit/f5c13f1", title: "The generated sample against the integrated parts"}
+  - {id: loops, resource: "https://github.com/nsmith-/vibegraph/commit/fe43f5bc", title: "Matched runs with the loop engine's virtual"}
   - {id: r2, resource: "R2-report.md", title: "R2 report: the dump"}
   - {id: r7, resource: "R7-report.md", title: "R7 report: the banked samples"}
 ---
 Brief: [M2](M2.md). Pieces: [M1](M1-report.md). Event layer: [E0](E0-report.md).
 
-**State.** The whole brief is in, the command included. Every coefficient, momentum
-fraction and shower scale agrees with aMC@NLO's dump, and S + H is the FKS integrand at
-every point and integrated. **Not measured: σ_S, σ_H, Σ|w| and the negative fraction
-against R7's bank.** That test is written and compiles; it has never run, because it
-needs the four-flavour PDF set. No aMC@NLO cross section stands behind the split yet.
+**State.** The whole brief is in, the command included, and since a second request of the
+manager also the loop engine's virtual, so that a Born with a jet runs. Every
+coefficient, momentum fraction and shower scale agrees with aMC@NLO's dump, and S + H is
+the FKS integrand at every point and integrated. The manager ran the lepton-pair case
+with the reference densities: S, H and the negative fraction are aMC@NLO's
+([below](#against-the-banked-samples)). **Not measured: any matched cross section with a
+jet against aMC@NLO.**
 
 # Signatures
 
@@ -75,9 +78,25 @@ takes, by the modulus of what each adds beyond the Born terms.
 `integrate --matched pythia8` writes `<out>/matched.bin.zst`; `inspect` and `generate`
 read it. `generate` enumerates the process again from the recorded card, rebuilds the
 integrand from the recorded run card and densities, and E0's probe values check that it
-is the same one. Refused in words: a card without `[QCD]`, `--virtual loops`,
+is the same one. Refused in words: a card without `[QCD]`,
 `--no-maxima-scan`, the leading-order sampler's options, `ickkw` other than 0,
-fixed-energy beams, two different factorisation scales.
+fixed-energy beams, two different factorisation scales, more than 1 % of points without
+a one-loop amplitude.
+
+**`--virtual loops`.** The artifact has a new field, and its format is version 2:
+
+```rust
+// nlo::events::artifact
+enum Virtuals { Analytic, Loops(ParsedLoopContent) }          // MatchedSetup::virtuals
+Virtuals::provider(&self, &Arc<UFOModel>) -> Result<Box<dyn VirtualProvider>, LoopModelError>
+LoopModel::content(&self) -> &ParsedLoopContent                // ufo::loop_model
+```
+
+It holds the counterterms and not the model's name alone, which also covers a loop model
+from a directory; `integrate` itself builds its provider through this type, so both
+commands have the same one. The stored probe values contain the virtual. The counting of
+points without an amplitude is the merging session's commit `4bf2039d`, taken over as it
+is.
 
 Touched outside `nlo/mcatnlo/` (K4 works in the first two places):
 
@@ -87,7 +106,7 @@ Touched outside `nlo/mcatnlo/` (K4 works in the first two places):
 | `nlo/fks/integrand.rs` | `FksChannel::born`, `Weigher` taken out of `evaluate`; fields and accessors `pub(in crate::nlo)` |
 | `nlo/fks/limits.rs` | `Subtraction::bare_prefactors` |
 | `vibegraph-cli/src/integrate.rs` | `--matched`, the artifact's name, one early return |
-| `vibegraph-cli/src/integrate/nlo.rs` | `model_alpha_s` visible; the refusal of `generate` names `--matched` |
+| `vibegraph-cli/src/integrate/nlo.rs` | `model_alpha_s`, `VirtualObject` and the lost-point checks visible; the refusal of `generate` names `--matched` |
 | `vibegraph-cli/src/integrate/matched.rs` | new: the run |
 | `vibegraph-cli/src/generate/matched.rs` | E0's hook replaced |
 | `lhef/resonance.rs` | `ResonanceLine::is_resonant` |
@@ -139,8 +158,28 @@ sum `1/√s` of diagrams `1/s`: `ε(1−y)^(−3/2)` is 3e-8 at the closest poin
 | other modulations, 20 seeds | 4507.2 ± 1.5 | 782.8 ± 1.0 | 5290.0 ± 1.8 | 0.54 | +1.20 | 3.9 % |
 
 The five-seed rows are the default test, the others its ignored sibling. The densities
-are made up, so 2.85 % says nothing about 6.9 % or 7.8 %: **the plausibility check of the
-negative fraction is not done**, it is part of the manager's run below.
+are made up, so 2.85 % says nothing about 6.9 % or 7.8 %.
+
+## Against the banked samples
+
+Run by the manager on its host at `379dc43`, quoted from its message; this session has not
+repeated it. `p p > e+ e-` at the reference setup, release build, `--fixed-budget --neval
+400000 --niter 6`, 10 s a seed. pb.
+
+| Seed | σ | S | H | negative |
+|---|---|---|---|---|
+| 21 | 1802.2 ± 1.7 | 1355.3 | 446.91 | 7.78 % |
+| 22 | 1802.6 ± 1.8 | 1354.3 | 448.30 | 7.75 % |
+| 23 | 1803.4 ± 1.8 | 1356.2 | 447.20 | 7.77 % |
+| 24 | 1799.6 ± 1.7 | 1354.2 | 445.45 | 7.81 % |
+| 25 | 1801.7 ± 1.7 | 1355.4 | 446.23 | 7.75 % |
+| mean | 1801.9 | 1355.1 | 446.8 | 7.77 % |
+| aMC@NLO (R7) | 1802.4 ± 1.2 | 1354.9 ± 1.3 | 447.5 ± 1.1 | 7.80 % |
+
+`Σ|w|` is 2134.1 at seed 21 against 2138.7, 0.2 % low. The means are this report's
+arithmetic. After Pythia 8, 100 000 events a seed, `nlo_bank.py compare --shower qed_off`:
+pulls −0.36 (σ), +0.17, −0.55, −0.81, +1.50 (0, 1, 2, ≥ 3 jets); p from 0.07 to 0.81 over
+the seven distributions; largest bin pull 2.63, where 4.03 is allowed. PASS.
 
 **Events.**
 
@@ -148,6 +187,9 @@ negative fraction is not done**, it is part of the manager's run below.
 |---|---|---|
 | every splitting's flow, 184 of them, Borns with 0, 1 jet and with 2 gluons | the leading flows of the compiled real process | how often either gluon order is taken |
 | 8831 random points made into records, 0 and 1 jet | E0's checks (momenta, shells, colour lines); beam energies from `x`; quark number; `Z` listed within `bwcutoff`; S unchanged by another emission | flavour and flow frequencies |
+| an artifact with loops written, read, rebuilt; and with a stub for the virtual, which is refused | the integrand it is of, at the stored points | an error in the amplitudes |
+| the binary with a jet and `--virtual loops`, both cards deleted before `generate` | σ_S and σ_H from 300 events | the size of the virtual |
+| the shower driver's `read_nlo` on 60 such events, committed | its own checks | a later change of the writer |
 | the binary: integrate, generate 2000 events | σ_S and σ_H from the signed events against the integration | the cross section itself |
 
 **What the bank does not have.** The brief says the three cases below occur with one jet
@@ -181,7 +223,8 @@ caught; the unchanged build passes.
 | `generate` with another `μR` than the artifact's | the binary's test |
 
 The third one was a real error of this session, found by the dump. The
-extended-validation test has no mutation, since it has not run.
+extended-validation test has no mutation, since it has not run here. For the loops, the
+stub in the library test stands in for one.
 
 # Costs
 
@@ -201,6 +244,9 @@ gate profile).
 
 # Gates
 
+The table is for the lepton-pair state, up to `f5c13f15`. **The full and the hermetic run on
+`fe43f5bc`, with the loops, had not finished when this was written.**
+
 | Command | Result |
 |---|---|
 | `cargo fmt --all --check` | clean |
@@ -217,7 +263,8 @@ private directory that checkout was in ("Permission denied" on the proc card). F
 `../hermetic`, on the third commit, `cargo test --locked -p vibegraph --test cli_pdf_cache
 --test cli_matched --test cli_reference_docs --test cli_nlo` passes: 12, 2, 1 and 14.
 
-**For the manager**, with the PDF set (`pixi run fetch-pdf-4f`):
+**For the manager**, with the PDF set (`pixi run fetch-pdf-4f`). The numbers above are not
+this test's: its run card could not be read until `cec80e9d`.
 
 ```
 cargo test -p vibegraph --features extended-validation --test validate_matched_amcatnlo -- --nocapture
@@ -240,9 +287,6 @@ cargo test -p vibegraph-lib --features extended-validation --test validate_nlo_f
   does so, and the modulus the brief wants compared depends on it.
 - **Terms on Born kinematics carry `4 r_ξ r_y`**, aMC@NLO's sampling density of the
   radiation, which averages to one. `BornSpread::Flat` switches it off.
-- **`--virtual loops` is refused with `--matched`**: the artifact has no counterterms to
-  rebuild the amplitudes with. The analytic provider covers no Born with a jet, so **the
-  command runs `p p > V` only**; the library takes any provider.
 - `shower_scale_factor` is not a field of this program's run card; the factor is 1.
 - `EventCandidate::matching` stays empty; it is for merged samples.
 - `ALPHA_QCD` and `SCALUP` of an S event are at the Born, those of an H event at the event.
@@ -254,13 +298,20 @@ cargo test -p vibegraph-lib --features extended-validation --test validate_nlo_f
   go through the FKS integrand's `ScaleChoice`; `Term::Event` is asked at the event also
   where that fails the cuts, since the counterterm needs it. Fill `matching` in
   `candidate`. A part per multiplicity needs one `MatchedIntegrand` each.
-- **One jet through the command** needs the loop model in the artifact, or a rule that
-  rebuilds it from the interned `loop_sm`.
+- **One jet at 13 TeV: read the lost-point warning.** With the made-up densities 1.2 % of
+  65 869 points had no amplitude and the run was refused. They were all above 1 TeV with
+  `pT²/ŝ` below about 1e-3; none of the 57 653 points below 1 TeV was lost. The share with
+  real densities is unmeasured. The hermetic test therefore runs at 2 TeV.
+- `integrate::matched::process` takes the provider; the merging's `processes` needs it in
+  place of its fixed analytic one. K4 counts lost points in its own way in `fks/point.rs`.
 - `MatchedIntegrand::fixed_order()` is the FKS integrand with the same settings, for a
   comparison at the same points.
 
 # Errors found
 
+- **Mine.** `dy13_4f_matched_run_card.dat` had the name and value of its run tag
+  exchanged, which the reader refuses, and the first version of this report did not say
+  that the card had never been read. The manager found it. A hermetic test reads it now.
 - **Brief.** "They occur with one jet in the Born": see above. R2's correction about S
   and H drawing separately is its number 4, as the dispatch says, not 3 as the brief does.
 - **M1's note that the vanished counterterm is judged before `Π`** is right and matters:
@@ -268,6 +319,5 @@ cargo test -p vibegraph-lib --features extended-validation --test validate_nlo_f
 
 # Found
 
-- `integrate --matched` with a loop provider, as above.
 - `inspect --output-ldjson` still refuses a matched artifact, as E0 left it.
 - A one-jet matched run has no σ gate: nothing integrates one, here or in the bank.
