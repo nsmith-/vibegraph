@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "L1 report: the massless-propagator scalar integrals, in every channel"
-description: "ClosedForm implements ScalarIntegrals: all A0 and B0, massless C0 and D0 up to three off-shell legs; checked by numerical integration in every channel and on R1's COLLIER table; polylog is LGPL-3.0-only, which needs a decision."
+description: "All A0 and B0, massless C0 and D0 up to three off-shell legs, checked in every channel by integration and against COLLIER; the polylog crate is LGPL-3.0-only and needs a decision."
 status: draft
 tags: [nlo, one-loop, virtual, feature, report, sprint-one-loop-engine]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
