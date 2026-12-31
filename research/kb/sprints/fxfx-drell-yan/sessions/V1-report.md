@@ -19,7 +19,7 @@ Branch `claude/fxfx-V1`, forked at `fc1ddeb`. Brief: [V1](V1.md). Paths are unde
 | Deliverable | State |
 |---|---|
 | loop content compiled in | `ufo/loop_sm.rs`, `ufo/loop_sm_assets/`: a 10 kB blob and nine cards |
-| 44 tests in the hermetic job | all, and `nlo_loop_provider` with them |
+| 44 tests in the hermetic job | yes, one of them (the census) by a counterpart; `nlo_loop_provider` too |
 | `--virtual analytic\|loops` | with record, counts and refusals |
 | massless `b` in a loop on a `Z` | refused by name: `LoopAmplitudeRefusal::AxialAnomaly` |
 
@@ -125,11 +125,15 @@ tasks were not run, and `pixi run validate` was not to be. **Not run for want of
 `cli_nlo_proton`, `validate_nlo_drell_yan` (Found 1).
 
 **The count.** H1 measured 2861 passed, 0 failed, 37 ignored at `461081c`; between it and `fc1ddeb` no
-code changed, so I took that as the baseline and did not run it again. The 60 more are: 45 library tests
-moved (the 44, and the counterterm-colour test H1 added after counting), `loop_accuracy_tests`' 1,
-`nlo_loop_provider`'s 4, and 10 new. The 3 more ignored are timing and survey printouts that moved along.
-Four of the moved tests, those that edit a counterterm file, now edit text written in the test instead
-of `loop_sm`'s.
+code changed, so I took that as the baseline and did not run it again. The 60 more are 45 library
+tests, `loop_accuracy_tests`' 1, `nlo_loop_provider`'s 4, and 10 new. The 3 more ignored are timing and
+survey printouts that moved along.
+
+The 45 are what the feature gated for want of the model at `fc1ddeb`: 13 counterterm, 6 colour, 1
+diagrams, 8 amplitude, 17 loop model. H1's 44 leaves out one of the colour tests, the ghost loop over
+`loop_sm`, whose twin over the built-in model was hermetic already. 40 of them run unchanged over the
+interned model. Four that edit a counterterm file now edit text written in the test. The census reads
+the submodule's text, so it stays banked, and a hermetic one with the counts written down stands for it.
 
 **Either option, one cross section, through the command.** `e+ e- > j j [QCD]` at 500 GeV, seeds 1 and 2:
 
