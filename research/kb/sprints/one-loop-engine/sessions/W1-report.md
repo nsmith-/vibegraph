@@ -8,15 +8,18 @@ generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: code, resource: "https://github.com/nsmith-/vibegraph/commit/ccf8e44b677147734a547ec128321d8e892e8968", title: "test(nlo): the one-loop engine as the virtual of the NLO integrand"}
   - {id: code2, resource: "https://github.com/nsmith-/vibegraph/commit/77101a38965a6271945f486341306e1c7d43e335", title: "test(nlo): the engine's own Born beside the integrand's"}
+  - {id: merge, resource: "https://github.com/nsmith-/vibegraph/commit/13bb0cea3bda9b0ac13afee54f73ba18f934ea48", title: "Merge the sprint branch into W1"}
 ---
-Branch `claude/one-loop-W1`, forked at `da3c531`. Brief: [W1](W1.md).
+Branch `claude/one-loop-W1`, forked at `da3c531`, with the sprint branch merged in at
+`deea508` (F1's numerator and the hygiene of `nlo`). Brief: [W1](W1.md). Every number below is
+from the merged tree, except where it says otherwise.
 
 **Result.** The engine works as the `VirtualProvider` of the NLO integrand with no change to
-the wiring. On the points the integrations visit it gives the analytic virtual to 2.4e-15 at
+the wiring. On the points the integrations visit it gives the analytic virtual to 2.0e-15 at
 worst, and none of the 9376 compared points failed or was flagged. The cross sections of
 `e+ e- > j j` and of `p p > e+ e-` in the Z window do not move. The whole integrand runs on
 `loop_sm`'s tree model, whose Born amplitudes are bit-identical to the interned SM's. The
-engine takes 6 to 8 ms a point and is about 99% of a run.
+engine takes 0.12 ms a point and is 75 to 90% of a run of these processes.
 
 **What this does not show.** Both processes have one loop diagram topology, a vertex
 correction on a massless quark line. The agreement tests the wiring and that one amplitude,
@@ -43,15 +46,16 @@ coefficients over the largest analytic coefficient.
 
 | Run | Virtual points | Compared | Median | 90% | 99% | 99.9% | Worst | Failed | Flagged |
 |---|---|---|---|---|---|---|---|---|---|
-| `e+ e- > j j`, 91.188 GeV | 14096 | 2820 | 4.4e-16 | 8.3e-16 | 1.2e-15 | 1.6e-15 | 1.7e-15 | 0 | 0 |
-| `e+ e- > j j`, 500 GeV, μR 91.188 | 14191 | 2839 | 5.3e-16 | 8.8e-16 | 1.2e-15 | 1.5e-15 | 1.7e-15 | 0 | 0 |
-| `p p > e+ e-`, 60–120 GeV | 18582 | 3717 | 5.0e-16 | 9.8e-16 | 1.6e-15 | 2.1e-15 | 2.4e-15 | 0 | 0 |
+| `e+ e- > j j`, 91.188 GeV | 14096 | 2820 | 4.8e-16 | 8.9e-16 | 1.3e-15 | 1.6e-15 | 1.6e-15 | 0 | 0 |
+| `e+ e- > j j`, 500 GeV, μR 91.188 | 14191 | 2839 | 5.0e-16 | 8.5e-16 | 1.2e-15 | 1.4e-15 | 1.7e-15 | 0 | 0 |
+| `p p > e+ e-`, 60–120 GeV | 18582 | 3717 | 5.0e-16 | 9.5e-16 | 1.5e-15 | 1.7e-15 | 2.0e-15 | 0 | 0 |
 
-- Four flavours in each run, at least 700 points each. "Flagged" is a bound of the engine
+- Four flavours in each run, at least 690 points each. "Flagged" is a bound of the engine
   above 1e-10 of the largest coefficient; the worst bound was 2.3e-12.
 - Budgets: 40000 × 3 (`e+ e-`) and 100000 × 3 (`p p`), seed 1. Which points are the fifth
   ones depends on the threads, so the last digit of these numbers varies between runs.
-- The engine's own Born agrees with the integrand's to 6.7e-16 (`e+ e-`) and 5.6e-16 (`p p`).
+- The engine's own Born agrees with the integrand's to 6.7e-16 in all three runs. Before the merge the worst
+  deviations of `V` were 1.7e-15, 1.8e-15 and 2.4e-15, so F1 did not change the accuracy.
 
 `V` over the Born depends on `s` alone here, so this comparison cannot see the order of the
 momenta: a mutation that exchanged the beams inside the provider survived the first version of
@@ -81,7 +85,7 @@ The test asserts a shift below 1e-6 of the statistical error in every part.
 | q g coefficient | −276.036 ± 1.228 | the same | −277.345 | +1.07 |
 | NLO | 1653.240 ± 1.971 | the same | 1652.045 | +0.61 (χ²/dof 1.17) |
 
-"The same" is in every printed digit. The largest shift of a part at one seed is 5.8e-14 of
+"The same" is in every printed digit. The largest shift of a part at one seed is 1.4e-13 of
 its error (V+I), and zero for the parts without a virtual. The pull against the closed form is
 the weak statement (0.12%); the shift at equal points is the strong one.
 
@@ -131,7 +135,6 @@ It depends on:
   a restriction. That choice has to be shared, not repeated.
 - **missing values.** A `NaN` reaches the sum and the CLI then refuses the result as
   non-finite. That is honest but useless to the user; it needs a count of such points.
-- **speed** (item 5).
 - **a decision on massless `b`.** A restriction with five light flavours keeps the axial
   anomaly P1 describes, undetected. Refuse it until something detects it.
 
@@ -141,7 +144,7 @@ only with processes outside the class, which the CLI's jet definition does not a
 # 4. The debug assertion
 
 **At item 1's points it never fires**: 0 of 9376, the worst residual of the poles being
-1.7e-15 against its 1e-10. It also held at the 41000 (`e+ e-`) and 76200 (`p p`) engine
+1.4e-15 against its 1e-10. It also held at the 41000 (`e+ e-`) and 76200 (`p p`) engine
 virtuals of item 2, as debug builds run it.
 
 Beyond the class it does. `e+ e- > u u~ g` at 500 GeV, 8 points a row; `y` is the gluon's
@@ -149,19 +152,19 @@ invariant with the quark over `s`, in the soft rows with both quarks:
 
 | Kinematics | Old assertion fires | Worst residual | Worst bound | No value |
 |---|---|---|---|---|
-| 300 generic points | 0 | 3.0e-11 | 5.9e-5 (median 3.4e-10) | 0 |
-| collinear, y = 5e-2 to 5e-4 | 0 | 4.3e-12 | 2.8e-6 | 0 |
-| collinear, y = 5e-5 | 8 of 8 | 6.4e-10 | 3.0e-4 | 0 |
+| 300 generic points | 0 | 3.0e-11 | 5.9e-5 (median 3.3e-10) | 0 |
+| collinear, y = 5e-2 to 5e-4 | 0 | 4.0e-12 | 2.8e-6 | 0 |
+| collinear, y = 5e-5 | 8 of 8 | 6.3e-10 | 3.0e-4 | 0 |
 | collinear, y = 5e-6 to 5e-10 | 8 of 8 | | | 8 of 8 |
-| soft, y = 5e-2 to 5e-6 | 0 | 7.2e-11 | 1.2e-10 | 0 |
-| soft, y = 5e-7 | 7 of 8 | 7.3e-10 | 1.2e-9 | 0 |
-| soft, y = 5e-8 to 5e-10 | 8 of 8 | 4.1e-7 | 1.1e-6 | 0 |
+| soft, y = 5e-2 to 5e-6 | 0 | 5.0e-11 | 1.2e-10 | 0 |
+| soft, y = 5e-7 | 6 of 8 | 5.4e-10 | 1.2e-9 | 0 |
+| soft, y = 5e-8 to 5e-10 | 8 of 8 | 3.2e-7 | 1.1e-6 | 0 |
 
 **What it is now.** The poles must cancel to 1e-10 as before, or to the provider's own
 `rounding_bound`. A `NaN` passes only if the provider announced it with an infinite bound. The
 bound is asked for only where 1e-10 fails, because it costs a second virtual. The analytic
 provider has a bound of zero, so its check is unchanged. The new rule stops at none of the
-points above. In the soft rows the residual reaches 14% of the bound, so the bound is not
+points above. In the soft rows the residual reaches 8% of the bound (14% before the merge), so the bound is not
 idle there.
 
 **What is still missing** is a release-build answer: `one_loop` returns `NaN` and nothing
@@ -171,12 +174,13 @@ counts it. An integration beyond the class needs a rule for such points.
 
 | Process | Per virtual point | Run with the form factor | Run with the engine | Share |
 |---|---|---|---|---|
-| `e+ e- > j j` | 6.2–6.4 ms | 0.04–0.05 s | 16.2 s | 99.7% |
-| `p p > e+ e-` | 6.2–7.5 ms | 0.2–0.3 s | 24–38 s | ~99% |
+| `e+ e- > j j` | 0.11–0.12 ms | 0.04–0.05 s | 0.40–0.42 s | 88–89% |
+| `p p > e+ e-` | 0.12 ms | 0.2 s | 0.7–0.8 s | ~75% |
 
-Four threads on four cores, the dev profile (`opt-level = 2`), per thread. Later runs on the
-same machine gave 7.6–7.9 ms, so read it as 6 to 8 ms. The numerator was the one before the
-parallel rewrite; measure again after it. The release profile was not measured.
+Time per point is per thread; the runs use four threads on four cores, the dev profile
+(`opt-level = 2`). Before F1 a point took 6.2 to 7.5 ms and the engine was 99% of a run, so F1
+is a factor of about 50 here. The shares are of runs whose other parts are cheap; the release
+profile was not measured.
 
 # Oracles
 
@@ -208,19 +212,22 @@ Each alone, then reverted.
 | **Beams exchanged inside the engine's `interference`** | **nothing here**: `V` over the Born does not depend on it |
 
 The "accuracy test" is `the_engine_states_the_accuracy_of_its_poles`. The mutations ran against `nlo_loop_provider` and, for `process.rs`, `nlo::integrand`. The
-`p p` tests were not mutated, for their run time.
+`p p` tests were not mutated. After the merge five were repeated, with the same result: no
+bound, no announcement, assertion always true, beams exchanged at the call, and 1 + 1e-9.
 
 # Gate
 
-On the committed code, `CARGO_INCREMENTAL=0` and no debug info, 06:54 to 07:12 UTC:
+On the merge commit `13bb0ce`, which contains the sprint tip `deea508`; `CARGO_INCREMENTAL=0`,
+no debug info, 07:41 to 07:59 UTC. The tip moved to `82e96ce` meanwhile, by two notes only.
 
 | Command | Result |
 |---|---|
 | `cargo fmt --all --check` | rc 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
 | `cargo clippy -p vibegraph-lib --all-targets --features extended-validation -- -D warnings` | rc 0 |
-| `cargo test --workspace --no-fail-fast` (submodule present) | rc 0: 88 binaries, 2896 passed, 0 failed, 37 ignored |
-| `cargo test -p vibegraph-lib --features extended-validation --test nlo_loop_provider --test validate_nlo_drell_yan` | rc 0: 5 passed, 1 ignored in 98 s; 6 passed, 1 ignored in 223 s |
+| `cargo test --workspace --no-fail-fast` (submodule present) | rc 0: 89 result lines, 2899 passed, 0 failed, 39 ignored |
+| `cargo test -p vibegraph-lib --features extended-validation --test nlo_loop_provider --test validate_nlo_drell_yan` | rc 0: 4 passed in 3 s; 6 passed, 1 ignored in 93 s |
+| `cargo test -p vibegraph-lib --features extended-validation --lib nlo::integrand` | rc 0: 30 passed, 3 ignored |
 | `python3 scripts/kb.py lint` | 0 errors |
 
 Not run: `pixi run validate` and the other feature-gated comparisons with MadGraph (no
@@ -232,14 +239,17 @@ amplitude, colour, coupling or enumeration code changed). `pixi` is not installe
   read `loop_sm` from the submodule, which `ci.yml` keeps out of that job. They are behind
   `extended-validation`, registered in `validation/manifest.toml` as `nlo-loop-provider`.
 - `VirtualAmplitude` gained a method (defaulted), because the assertion needs the accuracy.
+- The two tests that need the insertion operator are in `nlo/integrand/loop_accuracy_tests.rs`,
+  because the bound integrand is crate-private since the merge. The other tests take the
+  operator's poles from the analytic virtual, whose poles are minus them.
 - The study of item 4 goes beyond item 1's points, where there was nothing to measure.
 
 # For downstream sessions
 
 - `tests/common/loop_provider.rs` has the recording provider, usable for any process the
   analytic provider covers. Its points are the sampler's own.
-- After the numerator's rewrite, run the two banked tests: they compare at 1e-11 where 1e-15
-  was measured, so a loss of accuracy up to that passes. The printed distribution shows it.
+- The banked tests compare at 1e-11 where 1e-15 was measured, so a loss of accuracy up to
+  that passes. The printed distribution shows it.
 - Any session that runs the integrand beyond the class has to decide first what a point
   without a value contributes.
 
@@ -251,11 +261,11 @@ None in the physics. The tier of the `e+ e-` test is under Deviations.
 
 1. **The sprint branch would fail the hermetic CI job.** 62 library tests of earlier sessions
    read the submodule without a feature gate, and `cargo test --locked --workspace` runs in a
-   checkout without it. With the directory emptied, `oneloop:: ufo::loop_model` gives 71
-   passed, 62 failed (12 colour, 13 counterterm, 18 amplitude, 1 diagrams, 18 loop model).
+   checkout without it. With the directory emptied, `oneloop:: ufo::loop_model nlo::` on the
+   merged tree gives 165 passed, 62 failed (12 colour, 13 counterterm, 18 amplitude, 1 diagrams, 18 loop model).
    This session did not change them.
 2. **The engine's bound is about 1e6 times too large in collinear limits** (the residual of the
-   poles is 1e-6 of it), while in the soft limit it is 2% to 14% of it from y = 5e-4 down. The provider's
+   poles is 1e-6 of it), while in the soft limit it reaches 2% to 8% of it from y = 5e-4 down. The provider's
    cut therefore gives no value below y ≈ 5e-6, where the poles suggest that most digits are
    still there. The poles are no proof for the finite part.
 3. **Nothing counts points without a value** in the integrand; one `NaN` spoils the sum.
