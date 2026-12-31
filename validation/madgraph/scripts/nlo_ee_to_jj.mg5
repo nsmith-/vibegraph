@@ -1,0 +1,9 @@
+# MadGraph5_aMC@NLO batch script: e+ e- > j j at NLO QCD, fixed order.
+# built-by: validation/madgraph/gen_nlo_sigma.sh
+#
+# loop_sm's default restriction: j = g u c d s and antiquarks, massless, with a
+# massive b outside it. No launch block: the generator installs the committed
+# run card and runs one seed at a time.
+import model loop_sm
+generate e+ e- > j j [QCD]
+output nlo_ee_to_jj -nojpeg

@@ -1,0 +1,7 @@
+#*********************************************************************
+#  e+ e- > j j in the Standard Model, for the ee91_jj and ee500_jj run
+#  cards of this directory. j = g u c d s and antiquarks, as in the
+#  aMC@NLO runs; the leading-order line.
+#*********************************************************************
+import model sm
+generate e+ e- > j j

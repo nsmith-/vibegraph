@@ -1,0 +1,41 @@
+#*********************************************************************
+#  p p > e+ ve at 13 TeV, muR = muF fixed at M_Z, with the lepton-pair mass
+#  above 50 GeV and no other cut: the vibegraph settings of the row of the
+#  same name in amcatnlo_sigma_reference.json.
+#*********************************************************************
+  tag_1   = run_tag  ! name of the run
+  10000   = nevents  ! number of unweighted events requested
+  33      = iseed    ! rnd seed (fixed for reproducibility)
+#*********************************************************************
+# Collider: 13 TeV proton-proton
+#*********************************************************************
+  1       = lpp1
+  1       = lpp2
+  6500.0  = ebeam1
+  6500.0  = ebeam2
+#*********************************************************************
+# PDF: LHAPDF NNPDF23_lo_as_0130_qed; alpha_s is the set's own.
+#*********************************************************************
+  lhapdf  = pdlabel
+  247000  = lhaid
+#*********************************************************************
+# Fixed renormalization and factorization scales
+#*********************************************************************
+  True    = fixed_ren_scale
+  True    = fixed_fac_scale
+  91.1880 = scale
+  91.1880 = dsqrt_q2fact1
+  91.1880 = dsqrt_q2fact2
+#*********************************************************************
+# The mass of the (e+ ve) pair is the only cut: a value of 0 (or a
+# negative upper bound) switches the others off. dsqrt_shat repeats it as
+# the lower limit the sampler needs on the partonic energy; the pair-mass
+# cut implies it with or without a jet.
+#*********************************************************************
+  50.0  = dsqrt_shat
+  0.0   = ptl
+  -1.0  = etal
+  0.0   = misset
+  50.0  = mmnl
+  4     = maxjetflavor
+  False = use_syst
