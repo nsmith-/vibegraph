@@ -119,6 +119,19 @@
 
 schema = 1
 
+# ──────────────────────────── pinned PDF sets ────────────────────────────────
+#
+# The archive SHA-256 of the LHAPDF sets validation/fetch_common.sh verifies, as
+# served at https://lhapdfsets.web.cern.ch/current/. The binary's own pins, in
+# vibegraph-lib/src/cache/pinned.rs, are the same; a test there compares them.
+#
+# NNPDF30_nlo_as_0118_nf_4 is the four-flavour set of the dy13_4f_* rows. The
+# AlphaS_MZ of its .info is 0.2228, alpha_s at the 4.18 GeV the file gives as MZ;
+# its table has alpha_s(91.188) = 0.1123.
+[pdf_sets]
+NNPDF23_lo_as_0130_qed = "60d3c1df1c31e5840f91f4217163ae30a256b9291a5adc894882e86607ef5d63"
+NNPDF30_nlo_as_0118_nf_4 = "24133e84c213491e8c51ed84c3d693543facdb59ad44ca117c5078fc27fe2460"
+
 # ──────────────────────── the banked-reference bundle ────────────────────────
 #
 # What the banked layer fetches instead of running MadGraph: the frozen event
@@ -134,7 +147,6 @@ schema = 1
 # `validation/fetch_common.sh` verifies the hash wherever the bytes came from —
 # a release asset, or a local file named by $VIBEGRAPH_REFDATA_SOURCE. Changing
 # the reference runs means a new `n`, a new archive and a new pin here.
-
 [refdata]
 version = 15
 archive = "vibegraph-refdata-15.tar.zst"
@@ -1478,6 +1490,20 @@ artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#ee500_jj", "validatio
 diagrams = { tier = "uncovered", note = "the Born diagrams are not banked against MadGraph for this process line; the e+ e- > q qbar Born itself is compared at MadLoop's points by nlo-madloop" }
 amplitudes = { tier = "covered-by", rows = ["uux_to_mumu"], note = "the Born is the same current pair crossed; the real emission is uux_to_epemg crossed, and the one-loop amplitude is compared by nlo-madloop" }
 integrals = { tier = "banked", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo, which reads sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 400000 x 6 points on the committed cards: |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). The cell carries LO and NLO as two measurements; K is gated too; the collator has no column for it, so a run's value is in the nlo cell file's note and the measured one is below. Card correspondence: aMC@NLO's ptj = 0 removes its jet requirement, as ptj = etaj = drjj = 0 (-1) does here, so both sides are inclusive; muR_ref_fixed is scale; alpha_s is the parameter card's 0.118 at M_Z (aMC@NLO interpolates it in a grid and uses 0.118000446, 1e-7 of K). Measured 2026-12-31: LO 2.17227 +- 0.00035 against 2.172303 +- 0.00014 (pull -0.09, chi2/dof 2.43); NLO 2.253953 +- 0.00038 against 2.254195 +- 0.00023 (pull -0.55, chi2/dof 2.11); K 1.037603 +- 5.7e-05 against 1.037698 +- 0.00013 (pull -0.68, chi2/dof 0.80). 20 other seeds at 400000 x 6: pulls LO +1.19, NLO -0.49, K -1.26." }
+samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
+
+[[process]]
+key = "nlo_ee500_jj_ptj100_etaj15"
+process = "e+ e- > j j [QCD]"
+script = "validation/madgraph/scripts/nlo_ee_to_jj.mg5"
+class = "multi-channel"
+n_final = 2
+rationale = "The 500 GeV row with a cut on jets that bites: two anti-kT jets (R = 0.4) of pT > 100 GeV and |eta| < 1.5. It takes K from 1.038 to 0.966, so it sees which momenta of the real emission and of each dipole are clustered, which no inclusive row does."
+artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#ee500_jj_ptj100_etaj15", "validation/nlo/ee500_jj_ptj100_etaj15_run_card.dat", "validation/nlo/amcatnlo/ee500_jj_ptj100_etaj15_run_card.dat"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "the Born diagrams are not banked against MadGraph for this process line; the e+ e- > q qbar Born itself is compared at MadLoop's points by nlo-madloop" }
+amplitudes = { tier = "covered-by", rows = ["uux_to_mumu"], note = "the Born is the same current pair crossed; the real emission is uux_to_epemg crossed, and the one-loop amplitude is compared by nlo-madloop" }
+integrals = { tier = "banked", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo, which reads sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 400000 x 6 points on the committed cards: |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). The cell carries LO and NLO as two measurements; K is gated too; the collator has no column for it, so a run's value is in the nlo cell file's note and the measured one is below. Card correspondence: jetalgo, jetradius, ptj and etaj have the same names and meaning on both sides; muR_ref_fixed is scale; alpha_s is the parameter card's 0.118 at M_Z. Measured 2026-12-31 against ten aMC@NLO seeds: LO 1.877692 +- 0.00038 against 1.877734 +- 0.00017 (pull -0.10, chi2/dof 0.36); NLO 1.812616 +- 0.00057 against 1.813442 +- 0.00022 (pull -1.35, chi2/dof 0.11); K 0.965343 +- 0.00023 against 0.965761 +- 0.00015 (pull -1.55, chi2/dof 1.25). 20 other seeds at 400000 x 6: pulls LO -1.97, NLO -4.08, K -3.18. A separate Catani-Seymour integral of the same cut gives K = 0.96528 +- 0.00004, which is 1.1 sigma from those 20 seeds' 0.96513 +- 0.00014 and 3.2 from aMC@NLO's: at this row's req_acc_FO aMC@NLO's NLO is 0.06% high, more than its quoted error and its seed spread show, and a fifth of the gate's tolerance." }
 samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
 
 [[process]]

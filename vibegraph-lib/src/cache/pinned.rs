@@ -57,14 +57,27 @@ pub struct PinnedPdfSet {
 }
 
 /// Every set this build can fetch by name.
-pub const PINNED_PDF_SETS: &[PinnedPdfSet] = &[PinnedPdfSet {
-    name: DEFAULT_PDF_SET,
-    url: "https://lhapdfsets.web.cern.ch/current/NNPDF23_lo_as_0130_qed.tar.gz",
-    sha256: "60d3c1df1c31e5840f91f4217163ae30a256b9291a5adc894882e86607ef5d63",
-    archive_bytes: 27_625_668,
-    set_index: 247000,
-    num_members: 101,
-}];
+pub const PINNED_PDF_SETS: &[PinnedPdfSet] = &[
+    PinnedPdfSet {
+        name: DEFAULT_PDF_SET,
+        url: "https://lhapdfsets.web.cern.ch/current/NNPDF23_lo_as_0130_qed.tar.gz",
+        sha256: "60d3c1df1c31e5840f91f4217163ae30a256b9291a5adc894882e86607ef5d63",
+        archive_bytes: 27_625_668,
+        set_index: 247000,
+        num_members: 101,
+    },
+    // Four active flavours, no b density. Its `.info` gives `MZ` as 4.18, so the
+    // `AlphaS_MZ` of 0.2228 there is not the coupling at the Z mass; the table is
+    // right (0.1123 at 91.188).
+    PinnedPdfSet {
+        name: "NNPDF30_nlo_as_0118_nf_4",
+        url: "https://lhapdfsets.web.cern.ch/current/NNPDF30_nlo_as_0118_nf_4.tar.gz",
+        sha256: "24133e84c213491e8c51ed84c3d693543facdb59ad44ca117c5078fc27fe2460",
+        archive_bytes: 23_587_870,
+        set_index: 260400,
+        num_members: 101,
+    },
+];
 
 /// The pin for `name`, or `None` if this build has none.
 pub fn pinned_pdf_set(name: &str) -> Option<&'static PinnedPdfSet> {
@@ -227,6 +240,7 @@ pub fn ensure_pdf_set_pinned(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
     use std::io::Write;
 
     fn scratch(label: &str) -> PathBuf {
@@ -352,6 +366,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The checksums the validation scripts verify a fetched set against
+    /// (`[pdf_sets]` in the validation manifest) are this table's.
+    #[test]
+    fn the_validation_manifest_pins_the_same_archives() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/manifest.toml");
+        let manifest: toml::Table = std::fs::read_to_string(path).unwrap().parse().unwrap();
+        let scripts: BTreeMap<&str, &str> = manifest["pdf_sets"]
+            .as_table()
+            .unwrap()
+            .iter()
+            .map(|(name, sha)| (name.as_str(), sha.as_str().unwrap()))
+            .collect();
+        let build = PINNED_PDF_SETS.iter().map(|pin| (pin.name, pin.sha256));
+        assert_eq!(scripts, build.collect());
     }
 
     #[test]

@@ -11,18 +11,27 @@
 #
 # Loop reduction uses the CutTools and IREGI sources the pinned tree carries.
 # Ninja and COLLIER are switched off: left on, MadGraph downloads and builds both
-# at the first loop output of every invocation, and these virtuals are
-# four-point functions at most, evaluated on a small fraction of the points.
+# at the first loop output of every invocation, and these virtuals are evaluated
+# on a small fraction of the points.
 #
 # The work area is the cache, as for the other generators: a process directory
 # that exists is kept, and a run whose stored card hashes the same as the one it
-# would install is read back. VG_FORCE=1 re-runs.
+# would install is read back. VG_FORCE=1 re-runs. `extract` replaces the banked
+# rows the work area holds and keeps the others as they are committed.
+#
+# The dy13_4f_* rows need the four-flavour set (pixi run fetch-pdf-4f), the
+# other proton rows the leading-order one (pixi run fetch-pdf), the lepton ones
+# neither.
 #
 # Usage (inside the madgraph environment):
 #   bash validation/madgraph/gen_nlo_sigma.sh run [ROW...]   # default: every row
+#   bash validation/madgraph/gen_nlo_sigma.sh generate ROW...  # the directories alone
 #   bash validation/madgraph/gen_nlo_sigma.sh extract        # write the JSON
 #   bash validation/madgraph/gen_nlo_sigma.sh loops          # MadLoop's virtuals
 # VG_NLO_SEEDS overrides the row's own seed list; VG_NLO_CORES defaults to 2.
+# MadGraph waits for ever when a parallel compile job fails, so each of its calls
+# has a time limit: VG_NLO_TIMEOUT for a run, VG_NLO_GENERATE_TIMEOUT (2h) for a
+# generation. Reaching one is a failure, not a result.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,14 +48,37 @@ CARDS="$NLO/amcatnlo"
 WORK="$HERE/work/nlo"
 CORES="${VG_NLO_CORES:-2}"
 
-ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj ee500_jj_ptj100_etaj15 dy13_m200_400_mu_mz wp13_mlnu50"
+ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj ee500_jj_ptj100_etaj15 dy13_m200_400_mu_mz wp13_mlnu50 dy13_4f_j_ptj30 dy13_4f_jj_ptj30"
 
 row_script() {
   case "$1" in
     ee91_jj | ee500_jj | ee500_jj_ptj100_etaj15) echo nlo_ee_to_jj ;;
     dy13_m60_120_mu_mz | dy13_m200_400_mu_mz) echo nlo_pp_to_ll ;;
     wp13_mlnu50) echo nlo_pp_to_wp_enu ;;
+    dy13_4f_j_ptj30) echo nlo_pp_to_llj_nobt ;;
+    dy13_4f_jj_ptj30) echo nlo_pp_to_lljj_nobt ;;
     *) echo "!!! unknown row $1" >&2; return 1 ;;
+  esac
+}
+
+# The PDF set a row reads, empty for lepton beams.
+row_pdf() {
+  case "$1" in
+    ee*) echo "" ;;
+    dy13_4f_*) echo NNPDF30_nlo_as_0118_nf_4 ;;
+    *) echo NNPDF23_lo_as_0130_qed ;;
+  esac
+}
+
+# Longest a single run may take, compilation included.
+row_timeout() {
+  if [ -n "${VG_NLO_TIMEOUT:-}" ]; then
+    echo "$VG_NLO_TIMEOUT"
+    return
+  fi
+  case "$1" in
+    dy13_4f_jj_*) echo 8h ;;
+    *) echo 2h ;;
   esac
 }
 
@@ -87,8 +119,11 @@ run_seed() {
   if [ -f "$CARDS/${row}_cuts.f" ]; then cp "$CARDS/${row}_cuts.f" "$dir/Cards/custom_cuts.f"; fi
   echo ">>> [$row] $tag"
   t0=$(date +%s)
-  (cd "$dir" && LDFLAGS="$(mes_ldflags)" ./bin/calculate_xsect "$order" -f -n "$tag") \
-    > "$WORK/$row.$tag.log" 2>&1 < /dev/null
+  (cd "$dir" && LDFLAGS="$(mes_ldflags)" timeout -k 60 "$(row_timeout "$row")" \
+    ./bin/calculate_xsect "$order" -f -n "$tag") > "$WORK/$row.$tag.log" 2>&1 < /dev/null || {
+    echo "!!! [$row] $tag: calculate_xsect ended with $? (124: time limit); see $WORK/$row.$tag.log" >&2
+    return 1
+  }
   # res_N.txt carries the total of integration step N at full precision; the
   # last step is the one the printed summary rounds.
   res="$(find "$dir/Events/$tag" "$dir/SubProcesses" -maxdepth 1 -name 'res_*.txt' -newer "$dir/Cards/run_card.dat" | sort -V | tail -1)"
@@ -106,12 +141,24 @@ run_seed() {
   tail -n 1 "$res"
 }
 
+stage_rows() {
+  local row sets=()
+  for row in "$@"; do sets+=("$(row_pdf "$row")"); done
+  nlo_stage_pdf "$WORK" "${sets[@]}"
+}
+
 case "${1:-}" in
+  generate)
+    shift
+    [ $# -gt 0 ] || { echo "!!! generate ROW..." >&2; exit 2; }
+    stage_rows "$@"
+    for row in "$@"; do nlo_generate "$WORK" "$row" "$(row_script "$row")" "$CORES"; done
+    ;;
   run)
     shift
-    nlo_stage_pdf "$WORK"
     # shellcheck disable=SC2086
     [ $# -gt 0 ] || set -- $ALL_ROWS
+    stage_rows "$@"
     for row in "$@"; do
       nlo_generate "$WORK" "$row" "$(row_script "$row")" "$CORES"
       for seed in $(row_seeds "$row"); do
@@ -128,7 +175,7 @@ case "${1:-}" in
     python3 "$HERE/gen_madloop_poles.py" --work "$WORK"
     ;;
   *)
-    sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,30p' >&2
+    sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,34p' >&2
     exit 2
     ;;
 esac

@@ -2,20 +2,26 @@
 # What the aMC@NLO generators share. Sourced after build.sh, by a script that
 # sets HERE to this directory.
 
-# nlo_stage_pdf WORK — point LHAPDF at the pinned set.
+# nlo_stage_pdf WORK [SET...] — point LHAPDF at pinned sets (default: the one
+# pinned leading-order set; an empty SET is skipped, for a run without a PDF).
 #
 # MadGraph installs a missing set into the first directory of LHAPDF_DATA_PATH
 # that holds a pdfsets.index, and looks for the set nowhere else. The set index
 # lives in the environment's own data directory, so naming that directory would
-# make a run download a second copy into it. This one holds the index beside a
-# link to the pinned set.
+# make a run download a second copy into it. This one holds the index beside
+# links to the pinned sets.
 nlo_stage_pdf() {
-  local data="$1/lhapdf" set
-  set="$(cd "$HERE/../pdf" && pwd)/NNPDF23_lo_as_0130_qed"
-  [ -d "$set" ] || { echo "!!! no PDF set at $set (validation/pdf/fetch.sh)" >&2; return 1; }
+  local data="$1/lhapdf" name set
+  shift
+  [ $# -gt 0 ] || set -- NNPDF23_lo_as_0130_qed
   mkdir -p "$data"
   cp "$(lhapdf-config --datadir)"/{lhapdf.conf,pdfsets.index} "$data/"
-  ln -sfn "$set" "$data/$(basename "$set")"
+  for name in "$@"; do
+    [ -n "$name" ] || continue
+    set="$(cd "$HERE/../pdf" && pwd)/$name"
+    [ -d "$set" ] || { echo "!!! no PDF set at $set (validation/pdf/fetch.sh $name)" >&2; return 1; }
+    ln -sfn "$set" "$data/$name"
+  done
   export LHAPDF_DATA_PATH="$data"
 }
 
@@ -38,7 +44,12 @@ nlo_generate() {
   } > "$full"
   rm -f "$driver"
   echo ">>> [$name] generating"
-  bash "$HERE/mg5_pinned.sh" "$full" > "$work/$name.generate.log" 2>&1
+  timeout -k 60 "${VG_NLO_GENERATE_TIMEOUT:-2h}" \
+    bash "$HERE/mg5_pinned.sh" "$full" > "$work/$name.generate.log" 2>&1 || {
+    echo "!!! [$name] MadGraph ended with $? (124: time limit); see $work/$name.generate.log" >&2
+    rm -rf "$dir"  # half written, and the next call would take it for finished
+    return 1
+  }
   [ -x "$dir/bin/calculate_xsect" ] || {
     echo "!!! [$name] no process directory; see $work/$name.generate.log" >&2
     return 1

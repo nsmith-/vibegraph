@@ -19,7 +19,7 @@
 #   an interactive terminal       ask, default no
 #   otherwise                     refuse, naming the variable that would allow it
 #
-# Content-addressed inputs (the bundle) are verified against a SHA-256 pinned in
+# Content-addressed inputs (the bundle, and the PDF sets with a pin) are verified against a SHA-256 pinned in
 # `validation/manifest.toml` no matter where the bytes came from, so pointing
 # VIBEGRAPH_REFDATA_SOURCE at a local file exercises the same verification path
 # as a release download.
@@ -143,7 +143,9 @@ vg_ensure_submodule() {
   git -C "$VG_REPO_ROOT" submodule update --init research/refs/mg5amcnlo
 }
 
-# vg_ensure_pdf_set [NAME] — an LHAPDF6 set unpacked under validation/pdf/.
+# vg_ensure_pdf_set [NAME] — an LHAPDF6 set unpacked under validation/pdf/. The
+# archive of a set the manifest's [pdf_sets] pins is checked against that SHA-256
+# before anything is unpacked from it; one it does not pin is taken as served.
 vg_ensure_pdf_set() {
   local set_name="${1:-NNPDF23_lo_as_0130_qed}"
   local set_dir="$VG_VALIDATION_DIR/pdf/$set_name"
@@ -151,9 +153,16 @@ vg_ensure_pdf_set() {
     vg_say "⊘ $set_name already at $set_dir"
     return 0
   fi
+  local sha
+  sha="$(vg_manifest_value pdf_sets "$set_name")"
   local url="https://lhapdfsets.web.cern.ch/current/${set_name}.tar.gz"
   local tarball="$VG_VALIDATION_DIR/pdf/${set_name}.tar.gz"
   vg_download "$url" "$tarball" "the $set_name PDF set" || return 1
+  if [ -n "$sha" ]; then
+    vg_verify_sha "$tarball" "$sha" || { rm -f "$tarball"; return 1; }
+  else
+    vg_say "    no checksum pinned for $set_name; got $(vg_sha256 "$tarball")"
+  fi
   tar xzf "$tarball" -C "$VG_VALIDATION_DIR/pdf"
   rm -f "$tarball"
   vg_say "✓ $set_name ready at $set_dir"

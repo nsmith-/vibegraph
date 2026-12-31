@@ -5,7 +5,8 @@ Usage: extract_nlo_sigma.py WORK_DIR OUT_JSON ROW...
 
 Per seed the value is the total of the last integration step as aMC@NLO's
 res_N.txt prints it (nine digits); its summary.txt prints the same total to four,
-and the two are required to agree. Per row the seeds combine by unweighted mean,
+and the two are required to agree. A row WORK_DIR does not hold is kept as OUT_JSON has it.
+Per row the seeds combine by unweighted mean,
 with the quoted errors in quadrature over the number of seeds, and with the
 scatter of the seeds beside it.
 """
@@ -23,6 +24,8 @@ ROWS = {
     "dy13_m60_120_mu_mz": ("nlo_pp_to_ll", "dy13_m60_120_mu_mz_run_card.dat"),
     "dy13_m200_400_mu_mz": ("nlo_pp_to_ll", "dy13_m200_400_mu_mz_run_card.dat"),
     "wp13_mlnu50": ("nlo_pp_to_wp_enu", "wp13_mlnu50_run_card.dat"),
+    "dy13_4f_j_ptj30": ("nlo_pp_to_llj_nobt", "dy13_4f_jets_ptj30_run_card.dat"),
+    "dy13_4f_jj_ptj30": ("nlo_pp_to_lljj_nobt", "dy13_4f_jets_ptj30_run_card.dat"),
 }
 
 
@@ -65,10 +68,12 @@ def combine(runs):
 
 def main():
     work, out, names = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:]
+    banked = {r["name"]: r for r in json.loads(out.read_text())["rows"]} if out.exists() else {}
     rows = []
     for name in names:
-        if not (work / name).is_dir():
-            print(f"--- {name}: not run, left out")
+        if not list((work / name / "Events").glob("*_s*/vg_done.txt")):
+            print(f"--- {name}: not run, " + ("kept as banked" if name in banked else "left out"))
+            rows += [banked[name]] if name in banked else []
             continue
         script, vg_card = ROWS[name]
         seeds, alphas = {"LO": [], "NLO": []}, set()

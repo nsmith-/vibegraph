@@ -1,0 +1,10 @@
+# MadGraph5_aMC@NLO batch script: p p > e+ e- j j at NLO QCD, fixed order, with
+# no b or t quark anywhere, closed loops included.
+# built-by: validation/madgraph/gen_nlo_sigma.sh
+#
+# nlo_pp_to_llj_nobt.mg5 with one jet more: loop_sm's default restriction, p and
+# j are g u c d s and antiquarks, massless. No launch block: the generator
+# installs the committed run card and runs one seed at a time.
+import model loop_sm
+generate p p > e+ e- j j / b t [QCD]
+output nlo_pp_to_lljj_nobt -nojpeg

@@ -1,0 +1,52 @@
+#*********************************************************************
+#  p p > e+ e- plus one or two jets at 13 TeV with four massless flavours,
+#  muR = muF fixed at M_Z, the lepton pair mass in [60, 120] GeV, and as many
+#  anti-kT jets (R = 0.4) of pT > 30 GeV and |eta| < 4.5 as the Born has
+#  partons: the settings of the rows dy13_4f_j_ptj30 and dy13_4f_jj_ptj30 of
+#  amcatnlo_sigma_reference.json, whose aMC@NLO cards are under amcatnlo/.
+#*********************************************************************
+  tag_1   = run_tag  ! name of the run
+  10000   = nevents  ! number of unweighted events requested
+  33      = iseed    ! rnd seed (fixed for reproducibility)
+#*********************************************************************
+# Collider: 13 TeV proton-proton
+#*********************************************************************
+  1       = lpp1
+  1       = lpp2
+  6500.0  = ebeam1
+  6500.0  = ebeam2
+#*********************************************************************
+# PDF: LHAPDF NNPDF30_nlo_as_0118_nf_4, a four-flavour set; alpha_s is the
+# set's own, 0.1123 at M_Z.
+#*********************************************************************
+  lhapdf  = pdlabel
+  260400  = lhaid
+#*********************************************************************
+# Fixed renormalization and factorization scales
+#*********************************************************************
+  True    = fixed_ren_scale
+  True    = fixed_fac_scale
+  91.1880 = scale
+  91.1880 = dsqrt_q2fact1
+  91.1880 = dsqrt_q2fact2
+#*********************************************************************
+# Cuts: the pair-mass window, and jets. A value of 0 (or a negative upper
+# bound) switches one off.
+#*********************************************************************
+  0.0   = dsqrt_shat
+  0.0   = ptl
+  -1.0  = etal
+  0.0   = drll
+  60.0  = mmll
+  120.0 = mmllmax
+  -1    = jetalgo    ! 1: kT, 0: Cambridge/Aachen, -1: anti-kT
+  0.4   = jetradius
+  30.0  = ptj
+  4.5   = etaj
+  0.0   = drjj
+  0.0   = draj
+  0.0   = drjl
+  0.0   = mmjj
+#*********************************************************************
+  4     = maxjetflavor
+  False = use_syst
