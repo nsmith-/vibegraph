@@ -262,3 +262,14 @@
   `validate_mlm_dumps` are oracle-layer tests that ran 0 of 2 and 0 of 3
   (ignored without their MadGraph dumps); the kT oracle is being rebuilt
   through MadGraph on the merged tree, because X1 edited `kt.rs`.
+* **M1 merged**: the pieces of the Pythia 8 counterterm (shower variables,
+  kernels, modulations, colour partners, scales). Against R2's bank: every
+  piece at all 74 points (215 sectors, 288 partners), kernels, modulations
+  and scales to 7e-13, a partner's whole counterterm to 4e-12; `B̃/B` from
+  our own amplitudes to 1.5e-13. No formula of S2 was wrong; seven omissions
+  or loose wordings corrected. Not tested against aMC@NLO (the bank has no
+  such point): several leading flows, doubly connected gluons, the
+  global-dipole bound.
+* **E0 dispatched** ahead of the matched integrand: the event layer (artifact
+  with grids and maxima, event source, the record of D1's contract, and a
+  measurement of what massless partons do in Pythia) on a stand-in integrand.
