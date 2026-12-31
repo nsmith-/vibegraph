@@ -197,8 +197,8 @@ after it change this report only.
 |---|---|
 | `cargo fmt --all --check` | exit 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
-| `cargo test --workspace --no-fail-fast` | exit 0; 2885 passed, 0 failed, 37 ignored, 89 test binaries |
-| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | exit 0; 2885 passed, 0 failed, 37 ignored, 85 test binaries |
+| `cargo test --workspace --no-fail-fast` | exit 0; 2885 passed, 0 failed, 37 ignored, 88 result lines |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | exit 0; 2885 passed, 0 failed, 37 ignored, 88 result lines |
 | `python3 scripts/kb.py lint` | 0 errors, 11 warnings, none on this file |
 
 `pixi` is not installed here, so the lint was run directly. No test here is
