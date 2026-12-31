@@ -346,3 +346,17 @@
   for grids and envelopes with the patch. The 0+1 control is nearly empty
   (53 of 56 channels stop at MadGraph's minimum of iterations whatever the
   target), so R8 adds a control on two-jet channels where the patch acts.
+* **The test resting on the pinned PDF sets, re-run on this host** (the sets
+  were here before X2's unconsented download, which this run does not use):
+  `cargo test -p vibegraph-lib --features extended-validation --test
+  fxfx_sudakov --test validate_fxfx_sudakov`: 13 passed and 1 passed; worst
+  departures 6.4e-8 (the 360-row table), 2.4e-6 (quark steps of the dump),
+  1.2e-9 (the PDF-set test).
+* **The negative-weights design written**
+  ([pipeline/nlo-negative-weights-design.md](../../pipeline/nlo-negative-weights-design.md),
+  `draft`): baseline measurement, sums over sectors before the sign, folding,
+  Born-level shower scales, and ARCANE proper only if the fraction left
+  still costs more than it would; each step with a marginal test, per-point
+  identities and a planted error, because a falling negative fraction is not
+  evidence (S4's toy).
+* K4, M2 and X3 are briefed ahead of their inputs (K3 for the first two).

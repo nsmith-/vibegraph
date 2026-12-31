@@ -15,6 +15,7 @@ sources:
   - {id: fks, resource: "../../pipeline/nlo-fks-design.md", title: "NLO in FKS sectors: the design"}
   - {id: matching, resource: "../../pipeline/nlo-matching-design.md", title: "MC@NLO matching to Pythia 8: the design"}
   - {id: fxfxdesign, resource: "../../pipeline/nlo-fxfx-design.md", title: "FxFx merging: the design"}
+  - {id: negdesign, resource: "../../pipeline/nlo-negative-weights-design.md", title: "Fewer negative weights: the order of work"}
 ---
 ## Goal and exit criteria
 
@@ -92,6 +93,8 @@ The stages overlap; the table says what waits for what.
   names, and the technique is added on top and gated on leaving every
   distribution unchanged while the negative fraction falls. If S4 shows it has
   to shape the event generator from the start, the order changes.
+  S4 showed it does not; the order of work is in
+  [the negative-weights design](../../pipeline/nlo-negative-weights-design.md).
 
 ## Sessions
 
