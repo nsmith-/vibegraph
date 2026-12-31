@@ -3,7 +3,7 @@ type: Sprint
 title: "one-loop-engine: one-loop amplitudes for the virtual provider"
 description: "A general one-loop provider behind VirtualProvider: an in-tree tensor-integral library first (scalar integrals, reduction), then loop diagrams, numerators, counterterms and rational terms, gated on pole cancellation and MadLoop."
 status: draft
-active: true
+active: false
 tags: [nlo, one-loop, virtual, feature, sprint-one-loop-engine]
 generated: {by: claude-code/claude-fable-5-2, at: 2026-12-31}
 sources:
