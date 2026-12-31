@@ -135,7 +135,22 @@ more than the whole correction out.
 
 One change at a time on a copy; each was seen to fail and the source restored.
 
-Pending (MUT): still running, not yet recorded.
+| Mutation | Caught by |
+|---|---|
+| `d_ij` with `max` for `min` | FastJet table; 3 of `jets::tests` |
+| recombination averages directions | FastJet table; `soft_and_collinear_emissions…` and 2 more |
+| pseudorapidity returns the rapidity | FastJet table; `rapidity_and_pseudorapidity…`; `a_card_counts…` |
+| dipoles counted on the real partons | `each_dipole…`; `the_subtraction_stays_finite…`; `a_biting…` (K 1.0384 at α = 1, 1.0291 at 0.1) |
+| dipoles not cut | the same three (K −1.9 ± 0.3) |
+| as many jets as the real point has partons | `as_many…`; `each_dipole…`; `a_cut_every_born_point_passes…`; `a_biting…` (K 1.097, 0.937) |
+| incoming legs clustered | `each_dipole…` |
+| unknown `jetalgo` read as kT | `jet_definitions_are_checked…`; `cli_nlo` |
+| `maxjetflavor` not checked | `a_massless_quark_outside…` |
+| the jet cut always passes | `cli_nlo::a_jet_cut_from_the_committed_card…` |
+| a leading-order run ignores `jetalgo` | `cli_nlo::jet_definitions_without_an_effect…` |
+
+`the_subtraction_stays_finite…` does not see the sixth: one observable counts `R`
+and its dipoles, and that change rejects them all.
 
 # Gates
 
