@@ -1,0 +1,619 @@
+//! The loop diagrams of a Born subprocess summed into its interference with the Born.
+//!
+//! [`LoopAmplitude`] holds one subprocess: the Born's colour flows and, for every loop
+//! diagram, its [walk](super::numerator) and the [overlaps](super::color) of its colour
+//! with the flows. With the Born amplitude `Σ_f J_f(λ) C_f` and the loop diagrams
+//! `d`, each a sum over its chains `c` of colour structures, the one quantity everything
+//! here is made of is the loop amplitude projected on a Born flow,
+//!
+//! ```text
+//! a_f(λ) = Σ_colours C_f* A_loop(λ) = i/(16π²) Σ_d Σ_c ⟨C_f|C_c⟩ ∫ N_c(q; λ) / (D_0 ⋯ D_{N−1})
+//! ```
+//!
+//! as a Laurent series that multiplies `(4π)^ε/Γ(1−ε)`, and
+//!
+//! ```text
+//! 2 Re Σ_colours M_0* M_1 = 2 Re Σ_λ Σ_f J_f(λ)* a_f(λ).
+//! ```
+//!
+//! [`FlowAmplitudes`] is the table of the `a_f(λ)`. Any other part of the one-loop
+//! amplitude, one without a loop integral included, enters the interference as such a
+//! table: what it needs is its own overlaps with the same flows and the prefactor above,
+//! and [`LoopAmplitude::interfere`] does the rest.
+//!
+//! # What is and is not in the sum
+//!
+//! [`LoopAmplitude`] is the bare part: the diagrams of [`enumerate_loops`] with
+//! four-dimensional numerators and `D`-dimensional integrals, so neither the rational
+//! terms of the numerators' other dimensions nor any counterterm. The
+//! self-energies on the external legs, which the enumeration leaves out, vanish in
+//! dimensional regularisation on massless legs: their ultraviolet and infrared poles
+//! cancel. With both kinds of pole in the one `ε`, and in the normalisation of
+//! [`crate::nlo::virtuals`],
+//!
+//! ```text
+//! 2 Re⟨M_0|M_1^bare⟩ = −⟨I⟩ + n γ_g/ε · B + O(ε⁰),   γ_g = 11/6 C_A − 2/3 T_R n_f,
+//! ```
+//!
+//! where `⟨I⟩` is [`i_operator`](crate::nlo::insertion::BornPoint::i_operator), the Born
+//! squared is of order `αs^n`, and `n_f` counts the quark flavours of the loops. The
+//! second term is what the MS-bar renormalisation of the coupling subtracts: the Born
+//! amplitude is of order `g^n` and `δg/g = −(αs/2π) γ_g/(2ε)`.
+//!
+//! [`RenormalisedAmplitude`](renormalised::RenormalisedAmplitude) adds the rational terms and
+//! the counterterms, and has the poles `−⟨I⟩`. [`provider`] offers it to the subtraction.
+//!
+//! The poles of a helicity configuration without a Born vanish; its finite part need not,
+//! and does not interfere.
+//!
+//! # Where the integrals are done
+//!
+//! The integral is linear in the numerator and the reduction depends on the propagators
+//! alone, so numerators are added before they are integrated: over the chains always,
+//! over the helicities for [`interference`](LoopAmplitude::interference), and over the
+//! diagrams with the same trees round the loop in the same order, which have the same
+//! propagators. One integral that is inaccurate relative to its own size is kept, with
+//! its bound: only the bound on the sum says whether the sum is any good.
+
+use std::collections::BTreeMap;
+use std::f64::consts::PI;
+
+use num_complex::Complex64;
+use thiserror::Error;
+
+use super::color::{BornColor, BoundColorProjection, LoopColorError};
+use super::counterterm::CountertermError;
+use super::diagrams::{enumerate_loops, LoopContent, LoopDiagram, LoopRefusal, Omitted};
+use super::integrate_numerator;
+use super::laurent::Laurent;
+use super::numerator::{LoopIntegrand, LoopWalk, NumeratorError, LOOP_PREFACTOR};
+use super::tensor::contraction::Numerator;
+use super::tensor::reduction::TensorError;
+use super::tensor::rotation::{Accuracy, IntegrationError};
+use super::tensor::Estimate;
+use crate::diagrams::DiagramSet;
+use crate::helas::eval::vertex_layer::WaveformSlot;
+use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude, EvalError};
+use crate::helas::repr::lorentz::LorentzVector;
+use crate::nlo::insertion::LaurentCoefficients;
+use crate::ufo::EvaluatedModel;
+
+pub mod provider;
+pub mod renormalised;
+#[cfg(test)]
+mod tests;
+
+/// What each integral is asked for. The bound is wanted well below the accuracy of the
+/// sum, because a second reduction is cheap and few integrals need one. An integral
+/// above the cut is used all the same, with its bound.
+const ACCURACY: Accuracy = Accuracy {
+    target: 1e-9,
+    cut: 1e-2,
+};
+
+/// A Born flow vector this much smaller than the largest of the point is rounding of an
+/// exact zero, and its helicity configuration does not enter the interference.
+const VANISHING_BORN: f64 = 1e-13;
+
+/// Why a Born subprocess has no one-loop amplitude here.
+#[derive(Debug, Error)]
+pub enum LoopAmplitudeRefusal {
+    #[error(transparent)]
+    Enumeration(#[from] LoopRefusal),
+    #[error(transparent)]
+    Born(#[from] EvalError),
+    #[error("the model has no strong coupling 'aS'")]
+    NoStrongCoupling,
+    #[error("in one-loop diagram {} of '{subprocess}': {source}", .diagram + 1)]
+    Numerator {
+        subprocess: String,
+        diagram: usize,
+        source: NumeratorError,
+    },
+    #[error("in one-loop diagram {} of '{subprocess}': {source}", .diagram + 1)]
+    Colour {
+        subprocess: String,
+        diagram: usize,
+        source: LoopColorError,
+    },
+    #[error("in the counterterms of '{subprocess}': {source}")]
+    Counterterm {
+        subprocess: String,
+        source: CountertermError,
+    },
+}
+
+/// A loop diagram ready to be evaluated.
+#[derive(Clone, Debug)]
+struct Term {
+    walk: LoopWalk,
+    colour: BoundColorProjection<f64>,
+    /// Per chain of the walk, the choice of `colour` with the same chain.
+    choices: Vec<usize>,
+}
+
+/// Diagrams that share their propagators at every phase-space point, by index.
+#[derive(Clone, Debug)]
+struct Topology {
+    diagrams: Vec<usize>,
+    /// The highest degree of their numerators.
+    rank: usize,
+}
+
+/// The one-loop diagrams of one Born subprocess at one parameter card.
+pub struct LoopAmplitude {
+    model: EvaluatedModel,
+    born: AmplitudeEvaluator,
+    terms: Vec<Term>,
+    topologies: Vec<Topology>,
+    omitted: Omitted,
+    /// `αs/2π`, the factor the subtraction's coefficients are given without.
+    unit: f64,
+}
+
+/// One value per helicity configuration and Born colour flow, the configurations in the
+/// order of [`LoopAmplitude::helicities`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowTable<T> {
+    n_flows: usize,
+    values: Vec<T>,
+}
+
+/// The Born's colour amplitudes `J_f(λ)`.
+pub type BornFlows = FlowTable<Complex64>;
+
+/// The overlaps `a_f(λ)` of a part of the one-loop amplitude with the Born's flows, as
+/// coefficients of `(4π)^ε/Γ(1−ε)`: see [the module](self).
+pub type FlowAmplitudes = FlowTable<Estimate>;
+
+impl<T> FlowTable<T> {
+    /// # Panics
+    ///
+    /// If `values` is not a whole number of rows of `n_flows`.
+    pub fn new(n_flows: usize, values: Vec<T>) -> Self {
+        assert!(
+            n_flows > 0 && values.len().is_multiple_of(n_flows),
+            "{} values in rows of {n_flows}",
+            values.len()
+        );
+        FlowTable { n_flows, values }
+    }
+
+    pub fn n_flows(&self) -> usize {
+        self.n_flows
+    }
+
+    /// The number of helicity configurations.
+    pub fn n_helicities(&self) -> usize {
+        self.values.len() / self.n_flows
+    }
+
+    /// The flows of one helicity configuration.
+    pub fn flows(&self, helicity: usize) -> &[T] {
+        &self.values[helicity * self.n_flows..(helicity + 1) * self.n_flows]
+    }
+}
+
+/// `2 Re⟨M_0|M_1⟩` in the normalisation of [`crate::nlo::virtuals`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Interference {
+    pub value: LaurentCoefficients,
+    /// A bound on the rounding error of each coefficient. It is `NaN` if a value is.
+    pub error: f64,
+}
+
+impl Interference {
+    /// Whether the bound is below `cut` times the largest of the coefficients. `false`
+    /// if the bound is `NaN`.
+    pub fn is_accurate_to(&self, cut: f64) -> bool {
+        let LaurentCoefficients {
+            double_pole,
+            single_pole,
+            finite,
+        } = self.value;
+        let size = double_pole.abs().max(single_pole.abs()).max(finite.abs());
+        self.error <= cut * size
+    }
+}
+
+fn add(sum: &mut Estimate, term: Estimate) {
+    sum.value = sum.value + term.value;
+    sum.error += term.error;
+}
+
+fn scaled(estimate: Estimate, factor: Complex64) -> Estimate {
+    Estimate {
+        value: estimate.value * factor,
+        error: estimate.error * factor.norm(),
+    }
+}
+
+impl std::fmt::Debug for LoopAmplitude {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoopAmplitude")
+            .field("diagrams", &self.terms.len())
+            .field("topologies", &self.topologies.len())
+            .field("flows", &self.born.n_flows())
+            .field("helicities", &self.born.helicities().len())
+            .field("omitted", &self.omitted)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LoopAmplitude {
+    /// Prepare every loop diagram of `born` with lines of `content`.
+    ///
+    /// `model` must be the one `born` was enumerated over. Its values are kept, the
+    /// strong coupling among them.
+    pub fn compile(
+        born: &DiagramSet,
+        model: &EvaluatedModel,
+        content: &LoopContent,
+    ) -> Result<Self, LoopAmplitudeRefusal> {
+        let loops = enumerate_loops(born, model, content)?;
+        LoopAmplitude::of_diagrams(born, model, &loops.diagrams, loops.omitted)
+    }
+
+    fn of_diagrams(
+        born: &DiagramSet,
+        model: &EvaluatedModel,
+        diagrams: &[LoopDiagram],
+        omitted: Omitted,
+    ) -> Result<Self, LoopAmplitudeRefusal> {
+        let ufo = model.model().as_ref();
+        let subprocess = born.label();
+        let evaluator = AmplitudeEvaluator::compile(born, ufo)?;
+        assert!(
+            evaluator.order_classes().is_none(),
+            "a Born of one set of coupling orders has nothing for a squared-order selection to split"
+        );
+        let alpha_s = model
+            .alpha_s()
+            .ok_or(LoopAmplitudeRefusal::NoStrongCoupling)?;
+
+        let mut flows = BornColor::new(evaluator.flow_structures().to_vec());
+        let mut terms = Vec::with_capacity(diagrams.len());
+        let mut topologies: BTreeMap<Vec<Vec<usize>>, Topology> = BTreeMap::new();
+        for (d, diagram) in diagrams.iter().enumerate() {
+            let walk = LoopWalk::compile(diagram, model).map_err(|source| {
+                LoopAmplitudeRefusal::Numerator {
+                    subprocess: subprocess.clone(),
+                    diagram: d,
+                    source,
+                }
+            })?;
+            let projection = flows.loop_diagram(ufo, diagram).map_err(|source| {
+                LoopAmplitudeRefusal::Colour {
+                    subprocess: subprocess.clone(),
+                    diagram: d,
+                    source,
+                }
+            })?;
+            let choices = walk.chains().iter().map(|chain| {
+                projection
+                    .choice(chain)
+                    .expect("the colour walk visits the structures the vertices have couplings for")
+            });
+            let topology = topologies
+                .entry(legs_by_vertex(diagram))
+                .or_insert(Topology {
+                    diagrams: Vec::new(),
+                    rank: 0,
+                });
+            topology.diagrams.push(d);
+            topology.rank = topology.rank.max(walk.rank());
+            terms.push(Term {
+                choices: choices.collect(),
+                colour: projection.bind(),
+                walk,
+            });
+        }
+        Ok(LoopAmplitude {
+            model: model.clone(),
+            born: evaluator,
+            terms,
+            topologies: topologies.into_values().collect(),
+            omitted,
+            unit: alpha_s / (2.0 * PI),
+        })
+    }
+
+    /// The helicity configurations of the external legs, the rows of every
+    /// [`FlowTable`].
+    pub fn helicities(&self) -> &[Vec<i32>] {
+        self.born.helicities()
+    }
+
+    /// The number of loop diagrams.
+    pub fn n_diagrams(&self) -> usize {
+        self.terms.len()
+    }
+
+    /// The loop diagrams that were left out.
+    pub fn omitted(&self) -> Omitted {
+        self.omitted
+    }
+
+    /// The Born's colour amplitudes at `momenta`: physical, incoming first, in any frame.
+    ///
+    /// # Panics
+    ///
+    /// Here and in every other method, if there is not one momentum per leg.
+    pub fn born_flows(&self, momenta: &[LorentzVector<f64>]) -> BornFlows {
+        assert_eq!(momenta.len(), self.born.n_ext(), "one momentum per leg");
+        let bound = BoundAmplitude::<f64>::bind(&self.born, &self.model);
+        let mut flows = Vec::new();
+        bound.eval_hel_jamps(momenta, &mut bound.scratch_space(), &mut flows);
+        FlowTable::new(self.born.n_flows(), flows)
+    }
+
+    /// `2 Re⟨M_0|M_1⟩` of the loop diagrams, summed over colours and helicities, at
+    /// `μR² = mu_r2`.
+    pub fn interference(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+    ) -> Result<Interference, TensorError> {
+        let born = self.born_flows(momenta);
+        let rows = interfering(&born);
+        let mut sum = Estimate::default();
+        for topology in &self.topologies {
+            let term = self.integral(topology, momenta, mu_r2, &rows, |h, colour, choice| {
+                colour.against_born(choice, |f| born.flows(h)[f])
+            })?;
+            add(&mut sum, term);
+        }
+        Ok(self.normalised(sum))
+    }
+
+    /// The contribution of each loop diagram to [`interference`](Self::interference), in
+    /// the order of the enumeration.
+    pub fn interference_by_diagram(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+    ) -> Result<Vec<Interference>, TensorError> {
+        let born = self.born_flows(momenta);
+        let rows = interfering(&born);
+        (0..self.terms.len())
+            .map(|d| {
+                let term = self.integral(
+                    &self.alone(d),
+                    momenta,
+                    mu_r2,
+                    &rows,
+                    |h, colour, choice| colour.against_born(choice, |f| born.flows(h)[f]),
+                )?;
+                Ok(self.normalised(term))
+            })
+            .collect()
+    }
+
+    /// The overlaps `a_f(λ)` of the sum of the loop diagrams with every flow, for every
+    /// helicity configuration, those whose Born vanishes included.
+    pub fn flow_amplitudes(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+    ) -> Result<FlowAmplitudes, TensorError> {
+        let all: Vec<usize> = (0..self.helicities().len()).collect();
+        self.flow_amplitudes_of(&all, momenta, mu_r2)
+    }
+
+    /// [`flow_amplitudes`](Self::flow_amplitudes) of the helicity configurations `rows`,
+    /// the other rows zero.
+    fn flow_amplitudes_of(
+        &self,
+        rows: &[usize],
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+    ) -> Result<FlowAmplitudes, TensorError> {
+        self.projected(&self.topologies, rows, momenta, mu_r2, &|walk, h| {
+            walk.external_wavefunctions(&self.model, momenta, &self.helicities()[h])
+        })
+    }
+
+    /// The contribution of each helicity configuration to
+    /// [`interference`](Self::interference), in the order of
+    /// [`helicities`](Self::helicities).
+    pub fn interference_by_helicity(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+    ) -> Result<Vec<Interference>, TensorError> {
+        let born = self.born_flows(momenta);
+        let flows = self.flow_amplitudes_of(&interfering(&born), momenta, mu_r2)?;
+        Ok(self.interfere_by_helicity(&born, &flows))
+    }
+
+    /// The part `amplitudes` of the one-loop amplitude interfered with the Born,
+    /// summed over the helicities.
+    ///
+    /// # Panics
+    ///
+    /// If the tables differ in shape.
+    pub fn interfere(&self, born: &BornFlows, amplitudes: &FlowAmplitudes) -> Interference {
+        assert_eq!(born.n_helicities(), amplitudes.n_helicities());
+        let mut sum = Estimate::default();
+        for h in 0..born.n_helicities() {
+            add(&mut sum, projection(born.flows(h), amplitudes.flows(h)));
+        }
+        self.normalised(sum)
+    }
+
+    /// [`interfere`](Self::interfere) for one helicity configuration at a time.
+    pub fn interfere_by_helicity(
+        &self,
+        born: &BornFlows,
+        amplitudes: &FlowAmplitudes,
+    ) -> Vec<Interference> {
+        assert_eq!(born.n_helicities(), amplitudes.n_helicities());
+        (0..born.n_helicities())
+            .map(|h| self.normalised(projection(born.flows(h), amplitudes.flows(h))))
+            .collect()
+    }
+
+    /// `Σ_colours M_0* M_1` over `(4π)^ε/Γ(1−ε)` as the subtraction's coefficients.
+    fn normalised(&self, sum: Estimate) -> Interference {
+        let factor = 2.0 / self.unit;
+        let value = LaurentCoefficients {
+            double_pole: factor * sum.value.double_pole.re,
+            single_pole: factor * sum.value.single_pole.re,
+            finite: factor * sum.value.finite.re,
+        };
+        Interference {
+            value,
+            error: factor * sum.error,
+        }
+    }
+
+    fn alone(&self, diagram: usize) -> Topology {
+        Topology {
+            diagrams: vec![diagram],
+            rank: self.terms[diagram].walk.rank(),
+        }
+    }
+
+    /// The overlaps of the sum over `topologies` with every flow for the helicity
+    /// configurations `rows`, with `external` giving the external wavefunctions of one. The
+    /// other rows are zero.
+    fn projected(
+        &self,
+        topologies: &[Topology],
+        rows: &[usize],
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+        external: &dyn Fn(&LoopWalk, usize) -> Vec<WaveformSlot<f64>>,
+    ) -> Result<FlowAmplitudes, TensorError> {
+        let n_flows = self.born.n_flows();
+        let mut values = vec![Estimate::default(); self.helicities().len() * n_flows];
+        for &h in rows {
+            let row = &mut values[h * n_flows..(h + 1) * n_flows];
+            for topology in topologies {
+                let integrands: Vec<(usize, LoopIntegrand)> = topology
+                    .diagrams
+                    .iter()
+                    .map(|&d| {
+                        let walk = &self.terms[d].walk;
+                        let external = external(walk, h);
+                        let integrand = walk.evaluate_external(&self.model, momenta, &external);
+                        (d, integrand)
+                    })
+                    .collect();
+                for (f, sum) in row.iter_mut().enumerate() {
+                    let mut numerator = Numerator::zero(topology.rank);
+                    for (d, integrand) in &integrands {
+                        let weight = |colour: &BoundColorProjection<f64>, choice: usize| {
+                            colour.flows(choice)[f]
+                        };
+                        self.terms[*d].add_to(&mut numerator, integrand, weight);
+                    }
+                    add(sum, integral(mu_r2, &integrands[0].1, &numerator)?);
+                }
+            }
+        }
+        Ok(FlowTable::new(n_flows, values))
+    }
+
+    /// The integral of the numerators of `topology`, weighted and summed over the
+    /// helicity configurations `rows`.
+    fn integral(
+        &self,
+        topology: &Topology,
+        momenta: &[LorentzVector<f64>],
+        mu_r2: f64,
+        rows: &[usize],
+        weight: impl Fn(usize, &BoundColorProjection<f64>, usize) -> Complex64,
+    ) -> Result<Estimate, TensorError> {
+        let mut numerator = Numerator::zero(topology.rank);
+        let mut denominators = None;
+        for &d in &topology.diagrams {
+            let term = &self.terms[d];
+            for &h in rows {
+                let integrand = term
+                    .walk
+                    .evaluate(&self.model, momenta, &self.helicities()[h]);
+                term.add_to(&mut numerator, &integrand, |c, choice| weight(h, c, choice));
+                denominators.get_or_insert(integrand);
+            }
+        }
+        match denominators {
+            Some(integrand) => integral(mu_r2, &integrand, &numerator),
+            None => Ok(Estimate::default()),
+        }
+    }
+}
+
+impl Term {
+    /// `sum += Σ_chain weight(chain) N_chain`.
+    fn add_to(
+        &self,
+        sum: &mut Numerator,
+        integrand: &LoopIntegrand,
+        weight: impl Fn(&BoundColorProjection<f64>, usize) -> Complex64,
+    ) {
+        for (chain, &choice) in integrand.numerators.iter().zip(&self.choices) {
+            sum.add_scaled(weight(&self.colour, choice), &chain.numerator);
+        }
+    }
+}
+
+/// The external legs that enter at each loop vertex, in the order of the cycle: what
+/// fixes the loop's propagators and offsets.
+fn legs_by_vertex(diagram: &LoopDiagram) -> Vec<Vec<usize>> {
+    let legs = diagram.cycle().iter().map(|vertex| {
+        let mut legs: Vec<usize> = vertex
+            .trees
+            .iter()
+            .flat_map(|t| &t.legs)
+            .map(|leg| leg.0)
+            .collect();
+        legs.sort_unstable();
+        legs
+    });
+    legs.collect()
+}
+
+/// The configurations whose Born flows are not all rounding.
+fn interfering(born: &BornFlows) -> Vec<usize> {
+    let size = |h: usize| born.flows(h).iter().map(|j| j.norm()).fold(0.0, f64::max);
+    let largest = (0..born.n_helicities()).map(size).fold(0.0, f64::max);
+    (0..born.n_helicities())
+        .filter(|&h| size(h) > VANISHING_BORN * largest)
+        .collect()
+}
+
+/// `Σ_f J_f* a_f`.
+fn projection(born: &[Complex64], amplitudes: &[Estimate]) -> Estimate {
+    let mut sum = Estimate::default();
+    for (jamp, &a) in born.iter().zip(amplitudes) {
+        add(&mut sum, scaled(a, jamp.conj()));
+    }
+    sum
+}
+
+/// `i/(16π²)` times the integral of `numerator` over the propagators of `integrand`.
+fn integral(
+    mu_r2: f64,
+    integrand: &LoopIntegrand,
+    numerator: &Numerator,
+) -> Result<Estimate, TensorError> {
+    let LoopIntegrand {
+        propagators,
+        offsets,
+        ..
+    } = integrand;
+    let estimate = match integrate_numerator(mu_r2, propagators, offsets, numerator, ACCURACY) {
+        Ok(integral) => integral.estimate,
+        Err(IntegrationError::Unstable { best, .. }) => best.estimate,
+        Err(IntegrationError::Tensor(error)) => return Err(error),
+    };
+    Ok(scaled(estimate, Complex64::new(0.0, LOOP_PREFACTOR)))
+}
+
+impl From<Laurent> for Estimate {
+    /// A value known to the last bit.
+    fn from(value: Laurent) -> Self {
+        Estimate { value, error: 0.0 }
+    }
+}

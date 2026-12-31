@@ -478,6 +478,12 @@ impl AmplitudeEvaluator {
         &self.cf_matrix
     }
 
+    /// The reduced colour structure of every flow, in the order of the flows: what a
+    /// diagram outside this evaluator is projected on to interfere with it.
+    pub(crate) fn flow_structures(&self) -> &[ImmutableString] {
+        &self.flow_structures
+    }
+
     /// Build the exact matrices `⟨f|T_i·T_k|f'⟩` of every pair of coloured external
     /// legs, over this evaluator's colour flows in JAMP order.
     ///

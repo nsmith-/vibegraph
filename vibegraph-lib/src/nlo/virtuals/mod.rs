@@ -3,7 +3,9 @@
 //! A [`VirtualProvider`] is asked once per Born subprocess whether it has the
 //! one-loop amplitude, and answers with a [`VirtualAmplitude`] to evaluate at
 //! every phase-space point or with a [`VirtualRefusal`] that says what is
-//! missing. [`QuarkLineProvider`] is the one provider there is.
+//! missing. [`QuarkLineProvider`] knows one closed form;
+//! [`OneLoopProvider`](crate::oneloop::amplitude::provider::OneLoopProvider) computes the
+//! loop diagrams.
 //!
 //! # Normalisation
 //!
@@ -75,17 +77,15 @@ pub trait VirtualAmplitude: Debug + Send + Sync {
 
 /// A Born subprocess no provider has a one-loop amplitude for.
 #[derive(Clone, Debug, PartialEq, Error)]
-#[error(
-    "no one-loop amplitude for '{subprocess}': {reason}; the only virtual provider covers one \
-     massless quark line joined once to a colourless vector boson"
-)]
+#[error("no one-loop amplitude for '{subprocess}': {reason}{}", .reason.scope())]
 pub struct VirtualRefusal {
     /// The subprocess, `u u~ > z z`.
     pub subprocess: String,
     pub reason: OutsideClass,
 }
 
-/// The condition of [`QuarkLineProvider`] that a Born subprocess fails.
+/// The condition of a provider that a Born subprocess fails: of [`QuarkLineProvider`],
+/// except [`OneLoop`](Self::OneLoop).
 ///
 /// Legs, diagrams and vertices are named for a reader of the message: legs by
 /// 1-based position and particle, diagrams by 1-based position in the set,
@@ -146,6 +146,23 @@ pub enum OutsideClass {
         vertex: String,
         structure: String,
     },
+    /// The provider that computes the loop diagrams refuses it, for this reason
+    /// ([`LoopAmplitudeRefusal`](crate::oneloop::amplitude::LoopAmplitudeRefusal)).
+    #[error("{0}")]
+    OneLoop(String),
+}
+
+impl OutsideClass {
+    /// What the provider that refused does cover, as the end of the message.
+    fn scope(&self) -> &'static str {
+        match self {
+            OutsideClass::OneLoop(_) => "",
+            _ => {
+                "; the analytic virtual provider covers one massless quark line joined once to a \
+                 colourless vector boson"
+            }
+        }
+    }
 }
 
 /// An external leg as a message names it: `3 (u)`.

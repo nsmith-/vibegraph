@@ -459,10 +459,11 @@ impl CountertermDiagram {
         model: &EvaluatedModel,
         momenta: &[LorentzVector<f64>],
         helicities: &[i32],
+        alter: &dyn Fn(&mut [WaveformSlot<f64>]),
     ) -> Vec<(f64, Vec<WaveformSlot<f64>>)> {
         assert_eq!(momenta.len(), self.legs.len(), "one momentum per leg");
         assert_eq!(helicities.len(), self.legs.len(), "one helicity per leg");
-        let external: Vec<WaveformSlot<f64>> = self
+        let mut external: Vec<WaveformSlot<f64>> = self
             .legs
             .iter()
             .map(|leg| {
@@ -476,6 +477,7 @@ impl CountertermDiagram {
                 )
             })
             .collect();
+        alter(&mut external);
         let gather = |inputs: &[Input], lines: &[WaveformSlot<f64>]| -> Vec<WaveformSlot<f64>> {
             inputs
                 .iter()
@@ -514,8 +516,9 @@ impl CountertermDiagram {
         strengths: &[Laurent],
         momenta: &[LorentzVector<f64>],
         helicities: &[i32],
+        alter: &dyn Fn(&mut [WaveformSlot<f64>]),
     ) -> Vec<Laurent> {
-        let currents = self.site_currents(model, momenta, helicities);
+        let currents = self.site_currents(model, momenta, helicities, alter);
         let chains = self.projection.chains().iter();
         chains
             .zip(currents)
@@ -548,11 +551,22 @@ impl BoundCounterterms<'_> {
         momenta: &[LorentzVector<f64>],
         helicities: &[i32],
     ) -> Vec<Vec<Laurent>> {
+        self.evaluate_altered(momenta, helicities, &|_| {})
+    }
+
+    /// [`evaluate`](Self::evaluate) with the external wavefunctions, by leg, changed by
+    /// `alter` first.
+    pub(in crate::oneloop) fn evaluate_altered(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        helicities: &[i32],
+        alter: &dyn Fn(&mut [WaveformSlot<f64>]),
+    ) -> Vec<Vec<Laurent>> {
         self.counterterms
             .diagrams
             .iter()
             .zip(&self.strengths)
-            .map(|(d, strengths)| d.evaluate(self.tree, strengths, momenta, helicities))
+            .map(|(d, strengths)| d.evaluate(self.tree, strengths, momenta, helicities, alter))
             .collect()
     }
 

@@ -320,12 +320,23 @@ impl LoopWalk {
         helicities: &[i32],
     ) -> LoopIntegrand {
         let external = self.external_wavefunctions(model, momenta, helicities);
+        self.evaluate_external(model, momenta, &external)
+    }
+
+    /// [`evaluate`](Self::evaluate) with these wavefunctions on the external legs, in
+    /// the legs' order; `momenta` must be the ones they carry.
+    pub(in crate::oneloop) fn evaluate_external(
+        &self,
+        model: &EvaluatedModel,
+        momenta: &[LorentzVector<f64>],
+        external: &[WaveformSlot<f64>],
+    ) -> LoopIntegrand {
         let offsets = self.offsets(momenta);
         let numerators = self
             .chains
             .iter()
             .map(|chain| {
-                let attached = self.attached_currents(model, &external, chain);
+                let attached = self.attached_currents(model, external, chain);
                 ChainNumerator {
                     chain: chain.clone(),
                     numerator: self.numerator(model, chain, &attached, &offsets),
@@ -339,7 +350,23 @@ impl LoopWalk {
         }
     }
 
-    fn external_wavefunctions(
+    /// The chains of colour structures [`evaluate`](Self::evaluate) returns numerators
+    /// for, in its order.
+    pub fn chains(&self) -> &[Vec<u8>] {
+        &self.chains
+    }
+
+    /// The degree of the numerators in the loop momentum.
+    pub fn rank(&self) -> usize {
+        self.rank
+    }
+
+    /// The wavefunction of every external leg.
+    ///
+    /// # Panics
+    ///
+    /// If either list does not have one entry per external leg.
+    pub(in crate::oneloop) fn external_wavefunctions(
         &self,
         model: &EvaluatedModel,
         momenta: &[LorentzVector<f64>],

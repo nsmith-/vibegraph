@@ -605,8 +605,8 @@ fn refusals_read_as_sentences() {
             .unwrap_err()
             .to_string()
     };
-    let tail = "; the only virtual provider covers one massless quark line joined once to a \
-                colourless vector boson";
+    let tail = "; the analytic virtual provider covers one massless quark line joined once \
+                to a colourless vector boson";
     assert_eq!(
         message("e+ e- > u u~ g"),
         format!(

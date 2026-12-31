@@ -21,6 +21,7 @@
 //! propagator is massless decides which poles an integral has, so a caller
 //! passes an exact `0.0` for a vanishing invariant or mass.
 
+pub mod amplitude;
 pub mod color;
 pub mod counterterm;
 pub mod diagrams;

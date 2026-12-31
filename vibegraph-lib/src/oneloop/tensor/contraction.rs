@@ -81,6 +81,27 @@ impl Numerator {
         &mut self.coefficients[index]
     }
 
+    /// `self += weight · other`.
+    ///
+    /// # Panics
+    ///
+    /// If `other` has the higher rank.
+    pub fn add_scaled(&mut self, weight: Complex64, other: &Numerator) {
+        assert!(
+            other.rank <= self.rank,
+            "a numerator of rank {} added to one of rank {}",
+            other.rank,
+            self.rank
+        );
+        // Monomials are numbered by degree first, so a lower rank is a prefix.
+        for (sum, &c) in self.coefficients[..below(other.rank + 1)]
+            .iter_mut()
+            .zip(&other.coefficients)
+        {
+            *sum += weight * c;
+        }
+    }
+
     fn index(&self, indices: &[usize]) -> usize {
         assert!(
             indices.len() <= self.rank,
