@@ -239,7 +239,9 @@ impl EventIntegrand for StandIn {
         let shown = part.contributions[pick.index];
 
         let jets: Vec<[f64; 4]> = u[4..4 + 3 * part.partons()]
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|v| {
                 let (pt, phi) = (10.0 + 90.0 * v[0], std::f64::consts::TAU * v[1]);
                 massless(
@@ -253,7 +255,6 @@ impl EventIntegrand for StandIn {
         let total = |c: usize| -> f64 { leptons.iter().chain(&jets).map(|p| p[c]).sum() };
         let (forward, backward) = ((total(0) + total(3)) / 2.0, (total(0) - total(3)) / 2.0);
 
-        let quark_index = 0;
         let colours = colour_lines(shown.incoming, jets.len(), labels[0] < 0.5);
         let leg = |pdg: i32, momentum: [f64; 4], color: [i32; 2]| CandidateLeg {
             pdg,
@@ -276,7 +277,7 @@ impl EventIntegrand for StandIn {
         let mut outgoing = vec![leg(11, leptons[0], [0, 0]), leg(-11, leptons[1], [0, 0])];
         let mut matching = vec![Matching::Colourless; 2];
         for (k, (p, color)) in jets.iter().zip(&colours.1).enumerate() {
-            let quark = shown.quark.filter(|_| k == quark_index);
+            let quark = shown.quark.filter(|_| k == 0);
             outgoing.push(leg(quark.unwrap_or(21), *p, *color));
             matching.push(match quark {
                 Some(q) if q < 0 => Matching::Unmatched,

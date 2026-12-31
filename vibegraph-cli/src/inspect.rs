@@ -9,6 +9,8 @@ use clap::Args;
 use serde::Serialize;
 use vibegraph::artifact::{ConfigShare, IntegrateArtifact};
 use vibegraph::hadronic::Observable;
+use vibegraph::nlo::events::artifact::MatchedArtifact;
+use vibegraph::nlo::events::integrate::summary;
 use vibegraph::vegas::Chi2PerDof;
 
 use crate::error::{err, CliError, ErrorKind};
@@ -54,6 +56,33 @@ fn is_stdout(path: &Path) -> bool {
     path == Path::new("-")
 }
 
+/// Print the cross sections of a matched next-to-leading-order integration, which
+/// has no leading-order configurations to rank and no `result` object.
+fn inspect_matched(args: &InspectArgs) -> Result<(), CliError> {
+    let path = args.artifact.display();
+    if args.ranking.is_some() || output::mode() == output::Mode::Ldjson {
+        return Err(err(
+            ErrorKind::Usage,
+            format!(
+                "{path} is a matched next-to-leading-order integration, which inspect prints as \
+                 text only, without --ranking or --output-ldjson"
+            ),
+        ));
+    }
+    let (artifact, _) = MatchedArtifact::read_hashed(&args.artifact)
+        .map_err(|e| err(ErrorKind::Artifact, format!("cannot read {path}: {e}")))?;
+    output::text_line(format_args!("process:  {}", artifact.setup.process));
+    output::text_line(format_args!(
+        "model:    {} ({})",
+        artifact.setup.model.label(),
+        artifact.setup.model.digest
+    ));
+    for line in summary(&artifact) {
+        output::text_line(format_args!("{line}"));
+    }
+    Ok(())
+}
+
 /// Print `args.artifact`'s recorded results: as text, or under
 /// `--output-ldjson` as the `result` object the integration that wrote it
 /// emitted.
@@ -80,6 +109,9 @@ pub(crate) fn run(args: &InspectArgs) -> Result<(), CliError> {
         }
     }
     crate::integrate::nlo::refuse_inspection(path)?;
+    if MatchedArtifact::is_at(path) {
+        return inspect_matched(args);
+    }
     let artifact = IntegrateArtifact::read_from_path(path).map_err(|e| {
         err(
             ErrorKind::Artifact,
