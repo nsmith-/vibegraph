@@ -52,7 +52,7 @@ fn integers(value: &Value) -> Vec<i64> {
 }
 
 /// The Borns of the reference's processes, in its orders of the legs.
-pub(super) fn borns(jets: u32) -> Vec<Legs> {
+pub(in crate::nlo) fn borns(jets: u32) -> Vec<Legs> {
     let quarks = FLAVOURS.iter().flat_map(|&q| [q, -q]);
     quarks
         .flat_map(|q| match jets {
@@ -492,7 +492,7 @@ fn compare_point(
 }
 
 /// No one-loop amplitude: zero, where the comparison leaves the virtual out.
-pub(super) struct Left;
+pub(in crate::nlo) struct Left;
 
 #[derive(Debug)]
 struct Zero;

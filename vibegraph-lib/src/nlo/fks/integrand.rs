@@ -10,6 +10,9 @@
 //! infrared-safe observable. They pass or fail the cuts together and share their scales,
 //! but not their momentum fractions. The event has the real final state. Where the Born
 //! fails and the event passes, the event alone contributes.
+//!
+//! [Merged](FksIntegrand::merged) with other multiplicities, the two configurations are
+//! clustered: each then has a cut, scales and a Sudakov factor of its own besides.
 
 use std::cell::RefCell;
 use std::f64::consts::PI;
@@ -26,6 +29,10 @@ use crate::budget::{integrate_channels, BlockAllocation, Budget, ConvergenceRepo
 use crate::hadronic::{boost_z, FixedBeams, VEGAS_ALPHA_MAPPED};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::born_draw::{BornDraw, BornDrawError};
+use crate::nlo::fxfx::cluster::FxfxError;
+use crate::nlo::fxfx::weights::{
+    subtract_first_order, Clustered, Merging, PointReweighting, Reweighting, Role,
+};
 use crate::nlo::integrand::observable::{
     FinalState, FinalStateBuffer, Observable, ObservableError, OutgoingLegs, RunCardCuts,
 };
@@ -181,6 +188,7 @@ struct FksChannel {
 /// A contribution with what it was evaluated at.
 #[derive(Clone, Copy, Debug)]
 pub struct Weighted {
+    /// Its coefficients contain the Sudakov factor of a merged point.
     pub contribution: Contribution,
     pub scales: Scales,
     /// Its part of the weight, GeV⁻².
@@ -204,6 +212,7 @@ pub struct FksIntegrand<'a> {
     scales: Arc<dyn ScaleChoice>,
     alpha_s: Arc<Coupling>,
     settings: Settings,
+    merging: Option<Arc<Merging>>,
     channels: Vec<FksChannel>,
     scratch: ThreadLocal<RefCell<Scratch>>,
 }
@@ -314,8 +323,39 @@ impl<'a> FksIntegrand<'a> {
             scales,
             alpha_s,
             settings,
+            merging: None,
             channels,
             scratch: ThreadLocal::new(),
+        })
+    }
+
+    /// The part of this multiplicity in a sample merged by FxFx: the
+    /// [merging](crate::nlo::fxfx::weights) sets the scales, multiplies the Sudakov
+    /// factors, subtracts their first order and cuts, on top of the cuts given before.
+    ///
+    /// Those should be on the colourless legs alone
+    /// ([`ColourlessCuts`](crate::nlo::integrand::observable::ColourlessCuts)), and
+    /// [`Settings::jet_pt`] the merging's `ptj`. Of the scale choice only the
+    /// Ellis–Sexton scale is used.
+    pub fn merged(mut self, merging: Arc<Merging>) -> Self {
+        self.merging = Some(merging);
+        self
+    }
+
+    /// The scales and the Sudakov factor of a configuration that passes the merging cut.
+    ///
+    /// # Panics
+    /// Where the clustering or the quadrature of the exponent fails, which none does at
+    /// finite momenta. Leaving the point out would bias the integral silently.
+    fn reweighted(
+        &self,
+        merging: &Merging,
+        clustered: Result<Clustered, FxfxError>,
+    ) -> Option<Reweighting> {
+        let clustered = clustered.unwrap_or_else(|e| panic!("the clustering of a point: {e}"));
+        clustered.cut.passes.then(|| {
+            (merging.reweighting(&clustered, &*self.alpha_s))
+                .unwrap_or_else(|e| panic!("the Sudakov factor of a point: {e}"))
         })
     }
 
@@ -430,7 +470,12 @@ impl<'a> FksIntegrand<'a> {
         };
 
         let at_born = at_born.select(&channel.born_outgoing, &in_laboratory(&momenta));
-        let born_passes = channel.observable.accepts(&at_born);
+        let merging = self.merging.as_deref();
+        let mut born_passes = channel.observable.accepts(&at_born);
+        let s = merging
+            .filter(|_| born_passes)
+            .and_then(|merging| self.reweighted(merging, merging.born(channel.born, &momenta)));
+        born_passes &= merging.is_none() || s.is_some();
         // The coefficients of an event have no logarithm, so without its Born `Q` is free.
         let q2 = if born_passes {
             self.scales.ellis_sexton(&at_born).powi(2)
@@ -442,6 +487,9 @@ impl<'a> FksIntegrand<'a> {
             let value = self.process.born_value(&born, fks);
             self.process
                 .born_terms(&born, &value, parameters, q2, contributions);
+            if let Some(s) = &s {
+                subtract_first_order(contributions, &s.sudakov);
+            }
             value
         });
 
@@ -462,20 +510,30 @@ impl<'a> FksIntegrand<'a> {
         };
         let cut = self.settings.technical_cut;
         let resolved = r_xi * r_xi >= cut && r_y * r_y >= cut;
-        // The scales of each contribution.
-        let on_born = |c: &Contribution| self.scales.scales(c.term, &at_born);
-        let mut scales_at: Vec<Scales> = contributions.iter().map(on_born).collect();
+        // The scales and the Sudakov factor of each contribution.
+        let on_born = |c: &Contribution| match merging {
+            Some(_) => PointReweighting { s, h: None }.of(Role::from(c.term)),
+            None => (self.scales.scales(c.term, &at_born), 1.0),
+        };
+        let mut reweighted: Vec<(Scales, f64)> = contributions.iter().map(on_born).collect();
         for sector in sectors.filter(|_| resolved) {
             let drawn = drawn(sector, probability);
             let kinematics = self.process.kinematics(&born, &drawn);
-            let event_scales = kinematics.event.as_ref().and_then(|event| {
+            let of_the_event = kinematics.event.as_ref().and_then(|event| {
                 let momenta = in_laboratory(&event.real.momenta);
                 let point = at_event.select(&channel.real_outgoing, &momenta);
-                (channel.observable.accepts(&point))
-                    .then(|| self.scales.scales(Term::Event, &point))
+                if !channel.observable.accepts(&point) {
+                    return None;
+                }
+                let Some(merging) = merging else {
+                    return Some((self.scales.scales(Term::Event, &point), 1.0));
+                };
+                let real = &event.real.momenta;
+                let h = self.reweighted(merging, merging.event(channel.born, sector, real))?;
+                Some(PointReweighting { s, h: Some(h) }.of(Role::Real))
             });
             let needed = Needed {
-                event: event_scales.is_some(),
+                event: of_the_event.is_some(),
                 counter_events: value.is_some(),
             };
             self.process.sector_terms(
@@ -489,9 +547,9 @@ impl<'a> FksIntegrand<'a> {
                 fks,
                 contributions,
             );
-            scales_at.extend(contributions[scales_at.len()..].iter().map(|c| {
-                match (c.term, event_scales) {
-                    (Term::Event, Some(scales)) => scales,
+            reweighted.extend(contributions[reweighted.len()..].iter().map(|c| {
+                match (c.term, of_the_event) {
+                    (Term::Event, Some(event)) => event,
                     _ => on_born(c),
                 }
             }));
@@ -500,7 +558,8 @@ impl<'a> FksIntegrand<'a> {
         // Contributions of one configuration follow each other.
         let mut last: Option<([i64; 2], [f64; 2], Scales, f64)> = None;
         let mut coupling: Option<(f64, f64)> = None;
-        for (c, scales) in contributions.iter().zip(scales_at) {
+        for (c, (scales, sudakov)) in contributions.iter_mut().zip(reweighted) {
+            c.coefficients = c.coefficients * sudakov;
             let luminosity = match last {
                 Some((incoming, x, s, l))
                     if (incoming, x, s) == (c.incoming, c.fractions, scales) =>

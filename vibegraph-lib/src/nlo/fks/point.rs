@@ -118,6 +118,11 @@ impl SectorTerm {
     pub fn splitting(&self) -> Splitting {
         self.splitting
     }
+
+    /// Index into [`FksProcess::reals`]; sectors of one real process share it.
+    pub(in crate::nlo) fn real(&self) -> usize {
+        self.real
+    }
 }
 
 /// A Born subprocess, for one assignment of its incoming partons to the beams.
@@ -294,6 +299,11 @@ impl FksProcess {
 
     pub fn borns(&self) -> &[BornTerm] {
         &self.borns
+    }
+
+    /// The distinct real processes of all sectors.
+    pub(in crate::nlo) fn reals(&self) -> &[Arc<RealSubprocess>] {
+        &self.reals
     }
 
     /// The power of `g_s²` in the Born matrix element.
@@ -714,7 +724,7 @@ impl<'a> BoundFks<'a> {
 
 /// The measures of a point's kinematics, each with `common` in its Jacobian: the Born's
 /// measure over the probability of the sector.
-pub(super) fn measures(
+pub(in crate::nlo) fn measures(
     kinematics: &PointKinematics,
     one_minus_y: f64,
     common: f64,

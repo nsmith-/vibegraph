@@ -7,14 +7,21 @@
 //!   jets, the nodal scales, the renormalisation and factorisation scales, and
 //!   the lines and intervals that receive a Sudakov factor.
 //! * [`sudakov`] evaluates those factors and their first-order term.
+//! * [`cut`] is the merging cut on the matrix elements.
+//! * [`weights`] puts all of it on the contributions of a subtracted point, and hands
+//!   the shower scales to the matching.
 //!
 //! The method is Frederix and Frixione, JHEP 12 (2012) 061 (arXiv:1209.6215);
 //! the rules are those of `Template/NLO/SubProcesses/cluster.f`, which differ
 //! from the paper's, and each function names the routine it follows.
 
 pub mod cluster;
+pub mod cut;
 pub mod scales;
 pub mod sudakov;
+pub mod weights;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod weight_tests;

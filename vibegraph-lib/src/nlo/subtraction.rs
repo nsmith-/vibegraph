@@ -536,7 +536,7 @@ impl Subprocesses {
             return Ok(known.clone());
         }
         let candidates = dipoles(legs, &self.evaluated)?;
-        let (_, evaluator) = compile(legs, &self.real_orders, self.evaluated.model())?
+        let (diagrams, evaluator) = compile(legs, &self.real_orders, self.evaluated.model())?
             .ok_or_else(|| SubtractionError::NoRealAmplitude(legs.clone()))?;
         let mut dipoles = Vec::new();
         let mut borns: Vec<(Legs, Arc<CorrelatedBorn>)> = Vec::new();
@@ -555,6 +555,7 @@ impl Subprocesses {
         }
         let real = Arc::new(RealSubprocess {
             legs: legs.clone(),
+            diagrams,
             evaluator,
             borns: borns.into_iter().map(|(_, born)| born).collect(),
             born_of: dipoles.iter().map(|&(_, index)| index).collect(),
@@ -603,6 +604,7 @@ fn compile(
 #[derive(Debug)]
 pub(crate) struct RealSubprocess {
     legs: Legs,
+    diagrams: DiagramSet,
     evaluator: AmplitudeEvaluator,
     dipoles: Vec<Dipole>,
     /// The distinct reduced Borns, and each dipole's index into them.
@@ -613,6 +615,11 @@ pub(crate) struct RealSubprocess {
 impl RealSubprocess {
     pub fn legs(&self) -> &Legs {
         &self.legs
+    }
+
+    /// The diagrams the evaluator was compiled from.
+    pub fn diagrams(&self) -> &DiagramSet {
+        &self.diagrams
     }
 
     /// The unpruned evaluator of the real matrix element.
