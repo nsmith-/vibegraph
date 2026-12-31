@@ -14,10 +14,15 @@
 //! * the scales are revised after the walk, once the lines have flavours: the
 //!   merges stay in the order of the unrevised measures.
 //!
-//! Momenta are `[E, px, py, pz]`, the two beams first and with positive energy.
-//! Measures are taken in the partonic centre-of-mass frame, to which the walk
-//! boosts along the beam axis: the preference of an outgoing line for the beam
-//! it follows reads the sign of `pz`, which another frame could change.
+//! Momenta are `[E, px, py, pz]`, the two beams first, along `±z` and with
+//! positive energy. *The frame matters*, though every scale is invariant under
+//! boosts along the beams: an outgoing line prefers the beam it follows, by the
+//! sign of its `pz`, and which beam it is taken into decides the later scales.
+//! MadGraph clusters S and H kinematics alike in the centre-of-mass frame of the
+//! Born event. For an emission off a beam that is not the partonic
+//! centre-of-mass frame of the real event. [The FKS mapping](crate::nlo::fks::map)
+//! returns momenta in the frame needed. Clustering in the other one moves scales by more than `1e-5` in
+//! one or two of a hundred H points of Drell–Yan with one or two partons.
 //!
 //! Only hadron beams are covered; `dj_clus` and `DJB_clus` have a second form
 //! for lepton beams.
@@ -247,7 +252,8 @@ impl Topologies {
         &self.species
     }
 
-    /// Cluster an event to `2 → 1` (`cluster`).
+    /// Cluster an event to `2 → 1` (`cluster`). S and H kinematics are both
+    /// given in the frame of [the module's text](self).
     ///
     /// `channel` is the integration channel that made the event, as an index
     /// into the topologies, and it has two effects in MadGraph: only the
@@ -278,17 +284,16 @@ impl Topologies {
                 n: self.len(),
             });
         }
-        let p = to_partonic_frame(momenta);
         let resonances = match channel {
-            Some(channel) => self.on_shell_resonances(channel, &p),
+            Some(channel) => self.on_shell_resonances(channel, momenta),
             None => (0..self.len())
-                .map(|t| self.on_shell_resonances(t, &p))
+                .map(|t| self.on_shell_resonances(t, momenta))
                 .find(|r| !r.is_empty())
                 .unwrap_or_default(),
         };
         let mut valid = self.topologies_with(&resonances)?;
 
-        let mut lines: Vec<Line> = p
+        let mut lines: Vec<Line> = momenta
             .iter()
             .zip(&self.external_pdg)
             .enumerate()
@@ -919,24 +924,4 @@ fn add(a: &[f64; 4], b: &[f64; 4]) -> [f64; 4] {
 
 fn sub(a: &[f64; 4], b: &[f64; 4]) -> [f64; 4] {
     std::array::from_fn(|i| a[i] - b[i])
-}
-
-/// The momenta in the frame where the two beams' `pz` cancel.
-fn to_partonic_frame(p: &[[f64; 4]]) -> Vec<[f64; 4]> {
-    let (energy, pz) = (p[0][0] + p[1][0], p[0][3] + p[1][3]);
-    if pz == 0.0 {
-        return p.to_vec();
-    }
-    let mass = ((energy - pz) * (energy + pz)).sqrt();
-    let (cosh, sinh) = (energy / mass, pz / mass);
-    p.iter()
-        .map(|q| {
-            [
-                cosh * q[0] - sinh * q[3],
-                q[1],
-                q[2],
-                cosh * q[3] - sinh * q[0],
-            ]
-        })
-        .collect()
 }

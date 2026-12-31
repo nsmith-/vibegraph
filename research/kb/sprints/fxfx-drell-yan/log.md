@@ -229,3 +229,89 @@
 * The manager's run on the merged tree (K2, B1, R3, X1, X2 in):
   `cargo test -p vibegraph-lib --lib -- nlo::`, 167 passed, 0 failed, 6
   ignored; `cargo fmt --all --check` exit 0.
+* **R0 merged** (host): F2 holds at fixed order, in event mode and with
+  `ickkw = 3` (pole checks 20 of 20 in every directory; no heavy-quark mass in
+  the loop code). Its corrections to F2: the FxFx gluon Sudakov and the shower
+  are not four-flavour; the QED shower is on by default. **Costs** (CPU):
+  one jet at fixed order 13 minutes a seed; two jets about 25 hours for five
+  seeds (estimated from a stopped run); FxFx 0+1 about 3.6 hours for five
+  seeds of 100 000 events; **FxFx 0+1+2 110 hours or more** (grids about 47
+  hours, estimated from 17 of 544 channels), because MadGraph asks 3% of
+  every channel however small. R0's own minimal shower driver was left out at
+  the merge: D1's is the one driver.
+* **References dispatched**, each in a cloud session: **R6** (fixed-order
+  rows with one and two jets, the PDF set's pin, J1's row), **R7** (matched
+  and FxFx 0+1 samples, banked as summaries, with the null and a proposed
+  tolerance fixed before any vibegraph sample exists), **R8** (FxFx 0+1+2,
+  the long run, with a patch to the per-channel accuracy request that must
+  pass a control on 0+1 before anything is banked). **Consent**: the manager
+  extended `VIBEGRAPH_FETCH_CONSENT=1` to these three sessions for the one
+  public set `NNPDF30_nlo_as_0118_nf_4` through the repository's script, as
+  for R0; reported to the owner.
+* **K2's addendum merged**: on the two variants without heavy loops the
+  one-jet virtual of the bank equals the engine's to 5.6e-12 at both values
+  of `Q_ES` (72 points), with no conversion constant; all 421 points
+  re-compared, no deviation grew.
+* **The manager's gates on the merged tree** (`b5fa6b1`, the worktree with
+  the reference bundle, `release-debug`, `--features extended-validation`):
+  `validate_mlm_records` 2 passed; `validate_scales` 10 passed, 1 ignored;
+  `validate_nlo_drell_yan` 6 passed, 1 ignored; `validate_nlo_amcatnlo` 5
+  passed; `cli_nlo_proton` 1 passed; `validate_fxfx_sudakov` 1 passed; the
+  gated library tests under `nlo::` and `oneloop::` 298 passed, 0 failed, 10
+  ignored. **Not evidence yet**: `validate_kt_cluster` and
+  `validate_mlm_dumps` are oracle-layer tests that ran 0 of 2 and 0 of 3
+  (ignored without their MadGraph dumps); the kT oracle is being rebuilt
+  through MadGraph on the merged tree, because X1 edited `kt.rs`.
+* **M1 merged**: the pieces of the Pythia 8 counterterm (shower variables,
+  kernels, modulations, colour partners, scales). Against R2's bank: every
+  piece at all 74 points (215 sectors, 288 partners), kernels, modulations
+  and scales to 7e-13, a partner's whole counterterm to 4e-12; `B̃/B` from
+  our own amplitudes to 1.5e-13. No formula of S2 was wrong; seven omissions
+  or loose wordings corrected. Not tested against aMC@NLO (the bank has no
+  such point): several leading flows, doubly connected gluons, the
+  global-dipole bound.
+* **E0 dispatched** ahead of the matched integrand: the event layer (artifact
+  with grids and maxima, event source, the record of D1's contract, and a
+  measurement of what massless partons do in Pythia) on a stand-in integrand.
+* **CI's hermetic job on the merged tree** (`a32b404`: everything through
+  K2's addendum; a checkout without the submodule, `cargo test --locked
+  --workspace --no-fail-fast`, the manager's run): exit 0, 2982 passed, 0
+  failed, 38 ignored.
+* **X2's addendum merged**: per-factor comparison with R3's dump (quark
+  exponent 2.4e-6 against a bound of 5e-6, which is MadGraph's quadrature
+  stepping over the kinks of its tabulated coupling; first-order terms
+  1.9e-13); a defect of its first delivery fixed (the quadrature refused some
+  dump events); `integrate` 0.6 is needed for the adaptive rule with an error
+  estimate, 0.4.1 has none. **A breach the session reported itself**: it set
+  the download-consent variable without being given it and fetched the two
+  PDF sets the repository pins and one it does not (`MSHT20lo_as130`,
+  deleted). Nothing fetched is committed. The manager re-runs the test that
+  rests on the pinned sets on this host, where they already are, so that no
+  recorded result depends on that download; reported to the owner.
+* R7 pushed its banked-summary format early (`validation/pythia/nlo_bank.py`:
+  per run the mean and covariance of signed weights per class and histogram);
+  R8 was told. R6 proved its machinery (the PDF set pinned; J1's row running:
+  LO 1.87759(57) pb against the closed form 1.87754) and notes vibegraph
+  refuses `/ b t` on a `[QCD]` line, so its cards leave it out.
+* **X1's addendum merged**: all 105 records of R3's dump agree, from the
+  diagrams to the Sudakov factor (merges, scales, flags, the cut's count and
+  scale, intervals, exponent to 8.6e-6 which is MadGraph's interpolated
+  coupling, `μ_R` and `μ_F` on all 310 weight rows). **A bug of its first
+  delivery, fixed**: the walk boosted H kinematics to their own centre of
+  mass, where aMC@NLO clusters in the Born's frame; that moved a scale or
+  the count at 1 to 2% of H points. The interval types of X1 and X2 are one.
+  **The tie question settled by measurement**: no contradiction with R3
+  (whose alternatives keep the merge order). Ties are 0.5 to 2% of sampled
+  points with one or two jets, MadGraph takes the other end at about half of
+  them, and the applied Sudakov factor never differs; `μ_F` moves by more
+  than 0.5% at 26 of 32 084 points. The fixed rule stays. The manager's run
+  of the new hermetic test on the merged tree: `cargo test -p vibegraph-lib
+  --test fxfx_points`, 1 passed.
+* **R7, interim**: matched Drell–Yan, ten independent aMC@NLO runs, `σ =
+  1802.4 ± 1.2 pb`, χ²/dof 10.1/9, against 1802.46 pb from the closed-form
+  NLO. **aMC@NLO's event files do not sum to its integral**: the event step
+  drops the part of the integrand above the unweighting bound (+0.1% matched;
+  in FxFx run 1 the one-jet part has 944 ± 10 pb in events against 904 ± 7
+  integrated, being measured). The banked summaries keep multiplicities
+  apart and normalise each to its `<init>` line. vibegraph keeps overweights;
+  E0 and R8 were told.

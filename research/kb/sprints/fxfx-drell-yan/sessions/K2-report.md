@@ -114,7 +114,8 @@ Tests without a prefix are hermetic; all paths are under `fks/`.
 
 # Against aMC@NLO
 
-421 points, in `validation/nlo/fks/` as corrected at `ddceca55`; none is skipped. The bank has 14 digits;
+421 points, in `validation/nlo/fks/` as corrected at `ddceca55`; none is skipped.
+From the first bank's 319 points to these, no worst deviation in the table grew. The bank has 14 digits;
 deviations are divided by `1 + 10⁻³/(1 − y)`, the loss from reading `y`.
 
 | quantity | worst deviation | tolerance |
@@ -189,8 +190,19 @@ Both sets ran before the bank was corrected, on `212d0c66`'s tests or earlier.
 
 # Gate
 
-The full runs on `0b22c7ff` have not finished. Its FKS tests pass with
-`--features extended-validation`: 47 passed, 0 failed (K1's 23 among them).
+On `0b22c7ff`, the last commit with code, K1's modules included.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | `Finished`, no warning |
+| `cargo clippy -p vibegraph-lib --all-targets --features extended-validation -- -D warnings` | `Finished`, no warning |
+| `cargo test --workspace --no-fail-fast` | 90 test binaries: 2949 passed, 0 failed, 37 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, a checkout without the submodule | 90 test binaries: 2949 passed, 0 failed, 37 ignored |
+| `cargo test -p vibegraph-lib --lib --features extended-validation nlo::fks` at `opt-level = 0` | `test result: ok. 47 passed; 0 failed` (K1's 23 among them) |
+| `python3 scripts/kb.py lint` (`pixi` is absent here) | 0 errors, 11 warnings, none on this file |
+
+The other tests behind `extended-validation` were not run, nor `pixi run validate`.
 
 # Errors found
 

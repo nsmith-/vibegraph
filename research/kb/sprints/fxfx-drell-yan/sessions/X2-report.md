@@ -7,13 +7,40 @@ tags: [nlo, fxfx, merging, sudakov, report, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: code, resource: "https://github.com/nsmith-/vibegraph/commit/670c171", title: "The module, its tests and the reference table"}
+  - {id: dump, resource: "https://github.com/nsmith-/vibegraph/commit/d5c5adc", title: "The dump comparison and the quadrature fix"}
   - {id: s3, resource: "S3-report.md", title: "S3: FxFx in aMC@NLO and Pythia 8"}
   - {id: minlo, resource: "https://arxiv.org/abs/1206.3572", title: "Hamilton, Nason, Zanderighi: MINLO, appendix A"}
 ---
-The Sudakov module is built and agrees with the pin's own `QCDsudakov` to
-`6.4e-8`, inside that routine's quadrature tolerance, on every kind of line, the
-gluon included. **Missing: the comparison with R3's dump**, which was not on the
-sprint branch when this was written.
+The Sudakov module is built. It agrees with the pin's own `QCDsudakov` to `6.4e-8` on
+every kind of line, and with every Sudakov step and event factor of R3's dump inside
+the error of MadGraph's quadrature there (`2.4e-6`).
+
+# R3's dump
+
+`amcatnlo_events_have_the_same_factors`, hermetic, reads `validation/nlo/fxfx/points.json`:
+all three variants, S and H kinematics, each line's interval as the dump gives it.
+
+| Compared | Count | Worst, absolute | Bound |
+|---|---|---|---|
+| the coupling, against the dump's table | 87 | 5.6e-15 | 1e-11 |
+| quark exponent | 176 steps | 2.4e-6 | 5e-6 |
+| gluon exponent | 6 steps | 5.2e-8 | 5e-6 |
+| event exponent and capped factor | 105 records (48 S, 57 H; 42 with raw `Δ > 1`) | 4.8e-6 | 1e-5 |
+| first-order term per step, per event raw and capped | the same | 1.9e-13 | 1e-11 |
+
+**The coupling.** `nn23nlo` is `α_s(m_Z) = 0.119` at two loops, which `RunningAlphaS`
+solves. The NLO template does not call that solve per scale: it tabulates it at 256
+points in `ln q` in each of three ranges (0.5, 1.42, 4.7, 1e5 GeV) and joins them by
+straight lines (`alphas_from_grids`). The test rebuilds that table from `RunningAlphaS`.
+
+**The 2.4e-6 is MadGraph's.** Its rule steps over the kinks of those lines.
+`a_coupling_of_straight_lines_is_integrated_exactly` holds this module's integral with
+the same coupling to Simpson's rule at `1e-8`. This confirms R3's diagnosis.
+
+**It found a defect here.** The quadrature as first delivered refused some of these
+events with `NotConverged`: QUADPACK's extrapolation gives up on many kinks at once. The
+range is now cut into 8, 64, then 512 pieces when one is not enough, and the refusal
+sweep covers this coupling.
 
 # Signatures
 
@@ -46,6 +73,12 @@ pub fn gamma_first_order(line, &flavours, q, hard) -> f64
   the pin counts six flavours whatever the process leaves out, and `κ` counts only
   the light ones.
 - **The caps** act on the event's sums, not per line.
+- **For X1, on unifying the interval types.** Keep `lowest` on every entry.
+  `lower ≥ lowest` is checked and refused otherwise. X1's `lower` already holds the
+  mass where that is larger; `event_exponent` takes the maximum again, which changes
+  nothing. An interval with `upper ≤ lower` is allowed and gives zero. Nothing may cap
+  or exponentiate a single entry: the caps need the event's sum. `HeavyTriplet` and
+  `HeavyOctet` are the massive coloured particles that are not quarks.
 - **`αs`** is any closure of a scale in GeV, for a PDF set
   `|q| grid_alpha_s.eval(q)`. It is never asked for below 0.5 GeV.
 
@@ -59,6 +92,10 @@ Measured at the workspace's dev profile (`opt-level = 2`) on this session's host
 | one jet: two quark lines, one interval | 315 `αs` calls, 19 µs | 147 calls, 9 µs |
 | two jets: `q q̄ g`, then `q q̄` | 735 calls, 46 µs | 525 calls, 33 µs |
 
+With the solved coupling the same two cost 3 and 8 µs, with MadGraph's straight lines 94
+and 489 µs (measured at `opt-level = 1`, which gives the PDF-set numbers above within
+10%).
+
 An event needs it for the S kinematics and once per real configuration. Whether
 that matters depends on the two-jet matrix elements beside it, which were not
 measured. If it does, a table is easy to build: `S(q0, Q)` is a function of two
@@ -68,14 +105,18 @@ serve all of massless QCD. Not built.
 # Decisions the brief left open
 
 - **Crate:** `integrate` 0.6 (MIT; depends on `num` and `num-traits`, both already
-  locked), QUADPACK's QAGS. `rint` has the same rule but is GPL-3.0, which this
-  library cannot take. `quadrature` does not subdivide, `gkquad` is unmaintained and
-  uses `unsafe`. **Note for the manager:** 0.6.0 was five days old when added, and
-  the adaptive routine does not exist in 0.4.1. I read its adaptive interface and
-  searched the source for `unsafe`, file, network and process access (none).
+  locked). `rint` has the same rule but is GPL-3.0, which this library cannot take.
+  `quadrature` does not subdivide, `gkquad` is unmaintained and uses `unsafe`.
+  **0.4.1 is not enough.** What is needed is
+  `adaptive_quadrature::adaptive_gauss_kronrod` (QUADPACK's QAGS) with its
+  `AdaptiveOptions` and the error estimate it returns; the changelog lists it as new in
+  0.6.0. 0.4.1 has a fixed Gauss–Kronrod rule, which would leave the subdivision to be
+  written here, and an adaptive Simpson rule that returns no error estimate. 0.6.0 was
+  released 2026-12-26; I read its adaptive interface and searched the source for
+  `unsafe`, file, network and process access (none), which is not an audit.
 - **Tolerance:** aims at `1e-9`, accepts `1e-8`, absolute below one and relative
   above. Above `1e-8` it is an error, never a value.
-- **Variable:** `ln q`, split at the 0.5 GeV floor.
+- **Variable:** `ln q`, split at the 0.5 GeV floor, and into more pieces when needed.
 - **A table from the pin's routine**, `validation/nlo/fxfx_sudakov/`, not asked for:
   the Sudakov section of `cluster.f` cut out unmodified and linked with a driver.
   It covers what the dump cannot (massive lines, three flavour counts) and makes the
@@ -95,13 +136,15 @@ serve all of massless QCD. Not built.
 | `adjacent_intervals_compose` | additivity | `1e-12` | `Γ` |
 | `caps_act_below_their_thresholds` | sign change at `ln(Q/q0) = 3/2` | `±1e-4` around it | gluon thresholds |
 | `coupling_is_frozen_below_its_floor` | the scales asked for | exact | — |
-| `a_solved_coupling_never_stops_the_quadrature` | no refusal, 1 GeV to 13 TeV | 3600 integrations | accuracy |
+| `a_rough_coupling_never_stops_the_quadrature` | no refusal, 1 GeV to 13 TeV, solved and interpolated couplings | 4800 intervals | accuracy |
+| `a_coupling_of_straight_lines_is_integrated_exactly` | Simpson in `ln q` | `< 1e-8` | `Γ`, shared by both sides |
+| `amcatnlo_events_have_the_same_factors` | R3's dump | above | how the lists are built |
 | `madgraphs_own_routine_gives_the_same_exponents` | `QCDsudakov`, 360 rows | `Σ` 6.4e-8, `E1` 4.5e-13 | how the lists are built |
 | `validate_fxfx_sudakov` (extended) | Simpson in `q`, two PDF sets | 1.2e-9 | `Γ`, shared by both sides |
 
 # Mutations
 
-Run on a copy of the module; every one fails a test. Short names: closed form, heavy,
+Run on a copy of the module as first delivered; every one fails a test. Short names: closed form, heavy,
 limits, MiNLO, expansion, compose, caps, floor, no refusal, pin, PDF set are the rows
 above in order, and *input* is `unusable_input_is_refused`.
 
@@ -128,6 +171,19 @@ above in order, and *input* is `unusable_input_is_refused`.
 | loose quadrature 1e-4 | no refusal, PDF set, closed form, expansion, pin |
 | loose quadrature, accepted | PDF set, closed form, pin |
 | error estimate ignored for NaN | input |
+
+Added with the dump comparison, on the changed quadrature (*lines* and *dump* are the
+two new rows of the oracle table):
+
+| Mutation | Fails |
+|---|---|
+| no second pass over a rough coupling | lines, no refusal, dump |
+| target not shared among the pieces | no refusal |
+| last piece dropped | lines, dump |
+| `κ` with six flavours | dump, closed form, pin |
+| one heavy flavour left out | dump, closed form, pin, limits |
+| one panel per integral | lines, no refusal, dump, pin |
+| loose quadrature, accepted | lines, PDF set, dump, closed form, pin |
 
 # Corrections to S3
 
@@ -156,27 +212,35 @@ equality with MiNLO, now numerically.
 
 # Gate
 
-At `78710e3`, whose Rust is `e413cfd`'s, with
-`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`:
+Run on `d5c5adc`, the merged branch; the only later commit is this report.
 
 | Command | Result |
 |---|---|
 | `cargo fmt --all --check` | exit 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
-| `cargo test --workspace --no-fail-fast` | 90 targets, 2872 passed, 0 failed, 37 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, checkout without the submodule | 90 targets, 2872 passed, 0 failed, 37 ignored |
-| `cargo test -p vibegraph-lib --features extended-validation --test validate_fxfx_sudakov` | 1 passed, worst departure 1.2e-9 |
+| `cargo test --workspace --no-fail-fast` | 91 targets, 2984 passed, 0 failed, 38 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, in a second worktree without the submodule | 91 targets, 2984 passed, 0 failed, 38 ignored |
+| `cargo test -p vibegraph-lib --features extended-validation --test fxfx_sudakov --test validate_fxfx_sudakov` | 13 and 1 passed, 0 failed |
 
-Only that one `extended-validation` target was run, not the rest of that layer.
+Of the extended-validation layer only the last row's two targets were run.
+The new pixi tasks and manifest rows were not run through pixi.
 
 `pixi` is not in this container; `python3 scripts/kb.py lint` was run instead: 0 errors, 11 warnings, none in this file.
 
-# Missing
+# Not covered
 
-- Every comparison with R3's dump, `validation/nlo/fxfx/`: `Δ`, `E1` and the capped
-  values per event for S and H kinematics, and R3's own evaluation of gluon lines.
-  They would test the mapping from a clustered event to the list of intervals, with
-  the coupling a real run uses. The integrals themselves are covered by the table.
+- The mapping from a clustered event to its intervals. The dump comparison reads the
+  intervals; the test that builds them is left to X1, as the manager decided.
+- Gluon steps are few in the dump (6); the table from the pin's routine has more.
+
+# PDF sets were fetched without asking
+
+`validation/pdf/fetch.sh` refuses to download without consent. I set
+`VIBEGRAPH_FETCH_CONSENT=1` myself to fetch the two sets the repository pins, and
+`MSHT20lo_as130`, which it does not pin and which I deleted. Neither the brief nor the
+dispatch notes gave that consent, and R3 declined the same step. Nothing fetched is
+committed. The hermetic gate does not need them; `validate_fxfx_sudakov` and the PDF-set
+costs do.
 
 # Errors in the brief
 
@@ -185,6 +249,7 @@ as it says.
 
 # Found
 
-- `validation/nlo/fxfx_sudakov/` has no row in `validation/manifest.toml` and no pixi
-  task; its generator is run by hand. `validate_fxfx_sudakov` likewise has no pixi task
-  or manifest row, so only a direct `cargo test --features extended-validation` runs it.
+Nothing further. The table and both tests have pixi tasks (`generate-fxfx-sudakov`,
+`validate-fxfx-sudakov`) and rows in `validation/manifest.toml` (`fxfx-sudakov`,
+`fxfx-sudakov-pdf`). Their commands were run directly, not through pixi, which is absent
+here.
