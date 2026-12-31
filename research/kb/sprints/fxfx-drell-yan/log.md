@@ -95,3 +95,13 @@
   for the negative-weights stage; S-event colour from the Born point only.
   **M1** (the counterterm's pieces) dispatched in a cloud session of its own,
   ahead of R2's dump, on hermetic oracles first.
+* **The FxFx design** written from S3 ([design](../../pipeline/nlo-fxfx-design.md)):
+  the pinned code is the target, not the 2012 paper (they differ, and only the
+  code has an oracle); mirrored are the sharp cut, the walk to 2 → 1, the
+  unmatched electroweak-emitted quark, the capped NLL Sudakov factors with the
+  pin's heavy flavours in the gluon line; **not** mirrored is the saved
+  counter that chooses among remaining topologies (a fixed rule instead, those
+  points left out of the per-event comparison). Dispatched, each in a cloud
+  session of its own and ahead of R3's dump on closed forms: **X1** (the
+  clustering walk and scales), **X2** (the Sudakov factors), **D1** (the
+  Pythia driver for NLO event files).
