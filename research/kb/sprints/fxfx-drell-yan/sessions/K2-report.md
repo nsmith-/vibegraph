@@ -186,7 +186,19 @@ What they taught:
 
 # Gate
 
-Not complete: the runs on `212d0c66` have not finished.
+On `212d0c66`, the last commit with code.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | `Finished`, no warning |
+| `cargo clippy -p vibegraph-lib --all-targets --features extended-validation -- -D warnings` | `Finished`, no warning |
+| `cargo test --workspace --no-fail-fast` | 89 test binaries: 2884 passed, 0 failed, 37 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, a checkout without the submodule | 89 test binaries: 2884 passed, 0 failed, 37 ignored |
+| `cargo test -p vibegraph-lib --lib --features extended-validation nlo::fks` at `opt-level = 0` | `test result: ok. 24 passed; 0 failed` |
+| `python3 scripts/kb.py lint` (`pixi` is absent here) | 0 errors, 11 warnings, none on this file |
+
+The other tests behind `extended-validation` were not run, nor `pixi run validate`.
 
 # Errors found
 
