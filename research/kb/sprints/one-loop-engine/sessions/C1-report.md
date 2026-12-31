@@ -192,7 +192,7 @@ committed code:
 |---|---|
 | `cargo fmt --all --check` | exit 0, no output |
 | `cargo clippy --workspace --all-targets -- -D warnings` | exit 0, ``Finished `dev` profile [optimized]`` |
-| `cargo test --workspace --no-fail-fast` | still running when this was committed; no result yet |
+| `cargo test --workspace --no-fail-fast` | exit 0; summed over its `test result: ok` lines: 87 result lines, 2855 passed, 0 failed, 34 ignored |
 | `python3 scripts/kb.py lint` | 0 errors, 11 warnings, none on this file |
 
 13 of the tests are this module's. The MadGraph-dependent gates were not run: no
