@@ -14,7 +14,8 @@
 //!
 //! # What this cannot see
 //!
-//! * Every row is inclusive in the partons and in the lepton angles, and has `μR = μF`.
+//! * Every row is inclusive in the lepton angles and has `μR = μF`; every row but
+//!   `ee500_jj_ptj100_etaj15` is inclusive in the partons too.
 //! * A run gives the sum of its initial states. The split into `q q̄` and `q g`, and by
 //!   quark charge, is in the library's `validate_nlo_drell_yan`.
 //! * Compensating errors below about `10⁻³`.
@@ -244,6 +245,13 @@ fn two_jets_at_the_z() {
 #[test]
 fn two_jets_at_500_gev() {
     gate("ee500_jj", "ee_jj_nlo_proc_card.dat");
+}
+
+/// The same with a cut on anti-kT jets that turns `K` from 1.038 to 0.966: the jets of
+/// the real emission and of each dipole's mapped momenta.
+#[test]
+fn two_central_jets_at_500_gev() {
+    gate("ee500_jj_ptj100_etaj15", "ee_jj_nlo_proc_card.dat");
 }
 
 /// The neutral current in the `Z` window.

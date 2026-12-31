@@ -608,6 +608,165 @@
       }
     },
     {
+      "name": "ee500_jj_ptj100_etaj15",
+      "process": "e+ e- > j j [QCD]",
+      "mg5_script": "validation/madgraph/scripts/nlo_ee_to_jj.mg5",
+      "amcatnlo_run_card": "validation/nlo/amcatnlo/ee500_jj_ptj100_etaj15_run_card.dat",
+      "param_card": "validation/nlo/amcatnlo/param_card.dat",
+      "vibegraph_run_card": "validation/nlo/ee500_jj_ptj100_etaj15_run_card.dat",
+      "alpha_s": 0.11800044614252592,
+      "lo": {
+        "sigma_pb": 1.877733748,
+        "error_pb": 0.00017283552262483542,
+        "seed_spread_error_pb": 0.0001473350134202778,
+        "chi2_per_dof": 0.7008274763546392
+      },
+      "nlo": {
+        "sigma_pb": 1.8134415910000001,
+        "error_pb": 0.00019045093052017363,
+        "seed_spread_error_pb": 0.0002154834143834141,
+        "chi2_per_dof": 1.4824036709218924
+      },
+      "k_factor": 0.965760770360293,
+      "k_factor_error": 0.00014515925754105097,
+      "by_directory": {
+        "lo": {
+          "P0_epem_ddx": {
+            "sigma_pb": 0.6597477563,
+            "error_pb": 0.00010116754638716905,
+            "seed_spread_error_pb": 0.00011955262824297172,
+            "chi2_per_dof": 1.438321189965536
+          },
+          "P0_epem_uux": {
+            "sigma_pb": 1.2179859929999999,
+            "error_pb": 0.0001401325462517541,
+            "seed_spread_error_pb": 9.110819063131607e-05,
+            "chi2_per_dof": 0.38197394107575383
+          }
+        },
+        "nlo": {
+          "P0_epem_ddx": {
+            "sigma_pb": 0.6370335500000001,
+            "error_pb": 0.00011440007215032691,
+            "seed_spread_error_pb": 0.0001352651074092768,
+            "chi2_per_dof": 1.4728117212795062
+          },
+          "P0_epem_uux": {
+            "sigma_pb": 1.17640804,
+            "error_pb": 0.0001522628603698223,
+            "seed_spread_error_pb": 0.00013631905742697998,
+            "chi2_per_dof": 0.976691013810681
+          }
+        }
+      },
+      "seeds": {
+        "LO": [
+          {
+            "seed": 101,
+            "sigma_pb": 1.87758938,
+            "error_pb": 0.00057017
+          },
+          {
+            "seed": 102,
+            "sigma_pb": 1.87766737,
+            "error_pb": 0.00057351
+          },
+          {
+            "seed": 103,
+            "sigma_pb": 1.87750462,
+            "error_pb": 0.0005698
+          },
+          {
+            "seed": 104,
+            "sigma_pb": 1.87745257,
+            "error_pb": 0.00045168
+          },
+          {
+            "seed": 105,
+            "sigma_pb": 1.87771767,
+            "error_pb": 0.00056737
+          },
+          {
+            "seed": 106,
+            "sigma_pb": 1.8784519,
+            "error_pb": 0.00056946
+          },
+          {
+            "seed": 107,
+            "sigma_pb": 1.87766658,
+            "error_pb": 0.00045766
+          },
+          {
+            "seed": 108,
+            "sigma_pb": 1.87689537,
+            "error_pb": 0.00055621
+          },
+          {
+            "seed": 109,
+            "sigma_pb": 1.8784663,
+            "error_pb": 0.00056502
+          },
+          {
+            "seed": 110,
+            "sigma_pb": 1.87792572,
+            "error_pb": 0.00056591
+          }
+        ],
+        "NLO": [
+          {
+            "seed": 101,
+            "sigma_pb": 1.81449105,
+            "error_pb": 0.00063326
+          },
+          {
+            "seed": 102,
+            "sigma_pb": 1.81383134,
+            "error_pb": 0.00062626
+          },
+          {
+            "seed": 103,
+            "sigma_pb": 1.81302987,
+            "error_pb": 0.00064282
+          },
+          {
+            "seed": 104,
+            "sigma_pb": 1.81372974,
+            "error_pb": 0.00059898
+          },
+          {
+            "seed": 105,
+            "sigma_pb": 1.81308096,
+            "error_pb": 0.00058681
+          },
+          {
+            "seed": 106,
+            "sigma_pb": 1.81338578,
+            "error_pb": 0.00060222
+          },
+          {
+            "seed": 107,
+            "sigma_pb": 1.81378454,
+            "error_pb": 0.00060341
+          },
+          {
+            "seed": 108,
+            "sigma_pb": 1.81348506,
+            "error_pb": 0.00058177
+          },
+          {
+            "seed": 109,
+            "sigma_pb": 1.81190601,
+            "error_pb": 0.00052099
+          },
+          {
+            "seed": 110,
+            "sigma_pb": 1.81369156,
+            "error_pb": 0.0006172
+          }
+        ]
+      }
+    },
+    {
       "name": "dy13_m200_400_mu_mz",
       "process": "p p > e+ e- [QCD]",
       "mg5_script": "validation/madgraph/scripts/nlo_pp_to_ll.mg5",

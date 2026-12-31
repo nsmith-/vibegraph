@@ -1,7 +1,8 @@
 #*********************************************************************
 #  p p > e+ e- j at next-to-leading order in QCD in the Standard Model with
-#  four massless flavours and no b or t anywhere, for the row
-#  dy13_4f_j_ptj30 and the run card dy13_4f_jets_ptj30_run_card.dat.
+#  four massless flavours, for the row dy13_4f_j_ptj30 and the run card
+#  dy13_4f_jets_ptj30_run_card.dat. aMC@NLO's script of the row says / b t,
+#  which takes the heavy quarks out of its loops; the loops here have none.
 #*********************************************************************
 import model sm
-generate p p > e+ e- j / b t [QCD]
+generate p p > e+ e- j [QCD]
