@@ -214,3 +214,11 @@
   numerator walk follows P1. A failed point becomes a typed error on the
   engine's own method and NaN through the `VirtualAmplitude` trait, which has
   no error channel (manager's answer; the trait is the other sprint's).
+* **The banked layer passed on `e491858`** (the sprint tip with Q1's colour
+  refactor and N1's evaluator changes in): `pixi run validate` in
+  `/home/user/wt/validate`, exit 0 after 96 minutes (cold build), 111 test
+  binaries ok, and the collator's verdict "the measured cells are exactly the
+  cells the manifest declares, every gate cell passed" over 79 rows × 4
+  categories (220 measured: 213 ✅, 7 ⚠️ informational). That discharges the
+  colour gates owed after Q1. It predates the later merges (X2, A1, the NLO
+  CLI, C1, and P1 when it lands), so it is run again on the final tip.
