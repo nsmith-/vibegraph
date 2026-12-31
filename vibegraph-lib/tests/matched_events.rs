@@ -20,7 +20,9 @@ use vibegraph::generate::{
 use vibegraph::lhef::parse::LheFile;
 use vibegraph::lhef::record::LheEvent;
 use vibegraph::lhef::write::InputsRead;
-use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedArtifactError};
+use vibegraph::nlo::events::artifact::{
+    MatchedArtifact, MatchedArtifactError, MATCHED_FORMAT_VERSION,
+};
 use vibegraph::nlo::events::integrate::{integrate, summary, MatchedIntegrationError};
 use vibegraph::nlo::events::EventIntegrand;
 use vibegraph::nlo::mcatnlo::scale::EventKind;
@@ -504,14 +506,17 @@ fn patched(path: &Path, change: impl FnOnce(&mut Vec<u8>)) {
 fn a_file_this_build_cannot_use_is_refused_by_name() {
     let artifact = integrated(&StandIn::unmerged(), 1);
     let (_dir, path) = written(&artifact);
-    patched(&path, |raw| raw[8] = 2);
+    let other = MATCHED_FORMAT_VERSION + 1;
+    patched(&path, |raw| {
+        raw[8..12].copy_from_slice(&other.to_le_bytes())
+    });
     assert!(MatchedArtifact::is_at(&path));
     assert!(matches!(
         MatchedArtifact::read_hashed(&path),
         Err(MatchedArtifactError::Version {
-            found: 2,
-            expected: 1
-        })
+            found,
+            expected: MATCHED_FORMAT_VERSION
+        }) if found == other
     ));
     patched(&path, |raw| raw[0] = 0);
     assert!(!MatchedArtifact::is_at(&path));
