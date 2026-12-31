@@ -6,7 +6,6 @@
 //! `validation/madgraph/count_loop_diagrams.py`, are the third.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use super::*;
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
@@ -578,14 +577,29 @@ fn is_furry(diagram: &LoopDiagram, model: &UFOModel) -> bool {
         && count(21) + count(22) == attached.len()
 }
 
-/// MadLoop's counts, by what runs in the loop and how many propagators it has, with the
-/// built-in `sm` and with MadGraph's `loop_sm`, the model MadLoop itself was run on.
+/// MadLoop's counts, by what runs in the loop and how many propagators it has.
 ///
 /// Catches a rule read differently from MadLoop's: what is a self-energy on an external
 /// leg, the two directions of a quark or ghost loop, the four-gluon vertex as one
 /// diagram. Blind to which diagrams they are.
 #[test]
 fn the_counts_are_madloops() {
+    assert_madloops_counts(&evaluated(SMRestrict::Default));
+}
+
+/// The same with MadGraph's `loop_sm`, the model MadLoop itself was run on: its ghosts and
+/// vertices are those of the built-in `sm`.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn the_counts_over_loop_sm_are_madloops() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../research/refs/mg5amcnlo/models/loop_sm");
+    assert_madloops_counts(&EvaluatedModel::from_model(
+        UFOModel::load(&path, None).unwrap(),
+    ));
+}
+
+fn assert_madloops_counts(evaluated: &EvaluatedModel) {
     #[derive(serde::Deserialize)]
     struct Row {
         process: String,
@@ -607,14 +621,7 @@ fn the_counts_are_madloops() {
     let rows: BTreeSet<&str> = table.processes.iter().map(|r| r.process.as_str()).collect();
     assert_eq!(rows, PROCESSES.iter().copied().collect());
 
-    let loop_sm =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    let loop_sm = EvaluatedModel::from_model(UFOModel::load(&loop_sm, None).unwrap());
-    let models = [evaluated(SMRestrict::Default), loop_sm];
-    for (evaluated, row) in models
-        .iter()
-        .flat_map(|m| table.processes.iter().map(move |row| (m, row)))
-    {
+    for row in &table.processes {
         let model = evaluated.model().as_ref();
         let set = massless_loops(&row.process, evaluated);
         let mut by_loop: BTreeMap<String, usize> = BTreeMap::new();

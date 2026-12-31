@@ -9,7 +9,8 @@
 //! * the analytic quark form factor and MadLoop's poles.
 //!
 //! None sees a finite part except the form factor's, where the missing rational term is a
-//! known number. The finite parts are tested in [`renormalised`], with the rational terms.
+//! known number. The finite parts are tested in `renormalised`, with the rational terms,
+//! which only the loop model has.
 
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
@@ -23,10 +24,11 @@ use crate::helas::color::{BoundColorCorrelations, ColorCorrelations};
 use crate::nlo::insertion::kernels::Parton;
 use crate::nlo::insertion::BornPoint;
 use crate::phasespace::rambo_massive;
-use crate::ufo::loop_model::LoopModel;
 use crate::ufo::particles::ParticleId;
+use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::UFOModel;
 
+#[cfg(feature = "extended-validation")]
 mod renormalised;
 
 type Momentum = LorentzVector<f64>;
@@ -42,19 +44,13 @@ static PROCESSES: [&str; 8] = [
     "u u~ > u u~",
 ];
 
-/// Massless flavours of `loop_sm` under its default restriction: all but `b` and `t`.
+/// Massless flavours of the Standard Model under its default restriction: all but `b` and `t`.
 const N_F: u32 = 4;
 
 const SQRT_S: f64 = 500.0;
 
-static COUNTERTERMS: LazyLock<LoopModel> = LazyLock::new(|| {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, None).unwrap()
-});
-
-static LOOP_SM: LazyLock<EvaluatedModel> =
-    LazyLock::new(|| EvaluatedModel::from_model(COUNTERTERMS.model().clone()));
+static SM: LazyLock<EvaluatedModel> =
+    LazyLock::new(|| EvaluatedModel::from_model(sm_model(SMRestrict::Default)));
 
 struct Subprocess {
     born: DiagramSet,
@@ -66,7 +62,7 @@ struct Subprocess {
 }
 
 fn born(process: &str) -> DiagramSet {
-    born_over(process, LOOP_SM.model())
+    born_over(process, SM.model())
 }
 
 fn born_over(process: &str, model: &Arc<UFOModel>) -> DiagramSet {
@@ -78,14 +74,14 @@ fn born_over(process: &str, model: &Arc<UFOModel>) -> DiagramSet {
 
 impl Subprocess {
     fn new(name: &str) -> Self {
-        Subprocess::with(name, &LoopContent::massless_coloured(&LOOP_SM))
+        Subprocess::over(&SM, name, &LoopContent::massless_coloured(&SM))
     }
 
-    fn with(name: &str, content: &LoopContent) -> Self {
-        let born = born(name);
-        let amplitude = LoopAmplitude::compile(&born, &LOOP_SM, content).unwrap();
+    fn over(model: &EvaluatedModel, name: &str, content: &LoopContent) -> Self {
+        let born = born_over(name, model.model());
+        let amplitude = LoopAmplitude::compile(&born, model, content).unwrap();
         let charges = amplitude.born.color_correlations().unwrap();
-        let orders = born.diagrams[0].coupling_orders(LOOP_SM.model());
+        let orders = born.diagrams[0].coupling_orders(model.model());
         Subprocess {
             bound_charges: charges.bind(),
             charges,
@@ -96,8 +92,8 @@ impl Subprocess {
     }
 
     fn point(&self, rng: &mut ChaCha8Rng) -> Vec<Momentum> {
-        let model = LOOP_SM.model();
-        let mass = |name: &String| LOOP_SM.mass(model.particle_id(name).unwrap());
+        let model = &self.amplitude.model;
+        let mass = |name: &String| model.mass(model.model().particle_id(name).unwrap());
         let masses: Vec<f64> = self.born.particles_out.iter().map(mass).collect();
         let e = 0.5 * SQRT_S;
         let mut momenta = vec![
@@ -110,7 +106,7 @@ impl Subprocess {
 
     /// `B` and `B_ik`.
     fn born_squared(&self, momenta: &[Momentum]) -> (f64, Vec<f64>) {
-        let bound = BoundAmplitude::<f64>::bind(&self.amplitude.born, &LOOP_SM);
+        let bound = BoundAmplitude::<f64>::bind(&self.amplitude.born, &self.amplitude.model);
         let mut correlated = vec![0.0; self.charges.pairs().len()];
         let mut scratch = bound.scratch_space();
         let b = bound.eval_color_correlated_m2(
@@ -263,7 +259,7 @@ fn every_flow_has_the_poles_of_the_colour_charges() {
 /// of the bare amplitude can tell how many flavours run in the loops.
 #[test]
 fn the_poles_follow_the_flavours_in_the_loops() {
-    let ufo = LOOP_SM.model();
+    let ufo = SM.model();
     let content = LoopContent::new(
         ufo,
         (0..ufo.particles.len()).map(ParticleId::from).filter(|&p| {
@@ -277,7 +273,7 @@ fn the_poles_follow_the_flavours_in_the_loops() {
         ("g g > g g", true),
         ("u u~ > g g", false),
     ] {
-        let s = Subprocess::with(name, &content);
+        let s = Subprocess::over(&SM, name, &content);
         assert!(s.amplitude.omitted().not_allowed > 0);
         let momenta = s.point(&mut rng);
         assert!(worst_pole_deviation(&s, &momenta, 8100.0, 1) < 1e-11);
@@ -460,7 +456,7 @@ fn a_quark_line_has_the_form_factor_at_each_helicity() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9006);
     for name in ["e+ e- > u u~", "u u~ > e+ e-", "e- u > e- u"] {
         let s = Subprocess::new(name);
-        let provided = QuarkLineProvider.amplitude(&s.born, &LOOP_SM).unwrap();
+        let provided = QuarkLineProvider.amplitude(&s.born, &SM).unwrap();
         let momenta = s.point(&mut rng);
         let born = s.amplitude.born_flows(&momenta);
         let colour = *s.amplitude.born.cf_matrix()[0].numer() as f64
@@ -513,7 +509,7 @@ fn longitudinal_loops(
 ) -> Vec<FlowAmplitudes> {
     let external = |walk: &LoopWalk, h: usize| {
         let mut external =
-            walk.external_wavefunctions(&LOOP_SM, momenta, &amplitude.helicities()[h]);
+            walk.external_wavefunctions(&amplitude.model, momenta, &amplitude.helicities()[h]);
         longitudinal(&mut external, leg, momenta);
         external
     };
@@ -642,10 +638,10 @@ fn other_subprocesses_are_refused() {
         LoopAmplitude::compile(&born(process), model, &content).unwrap_err()
     };
     assert!(matches!(
-        refusal("u u~ > t t~", &LOOP_SM),
+        refusal("u u~ > t t~", &SM),
         LoopAmplitudeRefusal::Enumeration(LoopRefusal::MassiveColouredLeg { .. })
     ));
-    let mut without = LOOP_SM.clone();
+    let mut without = SM.clone();
     without.param_values.remove("aS");
     assert!(matches!(
         refusal("e+ e- > u u~", &without),

@@ -1,5 +1,6 @@
 //! The loops with their rational terms and counterterms: the poles, the finite parts of the
 //! analytic provider and of MadLoop, the Ward identity of the finite part, and the provider.
+//! All of it over MadGraph's `loop_sm`, whose counterterms these are.
 
 use serde::Deserialize;
 
@@ -8,7 +9,28 @@ use crate::diagrams::generate_from_proc_card;
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualProvider};
 use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::oneloop::amplitude::renormalised::{PointError, RenormalisedAmplitude};
-use crate::ufo::sm::{sm_model, SMRestrict};
+use crate::ufo::loop_model::LoopModel;
+
+static COUNTERTERMS: LazyLock<LoopModel> = LazyLock::new(|| {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
+    LoopModel::load(&path, None).unwrap()
+});
+
+static LOOP_SM: LazyLock<EvaluatedModel> =
+    LazyLock::new(|| EvaluatedModel::from_model(COUNTERTERMS.model().clone()));
+
+fn born(process: &str) -> DiagramSet {
+    born_over(process, LOOP_SM.model())
+}
+
+fn subprocess(name: &str) -> Subprocess {
+    subprocess_with(name, &LoopContent::massless_coloured(&LOOP_SM))
+}
+
+fn subprocess_with(name: &str, content: &LoopContent) -> Subprocess {
+    Subprocess::over(&LOOP_SM, name, content)
+}
 
 /// The loop model with a massless `b`.
 fn without_b_mass() -> LoopModel {
@@ -54,7 +76,7 @@ fn the_renormalised_poles_are_the_insertion_operators() {
         ]);
     let mut rng = ChaCha8Rng::seed_from_u64(0x9101);
     for (name, content, n_f) in cases {
-        let s = Subprocess::with(name, content);
+        let s = subprocess_with(name, content);
         let whole = renormalised(name, content);
         let momenta = s.point(&mut rng);
         let (b, correlated) = s.born_squared(&momenta);
@@ -96,7 +118,7 @@ fn a_longitudinal_gluon_decouples() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9102);
     for (name, leg) in LONGITUDINAL {
         let whole = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
-        let momenta = Subprocess::new(name).point(&mut rng);
+        let momenta = subprocess(name).point(&mut rng);
         let mut parts = longitudinal_loops(whole.loops(), leg, &momenta, 8100.0);
         let [_, _, without] = cancellation(&parts);
         let alter = |external: &mut [WaveformSlot<f64>]| longitudinal(external, leg, &momenta);
@@ -140,7 +162,7 @@ fn the_provider_agrees_with_the_quark_form_factor() {
         let set = born(name);
         let analytic = QuarkLineProvider.amplitude(&set, &LOOP_SM).unwrap();
         let computed = engine.amplitude(&set, &LOOP_SM).unwrap();
-        let s = Subprocess::new(name);
+        let s = subprocess(name);
         for mu2 in [8100.0, 122_500.0] {
             let momenta = s.point(&mut rng);
             // Not the amplitude's own Born: the answer is a multiple of the one given.
@@ -174,7 +196,7 @@ fn the_provider_agrees_with_the_quark_form_factor() {
 fn the_answer_follows_the_born_it_is_given() {
     let engine = OneLoopProvider::new(COUNTERTERMS.clone());
     let set = born("u u~ > z g");
-    let momenta = Subprocess::new("u u~ > z g").point(&mut ChaCha8Rng::seed_from_u64(0x9104));
+    let momenta = subprocess("u u~ > z g").point(&mut ChaCha8Rng::seed_from_u64(0x9104));
     let mut stronger = LOOP_SM.clone();
     stronger.set_alpha_s(0.3).unwrap();
     let at = |model: &EvaluatedModel, b: f64| {
@@ -255,7 +277,7 @@ fn a_quark_is_light_by_its_mass_value() {
     light_b.param_values.insert("MB".into(), Complex64::ZERO);
     let mut rng = ChaCha8Rng::seed_from_u64(0x9105);
     for name in ["u u~ > d d~", "u u~ > z g"] {
-        let momenta = Subprocess::new(name).point(&mut rng);
+        let momenta = subprocess(name).point(&mut rng);
         let at = |loops: &LoopModel, model: &EvaluatedModel| {
             let set = born_over(name, loops.model());
             let content = LoopContent::massless_coloured(model);
@@ -442,7 +464,7 @@ fn where_the_time_goes() {
     for name in PROCESSES {
         let whole = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
         let loops = whole.loops();
-        let s = Subprocess::new(name);
+        let s = subprocess(name);
         let mut rng = ChaCha8Rng::seed_from_u64(0x9107);
         let points: Vec<_> = (0..POINTS).map(|_| s.point(&mut rng)).collect();
         let mut spent = [Duration::ZERO; 4];
@@ -499,7 +521,7 @@ fn time_per_point() {
     println!("process: milliseconds per point, three repetitions");
     for name in PROCESSES {
         let amplitude = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
-        let s = Subprocess::new(name);
+        let s = subprocess(name);
         let mut rng = ChaCha8Rng::seed_from_u64(0x9107);
         let points: Vec<_> = (0..POINTS).map(|_| s.point(&mut rng)).collect();
         let repetitions = [(); 3].map(|()| {

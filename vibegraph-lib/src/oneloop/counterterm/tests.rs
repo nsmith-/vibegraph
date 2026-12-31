@@ -12,7 +12,8 @@ use super::*;
 use crate::helas::color::{colorize_process, ColorBasis};
 use crate::helas::eval::vertex_layer::Adjoint;
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
-use crate::oneloop::color::tests::{altered, light, LOOP_SM, PROCESSES};
+use crate::oneloop::color::tests::counterterms::{altered, light, LOOP_SM};
+use crate::oneloop::color::tests::PROCESSES;
 use crate::oneloop::numerator::tests::{
     complex, content, dot, gluon_current, integrated, loop_alone, loop_colour, loops, point,
     random_vector, strong_coupling_squared, trees, C_A, C_F, MASSLESS_FLAVOURS, T_R,
