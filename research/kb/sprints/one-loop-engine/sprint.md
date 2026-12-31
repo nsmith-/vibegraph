@@ -54,9 +54,10 @@ agrees with the MadLoop table the nlo-fixed-order sprint banks.
 | G1 | One-loop diagram enumeration | feature-dev (Opus) | its own cloud session | — |
 | N1 | Numerators polynomial in the loop momentum | feature-dev (Opus) | its own cloud session | G1, L1, L2 |
 | Q1 | Colour of loop and counterterm diagrams against the Born basis | feature-dev (Opus) | its own cloud session | G1, U1 |
-| C1 | Counterterm and R2 attachments evaluated on a loop's attached currents | feature-dev (Opus) | | U1, N1, Q1 |
-| P1 | Assembly and the provider; reproduce the analytic provider, cancel the insertion operator's poles | feature-dev (Opus) | | L3, N1, C1 |
-| V1 | MadLoop references with heavy-quark loops excluded, and the comparison | validation-dev (Opus) | the manager's host | P1 |
+| C1 | Counterterm and rational-term amplitudes | feature-dev (Opus) | its own cloud session | U1, N1, Q1 |
+| P1 | Assembly and the provider: infrared poles against the insertion operator, then counterterms, the analytic provider's finite parts, a Ward identity | feature-dev (Opus) | its own cloud session | L4, N1, Q1; C1 for its second stage |
+| R2 | MadLoop reference points without heavy-quark loops, summed and per helicity | validation-dev (Opus) | the manager's host | — |
+| V1 | The comparison with MadLoop | validation-dev (Opus) | | P1, R2 |
 
 ## Rules for every session
 

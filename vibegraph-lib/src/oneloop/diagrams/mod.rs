@@ -224,6 +224,15 @@ impl LoopDiagram {
             .map(|line| (line.legs, line.vertices.as_slice()))
     }
 
+    /// The diagram with `particle` on `D_0`, whatever its vertices say: a loop content
+    /// the enumeration leaves out, for a test of what the numerator refuses.
+    #[cfg(test)]
+    pub(in crate::oneloop) fn with_loop_particle(&self, particle: ParticleId) -> LoopDiagram {
+        let mut diagram = self.clone();
+        diagram.props[0].particle = particle;
+        diagram
+    }
+
     /// The diagram's power of each coupling order.
     pub fn coupling_orders(&self) -> &BTreeMap<String, i64> {
         &self.coupling_orders

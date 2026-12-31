@@ -27,7 +27,11 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use super::super::dipole::cut::DipoleCut;
+use super::super::dipole::kernels::InitialSplitting;
 use super::super::dipole::kinematics::massless_dot;
+use super::super::insertion::distribution::PlusDistribution;
+use super::super::insertion::kernels::color_average_ratio;
+use super::super::insertion::restriction::KRestriction;
 use super::super::insertion::BornPoint;
 use super::super::subtraction::{
     BoundSubtraction, CorrelatedBorn, Legs, RealSubprocess, Subprocesses, SubtractionError,
@@ -83,6 +87,13 @@ pub enum NloError {
         "'{real}' radiates from the Born subprocess '{born}', which the process does not contain"
     )]
     MissingBorn { real: Legs, born: Legs },
+}
+
+/// `legs` with the two incoming ones exchanged.
+fn exchanged(legs: &Legs) -> Legs {
+    let (incoming, outgoing) = legs.pdg().split_at(legs.n_in());
+    let incoming: Vec<i64> = incoming.iter().rev().copied().collect();
+    Legs::new(&incoming, outgoing)
 }
 
 /// The renormalisation scale and the coupling at it, which belong together.
@@ -172,6 +183,85 @@ pub fn real_emissions(
     Ok(reals)
 }
 
+/// The collinear remainder one pair of beam partons leaves at a Born subprocess's
+/// kinematics: the insertion operators `K` and `P` of the incoming legs these beam
+/// partons differ from the Born's in, or of every coloured one where they do not.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CollinearTerm {
+    /// The real subprocess that has the same beam partons, the radiated one last.
+    legs: Legs,
+    /// The Born's incoming legs with a remainder, and what splits into each.
+    splittings: Vec<(usize, InitialSplitting)>,
+    average: f64,
+}
+
+impl CollinearTerm {
+    pub fn legs(&self) -> &Legs {
+        &self.legs
+    }
+
+    pub fn splittings(&self) -> &[(usize, InitialSplitting)] {
+        &self.splittings
+    }
+
+    /// The factor every value of the term takes: the average over the colours and
+    /// spins of its **own** beam partons, times the identical-particle factor of the
+    /// Born.
+    pub fn average(&self) -> f64 {
+        self.average
+    }
+}
+
+/// The [`CollinearTerm`]s of `born`, whose own average is `average`, over the massless
+/// flavours `quarks`: one for each pair of beam partons.
+fn collinear_terms(
+    born: &Legs,
+    average: f64,
+    quarks: &[i64],
+    model: &UFOModel,
+) -> Result<Vec<CollinearTerm>, SubtractionError> {
+    let (incoming, outgoing) = born.pdg().split_at(born.n_in());
+    let mut terms: Vec<CollinearTerm> = Vec::new();
+    for (leg, &code) in incoming.iter().enumerate() {
+        let color = particle_by_pdg(model, code)
+            .ok_or(SubtractionError::UnknownParticle(code))?
+            .color;
+        if color == 1 {
+            continue;
+        }
+        // The beam's parton, the splitting, and the parton left in the final state.
+        let feeds: Vec<(i64, InitialSplitting, i64)> = if code == GLUON {
+            std::iter::once((GLUON, InitialSplitting::GluonToGluon, GLUON))
+                .chain(
+                    quarks
+                        .iter()
+                        .flat_map(|&q| [q, -q])
+                        .map(|q| (q, InitialSplitting::QuarkToGluon, q)),
+                )
+                .collect()
+        } else {
+            vec![
+                (code, InitialSplitting::QuarkToQuark, GLUON),
+                (GLUON, InitialSplitting::GluonToQuark, -code),
+            ]
+        };
+        for (beam, kind, radiated) in feeds {
+            let mut beams = incoming.to_vec();
+            beams[leg] = beam;
+            let legs = Legs::new(&beams, &[outgoing, &[radiated]].concat());
+            match terms.iter_mut().find(|t| t.legs == legs) {
+                Some(term) => term.splittings.push((leg, kind)),
+                None => terms.push(CollinearTerm {
+                    legs,
+                    splittings: vec![(leg, kind)],
+                    average: average / color_average_ratio(kind),
+                }),
+            }
+        }
+    }
+    Ok(terms)
+}
+
 fn average(evaluator: &AmplitudeEvaluator, evaluated: &EvaluatedModel) -> f64 {
     initial_spin_color_average(evaluator, evaluated.model(), evaluated)
         * outgoing_symmetry_factor(evaluator)
@@ -185,6 +275,8 @@ pub struct BornSubprocess {
     one_loop: Box<dyn VirtualAmplitude>,
     colourless: Vec<usize>,
     average: f64,
+    mirrored: bool,
+    collinear: Vec<CollinearTerm>,
 }
 
 impl BornSubprocess {
@@ -200,6 +292,17 @@ impl BornSubprocess {
     pub fn average(&self) -> f64 {
         self.average
     }
+
+    /// Whether the subprocess stands for both assignments of its incoming legs to
+    /// the two beams ([`DiagramSet::mirrored`]).
+    pub fn mirrored(&self) -> bool {
+        self.mirrored
+    }
+
+    /// What factorising the initial-state singularities leaves at Born kinematics.
+    pub fn collinear(&self) -> &[CollinearTerm] {
+        &self.collinear
+    }
 }
 
 /// A real-emission subprocess with its dipoles.
@@ -212,6 +315,7 @@ pub struct RealTerm {
     born_colourless: Vec<Vec<usize>>,
     coloured: Vec<usize>,
     average: f64,
+    mirrored: bool,
 }
 
 impl RealTerm {
@@ -226,6 +330,12 @@ impl RealTerm {
     /// The factor every value of the subprocess takes, see the [module](self).
     pub fn average(&self) -> f64 {
         self.average
+    }
+
+    /// Whether the subprocess stands for both assignments of its incoming legs to
+    /// the two beams, as all the Borns of its dipoles then do.
+    pub fn mirrored(&self) -> bool {
+        self.mirrored
     }
 }
 
@@ -275,9 +385,12 @@ impl NloProcess {
                 .born(&legs)?
                 .filter(|full| full.diagrams().diagrams.len() == set.diagrams.len())
                 .ok_or_else(|| restricted("a selection among the diagrams"))?;
+            let average = average(compiled.evaluator(), evaluated);
             borns.push(BornSubprocess {
                 colourless: colourless_legs(&legs, evaluated)?,
-                average: average(compiled.evaluator(), evaluated),
+                average,
+                mirrored: set.mirrored,
+                collinear: collinear_terms(&legs, average, &quarks, model)?,
                 legs,
                 born: compiled,
                 one_loop,
@@ -295,17 +408,24 @@ impl NloProcess {
                 }
                 seen.push(key);
                 let real = subprocesses.real(&legs)?;
-                if let Some(dipole) = real
-                    .dipoles()
-                    .iter()
-                    .find(|d| !known.contains(&unordered(&d.born)))
-                {
+                for dipole in real.dipoles() {
+                    let found = known.iter().position(|k| *k == unordered(&dipole.born));
+                    let mirrored = found.map(|n| borns[n].mirrored);
+                    if mirrored == Some(born.mirrored) {
+                        continue;
+                    }
+                    // Either the Born itself is absent, or its exchanged ordering is
+                    // while the real subprocess has one.
+                    let missing = match mirrored {
+                        None => dipole.born.clone(),
+                        Some(_) => exchanged(&dipole.born),
+                    };
                     return Err(NloError::MissingBorn {
                         real: legs,
-                        born: dipole.born.clone(),
+                        born: missing,
                     });
                 }
-                reals.push(real_term(real, evaluated)?);
+                reals.push(real_term(real, born.mirrored, evaluated)?);
             }
         }
         Ok(Self {
@@ -367,7 +487,11 @@ impl NloProcess {
     }
 }
 
-fn real_term(real: Arc<RealSubprocess>, evaluated: &EvaluatedModel) -> Result<RealTerm, NloError> {
+fn real_term(
+    real: Arc<RealSubprocess>,
+    mirrored: bool,
+    evaluated: &EvaluatedModel,
+) -> Result<RealTerm, NloError> {
     let colourless = colourless_legs(real.legs(), evaluated)?;
     let model = evaluated.model();
     Ok(RealTerm {
@@ -383,6 +507,7 @@ fn real_term(real: Arc<RealSubprocess>, evaluated: &EvaluatedModel) -> Result<Re
             .collect(),
         average: average(real.evaluator(), evaluated),
         colourless,
+        mirrored,
         real,
     })
 }
@@ -472,10 +597,8 @@ pub struct BoundProcess<'a> {
 
 impl BoundProcess<'_> {
     /// Restrict the dipoles and, in [`BoundBorn::one_loop`], what is added back for
-    /// them. The part of the restriction that is a function of an incoming parton's
-    /// momentum fraction,
-    /// [`BornPoint::k_restriction`], is left to whoever evaluates
-    /// [`BornPoint::k_operator`], with [`BoundBorn::dipole_cut`].
+    /// them. For incoming partons [`BoundBorn::collinear`] does not change; what is
+    /// added back there is [`BoundBorn::collinear_restriction`].
     pub fn set_dipole_cut(&mut self, cut: DipoleCut) {
         for born in &mut self.born {
             born.dipole_cut = cut;
@@ -526,11 +649,6 @@ impl<'a> BoundBorn<'a> {
         self.subprocess
     }
 
-    /// The restriction of the dipoles whose integrals belong to this Born.
-    pub fn dipole_cut(&self) -> &DipoleCut {
-        &self.dipole_cut
-    }
-
     /// Whether the observable accepts the point.
     pub fn accepts(
         &self,
@@ -539,6 +657,20 @@ impl<'a> BoundBorn<'a> {
         scratch: &mut PointScratch,
     ) -> bool {
         scratch.accepts(observable, &self.subprocess.colourless, momenta)
+    }
+
+    /// The outgoing colour singlets of `momenta`: what an observable is given.
+    pub fn colourless<'s>(
+        &self,
+        momenta: &[Momentum],
+        scratch: &'s mut PointScratch,
+    ) -> &'s [Momentum] {
+        select(
+            &mut scratch.colourless,
+            &self.subprocess.colourless,
+            momenta,
+        );
+        &scratch.colourless
     }
 
     /// `B` and its colour correlations at `momenta` (incoming first, any frame): the
@@ -588,6 +720,32 @@ impl<'a> BoundBorn<'a> {
         let restriction = point.i_restriction(&self.dipole_cut, self.n_f);
         self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite + restriction)
     }
+
+    /// `⟨B| K + P |B⟩` of the incoming leg `leg` at factorisation scale `mu_f`,
+    /// `αs/2π` included (equations `kdefhad`, `pdefpp`).
+    pub fn collinear(
+        &self,
+        point: &BornPoint,
+        leg: usize,
+        splitting: InitialSplitting,
+        mu_f: f64,
+    ) -> PlusDistribution {
+        let k = point.k_operator(leg, splitting, self.n_f);
+        let p = point.p_operator(leg, splitting, mu_f * mu_f, self.n_f);
+        (k + p) * (self.renormalisation.alpha_s / (2.0 * PI))
+    }
+
+    /// What the restriction of the dipoles adds to [`collinear`](Self::collinear) at
+    /// `x < 1`, `αs/2π` included; zero without a restriction.
+    pub fn collinear_restriction(
+        &self,
+        point: &BornPoint,
+        leg: usize,
+        splitting: InitialSplitting,
+    ) -> KRestriction {
+        point.k_restriction(leg, splitting, &self.dipole_cut, self.n_f)
+            * (self.renormalisation.alpha_s / (2.0 * PI))
+    }
 }
 
 /// A real-emission subprocess at fixed couplings.
@@ -626,19 +784,32 @@ impl<'a> BoundReal<'a> {
         observable: &dyn Observable,
         scratch: &mut PointScratch,
     ) -> f64 {
+        let measure = |p: &[Momentum]| f64::from(u8::from(observable.accepts(p)));
+        self.eval_weighted(momenta, &measure, scratch)
+    }
+
+    /// [`eval`](Self::eval) with any weight in the place of `J`: a function of the
+    /// colourless outgoing momenta, called once on the real ones and once on each
+    /// dipole's.
+    pub fn eval_weighted(
+        &self,
+        momenta: &[Momentum],
+        weight: &dyn Fn(&[Momentum]) -> f64,
+        scratch: &mut PointScratch,
+    ) -> f64 {
         if !self.resolved(momenta) {
             return 0.0;
         }
         let mut value = 0.0;
-        if scratch.accepts(observable, &self.term.colourless, momenta) {
-            value += self.subtraction.eval_real(momenta, &mut scratch.real);
+        select(&mut scratch.colourless, &self.term.colourless, momenta);
+        let w = weight(&scratch.colourless);
+        if w != 0.0 {
+            value += w * self.subtraction.eval_real(momenta, &mut scratch.real);
         }
         let dipoles = self.subtraction.eval_dipoles(momenta, &mut scratch.real);
         for (dipole, legs) in dipoles.iter().zip(&self.term.born_colourless) {
             select(&mut scratch.colourless, legs, &dipole.momenta);
-            if observable.accepts(&scratch.colourless) {
-                value -= dipole.value;
-            }
+            value -= weight(&scratch.colourless) * dipole.value;
         }
         value
     }

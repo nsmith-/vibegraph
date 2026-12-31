@@ -1,13 +1,15 @@
 //! The next-to-leading-order cross section as an integrand.
 //!
-//! At fixed scales and with no incoming parton,
+//! At fixed scales,
 //!
 //! ```text
-//! σ_NLO = ∫_m [ B + (V + ⟨I⟩)|_finite ] J_m + ∫_{m+1} [ R J_{m+1} − Σ_d D_d J_m(mapped_d) ]
+//! σ_NLO = ∫_m [ B + (V + ⟨I⟩)|_finite ] J_m
+//!       + ∫_m ∫dx ⟨K + P⟩(x) J_m
+//!       + ∫_{m+1} [ R J_{m+1} − Σ_d D_d J_m(mapped_d) ]
 //! ```
 //!
-//! (equations `sNLOppfin`, `NLOppm` without their beam terms, `meefin`). The three
-//! [`Part`]s are integrated as separate channels of one run and reported separately:
+//! (equations `sNLOppfin`, `NLOppm`, `NLOppx`; `meefin` without incoming partons, when
+//! the second line is absent), each folded with the parton densities. The [`Part`]s are integrated as separate channels of one run and reported separately:
 //! each has its own size, sign and expected error, and an error that compensates
 //! between them does not show in their sum.
 //!
@@ -15,13 +17,15 @@
 //!   the beams.
 //! * [`observable`] is what a point is counted by, a function of colourless momenta.
 //! * [`emission_map`] samples the real emission through the dipoles' variables.
-//! * [`FixedBeamNlo`] puts them behind [`ChannelIntegrand`] for two colourless beams.
+//! * [`FixedBeamNlo`] puts them behind [`ChannelIntegrand`] for two colourless beams,
+//!   [`proton::ProtonNlo`] for two protons.
 //!
 //! Equation labels are those of the LaTeX source of hep-ph/9605323.
 
 pub mod emission_map;
 pub mod observable;
 pub mod process;
+pub mod proton;
 
 use std::cell::RefCell;
 use std::f64::consts::PI;
@@ -64,10 +68,13 @@ pub enum Part {
     OneLoop,
     /// `R − ΣD` at real-emission kinematics.
     Real,
+    /// `⟨K + P⟩` at Born kinematics: what the parton densities' MS-bar collinear
+    /// counterterm leaves of the initial-state dipoles. Zero without incoming partons.
+    Collinear,
 }
 
 impl Part {
-    pub const ALL: [Part; 3] = [Part::Born, Part::OneLoop, Part::Real];
+    pub const ALL: [Part; 4] = [Part::Born, Part::OneLoop, Part::Real, Part::Collinear];
 }
 
 impl fmt::Display for Part {
@@ -76,6 +83,7 @@ impl fmt::Display for Part {
             Part::Born => "B",
             Part::OneLoop => "V + I",
             Part::Real => "R - sum D",
+            Part::Collinear => "K + P",
         })
     }
 }
@@ -126,7 +134,7 @@ pub struct Term {
 #[derive(Clone, Debug)]
 pub struct NloCrossSection {
     /// In the order of [`Part::ALL`].
-    pub parts: [PartResult; 3],
+    pub parts: [PartResult; Part::ALL.len()],
     /// The same split by subprocess.
     pub terms: Vec<Term>,
     pub report: ConvergenceReport,
@@ -142,9 +150,28 @@ impl NloCrossSection {
         self.part(Part::Born).sigma
     }
 
-    /// The Born-kinematics part, `B + V + ⟨I⟩`.
+    /// The Born-kinematics part, `B + V + ⟨I⟩ + ⟨K + P⟩`.
     pub fn born_kinematics(&self) -> Estimate {
-        Estimate::sum([self.lo(), self.part(Part::OneLoop).sigma])
+        Estimate::sum(
+            [Part::Born, Part::OneLoop, Part::Collinear].map(|part| self.part(part).sigma),
+        )
+    }
+
+    /// `σ_NLO − σ_LO`.
+    pub fn correction(&self) -> Estimate {
+        self.correction_of(|_| true)
+    }
+
+    /// The part of [`correction`](Self::correction) from the subprocesses `select`
+    /// accepts. The two incoming legs of a term's [`Legs`] are the partons drawn from
+    /// the beams, in the collinear part too, so the initial states separate.
+    pub fn correction_of(&self, select: impl Fn(&Legs) -> bool) -> Estimate {
+        Estimate::sum(
+            self.terms
+                .iter()
+                .filter(|t| t.part != Part::Born && select(&t.subprocess))
+                .map(|t| t.sigma),
+        )
     }
 
     /// `σ_NLO`.
@@ -156,8 +183,7 @@ impl NloCrossSection {
     /// carries the error of the ratio.
     pub fn k_factor(&self) -> Estimate {
         let lo = self.lo();
-        let correction =
-            Estimate::sum([self.part(Part::OneLoop).sigma, self.part(Part::Real).sigma]);
+        let correction = self.correction();
         let ratio = correction.value / lo.value;
         Estimate {
             value: 1.0 + ratio,
@@ -224,6 +250,29 @@ impl NloCrossSection {
             report,
         }
     }
+}
+
+/// Integrate every channel of `integrand` in one run and collect the parts, `labels`
+/// naming each channel's.
+fn integrate_labelled(
+    integrand: &(impl ChannelIntegrand + Sync),
+    labels: &[(Part, Legs)],
+    budget: Budget,
+    seed: u64,
+    stop: &StopSignal,
+) -> NloCrossSection {
+    let n = labels.len();
+    let (channels, _, report) = integrate_channels(
+        integrand,
+        &vec![1.0 / n as f64; n],
+        &VegasConfig::new(VEGAS_ALPHA_MAPPED),
+        IterationCombination::default(),
+        budget,
+        BlockAllocation::Neyman,
+        seed,
+        stop,
+    );
+    NloCrossSection::collect(labels, &channels, report)
 }
 
 /// The number of shares of [`split_by_sign`].
@@ -384,18 +433,7 @@ impl<'a> FixedBeamNlo<'a> {
 
     /// Integrate every part in one run. The result is in pb.
     pub fn integrate(&self, budget: Budget, seed: u64, stop: &StopSignal) -> NloCrossSection {
-        let n = self.channels.len();
-        let (channels, _, report) = integrate_channels(
-            self,
-            &vec![1.0 / n as f64; n],
-            &VegasConfig::new(VEGAS_ALPHA_MAPPED),
-            IterationCombination::default(),
-            budget,
-            BlockAllocation::Neyman,
-            seed,
-            stop,
-        );
-        NloCrossSection::collect(&self.labels(), &channels, report)
+        integrate_labelled(self, &self.labels(), budget, seed, stop)
     }
 
     /// The part and the subprocess of every channel.
@@ -408,6 +446,7 @@ impl<'a> FixedBeamNlo<'a> {
                         self.process.born[c.subprocess].subprocess().legs()
                     }
                     Part::Real => self.process.real[c.subprocess].term().legs(),
+                    Part::Collinear => unreachable!("colourless beams"),
                 };
                 (c.part, legs.clone())
             })
@@ -478,6 +517,7 @@ impl ChannelIntegrand for FixedBeamNlo<'_> {
         let observable = channel.observable.as_ref();
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
         let value = match channel.part {
+            Part::Collinear => unreachable!("colourless beams"),
             Part::Born | Part::OneLoop => {
                 let born = &self.process.born[channel.subprocess];
                 if !born.accepts(&momenta, observable, scratch) {

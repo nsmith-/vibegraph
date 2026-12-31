@@ -354,7 +354,7 @@ pub(crate) struct VertexInfo {
 /// The group index comes from the diagram
 /// ([`Vertex::flow_group`](crate::diagrams::diagram::Vertex::flow_group)), which
 /// carries it from the feyngraph vertex the enumeration chose.
-pub(super) fn vertex_flow_group(model: &UFOModel, id: VertexId, group: usize) -> FlowGroup {
+pub(crate) fn vertex_flow_group(model: &UFOModel, id: VertexId, group: usize) -> FlowGroup {
     let mut groups = flow_groups(model.vertex_def(id), &model.lorentz);
     assert!(
         group < groups.len(),
@@ -480,7 +480,7 @@ impl VertexInfo {
 
     /// Whether this vertex is evaluated through the rank-2 tensor path, common to all its
     /// terms (see [`VertexTerm::tensor`]).
-    pub(super) fn tensor(&self) -> bool {
+    pub(crate) fn tensor(&self) -> bool {
         let mut it = self.terms.iter().map(|t| t.tensor());
         let Some(first) = it.next() else { return false };
         assert!(
@@ -498,7 +498,7 @@ impl VertexInfo {
     ///
     /// A vertex whose couplings disagree on the parity is refused, as for
     /// [`build_sign`](Self::build_sign).
-    pub(super) fn reversed_sign(&self) -> Result<i8, RootLorentzError> {
+    pub(crate) fn reversed_sign(&self) -> Result<i8, RootLorentzError> {
         let signs = self
             .terms
             .iter()

@@ -1875,7 +1875,7 @@ impl TauPole {
 /// on the coordinate as it does on any other, and so moves points between the
 /// components.
 #[derive(Clone, Debug)]
-struct TauMixture {
+pub(crate) struct TauMixture {
     /// The share of the channels without a pole in range: the log map's weight.
     log_weight: f64,
     poles: Vec<TauPole>,
@@ -1886,7 +1886,7 @@ struct TauMixture {
 }
 
 /// `τ_min^(1−v) τ_max^v`: the logarithmic map's draw over `[τ_min, τ_max]`.
-fn log_tau<F: Real>(tau_min: F, tau_max: F, v: F) -> F {
+pub(crate) fn log_tau<F: Real>(tau_min: F, tau_max: F, v: F) -> F {
     // τ_min = ŝ_min/s is refused at setup unless positive; it is a physical
     // threshold over the collider energy, nowhere near 1e-308.
     debug_assert_log_domain_all(tau_min);
@@ -1905,7 +1905,12 @@ fn inverse_square_tau<F: Real>(tau_min: F, tau_max: F, u: F) -> (F, F) {
 /// invariant `s_had`: `y = (2u₁ − 1) y_max` with `y_max = −½ ln τ`, and
 /// `x₁,₂ = √τ e^{±y}`. The Jacobian is `(dτ/du)/τ · 2 y_max`, or, where `τ` is
 /// fixed (`dtau_du_over_tau` is `None`), the one-body `2 y_max/(τ s)`.
-fn outer_point<F: Real>(tau: F, dtau_du_over_tau: Option<F>, u1: F, s_had: F) -> OuterPoint<F> {
+pub(crate) fn outer_point<F: Real>(
+    tau: F,
+    dtau_du_over_tau: Option<F>,
+    u1: F,
+    s_had: F,
+) -> OuterPoint<F> {
     let two = F::one() + F::one();
     let sqrt_tau = tau.sqrt();
     // τ ≥ τ_min, the positive physical threshold `log_tau` bounds.
@@ -1961,7 +1966,7 @@ impl TauMixture {
     /// The mixture of `log_count` log-map channels and, for each `(M, Γ)` pole,
     /// its count of channels, over `[tau_min, tau_max]` at hadronic invariant
     /// `s`; `None` without a pole.
-    fn from_counts(
+    pub(crate) fn from_counts(
         log_count: usize,
         counts: Vec<((f64, f64), usize)>,
         s: f64,
@@ -1999,7 +2004,7 @@ impl TauMixture {
 
     /// `τ` at the unit coordinate `u0`, and `(dτ/du)/τ` there. Each lane
     /// draws from the component its own `u0` falls in.
-    fn draw<F: Real>(&self, u0: F) -> (F, F) {
+    pub(crate) fn draw<F: Real>(&self, u0: F) -> (F, F) {
         let log_weight: F = cast(self.log_weight);
         let tau = F::select_with(
             u0.lt_mask(log_weight),
@@ -2081,7 +2086,7 @@ impl TauMixture {
 /// Unit-hypercube coordinates the `(τ, y)` outer map consumes. They are *prepended*
 /// to each channel's own coordinates, so a channel grid is over
 /// `OUTER_NDIM + channel_ndim`.
-const OUTER_NDIM: usize = 2;
+pub(crate) const OUTER_NDIM: usize = 2;
 
 /// RNG substream the channel-weight survey draws on, kept distinct from the
 /// per-channel integration streams so the survey and the integral neither share nor

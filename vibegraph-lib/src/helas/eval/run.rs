@@ -2231,7 +2231,7 @@ fn eval_single_diagram_slot<F: Real + FromPrimitive>(
 /// Test helper: the scalar amplitude of a single diagram (see
 /// [`eval_single_diagram_slot`]). Used by the per-diagram probes.
 #[cfg(test)]
-fn eval_single_diagram<F: Real + FromPrimitive>(
+pub(crate) fn eval_single_diagram<F: Real + FromPrimitive>(
     diagram: &DiagramEval,
     momenta: &[LorentzVector<F>],
     helicities: &[i32],
@@ -2245,7 +2245,7 @@ fn eval_single_diagram<F: Real + FromPrimitive>(
 }
 
 /// Build an external wavefunction from its kinematics + interned mass.
-fn build_external_core<F: Real>(
+pub(crate) fn build_external_core<F: Real>(
     momentum: LorentzVector<F>,
     helicity: i32,
     spin: i32,

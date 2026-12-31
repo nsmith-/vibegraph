@@ -20,6 +20,8 @@
 //! each [`Configuration`] can have its own `α`. With one `α`, colour conservation
 //! turns one form into the other.
 
+use std::ops::Mul;
+
 use super::kernels::{color_average_ratio, dimension_four, emitter, incoming, Parton};
 use super::{BornPoint, N_INCOMING};
 use crate::nlo::dipole::cut::{Configuration, DipoleCut};
@@ -108,6 +110,20 @@ impl KRestriction {
             sum += self.initial_initial * initial_initial(self.splitting, alpha, x);
         }
         sum
+    }
+}
+
+impl Mul<f64> for KRestriction {
+    type Output = Self;
+
+    fn mul(self, scale: f64) -> Self {
+        Self {
+            from_quarks: self.from_quarks * scale,
+            from_gluons: self.from_gluons * scale,
+            initial_final: self.initial_final * scale,
+            initial_initial: self.initial_initial * scale,
+            ..self
+        }
     }
 }
 
