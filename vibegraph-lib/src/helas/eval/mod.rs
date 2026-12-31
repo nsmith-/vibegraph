@@ -151,6 +151,7 @@ pub mod op_census {
 
 pub(crate) use compile::config_tag;
 pub use compile::{config_groups, AmplitudeEvaluator};
+pub use error::EvalError;
 pub use lane_field::{LaneField, LaneSlots, Lanes, SupportedLanes};
 pub use rescale::{LaneRescaleError, LaneScaleAware, ScaleAwareAmplitude};
 pub use run::{
