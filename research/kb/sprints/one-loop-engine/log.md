@@ -13,3 +13,12 @@
   in a cloud session of its own (branches `claude/one-loop-L1`,
   `claude/one-loop-L2`, forked at `bb38edb`), R1 (COLLIER tables) in a worktree
   on the manager's host.
+* **R1 landed** and was merged; the manager re-ran the generator's `--check`
+  on the merged branch (446 scalar and 99 tensor entries reproduced). The
+  conversion to the module's normalisation is as the brief expected (constant
+  plus `π²/6` times the double pole), verified against closed forms. COLLIER's
+  own error estimates proved unreliable on some points (one regular box off by
+  4.5e-6 with an estimate of 5e-20), so the tables choose between its two
+  branches by an independent quadruple-precision reduction and OneLOop, and
+  each tensor entry carries that measured error. L1 and L2 were told the tables
+  are on the sprint branch, to compare against after their hermetic oracles.
