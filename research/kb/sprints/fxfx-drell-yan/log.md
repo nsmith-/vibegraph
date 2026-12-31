@@ -122,3 +122,15 @@
   banked, informational until five-point integrals land; one switch enforces
   them). Its claims as reported; the manager re-ran the targeted tests after
   the merge (next entry).
+* **R1 complete and merged** (`82fdf3b`): its correction to its own first
+  message (worst difference 5e-11, in the soft limit; the rest below 1e-11
+  over 6933 values), nine mutations caught, the integral byte-identical with
+  the hook on and off, `--check` from an empty work area in 5 min 48 s. Not
+  run: the pixi task itself (the session had no pixi), and the manager has not
+  re-run the generator. **A gap the manager found on reading**: the one-jet
+  variants were generated without `/ b t`, so their virtual holds the massive
+  loops the engine does not have and F2 removes; R1's session was asked for a
+  variant with `/ b t`, which is what K2's comparison of the virtual needs.
+  The targeted tests of R5's merge re-run by the manager in the main checkout:
+  `cargo fmt --all --check` exit 0, `madloop_poles` 2 passed (the library's
+  `oneloop::` tests were still running at this entry).
