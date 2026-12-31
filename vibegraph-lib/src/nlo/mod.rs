@@ -8,6 +8,7 @@
 //! (hep-ph/9605323), for massless partons.
 
 pub mod dipole;
+pub mod fks;
 pub mod insertion;
 pub mod integrand;
 pub mod subtraction;
