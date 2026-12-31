@@ -1,0 +1,8 @@
+# MadGraph5_aMC@NLO batch script: p p > e+ e- j at NLO QCD, fixed order, with
+# no b or t quark anywhere, closed loops included.
+# built-by: validation/madgraph/gen_fks_points.sh
+#
+# Otherwise nlo_pp_to_llj.mg5, whose virtual contains loops of massive b and t.
+import model loop_sm
+generate p p > e+ e- j / b t [QCD]
+output nlo_pp_to_llj_nobt -nojpeg
