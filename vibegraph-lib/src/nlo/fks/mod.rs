@@ -32,9 +32,16 @@
 //! labels of its LaTeX source. Files and routines named without a path are
 //! those of MadGraph5_aMC@NLO's `Template/NLO/SubProcesses/`.
 
+pub mod limits;
 pub mod map;
+pub mod nbody;
+pub mod remnant;
 pub mod sectors;
 pub mod sfunction;
 
 #[cfg(test)]
 mod reference_tests;
+#[cfg(test)]
+mod term_reference_tests;
+#[cfg(test)]
+mod test_support;
