@@ -127,7 +127,8 @@ side. 200 000 points per seed and subprocess. `αs = 0.118`, `n_f = 4`.
 | `u u~ > e+ e- + jet` | II | q → g (q) | 0.5 | 3.92581e-4 ± 1.1e-6 [0.87] | -3.93827e-4 ± 5.9e-7 [1.28] | -0.0032 ± 0.0032 | -1.0 |
 | `u u~ > e+ e- + jet` | II | q → g (q) | 0.1 | 7.99460e-3 ± 6.9e-6 [1.37] | -7.99986e-3 ± 5.5e-6 [1.03] | -0.0007 ± 0.0011 | -0.6 |
 
-The largest of the 36 pulls is −2.9. A repeat of that row with 40 other seeds is pending.
+The largest of the 36 pulls is −2.9. A repeat of the `u g` row with 40
+other seeds (201–240) reads −0.7 there, and no pull above 1.4 in its 14 entries: a fluctuation.
 
 A five-seed run of the `u g` row had read +2.2 for FI `q → q g` at `α = 0.1`; the fresh
 seeds above read −2.0 with an error four times smaller, so that was a fluctuation.
@@ -197,7 +198,19 @@ Names shortened to their first words.
 
 ## Gate
 
-Pending: the workspace gate is running.
+At `14843b8` (sprint tip `c3a62ca` merged), with `CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`:
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| `cargo test --workspace --no-fail-fast` | exit 0; 87 result lines, 2848 passed, 0 failed, 35 ignored |
+| `python3 scripts/kb.py lint` (`pixi` is absent) | 0 errors |
+
+The MadGraph net and the banked `nlo-drell-yan` target were not run: no amplitude or
+colour code changed, and the PDF set was not fetched. The high-statistics table takes
+17 minutes on 4 cores shared with other builds.
 
 ## Errors in the inputs
 
