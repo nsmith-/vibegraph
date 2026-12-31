@@ -1,15 +1,19 @@
 ---
 type: Session Report
 title: "L3 report: the integral library joined and gated on COLLIER"
-description: "Every tensor coefficient and component agrees with COLLIER; the error bound never understates and is loose by 1e4 to 1e6 at rank four; a cut at 1e-2 costs under 1 % of a flat box."
+description: "The integral library agrees with COLLIER; keep a point if the error bound is below 1e-2, after choosing the first propagator by its bound: at most 1.1 % of flat two-to-two boxes is lost."
 status: draft
 tags: [nlo, one-loop, virtual, validation, report, sprint-one-loop-engine]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: impl, resource: "https://github.com/nsmith-/vibegraph/commit/5e9cbaf", title: "Commit 5e9cbaf: the join and the tensor gate"}
   - {id: nan, resource: "https://github.com/nsmith-/vibegraph/commit/c47f097", title: "Commit c47f097: a NaN coefficient fails the reference comparisons"}
+  - {id: merge, resource: "https://github.com/nsmith-/vibegraph/commit/5db0ef1", title: "Commit 5db0ef1: one tensor gate, closed-form triangles, massive legs in the scan"}
 ---
-Brief: [L3](L3.md). Branch `claude/one-loop-L3`, forked at `97e7c9a`. There is
+Brief: [L3](L3.md), changed while it ran: the L2 session had written the same test
+file, and the manager asked for one file, a review of L2's version, and the stability
+question for massive legs too. Branch `claude/one-loop-L3`, forked at `97e7c9a`, with the
+sprint branch at `98caa6b` merged in. There is
 **no disagreement with COLLIER**: no formula or convention of [L1](L1-report.md)
 or [L2](L2-report.md) was changed.
 
@@ -31,6 +35,32 @@ at `p² = −46`, `m² = 25` is off by 4.4e-15.
 These two items are the only library changes. The rest is
 `vibegraph-lib/tests/oneloop_tensor_reference.rs`, and one line in L1's
 `oneloop_scalar_reference.rs` (below).
+
+**One test file.** The merged `oneloop_tensor_reference.rs` is this session's, which
+made every comparison L2's makes on the same entries and calls the library
+function instead of wiring the parts by hand. It adds to L2's: the relabelling
+test, a bound on every component, contractions against an independent assembly on
+the Gram sequences, the closed-form triangles and the phase-space scan.
+
+## Review of L2's version
+
+- **Layout mapping**: right, and the same as below, reached independently.
+- **Its substitute for the massive triangles** is the same construction as here,
+  also reached independently. It drops the `−4ε D_00` term, rightly: `D_00` has no pole.
+- **Tolerances**: ten times the worst entry per rank, so set by one or two boxes; harmless,
+  because each coefficient's own bound is asserted too.
+- **`SCALAR_PRECISION = 1e-14`** passes on the table, but two orderings of one box
+  differ by up to 8e-14 (L1), so the library declares 1e-13.
+- **It passed with the finite part of every `C_0` set to `NaN`** (`f64::max`
+  drops it).
+- **It did not test the bound of a contraction**, the number a caller cuts
+  on: dividing that by 1e5 passed.
+
+The mutations below, against L2's file: caught are the layout, both metric symmetry
+factors, the repeated-momentum factor, the Euclidean metric, the exchanged
+components, `μ²`, the `O(ε)` term, the `D_0` arguments, the unpropagated input
+errors, machine-epsilon precision and the wrong supplied triangle. Not caught: the
+`NaN`, the contraction's bound, the unrefined inverse.
 
 ## Layout
 
@@ -87,6 +117,18 @@ What is used up that way is not compared (rank 0; for massive boxes also rank 1
 and `D_00`). The 41 coefficients left overdetermine the four triangles: one of
 them off by 1e-6 fails the test.
 
+**An independent check of what is used up.** The tables allow none: no massive
+triangle or box occurs in two entries. But a triangle with equal masses and a
+light-like leg is elementary, `(F(a) − F(b))/(a − b)` with
+`F(s) = ½ ln²((β+1)/(β−1))`. `supplied_triangles_have_their_closed_forms`
+compares 18 with it, to 1e-14: two tabulated ones, and all four of four massive
+boxes. That tests rank one and `D_00` of those four, given `D_0`. **Still
+untested**: `D_0` of every massive and four-mass box (9 entries, and 9 on the Gram
+sequence), rank 0 of the other massive triangles (4, and 6), and rank one and `D_00` of
+the boxes with unequal masses (3, and 9). For these the evidence is R1's
+comparison with OneLOop, which does not involve this code. All are outside the
+first engine's scope: `tensor_integrals` refuses them.
+
 ## Tensor components
 
 `contract` with unit numerators against `TNten_cll`, 303 components of the seven
@@ -129,40 +171,56 @@ coefficients by 3e3 to 3e4 at rank two and 8e3 to 6e4 at rank four, and rank-fou
 contractions by 2e5 to 5e6: more than L2's 10² to 10⁵, whose scalars were
 declared good to 4e-15.
 
-**What a caller should cut on**: `Estimate::relative_error()` of the contracted
-integral, and for an amplitude the sum of the diagrams' `error` against the size of
-the summed amplitude, since diagrams cancel. Do not cut on single coefficients or
-on the Gram determinant. **Keep a point if the bound is below 1e-2**; that
-corresponds to a real error below about 1e-5, typically far below.
+## What a caller should cut on
 
-| Cut on the bound | Worst real error kept, all 2640 contractions on the Gram sequences | Worst spread kept, flat box, rank 4 |
+1. **Choose the first propagator by its bound.** Reduce from each of the four cyclic
+   choices, contract, keep the result with the smallest `relative_error()`. The
+   integral does not depend on the choice; the accuracy does, sometimes by many orders.
+2. **Then keep the point if the bound is below 1e-2.** For an amplitude, compare the
+   sum of the diagrams' `error` with the size of the summed amplitude, since
+   diagrams cancel. Do not cut on single coefficients or on the Gram determinant.
+
+A bound of 1e-2 means a real error of about 1e-5 at worst:
+
+| Cut on the bound | Worst real error kept, 2640 contractions on the Gram sequences | Worst error kept, all 27 scans, rank 4 |
 |---|---|---|
-| 1 | 3.3e-4 | 1.5e-6 |
-| 1e-2 | 6.8e-6 | 2.4e-8 |
-| 1e-4 | 3.7e-8 | 3.6e-10 |
-| 1e-6 | 6.6e-10 | 1.2e-11 |
+| 1 | 3.3e-4 | 2e-6 |
+| 1e-2 | 6.8e-6 | 5e-8 |
+| 1e-4 | 3.7e-8 | 6e-10 |
+| 1e-6 | 6.6e-10 | 1e-11 |
 
-**Rejected fraction**, massless box flat in `cos θ`, 2000 points per energy, one
-random numerator per point, `μ = 91.1876`:
+The first error is against the table. The second is the difference from the
+best-bounded of the other choices, no reference being available there.
 
-| Cut | rank 2 | rank 3 | rank 4: 50 GeV | 500 GeV | 14 TeV | first `\|cos θ\|` lost at rank 4 |
+**Rejected fraction at rank 4**, in per cent, flat in `cos θ`, 1000 points, one random
+numerator each, `M = μ = 91.1876`; "first" is a fixed first propagator, "best" the choice
+above. The two leg orders with an `s` channel; the order without one (`t` and `u`)
+never loses more than 0.4 % at 1e-4 with "best".
+
+| Legs, energy | 1e-2 first | 1e-2 best | 1e-4 first | 1e-4 best | 1e-6 first | 1e-6 best |
 |---|---|---|---|---|---|---|
-| 1 | 0 | ≤ 0.05 % | 0.15 % | 0.30 % | 0.30 % | 0.989 |
-| 1e-2 | 0 | 0.05–0.15 % | 0.60 % | 0.60 % | 0.85 % | 0.98 |
-| 1e-4 | ≤ 0.05 % | 0.35–0.55 % | 1.7 % | 2.4 % | 2.4 % | 0.89 |
-| 1e-6 | 0.15–0.20 % | 1.7–2.3 % | 6.1 % | 7.6 % | 7.6 % | 0.68 |
-| 1e-8 | 1.4–2.1 % | 8.8–11 % | 18 % | 23 % | 25 % | 0.01 |
+| massless, 50 GeV | 0.7, 0.6 | 0.7, 0.6 | 2.2, 1.9 | 1.8, 1.6 | 6.0, 5.9 | 5.4, 5.3 |
+| massless, 500 GeV | 0.8, 0.9 | 0.8, 0.8 | 1.7, 2.1 | 1.6, 2.0 | 7.5, 8.2 | 6.2, 6.9 |
+| massless, 14 TeV | 0.8, 0.9 | 0.6, 0.8 | 2.7, 2.5 | 2.4, 2.2 | 8.3, 8.1 | 6.4, 7.1 |
+| one mass, 100 GeV | **36**, 0.8 | 0.9, 0.8 | **90**, 2.3 | 1.9, 2.2 | **100**, 7.3 | 7.0, 6.9 |
+| one mass, 500 GeV | 0.7, 0.7 | 0.6, 0.7 | 2.5, 2.3 | 2.1, 2.1 | 8.2, 7.5 | 6.6, 6.6 |
+| one mass, 14 TeV | 0.9, 1.0 | 0.9, 0.9 | 2.8, 2.2 | 2.7, 2.0 | 8.7, 8.3 | 7.5, 6.8 |
+| two masses, 200 GeV | 2.9, 2.2 | 1.1, 0.8 | 8.1, 8.5 | 3.4, 3.2 | 30, 30 | 11, 11 |
+| two masses, 500 GeV | 0.8, 1.0 | 0.7, 0.7 | 3.0, 2.5 | 2.3, 2.3 | 8.4, 8.3 | 6.7, 6.8 |
+| two masses, 14 TeV | 0.9, 0.9 | 0.7, 0.9 | 2.5, 2.9 | 2.2, 2.8 | 7.9, 7.9 | 6.7, 7.0 |
 
-Rank one loses nothing down to 1e-6. The integral depends on energy only through
-`ln(s/μ²)`, and the differences between columns are of the size of the
-sampling error (0.2 % on 0.8 %). Only 3 to 6 points in 2000 at rank four really
-have a spread above 1e-6.
+At 1e-2 with "best", rank three loses at most 0.2 % and every rejected point has
+`|cos θ| > 0.96`. The counting error is about 0.3 on 0.8.
 
-**No rescue method is needed for this kinematics**: at the 1e-2 cut the loss is
-below 1 % of a flat distribution and all of it beyond `|cos θ| = 0.98`. A real
-matrix element is not flat; it peaks toward the beam, where jet cuts apply. The
-case not measured is a box with off-shell legs on real phase space (`u u~ > z g`),
-where the entry above shows losses away from the beam.
+**No rescue method should be the next session.** With the best choice, at most 4
+points in 1000 have a real error above 1e-6 and at most 1 above 1e-3, all beside the
+beam, where jet cuts apply. The remedy that matters is the choice of the first
+propagator: without it a one-mass box 9 GeV above threshold loses a third of its
+points, 3.6 % of them to errors really above 1e-6. It costs up to four reductions
+(27 µs each by L2's measurement), and only for points whose first bound fails. It is
+not in the library; the caller has to rotate the propagators and shift the
+numerator, as the scan does. The distribution is flat and the numerators random: a
+real matrix element peaks toward the beam, so its loss without jet cuts is larger.
 
 ## Oracles
 
@@ -172,12 +230,13 @@ where the entry above shows losses away from the beam.
 | `a_permuted_layout_disagrees` | itself, relabelled | anything but labels |
 | `tensor_components_match_collier` | COLLIER's own tensor assembly | an error in both `offsets` and table momenta |
 | `the_error_bound_covers_the_loss_near_a_vanishing_gram_determinant` | the table's values, 42 entries | from a determinant of 1e-6 down, at the highest ranks, an error common to COLLIER's two branches |
-| `a_cut_on_the_error_bound_keeps_the_central_region` | the spread over four choices of first propagator | an error all four share: a wrong metric sign or symmetry factor passes it |
+| `supplied_triangles_have_their_closed_forms` | elementary closed form of equal-mass triangles | `D_0`; unequal masses |
+| `a_cut_on_the_error_bound_keeps_the_central_region` | the best-bounded of the other three choices of first propagator | an error all four share: a wrong metric sign or symmetry factor passes it |
 
 ## Mutations
 
-Each on a scratch copy. "Coefficients", "layout", "components", "Gram" and "scan"
-are the five tests in the order above.
+Each on a scratch copy of the merged file. "Coefficients", "layout", "components",
+"Gram", "triangles" and "scan" are the six tests in the order above.
 
 | Change | Failed |
 |---|---|
@@ -190,21 +249,20 @@ are the five tests in the order above.
 | `μ²` not passed through (`1` instead) | all but the scan |
 | no `O(ε)` term in the metric prefactor | all but the scan |
 | `p20`, `p31` exchanged for `D_0` | coefficients |
-| `scalar_precision` = `f64::EPSILON` | coefficients (rank-zero and low-rank values outside their bound); Gram and scan pass |
+| `scalar_precision` = `f64::EPSILON` | coefficients, scan (values outside their bound); Gram passes |
 | `scalar_precision` = 4e-15 | coefficients (the one-mass bubble) |
-| `scalar_precision` = 0 | coefficients, Gram |
+| `scalar_precision` = 0 | coefficients, Gram, scan |
 | input errors not propagated into the bound | coefficients, Gram, scan |
-| contraction's bound divided by 1e5 | Gram |
-| one supplied massive triangle off by 1e-6 (in the test) | coefficients, components, Gram |
-| finite part of every `C_0` set to `NaN` | all five, and L1's test |
+| contraction's bound divided by 1e5 | Gram, scan |
+| one supplied massive triangle off by 1e-6 (in the test) | coefficients, components, Gram, triangles |
+| finite part of every `C_0` set to `NaN` | all but the triangles, and L1's test |
 | inverse Gram matrix not refined, its residual not measured | **nothing here** |
 
 The last one survives: declaring the scalars good to 1e-13 hides an error that
 small. L2's `the_error_bound_covers_the_massless_box_near_the_beam` is what
 guards it (L2's own mutation run; not repeated here).
 
-At machine epsilon the values do not change, only the bounds: the 1e-2 cut then
-rejects 0.20 to 0.30 % at rank four, not 0.60 to 0.85 %.
+At machine epsilon the values do not change, only the bounds.
 
 ## A vacuous pass, fixed
 
@@ -216,16 +274,16 @@ coefficient came with a `NaN` bound in the overflowing cases I tried.
 
 ## Gate
 
-At the workspace profile, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+On the merged tree, at the workspace profile, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 CARGO_PROFILE_TEST_DEBUG=0` (disk use only).
 
 | Command | Result |
 |---|---|
 | `cargo fmt --all --check` | rc 0, no output |
-| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0, ``Finished `dev` profile [optimized] target(s) in 54.47s`` |
-| `cargo test --workspace --no-fail-fast` | rc 0; summed over its `test result` lines: 87 lines, 2744 passed, 0 failed, 31 ignored |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0, ``Finished `dev` profile [optimized] target(s) in 26.25s`` |
+| `cargo test --workspace --no-fail-fast` | rc 0; summed over its `test result` lines: 87 lines, 2761 passed, 0 failed, 31 ignored |
 
-`oneloop_tensor_reference` in that run: 5 passed, 0 failed. `pixi` is not installed
+`oneloop_tensor_reference` in that run: 6 passed, 0 failed. `pixi` is not installed
 here; `python3 scripts/kb.py lint` (what `pixi run kb-lint` runs): 0 errors.
 The `extended-validation` gates were not run: they need reference data this
 session does not have.
@@ -235,12 +293,14 @@ session does not have.
 - The scalar table did not serve the massive entries; see above.
 - Entry count: the 30 `extended` entries are 15 away from the Gram sequences and
   15 on them.
-- The scan also asserts, with the spread as error, that no kept point exceeds
-  its cut and that a cut of 1e-2 loses nothing below `|cos θ| = 0.95`.
+- The scan also asserts that a judged value and the best of the others agree within
+  the sum of their bounds, that a cut of 1e-2 keeps no error above 1e-4, and that with the best
+  choice it loses less than 2 %.
 
 ## For downstream sessions
 
-- Call `tensor_integrals(mu2, &Propagators::…, rank)`, then `contract`. Pass exact
+- Call `tensor_integrals(mu2, &Propagators::…, rank)`, then `contract`, for the first
+  propagator that gives the smallest bound. Pass exact
   zeros for light-like invariants.
 - Write a cut as **keep if `bound < cut`**, never reject if `bound > cut`: a
   `NaN` bound must be rejected.
@@ -258,15 +318,12 @@ session does not have.
 
 ## Found
 
-1. **The bound is loose**, by up to 5e6 for a rank-four contraction. At the cut
-   recommended here it costs under 1 %. Closing it (separate response to each scalar
-   integral) is worth it only if a caller needs a guaranteed 1e-6 or better.
-2. **Boxes with off-shell legs lose digits away from small Gram determinants.**
-   Evidence: the 1.3e-8 entry. Closing it: repeat the rejected-fraction
-   measurement on real `2 → 2` points with one massive leg once that process's
-   diagrams exist.
-3. **One `scalar_precision` for all integrals** is set by the worst family, three
-   off-shell legs. A per-integral accuracy from `ScalarIntegrals` would cut
-   the rejection at rank four by a factor of 2 to 3.
+1. **The library does not choose the first propagator.** Evidence: the one-mass row
+   above, 36 % against 0.9 %. Closing it: a function that takes propagators, offsets
+   and numerator, tries the cyclic choices until a bound passes, and returns the best.
+2. **The bound is loose**, by up to 5e6 for a rank-four contraction. At the cut
+   recommended here that costs about 1 %; tightening it (a separate response to each scalar
+   integral) is worth it only for a caller that needs a guaranteed 1e-6.
+3. **One `scalar_precision` for all integrals** is set by the least accurate family.
 4. **The `polylog` crate is LGPL-3.0-only**, still open with the owner;
    untouched here.
