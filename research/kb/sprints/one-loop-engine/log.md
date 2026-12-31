@@ -67,3 +67,20 @@
   that file and keep to what remains: the joining constructor, the recommended
   stability cut with its rejected fractions, and the coefficients L2's test
   cannot see (massive boxes' low ranks).
+* **L3 reported** (`claude/one-loop-L3` at `127a910`): the joined library
+  agrees with COLLIER everywhere compared; `oneloop::tensor_integrals`; a
+  stability cut of 1e-2 on the relative error bound rejects under 1% of
+  massless-box points. Not merged yet: its test file collides with L2's of the
+  same name, and the L3 session was asked to fold the two.
+* **U1 landed** (cloud session, `claude/one-loop-U1` at `82e778c`) and was
+  merged. `ufo::loop_model::LoopModel`. Its findings that shape the rest: a
+  counterterm coupling is a vertex factor with `g²/16π²` inside, multiplying
+  the same `(4π)^ε r_Γ` as the loop integrals at `μ = MU_R` (read from
+  MadGraph, not yet tested by a pole cancellation); a coupling counts once per
+  allowed loop content; counterterm vertices attach to a loop's external
+  structure, so their evaluation reuses the loop's attached currents; the
+  counterterm vertices need `loop_sm`'s own tree model, not the interned `sm`;
+  `loop_sm`'s four-gluon `R2` exists only in the 't Hooft–Veltman scheme.
+* **Q1 (colour) briefed and dispatched** to a cloud session of its own
+  (`claude/one-loop-Q1`). C1 (counterterm attachments) now waits for N1, whose
+  attached-current driver it reuses.
