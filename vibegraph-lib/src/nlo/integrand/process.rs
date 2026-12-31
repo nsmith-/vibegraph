@@ -641,8 +641,9 @@ impl BoundProcess<'_> {
     pub fn virtual_points(&self) -> VirtualPoints {
         let mut sum = VirtualPoints::default();
         for born in &self.born {
-            sum.evaluated += born.count.evaluated.load(Ordering::Relaxed);
-            sum.without_value += born.count.without_value.load(Ordering::Relaxed);
+            let count = born.count.read();
+            sum.evaluated += count.evaluated;
+            sum.without_value += count.without_value;
         }
         sum
     }
@@ -673,7 +674,7 @@ impl VirtualPoints {
     }
 
     /// The points counted after `earlier` was read.
-    pub(super) fn since(&self, earlier: VirtualPoints) -> VirtualPoints {
+    pub(in crate::nlo) fn since(&self, earlier: VirtualPoints) -> VirtualPoints {
         VirtualPoints {
             evaluated: self.evaluated - earlier.evaluated,
             without_value: self.without_value - earlier.without_value,
@@ -683,9 +684,24 @@ impl VirtualPoints {
 
 /// [`VirtualPoints`] counted from several threads.
 #[derive(Debug, Default)]
-struct PointCount {
+pub(in crate::nlo) struct PointCount {
     evaluated: AtomicU64,
     without_value: AtomicU64,
+}
+
+impl PointCount {
+    pub fn record(&self, without_value: bool) {
+        self.evaluated.fetch_add(1, Ordering::Relaxed);
+        self.without_value
+            .fetch_add(u64::from(without_value), Ordering::Relaxed);
+    }
+
+    pub fn read(&self) -> VirtualPoints {
+        VirtualPoints {
+            evaluated: self.evaluated.load(Ordering::Relaxed),
+            without_value: self.without_value.load(Ordering::Relaxed),
+        }
+    }
 }
 
 /// A Born subprocess at fixed couplings and renormalisation scale.
@@ -759,11 +775,10 @@ impl<'a> BoundBorn<'a> {
         let mu_r2 = self.renormalisation.mu_r.powi(2);
         let one_loop = &self.subprocess.one_loop;
         let v = one_loop.interference(point.momenta, point.born, mu_r2);
-        self.count.evaluated.fetch_add(1, Ordering::Relaxed);
-        if (v.double_pole + v.single_pole + v.finite).is_nan()
-            && one_loop.rounding_bound(point.momenta, point.born, mu_r2) == f64::INFINITY
-        {
-            self.count.without_value.fetch_add(1, Ordering::Relaxed);
+        let lost = (v.double_pole + v.single_pole + v.finite).is_nan()
+            && one_loop.rounding_bound(point.momenta, point.born, mu_r2) == f64::INFINITY;
+        self.count.record(lost);
+        if lost {
             return None;
         }
         let i = point.i_operator(mu_r2, self.n_f);

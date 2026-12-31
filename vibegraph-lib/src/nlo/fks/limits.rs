@@ -422,7 +422,7 @@ impl Subtraction {
 }
 
 /// `g_s²/8π²` is `α_s/2π`.
-pub(super) const ALPHA_S_OVER_2PI: f64 = 1.0 / (8.0 * PI * PI);
+pub(in crate::nlo::fks) const ALPHA_S_OVER_2PI: f64 = 1.0 / (8.0 * PI * PI);
 
 #[cfg(test)]
 mod tests;

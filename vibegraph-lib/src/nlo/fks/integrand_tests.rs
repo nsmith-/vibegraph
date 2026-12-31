@@ -604,10 +604,18 @@ fn every_term_is_counted_on_its_own_kinematics() {
         };
         let (leptons, partons) = split(&at.momenta);
         let q = 30.0 + Transverse::sum(&partons);
+        let picked = (u[ndim - 1] * sectors.len() as f64) as usize;
+        // With an incoming j, `x^{u²}` is `1 − ξ` at `y = 1`, where `ξ̂ = ξ/(1 − x)`.
+        let r_xi = |u: f64| match sectors[picked].sector().j {
+            j @ (0 | 1) => ((1.0 - at.x[j].powf(u * u)) / (1.0 - at.x[j])).sqrt(),
+            _ => u,
+        };
+        let r = u[ndim - 4];
+        let slope = (r_xi(r + 1e-5) - r_xi(r - 1e-5)) / 2e-5;
         let sector = SectorDrawn {
-            sector: (u[ndim - 1] * sectors.len() as f64) as usize,
-            probability: 1.0 / sectors.len() as f64,
-            radiation: [u[ndim - 4], u[ndim - 3], u[ndim - 2]],
+            sector: picked,
+            probability: 1.0 / sectors.len() as f64 / slope,
+            radiation: [r_xi(r), u[ndim - 3], u[ndim - 2]],
             tau_min: ((MASS + PT_JET) / sqrt_s).powi(2),
         };
         let point = integrand.process().point(
@@ -644,7 +652,9 @@ fn every_term_is_counted_on_its_own_kinematics() {
             };
             let scales = Transverse.scales(c.term, &point);
             let found = got.swap_remove(position.unwrap_or_else(|| panic!("no {:?}", c.term)));
-            assert_eq!(found.scales, scales);
+            let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b;
+            assert!(same(found.scales.mu_r, scales.mu_r), "{:?}", c.term);
+            assert!(same(found.scales.mu_f, scales.mu_f), "{:?}", c.term);
             let [f_1, f_2] = [0, 1]
                 .map(|n| toy(GROWTH, c.incoming[n], c.fractions[n], scales.mu_f) / c.fractions[n]);
             let g = (4.0 * PI * coupling(scales.mu_r)).sqrt();
@@ -663,7 +673,8 @@ fn every_term_is_counted_on_its_own_kinematics() {
             let want = terms.clone().sum::<f64>() * unit;
             let size = terms.map(f64::abs).sum::<f64>() * unit;
             assert!(
-                (found.weight - want).abs() <= 1e-9 * size,
+                // That of the numerical slope, relative to a uniform that can be small.
+                (found.weight - want).abs() <= 1e-6 * size,
                 "{:?}: {} against {want}",
                 c.term,
                 found.weight

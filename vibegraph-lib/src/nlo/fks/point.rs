@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use super::copies::{copies, FlavourMap};
 use super::limits::{self, partons, LinkedBorn, Measure, PointMeasures, Splitting, Subtraction};
 use super::map::{Born, Kinematics, PointKinematics, RadiationMap};
 use super::nbody::{self, ScaleCoefficients};
@@ -47,14 +48,16 @@ use crate::helas::eval::{BoundAmplitude, ScratchSpace, SpinCorrelatedLeg, SpinCo
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::dipole::kernels::{FinalSplitting, InitialSplitting};
 use crate::nlo::insertion::kernels::Parton;
+use crate::nlo::insertion::BornPoint;
 use crate::nlo::integrand::process::{
-    born_orders, exchanged, legs_of, massless_quarks, restriction, NloError,
+    born_orders, exchanged, legs_of, massless_quarks, restriction, NloError, PointCount,
+    VirtualPoints,
 };
 use crate::nlo::subtraction::{
     CorrelatedBorn, Legs, RealSubprocess, Subprocesses, SubtractionError, GLUON,
 };
 use crate::nlo::virtuals::{VirtualAmplitude, VirtualProvider};
-use crate::ufo::EvaluatedModel;
+use crate::ufo::{EvaluatedModel, UFOModel};
 
 type Momentum = LorentzVector<f64>;
 
@@ -78,6 +81,31 @@ impl From<SubtractionError> for FksError {
     fn from(error: SubtractionError) -> Self {
         Self::Process(error.into())
     }
+}
+
+fn restricted(set: &DiagramSet, what: &'static str) -> NloError {
+    NloError::Restricted {
+        subprocess: set.label(),
+        what,
+    }
+}
+
+/// Refuse a process line that takes some of the diagrams of `full`.
+fn refuse_selection(set: &DiagramSet, full: &CorrelatedBorn) -> Result<(), NloError> {
+    if full.diagrams().diagrams.len() == set.diagrams.len() {
+        Ok(())
+    } else {
+        Err(restricted(set, "a selection among the diagrams"))
+    }
+}
+
+/// `evaluated` at `g_s = 1`.
+fn without_coupling(evaluated: &EvaluatedModel) -> Result<EvaluatedModel, SubtractionError> {
+    let mut evaluated = evaluated.clone();
+    evaluated
+        .set_alpha_s(1.0 / (4.0 * PI))
+        .map_err(|_| SubtractionError::NoStrongCoupling)?;
+    Ok(evaluated)
 }
 
 /// What a sector's pair comes from.
@@ -130,6 +158,7 @@ pub struct BornTerm {
     /// Over its incoming partons, with its identical-particle factor.
     average: f64,
     sectors: Vec<SectorTerm>,
+    copies: Vec<FlavourMap>,
 }
 
 impl BornTerm {
@@ -143,6 +172,13 @@ impl BornTerm {
 
     pub fn sectors(&self) -> &[SectorTerm] {
         &self.sectors
+    }
+
+    /// The renamings of the flavours that take it to every Born it stands for, the
+    /// identity first. A contribution has the partons of the first and is to be counted
+    /// once with the densities of each.
+    pub fn copies(&self) -> &[FlavourMap] {
+        &self.copies
     }
 
     /// The number of outgoing partons.
@@ -176,11 +212,58 @@ impl FksProcess {
         evaluated: &EvaluatedModel,
         provider: &dyn VirtualProvider,
     ) -> Result<Self, FksError> {
-        let model = evaluated.model();
-        let restricted = |set: &DiagramSet, what| NloError::Restricted {
-            subprocess: set.label(),
-            what,
-        };
+        let (all, orders) = Self::expand(born, evaluated.model())?;
+        let process = Self::of_borns(&all, &|_| true, &orders, evaluated, provider)?;
+        for set in born {
+            let legs = legs_of(set, evaluated.model());
+            if let Some(full) = process.borns.iter().find(|b| b.legs == legs) {
+                refuse_selection(set, &full.born)?;
+            }
+        }
+        Ok(process)
+    }
+
+    /// As [`new`](Self::new), with one Born for all that differ from it by the names of
+    /// their flavours only ([`BornTerm::copies`]). It has fewer amplitudes to evaluate,
+    /// the one-loop ones above all, and the same cross section.
+    pub fn folded(
+        born: &[DiagramSet],
+        evaluated: &EvaluatedModel,
+        provider: &dyn VirtualProvider,
+    ) -> Result<Self, FksError> {
+        let (all, orders) = Self::expand(born, evaluated.model())?;
+        let evaluated = &without_coupling(evaluated)?;
+        let mut subprocesses = Subprocesses::new(evaluated, &orders);
+        let compiled = all
+            .iter()
+            .map(|legs| {
+                let born = subprocesses.born(legs)?;
+                let born = born.ok_or_else(|| FksError::NoBornDiagram(legs.clone()))?;
+                Ok((legs.clone(), born))
+            })
+            .collect::<Result<Vec<_>, FksError>>()?;
+        for set in born {
+            let legs = legs_of(set, evaluated.model());
+            if let Some((_, full)) = compiled.iter().find(|(l, _)| *l == legs) {
+                refuse_selection(set, full)?;
+            }
+        }
+        let folded = copies(&compiled, &massless_quarks(evaluated), evaluated)?;
+        let wanted = |legs: &Legs| folded.iter().any(|c| c.born == *legs);
+        let mut process = Self::of_borns(&all, &wanted, &orders, evaluated, provider)?;
+        for (term, copies) in process.borns.iter_mut().zip(folded) {
+            assert_eq!(term.legs, copies.born);
+            term.copies = copies.maps;
+        }
+        Ok(process)
+    }
+
+    /// The Borns of a process line, both assignments of the incoming partons to the
+    /// beams, and their coupling orders.
+    fn expand(
+        born: &[DiagramSet],
+        model: &UFOModel,
+    ) -> Result<(Vec<Legs>, BTreeMap<String, u32>), FksError> {
         let mut all = Vec::new();
         for set in born {
             if let Some(what) = restriction(set) {
@@ -191,16 +274,7 @@ impl FksProcess {
             all.push(legs);
             all.extend(other);
         }
-        let orders = born_orders(born, model)?;
-        let process = Self::of_borns(&all, &|_| true, &orders, evaluated, provider)?;
-        for set in born {
-            let legs = legs_of(set, model);
-            let full = process.borns.iter().find(|b| b.legs == legs);
-            if full.is_some_and(|b| b.born.diagrams().diagrams.len() != set.diagrams.len()) {
-                return Err(restricted(set, "a selection among the diagrams").into());
-            }
-        }
-        Ok(process)
+        Ok((all, born_orders(born, model)?))
     }
 
     /// For the Borns `all`, both assignments of the incoming partons to the beams listed,
@@ -215,10 +289,7 @@ impl FksProcess {
         evaluated: &EvaluatedModel,
         provider: &dyn VirtualProvider,
     ) -> Result<Self, FksError> {
-        let mut evaluated = evaluated.clone();
-        evaluated
-            .set_alpha_s(1.0 / (4.0 * PI))
-            .map_err(|_| SubtractionError::NoStrongCoupling)?;
+        let evaluated = without_coupling(evaluated)?;
         let model = evaluated.model();
         let quarks = massless_quarks(&evaluated);
         let mut subprocesses = Subprocesses::new(&evaluated, orders);
@@ -273,6 +344,7 @@ impl FksProcess {
                 one_loop,
                 average,
                 sectors: terms,
+                copies: vec![FlavourMap::IDENTITY],
             });
         }
         if borns.is_empty() {
@@ -296,6 +368,16 @@ impl FksProcess {
         &self.borns
     }
 
+    /// Massless quark flavours, in the splittings and in the running of the coupling.
+    pub fn n_f(&self) -> u32 {
+        self.n_f
+    }
+
+    /// The number of real-emission amplitudes, each compiled once.
+    pub fn real_count(&self) -> usize {
+        self.reals.len()
+    }
+
     /// The power of `g_s²` in the Born matrix element.
     pub fn born_power(&self) -> u32 {
         self.born_power
@@ -315,6 +397,7 @@ impl FksProcess {
                 .iter()
                 .map(|r| BoundAmplitude::bind(r.evaluator(), &self.evaluated))
                 .collect(),
+            one_loop: PointCount::default(),
         }
     }
 }
@@ -396,6 +479,26 @@ pub struct Contribution {
     pub coupling_power: u32,
 }
 
+/// How a point takes the one-loop amplitude, which costs more than all else in it.
+///
+/// Something near it that is cheap can be taken everywhere and the difference at a
+/// fraction of the points only, divided by that fraction: over the points that is the
+/// amplitude, whatever stands in for it. The better it does the smaller the variance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VirtualSample {
+    Exact,
+    /// What is near it. `ratio` is that of the finite `V + I` to the Born, with `I` the
+    /// dipoles' insertion operator, in units of `α_s/2π`.
+    Near {
+        ratio: f64,
+    },
+    /// The same, and the difference over the probability with which a point has it.
+    Corrected {
+        ratio: f64,
+        probability: f64,
+    },
+}
+
 /// A Born configuration to be evaluated.
 #[derive(Clone, Copy, Debug)]
 pub struct BornDrawn<'a> {
@@ -452,6 +555,13 @@ pub struct BornValue {
     linked: Vec<f64>,
 }
 
+impl BornValue {
+    /// The matrix element without its colour links.
+    pub fn summed(&self) -> f64 {
+        self.born
+    }
+}
+
 /// A point with all its contributions.
 #[derive(Clone, Debug)]
 pub struct FksPoint {
@@ -479,11 +589,18 @@ pub struct BoundFks<'a> {
     /// In the order of [`FksProcess::borns`].
     borns: Vec<BoundAmplitude<'a, f64>>,
     reals: Vec<BoundAmplitude<'a, f64>>,
+    one_loop: PointCount,
 }
 
 impl<'a> BoundFks<'a> {
     pub fn process(&self) -> &'a FksProcess {
         self.process
+    }
+
+    /// The points at which a one-loop amplitude was asked for since the process was bound.
+    /// One that has no value contributes nothing.
+    pub fn virtual_points(&self) -> VirtualPoints {
+        self.one_loop.read()
     }
 
     /// All contributions of a point: those on Born kinematics and those of one sector.
@@ -577,10 +694,39 @@ impl<'a> BoundFks<'a> {
         q2: f64,
         out: &mut Vec<Contribution>,
     ) {
+        self.born_terms_sampled(born, value, parameters, q2, VirtualSample::Exact, out);
+    }
+
+    /// [`born_terms`](Self::born_terms) with the one-loop amplitude as `sample` says.
+    /// Returns whether it was asked for and had no value.
+    pub fn born_terms_sampled(
+        &self,
+        born: &BornDrawn,
+        value: &BornValue,
+        parameters: &Subtraction,
+        q2: f64,
+        sample: VirtualSample,
+        out: &mut Vec<Contribution>,
+    ) -> bool {
         let term = &self.process.borns[born.born];
         let s = (born.momenta[0].e() + born.momenta[1].e()).powi(2);
         let factor = born.measure * term.average / (2.0 * s);
-        let one_loop = nbody::one_loop(term.one_loop.as_ref(), born.momenta, value.born, q2);
+        let mut lost = false;
+        let mut exact = || {
+            let found = self.one_loop(born, value, q2);
+            lost = found.is_none();
+            found
+        };
+        let near = |ratio: f64| self.near_one_loop(born, value, q2, ratio);
+        let one_loop = match sample {
+            VirtualSample::Exact => exact().unwrap_or(0.0),
+            VirtualSample::Near { ratio } => near(ratio),
+            VirtualSample::Corrected { ratio, probability } => {
+                let near = near(ratio);
+                // A point without a value is one without a correction to `near`.
+                near + exact().map_or(0.0, |exact| (exact - near) / probability)
+            }
+        };
         let integrated = self.integrated(born, value, parameters, q2);
         let power = 2 * self.process.born_power;
         out.extend(
@@ -598,6 +744,37 @@ impl<'a> BoundFks<'a> {
                 coupling_power,
             }),
         );
+        lost
+    }
+
+    /// The one-loop amplitude over `g_s²`, without the average and the measure; `None` where
+    /// the provider announces that it has no value. Every call is counted.
+    pub(super) fn one_loop(&self, born: &BornDrawn, value: &BornValue, q2: f64) -> Option<f64> {
+        let amplitude = self.process.borns[born.born].one_loop.as_ref();
+        let found = nbody::one_loop(amplitude, born.momenta, value.born, q2);
+        let lost = found.is_nan()
+            && amplitude.rounding_bound(born.momenta, value.born, q2) == f64::INFINITY;
+        self.one_loop.record(lost);
+        (!lost).then_some(found)
+    }
+
+    /// What stands in for the one-loop amplitude: minus the finite part of the dipoles'
+    /// insertion operator, which has its logarithms, plus `ratio` times the Born.
+    pub(super) fn near_one_loop(
+        &self,
+        born: &BornDrawn,
+        value: &BornValue,
+        q2: f64,
+        ratio: f64,
+    ) -> f64 {
+        let point = BornPoint {
+            pairs: self.process.borns[born.born].born.correlations().pairs(),
+            momenta: born.momenta,
+            born: value.born,
+            correlated: &value.linked,
+        };
+        let insertion = point.i_operator(q2, self.process.n_f).finite;
+        limits::ALPHA_S_OVER_2PI * (ratio * value.born - insertion)
     }
 
     /// The terms of one sector: the event, the counter-events that are active at the
