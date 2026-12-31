@@ -101,7 +101,8 @@ RenormalisedAmplitude::compile(&DiagramSet, &LoopModel, &EvaluatedModel, &LoopCo
   .flow_amplitudes(momenta, mu_r2) -> Result<FlowAmplitudes, PointError>;
   .counterterm_flows(momenta, &BornFlows, mu_r2) -> Result<FlowAmplitudes, CountertermError>;
   .born_squared(&BornFlows) -> f64;
-enum PointError { Integral(TensorError), Counterterm(CountertermError) }
+  .interference_to(momenta, mu_r2, cut) -> Result<Interference, PointError>;   // Inaccurate above the cut
+enum PointError { Integral(TensorError), Counterterm(CountertermError), Inaccurate { best, cut } }
 // oneloop::amplitude::provider
 OneLoopProvider::new(LoopModel);  .admit(&DiagramSet, &EvaluatedModel) -> Result<RenormalisedAmplitude, LoopAmplitudeRefusal>;
 impl VirtualProvider for OneLoopProvider;  impl VirtualAmplitude for RenormalisedAmplitude
@@ -119,11 +120,13 @@ impl VirtualProvider for OneLoopProvider;  impl VirtualAmplitude for Renormalise
 - **The model must be the provider's own.** An `EvaluatedModel` of another load is refused, the
   interned Standard Model among them. A driver has to take `LoopModel::model()` for the
   whole calculation.
-- **Errors at a point.** The trait has no error channel. The coefficients are `NaN` if an
-  integral has no value or the bound exceeds 1e-2 of the largest coefficient. None of the
+- **Errors at a point.** `interference_to(momenta, mu_r2, cut)` returns the value with its
+  bound, or `PointError`: a refused integral, a singular Gram matrix, or `Inaccurate` with the
+  best value. The trait has no error channel, so there every failure is `NaN`, at a cut of 1e-2
+  of the largest coefficient. None of the
   3200 flat points of the stability table exceeded 1e-4.
-- The counterterm part, with the couplings evaluated anew at each point, costs 0.2 to 0.5 ms per
-  point for all helicities (three processes, `opt-level = 1`). That is small beside the loops.
+- The counterterm part, with the couplings evaluated anew at each point, costs 0.15 to 2.2 ms per
+  point (table under Stability).
 
 ## Oracles of stage 2
 
@@ -143,8 +146,10 @@ others beyond the banked processes.
 
 ## Mutations of stage 2
 
-31 mutants, one at a time, at `opt-level = 1`, against the eight tests above; the unmutated
-build passes. Dropped loops keep their counterterms. The short names, in the order of the
+31 mutants of `2de77fd`, one at a time, at `opt-level = 1`, against the eight tests above. (The
+later commit moves the check of the cut into `interference_to` and changes nothing else in the
+code mutated.) The unmutated build
+passes. Dropped loops keep their counterterms. The short names, in the order of the
 table: *poles*, *MadLoop*, *Ward*, *form factor*, *given Born*, *light b*, *inaccurate*, *refusals*.
 *Light b* and *refusals* failed for none.
 
@@ -290,9 +295,21 @@ Close to the forward direction the bound of `u u~ > d d~` grows as `(1 − cos �
 passes the Born's size at `1 − cos θ ≈ 1e-5`; `u g > u g` still has 6e-7 at `1e-6`. The bounds
 are generous: the poles are off by far less wherever I looked.
 
-**It is slow.** The time must be nearly all in the walks (inferred, not profiled): 144 diagrams times six helicities for
-`g g > g g`, against some forty microseconds per reduction (L4's figure) for each of the at
-most 25 distinct propagator sets (counted by hand). See Found.
+**It is slow, and the time is in the walks.** Milliseconds per point, five points,
+single-threaded at the workspace profile (`where_the_time_goes`, ignored). "Colour" is the
+sum of the numerators weighted with colour and Born, "integrals" the reduction and
+contraction together:
+
+| Process | Diagrams | Integrals | Helicities | Walks | Colour | Integrals | Counterterms |
+|---|---|---|---|---|---|---|---|
+| `e+ e- > u u~` | 2 | 1 | 4 | 6.67 | 0.00 | 0.04 | 0.30 |
+| `u u~ > e+ e-` | 2 | 1 | 4 | 5.33 | 0.00 | 0.03 | 0.15 |
+| `u u~ > z g` | 19 | 11 | 12 | 297.53 | 0.05 | 0.51 | 0.80 |
+| `u u~ > g g` | 39 | 15 | 4 | 167.23 | 0.03 | 0.49 | 0.81 |
+| `u g > u g` | 39 | 15 | 4 | 166.75 | 0.03 | 0.33 | 0.61 |
+| `g g > g g` | 144 | 25 | 6 | 1529.80 | 0.17 | 1.38 | 2.15 |
+| `u u~ > d d~` | 12 | 5 | 4 | 27.74 | 0.00 | 0.07 | 0.29 |
+| `u u~ > u u~` | 24 | 9 | 6 | 82.52 | 0.02 | 0.15 | 0.40 |
 
 ## Public interface
 
@@ -395,7 +412,7 @@ of amplitudes: in the squared `g g > g g` its poles cancel.
 At the workspace profile, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 CARGO_PROFILE_TEST_DEBUG=0`.
 
-Stage 2, on `2de77fd`: fmt rc 0, clippy rc 0; the workspace test run is still in progress and
+Stage 2, on `561ef48`: the run is in progress and
 its result is not recorded yet. The table is stage 1's gate, on `c1196b2`.
 
 | Command | Result |
@@ -447,6 +464,9 @@ and the feature-gated MadGraph comparisons. No evaluation path changed.
   polynomial products allocate an index list per monomial. An integration over a proton channel
   with 10⁵ virtual points needs this to be faster. Closed by a performance session on
   `LoopWalk::evaluate` with the times under Stability as its baseline.
+- **The virtual trait has no error or accuracy channel.** An integrand cannot count or veto
+  unstable points; it can only meet a `NaN`. Closed by a fallible or bounded result in
+  `VirtualAmplitude::interference` and a counter in the integrand.
 - **A massless `b` without its `t` leaves an axial anomaly in the current of the `Z`.** In
   `u u~ > z g` with five flavours the `b` triangle has no partner. The finite part moves by
   0.17 % of its value at the one point I tried, and no test can see that it is incomplete: the gluon's Ward
