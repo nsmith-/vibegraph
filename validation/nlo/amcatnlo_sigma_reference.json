@@ -1239,6 +1239,614 @@
         ]
       },
       "amcatnlo_custom_cuts": "validation/nlo/amcatnlo/dy13_4f_j_ptj30_cuts.f"
+    },
+    {
+      "name": "dy13_4f_jj_ptj30",
+      "process": "p p > e+ e- j j / b t [QCD]",
+      "mg5_script": "validation/madgraph/scripts/nlo_pp_to_lljj_nobt.mg5",
+      "amcatnlo_run_card": "validation/nlo/amcatnlo/dy13_4f_jj_ptj30_run_card.dat",
+      "param_card": "validation/nlo/amcatnlo/param_card.dat",
+      "vibegraph_run_card": "validation/nlo/dy13_4f_jets_ptj30_run_card.dat",
+      "alpha_s": 0.11227348553523188,
+      "lo": {
+        "sigma_pb": 77.79949400000001,
+        "error_pb": 0.12986658076656982,
+        "seed_spread_error_pb": 0.07764730000000242,
+        "chi2_per_dof": 0.36409363562228036
+      },
+      "nlo": {
+        "sigma_pb": 84.39474875,
+        "error_pb": 0.4309400703404129,
+        "seed_spread_error_pb": 0.44148955,
+        "chi2_per_dof": 1.1331776485319158
+      },
+      "k_factor": 1.084772463301625,
+      "k_factor_error": 0.005956606306166073,
+      "by_directory": {
+        "lo": {
+          "P0_dd_ddemep_no_bt": {
+            "sigma_pb": 0.6248649355,
+            "error_pb": 0.003983483236126393,
+            "seed_spread_error_pb": 0.009411751499999954,
+            "chi2_per_dof": 6.38397982988055
+          },
+          "P0_ddx_ddxemep_no_bt": {
+            "sigma_pb": 0.4368632275,
+            "error_pb": 0.0023813170819947517,
+            "seed_spread_error_pb": 6.60024999999953e-05,
+            "chi2_per_dof": 0.000786190160306473
+          },
+          "P0_ddx_emepgg_no_bt": {
+            "sigma_pb": 0.892942765,
+            "error_pb": 0.0034249694440242825,
+            "seed_spread_error_pb": 0.006463082000000009,
+            "chi2_per_dof": 3.650625518499294
+          },
+          "P0_ddx_emssxep_no_bt": {
+            "sigma_pb": 0.04078004855,
+            "error_pb": 0.00016355407255705986,
+            "seed_spread_error_pb": 1.684374999999863e-05,
+            "chi2_per_dof": 0.011388403039798269
+          },
+          "P0_ddx_emuuxep_no_bt": {
+            "sigma_pb": 0.08413024875,
+            "error_pb": 0.00037376897175929414,
+            "seed_spread_error_pb": 4.383834999999864e-05,
+            "chi2_per_dof": 0.013758213515097636
+          },
+          "P0_dg_demepg_no_bt": {
+            "sigma_pb": 9.289756725,
+            "error_pb": 0.039642014154808024,
+            "seed_spread_error_pb": 0.028086495000000156,
+            "chi2_per_dof": 0.5022472651747073
+          },
+          "P0_ds_dsemep_no_bt": {
+            "sigma_pb": 0.3943945155,
+            "error_pb": 0.0034620343708576897,
+            "seed_spread_error_pb": 0.0013127785000000003,
+            "chi2_per_dof": 0.14555368721475576
+          },
+          "P0_dsx_dsxemep_no_bt": {
+            "sigma_pb": 0.3019224385,
+            "error_pb": 0.0025815184896684357,
+            "seed_spread_error_pb": 0.0027115635000000138,
+            "chi2_per_dof": 1.1100095786095048
+          },
+          "P0_du_duemep_no_bt": {
+            "sigma_pb": 1.61373613,
+            "error_pb": 0.019262658415961177,
+            "seed_spread_error_pb": 0.04569073000000001,
+            "chi2_per_dof": 7.454728263959994
+          },
+          "P0_dux_duxemep_no_bt": {
+            "sigma_pb": 0.497617427,
+            "error_pb": 0.004235439463916348,
+            "seed_spread_error_pb": 0.002402527999999987,
+            "chi2_per_dof": 0.33220641595791706
+          },
+          "P0_dxd_ddxemep_no_bt": {
+            "sigma_pb": 0.4378676735,
+            "error_pb": 0.0022075262359709342,
+            "seed_spread_error_pb": 0.00282109450000001,
+            "chi2_per_dof": 1.6579349146534943
+          },
+          "P0_dxd_emepgg_no_bt": {
+            "sigma_pb": 0.8829688855,
+            "error_pb": 0.003039556954968931,
+            "seed_spread_error_pb": 0.0040222375000000254,
+            "chi2_per_dof": 1.768613988744295
+          },
+          "P0_dxd_emssxep_no_bt": {
+            "sigma_pb": 0.04084145,
+            "error_pb": 0.00014023984490864214,
+            "seed_spread_error_pb": 6.11806999999999e-05,
+            "chi2_per_dof": 0.1937330690084152
+          },
+          "P0_dxd_emuuxep_no_bt": {
+            "sigma_pb": 0.0846847544,
+            "error_pb": 0.00031221241186890695,
+            "seed_spread_error_pb": 0.00030595130000000276,
+            "chi2_per_dof": 0.9602946101602978
+          },
+          "P0_dxdx_dxdxemep_no_bt": {
+            "sigma_pb": 0.14031268749999998,
+            "error_pb": 0.000664475162609559,
+            "seed_spread_error_pb": 0.001051260499999998,
+            "chi2_per_dof": 2.5796999759448176
+          },
+          "P0_dxg_dxemepg_no_bt": {
+            "sigma_pb": 4.408993555,
+            "error_pb": 0.025464437029905057,
+            "seed_spread_error_pb": 0.017046824999999988,
+            "chi2_per_dof": 0.5610343478664683
+          },
+          "P0_dxs_dxsemep_no_bt": {
+            "sigma_pb": 0.295773285,
+            "error_pb": 0.001955997618224521,
+            "seed_spread_error_pb": 0.000691341000000012,
+            "chi2_per_dof": 0.126472549852665
+          },
+          "P0_dxsx_dxsxemep_no_bt": {
+            "sigma_pb": 0.1279745755,
+            "error_pb": 0.0007478334657529041,
+            "seed_spread_error_pb": 0.0009701294999999999,
+            "chi2_per_dof": 1.7052988760512235
+          },
+          "P0_dxu_dxuemep_no_bt": {
+            "sigma_pb": 0.889792307,
+            "error_pb": 0.005534520909708445,
+            "seed_spread_error_pb": 0.007509093000000022,
+            "chi2_per_dof": 1.8468592691454238
+          },
+          "P0_dxux_dxuxemep_no_bt": {
+            "sigma_pb": 0.26418484350000004,
+            "error_pb": 0.002381707019135645,
+            "seed_spread_error_pb": 0.0026504424999999887,
+            "chi2_per_dof": 1.527929006626582
+          },
+          "P0_gd_demepg_no_bt": {
+            "sigma_pb": 9.298180815,
+            "error_pb": 0.041484186821607094,
+            "seed_spread_error_pb": 0.05762240500000004,
+            "chi2_per_dof": 1.9351791429561351
+          },
+          "P0_gdx_dxemepg_no_bt": {
+            "sigma_pb": 4.408184205,
+            "error_pb": 0.02206378120359246,
+            "seed_spread_error_pb": 0.010647744999999986,
+            "chi2_per_dof": 0.23432547492807537
+          },
+          "P0_gg_emddxep_no_bt": {
+            "sigma_pb": 2.10481007,
+            "error_pb": 0.0064060316831092865,
+            "seed_spread_error_pb": 0.00041698000000001123,
+            "chi2_per_dof": 0.004238425007815801
+          },
+          "P0_gg_emuuxep_no_bt": {
+            "sigma_pb": 1.69765308,
+            "error_pb": 0.005648203631686804,
+            "seed_spread_error_pb": 0.005641870000000049,
+            "chi2_per_dof": 1.0094091601096071
+          },
+          "P0_gu_uemepg_no_bt": {
+            "sigma_pb": 11.9841474,
+            "error_pb": 0.08806267170174886,
+            "seed_spread_error_pb": 0.12710679999999996,
+            "chi2_per_dof": 2.46132975734232
+          },
+          "P0_gux_uxemepg_no_bt": {
+            "sigma_pb": 3.009240995,
+            "error_pb": 0.016484759089838104,
+            "seed_spread_error_pb": 0.010179624999999914,
+            "chi2_per_dof": 0.3819132201032468
+          },
+          "P0_uc_ucemep_no_bt": {
+            "sigma_pb": 0.435849543,
+            "error_pb": 0.003107518458513159,
+            "seed_spread_error_pb": 0.0011976590000000176,
+            "chi2_per_dof": 0.1488077761560339
+          },
+          "P0_ucx_ucxemep_no_bt": {
+            "sigma_pb": 0.276070325,
+            "error_pb": 0.0020288377910764573,
+            "seed_spread_error_pb": 0.0003310879999999794,
+            "chi2_per_dof": 0.02781415997590503
+          },
+          "P0_ud_udemep_no_bt": {
+            "sigma_pb": 1.642757695,
+            "error_pb": 0.023246230366448666,
+            "seed_spread_error_pb": 0.000764065000000036,
+            "chi2_per_dof": 0.001134895903896721
+          },
+          "P0_udx_udxemep_no_bt": {
+            "sigma_pb": 0.8964327875,
+            "error_pb": 0.008421694378359976,
+            "seed_spread_error_pb": 0.006878045500000041,
+            "chi2_per_dof": 0.8523337723469064
+          },
+          "P0_ug_uemepg_no_bt": {
+            "sigma_pb": 11.7240603,
+            "error_pb": 0.05310001696092008,
+            "seed_spread_error_pb": 0.03801499999999969,
+            "chi2_per_dof": 0.5213859775475258
+          },
+          "P0_uu_uuemep_no_bt": {
+            "sigma_pb": 1.226899075,
+            "error_pb": 0.010804711067400182,
+            "seed_spread_error_pb": 0.00036562500000003606,
+            "chi2_per_dof": 0.0011509223694064804
+          },
+          "P0_uux_emccxep_no_bt": {
+            "sigma_pb": 0.043934968000000005,
+            "error_pb": 0.00016272230532413188,
+            "seed_spread_error_pb": 3.2992100000000385e-05,
+            "chi2_per_dof": 0.0413289633440346
+          },
+          "P0_uux_emddxep_no_bt": {
+            "sigma_pb": 0.09488861795,
+            "error_pb": 0.0004241611321184439,
+            "seed_spread_error_pb": 0.00016998755000000032,
+            "chi2_per_dof": 0.17380786628865147
+          },
+          "P0_uux_emepgg_no_bt": {
+            "sigma_pb": 0.9683986305000001,
+            "error_pb": 0.0035629046219341877,
+            "seed_spread_error_pb": 0.006621996500000005,
+            "chi2_per_dof": 3.4544192328036645
+          },
+          "P0_uux_uuxemep_no_bt": {
+            "sigma_pb": 0.47987114,
+            "error_pb": 0.0025228936759205687,
+            "seed_spread_error_pb": 0.0007007559999999968,
+            "chi2_per_dof": 0.077830522439301
+          },
+          "P0_uxc_uxcemep_no_bt": {
+            "sigma_pb": 0.28641669599999997,
+            "error_pb": 0.003278971839235586,
+            "seed_spread_error_pb": 0.004871849000000011,
+            "chi2_per_dof": 2.2076213548799224
+          },
+          "P0_uxcx_uxcxemep_no_bt": {
+            "sigma_pb": 0.0731523922,
+            "error_pb": 0.0005410681377839579,
+            "seed_spread_error_pb": 0.0006179818000000004,
+            "chi2_per_dof": 1.3075276543688088
+          },
+          "P0_uxd_uxdemep_no_bt": {
+            "sigma_pb": 0.497019571,
+            "error_pb": 0.004876263078680231,
+            "seed_spread_error_pb": 0.002438025999999982,
+            "chi2_per_dof": 0.3167131898149784
+          },
+          "P0_uxdx_uxdxemep_no_bt": {
+            "sigma_pb": 0.261468244,
+            "error_pb": 0.0019512214821746916,
+            "seed_spread_error_pb": 0.0014382430000000057,
+            "chi2_per_dof": 0.5493360215823426
+          },
+          "P0_uxg_uxemepg_no_bt": {
+            "sigma_pb": 2.95950909,
+            "error_pb": 0.013815321512726369,
+            "seed_spread_error_pb": 0.024090999999999863,
+            "chi2_per_dof": 3.0833055987201754
+          },
+          "P0_uxu_emccxep_no_bt": {
+            "sigma_pb": 0.04423621145,
+            "error_pb": 0.0001631959956616583,
+            "seed_spread_error_pb": 6.001575000000314e-05,
+            "chi2_per_dof": 0.13606100808833166
+          },
+          "P0_uxu_emddxep_no_bt": {
+            "sigma_pb": 0.09546136350000001,
+            "error_pb": 0.0004531431443815519,
+            "seed_spread_error_pb": 0.00042333039999999794,
+            "chi2_per_dof": 0.8737406303740813
+          },
+          "P0_uxu_emepgg_no_bt": {
+            "sigma_pb": 0.9676087365,
+            "error_pb": 0.0036621054941112768,
+            "seed_spread_error_pb": 0.0026348474999999816,
+            "chi2_per_dof": 0.5281232692637574
+          },
+          "P0_uxu_uuxemep_no_bt": {
+            "sigma_pb": 0.4867691595,
+            "error_pb": 0.00406235102649931,
+            "seed_spread_error_pb": 0.007627501499999995,
+            "chi2_per_dof": 4.382129768916998
+          },
+          "P0_uxux_uxuxemep_no_bt": {
+            "sigma_pb": 0.0860703467,
+            "error_pb": 0.0009419845659696342,
+            "seed_spread_error_pb": 0.0001120915000000014,
+            "chi2_per_dof": 0.025761912916104995
+          }
+        },
+        "nlo": {
+          "P0_dd_ddemep_no_bt": {
+            "sigma_pb": 0.5195364825,
+            "error_pb": 0.011068640352364875,
+            "seed_spread_error_pb": 0.017614455500000015,
+            "chi2_per_dof": 2.702975826000727
+          },
+          "P0_ddx_ddxemep_no_bt": {
+            "sigma_pb": 0.391678704,
+            "error_pb": 0.008425060237173381,
+            "seed_spread_error_pb": 0.006640403999999989,
+            "chi2_per_dof": 0.625758288376404
+          },
+          "P0_ddx_emepgg_no_bt": {
+            "sigma_pb": 1.003460124,
+            "error_pb": 0.019248926599943178,
+            "seed_spread_error_pb": 0.013060066000000037,
+            "chi2_per_dof": 0.4605545215515834
+          },
+          "P0_ddx_emssxep_no_bt": {
+            "sigma_pb": 0.05484357625,
+            "error_pb": 0.0007261528434324277,
+            "seed_spread_error_pb": 0.0008988721500000005,
+            "chi2_per_dof": 1.9203773954432874
+          },
+          "P0_ddx_emuuxep_no_bt": {
+            "sigma_pb": 0.11674404299999999,
+            "error_pb": 0.0014721614356109183,
+            "seed_spread_error_pb": 0.0009443770000000032,
+            "chi2_per_dof": 0.41838799814519123
+          },
+          "P0_dg_demepg_no_bt": {
+            "sigma_pb": 10.172851699999999,
+            "error_pb": 0.24278423847111658,
+            "seed_spread_error_pb": 0.11923339999999971,
+            "chi2_per_dof": 0.47789456412660497
+          },
+          "P0_ds_dsemep_no_bt": {
+            "sigma_pb": 0.35462987349999997,
+            "error_pb": 0.01503915088194809,
+            "seed_spread_error_pb": 0.004539968500000019,
+            "chi2_per_dof": 0.11257612808773552
+          },
+          "P0_dsx_dsxemep_no_bt": {
+            "sigma_pb": 0.26223951300000004,
+            "error_pb": 0.0063052504488323065,
+            "seed_spread_error_pb": 0.00839516500000001,
+            "chi2_per_dof": 2.117600510997598
+          },
+          "P0_du_duemep_no_bt": {
+            "sigma_pb": 1.36196698,
+            "error_pb": 0.05790878970415459,
+            "seed_spread_error_pb": 0.02175216999999996,
+            "chi2_per_dof": 0.22506963932778323
+          },
+          "P0_dux_duxemep_no_bt": {
+            "sigma_pb": 0.4858135555,
+            "error_pb": 0.013063422158837247,
+            "seed_spread_error_pb": 0.015652470500000015,
+            "chi2_per_dof": 1.7663548274914276
+          },
+          "P0_dxd_ddxemep_no_bt": {
+            "sigma_pb": 0.4057782075,
+            "error_pb": 0.010253030588562584,
+            "seed_spread_error_pb": 0.0019373914999999964,
+            "chi2_per_dof": 0.049023953369802725
+          },
+          "P0_dxd_emepgg_no_bt": {
+            "sigma_pb": 1.012585746,
+            "error_pb": 0.01616593234242925,
+            "seed_spread_error_pb": 0.012990304000000008,
+            "chi2_per_dof": 0.6543931907587213
+          },
+          "P0_dxd_emssxep_no_bt": {
+            "sigma_pb": 0.05610867055,
+            "error_pb": 0.0008300830251998892,
+            "seed_spread_error_pb": 0.0007342665499999977,
+            "chi2_per_dof": 1.087601624882531
+          },
+          "P0_dxd_emuuxep_no_bt": {
+            "sigma_pb": 0.113039949,
+            "error_pb": 0.0012655536782373161,
+            "seed_spread_error_pb": 0.0002992579999999967,
+            "chi2_per_dof": 0.06963475734367922
+          },
+          "P0_dxdx_dxdxemep_no_bt": {
+            "sigma_pb": 0.135731934,
+            "error_pb": 0.0030112774037773407,
+            "seed_spread_error_pb": 0.0034060999999999952,
+            "chi2_per_dof": 1.2797553311292371
+          },
+          "P0_dxg_dxemepg_no_bt": {
+            "sigma_pb": 4.743714819999999,
+            "error_pb": 0.057500354140213775,
+            "seed_spread_error_pb": 0.1381244399999999,
+            "chi2_per_dof": 5.88499217463435
+          },
+          "P0_dxs_dxsemep_no_bt": {
+            "sigma_pb": 0.2932715355,
+            "error_pb": 0.0066736814791387815,
+            "seed_spread_error_pb": 0.006082745499999986,
+            "chi2_per_dof": 0.8322343949974204
+          },
+          "P0_dxsx_dxsxemep_no_bt": {
+            "sigma_pb": 0.1259280965,
+            "error_pb": 0.0037817633889496577,
+            "seed_spread_error_pb": 0.003180621500000008,
+            "chi2_per_dof": 0.7465805848676319
+          },
+          "P0_dxu_dxuemep_no_bt": {
+            "sigma_pb": 0.864205139,
+            "error_pb": 0.024528701321105444,
+            "seed_spread_error_pb": 0.00024250900000000186,
+            "chi2_per_dof": 0.00010215902799309242
+          },
+          "P0_dxux_dxuxemep_no_bt": {
+            "sigma_pb": 0.260517267,
+            "error_pb": 0.004507629355326367,
+            "seed_spread_error_pb": 0.00048094700000000934,
+            "chi2_per_dof": 0.012140553007361665
+          },
+          "P0_gd_demepg_no_bt": {
+            "sigma_pb": 10.17072815,
+            "error_pb": 0.12685942081690266,
+            "seed_spread_error_pb": 0.03985594999999975,
+            "chi2_per_dof": 0.10020104904207208
+          },
+          "P0_gdx_dxemepg_no_bt": {
+            "sigma_pb": 4.82950054,
+            "error_pb": 0.0679978457838923,
+            "seed_spread_error_pb": 0.05453215,
+            "chi2_per_dof": 0.653484770018526
+          },
+          "P0_gg_emddxep_no_bt": {
+            "sigma_pb": 2.99349459,
+            "error_pb": 0.04015127166728347,
+            "seed_spread_error_pb": 0.04262941999999992,
+            "chi2_per_dof": 1.138358119615882
+          },
+          "P0_gg_emuuxep_no_bt": {
+            "sigma_pb": 2.43315269,
+            "error_pb": 0.02533497228141369,
+            "seed_spread_error_pb": 0.027012570000000125,
+            "chi2_per_dof": 1.1388667786050675
+          },
+          "P0_gu_uemepg_no_bt": {
+            "sigma_pb": 13.0579796,
+            "error_pb": 0.23368814261746357,
+            "seed_spread_error_pb": 0.04307730000000021,
+            "chi2_per_dof": 0.03411606243561733
+          },
+          "P0_gux_uxemepg_no_bt": {
+            "sigma_pb": 3.153626775,
+            "error_pb": 0.05234181374627746,
+            "seed_spread_error_pb": 0.103255345,
+            "chi2_per_dof": 3.927146267454514
+          },
+          "P0_uc_ucemep_no_bt": {
+            "sigma_pb": 0.3955976855,
+            "error_pb": 0.017579594882988627,
+            "seed_spread_error_pb": 0.013222320499999995,
+            "chi2_per_dof": 0.8472456806916834
+          },
+          "P0_ucx_ucxemep_no_bt": {
+            "sigma_pb": 0.26985991200000004,
+            "error_pb": 0.008041829704737598,
+            "seed_spread_error_pb": 0.008469729999999981,
+            "chi2_per_dof": 1.1361126309032554
+          },
+          "P0_ud_udemep_no_bt": {
+            "sigma_pb": 1.44539226,
+            "error_pb": 0.05213754436584063,
+            "seed_spread_error_pb": 0.01183215999999998,
+            "chi2_per_dof": 0.06447053505824686
+          },
+          "P0_udx_udxemep_no_bt": {
+            "sigma_pb": 0.854965408,
+            "error_pb": 0.020633554304821066,
+            "seed_spread_error_pb": 0.029051241999999977,
+            "chi2_per_dof": 2.079386523913242
+          },
+          "P0_ug_uemepg_no_bt": {
+            "sigma_pb": 13.235723400000001,
+            "error_pb": 0.1653069790571469,
+            "seed_spread_error_pb": 0.09453990000000001,
+            "chi2_per_dof": 0.3348603846115533
+          },
+          "P0_uu_uuemep_no_bt": {
+            "sigma_pb": 0.923597928,
+            "error_pb": 0.02868096437099004,
+            "seed_spread_error_pb": 0.01220269199999996,
+            "chi2_per_dof": 0.1825453334650124
+          },
+          "P0_uux_emccxep_no_bt": {
+            "sigma_pb": 0.05784484405,
+            "error_pb": 0.0007111803569418942,
+            "seed_spread_error_pb": 0.0009465412499999985,
+            "chi2_per_dof": 2.095191887305893
+          },
+          "P0_uux_emddxep_no_bt": {
+            "sigma_pb": 0.13027102000000002,
+            "error_pb": 0.0017145728695508978,
+            "seed_spread_error_pb": 0.0021930710000000048,
+            "chi2_per_dof": 2.0680366263542034
+          },
+          "P0_uux_emepgg_no_bt": {
+            "sigma_pb": 1.1248770399999999,
+            "error_pb": 0.021881679483074422,
+            "seed_spread_error_pb": 0.027315649999999914,
+            "chi2_per_dof": 1.5714535822349927
+          },
+          "P0_uux_uuxemep_no_bt": {
+            "sigma_pb": 0.4074927975,
+            "error_pb": 0.014005810981517635,
+            "seed_spread_error_pb": 0.000369851500000018,
+            "chi2_per_dof": 0.0008835901070953431
+          },
+          "P0_uxc_uxcemep_no_bt": {
+            "sigma_pb": 0.259283985,
+            "error_pb": 0.0073728959251097535,
+            "seed_spread_error_pb": 0.005243649999999989,
+            "chi2_per_dof": 0.6253377235560293
+          },
+          "P0_uxcx_uxcxemep_no_bt": {
+            "sigma_pb": 0.0745397486,
+            "error_pb": 0.0023390940821181178,
+            "seed_spread_error_pb": 0.0004153261000000019,
+            "chi2_per_dof": 0.03153302223975209
+          },
+          "P0_uxd_uxdemep_no_bt": {
+            "sigma_pb": 0.48916622249999997,
+            "error_pb": 0.01069240759838494,
+            "seed_spread_error_pb": 0.00575273950000002,
+            "chi2_per_dof": 0.2903640290139786
+          },
+          "P0_uxdx_uxdxemep_no_bt": {
+            "sigma_pb": 0.25994357599999995,
+            "error_pb": 0.004926329304106659,
+            "seed_spread_error_pb": 0.001636999,
+            "chi2_per_dof": 0.1413321334892764
+          },
+          "P0_uxg_uxemepg_no_bt": {
+            "sigma_pb": 3.213643255,
+            "error_pb": 0.0688638151517181,
+            "seed_spread_error_pb": 0.013032434999999953,
+            "chi2_per_dof": 0.08388782785689972
+          },
+          "P0_uxu_emccxep_no_bt": {
+            "sigma_pb": 0.0594788178,
+            "error_pb": 0.0005593037957362706,
+            "seed_spread_error_pb": 9.046599999999738e-06,
+            "chi2_per_dof": 0.0002659039074800933
+          },
+          "P0_uxu_emddxep_no_bt": {
+            "sigma_pb": 0.12803734900000002,
+            "error_pb": 0.0011457823811701765,
+            "seed_spread_error_pb": 0.0006092879999999995,
+            "chi2_per_dof": 0.2828880639300149
+          },
+          "P0_uxu_emepgg_no_bt": {
+            "sigma_pb": 1.1679800949999999,
+            "error_pb": 0.018535864863825482,
+            "seed_spread_error_pb": 0.0127462049999999,
+            "chi2_per_dof": 0.5019110253785135
+          },
+          "P0_uxu_uuxemep_no_bt": {
+            "sigma_pb": 0.443594289,
+            "error_pb": 0.009450899666169355,
+            "seed_spread_error_pb": 0.0027661169999999846,
+            "chi2_per_dof": 0.08804547346536612
+          },
+          "P0_uxux_uxuxemep_no_bt": {
+            "sigma_pb": 0.08033079355,
+            "error_pb": 0.001475947414374916,
+            "seed_spread_error_pb": 0.0009639439500000041,
+            "chi2_per_dof": 0.4265499240228233
+          }
+        }
+      },
+      "seeds": {
+        "LO": [
+          {
+            "seed": 101,
+            "sigma_pb": 77.8771413,
+            "error_pb": 0.19564
+          },
+          {
+            "seed": 102,
+            "sigma_pb": 77.7218467,
+            "error_pb": 0.17084
+          }
+        ],
+        "NLO": [
+          {
+            "seed": 101,
+            "sigma_pb": 83.9532592,
+            "error_pb": 0.52012
+          },
+          {
+            "seed": 102,
+            "sigma_pb": 84.8362383,
+            "error_pb": 0.68725
+          }
+        ]
+      },
+      "amcatnlo_custom_cuts": "validation/nlo/amcatnlo/dy13_4f_jj_ptj30_cuts.f"
     }
   ]
 }
