@@ -19,8 +19,10 @@ use super::nbody::ScaleCoefficients;
 use super::point::{measures, BornDrawn, BoundFks, FksProcess, FksScratch, SectorDrawn, Term};
 use super::test_support::Momentum;
 use crate::diagrams::DiagramSet;
+use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::integrand::process::VirtualPoints;
+use crate::nlo::integrand::process::{exchanged, legs_of};
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use crate::phasespace::GEV2_TO_PB;
@@ -54,6 +56,9 @@ fn integers(value: &Value) -> Vec<i64> {
 
 /// The Borns of the reference's processes, in its orders of the legs.
 pub(in crate::nlo) fn borns(jets: u32) -> Vec<Legs> {
+    if jets == 2 {
+        return two_jet_borns();
+    }
     let quarks = FLAVOURS.iter().flat_map(|&q| [q, -q]);
     quarks
         .flat_map(|q| match jets {
@@ -63,6 +68,50 @@ pub(in crate::nlo) fn borns(jets: u32) -> Vec<Legs> {
                 Legs::new(&[q, 21], &[q, 11, -11]),
                 Legs::new(&[21, q], &[q, 11, -11]),
             ],
+        })
+        .collect()
+}
+
+/// Those of `p p > e+ e- j j`, whose incoming partons come from either beam.
+fn two_jet_borns() -> Vec<Legs> {
+    let model = sm_model(SMRestrict::Default);
+    let card = "import model sm\ngenerate p p > e+ e- j j";
+    let card = parse_proc_card(card, &ParsingOptions::default()).unwrap();
+    let sets = generate_from_proc_card(&card, &model).unwrap();
+    sets.iter()
+        .flat_map(|set| {
+            let legs = legs_of(set, &model);
+            let other = set.mirrored.then(|| exchanged(&legs));
+            std::iter::once(legs).chain(other)
+        })
+        .collect()
+}
+
+/// One Born with two partons for each way their lines run: two gluons, two pairs of quarks
+/// with and without a flavour in common, two equal quarks, a quark and a gluon.
+pub(in crate::nlo) fn two_parton_borns() -> Vec<Legs> {
+    const PARTONS: [([i64; 2], [i64; 2]); 6] = [
+        ([2, -2], [21, 21]),
+        ([2, -2], [1, -1]),
+        ([2, -2], [2, -2]),
+        ([2, 2], [2, 2]),
+        ([21, 2], [2, 21]),
+        ([21, 21], [2, -2]),
+    ];
+    let mut all = borns(2);
+    PARTONS
+        .iter()
+        .map(|(incoming, partons)| {
+            let is_wanted = |legs: &Legs| {
+                let (a, b) = legs.pdg().split_at(2);
+                let mut found: Vec<i64> = b.iter().copied().filter(|p| p.abs() != 11).collect();
+                let mut wanted = partons.to_vec();
+                found.sort_unstable();
+                wanted.sort_unstable();
+                a == incoming && found == wanted
+            };
+            let at = all.iter().position(is_wanted).expect("a Born of two jets");
+            all.swap_remove(at)
         })
         .collect()
 }
