@@ -305,17 +305,17 @@ def transform(src: Path, kind: str, work: Path) -> Path:
 # ──────────────────────────────── the driver ────────────────────────────────
 
 
-def build_driver() -> Path:
-    BUILD.mkdir(parents=True, exist_ok=True)
-    exe = BUILD / "mlm_match"
-    if exe.is_file() and exe.stat().st_mtime >= SOURCE.stat().st_mtime:
+def build_driver(source: Path = SOURCE, build: Path = BUILD) -> Path:
+    build.mkdir(parents=True, exist_ok=True)
+    exe = build / source.stem
+    if exe.is_file() and exe.stat().st_mtime >= source.stat().st_mtime:
         return exe
     flags = subprocess.run(["pythia8-config", "--cxxflags", "--libs"], capture_output=True,
                            text=True, check=True).stdout.split()
     cxx = os.environ.get("CXX") or shutil.which("c++") or "g++"
     cxxflags = [f for f in flags if not f.startswith(("-L", "-l", "-Wl"))]
     libs = [f for f in flags if f.startswith(("-L", "-l", "-Wl"))]
-    cmd = [cxx, "-O2", *cxxflags, "-std=c++17", str(SOURCE), "-o", str(exe), *libs]
+    cmd = [cxx, "-O2", *cxxflags, "-std=c++17", str(source), "-o", str(exe), *libs]
     print("building:", " ".join(cmd))
     subprocess.run(cmd, check=True)
     return exe
@@ -344,10 +344,11 @@ def setmad_settings(njetmax: int):
     return rows
 
 
-def run_one(exe: Path, lhe: Path, settings, seed: int, work: Path, tag: str, key: str) -> dict:
+def run_one(exe: Path, lhe: Path, settings, seed: int, work: Path, tag: str, key: str,
+            prefix: str = "MLM ") -> dict:
     """One Pythia run. `key` (the input's and the driver's digests) goes into the
     command file as a comment, and a finished run whose command file matches is
-    read back instead of re-run."""
+    read back instead of re-run. The driver marks its summary lines with `prefix`."""
     cmnd = work / f"{tag}.cmnd"
     tsv = work / f"{tag}.tsv"
     log = work / f"{tag}.log"
@@ -365,13 +366,13 @@ def run_one(exe: Path, lhe: Path, settings, seed: int, work: Path, tag: str, key
         proc = subprocess.run([str(exe), str(cmnd), str(tsv)], capture_output=True, text=True, check=False)
         log.write_text(proc.stdout + proc.stderr)
         if proc.returncode != 0 or not tsv.is_file():
-            raise RuntimeError(f"{tag}: mlm_match exited {proc.returncode}; see {log}")
+            raise RuntimeError(f"{tag}: {exe.name} exited {proc.returncode}; see {log}")
         stdout = proc.stdout + proc.stderr
         done.write_text(text)
     summary = {}
     for line in stdout.splitlines():
-        if line.startswith("MLM "):
-            key, _, rest = line[4:].partition(" ")
+        if line.startswith(prefix):
+            key, _, rest = line[len(prefix):].partition(" ")
             summary.setdefault(key, []).append(rest)
     data = np.loadtxt(tsv, ndmin=2)
     return {"tag": tag, "seed": seed, "data": data, "summary": summary,
