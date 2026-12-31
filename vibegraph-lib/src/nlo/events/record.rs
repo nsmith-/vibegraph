@@ -239,3 +239,116 @@ impl EventCandidate {
         Ok(event)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::CandidateResonance;
+    use super::*;
+    use crate::nlo::mcatnlo::scale::EventKind;
+
+    const PART: EventPart = EventPart {
+        kind: EventKind::H,
+        born_multiplicity: 0,
+        channels: 1,
+    };
+
+    fn leg(pdg: i32, color: [i32; 2], momentum: [f64; 4]) -> CandidateLeg {
+        CandidateLeg {
+            pdg,
+            color,
+            momentum,
+            mass: 0.0,
+        }
+    }
+
+    /// `u ū → e⁻ e⁺ g` with every momentum in the transverse plane.
+    fn candidate() -> EventCandidate {
+        let (s, c) = (60.0_f64.to_radians()).sin_cos();
+        let at = |x: f64, y: f64| [20.0, 20.0 * x, 20.0 * y, 0.0];
+        EventCandidate {
+            process_id: 1,
+            incoming: [
+                leg(2, [501, 0], [30.0, 0.0, 0.0, 30.0]),
+                leg(-2, [0, 502], [30.0, 0.0, 0.0, -30.0]),
+            ],
+            outgoing: vec![
+                leg(11, [0, 0], at(1.0, 0.0)),
+                leg(-11, [0, 0], at(-c, s)),
+                leg(21, [501, 502], at(-c, -s)),
+            ],
+            resonances: vec![CandidateResonance {
+                pdg: 23,
+                daughters: vec![0, 1],
+            }],
+            scale: 20.0,
+            matching: Vec::new(),
+            alpha_qed: 0.0075,
+            alpha_qcd: 0.118,
+        }
+    }
+
+    #[test]
+    fn a_resonance_carries_its_daughters_momentum_and_is_their_mother() {
+        let event = candidate().record(&PART, false).unwrap();
+        let z = &event.particles[2];
+        assert_eq!(
+            (z.pdg, z.status, z.mothers),
+            (23, STATUS_INTERMEDIATE, [1, 2])
+        );
+        // Two massless legs of 20 GeV at 120 degrees.
+        assert!((z.mass - 20.0 * 3.0_f64.sqrt()).abs() < 1e-9, "{}", z.mass);
+        let mothers: Vec<[i32; 2]> = event.particles[3..].iter().map(|p| p.mothers).collect();
+        assert_eq!(mothers, [[3, 3], [3, 3], [1, 2]]);
+        assert!(event.attributes.is_empty() && event.trailer.is_empty());
+    }
+
+    /// Each way a candidate can be no event is refused as itself. Blind to a colour
+    /// flow that is consistent and not one of the process.
+    #[test]
+    fn a_candidate_that_is_no_event_is_refused_for_what_it_is() {
+        let refusal = |change: &dyn Fn(&mut EventCandidate)| {
+            let mut c = candidate();
+            change(&mut c);
+            c.record(&PART, false).unwrap_err()
+        };
+        use CandidateError as E;
+        assert!(matches!(refusal(&|c| c.scale = f64::NAN), E::Scale(_)));
+        assert!(matches!(refusal(&|c| c.scale = 0.0), E::Scale(_)));
+        assert!(matches!(
+            refusal(&|c| c.incoming[0].momentum = [30.1, 0.0, 0.0, 30.1]),
+            E::Momentum { component: 0, .. }
+        ));
+        assert!(matches!(
+            refusal(&|c| c.outgoing[2].momentum[1] = f64::NAN),
+            E::Momentum { component: 1, .. }
+        ));
+        assert!(matches!(
+            refusal(&|c| c.outgoing[0].mass = 1.0),
+            E::OffShell { leg: 2, .. }
+        ));
+        // An antiquark's line in the colour slot.
+        assert!(matches!(
+            refusal(&|c| c.incoming[1].color = [502, 0]),
+            E::ColorCharge { leg: 1, .. }
+        ));
+        // A gluon's two lines exchanged: each then runs between two like ends.
+        assert!(matches!(
+            refusal(&|c| c.outgoing[2].color = [502, 501]),
+            E::ColorLine(_)
+        ));
+        assert!(matches!(
+            refusal(&|c| c.outgoing[2].color = [501, 503]),
+            E::ColorLine(_)
+        ));
+        for daughters in [vec![0, 0], vec![0, 7], vec![]] {
+            assert!(matches!(
+                refusal(&|c| c.resonances[0].daughters = daughters.clone()),
+                E::Resonance(23)
+            ));
+        }
+        assert_eq!(
+            candidate().record(&PART, true).unwrap_err(),
+            E::Matching { given: 0, legs: 3 }
+        );
+    }
+}
