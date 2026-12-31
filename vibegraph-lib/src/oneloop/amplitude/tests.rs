@@ -23,7 +23,7 @@ use crate::helas::color::{BoundColorCorrelations, ColorCorrelations};
 use crate::nlo::insertion::kernels::Parton;
 use crate::nlo::insertion::BornPoint;
 use crate::oneloop::diagrams::{enumerate_loops, LoopContent};
-use crate::oneloop::testing::{trees, worst_of};
+use crate::oneloop::testing::{trees, worst_of, WITH_PENTAGONS};
 use crate::phasespace::rambo_massive;
 use crate::ufo::particles::ParticleId;
 use crate::ufo::sm::{sm_model, SMRestrict};
@@ -250,12 +250,29 @@ fn worst_deviation(
 fn every_flow_has_the_poles_of_the_colour_charges() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9001);
     for name in PROCESSES {
-        let s = Subprocess::new(name);
-        for mu in [91.188_f64, 350.0] {
-            let worst = worst_pole_deviation(&s, &s.point(&mut rng), mu * mu, N_F);
-            println!("{name:14} mu {mu:7}: {worst:.1e}");
-            assert!(worst < 1e-11, "{name}: {worst:.1e}");
-        }
+        check_poles_of_every_flow(name, &mut rng, 1e-11);
+    }
+}
+
+/// The same for loops of five propagators, whose diagrams, numerators, colour and
+/// reduction meet here.
+///
+/// Blind as well to what pentagons do to finite parts, which is all that is left of a
+/// pentagon once its poles are written as those of boxes.
+#[test]
+fn every_flow_has_the_poles_of_the_colour_charges_with_pentagons() {
+    in_parallel(&WITH_PENTAGONS, |seed, name| {
+        let mut rng = ChaCha8Rng::seed_from_u64(0x9010 + seed);
+        check_poles_of_every_flow(name, &mut rng, 1e-9);
+    });
+}
+
+fn check_poles_of_every_flow(name: &str, rng: &mut ChaCha8Rng, tolerance: f64) {
+    let s = Subprocess::new(name);
+    for mu in [91.188_f64, 350.0] {
+        let worst = worst_pole_deviation(&s, &s.point(rng), mu * mu, N_F);
+        println!("{name:14} mu {mu:7}: {worst:.1e}");
+        assert!(worst < tolerance, "{name}: {worst:.1e}");
     }
 }
 
@@ -327,48 +344,71 @@ fn the_interference_has_the_poles_of_the_insertion_operator() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9002);
     println!("process, mu: double, -I; bare single, -I, difference, n gamma_g; worst; finite");
     for name in PROCESSES {
-        let s = Subprocess::new(name);
-        for _ in 0..2 {
-            let momenta = s.point(&mut rng);
-            let (b, correlated) = s.born_squared(&momenta);
-            let point = BornPoint {
-                pairs: s.charges.pairs(),
-                momenta: &momenta,
-                born: b,
-                correlated: &correlated,
-            };
-            let casimirs: f64 = (point.pairs.legs().iter())
-                .map(|&leg| point.parton(leg).unwrap().casimir())
-                .sum();
-            let flows = s.amplitude.born_flows(&momenta);
-            let counterterm = s
-                .amplitude
-                .interfere(&flows, &coupling_counterterm(&s, &flows));
-            for mu in [91.188_f64, 350.0] {
-                let i = point.i_operator(mu * mu, N_F);
-                let v = s.amplitude.interference(&momenta, mu * mu).unwrap();
-                assert!(v.is_accurate_to(1e-4));
-                let n_gamma = s.n * Parton::Gluon.gamma(N_F);
-                let [double, single] = poles(v.value);
-                let size = i.double_pole.abs().max(i.single_pole.abs()).max(b);
-                let errors = [
-                    double + casimirs * b,
-                    double + i.double_pole,
-                    single + i.single_pole - n_gamma * b,
-                    single + counterterm.value.single_pole + i.single_pole,
-                ];
-                let worst = worst_of(errors.map(|e| e.abs() / size));
-                println!(
-                    "{name:14} {mu:7}: {:.10} {:.10}; {:.10} {:.10} {:.10} {n_gamma:.10}; {worst:.1e}; {:.6}",
-                    double / b,
-                    -i.double_pole / b,
-                    single / b,
-                    -i.single_pole / b,
-                    (single + i.single_pole) / b,
-                    v.value.finite / b,
-                );
-                assert!(worst < 1e-11, "{name}: {errors:?} of {size}");
-            }
+        check_poles_of_the_interference(name, &mut rng, 1e-11);
+    }
+}
+
+/// The same for loops of five propagators, with the same blind spots.
+#[test]
+fn the_interference_has_the_poles_of_the_insertion_operator_with_pentagons() {
+    in_parallel(&WITH_PENTAGONS, |seed, name| {
+        let mut rng = ChaCha8Rng::seed_from_u64(0x9020 + seed);
+        check_poles_of_the_interference(name, &mut rng, 1e-9);
+    });
+}
+
+/// Calls `check` with every name and its position.
+fn in_parallel(names: &[&'static str], check: impl Fn(u64, &'static str) + Sync) {
+    std::thread::scope(|scope| {
+        for (number, name) in names.iter().enumerate() {
+            let check = &check;
+            scope.spawn(move || check(number as u64, name));
+        }
+    });
+}
+
+fn check_poles_of_the_interference(name: &str, rng: &mut ChaCha8Rng, tolerance: f64) {
+    let s = Subprocess::new(name);
+    for _ in 0..2 {
+        let momenta = s.point(rng);
+        let (b, correlated) = s.born_squared(&momenta);
+        let point = BornPoint {
+            pairs: s.charges.pairs(),
+            momenta: &momenta,
+            born: b,
+            correlated: &correlated,
+        };
+        let casimirs: f64 = (point.pairs.legs().iter())
+            .map(|&leg| point.parton(leg).unwrap().casimir())
+            .sum();
+        let flows = s.amplitude.born_flows(&momenta);
+        let counterterm = s
+            .amplitude
+            .interfere(&flows, &coupling_counterterm(&s, &flows));
+        for mu in [91.188_f64, 350.0] {
+            let i = point.i_operator(mu * mu, N_F);
+            let v = s.amplitude.interference(&momenta, mu * mu).unwrap();
+            assert!(v.is_accurate_to(1e-4));
+            let n_gamma = s.n * Parton::Gluon.gamma(N_F);
+            let [double, single] = poles(v.value);
+            let size = i.double_pole.abs().max(i.single_pole.abs()).max(b);
+            let errors = [
+                double + casimirs * b,
+                double + i.double_pole,
+                single + i.single_pole - n_gamma * b,
+                single + counterterm.value.single_pole + i.single_pole,
+            ];
+            let worst = worst_of(errors.map(|e| e.abs() / size));
+            println!(
+                "{name:14} {mu:7}: {:.10} {:.10}; {:.10} {:.10} {:.10} {n_gamma:.10}; {worst:.1e}; {:.6}",
+                double / b,
+                -i.double_pole / b,
+                single / b,
+                -i.single_pole / b,
+                (single + i.single_pole) / b,
+                v.value.finite / b,
+            );
+            assert!(worst < tolerance, "{name}: {errors:?} of {size}");
         }
     }
 }
@@ -556,13 +596,24 @@ fn cancellation(parts: &[FlowAmplitudes]) -> [f64; 3] {
 }
 
 /// The external gluons the Ward identity is tested on.
-static LONGITUDINAL: [(&str, usize); 5] = [
+static LONGITUDINAL: [(&str, usize); 7] = [
     ("u u~ > g g", 2),
     ("u u~ > g g", 3),
     ("u u~ > z g", 3),
     ("u g > u g", 1),
     ("g g > g g", 0),
+    ("u u~ > z g g", 3),
+    ("g g > z u u~", 0),
 ];
+
+/// What may be left of a cancellation: more where pentagons take part.
+fn left_by_rounding(name: &str) -> f64 {
+    if WITH_PENTAGONS.contains(&name) {
+        1e-9
+    } else {
+        1e-11
+    }
+}
 
 /// The Ward identity of an external gluon, the other external bosons physical: with its
 /// momentum for its polarisation vector the poles of the loop sum vanish, in every flow
@@ -582,7 +633,8 @@ fn a_longitudinal_gluon_decouples_from_the_poles() {
         let parts = longitudinal_loops(&s.amplitude, leg, &momenta, 8100.0);
         let [double, single, finite] = cancellation(&parts);
         println!("{name} leg {leg}: double {double:.1e} single {single:.1e} finite {finite:.3e}");
-        assert!(double < 1e-11 && single < 1e-11, "{name} leg {leg}");
+        let tolerance = left_by_rounding(name);
+        assert!(double < tolerance && single < tolerance, "{name} leg {leg}");
     }
 }
 
@@ -710,46 +762,45 @@ fn how_often_the_sum_is_inaccurate() {
     const POINTS: usize = 400;
     println!("process: fraction with bound > 1e-6, > 1e-4, > 1e-2; with poles off by > 1e-6; worst pole; ms/point");
     // Few enough at once that the times are those of an idle core.
-    let measure = |names: &'static [&'static str]| {
-        std::thread::scope(|scope| {
-            for name in names {
-                scope.spawn(move || {
-                    let s = Subprocess::new(name);
-                    let mut rng = ChaCha8Rng::seed_from_u64(0x9008);
-                    let mut above = [0; 4];
-                    let mut worst = 0.0_f64;
-                    let mut time = std::time::Duration::ZERO;
-                    for _ in 0..POINTS {
-                        let momenta = s.point(&mut rng);
-                        let start = std::time::Instant::now();
-                        let v = s.amplitude.interference(&momenta, 8100.0).unwrap();
-                        time += start.elapsed();
-                        for (count, cut) in above.iter_mut().zip([1e-6, 1e-4, 1e-2]) {
-                            *count += usize::from(!v.is_accurate_to(cut));
-                        }
-                        let (b, correlated) = s.born_squared(&momenta);
-                        let i = BornPoint {
-                            pairs: s.charges.pairs(),
-                            momenta: &momenta,
-                            born: b,
-                            correlated: &correlated,
-                        }
-                        .i_operator(8100.0, N_F);
-                        let [double, single] = poles(v.value);
-                        let size = i.double_pole.abs().max(i.single_pole.abs());
-                        let single = single + i.single_pole - s.n * Parton::Gluon.gamma(N_F) * b;
-                        let off = worst_of([(double + i.double_pole).abs(), single.abs()]) / size;
-                        above[3] += usize::from(off > 1e-6);
-                        worst = worst_of([worst, off]);
-                    }
-                    let fractions = above.map(|n| n as f64 / POINTS as f64);
-                    println!(
-                        "{name:14}: {fractions:?} {worst:.1e} {:.2}",
-                        1e3 * time.as_secs_f64() / POINTS as f64
-                    );
-                });
+    let measure = |names: &[&'static str]| {
+        in_parallel(names, |_, name| {
+            let s = Subprocess::new(name);
+            let mut rng = ChaCha8Rng::seed_from_u64(0x9008);
+            let mut above = [0; 4];
+            let mut worst = 0.0_f64;
+            let mut time = std::time::Duration::ZERO;
+            for _ in 0..POINTS {
+                let momenta = s.point(&mut rng);
+                let start = std::time::Instant::now();
+                let v = s.amplitude.interference(&momenta, 8100.0).unwrap();
+                time += start.elapsed();
+                for (count, cut) in above.iter_mut().zip([1e-6, 1e-4, 1e-2]) {
+                    *count += usize::from(!v.is_accurate_to(cut));
+                }
+                let (b, correlated) = s.born_squared(&momenta);
+                let i = BornPoint {
+                    pairs: s.charges.pairs(),
+                    momenta: &momenta,
+                    born: b,
+                    correlated: &correlated,
+                }
+                .i_operator(8100.0, N_F);
+                let [double, single] = poles(v.value);
+                let size = i.double_pole.abs().max(i.single_pole.abs());
+                let single = single + i.single_pole - s.n * Parton::Gluon.gamma(N_F) * b;
+                let off = worst_of([(double + i.double_pole).abs(), single.abs()]) / size;
+                above[3] += usize::from(off > 1e-6);
+                worst = worst_of([worst, off]);
             }
-        })
+            let fractions = above.map(|n| n as f64 / POINTS as f64);
+            println!(
+                "{name:14}: {fractions:?} {worst:.1e} {:.2}",
+                1e3 * time.as_secs_f64() / POINTS as f64
+            );
+        });
     };
-    PROCESSES.chunks(3).for_each(measure);
+    [&PROCESSES[..], &WITH_PENTAGONS]
+        .concat()
+        .chunks(3)
+        .for_each(measure);
 }

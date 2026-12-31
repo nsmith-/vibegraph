@@ -1,6 +1,7 @@
 //! The scalar integrals here are test doubles: either Feynman-parameter
 //! integrals done by quadrature, or closed forms for massless lines.
 
+mod pentagon;
 mod rotation;
 
 use num_complex::Complex64;
@@ -128,9 +129,16 @@ impl Point {
             1 => Propagators::tadpole(m[0]),
             2 => Propagators::bubble(p[1][0], [m[0], m[1]]),
             3 => Propagators::triangle([p[1][0], p[2][1], p[2][0]], [m[0], m[1], m[2]]),
-            _ => Propagators::quadrangle(
+            4 => Propagators::quadrangle(
                 [p[1][0], p[2][1], p[3][2], p[3][0], p[2][0], p[3][1]],
                 [m[0], m[1], m[2], m[3]],
+            ),
+            _ => Propagators::pentagon(
+                [
+                    p[1][0], p[2][1], p[3][2], p[4][3], p[4][0], p[2][0], p[3][1], p[4][2],
+                    p[3][0], p[4][1],
+                ],
+                [m[0], m[1], m[2], m[3], m[4]],
             ),
         }
     }
@@ -1074,6 +1082,7 @@ fn scaleless_integrals_vanish() {
         Propagators::bubble(0.0, [0.0; 2]),
         Propagators::triangle([0.0; 3], [0.0; 3]),
         Propagators::quadrangle([0.0; 6], [0.0; 4]),
+        Propagators::pentagon([0.0; 10], [0.0; 5]),
     ] {
         let count = propagators.count();
         let reduced = reduce(&Massless, 0.0, &propagators, count).unwrap();

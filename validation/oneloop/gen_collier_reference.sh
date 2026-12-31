@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Regenerate scalar_reference.json and tensor_reference.json from COLLIER, with
-# OneLOop and a quadruple-precision reduction as cross-checks, or compare a
-# regeneration with the committed tables.
+# Regenerate scalar_reference.json, tensor_reference.json and
+# pentagon_reference.json from COLLIER, with OneLOop and quadruple-precision
+# reductions as cross-checks, or compare a regeneration with the committed tables.
 #
 # Usage: pixi run -e madgraph bash validation/oneloop/gen_collier_reference.sh [--check]
 #
-# Takes seconds. The compiled evaluator lives in a temporary directory.
+# Takes less than a minute. The compiled evaluators live in a temporary directory.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,5 +27,11 @@ gfortran -O2 -ffree-line-length-none -Wall -Wno-maybe-uninitialized -Wno-integer
   "$SCRIPT_DIR/quad_crosscheck.f90" "$SCRIPT_DIR/collier_reference.f90" \
   -L"$PREFIX/lib" -lcollier -lavh_olo \
   -o collier_reference
+gfortran -O2 -ffree-line-length-none -Wall -I"$PREFIX/include" \
+  "$SCRIPT_DIR/pentagon_reference.f90" -L"$PREFIX/lib" -lcollier \
+  -o pentagon_reference
 
+export PYTHONDONTWRITEBYTECODE=1
 python3 "$SCRIPT_DIR/gen_collier_reference.py" "$BUILD_DIR/collier_reference" "$@"
+python3 "$SCRIPT_DIR/gen_pentagon_reference.py" "$BUILD_DIR/pentagon_reference" \
+  "$BUILD_DIR/collier_reference" "$@"
