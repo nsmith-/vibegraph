@@ -11,6 +11,7 @@ sources:
   - {id: cli, resource: "https://github.com/nsmith-/vibegraph/commit/8c7c6f9", title: "feat(cli): generate and inspect take the artifact of a matched integration"}
   - {id: tests, resource: "https://github.com/nsmith-/vibegraph/commit/e9fdfc6", title: "test(nlo): refuse a candidate that is no event for what it is"}
   - {id: lines, resource: "https://github.com/nsmith-/vibegraph/commit/ed47afe", title: "feat(nlo): one process line per Born multiplicity in a merged event file"}
+  - {id: kept, resource: "https://github.com/nsmith-/vibegraph/commit/b688bec", title: "test(nlo): lower the S events' maxima alone to show that the excess is kept"}
 ---
 Brief: [E0](E0.md). Branch `claude/fxfx-E0`, from `af87f74`. Deliverables 1 to
 6 are in, with one limit: **no process can be run from the command line yet**.
@@ -138,7 +139,7 @@ lines of a gluon, `labels[2]` is the draw
 - Copies are identical events, so a file with many has a larger error than its
   event count suggests.
 
-`weight_above_the_maxima_is_kept` lowers the maxima to a fifth and still finds
+`weight_above_the_maxima_is_kept` lowers the S events' maxima to a fifth and still finds
 the closed-form cross section of each flavour, whole and in part of the mass
 range.
 
@@ -198,16 +199,18 @@ download**: `bash validation/pdf/fetch.sh NNPDF30_nlo_as_0118_nf_4`, remove
 
 # Gate
 
-On `ed47afe` unless said otherwise:
+The full runs are on `ed47afe`. `b688bec` changes one test after them; on it I reran
+`fmt`, `clippy` and `matched_events`, the last in both checkouts, all passing.
 
 ```
-cargo fmt --all --check                                   clean
-cargo clippy --workspace --all-targets -- -D warnings     PENDING
-cargo test --workspace --no-fail-fast                     PENDING
-cargo test --locked --workspace --no-fail-fast            PENDING (checkout without the submodule)
-pixi run -e pythia test-nlo-pythia                        Ran 33 tests, OK
-pixi run -e pythia test-mlm-pythia                        Ran 30 tests, OK
-pixi run kb-lint                                          0 errors, 11 warnings, none on this file
+$ cargo fmt --all --check                                 (no output)
+$ cargo clippy --workspace --all-targets -- -D warnings   Finished, exit 0
+$ cargo test --workspace --no-fail-fast                   exit 0: 3026 passed, 0 failed, 39 ignored, 92 binaries
+$ cargo test --locked --workspace --no-fail-fast          exit 0: 3026 passed, 0 failed, 39 ignored
+      (../hermetic, research/refs/mg5amcnlo empty)
+$ pixi run -e pythia test-nlo-pythia                      Ran 33 tests, OK
+$ pixi run -e pythia test-mlm-pythia                      Ran 30 tests, OK
+$ pixi run kb-lint                                        0 errors, 11 warnings, none on this file
 ```
 
 No test here is behind `extended-validation`: none reads the submodule, a density
@@ -223,7 +226,7 @@ Tests in `matched_events.rs` unless named.
 | `a_files_weights_estimate_…_binomial_error` | closed-form `σ`, `½(1 − σ/σ_abs)`, G1's error; ten seeds | flavours, momenta |
 | `each_part_has_its_share_…_sign_balance` | each part's `σ_abs` share and sign balance | which flavours |
 | `flavours_whose_signs_differ_…` | closed-form `σ` per flavour combination, whole and part of the mass range | colour, scales |
-| `weight_above_the_maxima_is_kept` | the same closed forms, maxima lowered to a fifth | the size of the loss at ordinary maxima |
+| `weight_above_the_maxima_is_kept` | the same closed forms, the S events' maxima lowered to a fifth | the size of the loss at ordinary maxima |
 | `the_record_is_what_a_shower_reads` | D1's list, field by field | whether the integrand's numbers are right |
 | `VibegraphFiles` (`test_nlo_shower.py`) | the driver's own reader, on the committed files; an aMC@NLO file's masses and widths | Pythia itself |
 | `the_files_…_are_current` | those files against the writer now | |
@@ -248,16 +251,16 @@ fails at least one test; the unchanged code fails none.
 
 | Change | Tests that fail |
 |---|---|
-| the sign of a value not kept apart in the shares | 8, among them the closed form |
-| the event takes the sign of the summed weight | 4, among them the flavours |
-| parts' quotas by `σ` instead of `σ_abs` | 7 |
-| a part's events drawn from every channel | 6 |
+| the sign of a value not kept apart in the shares | 9, among them the closed form |
+| the event takes the sign of the summed weight | 5, among them the flavours |
+| parts' quotas by `σ` instead of `σ_abs` | 8 |
+| a part's events drawn from every channel | 7 |
 | `npNLO` of an H event counts its partons | 3 |
 | `npNLO` and `<scales>` written unmerged | the record, the committed files |
 | an unmatched leg's scale at `SCALUP` | the record, the committed files |
 | `ickkw` and `ptj` not written for a merged sample | the record, the committed files |
-| the `<init>` lines split by the sample's shares | PENDING (lines) |
-| a weight above the maximum cut to one | PENDING (cut) |
+| the `<init>` lines split by the sample's shares | the record, the committed files |
+| a weight above the maximum cut to one | `weight_above_the_maxima_is_kept` (1128 ± 4 pb against 1200), the committed files |
 | no comparison with the stored values | `another_integrand_is_refused` |
 | a point without an event passed over | `a_point_without_an_event_…` |
 | the deviation quoted relative to `σ` | `a_cancelling_cross_section_…` |
