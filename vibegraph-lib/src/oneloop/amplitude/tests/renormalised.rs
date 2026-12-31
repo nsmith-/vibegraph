@@ -489,3 +489,34 @@ fn where_the_time_goes() {
         );
     }
 }
+
+/// Measures the time of a renormalised point, as a caller sees it, on one thread:
+/// three repetitions of the same points, in milliseconds per point.
+#[test]
+#[ignore = "a measurement: prints a table and asserts nothing"]
+fn time_per_point() {
+    use std::time::{Duration, Instant};
+    const POINTS: usize = 5;
+    /// Points are repeated until this much time has passed.
+    const LEAST: Duration = Duration::from_millis(500);
+    println!("process: milliseconds per point, three repetitions");
+    for name in PROCESSES {
+        let amplitude = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
+        let s = Subprocess::new(name);
+        let mut rng = ChaCha8Rng::seed_from_u64(0x9107);
+        let points: Vec<_> = (0..POINTS).map(|_| s.point(&mut rng)).collect();
+        let repetitions = [(); 3].map(|()| {
+            let start = Instant::now();
+            let mut evaluated = 0;
+            while evaluated == 0 || start.elapsed() < LEAST {
+                for momenta in &points {
+                    std::hint::black_box(amplitude.interference(momenta, 8100.0).unwrap());
+                }
+                evaluated += POINTS;
+            }
+            1e3 * start.elapsed().as_secs_f64() / evaluated as f64
+        });
+        let [a, b, c] = repetitions;
+        println!("{name:14}: {a:8.3} {b:8.3} {c:8.3}");
+    }
+}
