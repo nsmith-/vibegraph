@@ -164,7 +164,8 @@ fn estimate(unit: f64, sum: f64, squares: f64, n: f64) -> (f64, f64) {
     (unit * mean, unit * ((squares / n - mean * mean) / n).sqrt())
 }
 
-/// What a non-negative integrand's pass gave before the pass knew of signs.
+/// What the pass gives at one seed on a non-negative integrand whose points it
+/// accepts by `w > 0` and `w/w_max` alone, with no notion of a sign.
 struct Pinned {
     seed: u64,
     total_w_max: f64,
@@ -245,7 +246,7 @@ fn pinned_pass(seed: u64) -> Pinned {
 }
 
 /// On an integrand that is never negative the pass gives, seed for seed, the
-/// maxima, trials, points and weights it gave when it accepted `w > 0` alone.
+/// maxima, trials, points and weights of one that reads `w` itself ([`Pinned`]).
 ///
 /// Catches a changed draw order, a maximum or an acceptance read off anything
 /// but `w`, and a point gained or lost. The tolerances are rounding's; blind to a
