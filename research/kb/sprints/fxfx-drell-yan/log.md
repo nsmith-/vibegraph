@@ -20,3 +20,7 @@
 * **Stage 0 and stage A dispatched** at `fc1ddeb`: S1, S2, S3, P5, V1 and J1
   each in a cloud session of its own (branches `claude/fxfx-<ID>`), R0 in a
   worktree on the manager's host (`fxfx/R0`).
+* **R5 briefed and dispatched** on the manager's host (`fxfx/R5`): MadLoop
+  points per helicity for the lepton-pair virtuals with one and two partons.
+  It shares the host's four cores with R0, whose timings are read with that in
+  mind.

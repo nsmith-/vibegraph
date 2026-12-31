@@ -93,6 +93,7 @@ Later rows are added when the stage before them reports.
 | P5 | Five-point one-loop integrals | feature-dev (Opus) | its own cloud session | — |
 | V1 | The engine as `vibegraph integrate`'s virtual; the loop model compiled in | feature-dev (Opus) | its own cloud session | — |
 | J1 | Jet algorithms and infrared-safe jet cuts | feature-dev (Opus) | its own cloud session | — |
+| R5 | MadLoop points for the virtuals of a lepton pair with one and two partons | validation-dev (Opus) | the manager's host | — |
 
 ## Rules for every session
 
