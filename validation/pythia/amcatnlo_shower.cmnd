@@ -1,0 +1,62 @@
+! What aMC@NLO's MCatNLO_MadFKS_PYTHIA8.Script (3.7.1) writes for a shower card
+! at its defaults, without the lines of its own main program, with
+! hadronisation off. One file for the unmerged and, with the lines of
+! amcatnlo_fxfx.cmnd added, for the merged samples.
+Init:showChangedParticleData = off
+Init:showChangedSettings = off
+Next:numberCount = 0
+Next:numberShowEvent = 0
+Next:numberShowInfo = 0
+Next:numberShowProcess = 0
+Main:timesAllowErrors = 1000
+Check:epTolErr = 0.001
+
+PDF:pSet = LHAPDF6:NNPDF30_nlo_as_0118_nf_4
+PartonLevel:MPI = off
+HadronLevel:Hadronize = off
+
+TimeShower:pTmaxMatch = 1
+TimeShower:pTmaxFudge = 1.
+TimeShower:alphaSvalue = 0.118
+TimeShower:alphaSorder = 1
+TimeShower:alphaEMorder = 0
+TimeShower:dampenBeamRecoil = off
+TimeShower:globalRecoil = on
+TimeShower:nMaxGlobalRecoil = 1
+TimeShower:globalRecoilMode = 2
+TimeShower:nMaxGlobalBranch = 1
+TimeShower:nPartonsInBorn = -1
+TimeShower:limitPTmaxGlobal = on
+TimeShower:QEDshowerByQ = on
+TimeShower:QEDshowerByL = on
+TimeShower:QEDshowerByGamma = on
+TimeShower:alphaSuseCMW = false
+TimeShower:weightGluonToQuark = 1
+
+SpaceShower:pTmaxMatch = 1
+SpaceShower:pTmaxFudge = 1.
+SpaceShower:alphaSvalue = 0.118
+SpaceShower:alphaSorder = 1
+SpaceShower:alphaEMorder = 0
+SpaceShower:QEDshowerByQ = on
+SpaceShower:QEDshowerByL = on
+SpaceShower:rapidityorder = off
+SpaceShower:alphaSuseCMW = false
+
+BeamRemnants:primordialKT = off
+
+! The light-parton masses aMC@NLO put on the event file's legs
+! (MCmasses_PYTHIA8.inc).
+1:m0 = 0.33
+2:m0 = 0.33
+3:m0 = 0.50
+4:m0 = 1.50
+5:m0 = 4.80
+23:m0 = 91.188
+23:mWidth = 2.441404
+
+SpaceShower:MEcorrections = off
+TimeShower:MEcorrections = on
+TimeShower:MEextended = off
+TimeShower:MEafterFirst = off
+111:mayDecay = false

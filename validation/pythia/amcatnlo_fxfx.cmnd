@@ -1,0 +1,12 @@
+! The lines the same script adds for `ickkw = 3`. qCutME is the run card's ptj;
+! qCut has no usable default in the shower card and is chosen here.
+JetMatching:doFxFx = on
+JetMatching:merge = on
+JetMatching:qCut = 20.0
+JetMatching:qCutME = 10.0
+JetMatching:coneRadius = 1.0
+JetMatching:etaJetMax = 1000.0
+JetMatching:nJetMax = 1
+JetMatching:scheme = 1
+JetMatching:setMad = off
+Beams:setProductionScalesFromLHEF = on
