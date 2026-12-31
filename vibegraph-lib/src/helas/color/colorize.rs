@@ -38,7 +38,7 @@
 //!
 //! A vertex with `k` used color structures expands the accumulated product `k`
 //! ways; the per-diagram "color-index chain" records the chosen structure
-//! index for every vertex (in [`VtxIdx`] order). A colorless vertex has the
+//! index for every vertex (in [`VtxIdx`](crate::diagrams::diagram::VtxIdx) order). A colorless vertex has the
 //! single structure `0`; a fully colorless diagram reduces to `ColorOne`.
 
 use std::collections::HashMap;
@@ -46,9 +46,10 @@ use std::collections::HashMap;
 use indexmap::IndexMap;
 use num_rational::Ratio;
 
-use crate::diagrams::diagram::{Diagram, PropIdx, Ray, VtxIdx};
+use crate::diagrams::diagram::{Diagram, Prop, PropIdx, Ray, Vertex};
 use crate::helas::repr::color::ColorRep;
 use crate::ufo::color::{ColorAtom, ColorExpr};
+use crate::ufo::particles::ParticleId;
 use crate::ufo::topo::flow_groups;
 use crate::ufo::UFOModel;
 
@@ -57,7 +58,7 @@ use super::factor::{ColorFactor, ColorString, ImmutableString};
 use super::tensor::{ColorAlgebraError, ColorTensor, Idx};
 
 /// The number of colors SU(3) is evaluated at.
-pub(super) const NC: i64 = 3;
+pub(crate) const NC: i64 = 3;
 
 /// One contribution to a color flow's JAMP: an amplitude picked out by
 /// `(diagram, chain)` weighted by the exact color coefficient that survived
@@ -66,8 +67,8 @@ pub(super) const NC: i64 = 3;
 pub struct Contribution {
     /// Index of the contributing diagram within the subprocess.
     pub diagram: usize,
-    /// The color-index chain (chosen color structure per vertex, in [`VtxIdx`]
-    /// order) selecting this amplitude.
+    /// The color-index chain (chosen color structure per vertex, in
+    /// [`VtxIdx`](crate::diagrams::diagram::VtxIdx) order) selecting this amplitude.
     pub chain: Vec<u8>,
     /// Exact coefficient `q · i^imag · Nc^power` of this contribution.
     pub coeff: ColorCoeff,
@@ -107,20 +108,55 @@ impl ColorBasis {
     }
 }
 
-/// The color rep at a `(vertex, slot)` of a diagram, read from the vertex's
-/// interaction particle list. Sextets (and any non-SU(3)-tree rep) yield
+/// The color rep at a slot of a vertex, read from the vertex's interaction particle
+/// list. A charge outside `1`, `3`, `6`, `8` and their negations yields
 /// [`ColorAlgebraError::Unsupported`].
-fn slot_rep(
-    model: &UFOModel,
-    diagram: &Diagram,
-    vtx: VtxIdx,
-    slot: usize,
-) -> Result<ColorRep, ColorAlgebraError> {
-    let interaction = diagram.vertices[vtx.0].interaction;
-    let particle = model.vertex_def(interaction).particles[slot];
+fn slot_rep(model: &UFOModel, vtx: &Vertex, slot: usize) -> Result<ColorRep, ColorAlgebraError> {
+    let particle = model.vertex_def(vtx.interaction).particles[slot];
     let color = model.particle(particle).color;
     ColorRep::from_ufo(color)
         .ok_or_else(|| ColorAlgebraError::Unsupported(format!("color rep {color}")))
+}
+
+/// One vertex of a color network: the color structures it may take, and what stands in
+/// its slots. A network is any graph whose vertices share one summed index per line,
+/// with or without a cycle, and its vertices need not be tree-level ones.
+pub(crate) struct NetworkVertex<'a> {
+    /// The structures to choose from, each with its index in the UFO vertex's list.
+    pub(crate) structures: Vec<(usize, &'a ColorExpr)>,
+    /// The rep of each slot's particle, `None` for a charge that is no rep here.
+    pub(crate) reps: Vec<Option<ColorRep>>,
+    /// The color index in each slot ([`ray_index`]).
+    pub(crate) indices: Vec<Idx>,
+}
+
+impl<'a> NetworkVertex<'a> {
+    /// The vertex of `particles` with `rays` in its slots and a choice of `structures`.
+    pub(crate) fn new(
+        model: &UFOModel,
+        structures: Vec<(usize, &'a ColorExpr)>,
+        particles: &[ParticleId],
+        rays: &[Ray],
+    ) -> Self {
+        NetworkVertex {
+            structures,
+            reps: particles
+                .iter()
+                .map(|&p| ColorRep::from_ufo(model.particle(p).color))
+                .collect(),
+            indices: rays.iter().map(ray_index).collect(),
+        }
+    }
+
+    /// A vertex of a diagram, with the structures this occurrence of it uses.
+    pub(crate) fn of(model: &'a UFOModel, vtx: &Vertex) -> Self {
+        let def = model.vertex_def(vtx.interaction);
+        let structures = used_color_indices(model, vtx)
+            .into_iter()
+            .map(|c| (c, &def.color[c]))
+            .collect();
+        NetworkVertex::new(model, structures, &def.particles, &vtx.rays)
+    }
 }
 
 /// The color structure indices actually used by a vertex occurrence: the distinct
@@ -133,7 +169,7 @@ fn slot_rep(
 /// pairing's couplings. A color structure the UFO couples only to the other pairing's
 /// Lorentz structures has no coupling at this occurrence, so it is not a term of it:
 /// pairing it in would give the diagram a color chain whose amplitude is an empty sum.
-fn used_color_indices(model: &UFOModel, vtx: &crate::diagrams::diagram::Vertex) -> Vec<usize> {
+fn used_color_indices(model: &UFOModel, vtx: &Vertex) -> Vec<usize> {
     let def = model.vertex_def(vtx.interaction);
     let groups = flow_groups(def, &model.lorentz);
     let lorentz = &groups[vtx.flow_group].lorentz;
@@ -236,38 +272,25 @@ fn convert_expr(
     Ok((expr.coeff, tensors))
 }
 
-/// The per-slot color index for every vertex of a diagram, plus the base value
-/// for fresh vertex-internal summed indices (one below the most negative
-/// propagator index). External legs get their (positive) leg number; each
-/// propagator gets one shared negative summed index.
+/// The color index of what stands in a vertex slot: an external leg's (positive)
+/// number, or one (negative) summed index per propagator, the same at both its ends.
 ///
 /// The mapping is purely positional: feyngraph presents a vertex's rays in UFO
 /// interaction-slot order, which is the order the color-string indices `1..n`
 /// refer to. The `3`/`3̄` crossing between feyngraph's slot order and
 /// MadGraph's `T` index convention is undone per tensor in [`convert_expr`],
 /// not by permuting slots.
-fn slot_indices(diagram: &Diagram) -> (Vec<Vec<Idx>>, Idx) {
-    // One summed index per propagator, deterministic in PropIdx order.
-    let prop_index = |p: PropIdx| -(p.0 as Idx + 1);
-    let slots = diagram
-        .vertices
-        .iter()
-        .map(|v| {
-            v.rays
-                .iter()
-                .map(|ray| match ray {
-                    Ray::Leg(li) => li.0 as Idx + 1,
-                    Ray::Prop { prop, .. } => prop_index(*prop),
-                })
-                .collect()
-        })
-        .collect();
-    let internal_base = -(diagram.props.len() as Idx + 1);
-    (slots, internal_base)
+fn ray_index(ray: &Ray) -> Idx {
+    match ray {
+        Ray::Leg(leg) => leg.0 as Idx + 1,
+        Ray::Prop {
+            prop: PropIdx(p), ..
+        } => -(*p as Idx + 1),
+    }
 }
 
 /// Cross-check the index convention [`convert_expr`] crosses under. In every
-/// color structure the diagram uses, each atom must stand on the reps its own
+/// color structure the network uses, each atom must stand on the reps its own
 /// crossing assumes: a `T(a…,i,j)` on a `3` and a `3̄` in that order, an
 /// `Epsilon` on three `3`s and an `EpsilonBar` on three `3̄`s, a `K6` on a `6`
 /// with two `3̄`s and a `K6Bar` on a `6̄` with two `3`s, and a sextet delta
@@ -276,18 +299,12 @@ fn slot_indices(diagram: &Diagram) -> (Vec<Vec<Idx>>, Idx) {
 /// A summed index in any of those positions, or a slot whose rep is not the one
 /// the atom implies, means the vertex is written under a convention this engine
 /// does not read, so it is rejected rather than crossed into a wrong answer.
-fn check_slot_reps(model: &UFOModel, diagram: &Diagram) -> Result<(), ColorAlgebraError> {
-    for (vi, vertex) in diagram.vertices.iter().enumerate() {
-        let structures = &model.vertex_def(vertex.interaction).color;
-        for expr in used_color_indices(model, vertex)
-            .into_iter()
-            .map(|c| &structures[c])
-        {
+fn check_slot_reps(vertices: &[NetworkVertex]) -> Result<(), ColorAlgebraError> {
+    for vertex in vertices {
+        for &(_, expr) in &vertex.structures {
             let rep = |slot: i32| -> Option<ColorRep> {
                 let s = usize::try_from(slot - 1).ok()?;
-                (s < vertex.rays.len())
-                    .then(|| slot_rep(model, diagram, VtxIdx(vi), s).ok())
-                    .flatten()
+                vertex.reps.get(s).copied().flatten()
             };
             let require = |slots: &[i32], want: ColorRep, what: &str| {
                 slots
@@ -490,11 +507,15 @@ fn check_generator_chains(expr: &ColorExpr) -> Result<(), ColorAlgebraError> {
 /// Cross-check that each propagator's two endpoints carry mutually-conjugate
 /// color reps (e.g. `3`/`3̄`, `8`/`8`). A mismatch means ray order does not match
 /// interaction-slot order — a construction bug, not a model error.
-fn check_propagator_reps(model: &UFOModel, diagram: &Diagram) -> Result<(), ColorAlgebraError> {
-    for prop in &diagram.props {
+pub(crate) fn check_propagator_reps(
+    model: &UFOModel,
+    vertices: &[Vertex],
+    props: &[Prop],
+) -> Result<(), ColorAlgebraError> {
+    for prop in props {
         let [(va, sa), (vb, sb)] = prop.endpoints;
-        let rep_a = slot_rep(model, diagram, va, sa.0)?;
-        let rep_b = slot_rep(model, diagram, vb, sb.0)?;
+        let rep_a = slot_rep(model, &vertices[va.0], sa.0)?;
+        let rep_b = slot_rep(model, &vertices[vb.0], sb.0)?;
         assert_eq!(
             rep_a.anti(),
             rep_b,
@@ -505,33 +526,43 @@ fn check_propagator_reps(model: &UFOModel, diagram: &Diagram) -> Result<(), Colo
     Ok(())
 }
 
-/// Build every `(chain, color string)` for one diagram: the Cartesian product
-/// over vertices of their used color structures, each product multiplied out
-/// with substituted indices (before simplification).
-fn colorize_diagram(
+/// Build every `(chain, color string)` of a graph given as its vertices and
+/// propagators, a tree's or a one-loop diagram's: see [`colorize_network`].
+pub(crate) fn colorize_graph(
     model: &UFOModel,
-    diagram: &Diagram,
+    vertices: &[Vertex],
+    props: &[Prop],
 ) -> Result<Vec<(Vec<u8>, ColorString)>, ColorAlgebraError> {
-    check_propagator_reps(model, diagram)?;
-
-    check_slot_reps(model, diagram)?;
-
-    let (slots, internal_base) = slot_indices(diagram);
-    let used: Vec<Vec<usize>> = diagram
-        .vertices
+    check_propagator_reps(model, vertices, props)?;
+    let network: Vec<NetworkVertex> = vertices
         .iter()
-        .map(|v| used_color_indices(model, v))
+        .map(|v| NetworkVertex::of(model, v))
         .collect();
+    colorize_network(&network, props.len())
+}
 
-    // Cartesian product of the per-vertex used color-structure indices.
-    let mut chains: Vec<Vec<u8>> = vec![Vec::new()];
-    for choices in &used {
+/// Build every `(chain, color string)` of a network: the Cartesian product
+/// over vertices of their color structures, each product multiplied out
+/// with substituted indices (before simplification). `n_lines` is the number of
+/// propagators the indices of the slots were numbered over, so that the summed indices
+/// inside a vertex can be told from theirs.
+pub(crate) fn colorize_network(
+    vertices: &[NetworkVertex],
+    n_lines: usize,
+) -> Result<Vec<(Vec<u8>, ColorString)>, ColorAlgebraError> {
+    check_slot_reps(vertices)?;
+
+    let internal_base = -(n_lines as Idx + 1);
+
+    // Cartesian product of the per-vertex color structures, by position.
+    let mut chains: Vec<Vec<usize>> = vec![Vec::new()];
+    for vertex in vertices {
         chains = chains
             .into_iter()
             .flat_map(|prefix| {
-                choices.iter().map(move |&c| {
+                (0..vertex.structures.len()).map(move |c| {
                     let mut next = prefix.clone();
-                    next.push(c as u8);
+                    next.push(c);
                     next
                 })
             })
@@ -543,14 +574,15 @@ fn colorize_diagram(
         let mut counter = internal_base;
         let mut coeff = ColorCoeff::one();
         let mut tensors = Vec::new();
-        for (vi, &color_idx) in chain.iter().enumerate() {
-            let vertex = &diagram.vertices[vi];
-            let expr = &model.vertex_def(vertex.interaction).color[color_idx as usize];
-            let (int_coeff, ts) = convert_expr(expr, &slots[vi], &mut counter)?;
+        let mut key = Vec::with_capacity(chain.len());
+        for (vertex, choice) in vertices.iter().zip(chain) {
+            let (color_idx, expr) = vertex.structures[choice];
+            key.push(color_idx as u8);
+            let (int_coeff, ts) = convert_expr(expr, &vertex.indices, &mut counter)?;
             coeff = coeff.mul(&ColorCoeff::rational(int_coeff, 1));
             tensors.extend(ts);
         }
-        out.push((chain, ColorString { coeff, tensors }));
+        out.push((key, ColorString { coeff, tensors }));
     }
     Ok(out)
 }
@@ -591,7 +623,21 @@ fn fix_summed_indices(s1: &ImmutableString, s2: &ImmutableString) -> ImmutableSt
 /// `Nc = 3`: multiply `struct1` by the conjugate of the (index-fixed)
 /// `struct2`, `full_simplify`, and sum the scalar result. The result is real;
 /// the imaginary parts must cancel.
+///
+/// # Panics
+/// If the product does not reduce to a scalar ([`try_cf_entry`] returns that case).
 pub(super) fn cf_entry(s1: &ImmutableString, s2: &ImmutableString) -> Ratio<i64> {
+    try_cf_entry(s1, s2).unwrap_or_else(|rest| {
+        panic!("color matrix entry did not reduce to a scalar: {rest:?}");
+    })
+}
+
+/// [`cf_entry`], or the tensors left over where the algebra has no rule to contract
+/// the product of the two structures to a scalar.
+pub(crate) fn try_cf_entry(
+    s1: &ImmutableString,
+    s2: &ImmutableString,
+) -> Result<Ratio<i64>, Vec<ColorTensor>> {
     let fixed2 = fix_summed_indices(s1, s2);
     let str1 = ColorString::from_immutable(s1);
     let str2 = ColorString::from_immutable(&fixed2).conj();
@@ -607,11 +653,9 @@ pub(super) fn cf_entry(s1: &ImmutableString, s2: &ImmutableString) -> Ratio<i64>
     let mut real = Ratio::from_integer(0);
     let mut imag = Ratio::from_integer(0);
     for cs in &simplified.0 {
-        assert!(
-            cs.tensors.is_empty(),
-            "color matrix entry did not reduce to a scalar: {:?}",
-            cs.tensors
-        );
+        if !cs.tensors.is_empty() {
+            return Err(cs.tensors.clone());
+        }
         if cs.coeff.imag {
             imag += cs.coeff.eval_nc(NC);
         } else {
@@ -623,7 +667,7 @@ pub(super) fn cf_entry(s1: &ImmutableString, s2: &ImmutableString) -> Ratio<i64>
         Ratio::from_integer(0),
         "color matrix entry has a non-vanishing imaginary part"
     );
-    real
+    Ok(real)
 }
 
 /// Colorize a whole subprocess: walk every diagram, accumulate the color basis
@@ -636,7 +680,7 @@ pub fn colorize_process(
     let mut basis: IndexMap<ImmutableString, Vec<Contribution>> = IndexMap::new();
 
     for (diag_idx, diagram) in diagrams.iter().enumerate() {
-        for (chain, string) in colorize_diagram(model, diagram)? {
+        for (chain, string) in colorize_graph(model, &diagram.vertices, &diagram.props)? {
             let simplified = ColorFactor(vec![string]).full_simplify();
             for cs in &simplified.0 {
                 let key = cs.to_immutable();
