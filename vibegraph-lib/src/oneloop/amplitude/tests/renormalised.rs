@@ -1,14 +1,30 @@
 //! The loops with their rational terms and counterterms: the poles, the finite parts of the
 //! analytic provider and of MadLoop, the Ward identity of the finite part, and the provider.
+//! All of it over MadGraph's `loop_sm`, whose counterterms these are.
 
 use serde::Deserialize;
 
 use super::*;
-use crate::diagrams::generate_from_proc_card;
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualProvider};
 use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::oneloop::amplitude::renormalised::{PointError, RenormalisedAmplitude};
-use crate::ufo::sm::{sm_model, SMRestrict};
+use crate::oneloop::testing::LOOP_SM as COUNTERTERMS;
+use crate::ufo::loop_model::LoopModel;
+
+static LOOP_SM: LazyLock<EvaluatedModel> =
+    LazyLock::new(|| EvaluatedModel::from_model(COUNTERTERMS.model().clone()));
+
+fn born(process: &str) -> DiagramSet {
+    trees(process, LOOP_SM.model())
+}
+
+fn subprocess(name: &str) -> Subprocess {
+    subprocess_with(name, &LoopContent::massless_coloured(&LOOP_SM))
+}
+
+fn subprocess_with(name: &str, content: &LoopContent) -> Subprocess {
+    Subprocess::over(&LOOP_SM, name, content)
+}
 
 /// The loop model with a massless `b`.
 fn without_b_mass() -> LoopModel {
@@ -54,7 +70,7 @@ fn the_renormalised_poles_are_the_insertion_operators() {
         ]);
     let mut rng = ChaCha8Rng::seed_from_u64(0x9101);
     for (name, content, n_f) in cases {
-        let s = Subprocess::with(name, content);
+        let s = subprocess_with(name, content);
         let whole = renormalised(name, content);
         let momenta = s.point(&mut rng);
         let (b, correlated) = s.born_squared(&momenta);
@@ -73,10 +89,11 @@ fn the_renormalised_poles_are_the_insertion_operators() {
             let i = point.i_operator(mu2, n_f);
             let v = whole.interference(&momenta, mu2).unwrap();
             let size = i.double_pole.abs().max(i.single_pole.abs()).max(b);
-            let summed = (v.value.double_pole + i.double_pole)
-                .abs()
-                .max((v.value.single_pole + i.single_pole).abs())
-                / size;
+            let left = [
+                v.value.double_pole + i.double_pole,
+                v.value.single_pole + i.single_pole,
+            ];
+            let summed = worst_of(left.map(f64::abs)) / size;
             println!("{name:14} n_f {n_f} mu {mu:7}: flows {linear:.1e} interference {summed:.1e}");
             assert!(linear < 1e-11 && summed < 1e-11, "{name}");
         }
@@ -96,7 +113,7 @@ fn a_longitudinal_gluon_decouples() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9102);
     for (name, leg) in LONGITUDINAL {
         let whole = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
-        let momenta = Subprocess::new(name).point(&mut rng);
+        let momenta = subprocess(name).point(&mut rng);
         let mut parts = longitudinal_loops(whole.loops(), leg, &momenta, 8100.0);
         let [_, _, without] = cancellation(&parts);
         let alter = |external: &mut [WaveformSlot<f64>]| longitudinal(external, leg, &momenta);
@@ -140,20 +157,19 @@ fn the_provider_agrees_with_the_quark_form_factor() {
         let set = born(name);
         let analytic = QuarkLineProvider.amplitude(&set, &LOOP_SM).unwrap();
         let computed = engine.amplitude(&set, &LOOP_SM).unwrap();
-        let s = Subprocess::new(name);
+        let s = subprocess(name);
         for mu2 in [8100.0, 122_500.0] {
             let momenta = s.point(&mut rng);
             // Not the amplitude's own Born: the answer is a multiple of the one given.
             let b = 1.7;
             let want = analytic.interference(&momenta, b, mu2);
             let got = computed.interference(&momenta, b, mu2);
-            let error = [
+            let errors = [
                 got.double_pole - want.double_pole,
                 got.single_pole - want.single_pole,
                 got.finite - want.finite,
-            ]
-            .iter()
-            .fold(0.0_f64, |m, e| m.max(e.abs()));
+            ];
+            let error = worst_of(errors.map(f64::abs));
             println!("{name:16}: {got:?} off {error:.1e}");
             assert!(error < 1e-10, "{name}: {got:?} {want:?}");
             if let Some(constant) = constant {
@@ -174,7 +190,7 @@ fn the_provider_agrees_with_the_quark_form_factor() {
 fn the_answer_follows_the_born_it_is_given() {
     let engine = OneLoopProvider::new(COUNTERTERMS.clone());
     let set = born("u u~ > z g");
-    let momenta = Subprocess::new("u u~ > z g").point(&mut ChaCha8Rng::seed_from_u64(0x9104));
+    let momenta = subprocess("u u~ > z g").point(&mut ChaCha8Rng::seed_from_u64(0x9104));
     let mut stronger = LOOP_SM.clone();
     stronger.set_alpha_s(0.3).unwrap();
     let at = |model: &EvaluatedModel, b: f64| {
@@ -235,8 +251,7 @@ fn the_provider_refuses_with_the_reason() {
     );
     // The same physics, without the counterterms of the loop model.
     let interned = sm_model(SMRestrict::Default);
-    let card = parse_proc_card("generate e+ e- > u u~", &ParsingOptions::default()).unwrap();
-    let set = &generate_from_proc_card(&card, &interned).unwrap()[0];
+    let set = &trees("e+ e- > u u~", &interned);
     let message = refusal(set, &EvaluatedModel::from_model(interned.clone()));
     println!("{message}");
     assert!(message.contains("counterterms"), "{message}");
@@ -255,9 +270,9 @@ fn a_quark_is_light_by_its_mass_value() {
     light_b.param_values.insert("MB".into(), Complex64::ZERO);
     let mut rng = ChaCha8Rng::seed_from_u64(0x9105);
     for name in ["u u~ > d d~", "u u~ > z g"] {
-        let momenta = Subprocess::new(name).point(&mut rng);
+        let momenta = subprocess(name).point(&mut rng);
         let at = |loops: &LoopModel, model: &EvaluatedModel| {
-            let set = born_over(name, loops.model());
+            let set = trees(name, loops.model());
             let content = LoopContent::massless_coloured(model);
             let whole = RenormalisedAmplitude::compile(&set, loops, model, &content).unwrap();
             whole.interference(&momenta, 8100.0).unwrap().value.finite
@@ -325,7 +340,7 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
     let mut model = EvaluatedModel::from_model(loops.model().clone());
     model.set_alpha_s(alpha_s).unwrap();
     let content = LoopContent::massless_coloured(&model);
-    let set = born_over(&reference.process, loops.model());
+    let set = trees(&reference.process, loops.model());
     let whole = RenormalisedAmplitude::compile(&set, loops, &model, &content).unwrap();
     let mut worst = [0.0_f64; 8];
     for point in points.iter().map(|&n| &reference.points[n]) {
@@ -358,15 +373,14 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
                 all.finite / row.born - r.finite,
             ]
             .map(|e| e.abs() / size);
-            assert!(errors.iter().all(|e| !e.is_nan()));
-            if errors.iter().any(|&e| e > 1e-9) {
+            if errors.iter().any(|&e| e.is_nan() || e > 1e-9) {
                 println!(
                     "{} {} {:?} mu {}: loops {bare:?}, all {all:?} over {}",
                     reference.process, reference.variant, row.h, point.mu_r, row.born
                 );
             }
             for (worst, e) in worst.iter_mut().zip(errors) {
-                *worst = worst.max(e);
+                *worst = worst_of([*worst, e]);
             }
             sum.double_pole += all.double_pole;
             sum.single_pole += all.single_pole;
@@ -381,7 +395,7 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
             (sum.single_pole, r.single_pole),
             (sum.finite, r.finite),
         ]) {
-            *worst = worst.max((got / summed - want).abs() / size);
+            *worst = worst_of([*worst, (got / summed - want).abs() / size]);
         }
     }
     worst
@@ -442,7 +456,7 @@ fn where_the_time_goes() {
     for name in PROCESSES {
         let whole = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
         let loops = whole.loops();
-        let s = Subprocess::new(name);
+        let s = subprocess(name);
         let mut rng = ChaCha8Rng::seed_from_u64(0x9107);
         let points: Vec<_> = (0..POINTS).map(|_| s.point(&mut rng)).collect();
         let mut spent = [Duration::ZERO; 4];
@@ -499,7 +513,7 @@ fn time_per_point() {
     println!("process: milliseconds per point, three repetitions");
     for name in PROCESSES {
         let amplitude = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
-        let s = Subprocess::new(name);
+        let s = subprocess(name);
         let mut rng = ChaCha8Rng::seed_from_u64(0x9107);
         let points: Vec<_> = (0..POINTS).map(|_| s.point(&mut rng)).collect();
         let repetitions = [(); 3].map(|()| {

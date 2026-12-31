@@ -178,9 +178,9 @@ impl CtKind {
 /// The field species running in a loop, as the absolute values of their PDG
 /// codes. Empty where the model ties the counterterm to no species.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct LoopContent(BTreeSet<i64>);
+pub struct LoopSpecies(BTreeSet<i64>);
 
-impl LoopContent {
+impl LoopSpecies {
     pub fn species(&self) -> &BTreeSet<i64> {
         &self.0
     }
@@ -207,11 +207,11 @@ impl LoopParticles {
     }
 
     /// Whether every species of `content` is allowed.
-    pub fn admits(&self, content: &LoopContent) -> bool {
+    pub fn admits(&self, content: &LoopSpecies) -> bool {
         content.0.is_subset(&self.0)
     }
 
-    fn count(&self, contents: &[LoopContent]) -> u32 {
+    fn count(&self, contents: &[LoopSpecies]) -> u32 {
         contents.iter().filter(|c| self.admits(c)).count() as u32
     }
 }
@@ -244,7 +244,7 @@ pub struct CtVertex {
     /// Structures of the tree-level model's `lorentz.py`.
     pub lorentz: Vec<LorentzId>,
     /// The groups of loop contents the couplings' third index runs over.
-    pub loop_groups: Vec<Vec<LoopContent>>,
+    pub loop_groups: Vec<Vec<LoopSpecies>>,
     /// `(colour index, lorentz index, loop group)` → couplings, to be summed.
     pub couplings: BTreeMap<(usize, usize, usize), Vec<CtCouplingId>>,
 }
@@ -292,7 +292,7 @@ pub struct WavefunctionCt {
     /// The coupling orders whose loops it renormalises, with their number.
     pub loops: BTreeMap<String, u32>,
     /// The contents it is the counterterm of, one each.
-    pub contents: Vec<LoopContent>,
+    pub contents: Vec<LoopSpecies>,
     /// Index into [`LoopModel::parameters`].
     parameter: usize,
 }
@@ -328,7 +328,7 @@ impl LoopModel {
     /// Read the counterterms at `path` over `model`, which must have been
     /// loaded from the same directory: the counterterm vertices name its
     /// particles, parameters and Lorentz structures.
-    pub fn over(model: Arc<UFOModel>, path: &Path) -> Result<Self, LoopModelError> {
+    fn over(model: Arc<UFOModel>, path: &Path) -> Result<Self, LoopModelError> {
         Self::from_sources(model, &Sources::read(path)?)
     }
 
@@ -656,7 +656,7 @@ fn check_names(object: &str, value: &LaurentExpr, model: &UFOModel) -> Result<()
 fn wavefunction_ct(
     particle: &str,
     key: &[usize],
-    groups: &[Vec<LoopContent>],
+    groups: &[Vec<LoopSpecies>],
     orders: &[(String, u32)],
     parameter: impl FnOnce() -> Result<usize, LoopModelError>,
 ) -> Result<WavefunctionCt, LoopModelError> {
@@ -746,16 +746,16 @@ impl<'a> Resolver<'a> {
         &self,
         object: &str,
         groups: RawGroups,
-    ) -> Result<Vec<Vec<LoopContent>>, LoopModelError> {
+    ) -> Result<Vec<Vec<LoopSpecies>>, LoopModelError> {
         if groups.is_empty() {
-            return Ok(vec![vec![LoopContent::default()]]);
+            return Ok(vec![vec![LoopSpecies::default()]]);
         }
         let content = |particles: &Vec<ParticleRef>| {
             particles
                 .iter()
                 .map(|p| self.species(object, p))
                 .collect::<Result<_, _>>()
-                .map(LoopContent)
+                .map(LoopSpecies)
         };
         groups
             .iter()

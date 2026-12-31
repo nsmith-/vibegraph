@@ -1,11 +1,10 @@
 //! A weighted sum of walks, over helicity configurations, chains and diagrams, done in
 //! one passage round the loop.
 //!
-//! The numerators [`LoopWalk::evaluate`] returns are traces `tr(S_{N−1} ⋯ S_1 S_0)` of
-//! steps `S_k`, each a loop vertex and the propagator numerator behind it. A step
-//! depends on the wavefunctions and colour structures of its own vertex and trees only,
-//! so few of them are distinct: a gluon attached to a box has two steps, not one per
-//! configuration. What is wanted is a sum
+//! The numerators are traces `tr(S_{N−1} ⋯ S_1 S_0)` of steps `S_k`, each a loop vertex and
+//! the propagator numerator behind it. A step depends on the wavefunctions and colour
+//! structures of its own vertex and trees only, so few of them are distinct: a gluon
+//! attached to a box has two steps, not one per configuration. What is wanted is a sum
 //!
 //! ```text
 //! Σ_t w_t tr(S_{N−1}(t) ⋯ S_1(t) S_0(t))

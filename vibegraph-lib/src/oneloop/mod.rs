@@ -10,7 +10,7 @@
 //!
 //! with the metric `(+, −, −, −)`. The `p_k` are the propagators' offset
 //! momenta (`p_0 = 0`), not the external legs' momenta. A value is the
-//! [`Laurent`](laurent::Laurent) series of this expression in `ε`, truncated
+//! [`Laurent`] series of this expression in `ε`, truncated
 //! after the constant; ultraviolet and infrared poles are both poles in the
 //! one `ε`. Since `r_Γ = 1/Γ(1−ε) + O(ε³)`, an amplitude whose loop measure is
 //! `∫ d^D q / (2π)^D = i (4π)^ε / (16π²) · ∫ d^D q / (i π^{D/2})` has these
@@ -22,13 +22,20 @@
 //! passes an exact `0.0` for a vanishing invariant or mass.
 
 pub mod amplitude;
-pub mod color;
-pub mod counterterm;
-pub mod diagrams;
+pub(crate) mod color;
+pub(crate) mod counterterm;
+pub(crate) mod diagrams;
 pub mod laurent;
-pub mod numerator;
+pub(crate) mod numerator;
 pub mod scalar;
 pub mod tensor;
+#[cfg(test)]
+mod testing;
+
+pub use color::LoopColorError;
+pub use counterterm::CountertermError;
+pub use diagrams::{LoopContent, LoopRefusal};
+pub use numerator::NumeratorError;
 
 use laurent::Laurent;
 use scalar::ClosedForm;

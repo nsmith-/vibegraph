@@ -55,8 +55,17 @@ pub fn coefficients(v: &LaurentCoefficients) -> [f64; 3] {
     [v.double_pole, v.single_pole, v.finite]
 }
 
+/// The larger of two non-negative numbers, `NaN` if either is: `f64::max` drops a `NaN`.
+pub fn worse(a: f64, b: f64) -> f64 {
+    if a.is_nan() || a > b {
+        a
+    } else {
+        b
+    }
+}
+
 pub fn largest(v: &LaurentCoefficients) -> f64 {
-    coefficients(v).into_iter().fold(0.0, |m, c| m.max(c.abs()))
+    coefficients(v).into_iter().map(f64::abs).fold(0.0, worse)
 }
 
 impl Visit {
@@ -64,13 +73,7 @@ impl Visit {
     /// engine gave none.
     pub fn deviation(&self) -> f64 {
         let (a, e) = (coefficients(&self.analytic), coefficients(&self.engine));
-        if e.iter().any(|c| !c.is_finite()) {
-            return f64::NAN;
-        }
-        let worst = a
-            .iter()
-            .zip(e)
-            .fold(0.0, |m: f64, (a, e)| m.max((a - e).abs()));
+        let worst = a.iter().zip(e).map(|(a, e)| (a - e).abs()).fold(0.0, worse);
         worst / largest(&self.analytic)
     }
 
@@ -82,11 +85,7 @@ impl Visit {
         let double = (e.double_pole - a.double_pole).abs() / a.double_pole.abs();
         let single =
             (e.single_pole - a.single_pole).abs() / (a.double_pole.abs() + a.single_pole.abs());
-        if double.is_nan() {
-            double
-        } else {
-            single.max(double)
-        }
+        worse(double, single)
     }
 
     /// The relative deviation of the engine's Born from the integrand's.

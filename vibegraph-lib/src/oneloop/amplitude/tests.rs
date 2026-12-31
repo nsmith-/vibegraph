@@ -9,24 +9,26 @@
 //! * the analytic quark form factor and MadLoop's poles.
 //!
 //! None sees a finite part except the form factor's, where the missing rational term is a
-//! known number. The finite parts are tested in [`renormalised`], with the rational terms.
+//! known number. The finite parts are tested in `renormalised`, with the rational terms,
+//! which only the loop model has.
 
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
 use super::*;
-use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::helas::color::{BoundColorCorrelations, ColorCorrelations};
 use crate::nlo::insertion::kernels::Parton;
 use crate::nlo::insertion::BornPoint;
+use crate::oneloop::diagrams::{enumerate_loops, LoopContent};
+use crate::oneloop::testing::{trees, worst_of};
 use crate::phasespace::rambo_massive;
-use crate::ufo::loop_model::LoopModel;
 use crate::ufo::particles::ParticleId;
-use crate::ufo::UFOModel;
+use crate::ufo::sm::{sm_model, SMRestrict};
 
+#[cfg(feature = "extended-validation")]
 mod renormalised;
 
 type Momentum = LorentzVector<f64>;
@@ -42,19 +44,34 @@ static PROCESSES: [&str; 8] = [
     "u u~ > u u~",
 ];
 
-/// Massless flavours of `loop_sm` under its default restriction: all but `b` and `t`.
+/// Massless flavours of the Standard Model under its default restriction: all but `b` and `t`.
 const N_F: u32 = 4;
 
 const SQRT_S: f64 = 500.0;
 
-static COUNTERTERMS: LazyLock<LoopModel> = LazyLock::new(|| {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, None).unwrap()
-});
+static SM: LazyLock<EvaluatedModel> =
+    LazyLock::new(|| EvaluatedModel::from_model(sm_model(SMRestrict::Default)));
 
-static LOOP_SM: LazyLock<EvaluatedModel> =
-    LazyLock::new(|| EvaluatedModel::from_model(COUNTERTERMS.model().clone()));
+/// The bare amplitude by itself.
+impl LoopAmplitude {
+    /// Prepare every loop diagram of `born` with lines of `content`.
+    ///
+    /// `model` must be the one `born` was enumerated over. Its values are kept, the
+    /// strong coupling among them.
+    fn compile(
+        born: &DiagramSet,
+        model: &EvaluatedModel,
+        content: &LoopContent,
+    ) -> Result<Self, LoopAmplitudeRefusal> {
+        let loops = enumerate_loops(born, model, content)?;
+        LoopAmplitude::of_diagrams(born, model, &loops.diagrams, loops.omitted)
+    }
+
+    /// The loop diagrams that were left out.
+    fn omitted(&self) -> Omitted {
+        self.omitted
+    }
+}
 
 struct Subprocess {
     born: DiagramSet,
@@ -66,26 +83,19 @@ struct Subprocess {
 }
 
 fn born(process: &str) -> DiagramSet {
-    born_over(process, LOOP_SM.model())
-}
-
-fn born_over(process: &str, model: &Arc<UFOModel>) -> DiagramSet {
-    let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();
-    let mut sets = generate_from_proc_card(&card, model).unwrap();
-    assert_eq!(sets.len(), 1, "{process} is one subprocess");
-    sets.remove(0)
+    trees(process, SM.model())
 }
 
 impl Subprocess {
     fn new(name: &str) -> Self {
-        Subprocess::with(name, &LoopContent::massless_coloured(&LOOP_SM))
+        Subprocess::over(&SM, name, &LoopContent::massless_coloured(&SM))
     }
 
-    fn with(name: &str, content: &LoopContent) -> Self {
-        let born = born(name);
-        let amplitude = LoopAmplitude::compile(&born, &LOOP_SM, content).unwrap();
+    fn over(model: &EvaluatedModel, name: &str, content: &LoopContent) -> Self {
+        let born = trees(name, model.model());
+        let amplitude = LoopAmplitude::compile(&born, model, content).unwrap();
         let charges = amplitude.born.color_correlations().unwrap();
-        let orders = born.diagrams[0].coupling_orders(LOOP_SM.model());
+        let orders = born.diagrams[0].coupling_orders(model.model());
         Subprocess {
             bound_charges: charges.bind(),
             charges,
@@ -96,8 +106,8 @@ impl Subprocess {
     }
 
     fn point(&self, rng: &mut ChaCha8Rng) -> Vec<Momentum> {
-        let model = LOOP_SM.model();
-        let mass = |name: &String| LOOP_SM.mass(model.particle_id(name).unwrap());
+        let model = &self.amplitude.model;
+        let mass = |name: &String| model.mass(model.model().particle_id(name).unwrap());
         let masses: Vec<f64> = self.born.particles_out.iter().map(mass).collect();
         let e = 0.5 * SQRT_S;
         let mut momenta = vec![
@@ -110,7 +120,7 @@ impl Subprocess {
 
     /// `B` and `B_ik`.
     fn born_squared(&self, momenta: &[Momentum]) -> (f64, Vec<f64>) {
-        let bound = BoundAmplitude::<f64>::bind(&self.amplitude.born, &LOOP_SM);
+        let bound = BoundAmplitude::<f64>::bind(&self.amplitude.born, &self.amplitude.model);
         let mut correlated = vec![0.0; self.charges.pairs().len()];
         let mut scratch = bound.scratch_space();
         let b = bound.eval_color_correlated_m2(
@@ -188,11 +198,8 @@ fn expected_poles(
 
 /// The largest pole coefficient of a table.
 fn pole_size(table: &[Vec<Laurent>]) -> f64 {
-    let sizes = table
-        .iter()
-        .flatten()
-        .map(|p| p.double_pole.norm().max(p.single_pole.norm()));
-    sizes.fold(0.0, f64::max)
+    let poles = table.iter().flatten();
+    worst_of(poles.flat_map(|p| [p.double_pole.norm(), p.single_pole.norm()]))
 }
 
 /// The worst deviation of the loop sum's poles from [`expected_poles`]: see
@@ -221,8 +228,7 @@ fn worst_deviation(
     for (h, row) in expected.iter().enumerate() {
         for (&got, &want) in amplitudes.flows(h).iter().zip(row) {
             let [double, single, _] = over(got.value - want, size);
-            assert!(!double.is_nan() && !single.is_nan());
-            worst = worst.max(double).max(single);
+            worst = worst_of([worst, double, single]);
         }
     }
     worst
@@ -263,7 +269,7 @@ fn every_flow_has_the_poles_of_the_colour_charges() {
 /// of the bare amplitude can tell how many flavours run in the loops.
 #[test]
 fn the_poles_follow_the_flavours_in_the_loops() {
-    let ufo = LOOP_SM.model();
+    let ufo = SM.model();
     let content = LoopContent::new(
         ufo,
         (0..ufo.particles.len()).map(ParticleId::from).filter(|&p| {
@@ -277,7 +283,7 @@ fn the_poles_follow_the_flavours_in_the_loops() {
         ("g g > g g", true),
         ("u u~ > g g", false),
     ] {
-        let s = Subprocess::with(name, &content);
+        let s = Subprocess::over(&SM, name, &content);
         assert!(s.amplitude.omitted().not_allowed > 0);
         let momenta = s.point(&mut rng);
         assert!(worst_pole_deviation(&s, &momenta, 8100.0, 1) < 1e-11);
@@ -351,7 +357,7 @@ fn the_interference_has_the_poles_of_the_insertion_operator() {
                     single + i.single_pole - n_gamma * b,
                     single + counterterm.value.single_pole + i.single_pole,
                 ];
-                let worst = errors.iter().fold(0.0_f64, |w, e| w.max(e.abs() / size));
+                let worst = worst_of(errors.map(|e| e.abs() / size));
                 println!(
                     "{name:14} {mu:7}: {:.10} {:.10}; {:.10} {:.10} {:.10} {n_gamma:.10}; {worst:.1e}; {:.6}",
                     double / b,
@@ -390,7 +396,7 @@ fn the_order_of_summation_does_not_matter() {
         let flows = s.amplitude.flow_amplitudes(&momenta, 8100.0).unwrap();
         let by_helicity = s.amplitude.interfere_by_helicity(&born, &flows);
         let whole = s.amplitude.interfere(&born, &flows);
-        let size = all(&at_once).iter().fold(0.0_f64, |m, c| m.max(c.abs()));
+        let size = worst_of(all(&at_once).iter().map(|c| c.abs()));
         for parts in [&by_diagram, &by_helicity, &vec![whole]] {
             let error = at_once.error + parts.iter().map(|p| p.error).sum::<f64>();
             assert!(
@@ -429,9 +435,9 @@ fn helicities_without_a_born_can_have_loops() {
         let with_born = interfering(&born);
         let size = |h: usize| {
             let row = flows.flows(h).iter();
-            row.map(|a| a.value.finite.norm()).fold(0.0, f64::max)
+            worst_of(row.map(|a| a.value.finite.norm()))
         };
-        let largest = (0..born.n_helicities()).map(size).fold(0.0, f64::max);
+        let largest = worst_of((0..born.n_helicities()).map(size));
         let mut found = [with_born.len(), 0, 0];
         for h in (0..born.n_helicities()).filter(|h| !with_born.contains(h)) {
             let relative = size(h) / largest;
@@ -460,7 +466,7 @@ fn a_quark_line_has_the_form_factor_at_each_helicity() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9006);
     for name in ["e+ e- > u u~", "u u~ > e+ e-", "e- u > e- u"] {
         let s = Subprocess::new(name);
-        let provided = QuarkLineProvider.amplitude(&s.born, &LOOP_SM).unwrap();
+        let provided = QuarkLineProvider.amplitude(&s.born, &SM).unwrap();
         let momenta = s.point(&mut rng);
         let born = s.amplitude.born_flows(&momenta);
         let colour = *s.amplitude.born.cf_matrix()[0].numer() as f64
@@ -513,7 +519,7 @@ fn longitudinal_loops(
 ) -> Vec<FlowAmplitudes> {
     let external = |walk: &LoopWalk, h: usize| {
         let mut external =
-            walk.external_wavefunctions(&LOOP_SM, momenta, &amplitude.helicities()[h]);
+            walk.external_wavefunctions(&amplitude.model, momenta, &amplitude.helicities()[h]);
         longitudinal(&mut external, leg, momenta);
         external
     };
@@ -542,8 +548,8 @@ fn cancellation(parts: &[FlowAmplitudes]) -> [f64; 3] {
             }
         }
         for c in 0..3 {
-            natural[c] = natural[c].max(moduli[c]);
-            left[c] = left[c].max(over(sum, 1.0)[c]);
+            natural[c] = worst_of([natural[c], moduli[c]]);
+            left[c] = worst_of([left[c], over(sum, 1.0)[c]]);
         }
     }
     std::array::from_fn(|c| left[c] / natural[c])
@@ -616,9 +622,10 @@ fn the_poles_are_madloops() {
                 .unwrap();
             let [double, single] = poles(v.value).map(|c| c / b);
             let renormalised = single - s.n * Parton::Gluon.gamma(N_F);
-            let error = (double - number("double_pole"))
-                .abs()
-                .max((renormalised - number("single_pole")).abs());
+            let error = worst_of([
+                (double - number("double_pole")).abs(),
+                (renormalised - number("single_pole")).abs(),
+            ]);
             println!(
                 "{name:14} {:5} {:7}: {double:.9} {renormalised:.9} off {error:.1e}; finite {:.6} MadLoop {:.6}",
                 number("sqrt_s"),
@@ -626,7 +633,7 @@ fn the_poles_are_madloops() {
                 v.value.finite / b,
                 number("finite"),
             );
-            worst = worst.max(error);
+            worst = worst_of([worst, error]);
         }
     }
     println!("worst {worst:.1e}");
@@ -642,10 +649,10 @@ fn other_subprocesses_are_refused() {
         LoopAmplitude::compile(&born(process), model, &content).unwrap_err()
     };
     assert!(matches!(
-        refusal("u u~ > t t~", &LOOP_SM),
+        refusal("u u~ > t t~", &SM),
         LoopAmplitudeRefusal::Enumeration(LoopRefusal::MassiveColouredLeg { .. })
     ));
-    let mut without = LOOP_SM.clone();
+    let mut without = SM.clone();
     without.param_values.remove("aS");
     assert!(matches!(
         refusal("e+ e- > u u~", &without),
@@ -730,11 +737,10 @@ fn how_often_the_sum_is_inaccurate() {
                         .i_operator(8100.0, N_F);
                         let [double, single] = poles(v.value);
                         let size = i.double_pole.abs().max(i.single_pole.abs());
-                        let off = (double + i.double_pole).abs().max(
-                            (single + i.single_pole - s.n * Parton::Gluon.gamma(N_F) * b).abs(),
-                        ) / size;
+                        let single = single + i.single_pole - s.n * Parton::Gluon.gamma(N_F) * b;
+                        let off = worst_of([(double + i.double_pole).abs(), single.abs()]) / size;
                         above[3] += usize::from(off > 1e-6);
-                        worst = worst.max(off);
+                        worst = worst_of([worst, off]);
                     }
                     let fractions = above.map(|n| n as f64 / POINTS as f64);
                     println!(

@@ -135,7 +135,6 @@ pub struct LoopDiagram {
     symmetry_factor: usize,
     fermion_pairing_sign: i8,
     fermion_lines: Vec<FermionLine>,
-    coupling_orders: BTreeMap<String, i64>,
     n_in: usize,
 }
 
@@ -232,11 +231,6 @@ impl LoopDiagram {
         let mut diagram = self.clone();
         diagram.props[0].particle = particle;
         diagram
-    }
-
-    /// The diagram's power of each coupling order.
-    pub fn coupling_orders(&self) -> &BTreeMap<String, i64> {
-        &self.coupling_orders
     }
 }
 
@@ -798,7 +792,6 @@ fn canonical(graph: &Diagram, model: &UFOModel) -> LoopDiagram {
         symmetry_factor: renumbered.symmetry_factor,
         fermion_pairing_sign: renumbered.fermion_pairing_sign(model),
         fermion_lines: renumbered.fermion_lines(model),
-        coupling_orders: renumbered.coupling_orders(model),
         n_in: renumbered.n_in,
         legs: renumbered.legs,
         props: renumbered.props,

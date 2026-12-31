@@ -55,7 +55,7 @@ impl std::fmt::Debug for RenormalisedAmplitude {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RenormalisedAmplitude")
             .field("loops", &self.loops)
-            .field("counterterms", &self.counterterms.diagrams().len())
+            .field("counterterms", &self.counterterms)
             .finish_non_exhaustive()
     }
 }
@@ -65,7 +65,7 @@ impl RenormalisedAmplitude {
     ///
     /// `model` must be an evaluation of `counterterms.model()`, and `born` enumerated over
     /// it.
-    pub fn compile(
+    pub(crate) fn compile(
         born: &DiagramSet,
         counterterms: &LoopModel,
         model: &EvaluatedModel,
@@ -182,7 +182,7 @@ impl RenormalisedAmplitude {
             let mut row: Vec<Laurent> = (self.overlaps_with_born(born.flows(h)))
                 .map(|overlap| legs * overlap)
                 .collect();
-            let diagrams = bound.evaluate_altered(momenta, helicities, alter);
+            let diagrams = bound.evaluate(momenta, helicities, alter);
             for (colour, chains) in self.colours.iter().zip(diagrams) {
                 for (chain, amplitude) in chains.into_iter().enumerate() {
                     for (sum, &overlap) in row.iter_mut().zip(colour.flows(chain)) {
@@ -201,6 +201,8 @@ impl RenormalisedAmplitude {
     /// helicity configuration, those whose Born vanishes included.
     ///
     /// The finite part of a configuration without a Born is complete as well.
+    ///
+    /// For comparisons: see [`LoopAmplitude::flow_amplitudes`] for what it costs.
     pub fn flow_amplitudes(
         &self,
         momenta: &[LorentzVector<f64>],
@@ -269,6 +271,8 @@ impl RenormalisedAmplitude {
 
     /// The contribution of each helicity configuration to
     /// [`interference`](Self::interference), in the order of [`LoopAmplitude::helicities`].
+    ///
+    /// For comparisons: see [`LoopAmplitude::interference_by_helicity`] for what it costs.
     pub fn interference_by_helicity(
         &self,
         momenta: &[LorentzVector<f64>],

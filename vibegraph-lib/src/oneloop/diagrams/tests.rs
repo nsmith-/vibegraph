@@ -6,45 +6,24 @@
 //! `validation/madgraph/count_loop_diagrams.py`, are the third.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use super::*;
-use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+use crate::oneloop::testing::{trees, PROCESSES};
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::vertices::VertexId;
-
-/// The processes of the census with the Born orders a card has to give.
-const PROCESSES: [&str; 9] = [
-    "e+ e- > u u~",
-    "u u~ > e+ e-",
-    "e+ e- > u u~ g",
-    "u u~ > z g",
-    "u u~ > g g",
-    "u g > u g",
-    "g g > g g",
-    "u u~ > d d~",
-    "u u~ > u u~",
-];
 
 fn evaluated(restrict: SMRestrict) -> EvaluatedModel {
     EvaluatedModel::from_model(sm_model(restrict))
 }
 
-fn born(process: &str, model: &UFOModel) -> DiagramSet {
-    let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();
-    let mut sets = generate_from_proc_card(&card, model).unwrap();
-    assert_eq!(sets.len(), 1, "{process} is one subprocess");
-    sets.remove(0)
-}
-
 fn massless_loops(process: &str, model: &EvaluatedModel) -> LoopDiagramSet {
-    let born = born(process, model.model());
+    let born = trees(process, model.model());
     enumerate_loops(&born, model, &LoopContent::massless_coloured(model)).unwrap()
 }
 
 /// Every generated diagram of the process, before any is left out or refused.
 fn generated(process: &str, model: &UFOModel) -> Vec<LoopDiagram> {
-    let born = born(process, model);
+    let born = trees(process, model);
     let mut orders = born_orders(&born, model).unwrap();
     *orders.entry(QCD.to_owned()).or_default() += 2;
     generate(&born, &orders, model, &LoopContent::new(model, [])).unwrap()
@@ -339,7 +318,7 @@ impl<'a> Builder<'a> {
 /// directions differ was therefore built twice, and one that reads the same both ways
 /// once, being mapped to itself by the reversal: its symmetry factor is 2.
 fn words(process: &str, model: &UFOModel) -> BTreeMap<String, (Ring, usize)> {
-    let born = born(process, model);
+    let born = trees(process, model);
     let orders = born_orders(&born, model).unwrap();
     let power = |o: &str| orders.get(o).copied().unwrap_or(0);
     let builder = Builder::new(&born, model, (power("QCD") + 2, power("QED")));
@@ -545,7 +524,7 @@ fn a_quark_loop_without_a_qcd_vertex_is_electroweak() {
     let evaluated = evaluated(SMRestrict::Default);
     let model = evaluated.model().as_ref();
     let content = LoopContent::massless_coloured(&evaluated);
-    let born = born("e+ e- > mu+ mu-", model);
+    let born = trees("e+ e- > mu+ mu-", model);
     let orders = BTreeMap::from([("QED".to_owned(), 4)]);
     let quark_loops: Vec<LoopDiagram> = generate(&born, &orders, model, &content)
         .unwrap()
@@ -578,14 +557,29 @@ fn is_furry(diagram: &LoopDiagram, model: &UFOModel) -> bool {
         && count(21) + count(22) == attached.len()
 }
 
-/// MadLoop's counts, by what runs in the loop and how many propagators it has, with the
-/// built-in `sm` and with MadGraph's `loop_sm`, the model MadLoop itself was run on.
+/// MadLoop's counts, by what runs in the loop and how many propagators it has.
 ///
 /// Catches a rule read differently from MadLoop's: what is a self-energy on an external
 /// leg, the two directions of a quark or ghost loop, the four-gluon vertex as one
 /// diagram. Blind to which diagrams they are.
 #[test]
 fn the_counts_are_madloops() {
+    assert_madloops_counts(&evaluated(SMRestrict::Default));
+}
+
+/// The same with MadGraph's `loop_sm`, the model MadLoop itself was run on: its ghosts and
+/// vertices are those of the built-in `sm`.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn the_counts_over_loop_sm_are_madloops() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../research/refs/mg5amcnlo/models/loop_sm");
+    assert_madloops_counts(&EvaluatedModel::from_model(
+        UFOModel::load(&path, None).unwrap(),
+    ));
+}
+
+fn assert_madloops_counts(evaluated: &EvaluatedModel) {
     #[derive(serde::Deserialize)]
     struct Row {
         process: String,
@@ -607,14 +601,7 @@ fn the_counts_are_madloops() {
     let rows: BTreeSet<&str> = table.processes.iter().map(|r| r.process.as_str()).collect();
     assert_eq!(rows, PROCESSES.iter().copied().collect());
 
-    let loop_sm =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    let loop_sm = EvaluatedModel::from_model(UFOModel::load(&loop_sm, None).unwrap());
-    let models = [evaluated(SMRestrict::Default), loop_sm];
-    for (evaluated, row) in models
-        .iter()
-        .flat_map(|m| table.processes.iter().map(move |row| (m, row)))
-    {
+    for row in &table.processes {
         let model = evaluated.model().as_ref();
         let set = massless_loops(&row.process, evaluated);
         let mut by_loop: BTreeMap<String, usize> = BTreeMap::new();
@@ -677,6 +664,19 @@ fn leg_momentum(i: usize, n: usize, n_in: usize) -> Vec<i32> {
         .collect()
 }
 
+/// The powers of each coupling order of the vertices of `diagram`.
+fn coupling_orders(diagram: &LoopDiagram, model: &UFOModel) -> BTreeMap<String, i64> {
+    let mut orders = BTreeMap::new();
+    for vertex in diagram.vertices() {
+        let couplings = &model.vertex_def(vertex.interaction).couplings;
+        let coupling = couplings.values().next().unwrap();
+        for (order, n) in &model.coupling_def(*coupling).orders {
+            *orders.entry(order.clone()).or_insert(0) += n;
+        }
+    }
+    orders
+}
+
 /// Every diagram of every process is a ring with trees on it: momentum is conserved at
 /// each vertex, lines and slots agree on their particle, the trees partition the legs,
 /// the orders are the ones asked for, and the cut and direction are the documented ones.
@@ -688,7 +688,7 @@ fn every_diagram_closes() {
     let evaluated = evaluated(SMRestrict::Default);
     let model = evaluated.model().as_ref();
     for process in PROCESSES {
-        let born = born(process, model);
+        let born = trees(process, model);
         let mut orders = born_orders(&born, model).unwrap();
         *orders.entry(QCD.to_owned()).or_default() += 2;
         let content = LoopContent::massless_coloured(&evaluated);
@@ -697,7 +697,7 @@ fn every_diagram_closes() {
             let (n, n_ext) = (d.n_loop(), d.legs().len());
             assert!((2..=MAX_LOOP_PROPAGATORS).contains(&n));
             assert_eq!(d.props().len(), d.vertices().len(), "one loop");
-            assert_eq!(d.coupling_orders(), &orders, "{process}");
+            assert_eq!(coupling_orders(d, model), orders, "{process}");
             assert!(d.loop_props()[0].momentum.iter().all(|&c| c == 0));
 
             let mut into: Vec<Vec<i32>> = vec![vec![0; n_ext]; n + d.vertices().len()];
@@ -883,7 +883,7 @@ fn the_pairing_sign_is_that_of_the_born_with_the_same_lines() {
     let evaluated = evaluated(SMRestrict::Default);
     let model = evaluated.model();
     let mut signs: BTreeMap<Vec<[usize; 2]>, i8> = BTreeMap::new();
-    for d in &born("u u~ > u u~", model).diagrams {
+    for d in &trees("u u~ > u u~", model).diagrams {
         let lines = d.fermion_lines(model);
         let mut lines: Vec<[usize; 2]> = lines.iter().map(|l| l.legs.map(|x| x.0)).collect();
         lines.sort_unstable();
@@ -923,7 +923,7 @@ fn excluding_two_quarks_removes_exactly_their_closed_loops() {
     let id = |name: &str| model.particle_id(name).unwrap();
     let coloured = ["g", "ghG", "u", "d", "c", "s", "b"].map(id);
     for process in ["g g > g g", "u u~ > z g", "u u~ > g g"] {
-        let born = born(process, model);
+        let born = trees(process, model);
         let texts = |allowed: &[ParticleId]| {
             let content = LoopContent::new(model, allowed.iter().copied());
             let set = enumerate_loops(&born, &evaluated, &content).unwrap();
@@ -981,7 +981,7 @@ fn a_forbidden_particle_is_on_no_line() {
     let evaluated = evaluated(SMRestrict::Default);
     let model = evaluated.model();
     let z = model.particle_id("Z").unwrap();
-    let born = born("e+ e- > u u~ / z", model);
+    let born = trees("e+ e- > u u~ / z", model);
     let content = LoopContent::massless_coloured(&evaluated).forbidding(model, [z]);
     let set = enumerate_loops(&born, &evaluated, &content).unwrap();
     assert_eq!(set.diagrams.len(), born.diagrams.len());
@@ -994,7 +994,7 @@ fn a_forbidden_particle_is_on_no_line() {
 // ── Refusals ────────────────────────────────────────────────────────────────────
 
 fn refusal(process: &str, model: &EvaluatedModel, content: &LoopContent) -> LoopRefusal {
-    enumerate_loops(&born(process, model.model()), model, content).unwrap_err()
+    enumerate_loops(&trees(process, model.model()), model, content).unwrap_err()
 }
 
 #[test]
@@ -1055,7 +1055,7 @@ fn a_massive_quark_on_an_open_line_through_the_loop_is_refused() {
 #[test]
 fn a_subprocess_without_born_diagrams_is_refused() {
     let evaluated = evaluated(SMRestrict::Default);
-    let mut empty = born("u u~ > g g", evaluated.model());
+    let mut empty = trees("u u~ > g g", evaluated.model());
     empty.diagrams.clear();
     let content = LoopContent::massless_coloured(&evaluated);
     assert!(matches!(

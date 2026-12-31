@@ -30,6 +30,7 @@ test target in its crate's `Cargo.toml`, so the test is *absent* from a default
 build rather than silently inert in it. The `--lib` target has no per-test
 registration, so the few library unit tests needing banked inputs use
 `#[cfg(feature = "extended-validation")]` instead; integration tests never do.
+`pixi run validate` tests the whole workspace with the feature, so it runs them.
 
 The banked layer takes no runtime skips. Its inputs arrive through `pixi run
 validate`'s dependency tasks, each of which fails when it cannot acquire what it
@@ -89,6 +90,7 @@ Run the hermetic suite for everything. On top of it:
 | `coupling/` — αs RGE, μR/μF | `pixi run -e madgraph validate-alphas`, `validate-scales`, `validate-scale-couplings` |
 | `ufo/` parameter or coupling evaluation, a vendored model, a restrict card | `pixi run -e madgraph validate-couplings` |
 | `nlo/` (dipoles, insertion operators, virtuals, the NLO integrands), the correlated Borns in `helas/`, a `[QCD]` run in the CLI | the hermetic `madloop_poles` and `cli_nlo` tests; the banked `validate_nlo_drell_yan` (`-p vibegraph-lib`), `validate_nlo_amcatnlo` and `cli_nlo_proton` (`-p vibegraph`), with `--features extended-validation` or as part of `pixi run validate` |
+| `oneloop/` (integrals, loop diagrams, numerators, colour, counterterms, the assembled amplitude), `ufo/loop_model/` | the hermetic `oneloop::` unit tests and `oneloop_scalar_reference`, `oneloop_tensor_reference`; then, with the submodule, the library tests that read MadGraph's `loop_sm` (its counterterms, the renormalised amplitude against MadLoop, the engine inside the NLO integrand) and the banked `nlo_loop_provider`: `cargo test -p vibegraph-lib --features extended-validation --lib -- oneloop:: ufo::loop_model:: nlo::integrand::` and `--test nlo_loop_provider`, or as part of `pixi run validate` |
 | kT clustering, `coupling/cluster/` | the three above, plus the oracle-layer `pixi run -e madgraph validate-kt-cluster` |
 | MLM matching: `rewgt`, `setclscales` under `ickkw = 1`, `multiplicity.rs`, the matched record (`<scales>`, status-2 lines, `<MGRunCard>`) | the kT row above, plus the oracle-layer `pixi run -e madgraph validate-mlm-dumps`, `validate-mlm-sigma`, `validate-mlm-samples`, and `pixi run -e pythia validate-mlm-pythia` |
 | phase space, channel maps, VEGAS, multichannel budgets | `pixi run -e madgraph validate-sigma`, `validate-hadronic` |

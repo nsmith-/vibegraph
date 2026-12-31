@@ -117,13 +117,14 @@ impl Numerator {
         &mut self.coefficients[index]
     }
 
-    /// The coefficients up to degree [`rank`](Self::rank), those of a lower degree first:
-    /// degree `P` begins at [`below`]`(P)`, and [`RAISED`] multiplies.
+    /// [`coefficients_mut`](Self::coefficients_mut), to read.
+    #[cfg(test)]
     pub(in crate::oneloop) fn coefficients(&self) -> &[Complex64] {
         &self.coefficients[..below(self.rank + 1)]
     }
 
-    /// Mutable access to [`coefficients`](Self::coefficients).
+    /// The coefficients up to degree [`rank`](Self::rank), those of a lower degree first:
+    /// degree `P` begins at [`below`]`(P)`, and [`RAISED`] multiplies.
     pub(in crate::oneloop) fn coefficients_mut(&mut self) -> &mut [Complex64] {
         &mut self.coefficients[..below(self.rank + 1)]
     }

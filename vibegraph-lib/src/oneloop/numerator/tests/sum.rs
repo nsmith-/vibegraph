@@ -62,12 +62,12 @@ fn the_sum_in_the_walk_is_the_sum_of_the_walks() {
                     for &h in rows {
                         for (d, walk) in walks.iter().enumerate() {
                             let integrand = walk.evaluate(&model, &momenta, &helicities[h]);
-                            for (c, chain) in integrand.numerators.iter().enumerate() {
+                            for (c, numerator) in integrand.numerators.iter().enumerate() {
                                 let w = Complex64::new(rng.random(), rng.random());
                                 weight.insert((h, d, c), w);
-                                expected.add_scaled(w, &chain.numerator);
+                                expected.add_scaled(w, numerator);
                                 // Degrees differ in dimension: compare at a momentum of 100.
-                                size += largest_term(&chain.numerator);
+                                size += largest_term(numerator);
                             }
                         }
                     }
@@ -80,7 +80,7 @@ fn the_sum_in_the_walk_is_the_sum_of_the_walks() {
                         continue;
                     }
                     assert!(error < 1e-12, "{process}: {error:.1e}");
-                    worst = worst.max(error);
+                    worst = worst_of([worst, error]);
                 }
             }
         }
@@ -91,10 +91,9 @@ fn the_sum_in_the_walk_is_the_sum_of_the_walks() {
 
 /// The largest term of the polynomial at a loop momentum with components of 100 GeV.
 fn largest_term(numerator: &Numerator) -> f64 {
-    affine::monomials(numerator.rank())
-        .iter()
-        .map(|m| numerator.coefficient(m).norm() * 100f64.powi(m.len() as i32))
-        .fold(0.0, f64::max)
+    let monomials = affine::monomials(numerator.rank());
+    let size = |m: &Vec<usize>| numerator.coefficient(m).norm() * 100f64.powi(m.len() as i32);
+    worst_of(monomials.iter().map(size))
 }
 
 /// Flavours of a closed quark loop with the same couplings are walked once, and a gluon

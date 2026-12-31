@@ -5,10 +5,10 @@ use super::CountertermError;
 use crate::diagrams::diagram::{
     Diagram, OnShell, Prop, PropIdx, Provenance, Ray, RaySlot, Vertex, VtxIdx,
 };
+use crate::oneloop::color::fill_slots;
 use crate::oneloop::color::CountertermAttachment;
 use crate::oneloop::diagrams::LoopDiagram;
 use crate::ufo::loop_model::LoopModel;
-use crate::ufo::particles::ParticleId;
 use crate::ufo::vertices::VertexId;
 
 /// The position of the site among the vertices of a diagram made here.
@@ -124,23 +124,6 @@ fn finished(model: &SiteModel, mut diagram: Diagram) -> Diagram {
     diagram
 }
 
-/// The legs of a Born vertex of `slots` in the slots of a counterterm vertex of
-/// `particles`: each takes the first one left that has its particle.
-fn matched(particles: &[ParticleId], slots: &[ParticleId], rays: &[Ray]) -> Option<Vec<Ray>> {
-    if particles.len() != slots.len() {
-        return None;
-    }
-    let mut free: Vec<(ParticleId, Ray)> =
-        slots.iter().copied().zip(rays.iter().copied()).collect();
-    particles
-        .iter()
-        .map(|&p| {
-            let at = free.iter().position(|&(q, _)| q == p)?;
-            Some(free.remove(at).1)
-        })
-        .collect()
-}
-
 /// Every place in `born` where the counterterm vertex `vertex` takes that of a vertex of
 /// the same particles, with the diagram it makes. `matching` is the added vertex that
 /// stands for the terms with the orders the insertion has at a tree vertex, if there are
@@ -156,7 +139,8 @@ pub(super) fn insertions(
     let mut found = Vec::new();
     for (at, replaced) in born.vertices.iter().enumerate() {
         let slots = &model.ufo.vertex_def(replaced.interaction).particles;
-        let Some(rays) = matched(particles, slots, &replaced.rays) else {
+        let legs = slots.iter().copied().zip(replaced.rays.iter().copied());
+        let Some(rays) = fill_slots(particles, legs) else {
             continue;
         };
         let Some(site) = matching(replaced.interaction) else {

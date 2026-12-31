@@ -54,7 +54,8 @@ impl Estimate {
     }
 
     /// The error bound relative to the largest of the three coefficients: `1`
-    /// or more means that no digit is known, and an exact zero gives `0`.
+    /// or more means that no digit is known, `NaN` that the value is none, and an exact zero
+    /// gives `0`.
     pub fn relative_error(&self) -> f64 {
         if self.error == 0.0 {
             0.0
@@ -77,11 +78,12 @@ impl Estimate {
     }
 }
 
-/// The largest modulus among a series' coefficients.
+/// The largest modulus among a series' coefficients, `NaN` if one of them is: a bound
+/// derived from it must not look finite beside a value that is none.
 fn magnitude(series: Laurent) -> f64 {
-    series
-        .double_pole
-        .norm()
-        .max(series.single_pole.norm())
-        .max(series.finite.norm())
+    let larger = |a: f64, b: f64| if a.is_nan() || a > b { a } else { b };
+    larger(
+        larger(series.double_pole.norm(), series.single_pole.norm()),
+        series.finite.norm(),
+    )
 }

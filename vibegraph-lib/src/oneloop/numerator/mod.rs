@@ -28,8 +28,8 @@
 //! up to `O(ε)`, with `μ^{2ε}` absorbed in the integrals `T` of [the parent](super) and
 //! [`LOOP_PREFACTOR`] the number `1/(16π²)`. The sum over `r` is what
 //! [`contract`](super::tensor::contraction::contract) returns for
-//! [`numerator`](ChainNumerator::numerator), [`offsets`](LoopIntegrand::offsets) and the
-//! coefficients of [`propagators`](LoopIntegrand::propagators), and
+//! the numerator and for the offsets and the coefficients of the propagators that
+//! [`denominators`](LoopWalk::denominators) gives, and
 //! `D_k = (q + p_k)² + i0`.
 //!
 //! `colour(chain)` is the colour of the diagram with structure `chain[v]` of the UFO
@@ -61,6 +61,8 @@
 //! leaves out are not included anywhere here.
 
 mod affine;
+#[cfg(test)]
+mod single;
 pub(in crate::oneloop) mod sum;
 mod table;
 pub(in crate::oneloop) mod vertex;
@@ -71,11 +73,9 @@ pub(in crate::oneloop) mod tests;
 
 use thiserror::Error;
 
-use self::affine::Affine;
 use self::vertex::RootedVertex;
-use self::walk::{entering, propagator_operator, scale_of, trace, Line, Passage};
+use self::walk::Line;
 use super::diagrams::{ClosedLine, LoopDiagram, MAX_LOOP_PROPAGATORS};
-use super::tensor::contraction::Numerator;
 use super::tensor::reduction::Propagators;
 use crate::diagrams::diagram::{Ray, RaySlot, VtxIdx};
 use crate::helas::color::colorize::used_color_indices;
@@ -114,27 +114,6 @@ pub enum NumeratorError {
     UnsupportedStructure { vertex: String, structure: String },
     #[error(transparent)]
     Rooting(#[from] RootLorentzError),
-}
-
-/// The integrand of one diagram at one phase-space point and helicity assignment.
-#[derive(Clone, Debug)]
-pub struct LoopIntegrand {
-    /// The loop propagators, all massless, with the invariants `(p_j − p_k)²`. One that
-    /// is the squared momentum of a single external leg is that leg's squared mass
-    /// exactly, so it is `0.0` for a massless leg.
-    pub propagators: Propagators,
-    /// The offset momenta `p_1 … p_{N−1}`; `p_0 = 0`.
-    pub offsets: Vec<LorentzVector<f64>>,
-    /// The numerators, one per chain of colour structures, in ascending order of chain.
-    pub numerators: Vec<ChainNumerator>,
-}
-
-/// The numerator of a diagram at one choice of colour structure per vertex.
-#[derive(Clone, Debug)]
-pub struct ChainNumerator {
-    /// The UFO colour structure of each vertex, in [`LoopDiagram::vertices`] order.
-    pub chain: Vec<u8>,
-    pub numerator: Numerator,
 }
 
 /// What fills an input slot of a vertex.
@@ -198,14 +177,12 @@ pub struct LoopWalk {
     /// The highest power of the loop momentum at each loop vertex, with the propagator
     /// numerator behind it.
     powers: Vec<usize>,
-    /// The degree of `N`, the sum of the powers.
-    rank: usize,
     chains: Vec<Vec<u8>>,
 }
 
 impl LoopWalk {
     /// Prepare `diagram` for evaluation. `model` decides which loop lines are massless;
-    /// its values are otherwise not read until [`evaluate`](Self::evaluate).
+    /// its values are otherwise not read here.
     pub fn compile(
         diagram: &LoopDiagram,
         model: &EvaluatedModel,
@@ -307,58 +284,15 @@ impl LoopWalk {
                 .map(|v| v.trees.iter().flat_map(|t| &t.legs).map(|l| l.0).collect())
                 .collect(),
             factor: graph_factor(diagram, ufo),
-            rank: loop_powers.iter().sum(),
             powers: loop_powers,
             chains,
         })
     }
 
-    /// The integrand at external `momenta` (physical, energies positive) and
-    /// `helicities`, in the order of the diagram's legs.
-    ///
-    /// # Panics
-    ///
-    /// If either list does not have one entry per external leg.
-    pub fn evaluate(
-        &self,
-        model: &EvaluatedModel,
-        momenta: &[LorentzVector<f64>],
-        helicities: &[i32],
-    ) -> LoopIntegrand {
-        let external = self.external_wavefunctions(model, momenta, helicities);
-        self.evaluate_external(model, momenta, &external)
-    }
-
-    /// [`evaluate`](Self::evaluate) with these wavefunctions on the external legs, in
-    /// the legs' order; `momenta` must be the ones they carry.
-    pub(in crate::oneloop) fn evaluate_external(
-        &self,
-        model: &EvaluatedModel,
-        momenta: &[LorentzVector<f64>],
-        external: &[WaveformSlot<f64>],
-    ) -> LoopIntegrand {
-        let (propagators, offsets) = self.denominators(model, momenta);
-        let from_first = self.offsets(momenta);
-        let numerators = self
-            .chains
-            .iter()
-            .map(|chain| {
-                let attached = self.attached_currents(model, external, chain);
-                ChainNumerator {
-                    chain: chain.clone(),
-                    numerator: self.numerator(model, chain, &attached, &from_first),
-                }
-            })
-            .collect();
-        LoopIntegrand {
-            propagators,
-            offsets,
-            numerators,
-        }
-    }
-
-    /// The propagators and offsets of the [`LoopIntegrand`], which no helicity or chain
-    /// enters.
+    /// The loop propagators, all massless, with the invariants `(p_j − p_k)²`, and the
+    /// offset momenta `p_1 … p_{N−1}` (`p_0 = 0`). An invariant that is the squared
+    /// momentum of a single external leg is that leg's squared mass exactly, so it is
+    /// `0.0` for a massless leg.
     pub(in crate::oneloop) fn denominators(
         &self,
         model: &EvaluatedModel,
@@ -368,8 +302,9 @@ impl LoopWalk {
         (self.propagators(model, momenta), offsets)
     }
 
-    /// The chains of colour structures [`evaluate`](Self::evaluate) returns numerators
-    /// for, in its order.
+    /// The chains of colour structures the diagram has a numerator for, in ascending order:
+    /// per chain the UFO colour structure of each vertex, in [`LoopDiagram::vertices`]
+    /// order.
     pub fn chains(&self) -> &[Vec<u8>] {
         &self.chains
     }
@@ -377,11 +312,6 @@ impl LoopWalk {
     /// What runs along each loop propagator.
     pub(in crate::oneloop) fn lines(&self) -> &[Line] {
         &self.lines
-    }
-
-    /// The degree of the numerators in the loop momentum.
-    pub fn rank(&self) -> usize {
-        self.rank
     }
 
     /// The wavefunction of every external leg.
@@ -409,19 +339,6 @@ impl LoopWalk {
                     model.mass(leg.id),
                 )
             })
-            .collect()
-    }
-
-    /// The currents attached at each loop vertex, as [`attached_at`](Self::attached_at)
-    /// gives them.
-    fn attached_currents(
-        &self,
-        model: &EvaluatedModel,
-        external: &[WaveformSlot<f64>],
-        chain: &[u8],
-    ) -> Vec<Vec<WaveformSlot<f64>>> {
-        (0..self.lines.len())
-            .map(|k| self.attached_at(model, external, chain, k))
             .collect()
     }
 
@@ -464,35 +381,6 @@ impl LoopWalk {
         kernel::propagate_core(&current, model.mass(line.particle), width)
     }
 
-    /// The vertices and propagator numerators the walk meets, `V_0, D_1, V_1, …, D_0`,
-    /// with `attached` at the loop vertices and `offsets` `p_0 … p_{N−1}`.
-    fn operators(
-        &self,
-        model: &EvaluatedModel,
-        chain: &[u8],
-        attached: &[Vec<WaveformSlot<f64>>],
-        offsets: &[LorentzVector<f64>],
-    ) -> Vec<Affine> {
-        let n = self.lines.len();
-        let currents = attached.iter().flatten().map(entering);
-        let unit = scale_of(currents.chain(offsets.iter().copied()));
-        (0..n)
-            .flat_map(|k| {
-                let next = (k + 1) % n;
-                let plan = &self.vertices[k];
-                let passage = Passage {
-                    vertex: plan.at_colour(chain[k]),
-                    position: plan.loop_position(),
-                    line_in: self.lines[k],
-                };
-                [
-                    passage.vertex_operator(model, &attached[k], offsets[k], unit),
-                    propagator_operator(self.lines[next], offsets[next], unit),
-                ]
-            })
-            .collect()
-    }
-
     /// Everything of `N` that does not depend on `q` or the wavefunctions: the graph's
     /// factor and the signs of the vertices beyond the loop, at `chain`.
     fn constant(&self, chain: &[u8]) -> f64 {
@@ -500,22 +388,6 @@ impl LoopWalk {
         trees.fold(self.factor, |factor, v| {
             factor * f64::from(self.vertices[v].at_colour(chain[v]).sign)
         })
-    }
-
-    fn numerator(
-        &self,
-        model: &EvaluatedModel,
-        chain: &[u8],
-        attached: &[Vec<WaveformSlot<f64>>],
-        offsets: &[LorentzVector<f64>],
-    ) -> Numerator {
-        let operators = self.operators(model, chain, attached, offsets);
-        let mut numerator = trace(self.lines[0], &operators, self.rank);
-        let constant = self.constant(chain);
-        for coefficient in numerator.coefficients_mut() {
-            *coefficient *= constant;
-        }
-        numerator
     }
 
     /// The offsets `p_0 … p_{N−1}`.

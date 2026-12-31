@@ -23,12 +23,12 @@
 //!
 //! # What is and is not in the sum
 //!
-//! [`LoopAmplitude`] is the bare part: the diagrams of [`enumerate_loops`] with
-//! four-dimensional numerators and `D`-dimensional integrals, so neither the rational
-//! terms of the numerators' other dimensions nor any counterterm. The
-//! self-energies on the external legs, which the enumeration leaves out, vanish in
-//! dimensional regularisation on massless legs: their ultraviolet and infrared poles
-//! cancel. With both kinds of pole in the one `ε`, and in the normalisation of
+//! [`LoopAmplitude`] is the bare part: the diagrams of
+//! [`enumerate_loops`](super::diagrams::enumerate_loops) with four-dimensional numerators
+//! and `D`-dimensional integrals, so neither the rational terms of the numerators' other
+//! dimensions nor any counterterm. The self-energies on the external legs, which the
+//! enumeration leaves out, vanish in dimensional regularisation on massless legs: their
+//! ultraviolet and infrared poles cancel. With both kinds of pole in the one `ε`, and in the normalisation of
 //! [`crate::nlo::virtuals`],
 //!
 //! ```text
@@ -68,7 +68,7 @@ use thiserror::Error;
 
 use super::color::{BornColor, BoundColorProjection, LoopColorError};
 use super::counterterm::CountertermError;
-use super::diagrams::{enumerate_loops, LoopContent, LoopDiagram, LoopRefusal, Omitted};
+use super::diagrams::{LoopDiagram, LoopRefusal, Omitted};
 use super::integrate_numerator;
 use super::laurent::Laurent;
 use super::numerator::sum::WalkSum;
@@ -213,7 +213,7 @@ impl<T> FlowTable<T> {
     /// # Panics
     ///
     /// If `values` is not a whole number of rows of `n_flows`.
-    pub fn new(n_flows: usize, values: Vec<T>) -> Self {
+    fn new(n_flows: usize, values: Vec<T>) -> Self {
         assert!(
             n_flows > 0 && values.len().is_multiple_of(n_flows),
             "{} values in rows of {n_flows}",
@@ -284,19 +284,6 @@ impl std::fmt::Debug for LoopAmplitude {
 }
 
 impl LoopAmplitude {
-    /// Prepare every loop diagram of `born` with lines of `content`.
-    ///
-    /// `model` must be the one `born` was enumerated over. Its values are kept, the
-    /// strong coupling among them.
-    pub fn compile(
-        born: &DiagramSet,
-        model: &EvaluatedModel,
-        content: &LoopContent,
-    ) -> Result<Self, LoopAmplitudeRefusal> {
-        let loops = enumerate_loops(born, model, content)?;
-        LoopAmplitude::of_diagrams(born, model, &loops.diagrams, loops.omitted)
-    }
-
     fn of_diagrams(
         born: &DiagramSet,
         model: &EvaluatedModel,
@@ -369,11 +356,6 @@ impl LoopAmplitude {
         self.terms.len()
     }
 
-    /// The loop diagrams that were left out.
-    pub fn omitted(&self) -> Omitted {
-        self.omitted
-    }
-
     /// The Born's colour amplitudes at `momenta`: physical, incoming first, in any frame.
     ///
     /// # Panics
@@ -408,6 +390,9 @@ impl LoopAmplitude {
 
     /// The contribution of each loop diagram to [`interference`](Self::interference), in
     /// the order of the enumeration.
+    ///
+    /// For comparisons: the walks are prepared anew and every diagram is reduced by itself,
+    /// where `interference` prepares once and reduces once per topology.
     pub fn interference_by_diagram(
         &self,
         momenta: &[LorentzVector<f64>],
@@ -431,6 +416,9 @@ impl LoopAmplitude {
 
     /// The overlaps `a_f(λ)` of the sum of the loop diagrams with every flow, for every
     /// helicity configuration, those whose Born vanishes included.
+    ///
+    /// For comparisons: one tensor reduction per topology, configuration and flow, where
+    /// [`interference`](Self::interference) has one per topology.
     pub fn flow_amplitudes(
         &self,
         momenta: &[LorentzVector<f64>],
@@ -456,6 +444,9 @@ impl LoopAmplitude {
     /// The contribution of each helicity configuration to
     /// [`interference`](Self::interference), in the order of
     /// [`helicities`](Self::helicities).
+    ///
+    /// For comparisons: it costs what [`flow_amplitudes`](Self::flow_amplitudes) does for
+    /// the configurations with a Born.
     pub fn interference_by_helicity(
         &self,
         momenta: &[LorentzVector<f64>],
