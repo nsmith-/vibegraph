@@ -57,7 +57,9 @@ agrees with the MadLoop table the nlo-fixed-order sprint banks.
 | C1 | Counterterm and rational-term amplitudes | feature-dev (Opus) | its own cloud session | U1, N1, Q1 |
 | P1 | Assembly and the provider: infrared poles against the insertion operator, then counterterms, the analytic provider's finite parts, a Ward identity | feature-dev (Opus) | its own cloud session | L4, N1, Q1; C1 for its second stage |
 | R2 | MadLoop reference points without heavy-quark loops, summed and per helicity | validation-dev (Opus) | the manager's host | — |
-| V1 | The comparison with MadLoop | validation-dev (Opus) | | P1, R2 |
+| F1 | The numerator walk's cost | performance-dev (Opus) | its own cloud session | P1 |
+| W1 | The engine as the virtual of the NLO integrand, on rows the analytic provider covers | validation-dev (Opus) | its own cloud session | P1 |
+| H1 | Hygiene | hygiene-dev (Opus) | its own cloud session | F1, W1 |
 
 ## Rules for every session
 

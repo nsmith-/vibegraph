@@ -222,3 +222,31 @@
   categories (220 measured: 213 ✅, 7 ⚠️ informational). That discharges the
   colour gates owed after Q1. It predates the later merges (X2, A1, the NLO
   CLI, C1, and P1 when it lands), so it is run again on the final tip.
+* **P1 landed** (cloud session, `claude/one-loop-P1` at `93d4f93`) and was
+  merged: `oneloop::amplitude::{LoopAmplitude, RenormalisedAmplitude,
+  OneLoopProvider}`. **The renormalised one-loop amplitude agrees with MadLoop
+  per helicity on every banked configuration**: finite parts on all eleven
+  (seven processes at four flavours, four at five), worst 1.2e-10 on
+  `g g > g g` (MadLoop's own accuracy there) and 1e-11 or better elsewhere,
+  enforced at 1e-9; poles equal `−⟨I⟩` per flow and helicity on ten processes
+  at two scales (6.5e-13), also at one and three flavours; the Ward identity's
+  finite part vanishes to 2e-15 once the rational terms are in (1.7e-2
+  without); the provider reproduces `QuarkLineProvider` on eight processes to
+  4.7e-14, which pins the scheme (the loop UFO's 't Hooft–Veltman rational
+  terms read as conventional dimensional regularisation: `−8 + π²` and `−8`).
+  Every physics test passed the first time the amplitude ran. That is oracle
+  rows 5–8 of the design; the separate comparison session (V1) is not needed.
+  The manager re-ran on the merged branch: `oneloop::` 113 passed, `nlo::` 91
+  passed, the CLI's NLO and hard-error tests, `cargo fmt --check`, `cargo
+  clippy --workspace --all-targets -- -D warnings`.
+  Carried forward: the numerator walk is 95% or more of a point
+  (`g g > g g`: 1530 ms of 1.6 s); the virtual trait has no error channel (a
+  failed point is NaN through it, a typed `PointError` on the engine's own
+  method); the provider refuses any model but its `LoopModel`'s own, the
+  interned SM included; with a massless b and no t, the b triangle of
+  `u u~ > z g` has no partner for its axial part and nothing refuses or tests
+  it (0.17% of the finite part at one point; the anomaly reading is the
+  session's inference).
+* **Next**: F1, a performance session on the numerator walk, and W1, the
+  engine as the virtual of the NLO integrand on the rows the analytic provider
+  already covers, both to cloud sessions; then hygiene and close-out.
