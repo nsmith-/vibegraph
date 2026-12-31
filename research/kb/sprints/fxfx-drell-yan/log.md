@@ -185,3 +185,47 @@
   finished worktree were removed (27 GB free). Builds on the host run without
   debug info from here on. The hermetic job on the merged tree is to be
   re-run.
+* **K2 merged**: FKS limits, n-body terms, remnants. Against the bank
+  (first version, 319 points): prefactors, Borns, links, every limit including
+  the gluon-mother spin term, and weight types 1 to 6 with their scale
+  coefficients to 4.3e-12; event matrix elements to 3.1e-10 at 314 points (the
+  other 5 were the bank's defect). The lepton-pair virtual agrees to 3.4e-12
+  with **no conversion constant**. For one jet the session ran MadLoop by hand
+  at the bank's momenta: with b and t it equals the bank (175 points, 7.7e-10),
+  without them it equals the engine (211 points, 7.9e-11); its committed test
+  pins only the scale dependence there, and the variants without heavy loops
+  are now in the bank for the constant. `B(q̂)` is `eval_spin_correlated_m2`
+  unmodified in every crossing. One correction to S1 (remnants exist only for
+  `y > 1 − δ`).
+* **B1 merged**: `nlo::born_draw`, a Born draw with density on the whole Born
+  phase space. Error per point relative to the leading-order integrand at
+  `pT > 20`: 1.1 to 1.3 with one parton and for `g g > e+ e- u u~`, 1.63 for
+  `u u~ > e+ e- g g` (one measurement, untrained channel shares). Weak spot:
+  two nearly collinear final gluons.
+* **R3 merged**: the FxFx per-event dump banked (`validation/nlo/fxfx/`, 48
+  integrand calls: 0+1 jets at `ptj` 10 and 30, and gluon lines). MadGraph's
+  saved counter picks the topology at 26% of one-jet Born points, but every
+  open topology gives the same scales, Sudakov factors and flags (only the
+  photon/Z label differs), so no point has to be left out. Unmatched quarks
+  carry 1.35(17)% of the cross section before the veto at `ptj` 10 and
+  2.21(20)% at 30. Its densities are a built-in five-flavour set.
+* **X1 merged**: the FxFx clustering walk and scales, with nine corrections
+  to S3 and an oracle of its own (the pin's `cluster.f` compiled on 440
+  events: 414 equal on every field, 26 are exact ties where the pin's
+  round-off picks). **Open, the manager's to decide**: at such a tie the pin's
+  choice changes `n`, `μ_F`, `μ_R` and the Sudakov factors; X1 uses a fixed
+  rule (fewer external legs wins). It edited `coupling/cluster/kt.rs`; the
+  four MLM gates are the manager's to run on the merged tree.
+* **X2 merged**: the FxFx Sudakov factors, against closed forms, MiNLO, and
+  the pin's own routine compiled unmodified (360 rows, gluon included: 6.4e-8
+  on the exponent, the pin's quadrature tolerance; 4.5e-13 on the first-order
+  term). Five corrections to S3 §2.4. **A dependency to weigh**: `integrate`
+  0.6.0 (MIT) for adaptive quadrature. The crate dates from 2024 (26 000
+  downloads), but this release is five days old with four releases in two
+  days before it; the session read its adaptive code for unsafe, file,
+  network and process use and found none. Recorded for the owner.
+* **V1 not merged yet**: it conflicts with J1, P5 and R5 in four files; its
+  session is asked to merge the sprint branch itself and re-run its gate.
+* The manager's run on the merged tree (K2, B1, R3, X1, X2 in):
+  `cargo test -p vibegraph-lib --lib -- nlo::`, 167 passed, 0 failed, 6
+  ignored; `cargo fmt --all --check` exit 0.
