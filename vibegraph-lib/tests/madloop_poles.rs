@@ -17,6 +17,10 @@
 //!
 //! **Finite part**: only where [`QuarkLineProvider`] admits the Born.
 //!
+//! The Born and the poles are compared on MadLoop's points without heavy-quark loops too
+//! (`validation/oneloop/madloop_reference.json`), where the lepton pair with one and with
+//! two partons is.
+//!
 //! Not seen: a finite error of `I` outside the provider's class, anything in `K`, `P` or
 //! the dipoles, and an exchange of the collinear constants `γ_i` between legs, of which
 //! the single pole has only the sum.
@@ -97,7 +101,6 @@ fn over(l: LaurentCoefficients, born: f64) -> LaurentCoefficients {
 fn evaluate(
     born: &CorrelatedBorn,
     evaluated: &EvaluatedModel,
-    in_class: bool,
     point: &Point,
     n_f: u32,
 ) -> Evaluated {
@@ -129,7 +132,6 @@ fn evaluate(
             None
         }
     };
-    assert_eq!(virtual_part.is_some(), in_class, "{}", point.process);
     let single_pole_scale = 1.0
         + correlated.iter().map(|b| (b / summed).abs()).sum::<f64>()
             * (mu_r2 / (point.sqrt_s * point.sqrt_s)).ln().abs();
@@ -166,7 +168,8 @@ fn poles_and_finite_parts_are_madloops() {
             .unwrap()
             .unwrap_or_else(|| panic!("{name} has no diagram"));
         for point in reference.points.iter().filter(|p| p.process == name) {
-            let got = evaluate(&born, &evaluated, in_class, point, n_f);
+            let got = evaluate(&born, &evaluated, point, n_f);
+            assert_eq!(got.virtual_part.is_some(), in_class, "{name}");
             let mut compare = |what: &str, got: f64, want: f64, scale: f64| -> String {
                 let off = (got - want) / scale;
                 if off.is_nan() || off.abs() > TOLERANCE {
@@ -207,5 +210,111 @@ fn poles_and_finite_parts_are_madloops() {
     }
     assert_eq!(seen.len(), reference.points.len(), "a point was not read");
     assert_eq!(seen.len(), 4 * PROCESSES.len());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[derive(Deserialize)]
+struct LightReference {
+    alpha_s: f64,
+    processes: Vec<LightProcess>,
+}
+
+#[derive(Deserialize)]
+struct LightProcess {
+    process: String,
+    n_f: u32,
+    alpha_s_power_of_born: u32,
+    points: Vec<LightPoint>,
+}
+
+#[derive(Deserialize)]
+struct LightPoint {
+    sqrt_s: f64,
+    mu_r: f64,
+    momenta: Vec<[f64; 4]>,
+    born_summed: f64,
+    double_pole: f64,
+    single_pole: f64,
+}
+
+fn pdg_codes(legs: &str) -> Vec<i64> {
+    legs.split_whitespace()
+        .map(|name| match name {
+            "u" => 2,
+            "u~" => -2,
+            "d" => 1,
+            "d~" => -1,
+            "g" => 21,
+            "z" => 23,
+            "e-" => 11,
+            "e+" => -11,
+            other => panic!("leg {other}"),
+        })
+        .collect()
+}
+
+/// The Born and the poles of `−I⊗B` at every point of the bank without heavy-quark loops:
+/// four coloured legs beside a lepton pair or a `Z`, three beside a lepton pair, and four
+/// quarks.
+///
+/// The poles need no loop integral, so this holds the reference of the processes with
+/// loops of five propagators against a second calculation whether or not the engine has
+/// them. Catches momenta, helicity sums or a normalisation that the two sides read
+/// differently, and a `B_ik` that is wrong beside a colour singlet. Blind to every finite
+/// part and to a single helicity configuration.
+#[test]
+fn the_poles_without_heavy_quarks_are_madloops() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/oneloop/madloop_reference.json");
+    let reference: LightReference =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
+    evaluated.set_alpha_s(reference.alpha_s).unwrap();
+    println!("process, n_f: worst deviation of the Born, 1/eps^2, 1/eps");
+    let mut failures = Vec::new();
+    for process in &reference.processes {
+        let name = &process.process;
+        let (incoming, outgoing) = name.split_once(" > ").unwrap();
+        let (incoming, outgoing) = (pdg_codes(incoming), pdg_codes(outgoing));
+        let qcd = process.alpha_s_power_of_born;
+        let qed = outgoing.len() as u32 - qcd;
+        let orders = BTreeMap::from([("QCD".to_owned(), qcd), ("QED".to_owned(), qed)]);
+        let mut subprocesses = Subprocesses::new(&evaluated, &orders);
+        let born = subprocesses
+            .born(&Legs::new(&incoming, &outgoing))
+            .unwrap()
+            .unwrap_or_else(|| panic!("{name} has no diagram"));
+        let mut worst = [0.0_f64; 3];
+        for point in &process.points {
+            let point = Point {
+                process: name.clone(),
+                sqrt_s: point.sqrt_s,
+                mu_r: point.mu_r,
+                momenta: point.momenta.clone(),
+                born_summed: point.born_summed,
+                double_pole: point.double_pole,
+                single_pole: point.single_pole,
+                finite: f64::NAN,
+            };
+            let got = evaluate(&born, &evaluated, &point, process.n_f);
+            let off = [
+                got.born / point.born_summed - 1.0,
+                got.insertion.double_pole / point.double_pole + 1.0,
+                (got.insertion.single_pole + point.single_pole) / got.single_pole_scale,
+            ];
+            if !off.iter().all(|x| x.abs() <= TOLERANCE) {
+                failures.push(format!("{name} {} {}: {off:?}", point.sqrt_s, point.mu_r));
+            }
+            for (worst, x) in worst.iter_mut().zip(off) {
+                *worst = worst.max(x.abs());
+            }
+        }
+        let [born, double, single] = worst;
+        println!(
+            "{name:17} {}: {born:.1e} {double:.1e} {single:.1e}",
+            process.n_f
+        );
+    }
+    assert_eq!(reference.processes.len(), 22);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
