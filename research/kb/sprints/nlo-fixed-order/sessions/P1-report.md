@@ -8,7 +8,7 @@ generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: brief, resource: "P1.md", title: "P1 brief"}
   - {id: design, resource: "../../../pipeline/nlo-subtraction-design.md", title: "Fixed-order NLO QCD by Catani–Seymour dipole subtraction"}
-  - {id: commit, resource: "https://github.com/nsmith-/vibegraph/tree/claude/nlo-P1", title: "branch claude/nlo-P1: a7b9542"}
+  - {id: commit, resource: "https://github.com/nsmith-/vibegraph/tree/claude/nlo-P1", title: "branch claude/nlo-P1: a7b9542, c0d7243 (merge)"}
 ---
 `vibegraph integrate` accepts a process line ending in `[QCD]` and prints an NLO
 cross section for both processes of exit criterion 1. All seven committed rows
@@ -154,18 +154,21 @@ Each was run by hand on the built binary. Common text is shortened with `…`.
 
 ## Gate
 
-At `a7b9542`, before the merge of the sprint branch:
+At `c0d7243`, the code merged with the sprint tip `9cdc0ff` (A1's dipole cut):
 
 ```text
-cargo fmt --all --check                                        clean
-cargo clippy --workspace --all-targets -- -D warnings          clean
-  the same with --features extended-validation of both crates  clean
-cargo test --workspace --no-fail-fast                          2858 passed, 0 failed, 34 ignored (88 binaries)
+cargo fmt --all --check                                clean
+cargo clippy --workspace --all-targets -- -D warnings  clean
+cargo test --workspace --no-fail-fast                  2877 passed, 0 failed, 35 ignored (88 binaries, cli_reference_docs among them)
 cargo test -p vibegraph-lib --features extended-validation --test validate_nlo_drell_yan   4 passed, 1 ignored
 cargo test -p vibegraph --features extended-validation --test cli_nlo_proton               1 passed
 ```
 
-On the tree merged with the sprint tip `9cdc0ff`: PENDING, running.
+Clippy with `extended-validation` of both crates was clean at `a7b9542`, before the
+merge, and was not repeated. The mutations below were also run on that code. The
+printed cross sections of `ee500_jj` and `m60_120_mu_mz` are the same digits before
+and after the merge. The CLI leaves the dipole cut at its default, `α = 1`, and has
+no option for it.
 
 `pixi run validate` was not run, as briefed. The CLI reference was regenerated with
 `bash scripts/gen-cli-docs.sh`; the book itself was not built (`mdbook` is not
