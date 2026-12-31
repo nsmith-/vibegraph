@@ -11,6 +11,7 @@ sources:
   - {id: loop, resource: "../one-loop-engine/closeout.md", title: "one-loop-engine record"}
   - {id: f1, resource: "decisions/F1-mirror-amcatnlo-in-fks-sectors.md", title: "F1: the matched mode mirrors aMC@NLO sector by sector"}
   - {id: f2, resource: "decisions/F2-reference-setup.md", title: "F2: the reference setup"}
+  - {id: audit, resource: "audit.md", title: "The audit of the seams"}
 ---
 ## Goal and exit criteria
 
@@ -94,6 +95,7 @@ Later rows are added when the stage before them reports.
 | V1 | The engine as `vibegraph integrate`'s virtual; the loop model compiled in | feature-dev (Opus) | its own cloud session | — |
 | J1 | Jet algorithms and infrared-safe jet cuts | feature-dev (Opus) | its own cloud session | — |
 | R5 | MadLoop points for the virtuals of a lepton pair with one and two partons | validation-dev (Opus) | the manager's host | — |
+| G1 | Signed weights through unweighting and the event file | feature-dev (Opus) | its own cloud session | — |
 
 ## Rules for every session
 

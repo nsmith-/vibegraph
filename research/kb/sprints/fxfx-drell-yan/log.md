@@ -24,3 +24,14 @@
   points per helicity for the lepton-pair virtuals with one and two partons.
   It shares the host's four cores with R0, whose timings are read with that in
   mind.
+* **Audit** written from an Explore survey of the seams NLO events meet
+  ([audit](audit.md)). What it changes in the plan: unweighting and emission
+  assume positive weights and the writer cannot put attributes on `<event>`,
+  which is work that needs no design from the surveys, so **G1** (signed
+  weights) is briefed and dispatched now in a cloud session of its own. A bare
+  Born draw and the combination of the parts at one Born point wait for S1.
+* **A four-flavour PDF set**: R0 found none on the host and asked before
+  setting the fetch script's consent variable. The manager allowed that one
+  set (`NNPDF30_nlo_as_0118_nf_4`) through the repository's script: a public
+  set from the LHAPDF server, not committed. Recorded here because the consent
+  variable stands for the owner's.
