@@ -46,3 +46,15 @@
   reduction library or using an existing one". It replaces D2's "follow-up"
   status for the general provider; it is a new sprint, planned at this one's
   close-out, and does not change this sprint's scope or exit criteria.
+* **X1 landed** and was merged: `e+ e- > j j` at NLO. Over 100 seeds,
+  `(σ_NLO/σ_LO − 1)/(αs/π)` is 0.9997(3), 0.9996(4), 0.9994(6) at √s = 35,
+  91.188, 500 GeV, seed χ²/dof 0.92–0.96, and the Born-plus-virtual part and
+  the real-minus-dipole part each match their own closed form. Flat RAMBO has
+  infinite variance on the real part; the session built the dipole-inverse
+  channel. Brief correction (from X1's report): no process with colourless
+  beams can test cuts on mapped against real momenta (final–final maps never
+  move a colourless leg); X1 tests that on single points of `u u~ > e+ e- g`.
+  For P1: the default run card is refused for its active parton cuts.
+* **X2 dispatched** to a cloud session of its own (`claude/nlo-X2`), on the
+  user's instruction of 2026-12-31 to farm work out so the long runs on the
+  manager's host do not hold up the rest.
