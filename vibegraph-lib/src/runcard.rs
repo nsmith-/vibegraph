@@ -629,6 +629,9 @@ impl RunCard {
     /// `seed` where it fits MadGraph's 32-bit integer (the card's own otherwise).
     /// [`JET_DEFINITION`] is left out: events are leading order, and MadGraph's card for
     /// them has no such keys.
+    ///
+    /// [`nlo_banner_with`](Self::nlo_banner_with) is the record of a
+    /// next-to-leading-order run.
     pub(crate) fn banner_with(
         &self,
         settings: &GenerateSettings,
@@ -663,6 +666,30 @@ impl RunCard {
         }
         if let Ok(seed) = i32::try_from(seed) {
             set("iseed", ParamValue::Int(i64::from(seed)));
+        }
+        out
+    }
+
+    /// [`banner_with`](Self::banner_with) as aMC@NLO records a run: with the jet
+    /// definition, and with `ickkw` and `ptj` as a shower-side merging reads them.
+    /// `ickkw` is `3` in a sample merged at the generation cut `merged_at`, and `0`
+    /// in an unmerged one.
+    pub(crate) fn nlo_banner_with(
+        &self,
+        settings: &GenerateSettings,
+        seed: u64,
+        merged_at: Option<f64>,
+    ) -> BTreeMap<String, ParamValue> {
+        let mut out = self.banner_with(settings, seed);
+        for (name, value) in self.banner_values() {
+            if JET_DEFINITION.contains(&name) {
+                out.insert(name.to_string(), value.clone());
+            }
+        }
+        let ickkw = if merged_at.is_some() { 3 } else { 0 };
+        out.insert("ickkw".to_string(), ParamValue::Int(ickkw));
+        if let Some(ptj) = merged_at {
+            out.insert("ptj".to_string(), ParamValue::Float(ptj));
         }
         out
     }

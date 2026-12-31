@@ -662,7 +662,9 @@ kinds, bumps the version.
   events above their channel's maximum), the `strategy` the file was written
   with, and `duplicate_share` (the share of the written records that repeat an
   event already written: the overweight tail under `stochastic-rounding` and
-  `unit`, `0` under `buffer`). `enumerate`'s carries
+  `unit`, `0` under `buffer`); for matched next-to-leading-order events it also
+  has `signs`, with the number of `negative_events` and the
+  `integration_sigma_abs` that every event weighs up to its sign. `enumerate`'s carries
   the `artifact` and `summary_path` it wrote, with the `parameters_path` and
   `param_card_path` of the files described under
   [reporting a model's parameters](#reporting-a-models-parameters), the `svg_dir` (`null` when

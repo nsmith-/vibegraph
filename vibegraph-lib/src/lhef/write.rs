@@ -7,6 +7,7 @@
 //! of `<init>` and `<event>` are Fortran fixed-format numeric records rather than
 //! XML content, and are written here column by column.
 
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event as XmlEvent};
@@ -21,7 +22,7 @@ use super::LHE_VERSION;
 use crate::artifact::PdfInput;
 use crate::cache::lhapdf::Tier;
 use crate::generate::GenerateSettings;
-use crate::runcard::{card_text, RunCard};
+use crate::runcard::{card_text, ParamValue, RunCard};
 use crate::systematics::format::wgt_text;
 use crate::systematics::plan::SystematicsSet;
 use crate::ufo::parameters::{ParamNature, ParameterSet};
@@ -339,8 +340,24 @@ pub fn generator_element(name: &str, version: &str, note: &str) -> String {
 /// `False`, and a list or string as its text; a parameter whose value is
 /// empty (an unset list) is left out.
 pub fn mg_run_card(card: &RunCard, settings: &GenerateSettings, seed: u64) -> String {
+    run_card_element(&card.banner_with(settings, seed))
+}
+
+/// The `<MGRunCard>` element of a next-to-leading-order sample, laid out as
+/// [`mg_run_card`]'s: `ickkw = 3` and the cut `ptj` where the sample was merged
+/// at that cut, `ickkw = 0` otherwise. A shower picks its matching by these two.
+pub(crate) fn nlo_run_card(
+    card: &RunCard,
+    settings: &GenerateSettings,
+    seed: u64,
+    merged_at: Option<f64>,
+) -> String {
+    run_card_element(&card.nlo_banner_with(settings, seed, merged_at))
+}
+
+fn run_card_element(values: &BTreeMap<String, ParamValue>) -> String {
     let mut body = String::from("\n");
-    for (name, value) in &card.banner_with(settings, seed) {
+    for (name, value) in values {
         let text = card_text(value);
         if text.trim().is_empty() {
             continue;

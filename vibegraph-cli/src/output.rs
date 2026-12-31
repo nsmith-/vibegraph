@@ -54,6 +54,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use vibegraph::budget::StopReason;
 use vibegraph::hadronic::Observable;
+use vibegraph::lhef::emit::PartSample;
 
 use crate::error::{ArtifactReason, CliError, ErrorKind};
 
@@ -591,10 +592,23 @@ pub(crate) struct GenerateResult {
     pub(crate) duplicate_share: f64,
     /// How many of the written records are such copies.
     pub(crate) duplicates: u64,
+    /// Present for a sample with events of negative weight.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) signs: Option<SignsResult>,
     /// Per final-state phase space (multiplicity, or set of outgoing masses),
     /// in the integration's part order, what was drawn and written there; empty
     /// for a strategy that writes no copies.
     pub(crate) parts: Vec<PartResult>,
+}
+
+/// The signs of a matched next-to-leading-order sample.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct SignsResult {
+    /// Written records of negative weight.
+    pub(crate) negative_events: u64,
+    /// The integral of the weight's modulus: what every event weighs, up to its
+    /// sign, where the weights average to the cross section.
+    pub(crate) integration_sigma_abs: f64,
 }
 
 /// One part of a generation that writes copies.
@@ -616,6 +630,20 @@ pub(crate) struct PartResult {
     pub(crate) sample_sigma: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) sample_sigma_err: Option<f64>,
+}
+
+impl PartResult {
+    pub(crate) fn of(part: &PartSample) -> Self {
+        PartResult {
+            integration_sigma: part.integration_sigma_pb,
+            quota: part.quota,
+            events_drawn: part.drawn,
+            events_written: part.written,
+            duplicates: part.duplicates,
+            sample_sigma: part.sample_sigma_pb,
+            sample_sigma_err: part.sample_sigma_err_pb,
+        }
+    }
 }
 
 #[cfg(test)]

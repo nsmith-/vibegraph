@@ -28,6 +28,8 @@
 //! and the options of how many events to write, where, and under which weight
 //! strategy.
 
+mod matched;
+
 use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
@@ -39,6 +41,7 @@ use vibegraph::generate::{
     Strategy as SampleStrategy,
 };
 use vibegraph::lhef::write::InputsRead;
+use vibegraph::nlo::events::artifact::MatchedArtifact;
 use vibegraph::pdf::select::load_recorded;
 use vibegraph::reweight::card::ReweightCard;
 use vibegraph::reweight::engine::{HelicityRatio, ReweightOptions};
@@ -472,6 +475,30 @@ fn cli_error(e: GenerateError) -> CliError {
     }
 }
 
+/// How `args` has the sample drawn and written.
+fn sample_options(
+    args: &GenerateArgs,
+    seed: u64,
+    encoding: OutputEncoding,
+    reweight: Option<(Vec<Launch>, ReweightOptions)>,
+) -> GenerateOptions<'static> {
+    GenerateOptions {
+        seed,
+        strategy: args.strategy.into(),
+        scan_points: args.scan_points,
+        max_rule: max_rule(args),
+        rescan: args.rescan,
+        max_rule_named: args.max_truncation.is_some(),
+        max_scale: args.max_scale,
+        reweight,
+        out: args.out.clone(),
+        encoding,
+        artifact_label: args.artifact.display().to_string(),
+        on_scan: Some(&tui::state::note_unweighting_efficiency),
+        stop: None,
+    }
+}
+
 pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), CliError> {
     refuse_retired_strategy(args.strategy)?;
     let seed = generation_seed(args)?;
@@ -497,6 +524,10 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
                 args.out.display()
             ),
         ));
+    }
+
+    if MatchedArtifact::is_at(&args.artifact) {
+        return matched::run(args, seed, encoding, network);
     }
 
     phase::plan(&phase::generate_phases());
@@ -662,21 +693,7 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         inputs: &inputs,
         systematics: systematics.as_ref(),
     };
-    let options = GenerateOptions {
-        seed,
-        strategy: args.strategy.into(),
-        scan_points: args.scan_points,
-        max_rule: max_rule(args),
-        rescan: args.rescan,
-        max_rule_named: args.max_truncation.is_some(),
-        max_scale: args.max_scale,
-        reweight,
-        out: args.out.clone(),
-        encoding,
-        artifact_label: args.artifact.display().to_string(),
-        on_scan: Some(&tui::state::note_unweighting_efficiency),
-        stop: None,
-    };
+    let options = sample_options(args, seed, encoding, reweight);
     let mut sample = phase::start(PhaseName::Generate);
     sample.size("channels", artifact.channels.len());
     let generated = generate(&artifact, &assets, &settings, &options).map_err(cli_error)?;
@@ -711,19 +728,8 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         strategy: args.strategy.name(),
         duplicate_share: generated.duplicate_share(),
         duplicates: summary.duplicates,
-        parts: summary
-            .parts
-            .iter()
-            .map(|part| PartResult {
-                integration_sigma: part.integration_sigma_pb,
-                quota: part.quota,
-                events_drawn: part.drawn,
-                events_written: part.written,
-                duplicates: part.duplicates,
-                sample_sigma: part.sample_sigma_pb,
-                sample_sigma_err: part.sample_sigma_err_pb,
-            })
-            .collect(),
+        signs: None,
+        parts: summary.parts.iter().map(PartResult::of).collect(),
     });
     Ok(())
 }

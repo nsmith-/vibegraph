@@ -216,6 +216,10 @@ pub struct EmitPlan {
     /// card, in the order the `<init>` block lists them. Every event's `IDPRUP`
     /// names one of them.
     pub process_ids: Vec<i32>,
+    /// The integration's cross section of each of `process_ids`, where the
+    /// integration measured them apart; empty where it did not, and the sample's
+    /// own shares then split the total.
+    pub process_sigmas: Vec<PartSigma>,
     /// Lines after the process entry, `<generator>` among them.
     pub trailer: Vec<String>,
     /// Free-form provenance for the `<header>` block.
@@ -280,6 +284,11 @@ fn sign_slot(weight: f64) -> usize {
 }
 
 impl EmitPlan {
+    /// Whether `<init>` needs the shares of a sample drawn ahead of writing.
+    fn splits_by_sample(&self) -> bool {
+        self.process_ids.len() > 1 && self.process_sigmas.is_empty()
+    }
+
     /// The parts the sample is normalised over: [`EmitPlan::parts`], or the
     /// whole integration as the one part when that is empty.
     pub(crate) fn part_sigmas(&self) -> Vec<PartSigma> {
@@ -568,7 +577,24 @@ fn init_block(plan: &EmitPlan, strategy: WeightStrategy, processes: Vec<LheProce
 ///
 /// Where the file holds no event of one sign, that sign's cross section is split
 /// by the shares of the other, the only ones the sample measured.
+///
+/// Processes the integration measured apart declare its cross sections and errors
+/// instead ([`EmitPlan::process_sigmas`]).
 fn shared_processes(plan: &EmitPlan, shares: &[ProcessShare], xmax: f64) -> Vec<LheProcess> {
+    if !plan.process_sigmas.is_empty() {
+        assert_eq!(plan.process_sigmas.len(), plan.process_ids.len());
+        return plan
+            .process_ids
+            .iter()
+            .zip(&plan.process_sigmas)
+            .map(|(&id, own)| LheProcess {
+                xsec_pb: own.sigma_pb,
+                xerr_pb: own.sigma_err_pb,
+                xmax,
+                id,
+            })
+            .collect();
+    }
     let total = plan.total();
     if plan.process_ids.len() <= 1 {
         return vec![LheProcess {
@@ -1448,7 +1474,7 @@ impl UnweightStrategy for UnitWeight {
         plan.check_moduli()?;
         let norm = plan.event_norm;
         let parts = plan.part_sigmas();
-        let (shares, counted) = if plan.process_ids.len() > 1 || norm == EventNorm::Sum {
+        let (shares, counted) = if plan.splits_by_sample() || norm == EventNorm::Sum {
             let counted = count_written(self.seed, source, plan)?;
             source.restart();
             counted
@@ -1776,7 +1802,7 @@ impl UnweightStrategy for Quota {
         // Several processes need their shares in `<init>`, and `sum` needs N,
         // before the first event: the sample is drawn once to count them and
         // again, every stream reseeded, to write it.
-        let (shares, counted) = if plan.process_ids.len() > 1 || norm == EventNorm::Sum {
+        let (shares, counted) = if plan.splits_by_sample() || norm == EventNorm::Sum {
             let mut shares = vec![ProcessShare::default(); plan.process_ids.len().max(1)];
             let counted = self.pass(source, plan, &quotas, |event, copies, _| {
                 if copies > 0 {
@@ -2170,6 +2196,7 @@ mod tests {
             pdf_group: [0, 0],
             pdf_set: [0, 0],
             process_ids: vec![1],
+            process_sigmas: Vec::new(),
             trailer: Vec::new(),
             header: None,
             header_blocks: Vec::new(),
@@ -3332,6 +3359,7 @@ mod tests {
                 .map(|&s| PartSigma::unsigned(s, 0.01 * s))
                 .collect(),
             process_ids: (1..=sigmas.len() as i32).collect(),
+            process_sigmas: Vec::new(),
             ..plan(nevents, sigmas.iter().sum())
         }
     }

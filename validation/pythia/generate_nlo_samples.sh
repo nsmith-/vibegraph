@@ -16,13 +16,15 @@
 #
 # The PDF set is not one the repository pins. Fetch it first (24 MB):
 #   bash validation/pdf/fetch.sh NNPDF30_nlo_as_0118_nf_4
+# or name one of MadGraph's built-in densities, which needs no download:
+#   PDLABEL=nn23nlo (a five-flavour set whose b is not in the beams)
 #
 # A process directory that exists is kept, and a seed whose event file exists
 # under the same run card is skipped. WORK/<sample>.status holds the terminal
 # marker of the last invocation, on every exit path.
 #
 # Usage: pixi run -e madgraph bash validation/pythia/generate_nlo_samples.sh matched|fxfx
-#   SEEDS="101 102" NEVENTS=2000 REQ_ACC=0.05 CORES=4 to override
+#   SEEDS="101 102" NEVENTS=2000 REQ_ACC=0.05 CORES=4 PDLABEL=nn23nlo to override
 # Output: target/nlo-pythia-samples/<sample>-s<seed>.lhe.gz
 set -euo pipefail
 
@@ -38,6 +40,7 @@ DIR="$WORK/$SAMPLE"
 OUT="$ROOT/target/nlo-pythia-samples"
 PDF_SET=NNPDF30_nlo_as_0118_nf_4
 PDF_ID=260400
+PDLABEL="${PDLABEL:-lhapdf}"
 SEEDS="${SEEDS:-101 102}"
 CORES="${CORES:-4}"
 mkdir -p "$WORK" "$OUT"
@@ -66,7 +69,7 @@ esac
 card_overrides() {
   local kv
   printf 'nevents=%s;req_acc=%s;ebeam1=6500.0;ebeam2=6500.0' "$NEVENTS" "$REQ_ACC"
-  printf ';pdlabel=lhapdf;lhaid=%s;mll_sf=60.0;maxjetflavor=4' "$PDF_ID"
+  printf ';pdlabel=%s;lhaid=%s;mll_sf=60.0;maxjetflavor=4' "$PDLABEL" "$PDF_ID"
   printf ';reweight_scale=False;reweight_PDF=False;custom_fcts=Cards/custom_cuts.f'
   IFS=';' read -ra kv <<< "$MERGING"
   for kv in "${kv[@]}"; do printf ';%s=%s' "${kv#* = }" "${kv% = *}"; done
@@ -139,5 +142,5 @@ run_seed() {
 }
 
 # On one line, so the whole script is read before the long part starts.
-main() { stage_pdf; generate_dir; for seed in $SEEDS; do run_seed "$seed"; done; exit 0; }
+main() { [ "$PDLABEL" != lhapdf ] || stage_pdf; generate_dir; for seed in $SEEDS; do run_seed "$seed"; done; exit 0; }
 main

@@ -195,10 +195,10 @@ def settings_table(mode: str, pdf: Path, masses: dict[str, str], ptj: float | No
                    leg_scales: bool = True) -> list[dict]:
     """Every line of the command file: key, value, aMC@NLO's value, source and,
     where the two differ, the reason."""
-    grid = pdf.resolve() / f"{pdf.name}_0000.dat"
+    grid = pdf.resolve() if pdf.suffix == ".dat" else pdf.resolve() / f"{pdf.name}_0000.dat"
     values = {"PDF:pSet": f"LHAGrid1:{grid}", **masses}
     whys = {"PDF:pSet": "the environment has no LHAPDF library; Pythia reads the same grid itself"}
-    amc = {"PDF:pSet": f"LHAPDF6:{pdf.name}"}
+    amc = {"PDF:pSet": f"LHAPDF6:{pdf.name.removesuffix('_0000.dat')}"}
     rows = list(COMMON_SETTINGS)
     if mode == "fxfx":
         if qcut is None or njetmax is None or ptj is None:
@@ -713,7 +713,8 @@ def main() -> int:
     ap.add_argument("--b", nargs="+", type=Path, default=[])
     ap.add_argument("--label-a", default="amcatnlo")
     ap.add_argument("--label-b", default="vibegraph")
-    ap.add_argument("--pdf", type=Path, required=True, help="directory of the LHAPDF set the files were made with")
+    ap.add_argument("--pdf", type=Path, required=True, help="directory of the LHAPDF set the files were made with, or a grid file SET_0000.dat such as "
+                         "those Pythia ships in share/Pythia8/pdfdata")
     ap.add_argument("--qcut", type=float, default=None, help="the FxFx merging scale (GeV)")
     ap.add_argument("--njetmax", type=int, default=None,
                     help="the largest Born multiplicity of the sample; no default, MadGraph's own guess is one too high")
