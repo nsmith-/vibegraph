@@ -427,8 +427,9 @@ validate-mlm-pythia = "python validation/pythia/mlm_match.py"
 # the null) on synthetic inputs; no Pythia run.
 test-mlm-pythia = "python validation/pythia/test_mlm_match.py -v"
 # The NLO shower driver (nlo_shower.py): the settings against aMC@NLO's script,
-# the event-file reader and the statistics of signed samples; no Pythia run.
-test-nlo-pythia = "python validation/pythia/test_nlo_shower.py -v"
+# the event-file reader and the statistics of signed samples, and the banked
+# summaries of its runs (nlo_bank.py); no Pythia run.
+test-nlo-pythia = "python -m unittest discover -v -s validation/pythia -p 'test_nlo_*.py'"
 
 # --- MarkItDown: CLI tool for converting to markdown files ---
 [feature.markitdown.dependencies]
