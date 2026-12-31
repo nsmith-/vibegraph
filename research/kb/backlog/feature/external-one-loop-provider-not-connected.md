@@ -21,5 +21,9 @@ Fortran toolchain and downloaded process libraries to a from-scratch Rust genera
 The seam is one line of `vibegraph-cli/src/integrate/nlo.rs`, which names
 `QuarkLineProvider` ([P1](../../sprints/nlo-fixed-order/sessions/P1-report.md)). The returned numbers have to be in the convention of
 the [design](../../pipeline/nlo-subtraction-design.md): conventional dimensional regularisation, `μR` inside the coefficients.
-The in-tree alternative is the
-[one-loop-engine](../../sprints/one-loop-engine/sprint.md) sprint.
+
+2026-12-31: an in-tree provider exists in the library, `OneLoopProvider`
+([design](../../pipeline/one-loop-engine-design.md)), for massless QCD loops of up to four
+propagators. The case for an external one is now what that refuses:
+[massive loops](one-loop-massive-quark-loops-missing.md),
+[five propagators](one-loop-five-propagators-refused.md), electroweak loops.

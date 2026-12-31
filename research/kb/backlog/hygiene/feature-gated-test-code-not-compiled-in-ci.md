@@ -23,3 +23,7 @@ The monthly toolchain-bump workflow already runs clippy with both
 does not. A compile-only step needs no reference data, since banked inputs are
 read at run time. Its cost on CI is one more feature-set build; measure it
 before choosing between `check` and `clippy`.
+
+2026-12-31: 44 library tests of the one-loop engine and its loop model joined the gated code
+([H1](../../sprints/one-loop-engine/sessions/H1-report.md)), so more of a refactor of `oneloop/` or `ufo/loop_model/` can break
+unseen by the per-PR lint.

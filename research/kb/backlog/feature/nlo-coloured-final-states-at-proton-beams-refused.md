@@ -25,3 +25,8 @@ like the initial–initial one in `proton.rs` and the final–final one in
 is left, which the map has to absorb: flat phase space has infinite variance there
 ([X1](../../sprints/nlo-fixed-order/sessions/X1-report.md)). A cross section also needs a
 [jet definition](nlo-jet-definition-missing.md) and a virtual for three coloured legs.
+
+2026-12-31: the virtual for three coloured legs exists in the library: `OneLoopProvider` gives
+`u u~ > z g` in agreement with MadLoop
+([measurement](../../validation/one-loop-amplitudes-against-madloop.md)). The sampling maps and
+the jet definition remain, and the [CLI](cli-cannot-use-the-loop-engine.md) cannot select it.

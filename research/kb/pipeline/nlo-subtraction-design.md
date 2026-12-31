@@ -49,9 +49,10 @@ Scope ([D1](../sprints/nlo-fixed-order/decisions/D1-catani-seymour-massless-dipo
 [D3](../sprints/nlo-fixed-order/decisions/D3-fixed-scales-and-colourless-cuts.md)):
 QCD corrections only; every coloured external leg massless; one Born coupling
 order tuple; fixed scales; cuts on colourless particles only; a fixed-order
-cross section, no events. The virtuals come from one analytic provider, a massless
-quark line joined once to a colourless vector boson
-([D2](../sprints/nlo-fixed-order/decisions/D2-virtuals-behind-a-provider.md)).
+cross section, no events. The virtuals of the `[QCD]` command come from one analytic
+provider, a massless quark line joined once to a colourless vector boson
+([D2](../sprints/nlo-fixed-order/decisions/D2-virtuals-behind-a-provider.md)). The library
+has a second one, the [one-loop engine](one-loop-engine-design.md).
 
 ## Conventions
 
@@ -82,7 +83,7 @@ entry points, which belong to the amplitude layer they read.
 | `helas/color` + `helas/eval` | Exact matrices `⟨f\|T_i·T_k\|f'⟩` over the flow basis, built on request (never inside an LO compile) by the code that builds the colour-factor matrix; `BoundAmplitude` entry points for `B_ik` and the `q`-contracted `B_ik`. | existing colour algebra |
 | `nlo/subtraction.rs` | Dipole enumeration for a real subprocess (flavour rules, the reduced Born subprocess and its leg permutation) and `Σ D` at a real point, each dipole with its mapped momenta. | kinematics, kernels, correlated Born |
 | `nlo/insertion/` | `I(ε)` (`insop`/`iee`, pole coefficients and finite part) and the `x`-dependent `K`, `P` operators (`kdef`, `pdef`, `kdefhad`, `pdefpp`, `kbarqg`…`kbargg`, `wkdef`), with `K` and `P` as distributions in `x`; the finite terms a dipole cut adds (`restriction.rs`). | correlated Born |
-| `nlo/virtuals/` | `VirtualProvider`, asked once per Born subprocess for a `VirtualAmplitude` or a refusal, and the analytic single-quark-line provider ([D2](../sprints/nlo-fixed-order/decisions/D2-virtuals-behind-a-provider.md)). | — |
+| `nlo/virtuals/` | `VirtualProvider`, asked once per Born subprocess for a `VirtualAmplitude` or a refusal, and the analytic single-quark-line provider ([D2](../sprints/nlo-fixed-order/decisions/D2-virtuals-behind-a-provider.md)). A `VirtualAmplitude` also states a rounding bound, zero for a closed form, which the debug check of the pole cancellation allows for. | — |
 | `nlo/integrand/` | The process (`process.rs`: Born, real and collinear terms with their averages), what an observable may read (`observable.rs`), the run-card reading (`run_card.rs`), and the two integrands: `FixedBeamNlo` for colourless beams, `ProtonNlo` for proton beams. Both are `ChannelIntegrand`s driven by `budget::integrate_channels`. | all of the above |
 
 The existing integration driver already accepts signed integrands and channels

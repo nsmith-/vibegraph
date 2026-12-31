@@ -46,7 +46,8 @@ its assignment statements are walked (`ufo/ast_util.rs`: `parse_stmts`,
 `call_func_name`, `kwarg_str`, `kwarg_int`). A real Python parser handles raw strings,
 escaped quotes, multi-line calls and attribute assignments without grammar maintenance.
 `particles.py` handles both `Particle(...)` constructors and the `u__tilde__ = u.anti()`
-shorthand; attribute assignments such as `loop_sm`'s `.counterterm = …` are skipped.
+shorthand; attribute assignments such as `loop_sm`'s `.counterterm = …` are skipped here and read by
+the loop-model loader (`ufo/loop_model/`).
 
 **Required fields have no defaults.** A field in a class's `require_args` in UFO's
 `object_library.py` is a positional constructor parameter without a default, so a
@@ -167,8 +168,14 @@ a custom propagator **propagates in a selected diagram** (`ConvertError::CustomP
 
 ## What the loader does not cover
 
-- **Loop UFOs.** Counterterm files and loop attributes are ignored when a process card's
-  model is loaded; a `[QCD]` cross section takes nothing from them ([backlog](../backlog/feature/loop-level-ufo-models-unsupported.md)).
+- **Loop UFOs on a process card.** Counterterm files and loop attributes are ignored when a
+  process card's model is loaded, and a `[QCD]` cross section takes nothing from them
+  ([backlog](../backlog/feature/loop-level-ufo-models-unsupported.md)). A separate library
+  type, `LoopModel` (`ufo/loop_model/`), is a tree model plus that content: the counterterm
+  vertices with their kind and loop content, and their couplings as Laurent series. The
+  [one-loop engine](../pipeline/one-loop-engine-design.md) reads `loop_sm` through it. The
+  tree model of a loop calculation has to be the loop UFO's own: its counterterm vertices
+  name Lorentz structures that only its `lorentz.py` has.
 - **Spin-3/2, spin-2, Majorana** fields load but cannot be evaluated; see
   [UFO spin codes](ufo-aloha-type-matrix.md).
 

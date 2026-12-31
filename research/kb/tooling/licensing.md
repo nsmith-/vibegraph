@@ -1,8 +1,8 @@
 ---
 type: Design Decision
-title: "Licensing: the interned SM model and banked MadGraph outputs"
-description: "vibegraph is MIT OR Apache-2.0; binaries embed MG5's models/sm, so --version prints THIRD-PARTY-NOTICES pinned to the source commit; banked MadGraph outputs owe no MG source notice."
-status: stable
+title: "Licensing: the interned SM model, the LGPL dilogarithm and banked MadGraph outputs"
+description: "vibegraph is MIT OR Apache-2.0; --version prints THIRD-PARTY-NOTICES for the embedded models/sm and the statically linked polylog (LGPL-3.0-only); banked MadGraph outputs owe no MG source notice."
+status: draft
 verified: [{by: claude-code/claude-opus-5-5, at: 2026-10-09}, {by: "human:nsmith-", at: 2026-10-09}]
 tags: [licensing, release, madgraph, distribution]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -11,8 +11,13 @@ sources:
   - {id: n25-backlog, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/25-validation-layering-plan.md#L453-L500", title: "Note 25 §7: licensing closed by user decision 2026-07-31"}
   - {id: notices, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/THIRD-PARTY-NOTICES", title: "THIRD-PARTY-NOTICES"}
   - {id: mg-license, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/LICENSE", title: "MadGraph5_aMC@NLO LICENSE at the pinned commit"}
+  - {id: e1, resource: "../sprints/one-loop-engine/decisions/E1-in-tree-tensor-integrals.md", title: "one-loop-engine E1: the dilogarithm crate's licence, owner's decision 2026-12-31"}
+  - {id: polylog, resource: "https://crates.io/crates/polylog/2.6.0", title: "polylog 2.6.0 on crates.io"}
 ---
-# Licensing: the interned SM model and banked MadGraph outputs
+# Licensing: the interned SM model, the LGPL dilogarithm and banked MadGraph outputs
+
+The section on `polylog` was added on 2026-12-31 and has not been read by a person; the
+reviews stamped above cover the rest.
 
 ## What vibegraph is licensed under
 
@@ -73,6 +78,31 @@ release smoke test and `scripts/acceptance.sh` grep the built binary's
 three files beside the binaries. Details in
 [release binaries](release-binaries.md).
 
+## The one copyleft dependency: `polylog`
+
+Every binary links the crate `polylog` 2.6.0 (Alexander Voigt) statically. It gives the
+dilogarithm of the one-loop scalar integrals (`vibegraph-lib/src/oneloop/scalar/dilog.rs`)
+and is `LGPL-3.0-only`.[^polylog]
+
+**Decision (owner, 2026-12-31):** keep the crate and carry the notice.[^e1] vibegraph's own
+source stays `MIT OR Apache-2.0`; the binary is a "Combined Work" of section 4 of the LGPL.
+A section of `THIRD-PARTY-NOTICES`:
+
+- names the library, its version, author and source, and says that it is used unmodified;
+- permits modifying it and reverse engineering the binary to debug such changes;
+- says how to relink: `[patch.crates-io] polylog = { path = "…" }` in the workspace's
+  `Cargo.toml` and `cargo build --release`, vibegraph's own source being public;
+- reproduces the texts of the LGPL and the GPL, version 3.
+
+It travels as the MadGraph notice does: `--version` prints it,
+`long_version_carries_every_required_notice` checks that it is there, and the README's
+licence section says it.
+
+**Keep the version in step with the dependency.** A bump of `polylog` changes the notice
+in the same commit; nothing compares it with `Cargo.lock`
+([backlog](../backlog/hygiene/polylog-notice-version-unchecked.md)). Another copyleft
+dependency is a new decision for the owner.
+
 ## What is not owed: banked outputs
 
 **Decision (user, 2026-07-31):** banked reference artifacts (MadGraph process
@@ -100,4 +130,6 @@ any MadGraph file", so clause 1 (source-form redistribution) is not engaged.
 
 [^n24-u1]: Note 24 §U1 outcome, "Follow-up: third-party notice for the interned MG5 SM model".
 [^n25-backlog]: Note 25 §7, "Closed by user decision (2026-07-31)".
+[^e1]: E1, "The dilogarithm crate's licence (owner's decision, 2026-12-31)".
+[^polylog]: `license` in the `Cargo.toml` of `polylog` 2.6.0.
 [^mg-license]: MadGraph5_aMC@NLO `LICENSE`, clause 2, at `b7687064`.

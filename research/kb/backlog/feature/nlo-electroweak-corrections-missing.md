@@ -22,3 +22,6 @@ corrections only. The refusals are `Unsupported::LoopSpec` with
 The missing pieces are dipoles with electric charges in place of the colour
 matrices, a photon density with its factorisation terms, electroweak one-loop
 amplitudes with their renormalisation, and the photon-tag definition.
+
+2026-12-31: the in-tree [one-loop engine](../../pipeline/one-loop-engine-design.md) covers QCD
+loops only; it needs electroweak loop lines, complex masses and their renormalisation for this.

@@ -143,8 +143,9 @@ writes JSON with `%.17g`.[^n18-h1] What it checks is
   directory exists. Regeneration and its traps (a missing directory is rebuilt
   silently) are [reference generation](madgraph-reference-generation.md).
 - **NLO runs switch two libraries off.** The fixed-order aMC@NLO rows and the
-  MadLoop points of `validation/nlo/` come from
-  `validation/madgraph/gen_nlo_sigma.sh`. Left on, Ninja and COLLIER are downloaded and built at
+  MadLoop points of `validation/nlo/` and `validation/oneloop/` come from
+  `validation/madgraph/gen_nlo_sigma.sh`, which calls
+  `gen_madloop_poles.py`. Left on, Ninja and COLLIER are downloaded and built at
   every invocation, so the generator sets both to `None` and uses the CutTools
   and IREGI sources of the pinned tree. It also sets `fastjet` to the
   environment's `fastjet-config` by absolute path; the default resolves into the
