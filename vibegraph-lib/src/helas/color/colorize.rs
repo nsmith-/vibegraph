@@ -169,7 +169,7 @@ impl<'a> NetworkVertex<'a> {
 /// pairing's couplings. A color structure the UFO couples only to the other pairing's
 /// Lorentz structures has no coupling at this occurrence, so it is not a term of it:
 /// pairing it in would give the diagram a color chain whose amplitude is an empty sum.
-fn used_color_indices(model: &UFOModel, vtx: &Vertex) -> Vec<usize> {
+pub(crate) fn used_color_indices(model: &UFOModel, vtx: &Vertex) -> Vec<usize> {
     let def = model.vertex_def(vtx.interaction);
     let groups = flow_groups(def, &model.lorentz);
     let lorentz = &groups[vtx.flow_group].lorentz;

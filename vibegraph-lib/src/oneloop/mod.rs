@@ -24,6 +24,7 @@
 pub mod color;
 pub mod diagrams;
 pub mod laurent;
+pub mod numerator;
 pub mod scalar;
 pub mod tensor;
 
