@@ -20,7 +20,7 @@
 
 mod common;
 
-use common::{generate_with, sm_model};
+use common::{boost, generate_with, sm_model};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use vibegraph::helas::color::{ColorCorrelationError, ColoredLegPairs};
@@ -42,21 +42,6 @@ fn compile(process: &str) -> AmplitudeEvaluator {
     let model = sm_model();
     let set = generate_with(process, model.as_ref()).remove(0);
     AmplitudeEvaluator::compile(&set, model.as_ref()).unwrap()
-}
-
-/// `p` boosted by the velocity `beta`.
-fn boost(p: &LorentzVector<f64>, beta: [f64; 3]) -> LorentzVector<f64> {
-    let v = [p.px(), p.py(), p.pz()];
-    let b2: f64 = beta.iter().map(|b| b * b).sum();
-    let gamma = 1.0 / (1.0 - b2).sqrt();
-    let bp: f64 = beta.iter().zip(v).map(|(b, x)| b * x).sum();
-    let along = (gamma - 1.0) * bp / b2 + gamma * p.e();
-    LorentzVector::new(
-        gamma * (p.e() + bp),
-        v[0] + along * beta[0],
-        v[1] + along * beta[1],
-        v[2] + along * beta[2],
-    )
 }
 
 fn point(n_out: usize, rng: &mut ChaCha8Rng) -> Vec<LorentzVector<f64>> {

@@ -19,7 +19,7 @@
 
 mod common;
 
-use common::{generate_with, sm_model};
+use common::{boost, generate_with, sm_model};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use vibegraph::helas::color::BoundColorCorrelations;
@@ -75,20 +75,6 @@ fn plus(a: &P, s: f64, b: &P) -> P {
 
 fn scaled(a: &P, s: f64) -> P {
     P::new(s * a.e(), s * a.px(), s * a.py(), s * a.pz())
-}
-
-fn boost(p: &P, beta: [f64; 3]) -> P {
-    let v = [p.px(), p.py(), p.pz()];
-    let b2: f64 = beta.iter().map(|b| b * b).sum();
-    let gamma = 1.0 / (1.0 - b2).sqrt();
-    let bp: f64 = beta.iter().zip(v).map(|(b, x)| b * x).sum();
-    let along = (gamma - 1.0) * bp / b2 + gamma * p.e();
-    P::new(
-        gamma * (p.e() + bp),
-        v[0] + along * beta[0],
-        v[1] + along * beta[1],
-        v[2] + along * beta[2],
-    )
 }
 
 /// Rotated about `z` by `alpha`, then about `x` by `beta`.

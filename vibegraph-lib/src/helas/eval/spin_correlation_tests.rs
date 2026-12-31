@@ -44,20 +44,6 @@ fn plus(a: &P, s: f64, b: &P) -> P {
     )
 }
 
-fn boost(p: &P, beta: [f64; 3]) -> P {
-    let v = [p.px(), p.py(), p.pz()];
-    let b2: f64 = beta.iter().map(|b| b * b).sum();
-    let gamma = 1.0 / (1.0 - b2).sqrt();
-    let bp: f64 = beta.iter().zip(v).map(|(b, x)| b * x).sum();
-    let along = (gamma - 1.0) * bp / b2 + gamma * p.e();
-    P::new(
-        gamma * (p.e() + bp),
-        v[0] + along * beta[0],
-        v[1] + along * beta[1],
-        v[2] + along * beta[2],
-    )
-}
-
 /// `p` rotated by the rotation that takes the direction of `from` to `sign·ẑ`, with the
 /// transverse components of `from` itself exactly zero.
 fn align(p: &P, from: &P, sign: f64) -> P {
@@ -87,7 +73,7 @@ fn points(eval: &AmplitudeEvaluator, leg: usize) -> Vec<Vec<P>> {
                 return momenta;
             }
             let beta: [f64; 3] = std::array::from_fn(|_| rng.random_range(-0.5..0.5));
-            momenta = momenta.iter().map(|p| boost(p, beta)).collect();
+            momenta = momenta.iter().map(|p| p.boost(beta)).collect();
             if n % 4 >= 2 {
                 let sign = if n % 4 == 2 { 1.0 } else { -1.0 };
                 momenta = momenta
