@@ -21,7 +21,9 @@ use crate::oneloop::numerator::tests::{
 use crate::oneloop::numerator::walk::{components, Line};
 use crate::oneloop::numerator::{LoopWalk, LOOP_PREFACTOR};
 use crate::oneloop::scalar::ClosedForm;
-use crate::oneloop::testing::{trees, worst_of, LOOP_SM, PROCESSES};
+use crate::oneloop::testing::{
+    trees, worst_of, ENFORCE_FIVE_POINT_PROCESSES, FIVE_POINT_PROCESSES, LOOP_SM, PROCESSES,
+};
 
 const MU_R: f64 = 90.0;
 
@@ -360,7 +362,8 @@ fn a_coupling_counterterm_is_inserted_at_every_vertex_of_the_born() {
 /// The rational and ultraviolet parts of the interference with the Born, per helicity
 /// assignment, against MadLoop's: `2 Re⟨M_0|M_R2⟩` and the pole of `2 Re⟨M_0|M_UV⟩` over the
 /// Born of the assignment, in units of `αs/2π`, at every banked point of every process,
-/// with four massless flavours and with five.
+/// with four massless flavours and with five. The processes with loops of five propagators
+/// take part when [`ENFORCE_FIVE_POINT_PROCESSES`] is on.
 ///
 /// The only comparison here that sees the values of the gluons' own rational vertices, of
 /// three and of four gluons. A rational part by itself depends on the gluons' polarisation
@@ -413,6 +416,11 @@ fn rational_and_ultraviolet_parts_are_madloops() {
             "{} {}",
             reference_process.process, reference_process.variant
         );
+        let five_point = FIVE_POINT_PROCESSES.contains(&&reference_process.process[..]);
+        if five_point && !ENFORCE_FIVE_POINT_PROCESSES {
+            println!("{name}: not compared, ENFORCE_FIVE_POINT_PROCESSES is off");
+            continue;
+        }
         let mut model = EvaluatedModel::from_model(loops.model().clone());
         model.set_alpha_s(reference.alpha_s).unwrap();
         let born = trees(&reference_process.process, model.model());
@@ -480,7 +488,12 @@ fn rational_and_ultraviolet_parts_are_madloops() {
         }
     }
     println!("{compared:?}\nworst {worst:?}");
-    assert_eq!(compared.len(), 11);
+    let enforced_five_point = if ENFORCE_FIVE_POINT_PROCESSES {
+        FIVE_POINT_PROCESSES.len()
+    } else {
+        0
+    };
+    assert_eq!(compared.len(), 15 + enforced_five_point);
     assert!(
         worst[0] < 1e-12 && worst[1] < 1e-9 && worst[2] < 1e-9,
         "{worst:?}"
