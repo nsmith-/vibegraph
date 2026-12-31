@@ -225,6 +225,10 @@ name = "validate_hadronic"
 required-features = ["extended-validation"]
 
 [[test]]
+name = "validate_nlo_drell_yan"
+required-features = ["extended-validation"]
+
+[[test]]
 name = "validate_vegas"
 required-features = ["extended-validation"]
 

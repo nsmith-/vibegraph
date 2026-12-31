@@ -74,3 +74,22 @@
   the W row carries `m(e⁺ν) > 50 GeV` through `mmnl` and `dsqrt_shat`. The
   closed forms M1 used for the `e+ e-` and W rows came from scripts it did not
   commit; O1's committed reference covers Drell–Yan only.
+* **X2 landed** (cloud session, `claude/nlo-X2` at `8720b57`) and was merged:
+  `p p > e+ e-` at NLO. Against O1's closed-form reference, five seeds,
+  unweighted mean, the `q q̄` and `q g` pieces separately: Z window at
+  `μ = M_Z` `q q̄` 473.80(30) against 473.78, `q g` −276.99(36) against
+  −277.34, NLO 1652.12(54) against 1652.05 (at four times the budget
+  1651.85(30)); the 200–400 GeV window and the two varied scales agree
+  likewise, every pull below 1.7. The manager ran the banked test on the merged
+  branch (`validate_nlo_drell_yan`: 4 passed, 1 ignored). In that run the
+  down-type LO piece reads −1.1 to −1.5σ in three rows; the rows share seeds,
+  so it is one fluctuation until other seeds say otherwise: M2 looks at it
+  with seeds of its own. X2's findings for the CLI session: O1's cards are
+  refused at NLO as committed (the default parton cuts are on); a pair-mass
+  cut is required, `ptl` alone is refused; only colour-singlet final states
+  work at proton beams. Three mutations pass the Drell–Yan reference and are
+  caught only by hermetic tests (PDFs at `μR`, dipole cuts read on real
+  momenta, the two beams' `μF` exchanged): the reference has `μR = μF` and no
+  lepton cuts.
+* **A1 and P1 dispatched** to cloud sessions (`claude/nlo-A1`,
+  `claude/nlo-P1`).
