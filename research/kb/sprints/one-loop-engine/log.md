@@ -50,3 +50,20 @@
   sign or symmetry factor in the contraction; the propagator-cancellation
   tests do.
 * **L3 dispatched** to a cloud session of its own (`claude/one-loop-L3`).
+* **G1 landed** (cloud session, `claude/one-loop-G1` at `15f521c`) and was
+  merged. `oneloop::diagrams::enumerate_loops`; the counts equal MadLoop's own
+  generation before its Furry and flavour-merging steps on nine processes, and
+  a second enumeration in the tests agrees diagram by diagram. It left one
+  convention open for N1: the sign of an open fermion line that runs through
+  the loop.
+* **N1 briefed and dispatched** to a cloud session of its own
+  (`claude/one-loop-N1`).
+* **L2's COLLIER comparison landed** (`claude/one-loop-L2` at `d32f33a`): it
+  acted on the manager's note about the tables after its first hand-back and
+  wrote `tests/oneloop_tensor_reference.rs`, the file L3 was briefed to write.
+  No disagreement with the table: worst relative error by rank 1 to 4 is
+  9e-13, 2e-11, 3e-10, 1.3e-8; the seven full tensors agree to 2.2e-14; on the
+  Gram sequences the error never exceeds the bound. L3 was told to build on
+  that file and keep to what remains: the joining constructor, the recommended
+  stability cut with its rejected fractions, and the coefficients L2's test
+  cannot see (massive boxes' low ranks).

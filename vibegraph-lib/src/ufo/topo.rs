@@ -249,6 +249,31 @@ pub(crate) fn build_feyngraph_model(
     ))
 }
 
+/// [`build_feyngraph_model`] with the coloured ghosts kept, for one-loop diagrams of
+/// QCD corrections in Feynman gauge.
+///
+/// A massless coloured vector in Feynman gauge propagates two unphysical states that
+/// its ghost cancels in a closed loop, so the ghost and its vertices are part of the
+/// loop-level model. Colourless ghosts and Goldstone modes stay out as they do at tree
+/// level: the electroweak lines of a QCD correction are trees, in unitary gauge.
+///
+/// The builder reads "unphysical" off each particle, so the kept ghosts are handed to
+/// it with their ghost number cleared. The feyngraph names are the UFO model's own.
+pub(crate) fn build_loop_feyngraph_model(
+    particles: &IndexMap<String, Particle>,
+    lorentz: &IndexMap<String, LorentzStructure>,
+    couplings: &IndexMap<String, Coupling>,
+    vertices: &IndexMap<String, Vertex>,
+) -> Result<(TopoModel, NegativeOrders), TopoError> {
+    let mut kept = particles.clone();
+    for particle in kept.values_mut() {
+        if particle.is_ghost() && particle.color.abs() != 1 {
+            particle.ghost_number = 0;
+        }
+    }
+    build_feyngraph_model(&kept, lorentz, couplings, vertices)
+}
+
 // ───────────────────────── Fermion flow of a Lorentz structure ─────────────────────────
 
 /// The spinor pairing a Lorentz structure defines, oriented: `(ket leg, bra leg)`

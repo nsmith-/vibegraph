@@ -9,7 +9,8 @@
 //! `extended` ones need scalar integrals [`ClosedForm`] refuses: a box with four
 //! off-shell legs, triangles and boxes with internal masses. The scalar table
 //! has none of them at these arguments, so they are taken from the entry
-//! itself ([`Supplied`]), and the coefficients used up that way are not compared.
+//! itself ([`Supplied`]), and the coefficients used up that way are not compared:
+//! rank zero, and for a box with internal masses rank one and `D_00` as well.
 //!
 //! What no test here can see is an error shared by the table's conversion and the
 //! module's conventions, and anything between the table's points.
@@ -623,44 +624,167 @@ fn the_error_bound_covers_the_loss_near_a_vanishing_gram_determinant() {
     assert_eq!(judged, 42);
 }
 
-/// How much of a two-to-two phase space a cut on the bound removes, and whether
-/// what it keeps is good: the box with massless lines and legs, flat in the
-/// cosine of the scattering angle, random numerators of every rank.
+/// The triangle with one mass `m²` in every propagator and a light-like leg,
+/// the other two legs having squares `a` and `b`:
+/// `(F(a) − F(b))/(a − b)`, where `F(s)/s` is the triangle whose other two legs
+/// are light-like, `F(s) = ½ ln²((β + 1)/(β − 1))`, `β² = 1 − 4m²/(s + i0)`.
+fn equal_mass_triangle(a: f64, b: f64, m2: f64) -> Complex64 {
+    let f = |s: f64| -> Complex64 {
+        if s == 0.0 {
+            return Complex64::ZERO;
+        }
+        let beta2 = 1.0 - 4.0 * m2 / s;
+        let log = if beta2 < 0.0 {
+            Complex64::new(0.0, 2.0 * (0.25 * s / m2).sqrt().asin())
+        } else {
+            let beta = beta2.sqrt();
+            let phase = if s > 0.0 { -std::f64::consts::PI } else { 0.0 };
+            Complex64::new(((beta + 1.0) / (beta - 1.0)).abs().ln(), phase)
+        };
+        log * log * 0.5
+    };
+    (f(a) - f(b)) / (a - b)
+}
+
+/// The scalar integrals taken from the table, where a closed form exists: the
+/// massive triangles with a light-like leg and equal masses, tabulated or solved
+/// from a box.
 ///
-/// No reference exists on these points, so the spread of the integral over the
-/// choice of the first propagator stands for the error. It is blind to an error
-/// all four choices share.
+/// For those boxes this tests what the comparison above uses up: the four
+/// combinations of `D_0`, `D_i` and `D_00` that the first two reduction steps
+/// equate to triangles. Blind to `D_0` itself, which enters them too. No
+/// coefficient is tested independently for the boxes with unequal masses.
+#[test]
+fn supplied_triangles_have_their_closed_forms() {
+    let mut compared = 0;
+    for entry in entries().iter().filter(|entry| !entry.core) {
+        for (p, m, value) in Supplied::from_entry(entry).0.triangles {
+            let Some(light_like) = p.iter().position(|&s| s == 0.0) else {
+                continue;
+            };
+            if m[1] != m[0] || m[2] != m[0] {
+                continue;
+            }
+            let (a, b) = (p[(light_like + 1) % 3], p[(light_like + 2) % 3]);
+            let expected = equal_mass_triangle(a, b, m[0]);
+            let error = magnitude(value - Laurent::constant(expected)) / expected.norm();
+            println!("{} {p:?}: {error:.1e}", entry.config);
+            assert!(error < 1e-12, "{p:?} {m:?}: {value:?} for {expected}");
+            compared += 1;
+        }
+    }
+    // Two tabulated triangles, and all four of four boxes.
+    assert_eq!(compared, 2 + 16);
+}
+
+/// Two light-like momenta to two of squared masses `out`, seen as the box
+/// whose legs follow each other in the order `cycle`.
+struct Scattering {
+    name: &'static str,
+    out: [f64; 2],
+    root_s: f64,
+    cycle: [usize; 4],
+}
+
+impl Scattering {
+    /// The offsets of the propagators and the invariants `[p10, p21, p32, p30,
+    /// p20, p31]`, those of the legs exact, for `cos θ = 2y − 1`.
+    fn at(&self, y: f64) -> ([[f64; 4]; 4], [f64; 6]) {
+        let (e, s) = (0.5 * self.root_s, self.root_s * self.root_s);
+        let [m3, m4] = self.out;
+        let e3 = (s + m3 - m4) / (2.0 * self.root_s);
+        let k = ((s - m3 - m4).powi(2) - 4.0 * m3 * m4).sqrt() / (2.0 * self.root_s);
+        let (cos, sin) = (2.0 * y - 1.0, 2.0 * (y * (1.0 - y)).sqrt());
+        let k3 = [e3, k * sin, 0.0, k * cos];
+        // All four incoming.
+        let legs = [
+            [e, 0.0, 0.0, e],
+            [e, 0.0, 0.0, -e],
+            k3.map(|x| -x),
+            [e3 - 2.0 * e, k3[1], k3[2], k3[3]],
+        ];
+        // Written so that nothing cancels toward either beam.
+        let edge = m3 - 2.0 * e * m3 / (e3 + k);
+        let t = edge - 4.0 * e * k * (1.0 - y);
+        let u = edge - 4.0 * e * k * y;
+        let square = [0.0, 0.0, m3, m4];
+        let channel = |i: usize, j: usize| match (i.min(j), i.max(j)) {
+            (0, 1) | (2, 3) => s,
+            (0, 2) | (1, 3) => t,
+            _ => u,
+        };
+        let [a, b, c, d] = self.cycle;
+        let mut offsets = [[0.0; 4]; 4];
+        for n in 1..4 {
+            offsets[n] = std::array::from_fn(|mu| offsets[n - 1][mu] + legs[self.cycle[n - 1]][mu]);
+        }
+        let invariants = [
+            square[a],
+            square[b],
+            square[c],
+            square[d],
+            channel(a, b),
+            channel(b, c),
+        ];
+        (offsets, invariants)
+    }
+}
+
+/// How much of a two-to-two phase space a cut on the bound removes, and whether
+/// what it keeps is good: boxes with massless lines and none, one or two massive
+/// legs, flat in the cosine of the scattering angle, random numerators of
+/// every rank. Each integral is reduced from all four choices of the first
+/// propagator, and judged both for the first choice and for the one with the
+/// smallest bound.
+///
+/// No reference exists on these points. The difference from the best-bounded of
+/// the other three choices stands for the error; it is blind to an error all
+/// four share.
 #[test]
 fn a_cut_on_the_error_bound_keeps_the_central_region() {
-    const POINTS: usize = 2000;
-    const MU2: f64 = 91.1876 * 91.1876;
+    const POINTS: usize = 1000;
+    const M2: f64 = 91.1876 * 91.1876;
     let mut rng = ChaCha8Rng::seed_from_u64(0x5EED_3);
-    println!("√s rank: cut: fraction rejected, smallest rejected |cos θ|, worst spread kept");
-    for root_s in [50.0, 500.0, 14000.0] {
-        let e = 0.5 * root_s;
-        let mut points: [Vec<(f64, f64, f64)>; 5] = Default::default();
+    let mut scatterings = vec![];
+    for (name, out, energies) in [
+        ("massless", [0.0, 0.0], [50.0, 500.0, 14000.0]),
+        ("one-mass", [0.0, M2], [100.0, 500.0, 14000.0]),
+        ("two-mass", [M2, M2], [200.0, 500.0, 14000.0]),
+    ] {
+        for root_s in energies {
+            for cycle in [[0, 1, 2, 3], [0, 1, 3, 2], [0, 2, 1, 3]] {
+                scatterings.push(Scattering {
+                    name,
+                    out,
+                    root_s,
+                    cycle,
+                });
+            }
+        }
+    }
+    println!("legs √s cycle rank | cut: % rejected, smallest |cos θ| rejected, worst error kept");
+    for scattering in &scatterings {
+        // |cos θ|, bound and error of every point, by rank; for the first
+        // choice and the best.
+        let mut points: [[Vec<(f64, f64, f64)>; 2]; 5] = Default::default();
         for i in 0..POINTS {
-            // (1 + cos θ)/2 at the midpoint of the i-th of equal intervals.
+            // The midpoint of the i-th of equal intervals of (1 + cos θ)/2.
             let y = (i as f64 + 0.5) / POINTS as f64;
-            let (cos, sin) = (2.0 * y - 1.0, 2.0 * (y * (1.0 - y)).sqrt());
-            let (s, t) = (4.0 * e * e, -4.0 * e * e * y);
-            let at = [
-                [0.0; 4],
-                [e, 0.0, 0.0, e],
-                [2.0 * e, 0.0, 0.0, 0.0],
-                [e, -e * sin, 0.0, -e * cos],
-            ];
-            let factors: Vec<_> = (0..4).map(|_| Linear::random(&mut rng, root_s)).collect();
+            let (at, [p10, p21, p32, p30, p20, p31]) = scattering.at(y);
+            let factors: Vec<_> = (0..4)
+                .map(|_| Linear::random(&mut rng, scattering.root_s))
+                .collect();
+            let mut invariants = [p10, p21, p32, p30, p20, p31];
             let integrals: Vec<_> = (0..4)
                 .map(|first| {
-                    // Each step round the cycle exchanges the two channels.
-                    let (p20, p31) = if first % 2 == 0 { (s, t) } else { (t, s) };
-                    let propagators =
-                        Propagators::quadrangle([0.0, 0.0, 0.0, 0.0, p20, p31], [0.0; 4]);
-                    let reduced = tensor_integrals(MU2, &propagators, 4).unwrap();
+                    let propagators = Propagators::quadrangle(invariants, [0.0; 4]);
+                    let reduced = tensor_integrals(M2, &propagators, 4).unwrap();
                     let offsets: Vec<_> = (1..4)
                         .map(|k| std::array::from_fn(|mu| at[(first + k) % 4][mu] - at[first][mu]))
                         .collect();
+                    // One step round the cycle.
+                    let [a, b, c, d, ac, bd] = invariants;
+                    invariants = [b, c, d, a, bd, ac];
                     (reduced, vectors(&offsets))
                 })
                 .collect();
@@ -675,34 +799,56 @@ fn a_cut_on_the_error_bound_keeps_the_central_region() {
                         contract(reduced, offsets, &product(&shifted))
                     })
                     .collect();
-                let spread = largest(
-                    values
-                        .iter()
-                        .map(|other| magnitude(other.value - values[0].value)),
-                );
-                let size = magnitude(values[0].value);
-                points[rank].push((cos.abs(), values[0].relative_error(), spread / size));
+                let cos = (2.0 * y - 1.0).abs();
+                let best_of = |candidates: &[usize]| -> usize {
+                    let bound = |&i: &usize| values[i].relative_error();
+                    let smaller = |a: &usize, b: &usize| bound(a).total_cmp(&bound(b));
+                    *candidates.iter().min_by(|a, b| smaller(a, b)).unwrap()
+                };
+                for (record, judged) in points[rank].iter_mut().zip([0, best_of(&[0, 1, 2, 3])]) {
+                    let others: Vec<_> = (0..4).filter(|&i| i != judged).collect();
+                    let (ours, other) = (values[judged], values[best_of(&others)]);
+                    let difference = magnitude(ours.value - other.value);
+                    assert!(
+                        difference <= ours.error + other.error,
+                        "{} {} rank {rank} at {y}: {difference:e} for {:e} and {:e}",
+                        scattering.name,
+                        scattering.root_s,
+                        ours.error,
+                        other.error
+                    );
+                    let error = difference / magnitude(ours.value);
+                    record.push((cos, ours.relative_error(), error));
+                }
             }
         }
-        for (rank, points) in points.iter().enumerate().skip(1) {
-            for cut in CUTS {
-                let (kept, rejected): (Vec<_>, Vec<_>) =
-                    points.iter().copied().partition(|p| p.1 < cut);
-                let fraction = rejected.len() as f64 / POINTS as f64;
-                let edge = rejected.iter().map(|p| p.0).fold(1.0, f64::min);
-                let spread = largest(kept.iter().map(|p| p.2));
-                println!("{root_s:7} {rank}: {cut:.0e}: {fraction:.4} {edge:.4} {spread:.1e}");
-                assert!(
-                    spread < cut,
-                    "a point with spread {spread:e} passes {cut:e}"
-                );
-                assert!(
-                    cut < 1e-2 || edge > 0.95,
-                    "cut {cut:e} rejects cos θ = {edge}"
+        for (rank, choices) in points.iter().enumerate().skip(1) {
+            for (choice, points) in ["first", "best"].iter().zip(choices) {
+                let mut cells = vec![];
+                for cut in CUTS {
+                    let (kept, rejected): (Vec<_>, Vec<_>) =
+                        points.iter().copied().partition(|p| p.1 < cut);
+                    let percent = 100.0 * rejected.len() as f64 / POINTS as f64;
+                    let edge = rejected.iter().map(|p| p.0).fold(1.0, f64::min);
+                    let error = largest(kept.iter().map(|p| p.2));
+                    cells.push(format!("{cut:.0e}: {percent:5.1} {edge:.3} {error:.0e}"));
+                    assert!(cut < 1e-2 || error < 1e-4, "{error:e} passes {cut:e}");
+                    assert!(
+                        cut < 1e-2 || *choice == "first" || percent < 2.0,
+                        "cut {cut:e} rejects {percent} %"
+                    );
+                }
+                let bad = |limit: f64| points.iter().filter(|p| !(p.2 < limit)).count();
+                println!(
+                    "{} {} {:?} {rank} {choice} | {} | error above 1e-6, 1e-3: {}, {}",
+                    scattering.name,
+                    scattering.root_s,
+                    scattering.cycle,
+                    cells.join(" | "),
+                    bad(1e-6),
+                    bad(1e-3)
                 );
             }
-            let bad = points.iter().filter(|p| p.2 > 1e-6).count();
-            println!("{root_s:7} {rank}: spread above 1e-6 on {bad} of {POINTS}");
         }
     }
 }
