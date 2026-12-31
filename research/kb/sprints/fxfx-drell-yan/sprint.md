@@ -127,9 +127,9 @@ Later rows are added when the stage before them reports.
 | R8 | The FxFx 0+1+2 reference sample (the long run) | validation-dev (Opus) | its own cloud session | R0, D1 |
 | E0 | The event layer for matched NLO samples, on a stand-in integrand | feature-dev (Opus) | its own cloud session | G1, D1 |
 | K3 | The FKS point and integrand; σ against the dipoles | feature-dev (Opus) | its own cloud session | K1, K2, B1 |
-| K4 | `p p > e+ e- j` and `p p > e+ e- j j` at fixed order against aMC@NLO | validation-dev (Opus) | briefed, waits on K3 | K3, J1, V1, R6 |
-| M2 | The matched point: S and H weights | feature-dev (Opus) | briefed, waits on K3 | K3, M1 |
-| X3 | The FxFx weights on the matched point | feature-dev (Opus) | briefed, waits on M2 | M2, X1, X2 |
+| K4 | `p p > e+ e- j` and `p p > e+ e- j j` at fixed order against aMC@NLO | validation-dev (Opus) | its own cloud session | K3, J1, V1, R6 |
+| M2 | The matched point: S and H weights | feature-dev (Opus) | its own cloud session | K3, M1, E0 |
+| X3 | The FxFx weights on the matched point | feature-dev (Opus) | its own cloud session, beside M2 | K3, M1, X1, X2 |
 
 ## Rules for every session
 

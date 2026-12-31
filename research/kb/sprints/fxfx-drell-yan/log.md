@@ -360,3 +360,53 @@
   identities and a planted error, because a falling negative fraction is not
   evidence (S4's toy).
 * K4, M2 and X3 are briefed ahead of their inputs (K3 for the first two).
+* **K3 merged**: the FKS point (`BoundFks::point`) and integrand. All 421
+  banked points in six variants, every coefficient within 9.6e-11; the
+  engine's one-jet virtual on the 72 points without b and t loops to
+  7.5e-12; `f_R`, `f_S`, `f_C`, `f_SC` from K1's map to 3.7e-12 (the pin K2
+  asked for). σ against the dipole code and the closed form at three
+  subtraction settings over 5 and 20 seeds. Its gate: workspace and hermetic
+  job 3019 passed, 0 failed, 41 ignored. **Run by the manager on this host**
+  (K3 had no PDF set): `cargo test -p vibegraph-lib --lib --features
+  extended-validation weights_in_pb_are_those_of_the_reference`, 1 passed,
+  never run before: weights in pb agree with the bank (the virtual in pb to
+  7.4e-7, every other row to 1e-11 or better). `validate_nlo_fks` is
+  running.
+* **E0 merged**: the event layer (`nlo::events`: `EventIntegrand`, the
+  matched artifact, `generate` for it, the record of D1's contract with one
+  `<init>` line per multiplicity), on a closed-form stand-in. No process runs
+  from the command yet. A departure, accepted: a point's value is
+  `sign(w_i)·Σ|w|` with the flavour combination picked, not the signed sum
+  (the brief's two requirements were inconsistent; this is aMC@NLO's rule).
+  Overweights are kept as copies. **Masses, measured**: 80 000 aMC@NLO events
+  × 8 Pythia seeds, massless against as written, `p` 0.10 to 0.83 on seven
+  distributions: partons are written massless. Not covered: b quarks, merged
+  samples, the pinned PDF set. Its gate: 3026 passed, 0 failed, 39 ignored,
+  workspace and hermetic.
+* **R7 merged** (one conflict with E0 in the shower driver's settings table,
+  both edits kept; the driver's tests on the merged tree: 34 OK without
+  Pythia): ten matched and five FxFx 0+1 runs banked as summaries
+  (`validation/nlo/fxfx/bank/`), the comparison tool with its null. Matched:
+  σ 1802.4 ± 1.2 pb, S 1354.9, H 447.5, negative 7.80%. FxFx 0+1 before the
+  shower: 1793.4 ± 1.7 and 911.6 ± 4.4 pb, negative 20.0%; after, at qCut
+  20: 1874.8 ± 4.4 pb merged, jets 0/1/2/≥3: 1404.6, 334.2, 97.5, 38.5 pb.
+  aMC@NLO's FxFx files lose 2.4% of the one-jet `|w|` above the bound; the
+  bank is low by 0.24% in the merged σ and 0.5 to 0.9% in the rates with
+  jets: a vibegraph result high by under 1.5% there is to be read against
+  that first. The QED shower moves `pT(ee)` by −18% below 2 GeV and leaves
+  the jets alone; it stays off on both sides.
+* **Criterion 3's tolerance, fixed now, before any vibegraph sample exists**:
+  R7's proposal as it stands. At least five independent runs with each
+  scalar's error at most 1.5 times the bank's; `|pull| < 3` on σ, S, H, the
+  per-multiplicity and per-jet rates; seven normalised shapes at 0.5% each
+  after look-elsewhere; identical shower settings and seeds
+  (`nlo_bank.py compare`, exit 0). The known 0.24% and 0.5 to 0.9% deficits
+  of the bank are not subtracted; if a rate fails on that side by that much,
+  it is reported as such with the lost-weight measurement beside it.
+* R6's banked rows merged (the two-jet run continues in its session): the
+  four-flavour PDF pin, `dy13_4f_j_ptj30`, `ee500_jj_ptj100_etaj15`.
+* **The command's syntax for matched runs, decided** (E0 left it): `integrate
+  --matched pythia8` on a `[QCD]` process; merging by `ickkw = 3` in the run
+  card of such a run, lifted by the merging session.
+* **K4, M2 and X3 dispatched together.** X3 starts on the FKS point's own
+  contributions beside M2 and takes the Monte Carlo rows when M2 lands.
