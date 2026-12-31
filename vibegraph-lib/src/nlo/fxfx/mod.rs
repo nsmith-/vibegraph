@@ -6,6 +6,7 @@
 //! * [`scales`] reads the clustering: which partons are to be matched to shower
 //!   jets, the nodal scales, the renormalisation and factorisation scales, and
 //!   the lines and intervals that receive a Sudakov factor.
+//! * [`sudakov`] evaluates those factors and their first-order term.
 //!
 //! The method is Frederix and Frixione, JHEP 12 (2012) 061 (arXiv:1209.6215);
 //! the rules are those of `Template/NLO/SubProcesses/cluster.f`, which differ
@@ -13,6 +14,7 @@
 
 pub mod cluster;
 pub mod scales;
+pub mod sudakov;
 
 #[cfg(test)]
 mod tests;
