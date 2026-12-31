@@ -194,3 +194,23 @@
   comparison, which cannot see an imaginary part or colour outside the Born's.
   The manager re-ran `oneloop::` on the merged branch (95 passed). P1 was told
   that its second stage can start.
+* **P1 reported its first stage** (`claude/one-loop-P1` at `00edb6f`, not yet
+  merged: the session is on its second stage). The assembled, unrenormalised
+  loop sum has the insertion operator's poles on all seven first-scope
+  processes at two points and two scales, worst deviation 5.3e-14, and per
+  helicity and Born flow as complex numbers to 1.4e-14; every test passed the
+  first time the assembled amplitude ran, with no fix in an earlier module.
+  The relation, in `(αs/2π)(4π)^ε/Γ(1−ε)` for a Born with `αs^n`:
+  `2 Re⟨M₀|M₁^bare⟩ = −⟨I⟩ + n γ_g/ε · B`, `γ_g = 11/6 C_A − 2/3 T_R n_f`
+  (the brief's `β₀` must be read as `γ_g`). MadLoop's 28 banked pole points
+  are reproduced to 1.5e-12. The Ward identity holds on the poles to 1e-15
+  (6e-14 on `g g > g g`); its finite part is nonzero without the rational
+  terms, as expected, except on `u u~ > z g`. Fraction of flat points with an
+  error bound above 1e-6: at most 0.75%; none above 1e-4. Blind spots the
+  session names: dropping the ghost box passes the pole tests and is caught
+  only per flow and by the Ward identity; `n_f` cancels from the bare single
+  pole except on `g g > g g` and the four-quark processes. Cost: 1.6 s per
+  point for `g g > g g`, 0.29 s for `u u~ > z g`: a performance session on the
+  numerator walk follows P1. A failed point becomes a typed error on the
+  engine's own method and NaN through the `VirtualAmplitude` trait, which has
+  no error channel (manager's answer; the trait is the other sprint's).
