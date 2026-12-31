@@ -32,7 +32,7 @@ use super::super::dipole::kinematics::massless_dot;
 use super::super::insertion::distribution::PlusDistribution;
 use super::super::insertion::kernels::color_average_ratio;
 use super::super::insertion::restriction::KRestriction;
-use super::super::insertion::BornPoint;
+use super::super::insertion::{BornPoint, LaurentCoefficients};
 use super::super::subtraction::{
     is_coloured, particle_and_mass, BoundSubtraction, CorrelatedBorn, Legs, RealSubprocess,
     Subprocesses, SubtractionError, SubtractionScratch, GLUON,
@@ -713,7 +713,10 @@ impl<'a> BoundBorn<'a> {
     /// The finite `V + ⟨B|I|B⟩`, `αs/2π` included (equations `finpp`, `meefin`).
     ///
     /// The provider and the operator are given one Born value and one scale. Their
-    /// poles are asserted to cancel in debug builds.
+    /// poles are asserted to cancel in debug builds, to the accuracy the provider states
+    /// ([`rounding_bound`](VirtualAmplitude::rounding_bound)).
+    ///
+    /// It is `NaN` where the provider has no value.
     pub fn one_loop(&self, point: &BornPoint) -> f64 {
         let mu_r2 = self.renormalisation.mu_r.powi(2);
         let v = self
@@ -721,17 +724,38 @@ impl<'a> BoundBorn<'a> {
             .one_loop
             .interference(point.momenta, point.born, mu_r2);
         let i = point.i_operator(mu_r2, self.n_f);
-        // Measured at 1e-15 of the double pole; each logarithm adds its own size.
         debug_assert!(
-            (v.double_pole + i.double_pole).abs() <= 1e-10 * i.double_pole.abs()
-                && (v.single_pole + i.single_pole).abs()
-                    <= 1e-10 * (i.double_pole.abs() + i.single_pole.abs()),
+            self.poles_cancel(point, &v, &i),
             "the poles of {:?} and {i:?} do not cancel for '{}'",
             v,
             self.subprocess.legs
         );
         let restriction = point.i_restriction(&self.dipole_cut, self.n_f);
         self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite + restriction)
+    }
+
+    /// Whether the poles of `v` and `i` add up to zero within the rounding of either.
+    fn poles_cancel(
+        &self,
+        point: &BornPoint,
+        v: &LaurentCoefficients,
+        i: &LaurentCoefficients,
+    ) -> bool {
+        // A closed form is at 1e-15 of the double pole; each logarithm adds its own size.
+        let within = |bound: f64| {
+            let double = 1e-10 * i.double_pole.abs();
+            let single = 1e-10 * (i.double_pole.abs() + i.single_pole.abs());
+            (v.double_pole + i.double_pole).abs() <= double + bound
+                && (v.single_pole + i.single_pole).abs() <= single + bound
+        };
+        // The bound is asked for only where it matters, because it can cost a second virtual.
+        within(0.0) || {
+            let mu_r2 = self.renormalisation.mu_r.powi(2);
+            let one_loop = &self.subprocess.one_loop;
+            let bound = one_loop.rounding_bound(point.momenta, point.born, mu_r2);
+            // No comparison holds for a `NaN`, which is an answer only if it is announced.
+            bound == f64::INFINITY || within(bound)
+        }
     }
 
     /// `⟨B| K + P |B⟩` of the incoming leg `leg` at factorisation scale `mu_f`,

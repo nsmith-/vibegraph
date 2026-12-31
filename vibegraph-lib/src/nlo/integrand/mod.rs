@@ -559,3 +559,6 @@ impl ChannelIntegrand for FixedBeamNlo<'_> {
 
 #[cfg(test)]
 pub(super) mod tests;
+
+#[cfg(all(test, feature = "extended-validation"))]
+mod loop_accuracy_tests;

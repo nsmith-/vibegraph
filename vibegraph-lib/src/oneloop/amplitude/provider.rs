@@ -93,4 +93,12 @@ impl VirtualAmplitude for RenormalisedAmplitude {
             finite: factor * value.finite,
         }
     }
+
+    fn rounding_bound(&self, momenta: &[LorentzVector<f64>], born: f64, mu_r2: f64) -> f64 {
+        match self.accurate_interference_and_born(momenta, mu_r2, CUT) {
+            Ok((i, _)) if i.value == LaurentCoefficients::default() => 0.0,
+            Ok((i, own)) => (born / own * i.error).abs(),
+            Err(_) => f64::INFINITY,
+        }
+    }
 }
