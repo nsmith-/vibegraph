@@ -210,6 +210,10 @@ impl EventSource for SampleSource<'_, '_> {
     fn sigma_pb(&self) -> f64 {
         self.pass.sigma_from_events() * self.unit
     }
+
+    fn sigma_abs_pb(&self) -> f64 {
+        self.pass.sigma_abs_from_events() * self.unit
+    }
 }
 
 /// Events written without the intermediate records their configuration names.
@@ -701,6 +705,16 @@ impl EventSource for ProtonSampleSource<'_, '_> {
             .flatten()
     }
 
+    fn part_sigma_abs_pb(&self, part: usize) -> Option<f64> {
+        self.by_part
+            .then(|| {
+                self.passes
+                    .get(part)
+                    .map(|p| p.sigma_abs_from_events() * GEV2_TO_PB)
+            })
+            .flatten()
+    }
+
     fn restart(&mut self) {
         for pass in &mut self.passes {
             pass.restart();
@@ -713,6 +727,14 @@ impl EventSource for ProtonSampleSource<'_, '_> {
         self.passes
             .iter()
             .map(|p| p.sigma_from_events())
+            .sum::<f64>()
+            * GEV2_TO_PB
+    }
+
+    fn sigma_abs_pb(&self) -> f64 {
+        self.passes
+            .iter()
+            .map(|p| p.sigma_abs_from_events())
             .sum::<f64>()
             * GEV2_TO_PB
     }
@@ -915,6 +937,7 @@ mod tests {
             cm: Vec::new(),
         };
         let record = LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight: 1.0,
             scale: 50.0,

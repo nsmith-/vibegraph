@@ -238,11 +238,13 @@ def mutate_colour(src: Path, dst: Path) -> dict:
     text = src.read_text()
     position, index = 0, 0
     while True:
-        start = text.find("<event>", position)
-        if start < 0:
+        # The tag may carry attributes.
+        tag = re.compile(r"<event[\s>]").search(text, position)
+        if tag is None:
             break
+        start = tag.start()
         end = text.index("</event>", start)
-        # `<event>` on the first line, the event info on the second, one particle
+        # The `<event>` tag on the first line, the event info on the second, one particle
         # per line after that.
         lines = text[start:end].split("\n")
         for row, line in enumerate(lines[2:], start=2):

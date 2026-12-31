@@ -155,6 +155,12 @@ impl<T: Send, const D: usize> BlockedPass<T, D> {
         self.unweighter.sigma_of_events(&self.stats)
     }
 
+    /// [`Unweighter::sigma_abs_from_events`] over [`stats`](Self::stats): the
+    /// absolute cross section the points handed out so far carry.
+    pub fn sigma_abs_from_events(&self) -> f64 {
+        self.unweighter.sigma_abs_of_events(&self.stats)
+    }
+
     /// Return the pass to its first trial, so the identical sequence follows.
     pub fn restart(&mut self) {
         self.next_block = 0;

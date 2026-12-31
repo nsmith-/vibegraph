@@ -4,7 +4,22 @@
 //! each trained on `∫ dΦ f·αⱼgⱼ/g` with the channel frozen — so unweighting is
 //! done channel by channel too: a trial draws a channel, draws a point against
 //! that channel's frozen grid, and is accepted with probability
-//! `min(1, wⱼ(x)/w_maxⱼ)`.
+//! `min(1, |wⱼ(x)|/w_maxⱼ)`.
+//!
+//! # Weights of either sign
+//!
+//! An integrand may be negative. Maxima, acceptance and overweights are then all
+//! statements about `|w|`, and an accepted point carries the sign of its weight,
+//! so the sample is distributed as `|f|` and its signed weights add up to `∫f`.
+//! Below, `σ` in an acceptance is therefore the absolute cross section `∫|f|`,
+//! which is the cross section itself where nothing is negative. What the signs
+//! cost is [`UnweightStats::negative_weight_share`]: at a negative share `s` of
+//! `∫|f|`, `σ = (1 − 2s)·∫|f|`, and `N` events measure it as well as
+//! `(1 − 2s)²·N` positive ones would.
+//!
+//! An integrand whose events cannot be written with a sign says so by
+//! [`ChannelIntegrand::keeps_negative_values`], and its negative points are then
+//! rejected like vanishing ones.
 //!
 //! # Why the channel is drawn `∝ w_maxⱼ`
 //!
@@ -57,6 +72,8 @@ use crate::select::select_index;
 use crate::vegas::{LaneWidth, VegasGrid};
 
 pub mod blocks;
+#[cfg(test)]
+pub(crate) mod signed_tests;
 
 /// The RNG stream the per-channel weight scans run on, offset by channel index so
 /// each channel's scan is independent of the others and of the event generation.
@@ -207,8 +224,8 @@ impl MaxRule {
         }
     }
 
-    /// Apply the rule to one channel's non-zero scanned weights, which must be
-    /// sorted ascending. An empty scan has no maximum and yields zero.
+    /// Apply the rule to the moduli of one channel's non-zero scanned weights,
+    /// which must be sorted ascending. An empty scan has no maximum and yields zero.
     fn apply(self, weights: &[f64]) -> f64 {
         let n = weights.len();
         if n == 0 {
@@ -260,6 +277,18 @@ pub trait ChannelIntegrand {
     /// with them.
     fn scale_draw_ndim(&self) -> usize {
         0
+    }
+
+    /// Whether a point of negative value is an event of negative weight, as an
+    /// accept/reject pass takes it unless told otherwise.
+    ///
+    /// `false` has the pass reject such points as it does vanishing ones, and so
+    /// sample the positive part of the integrand alone. That is for an integrand
+    /// that is meant to be non-negative and draws its events' labels from
+    /// positive weights, which a point of negative total has none of: tree-level
+    /// `|M|²` under parton densities that dip below zero.
+    fn keeps_negative_values(&self) -> bool {
+        true
     }
 
     /// Whether the integrand is known, from the structure of the process and not
@@ -446,11 +475,11 @@ pub struct NoUsableWeight {
 /// What a frozen scan of one channel's grid found.
 #[derive(Debug, Clone)]
 pub(crate) struct ChannelScan {
-    /// The maximum the scan's [`MaxRule`] set, in the integrand's own units — what
+    /// The maximum of `|w|` the scan's [`MaxRule`] set, in the integrand's own units — what
     /// the accept/reject pass normalises this channel against. Zero when the scan
     /// found no point passing the cuts.
     pub(crate) w_max: f64,
-    /// The largest weight seen. Equal to `w_max` under [`MaxRule::Extremum`] and
+    /// The largest `|w|` seen. Equal to `w_max` under [`MaxRule::Extremum`] and
     /// above it under a truncating rule, so the ratio of the two is how much
     /// acceptance the truncation bought in this channel.
     pub(crate) w_peak: f64,
@@ -493,22 +522,33 @@ pub(crate) fn hill_tail_index(sorted: &[f64], k: usize) -> Option<f64> {
 
 /// Running counts of an accept/reject pass.
 ///
-/// Weights are counted as the dimensionless ratio `r = w/w_maxⱼ` of the channel
+/// Weights are counted as the dimensionless ratio `r = |w|/w_maxⱼ` of the channel
 /// the trial was taken in, which is what makes trials in different channels
-/// comparable: with the channel drawn `∝ w_maxⱼ`, `E[r] = σ/Σⱼ w_maxⱼ`, so sums of
-/// `r` are cross sections in units of `Σⱼ w_maxⱼ`.
+/// comparable: with the channel drawn `∝ w_maxⱼ`, `E[r] = ∫|f|/Σⱼ w_maxⱼ`, so sums
+/// of `r` are absolute cross sections in units of `Σⱼ w_maxⱼ`. The trials of
+/// negative weight are counted again on their own, which is what the signed sums
+/// and the two signs' shares come from. Everything but `event_weight_sum` is a
+/// count or a sum of moduli.
 #[derive(Debug, Clone, Default)]
 pub struct UnweightStats {
     pub trials: u64,
     pub accepted: u64,
     /// Trials whose weight was exactly zero — outside the cuts, or a vanishing
-    /// matrix element.
+    /// matrix element — or negative under an integrand that
+    /// [keeps no negative value](ChannelIntegrand::keeps_negative_values).
     pub(crate) vanishing: u64,
     /// `Σ r` over every trial.
     pub(crate) ratio_sum: f64,
-    /// `Σ max(1, r)` over the accepted trials — the event weights the sample
-    /// carries.
+    /// `Σ r` over the trials of negative weight.
+    pub(crate) negative_ratio_sum: f64,
+    /// `Σ ± max(1, r)` over the accepted trials — the event weights the sample
+    /// carries, with their signs.
     pub event_weight_sum: f64,
+    /// Accepted trials of negative weight.
+    pub accepted_negative: u64,
+    /// `Σ max(1, r)` over them: the modulus of what they add to
+    /// `event_weight_sum`.
+    pub(crate) negative_event_weight_sum: f64,
     /// Trials with `r > 1`.
     pub(crate) overweight: u64,
     /// `Σ r` restricted to those trials.
@@ -528,11 +568,11 @@ pub struct UnweightStats {
 pub(crate) const HEAVIEST_KEPT: usize = 8;
 
 /// One overweight trial, kept whole so the point can be rebuilt and taken apart:
-/// its weight is `jacobian · value`, and `ratio` is that over its channel's
-/// `w_max`.
+/// its weight is `jacobian · value`, and `ratio` is that weight's modulus over its
+/// channel's `w_max`.
 #[derive(Debug, Clone)]
 pub(crate) struct HeavyTrial {
-    /// The trial's weight over its channel's `w_max`.
+    /// The modulus of the trial's weight over its channel's `w_max`.
     pub(crate) ratio: f64,
     /// The channel the trial was drawn in.
     pub(crate) channel: usize,
@@ -556,7 +596,7 @@ impl UnweightStats {
         ratio(self.overweight as f64, self.trials as f64)
     }
 
-    /// The share of the cross section carried by those trials.
+    /// The share of the absolute cross section carried by those trials.
     ///
     /// This is the number that reveals a silent overweight tail: a rate can be
     /// negligible while a few points carry a large fraction of the integral.
@@ -564,15 +604,42 @@ impl UnweightStats {
         ratio(self.overweight_ratio_sum, self.ratio_sum)
     }
 
-    /// The share of the cross section that lives *above* `w_max` — what capping
+    /// The share of the absolute cross section that lives *above* `w_max` — what capping
     /// event weights at 1 would discard.
     pub fn excess_share(&self) -> f64 {
         ratio(self.excess_sum, self.ratio_sum)
     }
 
-    /// The mean weight of a kept event; `1` when no trial ever went overweight.
+    /// The mean weight of a kept event, signs included; `1` when no trial ever
+    /// went overweight or negative.
     pub fn mean_event_weight(&self) -> f64 {
         ratio(self.event_weight_sum, self.accepted as f64)
+    }
+
+    /// `Σ max(1, r)` over the accepted trials: the modulus of the event weights
+    /// the sample carries.
+    pub fn event_abs_weight_sum(&self) -> f64 {
+        self.event_weight_sum + 2.0 * self.negative_event_weight_sum
+    }
+
+    /// The share of the absolute cross section `∫|f|` that is of negative
+    /// weight, over every trial: `s` in `σ = (1 − 2s)·∫|f|`.
+    pub fn negative_weight_share(&self) -> f64 {
+        ratio(self.negative_ratio_sum, self.ratio_sum)
+    }
+
+    /// The share of the absolute cross section that is of positive weight, over
+    /// every trial.
+    pub fn positive_weight_share(&self) -> f64 {
+        ratio(self.ratio_sum - self.negative_ratio_sum, self.ratio_sum)
+    }
+
+    /// The kept events of negative weight, as a fraction of the kept events.
+    /// [`negative_weight_share`](Self::negative_weight_share) where nothing is
+    /// overweight, since an event above its maximum counts once here whatever
+    /// its weight.
+    pub fn negative_event_fraction(&self) -> f64 {
+        ratio(self.accepted_negative as f64, self.accepted as f64)
     }
 
     /// Add `later`'s counts to these, as if its trials had followed this pass's
@@ -584,7 +651,10 @@ impl UnweightStats {
         self.accepted += later.accepted;
         self.vanishing += later.vanishing;
         self.ratio_sum += later.ratio_sum;
+        self.negative_ratio_sum += later.negative_ratio_sum;
         self.event_weight_sum += later.event_weight_sum;
+        self.accepted_negative += later.accepted_negative;
+        self.negative_event_weight_sum += later.negative_event_weight_sum;
         self.overweight += later.overweight;
         self.overweight_ratio_sum += later.overweight_ratio_sum;
         self.excess_sum += later.excess_sum;
@@ -619,12 +689,24 @@ fn ratio(num: f64, den: f64) -> f64 {
 ///
 /// The coordinates are what regenerates the point's momenta, at the same `u` and
 /// so with the same weight the trial was accepted on. The weight is `1` for an
-/// ordinary event and `w/w_max > 1` for one above its channel's maximum.
+/// ordinary event and `|w|/w_max > 1` for one above its channel's maximum, and is
+/// negative where the integrand is: `−1`, or `w/w_max < −1`.
 #[derive(Debug, Clone)]
 pub struct AcceptedPoint {
     pub channel: usize,
     pub u: Vec<f64>,
     pub weight: f64,
+}
+
+/// The modulus of the weight `w` as an accept/reject pass reads it: `|w|`, and
+/// zero for a negative weight where the integrand
+/// [keeps none](ChannelIntegrand::keeps_negative_values).
+fn event_modulus<I: ChannelIntegrand>(integrand: &I, w: f64) -> f64 {
+    if w < 0.0 && !integrand.keeps_negative_values() {
+        0.0
+    } else {
+        w.abs()
+    }
 }
 
 /// One channel's frozen grid and the maximum weight the accept/reject pass
@@ -672,7 +754,7 @@ fn scan_channel<I: ChannelIntegrand, G: FrozenSampler<f64>>(
             }
             let jac = draw_from_rng(grid, &mut rng, &mut u[..ndim]);
             trailing.fill_uniforms(&mut u[ndim..]);
-            let w = jac * integrand.value_in_channel(j, &u);
+            let w = event_modulus(integrand, jac * integrand.value_in_channel(j, &u));
             if w > 0.0 {
                 nonzero += 1;
                 w_peak = w_peak.max(w);
@@ -1067,16 +1149,17 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
     /// weighted estimator over the same draws, in the integrand's own units.
     #[cfg(test)]
     pub(crate) fn sigma_from_trials(&self) -> f64 {
-        self.total_w_max * ratio(self.stats.ratio_sum, self.stats.trials as f64)
+        let s = &self.stats;
+        self.total_w_max * ratio(s.ratio_sum - 2.0 * s.negative_ratio_sum, s.trials as f64)
     }
 
     /// The cross section carried by the *kept* events alone: `Σⱼ w_maxⱼ` times the
-    /// mean event weight per trial.
+    /// mean event weight per trial, signs included.
     ///
     /// This is what an unweighted sample is worth, and comparing it against the
     /// integration's own `σ` is the check that accept/reject preserved the
     /// normalisation. It has the same expectation as the plain weighted estimator
-    /// over every trial, `Σⱼ w_maxⱼ` times the mean of `r = w/w_maxⱼ`, but a
+    /// over every trial, `Σⱼ w_maxⱼ` times the mean of `w/w_maxⱼ`, but a
     /// larger variance — the rejected trials are exactly the information
     /// unweighting throws away.
     pub fn sigma_from_events(&self) -> f64 {
@@ -1087,16 +1170,34 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
     /// any pass drawn against these maxima: `Σⱼ w_maxⱼ · Σw / T`, and `0` before
     /// the first trial.
     pub fn sigma_of_events(&self, stats: &UnweightStats) -> f64 {
+        self.per_trial(stats.event_weight_sum, stats)
+    }
+
+    /// The absolute cross section `∫|f|` the kept events carry:
+    /// [`sigma_from_events`](Self::sigma_from_events) with every weight taken by
+    /// its modulus, and equal to it where no event is negative.
+    pub fn sigma_abs_from_events(&self) -> f64 {
+        self.sigma_abs_of_events(&self.stats)
+    }
+
+    /// [`sigma_abs_from_events`](Self::sigma_abs_from_events) over `stats`, the
+    /// counts of any pass drawn against these maxima.
+    pub fn sigma_abs_of_events(&self, stats: &UnweightStats) -> f64 {
+        self.per_trial(stats.event_abs_weight_sum(), stats)
+    }
+
+    /// `Σⱼ w_maxⱼ · sum / T` over the trials of `stats`, and `0` before the first.
+    fn per_trial(&self, sum: f64, stats: &UnweightStats) -> f64 {
         let trials = stats.trials as f64;
         if trials > 0.0 {
-            self.total_w_max * stats.event_weight_sum / trials
+            self.total_w_max * sum / trials
         } else {
             0.0
         }
     }
 
     /// Draw one trial: pick a channel `∝ w_maxⱼ`, draw a point on its grid, and
-    /// accept it with probability `w/w_maxⱼ`. Returns the accepted point, or
+    /// accept it with probability `|w|/w_maxⱼ`, its sign kept on its weight. Returns the accepted point, or
     /// `None` when the trial was rejected.
     ///
     /// [`trial_with`](Self::trial_with) on this pass's own scratch and statistics:
@@ -1149,16 +1250,20 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
         let jac = draw_from_rng(&channel.grid, rng, &mut point[..grid_ndim]);
         trailing(j, &mut point[grid_ndim..]);
         let value = integrand.value_in_channel(j, point);
-        let w = jac * value;
-        let r = w / channel.w_max;
+        let modulus = event_modulus(integrand, jac * value);
+        let negative = value < 0.0;
+        let r = modulus / channel.w_max;
         let accept: f64 = rng.random();
 
         stats.trials += 1;
-        if !(w > 0.0) {
+        if !(modulus > 0.0) {
             stats.vanishing += 1;
             return None;
         }
         stats.ratio_sum += r;
+        if negative {
+            stats.negative_ratio_sum += r;
+        }
         stats.ratio_max = stats.ratio_max.max(r);
         if r > 1.0 {
             stats.overweight += 1;
@@ -1178,9 +1283,14 @@ impl<G: FrozenSampler<f64> + 'static> Unweighter<G> {
         if accept >= r {
             return None;
         }
-        let weight = r.max(1.0);
+        let modulus = r.max(1.0);
+        let weight = if negative { -modulus } else { modulus };
         stats.accepted += 1;
         stats.event_weight_sum += weight;
+        if negative {
+            stats.accepted_negative += 1;
+            stats.negative_event_weight_sum += modulus;
+        }
         Some(AcceptedPoint {
             channel: j,
             u: point.to_vec(),

@@ -122,10 +122,13 @@ impl WeightNormalisation {
     /// From an accept/reject pass: the cross section it recovered and the mean of
     /// the weights its kept events carry (`1` when nothing went overweight).
     ///
-    /// A non-positive mean weight leaves the normalisation at zero rather than
-    /// producing infinities, since a sample with no events has no scale to set.
+    /// Both are signed for a sample with negative weights, and their quotient is
+    /// the positive scale of one event's modulus. A mean of zero leaves the
+    /// normalisation at zero rather than producing infinities: a sample with no
+    /// events has no scale to set, and one whose signs cancel exactly does not
+    /// show it.
     pub fn new(sigma_pb: f64, mean_event_weight: f64) -> Self {
-        let scale_pb = if mean_event_weight > 0.0 {
+        let scale_pb = if mean_event_weight.abs() > 0.0 {
             sigma_pb / mean_event_weight
         } else {
             0.0
@@ -363,6 +366,7 @@ impl SubprocessRecord {
             })
             .collect();
         Ok(LheEvent {
+            attributes: Vec::new(),
             process_id: header.process_id,
             weight: header.weight,
             scale: header.scale,
@@ -1037,5 +1041,8 @@ mod tests {
         // mean unbiased instead of truncating the tail away.
         assert!(norm.xwgtup(2.5) > norm.xwgtup(1.0));
         assert_eq!(WeightNormalisation::new(1.0, 0.0).xwgtup(1.0), 0.0);
+        // A sample of negative net weight keeps each event's own sign.
+        let signed = WeightNormalisation::new(-3.0, -0.5);
+        assert_eq!((signed.xwgtup(1.0), signed.xwgtup(-1.0)), (6.0, -6.0));
     }
 }

@@ -367,6 +367,7 @@ mod tests {
 
     fn event(particles: Vec<LheParticle>) -> LheEvent {
         LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight: 1.0,
             scale: 91.2,
