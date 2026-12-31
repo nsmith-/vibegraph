@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "B1 report: a Born draw for proton beams with partons in the final state"
-description: "BornDraw covers the whole Born phase space inside the pair's mass window at 1.1 to 1.4 times the leading-order error per point; the spread below the cut scale grows as 1/pT, never cut off."
+description: "BornDraw covers the whole Born phase space inside the pair's mass window at 1.1 to 1.6 times the leading-order error per point; the spread below the cut scale grows as 1/pT, never cut off."
 status: draft
 tags: [nlo, fks, phase-space, multichannel, drell-yan, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
@@ -71,9 +71,13 @@ at 40k × 8, `pT > 20 GeV`, `|η| < 5`, `ΔR > 0.4`, `m > 50 GeV`, 13 TeV, toy d
 | `u u~ > e+ e- g` | 1.19 | 38.103(77) / 38.074(42) | 0.32 |
 | `g u > e+ e- u` | 1.12 | 34.182(53) / 34.223(32) | −0.65 |
 | `g g > e+ e- u u~` | 1.30 | 1.9169(44) / 1.9106(45) | 1.00 |
+| `u u~ > e+ e- g g` | **1.63** | 4.726(18) / 4.704(11) | 1.09 |
 
-`u u~ > e+ e- g g` was measured only while exploring, at pole fractions of 0.25 (3 seeds,
-ratio about 1.4) and 0.05 (about 1.6), with σ in agreement; no test holds it.
+The two-gluon row is **not held by a test**: I measured it by putting that process in the
+test's list for one run, where it misses the test's bound of 1.6, a bound set from the
+other rows before this one was read at the final pole fraction. σ agrees; the price is
+2.7 times the points for the same error. At a pole fraction of 0.25 the ratio was about
+1.4 (three seeds). Shares were left equal here and trained on the leading-order side.
 
 **Below the cut scale.** Relative standard deviation of one uniform point's value of the
 Born cross section, the softest parton in `p < pT < 2p`, `scale = 20 GeV`, 1.5M points,
@@ -142,10 +146,26 @@ so I read it as the tail of that band and not a bias.
 
 ## Gate
 
-Running at the time of this commit; the results are not in yet.
+At `ae99569` (the commits after it touch only this report), Rust 1.100.0, with
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`:
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | `Finished`, exit 0 |
+| `cargo test --workspace --no-fail-fast`, submodule present | exit 0; 89 `test result: ok` lines, 2870 passed, 0 failed, 37 ignored |
+| `cargo test --locked --workspace --no-fail-fast` in a worktree without any submodule | exit 0; 89 lines, 2870 passed, 0 failed, 37 ignored |
+| `python3 scripts/kb.py lint` (what `pixi run kb-lint` runs; `pixi` is absent) | 0 errors, 11 warnings, none on this file |
+
+Not run: `--features extended-validation`. No test of this session is behind it, and the
+two changes to existing files add a method and widen a visibility. The new tests take
+about 45 s of the library suite on four cores.
 
 ## For downstream sessions
 
+- With two gluons in the Born, expect 1.6 times the leading-order error at equal shares.
+  Training the shares (`channel_densities`, `set_shares`) is untried and the first thing to
+  try.
 - `scale` should be the jet cut's `pT`. Raising it moves points out of the soft region.
 - Momentum is conserved to a few 10⁻⁹ of `√ŝ`, not to rounding, where two gluons of
   very small invariant mass are boosted. An FKS map that solves for a recoil should not
