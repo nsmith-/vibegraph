@@ -285,6 +285,18 @@ impl LoopContent {
     }
 }
 
+impl LoopContent {
+    /// The number of quarks a loop may consist of.
+    pub(crate) fn quark_flavours(&self, model: &UFOModel) -> u32 {
+        let allowed = self.allowed.difference(&self.forbidden);
+        let quarks = allowed.filter(|&&p| {
+            let particle = model.particle(p);
+            particle.color.abs() == 3 && particle.pdg_code > 0
+        });
+        quarks.count() as u32
+    }
+}
+
 fn with_antiparticles(
     model: &UFOModel,
     particles: impl IntoIterator<Item = ParticleId>,
