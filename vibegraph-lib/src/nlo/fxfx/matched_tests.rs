@@ -39,6 +39,7 @@ use crate::nlo::mcatnlo::scale::EventKind;
 use crate::nlo::mcatnlo::start::{FromKinematics, ShowerStart, StartPoint, StartingScales};
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
+use crate::phasespace::GEV2_TO_PB;
 use crate::runcard::RunCard;
 use crate::ufo::loaded::LoadedModel;
 use crate::ufo::sm::{sm_model, SMRestrict};
@@ -362,7 +363,7 @@ impl VirtualAmplitude for NoValueBelow {
 /// integration states, with amplitudes missing below 80 GeV, against the leading-order
 /// term of the fixed-order integrand on both sides of 80 GeV at uniform points.
 ///
-/// Catches a share counted in points, which is another number here, one that lacks the
+/// Catches another term taken for the leading order, a share counted in points, which is another number here, one that lacks the
 /// Jacobian of the adapted grids, and the weight of H counted along. It cannot see how
 /// large the missing amplitudes are.
 #[test]
@@ -387,7 +388,8 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
     let fixed_order = run.members()[0].fixed_order();
     let mut rng = ChaCha8Rng::seed_from_u64(29);
     let (mut all, mut below) = (0.0, 0.0);
-    for k in 0..60_000 {
+    const POINTS: usize = 60_000;
+    for k in 0..POINTS {
         let channel = k % fixed_order.channel_count();
         let ndim = fixed_order.channel_grid_ndim(channel) + fixed_order.scale_draw_ndim();
         let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
@@ -431,7 +433,10 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
     let [s, h] = &artifact.parts[..] else {
         panic!("two parts");
     };
-    assert!(s.leading_order_pb > 0.0);
+    let of_channels = fixed_order.channel_count() as f64 / POINTS as f64;
+    let born = all * of_channels * GEV2_TO_PB;
+    println!("{} pb of leading order against {born}", s.leading_order_pb);
+    assert!((s.leading_order_pb / born - 1.0).abs() < 0.03);
     assert_eq!((h.leading_order_pb, h.without_virtual_pb), (0.0, 0.0));
 }
 
