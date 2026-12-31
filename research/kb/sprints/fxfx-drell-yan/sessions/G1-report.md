@@ -99,7 +99,21 @@ The record (`lhef/record.rs`): `LheEvent { pub attributes: Vec<(String, String)>
 
 ## Gate
 
-_Pending: the workspace and hermetic test runs have not finished._
+Run at `d8394d9`, whose code is that of `708aee5`. Both test runs had
+`CARGO_INCREMENTAL=0` and debug info off, after a first pair with debug info
+filled the disk and was thrown away.
+
+```text
+$ cargo fmt --all --check                                   # no output, exit 0
+$ cargo clippy --workspace --all-targets -- -D warnings
+    Finished `dev` profile [optimized] target(s) in 52.76s
+$ cargo clippy --workspace --all-targets --features extended-validation -- -D warnings
+    Finished `dev` profile [optimized] target(s) in 30.11s
+$ cargo test --workspace --no-fail-fast                     # exit 0
+    89 result lines: 2876 passed, 0 failed, 37 ignored
+$ cargo test --locked --workspace --no-fail-fast            # ../hermetic, no submodule, exit 0
+    89 result lines: 2876 passed, 0 failed, 37 ignored
+```
 
 `pixi` is not installed on this machine, so `pixi run kb-lint` and the
 MadGraph-backed gates were not run. The `extended-validation` tests are compiled
@@ -111,7 +125,7 @@ Drell-Yan + 0/1 jet, and the latter with a synthetic density that goes negative;
 `quota`, `unit` and `buffer`; `average`, `sum` and `unity`. All 36 pairs have the
 same SHA-256.
 
-**Existing tests that pin event-file bytes.** All pass unchanged except where
+**Existing tests that pin event-file bytes.** All pass unedited except where
 marked.
 
 - Against literal text: `lhef::write::tests::{init,event}_block_matches_the_madgraph_layout`.
