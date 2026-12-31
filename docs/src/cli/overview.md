@@ -639,12 +639,18 @@ kinds, bumps the version.
   On a `[QCD]` card the object has `perturbative_order` (`NLO QCD`; a
   leading-order result has no such field), and its `sigma` and `sigma_err` are
   `σ_NLO`. Beside them are `lo` (`sigma`, `sigma_err`), `k_factor`,
-  `k_factor_err`, `parts` (each with `part`, one of `born`,
+  `k_factor_err`, `subtraction` (`dipoles`, or `fks_sectors` for a proton
+  process with a parton in its final state), `parts` (each with `part`,
+  `sigma`, `sigma_err`, `sigma_abs`, `chi2_per_dof`; by dipoles one of `born`,
   `virtual_plus_insertion`, `real_minus_dipoles` and, at proton beams,
-  `collinear`; `sigma`, `sigma_err`, `sigma_abs`, `chi2_per_dof`), `mu_r`,
+  `collinear`; over sectors one of `born`, `virtual`, `integrated`,
+  `real_minus_counterevents` and `remnants`, whose last two fields are `null`),
+  `mu_r`,
   `alpha_s` at it, `n_f`, `sqrt_s`, `pdf` (`lhaid`, `set`, `member`, or `null`),
   `virtual` (`provider`, `analytic` or `loops`; `points`, those a one-loop
-  amplitude was asked for at; `points_without_value`, how many of them had none),
+  amplitude was asked for at; `points_without_value`, how many of them had none;
+  `fraction_without_value`, what those are of all the points asked by dipoles, and
+  of `σ_LO` over sectors),
   `iterations` and `points`. It has no channels, no format versions and no
   digests; `artifact` is the path of `nlo.json`, whose `result` is this object.
   `inspect --output-ldjson` prints the same

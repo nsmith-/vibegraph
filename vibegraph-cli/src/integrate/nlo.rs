@@ -8,6 +8,10 @@
 //! [`NloRecord`], a JSON file of the numbers and the cards, and not a grid artifact
 //! `generate` could be pointed at.
 //!
+//! There are two integrands. Protons that make partons beside a colourless system go
+//! through the FKS sectors ([`sectors`]); everything else through the dipoles, which
+//! have no coloured final state at proton beams. The record says which it was.
+//!
 //! Refusals come in the order the inputs are needed: options that only a leading-order
 //! run reads, the process, the run card with every setting it has to change, and last
 //! the parton densities, the only input that can need the network.
@@ -18,7 +22,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tracing::{info, warn};
 use vibegraph::artifact::PdfInput;
-use vibegraph::budget::{StopReason, StopSignal};
+use vibegraph::budget::{ConvergenceReport, StopReason, StopSignal};
 use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::DiagramSet;
 use vibegraph::hadronic::{process_external_legs, FixedBeams, Observable};
@@ -38,6 +42,10 @@ use vibegraph::ufo::loop_model::LoopModel;
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
 use vibegraph::unweight::ChannelIntegrand;
 use vibegraph::vegas::LaneWidth;
+
+mod sectors;
+
+use sectors::SectorRun;
 
 use super::{
     end_vegas, measurement, Allocation, FactorizationScale, IntegrateArgs, PairOrderArg,
@@ -60,12 +68,12 @@ const RECORD_NAME: &str = "vibegraph fixed-order NLO cross section";
 /// Raised when a field of [`NloRecord`] is removed, renamed or re-meant.
 const RECORD_VERSION: u32 = 1;
 
-/// The largest fraction of the points asked for a one-loop amplitude that may have none.
+/// The largest fraction without a one-loop amplitude: of the points that asked for one by
+/// dipoles, of `σ_LO` over sectors ([`Outcome::lost`]).
 ///
-/// Each is left out of the cross section, so what is missing is of the order of the lost
-/// fraction of the one-loop part, and unlike the statistical error no larger budget
-/// reduces it.
-const MAX_LOST_POINTS: f64 = 0.01;
+/// What is missing from the cross section is of the order of that fraction of the one-loop
+/// part, and unlike the statistical error no larger budget reduces it.
+const MAX_LOST: f64 = 0.01;
 
 /// Refuse the options that steer the leading-order sampler or its evaluation and have
 /// no counterpart here, all of them at once.
@@ -153,13 +161,82 @@ impl From<Estimate> for SigmaObject {
 /// One part of the cross section, integrated on its own points.
 #[derive(Clone, Debug, Serialize)]
 struct PartObject {
-    /// `born`, `virtual_plus_insertion`, `real_minus_dipoles` or `collinear`.
+    /// `born`, and by dipoles `virtual_plus_insertion`, `real_minus_dipoles` and
+    /// `collinear`; over sectors `virtual`, `integrated`, `real_minus_counterevents` and
+    /// `remnants`.
     part: &'static str,
     #[serde(flatten)]
     sigma: SigmaObject,
-    /// The integral of the weight's modulus.
-    sigma_abs: f64,
+    /// The integral of the weight's modulus; `null` over sectors, whose parts share
+    /// their points.
+    sigma_abs: Option<f64>,
     chi2_per_dof: Option<f64>,
+}
+
+/// A part with the name it is printed under.
+struct PartRow {
+    label: String,
+    object: PartObject,
+}
+
+/// What an integration came to, by either subtraction.
+struct Outcome {
+    lo: Estimate,
+    nlo: Estimate,
+    k_factor: Estimate,
+    modulus: f64,
+    parts: Vec<PartRow>,
+    virtual_points: VirtualPoints,
+    /// How much has no one-loop amplitude. The points without one can lie where there is
+    /// next to no cross section, so over sectors it is their part of `σ_LO`; the dipole
+    /// integrand only counts them.
+    lost: f64,
+    report: ConvergenceReport,
+}
+
+/// The process as one of the two integrands takes it.
+enum Calculation {
+    Dipoles(NloProcess),
+    Sectors(SectorRun),
+}
+
+impl Calculation {
+    /// `subtraction` of the record.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Dipoles(_) => "dipoles",
+            Self::Sectors(_) => "fks_sectors",
+        }
+    }
+
+    /// What [`Outcome::lost`] is a fraction of.
+    fn lost_of(&self) -> &'static str {
+        match self {
+            Self::Dipoles(_) => "the points",
+            Self::Sectors(_) => "σ_LO",
+        }
+    }
+
+    fn n_f(&self) -> u32 {
+        match self {
+            Self::Dipoles(process) => process.n_f(),
+            Self::Sectors(run) => run.process().n_f(),
+        }
+    }
+
+    fn born_count(&self) -> usize {
+        match self {
+            Self::Dipoles(process) => process.born().len(),
+            Self::Sectors(run) => run.process().borns().len(),
+        }
+    }
+
+    fn real_count(&self) -> usize {
+        match self {
+            Self::Dipoles(process) => process.real().len(),
+            Self::Sectors(run) => run.process().real_count(),
+        }
+    }
 }
 
 /// The parton densities of both beams.
@@ -193,8 +270,11 @@ struct VirtualObject {
     /// The points an amplitude was asked for at, over every iteration of the run, those
     /// not kept included.
     points: u64,
-    /// How many of them had none and counted as zero.
+    /// How many of them had none. By dipoles they count as zero; over sectors as the
+    /// estimate that the points not asked have too.
     points_without_value: u64,
+    /// What they are a fraction of: the points by dipoles, `σ_LO` over sectors.
+    fraction_without_value: f64,
 }
 
 /// The result object of a next-to-leading-order run. The fields it shares with the
@@ -214,7 +294,10 @@ struct NloResult {
     /// `σ_NLO/σ_LO`, whose error leaves out what the two have in common.
     k_factor: f64,
     k_factor_err: f64,
-    /// They are independent samples and sum to `sigma`.
+    /// `dipoles` or `fks_sectors`.
+    subtraction: &'static str,
+    /// They sum to `sigma`. By dipoles they are independent samples; over sectors they
+    /// are read off the same points.
     parts: Vec<PartObject>,
     #[serde(rename = "virtual")]
     virtuals: VirtualObject,
@@ -253,7 +336,7 @@ struct NloRecord {
 
 /// The run's own numbers, whichever beams it had.
 struct Measured {
-    sigma: NloCrossSection,
+    sigma: Outcome,
     sqrt_s: f64,
     mu_f: MuF,
     pdf: Option<PdfObject>,
@@ -284,7 +367,12 @@ pub(super) fn run(
         None => ("analytic", Box::new(QuarkLineProvider)),
         Some(model) => ("loops", Box::new(OneLoopProvider::new(model))),
     };
-    let nlo = NloProcess::new(sets, evaluated, amplitudes.as_ref()).map_err(process_error)?;
+    let nlo = if sectors::takes(rc, sets, ufo) {
+        Calculation::Sectors(SectorRun::new(sets, evaluated, amplitudes.as_ref())?)
+    } else {
+        let process = NloProcess::new(sets, evaluated, amplitudes.as_ref());
+        Calculation::Dipoles(process.map_err(process_error)?)
+    };
     if rc.beam_mode() == BeamMode::FixedEnergy {
         refuse_several_beams(sets)?;
         refuse_one_body_final_state(sets).map_err(|e| err(ErrorKind::Process, e))?;
@@ -300,19 +388,22 @@ pub(super) fn run(
         };
         err(ErrorKind::Card, format!("{e}{whose}"))
     })?;
-    let radiates = !nlo.real().is_empty();
+    let radiates = nlo.real_count() > 0;
     if !radiates {
         warn!(
             "no leg of '{process}' is coloured, so its correction of order αs is zero and \
              σ_NLO is σ_LO"
         );
     }
-    compile.size("subprocesses", nlo.born().len());
-    compile.size("real_subprocesses", nlo.real().len());
+    compile.size("subprocesses", nlo.born_count());
+    compile.size("real_subprocesses", nlo.real_count());
     compile.end();
 
-    let measured = match rc.beam_mode() {
-        BeamMode::FixedEnergy => {
+    let measured = match (rc.beam_mode(), &nlo) {
+        (BeamMode::FixedEnergy, Calculation::Sectors(_)) => {
+            unreachable!("sectors are taken at proton beams only")
+        }
+        (BeamMode::FixedEnergy, Calculation::Dipoles(nlo)) => {
             let source = AlphaSSource::from_run_card(rc, model_alpha_s(evaluated)?, None)
                 .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
             let renormalisation = Renormalisation::at(&source, mu_r);
@@ -322,7 +413,7 @@ pub(super) fn run(
             let beams = FixedBeams::from_run_card(rc, &legs);
             let sqrt_s = beams.sqrt_s();
             let integrand =
-                FixedBeamNlo::new(&nlo, beams, renormalisation, rc).map_err(fixed_beam_error)?;
+                FixedBeamNlo::new(nlo, beams, renormalisation, rc).map_err(fixed_beam_error)?;
             note_channels(channels, &integrand);
             if args.check {
                 None
@@ -330,7 +421,9 @@ pub(super) fn run(
                 Some((
                     renormalisation,
                     Measured {
-                        sigma: sample(|stop| integrand.integrate(budget, seed, stop)),
+                        sigma: sample(|stop| {
+                            by_dipoles(integrand.integrate(budget, seed, stop), radiates, false)
+                        }),
                         sqrt_s,
                         mu_f: FactorizationScale::NoDensities.object(),
                         pdf: None,
@@ -338,7 +431,7 @@ pub(super) fn run(
                 ))
             }
         }
-        BeamMode::Proton => {
+        (BeamMode::Proton, nlo) => {
             let pdf_phase = phase::start(PhaseName::Pdf);
             let LoadedPdf {
                 set, member, input, ..
@@ -358,21 +451,35 @@ pub(super) fn run(
             let channels = phase::start(PhaseName::Channels);
             let beams = ProtonBeams::from_run_card(rc);
             let sqrt_s = beams.sqrt_s();
-            let integrand = ProtonNlo::new(&nlo, &member, beams, renormalisation, mu_f, rc)
-                .map_err(proton_error)?;
-            note_channels(channels, &integrand);
-            if args.check {
-                None
-            } else {
-                Some((
+            let sigma = match nlo {
+                Calculation::Dipoles(nlo) => {
+                    let integrand = ProtonNlo::new(nlo, &member, beams, renormalisation, mu_f, rc)
+                        .map_err(proton_error)?;
+                    note_channels(channels, &integrand);
+                    (!args.check).then(|| {
+                        sample(|stop| {
+                            by_dipoles(integrand.integrate(budget, seed, stop), radiates, true)
+                        })
+                    })
+                }
+                Calculation::Sectors(run) => {
+                    let mut integrand = run.integrand(&member, beams, renormalisation, mu_f, rc)?;
+                    note_channels(channels, &integrand);
+                    (!args.check)
+                        .then(|| sample(|stop| run.sample(&mut integrand, budget, seed, stop)))
+                }
+            };
+            match sigma {
+                None => None,
+                Some(sigma) => Some((
                     renormalisation,
                     Measured {
-                        sigma: sample(|stop| integrand.integrate(budget, seed, stop)),
+                        sigma,
                         sqrt_s,
                         mu_f: FactorizationScale::of(rc)?.object(),
                         pdf: PdfObject::of(&input),
                     },
-                ))
+                )),
             }
         }
     };
@@ -392,16 +499,19 @@ pub(super) fn run(
         mu_f,
         pdf,
     } = measured;
-    refuse_unsupported(&sigma)?;
+    refuse_unsupported(&sigma, nlo.lost_of())?;
     let points = sigma.virtual_points;
     if points.without_value > 0 {
         warn!(
-            "{} of {} points had no one-loop amplitude to two digits and count as zero",
-            points.without_value, points.evaluated
+            "{} of {} points had no one-loop amplitude to two digits: {:.1e} of {}",
+            points.without_value,
+            points.evaluated,
+            sigma.lost,
+            nlo.lost_of()
         );
     }
 
-    let (lo, total, k) = (sigma.lo(), sigma.nlo(), sigma.k_factor());
+    let (lo, total, k) = (sigma.lo, sigma.nlo, sigma.k_factor);
     let report = &sigma.report;
     info!("process:  {process}");
     info!("model:    {} ({})", model.label, model.digest);
@@ -432,17 +542,13 @@ pub(super) fn run(
     output::text_line(format_args!("σ_LO = {}", shown(lo)));
     output::text_line(format_args!("σ_NLO = {}", shown(total)));
     output::text_line(format_args!("K = σ_NLO/σ_LO = {}", ratio(k)));
-    // A part the process does not have is left out, not reported as one that came to
-    // zero: the collinear one without incoming partons, every correction without a
-    // coloured leg.
-    let printed = |part: &Part| match part {
-        Part::Born => true,
-        Part::OneLoop | Part::Real => radiates,
-        Part::Collinear => radiates && pdf.is_some(),
-    };
-    for part in Part::ALL.iter().filter(|part| printed(part)) {
-        let sigma = shown(sigma.part(*part).sigma);
-        output::text_line(format_args!("  {:<9} = {sigma}", part.to_string()));
+    for PartRow { label, object } in &sigma.parts {
+        let SigmaObject { sigma, sigma_err } = object.sigma;
+        let sigma = shown(Estimate {
+            value: sigma,
+            error: sigma_err,
+        });
+        output::text_line(format_args!("  {label:<9} = {sigma}"));
     }
 
     let bank = phase::start(PhaseName::Bank);
@@ -455,25 +561,17 @@ pub(super) fn run(
         unit: Observable::CrossSection.unit(),
         sigma: total.value,
         sigma_err: total.error,
-        sigma_abs: sigma.parts.iter().map(|p| p.modulus).sum(),
+        sigma_abs: sigma.modulus,
         lo: lo.into(),
         k_factor: k.value,
         k_factor_err: k.error,
-        parts: sigma
-            .parts
-            .iter()
-            .filter(|p| printed(&p.part))
-            .map(|p| PartObject {
-                part: part_name(p.part),
-                sigma: p.sigma.into(),
-                sigma_abs: p.modulus,
-                chi2_per_dof: p.chi2_per_dof,
-            })
-            .collect(),
+        subtraction: nlo.name(),
+        parts: sigma.parts.iter().map(|p| p.object.clone()).collect(),
         virtuals: VirtualObject {
             provider,
             points: points.evaluated,
             points_without_value: points.without_value,
+            fraction_without_value: sigma.lost,
         },
         mu_r,
         mu_f,
@@ -509,6 +607,39 @@ pub(super) fn run(
     output::text_line(format_args!("wrote {}", path.display()));
     output::result(&record.result);
     Ok(())
+}
+
+/// The parts of an integration by dipoles. One the process does not have is left out,
+/// not reported as one that came to zero: the collinear one without incoming partons,
+/// every correction without a coloured leg.
+fn by_dipoles(sigma: NloCrossSection, radiates: bool, densities: bool) -> Outcome {
+    let present = |part: Part| match part {
+        Part::Born => true,
+        Part::OneLoop | Part::Real => radiates,
+        Part::Collinear => radiates && densities,
+    };
+    let parts = (sigma.parts.iter())
+        .filter(|p| present(p.part))
+        .map(|p| PartRow {
+            label: p.part.to_string(),
+            object: PartObject {
+                part: part_name(p.part),
+                sigma: p.sigma.into(),
+                sigma_abs: Some(p.modulus),
+                chi2_per_dof: p.chi2_per_dof,
+            },
+        })
+        .collect();
+    Outcome {
+        lo: sigma.lo(),
+        nlo: sigma.nlo(),
+        k_factor: sigma.k_factor(),
+        modulus: sigma.parts.iter().map(|p| p.modulus).sum(),
+        parts,
+        virtual_points: sigma.virtual_points,
+        lost: sigma.virtual_points.lost(),
+        report: sigma.report,
+    }
 }
 
 fn part_name(part: Part) -> &'static str {
@@ -582,7 +713,7 @@ fn note_channels(mut phase: phase::Phase, integrand: &impl ChannelIntegrand) {
     phase.end();
 }
 
-fn sample(integrate: impl FnOnce(&StopSignal) -> NloCrossSection) -> NloCrossSection {
+fn sample(integrate: impl FnOnce(&StopSignal) -> Outcome) -> Outcome {
     signals::sampling_started();
     let vegas = phase::start(PhaseName::Vegas);
     let sigma = integrate(&tui::stop_signal());
@@ -590,20 +721,21 @@ fn sample(integrate: impl FnOnce(&StopSignal) -> NloCrossSection) -> NloCrossSec
     sigma
 }
 
-/// Refuse a run that had no one-loop amplitude at more than [`MAX_LOST_POINTS`] of its
-/// points.
-fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
-    if points.lost() <= MAX_LOST_POINTS {
+/// Refuse a run that had no one-loop amplitude for more than [`MAX_LOST`].
+fn refuse_lost(points: VirtualPoints, lost: f64, of: &str) -> Result<(), CliError> {
+    if lost <= MAX_LOST {
         return Ok(());
     }
     Err(err(
         ErrorKind::Support,
         format!(
-            "{} of {} points had no one-loop amplitude to two digits, more than {}% of them, so \
-             the cross section lacks a part its error does not show; nothing was written",
+            "{} of {} points had no one-loop amplitude to two digits, {:.1}% of {of} and more \
+             than {}%, so the cross section lacks a part its error does not show; nothing was \
+             written",
             points.without_value,
             points.evaluated,
-            100.0 * MAX_LOST_POINTS
+            100.0 * lost,
+            100.0 * MAX_LOST
         ),
     ))
 }
@@ -612,8 +744,8 @@ fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
 ///
 /// The leading-order part is the one with weights of one sign, so its relative error is
 /// a count of the points that carry it: `1/√n` for `n` of equal weight.
-fn refuse_unsupported(sigma: &NloCrossSection) -> Result<(), CliError> {
-    refuse_lost_points(sigma.virtual_points)?;
+fn refuse_unsupported(sigma: &Outcome, lost_of: &str) -> Result<(), CliError> {
+    refuse_lost(sigma.virtual_points, sigma.lost, lost_of)?;
     let refuse = |why: String| {
         Err(err(
             ErrorKind::Support,
@@ -623,7 +755,7 @@ fn refuse_unsupported(sigma: &NloCrossSection) -> Result<(), CliError> {
     if sigma.report.kept_iterations == 0 {
         return refuse("stopped before any iteration was kept: nothing was measured".to_owned());
     }
-    let lo = sigma.lo();
+    let lo = sigma.lo;
     if lo.value == 0.0 {
         return refuse(
             "no point of the leading-order part has weight: the cuts reject everything the \
@@ -631,7 +763,7 @@ fn refuse_unsupported(sigma: &NloCrossSection) -> Result<(), CliError> {
                 .to_owned(),
         );
     }
-    let total = sigma.nlo();
+    let total = sigma.nlo;
     if ![lo.value, lo.error, total.value, total.error]
         .iter()
         .all(|x| x.is_finite())
@@ -749,22 +881,26 @@ pub(crate) fn refuse_inspection(artifact: &Path) -> Result<(), CliError> {
 mod tests {
     use super::*;
 
-    /// A run stands with a hundredth of its points lost, and not with more; one that asked
-    /// for no amplitude has lost none.
+    /// A run stands with a hundredth of its points lost, or of `σ_LO`, and not with more;
+    /// one that asked for no amplitude has lost none.
     #[test]
-    fn a_run_that_lost_too_many_points_is_refused() {
-        let lost = |without_value, evaluated| {
-            refuse_lost_points(VirtualPoints {
-                evaluated,
-                without_value,
-            })
+    fn a_run_that_lost_too_much_is_refused() {
+        let points = |without_value, evaluated| VirtualPoints {
+            evaluated,
+            without_value,
         };
+        let counted = |points: VirtualPoints| refuse_lost(points, points.lost(), "the points");
         for (without_value, evaluated) in [(0, 0), (0, 1000), (10, 1000)] {
-            lost(without_value, evaluated).unwrap();
+            counted(points(without_value, evaluated)).unwrap();
         }
-        let refused = lost(11, 1000).unwrap_err().to_string();
+        let refused = counted(points(11, 1000)).unwrap_err().to_string();
         assert!(refused.contains("11 of 1000 points"), "{refused}");
+        assert!(refused.contains("1.1% of the points"), "{refused}");
         assert!(refused.contains("more than 1%"), "{refused}");
+
+        refuse_lost(points(300, 1000), 1e-5, "σ_LO").unwrap();
+        let refused = refuse_lost(points(3, 1000), 0.02, "σ_LO").unwrap_err();
+        assert!(refused.to_string().contains("2.0% of σ_LO"), "{refused}");
     }
 
     /// The value is cut where its error is, a ratio below one keeps its leading zero,

@@ -10,7 +10,9 @@
 //!
 //! The two sides share the parton density set and the electroweak inputs, and nothing
 //! else: another program, FKS subtraction instead of dipoles, MadLoop's virtuals instead
-//! of the analytic ones.
+//! of the analytic ones. The rows with jets beside a lepton pair at protons use FKS
+//! sectors on both sides, each its own code, and this library's loops. They run in the
+//! long tier, for their cost and for a density set that no other gate reads.
 //!
 //! # What this cannot see
 //!
@@ -43,8 +45,28 @@ mod report;
 use report::{IntegralsRow, SeedResult, Stopwatch};
 use seeds::{combine, SeedMean};
 
-const NEVAL: usize = 400_000;
-const NITER: usize = 6;
+/// How a row is run.
+#[derive(Clone, Copy)]
+struct Settings {
+    neval: usize,
+    niter: usize,
+    /// The source of the one-loop amplitudes.
+    virtuals: &'static str,
+}
+
+const BY_DIPOLES: Settings = Settings {
+    neval: 400_000,
+    niter: 6,
+    virtuals: "analytic",
+};
+
+/// For an error of a seed's `σ_NLO` of about a quarter of a per cent.
+const ONE_JET: Settings = Settings {
+    neval: 2_000_000,
+    niter: 8,
+    virtuals: "loops",
+};
+
 /// Not the seeds `validate_nlo_drell_yan` runs, whose sampling of the `Z`-window row this
 /// one would otherwise repeat point by point.
 const SEEDS: std::ops::Range<u64> = 11..16;
@@ -104,7 +126,7 @@ impl Row {
 }
 
 /// `σ_LO`, `σ_NLO` and `K` of one run, each with its error.
-fn integrate(row: &Row, proc_card: &str, seed: u64) -> [(f64, f64); 3] {
+fn integrate(row: &Row, proc_card: &str, settings: Settings, seed: u64) -> [(f64, f64); 3] {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let output = vibegraph_ambient()
@@ -116,8 +138,10 @@ fn integrate(row: &Row, proc_card: &str, seed: u64) -> [(f64, f64); 3] {
         .arg(root().join(&row.vibegraph_run_card))
         .arg("--out")
         .arg(out.path())
-        .args(["--fixed-budget", "--neval", &NEVAL.to_string()])
-        .args(["--niter", &NITER.to_string(), "--seed", &seed.to_string()])
+        .args(["--virtual", settings.virtuals, "--fixed-budget"])
+        .args(["--neval", &settings.neval.to_string()])
+        .args(["--niter", &settings.niter.to_string()])
+        .args(["--seed", &seed.to_string()])
         .output()
         .expect("spawn vibegraph");
     assert!(output.status.success(), "{}", stderr_of(&output));
@@ -135,6 +159,15 @@ fn integrate(row: &Row, proc_card: &str, seed: u64) -> [(f64, f64); 3] {
         "{}: αs(μR) = {alpha_s} against {}",
         row.name,
         row.alpha_s
+    );
+    println!(
+        "{} seed {seed}: σ_LO {} ± {}, σ_NLO {} ± {}, virtual {}",
+        row.name,
+        result["lo"]["sigma"],
+        result["lo"]["sigma_err"],
+        result["sigma"],
+        result["sigma_err"],
+        result["virtual"]
     );
     [
         (
@@ -174,9 +207,15 @@ fn judge(what: &str, ours: &SeedMean, reference: (f64, f64)) -> Vec<String> {
 }
 
 fn gate(name: &str, proc_card: &str) {
+    gate_with(name, proc_card, BY_DIPOLES);
+}
+
+fn gate_with(name: &str, proc_card: &str, settings: Settings) {
     let watch = Stopwatch::start();
     let row = row(name);
-    let runs: Vec<[(f64, f64); 3]> = SEEDS.map(|seed| integrate(&row, proc_card, seed)).collect();
+    let runs: Vec<[(f64, f64); 3]> = SEEDS
+        .map(|seed| integrate(&row, proc_card, settings, seed))
+        .collect();
     let seconds = watch.seconds();
     let sweep = |n: usize| runs.iter().map(|r| r[n]).collect::<Vec<_>>();
     let k = combine(&sweep(2));
@@ -220,7 +259,7 @@ fn gate(name: &str, proc_card: &str) {
                 sigma_err_pb,
             })
             .collect();
-        (cell.neval, cell.niter) = (NEVAL, NITER);
+        (cell.neval, cell.niter) = (settings.neval, settings.niter);
         cell.note = (order == "NLO").then(|| k_note.clone());
         cell.duration_s = Some(seconds);
         cell.write();
@@ -270,4 +309,12 @@ fn neutral_current_above_the_z() {
 #[test]
 fn charged_current() {
     gate("wp13_mlnu50", "wp13_enu_nlo_proc_card.dat");
+}
+
+/// A lepton pair with a jet of more than 30 GeV: partons in the initial and the final
+/// state, the jet algorithm on the real emission, and the engine's one-loop amplitudes.
+#[test]
+#[ignore = "long tier: minutes of sampling, and the four-flavour density set"]
+fn a_lepton_pair_with_a_jet() {
+    gate_with("dy13_4f_j_ptj30", "dy13_4f_j_nlo_proc_card.dat", ONE_JET);
 }

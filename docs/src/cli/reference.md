@@ -308,7 +308,7 @@ Options:
       --virtual <SOURCE>
           Source of the one-loop amplitudes, for a `[QCD]` process card.
           
-          Where both cover a process the cross sections agree. A subprocess the chosen one does not cover is refused by name. The result object and `nlo.json` record which was used, at how many points it was asked, and at how many it had no value; those count as zero, with a warning.
+          Where both cover a process the cross sections agree. A subprocess the chosen one does not cover is refused by name. The result object and `nlo.json` record which was used, at how many points it was asked, and at how many it had no value, with a warning.
 
           Possible values:
           - analytic: The closed form of the one vertex correction on a massless quark line, for a process whose coloured legs are one quark and one antiquark

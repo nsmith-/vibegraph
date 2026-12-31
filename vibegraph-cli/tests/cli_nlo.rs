@@ -450,6 +450,161 @@ fn three_jets_need_the_engine_and_a_jet_cut() {
     assert!(points > 0.0 && lost < 1e-3 * points, "{virtuals}");
 }
 
+/// A lepton pair and a jet at protons from the committed cards goes over the FKS sectors:
+/// `σ_LO` is that of leading-order runs, whose `ptj` and `etaj` on the one massless parton
+/// are the same cut, and the record says how the correction is made up.
+///
+/// Catches a card's cuts, beams or scales that do not reach the sectors, a flavour left out
+/// or counted twice, and parts that do not add up. Blind to the correction itself, which is
+/// only bounded.
+#[test]
+fn a_jet_beside_a_lepton_pair_goes_over_the_sectors() {
+    let bench = Bench::new();
+    let pdf = bench.cwd.path().join("pdf");
+    synthetic_pdf_set(&pdf);
+    let card = jet_card();
+    let run = |process: &str, options: &[&str], card: &str, name: &str| {
+        let bench = Bench::new();
+        let path = bench.cwd.path().join("run_card.dat");
+        std::fs::write(&path, card).unwrap();
+        let process_card = bench.cwd.path().join(name);
+        std::fs::write(
+            &process_card,
+            format!("import model sm\ngenerate {process}\n"),
+        )
+        .unwrap();
+        let output = bench
+            .command(&["integrate"])
+            .pdf_data_path(&pdf)
+            .arg(process_card)
+            .arg("--run-card")
+            .arg(path)
+            .arg("--out")
+            .arg(bench.out())
+            .arg("--fixed-budget")
+            .args(options)
+            .output()
+            .expect("spawn vibegraph");
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        (stdout_of(&output), bench)
+    };
+    let budget = ["--neval", "40000", "--niter", "4"];
+    let options = [&budget[..], &["--virtual", "loops"]].concat();
+    let (nlo, bench) = run("p p > e+ e- j [QCD]", &options, &card, "nlo.dat");
+    // One parton is its own jet, and a leading-order run reads no algorithm.
+    let without_algorithm: Vec<&str> = (card.lines())
+        .filter(|line| {
+            !["= jetalgo", "= jetradius"]
+                .iter()
+                .any(|name| line.contains(name))
+        })
+        .collect();
+    let without_algorithm = without_algorithm.join("\n") + "\n";
+    let (lo, _) = run("p p > e+ e- j", &budget, &without_algorithm, "lo.dat");
+    println!("{nlo}\n{lo}");
+    let (reference, reference_error) = printed(&lo, "σ = ");
+    let (born, error) = printed(&nlo, "σ_LO = ");
+    let error = error.hypot(reference_error);
+    assert!(error < 0.02 * reference, "{born}, {reference} ± {error}");
+    assert!(
+        (born - reference).abs() < 4.0 * error,
+        "{born} against {reference} ± {error}"
+    );
+
+    let record = std::fs::read_to_string(bench.out().join("nlo.json")).unwrap();
+    let record: Value = serde_json::from_str(&record).unwrap();
+    let result = &record["result"];
+    assert_eq!(result["subtraction"], "fks_sectors");
+    let number = |v: &Value| v.as_f64().unwrap_or_else(|| panic!("{v} in {record:#}"));
+    let parts = result["parts"].as_array().unwrap();
+    let names: Vec<&str> = parts.iter().map(|p| p["part"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "born",
+            "virtual",
+            "integrated",
+            "real_minus_counterevents",
+            "remnants"
+        ]
+    );
+    let total = number(&result["sigma"]);
+    let sum: f64 = parts.iter().map(|p| number(&p["sigma"])).sum();
+    // The total combines the iterations of each channel with weights of its own.
+    assert!(
+        (sum - total).abs() < 2.0 * number(&result["sigma_err"]),
+        "{sum}, {total}"
+    );
+    let k = number(&result["k_factor"]);
+    assert!((k - 1.0).abs() < 1.0, "K = {k}");
+    let virtuals = &result["virtual"];
+    let [points, lost] = ["points", "fraction_without_value"].map(|f| number(&virtuals[f]));
+    // The share of the points that asks for an amplitude.
+    let share = points / number(&result["points"]);
+    assert!((0.005..0.05).contains(&share), "{share}");
+    assert!(lost < 1e-2, "{virtuals}");
+}
+
+/// The run card of the rows with jets, with the default set in place of theirs.
+fn jet_card() -> String {
+    std::fs::read_to_string(cards().join("dy13_4f_jets_ptj30_run_card.dat"))
+        .unwrap()
+        .replace("260400  = lhaid", "247000  = lhaid")
+}
+
+/// A lepton pair and a jet at protons is refused without what it needs: a jet cut, one
+/// factorisation scale, the loops. The process without the jet stays with the dipoles.
+#[test]
+fn a_jet_beside_a_lepton_pair_is_refused_without_its_settings() {
+    let bench = Bench::new();
+    let pdf = bench.cwd.path().join("pdf");
+    synthetic_pdf_set(&pdf);
+    let card = jet_card();
+    let run = |process: &str, card: &str, source: &str| {
+        let path = bench.cwd.path().join("card.dat");
+        std::fs::write(&path, card).unwrap();
+        let process_card = bench.cwd.path().join("process.dat");
+        std::fs::write(
+            &process_card,
+            format!("import model sm\ngenerate {process}\n"),
+        )
+        .unwrap();
+        let output = bench
+            .command(&["integrate", "--check", "--virtual", source])
+            .pdf_data_path(&pdf)
+            .arg(process_card)
+            .arg("--run-card")
+            .arg(path)
+            .output()
+            .expect("spawn vibegraph");
+        (output.status.success(), stderr_of(&output))
+    };
+    let replaced = |from: &str, to: &str| {
+        assert!(card.contains(from), "{from}");
+        card.replace(from, to)
+    };
+    let one_jet = "p p > e+ e- j [QCD]";
+    let (accepted, text) = run(one_jet, &card, "loops");
+    assert!(accepted, "{text}");
+    for (card, source, expected) in [
+        (
+            replaced("30.0  = ptj", "0.0  = ptj").replace("4.5   = etaj", "-1  = etaj"),
+            "loops",
+            &["diverges without a cut on jets", "ptj"][..],
+        ),
+        (
+            replaced("91.1880 = dsqrt_q2fact2", "80.0 = dsqrt_q2fact2"),
+            "loops",
+            &["dsqrt_q2fact1 = 91.188", "dsqrt_q2fact2 = 80", "equal"],
+        ),
+        (card.clone(), "analytic", &["no one-loop amplitude"]),
+    ] {
+        let (accepted, text) = run(one_jet, &card, source);
+        assert!(!accepted, "accepted with {source}");
+        contains(&text, expected);
+    }
+}
+
 /// Under `--output-ldjson` the result is one object with the fields of a leading-order
 /// one that a reader needs, marked as next to leading order, and the progress stream
 /// reaches the last of its planned phases.

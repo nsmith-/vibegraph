@@ -366,13 +366,32 @@ beams, a lepton pair or any other colourless final state made through such a
 boson: `p p > e+ e-`, `p p > e+ ve`. Everything else is refused, naming the leg
 or the diagram that keeps it out: more coloured legs (`p p > e+ e- j`), a
 massive one (`p p > t t~`), a Born with a power of $\alpha_s$, Born diagrams of
-more than one coupling order. At proton beams the final state must be
-colourless; at fixed-energy beams the beams must be.
+more than one coupling order. At fixed-energy beams the beams must be
+colourless.
 
 With [`--virtual loops`](../cli/overview.md) the amplitude is computed from its
 loop diagrams instead. Where both apply the cross section is the same. The
-loops also have more coloured legs and powers of $\alpha_s$ in the Born, so at
-fixed-energy beams `e+ e- > j j j` runs too, if the run card cuts on jets.
+loops also have more coloured legs and powers of $\alpha_s$ in the Born, so
+`e+ e- > j j j` at fixed-energy beams and `p p > e+ e- j` run too, if the run
+card cuts on jets.
+
+**Partons in the final state at proton beams.** Such a process is integrated
+over the sectors of Frixione, Kunszt and Signer instead of with dipoles: each
+sector holds one pair of partons that can become collinear, or one that can
+become soft. The parts are then
+
+| Printed | What it is |
+|---|---|
+| `B` | the leading-order cross section, `σ_LO` |
+| `V` | the one-loop amplitude without its poles |
+| `I` | the integrated counter-events, at Born kinematics |
+| `R - C` | the real emission less its counter-events |
+| `remnants` | what the parton densities leave of initial-state radiation |
+
+The one-loop amplitude is slow, so it is computed at a small share of the points,
+and a simple approximation of it at the others; the difference is weighted up, and
+the cross section does not depend on the approximation. Both beams need the same
+factorisation scale.
 
 **The run card.** Its defaults are a leading-order run's, and a `[QCD]` run
 refuses them instead of changing them. It needs
@@ -412,7 +431,7 @@ there `ptj` and `etaj` cut on each parton, and `jetalgo` and `jetradius` off
 their defaults are refused.
 
 **No events.** The result is a cross section at fixed order. The weights of
-`R - sum D` have either sign and belong to several kinematics at once, so
+the subtracted real emission have either sign and belong to several kinematics at once, so
 there is nothing to unweight. `integrate` writes `nlo.json`, the numbers with
 the cards that gave them, and no grid artifact, and `generate` refuses the
 file.
