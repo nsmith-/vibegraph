@@ -15,6 +15,7 @@ mod lane_close;
 pub mod lhef;
 pub mod multiplicity;
 pub mod nlo;
+pub mod oneloop;
 pub mod onshell;
 pub mod pairing;
 pub mod pdf;

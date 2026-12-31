@@ -1,0 +1,66 @@
+//! One-loop integrals in dimensional regularisation.
+//!
+//! An `N`-point tensor integral of rank `P` is
+//!
+//! ```text
+//! T^N_{μ1…μP} = μ^{2ε} / (i π^{D/2} r_Γ) ∫ d^D q  q_{μ1} … q_{μP} / (D_0 D_1 … D_{N−1}),
+//! D_0 = q² − m_0² + i0,   D_k = (q + p_k)² − m_k² + i0,   D = 4 − 2ε,
+//! r_Γ = Γ²(1−ε) Γ(1+ε) / Γ(1−2ε),
+//! ```
+//!
+//! with the metric `(+, −, −, −)`. The `p_k` are the propagators' offset
+//! momenta (`p_0 = 0`), not the external legs' momenta. A value is the
+//! [`Laurent`](laurent::Laurent) series of this expression in `ε`, truncated
+//! after the constant; ultraviolet and infrared poles are both poles in the
+//! one `ε`. Since `r_Γ = 1/Γ(1−ε) + O(ε³)`, an amplitude whose loop measure is
+//! `∫ d^D q / (2π)^D = i (4π)^ε / (16π²) · ∫ d^D q / (i π^{D/2})` has these
+//! coefficients multiplying `(4π)^ε / Γ(1−ε)`, the prefactor the subtraction
+//! terms of [`crate::nlo`] factor out.
+//!
+//! Invariants are arguments, never recomputed from momenta: whether a leg or a
+//! propagator is massless decides which poles an integral has, so a caller
+//! passes an exact `0.0` for a vanishing invariant or mass.
+
+pub mod laurent;
+pub mod scalar;
+pub mod tensor;
+
+use laurent::Laurent;
+
+/// Why a scalar integral has no value.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum ScalarIntegralError {
+    /// The configuration of masses and invariants is outside what the
+    /// implementation covers.
+    #[error("no implementation of the scalar integral {integral}: {reason}")]
+    Unsupported {
+        integral: &'static str,
+        reason: String,
+    },
+}
+
+/// The scalar integrals `T^N` of rank zero for `N ≤ 4`, at one scale `μ²`.
+///
+/// Arguments are squared masses `m_k²` and the invariants
+/// `p_jk = (p_j − p_k)²` of the offset momenta, in the order of COLLIER's
+/// `A0_cll`, `B0_cll`, `C0_cll` and `D0_cll` (Denner's conventions).
+pub trait ScalarIntegrals {
+    /// The scale `μ²` of the dimensional regularisation.
+    fn mu2(&self) -> f64;
+
+    fn a0(&self, m0: f64) -> Result<Laurent, ScalarIntegralError>;
+
+    fn b0(&self, p10: f64, m0: f64, m1: f64) -> Result<Laurent, ScalarIntegralError>;
+
+    fn c0(
+        &self,
+        invariants: [f64; 3], // p10, p21, p20
+        masses: [f64; 3],
+    ) -> Result<Laurent, ScalarIntegralError>;
+
+    fn d0(
+        &self,
+        invariants: [f64; 6], // p10, p21, p32, p30, p20, p31
+        masses: [f64; 4],
+    ) -> Result<Laurent, ScalarIntegralError>;
+}
