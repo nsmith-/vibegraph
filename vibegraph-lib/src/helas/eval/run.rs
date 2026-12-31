@@ -1820,10 +1820,10 @@ fn fill_arenas<F: Real>(folded: &Folded, env: &EvalEnv<'_, F>, scratch: &mut Scr
 ///
 /// The checked properties are compiled-DAG invariants — independent of the phase-space
 /// point — so this runs once per workspace (guarded by `scratch.validated`) instead of per
-/// node per point, off the hot loop. It waits for an in-contract point (no polarisation replaced,
-/// so the momentum leg is active) before latching, so a workspace first exercised under the
-/// Ward gauge substitution is still fully validated on its first real point. Debug /
-/// `extended-validation` only; compiled out of release.
+/// node per point, off the hot loop. It waits for an in-contract point (no polarisation
+/// replaced, so the momentum leg is active) before latching, so a workspace first exercised
+/// under the Ward gauge substitution is still fully validated on its first real point.
+/// Debug / `extended-validation` only; compiled out of release.
 #[inline(never)]
 fn validate_arenas<F: Real>(folded: &Folded, env: &EvalEnv<'_, F>, scratch: &mut ScratchSpace<F>) {
     #[cfg(any(debug_assertions, feature = "extended-validation"))]
@@ -1880,9 +1880,9 @@ fn validate_arenas<F: Real>(folded: &Folded, env: &EvalEnv<'_, F>, scratch: &mut
 }
 
 /// Build one external wavefunction slot from the folded leg table, applying the
-/// (test-only) replacement of its polarisation vector when this leg is the chosen one. A leg entry
-/// with a baked helicity (helicity-expanded arenas) uses it; otherwise the helicity
-/// comes from the per-evaluation assignment.
+/// (test-only) replacement of its polarisation vector when this leg is the chosen one. A
+/// leg entry with a baked helicity (helicity-expanded arenas) uses it; otherwise the
+/// helicity comes from the per-evaluation assignment.
 fn build_external_slot<F: Real>(env: &EvalEnv<'_, F>, leg_table_idx: usize) -> WaveformSlot<F> {
     let leg = env.ext_legs[leg_table_idx];
     let leg_idx = leg.leg_idx as usize;

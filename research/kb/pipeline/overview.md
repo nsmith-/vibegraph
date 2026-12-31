@@ -18,7 +18,10 @@ vibegraph is a leading-order (tree-level) Monte Carlo event generator written
 from scratch in Rust, following the pipeline MadGraph5_aMC@NLO uses at LO and
 validated against a pinned MadGraph at every stage.[^n00-steps][^n01-lo] What
 the release covers is set by [the release-scope decision](../decisions/release-scope-lo-mlm.md);
-how unsupported inputs are refused is in [release scope](release-scope.md).
+how unsupported inputs are refused is in [release scope](release-scope.md). A
+`[QCD]` process card leaves this pipeline at stage 5: `integrate` prints a
+fixed-order NLO cross section and there are no events
+([design](nlo-subtraction-design.md)).
 
 ## Stages
 

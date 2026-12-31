@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 use vibegraph::diagrams::DiagramSet;
 use vibegraph::helas::LorentzVector;
 use vibegraph::nlo::insertion::LaurentCoefficients;
-use vibegraph::nlo::integrand::process::{BoundProcess, PointScratch};
 use vibegraph::nlo::virtuals::{
     OutsideClass, QuarkFormFactor, QuarkLineProvider, VirtualAmplitude, VirtualProvider,
     VirtualRefusal,
@@ -73,6 +72,21 @@ impl Visit {
             .zip(e)
             .fold(0.0, |m: f64, (a, e)| m.max((a - e).abs()));
         worst / largest(&self.analytic)
+    }
+
+    /// What the engine's poles leave of the analytic ones, which are minus those of the
+    /// insertion operator: each over the size the integrand's own assertion judges it by,
+    /// the larger of the two; `NaN` if the engine gave none.
+    pub fn uncancelled(&self) -> f64 {
+        let (a, e) = (&self.analytic, &self.engine);
+        let double = (e.double_pole - a.double_pole).abs() / a.double_pole.abs();
+        let single =
+            (e.single_pole - a.single_pole).abs() / (a.double_pole.abs() + a.single_pole.abs());
+        if double.is_nan() {
+            double
+        } else {
+            single.max(double)
+        }
     }
 
     /// The relative deviation of the engine's Born from the integrand's.
@@ -179,38 +193,6 @@ impl VirtualAmplitude for Both {
     }
 }
 
-/// The two poles of `V + I`, each over the size it is judged against in
-/// [`BoundBorn::one_loop`](vibegraph::nlo::integrand::process::BoundBorn::one_loop).
-pub fn uncancelled(v: &LaurentCoefficients, i: &LaurentCoefficients) -> [f64; 2] {
-    [
-        (v.double_pole + i.double_pole).abs() / i.double_pole.abs(),
-        (v.single_pole + i.single_pole).abs() / (i.double_pole.abs() + i.single_pole.abs()),
-    ]
-}
-
-/// [`uncancelled`] of the engine at a visit, the larger of the two; `process` is the one
-/// the visit is of.
-pub fn uncancelled_at(process: &BoundProcess, n_f: u32, visit: &Visit) -> f64 {
-    let born = (process.born.iter())
-        .find(|b| b.subprocess().correlated().diagrams().label() == visit.subprocess)
-        .expect("the visit is of this process");
-    let mut scratch = PointScratch::default();
-    let point = born.point(&visit.momenta, &mut scratch);
-    worse(uncancelled(
-        &visit.engine,
-        &point.i_operator(visit.mu_r2, n_f),
-    ))
-}
-
-/// The larger of the two, and `NaN` if either is.
-pub fn worse([a, b]: [f64; 2]) -> f64 {
-    if a > b || a.is_nan() {
-        a
-    } else {
-        b
-    }
-}
-
 /// `values` sorted, a `NaN` last.
 pub fn sorted(mut values: Vec<f64>) -> Vec<f64> {
     values.sort_by(f64::total_cmp);
@@ -232,7 +214,7 @@ pub fn distribution(values: Vec<f64>) -> String {
 }
 
 /// Print the comparison by subprocess and as a whole, and return the visits.
-pub fn report(what: &str, comparison: &Comparison, process: &BoundProcess, n_f: u32) -> Vec<Visit> {
+pub fn report(what: &str, comparison: &Comparison) -> Vec<Visit> {
     let visits = comparison.visits();
     println!(
         "{what}: {} virtual points, {} compared, the engine takes {:.2} ms at one",
@@ -265,7 +247,7 @@ pub fn report(what: &str, comparison: &Comparison, process: &BoundProcess, n_f: 
         above(&bounds, 1e-6),
         above(&bounds, 1e-4),
     );
-    let poles = each(&|v| uncancelled_at(process, n_f, v));
+    let poles = each(&|v| v.uncancelled());
     println!("  poles V+I:  {}", distribution(poles.clone()));
     println!(
         "  poles above 1e-14, 1e-13, 1e-12, 1e-10 at {}, {}, {}, {}",

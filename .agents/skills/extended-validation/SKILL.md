@@ -88,6 +88,7 @@ Run the hermetic suite for everything. On top of it:
 | `helas/color/`, the flow root, anything reordering the colour basis | `pixi run -e madgraph validate-color-cf` **and** `validate-color-flow-tags` **and** `validate-amplitudes` |
 | `coupling/` — αs RGE, μR/μF | `pixi run -e madgraph validate-alphas`, `validate-scales`, `validate-scale-couplings` |
 | `ufo/` parameter or coupling evaluation, a vendored model, a restrict card | `pixi run -e madgraph validate-couplings` |
+| `nlo/` (dipoles, insertion operators, virtuals, the NLO integrands), the correlated Borns in `helas/`, a `[QCD]` run in the CLI | the hermetic `madloop_poles` and `cli_nlo` tests; the banked `validate_nlo_drell_yan` (`-p vibegraph-lib`), `validate_nlo_amcatnlo` and `cli_nlo_proton` (`-p vibegraph`), with `--features extended-validation` or as part of `pixi run validate` |
 | kT clustering, `coupling/cluster/` | the three above, plus the oracle-layer `pixi run -e madgraph validate-kt-cluster` |
 | MLM matching: `rewgt`, `setclscales` under `ickkw = 1`, `multiplicity.rs`, the matched record (`<scales>`, status-2 lines, `<MGRunCard>`) | the kT row above, plus the oracle-layer `pixi run -e madgraph validate-mlm-dumps`, `validate-mlm-sigma`, `validate-mlm-samples`, and `pixi run -e pythia validate-mlm-pythia` |
 | phase space, channel maps, VEGAS, multichannel budgets | `pixi run -e madgraph validate-sigma`, `validate-hadronic` |

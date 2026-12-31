@@ -230,11 +230,11 @@ impl Display for SquaredOrder {
 
 impl Display for SupportedProcess {
     /// The legs, the s-channel restrictions, the coupling-order constraints, the
-    /// perturbative order and the decays, spelled the way MadGraph's own generate line spells them.
-    /// Carrying everything that selects diagrams is what keeps two processes
-    /// that differ only in a constraint from printing identically. The
-    /// forbidden particles are not printed, nor the process number except before
-    /// a decay chain's overall orders, so this is not a round trip.
+    /// perturbative order and the decays, spelled the way MadGraph's own generate
+    /// line spells them. Carrying everything that selects diagrams is what keeps
+    /// two processes that differ only in a constraint from printing identically.
+    /// The forbidden particles are not printed, nor the process number except
+    /// before a decay chain's overall orders, so this is not a round trip.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let side = |legs: &[SupportedLeg]| {
             legs.iter()

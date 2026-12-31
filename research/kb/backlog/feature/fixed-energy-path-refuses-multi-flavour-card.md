@@ -23,3 +23,7 @@ The proton path splits such a card by outgoing masses and sums one integrand per
 part (`multiplicity::split_by_outgoing_masses`, `MultiplicitySum`). The fixed-beam
 integrand has no composite like it
 ([F1](../../sprints/flavour-mixed-masses/sessions/F1-report.md)).
+
+2026-12-31: a `[QCD]` run at fixed-energy beams sums such a card (`FixedBeamNlo`,
+[P1](../../sprints/nlo-fixed-order/sessions/P1-report.md)), so `e+ e- > j j [QCD]` runs where `e+ e- > j j` is refused,
+although the first prints σ_LO as well.

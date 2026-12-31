@@ -9,9 +9,8 @@
 
 use thiserror::Error;
 
-use super::super::subtraction::{Legs, SubtractionError};
+use super::super::subtraction::{is_coloured, particle_and_mass, Legs, SubtractionError};
 use crate::cuts::{CutError, Cuts, ExternalLeg};
-use crate::diagrams::resolve::particle_by_pdg;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::runcard::RunCard;
 use crate::ufo::EvaluatedModel;
@@ -47,9 +46,7 @@ pub(super) fn colourless_legs(
 ) -> Result<Vec<usize>, SubtractionError> {
     let mut found = Vec::new();
     for (leg, &pdg) in legs.pdg().iter().enumerate().skip(legs.n_in()) {
-        let particle = particle_by_pdg(evaluated.model(), pdg)
-            .ok_or(SubtractionError::UnknownParticle(pdg))?;
-        if particle.color == 1 {
+        if !is_coloured(pdg, evaluated.model())? {
             found.push(leg);
         }
     }
@@ -152,7 +149,7 @@ const PARTON_MAXIMA: &[&str] = &[
 ///
 /// A field counts whether or not the process has a leg of its class: the card is
 /// refused as written.
-pub fn parton_cuts(rc: &RunCard) -> Vec<PartonCut> {
+pub(crate) fn parton_cuts(rc: &RunCard) -> Vec<PartonCut> {
     let active = |fields: &'static [&'static str], off: i32, on: fn(f64) -> bool| {
         fields
             .iter()
@@ -222,17 +219,14 @@ impl ColourlessCuts {
         if !on_partons.is_empty() {
             return Err(ObservableError::PartonCuts(on_partons));
         }
-        let model = evaluated.model();
         let colourless: Vec<ExternalLeg> = colourless_legs(legs, evaluated)?
             .into_iter()
             .map(|leg| {
                 let pdg = legs.pdg()[leg];
-                let mass = particle_by_pdg(model, pdg)
-                    .and_then(|p| model.particle_id(&p.name))
-                    .map_or(0.0, |id| evaluated.mass(id));
-                ExternalLeg::outgoing(pdg as i32, mass)
+                let (_, mass) = particle_and_mass(pdg, evaluated)?;
+                Ok(ExternalLeg::outgoing(pdg as i32, mass))
             })
-            .collect();
+            .collect::<Result<_, SubtractionError>>()?;
         Ok(Self {
             cuts: Cuts::compile(rc, &colourless)?,
             mass_range: mass_range(rc, &colourless),

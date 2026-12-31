@@ -22,7 +22,9 @@ use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::nlo::dipole::kernels::C_F;
 use crate::nlo::dipole::kinematics::FinalFinal;
 use crate::nlo::insertion::LaurentCoefficients;
-use crate::nlo::subtraction::{MappedDipole, Subprocesses, SubtractionError, SubtractionScratch};
+use crate::nlo::subtraction::{
+    MappedDipole, RealSubprocess, Subprocesses, SubtractionError, SubtractionScratch,
+};
 use crate::nlo::virtuals::{
     OutsideClass, QuarkFormFactor, QuarkLineProvider, VirtualAmplitude, VirtualProvider,
     VirtualRefusal,
@@ -42,17 +44,17 @@ pub(super) fn expand(line: &str, restrict: SMRestrict) -> Result<NloProcess, Nlo
     )
 }
 
-pub(super) fn process(line: &str) -> NloProcess {
+pub(in crate::nlo) fn process(line: &str) -> NloProcess {
     expand(line, SMRestrict::Default).unwrap_or_else(|e| panic!("{line}: {e}"))
 }
 
-pub(super) fn renormalisation(mu_r: f64) -> Renormalisation {
+pub(in crate::nlo) fn renormalisation(mu_r: f64) -> Renormalisation {
     let source = AlphaSSource::Running(RunningAlphaS::new(0.118, NLoop::Two).unwrap());
     Renormalisation::at(&source, mu_r)
 }
 
 /// The default card with every cut that acts on a parton switched off.
-pub(super) fn card_without_parton_cuts() -> RunCard {
+pub(in crate::nlo) fn card_without_parton_cuts() -> RunCard {
     RunCard::parse("0 = ptj\n-1 = etaj\n0 = drjj\n0 = draj\n0 = drjl\n").unwrap()
 }
 
@@ -68,7 +70,7 @@ pub(super) fn close(got: f64, want: f64, tolerance: f64, what: &str) {
     );
 }
 
-fn beams_along_z(sqrt_s: f64) -> Vec<Momentum> {
+pub(super) fn beams_along_z(sqrt_s: f64) -> Vec<Momentum> {
     FixedBeams::massless(sqrt_s).momenta().to_vec()
 }
 
@@ -336,6 +338,7 @@ fn each_dipole_is_counted_on_its_own_mapped_momenta() {
     let bound = drell_yan.bind(renormalisation(91.0)).unwrap();
     let real = &bound.real[0];
     assert_eq!(real.term().legs().to_string(), "2 -2 > -11 11 21");
+    let by_hand = ByHand::new(&drell_yan, real, 91.0);
     let mut scratch = PointScratch::default();
     let mut rng = ChaCha8Rng::seed_from_u64(11);
     let recoiling = |p: &[Momentum]| {
@@ -346,7 +349,7 @@ fn each_dipole_is_counted_on_its_own_mapped_momenta() {
     for _ in 0..10 {
         let mut momenta = beams_along_z(500.0);
         momenta.extend(rambo_massless(500.0, 3, &mut rng));
-        let (r, dipoles) = by_hand(&drell_yan, real, 91.0, &momenta);
+        let (r, dipoles) = by_hand.eval(&momenta);
         let dipoles: f64 = dipoles.iter().map(|d| d.value).sum();
         close(real.eval(&momenta, &recoiling, &mut scratch), r, 1e-12, "R");
         close(
@@ -389,27 +392,38 @@ fn observables_read_the_laboratory_frame() {
 // ---------------------------------------------------------------------------
 // Points
 
-/// `R` and every dipole of `real` at `μR = mu_r`, compiled and bound here.
-pub(super) fn by_hand(
-    process: &NloProcess,
-    real: &BoundReal,
-    mu_r: f64,
-    momenta: &[Momentum],
-) -> (f64, Vec<MappedDipole>) {
-    let mut evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
-    let orders = [("QCD".to_owned(), 0), ("QED".to_owned(), 2)].into();
-    assert_eq!(evaluated.alpha_s(), process.evaluated().alpha_s());
-    let compiled = Subprocesses::new(&evaluated, &orders)
-        .real(real.term().legs())
-        .unwrap();
-    evaluated
-        .set_alpha_s(renormalisation(mu_r).alpha_s())
-        .unwrap();
-    let bound = compiled.bind(&evaluated).unwrap();
-    let mut scratch = SubtractionScratch::default();
-    let r = bound.eval_real(momenta, &mut scratch);
-    let dipoles = bound.eval_dipoles(momenta, &mut scratch);
-    (r, dipoles.to_vec())
+/// A real subprocess with its dipoles, compiled here and not taken from a process.
+pub(super) struct ByHand {
+    compiled: Arc<RealSubprocess>,
+    evaluated: EvaluatedModel,
+}
+
+impl ByHand {
+    /// The subprocess of `real` at `μR = mu_r`.
+    pub(super) fn new(process: &NloProcess, real: &BoundReal, mu_r: f64) -> Self {
+        let mut evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
+        let orders = [("QCD".to_owned(), 0), ("QED".to_owned(), 2)].into();
+        assert_eq!(evaluated.alpha_s(), process.evaluated().alpha_s());
+        let compiled = Subprocesses::new(&evaluated, &orders)
+            .real(real.term().legs())
+            .unwrap();
+        evaluated
+            .set_alpha_s(renormalisation(mu_r).alpha_s())
+            .unwrap();
+        Self {
+            compiled,
+            evaluated,
+        }
+    }
+
+    /// `R` and every dipole.
+    pub(super) fn eval(&self, momenta: &[Momentum]) -> (f64, Vec<MappedDipole>) {
+        let bound = self.compiled.bind(&self.evaluated).unwrap();
+        let mut scratch = SubtractionScratch::default();
+        let r = bound.eval_real(momenta, &mut scratch);
+        let dipoles = bound.eval_dipoles(momenta, &mut scratch);
+        (r, dipoles.to_vec())
+    }
 }
 
 /// The value of a real-emission channel is
@@ -438,6 +452,7 @@ fn real_emission_points_are_the_subtracted_matrix_element() {
     .unwrap();
     let default = process.evaluated().alpha_s().unwrap();
     assert!((renormalisation(mu_r).alpha_s() / default - 1.0).abs() > 0.05);
+    let by_hand = ByHand::new(&process, &integrand.process.real[0], mu_r);
     let mut rng = ChaCha8Rng::seed_from_u64(5);
     let mut seen = 0;
     for (n, channel) in integrand.channels.iter().enumerate() {
@@ -452,7 +467,7 @@ fn real_emission_points_are_the_subtracted_matrix_element() {
             let out = channel.map.draw_in_channel(channel.draw, &u).momenta;
             let mut momenta = beams_along_z(sqrt_s);
             momenta.extend_from_slice(&out);
-            let (r, dipoles) = by_hand(&process, &integrand.process.real[0], mu_r, &momenta);
+            let (r, dipoles) = by_hand.eval(&momenta);
             let dipoles: f64 = dipoles.iter().map(|d| d.value).sum();
             let volume = |emitter: usize, spectator: usize| {
                 let map = FinalFinal::map(&out[emitter], &out[2], &out[spectator]);
@@ -707,16 +722,16 @@ fn closed_form_lo(sqrt_s: f64, quarks: &[i64], evaluated: &EvaluatedModel) -> f6
 }
 
 /// Seeds of one configuration combined by their unweighted mean.
-pub(super) struct Sweep {
-    pub(super) mean: f64,
+pub(in crate::nlo) struct Sweep {
+    pub(in crate::nlo) mean: f64,
     /// Error of the mean from the quoted errors.
-    pub(super) quoted: f64,
+    pub(in crate::nlo) quoted: f64,
     /// Error of the mean from the scatter of the seeds.
     scatter: f64,
 }
 
 impl Sweep {
-    pub(super) fn of(seeds: &[Estimate]) -> Self {
+    pub(in crate::nlo) fn of(seeds: &[Estimate]) -> Self {
         let n = seeds.len() as f64;
         let mean = seeds.iter().map(|e| e.value).sum::<f64>() / n;
         let squares: f64 = seeds.iter().map(|e| (e.value - mean).powi(2)).sum();
@@ -728,11 +743,11 @@ impl Sweep {
     }
 
     /// `χ²/dof` of the seeds about their mean, with one common error.
-    pub(super) fn chi2_per_dof(&self) -> f64 {
+    pub(in crate::nlo) fn chi2_per_dof(&self) -> f64 {
         (self.scatter / self.quoted).powi(2)
     }
 
-    pub(super) fn pull(&self, want: f64) -> f64 {
+    pub(in crate::nlo) fn pull(&self, want: f64) -> f64 {
         (self.mean - want) / self.quoted
     }
 }
@@ -938,7 +953,8 @@ fn two_jet_rate_does_not_move_with_the_budget() {
 }
 
 /// The same seeds with the technical cut a hundred times larger and smaller. What a
-/// cut `δ` removes scales as `√δ`; at `1e-2` it is seen.
+/// cut `δ` removes scales as `√δ`; at `1e-2` it is seen. In units of the real part it
+/// moves by `+1.0e-3` at `1e-11`, `+5e-5` at `1e-7` and `−4.4e-2` at `1e-2`.
 ///
 /// Catches a technical cut that removes a part of the cross section, or rounding let
 /// in below it.

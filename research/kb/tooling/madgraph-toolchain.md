@@ -142,8 +142,13 @@ writes JSON with `%.17g`.[^n18-h1] What it checks is
   existing process directory, and `build.sh` skips any script whose output
   directory exists. Regeneration and its traps (a missing directory is rebuilt
   silently) are [reference generation](madgraph-reference-generation.md).
-- **LO only.** The package carries NLO libraries (OneLoop, IREGI, Collier);
-  nothing here uses them. Scripts use `generate …` without `[QCD]`.
+- **NLO runs switch two libraries off.** The fixed-order aMC@NLO rows and the
+  MadLoop points of `validation/nlo/` come from
+  `validation/madgraph/gen_nlo_sigma.sh`. Left on, Ninja and COLLIER are downloaded and built at
+  every invocation, so the generator sets both to `None` and uses the CutTools
+  and IREGI sources of the pinned tree. It also sets `fastjet` to the
+  environment's `fastjet-config` by absolute path; the default resolves into the
+  submodule and fails at link time.
 - **3.5.7 and 3.7.1 write different Fortran.** 3.7.1 stores the colour matrix as
   packed upper-triangle integers over a common `DENOM` where 3.5.x wrote a
   square real array; any tool that reads generated Fortran must accept both

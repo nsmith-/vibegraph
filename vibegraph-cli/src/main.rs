@@ -141,7 +141,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Integrate the cross section of a process, saving the adapted VEGAS grids;
-    /// with [QCD] on the process line, at next-to-leading order, which saves the
+    /// with `[QCD]` on the process line, at next-to-leading order, which saves the
     /// numbers alone.
     Integrate(integrate::IntegrateArgs),
     /// Generate an unweighted event sample from a saved grid, as a Les Houches file.

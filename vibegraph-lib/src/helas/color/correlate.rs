@@ -286,11 +286,6 @@ impl<F: Real> BoundColorCorrelations<F> {
         &self.pairs
     }
 
-    /// The number of colour flows.
-    pub fn n_flows(&self) -> usize {
-        self.n_flows
-    }
-
     /// Whether these are matrices over `n_flows` flows on external legs of the colours
     /// `legs`.
     pub(crate) fn belong_to(&self, legs: &[LegColor], n_flows: usize) -> bool {

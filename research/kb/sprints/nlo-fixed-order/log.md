@@ -139,3 +139,70 @@
 * **M2 dispatched** to a cloud session (`claude/nlo-M2`): the references are
   banked, so it needs no MadGraph. The banked layer's no-regression run is the
   manager's, on this host.
+* **M2 landed** (cloud session, `claude/nlo-M2` at `46a5366`) and was merged:
+  **exit criterion 3 is met.** Every comparison agrees and no physics code
+  changed.
+  - *The leading-order question is closed*: against the closed form 1455.609
+    the LO path reads +1.5σ (40 seeds, 400k × 6) and +1.2σ (1.6M × 6), the NLO
+    path's Born +0.7σ and +0.8σ, aMC@NLO +1.4σ; LO path minus NLO Born at the
+    larger budget is +2.3e-5 (+0.4σ). The earlier low readings were
+    fluctuations of seeds 1–20 (−1.6σ over 100 seeds at the default target,
+    −0.8σ over 400 fresh ones); the low down-type piece does not return. The
+    closed form is confirmed by a second quadrature to 2e-7; O1's 3.5e-4
+    residual belongs to the PDF set's own sea evolution (mechanism not proven)
+    and does not touch σ at a fixed scale.
+  - *σ against aMC@NLO*, pulls LO/NLO/K, 20 seeds at 400k unless said:
+    `ee91_jj` +0.83/+1.37/+0.70; `ee500_jj` +1.19/−0.49/−1.26; Z window
+    −1.82/−0.68/+0.27, and −1.00/+0.01/+0.42 with 40 seeds at 1.6M; 200–400 GeV
+    +0.55/−0.52/−0.80; W +0.76/+0.81/+0.10, and +0.54/+0.81/+0.20 at 1.6M. The
+    W row has no other committed reference.
+  - *Poles against MadLoop*, 7 processes × 4 points: Born 9e-15, poles 2.6e-13,
+    the provider's finite part 2.8e-13 on the three processes in its class.
+    Blind to a finite error of `I` outside the class.
+  - *A1's sign pattern* does not survive 40 seeds of M2's own at two budgets
+    (FI `q → q g` +1.0σ/+1.8σ, IF `g → g` −0.8σ/+0.9σ at α = 0.5).
+  - Manifest: five banked `gate` rows (`nlo_ee91_jj`, `nlo_ee500_jj`,
+    `nlo_dy13_m60_120_mu_mz`, `nlo_dy13_m200_400_mu_mz`, `nlo_wp13_mlnu50`)
+    and the hermetic `nlo-madloop`. The gate's seeds 11–15 read −2.35 on the
+    Z-window LO; the larger sweeps above are its context.
+  - Found: the quoted K error on the W row is about 25% small at 400k × 6
+    (χ²/dof 1.59 over 80 seeds), not at 1.6M; the Z peak at one `μF` does not
+    test `P` (the 200–400 GeV row does); `αs(M_Z) = 0.118` exactly here,
+    aMC@NLO's 0.118000446 is its grid interpolation.
+* The banked layer's no-regression run (M2's item 4) is the manager's: started
+  on the merged tip `40777b7` in `/home/user/wt/validate`.
+* **H1 dispatched** to a cloud session (`claude/nlo-H1`).
+* **H1 landed** (cloud session, `claude/nlo-H1` at `15c1580`) and was merged.
+  No physics fault found. Fixed: the colour-average ratio and emitter Casimir,
+  `(2π)^(4−3n)`, the parton mass/colour lookup and the gluon code each said
+  once; the final-state channel's phase-space weight is now the function the
+  kinematics test checks; a `usize::MAX` sentinel removed; kernels,
+  kinematics, distributions and bound evaluators narrowed to `pub(crate)`;
+  two tests' cost cut (11.6 s → 0.09 s; 35 s → 9.8 s, the latter by a quarter
+  of the points per seed, its worst error rising from 2.1% to 4.3% of a term
+  under an unchanged 5% bound, the five α mutants still caught). **Exit
+  criterion 2 is met**: every oracle row 1–10 has a test that passed and that
+  a mutation breaks; the table is in H1's report and goes into the close-out.
+  The manager re-ran on the merged branch: clippy with warnings denied, `fmt`,
+  `nlo::` (91 passed), `oneloop::` (115 passed), the CLI's NLO tests.
+* **Close-out drafted** (a local Opus agent in its own worktree, reviewed by
+  the manager, merged): the sprint record, three measurement concepts, the
+  design and five other concepts brought in line with what was built,
+  `nlo-generation-missing` deleted, twenty items filed, notes on three
+  existing ones. Two statements of this log are corrected by it:
+  - the X2 entry's "every pull below 1.7" is wrong: X2's own table has the
+    leading-order reading of the 200–400 GeV window at −2.28 on one of its two
+    budgets (+0.03 on the other); the record states −2.3;
+  - the A1 entry's "19 of 28 mixed-process readings negative, four of the
+    α = 0.5 readings near −2σ" does not match A1's table as recounted (15 of
+    26 mixed readings negative, 20 of all 36; three α = 0.5 pulls at or beyond
+    −1.9). Neither count is used in the record; M2's re-run is what settles it.
+  Left for the owner: `decisions/release-scope-lo-mlm.md` (stable, reviewed
+  by a person) still puts NLO outside the release goal; the edited concepts
+  describe `[QCD]` as a capability outside that goal and do not change it.
+* **The banked layer on `40777b7`**: `pixi run --skip-deps validate` exit 0
+  after 81 minutes, 122 test binaries and 3476 tests, none failing; 84 rows,
+  225 cells measured (218 passing, 7 informational, as before the sprint's
+  later merges), every gate cell passed. **Exit criterion 4 is met at that
+  commit**; the run is repeated on the branch's last commit at the sibling
+  sprint's close. **The sprint is closed.**

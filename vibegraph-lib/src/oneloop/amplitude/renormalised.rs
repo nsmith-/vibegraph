@@ -4,7 +4,8 @@ use num_complex::Complex64;
 use thiserror::Error;
 
 use super::{
-    add, BornFlows, FlowAmplitudes, FlowTable, Interference, LoopAmplitude, LoopAmplitudeRefusal,
+    add, interfering, BornFlows, FlowAmplitudes, FlowTable, Interference, LoopAmplitude,
+    LoopAmplitudeRefusal,
 };
 use crate::diagrams::DiagramSet;
 use crate::helas::eval::vertex_layer::WaveformSlot;
@@ -138,6 +139,17 @@ impl RenormalisedAmplitude {
         self.altered_counterterm_flows(momenta, born, mu_r2, &|_| {})
     }
 
+    /// The part of [`counterterm_flows`](Self::counterterm_flows) that interferes with the
+    /// Born, the other rows zero.
+    pub(super) fn interfering_counterterm_flows(
+        &self,
+        momenta: &[LorentzVector<f64>],
+        born: &BornFlows,
+        mu_r2: f64,
+    ) -> Result<FlowAmplitudes, CountertermError> {
+        self.counterterm_flows_of(&interfering(born), momenta, born, mu_r2, &|_| {})
+    }
+
     /// [`counterterm_flows`](Self::counterterm_flows) with the external wavefunctions, by
     /// leg, changed by `alter` first. `born` is taken as it is.
     pub(super) fn altered_counterterm_flows(
@@ -147,10 +159,26 @@ impl RenormalisedAmplitude {
         mu_r2: f64,
         alter: &dyn Fn(&mut [WaveformSlot<f64>]),
     ) -> Result<FlowAmplitudes, CountertermError> {
+        let all: Vec<usize> = (0..born.n_helicities()).collect();
+        self.counterterm_flows_of(&all, momenta, born, mu_r2, alter)
+    }
+
+    /// The rows `rows` of [`altered_counterterm_flows`](Self::altered_counterterm_flows),
+    /// the others zero.
+    fn counterterm_flows_of(
+        &self,
+        rows: &[usize],
+        momenta: &[LorentzVector<f64>],
+        born: &BornFlows,
+        mu_r2: f64,
+        alter: &dyn Fn(&mut [WaveformSlot<f64>]),
+    ) -> Result<FlowAmplitudes, CountertermError> {
         let bound = (self.counterterms).bind(&self.loops.model, inputs(mu_r2.sqrt()))?;
         let legs = bound.wavefunction_constant();
-        let mut values = Vec::with_capacity(born.n_helicities() * born.n_flows());
-        for (h, helicities) in self.loops.helicities().iter().enumerate() {
+        let n_flows = born.n_flows();
+        let mut values = vec![Estimate::default(); born.n_helicities() * n_flows];
+        for &h in rows {
+            let helicities = &self.loops.helicities()[h];
             let mut row: Vec<Laurent> = (self.overlaps_with_born(born.flows(h)))
                 .map(|overlap| legs * overlap)
                 .collect();
@@ -162,9 +190,11 @@ impl RenormalisedAmplitude {
                     }
                 }
             }
-            values.extend(row.into_iter().map(Estimate::from));
+            for (value, a) in values[h * n_flows..].iter_mut().zip(row) {
+                *value = Estimate::from(a);
+            }
         }
-        Ok(FlowTable::new(born.n_flows(), values))
+        Ok(FlowTable::new(n_flows, values))
     }
 
     /// The overlaps `a_f(λ)` of the whole one-loop amplitude with every Born flow, for every
@@ -231,7 +261,7 @@ impl RenormalisedAmplitude {
         mu_r2: f64,
     ) -> Result<(Interference, f64), PointError> {
         let born = self.loops.born_flows(momenta);
-        let counterterms = self.counterterm_flows(momenta, &born, mu_r2)?;
+        let counterterms = self.interfering_counterterm_flows(momenta, &born, mu_r2)?;
         let counterterms = self.loops.interfere(&born, &counterterms);
         let loops = self.loops.interference(momenta, mu_r2)?;
         Ok((plus(loops, counterterms), self.born_squared(&born)))
@@ -245,7 +275,7 @@ impl RenormalisedAmplitude {
         mu_r2: f64,
     ) -> Result<Vec<Interference>, PointError> {
         let born = self.loops.born_flows(momenta);
-        let counterterms = self.counterterm_flows(momenta, &born, mu_r2)?;
+        let counterterms = self.interfering_counterterm_flows(momenta, &born, mu_r2)?;
         let counterterms = self.loops.interfere_by_helicity(&born, &counterterms);
         let loops = self.loops.interference_by_helicity(momenta, mu_r2)?;
         Ok(loops

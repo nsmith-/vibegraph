@@ -388,9 +388,7 @@ fn the_engine_gives_the_analytic_virtual_in_the_z_window() {
     setup
         .integrand(row, "")
         .integrate(budget, 1, &StopSignal::default());
-    let (_, renormalisation) = setup.card(row, "");
-    let bound = setup.process.bind(renormalisation).unwrap();
-    let visits = report("p p > e+ e-", &comparison, &bound, setup.process.n_f());
+    let visits = report("p p > e+ e-", &comparison);
     assert!(visits.len() > 2_000, "{} points", visits.len());
     let flavours: BTreeSet<&str> = visits.iter().map(|v| v.subprocess.as_str()).collect();
     assert_eq!(flavours.len(), 4, "{flavours:?}");
@@ -405,8 +403,8 @@ fn the_engine_gives_the_analytic_virtual_in_the_z_window() {
 /// The `Z` window with the engine as the virtual and `loop_sm` as the model, against the
 /// closed form, and against the analytic virtual over either model at the same seeds.
 ///
-/// The budget is small, because the engine takes milliseconds a point; what holds the
-/// result is the second comparison, in which nothing statistical is left.
+/// The budget is small, because what holds the result is the second comparison, in which
+/// nothing statistical is left.
 #[test]
 fn the_z_window_agrees_with_the_engine() {
     let model = loop_sm();

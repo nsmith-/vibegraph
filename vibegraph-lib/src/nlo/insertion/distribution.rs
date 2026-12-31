@@ -96,6 +96,7 @@ impl PlusDistribution {
     }
 
     /// The coefficient of `δ(1−x)`.
+    #[cfg(test)]
     pub fn delta(&self) -> f64 {
         self.delta
     }
@@ -112,11 +113,11 @@ impl PlusDistribution {
         self.delta + self.plus[0] * log + 0.5 * self.plus[1] * log * log
     }
 
-    /// `∫_η¹ dx D(x) F(x)` by tanh–sinh quadrature, for tests and closed-form
-    /// checks. `F` is called at interior points and once at 1; it must be smooth
+    /// `∫_η¹ dx D(x) F(x)` by tanh–sinh quadrature. `F` is called at interior points and once at 1; it must be smooth
     /// inside `(η, 1)`, and may have integrable singularities at `η`.
     ///
     /// The error is near 1e-12 relative for smooth `F`.
+    #[cfg(test)]
     pub fn convolve(&self, eta: f64, f: impl Fn(f64) -> f64) -> f64 {
         let at_one = f(1.0);
         let integral = integrate(eta, 1.0, |x| self.above(x) * f(x) - self.plus(x) * at_one);
@@ -127,6 +128,7 @@ impl PlusDistribution {
 /// `∫_lo^hi f` with the substitution `x = mid + half·tanh((π/2) sinh t)`, which
 /// makes endpoint logarithms and integrable powers harmless. `f` is not called
 /// at the end points.
+#[cfg(test)]
 pub fn integrate(lo: f64, hi: f64, f: impl Fn(f64) -> f64) -> f64 {
     const STEP: f64 = 1.0 / 32.0;
     const REACH: i32 = 128;

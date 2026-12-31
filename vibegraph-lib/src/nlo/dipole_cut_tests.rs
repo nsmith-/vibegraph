@@ -29,14 +29,11 @@ use super::insertion::kernels::{
     color_average_ratio, emitter, incoming, splitting_function, Parton,
 };
 use super::insertion::{restriction, BornPoint};
-use super::integrand::observable::Observable;
-use super::integrand::process::{massless_quarks, real_emissions, NloProcess, Renormalisation};
-use super::integrand::{FixedBeamNlo, Part};
+use super::integrand::process::{massless_quarks, real_emissions};
+use super::integrand::tests::{card_without_parton_cuts, process, renormalisation, Sweep};
+use super::integrand::{Estimate, FixedBeamNlo, NloCrossSection, Part};
 use super::subtraction::{CorrelatedBorn, Legs, Splitting, Subprocesses, SubtractionScratch};
-use super::virtuals::QuarkLineProvider;
 use crate::budget::{Budget, StopSignal};
-use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
-use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::hadronic::FixedBeams;
 use crate::helas::eval::BoundAmplitude;
 use crate::helas::repr::lorentz::LorentzVector;
@@ -199,7 +196,7 @@ fn integrated_terms_are_the_kernels_over_the_removed_region() {
                         phi: 0.4,
                     }
                     .emit(&beam(1.0), &beam(-1.0));
-                    let point = InitialInitial::map(&real.p_a, &real.p_i, &real.p_b);
+                    let point = InitialInitial::map(&real.p_a, &real.p_i, &beam(-1.0));
                     splitting.initial_initial(&point).spin_average() / v_i
                 };
                 let want = if 1.0 - x > alpha {
@@ -950,12 +947,14 @@ fn compare(row: &Row, points: usize, seeds: std::ops::Range<u64>) -> Vec<Compari
 ///
 /// Catches a wrong `α` term of any family, a cut on another variable than the one
 /// integrated over, a cut on one side only, a wrong colour ratio or flux of a rescaled
-/// beam. Blind to terms without `α`.
+/// beam. Blind to terms without `α`, and to a change of a term below about four times
+/// its error. The error is 1.7% of the term in the median reading and 4.3% in the
+/// worst.
 #[test]
 fn restricting_the_dipoles_moves_nothing() {
     let mut covered = Vec::new();
     for row in rows() {
-        for line in compare(&row, 40_000, 1..6) {
+        for line in compare(&row, 10_000, 1..6) {
             let (residual, error) = line.residual();
             let what = format!("{}, {:?}, α = {}", row.name, line.key, line.alpha);
             assert!(line.integrated[0].abs() > 0.0, "{what} is not exercised");
@@ -982,12 +981,27 @@ fn restricting_the_dipoles_moves_nothing_at_high_statistics() {
     }
 }
 
+/// One process of the table at any budget, from `NLO_ALPHA_ROW` (a row's name),
+/// `NLO_ALPHA_POINTS`, `NLO_ALPHA_SEEDS` and `NLO_ALPHA_FIRST_SEED`. Prints and does not
+/// judge: whether a reading's offset shrinks with the points is read off two runs.
+#[test]
+#[ignore = "prints a budget study; minutes"]
+fn restricting_the_dipoles_budget_study() {
+    let read = |name: &str, default: &str| std::env::var(name).unwrap_or(default.to_owned());
+    let number = |name: &str, default: &str| read(name, default).parse::<usize>().unwrap();
+    let name = read("NLO_ALPHA_ROW", "u g > e+ e- + jet");
+    let first = number("NLO_ALPHA_FIRST_SEED", "1000") as u64;
+    let seeds = first..first + number("NLO_ALPHA_SEEDS", "40") as u64;
+    let points = number("NLO_ALPHA_POINTS", "100000");
+    let rows = rows();
+    let row = rows.iter().find(|r| r.name == name);
+    let row = row.unwrap_or_else(|| panic!("no row {name}"));
+    println!("{points} points, seeds {seeds:?}");
+    compare(row, points, seeds);
+}
+
 // ---------------------------------------------------------------------------
 // The cross section
-
-fn accept_all(_: &[Momentum]) -> bool {
-    true
-}
 
 /// `e+ e- > j j` through the integrand at `α = 0.5` and `0.1`: the one-loop and the
 /// real part move by `±2 [ln²α − 3/2 (α − 1 − ln α)]` in units of `C_F αs/2π σ_LO`,
@@ -996,24 +1010,15 @@ fn accept_all(_: &[Momentum]) -> bool {
 /// Catches a cut that reaches one part and not the other.
 #[test]
 fn two_jet_rate_does_not_depend_on_the_cut() {
-    let model = sm_model(SMRestrict::Default);
-    let card = parse_proc_card("generate e+ e- > j j", &ParsingOptions::default()).unwrap();
-    let sets = generate_from_proc_card(&card, &model).unwrap();
-    let process = NloProcess::new(
-        &sets,
-        &EvaluatedModel::from_model(model),
-        &QuarkLineProvider,
-    )
-    .unwrap();
-    let source = AlphaSSource::Running(RunningAlphaS::new(0.118, NLoop::Two).unwrap());
-    let renormalisation = Renormalisation::at(&source, 91.188);
+    let process = process("e+ e- > j j");
+    let renormalisation = renormalisation(91.188);
     let unit = C_F * renormalisation.alpha_s() / (2.0 * PI);
     for alpha in [1.0, 0.5, 0.1] {
-        let mut integrand = FixedBeamNlo::with_observables(
+        let mut integrand = FixedBeamNlo::new(
             &process,
             FixedBeams::massless(91.188),
             renormalisation,
-            &|_| Ok(std::sync::Arc::new(accept_all) as std::sync::Arc<dyn Observable>),
+            &card_without_parton_cuts(),
         )
         .unwrap();
         integrand.set_dipole_cut(DipoleCut::uniform(alpha).unwrap());
@@ -1022,42 +1027,40 @@ fn two_jet_rate_does_not_depend_on_the_cut() {
             neval: 40_000,
             niter: 6,
         };
-        let seeds: Vec<[(f64, f64); 3]> = (1..6)
-            .map(|seed| {
-                let run = integrand.integrate(budget, seed, &StopSignal::default());
-                let scale = unit * run.lo().value;
-                let of = |part| {
-                    let sigma = run.part(part).sigma;
-                    (sigma.value / scale, sigma.error / scale)
-                };
-                let k = run.k_factor();
-                [
-                    of(Part::OneLoop),
-                    of(Part::Real),
-                    ((k.value - 1.0) / unit, k.error / unit),
-                ]
-            })
+        let runs: Vec<NloCrossSection> = (1..6)
+            .map(|seed| integrand.integrate(budget, seed, &StopSignal::default()))
             .collect();
-        for (n, (what, want, at_most)) in [
-            ("V + I", 2.0 - moved, 0.02),
-            ("R − ΣD", -0.5 + moved, 0.05),
-            ("K − 1", 1.5, 0.05),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let count = seeds.len() as f64;
-            let mean = seeds.iter().map(|s| s[n].0).sum::<f64>() / count;
-            let error = seeds.iter().map(|s| s[n].1.powi(2)).sum::<f64>().sqrt() / count;
-            let scatter =
-                seeds.iter().map(|s| (s[n].0 - mean).powi(2)).sum::<f64>() / (count - 1.0) / count;
+        let in_units = |e: Estimate, unit: f64| Estimate {
+            value: e.value / unit,
+            error: e.error / unit,
+        };
+        let part = |r: &NloCrossSection, part| in_units(r.part(part).sigma, unit * r.lo().value);
+        let k_minus_one = |r: &NloCrossSection| {
+            let k = r.k_factor();
+            in_units(
+                Estimate {
+                    value: k.value - 1.0,
+                    ..k
+                },
+                unit,
+            )
+        };
+        type Read<'a> = &'a dyn Fn(&NloCrossSection) -> Estimate;
+        let readings: [(&str, Read, f64, f64); 3] = [
+            ("V + I", &|r| part(r, Part::OneLoop), 2.0 - moved, 0.02),
+            ("R − ΣD", &|r| part(r, Part::Real), -0.5 + moved, 0.05),
+            ("K − 1", &k_minus_one, 1.5, 0.05),
+        ];
+        for (what, read, want, at_most) in readings {
+            let sweep = Sweep::of(&runs.iter().map(read).collect::<Vec<_>>());
+            let (mean, error) = (sweep.mean, sweep.quoted);
             println!(
                 "alpha = {alpha}, {what}: {mean:.4} ± {error:.4} against {want:.4}, chi2/dof {:.2}",
-                scatter / (error * error)
+                sweep.chi2_per_dof()
             );
             assert!(error < at_most, "α = {alpha}, {what}: error {error}");
             assert!(
-                (mean - want).abs() < 4.0 * error,
+                sweep.pull(want).abs() < 4.0,
                 "α = {alpha}, {what}: {mean} ± {error} against {want}"
             );
         }

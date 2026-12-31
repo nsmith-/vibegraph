@@ -37,11 +37,12 @@ use super::super::dipole::cut::DipoleCut;
 use super::super::dipole::kinematics::InitialInitialEmission;
 use super::super::insertion::distribution::PlusDistribution;
 use super::super::insertion::restriction::KRestriction;
-use super::super::subtraction::{Legs, Splitting};
+use super::super::subtraction::{particle_and_mass, Legs, Splitting};
 use super::observable::{ColourlessCuts, Observable, ObservableError};
 use super::process::{BoundProcess, NloError, NloProcess, PointScratch, Renormalisation};
 use super::{
-    born_maps, integrate_labelled, split_by_sign, NloCrossSection, ObservableOf, Part, SIGN_SHARES,
+    born_maps, integrate_labelled, split_by_sign, two_pi_powers, NloCrossSection, ObservableOf,
+    Part, SIGN_SHARES,
 };
 use crate::budget::{Budget, StopSignal};
 use crate::diagrams::resolve::particle_by_pdg;
@@ -222,10 +223,7 @@ impl BornMap {
 }
 
 fn mass_of(pdg: i64, evaluated: &EvaluatedModel) -> f64 {
-    let model = evaluated.model();
-    particle_by_pdg(model, pdg)
-        .and_then(|p| model.particle_id(&p.name))
-        .map_or(0.0, |id| evaluated.mass(id))
+    particle_and_mass(pdg, evaluated).map_or(0.0, |(_, mass)| mass)
 }
 
 /// What a channel evaluates at its Born point.
@@ -233,7 +231,7 @@ fn mass_of(pdg: i64, evaluated: &EvaluatedModel) -> f64 {
 enum Term {
     Born,
     OneLoop,
-    /// Index into [`BornSubprocess::collinear`].
+    /// Index into [`BornSubprocess::collinear`](super::process::BornSubprocess::collinear).
     Collinear(usize),
     /// Index into [`BoundProcess::real`]; the emission is off the incoming leg
     /// `emitter` and takes the position `radiated` among the real legs.
@@ -248,7 +246,8 @@ enum Term {
 /// subprocess.
 struct NloChannel {
     term: Term,
-    /// Index into [`BoundProcess::born`]; for a real term not used.
+    /// Index into [`BoundProcess::born`] of the Born `map` samples; for a real term, the
+    /// one its dipoles reduce to.
     born: usize,
     /// The subprocess the value belongs to; its incoming legs are the beams' partons.
     legs: Legs,
@@ -370,10 +369,9 @@ impl<'a> ProtonNlo<'a> {
             let Splitting::Initial { a, i, .. } = dipole.splitting else {
                 return Err(coloured());
             };
-            let map = maps
+            let born = maps
                 .iter()
-                .find(|(born, _)| *born == dipole.born)
-                .map(|(_, map)| map.clone())
+                .position(|(born, _)| *born == dipole.born)
                 .ok_or_else(coloured)?;
             push_channels(
                 &mut channels,
@@ -383,9 +381,9 @@ impl<'a> ProtonNlo<'a> {
                         emitter: a,
                         radiated: i,
                     },
-                    born: usize::MAX,
+                    born,
                     legs: legs.clone(),
-                    map,
+                    map: maps[born].1.clone(),
                     draw: 0,
                     factor: term.average() * two_pi_powers(&dipole.born),
                     observable: observable(legs)?,
@@ -600,12 +598,6 @@ fn restricted(added: &KRestriction, xi: f64, u: f64, density: impl Fn(f64) -> f6
         0.0 => 0.0,
         value => value * density(x) * 2.0 * (1.0 - xi) * u,
     }
-}
-
-/// `(2π)^{4−3n}` for the `n` outgoing legs of a Born.
-fn two_pi_powers(born: &Legs) -> f64 {
-    let n = (born.pdg().len() - born.n_in()) as i32;
-    (2.0 * PI).powi(4 - 3 * n)
 }
 
 /// One channel for each final-state map of `template`'s Born.

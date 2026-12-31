@@ -88,8 +88,9 @@ state. Consequences, each pinned by a parser test:
   particle names do not differ by case alone.
 
 Valid NLO modes inside `[...]` are `all`, `real`, `virt`, `sqrvirt`, `tree`, `noborn`,
-`LOonly`, `only`; any `[...]` is refused by the check (LO only), and `[...]` together with
-a decay chain is a MadGraph error and a parse error here.
+`LOonly`, `only`. The check honours `[QCD]` and `[all=QCD]`, the complete QCD correction,
+and refuses every other mode or order by name ([the card check](supported-card-check.md)).
+`[...]` together with a decay chain is a MadGraph error and a parse error here.
 
 ## Legs
 
@@ -106,7 +107,7 @@ token that is both a model particle and a repeat count followed by a name is ref
 `AmbiguousRepeat` rather than guessed. A repeat count of 0 is an error.
 
 A leg may also carry a **polarization** (`w+{0}`, `z{T}`, `e-{L}`; see
-[polarization](polarization.md)) and a **photon tag** (`!a!`, an NLO feature, refused).
+[polarization](polarization.md)) and a **photon tag** (`!a!`, an NLO electroweak feature, refused).
 
 **Restriction lists** (`extract_particle_ids`, L5591) are or-lists of and-lists. Separate
 names are and-ed; a plain multiparticle expands into the and-list; a `|` or-multiparticle
