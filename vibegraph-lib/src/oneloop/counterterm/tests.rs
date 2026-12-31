@@ -854,6 +854,46 @@ fn every_banked_counterterm_is_evaluated() {
     }
 }
 
+/// A charged quark vertex is matched by its particles read incoming and carries the
+/// coupling of its Hermitian conjugate, as a tree's does. In `u d~ > e+ ve` the matched one
+/// is `d~ u W-` and the coupling is that of `u~ d W+`: with another value there the
+/// amplitude moves in proportion, and with another value on the matched one it does not.
+///
+/// The two couplings are equal at the model's real CKM elements, so no comparison with the
+/// Born tells them apart. Blind to a conjugate matched wrongly among several structures.
+#[test]
+fn a_charged_vertex_carries_its_conjugates_coupling() {
+    let model = values();
+    let process = "u d~ > e+ ve";
+    let amplitude = |loops: &LoopModel| {
+        let case = case_with(process, loops);
+        let [diagram] = case.counterterms.diagrams() else {
+            panic!("one rational vertex");
+        };
+        assert_eq!(diagram.vertex, "V_R2dxuW");
+        let legs = &case.born.diagrams[0].legs;
+        let mut rng = ChaCha8Rng::seed_from_u64(0xc4a6);
+        let momenta = point(legs, &model, &mut rng);
+        let bound = case.counterterms.bind(&model, inputs()).unwrap();
+        bound.evaluate(&momenta, &[-1, 1, 1, -1])[0][0].finite
+    };
+    let own = LOOP_SM.vertices["V_R2uxdW"].couplings[&(0, 0, 0)][0];
+    let other = LOOP_SM.vertices["V_R2uuA"].couplings[&(0, 0, 0)][0];
+    let evaluated = LOOP_SM.evaluate(&model, inputs()).unwrap();
+    let ratio = evaluated.coupling(other).finite / evaluated.coupling(own).finite;
+    assert!((ratio - 1.0).norm() > 0.1);
+    let with_other = |vertex: &str| {
+        amplitude(&altered(vertex, |v| {
+            v.couplings.insert((0, 0, 0), vec![other]);
+        }))
+    };
+    let expected = amplitude(&LOOP_SM);
+    assert!(expected.norm() > 0.0);
+    let close = |a: Complex64, b: Complex64| (a - b).norm() < 1e-12 * b.norm();
+    assert!(close(with_other("V_R2dxuW"), expected));
+    assert!(close(with_other("V_R2uxdW"), expected * ratio));
+}
+
 // ── Refusals ────────────────────────────────────────────────────────────────────
 
 /// The scheme the rational terms are not written for, and Lorentz structures without a
