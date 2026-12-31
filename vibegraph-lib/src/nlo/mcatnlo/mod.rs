@@ -39,4 +39,6 @@ pub mod scale;
 pub mod shower;
 
 #[cfg(test)]
+mod reference_tests;
+#[cfg(test)]
 mod tests;
