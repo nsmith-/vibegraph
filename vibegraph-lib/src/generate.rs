@@ -15,6 +15,7 @@
 //! itself, drawn under the model's own parameters, is unchanged by it.
 
 mod audit;
+pub mod matched;
 mod source;
 
 use std::path::PathBuf;
@@ -992,10 +993,10 @@ fn describe_budget(budget: StoredScanBudget) -> String {
 
 /// Why the artifact's stored maxima cannot stand in for this run's scan, or
 /// `None` where they can: the budget and the rule must be the ones asked for,
-/// and the maxima must cover the artifact's channels.
+/// and the maxima must cover the artifact's `channels`.
 fn stored_maxima_mismatch(
     stored: &StoredMaxima,
-    artifact: &IntegrateArtifact,
+    channels: usize,
     options: &GenerateOptions<'_>,
 ) -> Option<String> {
     let asked = stored_budget(options.scan_points);
@@ -1022,11 +1023,10 @@ fn stored_maxima_mismatch(
             stored.excess_share
         ));
     }
-    if stored.channels.len() != artifact.channels.len() {
+    if stored.channels.len() != channels {
         return Some(format!(
-            "the stored maxima cover {} channels, the artifact has {}",
-            stored.channels.len(),
-            artifact.channels.len()
+            "the stored maxima cover {} channels, the artifact has {channels}",
+            stored.channels.len()
         ));
     }
     None
@@ -1058,7 +1058,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
                 artifact.format_version
             )),
             Some(_) if options.rescan => Some("--rescan asks for a scan".to_string()),
-            Some(stored) => stored_maxima_mismatch(stored, artifact, options),
+            Some(stored) => stored_maxima_mismatch(stored, artifact.channels.len(), options),
         };
         match (&artifact.stored_maxima, why) {
             (Some(stored), None) => {

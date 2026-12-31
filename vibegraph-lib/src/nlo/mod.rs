@@ -9,6 +9,7 @@
 
 pub mod born_draw;
 pub mod dipole;
+pub mod events;
 pub mod fks;
 pub mod fxfx;
 pub mod insertion;
