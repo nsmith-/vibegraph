@@ -26,3 +26,18 @@
   briefs of U1 and G1; both dispatched to cloud sessions of their own
   (`claude/one-loop-U1`, `claude/one-loop-G1`). The later sessions are briefed
   when these report.
+* **L1 landed** (cloud session, `claude/one-loop-L1` at `981f1e8`) and was
+  merged; the manager re-ran `oneloop::` (19 pass) and the COLLIER comparison
+  (pass) on the merged branch. All 359 in-scope table entries agree to 1.9e-14
+  except one at 5.8e-12 that the table itself flags; the 87 out-of-scope ones
+  are refused. API: `oneloop::scalar::ClosedForm::new(mu2)`.
+* **Open, for the owner: the dilogarithm crate's licence.** E1 named `polylog`
+  without checking its licence, which is LGPL-3.0-only against the workspace's
+  MIT OR Apache-2.0 (the manager's error; found by L1). It is used for the real
+  and the complex `Li₂`. The alternatives the manager looked at:
+  `scirs2-special` (Apache-2.0, has a complex dilogarithm, 18 direct
+  dependencies), `so-special` (MIT OR Apache-2.0, real Spence function only,
+  so the complex case would need the three-mass triangle rewritten or an
+  in-tree continuation), or an in-tree complex dilogarithm against the
+  no-hand-written-primitives rule. Until the owner decides, `polylog` stays on
+  the sprint branch and nothing here is a release.
