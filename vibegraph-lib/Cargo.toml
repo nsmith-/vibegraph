@@ -64,6 +64,9 @@ nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 # The regularised incomplete gamma function, which the chi-squared p-value is:
 # a dependency-free special-function crate rather than a hand-rolled series.
 statrs = { version = "0.19", default-features = false }
+# Adaptive Gauss-Kronrod quadrature (QUADPACK's QAGS), for the Sudakov exponents
+# of a merged sample, whose running coupling leaves no closed form.
+integrate = "0.6"
 # The dilogarithm the one-loop scalar integrals are written in.
 polylog = "2.6"
 # The SIMD lane field's packed vector: statically dispatched on the target's
@@ -226,6 +229,10 @@ required-features = ["extended-validation"]
 
 [[test]]
 name = "validate_nlo_drell_yan"
+required-features = ["extended-validation"]
+
+[[test]]
+name = "validate_fxfx_sudakov"
 required-features = ["extended-validation"]
 
 [[test]]
