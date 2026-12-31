@@ -59,7 +59,7 @@ fn density(pdg: i32, x: f64) -> f64 {
     }
 }
 
-fn densities() -> PdfMember {
+pub(super) fn densities() -> PdfMember {
     let flavors = vec![-4, -3, -2, -1, 1, 2, 3, 4, 21];
     let mut x: Vec<f64> = (0..60)
         .map(|k| 10f64.powf(-6.0 + 0.1 * f64::from(k)))
@@ -84,7 +84,7 @@ pub(super) fn process(line: &str) -> (Vec<DiagramSet>, EvaluatedModel, OneLoopPr
     (sets, evaluated, OneLoopProvider::new(model))
 }
 
-fn integrand<'a>(
+pub(super) fn integrand<'a>(
     process: &'a FksProcess,
     densities: &'a PdfMember,
     settings: Settings,

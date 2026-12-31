@@ -44,6 +44,7 @@ use crate::vegas::{IterationCombination, VegasConfig};
 
 mod training;
 
+use training::OneLoopRatio;
 pub use training::Survey;
 
 type Momentum = LorentzVector<f64>;
@@ -232,7 +233,7 @@ pub struct FksIntegrand<'a> {
     /// Of every Born of the process.
     draws: Vec<Draw>,
     /// Of every Born: the `ratio` of [`VirtualSample::Near`].
-    one_loop_ratios: Vec<f64>,
+    one_loop_ratios: Vec<OneLoopRatio>,
     channels: Vec<FksChannel>,
     scratch: ThreadLocal<RefCell<Scratch>>,
 }
@@ -382,7 +383,7 @@ impl<'a> FksIntegrand<'a> {
             scales,
             alpha_s,
             settings,
-            one_loop_ratios: vec![0.0; draws.len()],
+            one_loop_ratios: vec![OneLoopRatio::default(); draws.len()],
             draws,
             channels,
             scratch: ThreadLocal::new(),
@@ -463,12 +464,12 @@ impl<'a> FksIntegrand<'a> {
 
     /// How a point takes its one-loop amplitude: a function of the point, so that a
     /// repeated evaluation repeats it.
-    fn virtual_sample(&self, born: usize, r_phi: f64) -> VirtualSample {
+    fn virtual_sample(&self, born: &BornDrawn, q2: f64, r_phi: f64) -> VirtualSample {
         let probability = self.settings.virtual_share;
         if probability >= 1.0 {
             return VirtualSample::Exact;
         }
-        let ratio = self.one_loop_ratios[born];
+        let ratio = self.one_loop_ratios[born.born].at(&self.process, born, q2);
         // The digits of the azimuth's uniform below the millionth are as good as another
         // uniform, and no grid adapts to them: one that did would move the points to where
         // the amplitude is evaluated.
@@ -544,7 +545,7 @@ impl<'a> FksIntegrand<'a> {
         let parameters = &self.settings.subtraction;
         let value = born_passes.then(|| {
             let value = self.process.born_value(&born, fks);
-            let sample = self.virtual_sample(channel.born, r_phi);
+            let sample = self.virtual_sample(&born, q2, r_phi);
             let without_value = (self.process).born_terms_sampled(
                 &born,
                 &value,

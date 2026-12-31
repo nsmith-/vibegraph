@@ -120,17 +120,17 @@ impl SectorRun {
 const SURVEY: Survey = Survey {
     points: 5000,
     rounds: 4,
-    one_loop_points: 50,
+    one_loop_points: 200,
 };
 
-/// The share of the points that evaluate the one-loop amplitude. With one parton in the
-/// Born it takes 0.8 ms, thirty times the rest of a point, and at this share adds less than
-/// a tenth to the variance; with two it takes longer still.
+/// The share of the points that evaluate the one-loop amplitude: near where time times
+/// variance is least. It takes 0.8 ms with one parton in the Born and about 15 ms with two,
+/// against some 0.03 and 0.05 ms for the rest of a point.
 fn virtual_share(partons: usize) -> f64 {
     if partons < 2 {
-        0.02
+        0.005
     } else {
-        0.01
+        0.003
     }
 }
 
