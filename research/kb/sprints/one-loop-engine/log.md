@@ -158,3 +158,23 @@
   worktree of its own on the manager's host (`/home/user/wt/validate`), so that
   merges into the main checkout do not change its sources mid-run. A first
   attempt in the main checkout was stopped for that reason.
+* **R2 landed** (manager's host) and was merged:
+  `validation/oneloop/madloop_reference.json`, MadLoop with b and t forbidden
+  on the seven first-scope processes (four massless flavours) and with a
+  massless b on four of them, eight points each, summed and per helicity, and
+  **split into loop part, `R2` and UV counterterm** per point and helicity
+  (keys `loop_single_pole`, `loop_finite`, `r2_finite`, `uv_single_pole`;
+  MadLoop's own `SKIPLOOPEVAL` build reproduces `R2 + UV` to 8.1e-14). The
+  split parts are not gauge invariant separately: compare them only with HELAS
+  polarisations at the banked momenta. Forbidding b and t removes their
+  counterterms with their loops; the UV pole is exactly `−n β₀(4)`. The
+  manager recomputed each process's finite part from its helicity rows and the
+  UV pole from `n β₀`. Two corrections to the brief: `u u~ > g g` and
+  `u g > u g` see no quark loop at all, so only `g g > g g` and the four-quark
+  processes test the size of a light-quark loop (hence four-quark points at
+  five flavours); and the brief's pole measurement of what `/ b t` does was
+  blind, the UV part alone shows it. `u u~ > z g` needs complete light
+  doublets (one flavour's axial triangle is anomalous); its finite part
+  differs from M1's by the b–t splitting (inferred, not measured). The next
+  finer oracle, not banked: MadLoop's per-loop-group interference
+  (`ML5_0_LOOPRES`).
