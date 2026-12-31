@@ -46,6 +46,13 @@ const TOLERANCE: f64 = 1e-8;
 /// stall just above what was asked for.
 const TARGET: f64 = 1e-9;
 
+/// Into how many equal pieces in `ln q` a range is cut, tried in turn until the
+/// error is within [`TOLERANCE`]. One is enough for a smooth coupling and for a
+/// PDF set's cubic. Straight lines between tabulated points, as MadGraph's
+/// built-in sets have them, put a kink every few per cent in `q`, and the crate's
+/// adaptive rule, which extrapolates, gives up on many kinks at once.
+const PIECES: [u32; 4] = [1, 8, 64, 512];
+
 /// A coloured line of a clustered event, by what its Sudakov factor depends on
 /// (`get_type` in `cluster.f`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -252,40 +259,49 @@ fn integrate_scale(
     hard: f64,
     f: impl Fn(f64) -> f64,
 ) -> Result<f64, SudakovError> {
-    let options = AdaptiveOptions {
-        abs_tol: TARGET,
-        rel_tol: TARGET,
-        ..AdaptiveOptions::default()
-    };
-    let over = |from: f64, to: f64| {
+    let over = |from: f64, to: f64, options: &AdaptiveOptions| {
         adaptive_gauss_kronrod(
             |t: f64| {
                 let q = t.exp();
                 q * f(q)
             },
-            from.ln(),
-            to.ln(),
-            &options,
+            from,
+            to,
+            options,
         )
     };
     let split = COUPLING_FLOOR.clamp(lowest, hard);
-    // An empty range is zero without an evaluation.
-    let (frozen, running) = (over(lowest, split), over(split, hard));
-    let value = frozen.value + running.value;
-    let error = frozen.abs_err + running.abs_err;
-    // The estimate decides, not the crate's status: a run stopped by round-off
-    // below the tolerance is a result. A NaN fails the comparison.
-    if error <= TOLERANCE * (1.0 + value.abs()) {
-        Ok(value)
-    } else {
-        Err(SudakovError::NotConverged {
-            line,
-            lowest,
-            hard,
-            value,
-            error,
-        })
+    let mut value = f64::NAN;
+    let mut error = f64::NAN;
+    for pieces in PIECES {
+        (value, error) = (0.0, 0.0);
+        let options = AdaptiveOptions {
+            abs_tol: TARGET / f64::from(pieces),
+            rel_tol: TARGET,
+            ..AdaptiveOptions::default()
+        };
+        // An empty range is zero without an evaluation.
+        for (from, to) in [(lowest.ln(), split.ln()), (split.ln(), hard.ln())] {
+            let edge = |k: u32| from + (to - from) * f64::from(k) / f64::from(pieces);
+            for k in 0..pieces {
+                let piece = over(edge(k), edge(k + 1), &options);
+                value += piece.value;
+                error += piece.abs_err;
+            }
+        }
+        // The estimate decides, not the crate's status: a run stopped by
+        // round-off below the tolerance is a result. A NaN fails the comparison.
+        if error <= TOLERANCE * (1.0 + value.abs()) {
+            return Ok(value);
+        }
     }
+    Err(SudakovError::NotConverged {
+        line,
+        lowest,
+        hard,
+        value,
+        error,
+    })
 }
 
 /// `S(q0, Q) = ∫_{q0}^{Q} dq Γ(q; Q)` and its first order (`sudakov_exp` and

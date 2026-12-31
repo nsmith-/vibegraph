@@ -3,14 +3,15 @@
 //!
 //! Everything here is hermetic. The integral with a PDF set's coupling is in
 //! `validate_fxfx_sudakov.rs`. What no test here can see: which lines and
-//! intervals an event has, and whether MadGraph's tables, generated at the
-//! coupling and quark masses of their driver, are those of a given process.
+//! intervals an event has: the reference tables name them, and they are taken from
+//! there.
 
 use std::cell::Cell;
 use std::f64::consts::PI;
 use std::path::Path;
 
 use integrate::newton_cotes::simpson_rule;
+use serde_json::Value;
 use vibegraph::coupling::alphas::{NLoop, RunningAlphaS};
 use vibegraph::nlo::fxfx::sudakov::{
     event_exponent, gamma, gamma_first_order, line_exponent, ColouredLine, LineInterval,
@@ -372,16 +373,16 @@ fn coupling_is_frozen_below_its_floor() {
     assert_eq!(frozen, constant);
 }
 
-/// No clustering scale of a hadron collision makes the quadrature give up with
-/// this crate's solved coupling, whose Newton iteration jumps by `1e-7` where the
-/// number of its steps changes: every kind of line, at every loop order, from
-/// 1 GeV to 13 TeV. A refusal here would stop an event generator at a point that
-/// has a perfectly good weight.
+/// No clustering scale of a hadron collision makes the quadrature give up, with
+/// the couplings that are least kind to it: this crate's solved one, whose Newton
+/// iteration jumps by `1e-7` where the number of its steps changes, at every loop
+/// order, and MadGraph's straight lines between tabulated points. Every kind of
+/// line, from 1 GeV to 13 TeV. A refusal here would stop an event generator at a
+/// point that has a perfectly good weight.
 #[test]
-fn a_solved_coupling_never_stops_the_quadrature() {
+fn a_rough_coupling_never_stops_the_quadrature() {
     let flavours = four_light_b_and_t();
-    for loops in [NLoop::One, NLoop::Two, NLoop::Three] {
-        let running = RunningAlphaS::new(0.118, loops).expect("a coupling");
+    let sweep = |alpha: &dyn Fn(f64) -> f64, what: &str| {
         for line in [
             ColouredLine::Quark,
             ColouredLine::Gluon,
@@ -392,10 +393,52 @@ fn a_solved_coupling_never_stops_the_quadrature() {
                 for j in i + 1..=24 {
                     let scale = |k: i32| 13_000.0_f64.powf(f64::from(k) / 24.0);
                     let step = interval(line, scale(i), scale(i), scale(j));
-                    line_exponent(step, &flavours, &|q| running.eval(q))
-                        .unwrap_or_else(|e| panic!("{loops:?}: {e}"));
+                    line_exponent(step, &flavours, &|q| alpha(q))
+                        .unwrap_or_else(|e| panic!("{what}: {e}"));
                 }
             }
+        }
+    };
+    for loops in [NLoop::One, NLoop::Two, NLoop::Three] {
+        let running = RunningAlphaS::new(0.118, loops).expect("a coupling");
+        sweep(&|q| running.eval(q), "solved");
+    }
+    let running = RunningAlphaS::new(0.118, NLoop::Two).expect("a coupling");
+    let coupling = InterpolatedCoupling::new(&running);
+    sweep(&|q| coupling.eval(q), "interpolated");
+}
+
+/// With a coupling of straight lines the integral is still the integral: against
+/// Simpson's rule in `ln q` with thousands of points to a line, at ranges aMC@NLO's
+/// events have. MadGraph's own values are off by up to `2.4e-6` there, so the
+/// comparison with its dump cannot tell which side is right; this does. Blind to
+/// `Γ`, which both sides share.
+#[test]
+fn a_coupling_of_straight_lines_is_integrated_exactly() {
+    let running = RunningAlphaS::new(0.119, NLoop::Two).expect("a coupling");
+    let coupling = InterpolatedCoupling::new(&running);
+    let alpha = |q: f64| coupling.eval(q);
+    let flavours = four_light_b_and_t();
+    for line in [ColouredLine::Quark, ColouredLine::Gluon] {
+        for (lowest, hard) in [
+            (2.8_f64, 70.0_f64),
+            (10.6, 73.0),
+            (13.8, 78.0),
+            (30.0, 400.0),
+        ] {
+            let want = simpson_rule(
+                |t: f64| {
+                    // `Γ` jumps to zero at the hard scale itself.
+                    let q = t.exp().min(hard * (1.0 - 1e-14));
+                    q * gamma(line, &flavours, &alpha, q, hard)
+                },
+                lowest.ln(),
+                hard.ln(),
+                200_000usize,
+            );
+            let got = line_exponent(interval(line, lowest, lowest, hard), &flavours, &alpha)
+                .expect("converges");
+            close(got.exponent, want, 1e-8, "straight lines");
         }
     }
 }
@@ -511,4 +554,145 @@ fn madgraphs_own_routine_gives_the_same_exponents() {
     );
     assert_eq!(rows, 360);
     assert!(nonzero > 250);
+}
+
+/// The coupling an aMC@NLO run reads with a PDF set of MadGraph's own: the solved
+/// running coupling at 256 points in `ln q` below, between and above the flavour
+/// thresholds, and straight lines between them (`alphas_from_grids`,
+/// `Template/NLO/Source/alfas_functions.f`).
+struct InterpolatedCoupling {
+    /// `ln q` of the first and last point, and the values.
+    grids: Vec<(f64, f64, Vec<f64>)>,
+}
+
+impl InterpolatedCoupling {
+    fn new(solved: &RunningAlphaS) -> Self {
+        let edges = [0.5_f64, 1.42, 4.7, 100_000.0].map(f64::ln);
+        let grids = edges
+            .windows(2)
+            .map(|e| {
+                let at = |i: u32| e[0] + (e[1] - e[0]) * f64::from(i) / 255.0;
+                let values = (0..=255).map(|i| solved.eval(at(i).exp())).collect();
+                (e[0], e[1], values)
+            })
+            .collect();
+        InterpolatedCoupling { grids }
+    }
+
+    fn eval(&self, q: f64) -> f64 {
+        let t = q.ln();
+        let (from, to, values) = self
+            .grids
+            .iter()
+            .find(|g| t < g.1)
+            .expect("a scale below 100 TeV");
+        let x = (t - from) / (to - from) * 255.0;
+        let i = (x as usize).min(254);
+        values[i] + (x - i as f64) * (values[i + 1] - values[i])
+    }
+}
+
+/// aMC@NLO's own runs, point by point (`validation/nlo/fxfx/points.json`): every
+/// Sudakov step of every line, and every event's factor and first-order term, raw
+/// and capped, from the scales the dump gives, for S and H kinematics.
+///
+/// The coupling of the run is rebuilt ([`InterpolatedCoupling`]) and first held to
+/// the dump's table of it, so an exponent that disagrees is the exponent's fault.
+/// Straight lines leave a kink at every grid point, and MadGraph's quadrature
+/// steps over them: its integrals are off by some `1e-6` there, which is the
+/// tolerance. The first-order terms have no coupling and hold to the digits
+/// printed.
+///
+/// Catches a wrong exponent at the scales, lines and coupling of real events, and
+/// a cap that acts per line instead of on the event. Blind to which steps an event
+/// should have, since they are read from the dump.
+#[test]
+fn amcatnlo_events_have_the_same_factors() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo/fxfx/points.json");
+    let text = std::fs::read_to_string(&path).expect("the committed dump");
+    let dump: Value = serde_json::from_str(&text).expect("JSON");
+    let num = |v: &Value| v.as_f64().unwrap_or_else(|| panic!("not a number: {v}"));
+    let list = |v: &Value| v.as_array().expect("an array").clone();
+    // Steps by line type and events by kinematics, then those a cap changes.
+    let (mut quarks, mut gluons, mut born, mut real, mut capped) = (0, 0, 0, 0, 0);
+    // Coupling; quark, gluon and event exponents; steps' and events' first order.
+    let mut worst = [0.0_f64; 6];
+    let mut read = |k: usize, got: f64, want: f64, limit: f64, what: &str| {
+        let off = (got - want).abs();
+        worst[k] = worst[k].max(off);
+        assert!(
+            off < limit,
+            "{what}: got {got}, want {want}, off by {off:.2e}"
+        );
+    };
+    for (name, variant) in dump["variants"].as_object().expect("variants") {
+        let settings = &variant["settings"];
+        assert_eq!(settings["nloop"], 2);
+        let light = settings["maxjetflavor"].as_u64().expect("a count") as usize;
+        let masses: Vec<f64> = list(&settings["quark_masses"]).iter().map(num).collect();
+        let flavours = SplittingFlavours {
+            light: light as u32,
+            heavy: masses[light..].to_vec(),
+        };
+        let solved =
+            RunningAlphaS::new(num(&settings["alpha_s_mz"]), NLoop::Two).expect("a coupling");
+        let coupling = InterpolatedCoupling::new(&solved);
+        let alpha = |q: f64| coupling.eval(q);
+        for pair in list(&variant["alpha_s"]) {
+            read(0, alpha(num(&pair[0])), num(&pair[1]), 1e-11, "coupling");
+        }
+
+        let calls = variant["subprocesses"]
+            .as_object()
+            .expect("subprocesses")
+            .values()
+            .flat_map(|s| list(&s["calls"]));
+        for call in calls {
+            let mut records = vec![call["S"].clone()];
+            for sector in list(&call["sectors"]) {
+                records.extend(["S", "H"].iter().filter_map(|k| sector.get(k).cloned()));
+            }
+            // A record that only points at the Born one has no scales of its own.
+            for record in records.iter().filter(|r| r.get("sudakov").is_some()) {
+                let mut event = Vec::new();
+                for step in list(&record["sudakov_terms"]) {
+                    let (line, k) = match step["type"].as_u64() {
+                        Some(1) => (ColouredLine::Quark, 1),
+                        Some(3) => (ColouredLine::Gluon, 2),
+                        other => panic!("line type {other:?}"),
+                    };
+                    let i = interval(line, num(&step["q0"]), num(&step["q1"]), num(&step["q2"]));
+                    let got = line_exponent(i, &flavours, &alpha).expect("converges");
+                    let what = format!("{name} {i:?}");
+                    read(k, got.exponent, num(&step["exponent"]), 5e-6, &what);
+                    read(4, got.first_order, num(&step["expansion"]), 1e-11, &what);
+                    quarks += u32::from(k == 1);
+                    gluons += u32::from(k == 2);
+                    event.push(i);
+                }
+                let got = event_exponent(&event, &flavours, &alpha).expect("converges");
+                let raw = (num(&record["sudakov"]), num(&record["expansion"]));
+                let applied = num(&record["sudakov_applied"]);
+                read(3, got.exponent, raw.0.ln(), 1e-5, name);
+                read(3, got.factor(), applied, 1e-5, name);
+                read(5, got.first_order, raw.1, 1e-11, name);
+                if let Some(e1) = record.get("expansion_applied") {
+                    read(5, got.subtracted_first_order(), num(e1), 1e-11, name);
+                }
+                capped += u32::from(raw.0 > 1.0);
+                if record["real"] == true {
+                    real += 1;
+                } else {
+                    born += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "steps: {quarks} quark, {gluons} gluon; events: {born} S, {real} H, {capped} above one; \
+         worst: alpha_s {:.1e}, quark {:.1e}, gluon {:.1e}, event {:.1e}, first order {:.1e} \
+         and {:.1e}",
+        worst[0], worst[1], worst[2], worst[3], worst[4], worst[5]
+    );
+    assert!(quarks > 50 && gluons > 5 && born > 40 && real > 50 && capped > 5);
 }
