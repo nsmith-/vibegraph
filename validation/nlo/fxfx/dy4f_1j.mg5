@@ -1,0 +1,4 @@
+# p p > e+ e- j at NLO QCD, no b or t in any loop. Built by gen_fxfx_samples.sh.
+import model loop_sm
+generate p p > e+ e- j / b t [QCD]
+output dy4f_1j -nojpeg
