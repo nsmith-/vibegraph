@@ -21,7 +21,7 @@ ROWS = {
     "ee500_jj": ("nlo_ee_to_jj", "ee500_jj_run_card.dat"),
     "dy13_m60_120_mu_mz": ("nlo_pp_to_ll", "dy13_m60_120_mu_mz_run_card.dat"),
     "dy13_m200_400_mu_mz": ("nlo_pp_to_ll", "dy13_m200_400_mu_mz_run_card.dat"),
-    "wp13_enu": ("nlo_pp_to_wp_enu", "wp13_enu_run_card.dat"),
+    "wp13_mlnu50": ("nlo_pp_to_wp_enu", "wp13_mlnu50_run_card.dat"),
 }
 
 
@@ -38,7 +38,15 @@ def read_run(run):
         sys.exit(f"!!! {run}: res file {value} +- {error} against summary {s[0]}")
     alphas = {float(x) for x in re.findall(r"used for the virtuals[^:]*:\s*([0-9.E+-]+)",
                                            (run / "vg_alphas.txt").read_text())}
-    return value, error, alphas
+    # One line per subprocess directory: "P0_... value error".
+    block = res.read_text().split("\nCross section per dir")[1].split("Total ABS")[0]
+    dirs = {}
+    for line in block.strip().splitlines():
+        name, v, e = line.split()
+        dirs[name] = (float(v), float(e))
+    if abs(sum(v for v, _ in dirs.values()) / value - 1) > 1e-6:
+        sys.exit(f"!!! {run}: the directories do not add up to the total")
+    return value, error, alphas, dirs
 
 
 def combine(runs):
@@ -63,12 +71,15 @@ def main():
             continue
         script, vg_card = ROWS[name]
         seeds, alphas = {"LO": [], "NLO": []}, set()
+        by_dir = {"LO": {}, "NLO": {}}
         for order in seeds:
             for run in sorted((work / name / "Events").glob(f"{order}_s*")):
                 if not (run / "vg_done.txt").exists():
                     sys.exit(f"!!! {run} is unfinished")
-                value, error, a = read_run(run)
+                value, error, a, dirs = read_run(run)
                 alphas |= a
+                for d, (v, e) in dirs.items():
+                    by_dir[order].setdefault(d, []).append({"sigma_pb": v, "error_pb": e})
                 seeds[order].append({"seed": int(run.name.split("_s")[1]),
                                      "sigma_pb": value, "error_pb": error})
         if [r["seed"] for r in seeds["LO"]] != [r["seed"] for r in seeds["NLO"]]:
@@ -77,7 +88,7 @@ def main():
             sys.exit(f"!!! {name}: alpha_s is not one number: {alphas}")
         lo, nlo = combine(seeds["LO"]), combine(seeds["NLO"])
         k = nlo["sigma_pb"] / lo["sigma_pb"]
-        rel = math.hypot(nlo["error_pb"] / nlo["sigma_pb"], lo["error_pb"] / lo["sigma_pb"])
+        rel = math.hypot(*(max(x["error_pb"], x["seed_spread_error_pb"]) / x["sigma_pb"] for x in (lo, nlo)))
         cuts = f"{name}_cuts.f"
         row = {
             "name": name,
@@ -91,6 +102,8 @@ def main():
             "alpha_s": alphas.pop(),
             "lo": lo, "nlo": nlo,
             "k_factor": k, "k_factor_error": k * rel,
+            "by_directory": {o.lower(): {d: combine(r) for d, r in sorted(by_dir[o].items())}
+                             for o in by_dir},
             "seeds": seeds,
         }
         if (Path(__file__).parent.parent / "nlo" / "amcatnlo" / cuts).exists():
@@ -107,7 +120,10 @@ def main():
         "generator_commit": "b7687064b9a013317ca164aa1395bc9c0e39ae1e",
         "combination": "unweighted mean of the seeds; error_pb is the quoted errors in quadrature "
                        "over the number of seeds, seed_spread_error_pb the standard error of the "
-                       "mean from their scatter",
+                       "mean from their scatter; k_factor_error takes the larger of the two",
+        "by_directory": "the same sums split by aMC@NLO's subprocess directory. A directory "
+                        "holds one incoming order of one quark class: P0_epem_uux is u u~ plus "
+                        "c c~, P0_epem_ddx is d d~ plus s s~",
         "rows": rows,
     }
     out.write_text(json.dumps(doc, indent=2) + "\n")

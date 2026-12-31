@@ -133,7 +133,7 @@
 #***********************************************************************
 #  Customization of the code. List of files containing user hook function
 #***********************************************************************
-  = custom_fcts ! List of files containing user hook function
+ Cards/custom_cuts.f = custom_fcts ! List of files containing user hook function
 #***********************************************************************
 # ickkw parameter:                                                     *
 #   0: No merging                                                      *

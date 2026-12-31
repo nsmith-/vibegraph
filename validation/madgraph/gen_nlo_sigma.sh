@@ -5,9 +5,9 @@
 #
 # A row is a process script (scripts/nlo_*.mg5), a committed aMC@NLO run card and
 # the committed parameter card; the card's `iseed` is the first seed and the only
-# line a seed replaces. A row whose mass window has an upper edge also has a
-# Fortran cut function, which the card's `custom_fcts` names as
-# Cards/custom_cuts.f, because aMC@NLO's run card has no field for one.
+# line a seed replaces. Where the row cuts on the lepton-pair mass in a way the
+# aMC@NLO card has no field for, it also has a Fortran cut function, which the
+# card's `custom_fcts` names as Cards/custom_cuts.f.
 #
 # Loop reduction uses the CutTools and IREGI sources the pinned tree carries.
 # Ninja and COLLIER are switched off: left on, MadGraph downloads and builds both
@@ -22,7 +22,7 @@
 #   bash validation/madgraph/gen_nlo_sigma.sh run [ROW...]   # default: every row
 #   bash validation/madgraph/gen_nlo_sigma.sh extract        # write the JSON
 #   bash validation/madgraph/gen_nlo_sigma.sh loops          # MadLoop's virtuals
-# VG_NLO_SEEDS (default "101 102 103 104 105") and VG_NLO_CORES (default 2).
+# VG_NLO_SEEDS overrides the row's own seed list; VG_NLO_CORES defaults to 2.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,17 +35,31 @@ set -euo pipefail
 NLO="$HERE/../nlo"
 CARDS="$NLO/amcatnlo"
 WORK="$HERE/work/nlo"
-SEEDS="${VG_NLO_SEEDS:-101 102 103 104 105}"
 CORES="${VG_NLO_CORES:-2}"
 
-ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj dy13_m200_400_mu_mz wp13_enu"
+ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj dy13_m200_400_mu_mz wp13_mlnu50"
 
 row_script() {
   case "$1" in
     ee91_jj | ee500_jj) echo nlo_ee_to_jj ;;
     dy13_m60_120_mu_mz | dy13_m200_400_mu_mz) echo nlo_pp_to_ll ;;
-    wp13_enu) echo nlo_pp_to_wp_enu ;;
+    wp13_mlnu50) echo nlo_pp_to_wp_enu ;;
     *) echo "!!! unknown row $1" >&2; return 1 ;;
+  esac
+}
+
+# How many seeds, from 101 up, each row is averaged over. The Z-peak rows
+# take more: aMC@NLO's quoted NLO error is below the scatter of its seeds there,
+# and five seeds do not measure by how much.
+row_seeds() {
+  if [ -n "${VG_NLO_SEEDS:-}" ]; then
+    echo "$VG_NLO_SEEDS"
+    return
+  fi
+  case "$1" in
+    ee91_jj) seq -s ' ' 101 120 ;;
+    ee500_jj | dy13_m60_120_mu_mz) seq -s ' ' 101 110 ;;
+    *) seq -s ' ' 101 105 ;;
   esac
 }
 
@@ -147,7 +161,7 @@ case "${1:-}" in
     [ $# -gt 0 ] || set -- $ALL_ROWS
     for row in "$@"; do
       generate_row "$row"
-      for seed in $SEEDS; do
+      for seed in $(row_seeds "$row"); do
         run_seed "$row" LO "$seed"
         run_seed "$row" NLO "$seed"
       done
