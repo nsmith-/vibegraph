@@ -21,13 +21,13 @@ use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::nlo::dipole::kernels::C_F;
 use crate::nlo::dipole::kinematics::FinalFinal;
-use crate::nlo::subtraction::{Subprocesses, SubtractionScratch};
+use crate::nlo::subtraction::{MappedDipole, Subprocesses, SubtractionScratch};
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualRefusal};
 use crate::phasespace::channel::{PhaseSpaceMap, RamboChannel};
 use crate::phasespace::rambo_massless;
 use crate::ufo::sm::{sm_model, SMRestrict};
 
-fn expand(line: &str, restrict: SMRestrict) -> Result<NloProcess, NloError> {
+pub(super) fn expand(line: &str, restrict: SMRestrict) -> Result<NloProcess, NloError> {
     let model = sm_model(restrict);
     let card = parse_proc_card(&format!("generate {line}"), &ParsingOptions::default()).unwrap();
     let sets = generate_from_proc_card(&card, &model).unwrap();
@@ -38,17 +38,17 @@ fn expand(line: &str, restrict: SMRestrict) -> Result<NloProcess, NloError> {
     )
 }
 
-fn process(line: &str) -> NloProcess {
+pub(super) fn process(line: &str) -> NloProcess {
     expand(line, SMRestrict::Default).unwrap_or_else(|e| panic!("{line}: {e}"))
 }
 
-fn renormalisation(mu_r: f64) -> Renormalisation {
+pub(super) fn renormalisation(mu_r: f64) -> Renormalisation {
     let source = AlphaSSource::Running(RunningAlphaS::new(0.118, NLoop::Two).unwrap());
     Renormalisation::at(&source, mu_r)
 }
 
 /// The default card with every cut that acts on a parton switched off.
-fn card_without_parton_cuts() -> RunCard {
+pub(super) fn card_without_parton_cuts() -> RunCard {
     RunCard::parse("0 = ptj\n-1 = etaj\n0 = drjj\n0 = draj\n0 = drjl\n").unwrap()
 }
 
@@ -57,7 +57,7 @@ fn accept_all(_: &[Momentum]) -> bool {
 }
 
 #[track_caller]
-fn close(got: f64, want: f64, tolerance: f64, what: &str) {
+pub(super) fn close(got: f64, want: f64, tolerance: f64, what: &str) {
     assert!(
         (got - want).abs() <= tolerance * want.abs(),
         "{what}: {got:e} against {want:e}"
@@ -330,6 +330,7 @@ fn each_dipole_is_counted_on_its_own_mapped_momenta() {
         let mut momenta = beams_along_z(500.0);
         momenta.extend(rambo_massless(500.0, 3, &mut rng));
         let (r, dipoles) = by_hand(&drell_yan, real, 91.0, &momenta);
+        let dipoles: f64 = dipoles.iter().map(|d| d.value).sum();
         close(real.eval(&momenta, &recoiling, &mut scratch), r, 1e-12, "R");
         close(
             real.eval(&momenta, &at_rest, &mut scratch),
@@ -371,8 +372,13 @@ fn observables_read_the_laboratory_frame() {
 // ---------------------------------------------------------------------------
 // Points
 
-/// `R` and `ΣD` of `real` at `μR = mu_r`, compiled and bound here.
-fn by_hand(process: &NloProcess, real: &BoundReal, mu_r: f64, momenta: &[Momentum]) -> (f64, f64) {
+/// `R` and every dipole of `real` at `μR = mu_r`, compiled and bound here.
+pub(super) fn by_hand(
+    process: &NloProcess,
+    real: &BoundReal,
+    mu_r: f64,
+    momenta: &[Momentum],
+) -> (f64, Vec<MappedDipole>) {
     let mut evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
     let orders = [("QCD".to_owned(), 0), ("QED".to_owned(), 2)].into();
     assert_eq!(evaluated.alpha_s(), process.evaluated().alpha_s());
@@ -386,7 +392,7 @@ fn by_hand(process: &NloProcess, real: &BoundReal, mu_r: f64, momenta: &[Momentu
     let mut scratch = SubtractionScratch::default();
     let r = bound.eval_real(momenta, &mut scratch);
     let dipoles = bound.eval_dipoles(momenta, &mut scratch);
-    (r, dipoles.iter().map(|d| d.value).sum())
+    (r, dipoles.to_vec())
 }
 
 /// The value of a real-emission channel is
@@ -430,6 +436,7 @@ fn real_emission_points_are_the_subtracted_matrix_element() {
             let mut momenta = beams_along_z(sqrt_s);
             momenta.extend_from_slice(&out);
             let (r, dipoles) = by_hand(&process, &integrand.process.real[0], mu_r, &momenta);
+            let dipoles: f64 = dipoles.iter().map(|d| d.value).sum();
             let volume = |emitter: usize, spectator: usize| {
                 let map = FinalFinal::map(&out[emitter], &out[2], &out[spectator]);
                 let hard = (map.emitter + map.spectator).m2();
@@ -612,16 +619,16 @@ fn closed_form_lo(sqrt_s: f64, quarks: &[i64], evaluated: &EvaluatedModel) -> f6
 }
 
 /// Seeds of one configuration combined by their unweighted mean.
-struct Sweep {
-    mean: f64,
+pub(super) struct Sweep {
+    pub(super) mean: f64,
     /// Error of the mean from the quoted errors.
-    quoted: f64,
+    pub(super) quoted: f64,
     /// Error of the mean from the scatter of the seeds.
     scatter: f64,
 }
 
 impl Sweep {
-    fn of(seeds: &[Estimate]) -> Self {
+    pub(super) fn of(seeds: &[Estimate]) -> Self {
         let n = seeds.len() as f64;
         let mean = seeds.iter().map(|e| e.value).sum::<f64>() / n;
         let squares: f64 = seeds.iter().map(|e| (e.value - mean).powi(2)).sum();
@@ -633,11 +640,11 @@ impl Sweep {
     }
 
     /// `χ²/dof` of the seeds about their mean, with one common error.
-    fn chi2_per_dof(&self) -> f64 {
+    pub(super) fn chi2_per_dof(&self) -> f64 {
         (self.scatter / self.quoted).powi(2)
     }
 
-    fn pull(&self, want: f64) -> f64 {
+    pub(super) fn pull(&self, want: f64) -> f64 {
         (self.mean - want) / self.quoted
     }
 }

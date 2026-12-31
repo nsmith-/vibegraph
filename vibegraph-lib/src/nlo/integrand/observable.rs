@@ -25,6 +25,13 @@ type Momentum = LorentzVector<f64>;
 /// of the Born point it is mapped to.
 pub trait Observable: Send + Sync {
     fn accepts(&self, colourless: &[Momentum]) -> bool;
+
+    /// Bounds on the invariant mass of the whole colourless final state (GeV): no
+    /// point outside them is accepted. They may be wider than the accepted region;
+    /// they are the range the partonic energy is sampled in at hadron beams.
+    fn mass_range(&self) -> [f64; 2] {
+        [0.0, f64::INFINITY]
+    }
 }
 
 impl<F: Fn(&[Momentum]) -> bool + Send + Sync> Observable for F {
@@ -149,7 +156,44 @@ fn parton_cuts(rc: &RunCard) -> Vec<(&'static str, f64)> {
 
 /// A run card's cuts, compiled over the outgoing colour singlets of a subprocess.
 #[derive(Debug)]
-pub struct ColourlessCuts(Cuts);
+pub struct ColourlessCuts {
+    cuts: Cuts,
+    mass_range: [f64; 2],
+}
+
+/// What the invariant-mass cuts of `rc` and the masses of the `colourless` legs, all of
+/// the colourless final state, say about its total invariant mass.
+///
+/// [`Cuts::shat_min`] is no substitute: it also reads transverse-momentum cuts, as
+/// bounds on energies in the rest frame of the legs it was compiled for. A pair that
+/// recoils against a radiated parton is not at rest, and passes a transverse cut at any
+/// mass.
+fn mass_range(rc: &RunCard, colourless: &[ExternalLeg]) -> [f64; 2] {
+    let charged = |l: &ExternalLeg| matches!(l.pdg.abs(), 11 | 13 | 15);
+    let neutrino = |l: &ExternalLeg| matches!(l.pdg.abs(), 12 | 14 | 16);
+    let mut floor: f64 = colourless.iter().map(|l| l.mass).sum();
+    let mut ceiling = f64::INFINITY;
+    // Each window acts on part of the final state, which bounds the whole from below;
+    // from above only where the part is the whole.
+    let mut window = |low: f64, high: f64, all: bool| {
+        floor = floor.max(low);
+        if all && high >= 0.0 {
+            ceiling = ceiling.min(high);
+        }
+    };
+    let opposite = |a: &ExternalLeg, b: &ExternalLeg| charged(a) && a.pdg == -b.pdg;
+    if (colourless.iter().enumerate())
+        .any(|(n, a)| colourless[n + 1..].iter().any(|b| opposite(a, b)))
+    {
+        let all = colourless.len() == 2;
+        window(rc.float("mmll"), rc.float("mmllmax"), all);
+    }
+    if colourless.iter().any(|l| charged(l) || neutrino(l)) {
+        let all = colourless.iter().all(|l| charged(l) || neutrino(l));
+        window(rc.float("mmnl"), rc.float("mmnlmax"), all);
+    }
+    [floor, ceiling]
+}
 
 impl ColourlessCuts {
     /// # Errors
@@ -175,12 +219,19 @@ impl ColourlessCuts {
                 ExternalLeg::outgoing(pdg as i32, mass)
             })
             .collect();
-        Ok(Self(Cuts::compile(rc, &colourless)?))
+        Ok(Self {
+            cuts: Cuts::compile(rc, &colourless)?,
+            mass_range: mass_range(rc, &colourless),
+        })
     }
 }
 
 impl Observable for ColourlessCuts {
     fn accepts(&self, colourless: &[Momentum]) -> bool {
-        self.0.pass(colourless)
+        self.cuts.pass(colourless)
+    }
+
+    fn mass_range(&self) -> [f64; 2] {
+        self.mass_range
     }
 }
