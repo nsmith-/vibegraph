@@ -174,12 +174,14 @@ class Reader(unittest.TestCase):
         plain = event("0.1E+02", "0.5E+02", [*BEAMS, *LEPTONS])
         self.assertEqual(n.check_inputs([self.read(good)]), "fxfx")
         self.assertEqual(n.check_inputs([self.read(lhe([plain], ickkw=0))]), "matched")
+        self.assertEqual(n.check_inputs([self.read(good), self.read(good.replace("9.1188e+01", "91.18800001"))]),
+                         "fxfx")
         self.refuse("ickkw", good, lhe([plain], ickkw=0))
         self.refuse("npNLO", lhe([plain]))
         self.refuse("IDWTUP", lhe([H_WEAK, S_ZERO, S_ONE], idwtup=3))
         self.refuse("average", lhe([H_WEAK, S_ZERO, S_ONE], xsec="0.3E+02"))
         self.refuse("ptj", good, good.replace("10.0 = ptj", "8.0 = ptj"))
-        self.refuse("slha", good, good.replace("2.44", "2.50"))
+        self.refuse("slha", good, good.replace("2.44", "2.4401"))
 
 
 class RunRecord(unittest.TestCase):
@@ -319,6 +321,18 @@ class SignedStatistics(unittest.TestCase):
         self.assertAlmostEqual(np.mean(pulls), 0.0, delta=4 / math.sqrt(400))
         self.assertAlmostEqual(np.mean(chi2) / np.mean(dof), 1.0, delta=4 * math.sqrt(2 / np.mean(dof) / 400))
         self.assertAlmostEqual(np.mean(np.array(p) < 0.1), 0.1, delta=4 * math.sqrt(0.09 / 400))
+
+    def test_the_chi2_does_not_depend_on_the_bin_left_out(self):
+        # Reversing the bins leaves out the other end. Only the full covariance,
+        # which knows that the bins sum to one, gives the same number.
+        rng = np.random.default_rng(20270105)
+        a, b = ([rng.choice([1.0, -1.0], 3000, p=[0.9, 0.1])[:, None]
+                 * np.eye(3)[rng.choice(3, 3000, p=p)]] for p in ([0.6, 0.3, 0.1], [0.56, 0.32, 0.12]))
+        forward = n.compare_histogram(a, b, [1, 2], 50)
+        back = n.compare_histogram([x[:, ::-1] for x in a], [x[:, ::-1] for x in b], [1, 2], 50)
+        self.assertEqual(forward["dof"], 2)
+        self.assertGreater(forward["chi2"], 1.0)
+        self.assertAlmostEqual(forward["chi2"] / back["chi2"], 1.0, places=9)
 
     def test_the_paired_null_is_calibrated_and_sees_only_the_shower(self):
         rng = np.random.default_rng(20270103)

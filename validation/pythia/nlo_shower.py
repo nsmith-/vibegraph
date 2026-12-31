@@ -350,6 +350,11 @@ def read_nlo(path: Path) -> NloFile:
         int(init[0][8]), np.array(weights), np.array(npnlo), np.array(n_match), np.array(n_weak))
 
 
+def same_masses(a: dict[str, str], b: dict[str, str]) -> bool:
+    """Equal to the six digits a parameter card is commonly printed with."""
+    return a.keys() == b.keys() and all(math.isclose(float(a[k]), float(b[k]), rel_tol=2e-6) for k in a)
+
+
 def check_inputs(files: list[NloFile]) -> str:
     """The files' common mode; raises where they cannot be showered alike."""
     modes = {f.run_card.get("ickkw") for f in files}
@@ -368,7 +373,7 @@ def check_inputs(files: list[NloFile]) -> str:
         if len({float(f.run_card[key]) for f in files}) != 1:
             raise ValueError(f"run card '{key}' differs across the inputs")
     given = [f.masses for f in files if f.masses]
-    if not given or any(g != given[0] for g in given):
+    if not given or not all(same_masses(g, given[0]) for g in given):
         raise ValueError("the <slha> masses and widths of t, Z, W, H are missing or differ across the inputs")
     return mode
 
