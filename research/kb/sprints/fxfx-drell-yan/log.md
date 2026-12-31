@@ -229,3 +229,22 @@
 * The manager's run on the merged tree (K2, B1, R3, X1, X2 in):
   `cargo test -p vibegraph-lib --lib -- nlo::`, 167 passed, 0 failed, 6
   ignored; `cargo fmt --all --check` exit 0.
+* **R0 merged** (host): F2 holds at fixed order, in event mode and with
+  `ickkw = 3` (pole checks 20 of 20 in every directory; no heavy-quark mass in
+  the loop code). Its corrections to F2: the FxFx gluon Sudakov and the shower
+  are not four-flavour; the QED shower is on by default. **Costs** (CPU):
+  one jet at fixed order 13 minutes a seed; two jets about 25 hours for five
+  seeds (estimated from a stopped run); FxFx 0+1 about 3.6 hours for five
+  seeds of 100 000 events; **FxFx 0+1+2 110 hours or more** (grids about 47
+  hours, estimated from 17 of 544 channels), because MadGraph asks 3% of
+  every channel however small. R0's own minimal shower driver was left out at
+  the merge: D1's is the one driver.
+* **References dispatched**, each in a cloud session: **R6** (fixed-order
+  rows with one and two jets, the PDF set's pin, J1's row), **R7** (matched
+  and FxFx 0+1 samples, banked as summaries, with the null and a proposed
+  tolerance fixed before any vibegraph sample exists), **R8** (FxFx 0+1+2,
+  the long run, with a patch to the per-channel accuracy request that must
+  pass a control on 0+1 before anything is banked). **Consent**: the manager
+  extended `VIBEGRAPH_FETCH_CONSENT=1` to these three sessions for the one
+  public set `NNPDF30_nlo_as_0118_nf_4` through the repository's script, as
+  for R0; reported to the owner.

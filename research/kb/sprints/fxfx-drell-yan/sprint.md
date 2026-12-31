@@ -119,6 +119,9 @@ Later rows are added when the stage before them reports.
 | X1 | The FxFx clustering walk and its scales | feature-dev (Opus) | its own cloud session | S3; R3 for its banked oracle |
 | X2 | The FxFx Sudakov factors | feature-dev (Opus) | its own cloud session | S3; R3 for its banked oracle |
 | D1 | The Pythia 8 driver for NLO event files | validation-dev (Opus) | its own cloud session | S2, S3 |
+| R6 | The fixed-order reference rows of aMC@NLO (one and two jets), banked | validation-dev (Opus) | its own cloud session | R0, J1 |
+| R7 | The matched and FxFx 0+1 reference samples, summaries and the tolerance | validation-dev (Opus) | its own cloud session | R0, D1 |
+| R8 | The FxFx 0+1+2 reference sample (the long run) | validation-dev (Opus) | its own cloud session | R0, D1 |
 | K3 | The FKS point and integrand; σ against the dipoles | feature-dev (Opus) | to be briefed | K1, K2, B1 |
 | K4 | `p p > e+ e- j` at fixed order against aMC@NLO | validation-dev (Opus) | to be briefed | K3, J1, V1, R5 |
 
