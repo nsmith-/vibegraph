@@ -52,7 +52,7 @@ impl LheFile {
                     };
                     let tag = match block {
                         Block::Init => None,
-                        Block::Event => start_tag(text, &start, reader.buffer_position() as usize)?,
+                        Block::Event => start_tag(text, &start, reader.buffer_position())?,
                     };
                     let span = reader.read_to_end(start.name()).map_err(LhefError::xml)?;
                     let body = &text[span.clone()];

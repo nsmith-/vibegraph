@@ -1037,6 +1037,9 @@ fn written_weight(norm: EventNorm, tally: &PartTally, w: f64) -> f64 {
     }
 }
 
+/// The modulus of the generator weight by process slot, part and sign.
+type ProcessModuli = Vec<Vec<[f64; 2]>>;
+
 /// Each part's tally of `events`, its normalising scales set, and the modulus of
 /// the generator weight per `(process slot, part)` and sign. An event naming a
 /// part, a sign or a process the plan does not declare is refused.
@@ -1044,7 +1047,7 @@ fn tally_parts(
     plan: &EmitPlan,
     events: &[WeightedEvent],
     parts: &[PartSigma],
-) -> Result<(Vec<PartTally>, Vec<Vec<[f64; 2]>>), EmitError> {
+) -> Result<(Vec<PartTally>, ProcessModuli), EmitError> {
     let slots = plan.process_ids.len().max(1);
     let mut tally = vec![PartTally::default(); parts.len()];
     let mut by_process = vec![vec![[0.0f64; 2]; parts.len()]; slots];
