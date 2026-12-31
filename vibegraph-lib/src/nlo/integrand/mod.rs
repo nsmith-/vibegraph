@@ -16,6 +16,7 @@
 //! * [`process`] expands a Born process and evaluates single points; it does not know
 //!   the beams.
 //! * [`observable`] is what a point is counted by, a function of colourless momenta.
+//! * [`run_card`] is what a run card must say, and all that it may not.
 //! * [`emission_map`] samples the real emission through the dipoles' variables.
 //! * [`FixedBeamNlo`] puts them behind [`ChannelIntegrand`] for two colourless beams,
 //!   [`proton::ProtonNlo`] for two protons.
@@ -26,6 +27,7 @@ pub mod emission_map;
 pub mod observable;
 pub mod process;
 pub mod proton;
+pub mod run_card;
 
 use std::cell::RefCell;
 use std::f64::consts::PI;

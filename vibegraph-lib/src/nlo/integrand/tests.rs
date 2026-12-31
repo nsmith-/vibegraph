@@ -21,7 +21,7 @@ use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::nlo::dipole::kernels::C_F;
 use crate::nlo::dipole::kinematics::FinalFinal;
-use crate::nlo::subtraction::{MappedDipole, Subprocesses, SubtractionScratch};
+use crate::nlo::subtraction::{MappedDipole, Subprocesses, SubtractionError, SubtractionScratch};
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualRefusal};
 use crate::phasespace::channel::{PhaseSpaceMap, RamboChannel};
 use crate::phasespace::rambo_massless;
@@ -192,13 +192,23 @@ fn processes_outside_the_scope_are_refused() {
         Ok(_) => panic!("{line} was accepted"),
         Err(e) => e,
     };
-    assert!(matches!(
-        refused("e+ e- > b b~"),
-        NloError::Virtual(VirtualRefusal {
-            reason: OutsideClass::MassiveQuark { .. },
-            ..
-        })
-    ));
+    // A massive coloured leg is named as such whatever else keeps the process out:
+    // `t t̄` production also has four coloured legs, and two coupling orders here.
+    for (line, leg) in [
+        ("e+ e- > b b~", 2),
+        ("u u~ > t t~ QED<=2", 2),
+        ("b u > b u", 0),
+    ] {
+        assert!(
+            matches!(
+                refused(line),
+                NloError::Subtraction(SubtractionError::MassiveParton { leg: found, .. })
+                    if found == leg
+            ),
+            "{line}: {}",
+            refused(line)
+        );
+    }
     assert!(matches!(
         refused("e+ e- > u u~ g"),
         NloError::Virtual(VirtualRefusal {
@@ -270,7 +280,7 @@ fn cuts_on_partons_are_refused_by_name() {
         Err(other) => panic!("{other}"),
         Ok(_) => panic!("the card was accepted"),
     };
-    let names = |card: &RunCard| -> Vec<&str> { refusal(card).iter().map(|f| f.0).collect() };
+    let names = |card: &RunCard| -> Vec<&str> { refusal(card).iter().map(|c| c.field).collect() };
     assert_eq!(
         names(&RunCard::default()),
         ["ptj", "drjj", "draj", "drjl", "etaj"]
@@ -291,7 +301,10 @@ fn cuts_on_partons_are_refused_by_name() {
         assert_eq!(names(&card), [field]);
     }
     let text = ObservableError::PartonCuts(refusal(&RunCard::default())).to_string();
-    assert!(text.contains("ptj = 20"), "{text}");
+    assert!(
+        text.contains("ptj = 20 (set 0)") && text.contains("etaj = 5 (set -1)"),
+        "{text}"
+    );
 
     let muons = Legs::new(&[-11, 11], &[2, -13, -2, 13]);
     let evaluated = jets.evaluated();

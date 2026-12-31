@@ -1,6 +1,7 @@
 //! `vibegraph integrate` — compute a leading-order cross section for an
 //! MG-validated process and persist the adapted VEGAS grids for a later sampling
-//! phase.
+//! phase, or, for a `[QCD]` proc card, a fixed-order next-to-leading-order one
+//! ([`nlo`]).
 //!
 //! The process, model, beams, scales, and cuts are driven by the proc card
 //! (`import model` + `generate`) and the run card, so the same card files drive
@@ -26,6 +27,8 @@
 //! default that has every cut removed — and so does this command
 //! ([`RunCard::decay_default`], [`RunCard::for_decay`]).
 
+pub(crate) mod nlo;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -45,7 +48,7 @@ use vibegraph::diagrams::artifact::{diagram_set_digest, DiagramArtifact, ENUMERA
 use vibegraph::diagrams::decay_pairing::select_pairing;
 use vibegraph::diagrams::{
     enumerate_lines_in, forbidden_onshell_ids, generate_from_proc_card_in, parse_proc_card,
-    DiagramSet, ParsingOptions, SupportedCard,
+    DiagramSet, ParsingOptions, PerturbativeOrder, SupportedCard,
 };
 use vibegraph::generate::{
     default_max_rule, refuse_single_particle_et, scan_maxima, GenerateAssets, GenerateError,
@@ -1168,18 +1171,6 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     args.parallel
         .install()
         .map_err(|e| err(ErrorKind::Usage, e))?;
-    // Refuse to clobber an existing artifact before spending the integration.
-    let out_path = args.out.join(GRID_FILENAME);
-    if !args.force && out_path.exists() {
-        return Err(err(
-            ErrorKind::Io,
-            format!(
-                "{} already exists (pass --force to overwrite)",
-                out_path.display()
-            ),
-        ));
-    }
-
     let grid_rule = args.grid.rule()?;
     if !grid_rule.is_default() {
         info!("VEGAS grid rule: {grid_rule:?}");
@@ -1195,6 +1186,25 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         config,
     } = read_input(args)?;
     input_phase.end();
+    let next_to_leading = parsed.perturbative_order() == PerturbativeOrder::NloQcd;
+    // Refuse to clobber an existing artifact before spending the integration.
+    let out_path = args.out.join(if next_to_leading {
+        nlo::RECORD_FILENAME
+    } else {
+        GRID_FILENAME
+    });
+    if !args.force && out_path.exists() {
+        return Err(err(
+            ErrorKind::Io,
+            format!(
+                "{} already exists (pass --force to overwrite)",
+                out_path.display()
+            ),
+        ));
+    }
+    if next_to_leading {
+        nlo::refuse_lo_options(args)?;
+    }
     let process = process_string(&parsed)?;
     let (model, model_id) = (loaded.model.clone(), loaded.identity.clone());
     let pool = args.parallel.enumeration();
@@ -1229,11 +1239,12 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     };
     let (rc, generate_settings) = split.map_err(|e| err(ErrorKind::Card, e.to_string()))?;
     let seed = rc.integration_seed(args.seed);
-    phase::plan(&phase::integrate_phases(
-        sets.is_none(),
-        !parsed.is_decay() && rc.beam_mode() == BeamMode::Proton,
-        args.check,
-    ));
+    let proton = !parsed.is_decay() && rc.beam_mode() == BeamMode::Proton;
+    phase::plan(&if next_to_leading {
+        phase::nlo_phases(sets.is_none(), proton, args.check)
+    } else {
+        phase::integrate_phases(sets.is_none(), proton, args.check)
+    });
     tui::state::describe_model(
         &model_id.label(),
         &model_id.digest,
@@ -1260,6 +1271,23 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             sets
         }
     };
+    if next_to_leading {
+        let inputs = nlo::NloInputs {
+            process,
+            proc_card,
+            param_card,
+            model: ModelRef {
+                label: model_id.label(),
+                digest: model_id.digest,
+            },
+            ufo: &model,
+            sets: &sets,
+            evaluated: &evaluated,
+            rc: &rc,
+            seed,
+        };
+        return nlo::run(args, inputs, network);
+    }
     // `identical_decay_pairing = single` reduces each decay-chain set to MadGraph's
     // one pairing before anything reads it, so the cuts, windows, integrand and
     // artifact all see the same diagrams.

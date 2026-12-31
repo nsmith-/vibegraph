@@ -79,6 +79,7 @@ pub(crate) fn run(args: &InspectArgs) -> Result<(), CliError> {
             ));
         }
     }
+    crate::integrate::nlo::refuse_inspection(path)?;
     let artifact = IntegrateArtifact::read_from_path(path).map_err(|e| {
         err(
             ErrorKind::Artifact,

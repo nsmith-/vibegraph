@@ -84,9 +84,9 @@ fn cli_a_forbidden_onshell_line_on_a_decay_is_refused() {
 }
 
 /// `-` as the proc-card argument reads the card from stdin. The card piped in
-/// here asks for NLO, and the refusal it must earn is the check's
-/// own — proof the bytes on stdin reached the parser, with no card file
-/// anywhere on disk.
+/// here is of top-quark pairs at next-to-leading order, and the refusal it must
+/// earn names the massive coloured leg — proof the bytes on stdin reached the
+/// expansion of the process, with no card file anywhere on disk.
 #[test]
 fn cli_reads_the_proc_card_from_stdin_for_a_dash() {
     use std::io::Write;
@@ -118,12 +118,12 @@ fn cli_reads_the_proc_card_from_stdin_for_a_dash() {
 
     assert!(
         !output.status.success(),
-        "the piped NLO card must be refused"
+        "a [QCD] card with a massive coloured leg must be refused"
     );
     let stderr = stderr_of(&output);
     assert!(
-        stderr.contains("cannot parse the proc card on stdin")
-            && stderr.contains("asks for NLO (or split-order) output"),
+        stderr.contains("coloured leg 3 (PDG code 6) has mass 173 GeV")
+            && stderr.contains("only massless partons are supported"),
         "got:\n{stderr}"
     );
 }

@@ -8,12 +8,12 @@ the commands fit together.
 ## `vibegraph`
 
 ```text
-Toy leading-order Monte-Carlo event generator
+Toy Monte-Carlo event generator: leading-order events, and fixed-order NLO QCD cross sections
 
 Usage: vibegraph [OPTIONS] <COMMAND>
 
 Commands:
-  integrate     Integrate the cross section of a process, saving the adapted VEGAS grids
+  integrate     Integrate the cross section of a process, saving the adapted VEGAS grids; with [QCD] on the process line, at next-to-leading order, which saves the numbers alone
   generate      Generate an unweighted event sample from a saved grid, as a Les Houches file
   check-events  Read a Les Houches file back and check that it is internally consistent
   inspect       Print the results a saved integration artifact records, or write its configuration ranking as JSON
@@ -268,7 +268,7 @@ Options:
 ## `vibegraph integrate`
 
 ```text
-Integrate the cross section of a process, saving the adapted VEGAS grids
+Integrate the cross section of a process, saving the adapted VEGAS grids; with [QCD] on the process line, at next-to-leading order, which saves the numbers alone
 
 Usage: vibegraph integrate [OPTIONS] <PROC_CARD|DIAGRAMS>
 

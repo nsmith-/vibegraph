@@ -268,6 +268,25 @@ vibegraph check-events events.lhe
 
 The process-card argument accepts `-` for a card on standard input.
 
+A process line ending in `[QCD]` is integrated at
+[next-to-leading order](../guide/03-diagrams.md#next-to-leading-order), for the
+processes that have one here:
+
+```bash
+echo 'generate e+ e- > j j [QCD]' > proc_card.dat
+vibegraph integrate proc_card.dat --run-card run_card.dat --out ee_to_jets/
+```
+
+The run card has to fix its scales and switch off its cuts on partons. The run
+prints `σ_LO`, `σ_NLO`, their ratio `K` and each part of `σ_NLO`, and writes
+them with the text of the cards to `ee_to_jets/nlo.json`. That file has no
+grids and no events: `generate` and `inspect` refuse it. The options that steer
+the leading-order sampler (`--map-*`, `--grid-*`, `--min-refine-accepted`,
+`--alpha-floor`, `--lanes`, `--allocate by-alpha`) are refused, and the budget
+is always split by variance; the budget options, `--seed`, `--param-card` and
+`--check` mean what they do at leading order. `--target-rel` is the error
+relative to the integral of the weight's modulus, summed over the parts.
+
 A third card is optional: **`--param-card`** takes an SLHA `param_card.dat`
 and evaluates the model at its values instead of the restriction's defaults.
 A gridpack's `Cards/param_card.dat` is the card to give, since it carries
@@ -596,6 +615,15 @@ kinds, bumps the version.
   version string of the binary that ran `integrate`; `null` from `inspect`),
   the `diagram_set_digest` of the diagrams it integrated, and
   `param_card` (whether a param card's text is banked).
+  On a `[QCD]` card the object has `perturbative_order` (`NLO QCD`; a
+  leading-order result has no such field), and its `sigma` and `sigma_err` are
+  `σ_NLO`. Beside them are `lo` (`sigma`, `sigma_err`), `k_factor`,
+  `k_factor_err`, `parts` (each with `part`, one of `born`,
+  `virtual_plus_insertion`, `real_minus_dipoles` and, at proton beams,
+  `collinear`; `sigma`, `sigma_err`, `sigma_abs`, `chi2_per_dof`), `mu_r`,
+  `alpha_s` at it, `n_f`, `sqrt_s`, `pdf` (`lhaid`, `set`, `member`, or `null`),
+  `iterations` and `points`. It has no channels, no format versions and no
+  digests; `artifact` is the path of `nlo.json`, whose `result` is this object.
   `inspect --output-ldjson` prints the same
   object for a saved artifact, with `stop_reason`, `target_rel`,
   `rel_err_quoted`, `rel_err_scaled` and `stop_denominator` `null`, since the artifact does not
@@ -678,7 +706,9 @@ per-diagram channel maps), `vegas` (every VEGAS iteration, the warm-up
 included; `iterations`, `points`), `configurations` (the per-configuration
 shares and channel records) and `bank` (the artifact written). The VEGAS
 iterations inside `vegas` are the `progress` objects of the `vegas` stage.
-`--check` ends after `channels`. `generate` enters `input`, `pdf` and
+`--check` ends after `channels`. A `[QCD]` card has no `amplitude_probe`,
+`alpha_survey` or `configurations`, and its `compile` comes before `pdf`
+(`subprocesses`, `real_subprocesses`). `generate` enters `input`, `pdf` and
 `generate` (`channels`, `events_written`), the last resolved further by its
 `compile`, `weight_scan` and `unweight` progress stages.
 
@@ -702,6 +732,7 @@ phases it executes, each object also carries `phases`, that count:
 |---|---|
 | `integrate`, proton beams, from a proc card | 10: `input`, `enumerate`, `amplitude_probe`, `pdf`, `compile`, `channels`, `alpha_survey`, `vegas`, `configurations`, `bank` |
 | `integrate`, fixed-energy beams or a decay | 9: the same without `pdf` |
+| `integrate` of a `[QCD]` card, proton beams, from a proc card | 7: `input`, `enumerate`, `compile`, `pdf`, `channels`, `vegas`, `bank`; 6 without `pdf` at fixed-energy beams |
 | `integrate` from a diagram artifact | one fewer: no `enumerate` |
 | `integrate --check` | the phases up to and including `channels` |
 | `generate` | 3: `input`, `pdf`, `generate` |

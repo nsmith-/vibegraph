@@ -1,0 +1,6 @@
+#*********************************************************************
+#  p p > e+ ve at next-to-leading order in QCD in the Standard Model, for
+#  the wp13_mlnu50 run card of this directory.
+#*********************************************************************
+import model sm
+generate p p > e+ ve [QCD]

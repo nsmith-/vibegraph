@@ -1,7 +1,8 @@
 # vibegraph
 
-vibegraph is a leading-order, tree-level Monte Carlo event generator written
-in Rust. A [UFO model](guide/02-ufo.md) and a MadGraph-style process card go
+vibegraph is a leading-order Monte Carlo event generator written in Rust, with
+[fixed-order NLO QCD cross sections](guide/03-diagrams.md#next-to-leading-order)
+for a class of processes. A [UFO model](guide/02-ufo.md) and a MadGraph-style process card go
 in; an unweighted Les Houches event file comes out. Every stage follows the
 pipeline of [MadGraph5\_aMC@NLO](https://arxiv.org/abs/1405.0301) closely
 enough that it is validated against it, at the strictest level each stage
