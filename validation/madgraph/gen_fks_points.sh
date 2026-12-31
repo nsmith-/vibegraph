@@ -44,11 +44,12 @@ esac
 NPOINTS=6000
 NDUMP=3000
 
-VARIANTS="ll llj llj_scales llj_ptj100"
+VARIANTS="ll llj llj_scales llj_ptj100 llj_nobt llj_nobt_scales"
 
 variant_process() {
   case "$1" in
     ll) echo ll ;;
+    llj_nobt*) echo llj_nobt ;;
     llj*) echo llj ;;
   esac
 }
@@ -58,6 +59,7 @@ variant_dirs() {
   case "$1" in
     ll) echo "P0_uux_emep P0_dxd_emep" ;;
     llj) echo "P0_uux_emepg P0_dxd_emepg P0_ug_uemep P0_gdx_dxemep" ;;
+    llj_nobt*) echo "P0_uux_emepg_no_bt P0_ug_uemep_no_bt" ;;
     *) echo "P0_uux_emepg P0_ug_uemep" ;;
   esac
 }
@@ -68,7 +70,7 @@ variant_dirs() {
 variant_card() {
   local ptj=20.0 mur=91.188 muf=91.188 qes=91.188
   case "$1" in
-    llj_scales) mur=70.0 muf=45.0 qes=120.0 ;;
+    *_scales) mur=70.0 muf=45.0 qes=120.0 ;;
     llj_ptj100) ptj=100.0 ;;
   esac
   echo "jetalgo=-1.0 jetradius=0.4 ptj=$ptj muR_ref_fixed=$mur muF_ref_fixed=$muf" \
@@ -158,6 +160,11 @@ VG_MG5_ROOT="$(mes_p1d_tree "$WORK" "$PATCH")"
 export VG_MG5_ROOT
 nlo_generate "$WORK" ll nlo_pp_to_ll "$CORES"
 nlo_generate "$WORK" llj nlo_pp_to_llj "$CORES"
+nlo_generate "$WORK" llj_nobt nlo_pp_to_llj_nobt "$CORES"
+# A kept process directory may hold the driver of another version of the patch.
+for process in ll llj llj_nobt; do
+  cp "$VG_MG5_ROOT/Template/NLO/SubProcesses/driver_mintFO.f" "$WORK/$process/SubProcesses/"
+done
 for variant in $VARIANTS; do run_variant "$variant"; done
 
 args=()

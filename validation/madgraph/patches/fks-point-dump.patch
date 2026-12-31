@@ -31,7 +31,7 @@ MadGraph 3.7.1 tree, never to the tree itself.
  c Finalize PS point
        call fill_plots
        call fill_mint_function(f)
-@@ -939,3 +943,195 @@
+@@ -939,3 +943,214 @@
        lbw(0)=0
        end
  c
@@ -57,7 +57,7 @@ MadGraph 3.7.1 tree, never to the tree itself.
 +      save nmax,ndone
 +      data nmax/-1/,ndone/0/
 +      character*32 env
-+      double precision s,sig,xi,y,wgt1,dbl,sgl
++      double precision s,sig,xi,y,wgt1,dbl,sgl,p_real(0:3,nexternal)
 +      double precision fks_Sij
 +      external fks_Sij
 +      double precision pi
@@ -104,6 +104,8 @@ MadGraph 3.7.1 tree, never to the tree itself.
 +      common/c_fks_inc/fks_j_from_i,particle_type,pdg_type
 +      logical need_color_links,need_charge_links
 +      common/c_need_links/need_color_links,need_charge_links
++      integer nFKSprocess,nFKS_sav
++      common/c_nFKSprocess/nFKSprocess
 +      if (nmax.lt.0) then
 +         nmax=0
 +         call get_environment_variable('VG_FKS_DUMP',env)
@@ -115,6 +117,10 @@ MadGraph 3.7.1 tree, never to the tree itself.
 +      if (ndone.ge.nmax .or. p_born(0,1).lt.0d0 .or. .not.
 +     $     (passcuts_nbody.or.passcuts_n1body)) return
 +      ndone=ndone+1
++c The current sector is that of the last term filled, which is one of the
++c n-body terms if no other was.
++      nFKS_sav=nFKSprocess
++      call update_fks_dir(nFKS_picked)
 + 10   format(a,1x,4(i4,1x),8(es24.16e3,1x))
 +      write (97,10) 'POINT',ndone,nFKS_picked,nFKS_born
 +     $     ,merge(1,0,passcuts_nbody),vol,vegas_wgt
@@ -190,7 +196,7 @@ MadGraph 3.7.1 tree, never to the tree itself.
 +            calculatedBorn=.false.
 +            call sreal(p1_cnt(0,1,k),xi,y,sig)
 +         endif
-+         write (97,10) 'SIGMA',k,0,0,0,s,sig
++         write (97,10) 'SIGMA',k,nFKSprocess,0,0,s,sig
 +      enddo
 +      do i=1,nexternal-1
 +         write (97,10) 'PBORN',i,0,0,0,(p_born(m,i),m=0,3)
@@ -200,8 +206,20 @@ MadGraph 3.7.1 tree, never to the tree itself.
 +      dbl=0d0
 +      sgl=0d0
 +      if (jac_cnt(0).gt.0d0) then
++c getpoles takes the flavours of the legs from the current sector. They
++c are those of the Born only where the leg i is a gluon, as it is in the
++c sector of the n-body terms.
++         call update_fks_dir(nFKS_born)
 +         call set_cms_stuff(0)
-+         call getpoles(p1_cnt(0,1,0),QES2,dbl,sgl,.true.)
++         do i=1,nexternal
++            do m=0,3
++               if (i.lt.i_fks) p_real(m,i)=p_born(m,i)
++               if (i.eq.i_fks) p_real(m,i)=0d0
++               if (i.gt.i_fks) p_real(m,i)=p_born(m,i-1)
++            enddo
++         enddo
++         call getpoles(p_real,QES2,dbl,sgl,.true.)
++         call update_fks_dir(nFKS_picked)
 +      endif
 +      write (97,10) 'BORN',0,0,0,0,wgt1,dbl,sgl,QES2,g
 +      if (need_color_links) then
@@ -223,6 +241,7 @@ MadGraph 3.7.1 tree, never to the tree itself.
 +     $        ,3),wgts(1,ic)
 +      enddo
 +      flush(97)
++      call update_fks_dir(nFKS_sav)
 +      call set_cms_stuff(-100)
 +      calculatedBorn=.false.
 +      return
