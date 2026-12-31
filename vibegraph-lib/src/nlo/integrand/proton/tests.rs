@@ -23,6 +23,7 @@ use super::super::tests::{
 use super::*;
 use crate::nlo::dipole::kernels::{C_F, T_R};
 use crate::nlo::insertion::distribution::integrate;
+use crate::nlo::integrand::observable::ColourlessCuts;
 use crate::nlo::integrand::Estimate;
 use crate::pdf::grid::SubGrid;
 use crate::ufo::sm::SMRestrict;
@@ -523,7 +524,9 @@ fn born_points_count_each_beam_ordering_on_its_own() {
     let pdf = toy_pdf(GROWTH);
     struct Spy(Mutex<Vec<Vec<Momentum>>>);
     impl Observable for Spy {
-        fn accepts(&self, colourless: &[Momentum]) -> bool {
+        fn accepts(&self, point: &FinalState) -> bool {
+            let colourless = point.colourless;
+            assert!(point.partons.is_empty(), "a Born point of e+ e-");
             self.0.lock().unwrap().push(colourless.to_vec());
             // Forward in the direction of beam 1.
             (colourless[0] + colourless[1]).pz() > 0.0

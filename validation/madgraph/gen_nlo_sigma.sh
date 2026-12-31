@@ -39,11 +39,11 @@ CARDS="$NLO/amcatnlo"
 WORK="$HERE/work/nlo"
 CORES="${VG_NLO_CORES:-2}"
 
-ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj dy13_m200_400_mu_mz wp13_mlnu50"
+ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj ee500_jj_ptj100_etaj15 dy13_m200_400_mu_mz wp13_mlnu50"
 
 row_script() {
   case "$1" in
-    ee91_jj | ee500_jj) echo nlo_ee_to_jj ;;
+    ee91_jj | ee500_jj | ee500_jj_ptj100_etaj15) echo nlo_ee_to_jj ;;
     dy13_m60_120_mu_mz | dy13_m200_400_mu_mz) echo nlo_pp_to_ll ;;
     wp13_mlnu50) echo nlo_pp_to_wp_enu ;;
     *) echo "!!! unknown row $1" >&2; return 1 ;;
@@ -60,7 +60,7 @@ row_seeds() {
   fi
   case "$1" in
     ee91_jj) seq -s ' ' 101 120 ;;
-    ee500_jj | dy13_m60_120_mu_mz) seq -s ' ' 101 110 ;;
+    ee500_jj | ee500_jj_ptj100_etaj15 | dy13_m60_120_mu_mz) seq -s ' ' 101 110 ;;
     *) seq -s ' ' 101 105 ;;
   esac
 }

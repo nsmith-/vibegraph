@@ -38,7 +38,7 @@ use super::super::subtraction::{
     Subprocesses, SubtractionError, SubtractionScratch, GLUON,
 };
 use super::super::virtuals::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
-use super::observable::{colourless_legs, Observable};
+use super::observable::{FinalState, FinalStateBuffer, Observable, OutgoingLegs};
 use crate::coupling::alphas::AlphaSSource;
 use crate::diagrams::diagram::OnShell;
 use crate::diagrams::DiagramSet;
@@ -264,7 +264,7 @@ pub struct BornSubprocess {
     legs: Legs,
     born: Arc<CorrelatedBorn>,
     one_loop: Box<dyn VirtualAmplitude>,
-    colourless: Vec<usize>,
+    outgoing: OutgoingLegs,
     average: f64,
     mirrored: bool,
     collinear: Vec<CollinearTerm>,
@@ -300,10 +300,9 @@ impl BornSubprocess {
 #[derive(Debug)]
 pub struct RealTerm {
     real: Arc<RealSubprocess>,
-    /// Positions of the outgoing colour singlets in the real subprocess and in every
-    /// dipole's Born.
-    colourless: Vec<usize>,
-    born_colourless: Vec<Vec<usize>>,
+    /// The outgoing legs of the real subprocess and of every dipole's Born.
+    outgoing: OutgoingLegs,
+    born_outgoing: Vec<OutgoingLegs>,
     coloured: Vec<usize>,
     average: f64,
     mirrored: bool,
@@ -382,7 +381,7 @@ impl NloProcess {
                 .ok_or_else(|| restricted("a selection among the diagrams"))?;
             let average = average(compiled.evaluator(), evaluated);
             borns.push(BornSubprocess {
-                colourless: colourless_legs(&legs, evaluated)?,
+                outgoing: OutgoingLegs::of(&legs, evaluated)?,
                 average,
                 mirrored: set.mirrored,
                 collinear: collinear_terms(&legs, average, &quarks, model)?,
@@ -443,6 +442,18 @@ impl NloProcess {
         &self.real
     }
 
+    /// The number of outgoing partons of the Born of `legs`, one of the process's Born
+    /// or real subprocesses.
+    pub(crate) fn born_partons(&self, legs: &Legs) -> usize {
+        let real = self.real.iter().find(|term| term.legs() == legs);
+        let born = self.born.iter().find(|born| born.legs == *legs);
+        match (real, born) {
+            (Some(term), _) => term.outgoing.partons.len() - 1,
+            (None, Some(born)) => born.outgoing.partons.len(),
+            (None, None) => panic!("'{legs}' is no subprocess of the process"),
+        }
+    }
+
     /// The number of massless quark flavours.
     pub fn n_f(&self) -> u32 {
         self.quarks.len() as u32
@@ -490,19 +501,19 @@ fn real_term(
     mirrored: bool,
     evaluated: &EvaluatedModel,
 ) -> Result<RealTerm, NloError> {
-    let colourless = colourless_legs(real.legs(), evaluated)?;
+    let outgoing = OutgoingLegs::of(real.legs(), evaluated)?;
     let model = evaluated.model();
     Ok(RealTerm {
-        born_colourless: real
+        born_outgoing: real
             .dipoles()
             .iter()
-            .map(|d| colourless_legs(&d.born, evaluated))
+            .map(|d| OutgoingLegs::of(&d.born, evaluated))
             .collect::<Result<_, _>>()?,
         coloured: (0..real.legs().pdg().len())
             .filter(|&leg| is_coloured(real.legs().pdg()[leg], model).unwrap_or(false))
             .collect(),
         average: average(real.evaluator(), evaluated),
-        colourless,
+        outgoing,
         mirrored,
         real,
     })
@@ -628,24 +639,7 @@ pub(crate) struct PointScratch {
     born: ScratchSpace<f64>,
     correlated: Vec<f64>,
     real: SubtractionScratch,
-    colourless: Vec<Momentum>,
-}
-
-impl PointScratch {
-    fn accepts(
-        &mut self,
-        observable: &dyn Observable,
-        legs: &[usize],
-        momenta: &[Momentum],
-    ) -> bool {
-        select(&mut self.colourless, legs, momenta);
-        observable.accepts(&self.colourless)
-    }
-}
-
-fn select(out: &mut Vec<Momentum>, legs: &[usize], momenta: &[Momentum]) {
-    out.clear();
-    out.extend(legs.iter().map(|&leg| momenta[leg]));
+    outgoing: FinalStateBuffer,
 }
 
 /// A Born subprocess at fixed couplings and renormalisation scale.
@@ -669,21 +663,16 @@ impl<'a> BoundBorn<'a> {
         observable: &dyn Observable,
         scratch: &mut PointScratch,
     ) -> bool {
-        scratch.accepts(observable, &self.subprocess.colourless, momenta)
+        observable.accepts(&self.final_state(momenta, scratch))
     }
 
-    /// The outgoing colour singlets of `momenta`: what an observable is given.
-    pub fn colourless<'s>(
+    /// The outgoing momenta among `momenta`: what an observable is given.
+    pub fn final_state<'s>(
         &self,
         momenta: &[Momentum],
         scratch: &'s mut PointScratch,
-    ) -> &'s [Momentum] {
-        select(
-            &mut scratch.colourless,
-            &self.subprocess.colourless,
-            momenta,
-        );
-        &scratch.colourless
+    ) -> FinalState<'s> {
+        scratch.outgoing.select(&self.subprocess.outgoing, momenta)
     }
 
     /// `B` and its colour correlations at `momenta` (incoming first, any frame): the
@@ -821,32 +810,30 @@ impl<'a> BoundReal<'a> {
         observable: &dyn Observable,
         scratch: &mut PointScratch,
     ) -> f64 {
-        let measure = |p: &[Momentum]| f64::from(u8::from(observable.accepts(p)));
+        let measure = |p: &FinalState| f64::from(u8::from(observable.accepts(p)));
         self.eval_weighted(momenta, &measure, scratch)
     }
 
     /// [`eval`](Self::eval) with any weight in the place of `J`: a function of the
-    /// colourless outgoing momenta, called once on the real ones and once on each
-    /// dipole's.
+    /// outgoing momenta, called once on the real ones and once on each dipole's.
     pub fn eval_weighted(
         &self,
         momenta: &[Momentum],
-        weight: &dyn Fn(&[Momentum]) -> f64,
+        weight: &dyn Fn(&FinalState) -> f64,
         scratch: &mut PointScratch,
     ) -> f64 {
         if !self.resolved(momenta) {
             return 0.0;
         }
         let mut value = 0.0;
-        select(&mut scratch.colourless, &self.term.colourless, momenta);
-        let w = weight(&scratch.colourless);
+        let w = weight(&scratch.outgoing.select(&self.term.outgoing, momenta));
         if w != 0.0 {
             value += w * self.subtraction.eval_real(momenta, &mut scratch.real);
         }
         let dipoles = self.subtraction.eval_dipoles(momenta, &mut scratch.real);
-        for (dipole, legs) in dipoles.iter().zip(&self.term.born_colourless) {
-            select(&mut scratch.colourless, legs, &dipole.momenta);
-            value -= weight(&scratch.colourless) * dipole.value;
+        for (dipole, legs) in dipoles.iter().zip(&self.term.born_outgoing) {
+            let point = scratch.outgoing.select(legs, &dipole.momenta);
+            value -= weight(&point) * dipole.value;
         }
         value
     }
