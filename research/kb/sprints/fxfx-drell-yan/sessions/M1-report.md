@@ -243,9 +243,15 @@ On `13d0e23`:
 - `cargo clippy --workspace --all-targets -- -D warnings`: rc=0.
 - `python3 scripts/kb.py lint` (there is no `pixi` on this machine): 0 errors, 11
   warnings, none in this file.
-- `cargo test --workspace --no-fail-fast`: still running when this was committed.
+- `cargo test --workspace --no-fail-fast`: rc=0; 90 test binaries, 2952 passed, 0 failed,
+  37 ignored.
 - CI's hermetic job, `cargo test --locked --workspace --no-fail-fast` in a checkout
-  without the submodule: still running when this was committed.
+  without the submodule: rc=0, the same counts, all 25 tests of `mcatnlo` among them.
+
+A first run of the two suites side by side filled the disk while compiling and ran no
+test; the results are from a second run, one after the other, the hermetic one built
+without debug information. `extended-validation` was not run: no amplitude, colour or
+sampling code changed.
 
 ## Errors in the brief or the conventions
 
