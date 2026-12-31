@@ -33,13 +33,13 @@ use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
 
-type Momentum = LorentzVector<f64>;
+pub(super) type Momentum = LorentzVector<f64>;
 
-const BEAMS: ProtonBeams = ProtonBeams::new(700.0, 400.0);
-const GROWTH: f64 = 0.8;
-const WINDOW: [f64; 2] = [60.0, 120.0];
+pub(super) const BEAMS: ProtonBeams = ProtonBeams::new(700.0, 400.0);
+pub(super) const GROWTH: f64 = 0.8;
+pub(super) const WINDOW: [f64; 2] = [60.0, 120.0];
 
-fn fks(born: &Legs) -> FksProcess {
+pub(super) fn fks(born: &Legs) -> FksProcess {
     let jets = born.pdg().len() as u32 - 4;
     let evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
     let orders = BTreeMap::from([("QCD".into(), jets), ("QED".into(), 2)]);
@@ -53,7 +53,7 @@ fn fks(born: &Legs) -> FksProcess {
     .unwrap()
 }
 
-fn merging(process: &FksProcess, ptj: f64, sudakov: bool) -> Merging {
+pub(super) fn merging(process: &FksProcess, ptj: f64, sudakov: bool) -> Merging {
     let settings = MergingSettings {
         ptj,
         maxjetflavor: 4,
@@ -65,7 +65,7 @@ fn merging(process: &FksProcess, ptj: f64, sudakov: bool) -> Merging {
 
 /// `alpha_s_mz` in the two-loop running coupling, at which all orders of a merged weight
 /// are consistent with each other.
-fn unmerged<'a>(
+pub(super) fn unmerged<'a>(
     process: &'a FksProcess,
     densities: &'a PdfMember,
     ptj: f64,

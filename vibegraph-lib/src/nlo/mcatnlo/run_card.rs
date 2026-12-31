@@ -1,5 +1,9 @@
 //! The matched cross section of a run card.
+//!
+//! With `ickkw = 3` the Born processes of several jet multiplicities are merged: each is
+//! a [`FksProcess`] and an integrand of its own, put [side by side](Multiplicities).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use thiserror::Error;
@@ -7,15 +11,23 @@ use thiserror::Error;
 use super::integrand::{MatchedIntegrand, MatchedSettings};
 use super::start::FromKinematics;
 use crate::coupling::alphas::AlphaSSource;
+use crate::diagrams::DiagramSet;
 use crate::lhef::LhefError;
+use crate::nlo::events::artifact::Merging as MergedSample;
 use crate::nlo::fks::integrand::{
-    Beams, ConstantScales, FksIntegrand, FksIntegrandError, Scales, Settings,
+    Beams, ConstantScales, FksIntegrand, FksIntegrandError, ScaleChoice, Scales, Settings,
 };
-use crate::nlo::fks::point::FksProcess;
-use crate::nlo::integrand::run_card::{fixed_scales, FixedScales, UnsupportedRunCard};
+use crate::nlo::fks::point::{FksError, FksProcess};
+use crate::nlo::fxfx::sample::{Multiplicities, MultiplicitiesError};
+use crate::nlo::fxfx::weights::{HalfTransverseMass, Merging, MergingError, MergingSettings};
+use crate::nlo::integrand::run_card::{
+    fixed_scales, merging_settings, FixedScales, UnsupportedRunCard,
+};
+use crate::nlo::virtuals::VirtualProvider;
 use crate::pdf::PdfMember;
 use crate::proton::ProtonBeams;
 use crate::runcard::{BeamMode, RunCard};
+use crate::ufo::EvaluatedModel;
 
 /// Why a run card has no matched cross section.
 #[derive(Debug, Error)]
@@ -33,27 +45,123 @@ pub enum MatchedRunError {
     Integrand(#[from] FksIntegrandError),
     #[error(transparent)]
     Events(#[from] LhefError),
+    #[error(transparent)]
+    Process(#[from] FksError),
+    #[error("the merging: {0}")]
+    Merging(#[from] MergingError),
+    #[error(transparent)]
+    Multiplicities(#[from] MultiplicitiesError),
+    /// Their sum counts the radiation they share twice.
+    #[error(
+        "the process card has Born processes with {0:?} outgoing partons, which only a merged \
+         run adds up; set ickkw = 3 and ptj, or keep the lines of one multiplicity"
+    )]
+    Unmerged(Vec<usize>),
+    #[error(
+        "the process card has Born processes with {0:?} outgoing partons; merging takes one \
+         colourless final state with consecutive numbers of partons"
+    )]
+    NotConsecutive(Vec<usize>),
+}
+
+/// Where the scales of a matched run come from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MatchedScales {
+    /// From the run card.
+    Fixed(Scales),
+    /// From the clustering of each point (`ickkw = 3`).
+    Clustered(MergingSettings),
 }
 
 /// The settings of `rc` that a matched run reads before its densities, or why it cannot
 /// honour them.
-pub fn matched_scales(rc: &RunCard) -> Result<Scales, MatchedRunError> {
-    let FixedScales { mu_r, mu_f } = fixed_scales(rc)?;
+pub fn matched_scales(rc: &RunCard) -> Result<MatchedScales, MatchedRunError> {
+    let scales = if rc.merges_next_to_leading() {
+        MatchedScales::Clustered(merging_settings(rc)?)
+    } else {
+        let FixedScales { mu_r, mu_f } = fixed_scales(rc)?;
+        if rc.beam_mode() == BeamMode::Proton && mu_f[0] != mu_f[1] {
+            return Err(MatchedRunError::FactorisationScales(mu_f[0], mu_f[1]));
+        }
+        MatchedScales::Fixed(Scales {
+            mu_r,
+            mu_f: mu_f[0],
+        })
+    };
     if rc.beam_mode() != BeamMode::Proton {
         return Err(MatchedRunError::Beams);
     }
-    if mu_f[0] != mu_f[1] {
-        return Err(MatchedRunError::FactorisationScales(mu_f[0], mu_f[1]));
+    Ok(scales)
+}
+
+/// The Born and real processes of `sets`, one entry per number of outgoing legs from the
+/// fewest up.
+///
+/// # Errors
+///
+/// What [`FksProcess::new`] refuses; more than one multiplicity without merging, or
+/// multiplicities that are not consecutive.
+pub fn matched_processes(
+    sets: &[DiagramSet],
+    evaluated: &EvaluatedModel,
+    provider: &dyn VirtualProvider,
+    rc: &RunCard,
+) -> Result<Vec<FksProcess>, MatchedRunError> {
+    let mut by_legs: BTreeMap<usize, Vec<DiagramSet>> = BTreeMap::new();
+    for set in sets.iter().filter(|set| !set.diagrams.is_empty()) {
+        let legs = set.particles_out.len();
+        by_legs.entry(legs).or_default().push(set.clone());
     }
-    Ok(Scales {
-        mu_r,
-        mu_f: mu_f[0],
+    let processes = by_legs
+        .values()
+        .map(|sets| FksProcess::new(sets, evaluated, provider))
+        .collect::<Result<Vec<_>, _>>()?;
+    let partons: Vec<usize> = processes.iter().map(partons).collect();
+    if partons.len() > 1 && !rc.merges_next_to_leading() {
+        return Err(MatchedRunError::Unmerged(partons));
+    }
+    if partons.windows(2).any(|n| n[1] != n[0] + 1) {
+        return Err(MatchedRunError::NotConsecutive(partons));
+    }
+    Ok(processes)
+}
+
+/// Outgoing in the Borns of `process`, which all have as many.
+fn partons(process: &FksProcess) -> usize {
+    (process.borns().iter())
+        .map(|born| born.outgoing_partons())
+        .max()
+        .unwrap_or_default()
+}
+
+/// What the events of a run record of its merging; `None` without one.
+pub fn merged_sample(processes: &[FksProcess], rc: &RunCard) -> Option<MergedSample> {
+    rc.merges_next_to_leading().then(|| MergedSample {
+        ptj: rc.float("ptj"),
+        max_multiplicity: processes.iter().map(partons).max().unwrap_or_default() as u32,
     })
 }
 
+impl<'a> Multiplicities<MatchedIntegrand<'a>> {
+    /// [`MatchedIntegrand::from_run_card`] for each of the
+    /// [processes](matched_processes) of `rc`.
+    pub fn from_run_card(
+        processes: &'a [FksProcess],
+        densities: &'a PdfMember,
+        alpha_s: AlphaSSource,
+        rc: &RunCard,
+    ) -> Result<Self, MatchedRunError> {
+        let members = processes
+            .iter()
+            .map(|of| MatchedIntegrand::from_run_card(of, densities, alpha_s.clone(), rc))
+            .collect::<Result<_, _>>()?;
+        Ok(Self::new(members)?)
+    }
+}
+
 impl<'a> MatchedIntegrand<'a> {
-    /// With the beams, fixed scales, cuts and `bwcutoff` of `rc`, and the starting scales
-    /// of aMC@NLO at a `shower_scale_factor` of one.
+    /// With the beams, scales, cuts and `bwcutoff` of `rc`, and the starting scales of
+    /// aMC@NLO at a `shower_scale_factor` of one; with the merging of an `ickkw = 3` card.
     ///
     /// What an artifact records determines all of it, so that `generate` has the integrand
     /// that was integrated.
@@ -66,14 +174,24 @@ impl<'a> MatchedIntegrand<'a> {
         let scales = matched_scales(rc)?;
         let beams = ProtonBeams::from_run_card(rc);
         let start = Arc::new(FromKinematics::new(beams.sqrt_s()));
-        let fks = FksIntegrand::new(
+        let (scales, merging): (Arc<dyn ScaleChoice>, _) = match scales {
+            MatchedScales::Fixed(scales) => (Arc::new(ConstantScales::new(scales)), None),
+            MatchedScales::Clustered(settings) => (
+                Arc::new(HalfTransverseMass),
+                Some(Arc::new(Merging::new(process, settings)?)),
+            ),
+        };
+        let mut fks = FksIntegrand::new(
             process,
             Beams::Protons { beams, densities },
-            Arc::new(ConstantScales::new(scales)),
+            scales,
             Arc::new(move |mu_r| alpha_s.eval(mu_r)),
             Settings::default(),
             rc,
         )?;
+        if let Some(merging) = merging {
+            fks = fks.merged(merging);
+        }
         let settings = MatchedSettings {
             bwcutoff: rc.float("bwcutoff"),
             ..MatchedSettings::new(start)
@@ -98,8 +216,12 @@ mod tests {
             let rc = RunCard::parse(&format!("{CARD}{more}")).unwrap();
             matched_scales(&rc).map_err(|e| e.to_string())
         };
-        let scales = read("1 = lpp1\n1 = lpp2\n").unwrap();
-        assert_eq!((scales.mu_r, scales.mu_f), (80.0, 90.0));
+        let scales = Scales {
+            mu_r: 80.0,
+            mu_f: 90.0,
+        };
+        let protons = read("1 = lpp1\n1 = lpp2\n").unwrap();
+        assert_eq!(protons, MatchedScales::Fixed(scales));
         let said = read("0 = lpp1\n0 = lpp2\n").unwrap_err();
         assert!(said.contains("lpp1"), "{said}");
         let two = CARD.replace("90 = dsqrt_q2fact2", "95 = dsqrt_q2fact2");

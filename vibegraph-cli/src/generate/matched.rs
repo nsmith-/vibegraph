@@ -25,12 +25,12 @@ use crate::network::NetworkPolicy;
 use crate::output::{self, GenerateResult, ObservableName, PartResult, SignsResult};
 use crate::phase::{self, PhaseName};
 
-/// The process of `artifact`, enumerated again from its card.
-fn process(
+/// The processes of `artifact`, enumerated again from its card.
+fn processes(
     artifact: &MatchedArtifact,
     model: &UFOModel,
     evaluated: &EvaluatedModel,
-) -> Result<FksProcess, CliError> {
+) -> Result<Vec<FksProcess>, CliError> {
     let setup = &artifact.setup;
     let refused = |e: String| {
         err(
@@ -41,14 +41,11 @@ fn process(
             ),
         )
     };
-    if setup.merging.is_some() {
-        return Err(refused("it merges several jet multiplicities".to_string()));
-    }
     let parsed = parse_proc_card(&setup.proc_card, &ParsingOptions::default())
         .map_err(|e| refused(format!("cannot parse its process card: {e}")))?;
     let sets = generate_from_proc_card(&parsed, model)
         .map_err(|e| refused(format!("cannot enumerate it: {e}")))?;
-    crate::integrate::matched::process(&sets, evaluated)
+    crate::integrate::matched::processes(&sets, evaluated, &setup.run_card)
 }
 
 pub(super) fn run(
@@ -89,14 +86,14 @@ pub(super) fn run(
         grid_sha256,
         systematics: Vec::new(),
     };
-    let process = process(&artifact, &model.model, &evaluated)?;
+    let processes = processes(&artifact, &model.model, &evaluated)?;
     let pdf = pdf.as_ref().ok_or_else(|| {
         unusable(
             "it records no parton densities, which every matched integration reads".to_string(),
         )
     })?;
     let rc = &artifact.setup.run_card;
-    let integrand = crate::integrate::matched::integrand(&process, &pdf.set, &pdf.member, rc)?;
+    let integrand = crate::integrate::matched::integrand(&processes, &pdf.set, &pdf.member, rc)?;
     let assets = MatchedAssets {
         evaluated: &evaluated,
         inputs: &inputs,

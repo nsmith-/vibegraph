@@ -12,8 +12,11 @@ use vibegraph::hadronic::Observable;
 use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup};
 use vibegraph::nlo::events::integrate::{integrate, MatchedIntegrationError};
 use vibegraph::nlo::fks::point::FksProcess;
+use vibegraph::nlo::fxfx::sample::Multiplicities;
 use vibegraph::nlo::mcatnlo::integrand::MatchedIntegrand;
-use vibegraph::nlo::mcatnlo::run_card::{matched_scales, MatchedRunError};
+use vibegraph::nlo::mcatnlo::run_card::{
+    matched_processes, matched_scales, merged_sample, MatchedRunError,
+};
 use vibegraph::nlo::virtuals::QuarkLineProvider;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
 use vibegraph::pdf::{PdfMember, PdfSet};
@@ -60,26 +63,27 @@ pub(super) fn refuse_options(args: &IntegrateArgs, next_to_leading: bool) -> Res
     Ok(())
 }
 
-/// The Born and real processes of `sets`.
-pub(crate) fn process(
+/// The Born and real processes of `sets`, one per multiplicity that `rc` merges.
+pub(crate) fn processes(
     sets: &[DiagramSet],
     evaluated: &EvaluatedModel,
-) -> Result<FksProcess, CliError> {
-    FksProcess::new(sets, evaluated, &QuarkLineProvider)
-        .map_err(|e| err(ErrorKind::Process, format!("no matched cross section: {e}")))
+    rc: &RunCard,
+) -> Result<Vec<FksProcess>, CliError> {
+    matched_processes(sets, evaluated, &QuarkLineProvider, rc).map_err(refused)
 }
 
-/// The integrand of `process` with the settings of `rc`.
+/// The integrand of `processes` with the settings of `rc`.
 pub(crate) fn integrand<'a>(
-    process: &'a FksProcess,
+    processes: &'a [FksProcess],
     set: &PdfSet,
     member: &'a PdfMember,
     rc: &RunCard,
-) -> Result<MatchedIntegrand<'a>, CliError> {
+) -> Result<Multiplicities<MatchedIntegrand<'a>>, CliError> {
     let info = member.alpha_s_info().unwrap_or(&set.info.alpha_s);
-    let alpha_s = AlphaSSource::from_run_card(rc, model_alpha_s(process.evaluated())?, Some(info))
-        .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
-    MatchedIntegrand::from_run_card(process, member, alpha_s, rc).map_err(refused)
+    let alpha_s =
+        AlphaSSource::from_run_card(rc, model_alpha_s(processes[0].evaluated())?, Some(info))
+            .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
+    Multiplicities::from_run_card(processes, member, alpha_s, rc).map_err(refused)
 }
 
 fn refused(e: MatchedRunError) -> CliError {
@@ -87,9 +91,15 @@ fn refused(e: MatchedRunError) -> CliError {
         MatchedRunError::Card(_)
         | MatchedRunError::Beams
         | MatchedRunError::FactorisationScales(..) => ErrorKind::Card,
-        MatchedRunError::Integrand(_) | MatchedRunError::Events(_) => ErrorKind::Process,
+        MatchedRunError::Integrand(_)
+        | MatchedRunError::Events(_)
+        | MatchedRunError::Process(_)
+        | MatchedRunError::Merging(_)
+        | MatchedRunError::Multiplicities(_)
+        | MatchedRunError::Unmerged(_)
+        | MatchedRunError::NotConsecutive(_) => ErrorKind::Process,
     };
-    err(kind, e.to_string())
+    err(kind, format!("no matched cross section: {e}"))
 }
 
 /// What the run reads, resolved by the caller as for a leading-order run.
@@ -111,6 +121,8 @@ pub(super) struct Setup<'a> {
 struct EventsObject {
     /// `S` or `H`.
     events: String,
+    /// Partons in the Born process.
+    born_multiplicity: u32,
     sigma: f64,
     sigma_err: f64,
     sigma_abs: f64,
@@ -161,9 +173,10 @@ pub(super) fn run(
     } = setup;
     let budget = args.budget()?;
     let mut compile = phase::start(PhaseName::Compile);
-    let process = process(sets, evaluated)?;
     matched_scales(&run_card).map_err(refused)?;
-    compile.size("subprocesses", process.borns().len());
+    let processes = processes(sets, evaluated, &run_card)?;
+    let borns = processes.iter().map(|process| process.borns().len());
+    compile.size("subprocesses", borns.sum());
     compile.end();
 
     let pdf_phase = phase::start(PhaseName::Pdf);
@@ -175,7 +188,7 @@ pub(super) fn run(
     pdf_phase.end();
 
     let mut channels = phase::start(PhaseName::Channels);
-    let integrand = integrand(&process, &set, &member, &run_card)?;
+    let integrand = integrand(&processes, &set, &member, &run_card)?;
     let count = integrand.channel_count();
     tui::state::note_channels(count);
     channels.size("channels", count);
@@ -208,9 +221,9 @@ pub(super) fn run(
         embedded: EmbeddedModel::of(loaded),
         param_card,
         inputs,
+        merging: merged_sample(&processes, &run_card),
         run_card,
         generate,
-        merging: None,
     };
     signals::sampling_started();
     let mut vegas = phase::start(PhaseName::Vegas);
@@ -229,7 +242,10 @@ pub(super) fn run(
         let sigma = shown(part.sigma_pb, part.sigma_err_pb);
         output::text_line(format_args!(
             "  {:<9} = {sigma}",
-            format!("{:?}", part.kind)
+            match (artifact.setup.merging, part.born_multiplicity) {
+                (Some(_), n) => format!("{:?} {n}j", part.kind),
+                (None, _) => format!("{:?}", part.kind),
+            }
         ));
     }
     output::text_line(format_args!(
@@ -256,6 +272,7 @@ pub(super) fn run(
             .iter()
             .map(|part| EventsObject {
                 events: format!("{:?}", part.kind),
+                born_multiplicity: part.born_multiplicity,
                 sigma: part.sigma_pb,
                 sigma_err: part.sigma_err_pb,
                 sigma_abs: part.sigma_abs_pb,

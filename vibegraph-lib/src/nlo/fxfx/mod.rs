@@ -26,6 +26,8 @@ pub mod weights;
 #[cfg(test)]
 mod integrand_tests;
 #[cfg(test)]
+mod matched_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod weight_tests;

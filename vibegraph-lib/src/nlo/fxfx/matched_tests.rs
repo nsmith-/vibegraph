@@ -1,0 +1,412 @@
+//! Oracles for the merging on matched S and H events, with toy densities.
+//!
+//! * **S + H at a point** against the merged fixed-order integrand and the counterterm,
+//!   which the merging keeps from cancelling.
+//! * **The events**: their starting scale, their coupling and what they say of each leg,
+//!   against the clustering of the drawn point.
+//! * **A run card's run** of two multiplicities, from the process card to its events.
+
+use std::collections::BTreeMap;
+use std::f64::consts::PI;
+use std::sync::Arc;
+
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+
+use super::integrand_tests::{fks, merging, unmerged, BEAMS, GROWTH, WINDOW};
+use super::sample::Multiplicities;
+use super::scales::Matching;
+use super::weights::{Clustered, MergedStart};
+use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
+use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+use crate::nlo::born_draw::BornDraw;
+use crate::nlo::events::{EventCandidate, EventIntegrand};
+use crate::nlo::fks::integrand::SectorChoice;
+use crate::nlo::fks::limits::Subtraction;
+use crate::nlo::fks::point::{BornDrawn, SectorDrawn};
+use crate::nlo::fks::point_tests::Left;
+use crate::nlo::integrand::proton::tests::{toy, toy_pdf};
+use crate::nlo::mcatnlo::integrand::{BornSpread, MatchedIntegrand, MatchedSettings};
+use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
+use crate::nlo::mcatnlo::run_card::{matched_processes, merged_sample, MatchedRunError};
+use crate::nlo::mcatnlo::scale::EventKind;
+use crate::nlo::mcatnlo::start::{FromKinematics, ShowerStart, StartPoint, StartingScales};
+use crate::nlo::subtraction::Legs;
+use crate::runcard::RunCard;
+use crate::ufo::sm::{sm_model, SMRestrict};
+use crate::ufo::EvaluatedModel;
+use crate::unweight::ChannelIntegrand;
+
+const PTJ: f64 = 10.0;
+const ALPHA_S: f64 = 0.118;
+
+fn borns() -> [Legs; 3] {
+    [
+        Legs::new(&[2, -2], &[11, -11]),
+        Legs::new(&[2, -2], &[11, -11, 21]),
+        Legs::new(&[21, 2], &[2, 11, -11]),
+    ]
+}
+
+/// At each point of the hypercube, S and H averaged over the groups of sectors against
+/// the merged fixed-order weight and the counterterm: with `α_s`, densities, factor and
+/// scales of the event's clustering in H, the opposite with the Born's factor in S, both
+/// where the Born passes the cut.
+///
+/// Catches a role that the integrand gives the wrong scales, factor or cut, the
+/// first-order term missing in S, a counterterm lost where the event fails the cut and
+/// the Born does not, and H dropped with the Born. Blind to an error the fixed-order
+/// integrand shares, and to the size of the counterterm, which is taken from the same
+/// point.
+#[test]
+fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
+    let pdf = toy_pdf(GROWTH);
+    let coupling = RunningAlphaS::new(ALPHA_S, NLoop::Two).unwrap();
+    for legs in borns() {
+        let process = fks(&legs);
+        let rules = Arc::new(merging(&process, PTJ, true));
+        let make = || unmerged(&process, &pdf, PTJ, ALPHA_S, SectorChoice::Sum);
+        let start = Arc::new(FromKinematics::new(BEAMS.sqrt_s()));
+        let settings = MatchedSettings {
+            born_spread: BornSpread::Flat,
+            ..MatchedSettings::new(start.clone())
+        };
+        let matched = MatchedIntegrand::new(make().merged(rules.clone()), settings).unwrap();
+        let fixed = make().merged(rules.clone());
+        let bound = process.bind();
+        let born = &process.borns()[0];
+        let own_start = MergedStart {
+            merging: rules.clone(),
+            unmerged: start,
+        };
+        let point = MatchedPoint::new(&bound, Modulations::default(), Arc::new(own_start));
+        let set = born.correlated().diagrams();
+        let sqrt_s = BEAMS.sqrt_s();
+        let draw = BornDraw::new(set, &legs, process.evaluated(), sqrt_s, WINDOW, PTJ).unwrap();
+        let least = WINDOW[0] + PTJ * born.outgoing_partons() as f64;
+        let groups = {
+            let mut mothers: Vec<_> = born.sectors().iter().map(|s| s.sector().j).collect();
+            mothers.sort_unstable();
+            mothers.dedup();
+            mothers.len()
+        };
+        let mut scratch = MatchedScratch::default();
+        let mut rng = ChaCha8Rng::seed_from_u64(31);
+        let n = fixed.channel_count();
+        let ndim = fixed.channel_grid_ndim(0);
+        let (mut kept, mut event_fails, mut worst) = (0, 0, 0.0_f64);
+        for k in 0..2500 {
+            let channel = k % n;
+            let mut u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+            let weights = fixed.weighted(channel, &u[..ndim]);
+            let mut size: f64 = weights.iter().map(|w| w.weight.abs()).sum();
+            let mut want: f64 = weights.iter().map(|w| w.weight).sum();
+            let mut got = 0.0;
+            for group in 0..groups {
+                u[ndim - 1] = (group as f64 + 0.5) / groups as f64;
+                for kind in [0, n] {
+                    let weights = matched.weights(channel + kind, &u);
+                    got += weights.sum() / groups as f64;
+                    size += weights.born.abs();
+                    size += weights.sectors.iter().map(|s| s.weight.abs()).sum::<f64>();
+                }
+            }
+            let drawn = draw.draw(channel, &u);
+            if drawn.weight == 0.0 {
+                assert_eq!([got, want], [0.0; 2]);
+                continue;
+            }
+            let at = &drawn.configuration;
+            let s = rules.born(0, &at.momenta).unwrap();
+            if s.cut.passes {
+                let drawn_born = BornDrawn {
+                    born: 0,
+                    momenta: &at.momenta,
+                    fractions: at.x,
+                    measure: drawn.weight,
+                };
+                let value = point.born(&bound, &drawn_born, &mut scratch);
+                let reweighted = |at: &Clustered| {
+                    let found = rules.reweighting(at, &move |q| coupling.eval(q)).unwrap();
+                    (found.scales, found.sudakov.exponent.exp().min(1.0))
+                };
+                for sector in 0..born.sectors().len() {
+                    let drawn = SectorDrawn {
+                        sector,
+                        probability: 1.0,
+                        radiation: [u[ndim - 4], u[ndim - 3], u[ndim - 2]],
+                        tau_min: (least / sqrt_s).powi(2),
+                    };
+                    let kinematics = bound.kinematics(&drawn_born, &drawn);
+                    let Some(event) = &kinematics.event else {
+                        continue;
+                    };
+                    let h = rules.event(0, sector, &event.real.momenta).unwrap();
+                    let q = 100.0;
+                    let mut terms = Vec::new();
+                    point.sector_terms(
+                        &bound,
+                        &drawn_born,
+                        Some(&value),
+                        &drawn,
+                        &kinematics,
+                        h.cut.passes,
+                        Wanted::Only(EventKind::H),
+                        &Subtraction::default(),
+                        q * q,
+                        &mut scratch,
+                        &mut terms,
+                    );
+                    let (scales, delta_h) = reweighted(&h);
+                    let (_, delta_s) = reweighted(&s);
+                    for m in &terms {
+                        if !matches!(m.part, Part::MonteCarlo { .. }) {
+                            continue;
+                        }
+                        let c = &m.contribution;
+                        let f = |n: usize| {
+                            toy(GROWTH, c.incoming[n], c.fractions[n], scales.mu_f) / c.fractions[n]
+                        };
+                        let g = (4.0 * PI * coupling.eval(scales.mu_r)).sqrt();
+                        let value =
+                            c.coefficients.constant * f(0) * f(1) * g.powi(c.coupling_power as i32);
+                        want += value * (delta_h - delta_s);
+                        kept += usize::from(delta_h != delta_s);
+                        event_fails += usize::from(!h.cut.passes);
+                    }
+                }
+            }
+            assert!(
+                (got - want).abs() <= 1e-10 * size,
+                "{legs}, point {k}: {got:e} against {want:e}"
+            );
+            if size > 0.0 {
+                worst = worst.max((got - want).abs() / size);
+            }
+        }
+        println!(
+            "{legs}: off by {worst:.1e}; {kept} counterterms that do not cancel, {event_fails} \
+             of an event that fails the cut"
+        );
+        if born.outgoing_partons() > 0 {
+            assert!(kept > 300 && event_fails > 10, "{kept}, {event_fails}");
+        } else {
+            assert_eq!(kept, 0);
+        }
+    }
+}
+
+/// The events of merged points: a record can be made of each; it says of every outgoing
+/// leg what the clustering of its own configuration does; its coupling is at that
+/// configuration's renormalisation scale; an S event starts no harder than its smallest
+/// clustering scale, and an H event no softer than `shower_H` within the range.
+///
+/// Catches the matching of the Born written into an H event or in another order of the
+/// legs, a coupling at the unmerged scale, and starting scales that never reach the
+/// events. Blind to an error in the clustering, whose scales the reference's calls check.
+#[test]
+fn merged_events_carry_their_own_clustering() {
+    let pdf = toy_pdf(GROWTH);
+    let coupling = RunningAlphaS::new(ALPHA_S, NLoop::Two).unwrap();
+    for legs in borns() {
+        let process = fks(&legs);
+        let rules = Arc::new(merging(&process, PTJ, true));
+        let start = Arc::new(FromKinematics::new(BEAMS.sqrt_s()));
+        let own_start = MergedStart {
+            merging: rules.clone(),
+            unmerged: start.clone(),
+        };
+        let matched = MatchedIntegrand::new(
+            unmerged(&process, &pdf, PTJ, ALPHA_S, SectorChoice::Sum).merged(rules.clone()),
+            MatchedSettings::new(start),
+        )
+        .unwrap();
+        let born = &process.borns()[0];
+        let set = born.correlated().diagrams();
+        let sqrt_s = BEAMS.sqrt_s();
+        let draw = BornDraw::new(set, &legs, process.evaluated(), sqrt_s, WINDOW, PTJ).unwrap();
+        let bound = process.bind();
+        let partons = born.outgoing_partons();
+        let least = WINDOW[0] + PTJ * partons as f64;
+        let mut rng = ChaCha8Rng::seed_from_u64(17);
+        let mut seen: BTreeMap<(bool, usize), usize> = BTreeMap::new();
+        let mut limited = 0;
+        let parts = matched.parts();
+        for k in 0..6000 {
+            let channel = k % matched.channel_count();
+            let ndim = matched.channel_grid_ndim(channel);
+            let u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+            if matched.value_in_channel(channel, &u) == 0.0 {
+                continue;
+            }
+            let labels = std::array::from_fn(|_| rng.random());
+            let event: EventCandidate = matched.candidate(channel, &u, &labels).unwrap();
+            let part = &parts[channel / parts[0].channels];
+            let record = event.record(part, true).unwrap();
+            assert_eq!(record.scale, event.scale);
+            let drawn = draw.draw(channel % parts[0].channels, &u);
+            let at = &drawn.configuration;
+            let s = rules.born(0, &at.momenta).unwrap();
+            let is_h = part.kind == EventKind::H;
+            let agrees = |clustered: &Clustered, bound: f64| {
+                let mu_r = clustered.scales.mu_r;
+                clustered.fxfx.matching == event.matching
+                    && event.alpha_qcd == coupling.eval(mu_r)
+                    && if is_h {
+                        event.scale >= bound.max(3.0) * (1.0 - 1e-12)
+                    } else {
+                        event.scale <= bound.max(3.0) * (1.0 + 1e-12)
+                    }
+            };
+            if is_h {
+                let drawn_born = BornDrawn {
+                    born: 0,
+                    momenta: &at.momenta,
+                    fractions: at.x,
+                    measure: drawn.weight,
+                };
+                let found = (0..born.sectors().len()).any(|sector| {
+                    let drawn = SectorDrawn {
+                        sector,
+                        probability: 1.0,
+                        radiation: [u[ndim - 4], u[ndim - 3], u[ndim - 2]],
+                        tau_min: (least / sqrt_s).powi(2),
+                    };
+                    let pdg = born.sectors()[sector].sector().real.pdg();
+                    let own: Vec<i64> = event.outgoing.iter().map(|l| l.pdg as i64).collect();
+                    let kinematics = bound.kinematics(&drawn_born, &drawn);
+                    pdg[2..] == own[..]
+                        && kinematics.event.is_some_and(|e| {
+                            let h = rules.event(0, sector, &e.real.momenta).unwrap();
+                            let ShowerStart { range, scales } = own_start.start(&StartPoint {
+                                born,
+                                momenta: &at.momenta,
+                                sector: born.sectors()[sector].sector(),
+                                event: Some(&e.real),
+                            });
+                            assert_eq!(scales.s_event, s.fxfx.lowest());
+                            agrees(&h, scales.h_event.min(range.max))
+                        })
+                });
+                assert!(found, "{legs}: {event:?}");
+            } else {
+                let bound = s.fxfx.lowest();
+                assert!(agrees(&s, bound), "{legs}: {event:?} against {s:?}");
+                limited += usize::from(event.scale == bound);
+            }
+            assert_eq!(event.matching.len(), event.outgoing.len());
+            let matched = event.matching.iter().filter(|m| **m == Matching::Matched);
+            let partons_matched = matched.count();
+            *seen.entry((is_h, partons_matched)).or_default() += 1;
+        }
+        println!("{legs}: (H, matched legs) {seen:?}; {limited} S events start at the bound");
+        let count = |h: bool| -> usize {
+            seen.iter()
+                .filter(|((is_h, _), _)| *is_h == h)
+                .map(|(_, n)| n)
+                .sum()
+        };
+        assert!(count(false) > 300 && count(true) > 300, "{seen:?}");
+        assert!(partons == 0 || limited > 20, "{limited}");
+    }
+}
+
+/// The run of a card with `ickkw = 3` and process lines with no and with one parton: its
+/// parts, its values against the integrand of each multiplicity alone, and events of
+/// every part with a record in the process of its multiplicity. Without `ickkw = 3` the
+/// two lines are refused, and so is a gap between them.
+///
+/// Catches multiplicities put into one process or summed without merging, a merged card
+/// whose integrand has no merging, and a wrong maximum told to the shower. Blind to the
+/// cross section: the densities and the missing virtual are made up.
+#[test]
+fn a_card_with_two_multiplicities_is_one_merged_run() {
+    let card = |more: &str| {
+        RunCard::parse(&format!(
+            "1 = lpp1\n1 = lpp2\n700 = ebeam1\n400 = ebeam2\n{PTJ} = ptj\n-1 = etaj\n0 = drjj\n\
+             0 = draj\n0 = drjl\n60 = mmll\n120 = mmllmax\n0 = ptl\n-1 = etal\n0 = drll\n{more}"
+        ))
+        .unwrap()
+    };
+    let merged = card("3 = ickkw\n1 = jetradius\n");
+    let model = sm_model(SMRestrict::Default);
+    let evaluated = EvaluatedModel::from_model(model.clone());
+    let read = |lines: &str, card: &RunCard| {
+        let parsed = parse_proc_card(lines, &ParsingOptions::default()).unwrap();
+        let sets = generate_from_proc_card(&parsed, &model).unwrap();
+        matched_processes(&sets, &evaluated, &Left, card)
+    };
+    let lines = "import model sm\ngenerate u u~ > e+ e- [QCD] @0\n\
+                 add process u u~ > e+ e- g [QCD] @1\n";
+    let fixed = card("True = fixed_ren_scale\nTrue = fixed_fac_scale\n");
+    assert!(matches!(
+        read(lines, &fixed),
+        Err(MatchedRunError::Unmerged(partons)) if partons == [0, 1]
+    ));
+    let gap = lines.replace("e- g [", "e- g g [");
+    assert!(matches!(
+        read(&gap, &merged),
+        Err(MatchedRunError::NotConsecutive(partons)) if partons == [0, 2]
+    ));
+
+    let processes = read(lines, &merged).unwrap();
+    let sample = merged_sample(&processes, &merged).unwrap();
+    assert_eq!((sample.ptj, sample.max_multiplicity), (PTJ, 1));
+    assert!(merged_sample(&processes[..1], &fixed).is_none());
+    let pdf = toy_pdf(GROWTH);
+    let coupling = AlphaSSource::Running(RunningAlphaS::new(ALPHA_S, NLoop::Two).unwrap());
+    let run = Multiplicities::from_run_card(&processes, &pdf, coupling, &merged).unwrap();
+    let parts = run.parts();
+    let layout: Vec<_> = parts
+        .iter()
+        .map(|p| (p.kind, p.born_multiplicity))
+        .collect();
+    assert_eq!(
+        layout,
+        [
+            (EventKind::S, 0),
+            (EventKind::H, 0),
+            (EventKind::S, 1),
+            (EventKind::H, 1)
+        ]
+    );
+
+    let mut rng = ChaCha8Rng::seed_from_u64(3);
+    let mut first = 0;
+    for (part, (kind, multiplicity)) in parts.iter().zip(layout) {
+        let process = &processes[multiplicity as usize];
+        let alone = MatchedIntegrand::new(
+            unmerged(process, &pdf, PTJ, ALPHA_S, SectorChoice::Sum)
+                .merged(Arc::new(merging(process, PTJ, true))),
+            MatchedSettings::new(Arc::new(FromKinematics::new(BEAMS.sqrt_s()))),
+        )
+        .unwrap();
+        let own = if kind == EventKind::S {
+            0
+        } else {
+            part.channels
+        };
+        let mut events = 0;
+        for k in 0..part.channels * 400 {
+            let of_part = k % part.channels;
+            let channel = first + of_part;
+            let u: Vec<f64> = (0..=run.channel_grid_ndim(channel))
+                .map(|_| rng.random())
+                .collect();
+            let value = run.value_in_channel(channel, &u);
+            assert_eq!(value, alone.value_in_channel(own + of_part, &u));
+            if value != 0.0 {
+                let labels = std::array::from_fn(|_| rng.random());
+                let event = run.candidate(channel, &u, &labels).unwrap();
+                event.record(part, true).unwrap();
+                let radiated = usize::from(kind == EventKind::H);
+                assert_eq!(event.outgoing.len(), 2 + multiplicity as usize + radiated);
+                events += 1;
+            }
+        }
+        println!("{kind:?} {multiplicity}: {events} events");
+        assert!(events > 50);
+        first += part.channels;
+    }
+    assert_eq!(first, run.channel_count());
+}
