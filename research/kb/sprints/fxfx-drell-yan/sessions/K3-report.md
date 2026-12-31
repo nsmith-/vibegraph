@@ -199,7 +199,25 @@ mass alone, so it does not test the variance with lepton cuts.
 
 # Costs
 
-Pending: to be measured on an idle machine.
+Microseconds on one thread, optimised without debug information, mean over 500
+points; the lower and upper of three runs of `costs_per_point` (an ignored test).
+
+| part of a point | `u u~ > e+ e-`, analytic virtual | `u g > u e+ e-`, engine |
+|---|---|---|
+| draw of the Born | 0.2–0.3 | 0.8–1.1 |
+| Born with colour links | 0.9–1.3 | 2.1–3.3 |
+| virtual, with the integrated terms | 0.1 | **750–880** |
+| integrated terms alone | 0.1–0.2 | 0.3–0.6 |
+| four kinematics | 0.4–0.6 | 0.5–0.7 |
+| event | 2.3–3.4 | 19–24 |
+| counter-events and remnants, together | 0.1–0.2 | 1.6–2.1 |
+| two toy densities | 0.05 | 0.05 |
+
+With a jet the virtual is about 97% of a point. In the integrator on four
+threads a point takes 1.2 μs for `p p > e+ e-`, where the dipole integrand takes
+0.8 μs and at equal points has a correction with a 20–30% smaller error, and
+1.3 μs for `e+ e- > j j`. Sums over sectors
+instead of a draw (`SectorChoice::Sum`) were not timed.
 
 # Oracles
 
@@ -255,7 +273,22 @@ the test's own.
 
 # Gate
 
-Pending: the runs on `0169535` have not finished.
+On `0169535`, the sprint branch `079c563` merged in; later commits change this
+report alone.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
+| the same for `-p vibegraph-lib --features extended-validation` | rc 0 |
+| `cargo test --workspace --no-fail-fast` | rc 0; 92 binaries, 3019 passed, 0 failed, 41 ignored |
+| `cargo test --locked --workspace --no-fail-fast` in a checkout without the submodule (`CARGO_PROFILE_DEV_DEBUG=0`) | rc 0; the same numbers |
+| `cargo test -p vibegraph-lib --lib --features extended-validation -- nlo::fks nlo::mcatnlo nlo::fxfx` | **rc 101**; 95 passed, 1 failed, 4 ignored: `weights_in_pb_…`, for the missing PDF set |
+| `python3 scripts/kb.py lint` (`pixi` is absent) | 0 errors |
+
+The 20-seed runs were made on `95b776b`, before scales received the term; with
+constant scales that changes no number, and the five-seed runs were repeated
+after it. No other extended test of the workspace was run.
 
 # Errors found
 
