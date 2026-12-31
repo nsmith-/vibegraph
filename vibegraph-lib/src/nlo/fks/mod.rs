@@ -35,10 +35,13 @@
 pub mod limits;
 pub mod map;
 pub mod nbody;
+pub mod point;
 pub mod remnant;
 pub mod sectors;
 pub mod sfunction;
 
+#[cfg(test)]
+mod point_tests;
 #[cfg(test)]
 mod reference_tests;
 #[cfg(test)]

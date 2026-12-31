@@ -87,7 +87,7 @@ pub enum NloError {
 }
 
 /// `legs` with the two incoming ones exchanged.
-fn exchanged(legs: &Legs) -> Legs {
+pub(in crate::nlo) fn exchanged(legs: &Legs) -> Legs {
     let (incoming, outgoing) = legs.pdg().split_at(legs.n_in());
     let incoming: Vec<i64> = incoming.iter().rev().copied().collect();
     Legs::new(&incoming, outgoing)
@@ -520,7 +520,7 @@ fn real_term(
 }
 
 /// What `set` leaves out of the full amplitude for its legs, if its own record says.
-fn restriction(set: &DiagramSet) -> Option<&'static str> {
+pub(in crate::nlo) fn restriction(set: &DiagramSet) -> Option<&'static str> {
     if set.polarizations.iter().any(Option::is_some) {
         Some("a polarised leg")
     } else if set.squared_orders.is_some() {
@@ -537,7 +537,7 @@ fn restriction(set: &DiagramSet) -> Option<&'static str> {
     }
 }
 
-fn legs_of(set: &DiagramSet, model: &UFOModel) -> Legs {
+pub(in crate::nlo) fn legs_of(set: &DiagramSet, model: &UFOModel) -> Legs {
     let pdg = |names: &[String]| -> Vec<i64> {
         names
             .iter()
@@ -572,7 +572,10 @@ fn refuse_massive_partons(legs: &Legs, evaluated: &EvaluatedModel) -> Result<(),
 /// The one coupling-order tuple of every Born diagram. Every order of the model is
 /// named, at zero where no vertex carries it, so the real emission cannot pick up
 /// one the Born does not have.
-fn born_orders(born: &[DiagramSet], model: &UFOModel) -> Result<BTreeMap<String, u32>, NloError> {
+pub(in crate::nlo) fn born_orders(
+    born: &[DiagramSet],
+    model: &UFOModel,
+) -> Result<BTreeMap<String, u32>, NloError> {
     let mut found: Option<BTreeMap<String, u32>> = None;
     let text = |orders: &BTreeMap<String, u32>| {
         let terms: Vec<String> = orders
