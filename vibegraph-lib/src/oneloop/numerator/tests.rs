@@ -672,7 +672,7 @@ pub(in crate::oneloop) fn loop_colour(
     total
 }
 
-fn integrated(
+pub(in crate::oneloop) fn integrated(
     numerator: &Numerator,
     propagators: &Propagators,
     offsets: &[LorentzVector<f64>],

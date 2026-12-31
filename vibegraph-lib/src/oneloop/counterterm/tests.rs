@@ -14,11 +14,11 @@ use crate::helas::eval::vertex_layer::Adjoint;
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use crate::oneloop::color::tests::{altered, light, LOOP_SM, PROCESSES};
 use crate::oneloop::numerator::tests::{
-    complex, content, dot, gluon_current, loop_alone, loop_colour, loops, point, random_vector,
-    strong_coupling_squared, trees, C_A, C_F, MASSLESS_FLAVOURS, T_R,
+    complex, content, dot, gluon_current, integrated, loop_alone, loop_colour, loops, point,
+    random_vector, strong_coupling_squared, trees, C_A, C_F, MASSLESS_FLAVOURS, T_R,
 };
 use crate::oneloop::numerator::walk::{components, Line};
-use crate::oneloop::numerator::LOOP_PREFACTOR;
+use crate::oneloop::numerator::{LoopWalk, LOOP_PREFACTOR};
 use crate::oneloop::scalar::ClosedForm;
 
 const MU_R: f64 = 90.0;
@@ -202,6 +202,64 @@ fn rational_terms_are_the_known_multiples_of_the_born() {
             assert_multiple(process, &at(|n| n == 2), finite(lines * u));
         }
     }
+}
+
+/// The loops of `e+ e- > u u~` and their counterterms together are the virtual correction
+/// the analytic provider returns, `(αs/2π)` times the Born in every order of `ε`, for each
+/// helicity assignment.
+///
+/// It is the sum as the module states it: `i/(16π²)` on the integrated numerators, 1 on the
+/// counterterms. The numerators alone miss the provider's finite part by `2 C_F`. Blind to
+/// everything but the one rational vertex, and to an imaginary part, which the interference
+/// does not see.
+#[test]
+fn the_quark_form_factor_is_complete_with_its_rational_term() {
+    use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+    let model = values();
+    let mut rng = ChaCha8Rng::seed_from_u64(0xf0f0);
+    let case = case("e+ e- > u u~");
+    let momenta = point(&case.born.diagrams[0].legs, &model, &mut rng);
+    let provided = QuarkLineProvider
+        .amplitude(&case.born, &model)
+        .unwrap()
+        .interference(&momenta, 1.0, MU_R * MU_R);
+    let provided = [provided.double_pole, provided.single_pole, provided.finite];
+    let evaluator = AmplitudeEvaluator::compile(&case.born, model.model()).unwrap();
+    let counterterms = projected(&case, &model, &momenta, |_| true);
+    let mut colour = BornColor::from(&case.basis);
+    let integrals = ClosedForm::new(MU_R * MU_R);
+    let mut compared = 0;
+    for (helicities, (rational, born)) in evaluator.helicities().iter().zip(&counterterms) {
+        if born[0].norm() < 1e-10 {
+            continue;
+        }
+        compared += 1;
+        let mut sum = rational[0];
+        for diagram in &case.loops {
+            let projection = colour.loop_diagram(model.model(), diagram).unwrap();
+            let weights = projection.bind::<f64>();
+            let walk = LoopWalk::compile(diagram, &model).unwrap();
+            let integrand = walk.evaluate(&model, &momenta, helicities);
+            for part in &integrand.numerators {
+                let value = integrated(
+                    &part.numerator,
+                    &integrand.propagators,
+                    &integrand.offsets,
+                    &integrals,
+                );
+                let choice = projection.choice(&part.chain).unwrap();
+                sum = sum + measured(value) * weights.flows(choice)[0];
+            }
+        }
+        let ratio = sum * (1.0 / born[0]);
+        let ratio = [ratio.double_pole, ratio.single_pole, ratio.finite];
+        for (ratio, provided) in ratio.into_iter().zip(provided) {
+            // `2 Re` in units of `αs/2π = 2 g²/(16π²)`.
+            let value = ratio.re / unit(&model);
+            assert!((value - provided).abs() < 1e-11 * provided.abs().max(1.0));
+        }
+    }
+    assert_eq!(compared, 4);
 }
 
 /// The ultraviolet counterterms are the Born with its strong coupling shifted: `n δg/g`
