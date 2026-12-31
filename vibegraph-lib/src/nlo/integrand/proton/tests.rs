@@ -8,8 +8,9 @@
 //!   at `μR ≠ μF`.
 //!
 //! The densities are `x f = (a + b ln x)(1 + c ln Q²)` with three constants for each
-//! flavour (a common `c` would hide the scales of the two beams exchanged), which the grid interpolation
-//! reproduces without a knot inside the range, so that quadratures over them converge.
+//! flavour (a common `c` would hide the scales of the two beams exchanged), which the
+//! grid interpolation reproduces without a knot inside the range, so that quadratures
+//! over them converge.
 
 use std::sync::Mutex;
 
@@ -17,7 +18,7 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use super::super::tests::{
-    by_hand, card_without_parton_cuts, close, expand, process, renormalisation, Sweep,
+    card_without_parton_cuts, close, expand, process, renormalisation, ByHand, Sweep,
 };
 use super::*;
 use crate::nlo::dipole::kernels::{C_F, T_R};
@@ -267,6 +268,7 @@ fn real_points_are_the_subtracted_matrix_element() {
             panic!()
         };
         let bound = &integrand.process.real[real];
+        let by_hand = ByHand::new(&drell_yan, bound, MU_R);
         let (mut separated, mut one_sided, mut accepted, mut sharp) = (0, 0, 0, 0);
         for _ in 0..400 {
             let u: Vec<f64> = (0..integrand.channel_grid_ndim(n))
@@ -297,7 +299,7 @@ fn real_points_are_the_subtracted_matrix_element() {
             let mut verdicts = Vec::new();
             for beams in [[0, 1], [1, 0]] {
                 let lab = to_laboratory(&momenta, eta, beams);
-                let (r, dipoles) = by_hand(&drell_yan, bound, MU_R, &lab);
+                let (r, dipoles) = by_hand.eval(&lab);
                 let mut bracket = 0.0;
                 let mut verdict = vec![passes(&lab[2..4])];
                 if verdict[0] {

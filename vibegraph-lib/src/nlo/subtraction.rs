@@ -51,6 +51,7 @@ use thiserror::Error;
 use super::dipole::cut::{Configuration, DipoleCut};
 use super::dipole::kernels::{FinalSplitting, InitialSplitting, Kernel, SpinCorrelation, C_A, C_F};
 use super::dipole::kinematics::{FinalFinal, FinalInitial, InitialFinal, InitialInitial};
+use super::insertion::kernels::{color_average_ratio, emitter};
 use crate::diagrams::resolve::particle_by_pdg;
 use crate::diagrams::{
     generate_from_proc_card_in, parse_proc_card, DiagramError, DiagramSet, EnumerationPool,
@@ -61,11 +62,12 @@ use crate::helas::eval::{
     AmplitudeEvaluator, BoundAmplitude, ScratchSpace, SpinCorrelatedLeg, SpinCorrelationError,
 };
 use crate::helas::repr::lorentz::LorentzVector;
+use crate::ufo::particles::Particle;
 use crate::ufo::{EvaluatedModel, UFOModel};
 
 type Momentum = LorentzVector<f64>;
 
-const GLUON: i64 = 21;
+pub(super) const GLUON: i64 = 21;
 
 /// The perturbed coupling order.
 const QCD: &str = "QCD";
@@ -153,7 +155,7 @@ pub enum SubtractionError {
 
 /// What splits in a dipole, and into what.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Splitting {
+pub(crate) enum Splitting {
     /// An outgoing emitter into the outgoing legs `i` and `j`.
     Final {
         kind: FinalSplitting,
@@ -182,7 +184,7 @@ impl Splitting {
 /// One dipole of a real subprocess. Leg numbers are positions in the real
 /// subprocess's [`Legs`] unless they say Born.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Dipole {
+pub(crate) struct Dipole {
     pub splitting: Splitting,
     /// Any other coloured leg, incoming or outgoing.
     pub spectator: usize,
@@ -224,10 +226,7 @@ impl Dipole {
                 FinalSplitting::QuarkGluon => C_F,
                 FinalSplitting::QuarkAntiquark | FinalSplitting::GluonGluon => C_A,
             },
-            Splitting::Initial { kind, .. } => match kind {
-                InitialSplitting::QuarkToQuark | InitialSplitting::GluonToQuark => C_F,
-                InitialSplitting::QuarkToGluon | InitialSplitting::GluonToGluon => C_A,
-            },
+            Splitting::Initial { kind, .. } => emitter(kind).casimir(),
         }
     }
 
@@ -236,11 +235,7 @@ impl Dipole {
     fn color_average_ratio(&self) -> f64 {
         match self.splitting {
             Splitting::Final { .. } => 1.0,
-            Splitting::Initial { kind, .. } => match kind {
-                InitialSplitting::QuarkToQuark | InitialSplitting::GluonToGluon => 1.0,
-                InitialSplitting::GluonToQuark => 8.0 / 3.0,
-                InitialSplitting::QuarkToGluon => 3.0 / 8.0,
-            },
+            Splitting::Initial { kind, .. } => color_average_ratio(kind),
         }
     }
 
@@ -328,21 +323,34 @@ enum Color {
     Gluon,
 }
 
-fn colors(legs: &Legs, evaluated: &EvaluatedModel) -> Result<Vec<Color>, SubtractionError> {
+/// The particle with PDG code `pdg` and its mass.
+pub(super) fn particle_and_mass(
+    pdg: i64,
+    evaluated: &EvaluatedModel,
+) -> Result<(&Particle, f64), SubtractionError> {
     let model = evaluated.model();
+    let unknown = || SubtractionError::UnknownParticle(pdg);
+    let particle = particle_by_pdg(model, pdg).ok_or_else(unknown)?;
+    let id = model.particle_id(&particle.name).ok_or_else(unknown)?;
+    Ok((particle, evaluated.mass(id)))
+}
+
+/// Whether `pdg` carries colour.
+pub(super) fn is_coloured(pdg: i64, model: &UFOModel) -> Result<bool, SubtractionError> {
+    particle_by_pdg(model, pdg)
+        .map(|particle| particle.color != 1)
+        .ok_or(SubtractionError::UnknownParticle(pdg))
+}
+
+fn colors(legs: &Legs, evaluated: &EvaluatedModel) -> Result<Vec<Color>, SubtractionError> {
     legs.pdg
         .iter()
         .enumerate()
         .map(|(leg, &pdg)| {
-            let particle =
-                particle_by_pdg(model, pdg).ok_or(SubtractionError::UnknownParticle(pdg))?;
+            let (particle, mass) = particle_and_mass(pdg, evaluated)?;
             if particle.color == 1 {
                 return Ok(Color::None);
             }
-            let id = model
-                .particle_id(&particle.name)
-                .ok_or(SubtractionError::UnknownParticle(pdg))?;
-            let mass = evaluated.mass(id);
             let legs = || legs.clone();
             if mass != 0.0 {
                 return Err(SubtractionError::MassiveParton {
@@ -376,7 +384,10 @@ fn colors(legs: &Legs, evaluated: &EvaluatedModel) -> Result<Vec<Color>, Subtrac
 /// # Errors
 ///
 /// A coloured leg that is massive, or is neither a quark nor a gluon.
-pub fn dipoles(real: &Legs, evaluated: &EvaluatedModel) -> Result<Vec<Dipole>, SubtractionError> {
+pub(crate) fn dipoles(
+    real: &Legs,
+    evaluated: &EvaluatedModel,
+) -> Result<Vec<Dipole>, SubtractionError> {
     let colors = colors(real, evaluated)?;
     let n = colors.len();
     let mut splittings: Vec<(Splitting, i64)> = Vec::new();
@@ -520,7 +531,7 @@ impl Subprocesses {
 
     /// The real-emission subprocess with exactly these legs, its dipoles and their
     /// reduced Borns.
-    pub fn real(&mut self, legs: &Legs) -> Result<Arc<RealSubprocess>, SubtractionError> {
+    pub(crate) fn real(&mut self, legs: &Legs) -> Result<Arc<RealSubprocess>, SubtractionError> {
         if let Some(known) = self.real.get(legs) {
             return Ok(known.clone());
         }
@@ -590,7 +601,7 @@ fn compile(
 
 /// A real-emission subprocess with its compiled matrix element and dipoles.
 #[derive(Debug)]
-pub struct RealSubprocess {
+pub(crate) struct RealSubprocess {
     legs: Legs,
     evaluator: AmplitudeEvaluator,
     dipoles: Vec<Dipole>,
@@ -644,7 +655,7 @@ impl RealSubprocess {
 
 /// One dipole at a real point.
 #[derive(Clone, Debug, Default)]
-pub struct MappedDipole {
+pub(crate) struct MappedDipole {
     /// `D`, to be subtracted from the real matrix element; zero outside the
     /// [`DipoleCut`].
     pub value: f64,
@@ -656,7 +667,7 @@ pub struct MappedDipole {
 
 /// Reusable workspace of a [`BoundSubtraction`].
 #[derive(Debug, Default)]
-pub struct SubtractionScratch {
+pub(crate) struct SubtractionScratch {
     real: ScratchSpace<f64>,
     born: ScratchSpace<f64>,
     correlated: Vec<f64>,
@@ -668,7 +679,7 @@ pub struct SubtractionScratch {
 ///
 /// See the [module](self) for the normalisation. Momenta are incoming first,
 /// physical (positive energy), in any frame.
-pub struct BoundSubtraction<'a> {
+pub(crate) struct BoundSubtraction<'a> {
     subprocess: &'a RealSubprocess,
     /// `8π αs`.
     emission_coupling: f64,
@@ -678,10 +689,6 @@ pub struct BoundSubtraction<'a> {
 }
 
 impl<'a> BoundSubtraction<'a> {
-    pub fn subprocess(&self) -> &'a RealSubprocess {
-        self.subprocess
-    }
-
     /// Restrict the dipoles' phase space. Their integrals have to be given the same
     /// cut; see [`cut`](super::dipole::cut).
     pub fn set_cut(&mut self, cut: DipoleCut) {

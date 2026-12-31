@@ -279,6 +279,7 @@ impl Recoil {
     }
 
     /// `Λ(K̃, K)`, which undoes this transformation.
+    #[cfg(test)]
     pub fn inverse(&self) -> Self {
         Self::new(self.to, self.from)
     }
@@ -329,6 +330,7 @@ impl TransverseBasis {
     }
 
     /// The azimuth in `(−π, π]` of the transverse part of `k`.
+    #[cfg(test)]
     pub fn azimuth(&self, k: &Momentum) -> f64 {
         (-dot(k, &self.e2)).atan2(-dot(k, &self.e1))
     }
@@ -357,14 +359,17 @@ pub struct FinalFinalReal {
     pub p_i: Momentum,
     pub p_j: Momentum,
     pub p_k: Momentum,
-    /// `[dp_i]` per unit `y`, `z̃` and `φ`, including the `(2π)` factors:
-    /// `dΦ(p_i, p_j, p_k; Q) = dΦ(p̃_ij, p̃_k; Q) · weight · dy dz̃ dφ`.
-    pub weight: f64,
 }
 
 impl FinalFinalEmission {
-    /// The inverse of [`FinalFinal::map`], with the weight of equation `exdpi`:
-    /// `2 p̃_ij·p̃_k (1−y) / (16π² · 2π)`.
+    /// `(2π)³ [dp_i]` per unit `y`, `z̃` and `φ`, from equation `exdpi`:
+    /// `dΦ(p_i, p_j, p_k; Q) = dΦ(p̃_ij, p̃_k; Q) · volume/(2π)³ · dy dz̃ dφ`, with
+    /// `hard` the Born's `2 p̃_ij·p̃_k`.
+    pub fn volume(hard: f64, y: f64) -> f64 {
+        hard * (1.0 - y) / 4.0
+    }
+
+    /// The inverse of [`FinalFinal::map`].
     pub fn emit(&self, emitter: &Momentum, spectator: &Momentum) -> FinalFinalReal {
         let Self { y, z_j, phi } = *self;
         let z_i = 1.0 - z_j;
@@ -375,7 +380,6 @@ impl FinalFinalEmission {
             p_i: *emitter * z_i + *spectator * (y * z_j) + k_t,
             p_j: *emitter * z_j + *spectator * (y * z_i) + k_t * -1.0,
             p_k: *spectator * (1.0 - y),
-            weight: hard * (1.0 - y) * EMISSION_MEASURE,
         }
     }
 }
@@ -385,6 +389,7 @@ impl FinalFinalEmission {
 /// The physical region is `0 < 1−x < 1`, `0 < z̃_j < 1`. The parton `j` is soft
 /// for `x → 1` and `z̃_j → 0` together; swap the roles of `i` and `j` to make
 /// `i` soft at full precision.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub struct FinalInitialEmission {
     pub one_minus_x: f64,
@@ -394,6 +399,7 @@ pub struct FinalInitialEmission {
 }
 
 /// A real point built from a final–initial Born pair.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub struct FinalInitialReal {
     pub p_i: Momentum,
@@ -406,6 +412,7 @@ pub struct FinalInitialReal {
     pub weight: f64,
 }
 
+#[cfg(test)]
 impl FinalInitialEmission {
     /// The inverse of [`FinalInitial::map`], with the weight of equation `expx`:
     /// `2 p̃_ij·p_a / (16π² · 2π)`, where `p_a` is the real point's momentum.
@@ -433,6 +440,7 @@ impl FinalInitialEmission {
 ///
 /// The physical region is `0 < 1−x < 1`, `0 < u < 1`. The parton `i` is
 /// collinear to `a` for `u → 0`, soft for `x → 1` and `u → 0` together.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub struct InitialFinalEmission {
     pub one_minus_x: f64,
@@ -442,6 +450,7 @@ pub struct InitialFinalEmission {
 }
 
 /// A real point built from an initial–final Born pair.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub struct InitialFinalReal {
     /// The incoming momentum of the real point, `p̃_ai/x`.
@@ -454,6 +463,7 @@ pub struct InitialFinalReal {
     pub weight: f64,
 }
 
+#[cfg(test)]
 impl InitialFinalEmission {
     /// The inverse of [`InitialFinal::map`], with the weight of equation
     /// `exdpix`: `2 p̃_k·p_a / (16π² · 2π)`, where `p_a` is the real point's
@@ -494,11 +504,10 @@ pub struct InitialInitialEmission {
 /// A real point built from an initial–initial Born pair.
 #[derive(Clone, Copy, Debug)]
 pub struct InitialInitialReal {
-    /// The incoming momentum of the real point, `p̃_ai/x`.
+    /// The incoming momentum of the real point, `p̃_ai/x`. The spectator's is that of
+    /// the Born.
     pub p_a: Momentum,
     pub p_i: Momentum,
-    /// The other incoming momentum, unchanged by the map.
-    pub p_b: Momentum,
     /// The transformation of the remaining final state, Born to real.
     pub recoil: Recoil,
     /// `[dp_i]` per unit `x`, `ṽ` and `φ`, including the `(2π)` factors:
@@ -527,7 +536,6 @@ impl InitialInitialEmission {
         InitialInitialReal {
             p_a,
             p_i,
-            p_b,
             recoil: Recoil::new(*emitter + p_b, p_a + p_b + p_i * -1.0),
             weight: hard * EMISSION_MEASURE,
         }
@@ -923,7 +931,7 @@ mod tests {
                 phi,
             };
             let real = emission.emit(&ev.p_a, &ev.p_b);
-            let back = InitialInitial::map(&real.p_a, &real.p_i, &real.p_b);
+            let back = InitialInitial::map(&real.p_a, &real.p_i, &ev.p_b);
             let tolerance = small(&ev.p_a, &ev.p_b, emission.v_i);
             assert_mass(&real.p_i, 0.0, "p_i");
             assert_same(&back.emitter, &ev.p_a, "initial–initial emitter");
@@ -935,7 +943,7 @@ mod tests {
             let recoiled: Vec<_> = ev.out.iter().map(|k| real.recoil.apply(k)).collect();
             assert_same(
                 &(sum(&recoiled) + real.p_i),
-                &(real.p_a + real.p_b),
+                &(real.p_a + ev.p_b),
                 "initial–initial real point",
             );
             for (k, born) in recoiled.iter().zip(&ev.out) {
@@ -1175,7 +1183,9 @@ mod tests {
                 * one_particle(&real.p_j)
                 * one_particle(&real.p_k)
                 / (one_particle(&born_1) * one_particle(&born_2));
-            assert_close(real.weight, measure, 1e-6, "final–final weight");
+            let hard = 2.0 * dot(&born_1, &born_2);
+            let weight = FinalFinalEmission::volume(hard, draw[0]) * (2.0 * PI).powi(-3);
+            assert_close(weight, measure, 1e-6, "final–final weight");
 
             // The incoming momentum of the real point is held fixed, so the
             // Born one is x·p_a.

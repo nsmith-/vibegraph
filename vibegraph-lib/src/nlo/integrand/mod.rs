@@ -9,9 +9,10 @@
 //! ```
 //!
 //! (equations `sNLOppfin`, `NLOppm`, `NLOppx`; `meefin` without incoming partons, when
-//! the second line is absent), each folded with the parton densities. The [`Part`]s are integrated as separate channels of one run and reported separately:
-//! each has its own size, sign and expected error, and an error that compensates
-//! between them does not show in their sum.
+//! the second line is absent), each folded with the parton densities. The [`Part`]s are
+//! integrated as separate channels of one run and reported separately: each has its own
+//! size, sign and expected error, and an error that compensates between them does not
+//! show in their sum.
 //!
 //! * [`process`] expands a Born process and evaluates single points; it does not know
 //!   the beams.
@@ -23,7 +24,7 @@
 //!
 //! Equation labels are those of the LaTeX source of hep-ph/9605323.
 
-pub mod emission_map;
+pub(crate) mod emission_map;
 pub mod observable;
 pub mod process;
 pub mod proton;
@@ -477,8 +478,13 @@ fn born_maps(
 /// Everything between a summed squared amplitude times an invariant volume `R_n` and
 /// a cross section in GeV⁻².
 fn cross_section_factor(legs: &Legs, average: f64, beams: &FixedBeams) -> f64 {
+    beams.inverse_flux() * average * two_pi_powers(legs)
+}
+
+/// `(2π)^{4−3n}` for the `n` outgoing `legs`.
+fn two_pi_powers(legs: &Legs) -> f64 {
     let n = (legs.pdg().len() - legs.n_in()) as i32;
-    beams.inverse_flux() * average * (2.0 * PI).powi(4 - 3 * n)
+    (2.0 * PI).powi(4 - 3 * n)
 }
 
 fn refuse_coloured_beams(legs: &Legs, evaluated: &EvaluatedModel) -> Result<(), FixedBeamError> {
@@ -552,4 +558,4 @@ impl ChannelIntegrand for FixedBeamNlo<'_> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -868,7 +868,7 @@ fn collinear_limits_need_the_colour_average_ratio() {
                     phi: start + 0.5 * PI * f64::from(quarter),
                 };
                 let point = emission.emit(&p_a, &p_b);
-                let mut momenta = vec![point.p_a, point.p_b];
+                let mut momenta = vec![point.p_a, p_b];
                 momenta.extend(out.iter().map(|k| point.recoil.apply(k)));
                 momenta.push(point.p_i);
                 let m2 = real.eval_m2(&momenta, &mut real.scratch_space());

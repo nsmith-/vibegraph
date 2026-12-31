@@ -22,6 +22,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
+use vibegraph::helas::LorentzVector;
 
 /// The banked runs whose model declares no strong coupling, and the `αs(M_Z)`
 /// MadGraph ran them with.
@@ -441,4 +442,19 @@ pub fn toy_weighted_model() -> Arc<UFOModel> {
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../validation/ufo/vibegraph_toy_weighted_UFO");
     UFOModel::load(&dir, None).expect("the toy WEIGHTED model loads")
+}
+
+/// `p` boosted by the velocity `beta`.
+pub fn boost(p: &LorentzVector<f64>, beta: [f64; 3]) -> LorentzVector<f64> {
+    let v = [p.px(), p.py(), p.pz()];
+    let b2: f64 = beta.iter().map(|b| b * b).sum();
+    let gamma = 1.0 / (1.0 - b2).sqrt();
+    let bp: f64 = beta.iter().zip(v).map(|(b, x)| b * x).sum();
+    let along = (gamma - 1.0) * bp / b2 + gamma * p.e();
+    LorentzVector::new(
+        gamma * (p.e() + bp),
+        v[0] + along * beta[0],
+        v[1] + along * beta[1],
+        v[2] + along * beta[2],
+    )
 }

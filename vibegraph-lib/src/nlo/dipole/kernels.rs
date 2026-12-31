@@ -76,6 +76,7 @@ impl Kernel {
     }
 
     /// The average over the emitter's two polarisations.
+    #[cfg(test)]
     pub fn spin_average(&self) -> f64 {
         self.diagonal + self.correlation.map_or(0.0, |c| 0.5 * c.coefficient)
     }
@@ -235,7 +236,7 @@ mod tests {
         }
     }
 
-    /// A Altarelli–Parisi matrix contracted with a linear polarisation at angle
+    /// An Altarelli–Parisi matrix contracted with a linear polarisation at angle
     /// `angle` from the transverse momentum: `−g^{μν} → 1` and
     /// `k^μ k^ν/k² → −cos²`.
     type SplittingMatrix = fn(z: f64, angle: f64) -> f64;
@@ -428,7 +429,7 @@ mod tests {
                             phi,
                         }
                         .emit(&emitter, &spectator);
-                        let point = InitialInitial::map(&real.p_a, &real.p_i, &real.p_b);
+                        let point = InitialInitial::map(&real.p_a, &real.p_i, &spectator);
                         (splitting.initial_initial(&point), point.emitter, axes)
                     },
                 );
@@ -662,7 +663,7 @@ mod tests {
                 phi,
             }
             .emit(&emit.0, &emit.1);
-            let (p_a, p_i, p_b) = (real.p_a, real.p_i, real.p_b);
+            let (p_a, p_i, p_b) = (real.p_a, real.p_i, emit.1);
             let m = InitialInitial::map(&p_a, &p_i, &p_b);
             let x = m.x;
             let (ab, ia, ib) = (dot(&p_a, &p_b), dot(&p_i, &p_a), dot(&p_i, &p_b));
@@ -862,13 +863,18 @@ mod tests {
         let mut rng = ChaCha8Rng::seed_from_u64(25);
         for _ in 0..50 {
             let one_minus_x = rng.random_range(0.05..0.95);
+            let (v_i, p_a, p_b) = (
+                one_minus_x * rng.random_range(0.01..0.99),
+                massless(&mut rng),
+                massless(&mut rng),
+            );
             let real = InitialInitialEmission {
                 one_minus_x,
-                v_i: one_minus_x * rng.random_range(0.01..0.99),
+                v_i,
                 phi: 0.4,
             }
-            .emit(&massless(&mut rng), &massless(&mut rng));
-            let point = InitialInitial::map(&real.p_a, &real.p_i, &real.p_b);
+            .emit(&p_a, &p_b);
+            let point = InitialInitial::map(&real.p_a, &real.p_i, &p_b);
             for splitting in INITIAL {
                 let (_, average) = splitting.limit();
                 assert_close(

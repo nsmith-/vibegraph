@@ -55,10 +55,10 @@ impl FinalFinalChannel {
 }
 
 /// The factor between the invariant volumes `R_{m+1}` and `R_m`, both without powers
-/// of `2π`, per unit of the three uniforms: equation `dpi`, times `dy/du = 2√y` and
-/// `dφ/du = 2π`. `hard` is `2 p̃_ij·p̃_k`.
+/// of `2π`, per unit of the three uniforms: the [volume](FinalFinalEmission::volume) of
+/// the emission, times `dy/du = 2√y` and `dφ/du = 2π`. `hard` is `2 p̃_ij·p̃_k`.
 fn emission_volume(hard: f64, y: f64) -> f64 {
-    hard * (1.0 - y) / 4.0 * (2.0 * y.sqrt()) * (2.0 * PI)
+    FinalFinalEmission::volume(hard, y) * (2.0 * y.sqrt()) * (2.0 * PI)
 }
 
 impl PhaseSpaceMap<f64> for FinalFinalChannel {
