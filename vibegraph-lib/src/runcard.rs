@@ -224,8 +224,8 @@ pub enum RunCardError {
     )]
     BadFrame { value: String },
     #[error(
-        "run card sets ickkw = {ickkw}: MadGraph admits only 0 and 1 (banner.py declares ickkw \
-         with allowed = [0, 1])"
+        "run card sets ickkw = {ickkw}: a leading-order run has 0 and 1 (banner.py declares \
+         ickkw with allowed = [0, 1]), and a [QCD] run 0 and 3 (FxFx merging)"
     )]
     UnsupportedIckkw { ickkw: i64 },
     #[error(
@@ -492,9 +492,13 @@ impl RunCard {
         }
     }
 
-    /// Refuse a jet algorithm or radius off its default. For a leading-order run, whose
-    /// `ptj` and `etaj` cut on partons: the setting would have no effect.
-    pub fn refuse_jet_definition(&self) -> Result<(), RunCardError> {
+    /// Refuse what only a next-to-leading-order run has: the merging `ickkw = 3`, and a
+    /// jet algorithm or radius off its default, which has no effect where `ptj` and
+    /// `etaj` cut on partons.
+    pub fn refuse_next_to_leading_settings(&self) -> Result<(), RunCardError> {
+        if self.merges_next_to_leading() {
+            return Err(RunCardError::UnsupportedIckkw { ickkw: 3 });
+        }
         for name in JET_DEFINITION {
             let value = self.values.get(name);
             if let Some(value) = value.filter(|v| Some(*v) != param_default(name).as_ref()) {
@@ -505,6 +509,12 @@ impl RunCard {
             }
         }
         Ok(())
+    }
+
+    /// Whether the card asks for FxFx merging, `ickkw = 3`. Its `ptj` is then the merging
+    /// cut and no cut on jets.
+    pub fn merges_next_to_leading(&self) -> bool {
+        self.int("ickkw") == 3
     }
 
     /// Look up a resolved parameter by name. `None` only for names absent from

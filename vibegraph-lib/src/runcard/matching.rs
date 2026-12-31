@@ -19,6 +19,10 @@ use super::{ParamValue, RunCardError};
 /// Each rewrite is idempotent, so a card resolved twice (a decay's derived
 /// card, say) reads the same values.
 ///
+/// `ickkw = 3`, which merges next-to-leading-order samples, is accepted and edits nothing
+/// by itself. A leading-order run refuses it
+/// ([`RunCard::refuse_next_to_leading_settings`](super::RunCard::refuse_next_to_leading_settings)).
+///
 /// Each notice MadGraph logs on the way is logged here too and pushed onto
 /// `warnings`.
 pub(super) fn resolve(
@@ -26,7 +30,7 @@ pub(super) fn resolve(
     warnings: &mut Vec<String>,
 ) -> Result<(), RunCardError> {
     let ickkw = int(values, "ickkw");
-    if !matches!(ickkw, 0 | 1) {
+    if !matches!(ickkw, 0 | 1 | 3) {
         return Err(RunCardError::UnsupportedIckkw { ickkw });
     }
     if ickkw == 1 && int(values, "maxjetflavor") == 6 {
@@ -229,15 +233,21 @@ mod tests {
         }
     }
 
-    /// `ickkw` admits MadGraph's `[0, 1]`, and matching refuses top jets.
+    /// `ickkw` admits MadGraph's `[0, 1]` and, not at leading order, 3; matching refuses
+    /// top jets.
     #[test]
     fn ickkw_and_maxjetflavor_refusals() {
-        for ickkw in [2, -1, 3] {
+        for ickkw in [2, -1, 4] {
             assert!(matches!(
                 RunCard::parse(&format!("{ickkw} = ickkw\n")),
                 Err(RunCardError::UnsupportedIckkw { ickkw: got }) if got == ickkw
             ));
         }
+        let merged = RunCard::parse("3 = ickkw\n").unwrap();
+        assert!(matches!(
+            merged.refuse_next_to_leading_settings(),
+            Err(RunCardError::UnsupportedIckkw { ickkw: 3 })
+        ));
         assert!(matches!(
             RunCard::parse("1 = ickkw\n6 = maxjetflavor\n"),
             Err(RunCardError::MatchedTopJets)

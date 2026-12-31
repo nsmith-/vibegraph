@@ -93,6 +93,12 @@ pub trait EventIntegrand: ChannelIntegrand + Sync {
     /// under.
     fn channel_weights(&self) -> Vec<f64>;
 
+    /// [`value_in_channel`](ChannelIntegrand::value_in_channel), and the leading-order
+    /// weight at the same point, for an integrand that may lack one-loop amplitudes.
+    fn value_and_leading_order(&self, channel: usize, u: &[f64]) -> (f64, LeadingOrder) {
+        (self.value_in_channel(channel, u), LeadingOrder::default())
+    }
+
     /// The event at a point of non-zero value. `u` is the point as
     /// [`value_in_channel`](ChannelIntegrand::value_in_channel) was given it, the
     /// draws after the grid's coordinates included.
@@ -102,6 +108,24 @@ pub trait EventIntegrand: ChannelIntegrand + Sync {
         u: &[f64],
         labels: &[f64; LABEL_DRAWS],
     ) -> Result<EventCandidate, CandidateError>;
+}
+
+/// The modulus of the leading-order weight of a point, or its integral.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LeadingOrder {
+    pub all: f64,
+    /// Where the provider had no one-loop amplitude to go with it.
+    pub without_virtual: f64,
+}
+
+impl LeadingOrder {
+    pub fn new(weight: f64, has_virtual: bool) -> Self {
+        let all = weight.abs();
+        Self {
+            all,
+            without_virtual: if has_virtual { 0.0 } else { all },
+        }
+    }
 }
 
 /// The contribution an event shows, and the value of its point.

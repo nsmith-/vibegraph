@@ -321,7 +321,29 @@ fixed-order run, with one factorisation scale. `--no-maxima-scan` is refused.
 
 A process with a jet, such as `p p > e+ e- j [QCD]`, needs `--virtual loops`
 and a jet cut. The artifact holds the model and its counterterms, so
-`generate` needs neither option nor model.
+`generate` needs neither option nor model. Points without a one-loop amplitude
+count without one here too; the limit is 0.5% of the leading-order cross
+section, not a number of points.
+
+`ickkw = 3` in the run card merges consecutive numbers of jets in one run, as
+FxFx does in aMC@NLO:
+
+```bash
+cat > proc_card.dat <<'EOF'
+generate p p > e+ e- [QCD] @0
+add process p p > e+ e- j [QCD] @1
+EOF
+vibegraph integrate proc_card.dat --run-card run_card.dat --matched pythia8 --virtual loops --out ll01/
+vibegraph generate ll01/matched.bin.zst --nevents 10000 --out ll01/events.lhe
+```
+
+`ptj` is then the merging cut and has to be above zero. The scales come from
+the clustering of each event, so `fixed_ren_scale` and `fixed_fac_scale` have
+to be `False`, and `jetalgo` and `jetradius` have to be 1; a card that says
+otherwise is refused with the fields named. The cross sections of the numbers
+of jets are printed apart (`S 0j`, `H 1j`). Their sum is no physical cross
+section before the shower's veto: the events carry `npNLO` and a scale per
+outgoing leg for Pythia 8's FxFx matching, which rejects a part of them.
 
 Massive quarks are left out of the loops. With no restriction named the `b` and
 the `t` are massive, so four flavours run in the loops: MadGraph's
@@ -670,8 +692,10 @@ kinds, bumps the version.
   `iterations` and `points`. It has no channels, no format versions and no
   digests; `artifact` is the path of `nlo.json`, whose `result` is this object.
   With `--matched` it has `matched` (`pythia8`), `sigma_abs`,
-  `negative_fraction` (of the events `generate` writes), `parts` (each with
-  `events`, `S` or `H`; `sigma`, `sigma_err`, `sigma_abs`), `virtual` as
+  `negative_fraction` (of the events `generate` writes),
+  `leading_order_without_virtual` (the share of the leading-order cross section
+  at points without a one-loop amplitude), `parts` (each with
+  `events`, `S` or `H`; `born_multiplicity`; `sigma`, `sigma_err`, `sigma_abs`), `virtual` as
   above, `iterations` and `artifact`, the path of `matched.bin.zst`.
   `inspect --output-ldjson` prints the same
   object for a saved artifact, with `stop_reason`, `target_rel`,

@@ -593,7 +593,7 @@ fn sample(integrate: impl FnOnce(&StopSignal) -> NloCrossSection) -> NloCrossSec
 
 /// Refuse a run that had no one-loop amplitude at more than [`MAX_LOST_POINTS`] of its
 /// points.
-pub(super) fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
+fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> {
     if points.lost() <= MAX_LOST_POINTS {
         return Ok(());
     }
@@ -609,7 +609,7 @@ pub(super) fn refuse_lost_points(points: VirtualPoints) -> Result<(), CliError> 
     ))
 }
 
-pub(super) fn warn_of_lost_points(points: VirtualPoints) {
+fn warn_of_lost_points(points: VirtualPoints) {
     if points.without_value > 0 {
         warn!(
             "{} of {} points had no one-loop amplitude to two digits and count as zero",

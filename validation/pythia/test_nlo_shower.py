@@ -460,6 +460,20 @@ class VibegraphFiles(unittest.TestCase):
         self.assertGreater((f.weights < 0).sum(), 0)
         self.assertEqual(len(np.unique(abs(f.weights))), 1)
 
+    def test_the_command_writes_a_merged_sample(self):
+        """Eighty events of the same two commands for `p p > e+ e-` with no jet and one,
+        merged (`ickkw = 3`, `ptj = 20`), with made-up densities. Nothing checks that they
+        are what the commands write now."""
+        f = n.read_nlo(DATA / "fxfx-zero-one-jet.lhe")
+        self.assertEqual(n.check_inputs([f]), "fxfx")
+        self.assertEqual(float(f.run_card["ptj"]), 20.0)
+        self.assertEqual([process[0] for process in f.processes], [0, 1])
+        self.assertEqual(set(f.npnlo), {0, 1})
+        partons = f.n_match + f.n_weak
+        self.assertEqual(set(partons - f.npnlo), {0, 1})
+        self.assertGreater((f.weights < 0).sum(), 0)
+        n.settings_table("fxfx", Path("/x/SET"), f.masses, 20.0, 40.0, 1)
+
     def test_the_masses_and_widths_are_those_of_an_amcatnlo_file(self):
         """The parameter card of the Standard Model as both generators have it."""
         ours = n.read_nlo(DATA / "standin-matched.lhe").masses

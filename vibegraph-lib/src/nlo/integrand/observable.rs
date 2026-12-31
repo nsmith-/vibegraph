@@ -327,8 +327,13 @@ pub struct JetCuts {
 
 impl JetCuts {
     /// `None` for a card that cuts on no jet: `ptj` at zero or below, `etaj` negative. Its
-    /// `jetalgo` and `jetradius` are not read then.
+    /// `jetalgo` and `jetradius` are not read then. `None` too for a card that merges
+    /// multiplicities, whose `ptj` is the cut of the
+    /// [merging](crate::nlo::fxfx::cut::MergingCut).
     pub fn from_card(rc: &RunCard) -> Result<Option<Self>, JetCardError> {
+        if rc.merges_next_to_leading() {
+            return Ok(None);
+        }
         let (pt_min, eta) = (rc.float("ptj"), rc.float("etaj"));
         let eta_max = (eta >= 0.0).then_some(eta);
         if !(pt_min > 0.0) {

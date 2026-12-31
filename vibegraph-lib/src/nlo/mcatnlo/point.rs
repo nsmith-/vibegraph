@@ -228,7 +228,8 @@ impl MatchedPoint {
         MatchedBorn { value, shares }
     }
 
-    /// The terms on Born kinematics, all of them in S.
+    /// The terms on Born kinematics, all of them in S. Returns whether there was a value
+    /// for the virtual.
     #[allow(clippy::too_many_arguments)]
     pub fn born_terms(
         &self,
@@ -239,10 +240,12 @@ impl MatchedPoint {
         q2: f64,
         scratch: &mut MatchedScratch,
         out: &mut Vec<MatchedContribution>,
-    ) {
+    ) -> bool {
         scratch.parts.clear();
-        process.born_terms(born, &value.value, parameters, q2, &mut scratch.parts);
+        let has_virtual =
+            process.born_terms(born, &value.value, parameters, q2, &mut scratch.parts);
         out.extend(scratch.parts.drain(..).map(fixed_order_in_s));
+        has_virtual
     }
 
     /// What decides the shower's start in a sector, without its counterterm: as if

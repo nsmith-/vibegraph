@@ -1,0 +1,875 @@
+//! The merging on whole points, against the integrand calls of an aMC@NLO run with
+//! `ickkw = 3` in `validation/nlo/fxfx/points.json` (its `_comment` explains the fields,
+//! `validation/madgraph/gen_fxfx_points.py` writes it).
+//!
+//! Each call is rebuilt from its momenta: the configuration and sector, the radiation
+//! variables, the contributions of [`BoundFks::point`] with this library's matrix
+//! elements, and on them the scales, cut, factors and first-order term of
+//! [`Merging`]. The file does not state the measure of a point; it is read off the
+//! prefactors printed *before* a Sudakov factor multiplies them.
+
+use std::collections::BTreeMap;
+use std::f64::consts::PI;
+use std::path::Path;
+use std::sync::Arc;
+
+use serde::Deserialize;
+
+use super::scales::Kinematics;
+use super::sudakov::SudakovExponent;
+use super::weights::{
+    subtract_first_order, Clustered, HalfTransverseMass, MergedStart, Merging, MergingSettings,
+    PointReweighting, Reweighting, Role,
+};
+use crate::coupling::alphas::{NLoop, RunningAlphaS, BMASS};
+use crate::helas::repr::lorentz::LorentzVector;
+use crate::nlo::fks::integrand::ScaleChoice;
+use crate::nlo::fks::limits::Subtraction;
+use crate::nlo::fks::map::{project, Born, RadiationMap, RealPoint};
+use crate::nlo::fks::nbody::ScaleCoefficients;
+use crate::nlo::fks::point::{measures, BornDrawn, BoundFks, FksProcess, SectorDrawn, Term};
+use crate::nlo::fks::point_tests::{borns, Left};
+use crate::nlo::integrand::observable::FinalState;
+use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
+use crate::nlo::mcatnlo::scale::EventKind;
+use crate::nlo::mcatnlo::start::{FromKinematics, StartPoint, StartingScales};
+use crate::nlo::subtraction::Legs;
+use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+use crate::ufo::sm::{sm_model, SMRestrict};
+use crate::ufo::{EvaluatedModel, UFOModel};
+
+type Momentum = LorentzVector<f64>;
+
+const COLLIDER_ENERGY: f64 = 13_000.0;
+
+/// Momenta have 14 digits, and `1 − y` and small `ξ` lose some of them.
+const KINEMATIC: f64 = 1e-9;
+
+/// A Sudakov exponent, absolutely. MadGraph integrates a coupling interpolated in a
+/// table; the smooth curve used here is off by up to this.
+const EXPONENT: f64 = 2e-5;
+
+/// The coupling itself, relatively, for the same reason.
+const COUPLING: f64 = 3e-5;
+
+fn read(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/nlo")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[derive(Deserialize)]
+struct Reference {
+    pair_mass_window: [f64; 2],
+    weight_columns: Vec<String>,
+    variants: BTreeMap<String, Variant>,
+}
+
+#[derive(Deserialize)]
+struct Variant {
+    ptj: f64,
+    settings: Card,
+    subprocesses: BTreeMap<String, Subprocess>,
+}
+
+#[derive(Deserialize)]
+struct Card {
+    maxjetflavor: i64,
+    bwcutoff: f64,
+    alpha_s_mz: f64,
+    quark_masses: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+struct Subprocess {
+    calls: Vec<Call>,
+}
+
+#[derive(Deserialize)]
+struct Call {
+    call: u64,
+    #[serde(rename = "S")]
+    born: Record,
+    sectors: Vec<SectorRecord>,
+    weights: Vec<Row>,
+}
+
+#[derive(Deserialize)]
+struct SectorRecord {
+    fks: usize,
+    #[serde(rename = "S")]
+    born: Repeated,
+    #[serde(rename = "H")]
+    real: Option<Record>,
+}
+
+/// The Born's record as a sector repeats it.
+#[derive(Deserialize)]
+struct Repeated {
+    prefactors: BTreeMap<String, [f64; 2]>,
+}
+
+#[derive(Deserialize)]
+struct Record {
+    pdg: Vec<i64>,
+    momenta: Vec<[f64; 4]>,
+    sudakov_applied: f64,
+    expansion_applied: Option<f64>,
+    shower_scale: f64,
+    reference_scale: Option<f64>,
+    cut: Option<Cut>,
+    passes_all_cuts: Option<bool>,
+    #[serde(default)]
+    prefactors: BTreeMap<String, [f64; 2]>,
+}
+
+#[derive(Deserialize)]
+struct Cut {
+    partons: usize,
+    jets: usize,
+    min_scale: f64,
+    pass: bool,
+}
+
+/// `type, fks, g_power, event, coef0, coefR, coefF, g_s, Q, mu_r, mu_f, weight`.
+#[derive(Clone, Deserialize)]
+struct Row(
+    u32,
+    usize,
+    u32,
+    String,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    #[allow(dead_code)] f64,
+);
+
+/// What aMC@NLO's types of weight are.
+fn role(kind: u32) -> Role {
+    match kind {
+        1 | 11 => Role::Real,
+        12 => Role::MonteCarloS,
+        13 => Role::MonteCarloH,
+        2..=6 | 8..=10 | 14 => Role::Projected,
+        other => panic!("weights of type {other}"),
+    }
+}
+
+fn vectors(momenta: &[[f64; 4]]) -> Vec<Momentum> {
+    let vector = |&[e, x, y, z]: &[f64; 4]| Momentum::new(e, x, y, z);
+    momenta.iter().map(vector).collect()
+}
+
+/// The worst deviation of each compared quantity, and how often it was compared.
+#[derive(Default)]
+struct Worst(BTreeMap<String, (usize, f64, f64, String)>);
+
+impl Worst {
+    /// `off` is a deviation that may be at most `tolerance`.
+    fn add(&mut self, what: impl Into<String>, off: f64, tolerance: f64, at: &str) {
+        let off = if off.is_nan() { f64::INFINITY } else { off };
+        let entry = self.0.entry(what.into()).or_default();
+        entry.0 += 1;
+        if off / tolerance >= entry.1 / entry.2.max(f64::MIN_POSITIVE) || entry.0 == 1 {
+            (entry.1, entry.2, entry.3) = (off, tolerance, at.to_string());
+        }
+    }
+
+    fn relative(&mut self, what: impl Into<String>, got: f64, want: f64, tolerance: f64, at: &str) {
+        let at = format!("{at}: {got:e} against {want:e}");
+        self.add(what, (got / want - 1.0).abs(), tolerance, &at);
+    }
+
+    fn count(&self, what: &str) -> usize {
+        self.0.get(what).map_or(0, |entry| entry.0)
+    }
+
+    fn finish(&self) {
+        for (what, (count, off, tolerance, at)) in &self.0 {
+            println!("{what:<44} {count:>4}  worst {off:.1e} of {tolerance:.0e}  {at}");
+        }
+        for (what, (_, off, tolerance, at)) in &self.0 {
+            assert!(off <= tolerance, "{what}: off {off:.1e} at {at}");
+        }
+    }
+}
+
+/// Everything one variant's calls are compared with.
+struct Setup<'a> {
+    bound: BoundFks<'a>,
+    merging: Arc<Merging>,
+    start: MergedStart,
+    matched: MatchedPoint,
+    coupling: RunningAlphaS,
+    ptj: f64,
+    mass_window: [f64; 2],
+}
+
+impl Setup<'_> {
+    fn alpha_s(&self, q: f64) -> f64 {
+        self.coupling.eval(q)
+    }
+
+    fn reweighting(&self, at: &Clustered) -> Reweighting {
+        let coupling = self.coupling;
+        self.merging
+            .reweighting(at, &move |q| coupling.eval(q))
+            .expect("an exponent")
+    }
+
+    /// Whether the pair's mass is in the window, the reference's only cut on leptons.
+    fn accepts_pair(&self, pdg: &[i64], momenta: &[Momentum]) -> bool {
+        let leptons = pdg.iter().zip(momenta).filter(|(pdg, _)| pdg.abs() == 11);
+        let pair = leptons.fold(Momentum::new(0.0, 0.0, 0.0, 0.0), |sum, (_, p)| sum + *p);
+        let mass = ((pair.e() + pair.pz()) * (pair.e() - pair.pz())
+            - pair.px() * pair.px()
+            - pair.py() * pair.py())
+        .sqrt();
+        (self.mass_window[0]..=self.mass_window[1]).contains(&mass)
+    }
+
+    /// The clustered configuration of a record against its cut, scales and factor.
+    fn compare_record(
+        &self,
+        record: &Record,
+        momenta: &[Momentum],
+        clustered: &Clustered,
+        worst: &mut Worst,
+        what: &str,
+        at: &str,
+    ) -> Reweighting {
+        let ours = self.reweighting(clustered);
+        let lowest = clustered.fxfx.lowest();
+        worst.relative(
+            format!("{what} shower scale"),
+            lowest,
+            record.shower_scale,
+            KINEMATIC,
+            at,
+        );
+        if let Some(cut) = &record.cut {
+            let got = &clustered.cut;
+            assert_eq!(
+                (got.partons, got.jets, got.passes),
+                (cut.partons, cut.jets, cut.pass),
+                "{at}: {what} cut"
+            );
+            let what = format!("{what} cut, smallest scale");
+            worst.relative(what, got.lowest_scale, cut.min_scale, KINEMATIC, at);
+        }
+        // MadGraph's coupling below the b threshold is another curve; no such point
+        // passes the merging cut.
+        if lowest >= BMASS {
+            let off = (ours.sudakov.factor() - record.sudakov_applied).abs();
+            worst.add(format!("{what} Sudakov factor"), off, EXPONENT, at);
+            if let Some(expansion) = record.expansion_applied {
+                let off = (ours.sudakov.subtracted_first_order() - expansion).abs();
+                worst.add(format!("{what} first-order term"), off, KINEMATIC, at);
+            }
+        }
+        if let Some(passes) = record.passes_all_cuts {
+            let got = clustered.cut.passes && self.accepts_pair(&record.pdg, momenta);
+            assert_eq!(got, passes, "{at}: {what} passes");
+        }
+        ours
+    }
+}
+
+/// `legs` without the entry `i`, which is appended at the end.
+fn with_last<T: Clone>(legs: &[T], i: usize) -> Vec<T> {
+    let mut legs = legs.to_vec();
+    let last = legs.remove(i);
+    legs.push(last);
+    legs
+}
+
+/// The inverse of the uniforms' map at `one_minus_y`, for a Born that is above the
+/// lower edge of the energy.
+fn uniforms(map: &RadiationMap, xi: f64, one_minus_y: f64, phi: f64) -> [f64; 3] {
+    const SHIFT: f64 = 1e-6;
+    // The map's own shift of 1 − y is found from its value at the lower end.
+    let at = |r_y: f64| {
+        let event = map.point([0.5, r_y, 0.0], 0.0).event;
+        event.expect("an event").emission.one_minus_y
+    };
+    let (low, high) = (at(0.0), at(1.0));
+    let r_y = ((one_minus_y - low) / (high - low)).sqrt();
+    let xi_hat = xi / map.xi_max(one_minus_y);
+    let r_xi = ((xi_hat - SHIFT) / (1.0 - SHIFT)).sqrt();
+    [r_xi, r_y, (phi / (2.0 * PI)).rem_euclid(1.0)]
+}
+
+/// A sector's draw as the record has it.
+struct Rebuilt {
+    drawn: SectorDrawn,
+    fractions: [f64; 2],
+    sampling: f64,
+}
+
+/// The names of the prefactors of the event and its counter-events.
+const PREFACTORS: [&str; 4] = ["f_r", "f_s", "f_c", "f_sc"];
+
+/// Finds the sector's radiation variables, and what the file leaves out: the rapidity of
+/// the Born, on which the range of `ξ` depends for an emission off a beam, and the
+/// probability of the sector. The rapidity is the one that explains the ratios of the
+/// printed prefactors best, and what remains is compared.
+#[allow(clippy::too_many_arguments)]
+fn rebuild(
+    setup: &Setup,
+    born: usize,
+    sector: usize,
+    momenta: &[Momentum],
+    real: &[Momentum],
+    record: &SectorRecord,
+    symmetry: f64,
+    f_born: f64,
+    worst: &mut Worst,
+    at: &str,
+) -> Rebuilt {
+    let term = &setup.bound.process().borns()[born].sectors()[sector];
+    let j = term.sector().j;
+    let tau = (2.0 * momenta[0].e() / COLLIDER_ENERGY).powi(2);
+    let symmetric = [tau.sqrt(); 2];
+    let projected = project(real, symmetric, j);
+    for (a, b) in projected.momenta.iter().zip(momenta) {
+        let off = (a.e() - b.e()).abs().max((a.px() - b.px()).abs());
+        let off = off.max((a.pz() - b.pz()).abs()) / momenta[0].e();
+        worst.add("projected Born", off, 1e-7, at);
+    }
+    let emission = projected.emission;
+    let s = (2.0 * momenta[0].e()).powi(2);
+
+    let printed: BTreeMap<&str, f64> = (PREFACTORS.iter())
+        .filter_map(|&name| Some((name, record.born.prefactors.get(name)?[0] / symmetry)))
+        .collect();
+    let evaluate = |rapidity: f64| {
+        let x = tau.sqrt();
+        let fractions = [x * rapidity.exp(), x * (-rapidity).exp()];
+        let map = RadiationMap::new(Born { momenta, fractions }, j);
+        let r = uniforms(&map, emission.xi, emission.one_minus_y, emission.phi);
+        let kinematics = map.point(r, 0.0);
+        let sampling = 4.0 * r[0] * r[1];
+        let measure = f_born * 2.0 * s / sampling;
+        let one_minus_y = kinematics.event.as_ref()?.emission.one_minus_y;
+        let of_point = measures(&kinematics, one_minus_y, measure);
+        let f = Subtraction::default().prefactors(term.splitting(), &of_point);
+        let ours = [f.real, f.soft, f.collinear, f.soft_collinear];
+        // The probability of the sector is what the first of the four needs.
+        let probability = ours[0] / printed["f_r"];
+        let drawn = SectorDrawn {
+            sector,
+            probability,
+            radiation: r,
+            tau_min: 0.0,
+        };
+        let rebuilt = Rebuilt {
+            drawn,
+            fractions,
+            sampling,
+        };
+        Some((rebuilt, ours.map(|f| f / probability)))
+    };
+    // The file prints an inactive counter-event's prefactor too; here it is zero.
+    let mismatch = |ours: &[f64; 4]| {
+        (PREFACTORS.iter().zip(ours).skip(1))
+            .filter(|(_, f)| **f != 0.0)
+            .map(|(name, f)| (f / printed[name] - 1.0).abs())
+            .fold(0.0, f64::max)
+    };
+    // At most points of a sector without its collinear counter-event the rapidity
+    // changes nothing, and zero will do.
+    let mut candidates = vec![0.0];
+    if j < 2 {
+        let edge = -0.5 * tau.ln();
+        for (n, name) in PREFACTORS.iter().enumerate().skip(1) {
+            let ratio = |y: f64| {
+                let (_, ours) = evaluate(y)?;
+                (ours[n] != 0.0 && ours[n].is_finite()).then(|| ours[n] / printed[name] - 1.0)
+            };
+            const STEPS: usize = 400;
+            let at_step = |n: usize| edge * (2.0 * n as f64 / STEPS as f64 - 1.0);
+            for n in 1..STEPS - 1 {
+                let (mut low, mut high) = (at_step(n), at_step(n + 1));
+                let (Some(a), Some(b)) = (ratio(low), ratio(high)) else {
+                    continue;
+                };
+                if a * b > 0.0 {
+                    continue;
+                }
+                for _ in 0..60 {
+                    let middle = 0.5 * (low + high);
+                    match ratio(middle) {
+                        Some(m) if m * a > 0.0 => low = middle,
+                        _ => high = middle,
+                    }
+                }
+                candidates.push(high);
+            }
+        }
+    }
+    let off = |y: f64| evaluate(y).map_or(f64::INFINITY, |(_, ours)| mismatch(&ours));
+    let best = (candidates.into_iter()).min_by(|a, b| off(*a).total_cmp(&off(*b)));
+    let found = best.and_then(evaluate);
+    let (rebuilt, ours) = found.unwrap_or_else(|| panic!("{at}: no event"));
+    for (name, f) in PREFACTORS.iter().zip(ours).skip(1) {
+        if f != 0.0 {
+            worst.relative(format!("prefactor {name}"), f, printed[name], KINEMATIC, at);
+        }
+    }
+    rebuilt
+}
+
+fn half_transverse_mass(outgoing: &[Momentum]) -> f64 {
+    HalfTransverseMass.ellis_sexton(&FinalState {
+        colourless: outgoing,
+        partons: &[],
+    })
+}
+
+/// Compares one integrand call, and returns the types of its weights that were.
+#[allow(clippy::too_many_lines)]
+fn compare_call(
+    setup: &Setup,
+    name: &str,
+    call: &Call,
+    table: &serde_json::Value,
+    virtual_is_known: bool,
+    worst: &mut Worst,
+) {
+    let at = format!("{name} call {}", call.call);
+    let process = setup.bound.process();
+    let legs = |b: &usize| process.borns()[*b].legs().pdg() == call.born.pdg;
+    let born = (0..process.borns().len()).find(legs).expect("a Born");
+    let momenta = vectors(&call.born.momenta);
+    let of_the_born = setup.merging.born(born, &momenta).expect("clusters");
+    let s = setup.compare_record(&call.born, &momenta, &of_the_born, worst, "S", &at);
+
+    let f_born = call.born.prefactors.get("f_b").map(|f| f[0]);
+    let q2 = half_transverse_mass(&momenta[2..]).powi(2);
+    let power = 2 * process.born_power();
+    // What aMC@NLO's multi-channel weight is, from the Born's own entry.
+    let mut enhance = None::<f64>;
+    let mut nbody_done = false;
+
+    for sector_record in &call.sectors {
+        let at = format!("{at} sector {}", sector_record.fks);
+        let rows: Vec<&Row> = (call.weights.iter())
+            .filter(|w| w.1 == sector_record.fks)
+            .collect();
+        let Some(real_record) = &sector_record.real else {
+            panic!("{at}: a sector without its real configuration");
+        };
+        let row = &table[sector_record.fks - 1];
+        let [i, j] = [0, 1].map(|n| row["ij"][n].as_u64().unwrap() as usize - 1);
+        let j = if j > i { j - 1 } else { j };
+        let pdg = with_last(&real_record.pdg, i);
+        let real = with_last(&vectors(&real_record.momenta), i);
+        let sectors = process.borns()[born].sectors();
+        let sector = (sectors.iter())
+            .position(|s| s.sector().real.pdg() == pdg && s.sector().j == j)
+            .unwrap_or_else(|| panic!("{at}: no sector {pdg:?}, {j}"));
+
+        let of_the_event = setup.merging.event(born, sector, &real).expect("clusters");
+        // The record's legs are in another order than ours, which only `compare_record`
+        // reads together with its own momenta.
+        let h = setup.compare_record(
+            real_record,
+            &vectors(&real_record.momenta),
+            &of_the_event,
+            worst,
+            "H",
+            &at,
+        );
+        let point = PointReweighting {
+            s: Some(s),
+            h: Some(h),
+        };
+
+        let event = RealPoint {
+            momenta: real.clone(),
+            s_hat: 4.0 * real[0].e() * real[1].e(),
+            fractions: [0.0; 2],
+            direction: real[0],
+            transverse: real[0],
+            jacobian: 0.0,
+        };
+        let start = setup.start.start(&StartPoint {
+            born: &process.borns()[born],
+            momenta: &momenta,
+            sector: sectors[sector].sector(),
+            event: Some(&event),
+        });
+        let start = start.scales;
+        worst.relative(
+            "shower_S",
+            start.s_event,
+            call.born.shower_scale,
+            KINEMATIC,
+            &at,
+        );
+        worst.relative(
+            "shower_H",
+            start.h_event,
+            real_record.shower_scale,
+            KINEMATIC,
+            &at,
+        );
+        if let Some(reference) = real_record.reference_scale {
+            worst.relative("ref_H", start.h_reference, reference, 1e-7, &at);
+        }
+
+        // Which factor each prefactor was multiplied by.
+        for (prefactor, [before, _]) in &sector_record.born.prefactors {
+            let role = match prefactor.as_str() {
+                "f_r" => Role::Real,
+                "f_MC_S" => Role::MonteCarloS,
+                "f_MC_H" => Role::MonteCarloH,
+                _ => Role::Projected,
+            };
+            let after = real_record.prefactors.get(prefactor).map_or(0.0, |f| f[1]);
+            let (_, factor) = point.of(role);
+            let what = format!("factor on {prefactor}");
+            worst.add(what, (factor - after / before).abs(), EXPONENT, &at);
+        }
+
+        // Scales of every entry, the Monte Carlo term's included.
+        for row in &rows {
+            let (scales, _) = point.of(role(row.0));
+            let what = format!("type {:2}", row.0);
+            worst.relative(format!("{what} μR"), scales.mu_r, row.9, KINEMATIC, &at);
+            worst.relative(format!("{what} μF"), scales.mu_f, row.10, KINEMATIC, &at);
+            let g = (4.0 * PI * setup.alpha_s(scales.mu_r)).sqrt();
+            worst.relative(format!("{what} g_s"), g, row.7, COUPLING, &at);
+            let outgoing = match role(row.0).scales() {
+                Kinematics::S => &momenta[2..],
+                Kinematics::H => &real[2..],
+            };
+            worst.relative(
+                format!("{what} Q"),
+                half_transverse_mass(outgoing),
+                row.8,
+                KINEMATIC,
+                &at,
+            );
+        }
+
+        // Sum of the coefficients of some types, with the sign of the event kept out.
+        let entry = |kinds: &[u32]| -> Option<[f64; 3]> {
+            let of_kind: Vec<_> = rows.iter().filter(|w| kinds.contains(&w.0)).collect();
+            (!of_kind.is_empty()).then(|| {
+                of_kind.iter().fold([0.0; 3], |sum, w| {
+                    [sum[0] + w.4, sum[1] + w.5, sum[2] + w.6]
+                })
+            })
+        };
+        // The Monte Carlo term is one function in both kinds of event, but for the
+        // factor.
+        let one_by_one = |kind: u32| rows.iter().filter(move |w| w.0 == kind);
+        for (in_s, in_h) in one_by_one(12).zip(one_by_one(13)) {
+            assert_eq!((in_s.3.as_str(), in_h.3.as_str()), ("S", "H"), "{at}");
+            let ratio = -point.of(Role::MonteCarloH).1 / point.of(Role::MonteCarloS).1;
+            worst.relative(
+                "Monte Carlo term, H over S",
+                ratio,
+                in_h.4 / in_s.4,
+                2.0 * EXPONENT,
+                &at,
+            );
+        }
+
+        let born_passes = call.born.passes_all_cuts.expect("a verdict");
+        let event_passes = real_record.passes_all_cuts.expect("a verdict");
+        let Some(f_born) = f_born else {
+            worst.add("sectors without a Born prefactor", 0.0, 1.0, &at);
+            continue;
+        };
+        // A Born below the least energy the cuts allow has events and no counter-event,
+        // and its own prefactor is printed without a meaning.
+        let partons = (call.born.pdg.iter().skip(2))
+            .filter(|pdg| pdg.abs() != 11)
+            .count();
+        let least = setup.mass_window[0] + setup.ptj * partons as f64;
+        if 2.0 * momenta[0].e() < least {
+            assert!(!born_passes && rows.iter().all(|w| w.0 == 1), "{at}");
+            worst.add("sectors of a Born below the threshold", 0.0, 1.0, &at);
+            continue;
+        }
+        let symmetry = row["symmetry"].as_f64().unwrap();
+        let rebuilt = rebuild(
+            setup,
+            born,
+            sector,
+            &momenta,
+            &real,
+            sector_record,
+            symmetry,
+            f_born,
+            worst,
+            &at,
+        );
+        let root_s = 2.0 * momenta[0].e();
+        let drawn_born = BornDrawn {
+            born,
+            momenta: &momenta,
+            fractions: rebuilt.fractions,
+            measure: f_born * 2.0 * root_s * root_s / rebuilt.sampling,
+        };
+        let mut scratch = MatchedScratch::default();
+        let matched = &setup.matched;
+        let value = born_passes.then(|| matched.born(&setup.bound, &drawn_born, &mut scratch));
+        let mut contributions = Vec::new();
+        let parameters = Subtraction::default();
+        if let Some(value) = &value {
+            matched.born_terms(
+                &setup.bound,
+                &drawn_born,
+                value,
+                &parameters,
+                q2,
+                &mut scratch,
+                &mut contributions,
+            );
+            let born_terms = contributions.iter_mut().map(|c| &mut c.contribution);
+            subtract_first_order(born_terms, &s.sudakov);
+        }
+        matched.sector_terms(
+            &setup.bound,
+            &drawn_born,
+            value.as_ref(),
+            &rebuilt.drawn,
+            &setup.bound.kinematics(&drawn_born, &rebuilt.drawn),
+            event_passes,
+            Wanted::Both,
+            &parameters,
+            q2,
+            &mut scratch,
+            &mut contributions,
+        );
+
+        // Per aMC@NLO's entry: the sum of ours, without the multi-channel weight.
+        let mut ours: BTreeMap<u32, ScaleCoefficients> = BTreeMap::new();
+        for m in &contributions {
+            let c = &m.contribution;
+            let in_s = m.event == EventKind::S;
+            let kind = match (m.part, c.term) {
+                (Part::MonteCarlo { .. }, _) if in_s => 12,
+                (Part::MonteCarlo { .. }, _) => 13,
+                (_, Term::Born) => 2,
+                (_, Term::Virtual) => 14,
+                (_, Term::Integrated) => 3,
+                (_, Term::Event) if in_s => 11,
+                (_, Term::Event) => 1,
+                (_, Term::Soft) if in_s => 4,
+                (_, Term::Soft) => 8,
+                (_, Term::Collinear | Term::CollinearRemnant) if in_s => 5,
+                (_, Term::Collinear | Term::CollinearRemnant) => 9,
+                (_, Term::SoftCollinear | Term::SoftCollinearRemnant) if in_s => 6,
+                (_, Term::SoftCollinear | Term::SoftCollinearRemnant) => 10,
+            };
+            assert_eq!(c.coupling_power, power + if kind == 2 { 0 } else { 2 });
+            assert_eq!(Role::from(m), role(kind), "{m:?}");
+            let (_, sudakov) = point.of(Role::from(m));
+            let on_the_born = c.sector.is_none();
+            let sampling = if on_the_born { rebuilt.sampling } else { 1.0 };
+            let sum = ours.entry(kind).or_default();
+            *sum = *sum + c.coefficients * (sudakov * sampling);
+        }
+        if let (Some(ours), Some(theirs)) = (ours.get(&2), entry(&[2])) {
+            let found = theirs[0] / ours.constant;
+            enhance = Some(found);
+        }
+        let first = !std::mem::replace(&mut nbody_done, true);
+        for (kind, ours) in &ours {
+            if (*kind == 14 && !virtual_is_known) || ([2, 3, 14].contains(kind) && !first) {
+                continue;
+            }
+            let what = format!("type {kind:2}");
+            let got = [ours.constant, ours.mu_r, ours.mu_f];
+            let Some(want) = entry(&[*kind]) else {
+                assert_eq!(got, [0.0; 3], "{at}: {what} is missing there");
+                continue;
+            };
+            if *kind == 2 {
+                worst.add(what, 0.0, 1.0, &at);
+                continue;
+            }
+            // Without a Born that passes, the multi-channel weight is unknown.
+            let Some(enhance) = enhance else {
+                worst.add(
+                    format!("{what}, Born fails, magnitude not compared"),
+                    0.0,
+                    1.0,
+                    &at,
+                );
+                continue;
+            };
+            let size = want.iter().fold(0.0, |m: f64, c| m.max(c.abs()));
+            let of = |capped: &SudakovExponent| capped.exponent >= 0.0;
+            // The entry is relative to the Born's, so only a ratio of two factors is off.
+            let of_the_event = role(*kind).factor() == Kinematics::H;
+            let exact = !of_the_event || (of(&s.sudakov) && of(&h.sudakov));
+            let tolerance = if exact { KINEMATIC } else { 2.0 * EXPONENT };
+            let powers = rows.iter().find(|w| w.0 == *kind).unwrap().2;
+            assert_eq!(powers, power + 2);
+            for (part, (got, want)) in ["1", "ln μR²", "ln μF²"].iter().zip(got.iter().zip(want))
+            {
+                let off = (got * enhance - want).abs() / size;
+                let at = format!("{at}: {:e} against {want:e}", got * enhance);
+                worst.add(format!("{what} × {part}"), off, tolerance, &at);
+            }
+        }
+        for row in &rows {
+            assert!(
+                ours.contains_key(&row.0),
+                "{at}: type {} is missing here",
+                row.0
+            );
+        }
+    }
+}
+
+/// Runs over the calls of the variants `select` accepts.
+fn compare(
+    model: Arc<UFOModel>,
+    provider: &dyn VirtualProvider,
+    jets: u32,
+    virtuals: bool,
+) -> Worst {
+    let reference: Reference = serde_json::from_str(&read("fxfx/points.json")).unwrap();
+    assert_eq!(reference.weight_columns[4..7], ["coef0", "coefR", "coefF"]);
+    assert_eq!(
+        reference.weight_columns[7..11],
+        ["g_s", "Q", "mu_r", "mu_f"]
+    );
+    let table: serde_json::Value = serde_json::from_str(&read("fks/sectors.json")).unwrap();
+    let table = &table["processes"][if jets == 0 { "ll" } else { "llj_nobt" }];
+    let card = read("amcatnlo/param_card.dat").parse().unwrap();
+    let evaluated = EvaluatedModel::from_model_card(model, &card).unwrap();
+    let all = match jets {
+        2 => vec![Legs::new(&[2, -2], &[11, -11, 21, 21])],
+        _ => borns(jets),
+    };
+    let mut worst = Worst::default();
+    let mut process = None::<FksProcess>;
+    for (variant, content) in &reference.variants {
+        let subprocesses: Vec<_> = (content.subprocesses.iter())
+            .filter(|(_, s)| s.calls[0].born.pdg.len() == 4 + jets as usize)
+            .collect();
+        if subprocesses.is_empty() {
+            continue;
+        }
+        let used = |legs: &Legs| {
+            let mut wanted = subprocesses.iter().map(|(_, s)| &s.calls[0].born.pdg);
+            wanted.any(|pdg| legs.pdg() == pdg)
+        };
+        let orders = BTreeMap::from([("QCD".into(), jets), ("QED".into(), 2)]);
+        let process = process.get_or_insert_with(|| {
+            FksProcess::of_borns(&all, &used, &orders, &evaluated, provider).unwrap()
+        });
+        let merging = Merging::new(
+            process,
+            MergingSettings {
+                ptj: content.ptj,
+                maxjetflavor: content.settings.maxjetflavor,
+                bwcutoff: content.settings.bwcutoff,
+                sudakov: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(content.settings.quark_masses[4..], [4.7, 173.0]);
+        let merging = Arc::new(merging);
+        let start = MergedStart {
+            merging: merging.clone(),
+            unmerged: Arc::new(FromKinematics::new(COLLIDER_ENERGY)),
+        };
+        let bound = process.bind();
+        let shared = Arc::new(start.clone());
+        let setup = Setup {
+            matched: MatchedPoint::new(&bound, Modulations::default(), shared),
+            bound,
+            merging,
+            start,
+            coupling: RunningAlphaS::new(content.settings.alpha_s_mz, NLoop::Two).unwrap(),
+            ptj: content.ptj,
+            mass_window: reference.pair_mass_window,
+        };
+        assert_eq!(setup.merging.cut().ptj(), setup.ptj);
+        for (name, subprocess) in subprocesses {
+            // The Borns with two partons have no sector in the file.
+            let kind = |s: &str| s.trim_end_matches("_no_bt")[2..].to_string();
+            let mut tables = table.as_object().unwrap().iter();
+            let of_the_process = tables.find(|(directory, _)| kind(directory) == kind(name));
+            let rows = of_the_process.map_or(&serde_json::Value::Null, |(_, rows)| rows);
+            // aMC@NLO sums the first virtual of a run over helicities and afterwards draws
+            // one, by its share of the Born. Without a parton the ratio of the two is the
+            // same for all, and with one only the first virtual can be compared.
+            let mut summed = virtuals;
+            for call in &subprocess.calls {
+                let what = format!("{variant} {name}");
+                compare_call(&setup, &what, call, rows, summed, &mut worst);
+                summed &= jets == 0 || call.weights.iter().all(|w| w.0 != 14);
+            }
+        }
+    }
+    worst.finish();
+    worst
+}
+
+/// Every call of the Born without a parton: scales, cut, factor and shower scales of both
+/// configurations and every weight that is no Monte Carlo term, its virtual included.
+///
+/// Catches scales of the wrong configuration, an emission counted or not counted by the
+/// cut, and an H event's scale or reference scale formed as with jets. Blind to the
+/// Sudakov factors and their first order, which a Born without a parton does not have.
+#[test]
+fn calls_without_a_parton_are_those_of_the_reference() {
+    let worst = compare(sm_model(SMRestrict::Default), &QuarkLineProvider, 0, true);
+    assert!(worst.count("type  1 × 1") >= 4);
+    assert!(worst.count("type 14 × 1") >= 4);
+}
+
+/// The same with one parton in the Born, but for the virtual: factors below one and
+/// capped, either configuration cut by its scale or by its jets, unmatched quarks.
+///
+/// Catches in addition a term with the factor or the cut of the other configuration, a
+/// first-order term missing, uncapped, of the wrong sign or without `Δ_S`, a cut that
+/// counts an unmatched quark or lets a Born with an unresolved parton pass, and a
+/// reference scale without the radiation's hardness. Blind to a smallest scale that is
+/// not the first, and to the magnitude of an event whose Born fails.
+#[test]
+fn calls_with_one_parton_are_those_of_the_reference() {
+    let worst = compare(sm_model(SMRestrict::Default), &Left, 1, false);
+    assert!(worst.count("type  3 × 1") >= 20);
+    assert!(worst.count("type  1 × 1") >= 15);
+    assert!(worst.count("Monte Carlo term, H over S") >= 40);
+}
+
+/// The Born configurations with two gluons: scales, cut and Sudakov factor.
+///
+/// The only ones here with a gluon line that branches, so the only ones to catch a wrong
+/// splitting function of the gluon or its number of flavours. They have no emission and no
+/// weights.
+#[test]
+fn calls_with_two_gluons_are_those_of_the_reference() {
+    let worst = compare(sm_model(SMRestrict::Default), &Left, 2, false);
+    assert!(worst.count("S Sudakov factor") >= 5);
+}
+
+/// The calls with one parton with the virtual from the one-loop engine.
+///
+/// Catches in addition a virtual without `Δ_S` or that fails with the wrong cut. Needs
+/// `loop_sm` of the MadGraph submodule.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn calls_with_the_engines_virtual_are_those_of_the_reference() {
+    let loop_model = crate::nlo::fks::test_support::loop_sm();
+    let model = loop_model.model().clone();
+    let provider = crate::oneloop::amplitude::provider::OneLoopProvider::new(loop_model);
+    let worst = compare(model, &provider, 1, true);
+    assert_eq!(worst.count("type 14 × 1"), 6);
+}

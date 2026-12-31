@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use serde::Serialize;
+use tracing::warn;
 use vibegraph::artifact::{EmbeddedModel, MovedParam, RunInputs};
 use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::DiagramSet;
@@ -12,8 +13,12 @@ use vibegraph::hadronic::Observable;
 use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
 use vibegraph::nlo::events::integrate::{integrate, MatchedIntegrationError};
 use vibegraph::nlo::fks::point::FksProcess;
+use vibegraph::nlo::fxfx::sample::Multiplicities;
+use vibegraph::nlo::integrand::process::VirtualPoints;
 use vibegraph::nlo::mcatnlo::integrand::MatchedIntegrand;
-use vibegraph::nlo::mcatnlo::run_card::{matched_scales, MatchedRunError};
+use vibegraph::nlo::mcatnlo::run_card::{
+    matched_processes, matched_scales, merged_sample, MatchedRunError,
+};
 use vibegraph::nlo::virtuals::VirtualProvider;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
 use vibegraph::pdf::{PdfMember, PdfSet};
@@ -23,7 +28,7 @@ use vibegraph::ufo::loop_model::LoopModel;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::unweight::ChannelIntegrand;
 
-use super::nlo::{model_alpha_s, refuse_lost_points, warn_of_lost_points, VirtualObject};
+use super::nlo::{model_alpha_s, VirtualObject};
 use super::{measurement, IntegrateArgs};
 use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
@@ -34,6 +39,40 @@ use crate::{signals, tui};
 
 /// Name of the artifact written inside the output directory.
 pub(super) const ARTIFACT_FILENAME: &str = "matched.bin.zst";
+
+/// The largest share of the leading-order cross section that may be at points without a
+/// one-loop amplitude.
+///
+/// What such points leave out of the cross section is this share times the size of the
+/// one-loop part there, which is below the leading order's: less than half a per cent. The
+/// number of points says little about it. Of `p p > e+ e- j` the points in question are a
+/// few per cent, far from where the weight is, and a grid moves its points, not their
+/// weight.
+const MAX_WITHOUT_VIRTUAL: f64 = 0.005;
+
+/// Refuse a run that lacks more than [`MAX_WITHOUT_VIRTUAL`], the share `without`, and
+/// warn of a smaller one.
+fn check_virtuals(without: f64, points: VirtualPoints) -> Result<(), CliError> {
+    let lost = format!(
+        "{} of {} points, with {:.2e} of the leading-order cross section, had no one-loop \
+         amplitude to two digits",
+        points.without_value, points.evaluated, without
+    );
+    if without > MAX_WITHOUT_VIRTUAL {
+        return Err(err(
+            ErrorKind::Support,
+            format!(
+                "{lost}; more than {}% of that cross section, so the result lacks a part its \
+                 error does not show; nothing was written",
+                100.0 * MAX_WITHOUT_VIRTUAL
+            ),
+        ));
+    }
+    if points.without_value > 0 {
+        warn!("{lost} and count as zero");
+    }
+    Ok(())
+}
 
 /// Refuse what a matched run has no use for or cannot reproduce from its artifact.
 pub(super) fn refuse_options(args: &IntegrateArgs, next_to_leading: bool) -> Result<(), CliError> {
@@ -54,27 +93,29 @@ pub(super) fn refuse_options(args: &IntegrateArgs, next_to_leading: bool) -> Res
     Ok(())
 }
 
-/// The Born and real processes of `sets`, with the one-loop amplitudes of `provider`.
-pub(crate) fn process(
+/// The Born and real processes of `sets`, one per multiplicity that `rc` merges, with the
+/// one-loop amplitudes of `provider`.
+pub(crate) fn processes(
     sets: &[DiagramSet],
     evaluated: &EvaluatedModel,
     provider: &dyn VirtualProvider,
-) -> Result<FksProcess, CliError> {
-    FksProcess::new(sets, evaluated, provider)
-        .map_err(|e| err(ErrorKind::Process, format!("no matched cross section: {e}")))
+    rc: &RunCard,
+) -> Result<Vec<FksProcess>, CliError> {
+    matched_processes(sets, evaluated, provider, rc).map_err(refused)
 }
 
-/// The integrand of `process` with the settings of `rc`.
+/// The integrand of `processes` with the settings of `rc`.
 pub(crate) fn integrand<'a>(
-    process: &'a FksProcess,
+    processes: &'a [FksProcess],
     set: &PdfSet,
     member: &'a PdfMember,
     rc: &RunCard,
-) -> Result<MatchedIntegrand<'a>, CliError> {
+) -> Result<Multiplicities<MatchedIntegrand<'a>>, CliError> {
     let info = member.alpha_s_info().unwrap_or(&set.info.alpha_s);
-    let alpha_s = AlphaSSource::from_run_card(rc, model_alpha_s(process.evaluated())?, Some(info))
-        .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
-    MatchedIntegrand::from_run_card(process, member, alpha_s, rc).map_err(refused)
+    let alpha_s =
+        AlphaSSource::from_run_card(rc, model_alpha_s(processes[0].evaluated())?, Some(info))
+            .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
+    Multiplicities::from_run_card(processes, member, alpha_s, rc).map_err(refused)
 }
 
 fn refused(e: MatchedRunError) -> CliError {
@@ -82,9 +123,15 @@ fn refused(e: MatchedRunError) -> CliError {
         MatchedRunError::Card(_)
         | MatchedRunError::Beams
         | MatchedRunError::FactorisationScales(..) => ErrorKind::Card,
-        MatchedRunError::Integrand(_) | MatchedRunError::Events(_) => ErrorKind::Process,
+        MatchedRunError::Integrand(_)
+        | MatchedRunError::Events(_)
+        | MatchedRunError::Process(_)
+        | MatchedRunError::Merging(_)
+        | MatchedRunError::Multiplicities(_)
+        | MatchedRunError::Unmerged(_)
+        | MatchedRunError::NotConsecutive(_) => ErrorKind::Process,
     };
-    err(kind, e.to_string())
+    err(kind, format!("no matched cross section: {e}"))
 }
 
 /// What the run reads, resolved by the caller as for a leading-order run.
@@ -108,6 +155,8 @@ pub(super) struct Setup<'a> {
 struct EventsObject {
     /// `S` or `H`.
     events: String,
+    /// Partons in the Born process.
+    born_multiplicity: u32,
     sigma: f64,
     sigma_err: f64,
     sigma_abs: f64,
@@ -130,6 +179,8 @@ struct MatchedResult {
     sigma_abs: f64,
     /// Of the events `generate` writes.
     negative_fraction: f64,
+    /// Of the leading-order cross section, at points that had no one-loop amplitude.
+    leading_order_without_virtual: f64,
     parts: Vec<EventsObject>,
     #[serde(rename = "virtual")]
     virtuals: VirtualObject,
@@ -168,9 +219,10 @@ pub(super) fn run(
     let provider = virtuals
         .provider(&loaded.model)
         .map_err(|e| err(ErrorKind::Model, format!("failed to load model: {e}")))?;
-    let process = process(sets, evaluated, provider.as_ref())?;
     matched_scales(&run_card).map_err(refused)?;
-    compile.size("subprocesses", process.borns().len());
+    let processes = processes(sets, evaluated, provider.as_ref(), &run_card)?;
+    let borns = processes.iter().map(|process| process.borns().len());
+    compile.size("subprocesses", borns.sum());
     compile.end();
 
     let pdf_phase = phase::start(PhaseName::Pdf);
@@ -182,7 +234,7 @@ pub(super) fn run(
     pdf_phase.end();
 
     let mut channels = phase::start(PhaseName::Channels);
-    let integrand = integrand(&process, &set, &member, &run_card)?;
+    let integrand = integrand(&processes, &set, &member, &run_card)?;
     let count = integrand.channel_count();
     tui::state::note_channels(count);
     channels.size("channels", count);
@@ -216,9 +268,9 @@ pub(super) fn run(
         virtuals,
         param_card,
         inputs,
+        merging: merged_sample(&processes, &run_card),
         run_card,
         generate,
-        merging: None,
     };
     signals::sampling_started();
     let mut vegas = phase::start(PhaseName::Vegas);
@@ -229,9 +281,9 @@ pub(super) fn run(
         })?;
     vegas.size("iterations", artifact.niter);
     vegas.end();
-    let points = integrand.virtual_points();
-    refuse_lost_points(points)?;
-    warn_of_lost_points(points);
+    let members = integrand.members().iter();
+    let points: VirtualPoints = members.map(MatchedIntegrand::virtual_points).sum();
+    check_virtuals(artifact.without_virtual(), points)?;
 
     let (sigma, sigma_err) = artifact.sigma_pb();
     let shown = |value, error| measurement(Observable::CrossSection, value, error);
@@ -240,7 +292,10 @@ pub(super) fn run(
         let sigma = shown(part.sigma_pb, part.sigma_err_pb);
         output::text_line(format_args!(
             "  {:<9} = {sigma}",
-            format!("{:?}", part.kind)
+            match (artifact.setup.merging, part.born_multiplicity) {
+                (Some(_), n) => format!("{:?} {n}j", part.kind),
+                (None, _) => format!("{:?}", part.kind),
+            }
         ));
     }
     output::text_line(format_args!(
@@ -262,11 +317,13 @@ pub(super) fn run(
         sigma_err,
         sigma_abs: artifact.sigma_abs_pb(),
         negative_fraction: artifact.negative_fraction(),
+        leading_order_without_virtual: artifact.without_virtual(),
         parts: artifact
             .parts
             .iter()
             .map(|part| EventsObject {
                 events: format!("{:?}", part.kind),
+                born_multiplicity: part.born_multiplicity,
                 sigma: part.sigma_pb,
                 sigma_err: part.sigma_err_pb,
                 sigma_abs: part.sigma_abs_pb,
@@ -294,4 +351,24 @@ fn write(out: &Path, path: &Path, force: bool, artifact: &MatchedArtifact) -> Re
             format!("cannot write {}: {e}", path.display()),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The weight decides, whatever the number of points.
+    #[test]
+    fn a_run_is_refused_by_the_weight_it_lacks() {
+        let points = |without_value| VirtualPoints {
+            evaluated: 1000,
+            without_value,
+        };
+        check_virtuals(0.0, points(0)).unwrap();
+        check_virtuals(0.0004, points(200)).unwrap();
+        check_virtuals(MAX_WITHOUT_VIRTUAL, points(1)).unwrap();
+        let refused = check_virtuals(0.006, points(1)).unwrap_err().to_string();
+        assert!(refused.contains("1 of 1000 points"), "{refused}");
+        assert!(refused.contains("more than 0.5%"), "{refused}");
+    }
 }
