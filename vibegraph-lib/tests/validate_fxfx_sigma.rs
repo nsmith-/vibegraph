@@ -34,13 +34,15 @@ use loop_provider::loop_sm;
 use seeds::combine;
 use serde_json::Value;
 use vibegraph::artifact::{EmbeddedModel, PdfInput, RunInputs};
-use vibegraph::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
+use vibegraph::budget::{Budget, StopSignal};
 use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
-use vibegraph::hadronic::VEGAS_ALPHA_MAPPED;
 use vibegraph::helas::LorentzVector;
 use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup};
 use vibegraph::nlo::events::integrate::integrate;
+use vibegraph::nlo::events::{
+    CandidateError, EventCandidate, EventIntegrand, EventPart, LABEL_DRAWS,
+};
 use vibegraph::nlo::fks::integrand::FksIntegrand;
 use vibegraph::nlo::fks::point::Term;
 use vibegraph::nlo::fxfx::sample::Multiplicities;
@@ -48,17 +50,16 @@ use vibegraph::nlo::insertion::LaurentCoefficients;
 use vibegraph::nlo::integrand::process::VirtualPoints;
 use vibegraph::nlo::mcatnlo::integrand::MatchedIntegrand;
 use vibegraph::nlo::mcatnlo::run_card::{matched_processes, merged_sample};
+use vibegraph::nlo::mcatnlo::scale::EventKind;
 use vibegraph::nlo::virtuals::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use vibegraph::oneloop::amplitude::provider::OneLoopProvider;
 use vibegraph::pdf::PdfSet;
-use vibegraph::phasespace::GEV2_TO_PB;
 use vibegraph::runcard::RunCard;
 use vibegraph::sampler::CoordRole;
 use vibegraph::ufo::loaded::LoadedModel;
 use vibegraph::ufo::sm::SMRestrict;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::unweight::ChannelIntegrand;
-use vibegraph::vegas::{IterationCombination, VegasConfig, VegasResult};
 
 const SEEDS: std::ops::Range<u64> = 31..36;
 const fn budget(neval: usize, niter: usize) -> Budget {
@@ -136,24 +137,27 @@ impl ChannelIntegrand for VirtualOf<'_, '_> {
     }
 }
 
-/// Of the virtual, pb.
-fn virtual_part(integrand: &FksIntegrand, seed: u64) -> (f64, f64) {
-    let part = VirtualOf(integrand);
-    let (channels, ..) = integrate_channels(
-        &part,
-        &vec![1.0 / part.channel_count() as f64; part.channel_count()],
-        &VegasConfig::new(VEGAS_ALPHA_MAPPED),
-        IterationCombination::default(),
-        VIRTUAL,
-        BlockAllocation::Neyman,
-        seed,
-        &StopSignal::default(),
-    );
-    let of = |f: &dyn Fn(&VegasResult) -> f64| channels.iter().map(|c| f(&c.result)).sum::<f64>();
-    (
-        of(&|r| r.integral) * GEV2_TO_PB,
-        of(&|r| r.std_dev * r.std_dev).sqrt() * GEV2_TO_PB,
-    )
+impl EventIntegrand for VirtualOf<'_, '_> {
+    fn parts(&self) -> Vec<EventPart> {
+        vec![EventPart {
+            kind: EventKind::S,
+            born_multiplicity: 0,
+            channels: self.channel_count(),
+        }]
+    }
+
+    fn channel_weights(&self) -> Vec<f64> {
+        vec![1.0 / self.channel_count() as f64; self.channel_count()]
+    }
+
+    fn candidate(
+        &self,
+        _: usize,
+        _: &[f64],
+        _: &[f64; LABEL_DRAWS],
+    ) -> Result<EventCandidate, CandidateError> {
+        unreachable!("only the integral of the virtual is wanted")
+    }
 }
 
 /// The cross section of the parts with `jets` partons in the Born, pb.
@@ -229,15 +233,9 @@ fn each_multiplicity_is_that_of_amcatnlo() {
         generate,
     };
 
+    let stop = StopSignal::default();
     let run = |integrand: &Multiplicities<MatchedIntegrand>, budget, seed| {
-        integrate(
-            integrand,
-            setup.clone(),
-            budget,
-            seed,
-            &StopSignal::default(),
-        )
-        .unwrap()
+        integrate(integrand, setup.clone(), budget, seed, &stop).unwrap()
     };
 
     let start = Instant::now();
@@ -255,7 +253,10 @@ fn each_multiplicity_is_that_of_amcatnlo() {
         for (jets, readings) in readings.iter_mut().enumerate() {
             let (rest, error) = of_multiplicity(&artifact, jets as u32);
             let fixed_order = whole.members()[jets].fixed_order();
-            let (of_virtual, its_error) = virtual_part(fixed_order, 1000 + seed);
+            let of_virtual = VirtualOf(fixed_order);
+            let of_virtual =
+                integrate(&of_virtual, setup.clone(), VIRTUAL, 1000 + seed, &stop).unwrap();
+            let (of_virtual, its_error) = of_multiplicity(&of_virtual, 0);
             println!("  the virtual with {jets} jets: {of_virtual:.2} ± {its_error:.2}");
             readings.push((rest + of_virtual, error.hypot(its_error)));
         }
