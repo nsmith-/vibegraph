@@ -166,6 +166,83 @@ fn the_ellis_sexton_scale_drops_out() {
     });
 }
 
+/// The finite part of an outgoing parton's collinear integral in `4 − 2ε` dimensions, over
+/// opening angles with `y > 1 − δ_O`, without what a soft gluon with `ξ < ξ_cut` has at
+/// `y = 1`.
+///
+/// A pair of energy fractions `z` and `w = 1 − z` from a mother with `2E/√ŝ = x` has
+/// `k_T ∝ zwx`, so with `Λ = ŝδ_O/2Q²`
+///
+/// ```text
+/// −(Λ^{−ε}/ε) { x^{−2ε} ∫dz (zw)^{−2ε} [P(z) + εP'(z)] − 2C ∫₀^ξcut dξ ξ^{−1−2ε} }
+/// ```
+///
+/// `log` is `ln Λ`. The braces are evaluated on both sides of `ε = 0`, where they are
+/// regular.
+fn collinear_integral(parton: Parton, n_f: u32, x: f64, xi_cut: f64, log: f64) -> f64 {
+    let casimir = parton.casimir();
+    let kernel = |z: f64, w: f64, epsilon: f64| match parton {
+        Parton::Quark => C_F * ((1.0 + z * z) / w - epsilon * w),
+        // The two identical gluons are shared out by a factor z, which leaves one soft.
+        Parton::Gluon => {
+            let quarks = z * z + w * w - 2.0 * epsilon * z * w;
+            2.0 * C_A * (z / w + w / z + z * w) * z + f64::from(n_f) * T_R * quarks
+        }
+    };
+    let braces = |epsilon: f64| {
+        let integrand = |z: f64, w: f64| {
+            let soft = 2.0 * casimir / w * w.powf(-2.0 * epsilon);
+            kernel(z, w, epsilon) * (z * w).powf(-2.0 * epsilon) - soft
+        };
+        // Each half in the variable that is small at its end.
+        let regular = integrate(0.0, 0.5, |z| integrand(z, 1.0 - z))
+            + integrate(0.0, 0.5, |w| integrand(1.0 - w, w));
+        x.powf(-2.0 * epsilon) * (regular - casimir / epsilon)
+            + casimir / epsilon * xi_cut.powf(-2.0 * epsilon)
+    };
+    let h = 1e-3;
+    let (above, below) = (braces(h), braces(-h));
+    log * 0.5 * (above + below) - (above - below) / (2.0 * h)
+}
+
+/// `𝒬` against [`collinear_integral`], over all Borns, whose partons have all energies.
+///
+/// Catches a wrong term in `𝒬`, the dependence on the parton's energy above all, which
+/// the total rates below do not have: their partons have `E = ½√ŝ`. Blind to the
+/// eikonal integrals, which are taken as they are.
+#[test]
+fn the_collinear_terms_are_the_integral_over_the_splittings() {
+    const N_F: u32 = 5;
+    let q2 = 3e4;
+    at_points(|born, _, power, what| {
+        let total = born.total();
+        let s = total.m2();
+        for parameters in &SETTINGS {
+            let log_soft = (parameters.xi_cut.powi(2) * s / q2).ln();
+            let fraction = |leg: usize| 2.0 * born.momenta[leg].dot(&total.dualize()) / s;
+            let eikonal: f64 = born
+                .links()
+                .map(|(k, l, b)| {
+                    let invariant = 2.0 * massless_dot(&born.momenta[k], &born.momenta[l]);
+                    let r = invariant / (s * fraction(k) * fraction(l));
+                    b * eikonal_integral(r.min(1.0), log_soft)
+                })
+                .sum();
+            let log = (0.5 * s * parameters.delta_final / q2).ln();
+            let want: f64 = (born.n_in..born.partons.len())
+                .filter_map(|leg| {
+                    let parton = born.partons[leg]?;
+                    let x = fraction(leg);
+                    Some(collinear_integral(parton, N_F, x, parameters.xi_cut, log))
+                })
+                .sum();
+            let sum = integrated(born, parameters, q2, N_F, power).constant;
+            let got = (sum / ALPHA_S_OVER_2PI + 2.0 * eikonal) / born.born;
+            close(got, want, 1e-4, what);
+        }
+    });
+}
+
 /// In the partonic centre of mass and boosted, the same.
 ///
 /// Catches an energy or an `ŝ` read in the wrong frame.
