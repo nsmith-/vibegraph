@@ -587,3 +587,68 @@
   915.9 ± 6.3; negative fraction without the virtual 20.9% (aMC@NLO 20.0%
   with it). The five merged event runs for the showered comparison are
   running on this host.
+* **X3 merged** (`0e274e4e`): FxFx scales, Sudakov factors, the first-order
+  term, the cut and the shower scales on every contribution of the matched
+  point; several multiplicities in one run; merged 0+1 runs through
+  `integrate --matched pythia8 --virtual loops` and `generate`. Against
+  R3's dump: rows without a parton to 1.2e-12; with one, the types at fixed
+  coupling to 8.6e-13, the engine's virtual rows to 4.0e-13, rows with
+  `α_s` at another scale to 4.3e-6 (MadGraph interpolates its table),
+  Sudakov factors to 5.1e-6, first-order term 6.9e-13, shower scales
+  2.0e-12; two gluons in the Born: S factor 2.5e-6. Not compared: 11 real
+  rows whose Born fails its cuts. 26 mutations, 25 caught; the survivor
+  (`ALPHA_QCD` at `μ_F`) is invisible with fewer than two Born partons and
+  goes to the two-jet work. Its gates: workspace and a separate hermetic
+  run 3130 passed, 0 failed, 48 ignored.
+* **The merged command on this host, seed 1, four iterations**: 2704.3 ±
+  7.6 pb against aMC@NLO's 2704.9 ± 5.1 (both multiplicities, before the
+  shower). The warm-up iterations carried ±1.7% and ±3.8%: the tails X3
+  describes.
+* **Next, dispatched to X3's session**: two jets in the Born (`njmax = 2`),
+  on K4's two-jet sectors, sampled virtual and engine fix once K4 is
+  merged. R8's reference is expected around midday UTC on 1 January.
+* **FxFx 0+1, cross section per multiplicity before the shower, against
+  aMC@NLO: PASS** (exit criterion 3, its second item, for zero and one jet).
+  The manager's run on this host of X3's `cargo test -p vibegraph-lib
+  --profile release-debug --features extended-validation --test
+  validate_fxfx_sigma` (`58e159c8`; 1 passed in 5370 s on shared cores),
+  real setup, `ptj = 10`, seeds 31 to 35:
+
+  | seed | S0 | H0 | V0 | S1 | H1 | V1 |
+  |---|---|---|---|---|---|---|
+  | 31 | 1248.1 ± 1.5 | 441.8 ± 1.0 | 105.49 ± 0.29 | 750.5 ± 2.5 | 56.2 ± 3.5 | 108.56 ± 0.42 |
+  | 32 | 1245.6 ± 1.3 | 440.8 ± 0.9 | 105.60 ± 0.29 | 749.6 ± 2.4 | 58.1 ± 5.8 | 108.18 ± 0.40 |
+  | 33 | 1248.1 ± 1.3 | 440.7 ± 0.9 | 105.83 ± 0.29 | 748.7 ± 2.4 | 61.4 ± 3.5 | 107.94 ± 0.40 |
+  | 34 | 1245.0 ± 1.3 | 439.5 ± 0.9 | 105.77 ± 0.29 | 749.9 ± 2.5 | 50.2 ± 2.9 | 108.15 ± 0.41 |
+  | 35 | 1245.8 ± 1.4 | 439.1 ± 1.0 | 105.32 ± 0.29 | 754.7 ± 2.5 | 53.5 ± 2.9 | 108.44 ± 0.40 |
+
+  (pb; S without its virtual, V the virtual's part of S.) Unweighted means:
+  **no jet 1792.51 ± 1.08 against 1793.37 ± 1.70, pull −0.43** (χ²/dof
+  1.98); **one jet 914.84 ± 2.06 against 911.55 ± 4.36, pull +0.68** (χ²/dof
+  0.94); negative fraction 19.51% against 20.0%; 55 051 of 6 348 028 points
+  without a one-loop amplitude. The χ²/dof of 1.98 on the no-jet part and
+  the scatter of H1 (50 to 61 with quoted errors of 3 to 6) say a single
+  seed's quoted error is somewhat low there, as X3 warned; the mean's error
+  is from the spread.
+  The command itself (`fb739ef7`, `integrate --matched pythia8 --virtual
+  loops`, seed 1, 6 × 2 000 000 points): S0 1353.0 ± 1.7, H0 440.2 ± 1.2, S1
+  857.7 ± 3.4, H1 50.0 ± 3.3, total 2700.9 ± 5.2 pb against 2704.9 ± 5.1,
+  negative 19.69%; 0.9% of points without an amplitude carry 1.1e-4 of the
+  leading order.
+* X3's list for two Born jets is the plan (folded flavour copies, the
+  sampled virtual inside S with its fit stored in the artifact, the share
+  re-tuned for events, K4's map in ξ, the lost-weight limit with sampling);
+  cost per point without the virtual 81 to 548 µs. Its request for
+  two-parton dump records went to R3's session.
+* **The kT clustering oracle, rebuilt and run** (the manager's detached job
+  on this host, six and a half hours of MadGraph replays; the tree at
+  `a32b404`, which has X1's edit of `coupling/cluster/kt.rs`):
+  `validate_kt_cluster -- --ignored`, 2 passed. 80 000 events over eight
+  runs, 2 235 998 candidate pairs; 80 000 merge sequences and 80 000 scale
+  pairs reproduced with worst differences of exactly zero; 124 merge tables
+  derived and checked whole. So the MLM clustering engine is unmoved by the
+  FxFx work that touched it (exit criterion 4, for that file). Not run:
+  `validate-mlm-dumps`, whose dumps are outside the bundle.
+* R3 banked two-parton FxFx records in minutes
+  (`validation/nlo/fxfx/points_two_partons.json`, five Borns, nine calls
+  each, and `sectors.json`); merged, X3 told.
