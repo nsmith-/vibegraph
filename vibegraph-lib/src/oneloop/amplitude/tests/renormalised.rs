@@ -5,23 +5,17 @@
 use serde::Deserialize;
 
 use super::*;
-use crate::diagrams::generate_from_proc_card;
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualProvider};
 use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::oneloop::amplitude::renormalised::{PointError, RenormalisedAmplitude};
+use crate::oneloop::testing::LOOP_SM as COUNTERTERMS;
 use crate::ufo::loop_model::LoopModel;
-
-static COUNTERTERMS: LazyLock<LoopModel> = LazyLock::new(|| {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, None).unwrap()
-});
 
 static LOOP_SM: LazyLock<EvaluatedModel> =
     LazyLock::new(|| EvaluatedModel::from_model(COUNTERTERMS.model().clone()));
 
 fn born(process: &str) -> DiagramSet {
-    born_over(process, LOOP_SM.model())
+    trees(process, LOOP_SM.model())
 }
 
 fn subprocess(name: &str) -> Subprocess {
@@ -95,10 +89,11 @@ fn the_renormalised_poles_are_the_insertion_operators() {
             let i = point.i_operator(mu2, n_f);
             let v = whole.interference(&momenta, mu2).unwrap();
             let size = i.double_pole.abs().max(i.single_pole.abs()).max(b);
-            let summed = (v.value.double_pole + i.double_pole)
-                .abs()
-                .max((v.value.single_pole + i.single_pole).abs())
-                / size;
+            let left = [
+                v.value.double_pole + i.double_pole,
+                v.value.single_pole + i.single_pole,
+            ];
+            let summed = worst_of(left.map(f64::abs)) / size;
             println!("{name:14} n_f {n_f} mu {mu:7}: flows {linear:.1e} interference {summed:.1e}");
             assert!(linear < 1e-11 && summed < 1e-11, "{name}");
         }
@@ -169,13 +164,12 @@ fn the_provider_agrees_with_the_quark_form_factor() {
             let b = 1.7;
             let want = analytic.interference(&momenta, b, mu2);
             let got = computed.interference(&momenta, b, mu2);
-            let error = [
+            let errors = [
                 got.double_pole - want.double_pole,
                 got.single_pole - want.single_pole,
                 got.finite - want.finite,
-            ]
-            .iter()
-            .fold(0.0_f64, |m, e| m.max(e.abs()));
+            ];
+            let error = worst_of(errors.map(f64::abs));
             println!("{name:16}: {got:?} off {error:.1e}");
             assert!(error < 1e-10, "{name}: {got:?} {want:?}");
             if let Some(constant) = constant {
@@ -257,8 +251,7 @@ fn the_provider_refuses_with_the_reason() {
     );
     // The same physics, without the counterterms of the loop model.
     let interned = sm_model(SMRestrict::Default);
-    let card = parse_proc_card("generate e+ e- > u u~", &ParsingOptions::default()).unwrap();
-    let set = &generate_from_proc_card(&card, &interned).unwrap()[0];
+    let set = &trees("e+ e- > u u~", &interned);
     let message = refusal(set, &EvaluatedModel::from_model(interned.clone()));
     println!("{message}");
     assert!(message.contains("counterterms"), "{message}");
@@ -279,7 +272,7 @@ fn a_quark_is_light_by_its_mass_value() {
     for name in ["u u~ > d d~", "u u~ > z g"] {
         let momenta = subprocess(name).point(&mut rng);
         let at = |loops: &LoopModel, model: &EvaluatedModel| {
-            let set = born_over(name, loops.model());
+            let set = trees(name, loops.model());
             let content = LoopContent::massless_coloured(model);
             let whole = RenormalisedAmplitude::compile(&set, loops, model, &content).unwrap();
             whole.interference(&momenta, 8100.0).unwrap().value.finite
@@ -347,7 +340,7 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
     let mut model = EvaluatedModel::from_model(loops.model().clone());
     model.set_alpha_s(alpha_s).unwrap();
     let content = LoopContent::massless_coloured(&model);
-    let set = born_over(&reference.process, loops.model());
+    let set = trees(&reference.process, loops.model());
     let whole = RenormalisedAmplitude::compile(&set, loops, &model, &content).unwrap();
     let mut worst = [0.0_f64; 8];
     for point in points.iter().map(|&n| &reference.points[n]) {
@@ -380,15 +373,14 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
                 all.finite / row.born - r.finite,
             ]
             .map(|e| e.abs() / size);
-            assert!(errors.iter().all(|e| !e.is_nan()));
-            if errors.iter().any(|&e| e > 1e-9) {
+            if errors.iter().any(|&e| e.is_nan() || e > 1e-9) {
                 println!(
                     "{} {} {:?} mu {}: loops {bare:?}, all {all:?} over {}",
                     reference.process, reference.variant, row.h, point.mu_r, row.born
                 );
             }
             for (worst, e) in worst.iter_mut().zip(errors) {
-                *worst = worst.max(e);
+                *worst = worst_of([*worst, e]);
             }
             sum.double_pole += all.double_pole;
             sum.single_pole += all.single_pole;
@@ -403,7 +395,7 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
             (sum.single_pole, r.single_pole),
             (sum.finite, r.finite),
         ]) {
-            *worst = worst.max((got / summed - want).abs() / size);
+            *worst = worst_of([*worst, (got / summed - want).abs() / size]);
         }
     }
     worst

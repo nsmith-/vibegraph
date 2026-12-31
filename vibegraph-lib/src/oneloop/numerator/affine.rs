@@ -3,7 +3,7 @@
 
 use num_complex::Complex64;
 
-use crate::oneloop::tensor::contraction::{below, Numerator, RAISED};
+use crate::oneloop::tensor::contraction::RAISED;
 
 /// A 4×4 matrix `m[out][in]`. A ghost line, which has no index, uses entry `[0][0]`.
 pub(super) type Matrix = [[Complex64; 4]; 4];
@@ -41,47 +41,6 @@ impl Affine {
             })
         });
         Affine { constant, linear }
-    }
-
-    /// The operator applied to a line's value, one polynomial per component, of degree
-    /// at most `degree`.
-    pub(super) fn apply(&self, value: &[Numerator; 4], degree: usize) -> [Numerator; 4] {
-        std::array::from_fn(|out| {
-            let mut sum = Numerator::zero(value[0].rank());
-            for (i, component) in value.iter().enumerate() {
-                let slope = self.linear.map(|l| l.map(|m| m[out][i]));
-                add_product(&mut sum, component, degree, self.constant[out][i], slope);
-            }
-            sum
-        })
-    }
-}
-
-/// `sum += p · (constant + Σ_μ slope[μ] q^μ)`, for `p` of degree at most `degree`.
-///
-/// # Panics
-///
-/// If the product has a monomial of higher degree than `sum` has room for.
-fn add_product(
-    sum: &mut Numerator,
-    p: &Numerator,
-    degree: usize,
-    constant: Complex64,
-    slope: Option<[Complex64; 4]>,
-) {
-    let from = &p.coefficients()[..below(degree + 1)];
-    let to = sum.coefficients_mut();
-    if constant != Complex64::ZERO {
-        for (to, &c) in to.iter_mut().zip(from) {
-            *to += c * constant;
-        }
-    }
-    for (mu, &a) in slope.iter().flatten().enumerate() {
-        if a != Complex64::ZERO {
-            for (raised, &c) in RAISED.iter().zip(from) {
-                to[raised[mu]] += c * a;
-            }
-        }
     }
 }
 

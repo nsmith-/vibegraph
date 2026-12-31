@@ -191,7 +191,7 @@ fn every_first_propagator_gives_the_same_integral() {
                     let error = deviation(other.value, reference.value);
                     let relative = error / magnitude(reference.value);
                     let worst = &mut worst[point.count()][rank];
-                    *worst = worst.max(relative);
+                    *worst = worst_of([*worst, relative]);
                     assert!(
                         relative < 3e-11 && error <= other.error + reference.error,
                         "{point:?} rank {rank} from {first}: {relative:e}, bounds {:e} {:e}",
@@ -273,7 +273,7 @@ fn the_error_bound_covers_the_rounding_of_the_shift() {
             "{lost:e} {:e}",
             ours.error
         );
-        seen = seen.max(lost);
+        seen = worst_of([seen, lost]);
     }
     assert!(seen > 1e-9, "nothing was lost: {seen:e}");
 }

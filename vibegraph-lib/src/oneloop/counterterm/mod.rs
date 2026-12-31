@@ -120,6 +120,14 @@ pub enum CountertermError {
     Evaluation(#[from] LoopEvaluationError),
 }
 
+/// Every diagram by its vertex and its place.
+impl std::fmt::Debug for Counterterms {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let diagrams = self.diagrams.iter().map(|d| (&d.vertex, &d.place));
+        f.debug_list().entries(diagrams).finish()
+    }
+}
+
 /// Where a counterterm vertex stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -541,22 +549,13 @@ pub struct BoundCounterterms<'a> {
 impl BoundCounterterms<'_> {
     /// `K_chain` per diagram of [`Counterterms::diagrams`] and chain of its projection, at
     /// external `momenta` (physical, energies positive) and `helicities` in the order of
-    /// the process's legs.
+    /// the process's legs, with the external wavefunctions, by leg, changed by `alter`
+    /// first.
     ///
     /// # Panics
     ///
     /// If either list does not have one entry per external leg.
     pub fn evaluate(
-        &self,
-        momenta: &[LorentzVector<f64>],
-        helicities: &[i32],
-    ) -> Vec<Vec<Laurent>> {
-        self.evaluate_altered(momenta, helicities, &|_| {})
-    }
-
-    /// [`evaluate`](Self::evaluate) with the external wavefunctions, by leg, changed by
-    /// `alter` first.
-    pub(in crate::oneloop) fn evaluate_altered(
         &self,
         momenta: &[LorentzVector<f64>],
         helicities: &[i32],

@@ -10,18 +10,19 @@ use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
-use super::walk::components;
+use super::walk::{components, entering, propagator_operator, scale_of};
 use super::*;
 use crate::diagrams::diagram::{Diagram, Leg, LegIdx, OnShell, PropIdx, Vertex};
-use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
 use crate::helas::eval::vertex_layer::{compile_single_diagram, eval_single_diagram};
 use crate::helas::repr::numbers::{Charge, SpinorHelicity};
 use crate::helas::wavefn::{InDiracWf, OutDiracWf, VectorWf};
+use crate::nlo::dipole::kernels::{C_A, C_F, T_R};
 use crate::oneloop::diagrams::{enumerate_loops, LoopContent};
 use crate::oneloop::laurent::Laurent;
 use crate::oneloop::scalar::ClosedForm;
-use crate::oneloop::tensor::contraction::contract;
+use crate::oneloop::tensor::contraction::{contract, Numerator};
 use crate::oneloop::tensor::reduction::reduce;
+use crate::oneloop::testing::{trees, worst_of, PROCESSES};
 use crate::oneloop::ScalarIntegrals;
 use crate::phasespace::rambo_massive;
 use crate::ufo::sm::{sm_model, SMRestrict};
@@ -29,28 +30,8 @@ use crate::ufo::vertices::VertexId;
 
 mod sum;
 
-/// Every process whose loop content the enumeration's census lists.
-const PROCESSES: [&str; 9] = [
-    "e+ e- > u u~",
-    "u u~ > e+ e-",
-    "e+ e- > u u~ g",
-    "u u~ > z g",
-    "u u~ > g g",
-    "u g > u g",
-    "g g > g g",
-    "u u~ > d d~",
-    "u u~ > u u~",
-];
-
 fn model() -> EvaluatedModel {
     EvaluatedModel::from_model(sm_model(SMRestrict::Default))
-}
-
-pub(in crate::oneloop) fn trees(process: &str, model: &UFOModel) -> DiagramSet {
-    let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();
-    let mut sets = generate_from_proc_card(&card, model).unwrap();
-    assert_eq!(sets.len(), 1, "{process} is one subprocess");
-    sets.remove(0)
 }
 
 pub(in crate::oneloop) fn loops(process: &str, model: &EvaluatedModel) -> Vec<LoopDiagram> {
@@ -376,8 +357,9 @@ fn the_opened_loop_is_the_tree_evaluators_amplitude() {
                         let constant =
                             walk.constant(chain) * diagram.symmetry_factor() as f64 * removed;
                         let expected = eval_single_diagram(tree, &momenta, &helicities, &model);
-                        largest = largest.max(expected.norm());
-                        difference = difference.max((closed * constant * rule - expected).norm());
+                        largest = worst_of([largest, expected.norm()]);
+                        difference =
+                            worst_of([difference, (closed * constant * rule - expected).norm()]);
                         nonzero += usize::from(expected.norm() > 1e-6 * before);
                     }
                 }
@@ -385,7 +367,7 @@ fn the_opened_loop_is_the_tree_evaluators_amplitude() {
                 if difference > 1e-11 * largest {
                     println!("{process} {d} {kind}{n} cut {cut} {tag}: {difference:.2e} of {largest:.2e}");
                 }
-                worst = worst.max(difference / largest);
+                worst = worst_of([worst, difference / largest]);
                 *covered.entry((kind, n, tag)).or_default() += 1;
             }
         }
@@ -462,7 +444,7 @@ fn the_polynomial_is_the_walk_at_numerical_loop_momenta() {
                     walk.chains.iter().any(|chain| {
                         let attached = walk.attached_currents(&model, external, chain);
                         let numerator = walk.numerator(&model, chain, &attached, &offsets);
-                        let monomials = affine::monomials(walk.rank);
+                        let monomials = affine::monomials(walk.rank());
                         monomials
                             .iter()
                             .any(|m| numerator.coefficient(m).norm() > 0.0)
@@ -470,8 +452,8 @@ fn the_polynomial_is_the_walk_at_numerical_loop_momenta() {
                 })
                 .unwrap_or_else(|| panic!("{process} diagram {d} vanishes at every helicity"));
             let (kind, n) = content(diagram, ufo);
-            assert!(walk.rank <= n);
-            *covered.entry((kind, n, walk.rank)).or_default() += 1;
+            assert!(walk.rank() <= n);
+            *covered.entry((kind, n, walk.rank())).or_default() += 1;
             for chain in &walk.chains {
                 let attached = walk.attached_currents(&model, &external, chain);
                 let numerator = walk.numerator(&model, chain, &attached, &offsets);
@@ -506,7 +488,7 @@ fn the_polynomial_is_the_walk_at_numerical_loop_momenta() {
                     let largest = |steps: &[affine::Matrix]| -> f64 {
                         let norm = |m: &affine::Matrix| {
                             let entries = m.iter().flatten().map(|c| c.norm());
-                            entries.fold(0.0, f64::max)
+                            worst_of(entries)
                         };
                         steps.iter().map(norm).product::<f64>() * constant.abs()
                     };
@@ -530,7 +512,7 @@ fn the_polynomial_is_the_walk_at_numerical_loop_momenta() {
                             error < 1e-11,
                             "{process} diagram {d} chain {chain:?}: {error:.1e}"
                         );
-                        worst = worst.max(error);
+                        worst = worst_of([worst, error]);
                     }
                 }
             }
@@ -556,9 +538,6 @@ fn the_polynomial_is_the_walk_at_numerical_loop_momenta() {
 
 // ── Ultraviolet poles with arbitrary off-shell currents attached ────────────────
 
-pub(in crate::oneloop) const C_A: f64 = 3.0;
-pub(in crate::oneloop) const C_F: f64 = 4.0 / 3.0;
-pub(in crate::oneloop) const T_R: f64 = 0.5;
 pub(in crate::oneloop) const MASSLESS_FLAVOURS: f64 = 4.0;
 
 type Generator = [[Complex64; 3]; 3];
@@ -1051,7 +1030,7 @@ fn the_vertex_correction_has_the_form_factors_poles() {
                 panic!("one colour chain");
             };
             let integral = integrated(
-                &only.numerator,
+                only,
                 &integrand.propagators,
                 &integrand.offsets,
                 &ClosedForm::new(mu2),

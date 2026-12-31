@@ -5,6 +5,7 @@ use rayon::prelude::*;
 
 use super::four_point::PAIRS;
 use super::*;
+use crate::oneloop::testing::{gauss_legendre, permutations, worst_of};
 
 const MU2: f64 = 1.7;
 
@@ -16,17 +17,10 @@ fn relative(a: Complex64, b: Complex64) -> f64 {
     (a - b).norm() / b.norm().max(1e-300)
 }
 
+/// The largest difference of a coefficient, over the largest coefficient of `b`.
 fn distance(a: Laurent, b: Laurent) -> f64 {
-    let size = [b.double_pole, b.single_pole, b.finite]
-        .iter()
-        .map(|c| c.norm())
-        .fold(0.0, f64::max);
-    let d = a - b;
-    [d.double_pole, d.single_pole, d.finite]
-        .iter()
-        .map(|c| c.norm())
-        .fold(0.0, f64::max)
-        / size
+    let size = |x: Laurent| worst_of([x.double_pole, x.single_pole, x.finite].map(|c| c.norm()));
+    size(a - b) / size(b)
 }
 
 // ---------------------------------------------------------------------------
@@ -43,26 +37,6 @@ fn logistic_rule(step: f64, range: f64) -> Vec<(f64, f64, f64)> {
             let u = k as f64 * step;
             let (x, rest) = (1.0 / (1.0 + (-u).exp()), 1.0 / (1.0 + u.exp()));
             (x, rest, step * x * rest)
-        })
-        .collect()
-}
-
-/// `n`-point Gauss–Legendre nodes and weights on `[0, 1]`.
-fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
-    (0..n)
-        .map(|k| {
-            let mut x = (PI * (k as f64 + 0.75) / (n as f64 + 0.5)).cos();
-            let mut slope = 1.0;
-            for _ in 0..100 {
-                let (mut p, mut previous) = (1.0, 0.0);
-                for j in 0..n {
-                    let j = j as f64;
-                    (p, previous) = (((2.0 * j + 1.0) * x * p - j * previous) / (j + 1.0), p);
-                }
-                slope = n as f64 * (x * p - previous) / (x * x - 1.0);
-                x -= p / slope;
-            }
-            (0.5 * (1.0 - x), 1.0 / ((1.0 - x * x) * slope * slope))
         })
         .collect()
 }
@@ -297,7 +271,7 @@ fn shifted_box(p: [f64; 6]) -> (Laurent, f64, f64) {
             )
             .expect("a massless triangle");
         let term = triangle * -coefficient;
-        size = size.max(term.finite.norm());
+        size = worst_of([size, term.finite.norm()]);
         sum = sum + term;
     }
     (sum, c.iter().sum(), size)
@@ -378,7 +352,7 @@ fn boxes_match_the_six_dimensional_box() {
             let numerical =
                 six_dimensional_box(p, p.map(argument), contour.phases, contour.step(1.0, 26.0));
             let error = shifted_box_error(p, numerical);
-            worst = worst.max(error);
+            worst = worst_of([worst, error]);
             assert!(error < 1e-8, "{name} {p:?}: off by {error:e}");
         }
     }
@@ -405,7 +379,7 @@ fn boxes_match_the_six_dimensional_box_beside_the_landau_singularity() {
             }
             channels += 1;
             let error = shifted_box_error(p, six_dimensional_box_extrapolated(p));
-            worst = worst.max(error);
+            worst = worst_of([worst, error]);
             println!("{p:?}: off by {error:e}");
             assert!(error < 1e-4, "{p:?}: off by {error:e}");
         }
@@ -442,7 +416,7 @@ fn three_leg_triangle_matches_its_feynman_integral_in_every_channel() {
             assert_eq!(closed.single_pole, Complex64::ZERO);
             let numerical = three_leg_triangle_by_integration(p, 0.2);
             let error = relative(closed.finite, numerical);
-            worst = worst.max(error);
+            worst = worst_of([worst, error]);
             assert!(
                 error < 1e-10,
                 "{p:?}: {} against {numerical}, off by {error:e}",
@@ -582,7 +556,7 @@ fn bubble_matches_its_feynman_integral() {
                 assert_eq!(closed.single_pole, Complex64::new(1.0, 0.0));
                 let numerical = bubble_by_integration(p, a, b);
                 let error = (closed.finite - numerical).norm() / closed.finite.norm().max(1.0);
-                worst = worst.max(error);
+                worst = worst_of([worst, error]);
                 assert!(
                     error < 1e-9,
                     "B0({p}; {a}, {b}): {} against {numerical}, off by {error:e}",
@@ -728,17 +702,6 @@ fn the_scale_enters_as_a_power() {
     }
 }
 
-fn permutations<const N: usize>() -> Vec<[usize; N]> {
-    let mut all = Vec::new();
-    for code in 0..N.pow(N as u32) {
-        let image: [usize; N] = std::array::from_fn(|j| (code / N.pow(j as u32)) % N);
-        if (0..N).all(|k| image.contains(&k)) {
-            all.push(image);
-        }
-    }
-    all
-}
-
 /// Every ordering of the propagators gives the same integral: 24 for the box,
 /// 6 for the triangle, in every channel.
 ///
@@ -754,7 +717,7 @@ fn every_ordering_of_the_propagators_agrees() {
     for (name, magnitudes) in BOXES {
         for p in all_signs(magnitudes) {
             let reference = at_scale().d0(p, [0.0; 4]).unwrap();
-            for order in permutations::<4>() {
+            for order in permutations(4) {
                 let relabelled = PAIRS.map(|(j, k)| {
                     let (a, b) = (order[j], order[k]);
                     let pair = (a.min(b), a.max(b));
@@ -762,7 +725,7 @@ fn every_ordering_of_the_propagators_agrees() {
                 });
                 let value = at_scale().d0(relabelled, [0.0; 4]).unwrap();
                 let error = distance(value, reference);
-                worst = worst.max(error);
+                worst = worst_of([worst, error]);
                 assert!(
                     error < 1e-12,
                     "{name} {relabelled:?}: {value:?}, {reference:?}"
@@ -773,10 +736,12 @@ fn every_ordering_of_the_propagators_agrees() {
     for magnitudes in [[0.0, 0.0, 2.9], [0.0, 0.7, 2.9], [0.7, 1.1, 2.9]] {
         for p in all_signs(magnitudes) {
             let reference = at_scale().c0(p, [0.0; 3]).unwrap();
-            for order in permutations::<3>() {
-                let value = at_scale().c0(order.map(|j| p[j]), [0.0; 3]).unwrap();
+            for order in permutations(3) {
+                let value = at_scale()
+                    .c0(std::array::from_fn(|i| p[order[i]]), [0.0; 3])
+                    .unwrap();
                 let error = distance(value, reference);
-                worst = worst.max(error);
+                worst = worst_of([worst, error]);
                 assert!(error < 1e-12, "{p:?} {order:?}: {value:?}, {reference:?}");
             }
         }
@@ -829,7 +794,7 @@ fn boxes_are_smooth_where_the_prefactor_vanishes() {
                 finite: shifted(|v| v.finite),
             };
             let error = distance(value(x), interpolated);
-            worst = worst.max(error);
+            worst = worst_of([worst, error]);
             assert!(
                 error < 1e-9,
                 "p2 {p2} p3 {p3} p4 {p4} s {s}, off the zero by {x}: {:?} against \

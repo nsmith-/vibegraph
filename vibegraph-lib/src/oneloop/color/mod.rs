@@ -116,12 +116,8 @@ impl ColorProjection {
         self.chains.iter().position(|c| c == chain)
     }
 
-    /// The number of Born flows.
-    pub fn n_flows(&self) -> usize {
-        self.n_flows
-    }
-
     /// `⟨C_f|C_choice⟩` over the Born flows `f`.
+    #[cfg(test)]
     pub fn flows(&self, choice: usize) -> &[Complex<Ratio<i64>>] {
         &self.weights[choice * self.n_flows..(choice + 1) * self.n_flows]
     }
@@ -151,11 +147,6 @@ pub struct BoundColorProjection<F: Real> {
 }
 
 impl<F: Real> BoundColorProjection<F> {
-    /// The number of Born flows.
-    pub fn n_flows(&self) -> usize {
-        self.n_flows
-    }
-
     /// `⟨C_f|C_choice⟩` over the Born flows `f`.
     pub fn flows(&self, choice: usize) -> &[C<F>] {
         &self.weights[choice * self.n_flows..(choice + 1) * self.n_flows]
@@ -431,20 +422,30 @@ fn loop_orders(model: &UFOModel, diagram: &LoopDiagram) -> BTreeMap<String, i64>
     orders
 }
 
-/// The tree for each slot of a vertex of `particles`, or `None` if the trees are not its
-/// legs.
-fn fill_slots(particles: &[ParticleId], trees: &[(ParticleId, &AttachedTree)]) -> Option<Vec<Ray>> {
-    if particles.len() != trees.len() {
+/// The ray for each slot of a vertex of `particles`, the first one left that has the
+/// slot's particle, or `None` if `rays` are not the vertex's legs.
+pub(in crate::oneloop) fn fill_slots(
+    particles: &[ParticleId],
+    rays: impl IntoIterator<Item = (ParticleId, Ray)>,
+) -> Option<Vec<Ray>> {
+    let mut free: Vec<_> = rays.into_iter().collect();
+    if particles.len() != free.len() {
         return None;
     }
-    let mut free = trees.to_vec();
     particles
         .iter()
         .map(|&p| {
             let at = free.iter().position(|&(q, _)| q == p)?;
-            Some(free.remove(at).1.root)
+            Some(free.remove(at).1)
         })
         .collect()
+}
+
+/// The particle and the root of each tree.
+fn roots_of<'a>(
+    trees: &'a [(ParticleId, &AttachedTree)],
+) -> impl Iterator<Item = (ParticleId, Ray)> + 'a {
+    trees.iter().map(|&(particle, tree)| (particle, tree.root))
 }
 
 /// The counterterm vertices that stand in the place of the loops of `diagrams`.
@@ -492,7 +493,7 @@ pub fn attach_counterterms(
                 continue;
             }
             for (v, (name, vertex)) in loops.vertices.iter().enumerate() {
-                let Some(roots) = fill_slots(&vertex.particles, &trees) else {
+                let Some(roots) = fill_slots(&vertex.particles, roots_of(&trees)) else {
                     continue;
                 };
                 let Some(tie) = tie_of(name, vertex)? else {

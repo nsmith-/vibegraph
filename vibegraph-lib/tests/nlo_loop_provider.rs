@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use loop_provider::{loop_sm, report, Comparison};
+use loop_provider::{loop_sm, report, worse, Comparison};
 use num_complex::Complex64;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
@@ -234,7 +234,7 @@ fn loop_sm_has_the_parameters_of_the_interned_model() {
             let size = x.norm().max(f64::MIN_POSITIVE);
             let off = (x - y).norm() / size;
             assert!(off < 1e-14, "{name}: {x} against {y}");
-            worst = worst.max(off);
+            worst = worse(worst, off);
         }
     }
     let only = |a: &BTreeMap<String, Complex64>, b: &BTreeMap<String, Complex64>| -> Vec<String> {
@@ -305,7 +305,7 @@ fn the_born_amplitudes_are_those_of_the_interned_model() {
                 let mut momenta = incoming(200.0);
                 momenta.extend(rambo_massless(200.0, sa.particles_out.len(), &mut rng));
                 let (ma, mb) = (ba.eval_m2(&momenta, &mut wa), bb.eval_m2(&momenta, &mut wb));
-                worst = worst.max((ma / mb - 1.0).abs());
+                worst = worse(worst, (ma / mb - 1.0).abs());
                 if ea.n_flows() > 1 {
                     let flows = [(&ba, &mut wa), (&bb, &mut wb)].map(|(amplitude, work)| {
                         let mut flows = vec![0.0; ea.n_flows()];
@@ -313,7 +313,7 @@ fn the_born_amplitudes_are_those_of_the_interned_model() {
                         flows
                     });
                     for (x, y) in flows[0].iter().zip(&flows[1]) {
-                        worst = worst.max((x / y - 1.0).abs());
+                        worst = worse(worst, (x / y - 1.0).abs());
                     }
                     continue;
                 }
@@ -325,12 +325,10 @@ fn the_born_amplitudes_are_those_of_the_interned_model() {
                         )
                     })
                     .collect();
-                let size = table.iter().fold(0.0, |m: f64, (x, _)| m.max(x.norm()));
+                let size = table.iter().map(|(x, _)| x.norm()).fold(0.0, worse);
                 assert!(size > 0.0, "{line}: no amplitude");
-                let off = table
-                    .iter()
-                    .fold(0.0, |m: f64, (x, y)| m.max((x - y).norm()));
-                worst = worst.max(off / size);
+                let off = table.iter().map(|(x, y)| (x - y).norm()).fold(0.0, worse);
+                worst = worse(worst, off / size);
             }
         }
         println!("{line:22} diagrams {diagrams:?}, worst {worst:.1e}");

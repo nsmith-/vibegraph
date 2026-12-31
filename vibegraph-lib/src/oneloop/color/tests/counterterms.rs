@@ -2,17 +2,8 @@
 //! with the explicit matrices of the parent module, and what is attached with MadLoop's list
 //! of counterterms, banked by `validation/madgraph/bank_loop_counterterms.py`.
 
-use std::path::PathBuf;
-
 use super::*;
-
-/// `loop_sm` under its default restriction: the bottom and the top are massive, and so in
-/// no loop.
-pub(in crate::oneloop) static LOOP_SM: LazyLock<LoopModel> = LazyLock::new(|| {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    LoopModel::load(&path, None).unwrap_or_else(|e| panic!("loop_sm: {e}"))
-});
+use crate::oneloop::testing::LOOP_SM;
 
 fn sm() -> &'static Arc<UFOModel> {
     LOOP_SM.model()

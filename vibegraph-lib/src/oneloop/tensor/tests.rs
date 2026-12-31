@@ -3,7 +3,6 @@
 
 mod rotation;
 
-use nalgebra::DMatrix;
 use num_complex::Complex64;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -13,6 +12,7 @@ use super::reduction::{reduce, Propagators, TensorCoefficients, TensorError};
 use super::{magnitude, Estimate};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::oneloop::laurent::Laurent;
+use crate::oneloop::testing::{gauss_legendre, permutations, worst_of};
 use crate::oneloop::{ScalarIntegralError, ScalarIntegrals};
 
 const MU2: f64 = 2.5;
@@ -150,26 +150,6 @@ impl Point {
 
 /// Accuracy of both doubles: a few units in the last place.
 const SCALAR_PRECISION: f64 = 4e-15;
-
-/// Gauss–Legendre nodes and weights on `[0, 1]`, from the eigenvectors of the
-/// Legendre recurrence's Jacobi matrix (Golub and Welsch).
-fn gauss_legendre(order: usize) -> Vec<(f64, f64)> {
-    let jacobi = DMatrix::from_fn(order, order, |i, j| {
-        if i.abs_diff(j) == 1 {
-            let k = i.max(j) as f64;
-            k / (4.0 * k * k - 1.0).sqrt()
-        } else {
-            0.0
-        }
-    });
-    let eigen = jacobi.symmetric_eigen();
-    (0..order)
-        .map(|k| {
-            let first = eigen.eigenvectors[(0, k)];
-            (0.5 * (1.0 + eigen.eigenvalues[k]), first * first)
-        })
-        .collect()
-}
 
 /// Tensor coefficients by quadrature over Feynman parameters.
 ///
@@ -535,7 +515,7 @@ fn coefficients_match_feynman_parameter_integration() {
             let mut worst = 0.0_f64;
             for (point, reduced) in points.iter().zip(&reduced) {
                 let direct = quadrature.coefficient(point, &name);
-                worst = worst.max(relative_deviation(reduced.get(&name).value, direct));
+                worst = worst_of([worst, relative_deviation(reduced.get(&name).value, direct)]);
             }
             println!("N={count} {name:?}: {worst:.1e}");
             assert!(
@@ -609,7 +589,7 @@ fn light_like_bubbles_match_feynman_parameter_integration() {
         let reduced = point.reduce(&quadrature, 2);
         for name in coefficient_names(2, 2) {
             let direct = quadrature.coefficient(&point, &name);
-            worst = worst.max(relative_deviation(reduced.get(&name).value, direct));
+            worst = worst_of([worst, relative_deviation(reduced.get(&name).value, direct)]);
         }
     }
     println!("light-like bubbles: {worst:.1e}");
@@ -661,21 +641,24 @@ fn light_like_bubbles_with_one_massless_line() {
     }
 }
 
-fn permutations(count: usize) -> Vec<Vec<usize>> {
-    let mut result = vec![vec![]];
-    for next in 0..count {
-        result = result
-            .into_iter()
-            .flat_map(|order: Vec<usize>| {
-                (0..=order.len()).map(move |at| {
-                    let mut longer = order.clone();
-                    longer.insert(at, next);
-                    longer
-                })
-            })
-            .collect();
+/// A series with a coefficient that is no number has no finite error, whatever the size of
+/// its other coefficients.
+#[test]
+fn a_value_that_is_no_number_has_no_error_bound() {
+    for part in 0..3 {
+        let mut parts = [1.0; 3];
+        parts[part] = f64::NAN;
+        let value = series(parts[0], parts[1], parts[2]);
+        assert!(Estimate::with_precision(value, 1e-13).error.is_nan());
+        assert!(Estimate {
+            value,
+            error: 1e-13
+        }
+        .relative_error()
+        .is_nan());
     }
-    result
+    let whole = Estimate::with_precision(series(1.0, -4.0, 2.0), 1e-13);
+    assert_eq!((whole.error, whole.relative_error()), (4e-13, 1e-13));
 }
 
 /// Renaming the propagators changes neither the integral nor, up to the shift
@@ -703,8 +686,8 @@ fn check_shift_covariance(
             let shifted: Vec<_> = factors.iter().map(|f| f.shifted(base)).collect();
             let renamed = point.select(&order).integrate(scalars, &product(&shifted));
             let error = deviation(renamed.value, reference.value);
-            worst = worst.max(error / magnitude(reference.value));
-            worst_ratio = worst_ratio.max(error / (renamed.error + reference.error));
+            worst = worst_of([worst, error / magnitude(reference.value)]);
+            worst_ratio = worst_of([worst_ratio, error / (renamed.error + reference.error)]);
             assert!(
                 error < tolerance * magnitude(reference.value),
                 "N={count} {order:?}: {error:e}"
@@ -755,7 +738,7 @@ fn the_error_bound_covers_the_massless_box_near_the_beam() {
             let point = Point::massless_box(1.0, y, 0.4);
             let (spread, ratio) = check_shift_covariance(&[point], &Massless, f64::INFINITY);
             println!("y = {y}: spread {spread:.1e}, {ratio:.1e} of the bound");
-            largest = largest.max(ratio);
+            largest = worst_of([largest, ratio]);
         }
     }
     assert!(largest > 0.0 && largest < 1.0, "{largest:e}");
@@ -811,7 +794,7 @@ fn check_cancelled_propagator(point: &Point, scalars: &dyn ScalarIntegrals) -> f
             _ => Complex64::ZERO,
         };
         let right = lower.value - Laurent::constant(rational);
-        worst = worst.max(relative_deviation(left, right));
+        worst = worst_of([worst, relative_deviation(left, right)]);
     }
     worst
 }
@@ -875,7 +858,7 @@ fn contracting_with_an_offset_cancels_massless_propagators() {
                     .integrate(&Massless, &product(&shifted));
                 let right = without_k.value - without_0.value;
                 let scale = magnitude(without_k.value).max(magnitude(without_0.value));
-                worst = worst.max(deviation(left.value, right) / scale);
+                worst = worst_of([worst, deviation(left.value, right) / scale]);
             }
         }
     }
@@ -921,7 +904,10 @@ fn double_poles_are_soft_limits_of_the_numerator() {
                 let expected: Complex64 = terms.iter().sum();
                 let scale: f64 = terms.iter().map(|term| term.norm()).sum();
                 let integral = point.integrate(&Massless, &product(&factors));
-                worst = worst.max((integral.value.double_pole - expected).norm() / scale);
+                worst = worst_of([
+                    worst,
+                    (integral.value.double_pole - expected).norm() / scale,
+                ]);
             }
         }
     }
@@ -979,14 +965,14 @@ fn the_error_bound_covers_the_loss_near_a_vanishing_gram_determinant() {
                     let direct = quadrature.coefficient(&point, &name);
                     let difference = deviation(estimate.value, direct);
                     let scale = magnitude(direct);
-                    error = error.max(difference / scale);
-                    bound = bound.max(estimate.error / scale);
+                    error = worst_of([error, difference / scale]);
+                    bound = worst_of([bound, estimate.error / scale]);
                     if difference > FLOOR * scale {
-                        ratio = ratio.max(difference / estimate.error);
+                        ratio = worst_of([ratio, difference / estimate.error]);
                     }
                 }
                 println!("{height:.1e}  rank {rank}: {error:.1e} {bound:.1e} {ratio:.1e}");
-                largest_ratio = largest_ratio.max(ratio);
+                largest_ratio = worst_of([largest_ratio, ratio]);
             }
         }
     }
@@ -1033,7 +1019,7 @@ fn the_error_bound_covers_inaccurate_scalar_integrals() {
         let (mut largest, mut smallest) = (0.0_f64, f64::INFINITY);
         for name in coefficient_names(4, 4) {
             let error = deviation(declared.get(&name).value, exact.get(&name).value);
-            largest = largest.max(error / declared.get(&name).error);
+            largest = worst_of([largest, error / declared.get(&name).error]);
             smallest = smallest.min(error / undeclared.get(&name).error);
         }
         println!("error/bound {largest:.1e}, undeclared at least {smallest:.1e}");

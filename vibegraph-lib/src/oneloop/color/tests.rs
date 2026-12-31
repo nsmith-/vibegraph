@@ -10,10 +10,11 @@ use num_complex::Complex64 as C64;
 
 use super::*;
 use crate::diagrams::diagram::{LegIdx, Vertex};
-use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
+use crate::diagrams::DiagramSet;
 use crate::helas::color::colorize_process;
 use crate::helas::color::tensor::{ColorTensor, TensorKind};
 use crate::oneloop::diagrams::{enumerate_loops, ClosedLine, LoopContent, LoopVertex};
+use crate::oneloop::testing::{trees, worst_of, PROCESSES};
 use crate::ufo::color::{parse_and_resolve, ColorAtom, ColorExpr};
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
@@ -22,18 +23,6 @@ use crate::ufo::EvaluatedModel;
 pub(in crate::oneloop) mod counterterms;
 
 type Q = Ratio<i64>;
-
-pub(in crate::oneloop) const PROCESSES: [&str; 9] = [
-    "e+ e- > u u~",
-    "u u~ > e+ e-",
-    "e+ e- > u u~ g",
-    "u u~ > z g",
-    "u u~ > g g",
-    "u g > u g",
-    "g g > g g",
-    "u u~ > d d~",
-    "u u~ > u u~",
-];
 
 fn sm() -> &'static Arc<UFOModel> {
     static SM: LazyLock<Arc<UFOModel>> = LazyLock::new(|| sm_model(SMRestrict::Default));
@@ -51,8 +40,7 @@ fn process(name: &str) -> Process {
 }
 
 fn process_over(name: &str, ufo: &Arc<UFOModel>) -> Process {
-    let card = parse_proc_card(&format!("generate {name}"), &ParsingOptions::default()).unwrap();
-    let born = generate_from_proc_card(&card, ufo).unwrap().remove(0);
+    let born = trees(name, ufo);
     let model = EvaluatedModel::from_model(ufo.clone());
     let content = LoopContent::massless_coloured(&model);
     let loops = enumerate_loops(&born, &model, &content).unwrap().diagrams;
@@ -308,8 +296,8 @@ fn assert_numerical(
     flows: &[Tensor],
     what: &str,
 ) {
-    assert_eq!(projection.n_flows(), flows.len());
     for (choice, chain) in projection.chains().iter().enumerate() {
+        assert_eq!(projection.flows(choice).len(), flows.len());
         assert_eq!(chain.len(), corners.len(), "{what}");
         let colour = numerical(su3, corners, chain);
         for (f, (flow, got)) in flows.iter().zip(projection.flows(choice)).enumerate() {
@@ -403,12 +391,12 @@ fn shrunk(born: &mut BornColor, diagram: &LoopDiagram) -> (ColorProjection, Vec<
         let vertex = sm()
             .vertices
             .values()
-            .find(|v| fill_slots(&v.particles, &trees).is_some())
+            .find(|v| fill_slots(&v.particles, roots_of(&trees)).is_some())
             .expect("a tree vertex with the loop's legs");
         assert_eq!(vertex.color.len(), 1);
         (vertex.particles.clone(), vertex.color[0].clone())
     };
-    let roots = fill_slots(&particles, &trees).unwrap();
+    let roots = fill_slots(&particles, roots_of(&trees)).unwrap();
     let vertex = NetworkVertex::new(sm(), vec![(0, &colour)], &particles, &roots);
     let projection = born.in_place_of_the_loop(sm(), diagram, vertex).unwrap();
     (projection, roots)
@@ -683,7 +671,7 @@ fn the_bound_projection_conjugates_the_born() {
     for diagram in &p.loops {
         let exact = born.loop_diagram(sm(), diagram).unwrap();
         let bound = exact.bind::<f64>();
-        assert_eq!(bound.n_flows(), 2);
+        assert_eq!(bound.flows(0).len(), 2);
         for choice in 0..exact.chains().len() {
             let w: Vec<C64> = exact
                 .flows(choice)
@@ -694,7 +682,7 @@ fn the_bound_projection_conjugates_the_born() {
             let want = jamp[0].conj() * w[0] + jamp[1].conj() * w[1];
             let got = bound.against_born(choice, |f| jamp[f]);
             assert!((got - want).norm() < 1e-13);
-            largest = largest.max(got.im.abs());
+            largest = worst_of([largest, got.im.abs()]);
         }
     }
     assert!(largest > 0.1);

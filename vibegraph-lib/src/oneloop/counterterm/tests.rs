@@ -12,15 +12,16 @@ use super::*;
 use crate::helas::color::{colorize_process, ColorBasis};
 use crate::helas::eval::vertex_layer::Adjoint;
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
-use crate::oneloop::color::tests::counterterms::{altered, light, LOOP_SM};
-use crate::oneloop::color::tests::PROCESSES;
+use crate::nlo::dipole::kernels::{C_A, C_F, T_R};
+use crate::oneloop::color::tests::counterterms::{altered, light};
 use crate::oneloop::numerator::tests::{
     complex, content, dot, gluon_current, integrated, loop_alone, loop_colour, loops, point,
-    random_vector, strong_coupling_squared, trees, C_A, C_F, MASSLESS_FLAVOURS, T_R,
+    random_vector, strong_coupling_squared, MASSLESS_FLAVOURS,
 };
 use crate::oneloop::numerator::walk::{components, Line};
 use crate::oneloop::numerator::{LoopWalk, LOOP_PREFACTOR};
 use crate::oneloop::scalar::ClosedForm;
+use crate::oneloop::testing::{trees, worst_of, LOOP_SM, PROCESSES};
 
 const MU_R: f64 = 90.0;
 
@@ -98,7 +99,7 @@ fn projected(
         .enumerate()
         .map(|(h, helicities)| {
             let mut sums = vec![Laurent::ZERO; n_flows];
-            let amplitudes = bound.evaluate(momenta, helicities);
+            let amplitudes = bound.evaluate(momenta, helicities, &|_| {});
             for (diagram, chains) in case.counterterms.diagrams().iter().zip(&amplitudes) {
                 if !selected(diagram) {
                     continue;
@@ -127,13 +128,9 @@ fn projected(
 /// Asserts that the counterterm amplitude is `ratio` times the Born, per helicity
 /// assignment and Born flow and in each order of `ε`.
 fn assert_multiple(what: &str, projected: &Projected, ratio: Laurent) {
-    let largest = projected
-        .iter()
-        .flat_map(|(_, born)| born)
-        .map(|b| b.norm())
-        .fold(0.0, f64::max);
+    let largest = worst_of((projected.iter()).flat_map(|(_, born)| born.iter().map(|b| b.norm())));
     let ratios = [ratio.double_pole, ratio.single_pole, ratio.finite];
-    let scale = ratios.iter().map(|r| r.norm()).fold(0.0, f64::max) * largest;
+    let scale = worst_of(ratios.map(|r| r.norm())) * largest;
     assert!(scale > 0.0, "{what}");
     for (h, (sums, born)) in projected.iter().enumerate() {
         for (f, (sum, &b)) in sums.iter().zip(born).enumerate() {
@@ -241,14 +238,14 @@ fn the_quark_form_factor_is_complete_with_its_rational_term() {
             let weights = projection.bind::<f64>();
             let walk = LoopWalk::compile(diagram, &model).unwrap();
             let integrand = walk.evaluate(&model, &momenta, helicities);
-            for part in &integrand.numerators {
+            for (chain, numerator) in walk.chains().iter().zip(&integrand.numerators) {
                 let value = integrated(
-                    &part.numerator,
+                    numerator,
                     &integrand.propagators,
                     &integrand.offsets,
                     &integrals,
                 );
-                let choice = projection.choice(&part.chain).unwrap();
+                let choice = projection.choice(chain).unwrap();
                 sum = sum + measured(value) * weights.flows(choice)[0];
             }
         }
@@ -453,7 +450,7 @@ fn rational_and_ultraviolet_parts_are_madloops() {
                     }
                 }
                 let (mut rational, mut ultraviolet) = (Laurent::ZERO, Laurent::ZERO);
-                let amplitudes = bound.evaluate(&momenta, &row.h);
+                let amplitudes = bound.evaluate(&momenta, &row.h, &|_| {});
                 for (diagram, chains) in counterterms.diagrams().iter().zip(amplitudes) {
                     let colour = diagram.projection.bind::<f64>();
                     let sum = if is_r2(diagram) {
@@ -473,7 +470,7 @@ fn rational_and_ultraviolet_parts_are_madloops() {
                     ratio(ultraviolet.single_pole) - row.uv_single_pole,
                 ];
                 for (worst, error) in worst.iter_mut().zip(errors) {
-                    *worst = worst.max(error.abs());
+                    *worst = worst_of([*worst, error.abs()]);
                 }
                 if errors[1..].iter().any(|e| e.abs() > 1e-9) {
                     println!("{name} {:?}: born, r2, uv off by {errors:?}", row.h);
@@ -969,12 +966,12 @@ fn every_banked_counterterm_is_evaluated() {
         let mut largest = vec![0.0f64; case.counterterms.diagrams().len()];
         for bits in 0..1 << legs.len() {
             let helicities: Vec<i32> = (0..legs.len()).map(|i| 1 - 2 * (bits >> i & 1)).collect();
-            let amplitudes = bound.evaluate(&momenta, &helicities);
+            let amplitudes = bound.evaluate(&momenta, &helicities, &|_| {});
             for (largest, chains) in largest.iter_mut().zip(amplitudes) {
                 for k in chains {
                     for part in [k.double_pole, k.single_pole, k.finite] {
                         assert!(part.is_finite());
-                        *largest = largest.max(part.norm());
+                        *largest = worst_of([*largest, part.norm()]);
                     }
                 }
             }
@@ -1006,7 +1003,7 @@ fn a_charged_vertex_carries_its_conjugates_coupling() {
         let mut rng = ChaCha8Rng::seed_from_u64(0xc4a6);
         let momenta = point(legs, &model, &mut rng);
         let bound = case.counterterms.bind(&model, inputs()).unwrap();
-        bound.evaluate(&momenta, &[-1, 1, 1, -1])[0][0].finite
+        bound.evaluate(&momenta, &[-1, 1, 1, -1], &|_| {})[0][0].finite
     };
     let own = LOOP_SM.vertices["V_R2uxdW"].couplings[&(0, 0, 0)][0];
     let other = LOOP_SM.vertices["V_R2uuA"].couplings[&(0, 0, 0)][0];

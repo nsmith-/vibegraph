@@ -10,7 +10,6 @@ use crate::helas::repr::lorentz::{
     Bispinor, Bra, ComplexVector, DiracAdjoint, Ket, LorentzVector, SpinorRepr, VectorRepr,
 };
 use crate::helas::wavefn::{DiracWf, ScalarWf, VectorWf};
-use crate::oneloop::tensor::contraction::Numerator;
 use crate::ufo::EvaluatedModel;
 
 /// What runs along a loop propagator, and the index it carries.
@@ -176,21 +175,4 @@ fn columns(line: Line, image: impl Fn([Complex64; 4]) -> [Complex64; 4]) -> Matr
         }
     }
     matrix
-}
-
-/// The trace of the product of `operators`, the first acting first, over the index of
-/// `line`, on which the product begins and ends.
-pub(super) fn trace(line: Line, operators: &[Affine], rank: usize) -> Numerator {
-    let mut total = Numerator::zero(rank);
-    for i in 0..line.dimension() {
-        let mut value = [Numerator::zero(rank); 4];
-        *value[i].coefficient_mut(&[]) = Complex64::ONE;
-        let mut degree = 0;
-        for operator in operators {
-            value = operator.apply(&value, degree);
-            degree += usize::from(operator.linear.is_some());
-        }
-        total.add_scaled(Complex64::ONE, &value[i]);
-    }
-    total
 }
