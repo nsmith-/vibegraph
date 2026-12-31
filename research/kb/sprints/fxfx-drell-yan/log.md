@@ -82,3 +82,8 @@
   parameters as arguments, a Born draw that covers all of the Born phase
   space. **Stage B dispatched**: R1 (the dump banked) as a continuation of
   S1's session; K1, K2 and B1 each in a cloud session of its own.
+* **R2 and R3 briefed** as continuations of S2's and S3's sessions: the Monte
+  Carlo counterterm dump (S2's patch has never been compiled; its formulae get
+  the check S1 gave its own) and the FxFx per-event dump, each banked with a
+  generator, while the sessions that wrote the patches still have them in
+  hand.

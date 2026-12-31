@@ -108,6 +108,8 @@ Later rows are added when the stage before them reports.
 | R5 | MadLoop points for the virtuals of a lepton pair with one and two partons | validation-dev (Opus) | the manager's host | — |
 | G1 | Signed weights through unweighting and the event file | feature-dev (Opus) | its own cloud session | — |
 | R1 | The FKS per-point dump of aMC@NLO, banked | validation-dev (Opus) | S1's cloud session, continued | S1 |
+| R2 | The Monte Carlo counterterm dump of aMC@NLO, built and banked | validation-dev (Opus) | S2's cloud session, continued | S2 |
+| R3 | The FxFx per-event dump of aMC@NLO, banked | validation-dev (Opus) | S3's cloud session, continued | S3 |
 | K1 | FKS sectors, sector functions, maps | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
 | K2 | FKS local limits, n-body part, remnants | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
 | B1 | A Born draw for proton beams with partons in the final state | feature-dev (Opus) | its own cloud session | — |
