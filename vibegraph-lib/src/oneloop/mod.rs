@@ -27,6 +27,36 @@ pub mod scalar;
 pub mod tensor;
 
 use laurent::Laurent;
+use scalar::ClosedForm;
+use tensor::reduction::{reduce, Propagators, TensorCoefficients, TensorError};
+
+/// The tensor integrals over `propagators` at the scale `μ² = mu2`: the
+/// covariant coefficients of every rank up to `rank`, for
+/// [`contract`](tensor::contraction::contract) to fold with a numerator.
+///
+/// The scalar integrals are the closed forms of [`ClosedForm`], and their
+/// refusals are this function's: any masses in tadpoles and bubbles, but
+/// massless propagators and at most three off-shell legs beyond that.
+///
+/// Every coefficient carries a bound on its error. Nothing is refused for
+/// being inaccurate, so close to a vanishing Gram determinant the caller has to
+/// look at it.
+///
+/// # Panics
+///
+/// If `mu2` is not a positive finite number.
+pub fn tensor_integrals(
+    mu2: f64,
+    propagators: &Propagators,
+    rank: usize,
+) -> Result<TensorCoefficients, TensorError> {
+    reduce(
+        &ClosedForm::new(mu2),
+        ClosedForm::PRECISION,
+        propagators,
+        rank,
+    )
+}
 
 /// Why a scalar integral has no value.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]

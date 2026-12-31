@@ -94,7 +94,9 @@ fn closed_forms_match_collier() {
         record.0 += 1;
         record.1 = record.1.max(error);
         let of_reference = entry["oneloop_rel"].as_f64().unwrap_or(0.0);
-        if !(error < TOLERANCE + 2.0 * of_reference) {
+        // `f64::max` above drops a `NaN`.
+        let finite = ours.iter().all(|c| c.is_finite());
+        if !(finite && error < TOLERANCE + 2.0 * of_reference) {
             failures.push(format!("off by {error:e}: {ours:?} against {entry}"));
         }
     }
