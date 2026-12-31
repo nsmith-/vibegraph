@@ -4,7 +4,8 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use super::cluster::{Clustering, FxfxError, Species, Topologies};
-use super::scales::{with_soft_parton, FxfxScales, Kinematics, LineKind, Matching};
+use super::scales::{with_soft_parton, FxfxScales, Kinematics, Matching};
+use super::sudakov::ColouredLine;
 use crate::coupling::cluster::configs::derive_channels;
 use crate::coupling::cluster::graph::{ChannelSet, ConfigForest, ForestLine};
 use crate::coupling::cluster::kt::TIE_BREAK;
@@ -71,7 +72,7 @@ fn close(a: f64, b: f64, tolerance: f64) -> bool {
     (a - b).abs() <= tolerance * a.abs().max(b.abs())
 }
 
-/// An event `beams → V(→ ℓ⁺ℓ⁻) + partons` in the partonic frame: flat in the
+/// An event `beams → V(→ ℓ⁺ℓ⁻) + partons` in the partonic centre-of-mass frame: flat in the
 /// phase space of `V` and the partons, `V` of mass `m_ll` decaying isotropically.
 fn drell_yan_event(sqrt_s: f64, m_ll: f64, partons: usize, rng: &mut impl Rng) -> Vec<P4> {
     let mut p = vec![
@@ -230,7 +231,7 @@ fn drell_yan_with_one_parton_has_the_closed_form_scales() {
             assert!(close(s.lowest(), mu1.min(hard.max(mu1)), 1e-10));
             assert_eq!(s.sudakov.len(), if hard > mu1 { 2 } else { 0 });
             for i in &s.sudakov {
-                assert_eq!((i.line.kind, i.line.mass), (LineKind::MasslessQuark, 0.0));
+                assert_eq!(i.line, ColouredLine::Quark);
                 assert_eq!((i.lowest, i.lower), (s.nodes[0], s.nodes[0]));
                 assert!(close(i.upper, hard, 1e-9));
             }
@@ -315,20 +316,20 @@ fn two_gluons_off_the_beams_give_running_maxima_and_a_gluon_line() {
         let kinds: Vec<_> = s
             .sudakov
             .iter()
-            .map(|i| (i.line.kind, i.lower, i.upper))
+            .map(|i| (i.line, i.lower, i.upper))
             .collect();
         let mut want = Vec::new();
         if s.nodes[1] > s.nodes[0] {
             for kind in [
-                LineKind::Gluon,
-                LineKind::MasslessQuark,
-                LineKind::MasslessQuark,
+                ColouredLine::Gluon,
+                ColouredLine::Quark,
+                ColouredLine::Quark,
             ] {
                 want.push((kind, s.nodes[0], s.nodes[1]));
             }
         }
         if c.core.scale > s.nodes[1] {
-            want.extend([(LineKind::MasslessQuark, s.nodes[1], c.core.scale); 2]);
+            want.extend([(ColouredLine::Quark, s.nodes[1], c.core.scale); 2]);
         }
         assert_eq!(kinds.len(), want.len());
         for w in want {
@@ -427,27 +428,27 @@ fn identical_partons_can_be_exchanged() {
     }
 }
 
-/// A boost along the beams changes nothing, the tie factor included, which reads
-/// the sign of `pz`. Catches a walk that measures in the frame it is given.
+/// A boost along the beams that turns no line around changes nothing. Catches a
+/// measure that is not invariant along the beams. Boosts that turn one around
+/// are skipped: they change which beam it prefers.
 #[test]
-fn a_longitudinal_boost_changes_nothing() {
+fn a_longitudinal_boost_that_turns_no_line_around_changes_nothing() {
     let mut rng = ChaCha8Rng::seed_from_u64(6);
+    let mut compared = 0;
     for process in ["u g > e+ e- u", "u u~ > e+ e- g g", "u g > e+ e- u g g"] {
         let t = topologies(process);
-        for _ in 0..200 {
+        for _ in 0..400 {
             let p = random_drell_yan(t.external_pdg().len() - 4, &mut rng);
-            let y = rng.random_range(-3.0..3.0f64);
-            let q: Vec<P4> = p
-                .iter()
-                .map(|p| {
-                    [
-                        y.cosh() * p[0] + y.sinh() * p[3],
-                        p[1],
-                        p[2],
-                        y.cosh() * p[3] + y.sinh() * p[0],
-                    ]
-                })
-                .collect();
+            let q = boosted(&p, rng.random_range(-0.3..0.3f64));
+            let along = |p: &[P4], set: u32| -> f64 {
+                let inside = (2..p.len()).filter(|i| set & (1 << i) != 0);
+                inside.map(|i| p[i][3]).sum()
+            };
+            let turned = |set: u32| along(&p, set) * along(&q, set) < 0.0;
+            if (4..1u32 << p.len()).step_by(4).any(turned) {
+                continue;
+            }
+            compared += 1;
             for kinematics in [Kinematics::S, Kinematics::H] {
                 let ((c, s), (d, r)) = (read(&t, &p, kinematics), read(&t, &q, kinematics));
                 let legs = |c: &Clustering| c.merges.iter().map(|m| m.legs).collect::<Vec<_>>();
@@ -455,6 +456,37 @@ fn a_longitudinal_boost_changes_nothing() {
                 assert_eq!(s.matching, r.matching);
                 same_up_to(&s, &r, 1e-8);
             }
+        }
+    }
+    assert!(compared > 100, "{compared}");
+}
+
+fn boosted(p: &[P4], y: f64) -> Vec<P4> {
+    p.iter()
+        .map(|p| {
+            [
+                y.cosh() * p[0] + y.sinh() * p[3],
+                p[1],
+                p[2],
+                y.cosh() * p[3] + y.sinh() * p[0],
+            ]
+        })
+        .collect()
+}
+
+/// A gluon between two quarks goes to the beam it follows in the frame given.
+/// Catches a walk that chooses a frame of its own, which for H kinematics would
+/// not be MadGraph's.
+#[test]
+fn the_frame_given_decides_the_beam_of_a_gluon() {
+    let mut rng = ChaCha8Rng::seed_from_u64(10);
+    let t = topologies("u u~ > e+ e- g");
+    for _ in 0..200 {
+        let p = random_drell_yan(1, &mut rng);
+        let rapidity = (p[4][3] / p[4][0]).atanh();
+        for (y, beam) in [(0.1, 0b01), (-0.1, 0b10)] {
+            let c = t.cluster(&boosted(&p, y - rapidity), None).unwrap();
+            assert!(c.merges.iter().any(|m| m.legs == 0b10000 | beam));
         }
     }
 }
@@ -712,6 +744,17 @@ fn write_the_pin_input() {
     std::fs::write(format!("{PIN_DIR}input.txt"), out).unwrap();
 }
 
+/// The number `get_type` gives a line.
+fn line_type(line: ColouredLine) -> f64 {
+    match line {
+        ColouredLine::Quark => 1.0,
+        ColouredLine::MassiveQuark { .. } => 2.0,
+        ColouredLine::Gluon => 3.0,
+        ColouredLine::HeavyTriplet { .. } => 4.0,
+        ColouredLine::HeavyOctet { .. } => 5.0,
+    }
+}
+
 struct PinProcess {
     name: String,
     set: ChannelSet,
@@ -835,7 +878,8 @@ fn the_walk_and_its_scales_are_those_of_the_pinned_routines() {
             let scales = FxfxScales::new(&t, &ours, kinematics).expect(&context);
 
             let mut merges = ours.merges.iter();
-            let mut sudakov = scales.sudakov.iter();
+            // The driver does not print a line that ends below its mass.
+            let mut sudakov = scales.sudakov.iter().filter(|i| i.upper > i.line.mass());
             while let Some(line) = output.next_if(|l| !l.starts_with("CONF")) {
                 let (tag, rest) = line.split_once(' ').unwrap();
                 *seen.entry(tag.into()).or_default() += 1;
@@ -862,11 +906,12 @@ fn the_walk_and_its_scales_are_those_of_the_pinned_routines() {
                     "SUD" if close(theirs[3], theirs[4], 1e-9) => continue,
                     "SUD" => {
                         let i = sudakov.next().expect("as many factors");
+                        let mass = i.line.mass();
                         vec![
-                            i.line.kind.code().into(),
-                            i.line.mass,
+                            line_type(i.line),
+                            mass,
                             i.lowest,
-                            i.lower,
+                            i.lower.max(mass),
                             i.upper,
                         ]
                     }

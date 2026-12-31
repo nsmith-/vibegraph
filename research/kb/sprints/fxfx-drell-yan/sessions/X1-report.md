@@ -1,21 +1,22 @@
 ---
 type: Session Report
 title: "X1 report: the FxFx clustering walk and its scales"
-description: "The walk to 2→1, matched partons, scales and Sudakov intervals, checked against closed forms and the pinned cluster.f compiled on 440 events; the pin has a round-off tie; the dump is not compared yet."
+description: "The walk to 2→1, matched partons, scales and Sudakov intervals, checked against closed forms, the pinned cluster.f and every record of R3's dump; the frame matters; the round-off tie is rare and mostly harmless."
 status: draft
 tags: [nlo, fxfx, merging, clustering, report, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: code, resource: "https://github.com/nsmith-/vibegraph/commit/f6358eceb78bb8ee6361d5763617a6bb7202f236", title: "f6358ec: the FxFx clustering walk and its scales"}
+  - {id: second, resource: "https://github.com/nsmith-/vibegraph/commit/1b0fa16eb17d50831898bfef42100baca5ee46fa", title: "1b0fa16: one interval type, the frame, and R3's points"}
   - {id: s3, resource: "S3-report.md", title: "S3: FxFx in aMC@NLO and Pythia 8"}
   - {id: design, resource: "../../../pipeline/nlo-fxfx-design.md", title: "FxFx merging: the design"}
 ---
 Brief: [X1](X1.md). Built: `vibegraph-lib/src/nlo/fxfx/{mod,cluster,scales,tests}.rs`
 and the comparison data in `vibegraph-lib/tests/data/fxfx_clustering/`.
 
-**Not done: the comparison with R3's dump.** `validation/nlo/fxfx/` was not on
-the sprint branch (`0f63328`) when this was written. What is missing is listed
-under "For downstream sessions".
+All 105 records of R3's `points.json` agree, from the diagrams to the Sudakov
+factor (`vibegraph-lib/tests/fxfx_points.rs`). The dump found one error of mine,
+the frame (next section), which the earlier oracles had passed.
 
 `cluster.f` below is `Template/NLO/SubProcesses/cluster.f` of the pinned tree
 (`b7687064`), "the pin" is that code.
@@ -37,30 +38,78 @@ struct Vertex { legs: u32, scale: f64, measure: f64, pdg: [i64; 3] }
 FxfxScales::new(&Topologies, &Clustering, Kinematics) -> Result<FxfxScales, FxfxError>
 enum Kinematics { S, H }
 struct FxfxScales { matching: Vec<Matching>, central: f64, nodes: Vec<f64>,
-                    factorisation: f64, sudakov: Vec<SudakovInterval>,
+                    factorisation: f64, sudakov: Vec<LineInterval>,
                     start: Option<usize>, skipped: Option<usize> }
 FxfxScales::renormalisation_scale(&self, born_power: u32) -> f64   // floor 2 GeV
 FxfxScales::factorisation_scale(&self) -> f64                      // floor 2 GeV
 FxfxScales::lowest(&self) -> f64                                   // min(μ_0 … μ_n)
-struct SudakovInterval { line: ColouredLine, lowest: f64, lower: f64, upper: f64 }
-struct ColouredLine { kind: LineKind, mass: f64 }
-enum LineKind { MasslessQuark, MassiveQuark, Gluon, MassiveTriplet, MassiveOctet }
+// LineInterval and ColouredLine are X2's, in nlo::fxfx::sudakov
 enum Matching { Colourless, Matched, Unmatched }                   // .code() = 0, 1, -1
 with_soft_parton(&[[f64; 4]], &[Matching], i_fks: usize) -> (Vec<[f64; 4]>, Vec<Matching>)
 ```
 
 - `ChannelSet` is `derive_channels(..)?.set` of the process's own diagrams: one
   `Topologies` for the Born, one per real process. Build once per process.
-- **Sudakov (X2):** the exponent of an interval is
-  `S(lowest, upper) − S(lowest, lower)`; `lower` already is `max(μ, m)`. One
-  entry per line and step, empty intervals left out. `LineKind::code()` is the
-  pin's `type`.
+- **Sudakov:** `event_exponent(&scales.sudakov, &flavours, &alpha_s)` takes the
+  list as it is.
 - **Cut:** `lowest()` against `ptj`; the jets are the coloured legs whose
   `matching` is not `Unmatched`; for S use `with_soft_parton` first. Leg `i` of
   the event is `matching[i − 2]`.
 - **Matching:** `lowest()` of the S kinematics is `shower_S`, of the H kinematics
   `shower_H`. `renormalisation_scale` takes the Born's power of `α_s` for both.
-- Momenta: beams first, any longitudinal frame.
+- **Momenta: beams first, S and H both in the centre-of-mass frame of the Born
+  event.** That is what `nlo::fks::map` returns. The partonic centre of mass of
+  the real event is wrong for an emission off a beam.
+
+# The dump: what it showed
+
+**1. The frame matters.** I boosted every event to its partonic centre of mass.
+aMC@NLO clusters the real event in the frame of the *Born's* centre of mass: on
+all 14888 sampled points where the two differ, the boost is the one of the FKS
+mapping to 1e-7. A gluon prefers the beam it follows by the sign of its `p_z`, so
+the frame can change its beam and with it the later scales. My version moved a
+scale by more than 1e-5, or changed `n`, at 129 of 10491 one-jet and 270 of 12148
+two-jet H points. Momenta are now taken as given. My 440 events were all in the
+partonic centre of mass, so that comparison could not see it.
+
+**2. Outside ties, everything agrees.** I repeated R3's run in scratch (variants
+`ptj10` and `gluon_lines`, 300 calls per channel) and compared merges, scales and
+flags at all 32084 sampled points: no difference without a tie. The committed test
+runs on the banked 105 records.
+
+**3. Ties, and R3's statement.** They do not contradict each other. R3's list of
+alternatives keeps the order of merges (`cluster_ij`) and re-reads it under each
+open topology (the `ALT` loop of the dump patch), so it never tries the other end
+of a tie. R3's "all agree" is right for the topology choice and says nothing about
+ties.
+
+| Sampled points | Points | Tied | MadGraph took the other end | of these `μ_F` moves > 0.5% | flags differ |
+|---|---|---|---|---|---|
+| 0j S, 0j H, 1j S | 4962 | 0 | 0 | 0 | 0 |
+| 1j H | 10491 | 58 | 30 | 0 | 17 |
+| 2j S (two gluons) | 4483 | 92 | 39 | 11 | 0 |
+| 2j H (two gluons) | 12148 | 157 | 88 | 15 | 10 |
+
+- **My first report overstated it.** `n` differs at every one of the 39 S points,
+  but at most of them the extra `μ_1` equals `μ_0`, so `μ_R`, `μ_F` and the factor
+  are the same number. The applied `Δ` never differs (it is capped at 1 on both
+  ends at all of them).
+- Points, not cross section. By `|weight|` of the Born rows, passing all cuts, ties
+  carry 0.12 ± 0.04% of the two-gluon Born, and half of that is the other end. One
+  seed, one process.
+- With one jet the scales never move; the flags do, for a quark that one end calls
+  matched and the other not. That enters the jet count of the cut.
+- The banked file holds one tie (`ptj30`, `u ū`, H 1), taken from the other end,
+  with the same scales and flags. It is compared in everything but the merges.
+- I see no reason here against the fixed rule; its effect on a merged sample was not
+  measured.
+
+**4. `μ_R` and `μ_F` of each term.** All 310 weight rows agree. The real term and
+the three Monte Carlo rows (types 1, 11, 12, 13) use the scales of the H
+kinematics, **also where they are part of an S event**; everything else uses S.
+
+**5. The exponents** agree to 8.6e-6, all of it MadGraph's interpolated `α_s`: R3's
+integration gives 7.6e-7 with that table and 8.6e-6 with the smooth curve.
 
 # Decisions
 
@@ -84,15 +133,18 @@ with_soft_parton(&[[f64; 4]], &[Matching], i_fks: usize) -> (Vec<[f64; 4]>, Vec<
 6. `kt.rs`: `dj_hadronic` is split out of `dj`, and `boost`, `constr`, `rotate`,
    `Rotation`, `fortran_sign`, `BOOST_FLOOR` are visible in the crate. No
    arithmetic changed.
+7. **One interval type, X2's.** `SudakovInterval`, `LineKind` and my
+   `ColouredLine` are gone; `scales.rs` builds `sudakov::LineInterval`. The rule
+   `max(q1, m)` is now in the Sudakov module only. **X2's file is unchanged.**
 
 # What the pin does that the design should know
 
 - **A tie that round-off decides.** When the pair has been merged *onto a beam*
   and two massless partons are left, they are back to back: parton `a` with its
   beam and parton `b` with the other have the same scale to the last digit, and
-  the pin's strict `<` picks by round-off. The choice is physical: one end is a
+  the pin's strict `<` picks by round-off. The choice can be physical: one end is a
   splitting of two external legs and can be the start vertex, the other contains
-  the pair and cannot, so `n`, `μ_F`, `μ_R` and the Sudakov factors differ. It
+  the pair and cannot, so `n`, `μ_F`, `μ_R` and the Sudakov factors can differ. It
   needs both partons' `p_T` above the pair's `m_T`. Here scales within `1e-9` tie
   and the merge of fewer external legs wins; `tied()` reports it. In the sample
   below, 52 of 440 events tied (pure QCD processes included, where the last step
@@ -126,7 +178,7 @@ confirmed.
 
 # Oracles
 
-All in `nlo/fxfx/tests.rs`, hermetic.
+In `nlo/fxfx/tests.rs` unless named, all hermetic.
 
 | Test | Against | Cannot see |
 |---|---|---|
@@ -135,7 +187,9 @@ All in `nlo/fxfx/tests.rs`, hermetic.
 | `two_gluons_off_the_beams_…` | `p_T` from Gram determinants, running maximum, lines and intervals | final-state splittings |
 | `the_walk_and_its_scales_…` | the pin's `cluster` and `Reweighting`: 440 events, 14 processes, up to 3 partons, massive lines, two resonances; 414 compared, every field to 1e-9 | the topologies (given to both sides) |
 | `a_soft_gluon_…` | H of Born + soft gluon = S of the Born | hard emissions; tied points (left out) |
-| `identical_partons_…`, `a_longitudinal_boost_…` | invariance | anything invariant |
+| `identical_partons_…`, `a_longitudinal_boost_…` | invariance; boosts that turn no line around | anything invariant |
+| `the_frame_given_…` | a gluon's beam in two frames | which frame is MadGraph's |
+| `madgraphs_points_…` (`tests/fxfx_points.rs`) | R3's 105 records: number and labels of the open topologies, merges, scales, flags, cut's parton count and scale, intervals, `Σ`, `E1`, caps, `μ_R`, `μ_F` per weight row | massive lines, final-state splittings in S, the jets themselves; `Σ` below 4.7 GeV |
 | `the_choice_of_topology_…` | every remaining topology and every channel | — |
 | `the_z_is_required_…`, `the_renormalisation_scale_…`, `the_soft_parton_…`, `bad_input_…`, `the_pin_input_…` | hand values; the topologies stored with the data are the derived ones | — |
 
@@ -155,7 +209,6 @@ Each is one edit, run against all of the tests above.
 | `μ_n` the vertex's own scale, not the running maximum | two gluons, pin |
 | H skips nothing | soft gluon, 1 parton, pin |
 | strict `<` on a tie | boost, soft gluon, exchange, pin |
-| measures in the frame given | boost |
 | photon coloured | choice of topology, pin |
 | cutoff not multiplied by the width | `Z` required |
 | `μ_0` with the wrong power in `μ_R` | renormalisation scale |
@@ -169,13 +222,31 @@ Each is one edit, run against all of the tests above.
 
 The last one survives: the branch is copied from the source and not tested.
 
+Second round, against the tests as they are now:
+
+| Mutation | Fails |
+|---|---|
+| the walk boosts to the partonic centre of mass itself | frame given, points |
+| every interval starts at `μ_1` | two gluons, pin, points |
+| gluon line classed as a quark | two gluons, pin, points |
+| `lowest()` the last `μ`, not the smallest | renormalisation scale, points |
+| `μ_R` without `μ_0` for a Born without `α_s` | 0 partons, 1 parton, renormalisation scale, points |
+| `μ_F = μ_0` | 1 parton, two gluons, pin, points |
+| H skips nothing | soft gluon, 1 parton, pin, points |
+| strict `<` on a tie | boost, exchange |
+| `E1` without the lower integral (X2's module) | points, of the tests in this file and `nlo::fxfx`; X2's were not run |
+
 # Gates
 
-On `f6358ec`. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
-pass. `cargo test --workspace --no-fail-fast`: 89 suites, 2874 passed, 0 failed, 38 ignored.
-CI's hermetic job (`cargo test --locked --workspace --no-fail-fast` in a second worktree
-at the same commit, the submodule directory empty): 89 suites, 2874 passed, 0 failed,
-38 ignored. `python3 scripts/kb.py lint`: 0 errors (`pixi` is absent here).
+All on `1b0fa16`, whose Rust is what is handed over:
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| `cargo test --workspace --no-fail-fast` | 92 suites, 2984 passed, 0 failed, 38 ignored |
+| CI's hermetic job, `cargo test --locked --workspace --no-fail-fast`, second worktree, submodule directory empty | the same counts |
+| `python3 scripts/kb.py lint` (`pixi` is absent here) | 0 errors |
 
 **Not run:** the `extended-validation` gates `validate_kt_cluster`, `validate_mlm_dumps`,
 `validate_mlm_records` and `validate_scales`. They need the pinned reference bundle,
@@ -185,16 +256,13 @@ only evidence that the leading-order walk did not move.
 
 # For downstream sessions
 
-- **Missing, once R3's dump is on the sprint branch:** `need_matching`, `CL`,
-  `CL0`, `MUR` and `μ_F` record by record for 0j and 1j, S and H. What it adds to
-  the comparison above is MadGraph's own topologies (`iforest`) and its real phase
-  space. Use `Some(channel)`; `relabel` to the dump's topology where the counter
-  chose; leave out points where `tied()` and the merges differ. Channel numbers are
-  positions in `derive_channels`' order and need a map to MadGraph's.
+- **Not compared with the dump:** `reference_scale` and the prefactors, which
+  belong to the matching.
+- **S events take H scales in their Monte Carlo terms**, item 4 above.
 - `derive_channels` merges diagrams into configurations; the NLO exporter writes
   one per diagram. The allowed merges are the same, the numbering is not.
-- Leg order matters to the walk's tie rules: beams, then leptons, then partons, as
-  MadGraph orders `p p > e+ e- j j`.
+- Leg order is free as long as momenta and process agree; aMC@NLO's own is not
+  always leptons first (`u g > u e- e+`).
 
 # Found
 
@@ -202,5 +270,5 @@ only evidence that the leading-order walk did not move.
   unreported errors of MadGraph. Nothing was sent upstream. The manager should
   decide whether the merged mode keeps both; the second is one line here
   (`revise_scales`).
-- How often two-parton events are tied in a real sample is not measured: my
-  events are flat in phase space, which overstates hard partons.
+- The `_comment` of `points.json` says "momenta in the partonic centre of mass".
+  For the H records of an emission off a beam they are in the Born's.

@@ -12,6 +12,7 @@
 //! hard scale instead.
 
 use super::cluster::{Clustering, FxfxError, Species, Topologies, Vertex, BEAMS, ROUND_OFF};
+use super::sudakov::{ColouredLine, LineInterval};
 
 /// Whether an outgoing leg is matched to a shower jet (`need_matching`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,67 +47,19 @@ pub enum Kinematics {
     H,
 }
 
-/// The kinds of coloured line that differ in their Sudakov factor (`get_type`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LineKind {
-    MasslessQuark,
-    MassiveQuark,
-    Gluon,
-    /// A massive triplet that is not a spin-½ quark.
-    MassiveTriplet,
-    MassiveOctet,
-}
-
-impl LineKind {
-    /// The number `get_type` gives this kind.
-    pub fn code(self) -> i32 {
-        match self {
-            LineKind::MasslessQuark => 1,
-            LineKind::MassiveQuark => 2,
-            LineKind::Gluon => 3,
-            LineKind::MassiveTriplet => 4,
-            LineKind::MassiveOctet => 5,
-        }
-    }
-}
-
-/// A coloured line of the partly clustered event.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ColouredLine {
-    pub kind: LineKind,
-    pub mass: f64,
-}
-
-impl ColouredLine {
-    /// `None` for a colour singlet.
-    fn new(species: &Species, pdg: i64) -> Result<Option<Self>, FxfxError> {
-        let mass = species.mass(pdg);
-        let kind = match (species.color(pdg), species.spin(pdg), mass > 0.0) {
-            (1, _, _) => return Ok(None),
-            (3, 2, false) => LineKind::MasslessQuark,
-            (3, 2, true) => LineKind::MassiveQuark,
-            (8, 3, false) => LineKind::Gluon,
-            (3, _, true) => LineKind::MassiveTriplet,
-            (8, _, true) => LineKind::MassiveOctet,
-            _ => return Err(FxfxError::Species { pdg }),
-        };
-        Ok(Some(ColouredLine { kind, mass }))
-    }
-}
-
-/// One line over one interval of the evolution: its exponent is
-/// `S(lowest, upper) − S(lowest, lower)`, with `S` the line's integral of `Γ`
-/// from its first argument to its second (`QCDsudakov`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SudakovInterval {
-    pub line: ColouredLine,
-    /// `μ_1`, the lowest scale of the event.
-    pub lowest: f64,
-    /// The scale the line has already been evolved to, or its mass if that is
-    /// larger.
-    pub lower: f64,
-    /// The scale it is evolved to here, always above `lower`.
-    pub upper: f64,
+/// The line of a particle, or `None` for a colour singlet (`get_type`).
+fn coloured_line(species: &Species, pdg: i64) -> Result<Option<ColouredLine>, FxfxError> {
+    let mass = species.mass(pdg);
+    let line = match (species.color(pdg), species.spin(pdg), mass > 0.0) {
+        (1, _, _) => return Ok(None),
+        (3, 2, false) => ColouredLine::Quark,
+        (3, 2, true) => ColouredLine::MassiveQuark { mass },
+        (8, 3, false) => ColouredLine::Gluon,
+        (3, _, true) => ColouredLine::HeavyTriplet { mass },
+        (8, _, true) => ColouredLine::HeavyOctet { mass },
+        _ => return Err(FxfxError::Species { pdg }),
+    };
+    Ok(Some(line))
 }
 
 /// The smallest renormalisation and factorisation scale, in GeV
@@ -126,10 +79,12 @@ pub struct FxfxScales {
     /// The factorisation scale before its floor: `μ_1`, or `μ_0` without a
     /// resolved emission.
     pub factorisation: f64,
-    /// The factors, vertex by vertex in the order of the history. An interval
-    /// that is only round-off long is left out: two massless lines of one
-    /// `2 → 2` process put the last two vertices at the same scale.
-    pub sudakov: Vec<SudakovInterval>,
+    /// The factors, vertex by vertex in the order of the history, with
+    /// `lowest = μ_1`; [`event_exponent`](super::sudakov::event_exponent) takes
+    /// the list as it is. An interval that is only round-off long is left out:
+    /// two massless lines of one `2 → 2` process put the last two vertices at
+    /// the same scale.
+    pub sudakov: Vec<LineInterval>,
     /// The merge that set `μ_1`, as an index into [`Clustering::merges`].
     pub start: Option<usize>,
     /// The merge H kinematics leave unresolved.
@@ -148,7 +103,7 @@ impl FxfxScales {
         let mut lines = topologies
             .external_pdg()
             .iter()
-            .filter_map(|&pdg| ColouredLine::new(species, pdg).transpose())
+            .filter_map(|&pdg| coloured_line(species, pdg).transpose())
             .collect::<Result<Vec<_>, _>>()?;
         let mut central = CentralScale::default();
         let mut nodes: Vec<f64> = Vec::new();
@@ -165,15 +120,17 @@ impl FxfxScales {
                 return Vec::new();
             }
             let from = std::mem::replace(evolved_to, upper);
+            if upper <= from * (1.0 + ROUND_OFF) {
+                return Vec::new();
+            }
             lines
                 .iter()
-                .map(|&line| SudakovInterval {
+                .map(|&line| LineInterval {
                     line,
                     lowest,
-                    lower: from.max(line.mass),
+                    lower: from,
                     upper,
                 })
-                .filter(|i| i.upper > i.lower * (1.0 + ROUND_OFF))
                 .collect::<Vec<_>>()
         };
 
@@ -339,7 +296,7 @@ fn replace_daughters(
     vertex: &Vertex,
 ) -> Result<(), FxfxError> {
     for &pdg in &vertex.pdg[1..] {
-        if let Some(daughter) = ColouredLine::new(species, pdg)? {
+        if let Some(daughter) = coloured_line(species, pdg)? {
             let at = lines
                 .iter()
                 .position(|l| *l == daughter)
@@ -347,7 +304,7 @@ fn replace_daughters(
             lines.remove(at);
         }
     }
-    lines.extend(ColouredLine::new(species, vertex.pdg[0])?);
+    lines.extend(coloured_line(species, vertex.pdg[0])?);
     Ok(())
 }
 
