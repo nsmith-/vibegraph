@@ -1,0 +1,34 @@
+#*********************************************************************
+#  e+ e- > j j at sqrt(s) = 91.188 GeV, the Z mass, muR fixed at M_Z,
+#  inclusive in the jets: the vibegraph settings of the row of the same
+#  name in amcatnlo_sigma_reference.json. No PDF, so alpha_s is the
+#  parameter card's 0.118 at M_Z.
+#*********************************************************************
+  tag_1   = run_tag  ! name of the run
+  10000   = nevents  ! number of unweighted events requested
+  33      = iseed    ! rnd seed (fixed for reproducibility)
+#*********************************************************************
+# Collider: unpolarized lepton beams, no PDF
+#*********************************************************************
+  0       = lpp1
+  0       = lpp2
+  45.594  = ebeam1
+  45.594  = ebeam2
+#*********************************************************************
+# Fixed renormalization and factorization scales
+#*********************************************************************
+  True    = fixed_ren_scale
+  True    = fixed_fac_scale
+  91.1880 = scale
+  91.1880 = dsqrt_q2fact1
+  91.1880 = dsqrt_q2fact2
+#*********************************************************************
+# No cut: a value of 0 (or a negative upper bound) switches one off.
+#*********************************************************************
+  0.0   = dsqrt_shat
+  0.0   = ptj
+  -1.0  = etaj
+  0.0   = drjj
+  0.0   = mmjj
+  4     = maxjetflavor
+  False = use_syst

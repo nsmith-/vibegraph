@@ -1,0 +1,1115 @@
+{
+  "_comment": "MadLoop (pinned MadGraph5_aMC@NLO 3.7.1) standalone virtuals at fixed points, written by validation/madgraph/gen_madloop_poles.py.",
+  "convention": {
+    "definition": "2 Re<M0|M1> = (alpha_s/2pi) * (4pi)^eps/Gamma(1-eps) * B * (double_pole/eps^2 + single_pole/eps + finite), d = 4 - 2 eps",
+    "coefficients": "double_pole, single_pole and finite are ratios to the Born: MadLoop's '2eps', '1eps' and 'finite' over (born*ao2pi). The average and the symmetry factor cancel in them.",
+    "mu_r": "muR is inside the coefficients (no (muR^2/Q^2)^eps is factored out).",
+    "scheme": "Conventional dimensional regularisation with a four-dimensional Born (the 't Hooft-Veltman value is the same number); not dimensional reduction.",
+    "renormalisation": "UV-renormalised: MS-bar alpha_s with 4 massless flavours, the massive b (4.7 GeV) and t (173 GeV) loops subtracted at zero momentum. No collinear counterterm.",
+    "born_summed": "|M0|^2 summed over all colours and helicities, no symmetry factor (= born_averaged * average_and_symmetry_factor). born_averaged is MadLoop's own.",
+    "momenta": "[E, px, py, pz] in GeV, in the order of the process string, incoming first."
+  },
+  "model": "loop_sm (default restriction)",
+  "param_card": "validation/nlo/amcatnlo/param_card.dat",
+  "alpha_s": 0.118,
+  "n_f_massless": 4,
+  "checks": {
+    "closed_form_worst": 3.633541600977566e-13,
+    "mu_r_shift_worst": 9.576977184669137e-11,
+    "closed_form_scope": "double pole on every process; single pole on processes with two or three partons; finite part on e+ e- > u u~, u u~ > e+ e- and d u~ > e- ve~"
+  },
+  "points": [
+    {
+      "process": "e+ e- > u u~",
+      "sqrt_s": 200.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 0.01041961328033939,
+      "average_and_symmetry_factor": 4,
+      "born_summed": 0.04167845312135756,
+      "double_pole": -2.666666666666668,
+      "single_pole": 0.1887683043861144,
+      "finite": 5.486124591981469,
+      "madloop_accuracy": 2.111e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "e+ e- > u u~",
+      "sqrt_s": 200.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 0.01041961328033939,
+      "average_and_symmetry_factor": 4,
+      "born_summed": 0.04167845312135756,
+      "double_pole": -2.666666666666668,
+      "single_pole": -6.984617535655549,
+      "finite": -3.65435952926469,
+      "madloop_accuracy": 4.978e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "e+ e- > u u~",
+      "sqrt_s": 640.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 0.04072614123747906,
+      "average_and_symmetry_factor": 4,
+      "born_summed": 0.16290456494991623,
+      "double_pole": -2.666666666666666,
+      "single_pole": 6.392239290016368,
+      "finite": -2.168579720786146,
+      "madloop_accuracy": 5.9e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "e+ e- > u u~",
+      "sqrt_s": 640.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 0.04072614123747906,
+      "average_and_symmetry_factor": 4,
+      "born_summed": 0.16290456494991623,
+      "double_pole": -2.666666666666666,
+      "single_pole": -0.7811465500252884,
+      "finite": 5.378395255753712,
+      "madloop_accuracy": 4.544e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > e+ e-",
+      "sqrt_s": 200.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 0.001157734808926598,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 0.041678453121357525,
+      "double_pole": -2.666666666666664,
+      "single_pole": 0.1887683043860871,
+      "finite": 5.486124591979499,
+      "madloop_accuracy": 6.322e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > e+ e-",
+      "sqrt_s": 200.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 0.001157734808926598,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 0.041678453121357525,
+      "double_pole": -2.666666666666664,
+      "single_pole": -6.984617535655567,
+      "finite": -3.654359529266717,
+      "madloop_accuracy": 1.402e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > e+ e-",
+      "sqrt_s": 640.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 0.00452512680416434,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 0.16290456494991623,
+      "double_pole": -2.666666666666667,
+      "single_pole": 6.392239290016369,
+      "finite": -2.168579720786437,
+      "madloop_accuracy": 1.719e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > e+ e-",
+      "sqrt_s": 640.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 0.00452512680416434,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 0.16290456494991623,
+      "double_pole": -2.666666666666667,
+      "single_pole": -0.7811465500252895,
+      "finite": 5.37839525575342,
+      "madloop_accuracy": 1.385e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "d u~ > e- ve~",
+      "sqrt_s": 200.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 0.009262834829843206,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 0.3334620538743554,
+      "double_pole": -2.666666666666664,
+      "single_pole": 0.1887683043860753,
+      "finite": 5.486124591979132,
+      "madloop_accuracy": 1.856e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "d u~ > e- ve~",
+      "sqrt_s": 200.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 0.009262834829843206,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 0.3334620538743554,
+      "double_pole": -2.666666666666664,
+      "single_pole": -6.98461753565558,
+      "finite": -3.654359529267119,
+      "madloop_accuracy": 4.152e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "d u~ > e- ve~",
+      "sqrt_s": 640.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 0.0005654859561152318,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 0.020357494420148343,
+      "double_pole": -2.666666666666675,
+      "single_pole": 6.392239290016414,
+      "finite": -2.168579720786574,
+      "madloop_accuracy": 2.395e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "d u~ > e- ve~",
+      "sqrt_s": 640.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 0.0005654859561152318,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 0.020357494420148343,
+      "double_pole": -2.666666666666675,
+      "single_pole": -0.7811465500252687,
+      "finite": 5.378395255753371,
+      "madloop_accuracy": 1.557e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > z g",
+      "sqrt_s": 200.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          120.78812836000002,
+          57.599976077176265,
+          48.515790564756905,
+          24.55568020840001
+        ],
+        [
+          79.21187163999998,
+          -57.599976077176265,
+          -48.515790564756905,
+          -24.55568020840001
+        ]
+      ],
+      "born_averaged": 0.2823259726279568,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 10.163735014606445,
+      "double_pole": -5.666666666666656,
+      "single_pole": -5.125790759476629,
+      "finite": 7.237440313120036,
+      "madloop_accuracy": 5.286e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > z g",
+      "sqrt_s": 200.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          120.78812836000002,
+          57.599976077176265,
+          48.515790564756905,
+          24.55568020840001
+        ],
+        [
+          79.21187163999998,
+          -57.599976077176265,
+          -48.515790564756905,
+          -24.55568020840001
+        ]
+      ],
+      "born_averaged": 0.2823259726279568,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 10.163735014606445,
+      "double_pole": -5.666666666666656,
+      "single_pole": -20.36923566956513,
+      "finite": -15.8452058576104,
+      "madloop_accuracy": 6.274e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > z g",
+      "sqrt_s": 640.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          326.4962901125,
+          -238.83199605004498,
+          58.84949207982244,
+          -194.37230013025
+        ],
+        [
+          313.5037098875,
+          238.83199605004498,
+          -58.84949207982244,
+          194.37230013025
+        ]
+      ],
+      "born_averaged": 0.251500931263316,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 9.054033525479376,
+      "double_pole": -5.666666666666666,
+      "single_pole": 8.179426298092936,
+      "finite": -9.084614102089033,
+      "madloop_accuracy": 5.013e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > z g",
+      "sqrt_s": 640.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          326.4962901125,
+          -238.83199605004498,
+          58.84949207982244,
+          -194.37230013025
+        ],
+        [
+          313.5037098875,
+          238.83199605004498,
+          -58.84949207982244,
+          194.37230013025
+        ]
+      ],
+      "born_averaged": 0.251500931263316,
+      "average_and_symmetry_factor": 36,
+      "born_summed": 9.054033525479376,
+      "double_pole": -5.666666666666666,
+      "single_pole": -7.064018611995589,
+      "finite": 3.624035591974346,
+      "madloop_accuracy": 4.155e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > g g",
+      "sqrt_s": 200.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 1.553363050873097,
+      "average_and_symmetry_factor": 72,
+      "born_summed": 111.84213966286298,
+      "double_pole": -8.66666666666666,
+      "single_pole": -3.411695284800264,
+      "finite": 3.308828014807224,
+      "madloop_accuracy": 3.684e-12,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > g g",
+      "sqrt_s": 200.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 1.553363050873097,
+      "average_and_symmetry_factor": 72,
+      "born_summed": 111.84213966286298,
+      "double_pole": -8.66666666666666,
+      "single_pole": -26.72519926493565,
+      "finite": -14.80876110241967,
+      "madloop_accuracy": 9.442e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > g g",
+      "sqrt_s": 640.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 3.831140065939362,
+      "average_and_symmetry_factor": 72,
+      "born_summed": 275.8420847476341,
+      "double_pole": -8.666666666666657,
+      "single_pole": 12.25930042090669,
+      "finite": -20.97290056741839,
+      "madloop_accuracy": 7.032e-14,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u u~ > g g",
+      "sqrt_s": 640.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 3.831140065939362,
+      "average_and_symmetry_factor": 72,
+      "born_summed": 275.8420847476341,
+      "double_pole": -8.666666666666657,
+      "single_pole": -11.05420355922868,
+      "finite": 3.06479732585676,
+      "madloop_accuracy": 1.246e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u g > u g",
+      "sqrt_s": 200.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 28.53093415234029,
+      "average_and_symmetry_factor": 96,
+      "born_summed": 2738.9696786246677,
+      "double_pole": -8.666666666666652,
+      "single_pole": -3.386797392346211,
+      "finite": 14.47280455770435,
+      "madloop_accuracy": 0.0,
+      "madloop_return_code": 329
+    },
+    {
+      "process": "u g > u g",
+      "sqrt_s": 200.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 28.53093415234029,
+      "average_and_symmetry_factor": 96,
+      "born_summed": 2738.9696786246677,
+      "double_pole": -8.666666666666652,
+      "single_pole": -26.70030137248121,
+      "finite": -3.577808738581572,
+      "madloop_accuracy": 2.759e-11,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u g > u g",
+      "sqrt_s": 640.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 8.801329007375399,
+      "average_and_symmetry_factor": 96,
+      "born_summed": 844.9275847080382,
+      "double_pole": -8.66666666666667,
+      "single_pole": 11.19290118736339,
+      "finite": -15.98308541245976,
+      "madloop_accuracy": 2.815e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "u g > u g",
+      "sqrt_s": 640.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 8.801329007375399,
+      "average_and_symmetry_factor": 96,
+      "born_summed": 844.9275847080382,
+      "double_pole": -8.66666666666667,
+      "single_pole": -12.12060279277202,
+      "finite": 5.185977545166263,
+      "madloop_accuracy": 1.941e-13,
+      "madloop_return_code": 211
+    },
+    {
+      "process": "g g > g g",
+      "sqrt_s": 200.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 44.92731192381272,
+      "average_and_symmetry_factor": 512,
+      "born_summed": 23002.78370499211,
+      "double_pole": -11.99999999999998,
+      "single_pole": -5.546672170242695,
+      "finite": 4.950985830894746,
+      "madloop_accuracy": 0.0,
+      "madloop_return_code": 329
+    },
+    {
+      "process": "g g > g g",
+      "sqrt_s": 200.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          100.0,
+          0.0,
+          0.0,
+          100.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0,
+          -100.0
+        ],
+        [
+          100.0,
+          72.71634274588925,
+          61.24813056463324,
+          31.0
+        ],
+        [
+          100.0,
+          -72.71634274588925,
+          -61.24813056463324,
+          -31.0
+        ]
+      ],
+      "born_averaged": 44.92731192381272,
+      "average_and_symmetry_factor": 512,
+      "born_summed": 23002.78370499211,
+      "double_pole": -11.99999999999998,
+      "single_pole": -37.82690845043014,
+      "finite": -30.97007637237012,
+      "madloop_accuracy": 0.0,
+      "madloop_return_code": 329
+    },
+    {
+      "process": "g g > g g",
+      "sqrt_s": 640.0,
+      "mu_r": 91.188,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 126.5185209650573,
+      "average_and_symmetry_factor": 512,
+      "born_summed": 64777.48273410934,
+      "double_pole": -11.99999999999999,
+      "single_pole": 19.57247344476504,
+      "finite": -27.19849388304421,
+      "madloop_accuracy": 0.0,
+      "madloop_return_code": 329
+    },
+    {
+      "process": "g g > g g",
+      "sqrt_s": 640.0,
+      "mu_r": 350.0,
+      "momenta": [
+        [
+          320.0,
+          0.0,
+          0.0,
+          320.0
+        ],
+        [
+          320.0,
+          0.0,
+          0.0,
+          -320.0
+        ],
+        [
+          320.0,
+          -243.78097076886186,
+          60.06894614516982,
+          -198.4
+        ],
+        [
+          320.0,
+          243.78097076886186,
+          -60.06894614516982,
+          198.4
+        ]
+      ],
+      "born_averaged": 126.5185209650573,
+      "average_and_symmetry_factor": 512,
+      "born_summed": 64777.48273410934,
+      "double_pole": -11.99999999999999,
+      "single_pole": -12.70776283542241,
+      "finite": 4.451440214431314,
+      "madloop_accuracy": 0.0,
+      "madloop_return_code": 329
+    }
+  ]
+}

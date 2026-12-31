@@ -1,0 +1,167 @@
+{
+  "_comment": "Fixed-order LO and NLO QCD cross sections from aMC@NLO, written by validation/madgraph/gen_nlo_sigma.sh. The run card names the first seed; the others replace its iseed only.",
+  "generator": "MadGraph5_aMC@NLO 3.7.1",
+  "generator_commit": "b7687064b9a013317ca164aa1395bc9c0e39ae1e",
+  "combination": "unweighted mean of the seeds; error_pb is the quoted errors in quadrature over the number of seeds, seed_spread_error_pb the standard error of the mean from their scatter",
+  "rows": [
+    {
+      "name": "ee91_jj",
+      "process": "e+ e- > j j [QCD]",
+      "mg5_script": "validation/madgraph/scripts/nlo_ee_to_jj.mg5",
+      "amcatnlo_run_card": "validation/nlo/amcatnlo/ee91_jj_run_card.dat",
+      "param_card": "validation/nlo/amcatnlo/param_card.dat",
+      "vibegraph_run_card": "validation/nlo/ee91_jj_run_card.dat",
+      "alpha_s": 0.11800044614252592,
+      "lo": {
+        "sigma_pb": 32963.22626,
+        "error_pb": 3.4605608002750072,
+        "seed_spread_error_pb": 2.9589119295102972,
+        "chi2_per_dof": 0.7152713013967764
+      },
+      "nlo": {
+        "sigma_pb": 34208.27754,
+        "error_pb": 4.390336506009534,
+        "seed_spread_error_pb": 6.908121787693948,
+        "chi2_per_dof": 2.4682385543032543
+      },
+      "k_factor": 1.037770916905389,
+      "k_factor_error": 0.0001720723707778346,
+      "seeds": {
+        "LO": [
+          {
+            "seed": 101,
+            "sigma_pb": 32955.688,
+            "error_pb": 7.6721
+          },
+          {
+            "seed": 102,
+            "sigma_pb": 32972.6866,
+            "error_pb": 7.9741
+          },
+          {
+            "seed": 103,
+            "sigma_pb": 32966.3087,
+            "error_pb": 7.6882
+          },
+          {
+            "seed": 104,
+            "sigma_pb": 32958.8861,
+            "error_pb": 7.6732
+          },
+          {
+            "seed": 105,
+            "sigma_pb": 32962.5619,
+            "error_pb": 7.6781
+          }
+        ],
+        "NLO": [
+          {
+            "seed": 101,
+            "sigma_pb": 34212.4827,
+            "error_pb": 9.6654
+          },
+          {
+            "seed": 102,
+            "sigma_pb": 34180.901,
+            "error_pb": 9.8353
+          },
+          {
+            "seed": 103,
+            "sigma_pb": 34216.1456,
+            "error_pb": 9.8815
+          },
+          {
+            "seed": 104,
+            "sigma_pb": 34217.9642,
+            "error_pb": 9.7778
+          },
+          {
+            "seed": 105,
+            "sigma_pb": 34213.8942,
+            "error_pb": 9.9234
+          }
+        ]
+      }
+    },
+    {
+      "name": "dy13_m60_120_mu_mz",
+      "process": "p p > e+ e- [QCD]",
+      "mg5_script": "validation/madgraph/scripts/nlo_pp_to_ll.mg5",
+      "amcatnlo_run_card": "validation/nlo/amcatnlo/dy13_m60_120_mu_mz_run_card.dat",
+      "param_card": "validation/nlo/amcatnlo/param_card.dat",
+      "vibegraph_run_card": "validation/nlo/dy13_m60_120_mu_mz_run_card.dat",
+      "alpha_s": 0.13000271085472237,
+      "lo": {
+        "sigma_pb": 1456.038162,
+        "error_pb": 0.18616329096790268,
+        "seed_spread_error_pb": 0.24867360512125006,
+        "chi2_per_dof": 1.7680506003256244
+      },
+      "nlo": {
+        "sigma_pb": 1651.894872,
+        "error_pb": 0.32028955074432264,
+        "seed_spread_error_pb": 0.5370200454117067,
+        "chi2_per_dof": 2.7988913042103323
+      },
+      "k_factor": 1.1345134455342663,
+      "k_factor_error": 0.00026349391656349747,
+      "seeds": {
+        "LO": [
+          {
+            "seed": 101,
+            "sigma_pb": 1456.17146,
+            "error_pb": 0.41539
+          },
+          {
+            "seed": 102,
+            "sigma_pb": 1455.30265,
+            "error_pb": 0.42178
+          },
+          {
+            "seed": 103,
+            "sigma_pb": 1456.78608,
+            "error_pb": 0.41579
+          },
+          {
+            "seed": 104,
+            "sigma_pb": 1456.19772,
+            "error_pb": 0.41472
+          },
+          {
+            "seed": 105,
+            "sigma_pb": 1455.7329,
+            "error_pb": 0.41364
+          }
+        ],
+        "NLO": [
+          {
+            "seed": 101,
+            "sigma_pb": 1650.46996,
+            "error_pb": 0.71622
+          },
+          {
+            "seed": 102,
+            "sigma_pb": 1651.95572,
+            "error_pb": 0.71767
+          },
+          {
+            "seed": 103,
+            "sigma_pb": 1652.08255,
+            "error_pb": 0.71716
+          },
+          {
+            "seed": 104,
+            "sigma_pb": 1651.25698,
+            "error_pb": 0.71017
+          },
+          {
+            "seed": 105,
+            "sigma_pb": 1653.70915,
+            "error_pb": 0.71969
+          }
+        ]
+      },
+      "amcatnlo_custom_cuts": "validation/nlo/amcatnlo/dy13_m60_120_mu_mz_cuts.f"
+    }
+  ]
+}

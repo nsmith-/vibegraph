@@ -1,0 +1,10 @@
+# MadGraph5_aMC@NLO batch script: p p > e+ e- at NLO QCD, fixed order.
+# built-by: validation/madgraph/gen_nlo_sigma.sh
+#
+# loop_sm's default restriction: p = g u c d s and antiquarks, massless, with a
+# massive b outside it, so there is no b-initiated channel; [QCD] perturbs in
+# QCD only, so there is no photon-initiated one. No launch block: the generator
+# installs the committed run card and runs one seed at a time.
+import model loop_sm
+generate p p > e+ e- [QCD]
+output nlo_pp_to_ll -nojpeg

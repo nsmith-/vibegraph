@@ -1,0 +1,6 @@
+#*********************************************************************
+#  p p > e+ ve in the Standard Model, for the wp13_enu run card of this
+#  directory; the leading-order line.
+#*********************************************************************
+import model sm
+generate p p > e+ ve
