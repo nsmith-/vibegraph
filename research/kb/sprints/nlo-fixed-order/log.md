@@ -139,3 +139,36 @@
 * **M2 dispatched** to a cloud session (`claude/nlo-M2`): the references are
   banked, so it needs no MadGraph. The banked layer's no-regression run is the
   manager's, on this host.
+* **M2 landed** (cloud session, `claude/nlo-M2` at `46a5366`) and was merged:
+  **exit criterion 3 is met.** Every comparison agrees and no physics code
+  changed.
+  - *The leading-order question is closed*: against the closed form 1455.609
+    the LO path reads +1.5σ (40 seeds, 400k × 6) and +1.2σ (1.6M × 6), the NLO
+    path's Born +0.7σ and +0.8σ, aMC@NLO +1.4σ; LO path minus NLO Born at the
+    larger budget is +2.3e-5 (+0.4σ). The earlier low readings were
+    fluctuations of seeds 1–20 (−1.6σ over 100 seeds at the default target,
+    −0.8σ over 400 fresh ones); the low down-type piece does not return. The
+    closed form is confirmed by a second quadrature to 2e-7; O1's 3.5e-4
+    residual belongs to the PDF set's own sea evolution (mechanism not proven)
+    and does not touch σ at a fixed scale.
+  - *σ against aMC@NLO*, pulls LO/NLO/K, 20 seeds at 400k unless said:
+    `ee91_jj` +0.83/+1.37/+0.70; `ee500_jj` +1.19/−0.49/−1.26; Z window
+    −1.82/−0.68/+0.27, and −1.00/+0.01/+0.42 with 40 seeds at 1.6M; 200–400 GeV
+    +0.55/−0.52/−0.80; W +0.76/+0.81/+0.10, and +0.54/+0.81/+0.20 at 1.6M. The
+    W row has no other committed reference.
+  - *Poles against MadLoop*, 7 processes × 4 points: Born 9e-15, poles 2.6e-13,
+    the provider's finite part 2.8e-13 on the three processes in its class.
+    Blind to a finite error of `I` outside the class.
+  - *A1's sign pattern* does not survive 40 seeds of M2's own at two budgets
+    (FI `q → q g` +1.0σ/+1.8σ, IF `g → g` −0.8σ/+0.9σ at α = 0.5).
+  - Manifest: five banked `gate` rows (`nlo_ee91_jj`, `nlo_ee500_jj`,
+    `nlo_dy13_m60_120_mu_mz`, `nlo_dy13_m200_400_mu_mz`, `nlo_wp13_mlnu50`)
+    and the hermetic `nlo-madloop`. The gate's seeds 11–15 read −2.35 on the
+    Z-window LO; the larger sweeps above are its context.
+  - Found: the quoted K error on the W row is about 25% small at 400k × 6
+    (χ²/dof 1.59 over 80 seeds), not at 1.6M; the Z peak at one `μF` does not
+    test `P` (the 200–400 GeV row does); `αs(M_Z) = 0.118` exactly here,
+    aMC@NLO's 0.118000446 is its grid interpolation.
+* The banked layer's no-regression run (M2's item 4) is the manager's: started
+  on the merged tip `40777b7` in `/home/user/wt/validate`.
+* **H1 dispatched** to a cloud session (`claude/nlo-H1`).
