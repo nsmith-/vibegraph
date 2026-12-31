@@ -288,3 +288,18 @@
   session's gate passed; no one ran CI's own job. Nothing of the NLO sprint
   fails there. The fix goes first in H1's brief; from now on a session's gate
   includes the hermetic job in a checkout without the submodule.
+* **W1 landed** (`claude/one-loop-W1` at `bf28741`, gated on the sprint tip
+  `deea508`) and was merged. After F1 the physics is unchanged (9376 points,
+  worst 2.0e-15, none failed or flagged; cross sections digit for digit) and
+  the virtual costs 0.11–0.12 ms per point, 88–89% of an `e+ e- > j j` run
+  (0.4 s against 0.05 s) and about 75% of a `p p > e+ e-` run. The tests that
+  need the insertion operator moved into the crate
+  (`nlo/integrand/loop_accuracy_tests.rs`, behind `extended-validation`). The
+  manager re-ran on the merged branch: `fmt`, clippy with and without the
+  feature, `nlo::` (92 passed), `nlo::integrand` with the feature (30 passed),
+  and the banked `nlo_loop_provider` (4 passed): `V` worst 1.7e-15 over the
+  two-jet points, the Born 4.4e-16, and the two-jet cross section identical
+  to every printed digit with the form factor on the interned SM, the form
+  factor on `loop_sm`, and the engine.
+* **H1 dispatched** to a cloud session (`claude/one-loop-H1`), the hermetic
+  layer first.
