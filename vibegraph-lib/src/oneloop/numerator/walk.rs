@@ -185,12 +185,12 @@ pub(super) fn trace(line: Line, operators: &[Affine], rank: usize) -> Numerator 
     for i in 0..line.dimension() {
         let mut value = [Numerator::zero(rank); 4];
         *value[i].coefficient_mut(&[]) = Complex64::ONE;
+        let mut degree = 0;
         for operator in operators {
-            value = operator.apply(&value);
+            value = operator.apply(&value, degree);
+            degree += usize::from(operator.linear.is_some());
         }
-        for monomial in super::affine::monomials(rank) {
-            *total.coefficient_mut(&monomial) += value[i].coefficient(&monomial);
-        }
+        total.add_scaled(Complex64::ONE, &value[i]);
     }
     total
 }

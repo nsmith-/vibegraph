@@ -478,8 +478,8 @@ impl LoopWalk {
         let operators = self.operators(model, chain, attached, offsets);
         let mut numerator = trace(self.lines[0], &operators, self.rank);
         let constant = self.constant(chain);
-        for monomial in affine::monomials(self.rank) {
-            *numerator.coefficient_mut(&monomial) *= constant;
+        for coefficient in numerator.coefficients_mut() {
+            *coefficient *= constant;
         }
         numerator
     }
