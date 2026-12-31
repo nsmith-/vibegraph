@@ -728,3 +728,18 @@ fn colour_outside_the_algebra_is_refused() {
         "{refused:?}"
     );
 }
+
+/// A vertex takes the rays in the order of its slots, the first free one of each particle,
+/// and all of them or none: a vertex of three gluons is not one for four trees that end in
+/// gluons.
+#[test]
+fn a_vertex_takes_exactly_its_legs() {
+    let [g, u] = ["g", "u"].map(|name| sm().particle_id(name).unwrap());
+    let ray = |leg| Ray::Leg(LegIdx(leg));
+    let rays = [(g, ray(0)), (u, ray(1)), (g, ray(2))];
+    let filled = |particles: &[ParticleId]| fill_slots(particles, rays);
+    assert_eq!(filled(&[u, g, g]), Some(vec![ray(1), ray(0), ray(2)]));
+    assert_eq!(filled(&[g, g]), None);
+    assert_eq!(filled(&[u, g, g, g]), None);
+    assert_eq!(filled(&[u, u, g]), None);
+}
