@@ -1,6 +1,8 @@
 //! The scalar integrals here are test doubles: either Feynman-parameter
 //! integrals done by quadrature, or closed forms for massless lines.
 
+mod rotation;
+
 use nalgebra::DMatrix;
 use num_complex::Complex64;
 use rand::{Rng, SeedableRng};

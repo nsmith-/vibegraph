@@ -102,6 +102,146 @@ struct Weight {
     scale: f64,
 }
 
+/// The numerator and the offset momenta of one integral, measured from any of
+/// its propagators.
+pub(super) struct Integrand {
+    rank: usize,
+    weights: [Weight; MONOMIALS],
+    offsets: [[f64; 4]; MAX_MOMENTA],
+    momenta: usize,
+}
+
+impl Integrand {
+    /// The integrand as given, measured from the propagator `D_0`.
+    pub(super) fn new(offsets: &[LorentzVector<f64>], numerator: &Numerator) -> Integrand {
+        Integrand {
+            rank: numerator.rank,
+            weights: numerator.coefficients.map(|value| Weight {
+                value,
+                scale: value.norm(),
+            }),
+            offsets: std::array::from_fn(|k| offsets.get(k).map_or([0.0; 4], components)),
+            momenta: offsets.len(),
+        }
+    }
+
+    /// The same integrand in the loop momentum `l = q + p_first`, whose first
+    /// propagator is `D_first` and whose others follow it cyclically.
+    ///
+    /// Offset `k` becomes `p_{first+k} − p_first`, and the numerator the
+    /// polynomial `l ↦ N(l − p_first)`: every monomial of `N` feeds all those
+    /// that divide it.
+    ///
+    /// # Panics
+    ///
+    /// If `first` is not the index of a propagator.
+    pub(super) fn measured_from(
+        offsets: &[LorentzVector<f64>],
+        numerator: &Numerator,
+        first: usize,
+    ) -> Integrand {
+        let mut integrand = Integrand::new(offsets, numerator);
+        if first == 0 {
+            return integrand;
+        }
+        let origin = components(&offsets[first - 1]);
+        let count = offsets.len() + 1;
+        for k in 1..count {
+            integrand.offsets[k - 1] = match (first + k) % count {
+                0 => origin.map(|x| -x),
+                other => {
+                    let p = components(&offsets[other - 1]);
+                    std::array::from_fn(|mu| p[mu] - origin[mu])
+                }
+            };
+        }
+        integrand.weights = translated(numerator, &origin);
+        integrand
+    }
+
+    /// The value at a loop momentum, with the size of the terms summed.
+    #[cfg(test)]
+    pub(super) fn numerator_at(&self, q: &[f64; 4]) -> (Complex64, f64) {
+        let mut value = Complex64::ZERO;
+        let mut scale = 0.0;
+        for exponents in monomials(self.rank) {
+            let weight = &self.weights[monomial_index(exponents)];
+            let power: f64 = (0..4).map(|mu| q[mu].powi(exponents[mu] as i32)).product();
+            value += weight.value * power;
+            scale += weight.scale * power.abs();
+        }
+        (value, scale)
+    }
+}
+
+fn components(p: &LorentzVector<f64>) -> [f64; 4] {
+    [p.e(), p.px(), p.py(), p.pz()]
+}
+
+/// The exponents of all monomials of degree at most `rank`.
+fn monomials(rank: usize) -> impl Iterator<Item = [usize; 4]> {
+    (0..=rank).flat_map(move |e0| {
+        (0..=rank - e0).flat_map(move |e1| {
+            (0..=rank - e0 - e1)
+                .flat_map(move |e2| (0..=rank - e0 - e1 - e2).map(move |e3| [e0, e1, e2, e3]))
+        })
+    })
+}
+
+fn monomial_index(exponents: [usize; 4]) -> usize {
+    below(exponents.iter().sum()) + position(exponents)
+}
+
+/// The binomial coefficients `C(n, k)` for the exponents that occur.
+const BINOMIAL: [[f64; 5]; 5] = [
+    [1.0, 0.0, 0.0, 0.0, 0.0],
+    [1.0, 1.0, 0.0, 0.0, 0.0],
+    [1.0, 2.0, 1.0, 0.0, 0.0],
+    [1.0, 3.0, 3.0, 1.0, 0.0],
+    [1.0, 4.0, 6.0, 4.0, 1.0],
+];
+
+/// The coefficients of `q ↦ N(q − p)`.
+///
+/// Both sides are in contravariant components, so no metric enters: the
+/// binomial theorem applies to each component by itself.
+fn translated(numerator: &Numerator, p: &[f64; 4]) -> [Weight; MONOMIALS] {
+    // powers[μ][n] = (−p^μ)^n
+    let powers = p.map(|x| {
+        let mut powers = [1.0; 5];
+        for n in 1..5 {
+            powers[n] = powers[n - 1] * -x;
+        }
+        powers
+    });
+    let mut weights = [Weight::default(); MONOMIALS];
+    for from in monomials(numerator.rank) {
+        let source = numerator.coefficients[monomial_index(from)];
+        if source == Complex64::ZERO {
+            continue;
+        }
+        let size = source.norm();
+        let factor =
+            |mu: usize, kept: usize| BINOMIAL[from[mu]][kept] * powers[mu][from[mu] - kept];
+        for e0 in 0..=from[0] {
+            let f0 = factor(0, e0);
+            for e1 in 0..=from[1] {
+                let f1 = f0 * factor(1, e1);
+                for e2 in 0..=from[2] {
+                    let f2 = f1 * factor(2, e2);
+                    for e3 in 0..=from[3] {
+                        let f3 = f2 * factor(3, e3);
+                        let weight = &mut weights[monomial_index([e0, e1, e2, e3])];
+                        weight.value += source * f3;
+                        weight.scale += size * f3.abs();
+                    }
+                }
+            }
+        }
+    }
+    weights
+}
+
 /// A homogeneous polynomial.
 #[derive(Clone, Copy)]
 struct Form {
@@ -110,15 +250,10 @@ struct Form {
 }
 
 impl Form {
-    fn of_degree(numerator: &Numerator, degree: usize) -> Form {
+    fn of_degree(integrand: &Integrand, degree: usize) -> Form {
+        let part = &integrand.weights[below(degree)..below(degree + 1)];
         let mut weights = [Weight::default(); MONOMIALS_OF_ONE_DEGREE];
-        let part = &numerator.coefficients[below(degree)..below(degree + 1)];
-        for (weight, &value) in weights.iter_mut().zip(part) {
-            *weight = Weight {
-                value,
-                scale: value.norm(),
-            };
-        }
+        weights[..part.len()].copy_from_slice(part);
         Form { degree, weights }
     }
 
@@ -185,21 +320,26 @@ pub fn contract(
     offsets: &[LorentzVector<f64>],
     numerator: &Numerator,
 ) -> Estimate {
+    fold(coefficients, &Integrand::new(offsets, numerator))
+}
+
+/// [`contract`], for an integrand measured from the propagator that is the
+/// first one of `coefficients`.
+pub(super) fn fold(coefficients: &TensorCoefficients, integrand: &Integrand) -> Estimate {
     let momenta = coefficients.count() - 1;
-    assert_eq!(offsets.len(), momenta, "one offset momentum per propagator");
+    assert_eq!(
+        integrand.momenta, momenta,
+        "one offset momentum per propagator but the first"
+    );
     assert!(
-        numerator.rank <= coefficients.rank(),
+        integrand.rank <= coefficients.rank(),
         "a numerator of rank {} on coefficients of rank {}",
-        numerator.rank,
+        integrand.rank,
         coefficients.rank()
     );
-    let mut directions = [[0.0; 4]; MAX_MOMENTA];
-    for (direction, p) in directions.iter_mut().zip(offsets) {
-        *direction = [p.e(), p.px(), p.py(), p.pz()];
-    }
     let mut total = Estimate::ZERO;
-    for degree in 0..=numerator.rank {
-        let mut traced = Form::of_degree(numerator, degree);
+    for degree in 0..=integrand.rank {
+        let mut traced = Form::of_degree(integrand, degree);
         for (metrics, symmetry) in METRIC_SYMMETRY.iter().enumerate().take(degree / 2 + 1) {
             if metrics > 0 {
                 traced = traced.derivative(&METRIC, 2);
@@ -210,7 +350,7 @@ pub fn contract(
                 for i in (0..MAX_MOMENTA).filter(|&i| exponents[i] > 0) {
                     factor *= INVERSE_FACTORIAL[exponents[i]];
                     for _ in 0..exponents[i] {
-                        form = form.derivative(&directions[i], 1);
+                        form = form.derivative(&integrand.offsets[i], 1);
                     }
                 }
                 let weight = form.weights[0];
