@@ -444,8 +444,8 @@ fn the_initial_kernel_is_the_initial_initial_dipole() {
 }
 
 /// `K` before `G_s`, `qMC`, `D` and `Π` for Drell–Yan at `m_ll = 91.188`, a reference
-/// scale of 40 GeV and `αs = 0.118`: numbers evaluated by hand from the formulae,
-/// independently of this code. Catches a slip in how the pieces are put together.
+/// scale of 40 GeV and `αs = 0.118`: numbers evaluated from the formulae
+/// by a separate script. Catches a slip in how the pieces are put together.
 #[test]
 fn drell_yan_values() {
     let range = ScaleRange::new(40.0, 1.0, 13000.0);
@@ -881,9 +881,9 @@ fn the_final_kernel_is_the_collinear_limit_of_the_real_matrix_element() {
 }
 
 /// With one quark line the two fathers' counterterms add up to the soft limit of the
-/// real matrix element at every angle. Catches an error of `K` that vanishes in the
-/// collinear limit, such as a lost `2 − ξ(1−y)`-like factor or an `ξ_sh` wrong at wide
-/// angle, as far as it survives `ξ → 0`.
+/// real matrix element at every angle. Catches a dependence of `K` on the angle that
+/// should not be there at `ξ → 0`, which no collinear limit shows. Blind to every factor
+/// that tends to a constant there, such as `2 − ξ(1−y)`.
 #[test]
 fn both_fathers_together_give_the_soft_limit_at_any_angle() {
     let mut rng = ChaCha8Rng::seed_from_u64(7);
