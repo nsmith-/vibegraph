@@ -4255,6 +4255,14 @@ impl ChannelIntegrand for FixedBeamIntegrand<'_> {
         FixedBeamIntegrand::scale_draw_ndim(self)
     }
 
+    /// [`select_event`](Self::select_event) draws the subprocess from the
+    /// `|M|²`, which have nothing to draw from where they sum below zero: by
+    /// rounding where they vanish, or under a squared-order selection that keeps
+    /// an interference without the squares that bound it.
+    fn keeps_negative_values(&self) -> bool {
+        false
+    }
+
     fn is_constant(&self) -> bool {
         self.has_constant_integrand()
     }

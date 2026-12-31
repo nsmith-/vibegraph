@@ -3,7 +3,8 @@
 //! [`ClosedForm`] evaluates the closed forms of Ellis and Zanderighi, "Scalar
 //! one-loop integrals for QCD" (arXiv:0712.1851, "EZ" below), which share this
 //! module's normalisation. Integrals with three or four propagators are covered
-//! for massless propagators only.
+//! for massless propagators only. Five propagators need no scalar integral of their own:
+//! it is a sum of boxes up to `O(ε)`, which the tensor reduction does.
 //!
 //! # Continuation
 //!

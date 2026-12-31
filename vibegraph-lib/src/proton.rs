@@ -5695,6 +5695,12 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
         ProtonIntegrand::scale_draw_ndim(self)
     }
 
+    /// A density below zero can take a point's summed luminosity below zero,
+    /// where [`select_event`](Self::select_event) has no subprocess to draw.
+    fn keeps_negative_values(&self) -> bool {
+        false
+    }
+
     fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
         ProtonIntegrand::value_in_channel(self, channel, u)
     }

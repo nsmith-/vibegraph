@@ -1,0 +1,160 @@
+---
+type: Session Report
+title: "R1 report: aMC@NLO's FKS subtraction, banked point by point"
+description: "What the banked FKS points and sector tables hold, how they were made and checked, what comparing sessions must know, and what xi_min > 0 does under a jet cut."
+status: draft
+tags: [nlo, fks, subtraction, oracle, madgraph, report, sprint-fxfx-drell-yan]
+generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
+sources:
+  - {id: bank, resource: "https://github.com/nsmith-/vibegraph/commit/b3d4b1290cae244726d8ec8f25937d85ce326887", title: "Patch, generator and banked reference"}
+  - {id: tol, resource: "https://github.com/nsmith-/vibegraph/commit/cbc2d5dc7ed94053cc55fd463453d38b05c552b6", title: "Tolerances of --check"}
+  - {id: mg5, resource: "https://github.com/mg5amcnlo/mg5amcnlo/commit/b7687064", title: "MadGraph5_aMC@NLO 3.7.1, the pinned tree"}
+---
+No Rust was written, so the Rust gate was not run. All four variants of the brief
+are banked, and `--check` reproduces them from an empty work area.
+
+| file | what it is |
+|---|---|
+| `validation/nlo/fks/points.json` (803 kB) | 319 points in 4 variants; every field is documented under `records`, the traps under `notes` |
+| `validation/nlo/fks/sectors.json` (21 kB) | the sectors of all 16 subprocess directories: `ij`, real legs, denominator pairs, symmetry factor, flavour copies |
+| `validation/madgraph/patches/fks-point-dump.patch` | the hook |
+| `validation/madgraph/gen_fks_points.sh`, `fks_points.py` | the generator; its converter, checks and comparison |
+| `validation/madgraph/nlo_process.sh` | PDF staging and generation, moved out of `gen_nlo_sigma.sh` and shared |
+| `validation/madgraph/scripts/nlo_pp_to_llj.mg5` | `p p > e+ e- j [QCD]` |
+
+`pixi.toml` has a task `generate-fks-points`, and `research/refs/README.md` a table
+with the four FKS papers.
+
+# What each variant holds
+
+13 TeV, `60 < m(e+e−) < 120 GeV`, anti-kT `R = 0.4`, `loop_sm` (four massless
+flavours; massive b and t loops are in the virtual), PDF set
+`NNPDF23_lo_as_0130_qed` (LHAPDF 247000).
+
+| variant | process, `ptj` | `Q_ES, μ_R, μ_F` | directories | points per sector |
+|---|---|---|---|---|
+| `ll` | `p p > e+ e-` | 91.188 all | `uux`; `dxd` | 8; 2 |
+| `llj` | `p p > e+ e- j`, 20 | 91.188 all | `uux`, `ug`; `dxd`, `gdx` | 8; 2 |
+| `llj_scales` | the same, 20 | 120, 70, 45 | `uux`, `ug` | 3 |
+| `llj_ptj100` | the same, 100 | 91.188 all | `uux`, `ug` | 4 |
+
+- A sector that repeats another of its directory with other light flavours
+  (`u d̄` against `u c̄`) has 2 points everywhere.
+- Every directory holds weights of types 1–6 and 14. Type 15, the virtual's
+  approximant, does not occur in a first iteration and is not banked.
+- Each point has the coefficients without densities and the weight in pb.
+- Points are kept in which only the event or only the Born passes the cuts.
+  `census` counts all four cases over the whole run, per sector.
+
+# `ξ_min > 0`
+
+It needs no high `ptj`. Counts are over every dumped point.
+
+| run | initial-`j` points | with `ξ_min > 0` | banked |
+|---|---|---|---|
+| `llj`, `uux` / `ug` | 982 / 1737 | 63 / 124 | 8 / 14 |
+| `llj_ptj100`, `uux` / `ug` | 521 / 929 | 29 / 67 | 8 / 14 |
+
+- S1's formula `ξ_min = 1 − τ̄/τ_low` holds on all 283, to 2e-13, with
+  `τ_low = (60 + ptj)²/S`.
+- There the soft and soft-collinear configurations do not exist, and the Born
+  failed its cuts in all 283. The only weight is the real. The collinear momenta
+  exist and are banked, but carry no weight.
+- `ξ_min = 0` whenever `j` is in the final state.
+
+This settles S1's open question 4. It never occurs in `ll`, where no point fails a
+cut on one side only.
+
+# Gate
+
+| command | result |
+|---|---|
+| `gen_fks_points.sh --check`, empty work area | passes; 5 min 48 s, of which about 4 min generate the two processes and build the loop libraries |
+| `gen_fks_points.sh --check`, processes generated | passes; 55 s: builds and runs all four variants |
+| `python3 scripts/kb.py lint` | 0 errors, 11 warnings, all there before |
+| `VG_NLO_SEEDS=101 gen_nlo_sigma.sh run dy13_m60_120_mu_mz` | LO 1455.81 ± 0.43 pb (banked mean 1455.83), NLO 1651.51 ± 0.73 pb (1652.04); 7 min 45 s |
+
+The last line of a passing check:
+
+    points.json: 46967 numbers compared, worst relative difference 0.0e+00
+
+Zero is what the same compiler and flags give. The empty-area run preceded the
+tolerance change and a renamed field; the 55 s run is of the final files. Both used
+a conda gfortran, not the pixi environment (`pixi` is absent here), so **the pixi
+task itself was not run**.
+
+# Oracles
+
+| check | against | cannot see |
+|---|---|---|
+| S1's formulae, coded in Python, on 6933 dumped points of all variants | maps, `S_ij`, soft and collinear limits, integrated terms, weights of types 1, 4, 5, 6; worst 5e-11 (the soft limit, a sum of cancelling eikonals), the rest below 1e-11 | the gluon-mother collinear matrix element and the virtual, which S1 checked on its own points and I did not repeat here; anything the hook and the integrator share, such as the matrix elements |
+| the prefactors, same points | `f_n`, `f`, `f_deg`; worst 5e-16 | `f_S`, which sets the normalisation of the others |
+| hook on against off, 4 iterations, 3 directories | `results.dat`, the integration grids and the sector grid are byte-identical | an error in what is printed |
+| the converter: legs, pairs, symmetry, momentum sums, soft momenta equal to the Born's, frame, `p(sector)` | `fks_info.inc` and kinematics | `S` and `σ̂` |
+| `--check` | the committed files | an error present when they were written |
+
+The Python comparison was a scratch script and is not in the repository: K1 and K2
+are its replacement.
+
+**Mutations,** each applied to a copy of the `uux` dump or table and each caught:
+
+| mutation | caught by |
+|---|---|
+| `σ̂` × (1 + 1e-8) | `--check`, collinear and soft |
+| event `σ̂` × (1 + 1e-6) | `--check` |
+| virtual × (1 + 1e-4) | `--check` |
+| a soft momentum moved by 1e-6 | momentum sum |
+| sign of the boost | frame |
+| `p` replaced by `1/p` | `p(sector)` |
+| symmetry factor set to 1 | sector table |
+| a denominator pair dropped | sector table |
+| `j` exchanged in the generated list | sector table |
+
+**Tolerances** were sized by a second build with `-O3 -march=native -ffast-math`:
+the event's matrix element moves by up to 8e-10 (allowed 1e-7), the virtual by 2e-9
+(1e-6), everything else by 7e-12 or less (1e-9). A first attempt set the flags
+where they had no effect and proved nothing; the numbers here are from the
+second. No other compiler or platform was tried.
+
+# For downstream sessions
+
+- **`σ̂` has no flux.** `1/(2ŝ)` is in the Jacobian: for an initial `j`,
+  `J_event/J_soft = 1/(1−ξ)` to 2e-13.
+- **`probability` is `p(sector)`.** Its inverse is in every Jacobian of `kin`, so in
+  `f` and `f_deg`, and not in `f_n`.
+- **`enhance` is separate.** `f` and `f_deg` are stored without the multichannel
+  factor, `f_n` with it. The integrator applies it to the counterterms only if the
+  Born passes, and to the real only if the event does.
+- **One `g` per point.** `sigma`, `links` and `me2` use `born.g`; the weights have
+  `g^power` divided out.
+- **Frame.** Momenta are in the frame where the Born's incoming partons have equal
+  energies. For an initial `j` that is not the event's centre of mass.
+- **Scales.** `c_1` of the integrated weight holds no scale logarithm; they are all
+  in `c_R` and `c_F`. Only `llj_scales` can tell.
+- **Missing records.** `links` is empty when `i` is a quark. The soft momenta are
+  not stored, being the Born's with a zero for `i`.
+- **Symmetry.** The stored factor already covers `g g` in the final state (2, with
+  the ½ of identical gluons inside `σ̂`).
+- **Precision.** Numbers have 14 digits. Take `ξ` and `y` from their fields, not
+  from the momenta, near a limit.
+
+# Deviations
+
+- The file is 803 kB, more than the "few hundred" asked. The momenta and weights
+  are most of it; fewer points per sector would be the way to shrink it.
+- The hook differs from the text in S1's report. It also dumps points where only
+  the event passes, without which `ξ_min > 0` is never seen; it prints the
+  prefactors before the multichannel factor, that factor, and the symmetry
+  factors.
+- `gen_nlo_sigma.sh` was refactored to share two functions rather than copy them.
+
+# Errors in S1's report
+
+- Section 9 calls the first real of `POINT` `1/p(sector)`. It is `p(sector)`.
+
+# Found
+
+- `gen_nlo_sigma.sh` runs the pinned checkout itself, and one run left a file
+  `vendor/StdHEP/fail` in the submodule. I removed it. Running on a copy, as the
+  generators with a patch do, would avoid it.
+- `mes_p1d_tree` names every patched copy `mg5amcnlo-p1d`, whatever the patch.

@@ -14,6 +14,7 @@ sources:
   - {id: audit, resource: "audit.md", title: "The audit of the seams"}
   - {id: fks, resource: "../../pipeline/nlo-fks-design.md", title: "NLO in FKS sectors: the design"}
   - {id: matching, resource: "../../pipeline/nlo-matching-design.md", title: "MC@NLO matching to Pythia 8: the design"}
+  - {id: fxfxdesign, resource: "../../pipeline/nlo-fxfx-design.md", title: "FxFx merging: the design"}
 ---
 ## Goal and exit criteria
 
@@ -115,6 +116,9 @@ Later rows are added when the stage before them reports.
 | K2 | FKS local limits, n-body part, remnants | feature-dev (Opus) | its own cloud session | S1; R1 for its banked oracle |
 | B1 | A Born draw for proton beams with partons in the final state | feature-dev (Opus) | its own cloud session | — |
 | M1 | The pieces of the Pythia 8 Monte Carlo counterterm | feature-dev (Opus) | its own cloud session | S2; R2 for its banked oracle |
+| X1 | The FxFx clustering walk and its scales | feature-dev (Opus) | its own cloud session | S3; R3 for its banked oracle |
+| X2 | The FxFx Sudakov factors | feature-dev (Opus) | its own cloud session | S3; R3 for its banked oracle |
+| D1 | The Pythia 8 driver for NLO event files | validation-dev (Opus) | its own cloud session | S2, S3 |
 | K3 | The FKS point and integrand; σ against the dipoles | feature-dev (Opus) | to be briefed | K1, K2, B1 |
 | K4 | `p p > e+ e- j` at fixed order against aMC@NLO | validation-dev (Opus) | to be briefed | K3, J1, V1, R5 |
 

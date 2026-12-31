@@ -8,7 +8,10 @@ use super::*;
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualProvider};
 use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::oneloop::amplitude::renormalised::{PointError, RenormalisedAmplitude};
-use crate::oneloop::testing::LOOP_SM as COUNTERTERMS;
+use crate::oneloop::diagrams::LoopRefusal;
+use crate::oneloop::testing::{
+    ENFORCE_FIVE_POINT_PROCESSES, FIVE_POINT_PROCESSES, LOOP_SM as COUNTERTERMS,
+};
 use crate::ufo::loop_model::LoopModel;
 
 static LOOP_SM: LazyLock<EvaluatedModel> =
@@ -61,6 +64,7 @@ fn the_renormalised_poles_are_the_insertion_operators() {
     let cases = PROCESSES
         .iter()
         .chain(&["u u~ > z z", "u u~ > w+ w-"])
+        .chain(&WITH_PENTAGONS)
         .map(|&name| (name, &massless, N_F))
         .chain([
             ("u u~ > u u~", &only_u, 1),
@@ -95,7 +99,8 @@ fn the_renormalised_poles_are_the_insertion_operators() {
             ];
             let summed = worst_of(left.map(f64::abs)) / size;
             println!("{name:14} n_f {n_f} mu {mu:7}: flows {linear:.1e} interference {summed:.1e}");
-            assert!(linear < 1e-11 && summed < 1e-11, "{name}");
+            let tolerance = left_by_rounding(name);
+            assert!(linear < tolerance && summed < tolerance, "{name}");
         }
     }
 }
@@ -126,7 +131,7 @@ fn a_longitudinal_gluon_decouples() {
         let left = cancellation(&parts);
         println!("{name} leg {leg}: {left:?}; finite part of the loops alone {without:.1e}");
         assert!(
-            left.iter().all(|&c| c < 1e-11),
+            left.iter().all(|&c| c < left_by_rounding(name)),
             "{name} leg {leg}: {left:?}"
         );
         assert_eq!(without > 1e-3, name != "u u~ > z g", "{name}: {without}");
@@ -323,11 +328,17 @@ struct ReferenceRatios {
     loop_finite: f64,
 }
 
-/// The worst deviations from MadLoop over the points of one process, relative to the row's
-/// own Born and the largest coefficient of the row: of the loops alone (single pole, finite
-/// part), of the whole (double pole, single pole, finite part), and of the sum over the
-/// helicities (the same three).
-fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]) -> [f64; 8] {
+fn madloop_reference() -> Reference {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/oneloop/madloop_reference.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The amplitude of a process of the reference, with its flavours and its `αs`.
+fn amplitude_of(
+    reference: &ReferenceProcess,
+    alpha_s: f64,
+) -> Result<RenormalisedAmplitude, LoopAmplitudeRefusal> {
     let massless_b;
     let loops = match &reference.variant[..] {
         "nf4" => &*COUNTERTERMS,
@@ -341,7 +352,18 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
     model.set_alpha_s(alpha_s).unwrap();
     let content = LoopContent::massless_coloured(&model);
     let set = trees(&reference.process, loops.model());
-    let whole = RenormalisedAmplitude::compile(&set, loops, &model, &content).unwrap();
+    RenormalisedAmplitude::compile(&set, loops, &model, &content)
+}
+
+/// The worst deviations from MadLoop over the points of one process, relative to the row's
+/// own Born and the largest coefficient of the row: of the loops alone (single pole, finite
+/// part), of the whole (double pole, single pole, finite part), and of the sum over the
+/// helicities (the same three).
+fn off_from_madloop(
+    whole: &RenormalisedAmplitude,
+    reference: &ReferenceProcess,
+    points: &[usize],
+) -> Result<[f64; 8], PointError> {
     let mut worst = [0.0_f64; 8];
     for point in points.iter().map(|&n| &reference.points[n]) {
         let momenta: Vec<Momentum> = (point.momenta.iter())
@@ -351,11 +373,8 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
         let flows = whole.loops().born_flows(&momenta);
         let summed = whole.born_squared(&flows);
         assert!((summed / point.born_summed - 1.0).abs() < 1e-12);
-        let bare = whole
-            .loops()
-            .interference_by_helicity(&momenta, mu2)
-            .unwrap();
-        let all = whole.interference_by_helicity(&momenta, mu2).unwrap();
+        let bare = whole.loops().interference_by_helicity(&momenta, mu2)?;
+        let all = whole.interference_by_helicity(&momenta, mu2)?;
         assert_eq!(point.helicities.len(), interfering(&flows).len());
         let mut sum = LaurentCoefficients::default();
         for row in &point.helicities {
@@ -398,8 +417,11 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
             *worst = worst_of([*worst, (got / summed - want).abs() / size]);
         }
     }
-    worst
+    Ok(worst)
 }
+
+/// The largest deviation from MadLoop that the enforced comparisons accept.
+const MADLOOP_TOLERANCE: f64 = 1e-9;
 
 /// The loops alone and the whole renormalised amplitude have the poles and the finite part of
 /// MadLoop's, at each helicity configuration with a Born, for four and for five massless
@@ -408,16 +430,18 @@ fn off_from_madloop(reference: &ReferenceProcess, alpha_s: f64, points: &[usize]
 /// The one test that sees the finite part of the boxes and of the closed quark loops. Blind
 /// to an imaginary part, to a phase the amplitude shares with its Born, and to the
 /// configurations without a Born, whose finite part only the Ward identity tests.
+///
+/// With a lepton pair and one parton it also sees the interference of photon and `Z`, on
+/// the `Z` peak and off it, and boxes with one leg off its shell at the pair's mass.
 #[test]
 fn every_helicity_is_madloops() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../validation/oneloop/madloop_reference.json");
-    let text = std::fs::read_to_string(path).unwrap();
-    let reference: Reference = serde_json::from_str(&text).unwrap();
-    assert_eq!(reference.processes.len(), 11);
+    let reference = madloop_reference();
     let next = std::sync::atomic::AtomicUsize::new(0);
     // The slowest first.
-    let mut processes: Vec<&ReferenceProcess> = reference.processes.iter().collect();
+    let mut processes: Vec<&ReferenceProcess> = (reference.processes.iter())
+        .filter(|p| !FIVE_POINT_PROCESSES.contains(&&p.process[..]))
+        .collect();
+    assert_eq!(processes.len(), 15);
     processes.sort_by_key(|p| p.process != "g g > g g");
     std::thread::scope(|scope| {
         for _ in 0..4 {
@@ -430,10 +454,11 @@ fn every_helicity_is_madloops() {
                     _ => &[0, 1, 2, 3, 4, 5, 6, 7],
                 };
                 assert_eq!(p.points.len(), 8);
-                let worst = off_from_madloop(p, reference.alpha_s, points);
-                println!("{:14} {}: {worst:?}", p.process, p.variant);
+                let whole = amplitude_of(p, reference.alpha_s).unwrap();
+                let worst = off_from_madloop(&whole, p, points).unwrap();
+                println!("{:15} {}: {worst:?}", p.process, p.variant);
                 assert!(
-                    worst.iter().all(|&w| w < 1e-9),
+                    worst.iter().all(|&w| w < MADLOOP_TOLERANCE),
                     "{} {}",
                     p.process,
                     p.variant
@@ -441,6 +466,54 @@ fn every_helicity_is_madloops() {
             });
         }
     });
+}
+
+/// The same comparison on the processes with loops of five propagators.
+///
+/// While [`ENFORCE_FIVE_POINT_PROCESSES`] is off, the only refusal it accepts is that of
+/// the five propagators, and it prints the deviations of a process that is not refused
+/// without judging them. Then it sees nothing of the loops, only that the engine says so.
+/// Blind, when on, to what [`every_helicity_is_madloops`] is blind to.
+#[test]
+fn every_helicity_with_five_propagators_is_madloops() {
+    let reference = madloop_reference();
+    let state = if ENFORCE_FIVE_POINT_PROCESSES {
+        "ENFORCED"
+    } else {
+        "INFORMATIONAL"
+    };
+    let mut failures = Vec::new();
+    for name in FIVE_POINT_PROCESSES {
+        let mut of_name = reference.processes.iter().filter(|p| p.process == name);
+        let p = of_name
+            .next()
+            .unwrap_or_else(|| panic!("{name}: no points"));
+        assert!(of_name.next().is_none() && p.points.len() == 4, "{name}");
+        let compared = match amplitude_of(p, reference.alpha_s) {
+            Ok(whole) => off_from_madloop(&whole, p, &[0, 1, 2, 3]).map_err(|e| e.to_string()),
+            Err(refusal) => {
+                let five_propagators = matches!(
+                    &refusal,
+                    LoopAmplitudeRefusal::Enumeration(LoopRefusal::TooManyPropagators { n: 5, .. })
+                );
+                assert!(five_propagators, "{refusal}");
+                Err(refusal.to_string())
+            }
+        };
+        println!("{state} {name:17} {}: {compared:?}", p.variant);
+        if !compared.is_ok_and(|worst| worst.iter().all(|&w| w < MADLOOP_TOLERANCE)) {
+            failures.push(name);
+        }
+    }
+    println!(
+        "{state}: {} of {} processes agree with MadLoop to {MADLOOP_TOLERANCE:.0e}",
+        FIVE_POINT_PROCESSES.len() - failures.len(),
+        FIVE_POINT_PROCESSES.len()
+    );
+    assert!(
+        !ENFORCE_FIVE_POINT_PROCESSES || failures.is_empty(),
+        "{failures:?}"
+    );
 }
 
 /// Measures where the time of a point goes: the numerators, summed with colour and Born,

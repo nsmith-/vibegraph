@@ -1,0 +1,528 @@
+Print, point by point, what aMC@NLO's event mode computes for a Monte Carlo
+counterterm: the kinematics, each colour partner's shower variables and kernel,
+the leading-colour Borns, the shower scales with the random numbers they were
+drawn from, and every typed contribution to the S and H events with its weight.
+
+With `VG_MC_DUMP=N` in the environment, `madevent_mintMC` writes the first N
+points that carry a weight to `vg_mc_dump.dat` in its working directory, as
+lines `KEY ni nr` followed by ni integers and nr reals. A point the cuts remove
+is written without `WEIGHT` lines and does not count towards N. With
+`VG_MC_REPLAY` set, the fixed-order program `madevent_mintFO` evaluates the
+points listed in `vg_mc_replay.in` instead of its own, writes its contributions
+to `vg_mc_replay.out` and stops. `extract_mcatnlo_points.py` reads and writes
+these files and names the fields; validation/nlo/mcatnlo/README.md explains them.
+
+No weight, scale or random number changes: a random number that is printed is
+drawn into a variable first, at the place and in the order it was drawn before.
+Unset, both variables leave the programs as they are. That the dump is harmless
+is not shown by comparing runs with it on and off, since both contain the edits:
+gen_mcatnlo_points.sh compares them with a program built without the patch.
+
+One thing is recorded and left alone: where no counterterm survives at a point,
+the colour partner `assign_emsca_and_flow_statistical` uses is left over from an
+earlier call. `PICKPART` then prints partner 0; the program keeps the old value.
+
+Applied by validation/madgraph/gen_mcatnlo_points.sh to a copy of the pinned
+MadGraph 3.7.1 tree, never to the tree itself.
+
+--- a/Template/NLO/SubProcesses/montecarlocounter.f
++++ b/Template/NLO/SubProcesses/montecarlocounter.f
+@@ -727,6 +727,11 @@
+      $                 ,colorflow(npartner,cflows),iord)+xkernazi(1)
+      $                 *N_p*amp_split_bornbarstilde(1:amp_split_size
+      $                 ,colorflow(npartner,cflows),iord))
++                  call vg_mc_rec('FLOW',3,(/npartner,colorflow(npartner
++     $                 ,cflows),nint(N_p)/),3,(/bornbars(colorflow(
++     $                 npartner,cflows),iord),bornbarstilde(colorflow(
++     $                 npartner,cflows),iord),MCsec(npartner
++     $                 ,colorflow(npartner,cflows))/))
+                else if(iord.eq.qed_pos) then
+                   ione=ione+1
+                   MCsec(npartner,colorflow(npartner,cflows))=factor
+@@ -771,6 +776,8 @@
+          amp_split_xmcxsec(1:amp_split_size,1:ipartners(0))=
+      $        amp_split_xmcxsec(1:amp_split_size,1:ipartners(0))*probne
+       endif
++      if (.not.is_pt_hard) call vg_mc_rec('MCSUM',1,(/ipartners(0)/)
++     $     ,ipartners(0),xmcxsec)
+       if (btest(Mccntcalled,4)) then
+          write (*,*) 'Fifth bit of MCcntcalled should not '/
+      $        /'have been set yet',MCcntcalled
+@@ -1140,6 +1147,8 @@
+       if(pt_hardness.gt.shower_S_scale(nFKSprocess*2-1))then
+          emsca=2d0*sqrt(ebeam(1)*ebeam(2))
+          emsca_a=2d0*sqrt(ebeam(1)*ebeam(2))
++         call vg_mc_rec('PTHARD',0,(/0/),2,(/pt_hardness
++     $        ,shower_S_scale(nFKSprocess*2-1)/))
+          is_pt_hard=.true.
+          return
+       endif
+@@ -1488,6 +1497,12 @@
+          write(*,*)'dampMCsubt = .false. : reconsider scale assignment'
+          stop
+       endif
++      call vg_mc_rec('PARTNER',5,(/npartner,ipartners(npartner)
++     $     ,fksfather,ileg,merge(1,0,lzone(npartner))/),20,(/shat
++     $     ,xi_i_fks,y_ij_fks,xm12,w2,E0sq(npartner),qMC,z(npartner)
++     $     ,xi(npartner),xjac(npartner),xkern(1),xkernazi(1),gfactsf
++     $     ,gfactcl,gfactazi,wcc,scalemin,scalemax,emscwgt(npartner)
++     $     ,probne/))
+ c Main loop over colour partners used to end here
+       return
+       end
+@@ -2690,6 +2705,7 @@
+ c Assign emsca on statistical basis
+          if(dampMCsubt.and.wgt.gt.1d-30)then
+             rrnd=ran2()
++            dummy=rrnd
+             wgt1=0d0
+             jpartner=0
+             do npartner=1,ipartners(0)
+@@ -2709,6 +2725,9 @@
+             endif
+          endif
+          if(dampMCsubt.and.wgt.lt.1d-30)emsca=scalemax
++         if(wgt.le.1d-30)dummy=-1d0
++         call vg_mc_rec('PICKPART',1,(/merge(0,jpartner,wgt.le.1d-30)/)
++     $        ,2,(/dummy,emsca/))
+       endif
+ 
+ 
+@@ -3114,6 +3133,12 @@
+         enddo
+       enddo
+ 
++      call vg_mc_rec('BORN',0,(/0/),3,(/born(qcd_pos)
++     $     ,dble(borntilde(qcd_pos)),iden_comp/))
++      do i=1,max_bcol
++         call vg_mc_rec('JAMP',2,(/i,merge(1,0,is_leading_cflow(i))/)
++     $        ,1,(/jamp2(i)/))
++      enddo
+       return
+       end
+ 
+@@ -4556,6 +4581,7 @@
+             emsca=emsca_bare
+          else
+             rrnd=ran2()
++            dum(1)=rrnd
+             rrnd=emscainv(rrnd,1d0)
+             emsca_bare=scalemin+rrnd*(scalemax-scalemin)
+             ptresc=(qMC-scalemin)/(scalemax-scalemin)
+@@ -4564,6 +4590,10 @@
+          endif
+       endif
+ 
++      if (emscasharp) dum(1)=-1d0
++      call assign_ref_scale(p_born,xi_i_fks,shat,ref_scale)
++      call vg_mc_rec('DRAW',1,(/ileg/),6,(/dum(1),qMC,ref_scale
++     $     ,scalemin,scalemax,emsca/))
+       return
+       end
+ 
+@@ -5483,3 +5513,32 @@
+ 
+       return
+       end
++
++
++c Per-point record of the Monte Carlo counterterms. vg_mc_dump is true
++c while a point is written; nothing here enters a weight.
++      block data vg_mc_block
++      logical vg_mc_dump
++      common/c_vg_mc_dump/vg_mc_dump
++      data vg_mc_dump/.false./
++      end
++
++c One line: keyword, number of integers, number of reals, the values.
++      subroutine vg_mc_rec(key,ni,iv,nr,rv)
++      implicit none
++      character*(*) key
++      integer ni,nr,iv(*),i
++      double precision rv(*)
++      logical vg_mc_dump
++      common/c_vg_mc_dump/vg_mc_dump
++      if (.not.vg_mc_dump) return
++      write (97,'(a,2(1x,i3))',advance='no') key,ni,nr
++      do i=1,ni
++         write (97,'(1x,i0)',advance='no') iv(i)
++      enddo
++      do i=1,nr
++         write (97,'(1x,es24.16e3)',advance='no') rv(i)
++      enddo
++      write (97,'(a)') ''
++      return
++      end
+--- a/Template/NLO/SubProcesses/fks_singular.f
++++ b/Template/NLO/SubProcesses/fks_singular.f
+@@ -640,6 +640,7 @@
+       s_ev = fks_Sij(p,i_fks,j_fks,xi_i_fks_ev,y_ij_fks_ev)
+       if (s_ev.le.0.d0) return
+       call sreal(p,xi_i_fks_ev,y_ij_fks_ev,fx_ev)
++      call vg_mc_rec('REAL',0,(/0/),4,(/s_ev,fx_ev,sudakov_damp,g/))
+       do iamp=1, amp_split_size
+         if (amp_split(iamp).eq.0d0) cycle
+         call amp_split_pos_to_orders(iamp, orders)
+@@ -703,6 +704,8 @@
+       s_s = fks_Sij(p1_cnt(0,1,0),i_fks,j_fks,zero,y_ij_fks_ev)
+       if (s_s.le.0d0) return
+       call sreal(p1_cnt(0,1,0),0d0,y_ij_fks_ev,fx_s)
++      call vg_mc_rec('CT',1,(/0/),4,(/s_s,fx_s,replace_MC_subt
++     $     ,g/))
+ 
+       do iamp=1, amp_split_size
+         if (amp_split(iamp).eq.0d0) cycle
+@@ -791,6 +794,8 @@
+       call sreal_deg(p1_cnt(0,1,1),xi_i_fks_cnt(1),one,deg_xi_c
+      $     ,deg_lxi_c)
+       call sreal(p1_cnt(0,1,1),xi_i_fks_cnt(1),one,fx_c)
++      call vg_mc_rec('CT',1,(/1/),4,(/s_c,fx_c,replace_MC_subt
++     $     ,g/))
+ 
+       do iamp=1, amp_split_size
+         if (amp_split(iamp).eq.0d0.and.
+@@ -902,6 +907,8 @@
+       ! in order not to overwrtie the amp_split array
+       call sreal_deg(p1_cnt(0,1,2),zero,one, deg_xi_sc,deg_lxi_sc)
+       call sreal(p1_cnt(0,1,2),zero,one,fx_sc)
++      call vg_mc_rec('CT',1,(/2/),4,(/s_sc,fx_sc,replace_MC_subt
++     $     ,g/))
+ 
+       do iamp=1, amp_split_size
+         if (amp_split(iamp).eq.0d0.and.
+@@ -1003,6 +1010,8 @@
+          do i=1,nofpartners
+             if(lzone(i))then
+               call get_mc_lum(j_fks,zhw(i),xi_i_fks_ev,xlum_mc_fact)
++              call vg_mc_rec('LUM',1,(/i/),6,(/zhw(i),xlum_mc_fact
++     $             ,sevmc,xbk(1),xbk(2),g/))
+               do iamp=1, amp_split_size
+                 if (amp_split_xmcxsec(iamp,i).eq.0d0) cycle
+                 call amp_split_pos_to_orders(iamp, orders)
+@@ -3485,7 +3494,7 @@
+      $     ,tmp_scale_a(fks_configs,ifold_counter,nexternal,nexternal)
+      $     ,wgt_fold_fks_born(fks_configs,ifold_counter)
+      $     ,wgt_fold(ifold_counter),wgt_sum,wgt_accum
+-     $     ,showerscale_a(nexternal,nexternal)
++     $     ,showerscale_a(nexternal,nexternal),vg_r(2)
+       external ran2
+ c
+       do ifl=1,ifold_counter
+@@ -3554,7 +3563,8 @@
+          wgt_sum=wgt_sum+abs(wgt_fold(ifl))
+       enddo
+       if (wgt_sum.le.0d0) return
+-      target=wgt_sum*ran2()
++      vg_r(1)=ran2()
++      target=wgt_sum*vg_r(1)
+       wgt_accum=0d0
+       do ifl=1,ifold_counter
+          wgt_accum=wgt_accum+abs(wgt_fold(ifl))
+@@ -3577,7 +3587,8 @@
+          wgt_sum=wgt_sum+abs(wgt_fold_fks(iFKS,ifl))
+       enddo
+       if (wgt_sum.ne.0d0) then
+-         target=wgt_sum*ran2()
++         vg_r(2)=ran2()
++         target=wgt_sum*vg_r(2)
+          wgt_accum=0d0
+          do iFKS=1,fks_configs
+             wgt_accum=wgt_accum+abs(wgt_fold_fks(iFKS,ifl))
+@@ -3596,7 +3607,8 @@
+             wgt_sum=wgt_sum+abs(wgt_fold_fks_born(iFKS,ifl))
+          enddo
+          if (wgt_sum.eq.0d0) return
+-         target=wgt_sum*ran2()
++         vg_r(2)=ran2()
++         target=wgt_sum*vg_r(2)
+          wgt_accum=0d0
+          do iFKS=1,fks_configs
+             wgt_accum=wgt_accum+abs(wgt_fold_fks_born(iFKS,ifl))
+@@ -3609,6 +3621,8 @@
+          endif
+       endif
+       showerscale=tmp_scale(iFKS,ifl)
++      call vg_mc_rec('SPICK',1,(/iFKS/),3,(/vg_r(1),vg_r(2)
++     $     ,showerscale/))
+       do i=1,icontr
+          if (H_event(i)) cycle
+          if (iFKS.ne.nFKS(i) .or. ifl.ne.ifold_cnt(i)) cycle
+@@ -4487,6 +4501,9 @@
+             enddo
+          enddo
+       endif
++      call vg_mc_rec('SCALUP',3,(/iFKS,merge(1,0,Hevents),MCcntcalled/)
++     $     ,6,(/SCALUP(iFKS),emsca,scalemax,shower_S_scale(iFKS)
++     $     ,shower_H_scale(iFKS),ref_H_scale(iFKS)/))
+       return
+       end
+ 
+--- a/Template/NLO/SubProcesses/driver_mintMC.f
++++ b/Template/NLO/SubProcesses/driver_mintMC.f
+@@ -785,6 +785,9 @@
+          enddo
+          if (ifl.eq.0)
+      &        call get_MC_integer(1,proc_map(0,0),proc_map(0,1),vol1)
++         if (ifl.eq.0) call vg_mc_begin(nndim,x,vegas_wgt,vol1
++     $        ,proc_map(0,0),proc_map(proc_map(0,1),0)
++     $        ,proc_map(proc_map(0,1),1:fks_configs))
+ 
+ c The nbody contributions
+          if (abrv.eq.'real') goto 11
+@@ -884,6 +887,7 @@
+             call set_cms_stuff(mohdr)
+             if (ickkw.eq.3) call set_FxFx_scale(-3,p)
+             passcuts_n1body=passcuts(p,rwgt)
++            call vg_mc_sector(p,iFKS,passcuts_nbody,passcuts_n1body)
+             if (.not. (passcuts_nbody.or.passcuts_n1body)) cycle
+             if (passcuts_nbody .and. abrv.ne.'real') then
+                pass_cuts_check=.true.
+@@ -932,6 +936,7 @@
+             endif
+ c Update the shower starting scale with the shape from the MC
+ c subtraction terms.
++            call vg_mc_pref
+             call include_shape_in_shower_scale(p,iFKS,ifold_counter)
+             call set_colour_connections(iFKS,ifold_counter)
+          enddo
+@@ -963,6 +968,7 @@
+          call update_shower_scale_Sevents(ifold_counter,ifold_picked)
+          call fill_mint_function_NLOPS(f,n1body_wgt)
+          call fill_MC_integer(1,proc_map(0,1),n1body_wgt*vol1)
++         call vg_mc_end(f,n1body_wgt)
+       endif
+       return
+       end
+@@ -1351,3 +1357,132 @@
+       return
+       end
+ 
++
++
++c VG_MC_DUMP=N writes the first N points that carry a weight to
++c vg_mc_dump.dat; unset, nothing is written. Points without one are
++c opened and closed too, and hold no WEIGHT record.
++      subroutine vg_mc_begin(ndim,x,vegas_wgt,vol,ngroup,nsec,isec)
++      implicit none
++      include 'nexternal.inc'
++      include 'nFKSconfigs.inc'
++      include 'run.inc'
++      integer ndim,ngroup,nsec,isec(*),i,ios
++      double precision x(99),vegas_wgt,vol
++      logical vg_mc_dump
++      common/c_vg_mc_dump/vg_mc_dump
++      integer vg_nmax,vg_ndone
++      common/c_vg_mc_count/vg_nmax,vg_ndone
++      logical first
++      save first
++      data first/.true./
++      character*32 env
++      if (first) then
++         first=.false.
++         vg_nmax=0
++         vg_ndone=0
++         call get_environment_variable('VG_MC_DUMP',env)
++         read(env,*,iostat=ios) i
++         if (ios.eq.0) vg_nmax=i
++         if (vg_nmax.gt.0) open(unit=97,file='vg_mc_dump.dat'
++     $        ,status='replace')
++      endif
++      vg_mc_dump=vg_ndone.lt.vg_nmax
++      call vg_mc_rec('POINT',2,(/vg_ndone+1,ngroup/),2,(/vegas_wgt,vol
++     $     /))
++      call vg_mc_rec('GROUP',nsec,isec,0,(/0d0/))
++      call vg_mc_rec('X',0,(/0/),ndim,x)
++      return
++      end
++
++      subroutine vg_mc_sector(p,iFKS,cut_nb,cut_n1)
++      implicit none
++      include 'nexternal.inc'
++      include 'nFKSconfigs.inc'
++      double precision p(0:3,nexternal)
++      integer iFKS,i,j
++      logical cut_nb,cut_n1
++      integer i_fks,j_fks
++      common/fks_indices/i_fks,j_fks
++      integer fks_j_from_i(nexternal,0:nexternal)
++     $     ,particle_type(nexternal),pdg_type(nexternal)
++      common/c_fks_inc/fks_j_from_i,particle_type,pdg_type
++      double precision p_born(0:3,nexternal-1)
++      common/pborn/p_born
++      double precision xi_i_fks_ev,y_ij_fks_ev,p_i_fks_ev(0:3)
++     $     ,p_i_fks_cnt(0:3,-2:2)
++      common/fksvariables/xi_i_fks_ev,y_ij_fks_ev,p_i_fks_ev,p_i_fks_cnt
++      double precision xbjrk_ev(2),xbjrk_cnt(2,-2:2)
++      common/cbjorkenx/xbjrk_ev,xbjrk_cnt
++      double precision sqrtshat_ev,shat_ev
++      common/parton_cms_ev/sqrtshat_ev,shat_ev
++      double precision sqrtshat_cnt(-2:2),shat_cnt(-2:2)
++      common/parton_cms_cnt/sqrtshat_cnt,shat_cnt
++      double precision ybst_til_tolab,ybst_til_tocm,sqrtshat,shat
++      common/parton_cms_stuff/ybst_til_tolab,ybst_til_tocm,sqrtshat,shat
++      double precision pt_hardness,shower_S_scale(fks_configs*2)
++     $     ,shower_H_scale(fks_configs*2),ref_H_scale(fks_configs*2)
++      common/cshowerscale2/shower_S_scale,shower_H_scale,ref_H_scale
++     $     ,pt_hardness
++      call vg_mc_rec('SECTOR',5,(/iFKS,i_fks,j_fks,merge(1,0,cut_nb)
++     $     ,merge(1,0,cut_n1)/),2,(/xi_i_fks_ev,y_ij_fks_ev/))
++      call vg_mc_rec('PDG',nexternal,pdg_type,0,(/0d0/))
++      call vg_mc_rec('KIN',0,(/0/),8,(/shat_ev,shat_cnt(0),xbjrk_ev(1)
++     $     ,xbjrk_ev(2),xbjrk_cnt(1,0),xbjrk_cnt(2,0),ybst_til_tolab
++     $     ,pt_hardness/))
++      do i=1,nexternal
++         call vg_mc_rec('P',1,(/i/),4,(/(p(j,i),j=0,3)/))
++      enddo
++      do i=1,nexternal-1
++         call vg_mc_rec('PBORN',1,(/i/),4,(/(p_born(j,i),j=0,3)/))
++      enddo
++      return
++      end
++
++c The factors as used, the multi-channel weight included.
++      subroutine vg_mc_pref
++      implicit none
++      double precision f_r,f_s,f_c,f_dc,f_sc,f_dsc(4)
++      common/factor_n1body/f_r,f_s,f_c,f_dc,f_sc,f_dsc
++      double precision f_s_MC_S,f_s_MC_H,f_c_MC_S,f_c_MC_H
++     $     ,f_sc_MC_S,f_sc_MC_H,f_MC_S,f_MC_H
++      common/factor_n1body_NLOPS/f_s_MC_S,f_s_MC_H,f_c_MC_S,f_c_MC_H
++     $     ,f_sc_MC_S,f_sc_MC_H,f_MC_S,f_MC_H
++      call vg_mc_rec('PREF',0,(/0/),10,(/f_r,f_s,f_c,f_sc,f_dc,f_MC_S
++     $     ,f_MC_H,f_s_MC_H,f_c_MC_H,f_sc_MC_H/))
++      return
++      end
++
++c wgt(1:3) are the coefficients of 1, ln(muR^2/Q^2) and ln(muF^2/Q^2)
++c without g**QCDpower and densities; wgts has both and is in pb. unwgt
++c is the sum MINT takes the absolute value of, per flavour combination.
++      subroutine vg_mc_end(f,n1body_wgt)
++      use weight_lines
++      use mint_module
++      implicit none
++      include 'nexternal.inc'
++      double precision f(nintegrals),n1body_wgt
++      integer ic,j
++      logical vg_mc_dump
++      common/c_vg_mc_dump/vg_mc_dump
++      integer vg_nmax,vg_ndone
++      common/c_vg_mc_count/vg_nmax,vg_ndone
++      if (.not.vg_mc_dump) return
++      do ic=1,icontr
++         call vg_mc_rec('WEIGHT',5,(/ic,itype(ic),nFKS(ic),merge(1,0
++     $        ,H_event(ic)),QCDpower(ic)/),11,(/wgt(1,ic),wgt(2,ic)
++     $        ,wgt(3,ic),g_strong(ic),sqrt(scales2(1,ic))
++     $        ,sqrt(scales2(2,ic)),sqrt(scales2(3,ic)),bjx(1,ic)
++     $        ,bjx(2,ic),wgts(1,ic),shower_scale(ic)/))
++      enddo
++      do ic=1,icontr
++         if (icontr_sum(0,ic).eq.0) cycle
++         call vg_mc_rec('MERGED',icontr_sum(0,ic)+1,(/ic,(icontr_sum(j
++     $        ,ic),j=1,icontr_sum(0,ic))/),niproc(ic),unwgt(1,ic))
++      enddo
++      call vg_mc_rec('MINT',0,(/0/),3,(/f(1),f(2),n1body_wgt/))
++      if (icontr.gt.0) vg_ndone=vg_ndone+1
++      flush(97)
++      vg_mc_dump=.false.
++      return
++      end
+--- a/Template/NLO/SubProcesses/driver_mintFO.f
++++ b/Template/NLO/SubProcesses/driver_mintFO.f
+@@ -343,7 +343,7 @@
+       include 'orders.inc'
+       include 'fks_info.inc'
+       double precision xx(ndimmax),vegas_wgt,f(nintegrals),jac,p(0:3
+-     $     ,nexternal),rwgt,vol,sig,x(99),MC_int_wgt
++     $     ,nexternal),rwgt,vol,sig,x(99),MC_int_wgt,vg_vwgt
+       integer ifl,nFKS_born,nFKS_picked,iFKS,nFKS_min,iamp
+      $     ,nFKS_max,izero,ione,itwo,mohdr,i,iran_picked
+       parameter (izero=0,ione=1,itwo=2,mohdr=-100)
+@@ -419,6 +419,8 @@
+       call get_MC_integer(max(ini_fin_fks(ichan),1)
+      $     ,ini_fin_fks_map(ini_fin_fks(ichan),0),iran_picked,vol)
+       nFKS_picked=ini_fin_fks_map(ini_fin_fks(ichan),iran_picked)
++      vg_vwgt=vegas_wgt
++      call vg_mc_replay(nndim,x,vg_vwgt,vol,iran_picked,nFKS_picked)
+       
+ c The nbody contributions
+       if (abrv.eq.'real') goto 11
+@@ -433,7 +435,7 @@
+       endif
+       call generate_momenta(nndim,iconfig,jac,x,p)
+       if (p_born(0,1).lt.0d0) goto 12
+-      call compute_prefactors_nbody(vegas_wgt)
++      call compute_prefactors_nbody(vg_vwgt)
+       call set_cms_stuff(izero)
+       if (ickkw.eq.3) call set_FxFx_scale(1,p1_cnt(0,1,0))
+       passcuts_nbody=passcuts(p1_cnt(0,1,0),rwgt)
+@@ -479,7 +481,7 @@
+          call update_fks_dir(iFKS)
+          call generate_momenta(nndim,iconfig,jac,x,p)
+          if (p_born(0,1).lt.0d0) cycle
+-         call compute_prefactors_n1body(vegas_wgt,jac)
++         call compute_prefactors_n1body(vg_vwgt,jac)
+          call set_cms_stuff(izero)
+          if (ickkw.eq.3) call set_FxFx_scale(2,p1_cnt(0,1,0))
+          passcuts_nbody =passcuts(p1_cnt(0,1,0),rwgt)
+@@ -519,6 +521,7 @@
+ 
+ c Include the bias weight specified in the bias_weight_function
+       call include_bias_wgt
++      call vg_mc_replay_out
+ 
+       if (doreweight) then
+          if (do_rwgt_scale .and. ickkw.ne.-1) call reweight_scale
+@@ -939,3 +942,53 @@
+       lbw(0)=0
+       end
+ c
++
++
++c With VG_MC_REPLAY set, the integrand is evaluated at the points and in
++c the sectors listed in vg_mc_replay.in (a line "sector ndim", then a
++c line "vegas_wgt vol x(1) ... x(ndim)") and the program stops at the
++c end of the file; unset, this returns at once.
++      subroutine vg_mc_replay(ndim,x,vwgt,vol,iran,ifks)
++      implicit none
++      integer ndim,iran,ifks,n,i,ios
++      double precision x(99),vwgt,vol
++      logical first,active
++      common/c_vg_mc_replay/active
++      save first
++      data first/.true./
++      character*32 env
++      if (first) then
++         first=.false.
++         call get_environment_variable('VG_MC_REPLAY',env)
++         active=len_trim(env).gt.0
++         if (active) then
++            open(unit=96,file='vg_mc_replay.in',status='old')
++            open(unit=97,file='vg_mc_replay.out',status='replace')
++         endif
++      endif
++      if (.not.active) return
++      read (96,*,iostat=ios) ifks,n
++      if (ios.ne.0) then
++         close(97)
++         stop 'vg_mc_replay: done'
++      endif
++      if (n.ne.ndim) stop 'vg_mc_replay: dimension'
++      read (96,*) vwgt,vol,(x(i),i=1,ndim)
++      iran=ifks
++      return
++      end
++
++      subroutine vg_mc_replay_out
++      use weight_lines
++      implicit none
++      integer ic
++      logical active
++      common/c_vg_mc_replay/active
++      if (.not.active) return
++      write (97,'(a,1x,i4)') 'POINT',icontr
++      do ic=1,icontr
++         write (97,'(a,2(1x,i3),1x,es24.16e3)') 'WEIGHT',itype(ic)
++     $        ,nFKS(ic),wgts(1,ic)
++      enddo
++      return
++      end

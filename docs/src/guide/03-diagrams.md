@@ -374,13 +374,12 @@ refuses them instead of changing them. It needs
 
 - fixed scales: `fixed_ren_scale = True` with `scale`, and at proton beams
   `fixed_fac_scale = True` with `dsqrt_q2fact1` and `dsqrt_q2fact2`;
-- no cut on a parton. There is no jet algorithm, and without one such a cut is
-  not infrared safe: it would tell a quark from the quark and the collinear
-  gluon it split into. Five are on by default:
+- no cut on a parton other than `ptj` and `etaj`, which act on jets here. Such a
+  cut is not infrared safe: it would tell a quark from the quark and the
+  collinear gluon it split into. The separation of a lepton from a jet counts as
+  one, since a jet can be a soft gluon alone. Three are on by default:
 
 ```text
-  0 = ptj
- -1 = etaj
   0 = drjj
   0 = draj
   0 = drjl
@@ -392,6 +391,20 @@ refuses them instead of changing them. It needs
 
 One refusal lists every field to change with the value to set. Cuts on leptons
 and photons act on both orders and are honoured.
+
+**Jets.** `ptj` and `etaj` are read as aMC@NLO reads them. All outgoing partons
+of a configuration are clustered with the generalised-kT algorithm `jetalgo`
+(1 for kT, 0 for Cambridge/Aachen, -1 for anti-kT; the default is 1) at the
+radius `jetradius` (default 0.7), adding four-momenta. A configuration passes
+if at least as many jets as the Born has partons have a transverse momentum of
+at least `ptj` and, where `etaj` is not negative, an absolute pseudorapidity of
+at most `etaj`. The real emission is clustered on its own momenta and each
+dipole on those it is mapped to. A process whose Born has no parton asks for no
+jet. `ptj` at zero or below switches the cut off; `etaj` alone is refused, as a
+jet inside the acceptance could then be arbitrarily soft. A massless quark that
+`maxjetflavor` leaves out of the jets is refused. A leading-order run has no jets:
+there `ptj` and `etaj` cut on each parton, and `jetalgo` and `jetradius` off
+their defaults are refused.
 
 **No events.** The result is a cross section at fixed order. The weights of
 `R - sum D` have either sign and belong to several kinematics at once, so

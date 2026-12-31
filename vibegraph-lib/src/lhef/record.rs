@@ -74,16 +74,35 @@ impl WeightStrategy {
 /// edits a field gets that line in this writer's own layout and the rest of the
 /// block unchanged.
 #[derive(Clone, Debug)]
-pub struct BlockSource(Box<str>);
+pub struct BlockSource {
+    records: Box<str>,
+    /// What stood between the `<` and the `>` of the block's start tag, where
+    /// that was more than the element's name.
+    tag: Option<Box<str>>,
+}
 
 impl BlockSource {
     pub(crate) fn new(text: &str) -> Self {
-        BlockSource(text.into())
+        BlockSource {
+            records: text.into(),
+            tag: None,
+        }
+    }
+
+    /// This source with the start tag `tag` spelled, `<` and `>` left off.
+    pub(crate) fn with_tag(mut self, tag: &str) -> Self {
+        self.tag = Some(tag.into());
+        self
     }
 
     /// The record lines, newline-separated as they were read.
     pub(crate) fn as_str(&self) -> &str {
-        &self.0
+        &self.records
+    }
+
+    /// The start tag as it was read, where it held more than the element's name.
+    pub(crate) fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
     }
 }
 
@@ -186,6 +205,11 @@ pub struct LheParticle {
 /// One `<event>` block.
 #[derive(Clone, Debug)]
 pub struct LheEvent {
+    /// The attributes of the `<event>` tag as `(name, value)`, unescaped, in the
+    /// order they are written; none on an ordinary event. aMC@NLO puts `npLO` and
+    /// `npNLO` there for a shower-side merging: the multiplicity of the event's
+    /// Born process, `-1` for the order the event is not of.
+    pub attributes: Vec<(String, String)>,
     /// `IDPRUP` — which `<init>` process entry this event belongs to.
     pub process_id: i32,
     /// `XWGTUP` — the event weight, in the units [`WeightStrategy`] implies.
@@ -210,7 +234,8 @@ pub struct LheEvent {
 /// See [`LheInit`]'s: the source text is not part of what the record says.
 impl PartialEq for LheEvent {
     fn eq(&self, other: &Self) -> bool {
-        self.process_id == other.process_id
+        self.attributes == other.attributes
+            && self.process_id == other.process_id
             && self.weight == other.weight
             && self.scale == other.scale
             && self.alpha_qed == other.alpha_qed
@@ -303,6 +328,7 @@ mod tests {
 
     fn event(colors: &[[i32; 2]]) -> LheEvent {
         LheEvent {
+            attributes: Vec::new(),
             process_id: 1,
             weight: 1.0,
             scale: 100.0,

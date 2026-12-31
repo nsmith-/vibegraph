@@ -250,7 +250,8 @@ Filed:
   [the loop model is not bundled](../../backlog/feature/loop-model-not-bundled.md),
   [no command uses the engine](../../backlog/feature/cli-cannot-use-the-loop-engine.md),
   [massive quark loops](../../backlog/feature/one-loop-massive-quark-loops-missing.md),
-  [five propagators](../../backlog/feature/one-loop-five-propagators-refused.md).
+  five propagators (closed since by the
+  [fxfx-drell-yan](../fxfx-drell-yan/sprint.md) sprint).
 - **Validation:**
   [axial anomaly of a massless b](../../backlog/validation/one-loop-massless-b-axial-anomaly-undetected.md),
   [no per-diagram MadLoop oracle](../../backlog/validation/one-loop-no-per-diagram-madloop-oracle.md),

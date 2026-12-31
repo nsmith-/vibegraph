@@ -444,7 +444,22 @@ impl LoopWalk {
                 [p(0, 1), p(1, 2), p(2, 3), p(0, 3), p(0, 2), p(1, 3)],
                 [0.0; 4],
             ),
-            n => unreachable!("a compiled loop has two to four propagators, not {n}"),
+            5 => Propagators::pentagon(
+                [
+                    p(0, 1),
+                    p(1, 2),
+                    p(2, 3),
+                    p(3, 4),
+                    p(0, 4),
+                    p(0, 2),
+                    p(1, 3),
+                    p(2, 4),
+                    p(0, 3),
+                    p(1, 4),
+                ],
+                [0.0; 5],
+            ),
+            n => unreachable!("a compiled loop has two to five propagators, not {n}"),
         }
     }
 }

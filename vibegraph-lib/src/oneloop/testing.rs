@@ -34,6 +34,29 @@ pub(super) const PROCESSES: [&str; 9] = [
     "u u~ > u u~",
 ];
 
+/// The processes of `validation/oneloop/madloop_reference.json` that need loops of five
+/// propagators.
+#[cfg(feature = "extended-validation")]
+pub(super) const FIVE_POINT_PROCESSES: [&str; 7] = [
+    "u u~ > z g g",
+    "u u~ > e+ e- g g",
+    "u g > e+ e- u g",
+    "g g > e+ e- u u~",
+    "u u~ > e+ e- d d~",
+    "u u~ > e+ e- u u~",
+    "u d > e+ e- u d",
+];
+
+/// Whether the comparisons with MadLoop on [`FIVE_POINT_PROCESSES`] must hold. While it is
+/// `false` they accept a refusal of five propagators, and print what they measure otherwise.
+#[cfg(feature = "extended-validation")]
+pub(super) const ENFORCE_FIVE_POINT_PROCESSES: bool = true;
+
+/// Processes with five partons and bosons, whose loops have up to five propagators: a
+/// quark line through the pentagon, two quark lines, and three external gluons and quarks
+/// crossed.
+pub(super) const WITH_PENTAGONS: [&str; 3] = ["u u~ > z g g", "u u~ > z d d~", "g g > z u u~"];
+
 /// The Born diagrams of `process`, which must be one subprocess.
 pub(super) fn trees(process: &str, model: &UFOModel) -> DiagramSet {
     let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default()).unwrap();

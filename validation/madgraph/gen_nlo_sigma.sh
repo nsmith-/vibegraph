@@ -30,6 +30,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/build.sh"
 # shellcheck source=madevent_seeds.sh
 source "$HERE/madevent_seeds.sh"
+# shellcheck source=nlo_process.sh
+source "$HERE/nlo_process.sh"
 set -euo pipefail
 
 NLO="$HERE/../nlo"
@@ -37,11 +39,11 @@ CARDS="$NLO/amcatnlo"
 WORK="$HERE/work/nlo"
 CORES="${VG_NLO_CORES:-2}"
 
-ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj dy13_m200_400_mu_mz wp13_mlnu50"
+ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj ee500_jj_ptj100_etaj15 dy13_m200_400_mu_mz wp13_mlnu50"
 
 row_script() {
   case "$1" in
-    ee91_jj | ee500_jj) echo nlo_ee_to_jj ;;
+    ee91_jj | ee500_jj | ee500_jj_ptj100_etaj15) echo nlo_ee_to_jj ;;
     dy13_m60_120_mu_mz | dy13_m200_400_mu_mz) echo nlo_pp_to_ll ;;
     wp13_mlnu50) echo nlo_pp_to_wp_enu ;;
     *) echo "!!! unknown row $1" >&2; return 1 ;;
@@ -58,58 +60,9 @@ row_seeds() {
   fi
   case "$1" in
     ee91_jj) seq -s ' ' 101 120 ;;
-    ee500_jj | dy13_m60_120_mu_mz) seq -s ' ' 101 110 ;;
+    ee500_jj | ee500_jj_ptj100_etaj15 | dy13_m60_120_mu_mz) seq -s ' ' 101 110 ;;
     *) seq -s ' ' 101 105 ;;
   esac
-}
-
-# MadGraph installs a missing set into the first directory of LHAPDF_DATA_PATH
-# that holds a pdfsets.index, and looks for the set nowhere else. The set index
-# lives in the environment's own data directory, so naming that directory would
-# make a run download a second copy into it. This one holds the index beside a
-# link to the pinned set.
-stage_pdf() {
-  local data="$WORK/lhapdf" set
-  set="$(cd "$HERE/../pdf" && pwd)/NNPDF23_lo_as_0130_qed"
-  [ -d "$set" ] || { echo "!!! no PDF set at $set (validation/pdf/fetch.sh)" >&2; return 1; }
-  mkdir -p "$data"
-  cp "$(lhapdf-config --datadir)"/{lhapdf.conf,pdfsets.index} "$data/"
-  ln -sfn "$set" "$data/$(basename "$set")"
-  export LHAPDF_DATA_PATH="$data"
-}
-
-generate_row() {
-  local row="$1" dir="$WORK/$1" script driver full cfg
-  [ -x "$dir/bin/calculate_xsect" ] && return 0
-  script="$(row_script "$row")"
-  mkdir -p "$WORK"
-  driver="$(script_driver "$HERE/scripts/$script.mg5" "$dir" "$WORK/models")"
-  full="$WORK/$row.mg5"
-  {
-    printf 'set fastjet %s --no_save\n' "$(command -v fastjet-config)"
-    printf 'set lhapdf %s --no_save\n' "$(command -v lhapdf-config)"
-    printf 'set ninja None --no_save\nset collier None --no_save\n'
-    cat "$driver"
-  } > "$full"
-  rm -f "$driver"
-  echo ">>> [$row] generating"
-  bash "$HERE/mg5_pinned.sh" "$full" > "$WORK/$row.generate.log" 2>&1
-  [ -x "$dir/bin/calculate_xsect" ] || {
-    echo "!!! [$row] no process directory; see $WORK/$row.generate.log" >&2
-    return 1
-  }
-  cfg="$dir/Cards/amcatnlo_configuration.txt"
-  grep -vE '^\s*#?\s*(automatic_html_opening|notification_center|run_mode|nb_core)\s*=' "$cfg" > "$cfg.tmp"
-  printf 'automatic_html_opening = False\nnotification_center = False\nrun_mode = 2\nnb_core = %s\n' "$CORES" >> "$cfg.tmp"
-  mv "$cfg.tmp" "$cfg"
-  # No histograms are read, so none are filled.
-  cat > "$dir/Cards/FO_analyse_card.dat" <<'EOF'
-FO_ANALYSIS_FORMAT = none
-FO_EXTRALIBS =
-FO_EXTRAPATHS =
-FO_INCLUDEPATHS =
-FO_ANALYSE =
-EOF
 }
 
 # run_seed ROW ORDER SEED — one calculate_xsect, checked by its output: MadGraph
@@ -156,11 +109,11 @@ run_seed() {
 case "${1:-}" in
   run)
     shift
-    stage_pdf
+    nlo_stage_pdf "$WORK"
     # shellcheck disable=SC2086
     [ $# -gt 0 ] || set -- $ALL_ROWS
     for row in "$@"; do
-      generate_row "$row"
+      nlo_generate "$WORK" "$row" "$(row_script "$row")" "$CORES"
       for seed in $(row_seeds "$row"); do
         run_seed "$row" LO "$seed"
         run_seed "$row" NLO "$seed"
