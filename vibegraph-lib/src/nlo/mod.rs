@@ -12,3 +12,6 @@ pub mod insertion;
 pub mod integrand;
 pub mod subtraction;
 pub mod virtuals;
+
+#[cfg(test)]
+mod dipole_cut_tests;

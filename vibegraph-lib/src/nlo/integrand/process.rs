@@ -26,6 +26,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use super::super::dipole::cut::DipoleCut;
 use super::super::dipole::kinematics::massless_dot;
 use super::super::insertion::BornPoint;
 use super::super::subtraction::{
@@ -348,6 +349,7 @@ impl NloProcess {
                     amplitude: BoundAmplitude::bind(subprocess.born.evaluator(), &evaluated),
                     renormalisation,
                     n_f: self.n_f(),
+                    dipole_cut: DipoleCut::default(),
                 })
                 .collect(),
             real: self
@@ -468,6 +470,22 @@ pub struct BoundProcess<'a> {
     pub real: Vec<BoundReal<'a>>,
 }
 
+impl BoundProcess<'_> {
+    /// Restrict the dipoles and, in [`BoundBorn::one_loop`], what is added back for
+    /// them. The part of the restriction that is a function of an incoming parton's
+    /// momentum fraction,
+    /// [`BornPoint::k_restriction`], is left to whoever evaluates
+    /// [`BornPoint::k_operator`], with [`BoundBorn::dipole_cut`].
+    pub fn set_dipole_cut(&mut self, cut: DipoleCut) {
+        for born in &mut self.born {
+            born.dipole_cut = cut;
+        }
+        for real in &mut self.real {
+            real.subtraction.set_cut(cut);
+        }
+    }
+}
+
 /// Reusable workspace of a point evaluation, one per thread.
 #[derive(Debug, Default)]
 pub struct PointScratch {
@@ -500,11 +518,17 @@ pub struct BoundBorn<'a> {
     amplitude: BoundAmplitude<'a, f64>,
     renormalisation: Renormalisation,
     n_f: u32,
+    dipole_cut: DipoleCut,
 }
 
 impl<'a> BoundBorn<'a> {
     pub fn subprocess(&self) -> &'a BornSubprocess {
         self.subprocess
+    }
+
+    /// The restriction of the dipoles whose integrals belong to this Born.
+    pub fn dipole_cut(&self) -> &DipoleCut {
+        &self.dipole_cut
     }
 
     /// Whether the observable accepts the point.
@@ -561,7 +585,8 @@ impl<'a> BoundBorn<'a> {
             v,
             self.subprocess.legs
         );
-        self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite)
+        let restriction = point.i_restriction(&self.dipole_cut, self.n_f);
+        self.renormalisation.alpha_s / (2.0 * PI) * (v.finite + i.finite + restriction)
     }
 }
 

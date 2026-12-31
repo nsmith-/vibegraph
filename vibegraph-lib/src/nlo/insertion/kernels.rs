@@ -116,6 +116,26 @@ fn soft_charge(splitting: InitialSplitting) -> f64 {
     }
 }
 
+/// The spin-averaged four-dimensional splitting function at `x < 1`, equations
+/// `avhpqq`…`avhpgg` at `ε = 0`, as a regular part plus `soft/(1−x)`.
+pub(super) struct DimensionFour {
+    regular: Powers,
+    pub(super) soft: f64,
+}
+
+impl DimensionFour {
+    pub(super) fn regular(&self, x: f64) -> f64 {
+        self.regular.at(x)
+    }
+}
+
+pub(super) fn dimension_four(splitting: InitialSplitting) -> DimensionFour {
+    DimensionFour {
+        regular: regular_splitting(splitting),
+        soft: 2.0 * soft_charge(splitting),
+    }
+}
+
 /// The regularised Altarelli–Parisi probability `P^{ab}(x)`, equations `pqg4`,
 /// `pgq4`, `pqq4` and `pgg4`, in the form of equation `preg`.
 pub fn splitting_function(splitting: InitialSplitting, n_f: u32) -> PlusDistribution {
