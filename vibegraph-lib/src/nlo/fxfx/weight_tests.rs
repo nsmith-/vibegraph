@@ -17,7 +17,6 @@ use serde::Deserialize;
 
 use super::cluster::Clustering;
 use super::scales::Kinematics;
-use super::sudakov::SudakovExponent;
 use super::weights::{
     subtract_first_order, Clustered, HalfTransverseMass, MergedStart, Merging, MergingSettings,
     PointReweighting, Reweighting, Role,
@@ -784,6 +783,9 @@ fn compare_call(
     }
 }
 
+/// The name of a variant, the variant, and the named subprocesses of one process.
+type Group<'a> = (&'a str, &'a Variant, Vec<(&'a String, &'a Subprocess)>);
+
 /// Runs over the calls of the Borns with `jets` partons in `points`.
 fn compare(
     model: Arc<UFOModel>,
@@ -809,7 +811,7 @@ fn compare(
     let evaluated = EvaluatedModel::from_model_card(model, &card).unwrap();
     // The subprocesses with two partons were each generated alone, which decides the pairs
     // in the denominators of their sectors; the others together with all of their kind.
-    let mut groups: Vec<(&str, &Variant, Vec<(&String, &Subprocess)>)> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
     for (variant, content) in &reference.variants {
         let mut of_the_jets = (content.subprocesses.iter())
             .filter(|(_, s)| s.calls[0].born.pdg.len() == 4 + jets as usize)
