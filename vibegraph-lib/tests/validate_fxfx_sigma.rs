@@ -66,7 +66,7 @@ const fn budget(neval: usize, niter: usize) -> Budget {
     Budget::Fixed { neval, niter }
 }
 /// Of S and H without the virtual, of the virtual, and of whole events.
-const WITHOUT_VIRTUAL: Budget = budget(4_000_000, 8);
+const WITHOUT_VIRTUAL: Budget = budget(2_000_000, 8);
 const VIRTUAL: Budget = budget(100_000, 5);
 const WHOLE: Budget = budget(400_000, 5);
 const SET: &str = "NNPDF30_nlo_as_0118_nf_4";
