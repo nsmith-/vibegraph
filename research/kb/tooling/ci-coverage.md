@@ -69,9 +69,12 @@ mechanism keeps it so. A test needing the `mg5amcnlo` submodule, a fetched PDF
 set or a frozen MadGraph run carries `required-features =
 ["extended-validation"]` on its target in its crate's `Cargo.toml`, so it is
 absent from the default build rather than deciding at runtime that it has
-nothing to do.[^n24-u1] The `--lib` target has no per-test registration, so the few
+nothing to do.[^n24-u1] The `--lib` target has no per-test registration, so the
 library unit tests that need banked inputs use
-`#[cfg(feature = "extended-validation")]` instead; integration tests never do.
+`#[cfg(feature = "extended-validation")]` instead; integration tests never do. Most of
+them read `loop_sm` from the submodule: the one-loop engine's counterterms, renormalised
+amplitude and provider have no hermetic test
+([backlog](../backlog/feature/loop-model-not-bundled.md)).
 
 The tests that need the submodule are gated targets that fail loudly when it
 is absent, never soft-skipping:

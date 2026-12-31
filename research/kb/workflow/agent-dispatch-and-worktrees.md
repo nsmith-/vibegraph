@@ -15,6 +15,7 @@ sources:
   - {id: n36a-serial, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/36a-seed-headroom-census.md#L365-L397", title: "Note 36a §8: run gate suites one at a time"}
   - {id: n29-protocol, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/29-v01-validation-sprint-plan.md#L6137-L6158", title: "Note 29 close-out: protocol observations"}
   - {id: agents-md, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/AGENTS.md", title: "AGENTS.md: Sprint & Subagent Operations"}
+  - {id: oneloop-w1, resource: "../sprints/one-loop-engine/sessions/W1-report.md", title: "one-loop-engine W1 report, Found 1"}
   - {id: feature-dev, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/.agents/agents/feature-dev.md#L63-L82", title: "feature-dev: Worktree & long-command discipline"}
 ---
 The binding rules for dispatching dev agents are in `AGENTS.md` ("Sprint &
@@ -66,6 +67,15 @@ verification, repeated after any resume.[^n24-dispatch]
   worktree**; delete it after copying.[^n36-closeout]
 - `git status` can also hang for minutes in a worktree full of untracked build
   data. Spot-check with `git log` and `git diff --stat` instead.
+
+**A checkout with the submodule cannot show that the hermetic layer is green.** CI's
+hermetic job runs `cargo test --locked --workspace` with no submodule. A library test that
+reads MadGraph's files without a feature gate passes in every worktree prepared as above
+and fails there. In one sprint every session was told to populate the submodule, each gate
+passed, and 62 library tests were red in CI's job on the integrated branch before a
+session noticed ([one-loop-engine](../sprints/one-loop-engine/closeout.md)).[^oneloop-w1]
+So a session's gate, a cloud session's included, has two legs: the workspace tests in a
+checkout **without** the submodule, and the feature-gated ones in a checkout with it.
 
 Worktree pre-provisioning, done this way, had zero failures across nine
 sessions of one sprint.[^n29-protocol]
@@ -183,6 +193,7 @@ when the brief was wrong.[^n36-closeout] How sessions are scoped is in
 [^agents-md]: `AGENTS.md`, "Sprint & Subagent Operations (manager side)".
 [^feature-dev]: `.agents/agents/feature-dev.md` (the same section is in `validation-dev.md`, `performance-dev.md` and `hygiene-dev.md`).
 [^amp-signs-disk]: The amplitude-signs sprint's G1 report ("Host disk") and close-out ("Process lessons"); commit `404e700`, which put the lean cargo settings into every agent definition.
+[^oneloop-w1]: one-loop-engine W1 report, Found 1; the fix is in its H1 report.
 [^n24-dispatch]: Note 24, "Execution notes (agent dispatch)".
 [^n24-acceptance]: Note 24 close-out, "Acceptance A".
 [^n24-hook]: Note 24 close-out, "The commit-time regression".

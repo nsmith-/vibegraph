@@ -125,6 +125,25 @@ mkdir -p $d && curl -sSL https://arxiv.org/e-print/hep-ph/$id | tar xz -C $d
 | hep-ph/0501178 | Blümlein & Ravindran: Mellin moments of the Drell–Yan and Higgs coefficient functions | the closed-form Drell–Yan reference |
 | hep-ph/0306192 | Anastasiou, Dixon, Melnikov & Petriello: dilepton rapidity distribution at NNLO | the same, `z`-space forms |
 
+The one-loop engine (`vibegraph-lib/src/oneloop/`,
+[design](../kb/pipeline/one-loop-engine-design.md)) cites these the same way. The snippet
+above serves the `hep-ph` ones; for the others use `https://arxiv.org/e-print/$id`.
+
+| arXiv | Description | Used for |
+|---|---|---|
+| 0712.1851 | Ellis & Zanderighi: scalar one-loop integrals for QCD | divergent triangles and boxes |
+| hep-ph/9306240 | Bern, Dixon & Kosower: dimensionally regulated pentagon integrals | the triangle with three off-shell legs; the dimension shift that tests the boxes |
+| 1005.2076 | Denner & Dittmaier: scalar one-loop 4-point integrals | argument order and conventions of the scalar integrals |
+| hep-ph/0509141 | Denner & Dittmaier: reduction schemes for one-loop tensor integrals | the tensor reduction, by equation label |
+| 1604.06792 | Denner, Dittmaier & Hofer: COLLIER | the reference tables for scalar and tensor integrals |
+| 1007.4716 | van Hameren: OneLOop | the second opinion on the scalar tables |
+| 0903.0356 | Draggiotis, Garzelli, Papadopoulos & Pittau: Feynman rules for the rational part of QCD one-loop amplitudes | the `R2` vertices `loop_sm` states |
+| 1103.0621 | Hirschi et al.: MadLoop | normalisation and conventions of the one-loop references |
+| 1111.5206 | Cascioli, Maierhöfer & Pozzorini: open loops | numerators as polynomials in the loop momentum |
+
+The finite triangle's closed form follows 't Hooft & Veltman, Nucl. Phys. B153 (1979) 365,
+which predates arXiv and is cited by journal only.
+
 The documentation site's bibliography (`docs/src/bibliography.md`) cites a few
 pre-arXiv or paywalled papers the script cannot fetch — RAMBO, Lepage's 1978
 VEGAS paper, QGRAF, Byckling & Kajantie, Neyman, Schwartz, Zippel — by journal

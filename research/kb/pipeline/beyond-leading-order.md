@@ -35,7 +35,8 @@ boundary stays visible.
   parse errors.[^check-rs]
 - **Loop UFOs load as LO models on a process card.** That parser skips the `.counterterm` and
   `.loop_particles` attributes of `loop_sm`-style models, and never reads
-  `CT_vertices.py`, `CT_couplings.py` or `CT_parameters.py`.
+  `CT_vertices.py`, `CT_couplings.py` or `CT_parameters.py`. `ufo/loop_model/` does read
+  them, for the library's [one-loop engine](one-loop-engine-design.md); no command uses it.
 - **Born and real subprocesses are separate enumerations.** The diagram
   container handed to `helas` records each diagram's provenance (which `@N`,
   which decay-chain node, each propagator's on-shell flag), a slot foreseen for
@@ -62,6 +63,11 @@ NLO:  UFO → diagrams → analytic reduction (CAS)
 | UV renormalisation | Counterterms that absorb UV divergences; model-dependent analytic work (the UFO `CT_*` files) | FeynArts/FeynCalc, FORM |
 | IR subtraction | Local counterterms so real and virtual singularities cancel numerically | Catani–Seymour dipoles, FKS; automated in MadGraph5_aMC@NLO and Sherpa |
 | Matching to a shower | MC@NLO subtraction, or POWHEG's B̃ function plus hardest-emission generation | MadGraph5_aMC@NLO, POWHEG-BOX |
+
+Of these vibegraph has the subtraction (dipoles) and, in the library, one-loop
+amplitudes with their renormalisation for massless QCD of up to four loop propagators
+([one-loop engine](one-loop-engine-design.md)). The `[QCD]` command uses an analytic
+virtual ([design](nlo-subtraction-design.md)); there is no matching to a shower.
 
 Subtraction also needs **colour- and spin-correlated Born** matrix elements
 (POWHEG's `bornjk` and `bmunu`). LO never needs them; vibegraph's evaluator
