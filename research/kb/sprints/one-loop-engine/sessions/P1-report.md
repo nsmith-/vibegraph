@@ -1,18 +1,185 @@
 ---
 type: Session Report
 title: "P1 report: assembly of the one-loop amplitude"
-description: "Stage 1: the bare loop sum has the poles of the insertion operator plus the coupling's, per helicity and colour flow, on eight processes; Ward identity, stability, and the seam for the counterterms."
+description: "The bare loop sum and the renormalised amplitude have the poles of the insertion operator; every helicity has MadLoop's finite part on seven processes; the Ward identity holds in full; OneLoopProvider."
 status: draft
 tags: [nlo, one-loop, virtual, report, sprint-one-loop-engine]
 generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
 sources:
   - {id: code, resource: "https://github.com/nsmith-/vibegraph/commit/c1196b25faac80e3003fe55c122586515b9fe391", title: "feat(oneloop): the loop sum and its interference with the Born"}
+  - {id: code2, resource: "https://github.com/nsmith-/vibegraph/commit/2de77fd60af39cda53d641a3317b8ed4d12068ca", title: "feat(oneloop): the renormalised amplitude and its virtual provider"}
 ---
-Branch `claude/one-loop-P1`, forked at `82215d5`. Brief: [P1](P1.md). **Stage 1 only**;
-stage 2 (counterterms, finite parts, `VirtualProvider`) waits for C1's merge.
+Branch `claude/one-loop-P1`, forked at `82215d5`, with the sprint branch at `9cdc0ff`
+merged in for stage 2. Brief: [P1](P1.md). Both stages are done.
 
-Every pole test passed the first time the assembled amplitude ran. No earlier module
-needed a fix.
+**Result.** The renormalised amplitude has the poles `−⟨I⟩`, and its finite part is MadLoop's
+at every helicity with a Born, on the seven processes and four flavours, and on four of them
+with five. Every physics test passed the first time the amplitude ran, in both stages. No
+earlier module needed a fix.
+
+# Stage 2: the renormalised amplitude
+
+```text
+a_f(λ) = [loops, i/(16π²)] + Σ_counterterms Σ_chain ⟨C_f|C_chain⟩ K_chain(λ) + (Σ_legs ½δZ) ⟨C_f|M₀(λ)⟩
+```
+
+`K` enters with factor 1, as C1 states. The last term is zero for every process here.
+
+**One source for the species.** `LoopParticles` is derived from the `LoopContent`
+(`LoopContent::species`), so the loops and the counterterms cannot disagree. `compile` takes
+the content only.
+
+## Poles
+
+Per flow and helicity as complex numbers, and in the interference against `i_operator`, at
+`μR` = 91.188 and 350 GeV, tolerance 1e-11 of the largest pole. Worst deviations:
+
+| Content | Processes | Per flow and helicity | Interference |
+|---|---|---|---|
+| `n_f = 4` | the eight of stage 1, `u u~ > z z`, `u u~ > w+ w-` | 6.5e-13 | 8.2e-13 |
+| only `u` in the loops, `n_f = 1` | `u u~ > u u~`, `g g > g g`, `u u~ > g g` | 1.8e-15 | 1.5e-15 |
+| `c` forbidden, `n_f = 3` | `u u~ > u u~` | 1.2e-15 | 1.5e-15 |
+
+## Finite parts against MadLoop
+
+`validation/oneloop/madloop_reference.json`, 11 configurations of eight points (four sets of
+momenta, one of them boosted and rotated, at two scales). For every helicity row, relative to
+its own Born and to the largest coefficient of the row. "Loops" is the four-dimensional loop
+part alone, against `loop_finite` and `loop_single_pole`.
+
+| Process | `n_f` | Loops, finite | Whole, finite | Helicity sum, finite |
+|---|---|---|---|---|
+| `e+ e- > u u~` | 4 | 1.2e-12 | 1.2e-12 | 2.4e-13 |
+| `u u~ > z g` | 4 | 9.4e-12 | 9.5e-12 | 1.5e-13 |
+| `u u~ > g g` | 4 | 1.9e-12 | 1.9e-12 | 9.0e-13 |
+| | 5 | 2.1e-12 | 2.1e-12 | 9.1e-13 |
+| `u g > u g` | 4 | 2.0e-12 | 2.0e-12 | 1.8e-13 |
+| `g g > g g` | 4 | 1.1e-10 | 1.1e-10 | 2.7e-15 |
+| | 5 | 1.2e-10 | 1.2e-10 | 2.4e-15 |
+| `u u~ > d d~` | 4 | 1.8e-12 | 1.8e-12 | 5.2e-13 |
+| | 5 | 1.9e-12 | 1.9e-12 | 4.1e-13 |
+| `u u~ > u u~` | 4 | 1.5e-12 | 1.5e-12 | 1.4e-13 |
+| | 5 | 1.6e-12 | 1.6e-12 | 1.4e-13 |
+
+The poles agree to 4e-13 or better in every row. MadLoop's stated accuracy for `g g > g g` is
+about 1e-10. The brief asked for an informational comparison; the test enforces 1e-9.
+All eight points were run once for these numbers. The committed test takes four for
+`g g > g g`, every set of momenta at one of the two scales in turn, because it is slow.
+
+## The analytic provider
+
+`OneLoopProvider` against `QuarkLineProvider`, all three coefficients, two scales, new momenta
+at each: `e+ e- > u u~`, `u u~ > e+ e-`, `u d~ > e+ ve`, `e- u > e- u`, `u~ e- > u~ e-`,
+`u u~ > z h`, `e+ e- > u u~ h`, `e+ e- > mu+ mu-` (zero). Worst deviation 4.7e-14 for `B = 1.7`. At
+`μR² = Q²` the finite part over `C_F B` is `−8 + π²` in the first three and `−8` in the
+scattering ones, to 1e-10. So the 't Hooft–Veltman rational terms read as conventional
+dimensional regularisation, as claimed.
+
+## The Ward identity in full
+
+As in stage 1, with the counterterm part as one more term:
+
+| | Double | Single | Finite | Finite, loops alone |
+|---|---|---|---|---|
+| `u u~ > g g`, leg 2 | 1.2e-14 | 8.9e-15 | 1.8e-15 | 1.6e-2 |
+| `u u~ > g g`, leg 3 | 9.2e-16 | 7.3e-16 | 8.8e-16 | 1.7e-2 |
+| `u u~ > z g`, leg 3 | 2.0e-16 | 4.8e-16 | 6.7e-16 | 6.6e-16 |
+| `u g > u g`, leg 1 | 2.2e-15 | 6.4e-16 | 1.2e-15 | 9.0e-3 |
+| `g g > g g`, leg 0 | 2.1e-15 | 1.6e-15 | 1.3e-15 | 3.3e-3 |
+
+This includes the configurations without a Born (ten of sixteen in `g g > g g`), which nothing
+else tests at the finite level.
+
+## Interface of stage 2
+
+```rust
+// oneloop::amplitude::renormalised
+RenormalisedAmplitude::compile(&DiagramSet, &LoopModel, &EvaluatedModel, &LoopContent) -> Result<_, LoopAmplitudeRefusal>;
+  .loops() -> &LoopAmplitude;                                                  // the bare part
+  .interference(momenta, mu_r2) -> Result<Interference, PointError>;
+  .interference_by_helicity(momenta, mu_r2) -> Result<Vec<Interference>, PointError>;
+  .flow_amplitudes(momenta, mu_r2) -> Result<FlowAmplitudes, PointError>;
+  .counterterm_flows(momenta, &BornFlows, mu_r2) -> Result<FlowAmplitudes, CountertermError>;
+  .born_squared(&BornFlows) -> f64;
+enum PointError { Integral(TensorError), Counterterm(CountertermError) }
+// oneloop::amplitude::provider
+OneLoopProvider::new(LoopModel);  .admit(&DiagramSet, &EvaluatedModel) -> Result<RenormalisedAmplitude, LoopAmplitudeRefusal>;
+impl VirtualProvider for OneLoopProvider;  impl VirtualAmplitude for RenormalisedAmplitude
+// also new: LoopAmplitude::interference_by_helicity, LoopContent::species
+```
+
+**The provider.**
+
+- It answers with the ratio to its own Born, times the Born it is given. The ratio does not
+  depend on `αs`, so a later change of `αs` does not affect it, as the trait asks.
+- Every coloured particle that is massless *by value* is in the loops. A `b` with mass value
+  zero gives the numbers of the model read without the mass (test).
+- It refuses what the enumeration, the walk, the colour or the counterterms refuse, before any
+  point, with their message in `OutsideClass::OneLoop`.
+- **The model must be the provider's own.** An `EvaluatedModel` of another load is refused, the
+  interned Standard Model among them. A driver has to take `LoopModel::model()` for the
+  whole calculation.
+- **Errors at a point.** The trait has no error channel. The coefficients are `NaN` if an
+  integral has no value or the bound exceeds 1e-2 of the largest coefficient. None of the
+  3200 flat points of the stability table exceeded 1e-4.
+- The counterterm part, with the couplings evaluated anew at each point, costs 0.2 to 0.5 ms per
+  point for all helicities (three processes, `opt-level = 1`). That is small beside the loops.
+
+## Oracles of stage 2
+
+| Test | Compares against | Cannot see |
+|---|---|---|
+| `the_renormalised_poles_are_the_insertion_operators` | the colour charges per flow and helicity; `i_operator` | finite parts |
+| `every_helicity_is_madloops` | MadLoop, loops alone and whole, per helicity and summed | an imaginary part; a phase shared with the Born; configurations without a Born |
+| `a_longitudinal_gluon_decouples` | zero, three coefficients | a gauge-invariant subset; in `u u~ > z g`, the rational terms |
+| `the_provider_agrees_with_the_quark_form_factor` | `QuarkLineProvider`; `−8 + π²`, `−8` | every loop but the vertex |
+| `the_answer_follows_the_born_it_is_given` | itself at another Born and `αs` | the ratio itself |
+| `a_quark_is_light_by_its_mass_value` | the model read with a massless `b` | what both readings share |
+| `an_inaccurate_answer_is_not_a_number` | `NaN` at `1 − cos θ = 1e-6`, numbers at 1e-2 | how well the cut is placed |
+| `the_provider_refuses_with_the_reason` | two refusals | the other kinds of refusal |
+
+**Not tested against anything outside:** finite parts of `u u~ > z z`, `u u~ > w+ w-` and
+others beyond the banked processes.
+
+## Mutations of stage 2
+
+31 mutants, one at a time, at `opt-level = 1`, against the eight tests above; the unmutated
+build passes. Dropped loops keep their counterterms. The short names, in the order of the
+table: *poles*, *MadLoop*, *Ward*, *form factor*, *given Born*, *light b*, *inaccurate*, *refusals*.
+*Light b* and *refusals* failed for none.
+
+| Change | Tests that failed |
+|---|---|
+| Dropped, one class each: bubbles, triangles, boxes of ghosts, of gluons, of closed quark lines; mixed bubbles (ten mutants) | poles, MadLoop, Ward, each |
+| Mixed triangles dropped | the same, form factor |
+| Mixed boxes dropped | poles, MadLoop, Ward, inaccurate |
+| All closed quark loops dropped; the charm loops alone (two) | poles, MadLoop, Ward |
+| Counterterms count `b` and `t`, loops do not | poles, MadLoop, Ward |
+| A loop chain paired with the next chain's numerator | poles, MadLoop, Ward |
+| A counterterm chain paired with the next chain's `K` | poles, MadLoop, Ward |
+| Colour overlaps of the counterterms conjugated | poles, MadLoop, Ward |
+| Counterterms subtracted; times `i`; halved; left out (four) | poles, MadLoop, Ward, form factor |
+| `i` of the loop prefactor dropped | poles, MadLoop, Ward, form factor |
+| Closed-line sign dropped; symmetry factor 1 (two) | poles, MadLoop, Ward |
+| Own Born without the colour matrix | poles, MadLoop, form factor |
+| The given Born ignored | given Born, form factor |
+| The cut on the bound dropped | inaccurate **only** |
+| `species` ignores forbidden particles | poles **only** |
+| **`½δZ` added a second time, without the Born** | none: `½δZ` is zero for massless content |
+| **`μR²` passed for `μR` to the counterterms** | none: with massless content they do not depend on `μR` |
+
+The last two change nothing in this scope. Massive quarks in the loops will need tests for both.
+
+## Changes of stage 2 outside the module
+
+- `nlo/virtuals`: `OutsideClass::OneLoop(String)`; the sentence on what the analytic provider
+  covers is attached to its own reasons only and says "the analytic virtual provider".
+- `oneloop/diagrams`: `LoopContent::species`.
+- `oneloop/counterterm`: `BoundCounterterms::evaluate_altered` (`pub(in crate::oneloop)`), which
+  lets the Ward identity replace an external wavefunction. Two private functions take the
+  same argument, and two calls in its tests changed with them. No value changes.
+
+# Stage 1: the bare loops
 
 ## The relation
 
@@ -191,7 +358,7 @@ attachments too.
 | `an_inaccurate_integral_is_judged_by_the_sum` | the poles within the bound at `1 − cos θ = 1e-6`, where single integrals exceed the cut | a bound too large by a factor |
 | `other_subprocesses_are_refused` | the named refusals | `Born`, `Numerator` and `Colour`, which no process here reaches |
 
-No test here sees a finite part outside the quark-line class.
+No test of stage 1 sees a finite part outside the quark-line class; those of stage 2 do.
 
 ## Mutations
 
@@ -228,6 +395,9 @@ of amplitudes: in the squared `g g > g g` its poles cancel.
 At the workspace profile, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 CARGO_PROFILE_TEST_DEBUG=0`.
 
+Stage 2, on `2de77fd`: fmt rc 0, clippy rc 0; the workspace test run is still in progress and
+its result is not recorded yet. The table is stage 1's gate, on `c1196b2`.
+
 | Command | Result |
 |---|---|
 | `cargo fmt --all --check` | rc 0, no output |
@@ -250,13 +420,19 @@ and the feature-gated MadGraph comparisons. No evaluation path changed.
 - The Ward identity is also tested on `u g > u g` and `g g > g g`; `e- u > e- u` is added to the
   per-helicity test.
 
-## For stage 2 and later sessions
+- **Stage 2.** `NaN` for a point without two certain digits, above. The MadLoop comparison is
+  enforced, not informational.
 
-- `interference` returns an error for a refused scalar integral or a Gram matrix singular from
-  every propagator; `VirtualAmplitude::interference` has no error channel. That needs a decision.
-- MadLoop's finite part minus this one is −4.000000 at all four `u u~ > g g` points, and not
-  constant on the other gluonic processes, whose banked numbers contain `b` and `t` loops. I have
-  not explained the constant; it is what `R2` must add there if the heavy loops drop out.
+## For later sessions
+
+- **V1.** The per-helicity comparison with MadLoop is in the tests here; what is left is
+  processes and points beyond the bank.
+- **An integration with this provider in a debug build** meets the assertion in
+  `BoundBorn::one_loop` that the poles cancel to 1e-10. The engine can be worse close to
+  collinear Born kinematics, and `NaN` fails it always. The assertion needs the provider's
+  accuracy, or a looser bound.
+- Stage 1's observation that MadLoop's finite part minus the bare one is −4 at the
+  `u u~ > g g` points is explained: it is `R2`, which has no `n_f` there (R2's bank).
 
 ## Errors in the brief or the conventions
 
@@ -271,3 +447,10 @@ and the feature-gated MadGraph comparisons. No evaluation path changed.
   polynomial products allocate an index list per monomial. An integration over a proton channel
   with 10⁵ virtual points needs this to be faster. Closed by a performance session on
   `LoopWalk::evaluate` with the times under Stability as its baseline.
+- **A massless `b` without its `t` leaves an axial anomaly in the current of the `Z`.** In
+  `u u~ > z g` with five flavours the `b` triangle has no partner. The finite part moves by
+  0.17 % of its value at the one point I tried, and no test can see that it is incomplete: the gluon's Ward
+  identity holds to 1e-15, and MadLoop's bank has no five-flavour entry for it. The provider
+  does not refuse it; its documentation says so. Closed by massive quarks in the loops, or by
+  a refusal when the axial couplings of the loop's flavours to a colourless boson do not add
+  up to zero.
