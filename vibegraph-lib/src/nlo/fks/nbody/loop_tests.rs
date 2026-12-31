@@ -3,20 +3,18 @@
 //! Needs `loop_sm` of the MadGraph submodule.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
 use super::super::limits::partons;
-use super::super::test_support::{close, towards};
+use super::super::test_support::{close, loop_sm, towards};
 use super::*;
 use crate::helas::eval::{BoundAmplitude, ScratchSpace};
 use crate::nlo::subtraction::{Legs, Subprocesses};
 use crate::nlo::virtuals::VirtualProvider;
 use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::phasespace::rambo_massless;
-use crate::ufo::loop_model::LoopModel;
 use crate::ufo::EvaluatedModel;
 
 /// The n-body part with a true virtual does not depend on the Ellis–Sexton scale.
@@ -27,9 +25,7 @@ use crate::ufo::EvaluatedModel;
 #[test]
 fn the_ellis_sexton_scale_drops_out_of_engine_amplitudes() {
     const N_F: u32 = 5;
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models/loop_sm");
-    let loop_model = LoopModel::load(&path, None).unwrap();
+    let loop_model = loop_sm();
     let model = EvaluatedModel::from_model(loop_model.model().clone());
     let provider = OneLoopProvider::new(loop_model);
     let mut rng = ChaCha8Rng::seed_from_u64(7);

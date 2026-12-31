@@ -171,3 +171,11 @@ fn ends(end: f64, middle: f64) -> Vec<f64> {
 pub fn ratio(ij: f64, il: f64) -> f64 {
     (ij / il).powf(1.5)
 }
+
+/// `loop_sm` of the MadGraph submodule under its default restriction.
+#[cfg(feature = "extended-validation")]
+pub fn loop_sm() -> crate::ufo::loop_model::LoopModel {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../research/refs/mg5amcnlo/models/loop_sm");
+    crate::ufo::loop_model::LoopModel::load(&path, None).unwrap()
+}
