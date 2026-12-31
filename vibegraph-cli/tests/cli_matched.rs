@@ -82,8 +82,12 @@ impl Work {
     }
 }
 
+fn outgoing_legs(event: &LheEvent) -> usize {
+    event.particles.iter().filter(|p| p.status == 1).count()
+}
+
 /// The artifact of a matched integration gives `generate` events of both kinds and both
-/// signs, whose weights average to the cross section it printed.
+/// signs, whose weights average to the cross sections it printed for the two kinds.
 ///
 /// Catches an integrand that `generate` rebuilds differently from the one integrated
 /// (the artifact's banked values), and settings of the run that never reach the events.
@@ -128,14 +132,26 @@ fn a_matched_run_is_integrated_and_generated() {
     let file = LheFile::parse(&text).unwrap();
     assert!(file.events.len() >= 2000);
     let negative = file.events.iter().filter(|e| e.weight < 0.0).count();
-    let outgoing = |n: usize| {
-        let of = |e: &LheEvent| e.particles.iter().filter(|p| p.status == 1).count();
-        file.events.iter().filter(|e| of(e) == n).count()
-    };
+    let outgoing = |n: usize| file.events.iter().filter(|e| outgoing_legs(e) == n).count();
     let (s, h) = (outgoing(2), outgoing(3));
     println!("{s} S, {h} H, {negative} negative");
     assert_eq!(s + h, file.events.len());
     assert!(s > h && h > 50 && negative > 10);
+    // Each part's events carry its cross section. Between unit weights of either sign the
+    // error is at most the binomial one of the whole sample.
+    let sigma = |name: &str| -> f64 {
+        let line = said.lines().find(|l| l.trim_start().starts_with(name));
+        let value = line.unwrap().split(" = ").nth(1).unwrap();
+        value.split(' ').next().unwrap().parse().unwrap()
+    };
+    let n = file.events.len() as f64;
+    for (name, legs) in [("S ", 2), ("H ", 3)] {
+        let own = file.events.iter().filter(|e| outgoing_legs(e) == legs);
+        let mean = own.map(|e| e.weight).sum::<f64>() / n;
+        let unit = file.events[0].weight.abs();
+        println!("{name}: {mean} from the events, {} integrated", sigma(name));
+        assert!((mean - sigma(name)).abs() < 5.0 * unit / n.sqrt());
+    }
     assert!(file
         .events
         .iter()

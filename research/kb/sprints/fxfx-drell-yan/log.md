@@ -410,3 +410,115 @@
   card of such a run, lifted by the merging session.
 * **K4, M2 and X3 dispatched together.** X3 starts on the FKS point's own
   contributions beside M2 and takes the Monte Carlo rows when M2 lands.
+* **CI's hermetic job on the tree with V1, X1, X2, M1** (`f47d41f`, the
+  manager's run, no submodule, `--locked`): exit 0, 3073 passed, 0 failed, 42
+  ignored.
+* **The FKS integrand against aMC@NLO for `p p > e+ e-`, first run ever**
+  (the manager's, on this host with `NNPDF23_lo_as_0130_qed`; K3 could not):
+  `cargo test -p vibegraph-lib --features extended-validation --test
+  validate_nlo_fks`, 2 passed in 97 s. Five seeds each, unweighted mean:
+  `dy13_m60_120_mu_mz` LO 1455.80 ± 0.38 against 1455.83 ± 0.17 (pull −0.09),
+  NLO 1653.0 ± 1.2 (χ²/dof 1.81) against 1652.04 ± 0.44 (pull +0.79);
+  `dy13_m200_400_mu_mz` LO pull +0.14, NLO 2.37964 ± 0.00079 against 2.37879
+  ± 0.00054 (pull +0.89, χ²/dof 0.33). Both NLO pulls are positive and below
+  one; with five seeds that says nothing more.
+* **K4's container refused its setup call** (git identity, submodule, the
+  PDF fetch in one call; the refusal named none). K4 does none of the three
+  and works hermetically. Settled: the manager runs every PDF and submodule
+  gate on this host and sends the output back; K4 commits under the
+  container's default identity and the manager rewrites the author to the
+  owner when the branch comes in. The four-flavour set was fetched on this
+  host through the repository's script for that purpose (the consent the
+  owner was told of for R0's runs here; R0's copy went with its worktree).
+* **CI's hermetic job on the tree with K3, E0, R7 and R6's rows**
+  (`24db71c`, the manager's run): exit 0, 3101 passed, 0 failed, 46 ignored.
+* **The Pythia environment installed on this host** (the repository's pixi
+  environment), so that showered comparisons do not depend on a cloud
+  container's permissions. `pixi run -e pythia test-nlo-pythia` on the merged
+  tree: 44 tests OK. **R7's nulls re-run by the manager**
+  (`nlo_bank.py null`, half of the bank against the other half): matched
+  `qed_off`, FxFx `qcut20` and `qcut30` all pass; largest scalar pull 1.91,
+  shape `p` values 0.08 to 0.98, largest bin pull 2.8 against a bound of 4.0.
+* Disk: the raw shards of the four finished kT-oracle rows dropped after
+  their extraction (the script's own `VG_KT_DROP_RAW`), the incremental
+  build cache removed; 27 GB free.
+* **First end-to-end matched result: `p p > e+ e- [QCD]` through
+  `integrate --matched pythia8`, `generate`, Pythia 8, against aMC@NLO's
+  bank: PASS.** Run by the manager on this host on M2's interim state
+  (`379dc43`, release build), the reference setup (13 TeV, four flavours,
+  `NNPDF30_nlo_as_0118_nf_4`, `60 < m(ee) < 120`, `μ = m_Z`), five
+  independent runs (integration seeds 21 to 25, 6 × 400 000 points, 10 s
+  each; 100 000 events each, 8 s). M2's run card had its tag line the wrong
+  way round and was refused by the reader; a corrected copy was used (M2 is
+  told).
+
+  | seed | σ (pb) | S (pb) | H (pb) | negative |
+  |---|---|---|---|---|
+  | 21 | 1802.2 ± 1.7 | 1355.3 ± 1.4 | 446.91 ± 0.95 | 7.78% |
+  | 22 | 1802.6 ± 1.8 | 1354.3 ± 1.5 | 448.30 ± 0.95 | 7.75% |
+  | 23 | 1803.4 ± 1.8 | 1356.2 ± 1.5 | 447.20 ± 0.98 | 7.77% |
+  | 24 | 1799.6 ± 1.7 | 1354.2 ± 1.4 | 445.45 ± 0.93 | 7.81% |
+  | 25 | 1801.7 ± 1.7 | 1355.4 ± 1.4 | 446.23 ± 0.96 | 7.75% |
+  | unweighted mean | 1801.9 ± 0.6 | 1355.1 ± 0.4 | 446.8 ± 0.5 | |
+  | aMC@NLO, ten runs | 1802.4 ± 1.2 | 1354.9 ± 1.3 | 447.5 ± 1.1 | 7.80% |
+
+  (The mean's error is the seed spread over √5.) After the shower
+  (`nlo_bank.py compare --shower qed_off --bank
+  validation/nlo/fxfx/bank/dy4f_0j`, the gate fixed above): σ pull −0.36;
+  jets 0, 1, 2, ≥3: 1420 ± 1.2, 314.9 ± 0.84, 57.78 ± 0.31, 9.708 ± 0.11 pb
+  against 1419 ± 1.1, 315.6 ± 0.9, 58.08 ± 0.21, 9.509 ± 0.076, pulls +0.17,
+  −0.55, −0.81, +1.50; seven shapes `p` = 0.07 to 0.81, largest bin pull
+  2.63 against a bound of 4.03 at 89 bins; verdict PASS, 5 runs. The events'
+  signs reproduce each integration (pulls +1.35, −0.10, +0.69, +1.22,
+  −1.40). What this does not see is in R7's report: a starting scale wrong
+  by 10% shows only in the two-jet rate (which it does here at −0.81σ, so a
+  10% error is excluded, a 3% one is not); colour flows at this multiplicity
+  are trivial.
+* **M2 merged** (`8b909c8`): the matched point (`nlo::mcatnlo::point`,
+  `start`, `integrand`), `integrate --matched pythia8`. Its oracles: S + H =
+  the FKS point and integrand to 3e-16 with default and deliberately wrong
+  modulations and scales, zero and one jet; every coefficient, momentum
+  fraction and S/H scale of R2's dump within 4e-11; ten mutations caught;
+  the dump caught one error of its own (whether the shower scale is drawn
+  is decided before the factor Π). Deviations accepted: all sectors of one
+  mother leg at a point (aMC@NLO's rule, on which its modulus depends);
+  terms on Born kinematics carry aMC@NLO's radiation density. **Limits**: the
+  command runs matched `p p > V` only (`--virtual loops` is refused with
+  `--matched`; M2 is asked to lift it); no one-jet matched cross section has
+  been checked. Its gate: workspace 3111 passed, 0 failed, 47 ignored; its
+  hermetic run had 2 failures from its own checkout's directory permissions,
+  re-run in part only, so the manager's hermetic run on the merged tree is
+  the record (running).
+  The manager fixed the run card's tag line on the sprint branch and ran, on
+  this host: `cargo test -p vibegraph --features extended-validation --test
+  validate_matched_amcatnlo`: 1 passed (five seeds: σ 1801.91 ± 0.78 against
+  1802.41 ± 1.17, pull −0.36; S pull +0.11; H pull −0.56; Σ|w| 2133.6
+  against 2138.7 ± 1.1, inside its 2%; negative 7.77% against 7.80%); and
+  `validate_nlo_fks` again after M2's refactor of the FKS point: 2 passed,
+  numbers as before to the fourth digit (NLO pulls +0.76, +0.89).
+* **K4, interim** (`bad17cf`): `p p > e+ e- j [QCD]` integrates through the
+  command over FKS sectors (proton beams with a coloured leg in the Born's
+  final state take the sectors; everything else keeps the dipoles). With a
+  synthetic density set of its own, five seeds: LO spread 0.074 pb at
+  223.6, NLO 318.68 with χ²/dof 0.09, which K4 calls suspiciously low and
+  is calibrating; 89 s a seed; points without a one-loop value carry 3 to
+  5e-5 of σ_LO. The row against R6's `dy13_4f_j_ptj30` was not run there
+  (no PDF set); **the manager is running it on this host**. Two jets:
+  sectors of all 122 real processes of a two-flavour version sum to the
+  real `|M|²` (8e-14), event and counter-events cancel in all seven
+  splitting classes, the Ellis–Sexton scale drops out for seven kinds of
+  four-parton Born; it runs through the command but **the spread per point
+  is about 120 times σ** (8.4 with one jet), hours per seed for a precise
+  row; K4 is diagnosing.
+* **R6, stage 3**: `dy13_4f_jj_ptj30`, first seed: LO 77.88 ± 0.20 pb, NLO
+  83.95 ± 0.52 pb, 5.6 CPU-h; four more seeds running, about seven hours.
+  R0's "roughly 104 pb" does not hold. One unrelated intermittent failure
+  seen on its loaded machine (`cli_batch_stop::
+  a_second_signal_takes_the_default_action`, 1 of 12 repeats).
+* **M2, follow-up** (pushed, its gates running): `--matched pythia8
+  --virtual loops` works; the artifact (format 2) stores the loop model's
+  counterterms; a one-jet round trip with made-up densities passes and the
+  driver's reader accepts the file. **To watch**: at 13 TeV with made-up
+  densities 1.2% of the points had no amplitude (above 1 TeV with
+  `pT²/ŝ` below about 1e-3) and the run was refused at the 1% limit; the
+  share with real densities is not measured.

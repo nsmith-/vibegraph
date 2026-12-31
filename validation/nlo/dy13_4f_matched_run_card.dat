@@ -3,7 +3,7 @@
 #  pair mass in [60, 120] GeV and no other cut: the setting of the
 #  banked aMC@NLO runs fxfx/bank/dy4f_0j, for a matched run.
 #*********************************************************************
-  tag_1   = dy4f  ! name of the run
+  tag_1   = run_tag  ! name of the run
   10000   = nevents  ! number of unweighted events requested
   33      = iseed    ! rnd seed (fixed for reproducibility)
 #*********************************************************************

@@ -14,14 +14,16 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use super::colour::emission_flow;
-use super::integrand::{BornSpread, MatchedIntegrand, MatchedSettings};
+use super::integrand::{
+    BornSpread, MatchedIntegrand, MatchedSettings, MatchedWeights, SectorWeight,
+};
 use super::modulation::CornerParameters;
 use super::scale::EventKind;
 use super::start::FromKinematics;
 use crate::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
 use crate::hadronic::VEGAS_ALPHA_MAPPED;
 use crate::helas::repr::lorentz::LorentzVector;
-use crate::nlo::events::{signed_pick, EventIntegrand};
+use crate::nlo::events::EventIntegrand;
 use crate::nlo::fks::integrand::{
     Beams, FksIntegrand, ScaleChoice, Scales, SectorChoice, Settings,
 };
@@ -303,6 +305,7 @@ fn compare_parts((neval, niter): (usize, usize), seeds: std::ops::Range<u64>, at
         &card(0.0),
     )
     .unwrap();
+    let start = std::time::Instant::now();
     let nlo: Vec<Estimate> = seeds
         .clone()
         .map(|seed| {
@@ -313,10 +316,11 @@ fn compare_parts((neval, niter): (usize, usize), seeds: std::ops::Range<u64>, at
         .collect();
     let want = Sweep::of(&nlo);
     println!(
-        "NLO {:.3} ± {:.3}, χ²/dof {:.2}",
+        "NLO {:.3} ± {:.3}, χ²/dof {:.2}, {:.1} s",
         want.mean,
         want.quoted,
-        want.chi2_per_dof()
+        want.chi2_per_dof(),
+        start.elapsed().as_secs_f64()
     );
     let mut of_s = Vec::new();
     let sharp = |q: f64| f64::from(q > 4.0);
@@ -351,7 +355,7 @@ fn compare_parts((neval, niter): (usize, usize), seeds: std::ops::Range<u64>, at
         let error = total.quoted.hypot(want.quoted);
         println!(
             "{name}: S {:.3} ± {:.3} (modulus {:.3}), H {:.3} ± {:.3} (modulus {:.3}), S + H \
-             {:.3} ± {:.3}, χ²/dof {:.2}, pull {:+.2}, negative {:.2}%, {seconds:.0} s",
+             {:.3} ± {:.3}, χ²/dof {:.2}, pull {:+.2}, negative {:.2}%, {seconds:.1} s",
             s.mean,
             s.quoted,
             modulus(0),
@@ -479,7 +483,8 @@ fn a_splitting_gives_a_flow_of_the_real_process() {
 
 /// The events of random points of `p p → e⁺e⁻` and `p p → e⁺e⁻ j`: a record can be made of
 /// each, which checks its momenta, masses and colour lines; its flavours and momenta
-/// conserve the quark numbers; the S event is the Born, the same whatever is radiated;
+/// conserve the quark numbers; each beam's parton has the energy that its momentum fraction
+/// gives it; the S event is the Born, the same whatever is radiated;
 /// the resonance is there exactly for a pair near the `Z`.
 ///
 /// Catches momenta in the wrong frame, flavours of another sector than the weight's, an S
@@ -500,6 +505,7 @@ fn the_events_are_those_of_the_picked_weight() {
             },
         )
         .unwrap();
+        let fixed = integrand.fixed_order();
         let parts = integrand.parts();
         let channels = parts[0].channels;
         let mut rng = ChaCha8Rng::seed_from_u64(7);
@@ -527,6 +533,22 @@ fn the_events_are_those_of_the_picked_weight() {
                 2 + jets as usize + usize::from(kind == EventKind::H)
             );
             flavours.insert(event.outgoing.iter().map(|l| l.pdg).collect::<Vec<_>>());
+            let energies = event.incoming.each_ref().map(|leg| leg.momentum[0]);
+            let of_event = integrand.weights(channel, &u);
+            let fractions = match kind {
+                EventKind::S => vec![fixed.channels()[channel % channels].born(&u).fractions],
+                EventKind::H => {
+                    let events = of_event.sectors.iter().filter_map(|s| s.event.as_ref());
+                    events.map(|e| e.real.fractions).collect()
+                }
+            };
+            assert!(
+                fractions.iter().any(|x| {
+                    let off = |beam: usize| (energies[beam] / (6500.0 * x[beam]) - 1.0).abs();
+                    off(0) < 1e-9 && off(1) < 1e-9
+                }),
+                "{energies:?} at {fractions:?}"
+            );
             let quarks = |pdg: i32| if pdg.abs() < 10 { pdg.signum() } else { 0 };
             let sum = |legs: &[crate::nlo::events::CandidateLeg]| -> i32 {
                 legs.iter().map(|l| quarks(l.pdg)).sum()
@@ -574,6 +596,14 @@ fn the_events_are_those_of_the_picked_weight() {
 /// reference's own; that ours are the same is tested elsewhere.
 #[test]
 fn the_sector_of_the_scale_is_that_of_the_reference() {
+    let pdf = toy_pdf(0.8);
+    let process = process(0, &|born| born.pdg()[0] == 2);
+    let integrand = MatchedIntegrand::new(
+        fixed_order(&process, &pdf, Arc::new(Moving), 0.0),
+        settings(),
+    )
+    .unwrap();
+    let of_a_sector = integrand.weights(0, &[0.5; 9]).sectors.swap_remove(0);
     let mut picked = BTreeMap::new();
     for name in ["pp_to_ll.json", "pp_to_llj.json"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -588,18 +618,31 @@ fn the_sector_of_the_scale_is_that_of_the_reference() {
                     continue;
                 }
                 let mut sums: BTreeMap<u64, f64> = BTreeMap::new();
+                let mut weights = MatchedWeights::default();
                 for w in point["weights"].as_array().unwrap() {
                     let kind = w[1].as_u64().unwrap();
-                    if w[3] == 0 && ![2, 3, 14, 15].contains(&kind) {
-                        *sums.entry(w[2].as_u64().unwrap()).or_default() += w[10].as_f64().unwrap();
+                    let weight = w[10].as_f64().unwrap();
+                    if w[3] == 0 && [2, 3, 14, 15].contains(&kind) {
+                        weights.born += weight;
+                    } else if w[3] == 0 {
+                        *sums.entry(w[2].as_u64().unwrap()).or_default() += weight;
                     }
                 }
-                let weights: Vec<f64> = sums.values().copied().collect();
+                for (&sector, &weight) in &sums {
+                    weights.sectors.push(SectorWeight {
+                        sector: sector as usize,
+                        weight,
+                        ..of_a_sector.clone()
+                    });
+                }
                 let want = draw["sector"].as_u64().unwrap();
-                let got = signed_pick(&weights, draw["r_sector"].as_f64().unwrap())
-                    .map(|pick| *sums.keys().nth(pick.index).unwrap());
+                let got = weights.sector_of_scale(draw["r_sector"].as_f64().unwrap());
                 if let Some(got) = got {
-                    assert_eq!(got, want, "{} {}", run["subprocess"], point["index"]);
+                    assert_eq!(
+                        got.sector as u64, want,
+                        "{} {}",
+                        run["subprocess"], point["index"]
+                    );
                     *picked.entry(want).or_insert(0) += 1;
                 }
             }
