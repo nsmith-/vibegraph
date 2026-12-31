@@ -343,9 +343,9 @@ pub(crate) fn boost(p: &[f64; 4], q: &[f64; 4]) -> [f64; 4] {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Rotation {
     axis: [f64; 3],
-    pub(crate) norm2: f64,
+    norm2: f64,
     cos: f64,
-    pub(crate) sin: f64,
+    sin: f64,
 }
 
 fn cross<F: Real>(p1: &[F; 4], p2: &[F; 4]) -> [F; 3] {

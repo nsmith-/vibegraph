@@ -342,8 +342,7 @@ fn two_gluons_off_the_beams_give_running_maxima_and_a_gluon_line() {
 /// Born's S scales: the splitting H kinematics skip is the unresolved one.
 ///
 /// Catches a start vertex counted or skipped once too often, and a boost that
-/// spoils a soft emission: the softest turn the beam by `1e-11`, less than a
-/// cosine resolves. It says nothing about hard emissions, and it leaves
+/// spoils a soft emission. It says nothing about hard emissions, and it leaves
 /// out the Born events whose last two partons tie: a gluon however soft gives
 /// one of them a mass and so decides the tie.
 #[test]

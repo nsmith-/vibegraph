@@ -30,7 +30,7 @@ use crate::coupling::cluster::graph::{
     graphs_of, ChannelSet, ColorTable, ConfigForest, MergeTable,
 };
 use crate::coupling::cluster::kt::{
-    boost, constr, dj_hadronic, fortran_sign, rotate, Rotation, BOOST_FLOOR, TIE_BREAK,
+    boost, constr, dj_hadronic, fortran_sign, rotate, BOOST_FLOOR, TIE_BREAK,
 };
 use crate::ufo::EvaluatedModel;
 
@@ -863,23 +863,12 @@ fn merge(lines: &mut Vec<Line>, pick: &Pick, kind: u8) -> [[f64; 4]; 3] {
     let to_rest = [total[0], -total[1], -total[2], -total[3]];
     let invariant = total[0].powi(2) - total[1].powi(2) - total[2].powi(2) - total[3].powi(2);
     if invariant > BOOST_FLOOR {
-        let turn = turn_onto_z(&boost(&p, &to_rest));
+        let turn = constr(&boost(&p, &to_rest), &[1.0, 0.0, 0.0, 1.0]);
         for line in lines.iter_mut() {
             line.p = rotate(&boost(&line.p, &to_rest), &turn, true);
         }
     }
     [p, outer.p, inner.p]
-}
-
-/// The rotation of `constr`, with its sine from the cross product. MadGraph takes
-/// it from `1 − cos²`, which is all round-off for a merged beam within `1e-8` of
-/// the axis, as an extremely soft or collinear emission leaves it, and it takes 1
-/// where the cosine rounds to above 1.
-fn turn_onto_z(p: &[f64; 4]) -> Rotation {
-    let mut turn = constr(p, &[1.0, 0.0, 0.0, 1.0]);
-    let length = (p[1] * p[1] + p[2] * p[2] + p[3] * p[3]).sqrt();
-    turn.sin = turn.norm2.sqrt() / length;
-    turn
 }
 
 /// `cluster_scale` for a beam: the outgoing line's transverse mass, inflated by
