@@ -33,8 +33,10 @@ use std::sync::Arc;
 use thiserror::Error;
 use thread_local::ThreadLocal;
 
+use super::super::dipole::cut::DipoleCut;
 use super::super::dipole::kinematics::InitialInitialEmission;
 use super::super::insertion::distribution::PlusDistribution;
+use super::super::insertion::restriction::KRestriction;
 use super::super::subtraction::{Legs, Splitting};
 use super::observable::{ColourlessCuts, Observable, ObservableError};
 use super::process::{BoundProcess, NloError, NloProcess, PointScratch, Renormalisation};
@@ -408,6 +410,12 @@ impl<'a> ProtonNlo<'a> {
         }
     }
 
+    /// Restrict the dipoles' phase space, and their integrals with it. `σ_NLO` does
+    /// not depend on it; how it is shared between the collinear and real parts does.
+    pub fn set_dipole_cut(&mut self, cut: DipoleCut) {
+        self.process.set_dipole_cut(cut);
+    }
+
     /// Integrate every part in one run. The result is in pb. The incoming legs of each
     /// of its terms are the partons drawn from the beams, so that
     /// [`NloCrossSection::correction_of`] separates the initial states.
@@ -499,7 +507,9 @@ impl<'a> ProtonNlo<'a> {
                         let mu_f = self.mu_f[beams[leg]];
                         let operator = born.collinear(&at, leg, splitting, mu_f);
                         let density = |x: f64| self.density(beams[leg], pdg[leg], xi[leg] / x);
-                        convolved(&operator, xi[leg], emission[0], density)
+                        let restriction = born.collinear_restriction(&at, leg, splitting);
+                        (convolved(&operator, xi[leg], emission[0], density)
+                            + restricted(&restriction, xi[leg], emission[0], density))
                             * self.density(beams[other], pdg[other], xi[other])
                     };
                     splittings.iter().map(leg_term).sum()
@@ -580,6 +590,16 @@ fn convolved(operator: &PlusDistribution, xi: f64, u: f64, density: impl Fn(f64)
     let x = 1.0 - one_minus_x;
     let subtracted = operator.above(x) * density(x) - operator.plus(x) * at_one;
     subtracted * 2.0 * (1.0 - xi) * u + boundary
+}
+
+/// `∫_ξ¹ dx r(x) F(x)` in the variable of [`convolved`], for the regular function `r`
+/// that a dipole cut adds to its operator.
+fn restricted(added: &KRestriction, xi: f64, u: f64, density: impl Fn(f64) -> f64) -> f64 {
+    let x = 1.0 - (1.0 - xi) * u * u;
+    match added.at(x) {
+        0.0 => 0.0,
+        value => value * density(x) * 2.0 * (1.0 - xi) * u,
+    }
 }
 
 /// `(2π)^{4−3n}` for the `n` outgoing legs of a Born.

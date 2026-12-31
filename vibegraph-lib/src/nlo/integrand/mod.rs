@@ -38,6 +38,7 @@ use thread_local::ThreadLocal;
 use self::emission_map::FinalFinalChannel;
 use self::observable::{ColourlessCuts, Observable, ObservableError};
 use self::process::{BoundProcess, NloError, NloProcess, PointScratch, Renormalisation};
+use super::dipole::cut::DipoleCut;
 use super::subtraction::Legs;
 use crate::budget::{integrate_channels, BlockAllocation, Budget, ConvergenceReport, StopSignal};
 use crate::diagrams::resolve::particle_by_pdg;
@@ -422,6 +423,12 @@ impl<'a> FixedBeamNlo<'a> {
         for real in &mut self.process.real {
             real.set_technical_cut(fraction);
         }
+    }
+
+    /// Restrict the dipoles' phase space, and their integrals with it. `σ_NLO` does
+    /// not depend on it; how it is shared between the one-loop and real parts does.
+    pub fn set_dipole_cut(&mut self, cut: DipoleCut) {
+        self.process.set_dipole_cut(cut);
     }
 
     /// Integrate every part in one run. The result is in pb.
