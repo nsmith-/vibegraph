@@ -169,3 +169,19 @@
   five-flavour built-in set (no download consent in that session), and the
   files do not exercise a Born with several colour flows, doubly connected
   gluons, the final `q → g q` kernel, or the `z` window of a final emitter.
+* **R1's addendum merged** (`77aa32a`): two errors in the first banked file,
+  found by its own session after K1 reported non-finite values. `born.poles`
+  was wrong in 158 of 319 points (the hook read whichever sector the generated
+  code was in) and the event's `sigma` in 5 points; weights, prefactors,
+  momenta and `S` were right. Two variants without heavy loops added
+  (`llj_nobt`, `llj_nobt_scales`); `/ b t` changes only the finite part of the
+  virtual, by up to 40 in units of `(α_s/2π) B`. The file is strict JSON now
+  (the manager parsed it with non-finite constants refused). The manager
+  updated K1's reference test for the new variants and counts and removed its
+  workaround: `cargo test -p vibegraph-lib --lib -- nlo::fks`, 23 passed, all
+  421 points within K1's unchanged tolerances.
+* **Disk**: the manager's hermetic build with debug info filled the disk at
+  16:32 UTC and cut R0's last measurement; the build directory and R5's
+  finished worktree were removed (27 GB free). Builds on the host run without
+  debug info from here on. The hermetic job on the merged tree is to be
+  re-run.

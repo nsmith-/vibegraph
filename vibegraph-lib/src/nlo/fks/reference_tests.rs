@@ -29,9 +29,7 @@ fn read(name: &str) -> Value {
         .join("../validation/nlo/fks")
         .join(name);
     let text = std::fs::read_to_string(&path).expect("the reference is committed");
-    // Some of the `poles`, which nothing here reads, are written as `-Infinity`,
-    // which is not JSON.
-    serde_json::from_str(&text.replace("-Infinity", "null")).expect("the reference is JSON")
+    serde_json::from_str(&text).expect("the reference is JSON")
 }
 
 fn list(value: &Value) -> &[Value] {
@@ -72,7 +70,7 @@ fn borns(process: &str) -> Vec<Legs> {
         .flat_map(|&q| [q, -q])
         .flat_map(|q| match process {
             "ll" => vec![Legs::new(&[q, -q], &[11, -11])],
-            "llj" => vec![
+            "llj" | "llj_nobt" => vec![
                 Legs::new(&[q, -q], &[11, -11, 21]),
                 Legs::new(&[q, 21], &[q, 11, -11]),
                 Legs::new(&[21, q], &[q, 11, -11]),
@@ -197,7 +195,7 @@ fn for_each_point(mut visit: impl FnMut(&Point)) {
             .as_str()
             .and_then(|ptj| ptj.parse().ok())
             .expect("a jet cut");
-        let least_energy = MASS_MIN + if process == "llj" { jet } else { 0.0 };
+        let least_energy = MASS_MIN + if process.starts_with("llj") { jet } else { 0.0 };
         for (directory, content) in entries(&content["directories"]) {
             for record in list(&content["points"]) {
                 let sector = record["sector"].as_u64().expect("a sector") as usize;
@@ -221,7 +219,7 @@ fn for_each_point(mut visit: impl FnMut(&Point)) {
             }
         }
     }
-    assert_eq!(n_points, 319);
+    assert_eq!(n_points, 421);
 }
 
 impl Point<'_> {
@@ -342,10 +340,10 @@ fn events_are_those_of_the_reference() {
         seen.add("ξ_max", ours, xi_max, xi_max, &point.label);
     });
     seen.check(&[
-        ("event ŝ", 319, 1e-10),
-        ("event x", 638, 1e-10),
-        ("event momenta", 7496, 1e-10),
-        ("ξ_max", 319, 1e-11),
+        ("event ŝ", 421, 1e-10),
+        ("event x", 842, 1e-10),
+        ("event momenta", 9944, 1e-10),
+        ("ξ_max", 421, 1e-11),
     ]);
 }
 
@@ -419,23 +417,23 @@ fn counter_events_are_those_of_the_reference() {
             seen.add("J/J_event", measure / event.measure, ratio, ratio, label);
         }
     });
-    assert_eq!(raised, 55, "points with ξ_min > 0");
+    assert_eq!(raised, 77, "points with ξ_min > 0");
     // Soft configurations have the Born's momenta and are stored without them.
     seen.check(&[
-        ("event ŝ", 319, 1e-10),
-        ("event x", 638, 1e-10),
-        ("event momenta", 7496, 1e-10),
-        ("soft ŝ", 264, 1e-12),
-        ("soft x", 528, 1e-12),
-        ("collinear ŝ", 319, 1e-10),
-        ("collinear x", 638, 1e-10),
-        ("collinear momenta", 7496, 1e-10),
-        ("soft_collinear ŝ", 264, 1e-12),
-        ("soft_collinear x", 528, 1e-12),
-        ("ξ", 1166, 1e-11),
-        ("ξ_max", 1166, 1e-11),
-        ("Δ", 1166, 1e-11),
-        ("J/J_event", 1166, 1e-11),
+        ("event ŝ", 421, 1e-10),
+        ("event x", 842, 1e-10),
+        ("event momenta", 9944, 1e-10),
+        ("soft ŝ", 344, 1e-12),
+        ("soft x", 688, 1e-12),
+        ("collinear ŝ", 421, 1e-10),
+        ("collinear x", 842, 1e-10),
+        ("collinear momenta", 9944, 1e-10),
+        ("soft_collinear ŝ", 344, 1e-12),
+        ("soft_collinear x", 688, 1e-12),
+        ("ξ", 1530, 1e-11),
+        ("ξ_max", 1530, 1e-11),
+        ("Δ", 1530, 1e-11),
+        ("J/J_event", 1530, 1e-11),
     ]);
 }
 
@@ -475,9 +473,9 @@ fn sector_functions_are_those_of_the_reference() {
         }
     });
     seen.check(&[
-        ("event S", 319, 1e-12),
-        ("soft S", 264, 1e-12),
-        ("collinear S", 319, 1e-12),
-        ("soft_collinear S", 264, 1e-12),
+        ("event S", 421, 1e-12),
+        ("soft S", 344, 1e-12),
+        ("collinear S", 421, 1e-12),
+        ("soft_collinear S", 344, 1e-12),
     ]);
 }
