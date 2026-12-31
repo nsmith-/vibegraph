@@ -55,7 +55,7 @@ impl<F: Fn(&[Momentum]) -> bool + Send + Sync> Observable for F {
 
 /// Positions of the outgoing legs of a subprocess, by colour.
 #[derive(Clone, Debug, Default)]
-pub(super) struct OutgoingLegs {
+pub(in crate::nlo) struct OutgoingLegs {
     pub colourless: Vec<usize>,
     pub partons: Vec<usize>,
 }
@@ -76,7 +76,7 @@ impl OutgoingLegs {
 
 /// Reusable storage of a [`FinalState`].
 #[derive(Debug, Default)]
-pub(super) struct FinalStateBuffer {
+pub(in crate::nlo) struct FinalStateBuffer {
     colourless: Vec<Momentum>,
     partons: Vec<Momentum>,
 }

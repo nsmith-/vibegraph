@@ -1721,6 +1721,13 @@ inputs = ["fetched PDF set", "validation/nlo/dy_closed_form_reference.json"]
 rationale = "p p > e+ e- at next-to-leading order in QCD against the closed-form O(alpha_s) coefficient functions, separately for the q qbar and q g initial states and for up- and down-type quarks, in two mass windows and at three scales. Five seeds a row, and one row again at four times the budget. Blind to what integrates to zero over the lepton angles or the pair's rapidity, and to mu_R exchanged with mu_F, which are equal in every row. The Z window once more with the one-loop engine as the virtual over loop_sm, against the analytic virtual at the same points."
 
 [[standalone]]
+key = "nlo-fks"
+layer = "banked"
+targets = ["vibegraph-lib/tests/validate_nlo_fks.rs"]
+inputs = ["fetched PDF set", "validation/nlo/amcatnlo_sigma_reference.json"]
+rationale = "p p > e+ e- at next-to-leading order over FKS sectors against aMC@NLO's sigma_LO and sigma_NLO in two mass windows, five seeds a row. Both programs subtract in the same variables, so an error of the method is common to them; the library's hermetic tests compare the same integrand with the dipole subtraction. Blind to cuts on the leptons, and to mu_R, mu_F and the Ellis-Sexton scale exchanged, which are equal in every row."
+
+[[standalone]]
 key = "nlo-loop-provider"
 layer = "hermetic"
 targets = ["vibegraph-lib/tests/nlo_loop_provider.rs"]
