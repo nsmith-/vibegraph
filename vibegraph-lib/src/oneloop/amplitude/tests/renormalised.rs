@@ -61,6 +61,7 @@ fn the_renormalised_poles_are_the_insertion_operators() {
     let cases = PROCESSES
         .iter()
         .chain(&["u u~ > z z", "u u~ > w+ w-"])
+        .chain(&WITH_PENTAGONS)
         .map(|&name| (name, &massless, N_F))
         .chain([
             ("u u~ > u u~", &only_u, 1),
@@ -95,7 +96,8 @@ fn the_renormalised_poles_are_the_insertion_operators() {
             ];
             let summed = worst_of(left.map(f64::abs)) / size;
             println!("{name:14} n_f {n_f} mu {mu:7}: flows {linear:.1e} interference {summed:.1e}");
-            assert!(linear < 1e-11 && summed < 1e-11, "{name}");
+            let tolerance = left_by_rounding(name);
+            assert!(linear < tolerance && summed < tolerance, "{name}");
         }
     }
 }
@@ -126,7 +128,7 @@ fn a_longitudinal_gluon_decouples() {
         let left = cancellation(&parts);
         println!("{name} leg {leg}: {left:?}; finite part of the loops alone {without:.1e}");
         assert!(
-            left.iter().all(|&c| c < 1e-11),
+            left.iter().all(|&c| c < left_by_rounding(name)),
             "{name} leg {leg}: {left:?}"
         );
         assert_eq!(without > 1e-3, name != "u u~ > z g", "{name}: {without}");

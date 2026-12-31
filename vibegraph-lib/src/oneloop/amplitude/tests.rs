@@ -256,6 +256,9 @@ fn every_flow_has_the_poles_of_the_colour_charges() {
 
 /// The same for loops of five propagators, whose diagrams, numerators, colour and
 /// reduction meet here.
+///
+/// Blind as well to what pentagons do to finite parts, which is all that is left of a
+/// pentagon once its poles are written as those of boxes.
 #[test]
 fn every_flow_has_the_poles_of_the_colour_charges_with_pentagons() {
     in_parallel(&WITH_PENTAGONS, |seed, name| {
@@ -345,7 +348,7 @@ fn the_interference_has_the_poles_of_the_insertion_operator() {
     }
 }
 
-/// The same for loops of five propagators.
+/// The same for loops of five propagators, with the same blind spots.
 #[test]
 fn the_interference_has_the_poles_of_the_insertion_operator_with_pentagons() {
     in_parallel(&WITH_PENTAGONS, |seed, name| {
@@ -593,13 +596,24 @@ fn cancellation(parts: &[FlowAmplitudes]) -> [f64; 3] {
 }
 
 /// The external gluons the Ward identity is tested on.
-static LONGITUDINAL: [(&str, usize); 5] = [
+static LONGITUDINAL: [(&str, usize); 7] = [
     ("u u~ > g g", 2),
     ("u u~ > g g", 3),
     ("u u~ > z g", 3),
     ("u g > u g", 1),
     ("g g > g g", 0),
+    ("u u~ > z g g", 3),
+    ("g g > z u u~", 0),
 ];
+
+/// What may be left of a cancellation: more where pentagons take part.
+fn left_by_rounding(name: &str) -> f64 {
+    if WITH_PENTAGONS.contains(&name) {
+        1e-9
+    } else {
+        1e-11
+    }
+}
 
 /// The Ward identity of an external gluon, the other external bosons physical: with its
 /// momentum for its polarisation vector the poles of the loop sum vanish, in every flow
@@ -619,7 +633,8 @@ fn a_longitudinal_gluon_decouples_from_the_poles() {
         let parts = longitudinal_loops(&s.amplitude, leg, &momenta, 8100.0);
         let [double, single, finite] = cancellation(&parts);
         println!("{name} leg {leg}: double {double:.1e} single {single:.1e} finite {finite:.3e}");
-        assert!(double < 1e-11 && single < 1e-11, "{name} leg {leg}");
+        let tolerance = left_by_rounding(name);
+        assert!(double < tolerance && single < tolerance, "{name} leg {leg}");
     }
 }
 
