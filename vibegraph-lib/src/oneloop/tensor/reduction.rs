@@ -249,7 +249,7 @@ impl Coefficients for Table {
 
 #[derive(Clone, Debug, PartialEq)]
 enum AnyTable {
-    UpToFour(Table),
+    UpToFour(Box<Table>),
     Five(PentagonTable),
 }
 
@@ -372,7 +372,7 @@ pub fn reduce(
         let boxes = std::array::from_fn(|removed| &tables[full & !(1 << removed)]);
         AnyTable::Five(pentagon::reduce_to_boxes(propagators, boxes, rank)?)
     } else {
-        AnyTable::UpToFour(tables[full])
+        AnyTable::UpToFour(Box::new(tables[full]))
     };
     Ok(TensorCoefficients { count, rank, table })
 }
