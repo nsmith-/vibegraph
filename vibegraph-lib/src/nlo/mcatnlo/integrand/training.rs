@@ -217,9 +217,9 @@ mod tests {
     /// where it does not. So the mean over that uniform is the value without.
     ///
     /// Catches a weight not divided by the probability, or by that of the other kind of
-    /// event or another channel, an envelope and a value that decide differently, and an
-    /// event picked with a uniform that depends on the decision. Blind to a probability
-    /// that is not the best.
+    /// event or another channel, an envelope and a value that decide differently, an event
+    /// picked with a uniform that depends on the decision, and an integration left to
+    /// adapt the Born's coordinates again. Blind to a probability that is not the best.
     #[test]
     fn thinned_points_have_the_mean_of_all_points() {
         let (sets, evaluated, provider) = process("p p > e+ e- j");
@@ -237,6 +237,18 @@ mod tests {
         all.restore(&thinned.trained()).unwrap();
         all.full_sizes = None;
         let full_sizes = thinned.full_sizes.as_ref().unwrap();
+        // The roles of a Born's coordinates, and no bound of the emission's.
+        let bounds = |of: &MatchedIntegrand| of.grid_config().max_bin_width_by_role;
+        let untrained = with_loops(&process, &pdf, 0.1);
+        assert!(bounds(&untrained).is_empty());
+        for channel in 0..thinned.channel_count() {
+            let roles = thinned.coordinate_roles(channel);
+            let (of_born, of_emission) = roles.split_at(roles.len() - EMISSION_NDIM);
+            assert!(of_born
+                .iter()
+                .all(|role| bounds(&thinned).contains_key(role)));
+            assert!(!(of_emission.iter()).any(|role| bounds(&thinned).contains_key(role)));
+        }
         let fixed_order = thinned.fks.channels().len();
         let scratch = &mut Scratch::default();
         let labels = [0.5; LABEL_DRAWS];
