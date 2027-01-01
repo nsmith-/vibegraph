@@ -69,6 +69,7 @@ use crate::ufo::particles::{Particle, ParticleId};
 use crate::ufo::topo::{build_loop_feyngraph_model, flow_groups, TopoError};
 use crate::ufo::{EvaluatedModel, UFOModel};
 
+pub(in crate::oneloop) mod induced;
 #[cfg(test)]
 mod tests;
 
