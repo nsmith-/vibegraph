@@ -388,8 +388,13 @@ logs do not say, so the relative weights within a doubling step are approximate.
 `pixi run validate-nlo-jets` on the sprint tip `2dbbbe0`, unedited: seeds 11 to 15, the test's own budgets, `gate_reads` = by points for both rows.
 Four cores, detached, one command. A watcher kept each seed's `nlo.json`, which the test deletes and which holds the error of K.
 
-**These are the seeds and budgets of the manager's earlier run** (the fixed-order table of the log), not other ones. The one-jet means agree to every
-digit given, and so does the number of one-loop points, 229 417. This is a reproduction on a second machine, not further statistics.
+**Verdict: both tests pass.** `test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 13146.73s`, exit code 0.
+The whole command took 3 h 39 min wall and 13.7 CPU-hours.
+
+**This overlaps with the manager's earlier run** (the fixed-order table of the log), whose seeds are also 11 to 15 at these budgets, so the two must not
+be combined. One jet is a reproduction: the means agree to every digit given, and so does the number of one-loop points, 229 417. With two jets
+seeds 11 and 12 agree to the digits logged. The other three do not: the log has LO 78.080 and 78.091 and NLO 84.86 and 84.13 for its third and fourth seed,
+and no seed here reads that. I did not look for the cause (the code between the two runs changed, or those were other seeds).
 
 ### One jet, `dy13_4f_j_ptj30`: all readings inside the limits
 
@@ -410,3 +415,30 @@ digit given, and so does the number of one-loop points, 229 417. This is a repro
 | K | 1.3723 ± 0.0012 | 0.00116 | 0.00120 | 1.25 | 1.3699 ± 0.0018 | +1.09 | +0.17% |
 
 Limits: pull 3, relative 0.3%, error 0.15%, χ²/dof 5. About 10.5 min wall and 0.67 CPU-hours.
+
+### Two jets, `dy13_4f_jj_ptj30`: all readings inside the limits
+
+8 × 6 000 000 points a seed.
+
+| Seed | LO (pb) | NLO (pb) | K | One-loop points | Without a value |
+|---|---|---|---|---|---|
+| 11 | 78.022 ± 0.073 | 84.338 ± 0.394 | 1.08095 ± 0.00500 | 57 656 | 85 |
+| 12 | 78.087 ± 0.078 | 84.919 ± 0.548 | 1.08749 ± 0.00697 | 57 604 | 65 |
+| 13 | 78.057 ± 0.069 | 84.315 ± 0.506 | 1.08017 ± 0.00648 | 56 955 | 83 |
+| 14 | 78.103 ± 0.073 | 84.465 ± 0.515 | 1.08146 ± 0.00657 | 57 185 | 61 |
+| 15 | 77.981 ± 0.068 | 84.615 ± 0.468 | 1.08507 ± 0.00597 | 56 551 | 61 |
+
+| | Mean | Quoted | Spread | χ²/dof | Reference | Pull | Relative |
+|---|---|---|---|---|---|---|---|
+| LO | 78.050 ± 0.032 | 0.032 | 0.022 | 0.48 | 77.963 ± 0.027 | +2.06 | +0.11% |
+| NLO | 84.53 ± 0.22 | 0.219 | 0.111 | 0.24 | 83.97 ± 0.37 | +1.30 | +0.67% |
+| K | 1.0830 ± 0.0028 | 0.00279 | 0.00140 | 0.24 | 1.0770 ± 0.0048 | +1.08 | +0.56% |
+
+Limits: pull 3, relative 3%, error 1%, χ²/dof 5. About 3 h 29 min wall and 13.1 CPU-hours. 355 of 285 951 one-loop points had no value (0.12%).
+
+What the pass does not say:
+
+- **The LO is still 2σ high.** It is 2.5σ above vibegraph's ordinary tree level as the manager quotes it (77.949 ± 0.023), and 0.9σ above my sum
+  over classes (78.011 ± 0.026). The gate does not close K4's question about the Born part of the sector run.
+- **Against aMC@NLO's own LO, 77.850 ± 0.022, the row would fail** with a pull of +5.1. It passes because the reference is the by-points reading.
+- **The NLO reference is good to 0.44%.** The row tests the 8% correction, not effects of a few per mille.
