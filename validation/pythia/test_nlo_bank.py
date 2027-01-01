@@ -158,6 +158,32 @@ class Verdict(unittest.TestCase):
         self.assertAlmostEqual(np.mean(scalar), 1.0, delta=4 * math.sqrt(2 / 480))
         self.assertAlmostEqual(np.mean(shape), 1.0, delta=4 * math.sqrt(2 / dof))
 
+    def test_runs_on_one_integration_share_its_error(self):
+        # Five runs normalised to one integral 5 % off. Their scatter is the
+        # events' alone and calibrated; the error of their mean is the events' over
+        # sqrt(5) and the whole of the integral's, where independent runs have that
+        # over sqrt(5) too.
+        rng = np.random.default_rng(20270118)
+        chi2, dof = 0.0, 0
+        for _ in range(30):
+            bank, _ = toy_bank(rng, 5, 1500, norm=0.025)
+            sigma = bank.records[0]["integration_pb"]
+            apart = {name: k.combine(*v)["error"] for name, v in k.scalars(bank).items()}
+            for r in bank.records:
+                r["integration_pb"] = sigma
+                r["generator"]["grids"] = "one"
+            shared, scatter = k.null_report(bank, 50), k.Banked(bank.records, "x", scatter=True)
+            for c in ("0", "1"):
+                row = shared["scalars"][f"merged_{c}"]
+                value, error = sigma["sigma"][c]
+                events = k.combine(*k.scalars(scatter)[f"merged_{c}"])["error"]
+                self.assertAlmostEqual(row["error"], math.hypot(events, row["mean"] * error / value), delta=0.01 * row["error"])
+                self.assertGreater(row["error"], 1.5 * apart[f"merged_{c}"])
+                self.assertAlmostEqual(shared["scalars"][f"integrated_{c}"]["error"], error)
+                self.assertNotIn("chi2", shared["scalars"][f"integrated_{c}"])
+                chi2, dof = chi2 + row["chi2"], dof + row["dof"]
+        self.assertAlmostEqual(chi2 / dof, 1.0, delta=4 * math.sqrt(2 / dof))
+
     def test_the_scatter_of_runs_replaces_a_smaller_quoted_error(self):
         c = k.combine([1.0, 3.0], [0.1, 0.1])
         self.assertAlmostEqual(c["error"], 0.1 / math.sqrt(2))
