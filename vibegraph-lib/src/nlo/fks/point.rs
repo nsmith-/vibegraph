@@ -135,7 +135,7 @@ pub struct SectorTerm {
     /// The mother, if she is a gluon.
     gluon: Option<SpinCorrelatedLeg>,
     /// What the event's summed `|M|²` takes: `ς` times the real process's average.
-    event_factor: f64,
+    pub(super) event_factor: f64,
     /// What the summed Born takes in the counter-events and remnants.
     counter_factor: f64,
 }
@@ -174,7 +174,7 @@ pub struct BornTerm {
     one_loop: Box<dyn VirtualAmplitude>,
     partons: Vec<Option<Parton>>,
     /// Over its incoming partons, with its identical-particle factor.
-    average: f64,
+    pub(super) average: f64,
     sectors: Vec<SectorTerm>,
     copies: Vec<FlavourMap>,
 }

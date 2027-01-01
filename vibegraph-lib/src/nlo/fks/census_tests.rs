@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::copies::FlavourMap;
-use super::point::FksProcess;
+use super::point::{BornTerm, FksProcess, SectorTerm};
 use super::point_tests::Left;
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
 use crate::nlo::integrand::process::legs_of;
@@ -173,7 +173,7 @@ fn of_the_reference(table: &Value) -> BTreeMap<String, Directory> {
 
 /// The sectors of each Born that is evaluated, with its copies.
 fn of_a_process(process: &FksProcess) -> Vec<Directory> {
-    let of = |term: &super::point::BornTerm| {
+    let of = |term: &BornTerm| {
         let mut directory = Directory::default();
         for copy in term.copies() {
             let renamed = |pdg: &[i64], map: &FlavourMap| -> Vec<i64> {
@@ -321,10 +321,120 @@ fn processes_are_made_of_what_the_generated_code_has() {
         }
     }
     println!("{compared:?}");
-    assert!(compared.len() >= 3);
+    assert!(compared.len() >= 4);
 }
 
 const TWO_JETS: &str = "p p > e+ e- j j";
+
+/// What the squared amplitudes of two jets are multiplied by, and the densities that a
+/// Born, and each of its sectors, is summed over.
+///
+/// Catches a wrong average over spins and colours, a wrong factor for identical particles
+/// of a Born or a real process, and a product of densities that is missing, twice, or of
+/// other partons. Cannot see at which fractions and scales the densities are taken.
+#[test]
+fn factors_and_luminosities_of_two_jets_are_those_of_the_generated_code() {
+    let reference = read("fks/sectors_two_jets.json");
+    let number = |value: &Value| value.as_f64().unwrap();
+    let copies = |value: &Value| -> Vec<Vec<i64>> {
+        value.as_array().unwrap().iter().map(integers).collect()
+    };
+    // The incoming partons of each copy.
+    let incoming = |mut all: Vec<[i64; 2]>| {
+        all.sort_unstable();
+        all
+    };
+    let close = |a: f64, b: f64| (a / b - 1.0).abs() < 1e-12;
+    let process = folded(TWO_JETS);
+    let (mut products_of_borns, mut products, mut lumped) = (0, 0, 0);
+    for (directory, born) in reference["borns"]["lljj"].as_object().unwrap() {
+        let flavours = copies(&born["flavours"]);
+        let first = content(&flavours[0]);
+        let term = (process.borns().iter())
+            .find(|term| {
+                let of = |map: &FlavourMap| -> Vec<i64> {
+                    term.legs().pdg().iter().map(|&p| map.apply(p)).collect()
+                };
+                term.copies().iter().any(|map| content(&of(map)) == first)
+            })
+            .unwrap_or_else(|| panic!("no Born {first:?}"));
+        let of_copies = |pdg: &[i64]| {
+            let maps = term.copies().iter();
+            incoming(maps.map(|map| map.incoming([pdg[0], pdg[1]])).collect())
+        };
+        let theirs = |flavours: &[Vec<i64>]| {
+            incoming(flavours.iter().map(|legs| [legs[0], legs[1]]).collect())
+        };
+        assert_eq!(
+            of_copies(term.legs().pdg()),
+            theirs(&flavours),
+            "{directory}"
+        );
+        products_of_borns += flavours.len();
+        let over_beams = number(&born["spins"]) * number(&born["colours"]);
+        let average = over_beams * number(&born["identical"]);
+        assert!(close(term.average * average, 1.0), "{directory}");
+
+        let rows = reference["processes"]["lljj"][directory]
+            .as_array()
+            .unwrap();
+        let mut used = 0;
+        for row in rows {
+            let real = integers(&row["real"]);
+            let [i, j] = [0, 1].map(|n| integers(&row["ij"])[n] as usize - 1);
+            let flavours = row.get("flavours").map_or(vec![real.clone()], copies);
+            // One row can hold what are several sectors here: those of an emitted quark
+            // whose flavour the amplitude does not see.
+            let renamed = |ours: &SectorTerm, map: &FlavourMap| -> Vec<i64> {
+                let pdg = ours.sector().real.pdg().iter();
+                pdg.map(|&p| map.apply(p)).collect()
+            };
+            let found: Vec<_> = (term.sectors().iter())
+                .filter(|ours| {
+                    let sector = ours.sector();
+                    term.copies().iter().any(|map| {
+                        let pdg = renamed(ours, map);
+                        flavours.iter().any(|real| {
+                            content(&pdg) == content(real)
+                                && pdg[sector.i()] == real[i]
+                                && leg(&pdg, sector.j) == leg(real, j)
+                        })
+                    })
+                })
+                .collect();
+            let what = format!("{directory}: ({i}, {j}) of {real:?}");
+            used += found.len();
+            let here = found.iter().flat_map(|ours| {
+                let real = ours.sector().real.pdg();
+                of_copies(real)
+            });
+            assert_eq!(incoming(here.collect()), theirs(&flavours), "{what}");
+            products += flavours.len();
+            lumped += 1;
+            let symmetry = number(&row["symmetry"]);
+            let average = number(&row["average"]);
+            // The counterterms have the average of the Born's beams and the real
+            // process's identical particles.
+            let colours: f64 = (row["types"].as_array().unwrap()[..2].iter())
+                .map(|colour| number(colour).abs())
+                .product();
+            let identical = average / (4.0 * colours);
+            let counter = symmetry / (over_beams * identical);
+            for ours in found {
+                assert!(close(ours.event_factor, symmetry / average), "{what}");
+                assert!(close(ours.counter_factor(), counter), "{what}");
+            }
+        }
+        // No sector here is without a row, or in two.
+        assert_eq!(used, term.sectors().len(), "{directory}");
+    }
+    println!(
+        "{products_of_borns} products of densities with {} Borns, {products} with {lumped} \
+         sectors",
+        process.borns().len()
+    );
+    assert_eq!([products_of_borns, lumped, products], [116, 364, 944]);
+}
 
 /// Subprocesses with two partons that the reference generated alone, and their lines.
 const ALONE: [(&str, &str); 7] = [
