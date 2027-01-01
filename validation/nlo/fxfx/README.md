@@ -119,3 +119,7 @@ MadGraph's absolute cross section, which weights its events, is 4 % low for two 
 because MINT averages iterations with weights of 1/error. The signed integrals that
 normalise this bank are right within their errors. `fxfx_readings.py DIR s601 ...`
 prints both beside two readings without that average.
+
+The `_restored_channels` choices are the same events with each channel at its integral
+from the event step. They are informational: do not gate on them. They move no bin by
+more than 0.27 of the bank's error, as `validation/pythia/fxfx_channel_shift.py` shows.

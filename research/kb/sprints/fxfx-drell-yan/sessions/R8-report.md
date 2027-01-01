@@ -119,11 +119,47 @@ Mean of `s501` and `s502`, pb. The quoted numbers are those of the envelope step
   absolute value their sums are about 1796 (np = 0) and 420 pb (np = 2), and the tensions of
   the last section are gone.
 - The bank scales each np to the quoted signed integral; to the event step would be +0.5 % for
-  np = 1 and +0.7 % for np = 2, within its errors. **Not corrected:** inside one np the
-  channels keep the low absolute weights (np = 2: qq 6 %, qg 4 %, gg 2 % low), which can tilt a
-  shape. Its size is not measured.
+  np = 1 and +0.7 % for np = 2, within its errors. Inside one np the channels keep the low
+  absolute weights (np = 2: qq 6 %, qg 4 %, gg 2 % low); the next section measures what
+  that does.
 - Errors quoted for the 1/error reading are too small for the absolute values. The comparisons
   of absolute σ in this report (the floor, the retrained channels) use that reading on both sides.
+
+# The channels at their event-step integrals
+
+`qcut20_restored_channels` and `qcut30_restored_channels` are in every file of the bank:
+the events of `*_restored`, each channel scaled to its event-step integral
+(`fxfx_readings.py --restore`). **Informational; nothing should gate on them.** Each np is
+still normalised to the quoted signed integral, so only the mixture inside an np changes.
+
+`validation/pythia/fxfx_channel_shift.py` compares the two choices on the same showered
+events. χ² of the shape's shift, over both integrations: "samples" has the error of events
+and points tried; "integrals" adds the error MadGraph gives each channel's quoted integral;
+"bank" is the same shift under the covariance of the bank's own mean.
+
+| shape | dof | `qCut` 20: samples (p) | integrals (p) | bank | `qCut` 30: samples (p) | integrals (p) | bank |
+|---|---|---|---|---|---|---|---|
+| pT(ee) | 16 | 15.6 (0.48) | 13.0 (0.67) | 0.05 | 21.4 (0.17) | 17.9 (0.33) | 0.04 |
+| y(ee) | 17 | 21.0 (0.23) | 16.4 (0.50) | 0.19 | 12.6 (0.76) | 9.4 (0.93) | 0.16 |
+| ptj1 | 13 | 12.2 (0.51) | 10.5 (0.65) | 0.11 | 11.8 (0.54) | 9.9 (0.70) | 0.09 |
+| njet | 4 | 2.1 (0.71) | 2.0 (0.74) | 0.03 | 4.6 (0.34) | 3.5 (0.48) | 0.04 |
+| d01 | 14 | 8.1 (0.88) | 6.6 (0.95) | 0.05 | 10.7 (0.71) | 7.9 (0.89) | 0.04 |
+| d12 | 12 | 10.1 (0.61) | 7.4 (0.83) | 0.11 | 8.0 (0.78) | 5.2 (0.95) | 0.06 |
+| d23 | 11 | 8.2 (0.69) | 6.5 (0.84) | 0.05 | 5.2 (0.92) | 4.1 (0.97) | 0.06 |
+
+- **No shape moves by more than its error.**
+- **The size does not matter for the gate**, whatever the errors: no bin moves by more than
+  0.83 %, nor by more than 0.27 of the bank's error on it. Merged σ moves by +0.02 %,
+  its np = 2 part by +0.2 % (`qCut` 20) and +0.4 % (30), the rates of two and more jets by
+  0.2 to 0.4 %, at most 0.21 of their errors. The H part moves by −0.3 %, 0.3 of its error.
+- **The errors of the shift are too large**, so a real shift below them could be there: the
+  shifts of `s501` and `s502` agree with a χ² of 39 and 47 for 87 degrees of freedom (the
+  seven shapes added, which are correlated). A channel's own noise enters the square of its
+  total, which makes channels with few events too wide; I did not correct it. By that
+  scatter the "integrals" χ² would be up to twice as large.
+
+aMC@NLO writes no event twice: `draw_numbers` finds 2 000 000 draws in the 2 000 000
+records of the 20 files.
 
 # The patches
 
@@ -429,6 +465,7 @@ committed: the rule is above, and a run without the floor does not need it.
 | two integrations are independent and tested against each other | toys with two integrals | a region both miss |
 | a restored weight removes the shift within a multiplicity | a toy that holds the events thrice | wrong factors from MadGraph |
 | the restored events add up to the integral | MadGraph's own envelope step | a loss common to both; the low absolute normalisation |
+| the error of the paired shift | toys with four channels (`test_nlo_channel_shift.py`); without the points-tried term it fails | channels with few events, where it is too wide |
 | integrals by points and from the event step | each other, np = 0 | the grids and envelope, which they share |
 
 # Gate
