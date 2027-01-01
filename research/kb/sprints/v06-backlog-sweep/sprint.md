@@ -41,7 +41,8 @@ run at the same time.
 | R1 | none: banks amplitude references for D1, V1 and A1 | `validation/` tables and generators | validation-dev |
 | R2 | none: banks cross sections and per-event cut decisions for T1, K1 and V1 | `validation/` tables and generators | validation-dev |
 | M0 | design only, for `feature/stored-maxima-scan-chosen-once` **(high)** | a design concept | feature-dev |
-| M2 | `feature/process-zeroed-by-cuts-not-flagged`, `hygiene/weight-scan-warning-counts-vanishing-channels-as-lost`, `feature/result-record-embeds-every-configuration`, `feature/sampled-point-fault-refused-only-at-end`, `performance/zero-weight-integrand-runs-to-point-cap`, `validation/vegas-printed-chi2-overflows` | `vibegraph-cli/src/{integrate,generate,output}.rs`, `vegas.rs` | feature-dev |
+| M2 | `feature/process-zeroed-by-cuts-not-flagged`, `hygiene/weight-scan-warning-counts-vanishing-channels-as-lost`, `feature/result-record-embeds-every-configuration`, `feature/sampled-point-fault-refused-only-at-end` | `vibegraph-cli/src/{integrate,generate,output}.rs`, `generate.rs`, `multiplicity.rs` | feature-dev |
+| M3 | `performance/zero-weight-integrand-runs-to-point-cap`, `validation/vegas-printed-chi2-overflows` (split from M2) | `vegas.rs`, `stats.rs`, `support.rs`, `budget.rs` | performance-dev |
 | U1 | `feature/ufo-antiname-without-anti-entry-unresolvable`, `feature/ufo-dict-propagator-without-key-0-ignored`, `feature/ufo-parameter-under-loop-or-try-ignored`, `hygiene/ufo-optional-files-and-running-py-unchecked`, `hygiene/cli-pdf-tests-resolve-cvmfs-sets`, `hygiene/pdf-refusal-tests-find-sets-on-cvmfs-hosts` | `ufo/`, PDF-set resolution and its tests | hygiene-dev |
 | C1 | `validation/ladder-draw-branches-on-rounding-residue` **(high)** | `phase-space` maps | validation-dev |
 | S1 | `validation/two-to-six-scale-spectrum-offset-vs-madevent` **(high)** | `coupling/cluster/`, diagnosis first | validation-dev |
