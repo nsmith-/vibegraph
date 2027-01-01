@@ -12,7 +12,7 @@ sources:
   - {id: e1, resource: "../../one-loop-engine/decisions/E1-in-tree-tensor-integrals.md", title: "E1: integrals in tree"}
   - {id: log, resource: "../../fxfx-drell-yan/log.md", title: "The survey's answers and the card probes"}
 ---
-Points 1 and 5 are the owner's words; the rest are the manager's, unreviewed.
+Points 1, 5 and 6 are the owner's; the rest are the manager's, unreviewed.
 
 1. **The Higgs target is leading order** (owner, 2027-01-01). `g g > h g` and its
    crossings have no tree amplitude; the leading order is the square of a one-loop
@@ -34,11 +34,10 @@ Points 1 and 5 are the owner's words; the rest are the manager's, unreviewed.
    they exist; until then it says which it leaves out. The theory with heavy
    quarks left out, which the earlier sprints validated against aMC@NLO run with
    `/ b t`, must stay reachable and named, because its references are banked.
-5. **One public PDF set is needed**, `PDF4LHC15_nnlo_mc`, for the document's
-   setup. **Not allowed yet.** The manager told the owner it would let sessions
-   fetch it through the repository's fetch script and took the owner's going on
-   for consent; the reference session (RB) declined to act on that, rightly: its
-   consent names one other set, and silence is not a statement. The owner is
-   asked in words; until the answer is quoted here no session fetches the set.
+5. **One public PDF set may be fetched** (owner, 2027-01-01, asked in words after
+   a reference session declined to act on the manager's reading of silence):
+   "yes, sessions may download PDF4LHC15_nnlo_mc". Through the repository's fetch
+   script (`validation/pdf/fetch.sh`), by the sessions of this sprint that need it.
+   Nothing else is fetched on that consent.
 6. **The sprint stays on `feat-nlo`** (owner): parallel to `main`, merged as one
    pull request when an acceptable level of features is shown.

@@ -38,3 +38,5 @@
   `claude/fxfx-S3` and RB's on `claude/fxfx-R6` (they can push nothing
   else); I1 and M2 were told. RA's order: `g g > a a`, the top-loop
   rows, then the virtuals with heavy loops.
+* **The owner allowed the download**, in words: "yes, sessions may
+  download PDF4LHC15_nnlo_mc". Quoted in G1, sent to RB.
