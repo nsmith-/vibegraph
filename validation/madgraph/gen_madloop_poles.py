@@ -278,10 +278,10 @@ def build_driver(pdir):
         subprocess.run(["make", "check"], cwd=pdir, stdout=f, stderr=subprocess.STDOUT, check=True)
 
 
-def evaluate(pdir, points):
+def evaluate(pdir, points, sum_only=False):
     """Run the driver at every (momenta, muR); its output, line by line, as
-    madloop_driver.f describes it."""
-    (pdir / "points.dat").write_text(f"{len(points)}\n" + "".join(
+    madloop_driver.f describes it. `sum_only`: no helicities and no counterterms."""
+    (pdir / "points.dat").write_text(f"{-len(points) if sum_only else len(points)}\n" + "".join(
         f"{mu_r!r}\n" + "".join(" ".join(f"{x:.17e}" for x in p) + "\n" for p in moms)
         for moms, mu_r in points))
     (pdir / "points.out").unlink(missing_ok=True)
