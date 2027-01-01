@@ -177,12 +177,22 @@ bins of a factor √2):
 
 In 150k written matched events (signed `SCALUP` of S): 6.7% of σ_S in other bins at 2,2,1 (geometric mean 29.6 → 28.4 GeV), 7.8% at 4,4,1
 (→ 28.2), against 0.2% between two unfolded seeds and 0.1 to 0.3% for H. aMC@NLO's own
-folded sample shifts in the same direction (mean 30.37 → 29.77 GeV, the manager's log) and fails the gate against its unfolded bank, as
+folded sample shifts in the same direction (mean of the signed spectrum 30.37 → 29.96 at 2,2,1 → 29.77 GeV at 4,4,1, real densities; the manager's message). vibegraph's: 30.96 → 29.79 → 29.62 (± 0.04), made-up densities, H unmoved
+(36.9, 36.8). The shift is two to three times aMC@NLO's; part is expected, as 13% of S is negative here and 8% there, but the two are not like for like and I cannot separate
+the rest. The manager's run with real densities is the test, and passes. The sample and fails the gate against its unfolded bank, as
 vibegraph's folded sample does; each passes against the other at equal folding.
 
 **Would a Born-level scale remove it?** Yes, exactly at fixed Born: with the same points and a scale drawn from the Born alone
 the difference is zero to round-off (< 1e-12, asserted). The mechanism: points of both signs are averaged, and the event carries the scale of one
 with the weight of all.
+
+**How this fits with "nothing moves with no jet"** in my interim message: that statement was wrong, see the correction below. A fixed-Born spectrum and the sample's are the same
+measurement, the second averaged over Borns with their cross section.
+
+**What step 2.4 needs.** An implementation of `StartingScales` whose range is a function of the Born alone, used for S only. Today the range of an S event with jets depends on the sector
+and the radiation through `SectorShower::written` (status of the counterterm, hardness). The counterterm must then use the same scale function, or the
+cancellation between S and H breaks beyond the order of the calculation; hence the fixed-order check the design names. The identity test is in place: `compare_scales` already
+draws from a Born-only range and asserts no shift.
 
 **Correction.** My interim message gave 19% for one jet and no shift without a jet. That was six Borns with flat densities; it is withdrawn.
 
@@ -196,6 +206,30 @@ with the weight of all.
 | S, 1 jet | 13.9% | 28.7% | hardest parton 10 to 15 GeV, next to the generation cut: 28% negative, 17.7 points; 5 to 8% above 20 GeV |
 | H, 0 jets | 7.2% | 6.7% | pT below 10 GeV, and 6.2 of the 6.7 points in q q̄; 0 to 1% above 15 GeV |
 | S, 0 jets | 2.9% | 5.7% | |
+
+**Which sectors the negative H weight comes from** (a probe not committed: 400k random H points per multiplicity on the library test's Borns, lepton pairs
+with u quarks and gluons, at a 20 GeV jet cut; splittings backwards in time for incoming legs):
+
+| splitting, one jet | of the H modulus | negative | of the negative modulus |
+|---|---|---|---|
+| incoming g, emits g | 41.6% | 40.1% | 44.6% |
+| incoming q, emits g | 15.8% | 52.9% | 22.4% |
+| outgoing g → g g | 6.7% | 94.9% | 17.0% |
+| outgoing q → q g | 12.8% | 26.0% | 8.9% |
+| all others | 23.0% | 7 to 35% | 7.0% |
+
+With no jet, q emitting g is 93% of it. So 93% is soft-gluon emission for both multiplicities.
+
+**Would a sum over sectors help H?** Three cases.
+
+- *Within one mother leg*: no. Those sectors share the momenta but have different real flavours; summing equal ones changes the fraction
+  by nothing (37.38% before and after; 7.01% with no jet).
+- *Over all sectors that reach one real configuration*, other legs included: **not measured**. It may matter: an outgoing g → g g sector is 95% negative, since
+  the FKS function gives its leg a small share of the real emission where the counterterm of that leg is not small, and in the soft limit
+  only the sum over legs of the counterterms equals the real emission. To measure it one needs, at a given real configuration, the underlying Born
+  of every other sector (the inverse of each map), its counterterm and its densities. The point evaluates one leg's map only.
+  The starting scale of such an event would have to be chosen among the legs, too.
+- Whatever it gives, aMC@NLO does not do it (section 2), so there would be no reference fraction.
 
 At `4, 4, 1` the integration's negative modulus is 288 pb in H with one jet, 88 in S with one, 30 in H with none, 5 in S with none:
 70%, 21%, 7%, 1%. So no folding can bring this merged sample below about 11.6% negative (S entirely positive, H as it is), and
@@ -261,6 +295,18 @@ rounds differently, and grid adaptation amplifies it.
 **For the manager's host** (real densities):
 
 - σ, S and H folded: `cargo test -p vibegraph --features extended-validation --test validate_matched_amcatnlo -- --nocapture`
+- merged 0+1 at `2, 2, 1`, five seeds (about 2.8 times the CPU of an unfolded run of the same size; choose `neval` as for the unfolded gate), then `nlo_bank.py compare` with the
+  choices of the unfolded merged gate against the bank of the same folding when it exists:
+
+```
+cp validation/nlo/dy13_4f_fxfx_run_card.dat run221.dat; echo " 2, 2, 1 = folding" >> run221.dat
+for s in 21 22 23 24 25; do
+  vibegraph integrate validation/nlo/dy13_fxfx01_proc_card.dat --run-card run221.dat \
+    --param-card validation/nlo/amcatnlo/param_card.dat --matched pythia8 --virtual loops \
+    --fixed-budget --neval 400000 --niter 6 --seed $s --out m221_$s
+  vibegraph generate m221_$s/matched.bin.zst --nevents 100000 --seed $s --out m221_$s/events.lhe
+done
+```
 - after the shower: five runs of the matched card plus `4, 4, 1 = folding`, `nlo_bank.py compare` against the bank **of the same folding**. Done by the manager
   at `000c26d2`: PASS (log). Not done: `2, 2, 1`, and the merged sample folded.
 
