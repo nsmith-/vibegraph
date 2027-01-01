@@ -1905,3 +1905,16 @@
   fixed-order weight, three-jet events against the tree. No gate fails.
   Not closed: a 1% difference is excluded by neither side; filed as a
   precision matter with the seeds it needs.
+* **The hermetic job on the corrected tip passes** (*manager-run*,
+  `559a5fe`, no submodule, own build directory): check rc 0; **3177
+  passed, 0 failed, 59 ignored**.
+* **Pythia's reading of the leading-order samples on the tip**
+  (*manager-run*; the gate's two scripts run directly, as the pixi task
+  would first fetch): three samples, 2000 of 2000 consumed and showered
+  in each, the negative control rejected. My first try read 0 of 2000
+  everywhere: I had not set Pythia's data path, which the pixi
+  environment sets. Not run: the three gates that read MadEvent's dumps
+  and matched runs, which are not in the bundle or on this host.
+* **The record is written**: [closeout.md](closeout.md). The sprint is
+  closed on it; sessions still running (K4's runs on the measure, R8's
+  seeds 12 to 15) add to the two-jet precision item, not to a criterion.

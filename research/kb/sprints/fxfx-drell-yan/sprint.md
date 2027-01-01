@@ -3,7 +3,7 @@ type: Sprint
 title: "fxfx-drell-yan: Drell–Yan with up to two jets at NLO, merged by FxFx"
 description: "From a fixed-order NLO cross section for colour singlets to FxFx-merged, MC@NLO-matched events for p p > l+ l- + 0, 1, 2 jets: FKS sectors, five-point loops, Pythia 8 counterterms, the merging."
 status: draft
-active: true
+active: false
 tags: [nlo, fxfx, matching, merging, drell-yan, feature, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-fable-5-2, at: 2026-12-31}
 sources:
@@ -11,12 +11,18 @@ sources:
   - {id: loop, resource: "../one-loop-engine/closeout.md", title: "one-loop-engine record"}
   - {id: f1, resource: "decisions/F1-mirror-amcatnlo-in-fks-sectors.md", title: "F1: the matched mode mirrors aMC@NLO sector by sector"}
   - {id: f2, resource: "decisions/F2-reference-setup.md", title: "F2: the reference setup"}
+  - {id: record, resource: "closeout.md", title: "The sprint record"}
   - {id: audit, resource: "audit.md", title: "The audit of the seams"}
   - {id: fks, resource: "../../pipeline/nlo-fks-design.md", title: "NLO in FKS sectors: the design"}
   - {id: matching, resource: "../../pipeline/nlo-matching-design.md", title: "MC@NLO matching to Pythia 8: the design"}
   - {id: fxfxdesign, resource: "../../pipeline/nlo-fxfx-design.md", title: "FxFx merging: the design"}
   - {id: negdesign, resource: "../../pipeline/nlo-negative-weights-design.md", title: "Fewer negative weights: the order of work"}
 ---
+**Closed 2027-01-01.** The four exit criteria are met as recorded measurements in
+[the record](closeout.md), which also says what they do not show: the two-jet cross
+sections read high on one side of aMC@NLO's inside every gate, and three gates that
+need MadEvent's own runs were not rerun. What is open went to the backlog.
+
 ## Goal and exit criteria
 
 The user's goal of 2026-12-31: "FxFx matched DY plus up to 2 jets at NLO".
