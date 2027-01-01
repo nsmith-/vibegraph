@@ -1713,3 +1713,58 @@
   seeds kept apart from the banked reference, to 0.12 pb or 2.5 hours:
   either the reference moves up, or a 3 to 4σ difference is localised to
   one class at fixed order.
+* **The virtual near a limit agrees with MadLoop** (*agent-run*, R3's
+  session; X3's 22 two-parton points accepted by poles and rotation,
+  least s_kl/ŝ from 1.5e-5 to 9.7e-4): worst difference 6.2e-5 of the
+  finite part, 1e-4 of a Born; MadLoop stable in double precision at 12
+  points and rescued in quadruple at 10; the engine's measured error
+  covers the true difference everywhere by a factor of 6 or more. With
+  this the virtual has an outside reference in every region it is used
+  in; what is left is the stand-in at lost points
+  ([item](../../backlog/validation/one-loop-stand-in-biased-low-at-lost-points.md)).
+* **The measure of the emission in S is pinned** (*agent-run*, X3; tests
+  on the tip): the per-call comparison fitted one number per sector, the
+  probability of the drawn leg, and never looked at it; it is 1/(legs
+  that can emit) to 1e-9 at all 207 sectors whose rapidity the dump
+  fixes, two-parton calls included (55 beam-emission sectors leave it
+  open), and is now asserted. S + H equals the fixed-order weight at
+  every point of the hypercube for six two-parton Borns (1.4e-16), and
+  summed over the draw of the emitting leg with unequal shares within 1%.
+* **The Born entry of S** (the leading-order weight with its Sudakov
+  factor and merging scales; no subtraction, no virtual): ours from six
+  integrations (*manager-run*, the artifacts' own record) 1589.0 ± 0.6,
+  691.7 ± 0.5 and 420.4 ± 1.0 pb with zero, one and two jets; aMC@NLO's
+  from its first step's logs (*agent-run*, R8, divided by the virtual's
+  fraction, iterations by points) 1584.6 ± 14.1, 674.8 ± 14.6 and 420.4 ±
+  10.9. No difference, at 2.6% with two jets: not enough to decide a
+  2.4% question. R8 reruns aMC@NLO's envelope step on the banked grids
+  with the Born entry recorded at every point (a patch to a copy),
+  expecting under 1%.
+* **The merged two-jet part by the Born's partons, S and H together**
+  (*manager-run*: the six artifacts' channels read with X3's reader on
+  the gate build; aMC@NLO's column is R8's per-directory event-step
+  integrals; pb):
+
+  | Born | S | H | S + H | aMC@NLO | difference |
+  |---|---|---|---|---|---|
+  | `q g` | 370.7 ± 3.2 | −39.9 ± 6.3 | 330.7 ± 7.1 | 308.6 ± 4.4 | +22.1 (2.5σ) |
+  | `g g` | 33.8 ± 1.1 | −1.6 ± 1.0 | 32.2 ± 1.5 | 31.8 ± 0.8 | +0.4 |
+  | `q q~`, one flavour | 60.8 ± 1.3 | −2.0 ± 1.1 | 58.8 ± 1.7 | 60.6 ± 1.3 | −1.8 |
+  | `q q~`, two flavours | 13.7 ± 0.7 | −8.2 ± 3.5 | 5.5 ± 3.6 | 7.5 ± 0.6 | −2.0 |
+  | `q q`, `q~ q~` | 23.6 ± 1.2 | −12.6 ± 1.2 | 11.1 ± 1.7 | 9.0 ± 1.1 | +2.1 |
+  | all | 502.6 ± 3.9 | −64.4 ± 7.5 | 438.2 ± 8.4 | 417.5 ± 4.8 | +20.7 |
+
+  **The whole excess is in Borns with a quark and a gluon coming in**;
+  the other four classes sum to −1.3. Fixed order says the same (`q g`
+  +0.85 ± 0.40 pb, the rest −0.29 ± 0.17). Two independent pairs of runs,
+  each about 2σ in the same class, is no longer a reading to leave to
+  the gate's tolerance. What is cleared for that class: every weight row
+  per call, the virtual everywhere it is used, the census, the emission's
+  measure per call. What is open: the integral itself on both sides
+  (K4: single points of `g d > g d` near the jet cut at 2.3e5 pb where
+  the event passes and the Born fails, and down to −1.8e6 pb where only
+  the counter-events pass, in channels at the 512-point floor; R6: a
+  heavy tail in aMC@NLO's `q g` too). Running: R6 sharpens aMC@NLO's
+  fixed-order `q g`; R8 the Born entry; K4 the independence of the sum
+  without the virtual from the subtraction parameters for
+  `u g > e+ e- u g`, with the tails counted.
