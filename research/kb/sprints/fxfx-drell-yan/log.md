@@ -1357,8 +1357,9 @@
   of a point; cost times cost factor 1, 1.34, 3.63, 2.01. **No option
   pays for the generator alone.** 64% of what is left is H with one jet
   at a soft second parton; with S entirely positive the sample would
-  still be about 14% negative. That is what the reweighting of
-  arXiv:2502.08053 proper would have to beat, and it acts on S; so for
-  this process it is not the next step, and the residue is in H, where
-  the remedy is a different matching (the MC@NLO-Δ of the same authors'
-  earlier paper, or a positive-definite scheme), not a reweighting.
+  still be about 14% negative. That residue is what the reweighting of
+  arXiv:2502.08053 proper is for: it cancels the negative H weight
+  against the first emission of S events, which needs that emission
+  generated on the generator's side and a starting scale that depends on
+  the Born alone (S4). The second now exists as an option; the first is
+  not built. Folding and the sums of this stage cannot reach it.
