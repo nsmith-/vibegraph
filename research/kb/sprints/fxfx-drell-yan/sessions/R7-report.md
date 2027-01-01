@@ -549,3 +549,122 @@ draws / records, and the covariance is that of the draws. No threshold changed.
   Shapes and rates normalised per multiplicity do not have this.
 * **Limit 2**: when one draw dominates a bin, the bin's error is itself estimated from
   that one draw, and is no more certain than it.
+
+# Addendum: vibegraph's folded FxFx 0+1 sample against the folded bank
+
+**PASS at `qCut` 20 and at `qCut` 30**: five independent runs at `2, 2, 1` against
+`dy4f_fxfx01_fold221`; no failed pull, nothing too coarse, largest bin pull 2.96 and 2.13 against
+4.04. The smallest shape p-value is 0.047, `pT(ee)` at `qCut` 20; at 30 it is 0.92. Tool, bank and
+thresholds unchanged. Full results: `R7-fxfx01-fold221-qcut20.json`, `R7-fxfx01-fold221-qcut30.json`.
+
+Build: release, `2dbbbe0b`. The run card is `dy13_4f_fxfx_run_card.dat` plus the folding, as
+in E1's recipe; the request named `dy13_4f_matched_run_card.dat`, which has no merging.
+Budget as the unfolded gate's.
+
+```
+(cat validation/nlo/dy13_4f_fxfx_run_card.dat; echo " 2, 2, 1 = folding") > run221.dat
+for s in 21 22 23 24 25; do
+  vibegraph integrate validation/nlo/dy13_fxfx01_proc_card.dat --run-card run221.dat \
+    --param-card validation/nlo/amcatnlo/param_card.dat --matched pythia8 --virtual loops \
+    --fixed-budget --neval 2000000 --niter 6 --seed $s --out m221_$s
+  vibegraph generate m221_$s/matched.bin.zst --nevents 100000 --seed $((100+s)) --out m221_$s/events.lhe
+done
+pixi run -e pythia python validation/pythia/nlo_bank.py compare \
+  --bank validation/nlo/fxfx/bank/dy4f_fxfx01_fold221 --shower qcut20 --b fold221_s2?.lhe \
+  --pdf validation/pdf/NNPDF30_nlo_as_0118_nf_4 --out ...    # and qcut30
+```
+
+## The runs before the shower
+
+σ in pb with the quoted error; in brackets the negative share of the modulus. "Above" is the modulus
+above the maxima, written as copies.
+
+| seed | S, 0 jets | H, 0 jets | S, 1 jet | H, 1 jet | total | negative | above | records / draws / largest | integrate, generate |
+|---|---|---|---|---|---|---|---|---|---|
+| 21 | 1351.7 ± 1.0 (0.79%) | 439.4 ± 0.7 (7.28%) | 858.4 ± 1.7 (13.36%) | 57.2 ± 1.6 (45.95%) | 2706.7 ± 2.7 | 14.06% | 0.45% | 100000 / 99479 / 28 | 667 s, 650 s |
+| 22 | 1354.4 ± 1.0 (0.81%) | 440.1 ± 0.7 (7.27%) | 855.1 ± 2.0 (13.85%) | 55.0 ± 1.6 (46.12%) | 2704.5 ± 2.9 | 14.26% | 0.41% | 100000 / 99540 / 19 | 573 s, 414 s |
+| 23 | 1355.1 ± 1.1 (0.85%) | 441.4 ± 0.8 (7.24%) | 855.2 ± 1.7 (13.79%) | 55.1 ± 1.8 (46.12%) | 2706.8 ± 2.8 | 14.24% | 0.45% | 100000 / 99447 / 11 | 649 s, 680 s |
+| 24 | 1353.8 ± 1.0 (0.79%) | 438.3 ± 0.7 (7.37%) | 858.4 ± 1.7 (13.59%) | 54.3 ± 1.7 (46.17%) | 2704.8 ± 2.7 | 14.20% | 0.37% | 100000 / 99587 / 48 | 625 s, 987 s |
+| 25 | 1353.7 ± 1.0 (0.79%) | 440.3 ± 0.7 (7.35%) | 858.1 ± 1.8 (13.59%) | 53.1 ± 1.6 (46.27%) | 2705.2 ± 2.7 | 14.23% | 0.43% | 100000 / 99499 / 16 | 590 s, 504 s |
+
+Times are wall time on four cores. Means, errors from the spread, beside the bank (its fractions
+are of events):
+
+| | σ, pb | bank | negative | bank |
+|---|---|---|---|---|
+| S, 0 jets | 1353.8 ± 0.6 | 1354.3 ± 3.8 | **0.81 ± 0.01%** | **2.95 ± 0.02%** |
+| H, 0 jets | 439.9 ± 0.5 | 442.5 ± 4.2 | 7.30 ± 0.02% | 7.33 ± 0.14% |
+| S, 1 jet | 857.0 ± 0.8 | 870.5 ± 4.2 | 13.64 ± 0.09% | 13.02 ± 0.09% |
+| H, 1 jet | 54.9 ± 0.7 | 49.9 ± 2.9 | 46.13 ± 0.05% | 46.47 ± 0.20% |
+| all | 2705.6 ± 0.5 | 2707.1 ± 2.5 | 14.20 ± 0.04% | 14.63 ± 0.03% |
+
+* The bank's S and H columns are its events', not normalised to the integral: S with one jet
+  carries aMC@NLO's lost overweight and is not a test. They are not gated.
+* **S without a jet has 0.8% negative here and 2.9% in aMC@NLO**, the one fraction that
+  differs by a factor. The generators train their folds differently (E1, section 3). Whether that is all of it I did not test.
+* The runs' χ² against their mean is 6.1/4, 9.7/4, 3.9/4 and 3.6/4 in the order of the table. H
+  without a jet has p = 0.05, as the unfolded runs' no-jet part had (1.98 a degree of freedom): its
+  quoted error may be low there. The total scatters less than quoted, 0.6/4.
+
+## What this pass does not show
+
+It does not tell folded from unfolded. The same five runs also pass against the **unfolded**
+bank at `qCut` 20 (shapes p 0.31 to 0.84, largest bin pull 2.36), as aMC@NLO's own folded sample does. In the matched
+sample folding moved shapes by 1 to 2%; here the samples do not resolve such a shift. So this
+cell says that the folded sample is right to the errors, not that its starting scales are aMC@NLO's.
+
+## The comparison as printed
+
+```
+--shower qcut20
+new files against the bank:
+  sigma integrated: 2707 +- 2.5 against 2706 +- 1.2 pb, pull -0.53
+  sigma integrated_0: 1795 +- 1.3 against 1794 +- 0.95 pb, pull -0.59
+  sigma integrated_1: 912.5 +- 1.8 against 912 +- 1.1 pb, pull -0.24
+  sigma merged: 1882 +- 2.6 against 1882 +- 2.3 pb, pull -0.05
+  sigma merged_0: 1324 +- 1.7 against 1324 +- 1.4 pb, pull +0.17
+  sigma merged_1: 558.5 +- 2 against 558 +- 1.8 pb, pull -0.21
+  sigma jets_0: 1409 +- 2 against 1410 +- 1.6 pb, pull +0.49
+  sigma jets_1: 336.8 +- 2 against 337.2 +- 1.4 pb, pull +0.18
+  sigma jets_2: 98.16 +- 0.95 against 96.86 +- 0.7 pb, pull -1.11
+  sigma jets_3_or_more: 38.59 +- 0.43 against 38.02 +- 0.43 pb, pull -0.93
+  not gated, events_over_integrated_0: 1.001 +- 0.0029 against 1.002 +- 0.0016, pull +0.23
+  not gated, events_over_integrated_1: 1.009 +- 0.0078 against 0.9997 +- 0.004, pull -1.03
+  not gated, negative_fraction: 0.1463 +- 0.0005 against 0.1416 +- 0.0005, pull -6.68
+  ptll: chi2 26.5 / 16, p = 0.0471
+  yll: chi2 10.0 / 17, p = 0.902
+  ptj1: chi2 7.6 / 13, p = 0.871
+  njet: chi2 3.0 / 4, p = 0.566
+  log10_d01: chi2 5.4 / 13, p = 0.966
+  log10_d12: chi2 10.3 / 12, p = 0.586
+  log10_d23: chi2 18.4 / 11, p = 0.0731
+  legs: min p x 7 = 0.329 [pass], max |pull| 2.96 against 4.04 at 93 bins [pass]
+records / draws / largest draw: fold221_s21.lhe 100000 / 99479 / 28; fold221_s22.lhe 100000 / 99540 / 19; fold221_s23.lhe 100000 / 99447 / 11; fold221_s24.lhe 100000 / 99587 / 48; fold221_s25.lhe 100000 / 99499 / 16
+verdict: PASS {'mode': 'gate', 'verdict': 'pass'}, failed pulls [], too coarse [], 5 runs
+
+--shower qcut30
+new files against the bank:
+  sigma integrated: 2707 +- 2.5 against 2706 +- 1.2 pb, pull -0.53
+  sigma integrated_0: 1795 +- 1.3 against 1794 +- 0.95 pb, pull -0.59
+  sigma integrated_1: 912.5 +- 1.8 against 912 +- 1.1 pb, pull -0.24
+  sigma merged: 1884 +- 2.4 against 1884 +- 2.1 pb, pull -0.03
+  sigma merged_0: 1529 +- 1.6 against 1530 +- 1.3 pb, pull +0.47
+  sigma merged_1: 354.5 +- 1.7 against 353.4 +- 1.7 pb, pull -0.43
+  sigma jets_0: 1419 +- 1.8 against 1420 +- 1.4 pb, pull +0.47
+  sigma jets_1: 330.9 +- 1.6 against 330.3 +- 1.3 pb, pull -0.30
+  sigma jets_2: 96.53 +- 1.1 against 95.99 +- 0.75 pb, pull -0.42
+  sigma jets_3_or_more: 37.41 +- 0.43 against 37.42 +- 0.43 pb, pull +0.03
+  not gated, events_over_integrated_0: 1.001 +- 0.0029 against 1.002 +- 0.0016, pull +0.23
+  not gated, events_over_integrated_1: 1.009 +- 0.0078 against 0.9997 +- 0.004, pull -1.03
+  not gated, negative_fraction: 0.1463 +- 0.0005 against 0.1416 +- 0.0005, pull -6.68
+  ptll: chi2 8.9 / 16, p = 0.917
+  yll: chi2 16.1 / 17, p = 0.514
+  ptj1: chi2 7.6 / 13, p = 0.871
+  njet: chi2 1.4 / 4, p = 0.845
+  log10_d01: chi2 3.7 / 13, p = 0.994
+  log10_d12: chi2 2.8 / 12, p = 0.997
+  log10_d23: chi2 8.7 / 11, p = 0.648
+  legs: min p x 7 = 3.6 [pass], max |pull| 2.13 against 4.04 at 93 bins [pass]
+records / draws / largest draw: fold221_s21.lhe 100000 / 99479 / 28; fold221_s22.lhe 100000 / 99540 / 19; fold221_s23.lhe 100000 / 99447 / 11; fold221_s24.lhe 100000 / 99587 / 48; fold221_s25.lhe 100000 / 99499 / 16
+verdict: PASS {'mode': 'gate', 'verdict': 'pass'}, failed pulls [], too coarse [], 5 runs
+```
