@@ -382,6 +382,22 @@ counter-events, its control, to grow 3 times over the last two decades of the cu
 because the smallest `1 − y` ever drawn (5e-7) ends the growth there. It now has to grow 10 times over four decades (14
 measured). The subtracted variance, which is the claim, stays constant to 1e-4 down to a cutoff of 1e-8.
 
+# The virtual with two partons
+
+Two tests in `nlo/fxfx/weight_tests.rs`, both `extended-validation`, test only, each to be taken alone by the sprint branch:
+
+| Test | Against | Result |
+|---|---|---|
+| `virtual_weights_with_two_partons_are_those_of_madloop` (`14b9b061`) | R5's MadLoop points, 24 on six processes, in the folded `p p > e+ e- j j` of the command | 5.2e-11 |
+| `calls_with_two_partons_and_the_engines_virtual_are_those_of_the_reference` (`6a40b8fd`) | R3's integrand calls, 54 on seven subprocesses: amplitude over Born, and entry over the Born's | 52 to 3e-9, one 1.9e-6, one 6.1e-4 |
+
+The two others are `u u~ > u u~` at 7.0 TeV and `g g > u u~` at 9.4 TeV of partonic energy. There the engine's own value changes
+by as much, with either sign, when all momenta are turned: rounding, below the 1e-2 it accepts. Their tolerance is ten times that change.
+
+- Mutations caught: `u` and `d` folded (first test, which at first did not see it, as it was built without folding); legs in
+  another order (first); the virtual 1 % high (second).
+- Blind to: the stand-in at lost points, and points closer to a limit than these. Of the folded copies only the charges are compared.
+
 # Points without a one-loop amplitude
 
 The engine returns no value where it cannot promise two digits. On a merged run that used
