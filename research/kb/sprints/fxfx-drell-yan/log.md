@@ -1248,3 +1248,53 @@
   the rule's 1.5; so two more runs (seeds 6 and 7, 50 000 events each) are
   queued behind the five, and the gate is read at five and at seven. The
   reading at five is recorded whatever it says.
+* **The five merged 0+1+2 integrations, before the shower** (X3 `a6ef691`,
+  4M × 6, seeds 1 to 5; pb):
+
+  | | no jet | one jet | two jets | all |
+  |---|---|---|---|---|
+  | seed 1 | 1792.0 | 911.1 | 437.4 ± 13.8 | 3140.5 ± 14.8 |
+  | seed 2 | 1798.4 | 918.5 | 436.2 ± 16.8 | 3153.1 ± 17.6 |
+  | seed 3 | 1795.1 | 914.1 | 449.4 ± 36.1 | 3158.6 ± 36.5 |
+  | seed 4 | 1795.5 | 914.8 | 452.6 ± 14.9 | 3162.8 ± 15.8 |
+  | seed 5 | 1791.0 | 913.2 | 410.2 ± 24.5 | 3114.5 ± 25.1 |
+  | mean | 1794.4 ± 1.3 | 914.3 ± 2.2 | 437.2 ± 10.2 | 3145.9 ± 10.5 |
+  | aMC@NLO, two integrations | 1797.4 ± 2.7 | 911.6 ± 4.9 | 414.6 ± 5.8 | 3123.6 ± 8.1 |
+  | pull | −1.0 | +0.5 | +1.9 | +1.7 |
+
+  The two-jet seeds have χ²/dof 0.6; the two-jet H part carries the
+  scatter (errors 8.7, 14.3, 33.4, 11.4, 22.3 pb at one budget). R8's
+  second integration (seed 502, no floor) agrees with its first for every
+  multiplicity; whether aMC@NLO's two-jet number reads low through MINT's
+  weighting, as its two-jet leading order does, is asked of R8.
+* **The gate at five runs** (run 1 with 100 000 events, runs 2 to 5 with
+  50 000; against the restored bank of one integration):
+  * `qCut` 20: **PASS**. Pulls: merged +1.28 (1891 ± 6.6 against 1903 ±
+    7.4), by multiplicity −0.97, +1.37, +1.04; jets 0/1/2/≥3 +0.12, +0.91,
+    +1.24, −0.12; shapes p 0.012 to 0.72, least p × 7 = 0.087; largest bin
+    pull 2.99 against 4.03; nothing too coarse.
+  * `qCut` 30: **no pull fails** (merged −0.50; jets −0.27, −0.82, −0.27,
+    +0.42), six shapes pass (p 0.45 to 0.91), **`log10_d12` fails**: χ²
+    39.8/12, p 7.7e-5, from the one bin 63 to 100 GeV (bank 15.68 ± 0.57
+    pb, vibegraph 12.17 ± 0.89 pb, −3.3σ); the rate of three or more jets
+    is too coarse, as foreseen.
+  * against the bank as aMC@NLO wrote it (informational): merged +2.00 at
+    20 GeV, three shapes fail; the expected direction of the lost weight.
+* **Diagnosis of the `d12` bin, measured: the comparison understates
+  vibegraph's error where a repeated event lands.** vibegraph writes an
+  event above the unweighting bound as consecutive identical records:
+  2.5% of the records repeat an event, and the largest group is 89, 111
+  and 103 copies in runs 5, 3 and 1. The tool's covariance takes every
+  record as an independent draw. Grouping the copies as one draw
+  (`copies.py` in the scratch directory; each event averaged over its
+  Pythia seeds first) the error of exactly the failing bin is 2.13 times
+  the independent one, `log10_d01`'s bin 11 is 1.86 times, the rates of
+  2, 3 and 4 or more jets 1.24, 1.18 and 1.09 times, and every other bin
+  1.00 to 1.05. With that error the bin's pull is −1.8. This is a defect
+  of the comparison on vibegraph's side, in both directions: it made a
+  shape fail, and it also flattered the too-coarse test. **No threshold
+  changes.** R7 is asked to make the tool group repeated records (means
+  unchanged, covariance of independent groups, aMC@NLO's banks reproduce
+  exactly since its files have no repeats), with a planted-file test and
+  mutations; the gate is then re-read at five and at seven runs, and both
+  readings, before and after, are recorded.
