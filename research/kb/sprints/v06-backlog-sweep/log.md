@@ -28,3 +28,25 @@
   `feature-gated-test-code-not-compiled-in-ci`). The sprint opens one PR, which should be
   green, so G1 shows the failing step locally, and the close-out asks the user
   whether that meets the clause.
+* **Wave 1 dispatched** from f543d963, thirteen sessions, each on its own machine:
+
+  | ID | session |
+  |---|---|
+  | G1 | `session_01Cw9Vet9uoa8ycKDt7cKQXS` |
+  | G2 | `session_01Cw9VewRHMUvuJug8zFuNZt` |
+  | R1 | `session_01Cw9VewsCKYPMd1rwfE4BQF` |
+  | R2 | `session_01Cw9Vet8h8HreoHvg5QWMKY` |
+  | M0 | `session_01Cw9VeuHVUjWuYbETEmKg4z` |
+  | M2 | `session_01Cw9Vet1kAtSs71x7Nmj9vZ` |
+  | M3 | `session_01Cw9Vesx2gAE6dG4UaodGCH` |
+  | U1 | `session_01Cw9Vevv3CQq9DnGFPggXLb` |
+  | C1 | `session_01Cw9VeuhPfo3NMa4AiFmS9S` |
+  | S1 | `session_01Cw9Vet8t2nxJn9Tr1N7BBy` |
+  | S2 | `session_01Cw9VeuRNW1TTMxDVjUa6kM` |
+  | X1 | `session_01Cw9VevFQ1TyGE3isGEUoEC` |
+  | H1 | `session_01Cw9Vev7aDAmySFujyRAav5` |
+* **Validator request.** The message from the orchestrator to `vg-planner` was refused
+  (the target needs a trusted device). Nothing was sent. The user was given the text
+  to relay, as [validator inputs](validator-inputs.md) at f543d963.
+* **Notice 1 to the NLO manager** given to the user to relay: M2, M3, M0, U1, G1 and
+  H1, the two format numbers, and the two items annotated on `feat-nlo`.
