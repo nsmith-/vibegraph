@@ -50,10 +50,11 @@ use crate::helas::repr::lorentz::LorentzVector;
 /// [`contract`](tensor::contraction::contract) to fold with a numerator.
 ///
 /// The scalar integrals are the closed forms of [`ClosedForm`], and their
-/// refusals are this function's: any masses in tadpoles and bubbles, but
-/// massless propagators and at most three off-shell legs beyond that. A pentagon is
-/// made of the boxes that two neighbouring legs merged into one leave, so it may have
-/// two off-shell legs; its scalar integral is the coefficient of rank zero.
+/// refusals are this function's: any masses in tadpoles and bubbles, but beyond that
+/// either massless propagators with at most three off-shell legs, or massive propagators
+/// only. A pentagon is made of the boxes that two neighbouring legs merged into one leave,
+/// so with massless propagators it may have two off-shell legs; its scalar integral is the
+/// coefficient of rank zero.
 ///
 /// Every coefficient carries a bound on its error. Nothing is refused for
 /// being inaccurate, so close to a vanishing Gram determinant the caller has to
@@ -140,4 +141,25 @@ pub trait ScalarIntegrals {
         invariants: [f64; 6], // p10, p21, p32, p30, p20, p31
         masses: [f64; 4],
     ) -> Result<Laurent, ScalarIntegralError>;
+
+    /// [`c0`](Self::c0) with a bound on its error relative to its largest
+    /// Laurent coefficient, or `None` where the accuracy is the one the
+    /// implementation states for all its values.
+    fn c0_with_precision(
+        &self,
+        invariants: [f64; 3],
+        masses: [f64; 3],
+    ) -> Result<(Laurent, Option<f64>), ScalarIntegralError> {
+        Ok((self.c0(invariants, masses)?, None))
+    }
+
+    /// [`d0`](Self::d0) with a bound, as for
+    /// [`c0_with_precision`](Self::c0_with_precision).
+    fn d0_with_precision(
+        &self,
+        invariants: [f64; 6],
+        masses: [f64; 4],
+    ) -> Result<(Laurent, Option<f64>), ScalarIntegralError> {
+        Ok((self.d0(invariants, masses)?, None))
+    }
 }

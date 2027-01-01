@@ -7,10 +7,11 @@
 //!
 //! Entries of scope `core` go through [`tensor_integrals`] alone. The
 //! `extended` ones need scalar integrals [`ClosedForm`] refuses: a box with four
-//! off-shell legs, triangles and boxes with internal masses. The scalar table
-//! has none of them at these arguments, so they are taken from the entry
-//! itself ([`Supplied`]), and the coefficients used up that way are not compared:
-//! rank zero, and for a box with internal masses rank one and `D_00` as well.
+//! off-shell legs, and a triangle and a box that mix massless and massive
+//! propagators. The scalar table has none of them at these arguments, so they
+//! are taken from the entry itself ([`Supplied`]), and the coefficients used up
+//! that way are not compared: rank zero, and for a box with internal masses
+//! rank one and `D_00` as well.
 //!
 //! What no test here can see is an error shared by the table's conversion and the
 //! module's conventions, and anything between the table's points.
@@ -228,6 +229,23 @@ struct Supplied {
 }
 
 impl Supplied {
+    fn nothing(closed: ClosedForm) -> (Supplied, BTreeSet<&'static str>) {
+        let supplied = Supplied {
+            closed,
+            triangles: vec![],
+            box_: None,
+        };
+        (supplied, BTreeSet::new())
+    }
+
+    /// What [`ClosedForm`] refuses, and the names of the coefficients used up.
+    fn from_entry(entry: &Entry) -> (Supplied, BTreeSet<&'static str>) {
+        if entry.core {
+            return Supplied::nothing(ClosedForm::new(entry.mu2));
+        }
+        Supplied::solved(entry)
+    }
+
     /// The top scalar integral is the entry's own rank zero. For a box the four
     /// triangles with one propagator removed follow from its rank one and
     /// `D_00`, reading the first two steps of the reduction backwards:
@@ -240,16 +258,11 @@ impl Supplied {
     /// Nothing is divided by, so this is as accurate near a vanishing Gram
     /// determinant as elsewhere. The remaining coefficients overdetermine the
     /// four values: a wrong one shows at rank two and above.
-    fn from_entry(entry: &Entry) -> (Supplied, BTreeSet<&'static str>) {
+    fn solved(entry: &Entry) -> (Supplied, BTreeSet<&'static str>) {
         let closed = ClosedForm::new(entry.mu2);
         let scalar = entry.coefficients["0"];
-        if entry.core {
-            let supplied = Supplied {
-                closed,
-                triangles: vec![],
-                box_: None,
-            };
-            return (supplied, BTreeSet::new());
+        if entry.count() == 2 {
+            return Supplied::nothing(closed);
         }
         if entry.count() == 3 {
             let triangle = (fixed(&entry.invariants), fixed(&entry.masses), scalar);
@@ -390,8 +403,8 @@ fn coefficients_match_collier() {
     );
     // 4, 13 and 46 coefficients per bubble, triangle and box, less those used up
     // as scalar integrals.
-    assert_eq!(core, (42, 12 * 4 + 13 * 13 + 17 * 46));
-    assert_eq!(extended, (15, 6 * 12 + 2 * 45 + 7 * 41));
+    assert_eq!(core, (53, 12 * 4 + 18 * 13 + 23 * 46));
+    assert_eq!(extended, (4, 12 + 2 * 45 + 41));
 }
 
 /// Every other renaming of the momenta in the table's keys spoils the agreement
@@ -720,19 +733,17 @@ fn equal_mass_triangle(a: f64, b: f64, m2: f64) -> Complex64 {
     (f(a) - f(b)) / (a - b)
 }
 
-/// The scalar integrals taken from the table, where a closed form exists: the
-/// massive triangles with a light-like leg and equal masses, tabulated or solved
-/// from a box.
+/// The massive triangles with a light-like leg and equal masses, tabulated or
+/// solved from a box by the first two reduction steps read backwards, against
+/// their closed form written here a second time.
 ///
-/// For those boxes this tests what the comparison above uses up: the four
-/// combinations of `D_0`, `D_i` and `D_00` that the first two reduction steps
-/// equate to triangles. Blind to `D_0` itself, which enters them too. No
-/// coefficient is tested independently for the boxes with unequal masses.
+/// It tests the solution that [`Supplied`] relies on for a box that mixes
+/// massless and massive propagators. Blind to `D_0` itself, which enters too.
 #[test]
 fn supplied_triangles_have_their_closed_forms() {
     let mut compared = 0;
-    for entry in entries().iter().filter(|entry| !entry.core) {
-        for (p, m, value) in Supplied::from_entry(entry).0.triangles {
+    for entry in entries().iter().filter(|entry| entry.masses[0] != 0.0) {
+        for (p, m, value) in Supplied::solved(entry).0.triangles {
             let Some(light_like) = p.iter().position(|&s| s == 0.0) else {
                 continue;
             };
