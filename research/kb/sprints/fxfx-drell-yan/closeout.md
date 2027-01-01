@@ -277,7 +277,8 @@ section had been made.
 - **The measure is cleared**: S + H is the fixed-order weight at every point with two
   partons (1e-16, including a Born with identical partons); the drawn sector equals the
   full sum (1e-10 at 1473 points); three-jet events made from two-jet sectors agree
-  with the tree-level three-jet cross section (21.22 ± 0.07 against 21.41 ± 0.21).
+  with the tree-level three-jet cross section (21.22 ± 0.07 against 21.41 ± 0.21,
+  *agent-run*, K4, an interim value of runs still going when this was written).
 - **The reference moved**: 95.6 million further points on aMC@NLO's `q g` directories
   read 62.79 ± 0.30, and ours is **+0.7σ** from that (+1.7σ from old and new together).
   Runs that miss the rare large positive weights of that class read 0.4 pb low with a
