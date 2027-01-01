@@ -1677,3 +1677,39 @@
   space, the sampling. **So the excess is not a missing, doubled or
   wrongly weighted subprocess**, and the per-Born cross sections of the
   two programs may be compared directory by directory.
+* **The formal jet gate passes on both rows** (*agent-run*, R6's session:
+  `pixi run validate-nlo-jets` on `2dbbbe0`, nothing edited, "2 passed; 0
+  failed", 3 h 39 min). One jet: LO 224.884 ± 0.058 (pull −0.38), NLO
+  308.61 ± 0.27 (+1.01), K 1.3723 ± 0.0012 (+1.09), no loop point lost of
+  229 417. Two jets: LO 78.050 ± 0.032 against 77.963 ± 0.027 (+2.06,
+  +0.11%), NLO 84.53 ± 0.22 against 83.97 ± 0.37 (+1.30, +0.67%), K
+  1.0830 ± 0.0028 (+1.08); 355 of 285 951 loop points lost. R6's
+  cautions: the pass rests on the by-points reading (against aMC@NLO's
+  own leading order the two-jet row would fail at +5.1); the two-jet LO
+  stays two sigma above the reference. My runs of this morning: seeds 11
+  and 12 equal R6's to every digit (same build); 13 to 15 ran on later
+  builds and are other draws. The eight distinct NLO values average 84.60
+  ± 0.17, +1.5σ, limited by the reference.
+* **Two jets at fixed order by class, five seeds against aMC@NLO's 46
+  directories** (*agent-run*, R6, K4's script; no directory beyond 2.5σ
+  at either order; NLO χ² 45.7 over 46):
+
+  | class | LO | reference | pull | NLO | reference | pull |
+  |---|---|---|---|---|---|---|
+  | `g g > q q~` | 3.825 ± 0.010 | 3.821 ± 0.005 | +0.37 | 5.423 ± 0.032 | 5.438 ± 0.028 | −0.36 |
+  | `q g` | 57.247 ± 0.024 | 57.248 ± 0.027 | −0.02 | 63.049 ± 0.190 | 62.200 ± 0.352 | +2.12 |
+  | four quarks, one flavour | 3.969 ± 0.013 | 3.939 ± 0.007 | +1.99 | 3.200 ± 0.043 | 3.258 ± 0.038 | −1.02 |
+  | four quarks, two flavours | 9.258 ± 0.013 | 9.244 ± 0.008 | +0.86 | 8.558 ± 0.065 | 8.708 ± 0.115 | −1.14 |
+  | `q q~ > g g` | 3.751 ± 0.012 | 3.711 ± 0.004 | +3.20 | 4.300 ± 0.069 | 4.365 ± 0.031 | −0.85 |
+
+  The NLO excess is `q g`, +0.85 ± 0.40 pb, leaning to the valence quarks
+  (u +0.56 ± 0.30, d +0.31 ± 0.20); the other four classes sum to −0.29 ±
+  0.17. The same class carries the FxFx two-jet S excess. aMC@NLO's error
+  dominates (0.35, of which 0.25 in `P0_gu_uemepg`), so more vibegraph
+  seeds cannot settle it. The LO +3.2 in `q q~ > g g` is half the
+  reference's (R6: that class is 0.56% low even by points; fixed points
+  give 3.7311 ± 0.0016, and vibegraph's tree level is 3.7322 ± 0.0010).
+  **Asked R6** to sharpen aMC@NLO's `q g` directories by points, new
+  seeds kept apart from the banked reference, to 0.12 pb or 2.5 hours:
+  either the reference moves up, or a 3 to 4σ difference is localised to
+  one class at fixed order.
