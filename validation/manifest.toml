@@ -1647,9 +1647,9 @@ rationale = "The peripheral spine without a fiducial scale at the level of sigma
 [[standalone]]
 key = "runcard-defaults"
 layer = "hermetic"
-targets = ["vibegraph-lib/src/runcard.rs (unit tests)"]
-inputs = ["validation/madgraph/runcard_defaults.json"]
-rationale = "Every run-card default this crate transcribes, against a dump of MadGraph's own RunCardLO defaults: a transcription table is exactly the kind of thing that rots silently."
+targets = ["vibegraph-lib/src/runcard.rs (unit tests)", "vibegraph-lib/src/runcard/amcatnlo_tests.rs"]
+inputs = ["validation/madgraph/runcard_defaults.json", "validation/madgraph/runcard_nlo_defaults.json"]
+rationale = "Every run-card default this crate transcribes, against a dump of MadGraph's own RunCardLO and RunCardNLO defaults: a transcription table is exactly the kind of thing that rots silently."
 
 [[standalone]]
 key = "color-cf"
