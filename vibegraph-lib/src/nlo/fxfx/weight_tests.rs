@@ -104,6 +104,18 @@ struct Call {
     born: Record,
     sectors: Vec<SectorRecord>,
     weights: Vec<Row>,
+    /// What the provider of aMC@NLO returned.
+    #[serde(default, rename = "virtual")]
+    one_loop: Option<OneLoop>,
+}
+
+#[derive(Deserialize)]
+struct OneLoop {
+    /// Its own estimate, relative.
+    accuracy: f64,
+    alpha_s: f64,
+    /// The finite part over the Born.
+    over_born: f64,
 }
 
 #[derive(Deserialize)]
@@ -167,13 +179,25 @@ struct Row(
     #[allow(dead_code)] f64,
 );
 
+/// Which of the reference's virtuals are compared.
+#[derive(Clone, Copy, PartialEq)]
+enum Virtuals {
+    None,
+    /// aMC@NLO draws one helicity of the virtual by its share of the Born, except at the
+    /// first virtual of a run, which it sums. Without a parton the ratio of the two is the
+    /// same for all, and with one only the first virtual can be compared.
+    DrawnHelicity,
+    /// Every one is summed.
+    Summed,
+}
+
 /// What aMC@NLO's types of weight are.
 fn role(kind: u32) -> Role {
     match kind {
         1 | 11 => Role::Real,
         12 => Role::MonteCarloS,
         13 => Role::MonteCarloH,
-        2..=6 | 8..=10 | 14 => Role::Projected,
+        2..=6 | 8..=10 | 14 | 15 => Role::Projected,
         other => panic!("weights of type {other}"),
     }
 }
@@ -464,6 +488,38 @@ fn half_transverse_mass(outgoing: &[Momentum]) -> f64 {
     })
 }
 
+/// A virtual with two partons over the Born, relatively: loops of five propagators lose
+/// more of the 14 digits of the momenta than trees.
+const VIRTUAL: f64 = 1e-8;
+
+/// How many times the change of a virtual under a rotation its rounding error may be.
+const ROUNDING_MARGIN: f64 = 10.0;
+
+/// The weight of the virtual over that of the Born with all momenta turned, which changes
+/// it by rounding only.
+fn virtual_over_born(setup: &Setup, drawn: &BornDrawn, q2: f64) -> f64 {
+    let ((s1, c1), (s2, c2)) = (1.1_f64.sin_cos(), 0.7_f64.sin_cos());
+    let turn = |p: &Momentum| {
+        let (x, z) = (c1 * p.px() + s1 * p.pz(), c1 * p.pz() - s1 * p.px());
+        let (y, z) = (c2 * p.py() + s2 * z, c2 * z - s2 * p.py());
+        Momentum::new(p.e(), x, y, z)
+    };
+    let turned: Vec<Momentum> = drawn.momenta.iter().map(turn).collect();
+    let drawn = BornDrawn {
+        momenta: &turned,
+        ..*drawn
+    };
+    let value = setup.bound.born_value(&drawn, &mut Default::default());
+    let mut terms = Vec::new();
+    let parameters = Subtraction::default();
+    (setup.bound).born_terms(&drawn, &value, &parameters, q2, &mut terms);
+    let of = |term: Term| {
+        let found = terms.iter().find(|c| c.term == term);
+        found.expect("a term on the Born").coefficients.constant
+    };
+    of(Term::Virtual) / of(Term::Born)
+}
+
 /// Compares one integrand call, and returns the types of its weights that were.
 #[allow(clippy::too_many_lines)]
 fn compare_call(
@@ -733,6 +789,7 @@ fn compare_call(
             enhance = Some((theirs[0] / ours.constant, Kinematics::S, is_exact));
         }
         let first = !std::mem::replace(&mut nbody_done, true);
+        let own_born = ours.get(&2).map(|born| born.constant);
         for (kind, ours) in &ours {
             if (*kind == 14 && !virtual_is_known) || ([2, 3, 14].contains(kind) && !first) {
                 continue;
@@ -744,7 +801,9 @@ fn compare_call(
                 assert_eq!(entry(&[2, 3]), None, "{at}");
                 continue;
             }
-            let Some(want) = entry(&[*kind]) else {
+            // The approximant has an entry of its own, and the virtual's is the rest.
+            let of_the_kind: &[u32] = if *kind == 14 { &[14, 15] } else { &[*kind] };
+            let Some(want) = entry(of_the_kind) else {
                 assert_eq!(got, [0.0; 3], "{at}: {what} is missing there");
                 continue;
             };
@@ -780,9 +839,42 @@ fn compare_call(
             } else {
                 1.0
             };
-            let tolerance = loss * if exact { KINEMATIC } else { 2.0 * EXPONENT };
             let powers = rows.iter().find(|w| w.0 == *kind).unwrap().2;
             assert_eq!(powers, power + 2);
+            let mut rounding = 0.0;
+            if let (14, Some(theirs), Some(own), Some(born)) =
+                (*kind, &call.one_loop, own_born, entry(&[2]))
+            {
+                // Over the Born at the coupling of the provider's call.
+                let units = 4.0 * PI * theirs.alpha_s;
+                let over_born = got[0] / own * units;
+                let off = (over_born - virtual_over_born(setup, &drawn_born, q2) * units).abs();
+                rounding = (ROUNDING_MARGIN * off / over_born.abs())
+                    .max(theirs.accuracy)
+                    .max(VIRTUAL);
+                println!(
+                    "{at}: virtual over Born {over_born:.9} against {:.9}, rows {:.9} against {:.9}",
+                    theirs.over_born,
+                    got[0] / own,
+                    want[0] / born[0],
+                );
+                worst.relative(
+                    "virtual over Born",
+                    over_born,
+                    theirs.over_born,
+                    rounding,
+                    &at,
+                );
+                if rounding <= VIRTUAL {
+                    worst.add("virtuals without loss of digits", 0.0, 1.0, &at);
+                }
+            }
+            let tolerance = loss
+                * if exact {
+                    KINEMATIC.max(rounding)
+                } else {
+                    2.0 * EXPONENT
+                };
             for (part, (got, want)) in ["1", "ln μR²", "ln μF²"].iter().zip(got.iter().zip(want))
             {
                 let off = (got * enhance - want).abs() / size;
@@ -795,7 +887,7 @@ fn compare_call(
         }
         for row in &rows {
             assert!(
-                ours.contains_key(&row.0),
+                ours.contains_key(&if row.0 == 15 { 14 } else { row.0 }),
                 "{at}: type {} is missing here",
                 row.0
             );
@@ -812,7 +904,7 @@ fn compare(
     provider: &dyn VirtualProvider,
     points: &str,
     jets: u32,
-    virtuals: bool,
+    virtuals: Virtuals,
 ) -> Worst {
     let reference: Reference = serde_json::from_str(&read(points)).unwrap();
     assert_eq!(reference.weight_columns[4..7], ["coef0", "coefR", "coefF"]);
@@ -823,6 +915,7 @@ fn compare(
     let (table, of) = match jets {
         0 => ("fks/sectors.json", "ll"),
         1 => ("fks/sectors.json", "llj_nobt"),
+        _ if virtuals == Virtuals::Summed => ("fxfx/sectors.json", "two_partons_virtual"),
         _ => ("fxfx/sectors.json", "two_partons"),
     };
     let table: serde_json::Value = serde_json::from_str(&read(table)).unwrap();
@@ -890,14 +983,13 @@ fn compare(
             let mut tables = table.as_object().unwrap().iter();
             let of_the_process = tables.find(|(directory, _)| kind(directory) == kind(name));
             let rows = of_the_process.map_or(&serde_json::Value::Null, |(_, rows)| rows);
-            // aMC@NLO sums the first virtual of a run over helicities and afterwards draws
-            // one, by its share of the Born. Without a parton the ratio of the two is the
-            // same for all, and with one only the first virtual can be compared.
-            let mut summed = virtuals;
+            let mut summed = virtuals != Virtuals::None;
             for call in &subprocess.calls {
                 let what = format!("{variant} {name}");
                 compare_call(&setup, &what, call, rows, summed, &mut worst);
-                summed &= jets == 0 || call.weights.iter().all(|w| w.0 != 14);
+                summed &= jets == 0
+                    || virtuals == Virtuals::Summed
+                    || call.weights.iter().all(|w| w.0 != 14);
             }
         }
     }
@@ -918,7 +1010,7 @@ fn calls_without_a_parton_are_those_of_the_reference() {
         &QuarkLineProvider,
         POINTS,
         0,
-        true,
+        Virtuals::DrawnHelicity,
     );
     assert!(worst.count("type  1 × 1") >= 4);
     assert!(worst.count("type 14 × 1") >= 4);
@@ -934,7 +1026,13 @@ fn calls_without_a_parton_are_those_of_the_reference() {
 /// not the first, and to the magnitude of an event whose Born fails.
 #[test]
 fn calls_with_one_parton_are_those_of_the_reference() {
-    let worst = compare(sm_model(SMRestrict::Default), &Left, POINTS, 1, false);
+    let worst = compare(
+        sm_model(SMRestrict::Default),
+        &Left,
+        POINTS,
+        1,
+        Virtuals::None,
+    );
     assert!(worst.count("type  3 × 1") >= 20);
     assert!(worst.count("type  1 × 1") >= 15);
     assert!(worst.count("Monte Carlo term, H over S") >= 40);
@@ -947,7 +1045,13 @@ fn calls_with_one_parton_are_those_of_the_reference() {
 /// weights.
 #[test]
 fn calls_with_two_gluons_are_those_of_the_reference() {
-    let worst = compare(sm_model(SMRestrict::Default), &Left, POINTS, 2, false);
+    let worst = compare(
+        sm_model(SMRestrict::Default),
+        &Left,
+        POINTS,
+        2,
+        Virtuals::None,
+    );
     assert!(worst.count("S Sudakov factor") >= 5);
 }
 
@@ -963,7 +1067,7 @@ fn calls_with_two_gluons_are_those_of_the_reference() {
 #[test]
 fn calls_with_two_partons_are_those_of_the_reference() {
     let model = sm_model(SMRestrict::Default);
-    let worst = compare(model, &Left, POINTS_TWO_PARTONS, 2, false);
+    let worst = compare(model, &Left, POINTS_TWO_PARTONS, 2, Virtuals::None);
     assert_eq!(worst.count("calls with a tie that went the other way"), 1);
     assert_eq!(worst.count("S shower scale"), 44);
     assert_eq!(worst.count("H shower scale"), 97);
@@ -992,8 +1096,28 @@ fn calls_with_the_engines_virtual_are_those_of_the_reference() {
     let loop_model = crate::nlo::fks::test_support::loop_sm();
     let model = loop_model.model().clone();
     let provider = crate::oneloop::amplitude::provider::OneLoopProvider::new(loop_model);
-    let worst = compare(model, &provider, POINTS, 1, true);
+    let worst = compare(model, &provider, POINTS, 1, Virtuals::DrawnHelicity);
     assert_eq!(worst.count("type 14 × 1"), 6);
+}
+
+/// The calls of seven Borns with two partons with the virtual from the one-loop engine,
+/// each summed over helicities: what the amplitude is, and its entry.
+///
+/// Catches in addition, for two resolved partons, a virtual without `Δ_S` or with the
+/// wrong cut, and an amplitude that is wrong where the integral has its points. Blind to an
+/// error below ten times the change under a rotation or below aMC@NLO's own, which are
+/// above 1e-8 at a few points, most at several TeV. Needs `loop_sm` of the MadGraph submodule.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn calls_with_two_partons_and_the_engines_virtual_are_those_of_the_reference() {
+    let loop_model = crate::nlo::fks::test_support::loop_sm();
+    let model = loop_model.model().clone();
+    let provider = crate::oneloop::amplitude::provider::OneLoopProvider::new(loop_model);
+    let points = "fxfx/points_two_partons_virtual.json";
+    let worst = compare(model, &provider, points, 2, Virtuals::Summed);
+    assert_eq!(worst.count("type 14 × 1"), 54);
+    assert_eq!(worst.count("virtual over Born"), 54);
+    assert!(worst.count("virtuals without loss of digits") >= 48);
 }
 
 #[cfg(feature = "extended-validation")]

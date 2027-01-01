@@ -1537,3 +1537,71 @@
   within errors", not "the starting scales match"; H without a jet
   scatters with χ² 9.7/4 over the seeds. R7's correction of the brief: the
   run card is the FxFx one plus the folding line, not the matched card.
+* **The two-parton virtual is not the cause, as far as it can now be
+  read** (*agent-run*, X3's session; test-only commit cherry-picked as
+  `ac26454`): the virtual's weight over the Born's, in the folded
+  `p p > e+ e- j j` as the command builds it, equals MadLoop's at the 24
+  banked points of six processes (`u u~ > g g`, `u g > u g`, `g g > u
+  u~`, `u u~ > d d~`, `u u~ > u u~`, `u d > u d`), worst deviation
+  5.2e-11; the test asserts equal charge type for every folded flavour
+  copy and fails when u and d are forced to fold; the sampled virtual
+  (`p × corrected + (1 − p) × stand-in`) equals the exact value to 9e-16;
+  the powers of the coupling are asserted. Not compared yet for the
+  virtual row with two partons: Sudakov factor, scales and cut (R3's file
+  does that; X3 runs it). Not covered: points near a soft or collinear
+  limit where a value known to two digits is accepted, and the stand-in
+  at the lost points (1e-3 to 4.5e-3 of the leading order).
+* **Where the excess sits, read from what is at hand** (*manager-run*,
+  informational, none of it a gate):
+  - Fixed order by class of Born, one vibegraph seed (the only one of
+    the five run with the per-Born record; its total, 85.17 ± 0.45, is
+    the high one of the five) against aMC@NLO's 46 directories by points:
+    `q g` 63.52 ± 0.42 against 62.20 ± 0.35 (+2.1%, 2.4σ); `q q` same
+    flavour 1.49 ± 0.06 against 1.61 ± 0.03 (−1.9σ); the other six
+    classes within 1σ. One seed cannot separate a class from the seed.
+  - aMC@NLO's two-jet events **as written** (overweight lost) sum to
+    437.7 (`s501`) and 436.1 pb (`s502`): S 532.3 ± 3.2, H −94.6 ± 2.0.
+    Restored they sum to 417.4. So the events above aMC@NLO's own bound
+    carry a net −20 pb at two jets: the heavy tail is negative there.
+  - vibegraph's two-jet events by the number of copies of a draw (five
+    files, 300 012 records): single records S +499.4, H −69.5 pb; draws
+    of 2 to 63 copies S +17.3, H +2.4; draws of 64 copies or more S
+    −2.1, H −8.3. The heavy tail is negative here too and half its size,
+    on five files whose heaviest draws are a hundred records each.
+  - The integrations are combined without weights (the mean of
+    iterations 3 to 6 reproduces each run's total), so the `1/σ²` bias
+    that rewards an iteration without its spike is not in these numbers.
+  Read together: both programs have a negative tail at two jets that
+  few draws carry; an estimate of it from seven integrations is skewed
+  (six of seven above the mean of the reference is what a skewed
+  estimator gives), and the spread over seven runs understates the error
+  of such a row. That is a reading, not a finding: the census of the full
+  process (below) and ten integrations are what can move it.
+* **Census of `p p > e+ e- j j` opened**: every per-point oracle at two
+  partons was made on subprocesses generated alone; the list of Borns,
+  real subprocesses and FKS configurations of the full four-flavour
+  process has no reference (K4's sum test is internal). Asked: R1 (S1's
+  session) to bank aMC@NLO's sector tables for all directories of the
+  process as the reference runs generate it; K4 to extend the one-jet
+  sector-table comparison to them and to say how per-Born NLO numbers
+  compare with aMC@NLO's per-directory ones.
+* **The two-parton virtual agrees call by call, in the amplitude and in
+  its place in the integrand** (*agent-run*, X3's session; the test is on
+  the tip by cherry-pick): R3's 54 calls of seven subprocesses, the
+  virtual over the Born and the virtual row over the Born's row. 52 agree
+  to 3e-9 or better; `u u~ > u u~` at 7.0 TeV to 1.9e-6 and `g g > u u~`
+  at 9.4 TeV to 6.1e-4, both our rounding (the value moves by as much
+  when every momentum is turned) and inside the 1e-2 the engine accepts.
+  The row's ratio to the Born's row deviates exactly as the amplitude
+  does, so Sudakov factor, cut, scales and power on the virtual row are
+  those of the reference. A virtual 1% too high fails the test. With this
+  every weight row of the two-parton S integrand has a per-call
+  reference. Still without one: the stand-in at lost points and points
+  nearer a limit than these.
+* **R1's census of the full two-jet process merged** (`fefbbcb`):
+  `validation/nlo/fks/sectors_two_jets.json`. aMC@NLO has 46 directories,
+  116 ordered Borns (64 unordered), 180 ordered real subprocesses (96),
+  364 sectors as lumped and 944 counting each flavour copy; R1 checked on
+  aMC@NLO's side that each (real, i, j, Born) occurs once and that each
+  real's symmetry factors sum to its number of pairs. K4 compares
+  vibegraph's enumeration with it.
