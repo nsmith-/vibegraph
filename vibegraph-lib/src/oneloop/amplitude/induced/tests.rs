@@ -2,6 +2,7 @@
 //!
 //! * the closed form of every helicity amplitude of `g g > a a` and its crossing
 //!   `g a > g a`, in modulus;
+//! * MadLoop's values of each configuration of `g g > a a` and `g g > a g`;
 //! * the Ward identities of the external gluons and photons, which also hold where there is
 //!   no closed form, and do not see an overall factor or a gauge-invariant set left out;
 //! * the scale of the integrals and the strong coupling, on which the dependence is known.
@@ -11,6 +12,7 @@ use std::sync::LazyLock;
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
+use serde::Deserialize;
 
 use super::*;
 use crate::oneloop::amplitude::tests::longitudinal;
@@ -151,9 +153,13 @@ fn worst_against_the_closed_form(amplitude: &InducedAmplitude, momenta: &[Moment
 /// What rounding may leave at a `2 → 2` point: a tensor box of rank four divides four times by
 /// a Gram determinant that goes as `p_T²/ŝ`.
 fn rounding(momenta: &[Momentum]) -> f64 {
+    1e-10 + 10.0 * f64::EPSILON * transverse(momenta).powi(-4)
+}
+
+/// `p_T²/ŝ` of the first outgoing leg, in the frame where the incoming momenta cancel.
+fn transverse(momenta: &[Momentum]) -> f64 {
     let p = &momenta[2];
-    let transverse = (p.px().powi(2) + p.py().powi(2)) / (4.0 * momenta[0].e().powi(2));
-    1e-10 + 10.0 * f64::EPSILON * transverse.powi(-4)
+    (p.px().powi(2) + p.py().powi(2)) / (4.0 * momenta[0].e().powi(2))
 }
 
 /// Every helicity configuration of `g g > a a` and `g a > g a` has the modulus of its closed
@@ -349,6 +355,133 @@ fn the_average_counts_the_states_of_the_incoming_legs() {
     let average = |process| induced(process, &orders(2, 2), &MODEL).average();
     assert_eq!(average("g g > a a"), 1.0 / 256.0);
     assert_eq!(average("g a > g a"), 1.0 / 32.0);
+}
+
+/// MadLoop's points of `g g > a a`.
+#[derive(Deserialize)]
+struct Bank {
+    processes: Vec<BankProcess>,
+}
+
+#[derive(Deserialize)]
+struct BankProcess {
+    generated_as: String,
+    points: Vec<BankPoint>,
+}
+
+#[derive(Deserialize)]
+struct BankPoint {
+    momenta: Vec<[f64; 4]>,
+    squared_summed: f64,
+    helicities: Vec<BankRow>,
+}
+
+#[derive(Deserialize)]
+struct BankRow {
+    h: Vec<i32>,
+    squared: f64,
+}
+
+/// Every helicity configuration of `g g > a a` with five massless flavours at MadLoop's points,
+/// from 50 GeV to 5 TeV and down to `p_T = √s/50`.
+///
+/// Blind to the average over the incoming states and to the symmetry factor, which are in
+/// neither side, and to the phase of each configuration.
+#[test]
+fn two_gluons_and_two_photons_are_the_ones_of_madloop() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../validation/oneloop/madloop_gg_aa.json"
+    );
+    let bank: Bank = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut massless = bank.processes.iter().filter(|process| {
+        process
+            .generated_as
+            .contains("no_b_mass; generate g g > a a / t ")
+    });
+    let points = &massless.next().unwrap().points;
+    assert_eq!(points.len(), 30);
+    let amplitude = induced("g g > a a", &orders(2, 2), &MODEL);
+    let (mut worst, mut of_bound, mut absent) = (0.0f64, 0.0f64, 0);
+    for point in points {
+        let momenta: Vec<_> = (point.momenta.iter())
+            .map(|&[e, x, y, z]| Momentum::new(e, x, y, z))
+            .collect();
+        let squared = match amplitude.squared_by_helicity(&momenta) {
+            Ok(squared) => squared,
+            Err(InducedPointError::Inaccurate { .. }) if transverse(&momenta) < 1e-3 => {
+                absent += 1;
+                continue;
+            }
+            Err(other) => panic!("{other}"),
+        };
+        let row = |h: &Vec<i32>| point.helicities.iter().find(|row| row.h == *h).unwrap();
+        assert_eq!(point.helicities.len(), squared.len());
+        let sum = squared.iter().sum::<f64>() / point.squared_summed - 1.0;
+        let off = worst_of(
+            (amplitude.helicities().iter().zip(&squared))
+                .map(|(h, value)| (value / row(h).squared - 1.0).abs())
+                .chain([sum.abs()]),
+        );
+        worst = worst.max(off);
+        of_bound = of_bound.max(off / rounding(&momenta));
+    }
+    println!("g g > a a: {worst:.1e} from MadLoop, {of_bound:.2} of the bound");
+    assert!(of_bound < 1.0, "{worst:e}, {of_bound}");
+    assert!(absent <= 1, "{absent} points without a value");
+}
+
+/// Every helicity configuration of `g g > a g` at two points, as MadLoop has it in quadruple
+/// precision: MadGraph5_aMC@NLO 3.7.1, `import model loop_sm-no_b_mass`,
+/// `generate g g > a g / t [sqrvirt=QCD]`, at the default parameters.
+///
+/// Its value of one configuration is over the 64 colours of the incoming gluons. The process
+/// has no closed form here, and its two colour structures are where the directions of the
+/// quark line differ. Blind to the phase of each configuration.
+#[test]
+fn a_photon_and_three_gluons_are_the_ones_of_madloop() {
+    let directions = [[90.0, 120.0, 200.0], [-160.0, 120.0, -150.0]];
+    // With the first gluon of negative helicity, in the order of the others' (−,−,−),
+    // (−,−,+), (−,+,−), …; parity gives the rest.
+    let expected: [[f64; 8]; 2] = [
+        [
+            3.186401082434269e-05,
+            1.1481098552724968e-06,
+            1.1481098552724968e-06,
+            1.1481098552724961e-06,
+            1.1481098552724955e-06,
+            3.336182134706909e-05,
+            5.593527437125574e-08,
+            1.1481098552724955e-06,
+        ],
+        [
+            2.003437562434437e-05,
+            1.1481098552724968e-06,
+            1.1481098552724968e-06,
+            1.148109855272496e-06,
+            1.148109855272495e-06,
+            2.5136045375441175e-07,
+            1.4643309230580966e-05,
+            1.148109855272495e-06,
+        ],
+    ];
+    let amplitude = induced("g g > a g", &orders(3, 1), &MODEL);
+    for ([x, y, z], expected) in directions.into_iter().zip(expected) {
+        let momenta = [
+            Momentum::new(250.0, 0.0, 0.0, 250.0),
+            Momentum::new(250.0, 0.0, 0.0, -250.0),
+            Momentum::new(250.0, x, y, z),
+            Momentum::new(250.0, -x, -y, -z),
+        ];
+        let squared = amplitude.squared_by_helicity(&momenta).unwrap();
+        let rows = squared.iter().zip(amplitude.helicities());
+        let worst = worst_of(rows.map(|(value, h)| {
+            let place = (1..4).fold(0, |n, l| 2 * n + usize::from(h[l] != h[0]));
+            (value / 64.0 / expected[place] - 1.0).abs()
+        }));
+        println!("g g > a g: {worst:.1e} from MadLoop");
+        assert!(worst < rounding(&momenta), "{worst:e}");
+    }
 }
 
 /// What a point costs. Prints and holds no bound: for a build with optimisation.
