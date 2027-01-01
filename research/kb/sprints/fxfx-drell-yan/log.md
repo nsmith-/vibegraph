@@ -1412,3 +1412,11 @@
 * Hermetic job on `fce6713` (E2, R7 and R8 merged; no submodule, its own
   build directory): `cargo check --locked --workspace --all-targets
   --features extended-validation` clean; tests 3172 passed, 0 failed, 58 ignored.
+* **Two gates farmed out**, the host being full with the merged runs until
+  the evening: the formal fixed-order jet gate (`pixi run
+  validate-nlo-jets`, the two ignored tests as they stand, on `2dbbbe0`) to
+  R6, and the folded FxFx 0+1 sample at `2, 2, 1` against
+  `dy4f_fxfx01_fold221` (five runs, both merging scales) to R7, each with
+  the consent for the one density set only, no change to a test, a tool or
+  a threshold, and the output committed beside the report. Both will be
+  agent-run cells, marked so.
