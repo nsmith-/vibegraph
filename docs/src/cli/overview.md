@@ -692,8 +692,8 @@ kinds, bumps the version.
   `collinear`; over sectors one of `born`, `virtual`, `integrated`,
   `real_minus_counterevents` and `remnants`, whose last two fields are `null`),
   `by_born` (over sectors, what each Born and the radiation off it add to `σ_NLO`:
-  `subprocesses`, lists of PDG codes with the incoming partons first, and `sigma`,
-  `sigma_err`; `null` by dipoles),
+  `subprocesses`, lists of PDG codes with the incoming partons first, `sigma`, `sigma_err`,
+  and `lo` with the same two; `null` by dipoles),
   `mu_r`,
   `alpha_s` at it, `n_f`, `sqrt_s`, `pdf` (`lhaid`, `set`, `member`, or `null`),
   `virtual` (`provider`, `analytic` or `loops`; `points`, those a one-loop

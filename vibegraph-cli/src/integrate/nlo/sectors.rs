@@ -6,8 +6,8 @@ use vibegraph::budget::{Budget, StopSignal};
 use vibegraph::diagrams::DiagramSet;
 use vibegraph::nlo::fks::copies::FlavourMap;
 use vibegraph::nlo::fks::integrand::{
-    Beams, ConstantScales, FksCrossSection, FksIntegrand, FksIntegrandError, Part, Scales,
-    Settings, Survey,
+    Beams, BornCrossSection, ConstantScales, FksCrossSection, FksIntegrand, FksIntegrandError,
+    Part, Scales, Settings, Survey,
 };
 use vibegraph::nlo::fks::point::{BornTerm, FksProcess};
 use vibegraph::nlo::integrand::observable::JetCuts;
@@ -136,12 +136,13 @@ fn virtual_share(partons: usize) -> f64 {
 }
 
 /// The subprocesses that a Born stands for, and their cross section.
-fn born_object(born: &BornTerm, sigma: Estimate) -> BornObject {
+fn born_object(born: &BornTerm, sigma: BornCrossSection) -> BornObject {
     let legs = born.legs();
     let copy = |map: &FlavourMap| legs.pdg().iter().map(|&pdg| map.apply(pdg)).collect();
     BornObject {
         subprocesses: born.copies().iter().map(copy).collect(),
-        sigma: sigma.into(),
+        sigma: sigma.nlo.into(),
+        lo: sigma.lo.into(),
     }
 }
 

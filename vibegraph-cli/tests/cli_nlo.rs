@@ -541,6 +541,9 @@ fn a_jet_beside_a_lepton_pair_goes_over_the_sectors() {
     let sum: f64 = borns.iter().map(|b| number(&b["sigma"])).sum();
     assert!((sum / total - 1.0).abs() < 1e-9, "{sum}, {total}");
     assert_eq!(borns.len(), 12);
+    let sum: f64 = borns.iter().map(|b| number(&b["lo"]["sigma"])).sum();
+    let all = number(&result["lo"]["sigma"]);
+    assert!((sum / all - 1.0).abs() < 1e-9, "{sum}, {all}");
     let incoming = |b: &Value| {
         let legs = &b["subprocesses"][0];
         [&legs[0], &legs[1]].map(|l| l.as_i64().unwrap())
