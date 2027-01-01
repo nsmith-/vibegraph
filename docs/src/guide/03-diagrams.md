@@ -360,20 +360,18 @@ depends on the subtraction and only their sum is physical. Both cross sections
 use the same couplings and the same parton densities, those of the run card, so
 `K` is the effect of the matrix elements alone.
 
-**Processes.** The one-loop amplitude is that of one massless quark line
+**Processes.** The closed form is that of one massless quark line
 coupled once to a photon, a Z or a W. This covers `e+ e- > j j` and, at proton
 beams, a lepton pair or any other colourless final state made through such a
-boson: `p p > e+ e-`, `p p > e+ ve`. Everything else is refused, naming the leg
-or the diagram that keeps it out: more coloured legs (`p p > e+ e- j`), a
-massive one (`p p > t t~`), a Born with a power of $\alpha_s$, Born diagrams of
-more than one coupling order. At fixed-energy beams the beams must be
+boson: `p p > e+ e-`, `p p > e+ ve`. A massive coloured leg (`p p > t t~`) and Born
+diagrams of more than one coupling order are refused. At fixed-energy beams the beams must be
 colourless.
 
-With [`--virtual loops`](../cli/overview.md) the amplitude is computed from its
-loop diagrams instead. Where both apply the cross section is the same. The
-loops also have more coloured legs and powers of $\alpha_s$ in the Born, so
+Where the closed form does not reach, the amplitude is computed from its loop
+diagrams. They have more coloured legs and powers of $\alpha_s$ in the Born, so
 `e+ e- > j j j` at fixed-energy beams and `p p > e+ e- j` run too, if the run
-card cuts on jets.
+card cuts on jets. [`--virtual`](../cli/overview.md) chooses one of the two for
+the whole run; where both apply the cross section is the same.
 
 **Partons in the final state at proton beams.** Such a process is integrated
 over the sectors of Frixione, Kunszt and Signer instead of with dipoles: each

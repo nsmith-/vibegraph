@@ -248,6 +248,14 @@ impl CliError {
         self.reason.as_ref()
     }
 
+    /// This failure with `note` on a line of its own, if it is of `kind`.
+    pub(crate) fn noting(mut self, kind: ErrorKind, note: &str) -> Self {
+        if self.kind == kind {
+            self.message = format!("{}\n{note}", self.message);
+        }
+        self
+    }
+
     /// This failure with `reason` as the cause of its artifact refusal.
     pub(crate) fn with_reason(mut self, reason: impl Into<ArtifactReason>) -> Self {
         debug_assert_eq!(self.kind, ErrorKind::Artifact);

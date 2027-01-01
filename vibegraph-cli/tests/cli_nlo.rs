@@ -407,6 +407,124 @@ fn loops_are_refused_where_there_are_none() {
     );
 }
 
+/// Without `--virtual` the closed form is used where it covers the process, and the loops
+/// elsewhere, over the same model with its counterterms; the log says which, why, and which
+/// massive quarks the loops lack where they lack any. From a diagram artifact there is no
+/// model with counterterms to go to, which the refusal says beside what the closed form
+/// lacks.
+#[test]
+fn the_source_of_the_loops_follows_the_process() {
+    let bench = Bench::new();
+    let jets = beams_at_500() + THREE_JETS;
+    let said = |process: &str, more: &[&str]| {
+        let output = bench.integrate(process, Some(&jets), &[&["--check"], more].concat());
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        stderr_of(&output)
+    };
+    let two = said("e+ e- > j j [QCD]", &[]);
+    contains(&two, &["virtual:  analytic, by the closed form covers"]);
+    let three = said("e+ e- > j j j [QCD]", &[]);
+    contains(
+        &three,
+        &[
+            "virtual:  loops, by the closed form does not cover the process",
+            "3 coloured external legs",
+            "loop_sm",
+            "leave out the closed loops of the massive quarks b, t",
+        ],
+    );
+    let same = said("e+ e- > j j [QCD]", &["--virtual", "loops"]);
+    contains(&same, &["virtual:  loops, by --virtual loops"]);
+    for quiet in [&two, &same] {
+        assert!(!quiet.contains("massive quarks"), "{quiet}");
+    }
+
+    let process = bench.cwd.path().join("process.dat");
+    std::fs::write(&process, "import model sm\ngenerate e+ e- > j j j [QCD]\n").unwrap();
+    let enumerated = bench
+        .command(&["enumerate", "--out"])
+        .arg(bench.cwd.path().join("diagrams"))
+        .arg(process)
+        .output()
+        .unwrap();
+    assert!(enumerated.status.success(), "{}", stderr_of(&enumerated));
+    let output = bench
+        .command(&["integrate", "--check", "--run-card"])
+        .arg(bench.cwd.path().join("run_card.dat"))
+        .arg(bench.cwd.path().join("diagrams/diagrams.bin.zst"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    contains(
+        &stderr_of(&output),
+        &[
+            "3 coloured external legs",
+            "no one-loop counterterms",
+            "integrate the proc card itself",
+        ],
+    );
+}
+
+/// The run card that aMC@NLO's reference cross section was computed with gives, at one seed,
+/// the numbers of the vibegraph card of the same row to the last digit, and is refused as it
+/// stands, since its shower is not Pythia 8.
+///
+/// Catches a scale, a jet definition or a cut of aMC@NLO's card that reaches the integrand
+/// otherwise than by its own field. Blind to an error that both cards share: the cross
+/// section itself is compared with aMC@NLO's in `validate_nlo_amcatnlo.rs`.
+#[test]
+fn amcatnlos_own_card_gives_the_cross_section_of_ours() {
+    let bench = Bench::new();
+    let run = |card: &str, more: &[&str]| {
+        bench
+            .command(&["integrate", "--output-ldjson", "--force", "--out"])
+            .arg(bench.out())
+            .args([
+                "--fixed-budget",
+                "--neval",
+                "20000",
+                "--niter",
+                "3",
+                "--seed",
+                "5",
+            ])
+            .args(more)
+            .arg(cards().join("ee_jj_nlo_proc_card.dat"))
+            .arg("--run-card")
+            .arg(cards().join(card))
+            .output()
+            .unwrap()
+    };
+    let result = |card: &str, more: &[&str]| {
+        let output = run(card, more);
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let text = std::fs::read_to_string(bench.out().join("nlo.json")).unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()["result"].clone()
+    };
+    let theirs = "amcatnlo/ee500_jj_ptj100_etaj15_run_card.dat";
+    let a = result(theirs, &["--matched", "none"]);
+    let b = result("ee500_jj_ptj100_etaj15_run_card.dat", &[]);
+    for field in [
+        "sigma",
+        "sigma_err",
+        "lo",
+        "parts",
+        "mu_r",
+        "alpha_s",
+        "virtual",
+    ] {
+        assert_eq!(a[field], b[field], "{field}");
+    }
+    assert_eq!(a["mode"]["because"], "--matched none");
+    assert_eq!(b["mode"]["run"], "fixed_order");
+    let refused = run(theirs, &[]);
+    assert!(!refused.status.success());
+    contains(
+        &stdout_of(&refused),
+        &["parton_shower = HERWIG6", "--matched none"],
+    );
+}
+
 /// Three jets at leading and next-to-leading order with the engine's amplitudes: the leading
 /// order is that of leading-order runs, one per flavour, whose `ptj` and `drjj` on three massless partons are
 /// the same cut as three anti-kT jets of that radius.
@@ -851,7 +969,8 @@ fn processes_outside_the_class_are_refused_with_their_reason() {
             &["a squared-order selection is not supported"],
         ),
     ] {
-        contains(&bench.refusal(process, Some(&card), &[]), expected);
+        let analytic = ["--virtual", "analytic"];
+        contains(&bench.refusal(process, Some(&card), &analytic), expected);
     }
     // One Born at order QED=2 and one at QED=3.
     let mixed = bench.refusal(
