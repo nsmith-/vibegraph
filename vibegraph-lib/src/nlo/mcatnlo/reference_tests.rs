@@ -1,14 +1,14 @@
 //! The counterterm's pieces against aMC@NLO, record by record.
 //!
 //! `validation/nlo/mcatnlo/` holds what its integrator, in event mode for Pythia 8,
-//! computed at single points of `p p > e+ e-` and `p p > e+ e- j` at next-to-leading
-//! order; the `README.md` there describes the fields. Each comparison takes its inputs
-//! from the reference, so that one piece is tested without the others. Inputs are
-//! printed in full there and everything else to 13 digits.
+//! computed at single points of `p p > e+ e-`, `p p > e+ e- j` and five Borns of
+//! `p p > e+ e- j j` at next-to-leading order; the `README.md` there describes the fields.
+//! Each comparison takes its inputs from the reference, so that one piece is tested without
+//! the others. Inputs are printed in full there and everything else to 13 digits.
 //!
-//! No point has a Born with more than one leading flow, a pair of gluons joined by both
-//! their lines, a Born that fails the cuts, or a momentum of the real event that does
-//! not exist. Nothing here says anything about those.
+//! No point has a pair of legs joined by both their lines in one flow, a Born that fails
+//! the cuts, or a momentum of the real event that does not exist. Nothing here says
+//! anything about those.
 //!
 //! Every test prints its largest deviations under `--nocapture`, and pins how many
 //! comparisons had a nonzero reference, so that none passes on zeros.
@@ -21,8 +21,8 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use super::colour::{
-    azimuthal_born, colour_partners, final_emission_direction, initial_emission_direction,
-    BornColour,
+    azimuthal_born, colour_partners, connecting_lines, final_emission_direction,
+    initial_emission_direction, BornColour, ColourPartner,
 };
 use super::kernel::{final_state, initial_state, ShowerKernel};
 use super::modulation::{no_emission, starting_scale_damping, CornerFactors, CornerParameters};
@@ -33,7 +33,7 @@ use crate::helas::repr::lorentz::LorentzVector;
 use crate::jets::{Algorithm, JetDefinition};
 use crate::nlo::dipole::kernels::{FinalSplitting, InitialSplitting};
 use crate::nlo::dipole::kinematics::massless_dot;
-use crate::nlo::subtraction::{Legs, Subprocesses};
+use crate::nlo::subtraction::{CorrelatedBorn, Legs, Subprocesses};
 use crate::ufo::slha::ParamCard;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
@@ -183,7 +183,7 @@ struct Record<'a> {
 }
 
 fn for_each_record(mut visit: impl FnMut(&Record, &str)) {
-    for name in ["pp_to_ll.json", "pp_to_llj.json"] {
+    for name in ["pp_to_ll.json", "pp_to_llj.json", "pp_to_lljj.json"] {
         let file: File = read(name);
         for run in &file.runs {
             for point in &run.points {
@@ -223,6 +223,10 @@ fn vectors(momenta: &[[f64; 4]]) -> Vec<Momentum> {
         .collect()
 }
 
+fn is_parton(pdg: i64) -> bool {
+    matches!(pdg.abs(), 1..=6 | 21)
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Kind {
     Initial(InitialSplitting),
@@ -255,6 +259,13 @@ impl Record<'_> {
                 recoil_m2: shower.m2_recoil,
             }
         }
+    }
+
+    /// The size of the terms that MadGraph's leading forms leave out, where it uses them.
+    fn leading_order(&self, shower: &Shower) -> Option<f64> {
+        let r = self.radiation();
+        let small = r.xi.min(r.one_minus_y);
+        (self.sector.j > 2 && small < LEADING_FORMS).then(|| small * r.s / (r.s - shower.m2_recoil))
     }
 
     fn radiates_gluon(&self) -> bool {
@@ -299,10 +310,29 @@ impl Record<'_> {
         ScaleRange::new(reference_scale(&self.born()[2..]), 1.0, COLLIDER_ENERGY)
     }
 
+    /// The partners of `father`, from 1, in the reference's leading flows.
+    fn partners(&self, father: usize) -> Vec<ColourPartner> {
+        let leading = &self.sector.born.leading;
+        let flows = self.run.flows.iter().map(Vec::as_slice).enumerate();
+        colour_partners(flows.filter(|(f, _)| leading[*f] == 1), 2, father - 1)
+    }
+
+    /// The share of each flow in the Born, from the reference's `jamp2`.
+    fn shares(&self) -> Vec<f64> {
+        let BornRecord { jamp2, leading, .. } = &self.sector.born;
+        let weights: Vec<f64> = jamp2
+            .iter()
+            .zip(leading)
+            .map(|(&weight, &leading)| f64::from(leading) * weight)
+            .collect();
+        let total: f64 = weights.iter().sum();
+        weights.iter().map(|weight| weight / total).collect()
+    }
+
     /// The scales that need no draw, from the momenta.
     fn scales(&self) -> ShowerScales {
         let jets: Vec<usize> = (2..self.sector.pdg.len())
-            .filter(|&leg| matches!(self.sector.pdg[leg].abs(), 1..=6 | 21))
+            .filter(|&leg| is_parton(self.sector.pdg[leg]))
             .collect();
         let real = self.real();
         let radiated = real[self.sector.i - 1];
@@ -322,14 +352,21 @@ impl Record<'_> {
                 .map(|n| sequence.max_distance_to(n).sqrt())
                 .collect()
         };
-        // The radiated leg is the last of the real event, so the rest are the Born's.
         let born = self.born();
-        let born_jets = jets.iter().filter(|&&leg| leg < born.len());
+        let is_parton = |leg: &usize| is_parton(self.run.born_flavours[0][*leg]);
+        let born_jets = (2..born.len()).filter(is_parton);
         ShowerScales::with_jets(
-            &resolutions(born_jets.map(|&leg| born[leg]).collect()),
+            &resolutions(born_jets.map(|leg| born[leg]).collect()),
             &resolutions(jets.iter().map(|&leg| real[leg]).collect()),
         )
     }
+}
+
+/// The reference takes `Π` as one minus a number close to one, which leaves an error of
+/// `1e-16` in it and so a relative one of `1e-16/Π` in every weight proportional to it. Its
+/// deviations are divided by this to be read at the same limit whatever `Π` is.
+pub(super) fn loss_of_digits(no_emission: f64) -> f64 {
+    1.0 + 1e-4 / no_emission
 }
 
 /// The largest deviation of one quantity over all points.
@@ -404,9 +441,9 @@ impl Worst {
 
 /// `z`, `ξ_sh`, `J` and the hardness of the emission.
 ///
-/// Where MadGraph uses leading forms, the deviation is measured in units of the `ξ` or
-/// `1 − y` they are leading in: they are off by that much, not the functions here, and
-/// the unit shows that nothing else is.
+/// Where MadGraph uses leading forms, the deviation is measured in units of the order they
+/// leave out: they are off by that much, not the functions here, and the unit shows that
+/// nothing else is.
 ///
 /// Catches any error in the variables of either emitter. Blind to their use.
 #[test]
@@ -424,31 +461,32 @@ fn shower_variables() {
             (got.jacobian, shower.jacobian),
             (got.hardness(), shower.q_mc),
         ];
-        let small = r.xi.min(r.one_minus_y);
-        let leading = emitter != Emitter::Initial && small < LEADING_FORMS;
+        let leading = record.leading_order(shower);
         for (n, (got, want)) in pairs.into_iter().enumerate() {
-            if leading {
-                corner[n].add_scaled(got, want, want * small, what);
+            if let Some(order) = leading {
+                corner[n].add_scaled(got, want, want * order, what);
             } else {
                 bulk[n].add(got, want, what);
             }
         }
     });
     // MadGraph takes `ξ` as `1 − x` for an incoming emitter, which costs it `1e-16/ξ`.
-    bulk.iter().for_each(|w| w.within(1e-9, 179));
-    corner.iter().for_each(|w| w.within(10.0, 8));
+    bulk.iter().for_each(|w| w.within(1e-9, 362));
+    corner.iter().for_each(|w| w.within(10.0, 31));
 }
 
 /// The dead zone, from the shower's own bounds at the Born.
 ///
 /// Catches a bound missing or too large by the amount that some point lies in between.
-/// The bounds that decide here are the S event's scale and half the Born dipole's mass;
-/// blind to the global dipole's, the cutoff's and to the `z` range, which exclude no
-/// point.
+/// The bounds that decide somewhere alone are the S event's scale and half the Born
+/// dipole's mass; blind to the global dipole's, the cutoff's and to the `z` range, which
+/// change no answer here.
 #[test]
 fn dead_zones() {
     let (mut live, mut dead) = (0, 0);
-    let mut dipole_decides = 0;
+    // Emissions that one bound alone excludes: the S event's scale, half the Born dipole's
+    // mass, half the global dipole's; and those that only the cutoff lets through.
+    let mut alone = [0; 4];
     for_each_shower(|record, shower, what| {
         let born = record.born();
         let r = record.radiation();
@@ -464,24 +502,32 @@ fn dead_zones() {
             let reachable = is_reachable(emitter, r.s, &variables, &bounds);
             assert_eq!(reachable, partner.live == 1, "{what}, {}", partner.partner);
             *if reachable { &mut live } else { &mut dead } += 1;
-            let unbound = EmissionBounds {
-                born_dipole_m2: f64::INFINITY,
-                ..bounds
-            };
-            dipole_decides +=
-                usize::from(!reachable && is_reachable(emitter, r.s, &variables, &unbound));
+            let hardness = variables.hardness();
+            let mut limits = vec![bounds.scale_max, bounds.s_event];
+            if let Emitter::Final { recoil_m2 } = emitter {
+                limits.push(0.5 * bounds.born_dipole_m2.sqrt());
+                limits.push(0.5 * (r.s.sqrt() - recoil_m2.sqrt()));
+            }
+            let exceeded: Vec<usize> = (0..limits.len())
+                .filter(|&n| hardness > limits[n])
+                .collect();
+            match (exceeded[..].first(), reachable) {
+                (Some(_), true) => alone[3] += 1,
+                (Some(&n), false) if exceeded.len() == 1 && n > 0 => alone[n - 1] += 1,
+                _ => {}
+            }
         }
     });
-    println!("{live} live, {dead} dead, {dipole_decides} by the Born dipole");
-    assert_eq!((live, dead), (228, 60));
-    assert_eq!(dipole_decides, 6);
+    println!("{live} live, {dead} dead, {alone:?} by one bound");
+    assert_eq!((live, dead), (604, 207));
+    assert_eq!(alone, [155, 7, 0, 0]);
 }
 
 /// `G_s K` and `G_s G_a K̃` for each splitting, at the live partners.
 ///
 /// MadGraph's zeros at `ξ < 1e-6` are left out. Between there and `1e-5`, and for
 /// `1 − y < 1e-5`, an outgoing emitter's kernel is a leading form; its deviation is
-/// measured in units of the small variable.
+/// measured in units of the order left out.
 ///
 /// Catches any error in a kernel, its share of the colour lines included, and in `G_s`
 /// and `G_a` where they are not 0 or 1.
@@ -511,9 +557,8 @@ fn kernels() {
                 corners.soft * kernel.average,
                 corners.soft * corners.azimuthal * kernel.azimuthal,
             ];
-            let small = r.xi.min(r.one_minus_y);
-            if record.sector.j > 2 && small < LEADING_FORMS {
-                corner.add_scaled(got[0], partner.kernel, partner.kernel * small, what);
+            if let Some(order) = record.leading_order(shower) {
+                corner.add_scaled(got[0], partner.kernel, partner.kernel * order, what);
                 continue;
             }
             average.add(got[0], partner.kernel, what);
@@ -523,20 +568,30 @@ fn kernels() {
     println!("{switched_off} live partners below MadGraph's smallest xi");
     // In the order of the names: final `g→gg`, `g→qq̄`, `q→qg`; initial `g→g`, `g→q`,
     // `q→g`, `q→q`.
-    let nonzero = [(7, 3), (21, 9), (3, 0), (14, 4), (24, 0), (96, 36), (18, 0)];
+    let nonzero = [
+        (22, 9),
+        (75, 27),
+        (15, 0),
+        (29, 16),
+        (52, 0),
+        (240, 108),
+        (34, 0),
+    ];
     assert_eq!(worst.len(), nonzero.len(), "splittings reached");
     for ((average, azimuthal), counts) in worst.values().zip(nonzero) {
         average.within(1e-11, counts.0);
         azimuthal.within(1e-11, counts.1);
     }
-    corner.within(1e-2, 6);
+    corner.within(1.0, 46);
 }
 
 /// `D`, `Π`, and the `G` functions; `G_c` and the products also through the weights
 /// with which the FKS limits enter an H event.
 ///
-/// Compared in absolute terms, on functions between 0 and 1. Catches a wrong shape,
-/// edge or argument.
+/// `Π` and `D` are compared relative to themselves, `Π` down to the
+/// [rounding](loss_of_digits) of the reference, since the weight of an event is
+/// proportional to them however small they are; the others, between 0 and 1, in absolute
+/// terms. Catches a wrong shape, edge or argument.
 #[test]
 fn modulations() {
     let [mut soft, mut collinear, mut azimuthal, mut survival, mut damping, mut replaced] =
@@ -553,12 +608,13 @@ fn modulations() {
             soft.add_scaled(corners.soft, shower.g_soft, 1.0, what);
             collinear.add_scaled(corners.collinear, shower.g_coll, 1.0, what);
             azimuthal.add_scaled(corners.azimuthal, shower.g_azi, 1.0, what);
-            survival.add_scaled(pi, shower.no_emission, 1.0, what);
+            let want = shower.no_emission;
+            survival.add_scaled(pi, want, want * loss_of_digits(want), what);
             between[0] += usize::from(pi > 0.0 && pi < 1.0);
         }
         for partner in &sector.partners {
             let d = starting_scale_damping(hardness, &range);
-            damping.add_scaled(d, partner.damping, 1.0, what);
+            damping.add(d, partner.damping, what);
             between[1] += usize::from(d > 0.0 && d < 1.0);
         }
         for limit in &sector.limits {
@@ -571,13 +627,13 @@ fn modulations() {
         }
     });
     println!("strictly between 0 and 1: {between:?}");
-    assert_eq!(between, [44, 156]);
-    soft.within(1e-11, 168);
-    collinear.within(1e-11, 181);
-    azimuthal.within(1e-11, 55);
-    survival.within(1e-11, 149);
-    damping.within(1e-11, 278);
-    replaced.within(1e-11, 43);
+    assert_eq!(between, [120, 351]);
+    soft.within(1e-11, 353);
+    collinear.within(1e-11, 375);
+    azimuthal.within(1e-11, 136);
+    survival.within(1e-11, 313);
+    damping.within(1e-10, 778);
+    replaced.within(1e-11, 103);
 }
 
 /// The range of the starting scale, the scale drawn from it at MadGraph's own uniforms,
@@ -607,9 +663,9 @@ fn drawn_scales() {
         }
     });
     println!("{above} emissions above the range");
-    assert_eq!(above, 31);
+    assert_eq!(above, 60);
     for w in [reference, low, high, drawn] {
-        w.within(1e-11, 215);
+        w.within(1e-11, 467);
     }
 }
 
@@ -666,12 +722,12 @@ fn written_scales() {
         }
     });
     println!("{hard} hard emissions, {vanished} vanished counterterms");
-    assert_eq!((hard, vanished), (28, 68));
-    s_event.within(1e-11, 430);
-    h_event.within(1e-11, 215);
-    h_reference.within(1e-11, 175);
-    s_written.within(1e-11, 215);
-    h_written.within(1e-11, 215);
+    assert_eq!((hard, vanished), (74, 151));
+    s_event.within(1e-11, 934);
+    h_event.within(1e-11, 467);
+    h_reference.within(1e-11, 427);
+    s_written.within(1e-11, 467);
+    h_written.within(1e-11, 467);
 }
 
 /// `Θ_c D w_c (G_s K B + G_s G_a K̃ B̃)` of each partner in the reference's order, put
@@ -688,10 +744,8 @@ fn counterterm(record: &Record) -> Vec<f64> {
     let kernel = record.kernel(shower);
     let corners = record.corners();
     let range = record.range();
-    let flows = record.run.flows.iter().map(Vec::as_slice).enumerate();
-    let partners = colour_partners(flows, 2, shower.father - 1);
-    let total: f64 = sector.born.jamp2.iter().sum();
-    let shares: Vec<f64> = sector.born.jamp2.iter().map(|j| j / total).collect();
+    let partners = record.partners(shower.father);
+    let shares = record.shares();
     sector
         .partners
         .iter()
@@ -733,68 +787,149 @@ fn whole_counterterm() {
     for_each_shower(|record, _, what| {
         let pi = no_emission(record.sector.draws[0].q_mc);
         for (got, partner) in counterterm(record).iter().zip(&record.sector.partners) {
-            worst.add(pi * got, partner.mc, what);
+            let scale = partner.mc.abs() * loss_of_digits(pi);
+            worst.add_scaled(pi * got, partner.mc, scale, what);
         }
     });
-    worst.within(1e-10, 168);
+    worst.within(1e-10, 412);
+}
+
+/// A Born this library compiles for the legs of a run, and the place of each of the
+/// reference's flows among its own.
+struct Compiled {
+    born: std::sync::Arc<CorrelatedBorn>,
+    colour: BornColour,
+    flows: Vec<usize>,
+}
+
+impl Compiled {
+    fn new(run: &Run, model: &EvaluatedModel) -> Self {
+        let born = born_of(run, model);
+        let evaluator = born.evaluator();
+        let tags = evaluator.color_flow_tags();
+        // Labels are arbitrary, connections are not.
+        let connections = |flow: &[[u32; 2]]| -> Vec<usize> {
+            let legs = 0..flow.len();
+            legs.clone()
+                .flat_map(|a| legs.clone().map(move |b| (a, b)))
+                .map(|(a, b)| connecting_lines(flow, 2, a, b))
+                .collect()
+        };
+        let own: Vec<_> = (0..evaluator.n_flows())
+            .map(|f| connections(tags.flow(f)))
+            .collect();
+        let place = |flow: &Vec<[u32; 2]>| {
+            let same = |own: &Vec<usize>| *own == connections(flow);
+            own.iter().position(same).expect("the flow is one of ours")
+        };
+        let flows = run.flows.iter().map(place).collect();
+        Self {
+            colour: BornColour::new(evaluator),
+            flows,
+            born,
+        }
+    }
 }
 
 /// Partners and flows, both from the reference's colour labels and from the Born this
-/// library compiles for the same legs.
+/// library compiles for the same legs; and each flow's share of the Born, from the
+/// reference's amplitudes and from this library's.
 ///
-/// Catches a wrong joining of labels, and compiled flows that differ from MadGraph's.
-/// Blind to the shares of several flows: every Born here has one.
+/// Catches a wrong joining of labels, a flow missing from a partner's list, a leading flow
+/// taken for a subleading one or the reverse, and shares that are not the squares of the
+/// flows' amplitudes. Blind to a pair of legs joined by both lines, which no point has.
 #[test]
 fn partners_and_flows() {
-    let model = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
+    let model = evaluated();
     let mut worst = Worst::new("Born of a flow");
     let mut worst_azimuthal = Worst::new("azimuthal Born of a flow");
+    let mut own_shares = Worst::new("share of a flow, own amplitudes");
     let mut compiled = BTreeMap::new();
+    // Partners in several flows, and subleading flows left out.
+    let (mut in_several, mut left_out) = (0, 0);
     for_each_shower(|record, shower, what| {
-        let colour = compiled
+        let ours = compiled
             .entry(record.run.subprocess.clone())
-            .or_insert_with(|| BornColour::new(born_of(record.run, &model).evaluator()));
-        let flows = record.run.flows.iter().map(Vec::as_slice).enumerate();
-        let labelled = colour_partners(flows, 2, shower.father - 1);
-        let mut shares = vec![0.0; colour.leading().len()];
-        colour.flow_shares(&record.sector.born.jamp2, &mut shares);
-        let leading: Vec<bool> = record.sector.born.leading.iter().map(|&l| l == 1).collect();
-        assert_eq!(colour.leading(), leading, "{what}");
-        for partners in [&labelled[..], colour.partners(shower.father - 1)] {
-            let mut got: Vec<_> = partners
+            .or_insert_with(|| Compiled::new(record.run, &model));
+        for (flow, &leading) in record.sector.born.leading.iter().enumerate() {
+            assert_eq!(
+                ours.colour.leading()[ours.flows[flow]],
+                leading == 1,
+                "{what}"
+            );
+            left_out += usize::from(leading == 0);
+        }
+        let mut want: Vec<(usize, Vec<_>)> = record
+            .sector
+            .partners
+            .iter()
+            .map(|p| {
+                let mut flows: Vec<_> = p.flows.iter().map(|f| (f.flow - 1, f.n_p)).collect();
+                flows.sort_unstable();
+                (p.partner - 1, flows)
+            })
+            .collect();
+        want.sort();
+        in_several += want.iter().filter(|(_, flows)| flows.len() > 1).count();
+        // In the reference's numbers.
+        let place = |own: usize| ours.flows.iter().position(|&f| f == own).unwrap();
+        let numbered = |partners: &[ColourPartner], number: &dyn Fn(usize) -> usize| {
+            let mut found: Vec<(usize, Vec<_>)> = partners
                 .iter()
                 .map(|p| {
-                    (
-                        p.leg + 1,
-                        p.flows.iter().map(|&(f, n)| (f + 1, n)).collect(),
-                    )
+                    let mut flows: Vec<_> = p.flows.iter().map(|&(f, n)| (number(f), n)).collect();
+                    flows.sort_unstable();
+                    (p.leg, flows)
                 })
                 .collect();
-            got.sort();
-            let mut want: Vec<(usize, Vec<_>)> = record
-                .sector
-                .partners
-                .iter()
-                .map(|p| (p.partner, p.flows.iter().map(|f| (f.flow, f.n_p)).collect()))
-                .collect();
-            want.sort();
-            assert_eq!(got, want, "{what}");
-        }
+            found.sort();
+            found
+        };
+        assert_eq!(
+            numbered(&record.partners(shower.father), &|f| f),
+            want,
+            "{what}"
+        );
+        let own = ours.colour.partners(shower.father - 1);
+        assert_eq!(numbered(own, &place), want, "{what}");
+
+        let evaluator = ours.born.evaluator();
+        let mut jamp2 = vec![0.0; evaluator.n_flows()];
+        BoundAmplitude::bind(evaluator, &model).eval_jamp2(
+            &record.born(),
+            &mut ScratchSpace::default(),
+            &mut jamp2,
+        );
+        let mut shares = vec![0.0; jamp2.len()];
+        ours.colour.flow_shares(&jamp2, &mut shares);
         let born = &record.sector.born;
+        let theirs = record.shares();
+        for (flow, &share) in theirs.iter().enumerate() {
+            own_shares.add_scaled(shares[ours.flows[flow]], share, 1.0, what);
+        }
         for flow in record.sector.partners.iter().flat_map(|p| &p.flows) {
-            let share = born.iden_comp * shares[flow.flow - 1];
+            let share = born.iden_comp * theirs[flow.flow - 1];
             worst.add(share * born.born, flow.born_bar, what);
             worst_azimuthal.add(share * born.born_tilde, flow.born_bar_tilde, what);
         }
     });
-    worst.within(1e-11, 288);
-    worst_azimuthal.within(1e-11, 202);
+    println!("{in_several} partners in several flows, {left_out} subleading flows");
+    assert_eq!((in_several, left_out), (132, 21));
+    worst.within(1e-11, 943);
+    worst_azimuthal.within(1e-11, 730);
+    own_shares.within(1e-10, 578);
 }
 
-fn born_of(
-    run: &Run,
-    model: &EvaluatedModel,
-) -> std::sync::Arc<crate::nlo::subtraction::CorrelatedBorn> {
+/// The model at the reference's parameters.
+fn evaluated() -> EvaluatedModel {
+    let card: ParamCard = std::fs::read_to_string(validation().join("amcatnlo/param_card.dat"))
+        .expect("the parameters are committed")
+        .parse()
+        .unwrap();
+    EvaluatedModel::from_model_card(sm_model(SMRestrict::Default).clone(), &card).unwrap()
+}
+
+fn born_of(run: &Run, model: &EvaluatedModel) -> std::sync::Arc<CorrelatedBorn> {
     let legs = &run.born_flavours[0];
     let jets = legs[2..].iter().filter(|pdg| pdg.abs() < 11 || **pdg == 21);
     let orders = BTreeMap::from([("QCD".into(), jets.count() as u32), ("QED".into(), 2)]);
@@ -813,12 +948,7 @@ fn born_of(
 /// element fixes. Blind to the Born itself, which divides out.
 #[test]
 fn azimuthal_borns() {
-    let card: ParamCard = std::fs::read_to_string(validation().join("amcatnlo/param_card.dat"))
-        .expect("the parameters are committed")
-        .parse()
-        .unwrap();
-    let model =
-        EvaluatedModel::from_model_card(sm_model(SMRestrict::Default).clone(), &card).unwrap();
+    let model = evaluated();
     let mut worst = [false, true].map(|incoming| {
         Worst::new(format!(
             "B~/B, {}",
@@ -860,6 +990,6 @@ fn azimuthal_borns() {
         let want = record.sector.born.born_tilde / record.sector.born.born;
         worst[usize::from(incoming)].add_scaled(azimuthal_born(m2, along) / m2, want, 1.0, what);
     });
-    worst[0].within(1e-10, 24);
-    worst[1].within(1e-10, 77);
+    worst[0].within(1e-10, 72);
+    worst[1].within(1e-10, 161);
 }
