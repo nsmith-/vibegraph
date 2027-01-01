@@ -1657,3 +1657,23 @@
   reference PDF set was not in it. The test prints an empty message when
   the command fails (the error is in the line-JSON on standard output).
   Set copied in; the target is rerun when the layer has finished.
+* **The census of the full two-jet process agrees entry by entry**
+  (K4's tests, on the tip by cherry-pick; *manager-run* there:
+  `nlo::fks::census_tests`, 4 passed, 114 s). vibegraph's four-flavour
+  `p p > e+ e- j j` against `sectors_two_jets.json`: 46 evaluated Borns,
+  116 ordered Borns, 180 ordered real processes, 944 (real, i, j, Born)
+  in aMC@NLO's 364 rows. Equal for every entry, by particle content: the
+  Borns folded into each directory; the list of sectors; all pairs in the
+  denominator of each sector's partition, including those leading to
+  another Born of the process (920 of the 944 have such pairs, and no
+  subprocess generated alone can show them); symmetry factors; the
+  averages of the Born, of each real event and of each counterterm; the
+  incoming partons of every copy, 116 products of densities for the Borns
+  and 944 for the sectors. K4's mutations, each caught: a final-state
+  `g > c c~` dropped, incoming-c sectors dropped, the partition's pairs
+  not restricted to the process's Borns, the identical-particle ratio
+  dropped, the second beam not renamed in the copies. Blind to: a matrix
+  element, the momentum fractions and scales of the densities, the phase
+  space, the sampling. **So the excess is not a missing, doubled or
+  wrongly weighted subprocess**, and the per-Born cross sections of the
+  two programs may be compared directory by directory.
