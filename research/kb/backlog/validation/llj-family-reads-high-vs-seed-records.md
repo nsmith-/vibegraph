@@ -28,3 +28,11 @@ reads +0.166% against MadGraph 3.5.7 (pull 3.0 by seed spread), and the
 rank-cut form equals the single-leg form on both sides, so the DY1j rank-cut
 offsets of +0.20–0.28% are this family's offset, not the rank cut
 ([K-C2 report](../../sprints/v022-smeft-and-refusals/sessions/K-C2-report.md)).
+
+**Evidence that part of the offset is the reference's** (fxfx-drell-yan
+[R6](../../sprints/fxfx-drell-yan/sessions/R6-report.md), Found 7, another density
+set, other cuts and MadGraph 3.7.1): for `p p > e+ e- j` MadEvent at 10 000
+events, as the seed records are made, gives 224.62 ± 0.08 pb over 40 seeds, and
+224.88 ± 0.06 with a refine at 0.0007; aMC@NLO by points gives 224.93 ± 0.09 and
+vibegraph 224.80 ± 0.07. So the 10 000-event records read about 0.11% low there.
+The test on this item's own card is a tight refine with `NNPDF23_lo_as_0130_qed`.

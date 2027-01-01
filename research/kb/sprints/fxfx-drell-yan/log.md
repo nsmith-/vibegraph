@@ -1174,3 +1174,18 @@
   clean; hermetic tests running.
 * Hermetic job on `85cffc1` (E1, K4 and R6 merged; no submodule, its own
   build directory): 3161 passed, 0 failed, 53 ignored.
+* **Found items filed, first batch: 25 backlog items** from the reports of
+  the sessions that have ended (B1, D1, E0, E1, G1, J1, K2, K3, K4, M1, P5,
+  R0–R3, R6–R8, S2–S4, V1, X1, X3), and R6's evidence added to
+  `llj-family-reads-high-vs-seed-records`. Two are `needs-user`: the
+  MadGraph defects found and not reported upstream, and the 23 commits on
+  the sprint branch authored as the model. Not filed, with the reason:
+  K1's invalid JSON in the FKS bank (no `Infinity` is left in it); R0's
+  `AlphaS_MZ` label (the coupling is interpolated from the set's table,
+  and the manifest records the label's meaning); S3's note on
+  `mlm_match.py` (the NLO samples have their own reader); V1's items that
+  later sessions closed (the engine on a real set, the refusal of the
+  one-jet process); small API notes the next session resolved. Still to
+  file at close-out: what X3, E2, R7 and R8 leave, and the items on the
+  precision of the two-jet parts and on the reweighting proper, which
+  depend on their results.
