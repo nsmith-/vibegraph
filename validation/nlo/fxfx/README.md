@@ -120,6 +120,10 @@ because MINT averages iterations with weights of 1/error. The signed integrals t
 normalise this bank are right within their errors. `fxfx_readings.py DIR s601 ...`
 prints both beside two readings without that average.
 
+`validation/madgraph/fxfx_born.py DIR OUT --seed N` computes the Born entry of the S-events
+alone on the finished grids, by class of Born process: 1588.6 ± 0.6, 691.4 ± 1.1 and
+421.5 ± 1.0 pb with 0, 1 and 2 jets, the mean over both integrations' grids.
+
 The `_restored_channels` choices are the same events with each channel at its integral
 from the event step. They are informational: do not gate on them. They move no bin by
 more than 0.27 of the bank's error, as `validation/pythia/fxfx_channel_shift.py` shows.
