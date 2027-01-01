@@ -438,6 +438,9 @@ $ cargo test --locked --workspace --no-fail-fast          # rc=0
 3144 passed, 0 failed, 49 ignored
 ```
 
+With the leading order per Born, at `e12986f9`, the same command: 3153 passed,
+0 failed, 49 ignored; fmt and both clippy lines clean.
+
 In the working checkout at `a9f9d583`:
 
 ```
