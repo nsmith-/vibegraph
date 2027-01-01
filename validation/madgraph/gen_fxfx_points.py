@@ -9,7 +9,8 @@ mode (`ickkw = 3`) is compiled for a few subprocesses, and the first iteration o
 each integration channel is run directly with the dump on. `u u~ > e+ e- g g`,
 generated without its virtuals, supplies the gluon lines of the Sudakov factors,
 which no Born with fewer partons has, and five Borns with two partons, also
-without virtuals, supply whole calls at that multiplicity.
+without virtuals, supply whole calls at that multiplicity. Seven, generated with their
+virtuals, supply calls with the virtual summed over helicities.
 
 Every record is checked before it is written (`Checks` below): the Sudakov
 exponents against an integration written here, the prefactors, scales and cut
@@ -20,8 +21,8 @@ Usage (inside the madgraph environment):
   python validation/madgraph/gen_fxfx_points.py [--work DIR] events
 
 The first form writes validation/nlo/fxfx/points.json, and for the Borns with two
-partons points_two_partons.json in the same layout and sectors.json; with `--check` it compares a fresh run
-with them. `events` makes an event sample of the whole process per
+partons points_two_partons.json and points_two_partons_virtual.json in the same
+layout and sectors.json; with `--check` it compares a fresh run with them. `events` makes an event sample of the whole process per
 `ptj` and writes validation/nlo/fxfx/weak_share.json: the share of the cross
 section with a quark the merging does not match.
 
@@ -68,6 +69,15 @@ add process u u~ > e+ e- g g / b t [real=QCD]
 add process g g > e+ e- u u~ / b t [real=QCD]
 add process u u~ > e+ e- d d~ / b t [real=QCD]
 """,
+    "jj_virtual": """import model loop_sm
+generate g u > e+ e- u g / b t [QCD]
+add process u u > e+ e- u u / b t [QCD]
+add process u u~ > e+ e- g g / b t [QCD]
+add process g g > e+ e- u u~ / b t [QCD]
+add process u u~ > e+ e- d d~ / b t [QCD]
+add process u d > e+ e- u d / b t [QCD]
+add process u u~ > e+ e- u u~ / b t [QCD]
+""",
 }
 # variant: (process, ptj, subprocess directories dumped)
 VARIANTS = {
@@ -76,7 +86,15 @@ VARIANTS = {
     "gluon_lines": ("uugg", 10.0, ["P0_uux_emepgg_no_bt"]),
     "two_partons": ("jj", 10.0, ["P0_gu_uemepg_no_bt", "P0_uu_uuemep_no_bt", "P0_uux_emepgg_no_bt",
                                 "P0_gg_emuuxep_no_bt", "P0_uux_emddxep_no_bt"]),
+    "two_partons_virtual": ("jj_virtual", 10.0, [
+        "P0_gu_uemepg_no_bt", "P0_uu_uuemep_no_bt", "P0_uux_emepgg_no_bt", "P0_gg_emuuxep_no_bt",
+        "P0_uux_emddxep_no_bt", "P0_ud_udemep_no_bt", "P0_uux_uuxemep_no_bt"]),
 }
+# Runs whose virtual is compared: fewer calls, each loop summed over helicities, and
+# MadLoop asked for this relative accuracy instead of 1e-3.
+VIRTUAL = "two_partons_virtual"
+VIRTUAL_CALLS = 30
+VIRTUAL_ACCURACY = 1e-7
 # nn23nlo, not MadGraph's default nn23lo1: aMC@NLO runs the coupling at two loops
 # for both, and from 0.130 at M_Z that has no solution below 0.7 GeV, while the
 # Sudakov integrand is frozen only below 0.5 GeV. It then integrates NaN and can
@@ -180,7 +198,7 @@ INPUT = """{points} 1      ! points, iterations
 1 -0.1     ! alpha, beta for Gsoft
 -1 -0.1    ! alpha, beta for Gazi
 1          ! Suppress amplitude (0 no, 1 yes)?
-1          ! Exact helicity sum (0 yes, n = number/event)?
+{helicity}          ! Exact helicity sum (0 yes, n = number/event)?
 {channel}          ! Enter Configuration Number:
 0          ! MINT imode: 0 to set-up grids, 1 to perform integral, 2 generate events
 1 1 1      ! if imode is 1: Folding parameters for xi_i, y_ij and phi_i
@@ -190,7 +208,7 @@ LINKS = ["FKS_params.dat", "configs_and_props_info.dat", "leshouche_info.dat", "
          "initial_states_map.dat", "symfact.dat"]
 
 
-def run_channel(sub, channel, points, dump):
+def run_channel(sub, channel, points, dump, helicity=1):
     """The first iteration of one channel from fresh grids; its run directory."""
     d = sub / ("VG_%s_%d_%d" % (channel, points, dump))
     shutil.rmtree(d, ignore_errors=True)
@@ -199,7 +217,7 @@ def run_channel(sub, channel, points, dump):
         if (sub / f).exists():
             (d / f).symlink_to(".." / Path(f))
     (d / "randinit").write_text("r=%d" % SEED)
-    (d / "input_app.txt").write_text(INPUT.format(points=points, channel=channel))
+    (d / "input_app.txt").write_text(INPUT.format(points=points, channel=channel, helicity=helicity))
     env = build_env()
     env.pop("VG_FXFX_DUMP", None)
     if dump:
@@ -257,6 +275,11 @@ def read_dump(path):
             alts[-1]["need_matching"] = [int(x) for x in w[2:]]
         elif k == "ALM":
             alts[-1]["mothers"] = [int(x) for x in w[2:]]
+        elif k == "VIR":
+            v = [float(x) for x in w[3:]]
+            call["virtual"] = {"return_code": int(w[1]), "sampled_helicity": int(w[2]), "accuracy": v[0],
+                               "accuracy_asked": v[1], "Q": v[2], "alpha_s": v[3], "born": v[4],
+                               "finite": v[5], "poles": v[6:8], "poles_of_the_subtraction": v[8:10]}
         elif k == "SUD":
             pending.append({"line": int(w[1]), "type": int(w[2]), "mass": float(w[3]), "q0": float(w[4]),
                             "q1": float(w[5]), "q2": float(w[6]), "exponent": float(w[7]), "expansion": float(w[8])})
@@ -421,9 +444,10 @@ class Checks:
     # numbers; 5e-6 (1 + |exponent|) for the exponents, whose integrand has a kink at
     # every node of the coupling table that aMC@NLO's adaptive rule steps over;
     # 1e-6 for its Newton step in the coupling (5e-4, squared); 2e-6 for a nodal
-    # scale that can carry its tie-breaking factor of 1 + 1e-6.
+    # scale that can carry its tie-breaking factor of 1 + 1e-6; for the virtual's
+    # poles ten times the accuracy MadLoop is asked for.
     TOL = {"quark_exponent": 5e-6, "gluon_exponent": 5e-6, "alpha_s": 1e-6, "one_jet_scale_is_pt": 2e-6,
-           "one_jet_hard_scale": 1e-9}
+           "one_jet_hard_scale": 1e-9, "virtual_poles": 1e-6}
 
     def __init__(self):
         self.seen = {}
@@ -681,6 +705,21 @@ COMMENT = [
     "same with real kinematics, 11 and 12 Monte Carlo and real in S, 13 Monte Carlo in H, 14 virtual, 15 its "
     "approximant.",
 ]
+VIRTUAL_FILE = "points_two_partons_virtual.json"
+VIRTUAL_COMMENT = [
+    "The calls here carry the virtual, generated with [QCD] and summed over helicities at every call: the driver's "
+    "input `Exact helicity sum` is 0. aMC@NLO's own runs put 1 there, which sums the first virtual of a run and then "
+    "draws one helicity per call.",
+    "Type 14 is the whole finite part: coef0 is `virtual.finite` times f_nb after the Sudakov factor and the integration "
+    "channel's weight, divided by g_s^g_power. That weight is not in `prefactors`, and the type 2 row has the same one. "
+    "aMC@NLO would subtract an approximant a x Born, divide by the fraction of calls with a virtual, and add a x Born "
+    "back as type 15; in the first iteration, which these calls are, a = 0 and the fraction is 1, so that there is no "
+    "row of type 15. Type 3 has the other n-body terms, the first-order term of the Sudakov factor included.",
+    "virtual: MadLoop's answer. return_code: hundreds 2 stable, 3 unstable and rescued in quadruple precision; tens 1 "
+    "double, 2 quadruple precision; units 1 and 9 CutTools in double and quadruple precision, 3 IREGI. accuracy: its "
+    "own relative estimate, where it stopped once below accuracy_asked. born, finite and poles (single, double) are squared "
+    "matrix elements with the coupling alpha_s, the last two for the scale Q. over_born: weight of the type 14 row over that of the type 2 row.",
+]
 COLUMNS = ["type", "fks", "g_power", "event", "coef0", "coefR", "coefF", "g_s", "Q", "mu_r", "mu_f", "weight"]
 
 
@@ -688,9 +727,9 @@ def channels(sub):
     return (sub / "channels.txt").read_text().split()
 
 
-def dump_directory(sub, calls):
+def dump_directory(sub, calls, helicity=1):
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        dirs = list(pool.map(lambda c: (c, run_channel(sub, c, calls, calls)), channels(sub)))
+        dirs = list(pool.map(lambda c: (c, run_channel(sub, c, calls, calls, helicity)), channels(sub)))
     settings, table, out = None, None, []
     for c, d in dirs:
         settings, table, part = read_dump(d / "fxfx_dump.dat")
@@ -700,9 +739,9 @@ def dump_directory(sub, calls):
     return settings, table, out
 
 
-def dump_is_inert(sub, calls=400):
+def dump_is_inert(sub, calls=400, helicity=1):
     """One channel's grids and integral with and without the dump."""
-    a, b = (run_channel(sub, channels(sub)[0], calls, d) for d in (0, calls))
+    a, b = (run_channel(sub, channels(sub)[0], calls, d, helicity) for d in (0, calls))
     same_ = all((a / f).read_bytes() == (b / f).read_bytes() for f in ("mint_grids", "res_0"))
     print("    dump on and off, %s: %s" % (sub.name, "identical grids and integral" if same_ else "DIFFERENT"))
     if not same_:
@@ -721,6 +760,11 @@ def build(name, work):
             if not (vdir / "SubProcesses" / s / "madevent_mintMC").exists():
                 sys.exit("!!! %s not built; see %s" % (s, work / (name + ".compile.log")))
         (vdir / "vg_compiled").touch()
+    if name == VIRTUAL:
+        card = vdir / "Cards" / "FKS_params.dat"
+        text, n = re.subn(r"(#PrecisionVirtualAtRunTime\n).*", r"\g<1>%.1e" % VIRTUAL_ACCURACY, card.read_text())
+        assert n == 1, card
+        card.write_text(text.replace("%.1e" % VIRTUAL_ACCURACY, ("%.1e" % VIRTUAL_ACCURACY).replace("e", "d")))
     return vdir
 
 
@@ -792,6 +836,51 @@ def two_parton_calls(calls, table, passing=6, failing=3, sectors=3):
     return [compact(c, every=True) for c in sorted(chosen, key=lambda c: (c["channel"], c["call"]))]
 
 
+def row_of(call, kind):
+    rows = [w for w in call["weights"] if w[0] == kind]
+    return rows[0] if len(rows) == 1 else None
+
+
+def check_virtuals(checks, calls):
+    """That the record of the loop provider is the virtual row of its call, and that it
+    is a helicity sum: its poles are those of the subtraction, which are summed."""
+    for c in calls:
+        row = row_of(c, 14)
+        checks.true("no_approximant", row_of(c, 15) is None)
+        if "virtual" not in c:
+            checks.true("no_virtual_no_row", row is None)
+            continue
+        v = c["virtual"]
+        checks.true("virtual_summed_over_helicities", v["sampled_helicity"] == 0)
+        if v["finite"] == 0.0 and row is None:
+            continue
+        for ours, theirs in zip(v["poles"], v["poles_of_the_subtraction"]):
+            checks.close("virtual_poles", ours, theirs)
+        checks.close("virtual_coupling", v["alpha_s"], row[7]**2 / (4 * math.pi))
+        checks.close("virtual_Q", v["Q"], row[8])
+        born = row_of(c, 2)
+        # Against the Born row: both carry the integration channel's weight, which is
+        # multiplied in after the prefactors are dumped.
+        checks.close("virtual_over_born", row[4] * row[7]**(row[2] - born[2]) / born[4], v["finite"] / v["born"])
+
+
+def virtual_calls(calls, n=8):
+    """Calls with a stable virtual, evenly spaced in its ratio to the Born, both ends
+    included, and the one with the largest weight."""
+    pool = []
+    for c in calls:
+        born, virtual = row_of(c, 2), row_of(c, 14)
+        if born and virtual and c["virtual"]["return_code"] // 100 in (2, 3):
+            pool.append((virtual[-1] / born[-1], c))
+    pool.sort(key=lambda p: p[0])
+    if len(pool) < n:
+        sys.exit("!!! only %d calls with a stable virtual" % len(pool))
+    top = max(range(len(pool)), key=lambda i: abs(row_of(pool[i][1], 14)[-1]))
+    chosen = sorted({round(i * (len(pool) - 1) / (n - 2)) for i in range(n - 1)} | {top})
+    return [dict(compact(pool[i][1], sectors=2), virtual=dict(pool[i][1]["virtual"], over_born=pool[i][0]))
+            for i in chosen]
+
+
 def gluon_calls(calls, n=6):
     """Born points whose factors hold a gluon line, one per hard scale."""
     out = []
@@ -809,14 +898,16 @@ def reference(work, calls):
            "mg_version": re.search(r"version\s*=\s*(\S+)", (PINNED / "VERSION").read_text()).group(1),
            "pdf": "nn23nlo, MadGraph's internal copy of NNPDF23_nlo_as_0119_qed", "seed": SEED,
            "run_card": RUN_CARD, "pair_mass_window": [60.0, 120.0], "weight_columns": COLUMNS, "variants": {}}
-    lists = {}
+    lists, virtual_lists = {}, {}
     for name, (process, ptj, subs) in VARIANTS.items():
         vdir = build(name, work)
         variant = {"process": SCRIPTS[process].strip().splitlines()[1:], "ptj": ptj, "subprocesses": {}}
         checks, everything = Checks(), []
         print(">>> dumping", name, flush=True)
+        helicity = 0 if name == VIRTUAL else 1
         for s in subs:
-            settings, table, got = dump_directory(vdir / "SubProcesses" / s, calls)
+            settings, table, got = dump_directory(vdir / "SubProcesses" / s, VIRTUAL_CALLS if name == VIRTUAL else calls,
+                                                  helicity)
             if settings["ptj"] != ptj:
                 sys.exit("!!! %s ran with ptj = %s" % (s, settings["ptj"]))
             check_calls(checks, settings, table, got)
@@ -828,6 +919,10 @@ def reference(work, calls):
             elif name == "two_partons":
                 picked = two_parton_calls(got, sectors)
                 lists[s] = sectors
+            elif name == VIRTUAL:
+                check_virtuals(checks, got)
+                picked = virtual_calls(got)
+                virtual_lists[s] = sectors
             else:
                 picked = [compact(c) for c in select(got)]
             variant["subprocesses"][s] = {"calls": picked}
@@ -835,16 +930,20 @@ def reference(work, calls):
         variant["alpha_s"] = [r for r in table if 1.0 <= r[0] <= 2000][::4]
         variant["statistics"] = statistics(everything)
         # The first channel's integral of |weight| in pb after one iteration.
-        variant["integral_with_and_without_dump"] = {s: dump_is_inert(vdir / "SubProcesses" / s) for s in subs}
+        variant["integral_with_and_without_dump"] = {
+            s: dump_is_inert(vdir / "SubProcesses" / s, VIRTUAL_CALLS if name == VIRTUAL else 400, helicity)
+            for s in subs}
         checks.report()
         print("    " + json.dumps(variant["statistics"]))
         doc["variants"][name] = variant
     two = {"two_partons": doc["variants"].pop("two_partons")}
-    return {"points.json": doc, "points_two_partons.json": dict(doc, variants=two), "sectors.json": {
-        "description": "The FKS sectors of the generated code for points_two_partons.json, whose `fks` counts"
-                       " them from 1. Each subprocess was generated by itself, so no sector sums flavour copies.",
+    virtual = {VIRTUAL: doc["variants"].pop(VIRTUAL)}
+    return {"points.json": doc, "points_two_partons.json": dict(doc, variants=two), VIRTUAL_FILE: dict(
+        doc, _comment=COMMENT + VIRTUAL_COMMENT, variants=virtual), "sectors.json": {
+        "description": "The FKS sectors of the generated code for points_two_partons.json and"
+                       " points_two_partons_virtual.json, whose `fks` counts them from 1. Each subprocess was generated by itself, so no sector sums flavour copies.",
         "source": "aMC@NLO (MadGraph 3.7.1, the pinned mg5amcnlo tree); model loop_sm, four massless flavours",
-        "records": SECTOR_RECORDS, "processes": {"two_partons": lists}}}
+        "records": SECTOR_RECORDS, "processes": {"two_partons": lists, VIRTUAL: virtual_lists}}}
 
 
 # --- the event sample -----------------------------------------------------------

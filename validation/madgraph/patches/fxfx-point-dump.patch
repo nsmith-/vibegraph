@@ -8,8 +8,9 @@ with its nodal scales, the renormalisation and factorisation scales, the exponen
 and first-order term of every line's Sudakov factor, how the topology was chosen
 and what each alternative would have given, the merging cut with its jet count and
 smallest scale, the shower scales, the prefactors before and after the Sudakov
-factors multiply them, and every weight line of the call. A second table samples
-the strong coupling the Sudakov integrand reads.
+factors multiply them, every call of the one-loop provider with its return code,
+accuracy and poles, and every weight line of the call. A second table samples the
+strong coupling the Sudakov integrand reads.
 
 It changes no weight: the additions read and print, and with the variable unset
 they return at once. (The alternatives are evaluated on copies; they share only
@@ -19,6 +20,19 @@ runs one channel with and without the dump and compares the integrals.
 Applied by validation/madgraph/gen_fxfx_points.py to a copy of the pinned
 MadGraph 3.7.1 tree, never to the tree itself.
 
+--- a/Template/NLO/SubProcesses/BinothLHA.f
++++ b/Template/NLO/SubProcesses/BinothLHA.f
+@@ -561,6 +561,10 @@
+          enddo
+          virt_wgt=0d0
+       endif
++      call vg_fxfx_vir(ret_code,accuracies(0),tolerance,mc_hel,qes2
++     $     ,alpha_S,born_wgt,virt_wgt,sum(amp_split_poles_ML(:,1))
++     $     ,sum(amp_split_poles_ML(:,2)),sum(amp_split_poles_FKS(:,1))
++     $     ,sum(amp_split_poles_FKS(:,2)))
+       return
+       end
+ 
 --- a/Template/NLO/SubProcesses/cluster.f
 +++ b/Template/NLO/SubProcesses/cluster.f
 @@ -40,7 +40,8 @@ C given by the to_mconfigs common block.
@@ -31,7 +45,7 @@ MadGraph 3.7.1 tree, never to the tree itself.
        data (firsttime(i),i=0,fks_configs) /nfks1*.true./
        save ipdg,cluster_list,cluster_pdg,cluster_type,firsttime
        if (iproc.eq.0) then      ! n-body contribution
-@@ -110,9 +111,135 @@ c form factor and renormalisation and factorisation scales.
+@@ -110,9 +111,151 @@ c form factor and renormalisation and factorisation scales.
       $     ,cluster_pdg(il_pdg),cluster_scales,iord,sudakov
       $     ,expanded_sudakov,nqcdrenscale,qcd_ren_scale,qcd_fac_scale
       $     ,need_matching(1))
@@ -74,6 +88,22 @@ MadGraph 3.7.1 tree, never to the tree itself.
 +      logical flag,vg_fxfx_on
 +      external vg_fxfx_on
 +      if (vg_fxfx_on()) write(77,'(a,1x,l1)') tag,flag
++      return
++      end
++
++      subroutine vg_fxfx_vir(iret,acc,tol,mchel,q2,as,born,fin,s1,s2,f1,f2)
++c Dumps one call of the one-loop provider: its return code, accuracy and
++c the accuracy asked for, 0 for a helicity sum and 1 for a sampled
++c helicity, the squared scale and the coupling it was called with, the
++c Born, the finite part, and the single and double poles of the loop and of the
++c subtraction.
++      implicit none
++      integer iret,mchel
++      double precision acc,tol,q2,as,born,fin,s1,s2,f1,f2
++      logical vg_fxfx_on
++      external vg_fxfx_on
++      if (vg_fxfx_on()) write(77,'(a,2(1x,i6),10(1x,es25.16e3))') 'VIR'
++     $     ,iret,mchel,acc,tol,sqrt(q2),as,born,fin,s1,s2,f1,f2
 +      return
 +      end
 +
@@ -167,7 +197,7 @@ MadGraph 3.7.1 tree, never to the tree itself.
        subroutine set_array_indices(iproc,iconf,il_list,il_pdg)
  c Given 'iproc' and 'iconf', returns the corresponding location in the
  c cluster_list and cluster_pdg arrays ('il_list' and 'il_pdg',
-@@ -407,6 +534,9 @@ c Set the cluster_scale of the final 2->1 process.
+@@ -407,6 +550,9 @@ c Set the cluster_scale of the final 2->1 process.
  c Set the daughter momenta of the 2->1 process (do not need the mother)
        p_inter(:,1,0)=pcl(:,1)
        p_inter(:,2,0)=pcl(:,2)
@@ -177,7 +207,7 @@ MadGraph 3.7.1 tree, never to the tree itself.
  c Link the cluster_ij values to the ordering used in cluster_pdg (which
  c is similar to the one in iforest)
        call link_clustering_to_iforest(nbr,cluster_ij,cluster_list(1
-@@ -1750,6 +1880,8 @@ c counting with NLO corrections to the main process).
+@@ -1750,6 +1896,8 @@ c counting with NLO corrections to the main process).
        double precision q0,q2,q1,mass(next),tmp1(next),tmp2(next)
       $     ,expanded_QCDsudakov_exp,QCDsudakov_exp,expanded_sudakov_exp
       $     ,sudakov_exp,q1tmp
@@ -186,7 +216,7 @@ MadGraph 3.7.1 tree, never to the tree itself.
        logical found
        external sudakov_exp,expanded_sudakov_exp
        do i=1,type(0)
-@@ -1783,6 +1915,8 @@ c$$$         q1tmp=q1
+@@ -1783,6 +1931,8 @@ c$$$         q1tmp=q1
           ! Add this sudakov to the result:
           QCDsudakov_exp=QCDsudakov_exp+tmp1(i)
           expanded_QCDsudakov_exp=expanded_QCDsudakov_exp+tmp2(i)
