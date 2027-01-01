@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "X3 report: FxFx merging of zero, one and two jets on the matched point"
-description: "0+1 jets pass the gate after the shower (manager's runs); 0+1+2 jets run through integrate and generate, every comparable two-parton weight of MadGraph is reproduced, and its cross section has not been compared yet."
+description: "0+1 jets pass the gate after the shower (manager's runs); 0+1+2 jets run, with every comparable two-parton weight of MadGraph reproduced. A faster sampling of two jets is on the session's branch: less time per point, the same heavy tail, not merged."
 status: draft
 tags: [nlo, fxfx, merging, matching, report, sprint-fxfx-drell-yan]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-01}
@@ -24,11 +24,12 @@ contents are in, for S and H and for several multiplicities in one run.
 
 - **0+1 jets: done.** σ per multiplicity, and after the shower every rate and shape at both
   merging scales, agree with aMC@NLO ([below](#cross-sections), run by the manager).
-- **0+1+2 jets: runs, not compared.** One card with `@0`, `@1`, `@2` goes through `integrate
-  --matched pythia8 --virtual loops` and `generate`. Every comparable weight of MadGraph's
-  two-parton calls is reproduced. There is no cross section against aMC@NLO here: its sample
-  and the density set are not on this host.
-- This branch carries K4 up to `ce18d00e` and the sprint branch up to `e5092a69`.
+- **0+1+2 jets: runs, compared by the manager** at `a6ef691d`, not here: the density set and the
+  reference sample are not on this host. Every comparable weight of MadGraph's two-parton calls is reproduced.
+- **The sampling of two jets: changed on `claude/fxfx-X3`, not in the sprint branch, not finished.** The same
+  number of points takes less time. Its error is **not** smaller, and the heavy tail remains
+  ([below](#the-sampling-of-two-jets-not-merged)).
+- This branch carries the sprint branch up to `e00c4207`, so not E2. Everything up to `c21aaa8a` is merged there.
 
 # Signatures
 
@@ -322,6 +323,65 @@ fixed order. One pair of seeds with two jets showed no difference beyond noise, 
 beam, which belongs to the Born `u u > e+ e- u u` of another process. One point of 2M had 1e11 pb. Seeds
 on that process, mine among them, say nothing; test with all Borns of `p p > e+ e- j j`.
 
+# The sampling of two jets, not merged
+
+On `claude/fxfx-X3` up to `454a2b92`, after the merged `c21aaa8a`. `p p > e+ e- j j`, toy densities, no loops.
+
+| Change | Why |
+|---|---|
+| A VEGAS grid per Born map, trained on the Born alone, for S and H apart | 1088 channels share an iteration; a Born costs little |
+| A tenth of the Borns drawn without that grid, weight by the density of the mixture | the channels' density knows nothing of the grids, so a grid's Jacobian was an unbounded weight |
+| One sector per H point | 222 against 442 μs |
+| A point is evaluated with a probability that grows with its Born's size, 0.05 at least | 50 μs a point on average |
+| The outer integration keeps the Born's coordinates nearly uniform | two grids on one coordinate multiply their noise; single points reached 63 pb |
+| `1 − y` near a beam as the fifth power of a uniform, not the third | the largest S weight of a static sample falls 4 times |
+
+Matched artifact format 6, to be reconciled with E2's.
+
+**What the seeds say**, 4M × 6 points, seeds 31 to 38, in pb:
+
+| | mean | scatter of the seeds | quoted error, median | χ²/dof |
+|---|---|---|---|---|
+| S | 297.5 ± 5.0 | 14.1 | 9.3 | 2.1 |
+| H | −81.8 ± 5.8 | 16.5 | 8.4 | 2.5 |
+| S + H | 215.7 ± 6.4 | 18.1 | 12.9 | 1.9 |
+
+- **No gain per point is shown.** The manager's five runs of the old code, at as many points, scatter by 16.7 pb
+  in S + H. That is with real densities and loops, so the two are not the same measurement.
+- **The time is shorter:** 630 s on four quiet cores, 190 of them training. One seed of both codes under the same load
+  took 602 and 3438 s. That was with the third power. The one old seed
+  quotes 7.5 (S) and 11.1 (H), less than the new one's 9.1 and 12.3.
+- **The quoted error of one run is not to be trusted**, here as in the merged code: most runs quote half of the
+  scatter, and seed 36 quotes 34.6 for H from one point worth −33 pb.
+- A same-code comparison of the two powers of `1 − y` has three seeds each. It is too few to rank them.
+
+**Where the tail is.** In other channels with every seed (H 195, 63, 43, 185; S 59, 71, 357). Of the points I took apart
+in five channels, the largest of H are real emissions off a Born *below* the jet cut, where the thinning has divided by up to
+0.05; the largest of S are soft and collinear counter-events at small angles to a beam. So the next thing to try is the least
+probability of the thinning and a size that knows the emission, not more training.
+
+**What did not help:** 16000 instead of 4000 training points a round (3.00 against 3.5 for the relative spread of the Born, five times
+the time); half the damping of Borns below the cut, or a larger least share of a sector, in static samples whose own error is
+about as large as the differences.
+
+**Not measured:** the real densities, loops, merged weights, and the quantity that the showered gate feels: the distribution of
+`|w|/w_max` above 1 for S and H, and what of it survives a cut on the softest parton.
+
+Mutations, each over `nlo::mcatnlo::integrand`, `nlo::fxfx::matched` and the training tests:
+
+| Mutation | Tests that fail |
+|---|---|
+| weight not divided by the probability; that of the other kind; outer grids adapt to the Born | thinned points |
+| the last uniform not rescaled after the decision | thinned points, the decision |
+| sizes, or grids, not restored | what was trained |
+| no uniform part in the mixture; its uniform not rescaled | grids of the Born |
+| one sector never drawn for H | S + H, and three more |
+
+**A test of the fixed-order integrand was changed:** `the_subtracted_emission_has_a_finite_variance` asked the event *without*
+counter-events, its control, to grow 3 times over the last two decades of the cutoff. It grows 2.9 times with the new power,
+because the smallest `1 − y` ever drawn (5e-7) ends the growth there. It now has to grow 10 times over four decades (14
+measured). The subtracted variance, which is the claim, stays constant to 1e-4 down to a cutoff of 1e-8.
+
 # Points without a one-loop amplitude
 
 The engine returns no value where it cannot promise two digits. On a merged run that used
@@ -365,19 +425,19 @@ matrix element. With the engine's virtual a matched value costs about 135 μs wi
 
 # Gates
 
-Toolchain as pinned; `CARGO_PROFILE_DEV_OPT_LEVEL=1`, no debug info. All on `c21aaa8a`; what follows it
-changes this report only.
+Toolchain as pinned; `CARGO_PROFILE_DEV_OPT_LEVEL=1`, no debug info. On `c21aaa8a`, which is merged, and on
+`454a2b92`, which is not; what follows the latter changes this report only.
 
-| Command | Result |
-|---|---|
-| `cargo fmt --all --check` | clean |
-| `cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| `cargo clippy -p vibegraph-lib -p vibegraph --all-targets --features extended-validation -- -D warnings` | clean |
-| `cargo test --workspace --no-fail-fast` | 3151 passed, 0 failed, 49 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, a checkout without the submodule, its own build directory | 3151 passed, 0 failed, 49 ignored |
-| `cargo test -p vibegraph-lib --features extended-validation --lib nlo::fxfx` | 26 passed, 2 ignored |
-| `python3 -m unittest discover -s validation/pythia -p 'test_nlo_*.py'` | 46 passed |
-| `python3 scripts/kb.py lint` | 0 errors |
+| Command | `c21aaa8a` | `454a2b92` |
+|---|---|---|
+| `cargo fmt --all --check` | clean | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | clean | clean |
+| `cargo clippy -p vibegraph-lib -p vibegraph --all-targets --features extended-validation -- -D warnings` | clean | clean |
+| `cargo test --workspace --no-fail-fast` | 3151 passed, 0 failed, 49 ignored | 3165 passed, 0 failed, 53 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, a checkout without the submodule, its own build directory | 3151 passed, 0 failed, 49 ignored | 3165 passed, 0 failed, 53 ignored |
+| `cargo test -p vibegraph-lib --features extended-validation --lib nlo::fxfx` | 26 passed, 2 ignored | 26 passed, 2 ignored |
+| `python3 -m unittest discover -s validation/pythia -p 'test_nlo_*.py'` | 46 passed | 49 passed |
+| `python3 scripts/kb.py lint` | 0 errors | 0 errors |
 
 `cli_batch_stop::a_second_signal_takes_the_default_action` failed twice, in runs that shared
 four cores with another suite: once in the workspace run on `f73aec9c`, once in the hermetic
