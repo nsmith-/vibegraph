@@ -110,6 +110,25 @@ class Summary(unittest.TestCase):
         same["showers"]["x"]["settings"]["a"] = "1.00000001"
         k.Banked([good, same], "x")
 
+    def test_a_bank_holds_one_generator_setup_and_each_seed_once(self):
+        rng = np.random.default_rng(20270114)
+        f, runs = t.toy_file(rng, 300, 0.1, norm=0.003)
+
+        def bank(*changes: dict) -> k.Banked:
+            with tempfile.TemporaryDirectory() as d:
+                for i, change in enumerate(changes):
+                    r = toy_record(f, runs, change.get("seed", i))
+                    r["generator"].update(pdf_member_0_sha256="0", program="toy")
+                    r["generator"]["run_card"]["folding"] = change.get("folding", "4,4,1")
+                    (Path(d) / f"s{i}.json").write_text(json.dumps(r))
+                return k.load_bank(Path(d), "x")
+
+        self.assertEqual(len(bank({}, {}).records), 2)
+        with self.assertRaisesRegex(ValueError, "run_card"):
+            bank({}, {"folding": "2,2,1"})
+        with self.assertRaisesRegex(ValueError, "twice"):
+            bank({}, {"seed": 0})
+
     def test_a_multiplicity_is_normalised_to_its_integral(self):
         # A generator that loses half of the negative one-jet events: the sum of
         # the weights moves, the normalised cross sections do not, and the ratio of

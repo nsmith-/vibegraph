@@ -240,6 +240,10 @@ ATTRIBUTE = re.compile(r"""(\w+)\s*=\s*(['"])(.*?)\2""")
 NQMATCH = 5
 
 
+#: A run-card line whose value is a list of numbers, as `folding` has.
+RUN_CARD_LIST = re.compile(r"^\s*([\d.]+(?:\s*,\s*[\d.]+)+)\s*=\s*(\w+)\s*(?:[!#].*)?$")
+
+
 @dataclass
 class NloFile:
     path: Path
@@ -339,6 +343,8 @@ def read_nlo(path: Path) -> NloFile:
                 card = m.RUN_CARD_LINE.match(line)
                 if card:
                     run_card[card.group(2).lower()] = card.group(1)
+                elif values := RUN_CARD_LIST.match(line):
+                    run_card[values.group(2).lower()] = re.sub(r"\s", "", values.group(1))
             elif section == "slha":
                 slha.append(line)
             elif section == "init" and s and s[0] not in "<#":

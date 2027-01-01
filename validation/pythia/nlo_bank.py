@@ -49,6 +49,7 @@ Usage (in the pythia environment):
                     [--qed] --pdf SET --out BANK/s101.json
     nlo_bank.py null --bank BANK --shower NAME [--out null.json]
     nlo_bank.py compare --bank BANK --shower NAME --b F.lhe ... --pdf SET [--out r.json]
+    nlo_bank.py compare --bank BANK --shower NAME --b-bank OTHER_BANK [--out r.json]
 """
 
 from __future__ import annotations
@@ -593,7 +594,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="command", required=True)
     add, null, cmp_ = (sub.add_parser(x) for x in ("add", "null", "compare"))
     for p in (add, cmp_):
-        p.add_argument("--pdf", type=Path, required=True, help="directory of the LHAPDF set the files were made with")
+        p.add_argument("--pdf", type=Path, help="directory of the LHAPDF set the files were made with")
         p.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
         p.add_argument("--work", type=Path, default=n.BUILD / "work")
     for p in (add, null, cmp_):
@@ -613,9 +614,14 @@ def main() -> int:
     add.add_argument("--qed", action="store_true")
     add.add_argument("--seeds", nargs="+", type=int, default=n.DEFAULT_SEEDS)
     add.add_argument("--out", type=Path, required=True)
-    cmp_.add_argument("--b", nargs="+", type=Path, required=True, help="event files, one per independent run")
+    cmp_.add_argument("--b", nargs="+", type=Path, help="event files, one per independent run")
+    cmp_.add_argument("--b-bank", type=Path, help="a second bank in place of event files")
     args = ap.parse_args()
 
+    if args.command == "compare" and bool(args.b) == bool(args.b_bank):
+        ap.error("--b or --b-bank")
+    if (args.command == "add" or getattr(args, "b", None)) and not args.pdf:
+        ap.error("--pdf")
     if args.command == "add":
         if not args.events and not args.run:
             ap.error("--events or --run")
@@ -639,9 +645,12 @@ def main() -> int:
         shower = bank.of(bank.records[0])
         settings = shower["settings"]
         qcut, njetmax = settings.get("JetMatching:qCut"), settings.get("JetMatching:nJetMax")
-        new = Banked([summarise(p, args.shower, args.pdf, shower["seeds"], args.work, args.jobs,
-                                qcut=float(qcut) if qcut else None, njetmax=int(njetmax) if njetmax else None,
-                                qed=settings["TimeShower:QEDshowerByL"] == "on") for p in args.b], args.shower)
+        if args.b_bank:
+            new = load_bank(args.b_bank, args.shower)
+        else:
+            new = Banked([summarise(p, args.shower, args.pdf, shower["seeds"], args.work, args.jobs,
+                                    qcut=float(qcut) if qcut else None, njetmax=int(njetmax) if njetmax else None,
+                                    qed=settings["TimeShower:QEDshowerByL"] == "on") for p in args.b], args.shower)
         compatible([bank.records[0], *new.records], args.shower)
         report = gate(bank, new, args.min_count)
         n.print_comparison("new files against the bank", report["comparison"])

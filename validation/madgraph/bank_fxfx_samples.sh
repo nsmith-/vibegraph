@@ -19,6 +19,7 @@
 #             its seeds share the integration, so their scatter does not contain
 #             the integration's error, which each summary states. Needs GRIDS, a
 #             name for that integration.
+#             dy4f_0j or dy4f_fxfx01 may carry _foldXYZ (X, Y, Z = 1, 2, 4, 8).
 #   NEVENTS   events a run (default 100000)
 #   QED_SEED  the one seed also showered with QED radiation, dy4f_0j (default 101)
 # It calls pixi itself: the generator runs in the madgraph environment, the
@@ -35,7 +36,18 @@ PROC="$1"
 shift
 
 MODE=MC PATCHED=""
-case "$PROC" in
+# A `_foldXYZ` suffix folds the S events X, Y and Z times in xi_i, y_ij and phi_i,
+# in the process directory of the name without it. Give such a sample seeds of
+# its own: the grids are set up unfolded, so a seed shared with the unfolded
+# sample repeats its first step.
+DIR="$PROC" TAG="" EXTRA=()
+if [[ "$PROC" =~ ^(.+)_fold([1248])([1248])([1248])$ ]]; then
+  DIR="${BASH_REMATCH[1]}"
+  TAG="${PROC#"${DIR}_"}_"
+  EXTRA=("folding=${BASH_REMATCH[2]}, ${BASH_REMATCH[3]}, ${BASH_REMATCH[4]}")
+fi
+
+case "$DIR" in
   dy4f_0j) CARD=dy4f_0j; showers=("qed_off" "qed_on --qed") ;;
   dy4f_fxfx01) CARD=dy4f_fxfx; showers=("qcut20 --qcut 20 --njetmax 1" "qcut30 --qcut 30 --njetmax 1") ;;
   dy4f_fxfx012) CARD=dy4f_fxfx; MODE=EV; PATCHED=" with grid-floor.patch and fxfx-sudakov.patch"; : "${GRIDS:?names the integration}"; showers=("qcut20 --qcut 20 --njetmax 2" "qcut30 --qcut 30 --njetmax 2") ;;
@@ -54,19 +66,19 @@ trap 'WHY="signal"; exit 143' TERM INT HUP
 trap 'rc=$?; if [ $rc = 0 ]; then echo DONE; else echo "FAILED rc=$rc $WHY"; fi > "$STATUS"' EXIT
 
 one_seed() {
-  local seed="$1" tag="s$1" run bank t0 shower name flags steps
-  run="$VG_FXFX_WORK/$PROC/Events/$tag"
+  local seed="$1" tag="${TAG}s$1" run bank t0 shower name flags steps
+  run="$VG_FXFX_WORK/$DIR/Events/$tag"
   bank="$ROOT/validation/nlo/fxfx/bank/$PROC"
   mkdir -p "$bank"
   if ! [ -s "$run/vg_wall_s.txt" ]; then
     t0=$(date +%s)
     timeout "$LIMIT" pixi run -e madgraph bash "$HERE/gen_fxfx_samples.sh" \
-      run "$PROC" "$MODE" "$CARD" "$tag" "iseed=$seed" "nevents=$NEVENTS"
+      run "$DIR" "$MODE" "$CARD" "$tag" "iseed=$seed" "nevents=$NEVENTS" ${EXTRA[@]+"${EXTRA[@]}"}
     [ "$(gzip -dc "$run/events.lhe.gz" | grep -c '^ *<event')" = "$NEVENTS" ]
     # MadGraph's own CPU count, over every job of the steps this run made.
     steps="*"; [ "$MODE" != EV ] || steps=2
     # shellcheck disable=SC2086
-    cat "$VG_FXFX_WORK/$PROC"/SubProcesses/P*/G*/log_MINT$steps.txt |
+    cat "$VG_FXFX_WORK/$DIR"/SubProcesses/P*/G*/log_MINT$steps.txt |
       awk '/Time spent in Total/ { t += $NF } END { printf "%.0f\n", t }' > "$run/vg_cpu_s.txt"
     echo $(($(date +%s) - t0)) > "$run/vg_wall_s.txt"
   fi
@@ -76,7 +88,7 @@ one_seed() {
     # shellcheck disable=SC2086
     timeout "$LIMIT" pixi run -e pythia python "$ROOT/validation/pythia/nlo_bank.py" add \
       --run "$run" --seed "$seed" --program "$PROGRAM" ${GRIDS:+--grids "$GRIDS"} --shower "$name" $flags \
-      --pdf "$ROOT/validation/pdf/NNPDF30_nlo_as_0118_nf_4" --out "$bank/$tag.json"
+      --pdf "$ROOT/validation/pdf/NNPDF30_nlo_as_0118_nf_4" --out "$bank/s$seed.json"
   done
   echo "$(date +%H:%M:%S) banked $PROC $tag"
 }
