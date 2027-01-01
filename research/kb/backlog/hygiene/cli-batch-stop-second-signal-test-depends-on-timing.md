@@ -16,3 +16,10 @@ sources:
 ---
 [R6](../../sprints/fxfx-drell-yan/sessions/R6-report.md) (Found 2), [X3](../../sprints/fxfx-drell-yan/sessions/X3-report.md). A possible cause, untested: the kernel merges two
 pending signals of the same number.
+
+When it gives up it leaves its `vibegraph integrate` child running without end
+(two of them took a core and a half for an hour in one session;
+[E2](../../sprints/fxfx-drell-yan/sessions/E2-report.md)): the test waits 60 s for
+the first iteration of 20 million points, which a busy machine does not finish.
+The harness should kill its child when it is dropped, and closing this item
+includes that.

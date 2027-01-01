@@ -1363,3 +1363,60 @@
   generated on the generator's side and a starting scale that depends on
   the Born alone (S4). The second now exists as an option; the first is
   not built. Folding and the sums of this stage cannot reach it.
+* **R7's correction merged** (`05d37bb`): records with the same momenta
+  are one draw; rows are summed per draw and scaled by draws over
+  records everywhere; `compare` prints records, draws and the largest
+  draw. aMC@NLO's banked numbers reproduce exactly (R7: three runs
+  showered again, 5353 numbers; R8: none of its 2 million 0+1+2 events
+  repeats). 59 tool tests pass here. R7's cautions are adopted: the
+  correction was made after seeing a failure and is logged as such; a bin
+  ruled by one draw is not measured, so passing there means "cannot
+  tell"; and about a hundred copies in every file points to a region
+  where the bound is regularly far too low.
+* **Where the heavy draws sit** (`heavy.py` in the scratch directory; the
+  largest groups per file, partons' `pT`, fraction of copies surviving
+  the veto at 30 GeV): every one of the largest is of the two-jet
+  multiplicity; most have a parton at 10 to 15 GeV, at the generation
+  cut, and **none of their copies survives the merging veto** (103, 97,
+  111, 121 and 89 copies in runs 1 to 5, all accepted 0.00). The exception
+  is run 4's second largest: an H event, 67 copies, negative, partons at
+  8, 62 and 110 GeV, accepted 0.99, `d12` 68 GeV: 9 pb in one file, half of
+  the deficit in the bin that failed. So the failing bin was one draw, and
+  the heavy tail is mostly spent where the sample is discarded. Sent to
+  X3.
+* **The gate at five runs, re-read with draws** (same events; against
+  each reference integration and both; restored):
+
+  | `qCut` | bank | largest scalar pull | shapes, least p | `d12` p | too coarse (error over the bank's) |
+  |---|---|---|---|---|---|
+  | 20 | `s501` | +1.52 (two-jet integral) | 0.074 | 0.40 | 2 jets 1.55, ≥3 jets 1.63 |
+  | 20 | `s502` | +1.93 | 0.090 | 0.20 | 2 jets 1.50, ≥3 jets 1.62 |
+  | 20 | both | +1.93 | 0.044 | 0.23 | six scalars, 1.57 to 2.30 |
+  | 30 | `s501` | +1.52 | 0.011 (`d12`) | 0.011 | merged two-jet 1.62, 2 jets 1.60, ≥3 jets 1.81 |
+  | 30 | `s502` | +1.93 | 0.12 | 0.12 | 1.57, 1.57, 1.74 |
+  | 30 | both | +1.93 | 0.030 | 0.030 | seven scalars, 1.56 to 2.51 |
+
+  No pull fails and every shape passes its two legs in all six readings;
+  what fails is resolution. Before the correction the reading against
+  `s501` was PASS at 20 GeV and one failed shape at 30; after it, no shape
+  fails and the honest errors leave two or three scalars too coarse at
+  both scales. **The first reading at 20 GeV was therefore a pass the
+  comparison had not earned**, and is withdrawn with the failure at 30.
+* **More events, decided on the error ratios alone**: after runs 6 and 7
+  a second 50 000 events are made on the integrations of runs 2 to 4
+  (550 000 events on seven integrations), and vibegraph's runs are banked
+  with their integration named, so that an integration's error counts
+  once (`add --grids`, then `compare --b-bank`). Expected ratios against
+  `s501` at that size: at most 1.34 (three or more jets at 30 GeV).
+  Driver `fxfx012e.sh`.
+* Hermetic job on `fce6713` (E2, R7 and R8 merged; no submodule, its own
+  build directory): `cargo check --locked --workspace --all-targets
+  --features extended-validation` clean; tests 3172 passed, 0 failed, 58 ignored.
+* **Two gates farmed out**, the host being full with the merged runs until
+  the evening: the formal fixed-order jet gate (`pixi run
+  validate-nlo-jets`, the two ignored tests as they stand, on `2dbbbe0`) to
+  R6, and the folded FxFx 0+1 sample at `2, 2, 1` against
+  `dy4f_fxfx01_fold221` (five runs, both merging scales) to R7, each with
+  the consent for the one density set only, no change to a test, a tool or
+  a threshold, and the output committed beside the report. Both will be
+  agent-run cells, marked so.

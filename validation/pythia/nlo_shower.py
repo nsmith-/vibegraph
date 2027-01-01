@@ -37,8 +37,11 @@ The tolerance, fixed here and not read off a result. The comparison passes when
 
 The process exits nonzero when the comparison fails.
 
-Statistics. The Les Houches event is the independent unit: its outcome is first
-averaged over the Pythia seeds, and a cross section's error is the spread of the
+Statistics. The generator's draw is the independent unit. It is one Les Houches
+event, unless the generator writes an event above its unweighting bound as
+several records: `draw_numbers` finds those, and their contributions are added
+before any error is taken. An event's outcome is first averaged over the Pythia
+seeds, and a cross section's error is the spread of the
 signed per-event contributions over the events, which counts the fluctuation of
 the signs as well as the veto's. The integration error the file quotes (XERRUP)
 is common to all its events and is added to every cross section's error; it
@@ -68,7 +71,7 @@ import os
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -262,6 +265,32 @@ class NloFile:
     kind: np.ndarray | None = None
     #: The `<init>` block's lines: process number (LPRUP), XSECUP, XERRUP.
     processes: list[tuple[int, float, float]] | None = None
+    #: The generator's draw each record comes from (`draw_numbers`), numbered from
+    #: 0 in the order of the file; without it every record is its own.
+    draw: np.ndarray | None = None
+
+    def per_draw(self, x: np.ndarray) -> np.ndarray:
+        """Records x quantities summed over each draw's records, times draws /
+        records: the mean over the draws is the mean over the records."""
+        if self.draw is None:
+            return x
+        sizes = np.bincount(self.draw)
+        out = np.zeros((len(sizes), *x.shape[1:]))
+        np.add.at(out, self.draw, x)
+        return out * (len(sizes) / len(x))
+
+    def draws(self) -> dict:
+        """How the records spread over the draws. `split` counts the draws whose
+        records do not follow each other; `negative_fraction_error` is that of the
+        records' negative fraction."""
+        if self.draw is None:
+            return replace(self, draw=np.arange(self.n_events)).draws()
+        sizes, negative = np.bincount(self.draw), self.weights < 0
+        runs = 1 + int((np.diff(self.draw) != 0).sum())
+        off = np.bincount(self.draw, weights=negative - negative.mean())
+        return {"records": self.n_events, "draws": len(sizes), "largest": int(sizes.max()),
+                "repeated_records": self.n_events - len(sizes), "split": runs - len(sizes),
+                "negative_fraction_error": float(math.sqrt((off ** 2).sum()) / self.n_events)}
 
     @property
     def n_events(self) -> int:
@@ -308,12 +337,30 @@ def leg_classes(particles: list[tuple[int, int]], scalup: float, scales: str) ->
     return matched, weak
 
 
+def draw_numbers(momenta: list[tuple[str, ...]], weights: np.ndarray, path: Path) -> np.ndarray:
+    """Number the records by the generator's draw they come from.
+
+    A generator that meets a weight above its unweighting bound may write the
+    event as that many records of unit weight. They are one draw: where it lands
+    they all land. Records are of one draw when every leg's momentum and mass are
+    written alike. Independent points do not agree in all those digits, and the
+    test holds where copies are shuffled, written by parallel jobs, or given
+    flavours and colours of their own, which one of adjacent identical records
+    would not."""
+    first: dict[tuple[str, ...], int] = {}
+    draw = np.array([first.setdefault(p, len(first)) for p in momenta])
+    positive = np.bincount(draw, weights=weights > 0)
+    if ((positive > 0) & (positive < np.bincount(draw))).any():
+        raise ValueError(f"{path}: records with the same momenta have weights of both signs")
+    return draw
+
+
 def read_nlo(path: Path) -> NloFile:
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     run_card: dict[str, str] = {}
     slha: list[str] = []
     init: list[list[str]] = []
-    weights, npnlo, n_match, n_weak, kinds = [], [], [], [], []
+    weights, npnlo, n_match, n_weak, kinds, momenta = [], [], [], [], [], []
     section = ""
     numbers: list[list[str]] = []
     scales = ""
@@ -338,6 +385,7 @@ def read_nlo(path: Path) -> NloFile:
                     n_match.append(a)
                     n_weak.append(b)
                     kinds.append(kind)
+                    momenta.append(tuple(x for v in legs for x in v[6:11]))
                 section = ""
             elif section == "MGRunCard":
                 card = m.RUN_CARD_LINE.match(line)
@@ -363,7 +411,8 @@ def read_nlo(path: Path) -> NloFile:
         path, digest, run_card, run_masses(slha),
         sum(float(v[0]) for v in process), math.sqrt(sum(float(v[1]) ** 2 for v in process)),
         int(init[0][8]), np.array(weights), np.array(npnlo), np.array(n_match), np.array(n_weak),
-        np.array(kinds), [(int(v[3]), float(v[0]), float(v[1])) for v in process])
+        np.array(kinds), [(int(v[3]), float(v[0]), float(v[1])) for v in process],
+        draw_numbers(momenta, np.array(weights), path))
 
 
 def same_masses(a: dict[str, str], b: dict[str, str]) -> bool:
@@ -491,7 +540,7 @@ def binned_weight(weights: np.ndarray, runs: list[np.ndarray], name: str) -> np.
 @dataclass
 class Moments:
     """What every statistic below needs of one file's events x quantities matrix:
-    the number of events, the mean, and the events' sample covariance. A summary
+    the number of draws, the mean, and the draws' sample covariance. A summary
     that stores these can be compared without its event file."""
     n: int
     mean: np.ndarray
@@ -618,15 +667,15 @@ class Sample:
         return sorted({int(n) for f in self.files for n in f.npnlo if n >= 0})
 
     def contributions(self, classes: list[int]) -> list[np.ndarray]:
-        """Per file, events x quantities: the accepted signed weight in total and per npNLO."""
+        """Per file, draws x quantities: the accepted signed weight in total and per npNLO."""
         out = []
         for f, runs in zip(self.files, self.runs):
             x = accepted_weight(f.weights, runs)
-            out.append(np.stack([x, *(x * (f.npnlo == n) for n in classes)], axis=1))
+            out.append(f.per_draw(np.stack([x, *(x * (f.npnlo == n) for n in classes)], axis=1)))
         return out
 
     def histogram(self, name: str) -> list[np.ndarray]:
-        return [binned_weight(f.weights, runs, name) for f, runs in zip(self.files, self.runs)]
+        return [f.per_draw(binned_weight(f.weights, runs, name)) for f, runs in zip(self.files, self.runs)]
 
 
 def describe(s: Sample) -> dict:
@@ -634,34 +683,46 @@ def describe(s: Sample) -> dict:
     classes = s.classes()
     keys = ["total", *map(str, classes)]
     norm = s.norm_errors()
-    before = [np.stack([f.weights, *(f.weights * (f.npnlo == n) for n in classes)], axis=1) for f in s.files]
+    before = [f.per_draw(np.stack([f.weights, *(f.weights * (f.npnlo == n) for n in classes)], axis=1))
+              for f in s.files]
+    # Sums over the draws, which a ratio over several files adds up.
+    scale = [f.n_events / len(x) for f, x in zip(s.files, before)]
     after = s.contributions(classes)
     out: dict = {"n_events": sum(f.n_events for f in s.files), "cross_sections_pb": {}}
     mu0, cov0 = mean_and_cov(before, norm)
     mu1, cov1 = mean_and_cov(after, norm)
     for i, k in enumerate(keys):
-        fraction, dfraction = m.ratio(np.concatenate([x[:, i] for x in after]),
-                                      np.concatenate([x[:, i] for x in before]))
+        fraction, dfraction = m.ratio(np.concatenate([k * x[:, i] for k, x in zip(scale, after)]),
+                                      np.concatenate([k * x[:, i] for k, x in zip(scale, before)]))
         out["cross_sections_pb"][k] = {
             "in_file": [float(mu0[i]), float(math.sqrt(cov0[i, i]))],
             "accepted": [float(mu1[i]), float(math.sqrt(cov1[i, i]))],
             "accepted_over_in_file": [fraction, dfraction]}
     w = np.concatenate([f.weights for f in s.files])
     negative = float((w < 0).mean())
-    out["negative_weights"] = {"fraction": negative, "error": math.sqrt(negative * (1 - negative) / len(w)),
+    draws = [f.draws() for f in s.files]
+    dnegative = math.sqrt(sum((d["negative_fraction_error"] * d["records"]) ** 2 for d in draws)) / len(w)
+    out["negative_weights"] = {"fraction": negative, "error": dnegative,
                                "sum_abs_over_sum": float(abs(w).sum() / w.sum()),
                                "distinct_abs": int(len(np.unique(abs(w))))}
     out["files"] = []
     for i, f in enumerate(s.files):
         x = after[i][:, 0]
         out["files"].append({"path": str(f.path), "sha256": f.sha256, "n_events": f.n_events,
+                             "draws": draws[i],
                              "xsecup_pb": [f.xsecup, f.xerrup], "mean_xwgtup_pb": f.sigma,
                              "accepted_pb": [float(x.mean()), float(x.std(ddof=1) / math.sqrt(len(x)))]})
-    jets = np.concatenate(s.histogram("njet"))
+    jets = np.concatenate([k * x for k, x in zip(scale, s.histogram("njet"))])
     at_least = np.cumsum(jets[:, ::-1], axis=1)[:, ::-1]
-    x = np.concatenate([a[:, 0] for a in after])
+    x = np.concatenate([k * a[:, 0] for k, a in zip(scale, after)])
     out["jet_fractions"] = {f">={n}": list(m.ratio(at_least[:, n], x)) for n in range(1, jets.shape[1])}
     return out
+
+
+def print_draws(files: list[tuple[str, dict]]) -> None:
+    print("records / draws / largest draw: " + "; ".join(
+        f"{name} {d['records']} / {d['draws']} / {d['largest']}"
+        + (f" ({d['split']} not in one piece)" if d["split"] else "") for name, d in files))
 
 
 def pull_of(va: float, ea: float, vb: float, eb: float) -> dict:
@@ -828,6 +889,7 @@ def main() -> int:
             print(f"  {Path(row['path']).name}, seed {row['runs'][0]['seed']}: {row['runs'][0]['by_npNLO']}")
             if "classes" in row["runs"][0]:
                 print(f"    classes {row['runs'][0]['classes']}")
+        print_draws([(Path(row["path"]).name, row["draws"]) for row in side["files"]])
         for name, null in side["nulls"].items():
             if null:
                 print_comparison(f"{side['label']} null ({name})", null)

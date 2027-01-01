@@ -13,7 +13,9 @@ import math
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -28,7 +30,8 @@ BANK = n.m.ROOT / "validation/nlo/fxfx/bank"
 
 def toy_record(f: n.NloFile, data: list[np.ndarray], seed: int = 0, **settings) -> dict:
     """A run's summary of a toy sample, through the functions a real one takes."""
-    f.kind = np.where(np.arange(f.n_events) % 3 == 0, 2, 1)
+    if f.kind is None:
+        f.kind = np.where(np.arange(f.n_events) % 3 == 0, 2, 1)
     summary = {"version": ["8.3120e+00"], "jets": ["toy"]}
     runs = [{"seed": i, "summary": summary, "data": d} for i, d in enumerate(data)]
     checks = [{"by_npNLO": n.veto_reasons(d, f.npnlo), "lost_to_errors": 0, "messages": []} for d in data]
@@ -92,6 +95,90 @@ class Summary(unittest.TestCase):
             self.assertAlmostEqual(value[f"jets_{name}"], x.mean(), places=6)
             self.assertAlmostEqual(error[f"jets_{name}"], x.std(ddof=1) / math.sqrt(2000), places=6)
         self.assertAlmostEqual(value["negative_fraction"], (f.weights < 0).mean())
+
+    def test_a_banked_file_with_copies_is_that_of_the_events_written_once(self):
+        # Of each multiplicity known apart or not: the two normalisations.
+        for by_class in (True, False):
+            rng = np.random.default_rng(20270118)
+            f, runs = t.toy_file(rng, 2000, 0.2, norm=0.003)
+            f.kind = np.where(np.arange(2000) % 3 == 0, 2, 1)
+            if by_class:
+                f.processes = [(c, 2.0, 0.01) for c in (0, 1)]
+            copies = np.ones(2000, int)
+            copies[[5, 700, 701]] = 90, 7, 12
+            g, repeated = t.written_as(f, runs, copies)
+            once = replace(f, weights=f.weights * copies * 2000 / copies.sum())
+            a, b = (k.Banked([toy_record(*x)], "x") for x in ((once, runs), (g, repeated)))
+            # The bank rounds to nine digits. The negative fraction counts records.
+            for name, (v, e) in k.scalars(a).items():
+                if name != "negative_fraction":
+                    np.testing.assert_allclose(k.scalars(b)[name], (v, e), rtol=1e-6, err_msg=name)
+            for name in n.HISTOGRAMS:
+                x, y = a.histogram(name)[0], b.histogram(name)[0]
+                np.testing.assert_allclose(y.cov / y.n, x.cov / x.n, rtol=1e-5, atol=1e-10)
+            d = b.records[0]["before_shower"]
+            self.assertEqual((d["events"], d["draws"]["draws"], d["draws"]["largest"]), (2106, 2000, 90))
+
+    def test_copies_count_once_through_both_ways_to_compare_banked_runs(self):
+        # Runs with copies, and the same events written once, as a second bank and
+        # as a second integration of one bank: the same report from the command.
+        rng = np.random.default_rng(20270121)
+        reference, _ = toy_bank(rng, 5, 3000)
+        sides: dict[str, list[dict]] = {"copies": [], "once": []}
+        for i in range(5):
+            f, runs = t.toy_file(rng, 3000, 0.1, norm=0.003)
+            f.kind = np.where(np.arange(3000) % 3 == 0, 2, 1)
+            f.processes = [(c, 2.0, 0.01) for c in (0, 1)]
+            copies = np.ones(3000, int)
+            copies[i] = 80 + i
+            once = replace(f, weights=f.weights * copies * 3000 / copies.sum())
+            sides["copies"].append(toy_record(*t.written_as(f, runs, copies), 10 + i))
+            sides["once"].append(toy_record(once, runs, 10 + i))
+
+        def write(path: Path, records: list[dict], grids: str):
+            for r in records:
+                r["generator"].update(pdf_member_0_sha256="0", program="toy", grids=grids)
+                k.dump(r, path / f"s{grids}{r['generator']['seed']}.json")
+
+        def report(*arguments) -> tuple[dict, str]:
+            printed, out = io.StringIO(), d / "out.json"
+            with mock.patch.object(sys, "argv", ["nlo_bank.py", "compare", "--shower", "x", "--out", str(out),
+                                                 *map(str, arguments)]), contextlib.redirect_stdout(printed):
+                k.main()
+            return json.loads(out.read_text()), printed.getvalue()
+
+        made: dict[str, list[dict]] = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            write(d / "a", reference.records, "one")
+            for name, records in sides.items():
+                write(d / name, records, "two")
+                write(d / f"both-{name}", reference.records, "one")
+                write(d / f"both-{name}", records, "two")
+                made[name] = []
+                for arguments in (("--bank", d / "a", "--b-bank", d / name),
+                                  ("--bank", d / f"both-{name}", "--integration", "two")):
+                    out, printed = report(*arguments)
+                    made[name].append(out)
+                    self.assertIn("s14 3083 / 3000 / 84" if name == "copies" else "s14 3000 / 3000 / 1", printed)
+        for x, y in zip(made["copies"], made["once"]):
+            self.assertEqual(x["gate"]["status"], y["gate"]["status"])
+            for name, row in x["comparison"]["cross_sections_pb"].items():
+                np.testing.assert_allclose(row["b"], y["comparison"]["cross_sections_pb"][name]["b"], rtol=1e-6)
+            for name, h in x["comparison"]["histograms"].items():
+                self.assertEqual(h["bins"], y["comparison"]["histograms"][name]["bins"])
+                np.testing.assert_allclose(h["shape_b"], y["comparison"]["histograms"][name]["shape_b"], rtol=1e-5)
+                self.assertAlmostEqual(h["chi2"], y["comparison"]["histograms"][name]["chi2"], delta=1e-3)
+
+    def test_a_summary_that_does_not_count_draws_has_one_per_event(self):
+        bank, _ = toy_bank(np.random.default_rng(20270120), 2, 2000)
+        old = json.loads(json.dumps(bank.records))
+        for r in old:
+            del r["before_shower"]["draws"]
+        old = k.Banked(old, "x")
+        for name, v in k.scalars(bank).items():
+            np.testing.assert_allclose(k.scalars(old)[name], v, rtol=1e-8)
+        self.assertEqual(k.null_report(old, 50)["halves"]["histograms"], k.null_report(bank, 50)["halves"]["histograms"])
 
     def test_runs_that_differ_in_setup_are_refused(self):
         rng = np.random.default_rng(20270113)

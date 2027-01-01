@@ -69,6 +69,15 @@ are still judged by them.
 
 ## Folded samples
 
+A generator may instead write an event above its bound as several records of the
+usual weight; vibegraph does. Those records are one draw: where the event lands
+they all land, so counting them as independent understates the error of that bin.
+Records whose legs all have the same momenta as written are therefore added up,
+after the average over the Pythia seeds, before any error is taken, wherever in
+the file they are. The means do not change. A summary's
+`draws` holds the records, the draws and the largest draw, and `compare` prints
+them. One without it is from aMC@NLO, which writes no event twice.
+
 Folding removes negative S events but is not neutral for the shower: aMC@NLO
 writes the starting scale of one fold, picked by the modulus of its weight, where
 unfolded negative events subtract at theirs. The mean `SCALUP` of S events falls
