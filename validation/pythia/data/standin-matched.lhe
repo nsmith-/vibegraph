@@ -81,6 +81,7 @@ quota: each part's events N*sigma_k/sigma, rounded systematically, at one XWGTUP
   False = fixed_fac_scale1
   False = fixed_fac_scale2
   False = fixed_ren_scale
+  1, 1, 1 = folding
   6 = frame_id
   -O = global_flag
   False = gridpack

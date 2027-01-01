@@ -74,6 +74,15 @@ It passes R7's gate at both `qCut`. The worst shape is y(ee), χ² 37.5/17 (p 0.
 one bin, 2.0–2.5, at +3.4σ; its mirror bin is at −2.1σ, and the beams are symmetric: in
 |y| the χ² is 7.5/8 (`qCut` 20) and 9.4/8 (30).
 
+Worse grids would show first in the envelopes. They do not (means of the runs; the
+second and third line from MadGraph's logs, three runs each way):
+
+| np = 1 (np = 0) | unpatched | patched |
+|---|---|---|
+| signed events over the integral | 1.023 ± 0.004 (1.002 ± 0.002), 8 runs | 1.023 ± 0.009 (1.006 ± 0.004) |
+| points above the bound, per event | 0.0251 (0.0039) | 0.0249 (0.0032) |
+| integrand calls per event | 25.5 (4.8) | 25.9 (4.9) |
+
 **Its blind spot is two jets.** 53 of the 56 channels stop at MadGraph's minimum of four
 iterations with or without a floor.
 
@@ -152,6 +161,26 @@ normalised to the integral per multiplicity in both, and still moves (paired):
 
 All are below what the bank resolves, but they are real and have a known sign, hence the
 recommendation. R7's 0+1 bank has the same bias, +0.24 % on the merged σ.
+
+**A few restored events carry much of the error.** Of a million events 2.9 % are above
+the bound and 0.42 % by more than a factor 3; the largest factor is 430 (371 relative to
+its channel's mean), and each of the ten runs has a two-jet event above 59. Share of the
+variance that comes from the choice of events:
+
+| | `qCut` 20: factor above 3 | the largest single event | `qCut` 30: factor above 3 | the largest |
+|---|---|---|---|---|
+| merged σ | 49 % | 12 % | 29 % | 6 % |
+| from np = 2 | 70 % | 18 % | 53 % | 12 % |
+| 0 jets | 7 % | 4 % | 0 % | 0 % |
+| 1 jet | 26 % | 2.5 % | 8 % | 0.3 % |
+| 2 jets | 60 % | 14 % | 43 % | 10 % |
+| ≥ 3 jets | 42 % | 9 % | 34 % | 6 % |
+
+So the errors of two and more jets are themselves uncertain, and not Gaussian at 3σ. The
+scatter of the ten runs is *smaller* than the propagated error (merged σ at `qCut` 20: 1.6
+against 3.6 pb), and it cannot contain the shared integration (5.5 pb). The
+tables and `compare` therefore use the larger of the scatter and the full propagated error,
+not the scatter alone.
 
 # After the shower, lost weight put back
 

@@ -10,7 +10,7 @@ use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::DiagramSet;
 use vibegraph::generate::GenerateSettings;
 use vibegraph::hadronic::Observable;
-use vibegraph::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
+use vibegraph::nlo::events::artifact::{cost_factor, MatchedArtifact, MatchedSetup, Virtuals};
 use vibegraph::nlo::events::integrate::{integrate, MatchedIntegrationError};
 use vibegraph::nlo::fks::point::FksProcess;
 use vibegraph::nlo::fxfx::sample::Multiplicities;
@@ -160,6 +160,9 @@ struct EventsObject {
     sigma: f64,
     sigma_err: f64,
     sigma_abs: f64,
+    /// Of these events, and how many times more of them that takes than without.
+    negative_fraction: f64,
+    cost_factor: f64,
 }
 
 /// The result object of a matched run. The fields it shares with the leading-order one
@@ -179,6 +182,9 @@ struct MatchedResult {
     sigma_abs: f64,
     /// Of the events `generate` writes.
     negative_fraction: f64,
+    /// `(1 − 2f)⁻²` at that fraction `f`: how many times more events a sample needs for
+    /// the same relative error than one without negative weights.
+    cost_factor: f64,
     /// Of the leading-order cross section, at points that had no one-loop amplitude.
     leading_order_without_virtual: f64,
     parts: Vec<EventsObject>,
@@ -293,16 +299,18 @@ pub(super) fn run(
     for part in &artifact.parts {
         let sigma = shown(part.sigma_pb, part.sigma_err_pb);
         output::text_line(format_args!(
-            "  {:<9} = {sigma}",
+            "  {:<9} = {sigma} ({:.2}% negative)",
             match (artifact.setup.merging, part.born_multiplicity) {
                 (Some(_), n) => format!("{:?} {n}j", part.kind),
                 (None, _) => format!("{:?}", part.kind),
-            }
+            },
+            100.0 * part.negative_fraction()
         ));
     }
     output::text_line(format_args!(
-        "negative events: {:.2}%",
-        100.0 * artifact.negative_fraction()
+        "negative events: {:.2}%, cost factor {:.3}",
+        100.0 * artifact.negative_fraction(),
+        cost_factor(artifact.negative_fraction())
     ));
     let bank = phase::start(PhaseName::Bank);
     write(&args.out, path, args.force, &artifact)?;
@@ -319,6 +327,7 @@ pub(super) fn run(
         sigma_err,
         sigma_abs: artifact.sigma_abs_pb(),
         negative_fraction: artifact.negative_fraction(),
+        cost_factor: cost_factor(artifact.negative_fraction()),
         leading_order_without_virtual: artifact.without_virtual(),
         parts: artifact
             .parts
@@ -329,6 +338,8 @@ pub(super) fn run(
                 sigma: part.sigma_pb,
                 sigma_err: part.sigma_err_pb,
                 sigma_abs: part.sigma_abs_pb,
+                negative_fraction: part.negative_fraction(),
+                cost_factor: cost_factor(part.negative_fraction()),
             })
             .collect(),
         virtuals: VirtualObject::new(source, points),

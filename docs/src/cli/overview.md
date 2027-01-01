@@ -327,6 +327,21 @@ every event that is written has the amplitude itself. Points without one keep
 the approximation; the limit is 0.5% of the leading-order cross section, not a
 number of points.
 
+A sample with a fraction `f` of negative weights needs `(1 − 2f)⁻²` times the
+events of one without, for the same error; the results give that factor. `folding`
+in the run card lowers `f`, as in aMC@NLO: the weight of an S event becomes the
+average of several radiation points, as many as the product of its three numbers
+(for the energy, the angle and the azimuth of the radiation; each 1, 2, 4 or 8).
+
+```text
+  2, 2, 1 = folding
+```
+
+H events are not averaged, so their part of `f` stays. The cross sections do not
+change, and a point costs up to as many times more as it has radiation points. The
+starting scale written to an S event is that of one of its radiation points, so
+with jets in the Born process folding changes the distribution of that scale.
+
 `ickkw = 3` in the run card merges consecutive numbers of jets in one run, as
 FxFx does in aMC@NLO:
 
@@ -692,8 +707,8 @@ kinds, bumps the version.
   `collinear`; over sectors one of `born`, `virtual`, `integrated`,
   `real_minus_counterevents` and `remnants`, whose last two fields are `null`),
   `by_born` (over sectors, what each Born and the radiation off it add to `σ_NLO`:
-  `subprocesses`, lists of PDG codes with the incoming partons first, and `sigma`,
-  `sigma_err`; `null` by dipoles),
+  `subprocesses`, lists of PDG codes with the incoming partons first, `sigma`, `sigma_err`,
+  and `lo` with the same two; `null` by dipoles),
   `mu_r`,
   `alpha_s` at it, `n_f`, `sqrt_s`, `pdf` (`lhaid`, `set`, `member`, or `null`),
   `virtual` (`provider`, `analytic` or `loops`; `points`, those a one-loop

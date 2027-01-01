@@ -24,7 +24,7 @@ use super::{cli_error, sample_options, GenerateArgs, OutputEncoding};
 use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
-use crate::output::{self, GenerateResult, ObservableName, PartResult, SignsResult};
+use crate::output::{self, GenerateResult, ObservableName, PartResult, PartSigns, SignsResult};
 use crate::phase::{self, PhaseName};
 
 /// The processes of `artifact`, enumerated again from its card.
@@ -196,6 +196,16 @@ fn result(
         signs: Some(SignsResult {
             negative_events: sample.negative,
             integration_sigma_abs: artifact.sigma_abs_pb(),
+            parts: (artifact.parts.iter().zip(&sample.parts))
+                .map(|(part, written)| PartSigns {
+                    events: format!("{:?}", part.kind),
+                    born_multiplicity: part.born_multiplicity,
+                    events_written: written.written,
+                    negative_events: written.negative,
+                    integration_sigma_abs: part.sigma_abs_pb,
+                    integration_negative_fraction: part.negative_fraction(),
+                })
+                .collect(),
         }),
         parts: sample.parts.iter().map(PartResult::of).collect(),
     }
@@ -291,6 +301,19 @@ mod tests {
         let negative = file.events.iter().filter(|e| e.weight < 0.0).count();
         assert_eq!(signs.negative_events, negative as u64);
         assert!(negative > 0);
+        for (number, part) in signs.parts.iter().enumerate() {
+            let partons = part.born_multiplicity as usize + usize::from(part.events == "H");
+            let of_part = file.events.iter().filter(|e| {
+                let outgoing = e.particles.iter().filter(|p| p.status == 1);
+                let coloured = |pdg: i32| pdg.abs() < 6 || pdg == 21;
+                e.process_id == part.born_multiplicity as i32
+                    && outgoing.filter(|p| coloured(p.pdg)).count() == partons
+            });
+            let weights: Vec<f64> = of_part.map(|e| e.weight).collect();
+            assert_eq!(part.events_written, weights.len() as u64, "{number}");
+            let negative = weights.iter().filter(|w| **w < 0.0).count();
+            assert_eq!(part.negative_events, negative as u64, "{number}");
+        }
     }
 
     /// An artifact of a run this command cannot repeat is refused in words, and what only

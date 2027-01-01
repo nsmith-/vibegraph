@@ -744,7 +744,6 @@ impl VegasGrid {
     }
 
     /// Bin edges per dimension: `xi()[d]` has length `nbins() + 1`.
-    #[cfg(test)]
     pub(crate) fn xi(&self) -> &[Vec<f64>] {
         &self.xi
     }

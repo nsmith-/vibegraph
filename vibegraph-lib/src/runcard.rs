@@ -186,6 +186,16 @@ pub enum RunCardError {
          run has none, and its ptj and etaj cut on each parton. Drop the line"
     )]
     JetDefinitionAtLeadingOrder { name: &'static str, value: String },
+    #[error(
+        "folding = {0} does not say how often the energy, the angle and the azimuth of the \
+         radiation are folded; set three numbers out of 1, 2, 4 and 8, such as 4, 4, 1"
+    )]
+    Folding(String),
+    #[error(
+        "run card sets folding = {0}, which folds the radiation of a [QCD] run that is matched \
+         to a shower; a leading-order run has none. Drop the line"
+    )]
+    FoldingAtLeadingOrder(String),
     #[error("unknown run-card parameter '{name}' (line {line}) — check for a typo")]
     UnknownParam { name: String, line: usize },
     #[error(
@@ -492,12 +502,25 @@ impl RunCard {
         }
     }
 
-    /// Refuse what only a next-to-leading-order run has: the merging `ickkw = 3`, and a
-    /// jet algorithm or radius off its default, which has no effect where `ptj` and
-    /// `etaj` cut on partons.
+    /// `folding`: how often a matched run folds the energy, the angle and the azimuth of
+    /// the radiation of an S event. Each is 1, 2, 4 or 8.
+    pub fn folding(&self) -> [usize; 3] {
+        let line = self.values.get("folding").map(ParamValue::as_str);
+        line.map_or([1; 3], |line| {
+            parse_folding(line).expect("from_values admits only what is one")
+        })
+    }
+
+    /// Refuse what only a next-to-leading-order run has: the merging `ickkw = 3`, the
+    /// folding of its radiation, and a jet algorithm or radius off its default, which has
+    /// no effect where `ptj` and `etaj` cut on partons.
     pub fn refuse_next_to_leading_settings(&self) -> Result<(), RunCardError> {
         if self.merges_next_to_leading() {
             return Err(RunCardError::UnsupportedIckkw { ickkw: 3 });
+        }
+        if self.folding() != [1; 3] {
+            let line = self.values["folding"].as_str();
+            return Err(RunCardError::FoldingAtLeadingOrder(line.to_string()));
         }
         for name in JET_DEFINITION {
             let value = self.values.get(name);
@@ -637,7 +660,7 @@ impl RunCard {
     /// the generation's `settings`, the generate-stage fields that are refused
     /// off their default at that default, and `iseed` as the generation's
     /// `seed` where it fits MadGraph's 32-bit integer (the card's own otherwise).
-    /// [`JET_DEFINITION`] is left out: events are leading order, and MadGraph's card for
+    /// [`NEXT_TO_LEADING`] is left out: events are leading order, and MadGraph's card for
     /// them has no such keys.
     ///
     /// [`nlo_banner_with`](Self::nlo_banner_with) is the record of a
@@ -649,7 +672,7 @@ impl RunCard {
     ) -> BTreeMap<String, ParamValue> {
         let mut out: BTreeMap<String, ParamValue> = self
             .banner_values()
-            .filter(|(name, _)| !JET_DEFINITION.contains(name))
+            .filter(|(name, _)| !NEXT_TO_LEADING.contains(name))
             .map(|(name, value)| (name.to_string(), value.clone()))
             .collect();
         for name in classes::generate_fields() {
@@ -680,8 +703,8 @@ impl RunCard {
         out
     }
 
-    /// [`banner_with`](Self::banner_with) as aMC@NLO records a run: with the jet
-    /// definition, and with `ickkw` and `ptj` as a shower-side merging reads them.
+    /// [`banner_with`](Self::banner_with) as aMC@NLO records a run: with
+    /// [`NEXT_TO_LEADING`], and with `ickkw` and `ptj` as a shower-side merging reads them.
     /// `ickkw` is `3` in a sample merged at the generation cut `merged_at`, and `0`
     /// in an unmerged one.
     pub(crate) fn nlo_banner_with(
@@ -692,7 +715,7 @@ impl RunCard {
     ) -> BTreeMap<String, ParamValue> {
         let mut out = self.banner_with(settings, seed);
         for (name, value) in self.banner_values() {
-            if JET_DEFINITION.contains(&name) {
+            if NEXT_TO_LEADING.contains(&name) {
                 out.insert(name.to_string(), value.clone());
             }
         }
@@ -952,6 +975,10 @@ impl RunCard {
                 value: pairing.to_string(),
             });
         }
+        let folding = values.get("folding").expect("known param").as_str();
+        if parse_folding(folding).is_none() {
+            return Err(RunCardError::Folding(folding.to_string()));
+        }
 
         let iseed = i("iseed");
         if iseed < 0 {
@@ -1113,7 +1140,22 @@ fn strip_quotes(tok: &str) -> &str {
     }
 }
 
-/// The parameters that define the jets of a next-to-leading-order run.
+/// Three folding numbers as MadGraph writes a list: separated by commas or blanks, in
+/// brackets or without.
+fn parse_folding(line: &str) -> Option<[usize; 3]> {
+    let list = line.trim().trim_matches(['[', ']']);
+    let numbers: Option<Vec<usize>> = list
+        .split([',', ' ', '\t'])
+        .filter(|word| !word.is_empty())
+        .map(|word| word.parse().ok().filter(|n| [1, 2, 4, 8].contains(n)))
+        .collect();
+    numbers?.try_into().ok()
+}
+
+/// The parameters that only a next-to-leading-order card has.
+const NEXT_TO_LEADING: [&str; 3] = ["jetalgo", "jetradius", "folding"];
+
+/// Those of them that define its jets.
 const JET_DEFINITION: [&str; 2] = ["jetalgo", "jetradius"];
 
 /// The MadGraph LO defaults, transcribed from `RunCardLO.default_setup`
@@ -1230,6 +1272,7 @@ static PARAM_DEFAULTS: &[(&str, Def)] = &[
     // the names and defaults of aMC@NLO's (`RunCardNLO.default_setup`, banner.py).
     ("jetalgo", Def::F(1.0)),
     ("jetradius", Def::F(0.7)),
+    ("folding", Def::O("1, 1, 1")),
     ("etab", Def::F(-1.0)),
     ("etaa", Def::F(2.5)),
     ("etal", Def::F(2.5)),
@@ -2103,7 +2146,7 @@ mod tests {
 
         let departures = departures();
         // Keys MadGraph's leading-order card does not have.
-        let own = ["identical_decay_pairing", "jetalgo", "jetradius"];
+        let own = ["identical_decay_pairing", "jetalgo", "jetradius", "folding"];
         for (name, def) in PARAM_DEFAULTS {
             if own.contains(name) {
                 assert!(

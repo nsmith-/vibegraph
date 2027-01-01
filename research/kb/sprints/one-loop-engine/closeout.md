@@ -248,7 +248,7 @@ Filed:
 
 - **Features:**
   the loop model is not bundled (closed by the fxfx-drell-yan sprint),
-  [no command uses the engine](../../backlog/feature/cli-cannot-use-the-loop-engine.md),
+  no command uses the engine (closed by the fxfx-drell-yan sprint),
   [massive quark loops](../../backlog/feature/one-loop-massive-quark-loops-missing.md),
   five propagators (closed since by the
   [fxfx-drell-yan](../fxfx-drell-yan/sprint.md) sprint).
@@ -270,8 +270,8 @@ Noted on existing items:
 points without a virtual (closed by the fxfx-drell-yan sprint),
 [an external provider](../../backlog/feature/external-one-loop-provider-not-connected.md),
 [electroweak corrections](../../backlog/feature/nlo-electroweak-corrections-missing.md),
-[coloured final states at proton beams](../../backlog/feature/nlo-coloured-final-states-at-proton-beams-refused.md),
-[jet definition](../../backlog/feature/nlo-jet-definition-missing.md),
+coloured final states at proton beams (closed by the fxfx-drell-yan sprint),
+jet definition (closed by the fxfx-drell-yan sprint),
 [gluon Born constants](../../backlog/validation/nlo-gluon-born-constants-not-closed.md),
 [gated test code in CI](../../backlog/hygiene/feature-gated-test-code-not-compiled-in-ci.md),
 [rustdoc warnings](../../backlog/hygiene/rustdoc-warnings-ungated.md).

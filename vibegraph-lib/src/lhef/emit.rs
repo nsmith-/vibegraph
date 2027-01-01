@@ -364,6 +364,8 @@ pub struct PartSample {
     pub written: u64,
     /// The part's records that are a further copy of an event already written.
     pub duplicates: u64,
+    /// The part's records of negative weight.
+    pub negative: u64,
     /// The cross section the part's own accept/reject pass estimated, in
     /// picobarns, and that estimate's statistical error; `None` where the part
     /// was drawn in one pass with the others.
@@ -1500,6 +1502,7 @@ impl UnweightStrategy for UnitWeight {
         let mut part_written = vec![0u64; parts.len()];
         let mut part_drawn = vec![0u64; parts.len()];
         let mut part_duplicates = vec![0u64; parts.len()];
+        let mut part_negative = vec![0u64; parts.len()];
         progress::unweighting(0, plan.nevents as u64);
         while writer.events_written() < plan.nevents as u64 {
             let Some(event) = source.next_event() else {
@@ -1518,6 +1521,7 @@ impl UnweightStrategy for UnitWeight {
             part_written[event.part] += copies;
             if event.weight < 0.0 {
                 negative += copies;
+                part_negative[event.part] += copies;
             }
             part_drawn[event.part] += 1;
             part_duplicates[event.part] += copies.saturating_sub(1);
@@ -1549,6 +1553,7 @@ impl UnweightStrategy for UnitWeight {
                     drawn: part_drawn[k],
                     written: part_written[k],
                     duplicates: part_duplicates[k],
+                    negative: part_negative[k],
                     sample_sigma_pb: None,
                     sample_sigma_err_pb: None,
                 })
@@ -1746,6 +1751,7 @@ impl Quota {
             out.sums[k].add(event.weight);
             if event.weight < 0.0 {
                 out.negative += copies;
+                part.negative += copies;
             }
             remaining[k] = quota_of(part).saturating_sub(part.written);
         }

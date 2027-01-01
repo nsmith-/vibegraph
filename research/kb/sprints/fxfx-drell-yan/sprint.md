@@ -131,6 +131,7 @@ Later rows are added when the stage before them reports.
 | M2 | The matched point: S and H weights | feature-dev (Opus) | its own cloud session | K3, M1, E0 |
 | X3 | The FxFx weights on the matched point | feature-dev (Opus) | its own cloud session, beside M2 | K3, M1, X1, X2 |
 | E1 | Fewer negative weights, the exact steps: baseline, sector sum, folding | feature-dev (Opus) | its own cloud session, beside X3 | M2, E0, X3 |
+| E2 | Fewer negative weights: a Born-level scale for S, H summed over the sectors of one real configuration | feature-dev (Opus) | its own cloud session, beside X3 | E1, M2, X3 |
 
 ## Rules for every session
 

@@ -71,10 +71,13 @@ set or a frozen MadGraph run carries `required-features =
 absent from the default build rather than deciding at runtime that it has
 nothing to do.[^n24-u1] The `--lib` target has no per-test registration, so the
 library unit tests that need banked inputs use
-`#[cfg(feature = "extended-validation")]` instead; integration tests never do. Most of
-them read `loop_sm` from the submodule: the one-loop engine's counterterms, renormalised
-amplitude and provider have no hermetic test
-(backlog (closed by the fxfx-drell-yan sprint)).
+`#[cfg(feature = "extended-validation")]` instead; integration tests never do. The
+one-loop engine is not among them: `loop_sm` is compiled into the library
+(`vibegraph-lib/src/ufo/loop_sm_assets/`, as `models/sm` is), so its counterterms,
+renormalised amplitude and provider, and the FKS and matching code that uses them,
+are tested in the hermetic layer. What stays gated there are the comparisons with
+banked MadLoop values and aMC@NLO points, and everything that needs a parton density
+set.
 
 The tests that need the submodule are gated targets that fail loudly when it
 is absent, never soft-skipping:

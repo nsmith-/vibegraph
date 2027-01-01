@@ -24,14 +24,14 @@ larger of the quoted errors in quadrature and the spread of the seeds over √n.
 | `dy13_4f_j_ptj30` | 224.88 ± 0.11 | 308.10 ± 0.30 | 1.3701 ± 0.0015 | 0.1122735 |
 | `dy13_4f_jj_ptj30` | 77.850 ± 0.022 | 84.00 ± 0.32 | 1.0791 ± 0.0041 | 0.1122735 |
 
-They are in `validation/nlo/amcatnlo_sigma_reference.json`, which the gates read.
+These are aMC@NLO's own totals, in `validation/nlo/amcatnlo_sigma_reference.json`. The gates read the
+[by-points numbers](#the-by-points-numbers-banked-and-gated) beside them, which are free of the bias below.
 The `e+ e-` row is gated and passes. The other two have no vibegraph number yet.
 
 **Read the errors as lower bounds.** aMC@NLO's totals move with the accuracy asked for, by more than
 the quoted error or the seed spread shows; see [the budget bias](#the-budget-bias).
 The one-jet and two-jet LO runs therefore ask for more accuracy than the brief said.
-The two-jet NLO was not repeated at a tighter request, and could be off by about half a
-percent beyond its error.
+The two-jet NLO was not repeated at a tighter request; its saved iterations show no bias, to 0.4%.
 
 # The PDF set (item 1)
 
@@ -100,7 +100,8 @@ error for one seed: above 1, aMC@NLO understates its error. With five seeds it i
 
 # The budget bias
 
-MINT adapts its grids on the points it integrates, and a coarse grid can bias the total: low at LO, high in the `e+ e-` NLO.
+MINT weights its iterations by one over their error, and an iteration that misses a peak is low *and* quotes a
+small error, so the combined total is biased ([traced in the addendum](#addendum-whose-is-the-two-jet-lo-difference)).
 Every seed is off the same way, so neither the spread nor χ²/dof shows it. Measured:
 
 | Run | Loose | Tight | Independent value |
@@ -114,8 +115,6 @@ At 0.001 the two-jet LO is still 0.2% (3.9σ) below vibegraph's tree level, so i
 times: a LO gate at this row needs a tolerance of about 0.3%. The tight `ee500…` value is two seeds. vibegraph's values are
 informal runs of `integrate` on the tree-level process with `drjj = 0.4`, not banked anywhere.
 
-The explanation in the first sentence is an inference from how the totals move, not something traced in MINT's code.
-
 **The `e+ e-` gate.** The gate's five vibegraph seeds (11–15) pass: pulls −0.10 (LO), −1.35 (NLO),
 −1.55 (K). Twenty other seeds give NLO 1.81176 ± 0.00035, 4.1σ below the banked 1.81344, or 0.09%.
 The separate integral (a throwaway script, which reproduces the inclusive K = 1 + αs/π to 5·10⁻⁶) gives 1.81236, and tighter
@@ -123,7 +122,8 @@ aMC@NLO runs give 1.81258, 1.4σ from it and 3.4σ below the banked value. So th
 integral. The gate's tolerance is 0.3%, and it passes either way.
 
 **The two-jet NLO is the exposed number.** It was run at 0.01, where LO is 0.5% low.
-Five seeds at 0.005 would test it; by R0's scaling that is about 62 CPU-hours here. It was not done.
+Recombining its iterations without the weights gives 83.97 ± 0.37, so no bias is visible at that precision (addendum).
+Five seeds at 0.005 would sharpen it; by R0's scaling that is about 62 CPU-hours here. It was not done.
 
 What was checked on two-jet seed 101: all 920 pole checks pass at 1e-5, αs is right and no unstable
 phase-space point was left unrescued. Directories that are mirror images under exchange of the beams agree
@@ -198,7 +198,7 @@ Not run: everything that needs NNPDF23 or the reference-data bundle, which the c
 
 # Found
 
-1. aMC@NLO's totals are biased at loose requests (above). The other banked rows were not checked for it.
+1. aMC@NLO's totals are biased at loose requests (above). The other five banked rows cannot be checked: their logs were not kept.
 2. `cli_batch_stop::a_second_signal_takes_the_default_action` is intermittent: it failed in the workspace run and in 1 of
    6 repeats on the loaded machine, 0 of 6 at low priority. This branch does not touch that code. It sends two SIGTERMs
    100 ms apart, so the kernel merging them is a possible cause; that is untested.
@@ -206,3 +206,179 @@ Not run: everything that needs NNPDF23 or the reference-data bundle, which the c
 4. R0's estimate of about 104 pb for the two-jet NLO does not hold: it is 84.
 5. The container restarted once, during the two-jet compilation, and left empty object files. Anyone
    resuming a MadGraph directory after that should clear the objects first. The cause is unknown.
+6. `extract_sigma.py` and `madevent_seeds.sh` read the first field of MadEvent's `results.dat`, the integral of |w|. The signed
+   cross section is the tenth. They differ for a PDF set that goes negative: by 0.11% on the two-jet row.
+7. One jet, MadEvent's 10 000-event runs read 0.11% below tighter ones (224.62 ± 0.08 against 224.88 ± 0.06). This is evidence for
+   `llj-family-reads-high-vs-seed-records`, at another PDF set, other cuts and another MadGraph version than that item's.
+
+# Addendum: whose is the two-jet LO difference?
+
+**It is aMC@NLO's.** vibegraph read 0.2% to 0.3% above the banked two-jet LO, 77.850 ± 0.022 pb. MadEvent agrees
+with vibegraph, and so does aMC@NLO when its own iterations are averaged without MINT's weights. Two-jet LO, in pb:
+
+| Source | Seeds | σ |
+|---|---|---|
+| aMC@NLO, banked | 5 | 77.850 ± 0.022 |
+| aMC@NLO, the same iterations averaged by points | 5 | 77.963 ± 0.027 |
+| MadEvent, signed | 6 | 77.980 ± 0.024 |
+| vibegraph, sum of 28 class runs | 5 | 78.011 ± 0.026 |
+| vibegraph, one card (informal, above) | 8 | 78.01 ± 0.04 |
+| vibegraph, K4's sector run (as the manager quoted it) | 4 | 78.070 ± 0.037 |
+
+What remains between vibegraph and MadEvent is 0.04 ± 0.05% (my runs), or 0.06 ± 0.04% with K4's. A difference below 0.1% is not excluded.
+Step 4 (fixed phase-space points) was therefore not needed, and was not done.
+
+## The mechanism
+
+`combine_iterations` in MINT (`mint_module.f90`) averages iterations with weights 1/error, and a run may also stop once its
+error is small enough. Low iterations quote small errors, so both favour them. aMC@NLO keeps
+every iteration in `alllogs_*.html`. Applying MINT's weights to those reproduces every banked seed to 2·10⁻⁴
+(the logs print four digits); weighting by the number of points instead gives:
+
+| Row | Banked | By points | Change (%) |
+|---|---|---|---|
+| `dy13_4f_jj_ptj30` LO | 77.850 | 77.963 ± 0.027 | +0.14 |
+| `dy13_4f_jj_ptj30` NLO | 84.00 | 83.97 ± 0.37 | -0.04 |
+| `dy13_4f_j_ptj30` LO | 224.88 | 224.93 ± 0.094 | +0.02 |
+| `dy13_4f_j_ptj30` NLO | 308.10 | 308.13 ± 0.39 | +0.01 |
+| `ee500_jj_ptj100_etaj15` LO | 1.87773 | 1.87781 ± 0.00017 | +0.00 |
+| `ee500_jj_ptj100_etaj15` NLO | 1.81344 | 1.81263 ± 0.00023 | -0.04 |
+
+The `ee500…` NLO moves the other way, onto the separate Catani–Seymour integral (1.81236 ± 0.00008). Its
+weights have both signs, so a low iteration there is a missed negative region; that reading is a guess. The NLO of the Drell–Yan rows does not move beyond its error.
+
+Per seed, by points:
+
+| Row, order | 101 | 102 | 103 | 104 | 105 |
+|---|---|---|---|---|---|
+| `dy13_4f_jj_ptj30` LO | 77.906 | 77.956 | 78.018 | 78.006 | 77.929 |
+| `dy13_4f_jj_ptj30` NLO | 83.69 | 84.67 | 83.55 | 84.45 | 83.48 |
+| `dy13_4f_j_ptj30` LO | 224.69 | 225.15 | 224.93 | 224.74 | 225.12 |
+| `dy13_4f_j_ptj30` NLO | 308.00 | 309.19 | 308.70 | 306.93 | 307.84 |
+
+## Per class (step 1)
+
+The subprocess sets are the same. aMC@NLO's 46 directories hold 116 subprocesses (ordered initial state, final state),
+read from `born_leshouche.inc`; vibegraph's `enumerate` gives 116 with its beam mirrors, and the multisets are
+equal. Directories that are beam mirrors are joined, which leaves 28 classes. vibegraph ran each class as its own card, five seeds of 8 × 10⁶ points.
+
+| Class group | Subprocesses | aMC@NLO, banked | By points | MadEvent | vibegraph | Banked / vibegraph − 1 (%) |
+|---|---|---|---|---|---|---|
+| q g | 16 | 57.179 | 57.248 ± 0.027 | 57.219 ± 0.017 | 57.235 ± 0.017 | −0.10 |
+| four quarks | 88 | 13.142 | 13.183 ± 0.013 | 13.205 ± 0.009 | 13.219 ± 0.004 | −0.58 |
+| g g | 4 | 3.820 | 3.821 ± 0.005 | 3.825 ± 0.002 | 3.826 ± 0.001 | −0.14 |
+| q q̄ → g g | 8 | 3.709 | 3.711 ± 0.004 | 3.7313 ± 0.0007 | 3.7322 ± 0.0010 | −0.63 |
+
+The difference is not uniform, so it is no common factor (coupling, flux, cut). MadEvent and vibegraph agree in every group.
+
+q q̄ → g g stays 0.56 ± 0.11% low even by points. To test that, its four directories were run alone with fixed points (`req_acc_FO = -1`,
+6 × 300 000 a channel, no stopping rule), 16 seeds: **3.7311 ± 0.0016** by points, against vibegraph's 3.7322 ± 0.0010; MINT's own combination
+of the same runs gives 3.7277 ± 0.0011. So that remainder was the run's budget too. Within those runs the first iteration after the grids is low
+(3.713 ± 0.004 against about 3.735 for the other five); why is not known.
+
+All 28 classes, in pb:
+
+| Class | Subprocesses | aMC@NLO, banked | by points | vibegraph | banked/vg − 1 (%) | by points/vg − 1 (%) | pull |
+|---|---|---|---|---|---|---|---|
+| `gu_uemepg` | 4 | 23.778 | 23.811 ± 0.018 | 23.813 ± 0.015 | -0.15 | -0.01 ± 0.10 | -0.1 |
+| `dg_demepg` | 4 | 18.657 | 18.672 ± 0.019 | 18.656 ± 0.008 | +0.01 | +0.09 ± 0.11 | +0.8 |
+| `dxg_dxemepg` | 4 | 8.7795 | 8.7903 ± 0.0067 | 8.791 ± 0.0035 | -0.13 | -0.01 ± 0.09 | -0.1 |
+| `gux_uxemepg` | 4 | 5.9647 | 5.9738 ± 0.0063 | 5.9743 ± 0.0029 | -0.16 | -0.01 ± 0.12 | -0.1 |
+| `du_duemep` | 8 | 3.185 | 3.1962 ± 0.0083 | 3.2099 ± 0.0029 | -0.78 | -0.43 ± 0.27 | -1.6 |
+| `gg_emddxep` | 2 | 2.1159 | 2.1161 ± 0.0037 | 2.1178 ± 0.00063 | -0.09 | -0.08 ± 0.18 | -0.5 |
+| `uux_emepgg` | 4 | 1.9339 | 1.936 ± 0.0029 | 1.9463 ± 0.00079 | -0.64 | -0.53 ± 0.16 | -3.4 |
+| `dxu_dxuemep` | 8 | 1.7952 | 1.8008 ± 0.004 | 1.8064 ± 0.0012 | -0.62 | -0.31 ± 0.23 | -1.3 |
+| `ddx_emepgg` | 4 | 1.7748 | 1.7752 ± 0.0027 | 1.7858 ± 0.00069 | -0.62 | -0.59 ± 0.16 | -3.7 |
+| `gg_emuuxep` | 2 | 1.7044 | 1.7053 ± 0.0029 | 1.7078 ± 0.00054 | -0.20 | -0.14 ± 0.17 | -0.8 |
+| `uu_uuemep` | 2 | 1.232 | 1.2336 ± 0.0051 | 1.2395 ± 0.00093 | -0.61 | -0.47 ± 0.42 | -1.1 |
+| `dux_duxemep` | 8 | 0.99358 | 0.99781 ± 0.0033 | 0.99688 ± 0.00048 | -0.33 | +0.09 ± 0.33 | +0.3 |
+| `uux_uuxemep` | 4 | 0.96852 | 0.97312 ± 0.0025 | 0.9758 ± 0.00062 | -0.75 | -0.27 ± 0.26 | -1.1 |
+| `ddx_ddxemep` | 4 | 0.86952 | 0.87253 ± 0.0027 | 0.87313 ± 0.00043 | -0.41 | -0.07 ± 0.32 | -0.2 |
+| `dd_ddemep` | 2 | 0.63088 | 0.63285 ± 0.0021 | 0.63423 ± 0.00034 | -0.53 | -0.22 ± 0.33 | -0.7 |
+| `dsx_dsxemep` | 4 | 0.5969 | 0.60054 ± 0.0022 | 0.599 ± 0.00028 | -0.35 | +0.26 ± 0.38 | +0.7 |
+| `ucx_ucxemep` | 4 | 0.55594 | 0.5583 ± 0.0016 | 0.56096 ± 0.00039 | -0.89 | -0.47 ± 0.29 | -1.7 |
+| `dxux_dxuxemep` | 8 | 0.52272 | 0.52298 ± 0.0018 | 0.52303 ± 0.00022 | -0.06 | -0.01 ± 0.36 | -0.0 |
+| `uc_ucemep` | 2 | 0.44222 | 0.44381 ± 0.0016 | 0.44465 ± 0.00029 | -0.55 | -0.19 ± 0.36 | -0.5 |
+| `ds_dsemep` | 2 | 0.39344 | 0.3936 ± 0.0018 | 0.39511 ± 0.00019 | -0.42 | -0.38 ± 0.46 | -0.8 |
+| `uux_emddxep` | 8 | 0.19018 | 0.19028 ± 0.00042 | 0.18983 ± 0.00014 | +0.18 | +0.24 ± 0.23 | +1.0 |
+| `ddx_emuuxep` | 8 | 0.16875 | 0.16882 ± 0.00031 | 0.16889 ± 9.2e-05 | -0.08 | -0.04 ± 0.19 | -0.2 |
+| `dxdx_dxdxemep` | 2 | 0.14097 | 0.14124 ± 0.00057 | 0.14199 ± 6.4e-05 | -0.72 | -0.53 ± 0.41 | -1.3 |
+| `dxsx_dxsxemep` | 2 | 0.12874 | 0.12869 ± 0.00068 | 0.13027 ± 5.8e-05 | -1.17 | -1.21 ± 0.53 | -2.3 |
+| `uux_emccxep` | 4 | 0.087944 | 0.087953 ± 0.00015 | 0.088196 ± 0.00011 | -0.29 | -0.28 ± 0.22 | -1.3 |
+| `uxux_uxuxemep` | 2 | 0.08524 | 0.085349 ± 0.00042 | 0.086124 ± 3.9e-05 | -1.03 | -0.90 ± 0.49 | -1.8 |
+| `ddx_emssxep` | 4 | 0.081598 | 0.081614 ± 0.00013 | 0.081641 ± 5.5e-05 | -0.05 | -0.03 ± 0.18 | -0.2 |
+| `uxcx_uxcxemep` | 2 | 0.072546 | 0.072608 ± 0.00041 | 0.073339 ± 3.5e-05 | -1.08 | -1.00 ± 0.56 | -1.8 |
+
+## MadEvent (step 2)
+
+The pinned 3.7.1, `p p > e+ e- j j QCD=2 QED=2`, aMC@NLO's parameter card, `survey` then `refine 0.002`, six seeds.
+Lines of MadEvent's default run card that were changed:
+
+| Setting | Value | In aMC@NLO's card |
+|---|---|---|
+| `pdlabel`, `lhaid` | `lhapdf`, 260400 | the same |
+| `fixed_ren_scale`, `fixed_fac_scale` | `True` | the same |
+| `scale`, `dsqrt_q2fact1`, `dsqrt_q2fact2` | 91.188 | `muR_ref_fixed`, `muF_ref_fixed` |
+| `ptj`, `etaj` | 30, 4.5 | the same, on jets |
+| `drjj` | 0.4 | `jetalgo = -1`, `jetradius = 0.4` |
+| `mmll`, `mmllmax` | 60, 120 | `mll_sf`, and `custom_fcts` for the upper edge |
+| `ptl`, `drll`, `drjl` | 0 | `ptl`, `drll`: 0; no `drjl` |
+| `etal` | -1 | the same |
+| `maxjetflavor` | 4 | set by the process |
+| `use_syst` | `False` | `reweight_scale`, `reweight_PDF`: `False` |
+
+**MadEvent's first column is the wrong one for this PDF set.** `results.dat` starts with the integral of |w|, and the signed
+cross section is the tenth number. NNPDF30 NLO goes negative in places, so they differ: 78.062 against 77.980 here (0.11%), and 225.01 against 224.88 with one jet. `extract_sigma.py` and `madevent_seeds.sh` read the first
+column. For a positive set that is harmless; a reference with an NLO set must read the tenth.
+
+## What this says about `llj-family-reads-high-vs-seed-records`
+
+One jet, this card, signed MadEvent in pb:
+
+| Source | Seeds | σ |
+|---|---|---|
+| MadEvent, `generate_events` with 10 000 events, as the seed records are made | 40 | 224.62 ± 0.08 |
+| MadEvent, `refine 0.0007` | 6 | 224.88 ± 0.06 |
+| aMC@NLO LO, by points | 5 | 224.93 ± 0.09 |
+| vibegraph (informal) | 5 | 224.80 ± 0.07 |
+
+With a real budget all three codes agree. MadEvent's 10 000-event runs are low by 0.11% (2.6σ by quoted errors, 4.1σ by seed spread), and its
+`sample_result` also weights iterations by relative error. So part of that item's +0.2% is likely the
+reference's budget. It does not prove the item: this is another PDF set, other cuts and another MadGraph version than the records, and 0.11% is
+about half of 0.2%. The test is the item's own card: a few seeds of `refine 0.0005` against the records. That needs NNPDF23, which I may not fetch.
+
+## Step 3, and the two-jet NLO
+
+The ladder step at 0.0003 was not run. The recombination and the fixed-point runs separate the bias from the statistics, which a
+smaller request would not. 77.85 is not converged: the same logs give 77.96.
+
+- The by-points numbers are banked and the gates read them; see [below](#the-by-points-numbers-banked-and-gated).
+- For the two-jet NLO the 62 CPU-hours at 0.005 would now buy statistics, not remove a known bias. I would not spend them unless a gate needs better than 0.4%.
+
+## Costs
+
+vibegraph's classes: about 40 min wall for five seeds of 28. MadEvent two jets: about 8 min wall a seed. Fixed-point q q̄ → g g: 90 s a seed. Whole-process
+fixed-point runs: 11.5 min each (two, by points 77.92 ± 0.09). One-jet MadEvent: 20 s (10 000 events) and about 85 s (tight).
+
+Two failures were caught and their output discarded. MadGraph's parallel `make` raced on `libmodel.a` when a parameter card was copied again, and the runs after it read back
+the previous `results.dat` with exit status 0. Building serially first, and requiring a fresh `results.dat`, fixed it.
+
+## The by-points numbers, banked and gated
+
+Each of the three rows now has `by_points` beside aMC@NLO's own numbers, which are unchanged: LO, NLO and K, the seeds, and every directory.
+`gate_reads` names the reading a gate compares with. It is `by_points` for these three rows, and `amcatnlo` for the five older rows,
+whose logs were not kept. `extract_nlo_sigma.py` writes both, and stops if MINT's weights applied to
+the logged iterations do not give the banked total to 2·10⁻⁴.
+
+| Row | LO | NLO | K |
+|---|---|---|---|
+| `ee500_jj_ptj100_etaj15` | 1.87781 ± 0.00017 | 1.81263 ± 0.00023 | 0.96529 ± 0.00015 |
+| `dy13_4f_j_ptj30` | 224.93 ± 0.09 | 308.13 ± 0.39 | 1.3699 ± 0.0018 |
+| `dy13_4f_jj_ptj30` | 77.963 ± 0.027 | 83.97 ± 0.37 | 1.0770 ± 0.0048 |
+
+**J1's row passes against the new numbers**, and closer: pulls −0.28 (LO), −0.03 (NLO), +0.19 (K), from −0.10, −1.35 and −1.55. vibegraph's
+twenty other seeds read −2.25σ (LO), −2.09σ (NLO) and −0.80σ (K), from −1.97, −4.08 and −3.18. K agrees with the separate integral's 0.96528 ± 0.00004.
+The two other `e+ e-` rows were run again through the changed reader and pass.
+
+Limits: the points of an iteration are the number per pass, as printed. MINT repeats the pass until enough points are non-zero, which the
+logs do not say, so the relative weights within a doubling step are approximate. Where a step had a fixed number of points they are equal.

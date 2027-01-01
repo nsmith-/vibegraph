@@ -7,6 +7,7 @@ use rand::Rng;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::fold::{SameBorn, Strata};
 use super::{aim, EventKind, FullSize, MatchedIntegrand, OneLoop, Scratch};
 use crate::nlo::fks::integrand::{
     counts, drawn_share, sector_shares, surveyor, OtherBorns, Survey, Trained, EMISSION_NDIM,
@@ -20,13 +21,16 @@ pub struct TrainedEvents {
     /// Of S and of H, per Born.
     group_shares: [Vec<Vec<f64>>; 2],
     full_sizes: Option<[Vec<FullSize>; 2]>,
+    /// Of the S events of each channel, where they are folded.
+    strata: Vec<Option<Strata>>,
 }
 
 const KINDS: [EventKind; 2] = [EventKind::S, EventKind::H];
 
 impl MatchedIntegrand<'_> {
     /// Train on points of its own: the [fixed-order](super::FksIntegrand::train) integrand
-    /// first, then the draw of the emitter and which points are evaluated.
+    /// first, then the draw of the emitter, which points are evaluated, and the strata of a
+    /// fold.
     pub fn train(&mut self, survey: Survey, seed: u64) {
         self.full_sizes = None;
         self.fks.train(survey, seed);
@@ -72,6 +76,7 @@ impl MatchedIntegrand<'_> {
                     .collect()
             })
         });
+        self.train_strata(seed);
     }
 
     /// Of every group of a Born with the fixed-order `channels`: the mean square of the
@@ -94,8 +99,8 @@ impl MatchedIntegrand<'_> {
             let ndim = self.fks.born_ndim(channel) + EMISSION_NDIM;
             let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
             let drawn = self.fks.draw_born(channels[map], &u, aim(kind));
-            let weights =
-                self.evaluate(kind, channel, &u, &drawn, OneLoop::StandIn, scratch, false);
+            let (one_loop, same) = (OneLoop::StandIn, &mut SameBorn::default());
+            let weights = self.evaluate(kind, channel, &u, &drawn, one_loop, same, scratch, false);
             let of_sectors = weights.sectors.iter().flat_map(|s| &s.weights);
             let emission = of_sectors.sum::<f64>() / map_shares[map];
             let group = drawn_share(shares, u[ndim - 1]);
@@ -114,6 +119,7 @@ impl MatchedIntegrand<'_> {
             fixed_order: self.fks.trained(),
             group_shares: self.group_shares.clone(),
             full_sizes: self.full_sizes.clone(),
+            strata: self.strata.clone(),
         }
     }
 
@@ -124,12 +130,14 @@ impl MatchedIntegrand<'_> {
         let mut full_sizes = trained.full_sizes.iter().flatten();
         if counts(&trained.group_shares) != counts(&self.group_shares)
             || !full_sizes.all(|of| of.len() == self.fks.channels().len())
+            || trained.strata.len() != self.strata.len()
         {
             return Err(OtherBorns);
         }
         self.fks.restore(&trained.fixed_order)?;
         self.group_shares = trained.group_shares.clone();
         self.full_sizes = trained.full_sizes.clone();
+        self.strata = trained.strata.clone();
         Ok(())
     }
 }
