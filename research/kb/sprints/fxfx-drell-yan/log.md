@@ -814,3 +814,36 @@
   point in one H2 channel 80% of that part's variance; 1088 of 1192
   channels at the point floor at that budget). The first run at the real
   setup (4M × 6, seed 1, 20 000 events) started on this host at 03:22 UTC.
+* **First FxFx-merged run with zero, one and two jets at the real setup**
+  (the manager's run on this host; X3's interim `a6ef691`, release build;
+  `integrate` of `p p > e+ e- [QCD] @0`, `… j [QCD] @1`, `… j j [QCD] @2`
+  with `--run-card validation/nlo/dy13_4f_fxfx_run_card.dat --matched
+  pythia8 --virtual loops --fixed-budget --neval 4000000 --niter 6 --seed
+  1`; 74 minutes on four cores shared with a low-priority run; 1192
+  channels):
+
+  | part | vibegraph, pb | aMC@NLO (R8's grids), pb | pull |
+  |---|---|---|---|
+  | S, H, no jet | 1350.5 ± 2.0, 441.6 ± 1.2 | | |
+  | S, H, one jet | 855.8 ± 3.6, 55.3 ± 3.4 | | |
+  | S, H, two jets | 504.7 ± 10.7, −67.2 ± 8.7 | | |
+  | no jet | 1792.0 ± 2.3 | 1795.7 ± 3.8 | −0.8 |
+  | one jet | 911.1 ± 4.9 | 909.0 ± 7.2 | +0.2 |
+  | two jets | 437.4 ± 13.8 | 417.4 ± 8.1 | +1.25 |
+  | total | 3140.5 ± 14.8 | 3122.1 ± 11.5 | +1.0 |
+
+  26.8% of the events negative (modulus 6767 pb); 565 of 138 976 one-loop
+  points without a value, 9.2e-4 of the leading order. One seed: the
+  two-jet part is not a test yet, its error is 1.7 times the reference's.
+* **R8**: grids of the 0+1+2 reference done (numbers above); the two-jet
+  control of its accuracy floor passes in signed cross sections (χ² 20/16
+  over 24 fresh channels), small floored channels are up to 25% low in
+  absolute value (0.1% of σ for two jets, accepted). **aMC@NLO's events
+  lose 10% of the absolute weight at two jets to the unweighting bound**
+  (2.4% at one jet, 0.1% at none): the two-jet events add to 453 ± 12 pb
+  against 417 ± 8 integrated. R8 records the lost factor per event without
+  changing any event (byte-identical files) and banks every run twice.
+  **Decided before any vibegraph 0+1+2 sample after the shower exists:**
+  the `njmax = 2` gate is read against the bank with the lost weight put
+  back, with the rule unchanged; the bank as aMC@NLO wrote it is
+  informational.
