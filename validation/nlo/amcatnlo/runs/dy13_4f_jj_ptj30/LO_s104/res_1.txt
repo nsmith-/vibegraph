@@ -1,0 +1,259 @@
+
+
+Cross section per integration channel:
+  P0_ug_uemepg_no_bt                2   9.69106429e+00    7.3137e-02       0.7547%  
+  P0_gu_uemepg_no_bt                2   4.91552448e+00    6.3441e-02       1.2906%  
+  P0_gd_demepg_no_bt                2   7.60818486e+00    5.9528e-02       0.7824%  
+  P0_gu_uemepg_no_bt                2   4.83666244e+00    5.5227e-02       1.1418%  
+  P0_dg_demepg_no_bt                2   7.55070523e+00    5.1244e-02       0.6787%  
+  P0_du_duemep_no_bt                1   1.68411994e+00    5.1002e-02       3.0284%  
+P0_gdx_dxemepg_no_bt                2   3.49696869e+00    2.5523e-02       0.7299%  
+P0_dxg_dxemepg_no_bt                2   3.53653237e+00    2.3933e-02       0.6767%  
+P0_gux_uxemepg_no_bt                2   2.40607955e+00    2.3919e-02       0.9941%  
+  P0_gu_uemepg_no_bt                1   2.08212888e+00    2.0649e-02       0.9917%  
+P0_uxg_uxemepg_no_bt                2   2.39082135e+00    1.8543e-02       0.7756%  
+  P0_ud_udemep_no_bt                1   8.04657178e-01    1.7060e-02       2.1202%  
+  P0_ud_udemep_no_bt                1   7.94119905e-01    1.6189e-02       2.0387%  
+  P0_ug_uemepg_no_bt                1   2.07201419e+00    1.4862e-02       0.7173%  
+  P0_dg_demepg_no_bt                1   1.69630701e+00    1.2865e-02       0.7584%  
+P0_dxux_dxuxemep_no_bt                1   1.44566982e-01    1.1506e-02       7.9586%  
+  P0_gd_demepg_no_bt                1   1.68775066e+00    1.1408e-02       0.6759%  
+P0_dxu_dxuemep_no_bt                1   4.45173031e-01    1.0659e-02       2.3943%  
+P0_udx_udxemep_no_bt                1   9.03126198e-01    8.6428e-03       0.9570%  
+ P0_gg_emddxep_no_bt                2   1.27537432e+00    8.3332e-03       0.6534%  
+  P0_uu_uuemep_no_bt                2   6.06020063e-01    8.0722e-03       1.3320%  
+ P0_gg_emuuxep_no_bt                2   1.02156618e+00    6.9114e-03       0.6766%  
+P0_dxu_dxuemep_no_bt                1   4.47878551e-01    6.8875e-03       1.5378%  
+  P0_uc_ucemep_no_bt                1   4.51109116e-01    6.1765e-03       1.3692%  
+P0_dxd_ddxemep_no_bt                2   2.47118365e-01    6.1027e-03       2.4695%  
+P0_gdx_dxemepg_no_bt                1   8.52677342e-01    6.0885e-03       0.7140%  
+  P0_uu_uuemep_no_bt                1   6.01493275e-01    6.0854e-03       1.0117%  
+  P0_ds_dsemep_no_bt                1   3.93598757e-01    5.6131e-03       1.4261%  
+P0_dxg_dxemepg_no_bt                1   8.45459833e-01    5.4937e-03       0.6498%  
+P0_uxd_uxdemep_no_bt                1   4.93275196e-01    4.9777e-03       1.0091%  
+ P0_gg_emddxep_no_bt                1   8.46865590e-01    4.9252e-03       0.5816%  
+ P0_gg_emuuxep_no_bt                1   6.86021023e-01    4.3962e-03       0.6408%  
+ P0_uxu_emepgg_no_bt                1   4.99457787e-01    4.3201e-03       0.8650%  
+  P0_dd_ddemep_no_bt                1   3.09889388e-01    4.1122e-03       1.3270%  
+ P0_uux_emepgg_no_bt                1   5.00730144e-01    4.0600e-03       0.8108%  
+P0_gux_uxemepg_no_bt                1   5.83384683e-01    3.8369e-03       0.6577%  
+P0_uxc_uxcemep_no_bt                1   2.79330710e-01    3.4255e-03       1.2263%  
+  P0_dd_ddemep_no_bt                2   3.20451757e-01    3.2641e-03       1.0186%  
+P0_uxu_uuxemep_no_bt                2   2.62890992e-01    3.2582e-03       1.2394%  
+ P0_ddx_emepgg_no_bt                1   4.59446847e-01    3.2074e-03       0.6981%  
+ P0_dxd_emepgg_no_bt                2   4.27900710e-01    3.2034e-03       0.7486%  
+P0_dux_duxemep_no_bt                1   4.91953324e-01    3.1515e-03       0.6406%  
+ P0_dxd_emepgg_no_bt                1   4.58559629e-01    3.0735e-03       0.6702%  
+ P0_uxu_emepgg_no_bt                2   4.64143328e-01    3.0447e-03       0.6560%  
+ P0_uux_emepgg_no_bt                2   4.66874296e-01    3.0384e-03       0.6508%  
+P0_ucx_ucxemep_no_bt                1   2.73992243e-01    2.8390e-03       1.0362%  
+ P0_ddx_emepgg_no_bt                2   4.26642141e-01    2.7766e-03       0.6508%  
+P0_uux_uuxemep_no_bt                1   2.17721005e-01    2.7701e-03       1.2723%  
+P0_uxg_uxemepg_no_bt                1   2.91633973e-01    2.7160e-03       0.9313%  
+P0_uxg_uxemepg_no_bt                1   2.91032547e-01    2.6229e-03       0.9013%  
+P0_dsx_dsxemep_no_bt                1   2.94834627e-01    2.5854e-03       0.8769%  
+P0_uux_uuxemep_no_bt                2   2.67527432e-01    2.3724e-03       0.8868%  
+P0_dxux_dxuxemep_no_bt                1   1.32823633e-01    2.3118e-03       1.7405%  
+P0_uxdx_uxdxemep_no_bt                1   2.60742120e-01    2.2718e-03       0.8713%  
+P0_dxd_ddxemep_no_bt                1   1.97860859e-01    2.1848e-03       1.1042%  
+P0_ddx_ddxemep_no_bt                2   2.43238609e-01    1.9976e-03       0.8213%  
+P0_dxs_dxsemep_no_bt                1   1.46491247e-01    1.9681e-03       1.3435%  
+P0_dxs_dxsemep_no_bt                1   1.46625717e-01    1.9043e-03       1.2988%  
+P0_ddx_ddxemep_no_bt                1   1.88175219e-01    1.5552e-03       0.8265%  
+P0_uxu_uuxemep_no_bt                1   2.22416915e-01    1.4560e-03       0.6546%  
+P0_dxsx_dxsxemep_no_bt                1   1.30307020e-01    1.2541e-03       0.9624%  
+P0_dxdx_dxdxemep_no_bt                2   7.04567740e-02    8.2151e-04       1.1660%  
+P0_uxu_emddxep_no_bt                1   9.54141179e-02    6.2284e-04       0.6528%  
+P0_uux_emddxep_no_bt                1   9.46273583e-02    5.9979e-04       0.6338%  
+P0_uxcx_uxcxemep_no_bt                1   7.26588882e-02    5.9734e-04       0.8221%  
+P0_ddx_emuuxep_no_bt                1   8.55201877e-02    5.9599e-04       0.6969%  
+P0_uxux_uxuxemep_no_bt                1   4.31558212e-02    5.8872e-04       1.3642%  
+P0_dxdx_dxdxemep_no_bt                1   3.49305020e-02    5.0368e-04       1.4419%  
+P0_uxux_uxuxemep_no_bt                2   4.30588430e-02    4.7602e-04       1.1055%  
+P0_dxdx_dxdxemep_no_bt                1   3.50080926e-02    4.7505e-04       1.3570%  
+P0_dxd_emuuxep_no_bt                1   8.37739904e-02    4.6080e-04       0.5500%  
+P0_uxu_emccxep_no_bt                1   4.37166201e-02    2.6013e-04       0.5950%  
+P0_uux_emccxep_no_bt                1   4.41756803e-02    2.5442e-04       0.5759%  
+P0_dxd_emssxep_no_bt                1   4.06044868e-02    1.9647e-04       0.4839%  
+P0_ddx_emssxep_no_bt                1   4.05675341e-02    1.8538e-04       0.4570%  
+
+
+ABS cross section per integration channel:
+  P0_ug_uemepg_no_bt                2   9.69117215e+00    7.3137e-02       0.7547%  
+  P0_gu_uemepg_no_bt                2   4.91559167e+00    6.3441e-02       1.2906%  
+  P0_gd_demepg_no_bt                2   7.60829637e+00    5.9528e-02       0.7824%  
+  P0_gu_uemepg_no_bt                2   4.83670576e+00    5.5227e-02       1.1418%  
+  P0_dg_demepg_no_bt                2   7.55088429e+00    5.1244e-02       0.6786%  
+  P0_du_duemep_no_bt                1   1.68412010e+00    5.1002e-02       3.0284%  
+P0_gdx_dxemepg_no_bt                2   3.51969984e+00    2.5515e-02       0.7249%  
+P0_dxg_dxemepg_no_bt                2   3.55999038e+00    2.3925e-02       0.6720%  
+P0_gux_uxemepg_no_bt                2   2.40639694e+00    2.3919e-02       0.9940%  
+  P0_gu_uemepg_no_bt                1   2.08215366e+00    2.0649e-02       0.9917%  
+P0_uxg_uxemepg_no_bt                2   2.39120320e+00    1.8542e-02       0.7754%  
+  P0_ud_udemep_no_bt                1   8.04657219e-01    1.7060e-02       2.1202%  
+  P0_ud_udemep_no_bt                1   7.94119965e-01    1.6189e-02       2.0387%  
+  P0_ug_uemepg_no_bt                1   2.07203369e+00    1.4862e-02       0.7173%  
+  P0_dg_demepg_no_bt                1   1.69633744e+00    1.2865e-02       0.7584%  
+P0_dxux_dxuxemep_no_bt                1   1.45266177e-01    1.1506e-02       7.9203%  
+  P0_gd_demepg_no_bt                1   1.68777717e+00    1.1408e-02       0.6759%  
+P0_dxu_dxuemep_no_bt                1   4.45883582e-01    1.0659e-02       2.3905%  
+P0_udx_udxemep_no_bt                1   9.05579948e-01    8.6421e-03       0.9543%  
+ P0_gg_emddxep_no_bt                2   1.27548972e+00    8.3331e-03       0.6533%  
+  P0_uu_uuemep_no_bt                2   6.06020192e-01    8.0722e-03       1.3320%  
+ P0_gg_emuuxep_no_bt                2   1.02165507e+00    6.9114e-03       0.6765%  
+P0_dxu_dxuemep_no_bt                1   4.48785823e-01    6.8872e-03       1.5346%  
+  P0_uc_ucemep_no_bt                1   4.51109219e-01    6.1765e-03       1.3692%  
+P0_dxd_ddxemep_no_bt                2   2.47745524e-01    6.1026e-03       2.4633%  
+P0_gdx_dxemepg_no_bt                1   8.56604186e-01    6.0871e-03       0.7106%  
+  P0_uu_uuemep_no_bt                1   6.01493359e-01    6.0854e-03       1.0117%  
+  P0_ds_dsemep_no_bt                1   3.93598757e-01    5.6131e-03       1.4261%  
+P0_dxg_dxemepg_no_bt                1   8.49501648e-01    5.4921e-03       0.6465%  
+P0_uxd_uxdemep_no_bt                1   4.93304325e-01    4.9777e-03       1.0091%  
+ P0_gg_emddxep_no_bt                1   8.46941155e-01    4.9251e-03       0.5815%  
+ P0_gg_emuuxep_no_bt                1   6.86079318e-01    4.3962e-03       0.6408%  
+ P0_uxu_emepgg_no_bt                1   4.99464041e-01    4.3201e-03       0.8650%  
+  P0_dd_ddemep_no_bt                1   3.09889388e-01    4.1122e-03       1.3270%  
+ P0_uux_emepgg_no_bt                1   5.00738699e-01    4.0600e-03       0.8108%  
+P0_gux_uxemepg_no_bt                1   5.83451095e-01    3.8369e-03       0.6576%  
+P0_uxc_uxcemep_no_bt                1   2.79336172e-01    3.4255e-03       1.2263%  
+  P0_dd_ddemep_no_bt                2   3.20451757e-01    3.2641e-03       1.0186%  
+P0_uxu_uuxemep_no_bt                2   2.62897903e-01    3.2582e-03       1.2393%  
+ P0_ddx_emepgg_no_bt                1   4.60230129e-01    3.2071e-03       0.6968%  
+ P0_dxd_emepgg_no_bt                2   4.28714514e-01    3.2032e-03       0.7472%  
+P0_dux_duxemep_no_bt                1   4.91983048e-01    3.1515e-03       0.6406%  
+ P0_dxd_emepgg_no_bt                1   4.59474725e-01    3.0731e-03       0.6688%  
+ P0_uxu_emepgg_no_bt                2   4.64152194e-01    3.0447e-03       0.6560%  
+ P0_uux_emepgg_no_bt                2   4.66883077e-01    3.0384e-03       0.6508%  
+P0_ucx_ucxemep_no_bt                1   2.73999071e-01    2.8390e-03       1.0361%  
+ P0_ddx_emepgg_no_bt                2   4.27369016e-01    2.7764e-03       0.6496%  
+P0_uux_uuxemep_no_bt                1   2.17730013e-01    2.7701e-03       1.2723%  
+P0_uxg_uxemepg_no_bt                1   2.91662057e-01    2.7160e-03       0.9312%  
+P0_uxg_uxemepg_no_bt                1   2.91065371e-01    2.6229e-03       0.9011%  
+P0_dsx_dsxemep_no_bt                1   2.97529814e-01    2.5849e-03       0.8688%  
+P0_uux_uuxemep_no_bt                2   2.67534731e-01    2.3724e-03       0.8868%  
+P0_dxux_dxuxemep_no_bt                1   1.33537631e-01    2.3116e-03       1.7311%  
+P0_uxdx_uxdxemep_no_bt                1   2.61989133e-01    2.2714e-03       0.8670%  
+P0_dxd_ddxemep_no_bt                1   1.98248761e-01    2.1846e-03       1.1020%  
+P0_ddx_ddxemep_no_bt                2   2.43672293e-01    1.9975e-03       0.8197%  
+P0_dxs_dxsemep_no_bt                1   1.47418067e-01    1.9678e-03       1.3348%  
+P0_dxs_dxsemep_no_bt                1   1.46991357e-01    1.9042e-03       1.2954%  
+P0_ddx_ddxemep_no_bt                1   1.89862169e-01    1.5548e-03       0.8189%  
+P0_uxu_uuxemep_no_bt                1   2.22420034e-01    1.4560e-03       0.6546%  
+P0_dxsx_dxsxemep_no_bt                1   1.31638889e-01    1.2538e-03       0.9524%  
+P0_dxdx_dxdxemep_no_bt                2   7.10926117e-02    8.2132e-04       1.1553%  
+P0_uxu_emddxep_no_bt                1   9.54162938e-02    6.2284e-04       0.6528%  
+P0_uux_emddxep_no_bt                1   9.46290221e-02    5.9979e-04       0.6338%  
+P0_uxcx_uxcxemep_no_bt                1   7.26679939e-02    5.9734e-04       0.8220%  
+P0_ddx_emuuxep_no_bt                1   8.56765824e-02    5.9593e-04       0.6956%  
+P0_uxux_uxuxemep_no_bt                1   4.31613162e-02    5.8872e-04       1.3640%  
+P0_dxdx_dxdxemep_no_bt                1   3.52524160e-02    5.0356e-04       1.4285%  
+P0_uxux_uxuxemep_no_bt                2   4.30688994e-02    4.7601e-04       1.1052%  
+P0_dxdx_dxdxemep_no_bt                1   3.53642354e-02    4.7492e-04       1.3429%  
+P0_dxd_emuuxep_no_bt                1   8.39447481e-02    4.6074e-04       0.5489%  
+P0_uxu_emccxep_no_bt                1   4.37172671e-02    2.6013e-04       0.5950%  
+P0_uux_emccxep_no_bt                1   4.41764411e-02    2.5442e-04       0.5759%  
+P0_dxd_emssxep_no_bt                1   4.06822836e-02    1.9644e-04       0.4829%  
+P0_ddx_emssxep_no_bt                1   4.06454460e-02    1.8535e-04       0.4560%  
+
+
+ABS cross section per dir
+  P0_ug_uemepg_no_bt   1.17632058e+01    7.4632e-02 
+  P0_gu_uemepg_no_bt   1.18344511e+01    8.6610e-02 
+  P0_gd_demepg_no_bt   9.29607354e+00    6.0612e-02 
+  P0_dg_demepg_no_bt   9.24722173e+00    5.2834e-02 
+  P0_du_duemep_no_bt   1.68412010e+00    5.1002e-02 
+P0_gdx_dxemepg_no_bt   4.37630402e+00    2.6231e-02 
+P0_dxg_dxemepg_no_bt   4.40949203e+00    2.4547e-02 
+P0_gux_uxemepg_no_bt   2.98984803e+00    2.4225e-02 
+P0_uxg_uxemepg_no_bt   2.97393063e+00    1.8923e-02 
+  P0_ud_udemep_no_bt   1.59877718e+00    2.3519e-02 
+P0_dxux_dxuxemep_no_bt   2.78803808e-01    1.1735e-02 
+P0_dxu_dxuemep_no_bt   8.94669405e-01    1.2690e-02 
+P0_udx_udxemep_no_bt   9.05579948e-01    8.6421e-03 
+ P0_gg_emddxep_no_bt   2.12243087e+00    9.6798e-03 
+  P0_uu_uuemep_no_bt   1.20751355e+00    1.0109e-02 
+ P0_gg_emuuxep_no_bt   1.70773439e+00    8.1911e-03 
+  P0_uc_ucemep_no_bt   4.51109219e-01    6.1765e-03 
+P0_dxd_ddxemep_no_bt   4.45994286e-01    6.4819e-03 
+  P0_ds_dsemep_no_bt   3.93598757e-01    5.6131e-03 
+P0_uxd_uxdemep_no_bt   4.93304325e-01    4.9777e-03 
+ P0_uxu_emepgg_no_bt   9.63616235e-01    5.2852e-03 
+  P0_dd_ddemep_no_bt   6.30341145e-01    5.2502e-03 
+ P0_uux_emepgg_no_bt   9.67621776e-01    5.0710e-03 
+P0_uxc_uxcemep_no_bt   2.79336172e-01    3.4255e-03 
+P0_uxu_uuxemep_no_bt   4.85317936e-01    3.5687e-03 
+ P0_ddx_emepgg_no_bt   8.87599146e-01    4.2419e-03 
+ P0_dxd_emepgg_no_bt   8.88189239e-01    4.4390e-03 
+P0_dux_duxemep_no_bt   4.91983048e-01    3.1515e-03 
+P0_ucx_ucxemep_no_bt   2.73999071e-01    2.8390e-03 
+P0_uux_uuxemep_no_bt   4.85264744e-01    3.6471e-03 
+P0_dsx_dsxemep_no_bt   2.97529814e-01    2.5849e-03 
+P0_uxdx_uxdxemep_no_bt   2.61989133e-01    2.2714e-03 
+P0_ddx_ddxemep_no_bt   4.33534462e-01    2.5313e-03 
+P0_dxs_dxsemep_no_bt   2.94409424e-01    2.7383e-03 
+P0_dxsx_dxsxemep_no_bt   1.31638889e-01    1.2538e-03 
+P0_dxdx_dxdxemep_no_bt   1.41709263e-01    1.0741e-03 
+P0_uxu_emddxep_no_bt   9.54162938e-02    6.2284e-04 
+P0_uux_emddxep_no_bt   9.46290221e-02    5.9979e-04 
+P0_uxcx_uxcxemep_no_bt   7.26679939e-02    5.9734e-04 
+P0_ddx_emuuxep_no_bt   8.56765824e-02    5.9593e-04 
+P0_uxux_uxuxemep_no_bt   8.62302155e-02    7.5708e-04 
+P0_dxd_emuuxep_no_bt   8.39447481e-02    4.6074e-04 
+P0_uxu_emccxep_no_bt   4.37172671e-02    2.6013e-04 
+P0_uux_emccxep_no_bt   4.41764411e-02    2.5442e-04 
+P0_dxd_emssxep_no_bt   4.06822836e-02    1.9644e-04 
+P0_ddx_emssxep_no_bt   4.06454460e-02    1.8535e-04 
+
+
+Cross section per dir
+  P0_ug_uemepg_no_bt   1.17630785e+01    7.4632e-02 
+  P0_gu_uemepg_no_bt   1.18343158e+01    8.6610e-02 
+  P0_gd_demepg_no_bt   9.29593552e+00    6.0612e-02 
+  P0_dg_demepg_no_bt   9.24701224e+00    5.2834e-02 
+  P0_du_duemep_no_bt   1.68411994e+00    5.1002e-02 
+P0_gdx_dxemepg_no_bt   4.34964603e+00    2.6239e-02 
+P0_dxg_dxemepg_no_bt   4.38199220e+00    2.4556e-02 
+P0_gux_uxemepg_no_bt   2.98946423e+00    2.4225e-02 
+P0_uxg_uxemepg_no_bt   2.97348787e+00    1.8923e-02 
+  P0_ud_udemep_no_bt   1.59877708e+00    2.3519e-02 
+P0_dxux_dxuxemep_no_bt   2.77390615e-01    1.1736e-02 
+P0_dxu_dxuemep_no_bt   8.93051582e-01    1.2691e-02 
+P0_udx_udxemep_no_bt   9.03126198e-01    8.6428e-03 
+ P0_gg_emddxep_no_bt   2.12223992e+00    9.6798e-03 
+  P0_uu_uuemep_no_bt   1.20751334e+00    1.0109e-02 
+ P0_gg_emuuxep_no_bt   1.70758720e+00    8.1911e-03 
+  P0_uc_ucemep_no_bt   4.51109116e-01    6.1765e-03 
+P0_dxd_ddxemep_no_bt   4.44979224e-01    6.4820e-03 
+  P0_ds_dsemep_no_bt   3.93598757e-01    5.6131e-03 
+P0_uxd_uxdemep_no_bt   4.93275196e-01    4.9777e-03 
+ P0_uxu_emepgg_no_bt   9.63601115e-01    5.2852e-03 
+  P0_dd_ddemep_no_bt   6.30341145e-01    5.2502e-03 
+ P0_uux_emepgg_no_bt   9.67604439e-01    5.0710e-03 
+P0_uxc_uxcemep_no_bt   2.79330710e-01    3.4255e-03 
+P0_uxu_uuxemep_no_bt   4.85307906e-01    3.5687e-03 
+ P0_ddx_emepgg_no_bt   8.86088989e-01    4.2423e-03 
+ P0_dxd_emepgg_no_bt   8.86460339e-01    4.4394e-03 
+P0_dux_duxemep_no_bt   4.91953324e-01    3.1515e-03 
+P0_ucx_ucxemep_no_bt   2.73992243e-01    2.8390e-03 
+P0_uux_uuxemep_no_bt   4.85248437e-01    3.6471e-03 
+P0_dsx_dsxemep_no_bt   2.94834627e-01    2.5854e-03 
+P0_uxdx_uxdxemep_no_bt   2.60742120e-01    2.2718e-03 
+P0_ddx_ddxemep_no_bt   4.31413829e-01    2.5316e-03 
+P0_dxs_dxsemep_no_bt   2.93116963e-01    2.7386e-03 
+P0_dxsx_dxsxemep_no_bt   1.30307020e-01    1.2541e-03 
+P0_dxdx_dxdxemep_no_bt   1.40395369e-01    1.0744e-03 
+P0_uxu_emddxep_no_bt   9.54141179e-02    6.2284e-04 
+P0_uux_emddxep_no_bt   9.46273583e-02    5.9979e-04 
+P0_uxcx_uxcxemep_no_bt   7.26588882e-02    5.9734e-04 
+P0_ddx_emuuxep_no_bt   8.55201877e-02    5.9599e-04 
+P0_uxux_uxuxemep_no_bt   8.62146642e-02    7.5709e-04 
+P0_dxd_emuuxep_no_bt   8.37739904e-02    4.6080e-04 
+P0_uxu_emccxep_no_bt   4.37166201e-02    2.6013e-04 
+P0_uux_emccxep_no_bt   4.41756803e-02    2.5442e-04 
+P0_dxd_emssxep_no_bt   4.06044868e-02    1.9647e-04 
+P0_ddx_emssxep_no_bt   4.05675341e-02    1.8538e-04 
+
+Total ABS and 
+Total: 
+                      7.76760286e+01 +- 1.6095e-01  (2.0721e-01%)
+                      7.75997126e+01 +- 1.6095e-01  (2.0741e-01%) 
