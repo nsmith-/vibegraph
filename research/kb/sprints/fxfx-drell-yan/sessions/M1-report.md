@@ -265,3 +265,126 @@ followed.
   flag up by the position in the partner's list. It needs two gluons joined by both
   lines, that is a Born whose only coloured legs are two gluons, which has one flow; so
   it has no effect on anything this sprint runs.
+
+# Addendum: two partons at the Born
+
+Asked for by the manager after R3 banked `pp_to_lljj.json`: 89 points of five Borns with
+two partons, 252 sectors, 523 partners. Code: `62b2976`.
+
+**Every piece and the matched point agree with aMC@NLO on the new file.** No formula
+changed, and nothing failed in `point.rs`, `start.rs` or `integrand.rs`; I did not edit
+them. One function of mine lost digits and two of my tests had gaps; all three are fixed.
+
+## Comparison
+
+The nine tests of `reference_tests.rs` and `points_are_those_of_the_reference` now read
+all three files. "New" counts the nonzero references from the new file alone; the
+deviation is the largest over all three.
+
+| Quantity | New | Deviation | Limit |
+|---|---|---|---|
+| `z`, `ξ_sh`, `J`, `qMC` | 183 each | 3e-10 | 1e-9 |
+| the same in MadGraph's leading forms, in units of `ξ s/(s−M²)` or `(1−y) s/(s−M²)` | 23 each | 2.0 | 10 |
+| live flag | 523 (147 dead) | exact | |
+| `K G_s`: final `g->gg`, `g->qq~`, `q->qg`; initial `g->g`, `g->q`, `q->g`, `q->q` | 15, 54, 12; 15, 28, 144, 16 | 7e-12 | 1e-11 |
+| `K~ G_s G_a`: final `g->gg`, `g->qq~`; initial `g->g`, `q->g` | 6, 18; 12, 72 | 6e-13 | 1e-11 |
+| `K G_s` in the leading forms, same unit | 40 | 0.11 | 1 |
+| `G_s`, `G_c`, `G_a` | 185, 194, 81 | 5e-14 | 1e-11 |
+| `Π`; `D` (relative now) | 164; 500 | 2e-12; 2e-11 | 1e-11; 1e-10 |
+| weights of the FKS limits in H | 60 | 5e-14 | 1e-11 |
+| reference, range, drawn scale; `SCALUP` of S and H | 252 each | 5e-13 | 1e-11 |
+| partners with their flows, leading flows | 132 partners in two flows, 21 sectors with a subleading flow | exact | |
+| `B̄_f`, `B~_f` | 655, 528 | 8e-13 | 1e-11 |
+| **share of each flow from our own `JAMP2`** | 391 | 1.3e-13 | 1e-10 |
+| `B~/B` from our amplitudes | 84 incoming, 48 outgoing | 1.5e-13 | 1e-10 |
+| the counterterm of a partner, all pieces | 244 | 7e-12 | 1e-10 |
+| `MatchedPoint`, types 1, 11, 12, 13 | 163, 101, 75, 75 | 1.4e-11; next to a corner 2.5e-6 | 1e-9; 1e-5 |
+| `MatchedPoint`, types 2 to 6, 8 to 10 | 89, 267, 75, 317, 81, 24, 18, 18 | 1.4e-10 | 1e-9 |
+| `MatchedPoint`, share of each partner in types 12 and 13 | 341 over all files | 1.6e-13 | 1e-10 |
+| `MatchedPoint`, scales written to S, H and Born terms | 248, 248, 89 | 6e-12 | 1e-9 |
+
+Type 2 fixes the measure of the Born and is no comparison. Types 14 and 15 are not in the
+file, type 7 never occurs (R3).
+
+## What was wrong
+
+1. **`no_emission` and `starting_scale_damping` lost digits where they are small**: they
+   were `1 − step`. At `u u~ > d d~` point 52, `Π = 5.6e-9` and type 1 was off by 2e-8.
+   They are formed without the subtraction now. The effect on a cross section is nil. My
+   first test compared `Π` in absolute terms and could not see it. **aMC@NLO has the same
+   loss** (`tmp=1-emscafun(x,2d0)`, `bogus_probne_fun`), up to 1.4e-6 relative in the banked
+   points, so entries proportional to `Π` are compared with an allowance of `1e-16/Π`.
+2. **No test saw the factor 2 of a gluon pair joined by both lines**: taking it out of
+   `ColourPartner::weight` passed every test, hermetic and dump, in spite of what my first
+   report says of that case. `partners_of_hand_written_flows` checks the weight now.
+3. **The matched-point test could not see wrong flow shares**: it adds up the partners, over
+   which the shares cancel. It compares each partner now.
+4. My helper for the scales took the radiated leg to be last; here it can stand before a
+   gluon. In the test only.
+
+## Checked and not a defect
+
+- **Type 11 at `g g > u u~` point 383, sector 4, is off by 2.5e-6** (`1−y = 1.2e-6`). Our
+  matrix element at MadGraph's printed momenta is off ours by the same 2.5e-6, and by
+  −2.5e-6 with the energies put on shell; its momenta differ from ours by 3e-9 there.
+  Turning our own event 40 ways moves our value by 5e-8 at most. So it is rounding in the
+  reference's momenta. `u u~ > d d~` point 420 shows the same at 3.5e-7.
+- `SINGULAR`'s rule `ε(1−y)^(−3/2)` in `point_tests.rs` therefore does not cover this file;
+  the limit next to a corner is 1e-5 for two jets and unchanged for the others.
+
+## Corrections
+
+- To the follow-up's text and R3's: **`u u~ > e+ e- d d~` has one leading flow, not two**.
+  The dump flags the other as subleading in all its 26 sectors, as `BornColour` does. So the
+  file also tests that a subleading flow is left out.
+- To the rustdoc of `points_are_those_of_the_reference`: it said that no banked point has a
+  counterterm whose momentum fraction exceeds one. The three files have 71, and dropping
+  the condition fails the test. Reworded.
+
+## Mutations
+
+| Mutation | Dump | Hermetic |
+|---|---|---|
+| only a partner's first flow | whole, matched point | shares |
+| subleading flows taken for leading | partners, matched point | shares |
+| equal shares for the leading flows | partners, matched point (with the new comparison) | **–** |
+| shares normalised to all flows | partners, matched point | shares |
+| half missing from the Born dipole's bound | dead zones, whole, written, matched point | bounds |
+| power of `D` and `G` up by 10% | kernels, modulations, whole, matched point | survival, modulations, Drell–Yan |
+| fraction above one not left out | matched point | – |
+| both lines of a pair counted as one | **–** | hand-written flows (new) |
+| no global-dipole bound | **–** | bounds |
+| no 3 GeV cutoff | **–** | bounds |
+
+## What remains untested against aMC@NLO, by quantity
+
+| Quantity | Left |
+|---|---|
+| shower variables | nothing known; the sharp `1e-5` switches are not copied |
+| kernels | final `q->gq`, which is never a sector; `ξ < 1e-6`, where MadGraph has zero |
+| `Π`, `G` | nothing known for the default parameters; other parameters |
+| `D`, range | the sharp range, the collider energy as the upper end, `shower_scale_factor` other than 1 |
+| dead zone | the global dipole's bound, the cutoff, the `z` range: none decides at any point of the three files |
+| partners | a pair joined by both lines in one flow, including MadGraph's odd index for it |
+| shares | three or more leading flows |
+| `B~` | nothing known for one or two flows; the shares of `B~` are those of `B` by construction on both sides |
+| scales | Born failing the cuts, event that does not exist |
+| matched point | the same two cases; virtuals with one or more jets; flavour copies and the partons of the densities |
+
+The global-dipole bound, which the follow-up names, is **not** reached: 7 dead partners are
+decided by the Born dipole alone, 155 by the S scale alone, none by the global one. A bank for
+it needs a heavy recoiling system close to `√s`, that is a pair of partons with a small total
+energy, off an outgoing emitter whose Born dipole is large.
+
+## Gates
+
+On `62b2976`; only this report changed after it. Built without debug information.
+
+- `cargo fmt --all --check`: rc=0.
+- `cargo clippy --workspace --all-targets -- -D warnings`: rc=0.
+- `cargo test --workspace --no-fail-fast`: rc=0; 95 test binaries, 3130 passed, 0 failed,
+  48 ignored.
+- CI's hermetic job, `cargo test --locked --workspace --no-fail-fast` in a checkout without
+  the submodule: rc=0, the same counts.
+- `python3 scripts/kb.py lint`: 0 errors, 11 warnings, none in this file.
+- `extended-validation` was not run: no amplitude, colour or sampling code changed.
