@@ -14,7 +14,7 @@ fn every() -> LoopContent {
 /// The quarks of these names, the gluon and the ghost.
 fn with_quarks(names: &[&str]) -> LoopContent {
     let ufo = LOOP_SM.model();
-    let allowed = ["g", "gh"].iter().chain(names);
+    let allowed = ["G", "gh"].iter().chain(names);
     LoopContent::new(ufo, allowed.map(|name| ufo.particle_id(name).unwrap()))
 }
 
@@ -208,53 +208,68 @@ fn what_massive_loops_add_does_not_depend_on_the_scale() {
     }
 }
 
-/// What the quarks of `content` add to the finite part, over the Born, to the amplitude
-/// without `b` and `t`.
+/// What the quarks `quarks` add, per flow and helicity, to the amplitude without `b` and `t`,
+/// over `αs/2π` and the largest flow of the Born; and the Born's overlaps over the latter.
 fn added(
     name: &str,
     momenta: &[Momentum],
     mu2: f64,
     model: &EvaluatedModel,
     quarks: &[&str],
-) -> f64 {
+) -> (Vec<Laurent>, Vec<Complex64>) {
     let light = ["u", "d", "c", "s"];
-    let finite = |content: &LoopContent| {
+    let of = |content: &LoopContent| {
         let whole = amplitude(name, model, content);
-        let born = whole.born_squared(&whole.loops().born_flows(momenta));
-        whole.interference(momenta, mu2).unwrap().value.finite / born
+        let flows = whole.flow_amplitudes(momenta, mu2).unwrap();
+        (flows, whole.loops().born_flows(momenta))
     };
-    finite(&with_quarks(&[&light, quarks].concat())) - finite(&with_quarks(&light))
+    let (with, born) = of(&with_quarks(&[&light, quarks].concat()));
+    let (without, _) = of(&with_quarks(&light));
+    let overlaps = overlaps_with_flows(&subprocess(name), &born);
+    let scale = worst_of(overlaps.iter().map(|o| o.norm()));
+    let unit = LOOP_SM.alpha_s().unwrap() / (2.0 * PI) * scale;
+    let added = difference(&with, &without);
+    (
+        added.iter().map(|&a| a * (1.0 / unit)).collect(),
+        overlaps.iter().map(|o| o / scale).collect(),
+    )
 }
 
 /// The processes the limits are taken on: a `Z` on the massive loop, and two to four gluons.
+/// In the second and the third the massive loops reach only helicity configurations without
+/// a Born.
 const LIMITS: [&str; 4] = ["u u~ > z g", "u u~ > g g", "u g > u g", "g g > g g"];
 
-/// A doublet much heavier than the energy decouples: what its loops add falls with the
-/// square of the mass.
+/// A doublet much heavier than the energy decouples: what its loops add, per flow and
+/// helicity, falls with the square of the masses, which stay in a fixed ratio.
 ///
 /// This holds for a complete doublet: the axial part of a single quark's triangle does not
-/// decouple. It sees a finite constant wrong in any one of the massive rational terms,
+/// decouple. The two masses differ because with equal ones nothing at all is left for a `Z` on
+/// the loop. It sees a finite constant wrong in any one of the massive rational terms,
 /// counterterms and loops. Blind to what falls with the mass itself.
 #[test]
 fn a_heavy_doublet_decouples() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9204);
     for name in LIMITS {
         let momenta = subprocess(name).point(&mut rng);
-        let at = |m: f64| added(name, &momenta, 8100.0, &with_masses(m, m), &["b", "t"]);
+        let at = |m: f64| {
+            let model = with_masses(m, 2.0 * m);
+            size(&added(name, &momenta, 8100.0, &model, &["b", "t"]).0)
+        };
         let found = [1500.0, 3000.0, 6000.0].map(at);
         let falls = [found[0] / found[1], found[1] / found[2]];
         println!("{name}: {found:?}, by {falls:?}");
-        assert!(found[0].abs() < 0.2, "{name}: {found:?}");
+        assert!(found[0] < 0.2, "{name}: {found:?}");
         assert!((falls[0] - 4.0).abs() < 0.2, "{name}: {falls:?}");
         assert!((falls[1] - 4.0).abs() < 0.05, "{name}: {falls:?}");
     }
 }
 
-/// A quark much lighter than every invariant is one more massless flavour, up to the
-/// logarithms of its mass that the definitions of `αs` and of the external gluon leave:
-/// `(n_g − n)/3 · ln(m²/μ²)` times the Born, with `αs` decoupled from the massive quark and
-/// running with the massless one, and with the massless quark's collinear pole in the place of
-/// `δZ` of a gluon.
+/// A quark much lighter than every invariant is one more massless flavour, per flow and
+/// helicity, up to the logarithms of its mass that the definitions of `αs` and of the external
+/// gluon leave: `αs/2π (n_g − n)/6 · ln(m²/μ²)` times the Born amplitude, with `αs` decoupled
+/// from the massive quark and running with the massless one, and with the massless quark's
+/// collinear pole in the place of `δZ` of a gluon.
 ///
 /// Blind to a term that vanishes with the mass.
 #[test]
@@ -265,14 +280,17 @@ fn a_light_quark_is_one_more_massless_flavour() {
         let momenta = subprocess(name).point(&mut rng);
         let (order, gluons) = strong_order_and_gluons(name);
         let at = |m: f64| added(name, &momenta, mu2, &with_masses(m, 173.0), &["b"]);
-        let massless = at(0.0);
+        let (massless, _) = at(0.0);
         let left = [4.0, 1.0].map(|m: f64| {
-            let logarithms = (gluons - order) / 3.0 * (m * m / mu2).ln();
-            at(m) - massless - logarithms
+            let logarithms = (gluons - order) / 6.0 * (m * m / mu2).ln();
+            let (massive, born) = at(m);
+            let finite = (massive.iter().zip(&massless).zip(&born))
+                .map(|((a, b), born)| (a.finite - b.finite - born * logarithms).norm());
+            worst_of(finite)
         });
-        println!("{name}: massless {massless}, left {left:?}");
-        assert!(left[0].abs() < 2e-2, "{name}: {left:?}");
-        assert!(left[1].abs() < 0.2 * left[0].abs(), "{name}: {left:?}");
+        println!("{name}: massless {:.3}, left {left:?}", size(&massless));
+        assert!(left[0] < 2e-2, "{name}: {left:?}");
+        assert!(left[1] < 0.2 * left[0], "{name}: {left:?}");
     }
 }
 
@@ -290,7 +308,12 @@ fn a_longitudinal_gluon_decouples_from_massive_loops() {
         let momenta = subprocess(name).point(&mut rng);
         let mut parts = longitudinal_loops(whole.loops(), leg, &momenta, 8100.0);
         let alter = |external: &mut [WaveformSlot<f64>]| longitudinal(external, leg, &momenta);
-        let born = whole.loops().born_flows(&momenta);
+        // The Born with this leg longitudinal, which the wavefunction constants multiply.
+        let transverse = whole.loops().born_flows(&momenta);
+        let born = FlowTable::new(
+            transverse.n_flows,
+            vec![Complex64::ZERO; transverse.values.len()],
+        );
         let counterterms = whole.altered_counterterm_flows(&momenta, &born, 8100.0, &alter);
         parts.push(counterterms.unwrap());
         let left = cancellation(&parts);
