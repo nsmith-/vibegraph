@@ -124,6 +124,13 @@ impl OneLoopRatio {
     }
 }
 
+/// The generator of one round of one Born.
+pub(in crate::nlo) fn surveyor(seed: u64, born: usize, round: usize) -> ChaCha8Rng {
+    let mut rng = ChaCha8Rng::seed_from_u64(seed);
+    rng.set_stream(STREAMS | ((born as u64) << 16) | round as u64);
+    rng
+}
+
 /// What a round of points says of the shares of one Born.
 struct Step {
     maps: Option<Vec<f64>>,
@@ -137,12 +144,13 @@ fn with_least(least: f64, shares: impl ExactSizeIterator<Item = f64>) -> Vec<f64
     shares.map(|share| equal + (1.0 - least) * share).collect()
 }
 
-fn counts<T: AsRef<[f64]>>(shares: &[T]) -> Vec<usize> {
+/// How many shares there are of each Born.
+pub(in crate::nlo) fn counts<T: AsRef<[f64]>>(shares: &[T]) -> Vec<usize> {
     shares.iter().map(|of| of.as_ref().len()).collect()
 }
 
 /// The shares of sectors of least variance, each as the root of its mean square.
-fn sector_shares(squares: &[f64]) -> Option<Vec<f64>> {
+pub(in crate::nlo) fn sector_shares(squares: &[f64]) -> Option<Vec<f64>> {
     let total: f64 = squares.iter().map(|square| square.sqrt()).sum();
     (total > 0.0 && total.is_finite()).then(|| {
         let shares = squares.iter().map(|square| square.sqrt() / total);
@@ -161,15 +169,10 @@ impl FksIntegrand<'_> {
                 (0..self.channels.len()).filter(of_born).collect()
             })
             .collect();
-        let generator = |born: usize, round: usize| {
-            let mut rng = ChaCha8Rng::seed_from_u64(seed);
-            rng.set_stream(STREAMS | ((born as u64) << 16) | round as u64);
-            rng
-        };
         if self.settings.virtual_share < 1.0 {
             self.one_loop_ratios = (borns.clone().into_par_iter())
                 .map(|born| {
-                    let mut rng = generator(born, 0);
+                    let mut rng = surveyor(seed, born, 0);
                     self.one_loop_ratio(&channels[born], survey.one_loop_points, &mut rng)
                 })
                 .collect();
@@ -181,7 +184,7 @@ impl FksIntegrand<'_> {
         for round in 1..=survey.rounds {
             let steps: Vec<Option<Step>> = (borns.clone().into_par_iter())
                 .map(|born| {
-                    let mut rng = generator(born, round);
+                    let mut rng = surveyor(seed, born, round);
                     self.step(&channels[born], survey.points, &mut rng)
                 })
                 .collect();

@@ -38,10 +38,14 @@
 //! clustering. S and H events then have different factors on the counterterm, so the
 //! cross section depends on it, beyond next-to-leading order.
 
+mod training;
+
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use thread_local::ThreadLocal;
+
+pub use training::TrainedEvents;
 
 use super::colour::emission_flow;
 use super::point::{
@@ -59,7 +63,8 @@ use crate::nlo::events::{
 };
 use crate::nlo::fks::copies::FlavourMap;
 use crate::nlo::fks::integrand::{
-    from_a_beam, DrawnBorn, FksChannel, FksIntegrand, Scales, Weigher, EMISSION_NDIM,
+    drawn_share, equal_shares, from_a_beam, DrawnBorn, FksChannel, FksIntegrand, Scales, Weigher,
+    EMISSION_NDIM,
 };
 use crate::nlo::fks::map::Kinematics;
 use crate::nlo::fks::point::{BornDrawn, BornTerm, SectorDrawn, Term, VirtualSample};
@@ -234,6 +239,8 @@ pub struct MatchedIntegrand<'a> {
     point: MatchedPoint,
     /// Per Born of the process.
     borns: Vec<BornEvents>,
+    /// Of S and of H, per Born: the probabilities of its groups of sectors.
+    group_shares: [Vec<Vec<f64>>; 2],
     born_multiplicity: u32,
     born_spread: BornSpread,
     alpha_qed: f64,
@@ -297,8 +304,11 @@ impl<'a> MatchedIntegrand<'a> {
             None => settings.start,
         };
         let point = MatchedPoint::new(fks.process(), settings.modulations, start);
+        let equal = |born: &BornEvents| equal_shares(born.groups.len());
+        let of_a_kind: Vec<Vec<f64>> = borns.iter().map(equal).collect();
         Ok(Self {
             point,
+            group_shares: [of_a_kind.clone(), of_a_kind],
             borns,
             born_multiplicity: process.borns()[0].outgoing_partons() as u32,
             born_spread: settings.born_spread,
@@ -418,8 +428,9 @@ impl<'a> MatchedIntegrand<'a> {
         let ndim = fks.born_ndim(channel);
         let [r_xi, r_y, r_phi, pick] = [0, 1, 2, 3].map(|n| u[ndim + n]);
         let groups = &self.borns[channel.born].groups;
-        let group =
-            groups.get(((pick * groups.len() as f64) as usize).min(groups.len().max(1) - 1));
+        let group_shares = &self.group_shares[kind as usize][channel.born];
+        let drawn_group = drawn_share(group_shares, pick);
+        let group = groups.get(drawn_group);
         let mother = group.map(|group| {
             let sectors = process.process().borns()[channel.born].sectors();
             sectors[group[0]].sector().j
@@ -510,7 +521,7 @@ impl<'a> MatchedIntegrand<'a> {
         for &sector in group {
             let sector_drawn = SectorDrawn {
                 sector,
-                probability: 1.0 / (groups.len() as f64 * slope),
+                probability: group_shares[drawn_group] / slope,
                 radiation: [r_xi, r_y, r_phi],
                 tau_min: channel.tau_min,
             };
@@ -578,11 +589,6 @@ impl<'a> MatchedIntegrand<'a> {
         let drawn = self.fks.draw_born(channel, u);
         let weights = self.evaluate(kind, channel, u, &drawn, one_loop, scratch, false);
         (kind, weights, self.copies(channel).len())
-    }
-
-    /// The fixed-order integrand, to be [trained](FksIntegrand::train).
-    pub fn fixed_order_mut(&mut self) -> &mut FksIntegrand<'a> {
-        &mut self.fks
     }
 
     /// The flavour copies of the Born of a channel.

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::{EventIntegrand, EventPart};
 use crate::artifact::{ArtifactError, EmbeddedModel, RunInputs, StoredMaxima};
 use crate::generate::GenerateSettings;
-use crate::nlo::fks::integrand::Trained;
+use crate::nlo::mcatnlo::integrand::TrainedEvents;
 use crate::nlo::mcatnlo::scale::EventKind;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
 use crate::oneloop::amplitude::provider::OneLoopProvider;
@@ -164,7 +164,7 @@ pub struct MatchedSetup {
     pub merging: Option<Merging>,
     /// What the integrand of each Born multiplicity had learnt before the integration;
     /// none for an integrand that learns nothing.
-    pub trained: Vec<Trained>,
+    pub trained: Vec<TrainedEvents>,
 }
 
 /// A matched integration ready to generate from.

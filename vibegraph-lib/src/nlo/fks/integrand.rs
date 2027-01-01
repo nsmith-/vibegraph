@@ -52,6 +52,7 @@ use crate::vegas::{IterationCombination, VegasConfig};
 mod training;
 
 use training::OneLoopRatio;
+pub(in crate::nlo) use training::{counts, sector_shares, surveyor};
 pub use training::{OtherBorns, Survey, Trained};
 
 type Momentum = LorentzVector<f64>;
@@ -847,12 +848,12 @@ impl<'a> FksIntegrand<'a> {
     }
 }
 
-fn equal_shares(n: usize) -> Vec<f64> {
+pub(in crate::nlo) fn equal_shares(n: usize) -> Vec<f64> {
     vec![1.0 / n as f64; n]
 }
 
 /// The one of `shares`, which add up to one, that the uniform `pick` falls into.
-fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
+pub(in crate::nlo) fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
     let found = shares.iter().position(|share| {
         pick -= share;
         pick < 0.0

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use super::integrand::{MatchedIntegrand, MatchedSettings};
+use super::integrand::{MatchedIntegrand, MatchedSettings, TrainedEvents};
 use super::start::FromKinematics;
 use crate::coupling::alphas::AlphaSSource;
 use crate::diagrams::DiagramSet;
@@ -16,7 +16,7 @@ use crate::lhef::LhefError;
 use crate::nlo::events::artifact::Merging as MergedSample;
 use crate::nlo::fks::integrand::{
     Beams, ConstantScales, FksIntegrand, FksIntegrandError, OtherBorns, ScaleChoice, Scales,
-    Settings, Survey, Trained,
+    Settings, Survey,
 };
 use crate::nlo::fks::point::{FksError, FksProcess};
 use crate::nlo::fxfx::sample::{Multiplicities, MultiplicitiesError};
@@ -170,27 +170,26 @@ pub(in crate::nlo) fn virtual_share(partons: usize) -> f64 {
 }
 
 impl<'a> Multiplicities<MatchedIntegrand<'a>> {
-    /// [Train](FksIntegrand::train) the integrand of every multiplicity.
+    /// [Train](MatchedIntegrand::train) the integrand of every multiplicity.
     pub fn train(&mut self, seed: u64) {
         for member in self.members_mut() {
-            member.fixed_order_mut().train(SURVEY, seed);
+            member.train(SURVEY, seed);
         }
     }
 
     /// What it found, by multiplicity.
-    pub fn trained(&self) -> Vec<Trained> {
+    pub fn trained(&self) -> Vec<TrainedEvents> {
         let of_each = self.members().iter();
-        of_each.map(|m| m.fixed_order().trained()).collect()
+        of_each.map(MatchedIntegrand::trained).collect()
     }
 
     /// The integrand as it was when it was trained to `trained`.
-    pub fn restore(&mut self, trained: &[Trained]) -> Result<(), OtherBorns> {
+    pub fn restore(&mut self, trained: &[TrainedEvents]) -> Result<(), OtherBorns> {
         let members = self.members_mut();
         if trained.len() != members.len() {
             return Err(OtherBorns);
         }
-        (members.iter_mut().zip(trained))
-            .try_for_each(|(member, trained)| member.fixed_order_mut().restore(trained))
+        (members.iter_mut().zip(trained)).try_for_each(|(member, trained)| member.restore(trained))
     }
 
     /// [`MatchedIntegrand::from_run_card`] for each of the
@@ -214,7 +213,7 @@ impl<'a> MatchedIntegrand<'a> {
     /// aMC@NLO at a `shower_scale_factor` of one; with the merging of an `ickkw = 3` card.
     ///
     /// What an artifact records determines all of it, with what the integrand was
-    /// [trained](FksIntegrand::train) to, so that `generate` has the one that was
+    /// [trained](MatchedIntegrand::train) to, so that `generate` has the one that was
     /// integrated.
     pub fn from_run_card(
         process: &'a FksProcess,

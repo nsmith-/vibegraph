@@ -16,7 +16,7 @@ use rand_chacha::ChaCha8Rng;
 
 use super::colour::emission_flow;
 use super::integrand::{
-    BornSpread, MatchedIntegrand, MatchedSettings, MatchedWeights, SectorWeight,
+    BornSpread, MatchedIntegrand, MatchedSettings, MatchedWeights, SectorWeight, TrainedEvents,
 };
 use super::modulation::CornerParameters;
 use super::scale::EventKind;
@@ -30,7 +30,7 @@ use crate::nlo::events::integrate::integrate as artifact_of;
 use crate::nlo::events::{EventCandidate, EventIntegrand, LABEL_DRAWS};
 use crate::nlo::fks::integrand::{
     from_a_beam, Beams, FksIntegrand, OtherBorns, ScaleChoice, Scales, SectorChoice, Settings,
-    Survey, Trained,
+    Survey,
 };
 use crate::nlo::fks::jet_tests::{densities, process as loop_process};
 use crate::nlo::fks::point::{FksProcess, Term};
@@ -236,7 +236,7 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
 }
 
 /// A matched integrand of `p p → e⁺e⁻ j` with the one-loop engine's virtual.
-fn with_loops<'a>(
+pub(super) fn with_loops<'a>(
     process: &'a FksProcess,
     densities: &'a PdfMember,
     virtual_share: f64,
@@ -471,9 +471,9 @@ fn what_was_trained_makes_another_integrand_the_same() {
         one_loop_points: 30,
     };
     let mut trained = with_loops(&process, &pdf, 0.1);
-    trained.fixed_order_mut().train(survey, 3);
-    let found = bincode::serialize(&trained.fixed_order().trained()).unwrap();
-    let found: Trained = bincode::deserialize(&found).unwrap();
+    trained.train(survey, 3);
+    let found = bincode::serialize(&trained.trained()).unwrap();
+    let found: TrainedEvents = bincode::deserialize(&found).unwrap();
     let mut again = with_loops(&process, &pdf, 0.1);
     let mut rng = ChaCha8Rng::seed_from_u64(13);
     let mut points = Vec::new();
@@ -498,13 +498,13 @@ fn what_was_trained_makes_another_integrand_the_same() {
             .count()
     };
     assert!(same(&again) < 20);
-    again.fixed_order_mut().restore(&found).unwrap();
+    again.restore(&found).unwrap();
     assert_eq!(same(&again), points.len());
 
     let (sets, evaluated, provider) = loop_process("p p > e+ e- j");
     let other = FksProcess::new(&sets, &evaluated, &provider).unwrap();
     let mut other = with_loops(&other, &pdf, 0.1);
-    assert_eq!(other.fixed_order_mut().restore(&found), Err(OtherBorns));
+    assert_eq!(other.restore(&found), Err(OtherBorns));
 }
 
 /// One integration: `(σ, σ_abs)` of S and of H, and the total.
