@@ -1072,3 +1072,10 @@
   its two-jet LO reading would fail on the banked 77.850 for the reason R6
   found; how the row is banked (MINT's weighting or the average by points)
   is R6's to propose.
+* Folding over the trained grid's strata (E1's `000c26d`), the same five
+  runs repeated on this host: **PASS** against aMC@NLO's `4, 4, 1` bank (σ
+  +1.43; 0, 1, 2, ≥3 jets +1.51, −0.21, +0.66, −0.78; shapes `p` = 0.36 to
+  0.97; largest bin pull 2.45 against 4.03); negative events 2.07% (S
+  0.08%, against aMC@NLO's 0.21%; all 2.12%). R7 is asked for five folded
+  FxFx 0+1 runs at `2, 2, 1` (one run at `4, 4, 1` costs it 2 to 2.5
+  hours) as the reference for the merged folded comparison.
