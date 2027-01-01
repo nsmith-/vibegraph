@@ -1,0 +1,27 @@
+new files against the bank:
+  sigma integrated: 3124 +- 8 against 3145 +- 8.2 pb, pull +1.91
+  sigma integrated_0: 1797 +- 2.6 against 1794 +- 1 pb, pull -1.03
+  sigma integrated_1: 911.6 +- 4.9 against 913.3 +- 1.8 pb, pull +0.33
+  sigma integrated_2: 414.6 +- 5.8 against 437.7 +- 7.9 pb, pull +2.35
+  sigma merged: 1895 +- 3.5 against 1887 +- 5.1 pb, pull -1.23
+  sigma merged_0: 1530 +- 2.4 against 1527 +- 2.3 pb, pull -0.91
+  sigma merged_1: 262.8 +- 1.8 against 260.5 +- 2.9 pb, pull -0.67
+  sigma merged_2: 101.8 +- 1.9 against 99.44 +- 3.4 pb, pull -0.62
+  sigma jets_0: 1418 +- 2.3 against 1417 +- 2.2 pb, pull -0.51
+  sigma jets_1: 332.3 +- 1.5 against 328.9 +- 2.3 pb, pull -1.21
+  sigma jets_2: 102.8 +- 1.2 against 100.7 +- 2.1 pb, pull -0.89
+  sigma jets_3_or_more: 41.51 +- 0.79 against 40.95 +- 1.6 pb, pull -0.32
+  not gated, events_over_integrated_0: 0.9955 +- 0.0013 against 1.003 +- 0.003, pull +2.37
+  not gated, events_over_integrated_1: 0.9965 +- 0.0039 against 1.011 +- 0.0074, pull +1.73
+  not gated, events_over_integrated_2: 0.9737 +- 0.011 against 1.01 +- 0.03, pull +1.17
+  not gated, negative_fraction: 0.2682 +- 0.00031 against 0.2675 +- 0.0011, pull -0.54
+  ptll: chi2 15.2 / 15, p = 0.437
+  yll: chi2 14.1 / 17, p = 0.658
+  ptj1: chi2 11.3 / 13, p = 0.587
+  njet: chi2 3.9 / 4, p = 0.414
+  log10_d01: chi2 11.9 / 13, p = 0.533
+  log10_d12: chi2 16.7 / 12, p = 0.162
+  log10_d23: chi2 6.4 / 11, p = 0.844
+  legs: min p x 7 = 1.13 [pass], max |pull| 2.84 against 4.04 at 92 bins [pass]
+records / draws / largest draw: events100k.lhe.gz 100010 / 97307 / 103; events50k.lhe.gz 50000 / 48542 / 97; events50k.lhe.gz 50001 / 48331 / 111; events50k.lhe.gz 50001 / 48606 / 121; events50k.lhe.gz 50000 / 48760 / 89; events50k.lhe.gz 50001 / 48786 / 89; events50k.lhe.gz 50000 / 48479 / 100
+verdict: FAIL {'mode': 'gate', 'verdict': 'pass'}, failed pulls [], too coarse ['merged_2', 'jets_1', 'jets_2', 'jets_3_or_more'], 7 runs
