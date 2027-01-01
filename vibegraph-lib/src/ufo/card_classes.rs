@@ -117,8 +117,8 @@ pub(crate) const PARAM_CARD: &[Construct] = &[
                    only as mdl__<block>__scale for a model with running elements \
                    (export_v4.py L2812-L2823, write_inc_file L669-L707)",
         class: IgnoredBenign(
-            "the loader reads no running.py, so no parameter here depends on a block's \
-             scale; every value of the block is read as without it",
+            "a model shipping running.py is refused, so no parameter here depends on a \
+             block's scale; every value of the block is read as without it",
         ),
         example: Text("Block MASS Q= 9.1e1\n 23 9.2e1\n"),
         expect: Same(Text("Block MASS\n 23 9.2e1\n")),

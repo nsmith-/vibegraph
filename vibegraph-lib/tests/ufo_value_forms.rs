@@ -813,3 +813,25 @@ fn a_directory_in_place_of_an_optional_file_is_refused_naming_it() {
         }
     }
 }
+
+/// MadGraph runs the parameters `running.py` lists to each event's scale and
+/// nothing here does, so a model shipping the file is refused naming it, readable
+/// or not.
+#[test]
+fn a_model_shipping_running_py_is_refused_naming_it() {
+    let dir = model_appending(&[(
+        "running.py",
+        "RGE = Running(name = 'RGE', run_objects = [[P.c1, P.aS]], value = '1')\n",
+    )]);
+    let directory = model_with(&[], &[]);
+    std::fs::create_dir(directory.path().join("running.py")).unwrap();
+    for dir in [dir, directory] {
+        match ParsedModel::parse(dir.path()) {
+            Err(e @ UfoError::RunningParameters { .. }) => {
+                let path = dir.path().join("running.py");
+                assert!(e.to_string().contains(&path.display().to_string()), "{e}");
+            }
+            other => panic!("{:?}", other.map(|_| ())),
+        }
+    }
+}

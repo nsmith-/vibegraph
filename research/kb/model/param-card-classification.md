@@ -37,7 +37,7 @@ fixes).
 | case of `BLOCK`, `DECAY` and block names | lines lower-cased (L355) | benign |
 | entry at an external parameter | written to the Fortran by block and code | consumed |
 | `DECAY <pdg> <width>` at an external width | block `decay` (L362-L372) | consumed |
-| `BLOCK <name> Q= <scale>` | read only as `mdl__<block>__scale` of a model with running elements | benign: the loader reads no `running.py` |
+| `BLOCK <name> Q= <scale>` | read only as `mdl__<block>__scale` of a model with running elements | benign: a model shipping `running.py` is refused, so none read here has one |
 | `BLOCK QNUMBERS <pdg>` | not a parameter (model_reader L102) | benign: the `<slha>` header writes the model's |
 | `(block, code)` repeated at the same value | dropped (L240-L244) | benign |
 | entry for a computed mass or width | overwritten (`update_dependent`) | benign, reported in `BoundCard::ignored` |
