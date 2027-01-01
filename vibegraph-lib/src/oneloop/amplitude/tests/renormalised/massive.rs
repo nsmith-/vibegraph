@@ -350,6 +350,12 @@ struct PolePoint {
     finite: f64,
 }
 
+/// The largest deviation from MadLoop accepted with massive loops, set by `g g > g g`, where
+/// the finite parts differ by `1e-9`. That is MadLoop's: its values at two scales miss the
+/// dependence on the scale that the poles fix by `5e-9`, where these miss it by `1e-13`. Every
+/// other process agrees to `2e-10`.
+const MADLOOP_HEAVY_TOLERANCE: f64 = 5e-9;
+
 /// The renormalised amplitude with bottom and top loops has MadLoop's poles and its finite
 /// part, at the 28 points of `validation/nlo/madloop_poles.json`, which has both quarks in the
 /// loops; and the provider gives the same.
@@ -358,9 +364,6 @@ struct PolePoint {
 /// helicity configuration and to everything the interference does not see.
 #[test]
 fn with_massive_loops_the_interference_is_madloops() {
-    // The worst, `1e-9` in the finite part of `g g > g g`, is MadLoop's: the value here changes
-    // by `1e-14` when the momenta turn. The other processes agree to `2e-12`.
-    const TOLERANCE: f64 = 5e-9;
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo/madloop_poles.json");
     let table: PoleTable = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -385,7 +388,110 @@ fn with_massive_loops_the_interference_is_madloops() {
         }
     }
     println!("worst {worst:?}");
-    assert!(worst.iter().all(|&w| w < TOLERANCE), "{worst:?}");
+    assert!(
+        worst.iter().all(|&w| w < MADLOOP_HEAVY_TOLERANCE),
+        "{worst:?}"
+    );
+}
+
+#[derive(Deserialize)]
+struct HelicityTable {
+    alpha_s: f64,
+    processes: Vec<HelicityProcess>,
+}
+
+#[derive(Deserialize)]
+struct HelicityProcess {
+    process: String,
+    variant: String,
+    points: Vec<HelicityPoint>,
+}
+
+#[derive(Deserialize)]
+struct HelicityPoint {
+    mu_r: f64,
+    momenta: Vec<[f64; 4]>,
+    born_summed: f64,
+    helicities: Vec<HelicityRow>,
+}
+
+#[derive(Deserialize)]
+struct HelicityRow {
+    h: Vec<i32>,
+    born: f64,
+    double_pole: f64,
+    single_pole: f64,
+    finite: f64,
+    madloop_accuracy: f64,
+}
+
+/// The renormalised amplitude with every quark in the loops is MadLoop's at each helicity
+/// configuration with a Born, in both poles and the finite part: with a massive bottom and
+/// top, and with a massive top beside five massless flavours.
+///
+/// With a lepton pair it sees the axial triangle and box off the `Z` peak and its
+/// interference with the photon. Blind to an imaginary part, to a phase the amplitude shares
+/// with its Born, and to the configurations without a Born.
+#[test]
+fn with_massive_loops_every_helicity_is_madloops() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/oneloop/madloop_heavy_loops.json");
+    let table: HelicityTable =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(table.processes.len(), 8);
+    let massless_b = without_b_mass();
+    let compare = |p: &HelicityProcess| {
+        let loops = match &p.variant[..] {
+            "massive_b_t" => &*COUNTERTERMS,
+            "massive_t" => &massless_b,
+            other => panic!("variant {other}"),
+        };
+        let mut model = EvaluatedModel::from_model(loops.model().clone());
+        model.set_alpha_s(table.alpha_s).unwrap();
+        let engine = OneLoopProvider::with_quark_loops(loops.clone(), QuarkLoops::Every);
+        let whole = engine
+            .admit(&trees(&p.process, loops.model()), &model)
+            .unwrap();
+        let mut worst = [0.0_f64; 3];
+        let mut accuracy = 0.0_f64;
+        for point in &p.points {
+            let momenta: Vec<Momentum> = (point.momenta.iter())
+                .map(|p| Momentum::new(p[0], p[1], p[2], p[3]))
+                .collect();
+            let flows = whole.loops().born_flows(&momenta);
+            let summed = whole.born_squared(&flows);
+            assert!((summed / point.born_summed - 1.0).abs() < 1e-12);
+            let found = whole
+                .interference_by_helicity(&momenta, point.mu_r.powi(2))
+                .unwrap();
+            assert_eq!(point.helicities.len(), interfering(&flows).len());
+            for row in &point.helicities {
+                let configuration = whole.loops().helicities().iter().position(|h| *h == row.h);
+                let found = found[configuration.unwrap()].value;
+                let want = [row.double_pole, row.single_pole, row.finite];
+                let size = want.iter().fold(1.0_f64, |m, c| m.max(c.abs()));
+                let found = [found.double_pole, found.single_pole, found.finite];
+                let off = |i: usize| (found[i] / row.born - want[i]).abs() / size;
+                worst = std::array::from_fn(|i| worst_of([worst[i], off(i)]));
+                accuracy = worst_of([accuracy, row.madloop_accuracy]);
+            }
+        }
+        println!(
+            "{:17} {}: {worst:?}, MadLoop's own {accuracy:.1e}",
+            p.process, p.variant
+        );
+        assert!(
+            worst.iter().all(|&w| w < MADLOOP_HEAVY_TOLERANCE),
+            "{} {}: {worst:?}",
+            p.process,
+            p.variant
+        );
+    };
+    std::thread::scope(|scope| {
+        for p in &table.processes {
+            scope.spawn(|| compare(p));
+        }
+    });
 }
 
 /// The provider has the massive loops when asked for them and not else, and with them a

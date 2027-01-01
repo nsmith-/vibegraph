@@ -28,8 +28,9 @@
 //! and `D`-dimensional integrals, so neither the rational terms of the numerators' other
 //! dimensions nor any counterterm. The self-energies on the external legs, which the
 //! enumeration leaves out, vanish in dimensional regularisation on massless legs: their
-//! ultraviolet and infrared poles cancel. With both kinds of pole in the one `ε`, and in the normalisation of
-//! [`crate::nlo::virtuals`],
+//! ultraviolet and infrared poles cancel. Those of a massive quark's loop on a gluon do not,
+//! and are in the gluon's wavefunction constant. With both kinds of pole in the one `ε`, and
+//! in the normalisation of [`crate::nlo::virtuals`],
 //!
 //! ```text
 //! 2 Re⟨M_0|M_1^bare⟩ = −⟨I⟩ + n γ_g/ε · B + O(ε⁰),   γ_g = 11/6 C_A − 2/3 T_R n_f,
