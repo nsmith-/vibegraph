@@ -517,3 +517,29 @@ $ python3 scripts/kb.py lint
 New tests: a list in the run card is read; a bank refuses mixed folding and a
 repeated seed. Their three mutations are caught. The summaries made before this
 have no `folding` entry; the reader had dropped it.
+
+# Addendum: events written as several records
+
+vibegraph writes an event above its unweighting bound as that many records of unit
+weight. `nlo_shower.py` and `nlo_bank.py` now take such records as one draw
+(`draw_numbers`, `NloFile.per_draw`): their seed-averaged rows are added and scaled by
+draws / records, and the covariance is that of the draws. No threshold changed.
+
+* **What is one draw**: the same momenta and masses of all legs, as written, anywhere in
+  the file. That is wider than adjacent identical records: shuffled copies, and copies
+  given another flavour or colour, are found too. `split` counts draws not in one piece;
+  records of one draw with both signs are refused.
+* **aMC@NLO**: no momenta occur twice in any of the 27 matched and FxFx 0+1 files (100 000
+  events each) that I have. The 0+1+2 files were not here to check.
+* **Banked numbers**: `dy4f_0j` s101, `dy4f_fxfx01` s101 (`qcut20`) and
+  `dy4f_fxfx01_fold221` s301 (`qcut30`), showered again from their event files, give all
+  5353 banked means and covariances exactly.
+* **Tests**: 57, seven of them new; eight mutations, all caught, among them ignoring the draws
+  and leaving out draws / records. In 300 toy pairs with one draw in fifty written thirty
+  times, chi2/dof is 1 over the draws and above 3 over the records.
+* **Limit 1**: a rate that is not normalised to its multiplicity's integral (all of
+  `nlo_shower.py`'s cross sections, `events_over_integrated`) gets an error somewhat too
+  large, because the number of copies also enters the number of records it is divided by.
+  Shapes and rates normalised per multiplicity do not have this.
+* **Limit 2**: when one draw dominates a bin, the bin's error is itself estimated from
+  that one draw, and is no more certain than it.
