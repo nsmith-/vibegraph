@@ -82,6 +82,7 @@ quota: each part's events N*sigma_k/sigma, rounded systematically, at one XWGTUP
   False = fixed_fac_scale2
   False = fixed_ren_scale
   1, 1, 1 = folding
+  False = folding_over_legs
   6 = frame_id
   -O = global_flag
   False = gridpack
@@ -187,6 +188,7 @@ quota: each part's events N*sigma_k/sigma, rounded systematically, at one XWGTUP
   0.4 = r0gamma
   -1 = refine_evt_by_job
   tag_1 = run_tag
+  radiation = s_event_start
   91.188 = scale
   1.0 = scalefact
   0.9 = second_refine_treshold

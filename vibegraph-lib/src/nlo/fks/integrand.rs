@@ -887,6 +887,9 @@ pub(in crate::nlo) fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
     found.unwrap_or(shares.len().saturating_sub(1))
 }
 
+/// The power of its own uniform that the uniform of `y` is in [`from_a_beam`].
+const A_BEAM_POWER: f64 = 1.5;
+
 /// The uniforms of `ξ̂` and of `y` for an emission from a parton of the proton with the
 /// Born fraction `x`, as functions of two others, and the determinant of their derivatives.
 ///
@@ -895,10 +898,24 @@ pub(in crate::nlo) fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
 /// alone. What it keeps grows as `1/(1 − y)`. With `1 − y` the square of a uniform the
 /// variance of such points diverges, logarithmically; with a higher power it does not.
 pub(in crate::nlo) fn from_a_beam([u, v]: [f64; 2], x: f64) -> ([f64; 2], f64) {
-    const POWER: f64 = 1.5;
     let (r_xi, slope) = towards_the_endpoint(u, x);
-    let r_y = v.powf(POWER);
-    ([r_xi, r_y], slope * POWER * v.powf(POWER - 1.0))
+    let r_y = v.powf(A_BEAM_POWER);
+    (
+        [r_xi, r_y],
+        slope * A_BEAM_POWER * v.powf(A_BEAM_POWER - 1.0),
+    )
+}
+
+/// The two uniforms that [`from_a_beam`] takes to these.
+#[cfg(test)]
+pub(in crate::nlo) fn onto_a_beam([r_xi, r_y]: [f64; 2], x: f64) -> [f64; 2] {
+    let range = -x.ln();
+    let u = if r_xi <= 0.0 || range <= 0.0 {
+        r_xi
+    } else {
+        (-(r_xi * r_xi * (-range).exp_m1()).ln_1p() / range).sqrt()
+    };
+    [u, r_y.powf(A_BEAM_POWER.recip())]
 }
 
 /// The uniform of `ξ̂`, whose square it is, as a function of another uniform `u`, and its
