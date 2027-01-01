@@ -677,3 +677,16 @@
   reach the sprint branch through merges with their ancestry; the manager
   rewrites authors on the sprint branch before any pull request, with the
   owner's word, rather than by squashing now.
+* **First FxFx-merged result after the shower** (early checkpoint, the
+  manager's run on this host: the first two of the five 0+1 runs on
+  `fb739ef7`, 100 000 events each, Pythia 8 through the driver, qCut 20,
+  `nlo_bank.py compare` against R7's bank): merged σ 1877 ± 8.3 against
+  1875 ± 4.4 pb (pull +0.21); integrated per multiplicity 1793 ± 1.4 and
+  913.6 ± 5.9 against 1793 ± 1.7 and 911.6 ± 4.4; after the veto per
+  multiplicity 1317 ± 2.6 and 559.4 ± 7 against 1319 ± 2.5 and 555.3 ± 4.2;
+  jets 0, 1, 2, ≥3: 1402 ± 2.9, 339 ± 4.8, 98.1 ± 1.3, 37.42 ± 0.8 against
+  1405 ± 2.8, 334.2 ± 2.6, 97.48 ± 0.85, 38.51 ± 0.5 (pulls −0.57, +0.87,
+  +0.39, −1.16); seven shapes `p` = 0.066 to 0.82, largest bin pull 2.67
+  against 4.03. The tool's verdict is FAIL for one reason only: two runs
+  are too coarse for four scalars under the gate's rule (five runs, error
+  at most 1.5 times the bank's). The five-run gate follows.
