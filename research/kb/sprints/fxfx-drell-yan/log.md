@@ -1918,3 +1918,22 @@
 * **The record is written**: [closeout.md](closeout.md). The sprint is
   closed on it; sessions still running (K4's runs on the measure, R8's
   seeds 12 to 15) add to the two-jet precision item, not to a criterion.
+* **Can the binary read a CMS NLO gridpack's cards? No** (*manager-run*,
+  the tip's binary, on the user's question; the card set was written
+  from memory of CMS's FxFx Drell–Yan cards, not taken from their
+  repository). In order met: (1) an aMC@NLO run card is not read: 30 of
+  its names are unknown parameters (`req_acc`, `npoints_fo`,
+  `parton_shower`, `mur_ref_fixed`, `reweight_scale`, `reweight_PDF`,
+  `mll`, `mll_sf`, ...), the first stops the run, and a card without
+  `drjj`, `draj`, `drjl` gets the leading-order defaults of 0.4, which
+  the NLO run then refuses; `ptgmin = 20` is refused as an unimplemented
+  cut. (2) Without `--matched pythia8 --virtual loops` a merged card is
+  refused (fixed order takes one multiplicity) and a jet process has no
+  virtual (the default is the closed form). (3) With the card rewritten
+  by hand and both options: five massless flavours are refused, as the
+  top's loops are missing; `/ b t` on a `[QCD]` line is refused. (4)
+  `loop_sm` with four flavours, `e+ e-` or three lepton flavours, `ickkw
+  = 3`, kT jets, `dynamical_scale_choice = -1`: runs and writes its
+  artifact, with the heavy loops left out and no word of it in the
+  output. Filed: the last point; the rest have items (run cards, massive
+  loops, dynamical scales at fixed order, selections).
