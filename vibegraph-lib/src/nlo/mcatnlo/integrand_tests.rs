@@ -19,10 +19,13 @@ use super::integrand::{
     BornSpread, MatchedIntegrand, MatchedSettings, MatchedWeights, SectorWeight, TrainedEvents,
 };
 use super::modulation::CornerParameters;
+use super::run_card::matched_processes;
 use super::scale::EventKind;
 use super::start::FromKinematics;
 use crate::artifact::{EmbeddedModel, PdfInput, RunInputs};
 use crate::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
+use crate::coupling::alphas::{AlphaSSource, NLoop, RunningAlphaS};
+use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::hadronic::VEGAS_ALPHA_MAPPED;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
@@ -35,6 +38,7 @@ use crate::nlo::fks::integrand::{
 use crate::nlo::fks::jet_tests::{densities, process as loop_process};
 use crate::nlo::fks::point::{FksProcess, Term};
 use crate::nlo::fks::point_tests::{borns, two_parton_borns, Left};
+use crate::nlo::fxfx::sample::Multiplicities;
 use crate::nlo::integrand::observable::FinalState;
 use crate::nlo::integrand::proton::tests::toy_pdf;
 use crate::nlo::integrand::tests::Sweep;
@@ -1018,6 +1022,67 @@ fn the_sector_of_the_scale_is_that_of_the_reference() {
     }
     println!("{picked:?}");
     assert!(picked.len() > 5);
+}
+
+/// Prints the cross section of S and of H for every Born of the matched artifacts that
+/// `ARTIFACTS` lists, separated by commas: their mean, its error from the spread of the
+/// files and the one from the errors they state. A measurement, not a check.
+#[test]
+#[ignore = "prints the cross sections in files"]
+fn cross_sections_by_born() {
+    let files = std::env::var("ARTIFACTS").expect("ARTIFACTS lists the files");
+    let artifacts: Vec<MatchedArtifact> = (files.split(','))
+        .map(|file| MatchedArtifact::read_hashed(file.as_ref()).unwrap().0)
+        .collect();
+    let setup = &artifacts[0].setup;
+    let model = artifacts[0].loaded_model().unwrap().model;
+    let evaluated = EvaluatedModel::from_model(model.clone());
+    let card = parse_proc_card(&setup.proc_card, &ParsingOptions::default()).unwrap();
+    let sets = generate_from_proc_card(&card, &model).unwrap();
+    let processes = matched_processes(&sets, &evaluated, &Left, &setup.run_card).unwrap();
+    // What the channels are depends on neither the densities nor the coupling.
+    let pdf = toy_pdf(0.8);
+    let alpha_s = AlphaSSource::Running(RunningAlphaS::new(0.118, NLoop::Two).unwrap());
+    let integrand =
+        Multiplicities::from_run_card(&processes, &pdf, alpha_s, &setup.run_card).unwrap();
+
+    let mut of_borns: BTreeMap<(usize, usize, usize), Vec<[f64; 2]>> = BTreeMap::new();
+    for (n, artifact) in artifacts.iter().enumerate() {
+        assert_eq!(artifact.channels.len(), integrand.channel_count());
+        let mut first = 0;
+        for part in &artifact.parts {
+            let own = &artifact.channels[first..first + part.channels];
+            first += part.channels;
+            let member = (integrand.members().iter())
+                .position(|m| m.parts()[0].born_multiplicity == part.born_multiplicity)
+                .unwrap();
+            let channels = integrand.members()[member].fixed_order().channels();
+            assert_eq!(own.len(), channels.len());
+            for (channel, drawn) in own.iter().zip(channels) {
+                let key = (member, drawn.born, part.kind as usize);
+                let of_files = of_borns.entry(key).or_default();
+                of_files.resize(n + 1, [0.0; 2]);
+                of_files[n][0] += channel.sigma_pb;
+                of_files[n][1] += channel.sigma_err_pb.powi(2);
+            }
+        }
+    }
+    println!("partons, born, copies, kind, σ/pb, error from the spread, stated error");
+    for ((member, born, kind), of_files) in of_borns {
+        let count = of_files.len() as f64;
+        let mean = of_files.iter().map(|f| f[0]).sum::<f64>() / count;
+        let square: f64 = of_files.iter().map(|f| (f[0] - mean).powi(2)).sum();
+        let stated = of_files.iter().map(|f| f[1]).sum::<f64>().sqrt() / count;
+        let born = &processes[member].borns()[born];
+        println!(
+            "{}, {}, {}, {}, {mean:.4}, {:.4}, {stated:.4}",
+            born.outgoing_partons(),
+            born.legs(),
+            born.copies().len(),
+            ["S", "H"][kind],
+            (square / (count * (count - 1.0))).sqrt()
+        );
+    }
 }
 
 /// A written artifact has what it takes to build the integrand of `u u~ → e⁺e⁻ g` with the
