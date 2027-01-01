@@ -1507,3 +1507,11 @@
   433.2 ± 7.5; S 511.5 ± 6.2, H −78.2 ± 4.3; `q g` 303.6 ± 6.5, `q q̄` of
   one flavour 47.4 ± 2.2, `g g` 36.5 ± 2.0, `q q̄` of two flavours 18.3 ±
   1.3, `q q'` 17.6 ± 1.5, `q q` 9.8 ± 1.1.
+* **The extra events on old grids are dropped** (16:30 UTC, no new
+  reading seen): run 6's events come at half the efficiency of the others
+  (1.3e-3) and the host shares its cores with the banked layer, so the
+  second 50 000 events on the integrations of runs 2 to 4 would end after
+  midnight, and they are the least informative addition (they do not
+  reduce an integration's error). The gate is read at seven integrations
+  (400 000 events) and, whatever that reading says about resolution, again
+  at ten with R8's three; both readings are recorded.
