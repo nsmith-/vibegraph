@@ -1,0 +1,14 @@
+# MadGraph5_aMC@NLO batch script: e+ e- with two partons, matched to Pythia 8.
+# built-by: validation/madgraph/gen_mcatnlo_points.sh
+#
+# One Born per arrangement of the partons, u and d standing for all flavours.
+# The virtuals are left out ([real=QCD]): the Monte Carlo counterterm does not
+# need them. No launch block: the generator installs the cards and runs the
+# integration of single subprocesses.
+import model loop_sm
+generate g u > e+ e- u g / b t [real=QCD]
+add process u u > e+ e- u u / b t [real=QCD]
+add process u u~ > e+ e- g g / b t [real=QCD]
+add process g g > e+ e- u u~ / b t [real=QCD]
+add process u u~ > e+ e- d d~ / b t [real=QCD]
+output nlo_mcatnlo_pp_to_lljj -nojpeg

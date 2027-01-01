@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Generate validation/nlo/mcatnlo/: aMC@NLO's Monte Carlo counterterms for
 # Pythia 8, its shower scales and its S and H contributions, point by point, for
-# Drell-Yan without and with a jet at the Born.
+# Drell-Yan without and with a jet at the Born, and for five Borns with two
+# partons, generated without their virtuals.
 #
 # The pinned tree is copied and patches/mc-counterterm-dump.patch applied to the
 # copy. Each process is generated and compiled in event mode as a whole; then the
@@ -26,7 +27,7 @@
 # Usage (inside the madgraph environment):
 #   bash validation/madgraph/gen_mcatnlo_points.sh            # write the JSON files
 #   bash validation/madgraph/gen_mcatnlo_points.sh --check    # compare fresh dumps with them
-# VG_NLO_CORES defaults to 4.
+# VG_NLO_CORES defaults to 4; VG_MC_VARIANTS picks among "ll llj lljj".
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,6 +49,7 @@ CARDS="$HERE/../nlo/amcatnlo"
 WORK="$HERE/work/mcatnlo"
 PATCH="$HERE/patches/mc-counterterm-dump.patch"
 CORES="${VG_NLO_CORES:-4}"
+VARIANTS="${VG_MC_VARIANTS:-ll llj lljj}"
 EDITED="montecarlocounter fks_singular driver_mintMC driver_mintFO"
 
 # Calls of the integrand to try, and how many of the points with a weight to
@@ -66,6 +68,7 @@ subprocesses() {
   case "$1" in
     ll) echo "P0_uux_emep_no_bt P0_uxu_emep_no_bt" ;;
     llj) echo "P0_uux_emepg_no_bt P0_ug_uemep_no_bt P0_gux_uxemep_no_bt" ;;
+    lljj) echo "P0_gu_uemepg_no_bt P0_uu_uuemep_no_bt P0_uux_emepgg_no_bt P0_gg_emuuxep_no_bt P0_uux_emddxep_no_bt" ;;
   esac
 }
 
@@ -73,6 +76,18 @@ per_group() {
   case "$1" in
     ll) echo 5 ;;
     llj) echo 4 ;;
+    lljj) echo 2 ;;
+  esac
+}
+
+# The integration channel. Where two s-channel pairs are independent, sChan_order
+# (setcuts.f) draws which invariant is generated first, a random number that no
+# integration variable holds, and the fixed-order program cannot repeat the point.
+# Channel 1 of g u > u g is of that kind.
+channel() {
+  case "$1" in
+    P0_gu_uemepg_no_bt) echo 5 ;;
+    *) echo 1 ;;
   esac
 }
 
@@ -87,7 +102,7 @@ generate() {
   rm -rf "$dir"
   driver="$(script_driver "$HERE/scripts/nlo_mcatnlo_pp_to_$v.mg5" "$dir" "$WORK/models")"
   {
-    printf 'set fastjet %s --no_save\n' "$(command -v fastjet-config)"
+    printf 'set fastjet %s --no_save\n' "$(command -v fastjet-config || echo None)"
     printf 'set ninja None --no_save\nset collier None --no_save\n'
     cat "$driver"
   } > "$WORK/$v.mg5"
@@ -147,12 +162,12 @@ run_dir() {
   (cd "$1/$2" && ln -s ../*.dat ../MadLoop5_resources .)
 }
 
-# integrate PDIR NAME PROGRAM DUMPED — channel 1 from flat grids, one iteration.
+# integrate PDIR NAME PROGRAM DUMPED — one channel from flat grids, one iteration.
 integrate() {
   run_dir "$1" "$2"
   (
     cd "$1/$2"
-    printf '%s 1\n0.03\n1 -0.1\n-1 -0.1\n1\n0\n1\n0\n1 1 1\nall\n' "$CALLS" > input.txt
+    printf '%s 1\n0.03\n1 -0.1\n-1 -0.1\n1\n0\n%s\n0\n1 1 1\nall\n' "$CALLS" "$(channel "$(basename "$1")")" > input.txt
     VG_MC_DUMP="$4" "../$3" < input.txt > log.txt 2>&1
     # integral of the modulus, its error, the integral, its error
     awk 'NR==1{print $1, $2, $3, $4}' res.dat
@@ -162,7 +177,7 @@ integrate() {
 replay() {
   (
     cd "$1"
-    cat > input_app.txt <<'EOF'
+    cat > input_app.txt <<EOF
 NPOINTS = 1000000
 NITERATIONS = 1
 ACCURACY = 0.01
@@ -170,7 +185,7 @@ ADAPT_GRID = 2
 MULTICHANNEL = 1
 SUM_HELICITY = 0
 NCHANS = 1
-CHANNEL = 1
+CHANNEL = $(channel "$(basename "$(dirname "$1")")")
 SPLIT = 0
 WGT_MULT= 1
 RUN_MODE = all
@@ -182,7 +197,7 @@ EOF
 }
 
 status=0
-for v in ll llj; do
+for v in $VARIANTS; do
   generate "$v"
   runs=()
   n="$(per_group "$v")"
@@ -223,5 +238,5 @@ EOF
   fi
 done
 echo ">>> the matching formulae against the files"
-python "$HERE/check_mcatnlo_points.py" "$OUT/pp_to_ll.json" "$OUT/pp_to_llj.json" || status=1
+python "$HERE/check_mcatnlo_points.py" "$OUT"/pp_to_*.json || status=1
 exit "$status"

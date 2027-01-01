@@ -607,3 +607,86 @@
 * **Next, dispatched to X3's session**: two jets in the Born (`njmax = 2`),
   on K4's two-jet sectors, sampled virtual and engine fix once K4 is
   merged. R8's reference is expected around midday UTC on 1 January.
+* **FxFx 0+1, cross section per multiplicity before the shower, against
+  aMC@NLO: PASS** (exit criterion 3, its second item, for zero and one jet).
+  The manager's run on this host of X3's `cargo test -p vibegraph-lib
+  --profile release-debug --features extended-validation --test
+  validate_fxfx_sigma` (`58e159c8`; 1 passed in 5370 s on shared cores),
+  real setup, `ptj = 10`, seeds 31 to 35:
+
+  | seed | S0 | H0 | V0 | S1 | H1 | V1 |
+  |---|---|---|---|---|---|---|
+  | 31 | 1248.1 ± 1.5 | 441.8 ± 1.0 | 105.49 ± 0.29 | 750.5 ± 2.5 | 56.2 ± 3.5 | 108.56 ± 0.42 |
+  | 32 | 1245.6 ± 1.3 | 440.8 ± 0.9 | 105.60 ± 0.29 | 749.6 ± 2.4 | 58.1 ± 5.8 | 108.18 ± 0.40 |
+  | 33 | 1248.1 ± 1.3 | 440.7 ± 0.9 | 105.83 ± 0.29 | 748.7 ± 2.4 | 61.4 ± 3.5 | 107.94 ± 0.40 |
+  | 34 | 1245.0 ± 1.3 | 439.5 ± 0.9 | 105.77 ± 0.29 | 749.9 ± 2.5 | 50.2 ± 2.9 | 108.15 ± 0.41 |
+  | 35 | 1245.8 ± 1.4 | 439.1 ± 1.0 | 105.32 ± 0.29 | 754.7 ± 2.5 | 53.5 ± 2.9 | 108.44 ± 0.40 |
+
+  (pb; S without its virtual, V the virtual's part of S.) Unweighted means:
+  **no jet 1792.51 ± 1.08 against 1793.37 ± 1.70, pull −0.43** (χ²/dof
+  1.98); **one jet 914.84 ± 2.06 against 911.55 ± 4.36, pull +0.68** (χ²/dof
+  0.94); negative fraction 19.51% against 20.0%; 55 051 of 6 348 028 points
+  without a one-loop amplitude. The χ²/dof of 1.98 on the no-jet part and
+  the scatter of H1 (50 to 61 with quoted errors of 3 to 6) say a single
+  seed's quoted error is somewhat low there, as X3 warned; the mean's error
+  is from the spread.
+  The command itself (`fb739ef7`, `integrate --matched pythia8 --virtual
+  loops`, seed 1, 6 × 2 000 000 points): S0 1353.0 ± 1.7, H0 440.2 ± 1.2, S1
+  857.7 ± 3.4, H1 50.0 ± 3.3, total 2700.9 ± 5.2 pb against 2704.9 ± 5.1,
+  negative 19.69%; 0.9% of points without an amplitude carry 1.1e-4 of the
+  leading order.
+* X3's list for two Born jets is the plan (folded flavour copies, the
+  sampled virtual inside S with its fit stored in the artifact, the share
+  re-tuned for events, K4's map in ξ, the lost-weight limit with sampling);
+  cost per point without the virtual 81 to 548 µs. Its request for
+  two-parton dump records went to R3's session.
+* **The kT clustering oracle, rebuilt and run** (the manager's detached job
+  on this host, six and a half hours of MadGraph replays; the tree at
+  `a32b404`, which has X1's edit of `coupling/cluster/kt.rs`):
+  `validate_kt_cluster -- --ignored`, 2 passed. 80 000 events over eight
+  runs, 2 235 998 candidate pairs; 80 000 merge sequences and 80 000 scale
+  pairs reproduced with worst differences of exactly zero; 124 merge tables
+  derived and checked whole. So the MLM clustering engine is unmoved by the
+  FxFx work that touched it (exit criterion 4, for that file). Not run:
+  `validate-mlm-dumps`, whose dumps are outside the bundle.
+* R3 banked two-parton FxFx records in minutes
+  (`validation/nlo/fxfx/points_two_partons.json`, five Borns, nine calls
+  each, and `sectors.json`); merged, X3 told.
+* R3's second bank merged: `validation/nlo/mcatnlo/pp_to_lljj.json`, 89
+  points of five two-parton Borns with two leading colour flows each, in the
+  counterterm format ("using only a partner's first flow fails on this file
+  and passes on the other two"). M1's session is asked to extend its
+  piece-by-piece tests to it; X3 keeps the matched point and the merging.
+* **X3, two partons, interim**: against R3's two-parton dump every
+  comparable call agrees (44 of 45; the one left out is a round-off tie
+  MadGraph broke the other way): histories, cuts, scales and shower scales
+  to 1e-9, Sudakov factors to 6e-6, weights of types 1, 3 to 6, 8 to 13 to
+  1e-9. No physics code changed. Not compared: the virtual, and types 5 and
+  9 in three sectors. **The tails, by 12 seeds** (one jet, stand-in
+  densities): a map of ξ towards its endpoint takes the seed spread of S
+  from 6.5 to 1.8 pb and of H from 5.2 to 2.8; the means of H differ by
+  2.2σ between the two maps (32.6 ± 1.5 without, 36.3 ± 0.8 with), the
+  direction a missed tail gives. Adopted. X3 is merging K4's `381e04a`
+  (folded flavour copies, the sampled virtual, the engine fix) for the
+  two-jet parts; K4 has not gated that commit itself yet.
+* Two merged 0+1 runs through the command so far: totals 2700.9 ± 5.2 and
+  2713.1 ± 6.4 pb; the one-jet H part reads 50.0 ± 3.3 and 60.2 ± 5.1, the
+  same scatter. These five runs stay on `fb739ef7` for the showered gate
+  and are repeated with the ξ map afterwards.
+* Authorship: K4's commits carry its container's default identity. They
+  reach the sprint branch through merges with their ancestry; the manager
+  rewrites authors on the sprint branch before any pull request, with the
+  owner's word, rather than by squashing now.
+* **First FxFx-merged result after the shower** (early checkpoint, the
+  manager's run on this host: the first two of the five 0+1 runs on
+  `fb739ef7`, 100 000 events each, Pythia 8 through the driver, qCut 20,
+  `nlo_bank.py compare` against R7's bank): merged σ 1877 ± 8.3 against
+  1875 ± 4.4 pb (pull +0.21); integrated per multiplicity 1793 ± 1.4 and
+  913.6 ± 5.9 against 1793 ± 1.7 and 911.6 ± 4.4; after the veto per
+  multiplicity 1317 ± 2.6 and 559.4 ± 7 against 1319 ± 2.5 and 555.3 ± 4.2;
+  jets 0, 1, 2, ≥3: 1402 ± 2.9, 339 ± 4.8, 98.1 ± 1.3, 37.42 ± 0.8 against
+  1405 ± 2.8, 334.2 ± 2.6, 97.48 ± 0.85, 38.51 ± 0.5 (pulls −0.57, +0.87,
+  +0.39, −1.16); seven shapes `p` = 0.066 to 0.82, largest bin pull 2.67
+  against 4.03. The tool's verdict is FAIL for one reason only: two runs
+  are too coarse for four scalars under the gate's rule (five runs, error
+  at most 1.5 times the bank's). The five-run gate follows.
