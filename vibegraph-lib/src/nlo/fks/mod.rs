@@ -43,6 +43,8 @@ pub mod sectors;
 pub mod sfunction;
 
 #[cfg(test)]
+mod census_tests;
+#[cfg(test)]
 mod integrand_tests;
 #[cfg(test)]
 pub(super) mod jet_tests;
