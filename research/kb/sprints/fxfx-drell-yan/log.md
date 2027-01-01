@@ -904,3 +904,34 @@
   differs from the merged state in a warning text and documentation only):
   about two hours a run, so the showered comparison against R8's bank
   comes in the afternoon (UTC) unless X3's sampling work shortens it.
+* **R6 merged** (`ab47054`; its head `c9f0107`): the three aMC@NLO rows,
+  leading order of the two Drell–Yan jet rows re-run at tight accuracy
+  requests (0.0007 and 0.001):
+
+  | row | LO, pb | NLO, pb | K |
+  |---|---|---|---|
+  | `ee500_jj_ptj100_etaj15` (10 seeds) | 1.87773 ± 0.00017 | 1.81344 ± 0.00022 | 0.96576 ± 0.00015 |
+  | `dy13_4f_j_ptj30` (5) | 224.88 ± 0.11 | 308.10 ± 0.30 | 1.3701 ± 0.0015 |
+  | `dy13_4f_jj_ptj30` (5) | 77.850 ± 0.022 | 84.00 ± 0.32 | 1.0791 ± 0.0041 |
+
+  R6: read the errors as lower bounds, the totals move with the request
+  (two-jet LO 77.62 at 0.01, 77.85 at 0.001; the `e+ e-` row's NLO 1.81344
+  at 0.0003, 1.81258 ± 0.00013 at 0.0001, a separate Catani–Seymour
+  integral 1.81236 ± 0.00008, twenty more vibegraph seeds 1.81176 ±
+  0.00035); one-jet NLO shows no shift (307.94 ± 0.35 at 0.001). The
+  two-jet NLO ran at 0.01 only.
+* **One jet, leading order, is settled by the tight row**: the sector run's
+  224.860 ± 0.079 (manager's earlier run) against 224.88 ± 0.11; the +1.7σ
+  was the reference's loose request.
+* **Two jets, leading order, is not**: four seeds of the sector run on this
+  host read 78.022, 78.087, 78.080, 78.091 (± 0.075 each; mean 78.070 ±
+  0.037) against 77.850 ± 0.022: **+0.28%, 5σ**; vibegraph's ordinary tree
+  level says the same (78.01 ± 0.04, R6's run), so it is not the sector
+  code. NLO from the same seeds: 84.34, 84.92, 84.86, 84.13 against 84.00
+  ± 0.32 (+0.7%, 1.4σ). Not to be resolved by a tolerance: R6 is asked for
+  finer oracles in this order: leading order per directory (its 46
+  directories against vibegraph's tree level per class, with a
+  machine-checked census of subprocesses); MadEvent's tree level as a
+  third integrator with the same cuts; aMC@NLO's ladder one step tighter;
+  fixed points only if those point at vibegraph. The 62 CPU-hour tighter
+  two-jet NLO reference waits on that.
