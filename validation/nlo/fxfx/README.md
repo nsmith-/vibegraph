@@ -68,12 +68,20 @@ part for two jets, is in each summary, and `nlo_bank.py` counts it once.
 It was made with three patches of `validation/madgraph/patches/`, which
 `gen_fxfx_samples.sh patch` applies to the process directory: a looser request for
 the small channels in the grid step, a faster Sudakov exponent, and a record of
-each event's excess over the unweighting bound. In the sprint's R8 report are
-their controls.
+each event's excess over the unweighting bound. The first is not worth using
+again: it made the grids of 66 channels poor, which were then trained without it,
+and saved a fifth of that step. The commands below leave it out (it does nothing
+unless `VG_GRID_FLOOR` is set).
+
+**Compare with the `_restored` choices.** aMC@NLO's unweighting loses 2.6 % of the
+absolute weight of the one-jet events and 8.7 % of the two-jet ones, so that their
+signed sums are 3.7 ± 0.9 % and 4.9 ± 2.1 % above the integrals; with the weight put
+back they agree. After the merging that is +0.3 % on the cross section and +1.2 % on the
+rate of one jet (`qCut` 20), and up to 2 % in a bin of a shape.
 
     G=validation/madgraph/gen_fxfx_samples.sh
     bash $G generate dy4f_fxfx012 && bash $G patch dy4f_fxfx012
-    VG_GRID_FLOOR=0.1 bash $G run dy4f_fxfx012 MC dy4f_fxfx grids iseed=501 nevents=0 req_acc=0.005
+    bash $G run dy4f_fxfx012 MC dy4f_fxfx grids iseed=501 nevents=0 req_acc=0.005
     python3 validation/madgraph/fxfx_grid_check.py DIR --out grids.json
     bash validation/madgraph/fxfx_grids.sh save DIR grids012.tar.xz
     GRIDS=s501 bash validation/madgraph/bank_fxfx_samples.sh dy4f_fxfx012 601

@@ -11,8 +11,10 @@ The envelope step (step 1), whose integrals normalise the events, is not touched
 What the floor can still change is how good the grids are: a heavy-tailed channel
 integrated on poor grids comes out low, because few points miss the tail and
 MadGraph combines iterations with weights 1/error. Hence the 10 %, without which
-such a channel stops at 40 %. Whether anything is left is measured with runs of
-the same channels both ways and with fxfx_grid_check.py.
+such a channel stops at 40 %. With it some quark-quark channels with two jets
+still came out 7 % low, and had to be trained again without the floor: those
+whose average over the grid step's iterations, weighted by points, is more than
+1.1 times MadGraph's own. With that the floor saved a fifth of the grid step.
 
 Applied to a copy of the pinned MadGraph 3.7.1 tree or to a generated process
 directory, never to the tree itself.
