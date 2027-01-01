@@ -242,6 +242,38 @@ impl<'a> RadiationMap<'a> {
         }
     }
 
+    /// The smallest `ξ` of an event with `x₁x₂ ≥ tau_min`.
+    fn xi_min(&self, tau_min: f64) -> f64 {
+        let [x1, x2] = self.born.fractions;
+        if self.is_initial() && x1 * x2 < tau_min {
+            1.0 - x1 * x2 / tau_min
+        } else {
+            0.0
+        }
+    }
+
+    /// The uniforms at which [`point`](Self::point) has its event at `emission`; `None`
+    /// where no uniforms do, as in the strips below its smallest `ξ̂` and `1 − y`.
+    #[cfg(test)]
+    pub(in crate::nlo) fn uniforms(&self, emission: &Emission, tau_min: f64) -> Option<[f64; 3]> {
+        let [nearest, farthest] = self.one_minus_y_range(tau_min);
+        let xi_min = self.xi_min(tau_min);
+        let xi_hat = (emission.xi - xi_min) / (self.xi_max(emission.one_minus_y) - xi_min);
+        let angle = (emission.one_minus_y - nearest) / (farthest - nearest);
+        // A point of the far edge can round to just above one.
+        let root = |value: f64, least: f64| {
+            let square = (value - least) / (1.0 - least);
+            (0.0..1.0 + 1e-9)
+                .contains(&square)
+                .then(|| square.sqrt().min(1.0))
+        };
+        Some([
+            root(xi_hat, XI_HAT_MIN)?,
+            root(angle, COLLINEAR_MIN)?,
+            emission.phi / (2.0 * PI),
+        ])
+    }
+
     /// The event and its counter-events at the three uniforms `r` for
     /// `(ξ̂, y, φ)`, sampled as `generate_FKS_kinematics` does.
     ///
@@ -256,12 +288,7 @@ impl<'a> RadiationMap<'a> {
         let one_minus_y = nearest + range * (COLLINEAR_MIN + (1.0 - COLLINEAR_MIN) * r[1] * r[1]);
         let xi_hat = XI_HAT_MIN + (1.0 - XI_HAT_MIN) * r[0] * r[0];
         let phi = 2.0 * PI * r[2];
-        let [x1, x2] = self.born.fractions;
-        let xi_min = if self.is_initial() && x1 * x2 < tau_min {
-            1.0 - x1 * x2 / tau_min
-        } else {
-            0.0
-        };
+        let xi_min = self.xi_min(tau_min);
         // dξ̂/dr₀ · dy/dr₁ · dφ/dr₂ without the factors 1 − 10⁻⁶ of the shifts,
         // which aMC@NLO leaves out: the strips below the shifts are not
         // sampled, and this measure gives them back their volume.

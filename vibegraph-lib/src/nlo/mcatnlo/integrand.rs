@@ -42,6 +42,8 @@
 //! cross section depends on it, beyond next-to-leading order.
 
 mod fold;
+#[cfg(test)]
+mod reach;
 mod training;
 
 use std::cell::RefCell;
