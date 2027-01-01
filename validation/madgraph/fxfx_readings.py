@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Three readings of the cross section of an event-mode aMC@NLO run per channel.
 
-Usage: fxfx_readings.py PROCESS_DIR TAG... [--out JSON]
+Usage: fxfx_readings.py PROCESS_DIR TAG... [--out JSON] [--restore]
 
 TAG names event runs (Events/TAG) made on the grids now in PROCESS_DIR, with
 patches/overflow-record.patch and after `fxfx_overflow.py collect`.
@@ -19,6 +19,11 @@ patches/overflow-record.patch and after `fxfx_overflow.py collect`.
 Signed (`sig`) and absolute (`abs`, with the absolute virtual part, as in
 res_1.dat). The script stops if its redone average is not MadGraph's own number.
 Initial states are those of the Born process, either beam.
+
+`--restore` writes Events/TAG/restored_channels.npy, what to multiply each event's
+weight by (nlo_bank.py add --reweight): its factor over the channel's mean factor, as
+in restored.npy, times the channel's absolute integral of the event step over the
+quoted one. Each channel then counts with its event-step integral.
 """
 import argparse
 import json
@@ -28,6 +33,8 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+
+import fxfx_overflow
 
 NUM = r"([-+]?[0-9.]+E[-+][0-9]+)"
 READINGS = ("quoted", "points", "events")
@@ -151,8 +158,15 @@ def main():
     ap.add_argument("process", type=Path)
     ap.add_argument("tags", nargs="+")
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--restore", action="store_true")
     args = ap.parse_args()
     found = channels(args.process, args.tags)
+    if args.restore:
+        runs = [args.process / "Events" / tag for tag in args.tags]
+        data, mean = fxfx_overflow.load(runs)
+        for run, d in zip(runs, data):
+            scale = np.array([found[c]["events"]["abs"][0] / found[c]["quoted"]["abs"][0] for c in d["channel"]])
+            np.save(run / "restored_channels.npy", fxfx_overflow.relative(d, mean) * scale)
     rows = {}
     for np_ in sorted({c["np"] for c in found.values()}):
         for state in ("all", *CLASSES):
