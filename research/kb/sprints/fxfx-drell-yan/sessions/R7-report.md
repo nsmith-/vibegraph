@@ -497,9 +497,9 @@ is one run's loss, and it varies with the grids. Normalising per multiplicity ca
 repair it. Folded, less is lost (events over integral for np = 1: 1.009 ± 0.008
 against 1.019 ± 0.007). Merged σ, jet rates and shapes keep the bounds given above.
 
-**Proposed change to the FxFx gate**: S and H reported, not gated, against
-`dy4f_fxfx01`. `compare` still prints and counts them, so read a failure of those
-two rows alone as this bias. The matched gate is unaffected (0.1 % lost).
+**The FxFx gate**: S and H are printed by `compare` as "not gated" and do not count in
+the verdict (test: `test_s_and_h_count_in_the_matched_mode_and_are_only_reported_in_fxfx`).
+The matched gate still counts them: it is unaffected (0.1 % lost).
 
 ## Addendum's gate
 

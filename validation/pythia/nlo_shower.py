@@ -744,6 +744,10 @@ def print_comparison(title: str, c: dict) -> None:
         pull = "missing" if v["pull"] is None else f"{v['pull']:+.2f}"
         print(f"  sigma {k}: {v['a'][0]:.4g} +- {v['a'][1]:.2g} against {v['b'][0]:.4g} +- {v['b'][1]:.2g} pb, "
               f"pull {pull}")
+    for k, v in c.get("reported", {}).items():
+        pull = "missing" if v["pull"] is None else f"{v['pull']:+.2f}"
+        print(f"  not gated, {k}: {v['a'][0]:.4g} +- {v['a'][1]:.2g} against {v['b'][0]:.4g} +- {v['b'][1]:.2g}, "
+              f"pull {pull}")
     for k, h in c["histograms"].items():
         p = "-" if h["p_value"] is None else f"{h['p_value']:.3g}"
         print(f"  {k}: chi2 {h['chi2']:.1f} / {h['dof']}, p = {p}")

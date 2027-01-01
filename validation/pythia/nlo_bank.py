@@ -427,6 +427,14 @@ def scalars(s: Banked) -> dict[str, tuple[list[float], list[float]]]:
 NOT_GATED = {"negative_fraction"}
 
 
+def is_gated(name: str, mode: str) -> bool:
+    """Whether a scalar counts in the verdict. S and H do not in FxFx: aMC@NLO
+    loses the weight above its unweighting bound, which moves weight from one
+    type to the other within a multiplicity, and the normalisation to the
+    multiplicity's integral cannot see that."""
+    return not (name in NOT_GATED or name.startswith("events_over") or (mode == "fxfx" and name in KINDS.values()))
+
+
 def integrated_classes(s: Banked) -> list[str]:
     """The multiplicities whose integrated cross section every run gives."""
     each = [set(r["integration_pb"].get("sigma", {})) for r in s.records]
@@ -516,8 +524,9 @@ def halves(s: Banked, min_count: float) -> dict | None:
 
 
 def compare_samples(a: Banked, b: Banked, min_count: float) -> dict:
-    """The shapes, and each scalar's difference in standard deviations. An event
-    type one side does not mark is left out."""
+    """The shapes, and each scalar's difference in standard deviations; those the
+    gate does not count are under `reported`. An event type one side does not mark
+    is left out."""
     out = n.compare(a, b, min_count)
     sa, sb = scalars(a), scalars(b)
     out["cross_sections_pb"], out["reported"] = {}, {}
@@ -528,14 +537,14 @@ def compare_samples(a: Banked, b: Banked, min_count: float) -> dict:
             row = n.pull_of(ca["mean"], ea, cb["mean"], eb)
             row["own_errors"] = [ca["error"], cb["error"]]
             row["seen_at_3_sigma"] = 3 * math.hypot(ea, eb) / abs(ca["mean"]) if ca["mean"] else None
-            out["reported" if name in NOT_GATED or name.startswith("events_over") else "cross_sections_pb"][name] = row
+            out["cross_sections_pb" if is_gated(name, a.records[0]["mode"]) else "reported"][name] = row
     return out
 
 
 def gate(a: Banked, b: Banked, min_count: float) -> dict:
     """The verdict on sample `b` against the bank `a`. It passes when
 
-    * every scalar's |pull| is below 3 (`scalars`, less `NOT_GATED`), each side
+    * every scalar's |pull| is below 3 (`scalars` that are `is_gated`), each side
       being the unweighted mean of its runs with `larger_error`;
     * the shapes pass the two legs of `mlm_match.jet_rate_legs`, which count while
       the bank's own first half against its second passes them;
