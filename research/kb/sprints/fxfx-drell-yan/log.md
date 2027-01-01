@@ -1235,3 +1235,16 @@
   **folded with the option equals unfolded with the option**. Five runs
   each are queued on this host behind the merged gate runs (driver
   `born.sh`), with both also compared against `dy4f_0j` for the record.
+* **Three of the five merged 0+1+2 runs, preview** (run 1 with 100 000
+  events, runs 2 and 3 with 50 000; against the restored bank): no pull
+  fails at either merging scale (largest 1.56, on the integration's
+  total), all seven shapes pass (p 0.11 to 0.76 at 20 GeV, 0.034 to 0.87
+  at 30; largest bin pull 2.29 and 3.00 against 4.03). Too coarse at
+  three runs: the two-jet scalars and the rate of three or more jets.
+  Seed 3's two-jet H part has an error of 33 pb where seeds 1 and 2 have 9
+  and 14. **Decided now, on the errors and before the five-run pulls
+  exist**: the rate of three or more jets is limited by events, and 300 000
+  events would leave its error at 1.5 to 1.6 times the bank's, at or above
+  the rule's 1.5; so two more runs (seeds 6 and 7, 50 000 events each) are
+  queued behind the five, and the gate is read at five and at seven. The
+  reading at five is recorded whatever it says.
