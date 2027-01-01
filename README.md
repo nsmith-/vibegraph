@@ -337,6 +337,8 @@ and `e+ e- > W+ W-` (1.1×–1.4×), where colour-flow contraction dominates.
   with how well `generate` itself uses its threads.
 - **Use v0.2.1 or later on Linux:** v0.2.0's musl builds slowed down with more
   threads ([record](research/kb/performance/musl-allocator-thread-scaling.md)).
+  On a CPU without x86-64-v3, use v0.5.1 or later: the plain Linux build of
+  v0.2.0 to v0.5.0 dies there with an illegal instruction.
 
 Every command, the remaining caveats, integrand throughput, per-point cost
 breakdowns and thread scaling are in

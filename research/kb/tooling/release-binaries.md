@@ -145,6 +145,19 @@ than glibc single-threaded. The measurements and the alternatives are in
 - A native glibc build needs `GLIBC_2.39` and starts on none of EL7–EL9.
 - Static glibc still carries glibc's NSS loader.
 
+**`RUSTFLAGS` does not set the C dependencies' instruction level.** They take
+the compiler's default, and the `ubuntu-latest` runner (Ubuntu 26.04, `amd64v3`
+packages) compiled them for x86-64-v3. The plain Linux assets of v0.2.0 to
+v0.5.0 therefore carry unguarded AVX and BMI2 in zstd and ring, and die with
+SIGILL on older CPUs: a CMS job hit it at T2_UK_London_Brunel. Under
+`qemu-x86_64 -cpu Nehalem`, all nine releases exit 132 in `integrate`.
+v0.5.0's `generate` also exits 132 on `-cpu SandyBridge` (AVX without AVX2).
+From v0.5.1 each x86_64 Linux leg passes `-march` through
+`CFLAGS_x86_64_unknown_linux_musl`, the cache key names those flags, and the
+baseline leg runs `--version`, `integrate` and `generate` under
+`-cpu core2duo` before it is packaged. What remains in the binary is
+runtime-dispatched (names carrying `avx`, `bmi2` or `aesni`).
+
 `release.yml` deliberately does not raise the codegen floor for the baseline
 assets; `ci.yml` builds its own tests with `-C target-cpu=x86-64-v3`, which is
 also what shows the runner executes v3 code.
