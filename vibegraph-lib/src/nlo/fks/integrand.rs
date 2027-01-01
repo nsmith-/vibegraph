@@ -939,8 +939,12 @@ pub(in crate::nlo) fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
 /// that is the probability that a cut keeps the event and not its counter-events, or these
 /// alone. What it keeps grows as `1/(1 − y)`. With `1 − y` the square of a uniform the
 /// variance of such points diverges, logarithmically; with a higher power it does not.
+///
+/// The counter-events of an emission near the beam grow like that too, until its angle is
+/// well below that of the most forward parton of the Born, which can be 0.01. A weight
+/// there goes as the inverse of `v`, and the power sets how small `v` is.
 pub(in crate::nlo) fn from_a_beam([u, v]: [f64; 2], x: f64) -> ([f64; 2], f64) {
-    const POWER: f64 = 1.5;
+    const POWER: f64 = 2.5;
     let (r_xi, slope) = towards_the_endpoint(u, x);
     let r_y = v.powf(POWER);
     ([r_xi, r_y], slope * POWER * v.powf(POWER - 1.0))
