@@ -281,6 +281,7 @@ const OTHERS: [(&str, Subtraction); 5] = {
 fn differences(
     process: &FksProcess,
     others: &[(&'static str, Subtraction)],
+    first: u64,
     (seeds, neval, niter): Statistics,
 ) -> Vec<(&'static str, Sweep)> {
     let pdf = densities();
@@ -305,7 +306,7 @@ fn differences(
         changed.restore(&default.trained()).unwrap();
         let difference = Difference(&changed, &default);
         let n = default.channel_count();
-        let seeds: Vec<Estimate> = (1..=seeds)
+        let seeds: Vec<Estimate> = (first..first + seeds)
             .map(|seed| {
                 let total = integrate_channels(
                     &difference,
@@ -318,10 +319,15 @@ fn differences(
                     &StopSignal::default(),
                 )
                 .1;
-                Estimate {
+                let estimate = Estimate {
                     value: total.integral * GEV2_TO_PB,
                     error: total.std_dev * GEV2_TO_PB,
-                }
+                };
+                println!(
+                    "  seed {seed}: {:.4} ± {:.4}",
+                    estimate.value, estimate.error
+                );
+                estimate
             })
             .collect();
         let sweep = Sweep::of(&seeds);
@@ -348,7 +354,7 @@ fn two_jets_do_not_depend_on_the_subtraction() {
     let evaluated = model();
     let born = listed(&Legs::new(&[2, 21], &[2, 21, 11, -11]));
     let process = of_two_jets(&[born], &evaluated);
-    for (name, sweep) in differences(&process, &OTHERS[..2], (3, 200_000, 8)) {
+    for (name, sweep) in differences(&process, &OTHERS[..2], 1, (3, 200_000, 8)) {
         assert!(sweep.quoted < 0.12, "{name}: {}", sweep.quoted);
         assert!(sweep.pull(0.0).abs() < 4.0, "{name}: {}", sweep.pull(0.0));
     }
@@ -372,7 +378,12 @@ fn survey_of_the_differences() {
         number("NEVAL", 200_000.0) as usize,
         number("NITER", 8.0) as usize,
     );
-    differences(&process, &OTHERS, statistics);
+    let only = std::env::var("ONLY").ok();
+    let others: Vec<_> = OTHERS
+        .into_iter()
+        .filter(|(name, _)| only.as_deref().is_none_or(|only| only == *name))
+        .collect();
+    differences(&process, &others, number("FIRST", 1.0) as u64, statistics);
 }
 
 /// An integrand that keeps its largest value, and counts those beyond [`LARGE`] pb.
@@ -531,8 +542,8 @@ const GLUON_AND_UP: &str = "define p = g u\ngenerate p p > e+ e- j j";
 
 /// `σ_LO(p p → e⁺e⁻ j j j)` of [`GLUON_AND_UP`]'s beams, pb, with its error: `vibegraph
 /// integrate` of the process with one `j` more, with these densities and this `α_s`, and
-/// partons that `drjj = 0.4` separates in place of jets. Mean of two seeds.
-const THREE_JETS: (f64, f64) = (21.29, 0.13);
+/// partons that `drjj = 0.4` separates in place of jets. Mean of five seeds.
+const THREE_JETS: (f64, f64) = (21.246, 0.076);
 const ALPHA_S: f64 = 0.1123;
 
 /// The radiation that is a jet of its own, off all Borns, is the leading order of the
