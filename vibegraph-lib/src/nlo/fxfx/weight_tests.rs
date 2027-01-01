@@ -22,6 +22,8 @@ use super::weights::{
     PointReweighting, Reweighting, Role,
 };
 use crate::coupling::alphas::{NLoop, RunningAlphaS, BMASS};
+#[cfg(feature = "extended-validation")]
+use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::fks::integrand::ScaleChoice;
 use crate::nlo::fks::limits::Subtraction;
@@ -992,4 +994,153 @@ fn calls_with_the_engines_virtual_are_those_of_the_reference() {
     let provider = crate::oneloop::amplitude::provider::OneLoopProvider::new(loop_model);
     let worst = compare(model, &provider, POINTS, 1, true);
     assert_eq!(worst.count("type 14 × 1"), 6);
+}
+
+#[cfg(feature = "extended-validation")]
+#[derive(Deserialize)]
+struct MadLoop {
+    processes: Vec<MadLoopProcess>,
+}
+
+#[cfg(feature = "extended-validation")]
+#[derive(Deserialize)]
+struct MadLoopProcess {
+    process: String,
+    variant: String,
+    points: Vec<MadLoopPoint>,
+}
+
+#[cfg(feature = "extended-validation")]
+#[derive(Deserialize)]
+struct MadLoopPoint {
+    mu_r: f64,
+    momenta: Vec<[f64; 4]>,
+    /// Over the Born, in units of `α_s/2π`.
+    finite: f64,
+}
+
+/// The weight of the virtual over that of the Born, at MadLoop's points with two partons,
+/// in the whole `p p > e+ e- j j` with its Borns of like flavours evaluated once.
+///
+/// Catches a wrong normalisation or power of the coupling on the way from the amplitude
+/// to the weight, momenta given to the amplitude in another order than its legs, a mean
+/// over the sampled amplitude that is not its value, and a Born that stands for one whose
+/// quarks have other charges, which MadLoop's points would not show: they all have a
+/// Born that is evaluated itself. Blind to the factor and the scales of the merging, which
+/// the calls of the reference have, and to points near a soft or collinear limit.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn virtual_weights_with_two_partons_are_those_of_madloop() {
+    let loop_model = crate::nlo::fks::test_support::loop_sm();
+    let model = loop_model.model().clone();
+    let provider = crate::oneloop::amplitude::provider::OneLoopProvider::new(loop_model);
+    let card = read("../oneloop/madloop_reference.json");
+    let reference: MadLoop = serde_json::from_str(&card).unwrap();
+    let card = read("amcatnlo/param_card.dat").parse().unwrap();
+    let evaluated = EvaluatedModel::from_model_card(model.clone(), &card).unwrap();
+    let code = |name: &str| match name {
+        "u" => 2,
+        "u~" => -2,
+        "d" => 1,
+        "d~" => -1,
+        "g" => 21,
+        "e+" => -11,
+        "e-" => 11,
+        other => panic!("{other}"),
+    };
+    let wanted: Vec<(Vec<i64>, &MadLoopProcess)> = (reference.processes.iter())
+        .filter(|p| p.variant == "nf4" && p.process.split(' ').count() == 7)
+        .filter(|p| p.process.contains("e+ e-"))
+        .map(|p| {
+            let legs = p.process.split(' ').filter(|name| *name != ">");
+            (legs.map(code).collect(), p)
+        })
+        .collect();
+    assert_eq!(wanted.len(), 6);
+
+    let card = parse_proc_card("generate p p > e+ e- j j", &ParsingOptions::default()).unwrap();
+    let sets = generate_from_proc_card(&card, &model).unwrap();
+    let process = &FksProcess::folded(&sets, &evaluated, &provider).unwrap();
+    for born in process.borns() {
+        for map in born.copies() {
+            let is_up_type = |pdg: i64| pdg % 2 == 0;
+            let quarks = born.legs().pdg().iter().filter(|pdg| pdg.abs() <= 6);
+            for &quark in quarks {
+                let copy = map.apply(quark);
+                assert_eq!(is_up_type(copy), is_up_type(quark), "{:?}", born.legs());
+            }
+        }
+    }
+    let copies = process.borns().iter().map(|b| b.copies().len());
+    assert!(copies.sum::<usize>() > process.borns().len());
+
+    let bound = process.bind();
+    let mut worst = Worst::default();
+    for (pdg, of_process) in wanted {
+        let sorted = |legs: &[i64]| {
+            let mut outgoing = legs[2..].to_vec();
+            outgoing.sort_unstable();
+            (legs[..2].to_vec(), outgoing)
+        };
+        // The Born that stands for it, and its flavours in it.
+        let (born, legs) = (process.borns().iter().enumerate())
+            .flat_map(|(n, born)| {
+                let legs = born.legs().pdg();
+                let copy = |map: &crate::nlo::fks::copies::FlavourMap| -> Vec<i64> {
+                    legs.iter().map(|&pdg| map.apply(pdg)).collect()
+                };
+                (born.copies().iter().map(copy).map(move |legs| (n, legs))).collect::<Vec<_>>()
+            })
+            .find(|(_, legs)| sorted(legs) == sorted(&pdg))
+            .unwrap_or_else(|| panic!("no Born for {}", of_process.process));
+        for point in &of_process.points {
+            let given = vectors(&point.momenta);
+            let mut free: Vec<usize> = (2..pdg.len()).collect();
+            let mut momenta = given[..2].to_vec();
+            for leg in &legs[2..] {
+                let n = free.iter().position(|&k| pdg[k] == *leg).unwrap();
+                momenta.push(given[free.remove(n)]);
+            }
+            let drawn = BornDrawn {
+                born,
+                momenta: &momenta,
+                fractions: [0.1, 0.1],
+                measure: 1.0,
+            };
+            let mut scratch = Default::default();
+            let value = bound.born_value(&drawn, &mut scratch);
+            let weights = |sample: VirtualSample| {
+                let mut out = Vec::new();
+                let (parameters, q2) = (Subtraction::default(), point.mu_r.powi(2));
+                assert!(bound.born_terms_sampled(
+                    &drawn,
+                    &value,
+                    &parameters,
+                    q2,
+                    sample,
+                    &mut out
+                ));
+                let of = |term: Term| {
+                    let c = out.iter().find(|c| c.term == term).unwrap();
+                    (c.coefficients, c.coupling_power)
+                };
+                let ((born, power), (virt, of_virtual)) = (of(Term::Born), of(Term::Virtual));
+                assert_eq!((power, of_virtual), (4, 6));
+                assert_eq!((virt.mu_r, virt.mu_f), (0.0, 0.0));
+                // `α_s/2π` over `g_s²`.
+                virt.constant / born.constant * 8.0 * PI * PI
+            };
+            let at = format!("{} at μR = {}", of_process.process, point.mu_r);
+            let exact = weights(VirtualSample::Exact);
+            println!("{at}: {exact:.10} against {:.10}", point.finite);
+            worst.relative("virtual over Born", exact, point.finite, KINEMATIC, &at);
+            let (ratio, probability) = (3.0, 0.01);
+            let near = weights(VirtualSample::Near { ratio });
+            let corrected = weights(VirtualSample::Corrected { ratio, probability });
+            let mean = probability * corrected + (1.0 - probability) * near;
+            worst.relative("mean of the sampled one", mean, exact, KINEMATIC, &at);
+        }
+    }
+    worst.finish();
+    assert_eq!(worst.count("virtual over Born"), 24);
 }
