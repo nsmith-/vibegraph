@@ -1,7 +1,7 @@
 ---
 type: Design Decision
 title: "Licensing: the interned SM model, the LGPL dilogarithm and banked MadGraph outputs"
-description: "vibegraph is MIT OR Apache-2.0; --version prints THIRD-PARTY-NOTICES for the embedded models/sm and the statically linked polylog (LGPL-3.0-only); banked MadGraph outputs owe no MG source notice."
+description: "vibegraph is MIT OR Apache-2.0; --version prints THIRD-PARTY-NOTICES for the embedded models/sm and models/loop_sm and the statically linked polylog (LGPL-3.0-only); banked MadGraph outputs owe no MG source notice."
 status: draft
 verified: [{by: claude-code/claude-opus-5-5, at: 2026-10-09}, {by: "human:nsmith-", at: 2026-10-09}]
 tags: [licensing, release, madgraph, distribution]
@@ -53,7 +53,13 @@ particle names by PDG code that `import model` applies, byte for byte at
 header puts it under the same MadGraph5_aMC@NLO licence, so
 `THIRD-PARTY-NOTICES` lists it in a section of its own, at the same commit.
 
-`models/sm` has no licence of its own; it is covered by the mg5amcnlo root
+It embeds `models/loop_sm` in the same way, for the one-loop engine: the nine
+`restrict_*.dat` cards byte for byte and `loop_sm_parsed.bin.zst`, a serialised
+parse of the model's `.py` sources with its one-loop counterterms, committed at
+`vibegraph-lib/src/ufo/loop_sm_assets/` (`vibegraph-lib/src/ufo/loop_sm.rs`).
+`THIRD-PARTY-NOTICES` has a section for it under the same licence and commit.
+
+`models/sm` and `models/loop_sm` have no licence of their own; they are covered by the mg5amcnlo root
 `LICENSE`, an NCSA-style licence (Copyright (c) 2009, 2013, the MadTeam).
 Clause 2 conditions redistribution in binary form on reproducing the
 copyright notice, the conditions and the disclaimer in "the documentation or
