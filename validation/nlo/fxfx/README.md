@@ -63,8 +63,9 @@ of the shapes by at most about 1.2 % where they are measured to better than
 
 The same loss moves 12 pb of the one-jet multiplicity from H to S, which no
 normalisation by multiplicity repairs: the H cross section of `dy4f_fxfx01` is
-low by about 2.5 %, more than its quoted error. Do not judge a sample by S or H
-against that bank.
+low by about 2.5 %, more than its quoted error. For FxFx, `compare` therefore
+prints S and H as not gated and leaves them out of the verdict; matched samples
+are still judged by them.
 
 ## Folded samples
 

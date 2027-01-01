@@ -6,6 +6,8 @@ signed samples and on the committed runs; no Pythia run.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import math
 import sys
@@ -257,6 +259,34 @@ class Verdict(unittest.TestCase):
         out = k.gate(bank, small, 50)["gate"]
         self.assertEqual((out["status"], out["pulls_failed"]), ("fail", []))
         self.assertIn("merged", out["too_coarse"])
+
+    def test_s_and_h_count_in_the_matched_mode_and_are_only_reported_in_fxfx(self):
+        # Weight moved from S to H within each multiplicity, H by five standard
+        # deviations: nothing else changes.
+        bank, _ = toy_bank(np.random.default_rng(20270117), 5, 5000)
+        x = k.combine(*k.scalars(bank)["H"])
+        move = 5 * math.sqrt(2) * k.larger_error(x) / x["mean"]
+        records = json.loads(json.dumps(bank.records))
+        for r in records:
+            d = r["showers"]["x"]["rates"]
+            at = {label: i for i, label in enumerate(d["labels"])}
+            for c in "01":
+                moved = move * d["mean"][at[f"in:{c}:H"]]
+                d["mean"][at[f"in:{c}:H"]] += moved
+                d["mean"][at[f"in:{c}:S"]] -= moved
+        for mode, status, where in (("fxfx", "pass", "reported"), ("matched", "fail", "cross_sections_pb")):
+            a, b = (k.Banked([{**r, "mode": mode} for r in rs], "x") for rs in (bank.records, records))
+            out = k.gate(a, b, 50)
+            self.assertEqual(out["gate"]["status"], status)
+            self.assertAlmostEqual(out["comparison"][where]["H"]["pull"], 5, delta=0.3)
+            self.assertLessEqual(set(out["gate"]["pulls_failed"]), {"S", "H"})
+            self.assertEqual("H" in out["gate"]["pulls_failed"], mode == "matched")
+            others = [v["pull"] for name, v in out["comparison"]["cross_sections_pb"].items() if name not in "SH"]
+            self.assertLess(max(map(abs, others)), 1e-6)
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                n.print_comparison("toy", out["comparison"])
+            self.assertEqual("not gated, H:" in printed.getvalue(), mode == "fxfx")
 
 
 class Committed(unittest.TestCase):
