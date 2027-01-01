@@ -74,3 +74,10 @@
   `misset-cut-unimplemented` describes a rule ("the model's invisible particles") that 3.7.1 does
   not have, and its cards' measured 2.7–454× needs another explanation. R2 checks older
   versions and CMS's own patches. R2 may add one CLI test file as the σ reader.
+* **Decision [P2](decisions/P2-refuse-empty-integrand-after-enough-points.md)**: a looser rule than the
+  item's for refusing an integrand without a passing point.
+* **M3's χ² finding.** On the starting commit the run value already reads 0.55–1.70 on the item's cut
+  cell. What still blows up is the per-channel value (55 090 on a cut `e+ e- > mu+ mu- e+ e-`
+  card). M3 may redefine `chi2_per_dof` as the stop rule's pooled factor, if a table shows that
+  it still flags the runs the old value flags for a good reason.
+* **Fetch consent** is allowed to every session for the three fetches CI makes.
