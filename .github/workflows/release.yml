@@ -81,6 +81,13 @@ jobs:
             # "which glibc does this distro ship" support matrix to maintain -
             # exactly the "no dev toolchain" bar this sprint is aiming for.
             # The one added cost is musl-tools for musl-gcc, installed below.
+            #
+            # `RUSTFLAGS` does not reach those C dependencies, and the runner's
+            # gcc may default to a newer level than the triple implies (Ubuntu
+            # 26.04's amd64v3 packages do), so each x86_64 Linux leg names the
+            # C level too.
+            baseline: true
+            cflags: -march=x86-64 -mtune=generic
           - target: x86_64-unknown-linux-musl
             asset: vibegraph-x86_64-unknown-linux-musl-v3
             os: ubuntu-latest
@@ -93,6 +100,7 @@ jobs:
             # vector width buys. `ci.yml` builds and tests the whole workspace
             # under these same flags, so the runner is known to execute v3.
             rustflags: -C target-cpu=x86-64-v3
+            cflags: -march=x86-64-v3
             default_lanes: 4
             # A leg's `default_lanes` is the width its `integrate` evaluates at
             # without `--lanes` (`VIBEGRAPH_DEFAULT_LANES`, read at compile
@@ -127,13 +135,16 @@ jobs:
           # another (`...-musl` of `...-musl-v3`), and a restore-key is a
           # prefix match, so a single dash would let the baseline leg restore
           # the v3 leg's cache.
-          key: release-${{ matrix.asset }}--${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          # The C flags are part of the name: a restored `target` carries the C
+          # objects it was built with.
+          key: release-${{ matrix.asset }}-${{ matrix.cflags }}--${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            release-${{ matrix.asset }}--
+            release-${{ matrix.asset }}-${{ matrix.cflags }}--
 
       - name: cargo build --release
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
+          CFLAGS_x86_64_unknown_linux_musl: ${{ matrix.cflags }}
           VIBEGRAPH_DEFAULT_LANES: ${{ matrix.default_lanes }}
         run: cargo build --release --locked --target ${{ matrix.target }} --package vibegraph
 
@@ -155,7 +166,8 @@ jobs:
           # no network: the SM model is compiled into the binary. This is the
           # cheapest command that exercises diagram generation, HELAS
           # evaluation and VEGAS end to end on the binary as shipped.
-          work="$(mktemp -d)"
+          work="$RUNNER_TEMP/smoke"
+          mkdir -p "$work"
           cat > "$work/proc_card.dat" <<'EOF'
           import model sm
           generate e+ e- > t t~
@@ -174,6 +186,26 @@ jobs:
           # as its `--lanes` default.
           "$bin" integrate --help | grep -A 20 -- '--lanes <N>' \
             | grep -m 1 -F '[default: ' | grep -qF '[default: ${{ matrix.default_lanes || 1 }}]'
+
+      # The runner has x86-64-v3, so the smoke test above cannot see an
+      # instruction the baseline asset must not contain. Core 2 has no SSE4,
+      # POPCNT, AVX or BMI: an unguarded use of any of them on this path dies
+      # with SIGILL here. `generate` is run too, since it reads the grid
+      # through zstd's decompressor.
+      - name: baseline asset runs on an old CPU
+        if: matrix.baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qemu-user
+          old() { qemu-x86_64 -cpu core2duo "target/${{ matrix.target }}/release/vibegraph" "$@"; }
+          work="$RUNNER_TEMP/smoke"
+          old --version > /dev/null
+          old integrate "$work/proc_card.dat" --run-card "$work/run_card.dat" \
+            --out "$work/old" --neval 5000 --niter 2
+          old generate "$work/old/grid.bin.zst" --seed 1 --nevents 50 \
+            --out "$work/old/events.lhe"
+          test "$(grep -c '<event>' "$work/old/events.lhe")" -eq 50
 
       # Each release asset is the bare executable, ready to run after
       # `chmod +x` — no archive to unpack. The license notices (vibegraph's
