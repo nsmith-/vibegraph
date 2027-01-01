@@ -90,6 +90,8 @@ pub(super) fn unmerged<'a>(
         Settings {
             jet_pt: ptj,
             sectors,
+            // The matched integrand's draw, for comparisons at one point.
+            beam_draw: false,
             ..Settings::default()
         },
         &|legs| {
@@ -307,7 +309,7 @@ fn multiplicities_side_by_side_are_each_alone() {
     assert_ne!(alone[0].channel_grid_ndim(0), alone[1].channel_grid_ndim(0));
     let counts = alone.each_ref().map(|i| i.channel_count());
     assert_eq!(sum.channel_count(), counts[0] + counts[1]);
-    assert_eq!(sum.share_count(), 4);
+    assert_eq!(sum.share_count(), 2 * alone[0].share_count());
     let mut rng = ChaCha8Rng::seed_from_u64(1);
     let mut nonzero = [0; 2];
     for (member, integrand) in alone.iter().enumerate() {
@@ -322,12 +324,13 @@ fn multiplicities_side_by_side_are_each_alone() {
             assert_eq!(sum.share_window(channel), sum.shares_of(member));
             for _ in 0..200 {
                 let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
-                let (mut want, mut got) = ([0.0; 2], [0.0; 4]);
+                let own_count = integrand.share_count();
+                let (mut want, mut got) = (vec![0.0; own_count], vec![0.0; sum.share_count()]);
                 let value = integrand.value_in_channel_shared(own, &u, &mut want);
                 assert_eq!(sum.value_in_channel(channel, &u), value);
                 assert_eq!(sum.value_in_channel_shared(channel, &u, &mut got), value);
                 assert_eq!(got[sum.shares_of(member)], want);
-                assert_eq!(got[sum.shares_of(1 - member)], [0.0; 2]);
+                assert_eq!(got[sum.shares_of(1 - member)], vec![0.0; own_count]);
                 nonzero[member] += usize::from(value != 0.0);
             }
         }

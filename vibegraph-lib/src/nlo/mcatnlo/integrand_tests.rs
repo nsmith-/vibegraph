@@ -112,6 +112,8 @@ fn fixed_order<'a>(
         Arc::new(|mu_r: f64| 0.118 / (1.0 + 0.17 * (mu_r / 91.188).ln())),
         Settings {
             sectors: SectorChoice::Sum,
+            // The matched integrand's draw, for a comparison at one point.
+            beam_draw: false,
             ..Settings::default()
         },
         &card(ptj),
@@ -543,7 +545,11 @@ fn the_events_are_those_of_the_picked_weight() {
             let energies = event.incoming.each_ref().map(|leg| leg.momentum[0]);
             let of_event = integrand.weights(channel, &u);
             let fractions = match kind {
-                EventKind::S => vec![fixed.channels()[channel % channels].born(&u).fractions],
+                EventKind::S => vec![
+                    fixed
+                        .draw_born(&fixed.channels()[channel % channels], &u)
+                        .fractions,
+                ],
                 EventKind::H => {
                     let events = of_event.sectors.iter().filter_map(|s| s.event.as_ref());
                     events.map(|e| e.real.fractions).collect()

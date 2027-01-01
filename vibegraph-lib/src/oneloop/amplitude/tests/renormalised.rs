@@ -210,13 +210,19 @@ fn the_answer_follows_the_born_it_is_given() {
     }
 }
 
-/// A result without two certain digits is not a number, and the typed interface says why.
+/// A result without two digits is not a number, and the typed interface, which goes by the
+/// bound alone, says why.
 #[test]
 fn an_inaccurate_answer_is_not_a_number() {
     let whole = renormalised("u u~ > d d~", &LoopContent::massless_coloured(&LOOP_SM));
     let provider = OneLoopProvider::new(COUNTERTERMS.clone());
     let provided = provider.amplitude(&born("u u~ > d d~"), &LOOP_SM).unwrap();
-    for (deviation, accurate) in [(1e-2_f64, true), (1e-6, false)] {
+    for (deviation, accurate, given) in [
+        (1e-2_f64, true, true),
+        (1e-6, false, true),
+        (1e-9, false, false),
+        (1e-12, false, false),
+    ] {
         let (e, z) = (250.0, 1.0 - deviation);
         let x = (deviation * (2.0 - deviation)).sqrt();
         let momenta = [
@@ -227,7 +233,8 @@ fn an_inaccurate_answer_is_not_a_number() {
         ];
         let v = provided.interference(&momenta, 1.0, 8100.0);
         let coefficients = [v.double_pole, v.single_pole, v.finite];
-        assert!(coefficients.iter().all(|c| c.is_nan() != accurate), "{v:?}");
+        println!("{deviation:e}: {coefficients:?}");
+        assert!(coefficients.iter().all(|c| c.is_nan() != given), "{v:?}");
         let i = whole.interference(&momenta, 8100.0).unwrap();
         match whole.interference_to(&momenta, 8100.0, 1e-2) {
             Ok(same) => assert!(accurate && same == i),
@@ -237,6 +244,78 @@ fn an_inaccurate_answer_is_not_a_number() {
             Err(other) => panic!("{other}"),
         }
     }
+}
+
+/// Where the bound on the rounding is above the cut, a value that is given is as good as it
+/// says and one that is not is bad: by its poles, which the insertion operator has with all
+/// digits, at points with a leg near the beam or another one.
+///
+/// Catches good points withheld, by a rotation that is none or by poles of another
+/// normalisation. Blind to an error of the finite part alone.
+#[test]
+fn a_good_value_beyond_the_bound_is_given() {
+    let provider = OneLoopProvider::new(COUNTERTERMS.clone());
+    let (mut given, mut withheld) = (0, 0);
+    for (name, seed) in [("u u~ > z g g", 0x9106), ("g g > z u u~", 0x9107)] {
+        let s = subprocess(name);
+        let whole = renormalised(name, &LoopContent::massless_coloured(&LOOP_SM));
+        let provided = provider.amplitude(&born(name), &LOOP_SM).unwrap();
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let mut found = 0;
+        while found < 8 {
+            let momenta = s.point(&mut rng);
+            let dot = |a: &Momentum, b: &Momentum| (*a + *b).m2() / (SQRT_S * SQRT_S);
+            let closest = (0..2)
+                .chain([3])
+                .map(|n| dot(&momenta[n], &momenta[4]).abs())
+                .fold(1.0, f64::min);
+            // Most points this close are beyond the bound, few others are.
+            if closest > 2e-4 {
+                continue;
+            }
+            let bound = whole.interference(&momenta, 8100.0).unwrap();
+            if bound.is_accurate_to(1e-2) {
+                continue;
+            }
+            found += 1;
+            let (b, correlated) = s.born_squared(&momenta);
+            let i = BornPoint {
+                pairs: s.charges.pairs(),
+                momenta: &momenta,
+                born: b,
+                correlated: &correlated,
+            }
+            .i_operator(8100.0, N_F);
+            let off = |v: LaurentCoefficients| {
+                worst_of([
+                    (v.double_pole + i.double_pole).abs(),
+                    (v.single_pole + i.single_pole).abs(),
+                ])
+            };
+            let size = i.double_pole.abs().max(i.single_pole.abs());
+            let v = provided.interference(&momenta, b, 8100.0);
+            let stated = provided.rounding_bound(&momenta, b, 8100.0);
+            println!(
+                "{name}: bound {:.1e}, stated {:.1e}, poles off by {:.1e}",
+                bound.error / size,
+                stated / size,
+                off(bound.value) / size
+            );
+            if v.finite.is_nan() {
+                withheld += 1;
+                assert_eq!(stated, f64::INFINITY);
+                assert!(
+                    off(bound.value) > 1e-6 * size,
+                    "{name}: a good point is lost"
+                );
+            } else {
+                given += 1;
+                assert!(off(v) < stated, "{name}");
+            }
+        }
+    }
+    println!("{given} given, {withheld} withheld");
+    assert!(given >= 10);
 }
 
 /// What cannot be computed is refused before any point, with the reason in the message.

@@ -2,7 +2,7 @@
 
 use super::anomaly::refuse_uncancelled;
 use super::renormalised::RenormalisedAmplitude;
-use super::LoopAmplitudeRefusal;
+use super::{Interference, LoopAmplitudeRefusal};
 use crate::diagrams::DiagramSet;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::insertion::LaurentCoefficients;
@@ -11,8 +11,32 @@ use crate::oneloop::diagrams::LoopContent;
 use crate::ufo::loop_model::LoopModel;
 use crate::ufo::EvaluatedModel;
 
-/// A value whose bound is above this fraction of its largest coefficient is not returned.
+/// A value whose error is above this fraction of its largest coefficient is not returned.
 const CUT: f64 = 1e-2;
+
+/// How many times the differences it is measured by the error of a value is taken to be:
+/// they are draws of the rounding error, not bounds on it.
+const SAFETY: f64 = 10.0;
+
+/// The least error, relative to the coefficients, stated for a measured value. The rounding
+/// of the finite part that two evaluations have in common shows in neither difference.
+const FLOOR: f64 = 1e-6;
+
+/// The angles of that rotation, about `y` and then `x`. They have no simple relation to an
+/// axis, so that every component of every momentum is rounded anew.
+const TURN: [f64; 2] = [1.1, 0.7];
+
+fn turned(momenta: &[LorentzVector<f64>]) -> Vec<LorentzVector<f64>> {
+    let [(s1, c1), (s2, c2)] = TURN.map(f64::sin_cos);
+    momenta
+        .iter()
+        .map(|p| {
+            let (x, z) = (c1 * p.px() + s1 * p.pz(), c1 * p.pz() - s1 * p.px());
+            let (y, z) = (c2 * p.py() + s2 * z, c2 * z - s2 * p.py());
+            LorentzVector::new(p.e(), x, y, z)
+        })
+        .collect()
+}
 
 /// One-loop QCD amplitudes from their diagrams, with every massless coloured particle of
 /// the model in the loops.
@@ -74,23 +98,59 @@ impl VirtualProvider for OneLoopProvider {
     }
 }
 
+impl RenormalisedAmplitude {
+    /// The interference with its error, and the Born squared at the same couplings, where
+    /// the error is below [`CUT`].
+    ///
+    /// The running bound on the rounding is a guarantee, but with loops of five propagators
+    /// it can be ten million times the error. Where it is above the cut the error is
+    /// measured instead, in two ways: the poles are known, and the exact result does not
+    /// change when all the momenta turn. Neither is enough. The poles say nothing of the
+    /// finite part's own terms, and closest to a collinear limit a value can be wrong in all
+    /// its digits and the same after a rotation.
+    fn accurate(&self, momenta: &[LorentzVector<f64>], mu_r2: f64) -> Option<(Interference, f64)> {
+        let (found, born) = self.interference_and_born(momenta, mu_r2).ok()?;
+        if found.is_accurate_to(CUT) {
+            return Some((found, born));
+        }
+        let [double, single] = self.exact_poles(momenta, mu_r2)?;
+        let (other, other_born) = self.interference_and_born(&turned(momenta), mu_r2).ok()?;
+        let (a, b) = (found.value, other.value);
+        let ratio = born / other_born;
+        let change = [
+            (a.double_pole, b.double_pole),
+            (a.single_pole, b.single_pole),
+            (a.finite, b.finite),
+        ]
+        .map(|(a, b)| (a - ratio * b).abs());
+        let off = (a.double_pole - double).abs() + (a.single_pole - single).abs();
+        let size = a.double_pole.abs() + a.single_pole.abs() + a.finite.abs();
+        let measured = Interference {
+            value: a,
+            // Sums, because they are `NaN` if one term is.
+            error: SAFETY * (off + change.iter().sum::<f64>()) + FLOOR * size,
+        };
+        measured.is_accurate_to(CUT).then_some((measured, born))
+    }
+}
+
 impl VirtualAmplitude for RenormalisedAmplitude {
     /// The ratio to the Born, which does not depend on `αs`, times `born`.
     ///
     /// The three coefficients are `NaN` where an integral has no value or the result no two
-    /// certain digits: there is no better answer, and a number would be taken for one.
-    /// [`interference_to`](RenormalisedAmplitude::interference_to) says which it is.
+    /// digits, by its rounding bound and then by its poles and a second evaluation:
+    /// there is no better answer, and a number would be taken for one.
     fn interference(
         &self,
         momenta: &[LorentzVector<f64>],
         born: f64,
         mu_r2: f64,
     ) -> LaurentCoefficients {
-        let (value, factor) = match self.accurate_interference_and_born(momenta, mu_r2, CUT) {
+        let (value, factor) = match self.accurate(momenta, mu_r2) {
             // Without coloured legs there is no correction, whatever the Born is.
-            Ok((i, _)) if i.value == LaurentCoefficients::default() => return i.value,
-            Ok((i, own)) => (i.value, born / own),
-            Err(_) => (LaurentCoefficients::default(), f64::NAN),
+            Some((i, _)) if i.value == LaurentCoefficients::default() => return i.value,
+            Some((i, own)) => (i.value, born / own),
+            None => (LaurentCoefficients::default(), f64::NAN),
         };
         LaurentCoefficients {
             double_pole: factor * value.double_pole,
@@ -99,11 +159,13 @@ impl VirtualAmplitude for RenormalisedAmplitude {
         }
     }
 
+    /// The bound, or where that is above the cut an estimate from the poles and the change
+    /// under a rotation.
     fn rounding_bound(&self, momenta: &[LorentzVector<f64>], born: f64, mu_r2: f64) -> f64 {
-        match self.accurate_interference_and_born(momenta, mu_r2, CUT) {
-            Ok((i, _)) if i.value == LaurentCoefficients::default() => 0.0,
-            Ok((i, own)) => (born / own * i.error).abs(),
-            Err(_) => f64::INFINITY,
+        match self.accurate(momenta, mu_r2) {
+            Some((i, _)) if i.value == LaurentCoefficients::default() => 0.0,
+            Some((i, own)) => (born / own * i.error).abs(),
+            None => f64::INFINITY,
         }
     }
 }

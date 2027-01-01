@@ -36,8 +36,10 @@ use crate::nlo::integrand::tests::{
 use crate::nlo::integrand::Estimate;
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::proton::ProtonBeams;
 use crate::runcard::RunCard;
+use crate::ufo::loop_sm::loop_sm;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
@@ -604,10 +606,24 @@ fn every_term_is_counted_on_its_own_kinematics() {
         };
         let (leptons, partons) = split(&at.momenta);
         let q = 30.0 + Transverse::sum(&partons);
+        let picked = (u[ndim - 1] * sectors.len() as f64) as usize;
+        // With an incoming j, `x^{u²}` is `1 − ξ` at `y = 1`, where `ξ̂ = ξ/(1 − x)`, and
+        // `1 − y` goes as the cube of its uniform, not as the square.
+        let r_xi = |u: f64| match sectors[picked].sector().j {
+            j @ (0 | 1) => ((1.0 - at.x[j].powf(u * u)) / (1.0 - at.x[j])).sqrt(),
+            _ => u,
+        };
+        let r = u[ndim - 4];
+        let v = u[ndim - 3];
+        let (r_y, slope_y) = match sectors[picked].sector().j {
+            0 | 1 => (v.powi(3).sqrt(), 1.5 * v.sqrt()),
+            _ => (v, 1.0),
+        };
+        let slope = (r_xi(r + 1e-5) - r_xi(r - 1e-5)) / 2e-5 * slope_y;
         let sector = SectorDrawn {
-            sector: (u[ndim - 1] * sectors.len() as f64) as usize,
-            probability: 1.0 / sectors.len() as f64,
-            radiation: [u[ndim - 4], u[ndim - 3], u[ndim - 2]],
+            sector: picked,
+            probability: 1.0 / sectors.len() as f64 / slope,
+            radiation: [r_xi(r), r_y, u[ndim - 2]],
             tau_min: ((MASS + PT_JET) / sqrt_s).powi(2),
         };
         let point = integrand.process().point(
@@ -644,7 +660,9 @@ fn every_term_is_counted_on_its_own_kinematics() {
             };
             let scales = Transverse.scales(c.term, &point);
             let found = got.swap_remove(position.unwrap_or_else(|| panic!("no {:?}", c.term)));
-            assert_eq!(found.scales, scales);
+            let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b;
+            assert!(same(found.scales.mu_r, scales.mu_r), "{:?}", c.term);
+            assert!(same(found.scales.mu_f, scales.mu_f), "{:?}", c.term);
             let [f_1, f_2] = [0, 1]
                 .map(|n| toy(GROWTH, c.incoming[n], c.fractions[n], scales.mu_f) / c.fractions[n]);
             let g = (4.0 * PI * coupling(scales.mu_r)).sqrt();
@@ -663,7 +681,8 @@ fn every_term_is_counted_on_its_own_kinematics() {
             let want = terms.clone().sum::<f64>() * unit;
             let size = terms.map(f64::abs).sum::<f64>() * unit;
             assert!(
-                (found.weight - want).abs() <= 1e-9 * size,
+                // That of the numerical slope, relative to a uniform that can be small.
+                (found.weight - want).abs() <= 1e-6 * size,
                 "{:?}: {} against {want}",
                 c.term,
                 found.weight
@@ -676,8 +695,8 @@ fn every_term_is_counted_on_its_own_kinematics() {
 }
 
 /// Prints the time each part of a point takes, for `u ū → e⁺e⁻` with the analytic
-/// virtual, and for `u g → u e⁺e⁻` with the one-loop engine's where `loop_sm` is there and
-/// none otherwise. A measurement, not a check.
+/// virtual, and for `u g → u e⁺e⁻` and `u g → u g e⁺e⁻` with the one-loop engine's. A
+/// measurement, not a check.
 #[test]
 #[ignore = "prints timings"]
 fn costs_per_point() {
@@ -690,29 +709,24 @@ fn costs_per_point() {
             1e6 * start.elapsed().as_secs_f64() / n as f64
         );
     };
-    let evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
-    #[cfg(feature = "extended-validation")]
-    let (evaluated, engine) = {
-        let loop_model = super::test_support::loop_sm();
-        let _ = evaluated;
-        (
-            EvaluatedModel::from_model(loop_model.model().clone()),
-            crate::oneloop::amplitude::provider::OneLoopProvider::new(loop_model),
-        )
-    };
-    #[cfg(not(feature = "extended-validation"))]
-    let engine = Left;
-    let cases: [(Legs, &dyn VirtualProvider); 2] = [
+    let model = loop_sm(SMRestrict::Default).unwrap();
+    let evaluated = EvaluatedModel::from_model(model.model().clone());
+    let engine = OneLoopProvider::new(model);
+    let cases: [(Legs, &dyn VirtualProvider); 3] = [
         (Legs::new(&[2, -2], &[11, -11]), &QuarkLineProvider),
         (Legs::new(&[2, 21], &[2, 11, -11]), &engine),
+        (Legs::new(&[2, 21], &[2, 21, 11, -11]), &engine),
     ];
     let pdf = toy_pdf(GROWTH);
     for (jets, (legs, provider)) in cases.into_iter().enumerate() {
         let orders = BTreeMap::from([("QCD".into(), jets as u32), ("QED".into(), 2)]);
         let wanted = |born: &Legs| *born == legs;
-        let process =
-            FksProcess::of_borns(&borns(jets as u32), &wanted, &orders, &evaluated, provider)
-                .unwrap();
+        // The other Borns matter to the partition, and not to what it costs.
+        let all = match jets {
+            2 => vec![legs.clone()],
+            _ => borns(jets as u32),
+        };
+        let process = FksProcess::of_borns(&all, &wanted, &orders, &evaluated, provider).unwrap();
         let bound = process.bind();
         let born = &process.borns()[0];
         let set = born.correlated().diagrams();

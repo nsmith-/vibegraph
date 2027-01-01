@@ -10,7 +10,9 @@
 //!
 //! The two sides share the parton density set and the electroweak inputs, and nothing
 //! else: another program, FKS subtraction instead of dipoles, MadLoop's virtuals instead
-//! of the analytic ones.
+//! of the analytic ones. The rows with jets beside a lepton pair at protons use FKS
+//! sectors on both sides, each its own code, and this library's loops. They run in the
+//! long tier, for their cost and for a density set that no other gate reads.
 //!
 //! # What this cannot see
 //!
@@ -43,19 +45,54 @@ mod report;
 use report::{IntegralsRow, SeedResult, Stopwatch};
 use seeds::{combine, SeedMean};
 
-const NEVAL: usize = 400_000;
-const NITER: usize = 6;
+/// How a row is run.
+#[derive(Clone, Copy)]
+struct Settings {
+    neval: usize,
+    niter: usize,
+    /// The source of the one-loop amplitudes.
+    virtuals: &'static str,
+    /// Largest relative difference of a cross section, and of a K-factor.
+    max_rel: f64,
+    /// Largest error of a reading relative to it. One larger could hide a missing
+    /// correction: the smallest of the rows by dipoles is the 3.7% of `e+ e- > j j`.
+    max_error: f64,
+}
+
+const BY_DIPOLES: Settings = Settings {
+    neval: 400_000,
+    niter: 6,
+    virtuals: "analytic",
+    max_rel: 0.003,
+    max_error: 0.0015,
+};
+
+/// For an error of a seed's `σ_NLO` of about a quarter of a per cent.
+const ONE_JET: Settings = Settings {
+    neval: 2_000_000,
+    niter: 8,
+    virtuals: "loops",
+    max_rel: 0.003,
+    max_error: 0.0015,
+};
+
+/// For an error of the mean like that of the reference, about half a per cent of a cross
+/// section that the correction changes by 8%. The limit on the error is twice that: now
+/// and then a seed has a heavy weight and quotes three times the error of the others.
+const TWO_JETS: Settings = Settings {
+    neval: 6_000_000,
+    niter: 8,
+    virtuals: "loops",
+    max_rel: 0.03,
+    max_error: 0.01,
+};
+
 /// Not the seeds `validate_nlo_drell_yan` runs, whose sampling of the `Z`-window row this
 /// one would otherwise repeat point by point.
 const SEEDS: std::ops::Range<u64> = 11..16;
 
 /// Largest pull of a reading.
 const MAX_PULL: f64 = 3.0;
-/// Largest relative difference of a cross section, and of a K-factor.
-const MAX_REL: f64 = 0.003;
-/// Largest error of a reading relative to it. One larger could hide a missing correction:
-/// the smallest here is the 3.7% of `e+ e- > j j`.
-const MAX_ERROR: f64 = 0.0015;
 const MAX_CHI2_PER_DOF: f64 = 5.0;
 
 #[derive(Deserialize)]
@@ -104,7 +141,7 @@ impl Row {
 }
 
 /// `σ_LO`, `σ_NLO` and `K` of one run, each with its error.
-fn integrate(row: &Row, proc_card: &str, seed: u64) -> [(f64, f64); 3] {
+fn integrate(row: &Row, proc_card: &str, settings: Settings, seed: u64) -> [(f64, f64); 3] {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let output = vibegraph_ambient()
@@ -116,8 +153,10 @@ fn integrate(row: &Row, proc_card: &str, seed: u64) -> [(f64, f64); 3] {
         .arg(root().join(&row.vibegraph_run_card))
         .arg("--out")
         .arg(out.path())
-        .args(["--fixed-budget", "--neval", &NEVAL.to_string()])
-        .args(["--niter", &NITER.to_string(), "--seed", &seed.to_string()])
+        .args(["--virtual", settings.virtuals, "--fixed-budget"])
+        .args(["--neval", &settings.neval.to_string()])
+        .args(["--niter", &settings.niter.to_string()])
+        .args(["--seed", &seed.to_string()])
         .output()
         .expect("spawn vibegraph");
     assert!(output.status.success(), "{}", stderr_of(&output));
@@ -136,6 +175,15 @@ fn integrate(row: &Row, proc_card: &str, seed: u64) -> [(f64, f64); 3] {
         row.name,
         row.alpha_s
     );
+    println!(
+        "{} seed {seed}: σ_LO {} ± {}, σ_NLO {} ± {}, virtual {}",
+        row.name,
+        result["lo"]["sigma"],
+        result["lo"]["sigma_err"],
+        result["sigma"],
+        result["sigma_err"],
+        result["virtual"]
+    );
     [
         (
             number(&result["lo"]["sigma"]),
@@ -147,7 +195,7 @@ fn integrate(row: &Row, proc_card: &str, seed: u64) -> [(f64, f64); 3] {
 }
 
 /// One reading's failures, empty when it agrees.
-fn judge(what: &str, ours: &SeedMean, reference: (f64, f64)) -> Vec<String> {
+fn judge(what: &str, ours: &SeedMean, reference: (f64, f64), settings: Settings) -> Vec<String> {
     let pull = ours.pull(reference.0, reference.1);
     let rel = ours.mean / reference.0 - 1.0;
     println!(
@@ -157,9 +205,9 @@ fn judge(what: &str, ours: &SeedMean, reference: (f64, f64)) -> Vec<String> {
     );
     [
         (pull.abs() < MAX_PULL, format!("pull {pull:+.2}")),
-        (rel.abs() < MAX_REL, format!("off by {rel:+.1e}")),
+        (rel.abs() < settings.max_rel, format!("off by {rel:+.1e}")),
         (
-            ours.err < MAX_ERROR * ours.mean,
+            ours.err < settings.max_error * ours.mean,
             format!("an error of {:.1e} decides nothing", ours.err),
         ),
         (
@@ -174,9 +222,15 @@ fn judge(what: &str, ours: &SeedMean, reference: (f64, f64)) -> Vec<String> {
 }
 
 fn gate(name: &str, proc_card: &str) {
+    gate_with(name, proc_card, BY_DIPOLES);
+}
+
+fn gate_with(name: &str, proc_card: &str, settings: Settings) {
     let watch = Stopwatch::start();
     let row = row(name);
-    let runs: Vec<[(f64, f64); 3]> = SEEDS.map(|seed| integrate(&row, proc_card, seed)).collect();
+    let runs: Vec<[(f64, f64); 3]> = SEEDS
+        .map(|seed| integrate(&row, proc_card, settings, seed))
+        .collect();
     let seconds = watch.seconds();
     let sweep = |n: usize| runs.iter().map(|r| r[n]).collect::<Vec<_>>();
     let k = combine(&sweep(2));
@@ -200,6 +254,7 @@ fn gate(name: &str, proc_card: &str) {
             &format!("{name} {order}"),
             &ours,
             (reference.mean, reference.err),
+            settings,
         );
         let mut cell = IntegralsRow::new(&format!("nlo_{name}"), &row.process, "gate")
             .with_variant(&order.to_lowercase());
@@ -220,7 +275,7 @@ fn gate(name: &str, proc_card: &str) {
                 sigma_err_pb,
             })
             .collect();
-        (cell.neval, cell.niter) = (NEVAL, NITER);
+        (cell.neval, cell.niter) = (settings.neval, settings.niter);
         cell.note = (order == "NLO").then(|| k_note.clone());
         cell.duration_s = Some(seconds);
         cell.write();
@@ -230,6 +285,7 @@ fn gate(name: &str, proc_card: &str) {
         &format!("{name} K"),
         &k,
         (row.k_factor, row.k_factor_error),
+        settings,
     ));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -270,4 +326,21 @@ fn neutral_current_above_the_z() {
 #[test]
 fn charged_current() {
     gate("wp13_mlnu50", "wp13_enu_nlo_proc_card.dat");
+}
+
+/// A lepton pair with a jet of more than 30 GeV: partons in the initial and the final
+/// state, the jet algorithm on the real emission, and the engine's one-loop amplitudes.
+#[test]
+#[ignore = "long tier: minutes of sampling, and the four-flavour density set"]
+fn a_lepton_pair_with_a_jet() {
+    gate_with("dy13_4f_j_ptj30", "dy13_4f_j_nlo_proc_card.dat", ONE_JET);
+}
+
+/// A lepton pair with two jets: Borns with two outgoing partons, whose own singular
+/// limits the cuts keep away and the emission's sectors have to tell from theirs, all
+/// splittings of an outgoing parton, and one-loop amplitudes with four coloured legs.
+#[test]
+#[ignore = "long tier: hours of sampling, and the four-flavour density set"]
+fn a_lepton_pair_with_two_jets() {
+    gate_with("dy13_4f_jj_ptj30", "dy13_4f_jj_nlo_proc_card.dat", TWO_JETS);
 }

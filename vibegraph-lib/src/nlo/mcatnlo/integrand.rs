@@ -200,10 +200,16 @@ impl BornEvents {
 
 impl<'a> MatchedIntegrand<'a> {
     /// Over the Borns, beams, scales, densities and cuts of `fks`, one channel of each
-    /// kind for each of its channels. Its [sector choice](crate::nlo::fks::integrand::SectorChoice)
-    /// is not read.
+    /// kind for each of its channels. Of its [settings](crate::nlo::fks::integrand::Settings)
+    /// the choice of sectors, the draw of emissions from a beam and the share of the virtual are not read.
+    ///
+    /// # Panics
+    ///
+    /// On a [folded](crate::nlo::fks::point::FksProcess::folded) process, whose
+    /// contributions stand for several flavours: an event has one.
     pub fn new(fks: FksIntegrand<'a>, settings: MatchedSettings) -> Result<Self, LhefError> {
         let process = fks.process().process();
+        assert!(process.borns().iter().all(|born| born.copies().len() == 1));
         let evaluated = process.evaluated();
         let borns: Vec<BornEvents> = process
             .borns()
@@ -250,7 +256,14 @@ impl<'a> MatchedIntegrand<'a> {
     pub fn weights(&self, channel: usize, u: &[f64]) -> MatchedWeights {
         let (kind, channel) = self.channel(channel);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        self.evaluate(kind, channel, u, &channel.born(u), scratch, true)
+        self.evaluate(
+            kind,
+            channel,
+            u,
+            &self.fks.draw_born(channel, u),
+            scratch,
+            true,
+        )
     }
 
     /// `keep` says whether the events' kinematics are returned.
@@ -310,7 +323,7 @@ impl<'a> MatchedIntegrand<'a> {
             1.0
         };
         let value = born_passes.then(|| self.point.born(process, &born, matched));
-        let mut weigher = Weigher::default();
+        let mut weigher = Weigher::new(process.process().borns()[channel.born].copies());
         let mut weigh = |c: &MatchedContribution, at_event: Option<Scales>, h| {
             let term = c.contribution.term;
             let (scales, sudakov) = match (merging, term, at_event) {
@@ -321,7 +334,7 @@ impl<'a> MatchedIntegrand<'a> {
             sudakov * weigher.weight(fks, &c.contribution, scales, q2)
         };
 
-        let ndim = channel.draw.ndim();
+        let ndim = fks.born_ndim(channel);
         let [r_xi, r_y, r_phi, pick] = [0, 1, 2, 3].map(|n| u[ndim + n]);
         if let (EventKind::S, Some(value)) = (kind, &value) {
             contributions.clear();
@@ -438,7 +451,7 @@ impl ChannelIntegrand for MatchedIntegrand<'_> {
     }
 
     fn channel_grid_ndim(&self, channel: usize) -> usize {
-        self.channel(channel).1.draw.ndim() + EMISSION_NDIM
+        self.fks.born_ndim(self.channel(channel).1) + EMISSION_NDIM
     }
 
     /// The draw that picks what an event shows.
@@ -481,7 +494,14 @@ impl EventIntegrand for MatchedIntegrand<'_> {
     fn value_and_leading_order(&self, channel: usize, u: &[f64]) -> (f64, LeadingOrder) {
         let (kind, channel) = self.channel(channel);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        let weights = self.evaluate(kind, channel, u, &channel.born(u), scratch, false);
+        let weights = self.evaluate(
+            kind,
+            channel,
+            u,
+            &self.fks.draw_born(channel, u),
+            scratch,
+            false,
+        );
         let pick = signed_pick(&Self::picked_from(kind, &weights), u[u.len() - 1]);
         (pick.map_or(0.0, |pick| pick.value), weights.leading_order)
     }
@@ -494,7 +514,7 @@ impl EventIntegrand for MatchedIntegrand<'_> {
     ) -> Result<EventCandidate, CandidateError> {
         let failed = |why: String| CandidateError::Integrand(why);
         let (kind, channel) = self.channel(channel);
-        let drawn = channel.born(u);
+        let drawn = self.fks.draw_born(channel, u);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
         let weights = self.evaluate(kind, channel, u, &drawn, scratch, true);
         let pick = signed_pick(&Self::picked_from(kind, &weights), u[u.len() - 1])
