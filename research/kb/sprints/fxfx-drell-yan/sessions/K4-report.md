@@ -355,6 +355,7 @@ Each fails the test named, and the unchanged code passes:
 | sector drawn by its share, weighted as if equal | sectors add up |
 | rescue by the poles without the rotation | `each_half_of_the_measured_error…` |
 | rescue by rotation without the poles | `an_inaccurate_answer…`, `the_engine_states…` |
+| distances to beam 0 doubled in every sector alike | `exchanging_the_beams_changes_no_term` (and the counter-events); the sum over sectors still holds |
 | a Born given the channels of the next | the CLI test of the jet: beam-exchanged Borns differ |
 | `takes` always false | both CLI tests of the jet |
 | a lost share never refused | `a_run_that_lost_too_much_is_refused` |
@@ -374,11 +375,15 @@ $ cargo test --locked --workspace --no-fail-fast          # rc=0
 3142 passed, 0 failed, 49 ignored (91 test binaries)
 ```
 
-One commit follows it that touches code, the error estimate of the engine as a
-function of its own with its test; after it clippy is clean and `oneloop::` has
-134 passed, 0 failed. The whole workspace was not run again.
+After the later commits, at `6f63463d` and in the working checkout, which has
+neither submodule nor density set either:
 
-In the working checkout at the same commit:
+```
+$ cargo test --locked --workspace --no-fail-fast          # rc=0
+3144 passed, 0 failed, 49 ignored
+```
+
+In the working checkout at `a9f9d583`:
 
 ```
 $ cargo fmt --all --check                                  # clean
