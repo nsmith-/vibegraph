@@ -110,6 +110,11 @@ const VALUE_REFUSALS: &[(&str, &str)] = &[
         "zero and below in a [QCD] run with a jet cut; any value but the default in a \
          leading-order run",
     ),
+    (
+        "folding",
+        "anything but three numbers out of 1, 2, 4 and 8; any value but the default in a \
+         leading-order run",
+    ),
     ("event_norm", "any value outside average, sum and unity"),
     ("iseed", "a negative seed"),
     ("nevents", "a negative event count"),

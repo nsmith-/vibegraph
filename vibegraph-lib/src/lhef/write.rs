@@ -1580,8 +1580,8 @@ mod tests {
             fields["iseed"], "20261021",
             "iseed is the generation's seed"
         );
-        // The jets of a next-to-leading-order run are no part of MadGraph's card.
-        let jets = ["jetalgo", "jetradius"];
+        // What only a next-to-leading-order card has is no part of MadGraph's.
+        let jets = ["jetalgo", "jetradius", "folding"];
         assert!(jets.iter().all(|name| !fields.contains_key(*name)));
         assert_eq!(fields.len(), parsed.iter().filter(|(name, _)| !jets.contains(name)).filter(|(_, v)| !matches!(v, ParamValue::Opaque(s) | ParamValue::Str(s) if s.trim().is_empty())).count());
     }

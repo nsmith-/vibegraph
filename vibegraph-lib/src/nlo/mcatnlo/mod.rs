@@ -46,6 +46,8 @@ pub mod shower;
 pub mod start;
 
 #[cfg(test)]
+mod fold_tests;
+#[cfg(test)]
 mod integrand_tests;
 #[cfg(test)]
 mod point_tests;
