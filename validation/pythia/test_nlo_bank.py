@@ -207,6 +207,34 @@ class Verdict(unittest.TestCase):
                 chi2, dof = chi2 + row["chi2"], dof + row["dof"]
         self.assertAlmostEqual(chi2 / dof, 1.0, delta=4 * math.sqrt(2 / dof))
 
+    def test_two_integrations_are_independent_and_tested_against_each_other(self):
+        # Two integrations of five event runs each, 2.5 % errors. The mean's error is
+        # the two integrals' over sqrt(2) with the events'; the runs' chi2 does not
+        # see that the integrals differ; the comparison of the two does, calibrated.
+        rng = np.random.default_rng(20270120)
+        chi2, dof, pulls = 0.0, 0, []
+        for _ in range(40):
+            records = []
+            for name in "ab":
+                bank, _ = toy_bank(rng, 5, 1500, norm=0.025)
+                for i, r in enumerate(bank.records):
+                    r["integration_pb"] = bank.records[0]["integration_pb"]
+                    r["generator"].update(grids=name, seed=name + str(i))
+                records += bank.records
+            bank = k.Banked(records, "x")
+            report = k.null_report(bank, 50)
+            for c in ("0", "1"):
+                row = report["scalars"][f"merged_{c}"]
+                each = [g.records[0]["integration_pb"]["sigma"][c] for g in bank.integrations()]
+                events = k.combine(*k.scalars(k.Banked(records, "x", scatter=True))[f"merged_{c}"])["error"]
+                quoted = row["mean"] * math.hypot(*(e / v for v, e in each)) / 2
+                self.assertAlmostEqual(row["error"], math.hypot(events, quoted), delta=0.05 * row["error"])
+                self.assertEqual(row["dof"], 8)
+                chi2, dof = chi2 + row["chi2"], dof + row["dof"]
+                pulls.append(report["halves"]["cross_sections_pb"][f"merged_{c}"]["pull"])
+        self.assertAlmostEqual(chi2 / dof, 1.0, delta=4 * math.sqrt(2 / dof))
+        self.assertAlmostEqual(np.mean(np.square(pulls)), 1.0, delta=4 * math.sqrt(2 / len(pulls)))
+
     def test_the_scatter_of_runs_replaces_a_smaller_quoted_error(self):
         c = k.combine([1.0, 3.0], [0.1, 0.1])
         self.assertAlmostEqual(c["error"], 0.1 / math.sqrt(2))
