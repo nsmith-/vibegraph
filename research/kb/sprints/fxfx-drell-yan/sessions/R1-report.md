@@ -232,3 +232,49 @@ Both came from the hook reading the generated code's current sector.
 | `python3 scripts/kb.py lint` | 0 errors |
 
 The pixi task was still not run.
+
+# Addendum, 2027-01-01: the sectors of `p p > e+ e- j j`
+
+`validation/nlo/fks/sectors_two_jets.json` (104 kB) holds the Borns and FKS sectors of
+every directory of the process of `validation/nlo/fxfx/dy4f_2j.mg5`. It is a file of its own
+because K1's test runs over every process in `sectors.json`. `processes.lljj` has that
+file's layout, so the same test can read it. Each row also has the colour types, the
+sector used for the n-body terms, the number of its real matrix element and that
+element's average; `borns.lljj` has the flavour copies and averages of the Borns.
+
+| count | ordered beams | unordered |
+|---|---|---|
+| directories | 46 | |
+| Born subprocesses | 116 | 64 |
+| real subprocesses | 180 | 96 |
+| FKS sectors, as MadGraph lumps them | 364 | |
+| FKS sectors, each flavour copy counted | 944 | |
+
+R6's 46, and its 116 with both beam orders, are confirmed. Its 28 classes also join
+flavours. Of the 364 sectors, 176 have a gluon `i` and 244 an initial `j`.
+
+**aMC@NLO counts nothing twice and leaves nothing out.**
+
+- An independent enumeration from flavour conservation and the QCD splittings (a scratch
+  Python script) gives the same 116 Borns, 180 reals and 944 (real, `i`, `j`, Born), each
+  exactly once. It gives 24, 116 and 264 for one jet, also as generated.
+- For each of the 180 reals, the symmetry factors of its sectors, summed over all
+  directories, equal the number of pairs in the denominator of `S_ij`, and that list is the
+  same in every directory. So the partition adds up to one.
+- The generator itself requires: the flavours in the parton luminosities to be those of the
+  event record, and the densities to be those of the named partons; every average to be
+  spins × colours × identical particles; and all copies in a sector to have the same
+  pattern of identical particles.
+
+This says nothing about vibegraph's enumeration, which was not run. It also cannot see a
+wrong matrix element, density or cut.
+
+| command | result |
+|---|---|
+| MadGraph, `output` only | 22 min 7 s, 155 MB |
+| `gen_fks_sectors.sh --check`, on that directory | as generated; reading takes seconds |
+| four alterations (a density, a real's average, a symmetry factor, a repeated sector) | each fails `--check` |
+
+The process was generated once, so `--check` has compared two readings of one directory,
+not two generations. `VG_FKS_LLJJ` points the script at an existing directory. The pixi task
+`generate-fks-sectors` was not run.
