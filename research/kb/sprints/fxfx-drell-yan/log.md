@@ -847,3 +847,21 @@
   the `njmax = 2` gate is read against the bank with the lost weight put
   back, with the rule unchanged; the bank as aMC@NLO wrote it is
   informational.
+* Events of the 0+1+2 run (seed 101, 20 000 events, 73 ms an event on
+  shared cores): efficiency 4.0e-3; 3.8% of the modulus in overweights,
+  2.2% above the maxima and kept as 517 repeated records, largest
+  `|w|/w_max` 102; the events' signs against the integration: pull +0.05.
+  **Through Pythia 8 with the FxFx veto at `nJetMax = 2`, qCut 20** (R7's
+  tool, four shower seeds): no event lost to errors; accepted 19 003 of
+  25 004, 9 706 of 27 876 and 8 323 of 27 152 showered events of the three
+  multiplicities; the rates add to about 1896 pb (one sample; the 0+1
+  merged σ is 1876 ± 3). A smoke test, not a comparison: R8's bank is not
+  in yet.
+* Two-jet fixed order, three seeds so far (K4's code, 6M × 8): NLO 84.34 ±
+  0.39, 84.92 ± 0.55, 84.86 ± 0.48, LO 78.02, 78.09, 78.08 (± 0.08)
+  against aMC@NLO's banked 84.00 ± 0.32 and (at the loose request) 77.62 ±
+  0.08. K4 added the cross section of each Born to the record of a sector
+  run (`by_born`, merged as `1a025f5`; its hermetic count 3144 passed, 0
+  failed, 49 ignored), matched one to one to the 46 directories R6 banks,
+  and a test that exchanging the beams changes no term; the remaining
+  seeds run on that build.
