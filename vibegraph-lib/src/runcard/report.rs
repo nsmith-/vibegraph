@@ -115,6 +115,7 @@ const VALUE_REFUSALS: &[(&str, &str)] = &[
         "anything but three numbers out of 1, 2, 4 and 8; any value but the default in a \
          leading-order run",
     ),
+    ("folding_over_legs", "True in a leading-order run"),
     (
         "s_event_start",
         "anything but radiation and born; born in a leading-order run",

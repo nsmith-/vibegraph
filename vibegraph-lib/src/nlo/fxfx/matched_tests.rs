@@ -268,6 +268,15 @@ fn a_born_level_start_changes_the_merged_cross_section_beyond_next_to_leading_or
             points.push((channel, u));
         }
     }
+    for (channel, u) in &points {
+        let of = integrands[0].each_ref().map(|i| i.weights(n + channel, u));
+        for (default, level) in of[0].sectors.iter().zip(&of[1].sectors) {
+            for draw in [0.0, 0.3, 0.8, 1.0] {
+                let [a, b] = [default, level].map(|s| s.shower.written(EventKind::H, draw));
+                assert_eq!(a, b, "the scale of an H event");
+            }
+        }
+    }
     let changes = integrands.map(|[default, level]| {
         let (mut of_s, mut change, mut moduli, mut lo) = (0.0, 0.0, 0.0, 0.0);
         for (channel, u) in &points {

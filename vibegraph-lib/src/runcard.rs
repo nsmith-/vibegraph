@@ -207,6 +207,11 @@ pub enum RunCardError {
          run starts; a leading-order run has no S events. Drop the line"
     )]
     EventStartAtLeadingOrder(String),
+    #[error(
+        "run card sets folding_over_legs = True, which averages the S events of a matched \
+         [QCD] run over the legs that emit; a leading-order run has none. Drop the line"
+    )]
+    LegsAtLeadingOrder,
     #[error("unknown run-card parameter '{name}' (line {line}) — check for a typo")]
     UnknownParam { name: String, line: usize },
     #[error(
@@ -522,6 +527,16 @@ impl RunCard {
         })
     }
 
+    /// `folding_over_legs`: whether an S event of a matched run is the average over every leg
+    /// of its Born that emits, besides its [`folding`](Self::folding), rather than of one
+    /// leg drawn as aMC@NLO does. vibegraph's own key.
+    pub fn folds_over_legs(&self) -> bool {
+        matches!(
+            self.values.get("folding_over_legs"),
+            Some(ParamValue::Bool(true))
+        )
+    }
+
     /// `s_event_start`: whether the shower of an S event of a matched run starts at a scale
     /// drawn from its Born alone, rather than where aMC@NLO starts it, which depends on
     /// the radiation the event does not show. vibegraph's own key.
@@ -541,6 +556,9 @@ impl RunCard {
         if self.folding() != [1; 3] {
             let line = self.values["folding"].as_str();
             return Err(RunCardError::FoldingAtLeadingOrder(line.to_string()));
+        }
+        if self.folds_over_legs() {
+            return Err(RunCardError::LegsAtLeadingOrder);
         }
         if self.starts_at_the_born() {
             let line = EVENT_STARTS[1].to_string();
@@ -1181,7 +1199,13 @@ fn parse_folding(line: &str) -> Option<[usize; 3]> {
 }
 
 /// The parameters that only a next-to-leading-order card has.
-const NEXT_TO_LEADING: [&str; 4] = ["jetalgo", "jetradius", "folding", "s_event_start"];
+const NEXT_TO_LEADING: [&str; 5] = [
+    "jetalgo",
+    "jetradius",
+    "folding",
+    "folding_over_legs",
+    "s_event_start",
+];
 
 /// The values of `s_event_start`, the default first.
 const EVENT_STARTS: [&str; 2] = ["radiation", "born"];
@@ -1304,6 +1328,7 @@ static PARAM_DEFAULTS: &[(&str, Def)] = &[
     ("jetalgo", Def::F(1.0)),
     ("jetradius", Def::F(0.7)),
     ("folding", Def::O("1, 1, 1")),
+    ("folding_over_legs", Def::B(false)),
     ("s_event_start", Def::S("radiation")),
     ("etab", Def::F(-1.0)),
     ("etaa", Def::F(2.5)),
@@ -2056,6 +2081,20 @@ mod tests {
         RunCard::parse("").unwrap();
     }
 
+    /// `folding_over_legs`: off if absent, and refused by a leading-order run if on.
+    #[test]
+    fn the_average_over_legs_is_off_unless_asked_for() {
+        let of = |line: &str| RunCard::parse(line).unwrap();
+        assert!(!of("").folds_over_legs());
+        assert!(!of("False = folding_over_legs\n").folds_over_legs());
+        let on = of("True = folding_over_legs\n");
+        assert!(on.folds_over_legs());
+        assert!(matches!(
+            on.refuse_next_to_leading_settings(),
+            Err(RunCardError::LegsAtLeadingOrder)
+        ));
+    }
+
     /// `s_event_start`: aMC@NLO's choice if absent, any spelling but the two values
     /// refused, and the other one refused by a leading-order run.
     #[test]
@@ -2205,6 +2244,7 @@ mod tests {
             "jetalgo",
             "jetradius",
             "folding",
+            "folding_over_legs",
             "s_event_start",
         ];
         for (name, def) in PARAM_DEFAULTS {

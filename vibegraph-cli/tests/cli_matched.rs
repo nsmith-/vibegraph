@@ -242,6 +242,42 @@ fn folding_leaves_fewer_negative_events() {
     }
 }
 
+/// `folding_over_legs` in the run card lowers the modulus of S events, and leaves that of H
+/// events and the cross section of both. `generate` finds the artifact's banked values
+/// again with it.
+///
+/// Catches a line that `integrate` or `generate` drops. Blind to the shares of the legs.
+#[test]
+fn an_average_over_the_legs_leaves_fewer_negative_events() {
+    let [one, every] = ["", "True = folding_over_legs\n"].map(|extra| {
+        let work = Work::new("generate p p > e+ e- [QCD]", extra);
+        let output = work.integrate(&["--matched", "pythia8", "--output-ldjson"]);
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let generated = work.run(&[
+            "generate",
+            "out/matched.bin.zst",
+            "--nevents",
+            "100",
+            "--seed",
+            "5",
+            "--out",
+            "events.lhe",
+        ]);
+        assert!(generated.status.success(), "{}", stderr_of(&generated));
+        result_of(&output)
+    });
+    let number = |result: &Value, k: usize, key: &str| result["parts"][k][key].as_f64().unwrap();
+    for k in 0..2 {
+        let [(a, da), (b, db)] =
+            [&one, &every].map(|r| (number(r, k, "sigma"), number(r, k, "sigma_err")));
+        assert!((a - b).abs() < 5.0 * da.hypot(db), "{k}: {a}, {b}");
+    }
+    let [s, h] = [0, 1].map(|k| number(&every, k, "sigma_abs") / number(&one, k, "sigma_abs"));
+    println!("the modulus of S {s:.4} and of H {h:.4} of that with one leg");
+    // Of the same seed, a line that is dropped would give one to the last bit.
+    assert!(s < 0.99 && (h - 1.0).abs() < 0.01, "{s}, {h}");
+}
+
 /// `s_event_start = born` in the run card: with no jet in the Born process the cross
 /// sections are those without it to the last bit, and the events of the two runs are the
 /// same up to the starting scale of some of the S events, which is never above the upper

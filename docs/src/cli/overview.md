@@ -342,6 +342,11 @@ change, and a point costs up to as many times more as it has radiation points. T
 starting scale written to an S event is that of one of its radiation points, so
 folding changes the distribution of that scale.
 
+`True = folding_over_legs` averages an S event over every leg of its Born process that
+can emit, where one is drawn otherwise. With a jet in the Born process this lowers `f`
+more than further folding does for the same time: `2, 2, 1` over all legs takes less
+than `4, 4, 1` over one. aMC@NLO has nothing like it.
+
 With `born = s_event_start` the scale is a function of the Born configuration and a
 random number alone, and folding leaves its distribution as it is. Without the line
 (`radiation`, as in aMC@NLO) an S event whose radiation point was so hard that it had

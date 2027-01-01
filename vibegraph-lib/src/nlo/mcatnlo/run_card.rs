@@ -209,7 +209,7 @@ impl<'a> Multiplicities<MatchedIntegrand<'a>> {
 }
 
 impl<'a> MatchedIntegrand<'a> {
-    /// With the beams, scales, cuts, `folding` and `bwcutoff` of `rc`, and the starting
+    /// With the beams, scales, cuts, foldings and `bwcutoff` of `rc`, and the starting
     /// scales of aMC@NLO at a `shower_scale_factor` of one, those of S events at the
     /// [Born level](BornLevel) if its `s_event_start` says so; with the merging of an
     /// `ickkw = 3` card.
@@ -254,7 +254,10 @@ impl<'a> MatchedIntegrand<'a> {
         }
         let settings = MatchedSettings {
             bwcutoff: rc.float("bwcutoff"),
-            folding: Folding::from(rc.folding()),
+            folding: Folding {
+                every_mother: rc.folds_over_legs(),
+                ..Folding::from(rc.folding())
+            },
             ..MatchedSettings::new(start)
         };
         Ok(Self::new(fks, settings)?)
