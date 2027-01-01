@@ -3,6 +3,8 @@
 //! has none of them, is left out.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use rand::{Rng, SeedableRng};
@@ -26,6 +28,7 @@ use crate::pdf::PdfMember;
 use crate::phasespace::GEV2_TO_PB;
 use crate::proton::ProtonBeams;
 use crate::runcard::RunCard;
+use crate::sampler::CoordRole;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
@@ -372,6 +375,51 @@ fn survey_of_the_differences() {
     differences(&process, &OTHERS, statistics);
 }
 
+/// An integrand that keeps its largest value, and counts those beyond [`LARGE`] pb.
+struct Watched<'a, 'b> {
+    integrand: &'b FksIntegrand<'a>,
+    /// The bits of the largest modulus, whose order is that of the numbers.
+    largest: AtomicU64,
+    large: AtomicU64,
+}
+
+const LARGE: f64 = 1e4;
+
+impl ChannelIntegrand for Watched<'_, '_> {
+    fn channel_count(&self) -> usize {
+        self.integrand.channel_count()
+    }
+
+    fn channel_grid_ndim(&self, channel: usize) -> usize {
+        self.integrand.channel_grid_ndim(channel)
+    }
+
+    fn coordinate_roles(&self, channel: usize) -> Vec<CoordRole> {
+        self.integrand.coordinate_roles(channel)
+    }
+
+    fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
+        self.integrand.value_in_channel(channel, u)
+    }
+
+    fn share_count(&self) -> usize {
+        self.integrand.share_count()
+    }
+
+    fn share_window(&self, channel: usize) -> Range<usize> {
+        self.integrand.share_window(channel)
+    }
+
+    fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
+        let value = (self.integrand).value_in_channel_shared(channel, u, shares);
+        let size = value.abs() * GEV2_TO_PB;
+        self.largest.fetch_max(size.to_bits(), Ordering::Relaxed);
+        self.large
+            .fetch_add(u64::from(size > LARGE), Ordering::Relaxed);
+        value
+    }
+}
+
 /// Prints the cross section without the one-loop amplitude, part by part, for settings of
 /// the subtraction.
 #[test]
@@ -413,23 +461,68 @@ fn survey_of_the_subtraction() {
             sectors,
             ..Settings::default()
         };
-        let runs = runs(&process, (&densities(), 0.118), settings, 0, statistics);
-        let print = |what: &str, sweep: Sweep| {
+        let pdf = densities();
+        let (seeds, neval, niter) = statistics;
+        // The Born, the correction, and the parts of it.
+        let mut shares: [Vec<Estimate>; 6] = Default::default();
+        for seed in 1..=seeds {
+            let mut integrand = integrand(&process, &pdf, 0.118, settings, 0);
+            let survey = Survey {
+                points: 2000,
+                rounds: 3,
+                one_loop_points: 0,
+            };
+            integrand.train(survey, seed);
+            let watched = Watched {
+                integrand: &integrand,
+                largest: AtomicU64::new(0),
+                large: AtomicU64::new(0),
+            };
+            let n = integrand.channel_count();
+            let report = integrate_channels(
+                &watched,
+                &vec![1.0 / n as f64; n],
+                &VegasConfig::new(VEGAS_ALPHA_MAPPED),
+                IterationCombination::default(),
+                Budget::Fixed { neval, niter },
+                BlockAllocation::Neyman,
+                seed,
+                &StopSignal::default(),
+            )
+            .2;
+            for (all, share) in shares.iter_mut().zip(&report.shares) {
+                all.push(Estimate {
+                    value: share.integral * GEV2_TO_PB,
+                    error: share.std_dev * GEV2_TO_PB,
+                });
+            }
+            println!(
+                "  seed {seed}: correction {:.4} ± {:.4}, {} points in {n} channels, largest \
+                 {:.2e} pb, {} beyond {LARGE:.0e}",
+                shares[1].last().unwrap().value,
+                shares[1].last().unwrap().error,
+                report.points,
+                f64::from_bits(watched.largest.into_inner()),
+                watched.large.into_inner()
+            );
+        }
+        let names = [
+            "LO",
+            "correction",
+            "virtual",
+            "integrated",
+            "real",
+            "remnants",
+        ];
+        for (what, all) in names.iter().zip(&shares) {
+            let sweep = Sweep::of(all);
             println!(
                 "{name} {what}: {:.4} ± {:.4}, χ²/dof {:.2}",
                 sweep.mean,
                 sweep.quoted,
                 sweep.chi2_per_dof()
             );
-        };
-        print("LO", sweep(&runs, |r| r.lo));
-        for (n, part) in ["virtual", "integrated", "real", "remnants"]
-            .iter()
-            .enumerate()
-        {
-            print(part, sweep(&runs, |r| r.parts[n]));
         }
-        print("correction", sweep(&runs, |r| r.correction));
     }
 }
 
