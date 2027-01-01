@@ -53,7 +53,7 @@ run at the same time.
 
 | ID | Items | After | Files |
 |---|---|---|---|
-| M1 | `feature/stored-maxima-scan-chosen-once` **(high)** | M0 approved by the user; M2 merged | `integrate.rs`, `generate.rs`, `artifact.rs` |
+| M1 | `feature/stored-maxima-scan-chosen-once` **(high)** | M0 decided by the orchestrator; M2 merged | `integrate.rs`, `generate.rs`, `artifact.rs` |
 | T1 | `feature/shat-floor-ignores-mmnl` **(high)**, `feature/zero-tau-floor-refuses-finite-cross-sections` | R2, M2 | `cuts.rs`, `proton.rs` |
 | K1 | `feature/misset-cut-unimplemented`, `feature/photon-isolation-ptgmin-unimplemented` | R2, T1 | `cuts.rs` |
 | D1 | `feature/majorana-in-decay-chain-refused` **(high)** | R1 | `diagrams/chain.rs` |
@@ -86,15 +86,44 @@ and E1 that name cards.
 
 An intermediate rehearsal also runs after waves 1, 2 and 3.
 
-## Needs the user
+## Design decisions
 
-The orchestrator asks these and does not decide them:
-1. **M0's design,** before M1 starts: how the scan is requested and stored, and
-   whether `generate` may refuse a run instead of writing copies. Signed
-   weights are in scope, because `feat-nlo` has them: the maximum is over |w|.
-2. **I1's guard,** if the fix changes when a signed card is accepted.
-3. **Vendoring** a UFO model into this repository, and any new dependency.
-4. Any other change of a default, or of a number users see for an unchanged card.
+**The orchestrator decides, and the user confirms at the close-out** (the
+user's rule, 2027-01-01). No session waits for an answer. Decisions expected:
+
+1. **M0's design:** how a maxima scan is requested and stored, and whether
+   `generate` may refuse a run instead of writing copies. Signed weights are in
+   scope, because `feat-nlo` has them: the maximum is over |w|.
+2. **I1's guard:** when a signed card is accepted.
+3. Vendoring a UFO model, or adding a dependency.
+4. Any other change of a default, or of a number users see for an unchanged
+   card.
+
+**Decide from precedent.** Search the bundle for how the same kind of question
+was settled: the topic's concept, [decisions](../../decisions/), and the
+sprint close-outs, whose user decisions are dated. Recurring ones:
+- New behaviour is an option, and the default keeps today's numbers, as
+  `identical_decay_pairing` does
+  ([concept](../../process/identical-particles-across-decays.md)).
+- What is not supported or not validated is refused by name. It never runs
+  with a silently different meaning.
+- A MadGraph defect is explained and recorded, not emulated.
+- A standard primitive comes from a crate (`AGENTS.md`).
+- Anything copied in needs its licence checked
+  ([licensing](../../tooling/licensing.md)). A small toy model that shows the
+  same structure is preferred to a vendored one.
+
+**Record each one when it is made,** as `decisions/P<n>-<slug>.md`, type
+`Design Decision`, `status: draft`, `decided_by` the orchestrator: the
+question, the options, the choice, the precedent it rests on (or that there
+was none), its evidence, what users will notice, and how to undo it. Where
+there is no precedent, take the option that is easiest to undo. Keep each such
+change in commits of its own, so that one decision can be reverted alone.
+
+**The close-out collects them all** in one section, "Decisions to confirm",
+with the ones that change a default, a number, a licence obligation or a file
+format first. The PR description links to it. They become `stable` only when
+the user confirms them.
 
 ## Rules for this sprint
 
@@ -127,7 +156,7 @@ The orchestrator asks these and does not decide them:
 for early notice of changes to `integrate.rs`, the run-card reader, the LHEF
 writer, and the artifact and ldjson formats. It also modifies nine files under
 `ufo/` and `diagrams/{parse,check}.rs`. So the orchestrator sends it one notice
-when wave 1 starts (M2, U1), one with M0's approved design, and one before V1
+when wave 1 starts (M2, U1), one with M0's design, and one before V1
 and A1. Two claimed items, `shat-floor-ignores-mmnl` and
 `feature-gated-test-code-not-compiled-in-ci`, carry an added note on that
 branch. They close here, and the notice says so.
@@ -151,5 +180,6 @@ branch. They close here, and the notice says so.
 3. Every session has a report, and every Found entry is filed or declined with
    a reason.
 4. The rehearsal passes on the commit the PR opens from.
-5. The PR is open, its CI has run, and the user has the list of what remains
+5. The close-out lists every decision for the user to confirm.
+6. The PR is open, its CI has run, and the user has the list of what remains
    for `vg-validator`, ideally empty.
