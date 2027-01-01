@@ -1079,3 +1079,19 @@
   0.08%, against aMC@NLO's 0.21%; all 2.12%). R7 is asked for five folded
   FxFx 0+1 runs at `2, 2, 1` (one run at `4, 4, 1` costs it 2 to 2.5
   hours) as the reference for the merged folded comparison.
+* **0+1+2, first full run after the shower** (seed 1, 100 000 events,
+  qCut 20, against the restored bank; bank against vibegraph, pb): merged
+  1891 ± 6.6 against 1879 ± 10 (−0.96); from 0, 1, 2 jets −0.67, +0.43,
+  −1.19; 0, 1, 2, ≥3 jets 1407 ± 3.3, 333.4 ± 3.0, 105.3 ± 2.6, 44.48 ± 1.3
+  against 1408 ± 5, 330.8 ± 5, 98.79 ± 4.3, 41.59 ± 2.4 (+0.10, −0.45,
+  −1.30, −1.06); shapes `p` = 0.12 to 0.84; largest bin pull 2.63 against
+  4.03; "too coarse" on seven scalars with one run and nothing else. The
+  events' signs give 3190 ± 19 pb against the integration's 3141 ± 15
+  (pull +2.06): 4.0% of the modulus in overweights, 2.2% above the maxima
+  as 2703 repeated records, largest ratio 102.
+  **Cost and a change of plan**: 100 000 events took 113 minutes on shared
+  cores, so five such runs would end late in the evening (UTC). One run's
+  errors are 1.5 to 1.8 times the bank's; five runs of 50 000 events reach
+  the gate's rule (each scalar's error within 1.5 times the bank's) with
+  room, so runs 2 to 5 make 50 000 events. Decided on the errors, with run
+  1's pulls already seen (none above 1.3).
