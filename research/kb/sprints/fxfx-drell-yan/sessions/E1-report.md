@@ -297,7 +297,19 @@ rounds differently, and grid adaptation amplifies it.
 
 # Gate
 
-**Pending**: the rerun on the last commit.
+At `1fa5bedf`, the last commit with code or data (later ones touch this report only):
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | clean |
+| the same with `--features extended-validation` | clean |
+| `cargo test --workspace --no-fail-fast` | 3160 passed, 0 failed, 53 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 3160 passed, 0 failed, 53 ignored |
+| `python3 -m pytest validation/pythia/test_nlo_shower.py test_nlo_bank.py` | 46 passed |
+
+Merging the sprint branch at its tip of the hand-back gives no conflict and brings no Rust (`git merge-tree`); it is not merged here.
+The extended tests are compiled and not run.
 
 `pixi` is not installed here; the bundle was checked with `python3 scripts/kb.py lint`.
 
