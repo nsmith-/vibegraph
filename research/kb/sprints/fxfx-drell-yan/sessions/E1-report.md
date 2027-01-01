@@ -10,6 +10,7 @@ sources:
   - {id: merge, resource: "https://github.com/nsmith-/vibegraph/commit/f4e1340def74b3ff7fd2cc25543d274b9c36d06e", title: "Merge with the flavour copies of the two-jet work"}
   - {id: strata, resource: "https://github.com/nsmith-/vibegraph/commit/000c26d2132c318be6e9d0541732f866f0e7bae8", title: "Strata of a trained grid"}
   - {id: tests, resource: "https://github.com/nsmith-/vibegraph/commit/2fb1f4fbaaea023adfad80c18349321e65fdc6c4", title: "Two tests that saw too little"}
+  - {id: fixture, resource: "https://github.com/nsmith-/vibegraph/commit/1fa5bedff1fd3e2edfb95d0e7b48e13221d71102", title: "The reader's event files name the folding"}
   - {id: s4, resource: "S4-report.md", title: "S4: what ARCANE needs and leaves"}
   - {id: m2, resource: "M2-report.md", title: "M2: the matched point"}
   - {id: r7, resource: "R7-report.md", title: "R7: aMC@NLO's samples"}
@@ -173,7 +174,15 @@ vibegraph does the same: `FoldedWeights::point_of_scale`, then M2's `sector_of_s
 (test `folding_moves_the_starting_scale_at_a_fixed_born`; no sampling noise between the two, since they share the points;
 bins of a factor √2):
 
-**Pending**: the table over many Borns is being measured.
+| Borns | folding | of the cross section at another scale | geometric mean, GeV | with a Born-only scale |
+|---|---|---|---|---|
+| no jet, 1000 Borns × 2000 | 2,2,1 | 1.84% | 28.28 → 27.99 | 9e-19 |
+| | 4,4,1 | 1.77% | 28.28 → 28.01 | 2e-18 |
+| one jet, 1000 × 2000 | 2,2,1 | 3.60% | 33.77 → 34.11 | 4e-18 |
+| one jet, 60 × 500 | 4,4,1 | 5.03% | 39.45 → 40.47 | 8e-18 |
+
+These Borns are drawn uniformly in the grid variables with densities of the library test, so the size differs from that of a
+sample; the long one-jet row at 4,4,1 did not finish in its time and the short run stands in.
 
 In 150k written matched events (signed `SCALUP` of S): 6.7% of σ_S in other bins at 2,2,1 (geometric mean 29.6 → 28.4 GeV), 7.8% at 4,4,1
 (→ 28.2), against 0.2% between two unfolded seeds and 0.1 to 0.3% for H. aMC@NLO's own
@@ -288,7 +297,7 @@ rounds differently, and grid adaptation amplifies it.
 
 # Gate
 
-**Pending** at `2fb1f4fb`: `cargo fmt --all --check` and clippy (workspace, and with `extended-validation`; `-D warnings`) are clean; the workspace tests and the hermetic job are still running.
+**Pending**: the rerun on the last commit.
 
 `pixi` is not installed here; the bundle was checked with `python3 scripts/kb.py lint`.
 
@@ -321,6 +330,9 @@ done
 
 - My first strata had equal lengths, which is not what the pin does; runs of `f4e1340d` are of that version.
 - The brief puts the module at `nlo/mcatnlo/fold.rs`. It is `integrand/fold.rs`, as it needs the integrand's private parts.
+
+- I ran only filtered tests before the gate. The full run found the two committed event files of the shower reader's tests out of date by one line
+  (the header's run card now has `folding`); rewritten with the test's own command.
 
 # Found
 
