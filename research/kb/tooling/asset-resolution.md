@@ -37,6 +37,7 @@ return `Located { dir, source, found }`:
 |---|---|---|---|
 | 1. flag | none: the run card's `lhaid` names the set, and no option points at it | `--ufo-dir <base>` → `<base>/<name>/` | reported, never blocks: an explicit path is returned even if absent |
 | 2. env | each entry of `$LHAPDF_DATA_PATH`, else of `$LHAPATH`, → `<entry>/<name>/` | `$VIBEGRAPH_UFO_DIR/<name>/` | PDF: the first entry holding the set, a miss passes to the next entry and then the cache; UFO: as the flag |
+| 2b. CVMFS | `/cvmfs/sft.cern.ch/lcg/external/lhapdfsets/current/<name>/` where mounted; `$VIBEGRAPH_CVMFS_SETS` replaces the directory, and empty leaves the tier out | none | taken only if the directory exists |
 | 3. cache | `<root>/pdf/<name>/` | `<root>/ufo/<name>/` | taken only if the directory exists |
 | 4. last | a download, with consent (below) | `./<name>/` (the cwd) | UFO: taken only if it exists |
 | nothing found | `found: false`, `dir` = the cache path, as the write target for a fetch | same | — |
@@ -195,7 +196,9 @@ differently.
   the pin and trigger a 27.6 MB download inside the suite, so the CLI test
   uses an unpinned synthetic set name.
 - Tests never touch a real `~/.vibegraph`: library tests pass the cache root
-  explicitly, and CLI tests set `$VIBEGRAPH_HOME` to a scratch directory.
+  explicitly, and CLI tests set `$VIBEGRAPH_HOME` to a scratch directory. The
+  CLI tests' shared command also sets `$VIBEGRAPH_CVMFS_SETS` empty, so a host
+  that mounts CVMFS resolves what CI does.
 
 [^n24-u2-pin]: Note 24 §U2, "Where the pin lives" and "What landed".
 [^n24-u2-gaps]: Note 24 §U2, "Not verified / known gaps", items 1–3.

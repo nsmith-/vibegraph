@@ -3,7 +3,8 @@
 //! Both are looked for through the same tiers, first hit wins:
 //!
 //! 1. each entry of the LHAPDF data path ([`super::resolve::pdf_data_path`]);
-//! 2. the CVMFS LHAPDF area ([`CVMFS_LHAPDF_SETS`]), when it is mounted;
+//! 2. the CVMFS LHAPDF area, when it is mounted: [`CVMFS_LHAPDF_SETS`], or the
+//!    directory [`CVMFS_SETS_VAR`] names in its place (empty: the tier is off);
 //! 3. the `~/.vibegraph` cache;
 //! 4. an HTTPS download from the LHAPDF data server, into the cache.
 //!
@@ -21,6 +22,7 @@
 //! is therefore the factory's business alone, and a lookup that a local tier
 //! satisfies never calls it.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::index::{SetIndexTable, INDEX_FILENAME};
@@ -31,6 +33,11 @@ use super::AssetKind;
 /// The CVMFS directory LHAPDF's sets are published under, one unpacked
 /// `<set>/` per set beside its `<set>.tar.gz`, with `pdfsets.index` at the top.
 pub const CVMFS_LHAPDF_SETS: &str = "/cvmfs/sft.cern.ch/lcg/external/lhapdfsets/current";
+
+/// Environment override of [`CVMFS_LHAPDF_SETS`]: another directory laid out the
+/// same way, or the empty string for no CVMFS tier. It is how a test on a host
+/// that mounts CVMFS keeps the sets there out of its lookups.
+pub const CVMFS_SETS_VAR: &str = "VIBEGRAPH_CVMFS_SETS";
 
 /// The LHAPDF data server's directory of set archives and the current index.
 pub const LHAPDF_SETS_URL: &str = "https://lhapdfsets.web.cern.ch/current";
@@ -86,8 +93,7 @@ pub struct Tiers {
 
 impl Tiers {
     /// The tiers of this process: the LHAPDF data path from `$LHAPDF_DATA_PATH`
-    /// (or `$LHAPATH` when it is unset), and [`CVMFS_LHAPDF_SETS`] if it is a
-    /// directory.
+    /// (or `$LHAPATH` when it is unset), and the CVMFS directory ([`cvmfs_sets`]).
     pub fn from_env(cache_root: Option<PathBuf>) -> Self {
         let data = std::env::var_os(AssetKind::Pdf.env_var());
         let lhapath = std::env::var_os(super::LHAPATH_VAR);
@@ -96,11 +102,10 @@ impl Tiers {
         } else {
             Tier::LhapdfDataPath
         };
-        let cvmfs = Path::new(CVMFS_LHAPDF_SETS);
         Tiers {
             lhapdf_data_path: super::resolve::pdf_data_path(data.as_deref(), lhapath.as_deref()),
             data_path_tier,
-            cvmfs: cvmfs.is_dir().then(|| cvmfs.to_path_buf()),
+            cvmfs: cvmfs_sets(std::env::var_os(CVMFS_SETS_VAR).as_deref()),
             cache_root,
         }
     }
@@ -131,6 +136,13 @@ impl Tiers {
             .filter(|(path, _)| path.is_file())
             .collect()
     }
+}
+
+/// The CVMFS LHAPDF directory given the value of [`CVMFS_SETS_VAR`], if it is a
+/// directory. An empty value is no directory, never the working directory.
+fn cvmfs_sets(override_dir: Option<&OsStr>) -> Option<PathBuf> {
+    let dir = override_dir.map_or(Path::new(CVMFS_LHAPDF_SETS), Path::new);
+    dir.is_dir().then(|| dir.to_path_buf())
 }
 
 /// A download a lookup needs, in the terms a consent prompt shows. A set this
@@ -719,5 +731,28 @@ pub(crate) mod tests {
         assert!(matches!(err, LookupError::NoCacheRoot { .. }), "{err}");
         assert!(t.cache_pdf_dir().is_none() && t.local_indices().is_empty());
         assert!(factory.asked().is_empty(), "{:?}", factory.asked());
+    }
+
+    /// The CVMFS tier is [`CVMFS_LHAPDF_SETS`] with no override, the override in
+    /// its place, and off for an empty override or one that is no directory. Where
+    /// nothing is mounted the default reads `None` whatever its path is, so a
+    /// changed path is seen only on a host that mounts CVMFS.
+    #[test]
+    fn the_cvmfs_tier_follows_its_override() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            cvmfs_sets(Some(dir.path().as_os_str())),
+            Some(dir.path().to_path_buf())
+        );
+        assert_eq!(cvmfs_sets(Some(OsStr::new(""))), None);
+        assert_eq!(
+            cvmfs_sets(Some(dir.path().join("absent").as_os_str())),
+            None
+        );
+        let mounted = Path::new(CVMFS_LHAPDF_SETS);
+        assert_eq!(
+            cvmfs_sets(None),
+            mounted.is_dir().then(|| mounted.to_path_buf())
+        );
     }
 }
