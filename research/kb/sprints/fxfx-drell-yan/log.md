@@ -935,3 +935,46 @@
   third integrator with the same cuts; aMC@NLO's ladder one step tighter;
   fixed points only if those point at vibegraph. The 62 CPU-hour tighter
   two-jet NLO reference waits on that.
+* **R8 merged: the aMC@NLO reference with zero, one and two jets**
+  (`validation/nlo/fxfx/bank/dy4f_fxfx012`, ten runs of 100 000 events on
+  one integration; shower choices `qcut20`, `qcut30` as aMC@NLO wrote the
+  events and `qcut20_restored`, `qcut30_restored` with the weight its
+  unweighting loses put back: 2.6% of the absolute weight at one jet and
+  8.7% at two, after which the events' sums agree with the integrals).
+  Restored: merged 1890.7 ± 6.6 pb (qCut 20), 1892.4 ± 5.0 (qCut 30); 0, 1,
+  2, ≥3 jets 1407.4 ± 3.3, 333.4 ± 3.0, 105.3 ± 2.6, 44.5 ± 1.3 at qCut 20.
+  Limits R8 states: the ten runs share one integration (its error is
+  counted once by the tool, and a region its grids miss would not show);
+  sensitivity at 3σ about 1.5% on the merged σ, 4% on one jet, 7 to 12% on
+  two or more.
+* **R7's folded banks merged** (`dy4f_0j_fold221`, `dy4f_0j_fold441`; the
+  manager resolved the two sessions' edits of the banking script and the
+  README, script syntax-checked only). aMC@NLO's negative fraction of the
+  matched run: 7.80% unfolded, 2.69% at `2, 2, 1`, 2.12% at `4, 4, 1` (S:
+  7.99%, 0.97%, 0.21%; H unchanged at 7.1 to 7.2%), for 2.5 and 10 times
+  the CPU. **Folding is not neutral for the shower in aMC@NLO**: its
+  `4, 4, 1` sample fails the gate against its own unfolded bank on two
+  shapes (`pT(ee)` `p` = 3e-5, leading-jet `pT` 6e-5; 1 to 2% at low `pT`),
+  because the S event's written scale is one fold's, picked by modulus,
+  where an unfolded negative event subtracts at its own scale (mean
+  `SCALUP` of S events 30.37 → 29.77 GeV). So a folded vibegraph sample is
+  compared with the bank of the same folding, and the Born-level scale of
+  the design's step 2.4 is what would make folding neutral.
+* **E1, interim** (`f4e1340`): folding of S events behind the run card's
+  `folding` line; folded weight = mean of the single points to 1e-12 per
+  flavour copy with zero and one jet, `1, 1, 1` and every H event equal to
+  unfolded to the bit, σ_S and σ_H unmoved over five seeds. With toy
+  densities, one seed: matched 11.4% → 3.2% negative at `4, 4, 1`, merged
+  0+1 22.3% → 14.0% (S with one jet 25.3% → 9.1%; H with one jet stays at
+  45% and is 70% of what is left).
+* **First FxFx 0+1+2 events after the shower against the reference**
+  (early checkpoint: one run, 20 000 events, `nlo_bank.py compare --shower
+  qcut20_restored --bank …/dy4f_fxfx012`; bank against vibegraph, pb):
+  merged 1891 ± 6.6 against 1887 ± 19 (pull −0.19); from 0, 1, 2 jets 1321
+  ± 3.1, 374.4 ± 3.4, 195 ± 4.7 against 1315 ± 9.4, 378.3 ± 10, 193.4 ± 14;
+  0, 1, 2, ≥3 jets 1407 ± 3.3, 333.4 ± 3.0, 105.3 ± 2.6, 44.48 ± 1.3
+  against 1403 ± 11, 333.4 ± 11, 104.8 ± 8.9, 45.19 ± 5.5 (pulls −0.37,
+  0.00, −0.06, +0.12); seven shapes `p` = 0.24 to 0.95; largest bin pull
+  2.07 against 4.00. The verdict is "too coarse" on nine scalars and
+  nothing else: one run of 20 000 events is not the gate. Five runs of
+  100 000 are being made.
