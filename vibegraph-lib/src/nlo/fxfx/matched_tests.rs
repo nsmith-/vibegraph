@@ -13,7 +13,7 @@ use std::sync::Arc;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
-use super::integrand_tests::{fks, merging, unmerged, BEAMS, GROWTH, WINDOW};
+use super::integrand_tests::{fks, merging, unmerged, unmerged_with, BEAMS, GROWTH, WINDOW};
 use super::sample::Multiplicities;
 use super::scales::Matching;
 use super::weights::{Clustered, MergedStart};
@@ -26,7 +26,7 @@ use crate::nlo::born_draw::BornDraw;
 use crate::nlo::events::artifact::{MatchedSetup, Virtuals};
 use crate::nlo::events::integrate::integrate;
 use crate::nlo::events::{EventCandidate, EventIntegrand};
-use crate::nlo::fks::integrand::SectorChoice;
+use crate::nlo::fks::integrand::{SectorChoice, Settings};
 use crate::nlo::fks::limits::Subtraction;
 use crate::nlo::fks::point::{BornDrawn, SectorDrawn, Term};
 use crate::nlo::fks::point_tests::{two_parton_borns, Left};
@@ -517,8 +517,16 @@ fn a_card_with_two_multiplicities_is_one_merged_run() {
     for (part, (kind, multiplicity)) in parts.iter().zip(layout) {
         let process = &processes[multiplicity as usize];
         let alone = MatchedIntegrand::new(
-            unmerged(process, &pdf, PTJ, ALPHA_S, SectorChoice::Sum)
-                .merged(Arc::new(merging(process, PTJ, true))),
+            unmerged_with(
+                process,
+                &pdf,
+                ALPHA_S,
+                Settings {
+                    jet_pt: PTJ,
+                    ..Settings::default()
+                },
+            )
+            .merged(Arc::new(merging(process, PTJ, true))),
             MatchedSettings::new(Arc::new(FromKinematics::new(BEAMS.sqrt_s()))),
         )
         .unwrap();

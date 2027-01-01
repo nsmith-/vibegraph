@@ -238,7 +238,13 @@ impl FksIntegrand<'_> {
             return None;
         }
         let q2 = self.scales.ellis_sexton(&point).powi(2);
-        let mu_f = self.scales.scales(Term::Born, &point).mu_f;
+        let (mu_f, sudakov) = match self.merging.as_deref() {
+            None => (self.scales.scales(Term::Born, &point).mu_f, 1.0),
+            Some(merging) => {
+                let s = self.reweighted(merging, merging.born(channel.born, &at.momenta))?;
+                (s.scales.mu_f, s.sudakov.factor())
+            }
+        };
         let born = BornDrawn {
             born: channel.born,
             momenta: &at.momenta,
@@ -253,7 +259,7 @@ impl FksIntegrand<'_> {
         let incoming = [term.legs().pdg()[0], term.legs().pdg()[1]];
         let luminosity = self.luminosity(term.copies(), incoming, at.x, mu_f);
         let s = at.sqrt_shat * at.sqrt_shat;
-        let weight = (drawn.weight * value.born() * luminosity / s).abs();
+        let weight = (drawn.weight * value.born() * luminosity * sudakov / s).abs();
         (weight > 0.0 && ratio.is_finite()).then(|| RatioPoint {
             weight,
             ratio,

@@ -351,7 +351,7 @@ impl Part {
 
 /// The shares of a value: the Born, the correction, the parts of the correction, the
 /// modulus of the whole, and the Born where the one-loop amplitude has no value.
-const SHARES: usize = 4 + Part::ALL.len();
+pub(in crate::nlo) const SHARES: usize = 4 + Part::ALL.len();
 const MODULUS: usize = SHARES - 2;
 const LOST: usize = SHARES - 1;
 

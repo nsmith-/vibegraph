@@ -29,7 +29,7 @@ use crate::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
 use crate::nlo::events::integrate::integrate as artifact_of;
 use crate::nlo::events::EventIntegrand;
 use crate::nlo::fks::integrand::{
-    Beams, FksIntegrand, ScaleChoice, Scales, SectorChoice, Settings,
+    from_a_beam, Beams, FksIntegrand, ScaleChoice, Scales, SectorChoice, Settings,
 };
 use crate::nlo::fks::point::{FksProcess, Term};
 use crate::nlo::fks::point_tests::{borns, Left};
@@ -180,9 +180,24 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                     .sum();
                 let rest: f64 = fixed_terms.iter().map(|w| w.weight).sum::<f64>() - on_born;
                 let r = [u[ndim - 4], u[ndim - 3]];
+                // Of the emissions from each leg, which are drawn in their own way.
+                let of_a_mother = |j: usize| {
+                    let fractions = fixed.draw_born(&fixed.channels()[channel], &u).fractions;
+                    let (r, slope) = match j < 2 {
+                        true => from_a_beam(r, fractions[j]),
+                        false => (r, 1.0),
+                    };
+                    4.0 * r[0] * r[1] * slope
+                };
                 let factor = match spread {
                     BornSpread::Flat => 1.0,
-                    BornSpread::LikeEmission => 4.0 * r[0] * r[1],
+                    BornSpread::LikeEmission => {
+                        let sectors = process.borns()[fixed.channels()[channel].born].sectors();
+                        let mothers: BTreeSet<usize> =
+                            sectors.iter().map(|s| s.sector().j).collect();
+                        let sum: f64 = mothers.iter().map(|&j| of_a_mother(j)).sum();
+                        sum / mothers.len() as f64
+                    }
                 };
                 let want = factor * on_born + rest;
                 let groups = 2 + jets as usize;

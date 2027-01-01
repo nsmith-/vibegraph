@@ -19,7 +19,7 @@ use super::weights::{Clustered, HalfTransverseMass, Merging, MergingSettings, Re
 use crate::coupling::alphas::{NLoop, RunningAlphaS};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::born_draw::BornDraw;
-use crate::nlo::fks::integrand::{Beams, FksIntegrand, SectorChoice, Settings, Weighted};
+use crate::nlo::fks::integrand::{Beams, FksIntegrand, SectorChoice, Settings, Weighted, SHARES};
 use crate::nlo::fks::limits::Subtraction;
 use crate::nlo::fks::point::{BornDrawn, FksProcess, FksScratch, SectorDrawn, Term};
 use crate::nlo::fks::point_tests::{borns, Left};
@@ -72,6 +72,22 @@ pub(super) fn unmerged<'a>(
     alpha_s_mz: f64,
     sectors: SectorChoice,
 ) -> FksIntegrand<'a> {
+    let settings = Settings {
+        jet_pt: ptj,
+        sectors,
+        // For comparisons with points that are put together from the uniforms.
+        beam_draw: false,
+        ..Settings::default()
+    };
+    unmerged_with(process, densities, alpha_s_mz, settings)
+}
+
+pub(super) fn unmerged_with<'a>(
+    process: &'a FksProcess,
+    densities: &'a PdfMember,
+    alpha_s_mz: f64,
+    settings: Settings,
+) -> FksIntegrand<'a> {
     let card = RunCard::parse(&format!(
         "0 = ptj\n-1 = etaj\n0 = drjj\n0 = draj\n0 = drjl\n{} = mmll\n{} = mmllmax\n\
          0 = ptl\n-1 = etal\n0 = drll\n",
@@ -87,13 +103,7 @@ pub(super) fn unmerged<'a>(
         },
         Arc::new(HalfTransverseMass),
         Arc::new(move |q| coupling.eval(q)),
-        Settings {
-            jet_pt: ptj,
-            sectors,
-            // The tests take the emission from the uniforms themselves.
-            beam_draw: false,
-            ..Settings::default()
-        },
+        settings,
         &|legs| {
             let cuts = ColourlessCuts::compile(&card, legs, process.evaluated())?;
             Ok(Arc::new(cuts) as Arc<dyn Observable>)
@@ -309,7 +319,7 @@ fn multiplicities_side_by_side_are_each_alone() {
     assert_ne!(alone[0].channel_grid_ndim(0), alone[1].channel_grid_ndim(0));
     let counts = alone.each_ref().map(|i| i.channel_count());
     assert_eq!(sum.channel_count(), counts[0] + counts[1]);
-    assert_eq!(sum.share_count(), 4);
+    assert_eq!(sum.share_count(), 2 * SHARES);
     let mut rng = ChaCha8Rng::seed_from_u64(1);
     let mut nonzero = [0; 2];
     for (member, integrand) in alone.iter().enumerate() {
@@ -324,12 +334,12 @@ fn multiplicities_side_by_side_are_each_alone() {
             assert_eq!(sum.share_window(channel), sum.shares_of(member));
             for _ in 0..200 {
                 let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
-                let (mut want, mut got) = ([0.0; 2], [0.0; 4]);
+                let (mut want, mut got) = ([0.0; SHARES], [0.0; 2 * SHARES]);
                 let value = integrand.value_in_channel_shared(own, &u, &mut want);
                 assert_eq!(sum.value_in_channel(channel, &u), value);
                 assert_eq!(sum.value_in_channel_shared(channel, &u, &mut got), value);
                 assert_eq!(got[sum.shares_of(member)], want);
-                assert_eq!(got[sum.shares_of(1 - member)], [0.0; 2]);
+                assert_eq!(got[sum.shares_of(1 - member)], [0.0; SHARES]);
                 nonzero[member] += usize::from(value != 0.0);
             }
         }
