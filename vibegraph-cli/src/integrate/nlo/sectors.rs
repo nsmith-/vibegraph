@@ -121,6 +121,7 @@ impl SectorRun {
 const SURVEY: Survey = Survey {
     points: 5000,
     rounds: 4,
+    grid_points: 0,
     one_loop_points: 200,
 };
 
