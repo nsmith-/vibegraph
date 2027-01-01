@@ -8,7 +8,7 @@
 //! [`Merging`]. The file does not state the measure of a point; it is read off the
 //! prefactors printed *before* a Sudakov factor multiplies them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::Path;
 use std::sync::Arc;
@@ -370,7 +370,7 @@ const PREFACTORS: [&str; 4] = ["f_r", "f_s", "f_c", "f_sc"];
 
 /// Finds the sector's radiation variables, and what the file leaves out: the rapidity of
 /// the Born, on which the range of `ξ` depends for an emission off a beam, and the
-/// probability of the sector. The rapidity is the one that explains the ratios of the
+/// probability of the sector, which has to be that of one leg of those that can emit. The rapidity is the one that explains the ratios of the
 /// printed prefactors best, and what remains is compared.
 #[allow(clippy::too_many_arguments)]
 fn rebuild(
@@ -712,6 +712,21 @@ fn compare_call(
             worst,
             &at,
         );
+        // One leg of those that can emit was drawn. What is found for it is the measure of
+        // the emission over that which the Born's entry is spread with.
+        if rebuilt.has_rapidity {
+            // aMC@NLO lets one of several identical partons emit, and its symmetry factor is
+            // for the others.
+            let alike = |j: usize| (j.min(2), if j < 2 { 0 } else { call.born.pdg[j] });
+            let emitters: BTreeSet<_> = sectors.iter().map(|s| alike(s.sector().j)).collect();
+            worst.relative(
+                "probability of the leg that emits",
+                rebuilt.drawn.probability,
+                1.0 / emitters.len() as f64,
+                1e-7,
+                &at,
+            );
+        }
         let root_s = 2.0 * momenta[0].e();
         let drawn_born = BornDrawn {
             born,
