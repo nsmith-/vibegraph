@@ -690,3 +690,18 @@
   against 4.03. The tool's verdict is FAIL for one reason only: two runs
   are too coarse for four scalars under the gate's rule (five runs, error
   at most 1.5 times the bank's). The five-run gate follows.
+* **M1's addendum merged** (`2060775`): every counterterm piece and M2's
+  matched point agree with aMC@NLO on the two-parton bank (89 points, 252
+  sectors, 523 partners): kernels and a partner's counterterm to 7e-12,
+  `B̃/B` and flow shares from our own amplitudes to 1.5e-13, partners in two
+  flows exact, the matched point's types 1, 3 to 6, 8 to 13 within 1.4e-10
+  (one type-11 row at `1 − y = 1.2e-6` off by 2.5e-6, traced to the
+  rounding of the reference's printed momenta). No formula changed. Fixed: a
+  loss of digits in two modulation factors where they are small (no effect
+  on a cross section); the test of the matched point now compares partner
+  by partner (summed, it hid wrong flow shares); the factor 2 for a pair
+  joined by both colour lines has a hermetic test (it had none, though the
+  first report implied it). Still not tested against aMC@NLO: the
+  global-dipole bound and the 3 GeV cutoff (hermetic tests only), a pair
+  joined by both lines within one flow, three or more leading flows. Its
+  gates: workspace and hermetic 3130 passed, 0 failed, 48 ignored.
