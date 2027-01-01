@@ -69,3 +69,8 @@
   code and agrees; the per-event check is X1's to finish. X1 may change `select_event`,
   its callers and the audit message. M2 and S2 were told. Labels of unchanged
   mixed-order cards may move, so a decision record follows the measurement.
+* **R2's early reading of MadGraph 3.7.1, not re-checked:** `cuts.f` counts only neutrinos
+  (|PDG| 12, 14, 16) as missing ET, and skips `misset` when the final state has none. So
+  `misset-cut-unimplemented` describes a rule ("the model's invisible particles") that 3.7.1 does
+  not have, and its cards' measured 2.7–454× needs another explanation. R2 checks older
+  versions and CMS's own patches. R2 may add one CLI test file as the σ reader.
