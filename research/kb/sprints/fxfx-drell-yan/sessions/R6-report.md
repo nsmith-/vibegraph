@@ -382,3 +382,31 @@ The two other `e+ e-` rows were run again through the changed reader and pass.
 
 Limits: the points of an iteration are the number per pass, as printed. MINT repeats the pass until enough points are non-zero, which the
 logs do not say, so the relative weights within a doubling step are approximate. Where a step had a fixed number of points they are equal.
+
+## The formal jet gate
+
+`pixi run validate-nlo-jets` on the sprint tip `2dbbbe0`, unedited: seeds 11 to 15, the test's own budgets, `gate_reads` = by points for both rows.
+Four cores, detached, one command. A watcher kept each seed's `nlo.json`, which the test deletes and which holds the error of K.
+
+**These are the seeds and budgets of the manager's earlier run** (the fixed-order table of the log), not other ones. The one-jet means agree to every
+digit given, and so does the number of one-loop points, 229 417. This is a reproduction on a second machine, not further statistics.
+
+### One jet, `dy13_4f_j_ptj30`: all readings inside the limits
+
+8 × 2 000 000 points a seed.
+
+| Seed | LO (pb) | NLO (pb) | K | One-loop points | Without a value |
+|---|---|---|---|---|---|
+| 11 | 224.877 ± 0.132 | 309.004 ± 0.535 | 1.37411 ± 0.00232 | 45 660 | 0 |
+| 12 | 225.029 ± 0.125 | 307.890 ± 0.493 | 1.36822 ± 0.00213 | 45 621 | 0 |
+| 13 | 224.783 ± 0.128 | 308.486 ± 0.531 | 1.37238 ± 0.00230 | 46 158 | 0 |
+| 14 | 224.835 ± 0.126 | 308.382 ± 0.516 | 1.37159 ± 0.00224 | 46 171 | 0 |
+| 15 | 224.896 ± 0.137 | 309.269 ± 0.827 | 1.37517 ± 0.00363 | 45 807 | 0 |
+
+| | Mean | Quoted | Spread | χ²/dof | Reference | Pull | Relative |
+|---|---|---|---|---|---|---|---|
+| LO | 224.884 ± 0.058 | 0.058 | 0.041 | 0.53 | 224.926 ± 0.094 | −0.38 | −0.02% |
+| NLO | 308.61 ± 0.27 | 0.265 | 0.243 | 0.89 | 308.13 ± 0.39 | +1.01 | +0.15% |
+| K | 1.3723 ± 0.0012 | 0.00116 | 0.00120 | 1.25 | 1.3699 ± 0.0018 | +1.09 | +0.17% |
+
+Limits: pull 3, relative 0.3%, error 0.15%, χ²/dof 5. About 10.5 min wall and 0.67 CPU-hours.
