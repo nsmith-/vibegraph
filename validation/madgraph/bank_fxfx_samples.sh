@@ -30,7 +30,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 export VG_FXFX_WORK="${VG_FXFX_WORK:-$HERE/work/fxfx}"
 NEVENTS="${NEVENTS:-100000}"
 LIMIT="${VG_NLO_TIMEOUT:-14400}"
-[ $# -ge 2 ] || { sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,28p' >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,26p' >&2; exit 2; }
 PROC="$1"
 shift
 
