@@ -1409,3 +1409,6 @@
   once (`add --grids`, then `compare --b-bank`). Expected ratios against
   `s501` at that size: at most 1.34 (three or more jets at 30 GeV).
   Driver `fxfx012e.sh`.
+* Hermetic job on `fce6713` (E2, R7 and R8 merged; no submodule, its own
+  build directory): `cargo check --locked --workspace --all-targets
+  --features extended-validation` clean; tests 3172 passed, 0 failed, 58 ignored.
