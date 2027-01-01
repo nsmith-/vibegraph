@@ -1786,3 +1786,25 @@
   jets S 499.2 ± 12.6 and H −64.5 ± 10.4, total 3138.4 ± 17.1, 27.01%
   negative. With R8's seeds 8 and 9 (439.2, 412.0) the nine two-jet
   values average 435.0 ± 4.9 (spread) against 417.5 ± 4.8: +2.5σ.
+* **The Born entry with two jets is cleared at 0.4%** (*agent-run*, R8:
+  aMC@NLO's own `born` mode of the envelope step on the finished `s502`
+  grids, unmodified program, iterations by points): 421.0 ± 1.6 pb
+  against ours 420.4 ± 1.0; with one jet 689.1 ± 1.5 (`s501`: 693.8 ±
+  1.6; together 691.4 ± 1.1) against 691.7 ± 0.5; with none 1581.8 ± 4.5
+  against 1589.0 ± 0.6 (1.6σ). By class with two jets, aMC@NLO: `q g`
+  308.7 ± 1.5, `g g` 25.80 ± 0.24, `q q~ > g g` 39.21 ± 0.23, four quarks
+  of one flavour 14.69 ± 0.06, of two 32.60 ± 0.13. So the leading-order
+  weight with its Sudakov factor, merging scales and densities,
+  integrated over the two-parton phase space at `ptj = 10`, is the same
+  in both programs; what is left of the S excess is in the virtual,
+  integrated, remnant and shower rows, all equal per call, or in the
+  tails.
+* **R8's seeds 8 to 10 merged** (`df03783`): banked summaries under
+  `runs/fxfx012/`. Seed 10: two jets 410.0 ± 14.8 (S 480.1, H −70.1).
+  **Ten integrations**: 437.4, 436.2, 449.4, 452.6, 410.2, 443.4, 434.7,
+  439.2, 412.0, 410.0; mean 432.5 ± 5.1 (spread) against 417.5 ± 4.8:
+  **+2.1σ, from +2.9σ at seven**. Three runs sit at 410 and seven
+  between 434 and 453: a skewed estimator, whose typical run reads above
+  its mean. The repository's rule for such a row is twenty seeds before
+  its spread is believed; asked R8 for five more integrations (seeds 11
+  to 15, no events).
