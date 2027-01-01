@@ -1559,7 +1559,21 @@ artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#dy13_4f_j_ptj30", "va
 [process.categories]
 diagrams = { tier = "uncovered", note = "the Born diagrams are not banked for this process line without b and t" }
 amplitudes = { tier = "covered-by", rows = ["uux_to_epemg"], note = "the Born; Born, real emission, counter-events and one-loop amplitude are compared with aMC@NLO's at 381 points by the library's nlo::fks::point_tests" }
-integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 2000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). aMC@NLO's side is / b t, whose loops have no heavy quark, as the engine's here. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. The gate has not been run: the density set was not at hand where it was written." }
+integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 2000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). aMC@NLO's side is / b t, whose loops have no heavy quark, as the engine's here. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. Measured 2026-12-31, before the sampling of the one-loop amplitude, the sectors and the collinear emissions was improved (bad17cf): LO 224.860 +- 0.079 against 224.555 +- 0.161 (pull +1.70, chi2/dof 1.25); NLO 307.90 +- 0.29 against 308.10 +- 0.30 (pull -0.48, chi2/dof 0.35); K 1.3693 +- 0.0013 against 1.3720 +- 0.0017 (pull -1.32)." }
+samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
+
+[[process]]
+key = "nlo_dy13_4f_jj_ptj30"
+process = "p p > e+ e- j j [QCD]"
+script = "validation/madgraph/scripts/nlo_pp_to_lljj_nobt.mg5"
+class = "multi-channel"
+n_final = 4
+rationale = "The same with two jets: Borns with four coloured legs, the splittings g > g g, g > q q~ and q > q g of an outgoing parton, and cuts that keep the Born's own singular limits away."
+artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#dy13_4f_jj_ptj30", "validation/nlo/dy13_4f_jets_ptj30_run_card.dat", "validation/nlo/amcatnlo/dy13_4f_jj_ptj30_run_card.dat"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "the Born diagrams are not banked for this process line without b and t" }
+amplitudes = { tier = "uncovered", note = "no amplitude table with a lepton pair and two partons is banked; validation/nlo/fxfx/points_two_partons.json has aMC@NLO's weights of whole points of five Borns" }
+integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 6000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.02, an error below 0.005 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). aMC@NLO's side is / b t. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. The gate has not been run: the density set was not at hand where it was written." }
 samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
 
 # ─────────────────────────── standalone gates ────────────────────────────────
