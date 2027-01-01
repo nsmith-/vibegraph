@@ -1,0 +1,34 @@
+---
+type: Backlog Item
+title: "The merged two-jet cross section is a skewed estimator whose spread is not measured"
+description: "Ten 0+1+2 integrations give 410 to 453 pb with two jets, three at 410 and seven above 434; single draws of 90 to 120 records rule bins. Twenty seeds, the repository's rule, are not run."
+area: validation
+state: open
+priority: medium
+closes_when: "The two-jet S and H parts have a measured spread over twenty or more seeds at the gate's budget and at four times it, and the comparison tool's error for a bin ruled by one draw is stated against that spread."
+blocked_by: []
+opened: 2027-01-01
+tags: [nlo, fxfx, heavy-tail, seeds, two-jets, overweight]
+generated: {by: claude-code/claude-fable-5-2, at: 2027-01-01}
+sources:
+  - {id: log, resource: "../../sprints/fxfx-drell-yan/log.md", title: "fxfx-drell-yan manager's log"}
+  - {id: r8, resource: "../../sprints/fxfx-drell-yan/sessions/R8-report.md", title: "fxfx-drell-yan R8 report"}
+---
+The 0+1+2 integrations of the sprint (4 000 000 points × 6, seeds 1 to 10) give a
+two-jet part of 437.4, 436.2, 449.4, 452.6, 410.2, 443.4, 434.7, 439.2, 412.0 and
+410.0 pb: mean 432.5 ± 5.1 from the spread, quoted errors 14 to 36. H alone runs from
+−45 to −94. A run that draws one of the rare large negative weights reads 410, one
+that does not reads 440; the mean of few runs is then above the true value more
+often than below, and the spread of few runs understates the error.
+
+In the event files the same tail shows as draws of 89 to 121 identical records, all
+two-jet events with a parton at 10 to 15 GeV that the merging veto discards; one
+draw of 67 copies that survived the veto made a `d12` bin fail until the comparison
+counted draws. aMC@NLO has the tail too and drops it: 8.7% of the absolute two-jet
+weight lies above its unweighting bound and carries a net −20 pb
+([R8](../../sprints/fxfx-drell-yan/sessions/R8-report.md)).
+
+Not done: twenty seeds at the gate's budget and a second rung at four times the
+points, which is the repository's rule before a heavy-tailed row's spread is
+believed. Related: the sampling work that might narrow it
+([item](../performance/merged-sampling-work-unmerged-on-a-branch.md)).
