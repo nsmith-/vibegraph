@@ -1,0 +1,71 @@
+A looser request for the small channels in aMC@NLO's grid step.
+
+The event mode asks 3 % of every integration channel in its grid step (MINT step
+0), however small the channel (amcatnlo_run_interface.py, create_jobs_to_run).
+With VG_GRID_FLOOR=<pb> in the environment it asks max(3 %, min(<pb>/sigma,
+10 %)) instead, sigma being the channel's absolute cross section so far;
+MadGraph's own stopping tests and its minimum of four iterations stay. Unset, the
+program is the unpatched one.
+
+The envelope step (step 1), whose integrals normalise the events, is not touched.
+What the floor can still change is how good the grids are: a heavy-tailed channel
+integrated on poor grids comes out low, because few points miss the tail and
+MadGraph combines iterations with weights 1/error. Hence the 10 %, without which
+such a channel stops at 40 %. With it some quark-quark channels with two jets
+still came out 7 % low, and had to be trained again without the floor: those
+whose average over the grid step's iterations, weighted by points, is more than
+1.1 times MadGraph's own. With that the floor saved a fifth of the grid step.
+
+Applied to a copy of the pinned MadGraph 3.7.1 tree or to a generated process
+directory, never to the tree itself.
+
+--- a/Template/NLO/SubProcesses/mint_module.f90
++++ b/Template/NLO/SubProcesses/mint_module.f90
+@@ -312,13 +312,15 @@
+     implicit none
+     logical :: iterations_done
+     integer :: i
++    double precision :: wanted
+ ! Quit if the desired accuracy has been reached
+     iterations_done=.false.
++    call vg_grid_accuracy(wanted)
+     if (nit_included.ge.min_it .and. accuracy.gt.0d0) then
+-       if (unc(1,0)/ans(1,0)*max(1d0,chi2(1,0)/dble(nit_included-1)).lt.accuracy) then
++       if (unc(1,0)/ans(1,0)*max(1d0,chi2(1,0)/dble(nit_included-1)).lt.wanted) then
+           write (*,*) 'Found desired accuracy'
+           iterations_done=.true.
+-       elseif(unc_l3(1)/ans_l3(1)*max(1d0,chi2_l3(1)).lt.accuracy) then
++       elseif(unc_l3(1)/ans_l3(1)*max(1d0,chi2_l3(1)).lt.wanted) then
+           write (*,*) 'Found desired accuracy in last 3 iterations'
+           iterations_done=.true.
+           ! overwrite results with the results from the last three iterations
+@@ -330,6 +332,29 @@
+        endif
+     endif
+   end subroutine check_desired_accuracy
++
++  subroutine vg_grid_accuracy(wanted)
++! The relative accuracy asked of this channel: in the grid step of the event
++! mode the one of VG_GRID_FLOOR (pb, from the environment) if that is looser,
++! but never looser than 10%; everywhere else, and without the variable, the
++! requested one.
++    implicit none
++    double precision, intent(out) :: wanted
++    double precision :: floor
++    character(len=32) :: value
++    integer :: length,ios
++    wanted=accuracy
++    if (fixed_order .or. imode.ne.0) return
++    call get_environment_variable('VG_GRID_FLOOR',value,length)
++    if (length.le.0) return
++    read (value,*,iostat=ios) floor
++    if (ios.ne.0 .or. floor.lt.0d0) then
++       write (*,*) 'VG_GRID_FLOOR is not a cross section: ',value
++       stop 1
++    endif
++    if (ans(1,0).gt.0d0) wanted=max(accuracy,min(floor/ans(1,0),0.1d0))
++    if (wanted.gt.accuracy) write (*,*) 'Accuracy asked (VG_GRID_FLOOR)',wanted
++  end subroutine vg_grid_accuracy
+   
+   subroutine update_integration_grids
+     implicit none

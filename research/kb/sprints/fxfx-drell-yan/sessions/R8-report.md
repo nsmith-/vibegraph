@@ -1,0 +1,334 @@
+---
+type: Session Report
+title: "R8 report: aMC@NLO's FxFx 0+1+2 jet sample"
+description: "Ten runs of 100 000 events on one integration, showered and banked; the patches behind them, their controls, and the weight aMC@NLO's unweighting loses with two jets."
+status: draft
+tags: [nlo, fxfx, matching, pythia, validation, reference, report, sprint-fxfx-drell-yan]
+generated: {by: claude-code/claude-opus-5-6, at: 2027-01-01}
+sources:
+  - {id: patches, resource: "https://github.com/nsmith-/vibegraph/commit/b95c4130", title: "The two patches and the resumable channel job"}
+  - {id: driver, resource: "https://github.com/nsmith-/vibegraph/commit/76eef6ce", title: "Events on finished grids; keeping the grids"}
+  - {id: shared, resource: "https://github.com/nsmith-/vibegraph/commit/aef9ef27", title: "Banking runs that share one integration"}
+  - {id: bank, resource: "https://github.com/nsmith-/vibegraph/commit/bf6735be", title: "The ten runs, and the lost weight put back"}
+---
+Brief: [R8](R8.md). No Rust, no vibegraph file. MadGraph5_aMC@NLO 3.7.1 at `b7687064`;
+the patches go to a generated process directory, never to the pinned tree. PDF set
+member 0 sha256 `4f1b505e…b964d`.
+
+# Result
+
+- The sample is banked: ten event runs of 100 000 on one integration,
+  `validation/nlo/fxfx/bank/dy4f_fxfx012/s601..s610.json`.
+- Merged σ: **1890.7 ± 6.6 pb** at `qCut` 20, **1892.4 ± 5.0 pb** at 30.
+- **Compare vibegraph with `qcut20_restored` and `qcut30_restored`.** aMC@NLO's
+  unweighting loses 9 % of the absolute weight of the two-jet events. These two choices
+  hold the same events with that weight put back; only they add up to the integral.
+- The limit is the integral of the two-jet multiplicity, 417.4 ± 8.1 pb (1.9 %), which
+  all ten runs share. More events would help little; more integration would.
+- The patches pass the 0+1 control. Two jets needed one more repair, described below.
+
+# The patches
+
+| `validation/madgraph/patches/` | What it does | What it can change |
+|---|---|---|
+| `fxfx-sudakov.patch` (`cluster.f`) | the exponent of the FxFx Sudakov factors with 16 Gauss points in log q, not an adaptive rule at 1e-7 | the sixth digit |
+| `grid-floor.patch` (`mint_module.f90`) | with `VG_GRID_FLOOR=<pb>` the grid step asks max(3 %, min(floor/σ, 10 %)) of a channel, not 3 % | how good a small channel's grids are |
+| `overflow-record.patch` (`mint_module.f90`) | writes max(1, integrand/bound) for each event | nothing: seed 601 is byte-identical with and without it |
+
+**The Sudakov exponent** took five sixths of the clustering, which was 29–69 % of a
+two-jet channel's time. Over 40 000 calls the factor moved by at most 2e-5 (2e-6 for
+lower scales above 2 GeV). From the same grids and seed, 33 280 points:
+
+| | σ_abs, pb | σ, pb | CPU |
+|---|---|---|---|
+| `uu` 7, unpatched | 2.42369565 ± 0.063 | 0.44130119 | 120 s |
+| patched | 2.42369529 | 0.44130103 | 52 s |
+| `uu` 3, unpatched | 2.97744945 ± 0.075 | −0.43013611 | 111 s |
+| patched | 2.97744855 | −0.43013578 | 48 s |
+
+When the grids adapt, the same seed agrees for two iterations and then drifts apart
+within the statistical error.
+
+**The floor** acts on the grid step alone; the envelope step, whose integrals normalise
+the events, keeps MadGraph's own request. So it should only make grids worse, not σ.
+That holds for 0+1. It fails for some two-jet channels, whose tails are so heavy that an
+integral on poor grids misses them.
+
+# The 0+1 control
+
+Three seeds with a floor of 5 pb (48 of the 56 channels are asked less than 3 %, holding
+633–637 of 2700 pb) against seven without: R7's five banked runs and two of mine. 50 000
+events a run, R7's 100 000. The patched runs have both patches.
+
+| pb | unpatched, 7 runs | patched, 3 runs | pull |
+|---|---|---|---|
+| σ, np = 0 | 1793.9 ± 1.4 | 1794.8 ± 2.2 | +0.4 |
+| σ, np = 1 | 911.0 ± 3.1 | 907.5 ± 3.9 | −0.7 |
+| negative fraction | 0.1996 ± 0.0006 | 0.1994 ± 0.0013 | −0.1 |
+| merged, `qCut` 20 | 1874 ± 3.3 | 1875 ± 5.5 | +0.1 |
+| 0, 1, 2, ≥ 3 jets | 1407, 332.8, 96.6, 38.1 | 1404, 336.4, 95.5, 39.3 | −0.7, +0.9, −0.7, +1.2 |
+| merged, `qCut` 30 | 1882 ± 2.7 | 1881 ± 4.8 | −0.1 |
+| 0, 1, 2, ≥ 3 jets | 1419, 329.8, 95.2, 38.1 | 1413, 332.4, 98.4, 37.3 | −1.6, +0.8, +1.6, −0.8 |
+
+It passes R7's gate at both `qCut`. The worst shape is y(ee), χ² 37.5/17 (p 0.003), from
+one bin, 2.0–2.5, at +3.4σ; its mirror bin is at −2.1σ, and the beams are symmetric: in
+|y| the χ² is 7.5/8 (`qCut` 20) and 9.4/8 (30).
+
+**Its blind spot is two jets.** 53 of the 56 channels stop at MadGraph's minimum of four
+iterations with or without a floor.
+
+# The two-jet control
+
+I ran channels of the two-jet directories without the floor and compared them with the
+main run's.
+
+1. *First sample.* In eight channels, chosen because their floored grid step looked low,
+   the envelope step on floored grids was about 7 % low in absolute cross section (`uu`
+   4: 2.44 ± 0.12 against 2.94 ± 0.08; `gux` 9: 1.20 ± 0.04 against 1.33 ± 0.03).
+2. *Repair.* MadGraph combines iterations with weights 1/error, which is low for a heavy
+   tail. I trained 66 channels again without the floor: those with a points-weighted
+   mean more than 1.1 times MadGraph's, and above 0.2 pb. They hold 75 of about 2280 pb
+   absolute and 11 of 417 pb signed.
+3. *Fresh sample.* The rule was found on the first sample, so 24 further channels were
+   drawn at random to test the result:
+
+| envelope step, pb | channels | without the floor | main run | χ² |
+|---|---|---|---|---|
+| floored, signed | 16 | 1.338 ± 0.083 | 1.402 ± 0.082 | 20 |
+| floored, absolute | 16 | 6.60 ± 0.10 | 6.30 ± 0.09 | 79 |
+| asked 3 %, signed | 8 | 26.3 ± 1.7 | 29.5 ± 1.4 | 11 |
+| asked 3 %, absolute | 8 | 164.0 ± 1.9 | 160.3 ± 1.6 | 13 |
+
+**The absolute row does not pass**, because of two channels: `dxux` 2 (0.036 against
+0.048 pb) and `dd` 5 (0.010 against 0.013 pb). I accepted it. Floored channels whose
+envelope integral is 10 % or more (2.5σ) above their grid step number 115 and hold 41 pb
+absolute and 5.4 pb signed. Were all of them still 10 % low, σ(np = 2) would be 0.5 pb
+low, against its error of 8 pb. This is a bound by argument, not a measurement of the
+total.
+
+**A control of the whole run:** its np = 0 and 1 integrals, 1795.7 ± 3.8 and 909.0 ± 7.2
+pb, against R7's 1793.4 ± 1.7 and 911.6 ± 2.9. Nothing tests σ(np = 2) as a whole.
+
+# Before the shower
+
+| | np = 0 | np = 1 | np = 2 |
+|---|---|---|---|
+| σ integrated, pb | 1795.7 ± 3.8 | 909.0 ± 7.2 | 417.4 ± 8.1 |
+| events of 100 000 | 31 948 ± 30 | 34 617 ± 52 | 33 435 ± 62 |
+| negative fraction | 0.0892 ± 0.0004 | 0.3004 ± 0.0005 | 0.4040 ± 0.0009 |
+| S, signed pb (negative fraction) | 1350.1 ± 1.8 (0.094) | 900.0 ± 2.0 (0.229) | 532.3 ± 3.2 (0.332) |
+| H, signed pb (negative fraction) | 439.7 ± 1.7 (0.073) | 42.4 ± 2.3 (0.470) | −94.6 ± 2.0 (0.568) |
+| light partons left unmatched | 2.94 ± 0.05 % | 1.37 ± 0.02 % | 1.44 ± 0.02 % |
+| events with one | 0.694 ± 0.011 % | 1.76 ± 0.02 % | 3.28 ± 0.04 % |
+
+σ integrated 3122.0 ± 11.5 pb; Σ|w| 6818 pb; negative fraction 0.2675 ± 0.0004. Except
+in the first line the errors are the scatter of the event runs, and S and H are
+aMC@NLO's events as written.
+
+# The weight the unweighting loses
+
+A point above the unweighting bound becomes one event of the usual weight
+([R7](R7-report.md) found this). Signed sums in pb, ten runs; "put back" divides by the
+mean factor of the event's channel, so each channel keeps its integral:
+
+| np | of Σ\|w\| lost | events as written | put back | integral |
+|---|---|---|---|---|
+| 0 | 0.09 % | 1789.7 ± 3.4 | 1788.3 ± 3.4 | 1795.7 ± 3.8 |
+| 1 | 2.6 % | 942.4 ± 3.9 | 916.1 ± 4.2 | 909.0 ± 7.2 |
+| 2 | 8.7 % | 437.7 ± 3.9 | 403.8 ± 6.4 | 417.4 ± 8.1 |
+
+As written, np = 1 is 4.1σ above its integral. Put back, all agree within 1.5σ. The
+shower does not read a weight, so the same showered events serve both. Every rate is
+normalised to the integral per multiplicity in both, and still moves (paired):
+
+| put back against as written, % | `qCut` 20 | `qCut` 30 |
+|---|---|---|
+| merged σ | +0.34 ± 0.08 | +0.13 ± 0.03 |
+| from np = 0, 1, 2 | −0.03, +0.88 ± 0.09, +1.9 ± 0.8 | −0.01, +0.79 ± 0.12, +0.6 ± 0.6 |
+| 0, 1 jets | +0.10 ± 0.02, +1.22 ± 0.15 | −0.02, +0.58 ± 0.09 |
+| 2, ≥ 3 jets | +1.0 ± 0.7, 0.0 ± 0.7 | +0.7 ± 0.3, +0.2 ± 0.6 |
+| S, H before the shower | −1.1 ± 0.1, +7.9 ± 0.9 | the same |
+| largest shift of a shape's bin | +2.0 ± 0.5 (d12) | +1.0 ± 0.4 (d12) |
+
+All are below what the bank resolves, but they are real and have a known sign, hence the
+recommendation. R7's 0+1 bank has the same bias, +0.24 % on the merged σ.
+
+# After the shower, lost weight put back
+
+Hadronisation, MPI and QED shower off, `nJetMax` = 2, four Pythia seeds. "Error" is the
+events' and the integration's; "scatter" is that of the event runs, which leaves the
+integration out. The last column is R7's 3σ reach.
+
+| pb | `qCut` 20 | error | scatter | χ²/9 | reach | `qCut` 30 | error | scatter | χ²/9 | reach |
+|---|---|---|---|---|---|---|---|---|---|---|
+| merged σ | 1890.7 | 6.6 | 1.6 | 1.8 | 1.5 % | 1892.4 | 5.0 | 1.6 | 3.6 | 1.1 % |
+| from np = 0 | 1321.2 | 3.1 | 1.2 | 7.4 | 1.0 % | 1529.3 | 3.4 | 0.9 | 6.3 | 0.9 % |
+| from np = 1 | 374.4 | 3.4 | 1.0 | 3.9 | 3.8 % | 262.3 | 2.5 | 0.6 | 1.8 | 4.1 % |
+| from np = 2 | 195.0 | 4.7 | 1.6 | 3.0 | 10 % | 100.9 | 2.7 | 0.9 | 2.3 | 11 % |
+| 0 jets | 1407.4 | 3.3 | 1.5 | 8.8 | 1.0 % | 1416.7 | 3.2 | 1.2 | 7.1 | 1.0 % |
+| 1 jet | 333.4 | 3.0 | 1.1 | 4.1 | 3.8 % | 332.3 | 2.2 | 0.9 | 4.0 | 2.8 % |
+| 2 jets | 105.3 | 2.6 | 0.9 | 2.5 | 10 % | 102.6 | 1.7 | 0.7 | 2.4 | 6.9 % |
+| ≥ 3 jets | 44.5 | 1.3 | 0.7 | 5.9 | 12 % | 40.8 | 1.1 | 0.9 | 9.0 | 11 % |
+
+Shares of np = 0, 1, 2: 69.9, 19.8, 10.3 % at `qCut` 20 and 80.8, 13.9, 5.3 % at
+30. R7's 0+1 sample gives 1874.8, 334.2, 97.5 and 38.5 pb for the merged σ and 1, 2 and
+    ≥ 3 jets at `qCut` 20, without the weight put back: the second jet's matrix element
+    raises the last two by 8 and 16 %.
+
+| What Pythia does, % | np = 0, `qCut` 20 | 1 | 2 | np = 0, `qCut` 30 | 1 | 2 |
+|---|---|---|---|---|---|---|
+| accepted | 76.9 | 35.8 | 32.7 | 87.5 | 23.5 | 15.7 |
+| vetoed: more jets than partons | 23.1 | 15.7 | | 12.5 | 6.8 | |
+| vetoed: fewer jets | | 47.1 | 61.6 | | 69.0 | 82.1 |
+| vetoed: a jet without its parton | | 1.28 | 5.65 | | 0.63 | 2.10 |
+| vetoed: an unmatched quark's extra jet | | 0.11 | 0.10 | | 0.10 | 0.07 |
+
+Pythia lost no event. Shapes, lost weight put back (χ² of the runs against their mean;
+errors of the bins; tilt seen at 3σ):
+
+| | `qCut` 20 | bin errors, tilt | `qCut` 30 | bin errors, tilt |
+|---|---|---|---|---|
+| pT(ee) | 149.3/126 (p 0.08) | 0.4–2.6 %, 2.0 % | 108.7/126 | 0.3–2.4 %, 1.5 % |
+| y(ee) | 136.2/153 | 0.8–2.1 %, 2.0 % | 143.7/153 | 0.7–2.0 %, 1.9 % |
+| ptj1 | 81.6/99 | 0.4–2.6 %, 2.6 % | 90.0/108 | 0.3–3.9 %, 2.2 % |
+| njet | 22.2/36 | 0.3–3.3 %, 5.6 % | 33.5/36 | 0.2–3.6 %, 4.6 % |
+| log10 d01 | 108.8/108 | 0.4–3.9 %, 1.7 % | 91.7/108 | 0.3–3.9 %, 1.5 % |
+| log10 d12 | 76.8/90 | 0.4–3.1 %, 1.9 % | 85.9/90 | 0.3–3.3 %, 1.6 % |
+| log10 d23 | 88.6/81 | 0.3–3.4 %, 2.2 % | 68.1/81 | 0.3–3.8 %, 1.7 % |
+
+# What the null means
+
+The ten runs share the grids, the envelopes and the integrals. Their scatter measures
+the choice of events, their signs, and the shower. It does **not** measure the
+integrals' error (5.5 of the merged σ's 6.6 pb at `qCut` 20, and the larger part of
+every rate but the highest), a region the grids miss, or the lost weight, which is the
+same in every run. A flat null here is not evidence about these.
+
+`nlo_bank.py` now knows this: a summary names its integration (`generator.grids`), and
+runs with the same name count its error once and in full, and their χ² leaves it out.
+R7's two banks give byte-identical results. Ignoring it would have given the merged σ an
+error 1.7 times too small.
+
+A second grid set costs 23 CPU-hours, about 6 h on four free cores. Repeating only the
+envelope step on these grids costs 5.4 CPU-hours and would cut the error of σ(np = 2) by
+√2; it would not test the grids.
+
+# Costs, as measured (4 cores)
+
+| Stage | CPU | wall |
+|---|---|---|
+| grid step, 600 channels | 17.1 h kept, and 1.8 h of floored channels thrown away | 6.1 h with restart and side runs |
+| envelope step | 5.4 h | 1 h 35 min |
+| 100 000 events | 37 min | 9.4 min |
+| showers, both `qCut` | | about 1 min |
+| one 0+1 run (R7) | 0.7 h | 12–25 min |
+
+R0 expected 47 CPU-hours for the grids. The saving is mostly the Sudakov exponent. On
+the 55 channels run both ways (both with that patch) the grid step cost 11 800 s without
+the floor and 8 600 s with it, the retrained ones at their full price: with the floored
+channels thrown away, about a fifth saved. **I would not use the floor again**, and the
+README's commands leave it out.
+
+# Checkpoint
+
+`fxfx_grids.sh save|restore` keeps what MadGraph needs to make events from finished
+grids: per channel `mint_grids`, `grid.MC_integer` and the results, and the job record.
+For 600 channels that is 4.5 MB (sha256 `3fd198f5…ac11f`). On 0+1 a restored directory
+gave byte-identical events. It is not on the branch; I sent it to the session's owner as
+a file (`grids012.tar.xz`). It needs a process directory generated and built by the same
+MadGraph. The container restarted once, while channels were being trained again: every
+finished channel was on disk, kept by `fxfx_channel_job.sh` or the retraining itself,
+and only the four running ones were lost.
+
+# What a vibegraph sample must match
+
+Everything in [R7's list](R7-report.md) for FxFx, and for two jets:
+
+- `nJetMax = 2`, `npNLO` up to 2, one `<init>` line per multiplicity 0, 1, 2; `ptj = 10`
+  GeV, `jetradius = 1`.
+- The shower choices `qcut20_restored` and `qcut30_restored`: `nlo_bank.py compare
+  --bank validation/nlo/fxfx/bank/dy4f_fxfx012 --shower qcut20_restored --b ...` showers
+  new files at the same settings. Vibegraph must check its own unweighting for the same
+  loss.
+- At least five independent integrations, as `compare` counts independent files.
+- What it can see: 1.5 % on the merged σ, 4 % on one jet, 7–12 % on two and more. A
+  disagreement in the two-jet rate below that is not resolved, and a common scale of np
+  = 2 is the first thing to suspect.
+
+# Commands
+
+```
+G=validation/madgraph/gen_fxfx_samples.sh; W=validation/madgraph/work/fxfx
+VIBEGRAPH_FETCH_CONSENT=1 bash validation/pdf/fetch.sh NNPDF30_nlo_as_0118_nf_4
+bash $G generate dy4f_fxfx012; bash $G patch dy4f_fxfx012          # in the madgraph environment
+bash validation/madgraph/fxfx_channel_job.sh install $W/dy4f_fxfx012
+VG_CHANNEL_CACHE=$W/keep/cache VG_GRID_FLOOR=0.1 VG_FXFX_REUSE=1 \
+  bash $G run dy4f_fxfx012 MC dy4f_fxfx grids_s501 iseed=501 nevents=0 req_acc=0.005
+python3 validation/madgraph/fxfx_grid_check.py $W/dy4f_fxfx012 --out grids012.json
+bash validation/madgraph/fxfx_grids.sh save $W/dy4f_fxfx012 grids012.tar.xz
+GRIDS=s501 VG_FXFX_REUSE=1 bash validation/madgraph/bank_fxfx_samples.sh dy4f_fxfx012 601   # then 602..610, each followed by
+python3 validation/madgraph/fxfx_overflow.py collect $W/dy4f_fxfx012 s601
+python3 validation/madgraph/fxfx_overflow.py restore $W/dy4f_fxfx012/Events/s6??
+pixi run -e pythia python validation/pythia/nlo_bank.py add --reweight RUN/restored.npy --shower qcut20_restored ...
+pixi run -e pythia python validation/pythia/nlo_bank.py null --bank validation/nlo/fxfx/bank/dy4f_fxfx012 --shower qcut20_restored
+```
+
+The retraining of 66 channels was done with scripts of my work area, which are not
+committed: the rule is above, and a run without the floor does not need it.
+
+# Decisions where the brief is silent
+
+- Ten event runs, not one or five: they are cheap beside the grids.
+- `req_acc = 0.005` of the total for the envelope step.
+- Both forms are banked; the recommendation is the restored one.
+- R7's check of the committed banks allowed the signed sum 8 % from the integral, and
+  seed 601's two-jet events are 8.6 % away. It is now 5 % and three of the run's own
+  errors, and for the restored choices the mean of the runs must agree with the integral
+  within 3.5σ.
+
+# Errors in the brief
+
+- It expects an accuracy floor to bring the time to where the cross section is. Most
+  small channels already stop at MadGraph's minimum of four iterations, which no request
+  shortens; the time was in the Sudakov integral.
+- "It should move errors, not central values" is false for heavy-tailed channels.
+- The 0+1 control cannot see that failure.
+
+# Oracles
+
+| Test (`test_nlo_bank.py`) | Compares against | Cannot see |
+|---|---|---|
+| runs on one integration share its error | toy runs with one integral; by hand | grids that miss a region |
+| a restored weight removes the shift within a multiplicity | a toy that holds the events thrice | wrong factors from MadGraph |
+| the restored events add up to the integral | MadGraph's own envelope step | a loss common to both |
+
+# Gate
+
+```
+$ pixi run -e pythia test-nlo-pythia
+Ran 40 tests in 11.673s
+OK
+$ pixi run -e pythia test-mlm-pythia        # shares mlm_match.py
+Ran 30 tests in 0.011s
+OK
+$ python3 scripts/kb.py lint
+1703 concepts, 613 backlog items; 0 errors, 11 warnings
+```
+
+No Rust was written, so no cargo gate was run.
+
+# Found
+
+- **R7's 0+1 bank has the same bias** (R7 measured +0.24 % on the merged σ at `qCut`
+  20). Its events are not kept, so restoring the weight means running it again with
+  `overflow-record.patch` (five runs, 4 CPU-hours).
+- **σ(np = 2) limits this bank.** More envelope steps on the kept grids are the cheapest
+  improvement (5.4 CPU-hours for a factor √2); the tool to combine them with these
+  events does not exist.
+- MadGraph's combination of iterations with weights 1/error is low for heavy-tailed
+  channels. It is also in the unpatched program: the points-weighted mean of the 3 %
+  channels' grid step is 3 to 5 % higher (two samples), and in the envelope step there
+  is no such difference.
+- `cluster.f` keeps Sudakov factors in a cache of 64 and uses 20 slots.
+- On conda's toolchain `FFLAGS` replaces MadGraph's `-O`; `-O3 -march=native` gives the
+  same numbers 9 % faster.

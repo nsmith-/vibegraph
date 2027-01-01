@@ -43,6 +43,8 @@ with it (`compare`), for instance
 | `dy4f_0j` | `qed_off` | matched, no merging; the comparison |
 | | `qed_on` | one run with aMC@NLO's default QED shower; not for comparison |
 | `dy4f_fxfx01` | `qcut20`, `qcut30` | FxFx at `qCut` 20 and 30 GeV, `nJetMax = 1`, QED shower off |
+| `dy4f_fxfx012` | `qcut20`, `qcut30` | the same with up to two jets, `nJetMax = 2` |
+| | `qcut20_restored`, `qcut30_restored` | the same events with the weight put back that the unweighting loses (below) |
 
 aMC@NLO accepts an integrand value above its unweighting bound as one event of
 the usual weight, so its files miss the excess. In `dy4f_0j` that is 0.1 % of
@@ -55,3 +57,32 @@ and without it: the merged cross section moves by +0.24 % at `qCut = 20`
 (+0.12 % at 30), the rates of one and more jets by +0.5 to +0.9 %, and the bins
 of the shapes by at most about 1.2 % where they are measured to better than
 0.5 %.
+
+## The sample with up to two jets
+
+Its ten runs made their events on one integration (`generator.grids`), because
+the integration costs 23 CPU-hours and 100 000 events 0.6. The scatter of the runs
+therefore shows the events' fluctuation only; the integration's error, the larger
+part for two jets, is in each summary, and `nlo_bank.py` counts it once.
+
+It was made with three patches of `validation/madgraph/patches/`, which
+`gen_fxfx_samples.sh patch` applies to the process directory: a looser request for
+the small channels in the grid step, a faster Sudakov exponent, and a record of
+each event's excess over the unweighting bound. The first is not worth using
+again: it made the grids of 66 channels poor, which were then trained without it,
+and saved a fifth of that step. The commands below leave it out (it does nothing
+unless `VG_GRID_FLOOR` is set).
+
+**Compare with the `_restored` choices.** aMC@NLO's unweighting loses 2.6 % of the
+absolute weight of the one-jet events and 8.7 % of the two-jet ones, so that their
+signed sums are 3.7 ± 0.9 % and 4.9 ± 2.1 % above the integrals; with the weight put
+back they agree. After the merging that is +0.3 % on the cross section and +1.2 % on the
+rate of one jet (`qCut` 20), and up to 2 % in a bin of a shape.
+
+    G=validation/madgraph/gen_fxfx_samples.sh
+    bash $G generate dy4f_fxfx012 && bash $G patch dy4f_fxfx012
+    bash $G run dy4f_fxfx012 MC dy4f_fxfx grids iseed=501 nevents=0 req_acc=0.005
+    python3 validation/madgraph/fxfx_grid_check.py DIR --out grids.json
+    bash validation/madgraph/fxfx_grids.sh save DIR grids012.tar.xz
+    GRIDS=s501 bash validation/madgraph/bank_fxfx_samples.sh dy4f_fxfx012 601
+    python3 validation/madgraph/fxfx_overflow.py collect DIR s601    # before the next seed

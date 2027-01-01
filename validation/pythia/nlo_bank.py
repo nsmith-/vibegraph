@@ -11,6 +11,8 @@ A bank is a directory with one JSON per run (one event file, its own grids and
 seed). A run holds:
 
 * `generator`: program, seed, run card, the cost, and the digest of the file;
+  `grids` names the integration when other runs made their events on the same
+  one: its error is then common to them and does not show in their scatter;
 * `integration_pb`: the cross section as the generator integrated it: the sum of
   the `<init>` block's lines, and `sigma`, by Born multiplicity (`all` without
   merging), when the block has one line per multiplicity with LPRUP = npNLO;
@@ -18,7 +20,10 @@ seed). A run holds:
   multiplicity and type (S, H), and the partons the FxFx matching will leave
   unmatched ("weak");
 * `showers`: per named choice of settings, every setting, the vetoes, and the
-  moments of `rates` and of each histogram of `nlo_shower.HISTOGRAMS`, in pb.
+  moments of `rates` and of each histogram of `nlo_shower.HISTOGRAMS`, in pb. A
+  choice named `*_restored` has each event's weight multiplied by what aMC@NLO's
+  unweighting lost of it (validation/madgraph/fxfx_overflow.py); `before_shower`
+  is always the file's.
 
 `rates` are, per Born multiplicity `c` (`all` without merging) and event type
 `t` (S, H, or `-` where the file does not say), `in:c:t`, the signed weight in
@@ -56,7 +61,7 @@ import os
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -194,9 +199,20 @@ def portable(value: str) -> str:
     return re.sub(r"^(LHAGrid1:).*/", r"\1", value)
 
 
+def reweighted(f: n.NloFile, factor: np.ndarray | None) -> n.NloFile:
+    """The file with each weight multiplied. The shower does not read a weight, so
+    the showered events serve both."""
+    if factor is None:
+        return f
+    if factor.shape != f.weights.shape or not (factor > 0).all():
+        raise ValueError(f"{factor.shape} factors for {f.n_events} events, or one that is not positive")
+    return replace(f, weights=f.weights * factor)
+
+
 def summarise(path: Path, name: str, pdf: Path, seeds: list[int], work: Path, jobs: int, run: Path | None = None,
               qcut: float | None = None, njetmax: int | None = None, qed: bool = False,
-              generator_seed: int | None = None, program: str | None = None) -> dict:
+              generator_seed: int | None = None, program: str | None = None, grids: str | None = None,
+              reweight: np.ndarray | None = None) -> dict:
     """Shower one event file and reduce it to a run's summary."""
     f = n.read_nlo(path)
     mode = n.check_inputs([f])
@@ -211,12 +227,12 @@ def summarise(path: Path, name: str, pdf: Path, seeds: list[int], work: Path, jo
     checks = [n.check_run(f, r, True, mode) for r in runs]
     return {
         "format": FORMAT, "mode": mode,
-        "generator": {"program": program, "seed": generator_seed, "cost": cost(run) if run else {}, "events_sha256": f.sha256,
+        "generator": {"program": program, "seed": generator_seed, **({"grids": grids} if grids else {}), "cost": cost(run) if run else {}, "events_sha256": f.sha256,
                       "pdf_member_0_sha256": hashlib.sha256((pdf / f"{pdf.name}_0000.dat").read_bytes()).hexdigest(),
                       "run_card": {k: v for k, v in sorted(f.run_card.items()) if k != "iseed"}},
         "integration_pb": integration(f),
         "before_shower": before_shower(f, read_scalup(path)),
-        "showers": {name: shower_summary(f, runs, checks, settings)},
+        "showers": {name: shower_summary(reweighted(f, reweight), runs, checks, settings)},
     }
 
 
@@ -239,6 +255,10 @@ class Banked:
     `nlo_shower.Sample` that its comparison uses."""
     records: list[dict]
     shower: str
+    #: Runs that only made events on the same grids (`generator.grids`) share one
+    #: integration. Its error then does not shrink in their mean, and does not
+    #: show in their scatter: `scatter` leaves it out.
+    scatter: bool = False
 
     def __post_init__(self):
         if not self.records:
@@ -259,7 +279,15 @@ class Banked:
         return r["showers"][self.shower]
 
     def select(self, files: slice) -> Banked:
-        return Banked(self.records[files], self.shower)
+        return Banked(self.records[files], self.shower, self.scatter)
+
+    def integration_scale(self, r: dict) -> float:
+        """What a run's integration error is multiplied by, so that the mean of
+        the runs, whose errors are added as if independent, has the right one."""
+        grids = r["generator"].get("grids")
+        if grids is None:
+            return 1.0
+        return 0.0 if self.scatter else math.sqrt(sum(x["generator"].get("grids") == grids for x in self.records))
 
     def norm_errors(self) -> None:
         """The integration's error is in the moments already."""
@@ -271,7 +299,7 @@ class Banked:
         """One run's quantities summed over the multiplicities. Each block holds a
         multiplicity's weight in the file and then the quantities. The module's
         docstring says how they are normalised."""
-        sigma = r["integration_pb"].get("sigma")
+        sigma, scale = r["integration_pb"].get("sigma"), self.integration_scale(r)
         size = len(next(iter(blocks.values())).mean) - 1
         events, mean, cov = r["before_shower"]["events"], np.zeros(size), np.zeros((size, size))
         for c, x in blocks.items():
@@ -279,7 +307,7 @@ class Banked:
                 ratio = x.mean[1:] / x.mean[0]
                 y = x.project(np.column_stack([-ratio, np.eye(size)]) * sigma[c][0] / x.mean[0])
                 mean += sigma[c][0] * ratio
-                cov += y.cov + events * sigma[c][1] ** 2 * np.outer(ratio, ratio)
+                cov += y.cov + events * (scale * sigma[c][1]) ** 2 * np.outer(ratio, ratio)
             else:
                 y = x.project(np.column_stack([np.zeros(size), np.eye(size)]))
                 # E[x_c x_c'] = 0 between multiplicities.
@@ -287,7 +315,7 @@ class Banked:
                 mean, cov = mean + y.mean, cov + y.cov - between - between.T
         if not sigma:
             xsec, err = r["integration_pb"]["xsecup"]
-            cov = cov + events * (err / xsec) ** 2 * np.outer(mean, mean)
+            cov = cov + events * (scale * err / xsec) ** 2 * np.outer(mean, mean)
         return n.Moments(events, mean, cov)
 
     def rates(self, *patterns: str) -> list[n.Moments]:
@@ -361,7 +389,7 @@ def scalars(s: Banked) -> dict[str, tuple[list[float], list[float]]]:
     """Per run, the value and error (pb) of every number that is compared on its
     own; a fraction where the name says so."""
     out: dict = {"integrated": ([r["integration_pb"]["xsecup"][0] for r in s.records],
-                                [r["integration_pb"]["xsecup"][1] for r in s.records])}
+                                [s.integration_scale(r) * r["integration_pb"]["xsecup"][1] for r in s.records])}
 
     def add(name: str, ms: list[n.Moments]):
         out[name] = [float(x.mean[0]) for x in ms], [math.sqrt(x.cov[0, 0] / x.n) for x in ms]
@@ -370,7 +398,8 @@ def scalars(s: Banked) -> dict[str, tuple[list[float], list[float]]]:
     for c in map(str, s.classes()):
         each = [r["integration_pb"].get("sigma", {}).get(c) for r in s.records]
         if all(each):
-            out[f"integrated_{c}"] = [v for v, _ in each], [e for _, e in each]
+            out[f"integrated_{c}"] = ([v for v, _ in each],
+                                      [s.integration_scale(r) * e for r, (_, e) in zip(s.records, each)])
     for k in kinds:
         add(k, s.rates(f"in:.*:{k}"))
     if s.classes():
@@ -441,15 +470,15 @@ def larger_error(c: dict) -> float:
 
 def shape_spread(s: Banked, name: str, min_count: float) -> dict:
     """The runs' shapes against their unweighted mean: chi2 of `(runs - 1) x
-    (bins - 1)` degrees of freedom under the mean of their covariances, and what
-    the combined shape resolves."""
+    (bins - 1)` degrees of freedom under the mean of their covariances, which are
+    without an integration the runs share, and what the combined shape resolves."""
     ms = s.histogram(name)
     each = [n.merge_signed_bins([x], [x], min_count) for x in ms]
     groups = min(each, key=len)
     g = n.grouping(groups, len(ms[0].mean))
     ms = [x.project(g) for x in ms]
     shapes, covs = [], []
-    for x in ms:
+    for x in [x.project(g) for x in Banked(s.records, s.shower, scatter=True).histogram(name)]:
         h, j = n.shape([x])
         shapes.append(h)
         covs.append(x.project(j).cov / x.n)
@@ -481,7 +510,8 @@ def halves(s: Banked, min_count: float) -> dict | None:
     k = len(s.records)
     if k < 2:
         return None
-    return compare_samples(s.select(slice(0, (k + 1) // 2)), s.select(slice((k + 1) // 2, k)), min_count)
+    alone = Banked(s.records, s.shower, scatter=True)
+    return compare_samples(alone.select(slice(0, (k + 1) // 2)), alone.select(slice((k + 1) // 2, k)), min_count)
 
 
 def compare_samples(a: Banked, b: Banked, min_count: float) -> dict:
@@ -525,7 +555,14 @@ def gate(a: Banked, b: Banked, min_count: float) -> dict:
 
 def null_report(s: Banked, min_count: float) -> dict:
     """The bank against itself: every run against the mean, and half against half."""
+    alone = Banked(s.records, s.shower, scatter=True)
     table = {k: combine(v, e) for k, (v, e) in scalars(s).items()}
+    for k, (v, e) in scalars(alone).items():
+        of_events = combine(v, e)
+        for key in ("chi2", "dof", "p_value", "max_abs_pull"):
+            table[k].pop(key, None)
+            if key in of_events:
+                table[k][key] = of_events[key]
     for k, row in table.items():
         # Against a sample with the bank's own errors.
         row["relative_seen_at_3_sigma"] = 3 * math.sqrt(2) * larger_error(row) / abs(row["mean"])
@@ -569,6 +606,8 @@ def main() -> int:
     add.add_argument("--run", type=Path, help="aMC@NLO's Events/<tag> directory")
     add.add_argument("--seed", type=int, help="the generator's seed")
     add.add_argument("--program", help="the generator's name and version")
+    add.add_argument("--grids", help="name of the integration, when several runs made events on one")
+    add.add_argument("--reweight", type=Path, help="a factor for each event's weight (.npy), for this shower choice only")
     add.add_argument("--qcut", type=float)
     add.add_argument("--njetmax", type=int)
     add.add_argument("--qed", action="store_true")
@@ -582,7 +621,7 @@ def main() -> int:
             ap.error("--events or --run")
         record = summarise(args.events or args.run / "events.lhe.gz", args.shower, args.pdf, args.seeds, args.work,
                            args.jobs, args.run, args.qcut, args.njetmax, args.qed, args.seed,
-                           args.program)
+                           args.program, args.grids, np.load(args.reweight) if args.reweight else None)
         if args.out.is_file():
             old = json.loads(args.out.read_text())
             if old["generator"]["events_sha256"] == record["generator"]["events_sha256"]:
