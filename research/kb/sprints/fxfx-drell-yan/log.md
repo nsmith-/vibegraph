@@ -1131,3 +1131,24 @@
   918.5 ± 4.6, two jets 436.2 ± 16.8, total 3153.1 ± 17.6 pb (seed 1:
   1792.0, 911.1, 437.4 ± 13.8; aMC@NLO 1795.7 ± 3.8, 909.0 ± 7.2, 417.4 ±
   8.1). Forty minutes with the cores to itself.
+* **E1 merged, gated** (`cff7daf`; its code through `2fb1f4f`): folding of
+  the radiation variables for S events behind the run card's `folding`
+  line, strata from the trained grid, the written scale picked as the pin
+  picks it; artifact format 5. Reported: workspace and hermetic 3160
+  passed, 0 failed, 53 ignored; clippy clean. Its measurements (toy
+  densities, five seeds): matched 11.3% → 4.0% (`2, 2, 1`, twice the CPU)
+  → 2.5% (`4, 4, 1`, 5.2 times); merged 0+1 22.2% → 15.6% → 14.0%; H is
+  untouched. **Cost times cost factor rises at every setting**: folding
+  pays only when what follows generation costs more per event than
+  generation. What is left in the merged sample is H with one jet (70% of
+  the negative modulus at `4, 4, 1`), 93% of it soft-gluon emission with
+  the softest parton at 3 to 20 GeV; summing H within one mother leg
+  changes nothing; over all sectors reaching one real configuration it is
+  unmeasured (an outgoing `g → g g` sector is 95% negative). A Born-level
+  scale removes the scale shift exactly at fixed Born.
+* **E2 dispatched** ([brief](sessions/E2.md)): the Born-level starting
+  scale for S as an option (the claim to test: with it a folded sample no
+  longer fails the unfolded bank), the measurement and, if it pays, the
+  implementation of H summed over the sectors of one real configuration,
+  S over all mother legs on the merged sample, and the table that decides
+  whether the reweighting of arXiv:2502.08053 proper is worth building.
