@@ -1175,7 +1175,8 @@ fn partners_in(flows: &[&[[u32; 2]]], father: usize) -> Vec<(usize, Vec<(usize, 
 
 /// Partners in flows written by hand, incoming legs first. Catches a colour connected to
 /// an anticolour across the process or to a colour on one side of it, a flow counted
-/// twice for a doubly connected pair, and a doubly connected pair taken for a single one.
+/// twice for a doubly connected pair, and a doubly connected pair taken for a single one,
+/// in the list or in the partner's weight.
 #[test]
 fn partners_of_hand_written_flows() {
     // u u~ > e+ e- g
@@ -1210,6 +1211,9 @@ fn partners_of_hand_written_flows() {
     let higgs: &[[u32; 2]] = &[[501, 502], [502, 501], [0, 0]];
     assert_eq!(partners_in(&[higgs], 0), [(1, vec![(0, 2)])]);
     assert_eq!(connecting_lines(higgs, 2, 0, 0), 0);
+    // The one partner gets the radiation of both lines.
+    let partners = colour_partners([(0, higgs)], 2, 0);
+    assert_eq!(partners[0].weight(&[1.0]), 2.0);
 }
 
 fn born(incoming: &[i64], outgoing: &[i64], qcd: u32, qed: u32) -> std::sync::Arc<CorrelatedBorn> {
