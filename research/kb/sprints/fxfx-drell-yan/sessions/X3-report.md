@@ -398,6 +398,21 @@ by as much, with either sign, when all momenta are turned: rounding, below the 1
   another order (first); the virtual 1 % high (second).
 - Blind to: the stand-in at lost points, and points closer to a limit than these. Of the folded copies only the charges are compared.
 
+How a value is accepted, over the leading order of `p p > e+ e- j j` at ptj = 10 (toy densities, 17 113 points, one run;
+`V`/Born at the point's own `μR`; "best" is the median of up to 12 evaluations with turned and boosted momenta):
+
+| Accepted by | Share of the leading order | Mean V/Born | Mean (best − stand-in)/Born | Used − best, in Borns |
+|---|---|---|---|---|
+| its rounding bound | 93.4 % | +0.48 | −0.04 | not evaluated again |
+| the poles and a rotation | 6.6 ± 0.5 % | +1.37 | +0.49 ± 0.05 | median 1e-8, 99 % below 2e-4, largest 2e-3 |
+| neither: lost (12 points) | 0.042 ± 0.02 % | +1.9 ± 0.4 | **+1.5 ± 0.5** | – |
+
+- The stand-in is too low where a point is lost, so σ misses +6e-4 of the leading order: it reads low, not high. The bias grows
+  towards the cut on the error: +0.37, +0.80, +0.99, +1.50 for estimated errors up to 1e-5, 1e-4, 1e-3, 1e-2.
+- Averaged over all points the sampled correction is 0.000 ± 0.006 of the leading order.
+- MadLoop is compared at four points accepted by a rotation, all with a least `s_kl/ŝ` above 1.4e-2 (2e-9 to 6e-4).
+  Of the 6.6 %, 4.6 % is below 1e-3, where no reference value is banked. The repeated evaluations do not see an error they share.
+
 # Points without a one-loop amplitude
 
 The engine returns no value where it cannot promise two digits. On a merged run that used
