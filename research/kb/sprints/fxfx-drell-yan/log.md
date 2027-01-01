@@ -865,3 +865,14 @@
   failed, 49 ignored), matched one to one to the 46 directories R6 banks,
   and a test that exchanging the beams changes no term; the remaining
   seeds run on that build.
+* **Stage E started beside the two-jet work**: session E1 dispatched
+  (`claude/fxfx-E1`; [brief](sessions/E1.md)): the baseline by class, what
+  is already summed over sectors, and folding of the radiation variables
+  for S events as an option, with per-point identities, seeds and a planted
+  error per step. R7's session is asked for aMC@NLO's matched run at
+  `folding = 4, 4, 1` (negative fraction by class, showered bank) and, from
+  the pinned source, what an S event's shower scale is when several
+  radiation points were averaged. Baseline so far, vibegraph against
+  aMC@NLO: matched 7.77% against 7.80%; merged 0+1 19.7% against 20.0%;
+  merged 0+1+2 26.8% (one run); cost factors `(1 − 2f)⁻²` of 1.40, 2.72
+  and 4.6.
