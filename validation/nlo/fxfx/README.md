@@ -42,6 +42,7 @@ with it (`compare`), for instance
 |---|---|---|
 | `dy4f_0j` | `qed_off` | matched, no merging; the comparison |
 | | `qed_on` | one run with aMC@NLO's default QED shower; not for comparison |
+| `dy4f_0j_fold221`, `dy4f_0j_fold441` | `qed_off` | the same with the S events folded (`folding = 2, 2, 1` and `4, 4, 1`) |
 | `dy4f_fxfx01` | `qcut20`, `qcut30` | FxFx at `qCut` 20 and 30 GeV, `nJetMax = 1`, QED shower off |
 
 aMC@NLO accepts an integrand value above its unweighting bound as one event of
@@ -55,3 +56,10 @@ and without it: the merged cross section moves by +0.24 % at `qCut = 20`
 (+0.12 % at 30), the rates of one and more jets by +0.5 to +0.9 %, and the bins
 of the shapes by at most about 1.2 % where they are measured to better than
 0.5 %.
+
+Folding removes negative S events but is not neutral for the shower: aMC@NLO
+writes the starting scale of one fold, picked by the modulus of its weight, where
+unfolded negative events subtract at theirs. The mean `SCALUP` of S events falls
+from 30.37 GeV to 29.96 (`2, 2, 1`) and 29.77 (`4, 4, 1`), and the leading-jet
+`pT` and `pT(ee)` shapes at low `pT` move by one to two percent. Compare a folded sample with the bank
+of the same folding. A summary without a `folding` entry is unfolded.
