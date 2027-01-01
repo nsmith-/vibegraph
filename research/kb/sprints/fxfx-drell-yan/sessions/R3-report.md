@@ -9,6 +9,7 @@ sources:
   - {id: points, resource: "https://github.com/nsmith-/vibegraph/commit/386fb8112754c6f7366d326922811499292d1acc", title: "FxFx: per-point reference of the clustering, scales, Sudakov factors and cuts"}
   - {id: share, resource: "https://github.com/nsmith-/vibegraph/commit/3a2b68c70dcb49c91448fb55b7d842aa2f190544", title: "FxFx: share of the cross section with a quark the merging does not match"}
   - {id: two, resource: "https://github.com/nsmith-/vibegraph/commit/b09006e4b309d5d763380196ae70cb1188060102", title: "FxFx: bank whole integrand calls with two partons at the Born"}
+  - {id: virtual, resource: "https://github.com/nsmith-/vibegraph/commit/0255c8890799567ed0ff9127d3a5018199c06e57", title: "FxFx: bank calls with the virtual for two partons at the Born"}
   - {id: matching, resource: "https://github.com/nsmith-/vibegraph/commit/2b54dd9ca43e86ae53aef8d1bb4a4c592aa3510e", title: "aMC@NLO matching points for Borns with two partons"}
 ---
 Brief: [R3](R3.md). No Rust. The manager's follow-up, two partons at the Born, is
@@ -346,3 +347,56 @@ that shares two lines with its father within one flow.
   integration variables; `points_two_partons.json` replays nothing.
 - The final formula check in `gen_mcatnlo_points.sh` named its two files; a new
   file would have been banked unchecked. It now takes every `pp_to_*.json`.
+
+# Follow-up: the virtual with two partons
+
+Asked for by the manager: the type 14 row had no per-point reference at this
+multiplicity. `validation/nlo/fxfx/points_two_partons_virtual.json` (550 kB) has
+54 whole calls of seven Borns, the five above with `u d > u d` and
+`u ū > u ū`, generated with `[QCD]`. Every call has one usable type 14 row. The
+sectors are in `sectors.json` under `two_partons_virtual`.
+
+**The switch.** The driver's input "Exact helicity sum" is 0. Then MadLoop sums
+over helicities at every call. aMC@NLO's own runs put 1: the first virtual of a run
+is summed, the later ones are one drawn helicity each. That was the reason for one
+usable row per run in `points.json`.
+
+**What the rows hold.** Type 14 is the whole finite part, with no logarithm of a scale
+(`coefR = coefF = 0`; those are in type 3). aMC@NLO subtracts `a × Born`, divides
+by the fraction of calls with a virtual and adds `a × Born` as type 15, but in a first
+iteration `a = 0` and the fraction is 1. None of 2880 dumped calls has a type 15 row.
+
+| Born | Rows | Type 14 over type 2, lowest to highest |
+|---|---|---|
+| `g u > u g` | 7 | −0.80 to 0.52 |
+| `u u > u u` | 8 | −0.28 to 1.38 |
+| `u ū > g g` | 8 | −0.56 to 0.80 |
+| `g g > u ū` | 8 | −0.81 to 0.27 |
+| `u ū > d d̄` | 8 | −0.21 to 0.36 |
+| `u d > u d` | 7 | −0.03 to 0.92 |
+| `u ū > u ū` | 8 | −0.19 to 1.70 |
+
+The calls are spaced evenly through the sampled range, ends included, so their mean
+is not a K factor. MadLoop's return code is 211 at all 54 (stable in double
+precision); its own accuracy estimate is at worst 6e-8.
+
+| Check, 743 virtuals | Worst | Cannot see |
+|---|---|---|
+| MadLoop's poles are the subtraction's | 5e-9 | the finite part; but a single helicity would fail it |
+| type 14 over type 2 is MadLoop's finite part over the Born | 4e-16 | a wrong finite part: both sides are MadLoop's |
+
+- `prefactors` do not contain the weight of the integration channel: it is multiplied in
+  after they are dumped. This holds for every FxFx bank here. It cancels against
+  the type 2 row.
+- The dump patch now records the provider's answer. `points.json` and
+  `points_two_partons.json` came out byte-identical after a full regeneration with it.
+- Cost: 1.5 min to generate, about 4 min to compile, under a minute for all dumps.
+- Not done: no comparison with the one-loop engine; that needs the Rust test.
+
+```
+$ python3 -B validation/madgraph/gen_fxfx_points.py --work <empty dir> --check
+real 14m32.249s
+exit 0
+$ python3 scripts/kb.py lint
+1741 concepts, 634 backlog items; 0 errors, 11 warnings
+```
