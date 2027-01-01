@@ -125,7 +125,7 @@ const SURVEY: Survey = Survey {
 
 /// The share of the points that evaluate the one-loop amplitude: near where time times
 /// variance is least. It takes 0.8 ms with one parton in the Born and about 15 ms with two,
-/// against some 0.03 and 0.05 ms for the rest of a point.
+/// against some 0.02 and 0.1 ms for the rest of a point.
 fn virtual_share(partons: usize) -> f64 {
     if partons < 2 {
         0.005

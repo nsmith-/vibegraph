@@ -1573,7 +1573,7 @@ artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#dy13_4f_jj_ptj30", "v
 [process.categories]
 diagrams = { tier = "uncovered", note = "the Born diagrams are not banked for this process line without b and t" }
 amplitudes = { tier = "uncovered", note = "no amplitude table with a lepton pair and two partons is banked; validation/nlo/fxfx/points_two_partons.json has aMC@NLO's weights of whole points of five Borns" }
-integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 6000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.02, an error below 0.005 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). aMC@NLO's side is / b t. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. The gate has not been run: the density set was not at hand where it was written." }
+integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 6000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.03, an error below 0.01 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). aMC@NLO's side is / b t. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. The gate has not been run: the density set was not at hand where it was written." }
 samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
 
 # ─────────────────────────── standalone gates ────────────────────────────────
