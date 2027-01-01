@@ -542,7 +542,7 @@ its result or refusal together:
 carries one JSON object per line and nothing else, in the order the run
 produced them; the status pane is never drawn, and `--tui` with it is a
 usage error. Every object has a `kind` and a `schema_version` (currently
-`3`); a reader refuses a version it does not know. A new field can appear in
+`4`); a reader refuses a version it does not know. A new field can appear in
 any object without a version bump, so a reader ignores fields it does not
 know; removing, renaming or re-meaning a field, or changing the list of error
 kinds, bumps the version.
@@ -584,7 +584,10 @@ kinds, bumps the version.
   (`sigma_abs`, what that relative error is relative to; `null` under
   `--fixed-budget`), `multiplicities` (each final-state phase space of a proton run:
   `final_state`, `process_ids`, `final_masses`, `channels` and its σ),
-  `channels` (each channel's `key`, `alpha`, `neval` and σ), the `artifact`
+  `channels` (each channel's `key`, `alpha`, `neval` and σ),
+  `configuration_count` (how many configuration shares the artifact holds;
+  the shares themselves are not in the object, whose size does not depend on
+  their number: `vibegraph inspect --ranking` writes them as JSON), the `artifact`
   path and its `format_version`, its `enumeration_version` (the enumeration
   that produced the diagrams it banks, which a build must share to read it),
   its `model_reader_version` (how the UFO reader read the model it embeds,
@@ -653,7 +656,7 @@ object when each phase of the run starts and another when it ends, at any
 verbosity. Each is written and flushed as it happens, so a run killed from
 outside (a batch system's `SIGKILL` at its time limit) still names the phase
 it was in: the last `phase` record without its `end`. A `phase` is a new
-`kind` under `schema_version` 1; a reader skips kinds it does not know.
+`kind` and not a change of `schema_version`; a reader skips kinds it does not know.
 
 | field | on | meaning |
 |---|---|---|
@@ -689,8 +692,7 @@ Without `--output-ldjson` the same records are log events: the start at
 ### Where a run is
 
 Two sets of extra fields in a `progress` object's `fields` say where in the run
-the record is. They are new fields under `schema_version` 1: no existing field
-changes meaning, and the order of the records is unchanged.
+the record is.
 
 **The phase.** Every `progress` object carries `phase`, the 1-based count of
 phases the run has entered so far, in the order of the `phase` records above

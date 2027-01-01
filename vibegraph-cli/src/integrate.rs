@@ -93,8 +93,8 @@ use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
 use crate::output::{
-    self, ChannelKeyObject, ChannelResult, CheckResult, ConfigurationResult, IntegrateResult,
-    IterationResult, ModelRef, MuF, MultiplicityResult, PilotResult, StopDenominator, SurveyResult,
+    self, ChannelKeyObject, ChannelResult, CheckResult, IntegrateResult, IterationResult, ModelRef,
+    MuF, MultiplicityResult, PilotResult, StopDenominator, SurveyResult,
 };
 use crate::parallel::ParallelArgs;
 use crate::phase::{self, Phase, PhaseName};
@@ -1703,29 +1703,7 @@ pub(crate) fn result_object(
         vibegraph_version: run.is_some().then_some(env!("VIBEGRAPH_VERSION")),
         diagram_set_digest: artifact.diagram_set_digest.clone(),
         param_card: artifact.param_card.is_some(),
-        configurations: artifact
-            .configurations
-            .iter()
-            .map(|c| ConfigurationResult {
-                set: c.set,
-                label: artifact
-                    .sets
-                    .get(c.set)
-                    .map(DiagramSet::label)
-                    .unwrap_or_default(),
-                configuration: c.configuration,
-                diagrams: c.diagrams.clone(),
-                contact_diagrams: c.contact_diagrams.clone(),
-                members: c.members.iter().map(|m| m.set).collect(),
-                sigma: c.sigma,
-                sigma_err: c.sigma_err,
-                share: if artifact.sigma_pb != 0.0 {
-                    c.sigma / artifact.sigma_pb
-                } else {
-                    0.0
-                },
-            })
-            .collect(),
+        configuration_count: artifact.configurations.len(),
     })
 }
 

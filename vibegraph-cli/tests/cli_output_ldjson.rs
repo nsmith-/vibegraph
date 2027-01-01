@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 use serde_json::Value;
 use vibegraph::artifact::{ChannelKey, IntegrateArtifact, FORMAT_VERSION};
 
-const SCHEMA_VERSION: u64 = 3;
+const SCHEMA_VERSION: u64 = 4;
 const PROCESS: &str = "e+ e- > mu+ mu-";
 const EBEAM: f64 = 45.6;
 
@@ -319,6 +319,64 @@ fn inspect_emits_the_object_integrate_emitted() {
     let announced = format!("generate {PROCESS} @1");
     assert_eq!(logged(&objects(&run.output), &announced), 1);
     assert_eq!(logged(&streamed, &announced), 0, "{streamed:?}");
+}
+
+/// The most bytes the `result` line of a one-line, one-phase-space card may
+/// take, whatever it integrates.
+const RESULT_BYTES: usize = 8 * 1024;
+
+/// The bytes of the `result` line in `output`'s stream, and the object.
+fn result_line_of(output: &Output) -> (usize, Value) {
+    let stdout = common::stdout_of(output);
+    let line = stdout.lines().last().expect("a stream");
+    let object: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(object["kind"], "result", "{line}");
+    (line.len(), object)
+}
+
+/// The result object's size is set by the card's lines, phase spaces and
+/// iterations and not by how many configurations the artifact banks: the
+/// shared run's artifact with its configuration rows repeated to 50,000 is
+/// reported in a line under the fixed limit, with the cross section and its
+/// error as banked. The line of the artifact as written differs from it in the
+/// count alone.
+#[test]
+fn the_result_does_not_grow_with_the_artifacts_rows() {
+    let run = integrated();
+    let inspect = |path: &Path| {
+        let output = common::vibegraph(&run.dir, &run.dir)
+            .arg("inspect")
+            .arg(path)
+            .arg("--output-ldjson")
+            .output()
+            .expect("spawn vibegraph");
+        assert!(output.status.success(), "{}", common::stdout_of(&output));
+        result_line_of(&output)
+    };
+    let mut many = run.artifact.clone();
+    let rows = many.configurations.clone();
+    while many.configurations.len() < 50_000 {
+        many.configurations.extend(rows.iter().cloned());
+    }
+    let path = run.dir.join("many.bin.zst");
+    many.write_to_path(&path, true).unwrap();
+
+    let (bytes, mut result) = inspect(&path);
+    assert!(bytes < RESULT_BYTES, "{bytes} bytes");
+    assert_eq!(
+        result["configuration_count"].as_u64(),
+        Some(many.configurations.len() as u64)
+    );
+    assert_eq!(result["sigma"].as_f64(), Some(run.artifact.sigma_pb));
+    assert_eq!(
+        result["sigma_err"].as_f64(),
+        Some(run.artifact.sigma_err_pb)
+    );
+    let (_, small) = inspect(&run.artifact_path);
+    for field in ["configuration_count", "artifact"] {
+        result[field] = small[field].clone();
+    }
+    assert_eq!(result, small);
 }
 
 /// Without the flag, `inspect` prints the recorded results as text: the result

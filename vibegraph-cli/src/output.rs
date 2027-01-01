@@ -63,6 +63,11 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// not know; removing, renaming or re-meaning a field, or adding or removing an
 /// [`ErrorKind`], bumps it.
 ///
+/// Version 4 bounds the `integrate` and `inspect` result by the card's
+/// process lines, phase spaces and iterations, whatever the number of
+/// configurations: `configurations` gives way to `configuration_count`, whose
+/// rows are in the artifact and which `inspect --ranking` writes as JSON.
+///
 /// Version 3 adds the stop reason `target_forecast` and narrows `target_met`:
 /// a convergence target runs in two stages, and a run whose pilot met the
 /// target but whose reported stage quotes an error above it, which version 2
@@ -76,7 +81,7 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// no variance. In version 1 the run's value was the mean of the channels'
 /// values, each formed over variances floored at the smallest positive
 /// double, and it overflowed on wide channel splits.
-pub(crate) const SCHEMA_VERSION: u32 = 3;
+pub(crate) const SCHEMA_VERSION: u32 = 4;
 
 /// How one run formats its logs, progress and result.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -289,29 +294,6 @@ pub(crate) struct ChannelResult {
     pub(crate) sigma: f64,
     pub(crate) sigma_err: f64,
     pub(crate) chi2_per_dof: Option<f64>,
-}
-
-/// One integration configuration's share of the integral
-/// ([`vibegraph::artifact::ConfigShare`]).
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub(crate) struct ConfigurationResult {
-    /// The diagram set whose evaluator was integrated (a fixed-energy
-    /// subprocess, a flavour group's representative), by index and label.
-    pub(crate) set: usize,
-    pub(crate) label: String,
-    /// The configuration's index among the evaluator's, `null` for the weight
-    /// no configuration carried.
-    pub(crate) configuration: Option<usize>,
-    /// Its diagrams, and the set's diagrams no configuration carries, as
-    /// indices into the set.
-    pub(crate) diagrams: Vec<usize>,
-    pub(crate) contact_diagrams: Vec<usize>,
-    /// Every set the share includes, by index into the run's sets.
-    pub(crate) members: Vec<usize>,
-    pub(crate) sigma: f64,
-    pub(crate) sigma_err: f64,
-    /// `sigma` over the run's.
-    pub(crate) share: f64,
 }
 
 /// One final-state phase space's total, at proton beams.
@@ -536,8 +518,10 @@ pub(crate) struct IntegrateResult {
     pub(crate) diagram_set_digest: String,
     /// Whether the run read a param card, whose text the artifact banks.
     pub(crate) param_card: bool,
-    /// Every configuration's share, in the artifact's order.
-    pub(crate) configurations: Vec<ConfigurationResult>,
+    /// How many configuration shares the artifact holds, one of each
+    /// evaluator's being the weight no configuration carried. `inspect
+    /// --ranking` writes the shares themselves.
+    pub(crate) configuration_count: usize,
 }
 
 /// What `integrate --check` emits as its `result` in place of an
