@@ -37,6 +37,12 @@ the planner directly. It can also send through the router, with a `To:` line
 naming one or more sessions, to reach a sprint session.
 The router forwards verbatim and always copies the planner.
 
+**Sub-sessions of an unelevated session are the exception that works.** A
+cloud session that has not been marked trusted can start sub-sessions and
+message them both ways without the router (observed by the user on the NLO
+sprints, 2027-01-01). Orchestrated sprints rely on it
+([cloud sub-sessions](cloud-sub-sessions.md)).
+
 ## Resources
 
 The router runs on the validator's machine, so it uses messaging only: that
