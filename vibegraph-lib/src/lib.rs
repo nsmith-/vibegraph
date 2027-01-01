@@ -14,6 +14,7 @@ pub mod jets;
 #[cfg(test)]
 mod lane_close;
 pub mod lhef;
+pub mod loop_induced;
 pub mod multiplicity;
 pub mod nlo;
 pub mod oneloop;

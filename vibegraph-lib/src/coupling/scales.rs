@@ -609,6 +609,12 @@ impl ScaleChoice {
         self.fixed_fac
     }
 
+    /// The renormalisation scale (GeV) where the card fixes it, and `None` where it is read
+    /// off each event.
+    pub fn fixed_renormalisation_scale(&self) -> Option<f64> {
+        self.fixed_ren
+    }
+
     pub fn scalefact(&self) -> f64 {
         self.scalefact
     }

@@ -519,6 +519,7 @@ pub(crate) fn run(args: &EnumerateArgs) -> Result<(), CliError> {
 
     let opts = ParsingOptions::default();
     let (parsed, proc_card) = crate::read_proc_card_text(&args.proc_card, &opts)?;
+    crate::refuse_loop_induced(&parsed)?;
     crate::note_born_only(&parsed, "this enumerates");
     let config = GlobalConfig {
         ufo_search_path: assets::resolve_ufo_search_path(

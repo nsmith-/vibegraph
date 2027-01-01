@@ -1,6 +1,7 @@
 //! The scalar integrals here are test doubles: either Feynman-parameter
 //! integrals done by quadrature, or closed forms for massless lines.
 
+mod batch;
 mod pentagon;
 mod rotation;
 

@@ -122,7 +122,7 @@ fn the_one_function_is_each_of_the_printed_ones() {
 
 /// `Σ_colours |A(λ)|²` for two gluons and two photons, where `A = 4πα · αs/2π · 2δ^{ab}
 /// ΣQ² M⁽¹⁾`, and `incoming` of the legs are the process's.
-fn closed_form(helicities: &[i32], momenta: &[Momentum], model: &EvaluatedModel) -> f64 {
+pub(crate) fn closed_form(helicities: &[i32], momenta: &[Momentum], model: &EvaluatedModel) -> f64 {
     let alpha = model.param_values["ee"].re.powi(2) / (4.0 * PI);
     let charges = 3.0 / 9.0 + 2.0 * 4.0 / 9.0;
     let factor = 4.0 * alpha * model.alpha_s().unwrap() * charges;

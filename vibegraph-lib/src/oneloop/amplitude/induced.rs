@@ -652,4 +652,4 @@ fn inputs(mu_r: f64) -> LoopInputs {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

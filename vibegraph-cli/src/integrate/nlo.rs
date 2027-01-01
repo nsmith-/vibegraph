@@ -76,12 +76,12 @@ const RECORD_VERSION: u32 = 1;
 /// part, and unlike the statistical error no larger budget reduces it.
 const MAX_LOST: f64 = 0.01;
 
-/// Refuse the options that steer the leading-order sampler or its evaluation and have
-/// no counterpart here, all of them at once.
+/// Refuse the options that steer the sampler of tree-level processes or its evaluation and
+/// have no counterpart for a card marked `brackets`, all of them at once.
 ///
 /// An option left at its default cannot be told from one given at it, and asks for
 /// nothing this run does not do. `--no-maxima-scan` holds trivially.
-pub(super) fn refuse_lo_options(args: &IntegrateArgs) -> Result<(), CliError> {
+pub(super) fn refuse_lo_options(args: &IntegrateArgs, brackets: &str) -> Result<(), CliError> {
     let maps = &args.maps;
     let grid = &args.grid;
     let given: Vec<&str> = [
@@ -119,8 +119,8 @@ pub(super) fn refuse_lo_options(args: &IntegrateArgs) -> Result<(), CliError> {
     Err(err(
         ErrorKind::Usage,
         format!(
-            "{} cannot be used with a [QCD] process card: the next-to-leading-order integrand \
-             has its own channels and splits its budget by their variance; drop the option",
+            "{} cannot be used with a {brackets} process card: its integrand has its own \
+             channels and splits its budget by their variance; drop the option",
             given.join(", ")
         ),
     ))
@@ -145,7 +145,7 @@ pub(super) struct NloInputs<'a> {
 
 /// A cross section and its error, pb.
 #[derive(Clone, Copy, Debug, Serialize)]
-struct SigmaObject {
+pub(super) struct SigmaObject {
     sigma: f64,
     sigma_err: f64,
 }
@@ -257,14 +257,14 @@ impl Calculation {
 
 /// The parton densities of both beams.
 #[derive(Clone, Debug, Serialize)]
-struct PdfObject {
-    lhaid: i64,
-    set: String,
-    member: u32,
+pub(super) struct PdfObject {
+    pub(super) lhaid: i64,
+    pub(super) set: String,
+    pub(super) member: u32,
 }
 
 impl PdfObject {
-    fn of(input: &PdfInput) -> Option<Self> {
+    pub(super) fn of(input: &PdfInput) -> Option<Self> {
         match input {
             PdfInput::None => None,
             PdfInput::Lhapdf {
@@ -632,7 +632,7 @@ pub(super) fn run(
         })?,
         param_card,
     };
-    write_record(&args.out, &path, &record)?;
+    write_record(&args.out, RECORD_FILENAME, &record)?;
     bank.end();
     output::text_line(format_args!("wrote {}", path.display()));
     output::result(&record.result);
@@ -737,7 +737,7 @@ fn refuse_several_beams(sets: &[DiagramSet]) -> Result<(), CliError> {
     }
 }
 
-fn note_channels(mut phase: phase::Phase, integrand: &impl ChannelIntegrand) {
+pub(super) fn note_channels(mut phase: phase::Phase, integrand: &impl ChannelIntegrand) {
     let channels = integrand.channel_count();
     tui::state::note_channels(channels);
     phase.size("channels", channels);
@@ -745,15 +745,23 @@ fn note_channels(mut phase: phase::Phase, integrand: &impl ChannelIntegrand) {
 }
 
 fn sample(integrate: impl FnOnce(&StopSignal) -> Outcome) -> Outcome {
+    sample_with(integrate, |sigma| &sigma.report)
+}
+
+/// Run an integration as the phase it is, under the stop signal of the command.
+pub(super) fn sample_with<T>(
+    integrate: impl FnOnce(&StopSignal) -> T,
+    report: impl Fn(&T) -> &ConvergenceReport,
+) -> T {
     signals::sampling_started();
     let vegas = phase::start(PhaseName::Vegas);
     let sigma = integrate(&tui::stop_signal());
-    end_vegas(vegas, &sigma.report);
+    end_vegas(vegas, report(&sigma));
     sigma
 }
 
 /// Refuse a run that had no one-loop amplitude for more than [`MAX_LOST`].
-fn refuse_lost(points: VirtualPoints, lost: f64, of: &str) -> Result<(), CliError> {
+pub(super) fn refuse_lost(points: VirtualPoints, lost: f64, of: &str) -> Result<(), CliError> {
     if lost <= MAX_LOST {
         return Ok(());
     }
@@ -828,19 +836,24 @@ fn ratio(e: Estimate) -> String {
     format!("{:.decimals$} ± {:.decimals$}", e.value, e.error)
 }
 
-/// Write `record` under a temporary name beside `path` and rename it, so an
-/// interrupted write leaves no partial record.
-fn write_record(out: &Path, path: &Path, record: &NloRecord) -> Result<(), CliError> {
+/// Write `record` as the file `name` of `out`: under a temporary name first, which is then
+/// changed, so an interrupted write leaves no partial record.
+pub(super) fn write_record(
+    out: &Path,
+    name: &str,
+    record: &impl Serialize,
+) -> Result<(), CliError> {
     let failed = |what: &Path, e: std::io::Error| {
         err(
             ErrorKind::Io,
             format!("cannot write {}: {e}", what.display()),
         )
     };
+    let path = &out.join(name);
     std::fs::create_dir_all(out).map_err(|e| failed(out, e))?;
     let mut text = serde_json::to_string_pretty(record).expect("a record always serializes");
     text.push('\n');
-    let partial = out.join(format!(".{RECORD_FILENAME}.{}", std::process::id()));
+    let partial = out.join(format!(".{name}.{}", std::process::id()));
     std::fs::write(&partial, text)
         .and_then(|()| std::fs::rename(&partial, path))
         .map_err(|e| {
@@ -849,18 +862,18 @@ fn write_record(out: &Path, path: &Path, record: &NloRecord) -> Result<(), CliEr
         })
 }
 
-/// The next-to-leading-order record a reader of integration artifacts was pointed at:
-/// `path` itself, or, where there is no `path`, the record beside it, since
-/// `<out>/grid.bin.zst` is what a leading-order run would have left there.
-fn record_at(path: &Path) -> Option<PathBuf> {
+/// The record of the kind `record`, saved as `filename`, that a reader of integration
+/// artifacts was pointed at: `path` itself, or, where there is no `path`, the record beside
+/// it, since `<out>/grid.bin.zst` is what a tree-level run would have left there.
+pub(super) fn record_at(path: &Path, filename: &str, record: &str) -> Option<PathBuf> {
     if !path.exists() {
-        let beside = path.with_file_name(RECORD_FILENAME);
-        return is_record(&beside).then_some(beside);
+        let beside = path.with_file_name(filename);
+        return is_record(&beside, record).then_some(beside);
     }
-    is_record(path).then(|| path.to_owned())
+    is_record(path, record).then(|| path.to_owned())
 }
 
-fn is_record(path: &Path) -> bool {
+fn is_record(path: &Path, record: &str) -> bool {
     let read = || -> std::io::Result<bool> {
         let mut file = std::fs::File::open(path)?;
         let mut first = [0];
@@ -871,14 +884,14 @@ fn is_record(path: &Path) -> bool {
         let mut text = String::from("{");
         file.read_to_string(&mut text)?;
         let value: serde_json::Value = serde_json::from_str(&text)?;
-        Ok(value["record"] == RECORD_NAME)
+        Ok(value["record"] == record)
     };
     read().unwrap_or(false)
 }
 
 /// Refuse to sample a next-to-leading-order record.
 pub(crate) fn refuse_events(artifact: &Path) -> Result<(), CliError> {
-    match record_at(artifact) {
+    match record_at(artifact, RECORD_FILENAME, RECORD_NAME) {
         Some(record) => Err(err(
             ErrorKind::Artifact,
             format!(
@@ -895,7 +908,7 @@ pub(crate) fn refuse_events(artifact: &Path) -> Result<(), CliError> {
 
 /// Refuse to inspect a next-to-leading-order record, which is its own report.
 pub(crate) fn refuse_inspection(artifact: &Path) -> Result<(), CliError> {
-    match record_at(artifact) {
+    match record_at(artifact, RECORD_FILENAME, RECORD_NAME) {
         Some(record) => Err(err(
             ErrorKind::Artifact,
             format!(

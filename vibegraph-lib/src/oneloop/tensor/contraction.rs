@@ -434,3 +434,144 @@ pub(super) fn fold(coefficients: &TensorCoefficients, integrand: &Integrand) -> 
     }
     total
 }
+
+/// One covariant of a tensor integral, as a linear form on the numerators.
+struct Covariant {
+    degree: usize,
+    /// What the monomials of `degree` each contribute to the contraction, and the size of
+    /// the terms that is summed from.
+    monomials: [[f64; MONOMIALS_OF_ONE_DEGREE]; 2],
+    coefficient: Estimate,
+}
+
+/// The covariants of a tensor integral with their coefficients, to be met by many
+/// numerators: [`fold`] with what does not depend on the numerator done once.
+///
+/// The number by which a covariant meets a monomial `q^a` is `a!` times the coefficient of
+/// `ξ^a` in `(g^{μν}ξ_μξ_ν)^m Π_i (p_i·ξ)^{e_i} / (2^m m! Π_i e_i!)`.
+pub(super) struct Covariants {
+    rank: usize,
+    all: Vec<Covariant>,
+}
+
+impl Covariants {
+    /// For numerators measured like `integrand`, of its rank or less.
+    pub(super) fn new(coefficients: &TensorCoefficients, integrand: &Integrand) -> Covariants {
+        let momenta = coefficients.count() - 1;
+        assert_eq!(
+            integrand.momenta, momenta,
+            "one offset momentum per propagator but the first"
+        );
+        let rank = integrand.rank;
+        assert!(
+            rank <= coefficients.rank(),
+            "a numerator of rank {rank} on coefficients of rank {}",
+            coefficients.rank()
+        );
+        let mut all = Vec::new();
+        for degree in 0..=rank {
+            for (metrics, symmetry) in METRIC_SYMMETRY.iter().enumerate().take(degree / 2 + 1) {
+                for exponents in exponents_of_degree(momenta, degree - 2 * metrics) {
+                    let repeated = exponents.iter().map(|&e| INVERSE_FACTORIAL[e]);
+                    let factor = symmetry * repeated.product::<f64>();
+                    let offsets = integrand.offsets;
+                    let form = |absolute: bool| {
+                        let sized = |p: [f64; 4]| if absolute { p.map(f64::abs) } else { p };
+                        let mut form = Dual::constant(factor);
+                        (0..metrics).for_each(|_| form.raise(&sized(METRIC), 2));
+                        for (offset, &exponent) in offsets.iter().zip(&exponents) {
+                            (0..exponent).for_each(|_| form.raise(&sized(*offset), 1));
+                        }
+                        form.on_monomials()
+                    };
+                    all.push(Covariant {
+                        degree,
+                        monomials: [form(false), form(true)],
+                        coefficient: *coefficients.at(metrics, exponents),
+                    });
+                }
+            }
+        }
+        Covariants { rank, all }
+    }
+
+    /// The integral of `integrand`, whose offsets are those of [`new`](Self::new), with the
+    /// bound of [`fold`].
+    pub(super) fn fold(&self, integrand: &Integrand) -> Estimate {
+        assert!(
+            integrand.rank <= self.rank,
+            "a numerator of rank {} on covariants of rank {}",
+            integrand.rank,
+            self.rank
+        );
+        let mut total = Estimate::ZERO;
+        for covariant in &self.all {
+            let degree = covariant.degree;
+            if degree > integrand.rank {
+                break;
+            }
+            let [signed, absolute] = &covariant.monomials;
+            let part = &integrand.weights[below(degree)..below(degree + 1)];
+            let (mut value, mut scale) = (Complex64::ZERO, 0.0);
+            for ((weight, &b), &size) in part.iter().zip(signed).zip(absolute) {
+                value += weight.value * b;
+                scale += weight.scale * size;
+            }
+            total.add_scaled(value, scale, &covariant.coefficient);
+        }
+        total
+    }
+}
+
+/// A homogeneous polynomial in the momentum dual to `q`.
+struct Dual {
+    degree: usize,
+    coefficients: [f64; MONOMIALS],
+}
+
+impl Dual {
+    fn constant(value: f64) -> Dual {
+        let mut coefficients = [0.0; MONOMIALS];
+        coefficients[0] = value;
+        Dual {
+            degree: 0,
+            coefficients,
+        }
+    }
+
+    /// Multiply by `Σ_μ direction[μ] ξ_μ^power`.
+    fn raise(&mut self, direction: &[f64; 4], power: usize) {
+        let mut raised = [0.0; MONOMIALS];
+        let of_degree = below(self.degree)..below(self.degree + 1);
+        for (from, coefficient) in of_degree.clone().zip(&self.coefficients[of_degree]) {
+            for (mu, component) in direction.iter().enumerate() {
+                let to = (0..power).fold(from, |to, _| RAISED[to][mu]);
+                raised[to] += coefficient * component;
+            }
+        }
+        self.degree += power;
+        self.coefficients = raised;
+    }
+
+    /// The coefficient of each `ξ^a` times `a!`.
+    fn on_monomials(&self) -> [f64; MONOMIALS_OF_ONE_DEGREE] {
+        let mut values = [0.0; MONOMIALS_OF_ONE_DEGREE];
+        for exponents in monomials_of_degree(self.degree) {
+            let at = position(exponents);
+            values[at] = self.coefficients[below(self.degree) + at]
+                / (exponents.iter())
+                    .map(|&e| INVERSE_FACTORIAL[e])
+                    .product::<f64>();
+        }
+        values
+    }
+}
+
+/// The exponents of all monomials of one degree.
+fn monomials_of_degree(degree: usize) -> impl Iterator<Item = [usize; 4]> {
+    (0..=degree).flat_map(move |e0| {
+        (0..=degree - e0).flat_map(move |e1| {
+            (0..=degree - e0 - e1).map(move |e2| [e0, e1, e2, degree - e0 - e1 - e2])
+        })
+    })
+}

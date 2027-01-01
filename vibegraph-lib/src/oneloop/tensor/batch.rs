@@ -2,9 +2,10 @@
 //!
 //! The reduction to scalar integrals does not see the numerator, so numerators that share
 //! their propagators (the helicity configurations and colour structures of one loop) share
-//! the reduction too, and each costs one contraction more.
+//! the reduction too, and the covariants built from the offset momenta. Each costs one linear
+//! form per covariant more.
 
-use super::contraction::{fold, Integrand, Numerator};
+use super::contraction::{Covariants, Integrand, Numerator};
 use super::reduction::{reduce, Propagators, TensorError};
 use super::{magnitude, Estimate};
 use crate::helas::repr::lorentz::LorentzVector;
@@ -48,12 +49,14 @@ pub fn integrate_all(
             }
             Err(error) => return Err(error),
         };
+        let highest = Integrand::measured_from(offsets, &Numerator::zero(rank), first);
+        let covariants = Covariants::new(&coefficients, &highest);
         let (mut largest, mut worst) = (0.0f64, 0.0f64);
         let values: Vec<Estimate> = numerators
             .iter()
             .map(|numerator| {
                 let integrand = Integrand::measured_from(offsets, numerator, first);
-                let mut estimate = fold(&coefficients, &integrand);
+                let mut estimate = covariants.fold(&integrand);
                 let size = magnitude(estimate.value);
                 if size.is_finite() {
                     largest = largest.max(size);

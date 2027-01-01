@@ -27,6 +27,7 @@
 //! default that has every cut removed — and so does this command
 //! ([`RunCard::decay_default`], [`RunCard::for_decay`]).
 
+pub(crate) mod loop_induced;
 pub(crate) mod matched;
 pub(crate) mod nlo;
 
@@ -854,7 +855,7 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
     if !is_diagram_artifact(path) {
         let (parsed, proc_card) = crate::read_proc_card_text(path, &ParsingOptions::default())?;
         if args.virtuals == VirtualArg::Loops
-            && parsed.perturbative_order() != PerturbativeOrder::NloQcd
+            && parsed.perturbative_order() == PerturbativeOrder::Lo
         {
             return Err(err(
                 ErrorKind::Usage,
@@ -873,17 +874,15 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
         };
         let failed =
             |e: &dyn std::fmt::Display| err(ErrorKind::Model, format!("failed to load model: {e}"));
-        let (loaded, loops) = match args.virtuals {
-            VirtualArg::Analytic => {
-                let loaded = config.load_model(&parsed.model).map_err(|e| failed(&e))?;
-                (loaded, None)
-            }
-            VirtualArg::Loops => {
-                let (loaded, loops) = config
-                    .load_loop_model(&parsed.model)
-                    .map_err(|e| failed(&e))?;
-                (loaded, Some(loops))
-            }
+        let loop_induced = parsed.perturbative_order() == PerturbativeOrder::LoopInduced;
+        let (loaded, loops) = if loop_induced || args.virtuals == VirtualArg::Loops {
+            let (loaded, loops) = config
+                .load_loop_model(&parsed.model)
+                .map_err(|e| failed(&e))?;
+            (loaded, Some(loops))
+        } else {
+            let loaded = config.load_model(&parsed.model).map_err(|e| failed(&e))?;
+            (loaded, None)
         };
         return Ok(Input {
             parsed,
@@ -1262,6 +1261,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     } = read_input(args)?;
     input_phase.end();
     let next_to_leading = parsed.perturbative_order() == PerturbativeOrder::NloQcd;
+    let loop_induced = parsed.perturbative_order() == PerturbativeOrder::LoopInduced;
     // Refuse to clobber an existing artifact before spending the integration.
     if args.matched.is_some() {
         matched::refuse_options(args, next_to_leading)?;
@@ -1270,6 +1270,8 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         matched::ARTIFACT_FILENAME
     } else if next_to_leading {
         nlo::RECORD_FILENAME
+    } else if loop_induced {
+        loop_induced::RECORD_FILENAME
     } else {
         GRID_FILENAME
     });
@@ -1283,7 +1285,11 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         ));
     }
     if next_to_leading {
-        nlo::refuse_lo_options(args)?;
+        nlo::refuse_lo_options(args, "[QCD]")?;
+    }
+    if loop_induced {
+        nlo::refuse_lo_options(args, "[noborn=QCD]")?;
+        loop_induced::require_run_card(args)?;
     }
     let process = process_string(&parsed)?;
     let (model, model_id) = (loaded.model.clone(), loaded.identity.clone());
@@ -1326,6 +1332,8 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     let proton = !parsed.is_decay() && rc.beam_mode() == BeamMode::Proton;
     phase::plan(&if next_to_leading {
         phase::nlo_phases(sets.is_none(), proton, args.check)
+    } else if loop_induced {
+        phase::loop_induced_phases(args.check)
     } else {
         phase::integrate_phases(sets.is_none(), proton, args.check)
     });
@@ -1344,6 +1352,23 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         text: param_card,
         ..
     } = bind_param_card(args.param_card.as_deref(), &model, &model_id.restrict)?;
+    if loop_induced {
+        let inputs = loop_induced::Inputs {
+            process,
+            card: &parsed,
+            proc_card,
+            param_card,
+            model: ModelRef {
+                label: model_id.label(),
+                digest: model_id.digest,
+            },
+            evaluated: &evaluated,
+            loops: &loops.expect("a loop-induced card loads its model with counterterms"),
+            rc: &rc,
+            seed,
+        };
+        return loop_induced::run(args, inputs, network);
+    }
     let sets = match sets.or(enumerated) {
         Some(sets) => sets,
         None => {

@@ -18,7 +18,7 @@ use crate::ufo::UFOModel;
 /// Of `process` only the external particles are read. What is left out, and counted, is
 /// what [`enumerate_loops`](super::enumerate_loops) leaves out. Masses are not looked at:
 /// which lines a loop can be evaluated with is for the numerators to say.
-pub(in crate::oneloop) fn enumerate_induced(
+pub(crate) fn enumerate_induced(
     process: &DiagramSet,
     orders: &BTreeMap<String, i64>,
     model: &UFOModel,
