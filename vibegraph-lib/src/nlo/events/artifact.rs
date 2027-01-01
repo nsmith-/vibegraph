@@ -222,7 +222,7 @@ impl MatchedArtifact {
     }
 
     /// The share of the leading-order cross section at points that had no one-loop
-    /// amplitude and count without one.
+    /// amplitude and count with what stands in for it.
     pub fn without_virtual(&self) -> f64 {
         let sum = |of: fn(&MatchedPart) -> f64| self.parts.iter().map(of).sum::<f64>();
         let all = sum(|p| p.leading_order_pb);

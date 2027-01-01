@@ -69,7 +69,7 @@ fn check_virtuals(without: f64, points: VirtualPoints) -> Result<(), CliError> {
         ));
     }
     if points.without_value > 0 {
-        warn!("{lost} and count as zero");
+        warn!("{lost} and count with the fitted stand-in");
     }
     Ok(())
 }
