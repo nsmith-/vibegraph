@@ -51,3 +51,18 @@
   default stays the decoupled theory (`OneLoopProvider::new`); the full
   content is `with_quark_loops(model, QuarkLoops::Every)`, and making it
   the command's default is a later session's (G1, point 4).
+* **I1, interim (23:15 UTC, *agent-run*, in its working tree, not
+  committed, no gate)**: `g g > a a` and the crossing `g a > g a`, the
+  colour-summed square of each of 16 helicity amplitudes at 20 points,
+  against the closed forms of hep-ph/0109078: worst 2.5e-10 and 1.2e-9,
+  at the most forward point, 1e-13 to 1e-11 elsewhere. **A tolerance was
+  changed after it was read**: 1e-9 fixed beforehand, exceeded once, and
+  replaced by one scaling as the rounding of a rank-four box; I1 says so
+  and will report it. To check when the branch arrives: that the new
+  bound is derived and not fitted to the one point. Also: poles cancel
+  in the sum (3e-15), no dependence on the integrals' scale, the Ward
+  identity holds with the rational terms and fails without them, the
+  square scales as α_s². Not yet against MadLoop. Its question, which
+  subprocesses MadGraph keeps for `p p > a a [noborn=QCD]` (those with a
+  tree are infrared divergent at one loop squared; I1 leaves them out
+  with a warning), went to RB to be answered by a run.
