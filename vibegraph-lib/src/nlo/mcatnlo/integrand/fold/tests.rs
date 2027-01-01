@@ -129,8 +129,13 @@ fn the_points_of_a_fold_share_one_evaluation_of_the_one_loop_amplitude() {
     let (sets, evaluated, provider) = jet_tests::process("p p > e+ e- j");
     let process = FksProcess::folded(&sets, &evaluated, &provider).unwrap();
     let pdf = jet_tests::densities();
+    let mut trained = with_loops(&process, &pdf, 0.3);
+    trained.folding = Folding::new(2, 2, 2);
+    trained.train_strata(1);
+    // With strata of equal length the points would decide alike by themselves.
     let of = |folding| MatchedIntegrand {
         folding,
+        strata: trained.strata.clone(),
         ..with_loops(&process, &pdf, 0.3)
     };
     for one_loop in [OneLoop::StandIn, OneLoop::Evaluated, OneLoop::Sampled] {
@@ -299,15 +304,15 @@ fn compare_points<'a>(
 }
 
 /// Averaged over the legs that emit as well, the weight is the mean over one point for
-/// each of them, and the fold of each of them.
+/// each of them, by the probability it is drawn with otherwise.
 ///
-/// Catches a leg left out or counted twice. Blind to the same as the test of one leg.
+/// Catches a leg left out or counted twice, and one with the share of another. Blind to the same as the test of one leg.
 #[test]
 fn every_mother_is_averaged_over() {
     let pdf = toy_pdf(0.8);
     for (jets, (process, ptj)) in processes().iter().enumerate() {
-        let drawn = folded(process, &pdf, *ptj, Folding::new(2, 1, 1));
-        let summed = folded(
+        let mut drawn = folded(process, &pdf, *ptj, Folding::new(2, 1, 1));
+        let mut summed = folded(
             process,
             &pdf,
             *ptj,
@@ -317,7 +322,14 @@ fn every_mother_is_averaged_over() {
             },
         );
         let n = drawn.channel_count() / 2;
-        let mothers = 2 + jets;
+        // Unequal, as trained ones are.
+        let shares = [&[0.3, 0.7][..], &[0.2, 0.3, 0.5]][jets].to_vec();
+        for integrand in [&mut drawn, &mut summed] {
+            for of_born in &mut integrand.group_shares[EventKind::S as usize] {
+                assert_eq!(of_born.len(), shares.len());
+                of_born.clone_from(&shares);
+            }
+        }
         let mut rng = ChaCha8Rng::seed_from_u64(19);
         let mut nonzero = 0;
         for k in 0..600 {
@@ -327,9 +339,11 @@ fn every_mother_is_averaged_over() {
             let got = summed.value_in_channel(channel, &u);
             let mut size = 0.0;
             let mut want = 0.0;
-            for mother in 0..mothers {
-                u[ndim - 1] = (mother as f64 + rng.random::<f64>()) / mothers as f64;
-                want += drawn.value_in_channel(channel, &u) / mothers as f64;
+            let mut below = 0.0;
+            for share in &shares {
+                u[ndim - 1] = below + share * rng.random::<f64>();
+                below += share;
+                want += share * drawn.value_in_channel(channel, &u);
                 for (_, point) in drawn.folded_weights(channel, &u).points {
                     let of_sectors = point.sectors.iter().flat_map(|s| &s.weights);
                     size += point
