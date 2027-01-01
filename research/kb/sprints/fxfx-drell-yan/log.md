@@ -1042,3 +1042,33 @@
   E1 has since changed the strata from equal lengths to groups of cells of
   the trained grid, as aMC@NLO has them (S negative 1.6% → 0.6% with toy
   densities); these runs are of the equal-length version.
+* **Fixed order with one and two jets against aMC@NLO, five seeds each**
+  (exit criterion 1; the manager's runs on this host with K4's test line,
+  `--virtual loops --fixed-budget --niter 8`, seeds 11 to 15, real
+  densities; one jet at 2M points on the merged code with the per-Born
+  record, two jets at 6M, four seeds on K4's `ee9ede0` and one on the
+  merged code, which K4 states sample identically; unweighted means, error
+  the larger of quoted and spread):
+
+  | | vibegraph | aMC@NLO, banked | pull | aMC@NLO, iterations averaged by points (R6) | pull |
+  |---|---|---|---|---|---|
+  | one jet, LO | 224.884 ± 0.058 (χ²/dof 0.53) | 224.876 ± 0.105 | +0.07 | 224.93 ± 0.09 | −0.43 |
+  | one jet, NLO | 308.61 ± 0.27 (0.89) | 308.10 ± 0.28 | +1.32 | 308.13 ± 0.39 | +1.01 |
+  | one jet, K | 1.3723 ± 0.0012 | 1.3701 ± 0.0015 | +1.15 | | |
+  | two jets, LO | 78.059 ± 0.033 (0.26) | 77.850 ± 0.022 | +5.24 | 77.963 ± 0.027 | +2.25 |
+  | two jets, NLO | 84.68 ± 0.22 (0.81) | 84.00 ± 0.32 | +1.75 | 83.97 ± 0.37 | +1.66 |
+  | two jets, K | 1.0849 ± 0.0028 | 1.0790 ± 0.0041 | +1.17 | | |
+
+  One-loop points without a value: none of 229 417 with one jet; 60 to 85
+  of 57 000 a seed with two. **Reading.** The NLO cross sections agree with
+  aMC@NLO within 1.8σ for both multiplicities (+0.16% and +0.81%), inside
+  K4's pre-set limits (pull < 3; relative 0.3% and 3%). The two-jet leading
+  order does not agree with the banked number, whose bias R6 has explained
+  (above), and is 2.25σ above the corrected one; against vibegraph's own
+  ordinary tree level (77.949 ± 0.023) the sector run's Born part is
+  +0.14%, with a seed spread half its quoted error. That is an open
+  question about the sector run's Born part (K4 has it), not a pass. The
+  formal test `validate_nlo_amcatnlo` has not been run on the banked rows:
+  its two-jet LO reading would fail on the banked 77.850 for the reason R6
+  found; how the row is banked (MINT's weighting or the average by points)
+  is R6's to propose.
