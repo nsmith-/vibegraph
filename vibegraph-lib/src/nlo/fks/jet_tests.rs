@@ -60,7 +60,12 @@ fn density(pdg: i32, x: f64) -> f64 {
 }
 
 pub(in crate::nlo) fn densities() -> PdfMember {
-    let flavors = vec![-4, -3, -2, -1, 1, 2, 3, 4, 21];
+    densities_of(&[-4, -3, -2, -1, 1, 2, 3, 4, 21])
+}
+
+/// Of these partons alone.
+pub(super) fn densities_of(flavors: &[i32]) -> PdfMember {
+    let flavors = flavors.to_vec();
     let mut x: Vec<f64> = (0..60)
         .map(|k| 10f64.powf(-6.0 + 0.1 * f64::from(k)))
         .collect();
@@ -249,7 +254,10 @@ fn a_sampled_virtual_averages_to_the_virtual() {
 }
 
 /// The difference of two integrands at the same points.
-struct Difference<'a, 'b>(&'b FksIntegrand<'a>, &'b FksIntegrand<'a>);
+pub(super) struct Difference<'a, 'b>(
+    pub(super) &'b FksIntegrand<'a>,
+    pub(super) &'b FksIntegrand<'a>,
+);
 
 impl ChannelIntegrand for Difference<'_, '_> {
     fn channel_count(&self) -> usize {
