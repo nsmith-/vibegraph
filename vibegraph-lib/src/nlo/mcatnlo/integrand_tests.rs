@@ -56,10 +56,10 @@ use crate::vegas::{IterationCombination, VegasConfig};
 type Momentum = LorentzVector<f64>;
 
 /// 13 TeV.
-const BEAMS: ProtonBeams = ProtonBeams::new(6500.0, 6500.0);
+pub(super) const BEAMS: ProtonBeams = ProtonBeams::new(6500.0, 6500.0);
 
 /// No cut on the leptons but their mass.
-fn card(ptj: f64) -> RunCard {
+pub(super) fn card(ptj: f64) -> RunCard {
     let jets = if ptj > 0.0 {
         "0.4 = jetradius\n-1 = jetalgo\n4 = maxjetflavor\n"
     } else {
@@ -72,7 +72,7 @@ fn card(ptj: f64) -> RunCard {
     .unwrap()
 }
 
-fn process(jets: u32, wanted: &dyn Fn(&Legs) -> bool) -> FksProcess {
+pub(super) fn process(jets: u32, wanted: &dyn Fn(&Legs) -> bool) -> FksProcess {
     let evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
     let orders = BTreeMap::from([("QCD".into(), jets), ("QED".into(), 2)]);
     let provider: &dyn VirtualProvider = if jets == 0 { &QuarkLineProvider } else { &Left };
@@ -80,7 +80,7 @@ fn process(jets: u32, wanted: &dyn Fn(&Legs) -> bool) -> FksProcess {
 }
 
 /// Scales that differ from term to term and from point to point.
-struct Moving;
+pub(super) struct Moving;
 
 impl ScaleChoice for Moving {
     fn scales(&self, term: Term, point: &FinalState) -> Scales {
@@ -98,7 +98,7 @@ impl ScaleChoice for Moving {
     }
 }
 
-fn fixed_order<'a>(
+pub(super) fn fixed_order<'a>(
     process: &'a FksProcess,
     densities: &'a PdfMember,
     scales: Arc<dyn ScaleChoice>,
@@ -121,7 +121,7 @@ fn fixed_order<'a>(
     .unwrap()
 }
 
-fn settings() -> MatchedSettings {
+pub(super) fn settings() -> MatchedSettings {
     MatchedSettings::new(Arc::new(FromKinematics::new(13000.0)))
 }
 
@@ -508,12 +508,12 @@ fn what_was_trained_makes_another_integrand_the_same() {
 }
 
 /// One integration: `(σ, σ_abs)` of S and of H, and the total.
-struct Run {
-    parts: [Estimate; 2],
-    moduli: [f64; 2],
+pub(super) struct Run {
+    pub(super) parts: [Estimate; 2],
+    pub(super) moduli: [f64; 2],
 }
 
-fn integrate(integrand: &MatchedIntegrand, budget: Budget, seed: u64) -> Run {
+pub(super) fn integrate(integrand: &MatchedIntegrand, budget: Budget, seed: u64) -> Run {
     let n = integrand.channel_count();
     let split = Moduli(integrand);
     let (channels, _, report) = integrate_channels(

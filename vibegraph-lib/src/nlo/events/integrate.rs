@@ -5,7 +5,9 @@ use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 use tracing::{info, warn};
 
-use super::artifact::{MatchedArtifact, MatchedChannel, MatchedPart, MatchedSetup, ProbePoint};
+use super::artifact::{
+    cost_factor, MatchedArtifact, MatchedChannel, MatchedPart, MatchedSetup, ProbePoint,
+};
 use super::{EventIntegrand, Provisional};
 use crate::artifact::{StoredMaxima, StoredScanBudget, WRITER_VERSION};
 use crate::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
@@ -249,11 +251,13 @@ pub fn summary(artifact: &MatchedArtifact) -> Vec<String> {
         .iter()
         .map(|p| {
             format!(
-                "part:     {}: sigma {:.6e} +- {:.2e} pb, modulus {:.6e} pb, {} channel{}",
+                "part:     {}: sigma {:.6e} +- {:.2e} pb, modulus {:.6e} pb, {:.2}% \
+                 negative, {} channel{}",
                 p.label(),
                 p.sigma_pb,
                 p.sigma_err_pb,
                 p.sigma_abs_pb,
+                100.0 * p.negative_fraction(),
                 p.channels,
                 if p.channels == 1 { "" } else { "s" }
             )
@@ -265,9 +269,10 @@ pub fn summary(artifact: &MatchedArtifact) -> Vec<String> {
     ));
     let negative = artifact.negative_fraction();
     lines.push(format!(
-        "signs:    {:.2}% of the events will have negative weight; the signs of N events measure \
-         sigma to {:.3e} pb / sqrt(N)",
+        "signs:    {:.2}% of the events will have negative weight, which takes {:.3} times as many \
+         events as without; the signs of N events measure sigma to {:.3e} pb / sqrt(N)",
         100.0 * negative,
+        cost_factor(negative),
         2.0 * modulus * (negative * (1.0 - negative)).sqrt(),
     ));
     lines

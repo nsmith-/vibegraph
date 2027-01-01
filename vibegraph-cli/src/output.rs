@@ -609,6 +609,22 @@ pub(crate) struct SignsResult {
     /// The integral of the weight's modulus: what every event weighs, up to its
     /// sign, where the weights average to the cross section.
     pub(crate) integration_sigma_abs: f64,
+    /// The same by kind of event and partons in the Born process.
+    pub(crate) parts: Vec<PartSigns>,
+}
+
+/// The signs of the events of one kind in a matched sample.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct PartSigns {
+    /// `S` or `H`.
+    pub(crate) events: String,
+    /// Partons in the Born process.
+    pub(crate) born_multiplicity: u32,
+    pub(crate) events_written: u64,
+    pub(crate) negative_events: u64,
+    pub(crate) integration_sigma_abs: f64,
+    /// Of the integration, which the written share estimates.
+    pub(crate) integration_negative_fraction: f64,
 }
 
 /// One part of a generation that writes copies.

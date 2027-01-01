@@ -8,6 +8,7 @@ use std::path::Path;
 use ::vibegraph::lhef::parse::LheFile;
 use ::vibegraph::lhef::record::LheEvent;
 use common::{stderr_of, stdout_of, synthetic_pdf_set, vibegraph, PdfDataPath};
+use serde_json::Value;
 
 const RUN_CARD: &str = "\
 1 = lpp1
@@ -174,6 +175,79 @@ fn a_matched_run_is_integrated_and_generated() {
         .events
         .iter()
         .all(|e| e.particles.iter().any(|p| p.pdg == 23 && p.status == 2)));
+}
+
+/// `folding` in the run card lowers the fraction of negative S events, leaves that of H
+/// events and the cross section of both, and `generate` draws the events of the folded
+/// integrand.
+///
+/// Catches a `folding` that is not passed on, by `integrate` or by `generate` (the
+/// artifact's banked values), and per-part signs that are another part's. Blind to what a
+/// shower makes of the events.
+#[test]
+fn folding_leaves_fewer_negative_events() {
+    let of = |extra: &str| {
+        let work = Work::new("generate p p > e+ e- [QCD]", extra);
+        let output = work.integrate(&["--matched", "pythia8", "--output-ldjson"]);
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let result = result_of(&output);
+        println!("{result:#}");
+        (work, result)
+    };
+    let number = |v: &Value| v.as_f64().unwrap();
+    let (_, one) = of("");
+    let (work, folded) = of("4, 4, 1 = folding\n");
+    let part = |result: &Value, k: usize, key: &str| number(&result["parts"][k][key]);
+    for (k, events) in ["S", "H"].into_iter().enumerate() {
+        assert_eq!(one["parts"][k]["events"], events);
+        let [(a, da), (b, db)] =
+            [&one, &folded].map(|r| (part(r, k, "sigma"), part(r, k, "sigma_err")));
+        assert!((a - b).abs() < 5.0 * da.hypot(db), "{events}: {a}, {b}");
+        for result in [&one, &folded] {
+            let fraction = 0.5 * (1.0 - part(result, k, "sigma") / part(result, k, "sigma_abs"));
+            assert!((part(result, k, "negative_fraction") - fraction).abs() < 1e-12);
+            let cost = (1.0 - 2.0 * fraction).powi(-2);
+            assert!((part(result, k, "cost_factor") / cost - 1.0).abs() < 1e-12);
+        }
+    }
+    let negative = |result, k| part(result, k, "negative_fraction");
+    assert!(negative(&folded, 0) < 0.3 * negative(&one, 0));
+    assert!((negative(&folded, 1) / negative(&one, 1) - 1.0).abs() < 0.2);
+
+    let generated = work.run(&[
+        "--output-ldjson",
+        "generate",
+        "out/matched.bin.zst",
+        "--nevents",
+        "4000",
+        "--seed",
+        "5",
+        "--out",
+        "events.lhe",
+    ]);
+    assert!(generated.status.success(), "{}", stderr_of(&generated));
+    let result = result_of(&generated);
+    for (k, part) in result["signs"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let n = number(&part["events_written"]);
+        let (want, got) = (negative(&folded, k), number(&part["negative_events"]) / n);
+        assert!(
+            (got - want).abs() < 5.0 * (want / n).sqrt() + 2.0 / n,
+            "{part}"
+        );
+    }
+}
+
+fn result_of(output: &std::process::Output) -> Value {
+    let lines = stdout_of(output);
+    let mut lines = lines
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap());
+    lines.find(|o| o["kind"] == "result").unwrap()
 }
 
 /// A card with `ickkw = 3` gives an artifact that `generate` draws merged events from: of

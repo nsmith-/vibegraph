@@ -293,7 +293,19 @@ pub fn outcome(artifact: &MatchedArtifact, sample: &EmitSummary) -> Vec<String> 
     let (sigma, error) = artifact.sigma_pb();
     let modulus = artifact.sigma_abs_pb();
     let (file, file_error) = file_estimate(modulus, sample);
-    vec![
+    let mut lines: Vec<String> = (artifact.parts.iter().zip(&sample.parts))
+        .map(|(part, written)| {
+            format!(
+                "part:     {}: {} of {} events are negative, {:.2}% against {:.2}% expected",
+                part.label(),
+                written.negative,
+                written.written,
+                100.0 * written.negative as f64 / written.written.max(1) as f64,
+                100.0 * part.negative_fraction()
+            )
+        })
+        .collect();
+    lines.extend([
         format!(
             "signs:    {} of {} events are negative, {:.2}% against {:.2}% expected",
             sample.negative,
@@ -311,7 +323,8 @@ pub fn outcome(artifact: &MatchedArtifact, sample: &EmitSummary) -> Vec<String> 
             "modulus:  {:.6e} pb from the accept/reject pass, {modulus:.6e} pb from the integration",
             sample.sample_sigma_abs_pb
         ),
-    ]
+    ]);
+    lines
 }
 
 /// The cross section the signs of `sample`'s events measure, every event weighing

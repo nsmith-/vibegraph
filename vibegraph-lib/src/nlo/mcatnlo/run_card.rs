@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use super::integrand::{MatchedIntegrand, MatchedSettings, TrainedEvents};
+use super::integrand::{Folding, MatchedIntegrand, MatchedSettings, TrainedEvents};
 use super::start::FromKinematics;
 use crate::coupling::alphas::AlphaSSource;
 use crate::diagrams::DiagramSet;
@@ -209,8 +209,9 @@ impl<'a> Multiplicities<MatchedIntegrand<'a>> {
 }
 
 impl<'a> MatchedIntegrand<'a> {
-    /// With the beams, scales, cuts and `bwcutoff` of `rc`, and the starting scales of
-    /// aMC@NLO at a `shower_scale_factor` of one; with the merging of an `ickkw = 3` card.
+    /// With the beams, scales, cuts, `folding` and `bwcutoff` of `rc`, and the starting
+    /// scales of aMC@NLO at a `shower_scale_factor` of one; with the merging of an
+    /// `ickkw = 3` card.
     ///
     /// What an artifact records determines all of it, with what the integrand was
     /// [trained](MatchedIntegrand::train) to, so that `generate` has the one that was
@@ -247,6 +248,7 @@ impl<'a> MatchedIntegrand<'a> {
         }
         let settings = MatchedSettings {
             bwcutoff: rc.float("bwcutoff"),
+            folding: Folding::from(rc.folding()),
             ..MatchedSettings::new(start)
         };
         Ok(Self::new(fks, settings)?)

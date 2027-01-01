@@ -66,6 +66,11 @@ const R_BWCUTOFF: &str = "cuts::Cuts::compile_with, the half-width in widths of 
 const R_JETS: &str = "nlo::integrand::observable::JetCuts, the jets that ptj and etaj cut on in a \
                       [QCD] run. A leading-order run has no jet algorithm and refuses a value off \
                       the default";
+const R_FOLDING: &str =
+    "RunCard::folding, how many radiation points an S event of a [QCD] run that \
+                         is matched to a shower is the average of. It moves the fraction of \
+                         negative events and no cross section, so a fixed-order run does not \
+                         read it, as aMC@NLO; a leading-order run refuses a value off the default";
 const R_CUT_LITERAL: &str = "cuts::Cuts::compile, by literal name";
 const R_CUT_SINGLE: &str = "cuts::Cuts::compile's single-leg block; the name is built as \
                             pt{c} / e{c}max / eta{c}min and so on over the jet, b, photon and \
@@ -340,6 +345,7 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("etaj",                    Integrate, Consumed(R_CUT_SINGLE)),
     ("jetalgo",                 Integrate, Consumed(R_JETS)),
     ("jetradius",               Integrate, Consumed(R_JETS)),
+    ("folding",                 Integrate, Consumed(R_FOLDING)),
     ("etab",                    Integrate, Consumed(R_CUT_SINGLE)),
     ("etaa",                    Integrate, Consumed(R_CUT_SINGLE)),
     ("etal",                    Integrate, Consumed(R_CUT_SINGLE)),
@@ -691,7 +697,8 @@ mod tests {
         let mut mismatched: Vec<String> = Vec::new();
         for (name, _) in PARAM_DEFAULTS {
             let stored = param_default(name).expect("recognized");
-            if !matches!(stored, ParamValue::Opaque(_)) {
+            // The dump is of the leading-order card, which has no `folding`.
+            if !matches!(stored, ParamValue::Opaque(_)) || *name == "folding" {
                 continue;
             }
             opaque += 1;
