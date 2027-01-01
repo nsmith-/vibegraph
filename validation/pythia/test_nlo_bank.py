@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -117,6 +118,57 @@ class Summary(unittest.TestCase):
                 np.testing.assert_allclose(y.cov / y.n, x.cov / x.n, rtol=1e-5, atol=1e-10)
             d = b.records[0]["before_shower"]
             self.assertEqual((d["events"], d["draws"]["draws"], d["draws"]["largest"]), (2106, 2000, 90))
+
+    def test_copies_count_once_through_both_ways_to_compare_banked_runs(self):
+        # Runs with copies, and the same events written once, as a second bank and
+        # as a second integration of one bank: the same report from the command.
+        rng = np.random.default_rng(20270121)
+        reference, _ = toy_bank(rng, 5, 3000)
+        sides: dict[str, list[dict]] = {"copies": [], "once": []}
+        for i in range(5):
+            f, runs = t.toy_file(rng, 3000, 0.1, norm=0.003)
+            f.kind = np.where(np.arange(3000) % 3 == 0, 2, 1)
+            f.processes = [(c, 2.0, 0.01) for c in (0, 1)]
+            copies = np.ones(3000, int)
+            copies[i] = 80 + i
+            once = replace(f, weights=f.weights * copies * 3000 / copies.sum())
+            sides["copies"].append(toy_record(*t.written_as(f, runs, copies), 10 + i))
+            sides["once"].append(toy_record(once, runs, 10 + i))
+
+        def write(path: Path, records: list[dict], grids: str):
+            for r in records:
+                r["generator"].update(pdf_member_0_sha256="0", program="toy", grids=grids)
+                k.dump(r, path / f"s{grids}{r['generator']['seed']}.json")
+
+        def report(*arguments) -> tuple[dict, str]:
+            printed, out = io.StringIO(), d / "out.json"
+            with mock.patch.object(sys, "argv", ["nlo_bank.py", "compare", "--shower", "x", "--out", str(out),
+                                                 *map(str, arguments)]), contextlib.redirect_stdout(printed):
+                k.main()
+            return json.loads(out.read_text()), printed.getvalue()
+
+        made: dict[str, list[dict]] = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            write(d / "a", reference.records, "one")
+            for name, records in sides.items():
+                write(d / name, records, "two")
+                write(d / f"both-{name}", reference.records, "one")
+                write(d / f"both-{name}", records, "two")
+                made[name] = []
+                for arguments in (("--bank", d / "a", "--b-bank", d / name),
+                                  ("--bank", d / f"both-{name}", "--integration", "two")):
+                    out, printed = report(*arguments)
+                    made[name].append(out)
+                    self.assertIn("s14 3083 / 3000 / 84" if name == "copies" else "s14 3000 / 3000 / 1", printed)
+        for x, y in zip(made["copies"], made["once"]):
+            self.assertEqual(x["gate"]["status"], y["gate"]["status"])
+            for name, row in x["comparison"]["cross_sections_pb"].items():
+                np.testing.assert_allclose(row["b"], y["comparison"]["cross_sections_pb"][name]["b"], rtol=1e-6)
+            for name, h in x["comparison"]["histograms"].items():
+                self.assertEqual(h["bins"], y["comparison"]["histograms"][name]["bins"])
+                np.testing.assert_allclose(h["shape_b"], y["comparison"]["histograms"][name]["shape_b"], rtol=1e-5)
+                self.assertAlmostEqual(h["chi2"], y["comparison"]["histograms"][name]["chi2"], delta=1e-3)
 
     def test_a_summary_that_does_not_count_draws_has_one_per_event(self):
         bank, _ = toy_bank(np.random.default_rng(20270120), 2, 2000)
@@ -262,6 +314,34 @@ class Verdict(unittest.TestCase):
                 self.assertNotIn("chi2", shared["scalars"][f"integrated_{c}"])
                 chi2, dof = chi2 + row["chi2"], dof + row["dof"]
         self.assertAlmostEqual(chi2 / dof, 1.0, delta=4 * math.sqrt(2 / dof))
+
+    def test_two_integrations_are_independent_and_tested_against_each_other(self):
+        # Two integrations of five event runs each, 2.5 % errors. The mean's error is
+        # the two integrals' over sqrt(2) with the events'; the runs' chi2 does not
+        # see that the integrals differ; the comparison of the two does, calibrated.
+        rng = np.random.default_rng(20270120)
+        chi2, dof, pulls = 0.0, 0, []
+        for _ in range(40):
+            records = []
+            for name in "ab":
+                bank, _ = toy_bank(rng, 5, 1500, norm=0.025)
+                for i, r in enumerate(bank.records):
+                    r["integration_pb"] = bank.records[0]["integration_pb"]
+                    r["generator"].update(grids=name, seed=name + str(i))
+                records += bank.records
+            bank = k.Banked(records, "x")
+            report = k.null_report(bank, 50)
+            for c in ("0", "1"):
+                row = report["scalars"][f"merged_{c}"]
+                each = [g.records[0]["integration_pb"]["sigma"][c] for g in bank.integrations()]
+                events = k.combine(*k.scalars(k.Banked(records, "x", scatter=True))[f"merged_{c}"])["error"]
+                quoted = row["mean"] * math.hypot(*(e / v for v, e in each)) / 2
+                self.assertAlmostEqual(row["error"], math.hypot(events, quoted), delta=0.05 * row["error"])
+                self.assertEqual(row["dof"], 8)
+                chi2, dof = chi2 + row["chi2"], dof + row["dof"]
+                pulls.append(report["halves"]["cross_sections_pb"][f"merged_{c}"]["pull"])
+        self.assertAlmostEqual(chi2 / dof, 1.0, delta=4 * math.sqrt(2 / dof))
+        self.assertAlmostEqual(np.mean(np.square(pulls)), 1.0, delta=4 * math.sqrt(2 / len(pulls)))
 
     def test_the_scatter_of_runs_replaces_a_smaller_quoted_error(self):
         c = k.combine([1.0, 3.0], [0.1, 0.1])

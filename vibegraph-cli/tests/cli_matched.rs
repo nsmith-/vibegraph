@@ -242,6 +242,104 @@ fn folding_leaves_fewer_negative_events() {
     }
 }
 
+/// `folding_over_legs` in the run card lowers the modulus of S events, and leaves that of H
+/// events and the cross section of both. `generate` finds the artifact's banked values
+/// again with it.
+///
+/// Catches a line that `integrate` or `generate` drops. Blind to the shares of the legs.
+#[test]
+fn an_average_over_the_legs_leaves_fewer_negative_events() {
+    let [one, every] = ["", "True = folding_over_legs\n"].map(|extra| {
+        let work = Work::new("generate p p > e+ e- [QCD]", extra);
+        let output = work.integrate(&["--matched", "pythia8", "--output-ldjson"]);
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let generated = work.run(&[
+            "generate",
+            "out/matched.bin.zst",
+            "--nevents",
+            "100",
+            "--seed",
+            "5",
+            "--out",
+            "events.lhe",
+        ]);
+        assert!(generated.status.success(), "{}", stderr_of(&generated));
+        result_of(&output)
+    });
+    let number = |result: &Value, k: usize, key: &str| result["parts"][k][key].as_f64().unwrap();
+    for k in 0..2 {
+        let [(a, da), (b, db)] =
+            [&one, &every].map(|r| (number(r, k, "sigma"), number(r, k, "sigma_err")));
+        assert!((a - b).abs() < 5.0 * da.hypot(db), "{k}: {a}, {b}");
+    }
+    let [s, h] = [0, 1].map(|k| number(&every, k, "sigma_abs") / number(&one, k, "sigma_abs"));
+    println!("the modulus of S {s:.4} and of H {h:.4} of that with one leg");
+    // Of the same seed, a line that is dropped would give one to the last bit.
+    assert!(s < 0.99 && (h - 1.0).abs() < 0.01, "{s}, {h}");
+}
+
+/// `s_event_start = born` in the run card: with no jet in the Born process the cross
+/// sections are those without it to the last bit, and the events of the two runs are the
+/// same up to the starting scale of some of the S events, which is never above the upper
+/// end of aMC@NLO's range for the Born and lower on average.
+///
+/// Catches a line that `integrate` or `generate` drops. Blind to the distribution of the
+/// scale beyond its mean.
+#[test]
+fn a_born_level_start_moves_the_scale_of_s_events_alone() {
+    let [default, level] = ["", "born = s_event_start\n"].map(|extra| {
+        let work = Work::new("generate p p > e+ e- [QCD]", extra);
+        let output = work.integrate(&["--matched", "pythia8", "--output-ldjson"]);
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        let result = result_of(&output);
+        let generated = work.run(&[
+            "generate",
+            "out/matched.bin.zst",
+            "--nevents",
+            "4000",
+            "--seed",
+            "5",
+            "--out",
+            "events.lhe",
+        ]);
+        assert!(generated.status.success(), "{}", stderr_of(&generated));
+        let text = std::fs::read_to_string(work.path().join("events.lhe")).unwrap();
+        (result, LheFile::parse(&text).unwrap())
+    });
+    for k in 0..2 {
+        for key in ["sigma", "sigma_abs"] {
+            assert_eq!(default.0["parts"][k][key], level.0["parts"][k][key]);
+        }
+    }
+    assert_eq!(default.1.events.len(), level.1.events.len());
+    let (mut moved, mut logs) = ([0, 0], 0.0);
+    // Signed, of S events: the number, and for either run the sum of the scale and the
+    // number above 30 GeV.
+    let (mut number, mut sums) = (0.0, [[0.0; 2]; 2]);
+    for (a, b) in default.1.events.iter().zip(&level.1.events) {
+        let momenta = |e: &LheEvent| e.particles.iter().map(|p| p.momentum).collect::<Vec<_>>();
+        assert_eq!(momenta(a), momenta(b));
+        assert_eq!(a.weight, b.weight);
+        let outgoing = a.particles.iter().filter(|p| p.status == 1).count();
+        moved[outgoing - 2] += usize::from(a.scale != b.scale);
+        let sign = a.weight.signum();
+        logs += (b.scale / a.scale).ln() * sign;
+        if outgoing == 2 {
+            number += sign;
+            for (sums, event) in sums.iter_mut().zip([a, b]) {
+                sums[0] += sign * event.scale;
+                sums[1] += if event.scale > 30.0 { sign } else { 0.0 };
+            }
+        }
+    }
+    println!(
+        "{moved:?} of S and H events moved; mean scale of S and fraction above 30 GeV: {:.4?}",
+        sums.map(|s| s.map(|sum| sum / number))
+    );
+    assert!(moved[0] > 100 && logs < 0.0, "{moved:?}, {logs}");
+    assert_eq!(moved[1], 0);
+}
+
 fn result_of(output: &std::process::Output) -> Value {
     let lines = stdout_of(output);
     let mut lines = lines

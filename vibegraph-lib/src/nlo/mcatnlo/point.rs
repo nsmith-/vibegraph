@@ -22,8 +22,8 @@
 //!   real is in H (`Π = 1`).
 //! * Where the event fails them and the Born passes, the real is gone and the
 //!   counterterm stays in both.
-//! * Radiation harder than the Born's softest jet has no counterterm; `Π`, `G_s` and
-//!   `G_c` still act.
+//! * Radiation harder than the Born's softest jet has no counterterm, except at a
+//!   [Born-level](super::start::BornLevel) start; `Π`, `G_s` and `G_c` still act.
 //! * The counterterm's densities are those of the shower's own kinematics: the Born's
 //!   momentum fractions, that of a radiating incoming parton over `z`. Above one it is
 //!   left out.
@@ -122,10 +122,22 @@ impl SectorShower {
     /// The scale written to an event, at the uniform `draw`.
     ///
     /// One draw serves the S and the H event of a point, except where the Born fails
-    /// the cuts, where each has its own.
+    /// the cuts, where each has its own. At a [Born-level](super::start::BornLevel) start
+    /// the scale of an S event depends on nothing else of the emission.
     pub fn written(&self, kind: EventKind, draw: f64) -> f64 {
-        let ShowerStart { range, scales } = &self.start;
+        let ShowerStart {
+            range,
+            scales,
+            born_level,
+        } = &self.start;
+        if *born_level && kind == EventKind::S {
+            return scales.written(kind, range, range.draw(draw));
+        }
         match self.counterterm {
+            // The counterterm is there, the scale of the H event as if it were not.
+            Counterterm::Vanished | Counterterm::Present if scales.radiation_is_hardest() => {
+                scales.written_without_draw(kind)
+            }
             Counterterm::NoEvent | Counterterm::Vetoed => scales.written_without_draw(kind),
             Counterterm::Vanished => scales.written(kind, range, range.max),
             Counterterm::NoBorn | Counterterm::Present => scales.written(
@@ -353,7 +365,7 @@ impl MatchedPoint {
             return shower;
         };
 
-        shower.counterterm = if shower.start.scales.radiation_is_hardest() {
+        shower.counterterm = if shower.start.vetoes_counterterm() {
             Counterterm::Vetoed
         } else {
             let weights = self.partners(process, born, value, drawn, event, &shower, scratch);

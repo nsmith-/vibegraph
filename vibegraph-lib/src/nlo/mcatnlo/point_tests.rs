@@ -74,6 +74,7 @@ impl StartingScales for Nonsense {
                 h_reference: 5.0,
                 radiation: 5.0 * radiation,
             },
+            born_level: false,
         }
     }
 }

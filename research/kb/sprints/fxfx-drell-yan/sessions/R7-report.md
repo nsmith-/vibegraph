@@ -534,7 +534,13 @@ draws / records, and the covariance is that of the draws. No threshold changed.
 * **Banked numbers**: `dy4f_0j` s101, `dy4f_fxfx01` s101 (`qcut20`) and
   `dy4f_fxfx01_fold221` s301 (`qcut30`), showered again from their event files, give all
   5353 banked means and covariances exactly.
-* **Tests**: 57, seven of them new; eight mutations, all caught, among them ignoring the draws
+* **Other ways in**: a second bank (`--b-bank`) and a second integration of one bank
+  (`--integration`) read the stored moments and number of draws; a test runs the command
+  both ways on runs with copies and on the same events written once, with the same report.
+  On every committed bank the tool's output is the same, byte for byte, as before the
+  change. The `combined` files of the FxFx banks were written again: S and H moved to
+  `reported` in them, nothing else.
+* **Tests**: 59 with those merged from the sprint, eight new; eight mutations, all caught, among them ignoring the draws
   and leaving out draws / records. In 300 toy pairs with one draw in fifty written thirty
   times, chi2/dof is 1 over the draws and above 3 over the records.
 * **Limit 1**: a rate that is not normalised to its multiplicity's integral (all of

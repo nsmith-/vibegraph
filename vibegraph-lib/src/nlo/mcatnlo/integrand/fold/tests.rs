@@ -26,6 +26,7 @@ use crate::nlo::integrand::Estimate;
 use crate::nlo::mcatnlo::integrand_tests::{
     fixed_order, integrate, process, settings, with_loops, Moving, Run,
 };
+use crate::nlo::mcatnlo::start::{BornLevel, FromKinematics, StartingScales};
 use crate::nlo::subtraction::Legs;
 use crate::pdf::PdfMember;
 use crate::unweight::ChannelIntegrand;
@@ -380,7 +381,8 @@ fn folding_moves_the_modulus_and_no_cross_section() {
 /// The average over radiation points keeps the integral over the radiation at every Born
 /// and not this distribution: where points of both signs are averaged, the event has the
 /// scale of one of them and the weight of all. A scale that depends on the Born alone is
-/// the same for all of them and keeps its distribution.
+/// the same for all of them and keeps its distribution, and so does the one written with a
+/// [Born-level](BornLevel) start.
 ///
 /// Blind to the scale of a single point, and to the point whose scale an event is given,
 /// which the comparison of events at a point sees.
@@ -401,12 +403,25 @@ fn compare_scales(borns: usize, points_each: usize) {
     // Densities that fall with x as real ones do: what the radiation costs in them decides
     // where a point has a negative weight.
     let pdf = jet_tests::densities();
+    let cases = [[2, 2, 1], [4, 4, 1]].map(|folds| [false, true].map(|level| (folds, level)));
     for (jets, (process, ptj)) in processes().iter().enumerate() {
-        for folds in [[2, 2, 1], [4, 4, 1]] {
-            let mut integrand = folded(process, &pdf, *ptj, Folding::from(folds));
+        for (folds, born_level) in cases.concat() {
+            let kinematics = FromKinematics::new(13000.0);
+            let start: Arc<dyn StartingScales> = if born_level {
+                Arc::new(BornLevel(kinematics))
+            } else {
+                Arc::new(kinematics)
+            };
+            let fks = fixed_order(process, &pdf, Arc::new(Moving), *ptj);
+            let settings = MatchedSettings {
+                folding: Folding::from(folds),
+                start,
+                ..settings()
+            };
+            let mut integrand = MatchedIntegrand::new(fks, settings).unwrap();
             integrand.train_strata(1);
             let mut rng = ChaCha8Rng::seed_from_u64(23);
-            // Of the written scale and of one of the Born.
+            // Of the written scale and of a draw from the range.
             let mut apart = [0.0; 2];
             let (mut total, mut logs) = (0.0, [0.0; 2]);
             for _ in 0..borns {
@@ -452,12 +467,15 @@ fn compare_scales(borns: usize, points_each: usize) {
             let [of_event, of_born] = apart.map(|a| a / total);
             let [single, folded] = logs.map(|l| (l / total).exp());
             println!(
-                "{jets} jets, {folds:?}: {:.2}% of the cross section at another scale, {:.0e} \
+                "{jets} jets, {folds:?}, Born level {born_level}: {:.2e} of the cross section at another scale, {:.0e} \
                  with a scale of the Born; geometric mean {single:.2} to {folded:.2} GeV",
-                100.0 * of_event,
-                of_born
+                of_event, of_born
             );
-            assert!(of_event > 0.01, "{jets} jets, {folds:?}");
+            if born_level {
+                assert!(of_event < 1e-12, "{jets} jets, {folds:?}");
+            } else {
+                assert!(of_event > 0.01, "{jets} jets, {folds:?}");
+            }
             assert!(of_born < 1e-12, "{jets} jets, {folds:?}");
         }
     }

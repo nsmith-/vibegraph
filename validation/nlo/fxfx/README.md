@@ -87,23 +87,24 @@ of the same folding. A summary without a `folding` entry is unfolded.
 
 ## The sample with up to two jets
 
-Its ten runs made their events on one integration (`generator.grids`), because
-the integration costs 23 CPU-hours and 100 000 events 0.6. The scatter of the runs
-therefore shows the events' fluctuation only; the integration's error, the larger
-part for two jets, is in each summary, and `nlo_bank.py` counts it once.
+It holds two integrations (`generator.grids`), each with its own grids and seed and
+ten event runs on it: `s501` with seeds 601 to 610, `s502` with 611 to 620. An
+integration costs 21 CPU-hours and 100 000 events 0.6. The scatter of runs on one
+integration shows the events' fluctuation only; the integration's error, the larger
+part of most rates, is in each summary, and `nlo_bank.py` counts it once per
+integration. `compare --integration s502` reads one integration against the other.
 
 It was made with three patches of `validation/madgraph/patches/`, which
 `gen_fxfx_samples.sh patch` applies to the process directory: a looser request for
 the small channels in the grid step, a faster Sudakov exponent, and a record of
-each event's excess over the unweighting bound. The first is not worth using
-again: it made the grids of 66 channels poor, which were then trained without it,
-and saved a fifth of that step. The commands below leave it out (it does nothing
-unless `VG_GRID_FLOOR` is set).
+each event's excess over the unweighting bound. The first served `s501` only and is not worth using again: it made the grids of 66
+channels poor, which were then trained without it, and saved no time. `s502` and the
+commands below leave it out (it does nothing unless `VG_GRID_FLOOR` is set).
 
 **Compare with the `_restored` choices.** aMC@NLO's unweighting loses 2.6 % of the
-absolute weight of the one-jet events and 8.7 % of the two-jet ones, so that their
-signed sums are 3.7 ± 0.9 % and 4.9 ± 2.1 % above the integrals; with the weight put
-back they agree. After the merging that is +0.3 % on the cross section and +1.2 % on the
+absolute weight of the one-jet events and 8.5 % of the two-jet ones, so that their
+signed sums are 2.6 ± 0.6 % and 5.4 ± 1.6 % above the integrals; with the weight put
+back they agree. After the merging that is +0.4 % on the cross section and +1.2 % on the
 rate of one jet (`qCut` 20), and up to 2 % in a bin of a shape.
 
     G=validation/madgraph/gen_fxfx_samples.sh
@@ -113,3 +114,8 @@ rate of one jet (`qCut` 20), and up to 2 % in a bin of a shape.
     bash validation/madgraph/fxfx_grids.sh save DIR grids012.tar.xz
     GRIDS=s501 bash validation/madgraph/bank_fxfx_samples.sh dy4f_fxfx012 601
     python3 validation/madgraph/fxfx_overflow.py collect DIR s601    # before the next seed
+
+MadGraph's absolute cross section, which weights its events, is 4 % low for two jets,
+because MINT averages iterations with weights of 1/error. The signed integrals that
+normalise this bank are right within their errors. `fxfx_readings.py DIR s601 ...`
+prints both beside two readings without that average.
