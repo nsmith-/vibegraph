@@ -234,7 +234,7 @@ pub(super) fn run(
     pdf_phase.end();
 
     let mut channels = phase::start(PhaseName::Channels);
-    let integrand = integrand(&processes, &set, &member, &run_card)?;
+    let mut integrand = integrand(&processes, &set, &member, &run_card)?;
     let count = integrand.channel_count();
     tui::state::note_channels(count);
     channels.size("channels", count);
@@ -254,12 +254,14 @@ pub(super) fn run(
         return Ok(());
     }
 
+    integrand.train(seed);
     let inputs = RunInputs {
         pdf: input,
         params: moved,
         decays: evaluated.decay_tables().to_vec(),
     };
     let setup = MatchedSetup {
+        trained: integrand.trained(),
         process: name,
         proc_card,
         beam_pdg: [run_card.lpp1, run_card.lpp2].map(|lpp| 2212 * lpp.signum() as i32),

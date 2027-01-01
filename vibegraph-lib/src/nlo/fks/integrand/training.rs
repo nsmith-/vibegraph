@@ -6,6 +6,8 @@ use nalgebra::{DMatrix, DVector};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use super::{boost_z, BornDrawn, Draw, FksChannel, FksIntegrand, EMISSION_NDIM};
 use crate::nlo::dipole::kinematics::massless_dot;
@@ -24,6 +26,19 @@ pub struct Survey {
     /// Points with a one-loop amplitude.
     pub one_loop_points: usize,
 }
+
+/// What [`FksIntegrand::train`] found, for an integrand of the same process to have again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Trained {
+    /// Of the maps of each Born.
+    shares: Vec<Vec<f64>>,
+    one_loop_ratios: Vec<OneLoopRatio>,
+}
+
+/// What was learnt does not fit the Borns of an integrand.
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+#[error("the Born processes and their phase-space maps are not those of the training")]
+pub struct OtherBorns;
 
 /// The least share of a map, over an equal one. A map that a survey finds useless can be
 /// the only one that covers a region the survey did not see.
@@ -44,7 +59,7 @@ const TRIES: usize = 100;
 /// the true one: a constant and a multiple of `ln(|s_kl|/Q²)` for each pair of coloured
 /// legs. `I` has the double logarithms of `V`; what is left at invariants far from `Q²` are
 /// single ones. Zero until it is fitted.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct OneLoopRatio(Vec<f64>);
 
 /// A point of the fit.
@@ -142,6 +157,33 @@ impl FksIntegrand<'_> {
                 }
             }
         }
+    }
+
+    /// What the training found.
+    pub fn trained(&self) -> Trained {
+        Trained {
+            shares: self.map_shares().iter().map(|of| of.to_vec()).collect(),
+            one_loop_ratios: self.one_loop_ratios.clone(),
+        }
+    }
+
+    /// Put back what an integrand of the same process, beams and cuts was
+    /// [trained](Self::trained) to. The value of a point depends on it.
+    pub fn restore(&mut self, trained: &Trained) -> Result<(), OtherBorns> {
+        let maps = |shares: &[&[f64]]| shares.iter().map(|of| of.len()).collect::<Vec<_>>();
+        let theirs: Vec<&[f64]> = trained.shares.iter().map(Vec::as_slice).collect();
+        if maps(&theirs) != maps(&self.map_shares())
+            || trained.one_loop_ratios.len() != self.draws.len()
+        {
+            return Err(OtherBorns);
+        }
+        for (draw, shares) in self.draws.iter_mut().zip(&trained.shares) {
+            if let Draw::Protons(draw) = draw {
+                draw.set_shares(shares.clone());
+            }
+        }
+        self.one_loop_ratios = trained.one_loop_ratios.clone();
+        Ok(())
     }
 
     /// The shares of the maps of each Born, in the order of [`FksProcess::borns`].

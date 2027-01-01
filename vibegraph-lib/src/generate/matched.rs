@@ -29,7 +29,7 @@ use crate::lhef::record::LheEvent;
 use crate::lhef::write::{generator_element, nlo_run_card, slha_block, InputsRead};
 use crate::nlo::events::artifact::MatchedArtifact;
 use crate::nlo::events::integrate::summary;
-use crate::nlo::events::{CandidateError, EventIntegrand, LABEL_DRAWS};
+use crate::nlo::events::{CandidateError, EventIntegrand, Provisional, LABEL_DRAWS};
 use crate::phasespace::GEV2_TO_PB;
 use crate::ufo::EvaluatedModel;
 use crate::unweight::blocks::BlockedPass;
@@ -174,6 +174,7 @@ pub fn generate<I: EventIntegrand>(
         stats.ratio_max,
         sample.duplicates
     );
+    info!("{}", source.kept_line());
     for line in outcome(artifact, &sample) {
         info!("{line}");
     }
@@ -206,7 +207,7 @@ fn maxima<I: EventIntegrand>(
                 describe_rule(options.max_rule)
             );
             let scan = Unweighter::from_stored(
-                integrand,
+                &Provisional(integrand),
                 artifact.channels.iter().map(|c| &c.grid),
                 &artifact.maxima.channels,
                 seed,
@@ -219,7 +220,7 @@ fn maxima<I: EventIntegrand>(
                 describe_scan_budget(options.scan_points)
             );
             let scan = Unweighter::try_scan_stoppable(
-                integrand,
+                &Provisional(integrand),
                 artifact
                     .channels
                     .iter()
@@ -325,14 +326,38 @@ pub fn file_estimate(modulus: f64, sample: &EmitSummary) -> (f64, f64) {
     )
 }
 
+/// What becomes of a provisionally accepted point: its event and its value over its
+/// envelope, or nothing.
+type Settled = Result<Option<(LheEvent, f64)>, CandidateError>;
+
+/// The labels' draws, and one that keeps or drops the event.
+type Pass = BlockedPass<Settled, { LABEL_DRAWS + 1 }>;
+
+/// The events that a pass has given.
+#[derive(Clone, Copy, Debug, Default)]
+struct Kept {
+    events: u64,
+    /// The sum of the weights' moduli, and of those of the negative ones.
+    weight: f64,
+    negative_weight: f64,
+    /// The sum of what the events' values have above their envelopes, each over its
+    /// envelope and times the weight it was accepted with, and the largest such ratio.
+    above: f64,
+    largest: f64,
+}
+
 /// The accept/reject passes over an [`EventIntegrand`] as a replayable source: one
 /// pass per part, or one over every part.
+///
+/// A pass accepts points on their [envelope](EventIntegrand::envelope), and the event of
+/// one is kept by its value over that.
 struct MatchedSource<'s, I> {
     artifact: &'s MatchedArtifact,
     integrand: &'s I,
     /// Per channel, its part.
     part_of: Vec<usize>,
-    passes: Vec<BlockedPass<Result<LheEvent, CandidateError>, LABEL_DRAWS>>,
+    passes: Vec<Pass>,
+    kept: Vec<Kept>,
     by_part: bool,
     /// The first accepted point that gave no event, in words; the source is empty
     /// after it.
@@ -375,18 +400,54 @@ impl<'s, I: EventIntegrand> MatchedSource<'s, I> {
             artifact,
             integrand,
             part_of,
+            kept: vec![Kept::default(); passes.len()],
             passes,
             by_part,
             fault: None,
         }
     }
 
+    /// The trials' counts of every pass.
     fn stats(&self) -> UnweightStats {
         let mut merged = UnweightStats::default();
         for pass in &self.passes {
             merged.absorb(pass.stats());
         }
         merged
+    }
+
+    /// The cross section that the events of a pass carry, and that of their moduli, in pb.
+    fn sigma_of(&self, lane: usize) -> (f64, f64) {
+        let (pass, kept) = (&self.passes[lane], &self.kept[lane]);
+        let trials = pass.stats().trials as f64;
+        if trials == 0.0 {
+            return (0.0, 0.0);
+        }
+        let scale = pass.total_w_max() * GEV2_TO_PB / trials;
+        (
+            (kept.weight - 2.0 * kept.negative_weight) * scale,
+            kept.weight * scale,
+        )
+    }
+
+    fn sigma(&self) -> (f64, f64) {
+        (0..self.passes.len())
+            .map(|lane| self.sigma_of(lane))
+            .fold((0.0, 0.0), |sum, of| (sum.0 + of.0, sum.1 + of.1))
+    }
+
+    /// Of the events as a whole: how many provisionally accepted points were kept, and what
+    /// was above the envelope.
+    fn kept_line(&self) -> String {
+        let sum = |of: fn(&Kept) -> f64| self.kept.iter().map(of).sum::<f64>();
+        let events = sum(|k| k.events as f64);
+        format!(
+            "envelope: {events} events of {} provisionally accepted points, modulus share {:.3e} \
+             above the envelope and kept, largest |value|/envelope {:.3}",
+            self.stats().accepted,
+            sum(|k| k.above) / sum(|k| k.weight).max(f64::MIN_POSITIVE),
+            self.kept.iter().map(|k| k.largest).fold(0.0, f64::max)
+        )
     }
 
     fn next_from(&mut self, lane: usize) -> Option<WeightedEvent> {
@@ -396,37 +457,51 @@ impl<'s, I: EventIntegrand> MatchedSource<'s, I> {
         let integrand = self.integrand;
         let merged = self.artifact.setup.merging.is_some();
         let layout = |channel: usize| self.artifact.parts[self.part_of[channel]].layout();
-        let prepare = |point: &AcceptedPoint, labels: [f64; LABEL_DRAWS]| {
-            integrand
-                .candidate(point.channel, &point.u, &labels)?
-                .record(&layout(point.channel), merged)
+        let prepare = |point: &AcceptedPoint, draws: [f64; LABEL_DRAWS + 1]| -> Settled {
+            let (labels, keep) = draws.split_first_chunk().expect("more draws than labels");
+            let candidate = integrand.candidate(point.channel, &point.u, labels)?;
+            let ratio = candidate.value / integrand.envelope(point.channel, &point.u);
+            if keep[0] >= ratio.abs() {
+                return Ok(None);
+            }
+            let record = candidate.record(&layout(point.channel), merged)?;
+            Ok(Some((record, ratio)))
         };
-        let pass = self.passes.get_mut(lane)?;
+        let (pass, kept) = (self.passes.get_mut(lane)?, &mut self.kept[lane]);
         // A part whose scan found no weight has nothing to draw.
         if !(pass.total_w_max() > 0.0) {
             return None;
         }
-        let (point, record) = pass.next(integrand, &prepare)?;
-        match record {
-            Ok(record) => Some(WeightedEvent {
+        loop {
+            let (point, settled) = pass.next(&Provisional(integrand), &prepare)?;
+            let (record, ratio) = match settled {
+                Ok(Some(event)) => event,
+                Ok(None) => continue,
+                Err(e) => {
+                    self.fault = Some(format!("channel {}: {e}", point.channel));
+                    return None;
+                }
+            };
+            let weight = (point.weight * ratio.abs().max(1.0)).copysign(ratio);
+            kept.events += 1;
+            kept.weight += weight.abs();
+            if weight < 0.0 {
+                kept.negative_weight += weight.abs();
+            }
+            kept.above += weight.abs() - point.weight;
+            kept.largest = kept.largest.max(ratio.abs());
+            return Some(WeightedEvent {
                 record,
-                weight: point.weight,
+                weight,
                 part: self.part_of[point.channel],
                 reweights: Vec::new(),
                 lo_record: None,
-            }),
-            Err(e) => {
-                self.fault = Some(format!("channel {}: {e}", point.channel));
-                None
-            }
+            });
         }
     }
 
-    fn part_pass(
-        &self,
-        part: usize,
-    ) -> Option<&BlockedPass<Result<LheEvent, CandidateError>, LABEL_DRAWS>> {
-        self.passes.get(part).filter(|_| self.by_part)
+    fn part_sigma(&self, part: usize) -> Option<(f64, f64)> {
+        (self.by_part && part < self.passes.len()).then(|| self.sigma_of(part))
     }
 }
 
@@ -451,33 +526,26 @@ impl<I: EventIntegrand> EventSource for MatchedSource<'_, I> {
     }
 
     fn part_sigma_pb(&self, part: usize) -> Option<f64> {
-        self.part_pass(part)
-            .map(|p| p.sigma_from_events() * GEV2_TO_PB)
+        self.part_sigma(part).map(|(sigma, _)| sigma)
     }
 
     fn part_sigma_abs_pb(&self, part: usize) -> Option<f64> {
-        self.part_pass(part)
-            .map(|p| p.sigma_abs_from_events() * GEV2_TO_PB)
+        self.part_sigma(part).map(|(_, modulus)| modulus)
     }
 
     fn restart(&mut self) {
         for pass in &mut self.passes {
             pass.restart();
         }
+        self.kept.fill(Kept::default());
         self.fault = None;
     }
 
     fn sigma_pb(&self) -> f64 {
-        let sum: f64 = self.passes.iter().map(BlockedPass::sigma_from_events).sum();
-        sum * GEV2_TO_PB
+        self.sigma().0
     }
 
     fn sigma_abs_pb(&self) -> f64 {
-        let sum: f64 = self
-            .passes
-            .iter()
-            .map(BlockedPass::sigma_abs_from_events)
-            .sum();
-        sum * GEV2_TO_PB
+        self.sigma().1
     }
 }

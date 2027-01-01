@@ -15,7 +15,8 @@ use crate::diagrams::DiagramSet;
 use crate::lhef::LhefError;
 use crate::nlo::events::artifact::Merging as MergedSample;
 use crate::nlo::fks::integrand::{
-    Beams, ConstantScales, FksIntegrand, FksIntegrandError, ScaleChoice, Scales, Settings,
+    Beams, ConstantScales, FksIntegrand, FksIntegrandError, OtherBorns, ScaleChoice, Scales,
+    Settings, Survey, Trained,
 };
 use crate::nlo::fks::point::{FksError, FksProcess};
 use crate::nlo::fxfx::sample::{Multiplicities, MultiplicitiesError};
@@ -149,7 +150,49 @@ pub fn merged_sample(processes: &[FksProcess], rc: &RunCard) -> Option<MergedSam
     })
 }
 
+/// What a matched integrand learns before it is integrated.
+const SURVEY: Survey = Survey {
+    points: 1000,
+    rounds: 4,
+    one_loop_points: 200,
+};
+
+/// The share of the S points of an integration that evaluate the one-loop amplitude: near
+/// where time times variance is least, which is broad. The amplitude takes about 1 ms with
+/// one parton in the Born and 10 to 60 ms with two, against 0.1 and 0.3 ms for the rest of
+/// a point, and its fitted stand-in is off by some 0.07 and 0.2 of the Born.
+pub(in crate::nlo) fn virtual_share(partons: usize) -> f64 {
+    if partons < 2 {
+        0.02
+    } else {
+        0.01
+    }
+}
+
 impl<'a> Multiplicities<MatchedIntegrand<'a>> {
+    /// [Train](FksIntegrand::train) the integrand of every multiplicity.
+    pub fn train(&mut self, seed: u64) {
+        for member in self.members_mut() {
+            member.fixed_order_mut().train(SURVEY, seed);
+        }
+    }
+
+    /// What it found, by multiplicity.
+    pub fn trained(&self) -> Vec<Trained> {
+        let of_each = self.members().iter();
+        of_each.map(|m| m.fixed_order().trained()).collect()
+    }
+
+    /// The integrand as it was when it was trained to `trained`.
+    pub fn restore(&mut self, trained: &[Trained]) -> Result<(), OtherBorns> {
+        let members = self.members_mut();
+        if trained.len() != members.len() {
+            return Err(OtherBorns);
+        }
+        (members.iter_mut().zip(trained))
+            .try_for_each(|(member, trained)| member.fixed_order_mut().restore(trained))
+    }
+
     /// [`MatchedIntegrand::from_run_card`] for each of the
     /// [processes](matched_processes) of `rc`.
     pub fn from_run_card(
@@ -170,8 +213,9 @@ impl<'a> MatchedIntegrand<'a> {
     /// With the beams, scales, cuts and `bwcutoff` of `rc`, and the starting scales of
     /// aMC@NLO at a `shower_scale_factor` of one; with the merging of an `ickkw = 3` card.
     ///
-    /// What an artifact records determines all of it, so that `generate` has the integrand
-    /// that was integrated.
+    /// What an artifact records determines all of it, with what the integrand was
+    /// [trained](FksIntegrand::train) to, so that `generate` has the one that was
+    /// integrated.
     pub fn from_run_card(
         process: &'a FksProcess,
         densities: &'a PdfMember,
@@ -193,7 +237,10 @@ impl<'a> MatchedIntegrand<'a> {
             Beams::Protons { beams, densities },
             scales,
             Arc::new(move |mu_r| alpha_s.eval(mu_r)),
-            Settings::default(),
+            Settings {
+                virtual_share: virtual_share(partons(process)),
+                ..Settings::default()
+            },
             rc,
         )?;
         if let Some(merging) = merging {

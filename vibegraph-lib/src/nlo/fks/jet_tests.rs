@@ -59,7 +59,7 @@ fn density(pdg: i32, x: f64) -> f64 {
     }
 }
 
-pub(super) fn densities() -> PdfMember {
+pub(in crate::nlo) fn densities() -> PdfMember {
     let flavors = vec![-4, -3, -2, -1, 1, 2, 3, 4, 21];
     let mut x: Vec<f64> = (0..60)
         .map(|k| 10f64.powf(-6.0 + 0.1 * f64::from(k)))
@@ -76,7 +76,7 @@ fn density_row(flavors: &[i32], x: f64) -> Vec<f64> {
 }
 
 /// The Borns of a process line and the engine that has their one-loop amplitudes.
-pub(super) fn process(line: &str) -> (Vec<DiagramSet>, EvaluatedModel, OneLoopProvider) {
+pub(in crate::nlo) fn process(line: &str) -> (Vec<DiagramSet>, EvaluatedModel, OneLoopProvider) {
     let model = loop_sm(SMRestrict::Default).unwrap();
     let card = parse_proc_card(&format!("generate {line}"), &ParsingOptions::default()).unwrap();
     let sets = generate_from_proc_card(&card, model.model()).unwrap();

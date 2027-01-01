@@ -22,6 +22,14 @@
 //! Both follow aMC@NLO (`driver_mintMC.f`), and so do the moduli, on which the fraction of
 //! events with negative weight depends. The cross section depends on neither.
 //!
+//! # The one-loop amplitude
+//!
+//! With a [`virtual_share`](crate::nlo::fks::integrand::Settings::virtual_share) below one
+//! the integral evaluates it at that share of the S points and has its fitted stand-in at
+//! the others. An event's weight has the amplitude itself: points are provisionally
+//! accepted on the modulus with the stand-in and [a margin](VIRTUAL_MARGIN) of the Born,
+//! and evaluate it if they are.
+//!
 //! # Merging
 //!
 //! Over a [merged](FksIntegrand::merged) fixed-order integrand the contributions take
@@ -47,14 +55,14 @@ use crate::lhef::resonance::{ResonanceLine, SubprocessResonances};
 use crate::lhef::LhefError;
 use crate::nlo::events::{
     signed_pick, CandidateError, CandidateLeg, CandidateResonance, EventCandidate, EventIntegrand,
-    EventPart, LeadingOrder, LABEL_DRAWS,
+    EventPart, LeadingOrder, PointValue, SignedPick, LABEL_DRAWS,
 };
 use crate::nlo::fks::copies::FlavourMap;
 use crate::nlo::fks::integrand::{
     from_a_beam, DrawnBorn, FksChannel, FksIntegrand, Scales, Weigher, EMISSION_NDIM,
 };
 use crate::nlo::fks::map::Kinematics;
-use crate::nlo::fks::point::{BornDrawn, BornTerm, SectorDrawn, Term};
+use crate::nlo::fks::point::{BornDrawn, BornTerm, SectorDrawn, Term, VirtualSample};
 use crate::nlo::fxfx::cluster::FxfxError;
 use crate::nlo::fxfx::weights::{
     subtract_first_order, Clustered, MergedStart, PointReweighting, Reweighting, Role,
@@ -66,6 +74,25 @@ use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
 
 type Momentum = LorentzVector<f64>;
+
+/// What the envelope of an S point with a stand-in for the one-loop amplitude has above the
+/// modulus, in units of the Born.
+///
+/// The correction to the stand-in is beyond this at a few points in a hundred and at most
+/// some twice the Born. The weight of such an event is above one by what the envelope
+/// lacks, in units of the envelope, and the points that are accepted in vain are about
+/// this many for each event.
+const VIRTUAL_MARGIN: f64 = 0.5;
+
+/// How a point has its one-loop amplitude.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OneLoop {
+    /// As the integral does.
+    Sampled,
+    StandIn,
+    /// Where the provider has no value, the stand-in remains.
+    Evaluated,
+}
 
 /// How the terms on Born kinematics are spread over the radiation variables, on which
 /// they do not depend. It moves the modulus of the S events only.
@@ -129,6 +156,18 @@ pub struct MatchedWeights {
     pub born: Vec<f64>,
     pub leading_order: LeadingOrder,
     pub sectors: Vec<SectorWeight>,
+    /// Where `born` has a part of the one-loop amplitude for the points that do not
+    /// evaluate it.
+    pub(super) sampled: Option<SampledBorn>,
+}
+
+/// The terms on Born kinematics for each flavour copy, at a point that evaluates the
+/// one-loop amplitude for others.
+#[derive(Clone, Debug)]
+pub(super) struct SampledBorn {
+    with_stand_in: Vec<f64>,
+    evaluated: Vec<f64>,
+    probability: f64,
 }
 
 impl MatchedWeights {
@@ -138,10 +177,38 @@ impl MatchedWeights {
         self.born.iter().chain(of_sectors).sum()
     }
 
-    /// The weight of a flavour copy.
-    fn of_copy(&self, copy: usize) -> f64 {
-        let of_sectors = self.sectors.iter().map(|s| s.weights[copy]);
-        self.born.get(copy).copied().unwrap_or(0.0) + of_sectors.sum::<f64>()
+    /// What an S event is picked from: the weight of each of the `copies`, with `born` for
+    /// the terms on Born kinematics.
+    fn of_copies(&self, born: &[f64], copies: usize) -> Vec<f64> {
+        let of_sectors = |copy: usize| self.sectors.iter().map(move |s| s.weights[copy]);
+        (0..copies)
+            .map(|copy| born.get(copy).copied().unwrap_or(0.0) + of_sectors(copy).sum::<f64>())
+            .collect()
+    }
+
+    /// The weights an event is picked from by [`signed_pick`]: of each of the `copies` for
+    /// S, and for H of each copy in the first sector, then in the next.
+    fn picked_from(&self, kind: EventKind, copies: usize) -> Vec<f64> {
+        match kind {
+            EventKind::S => self.of_copies(&self.born, copies),
+            EventKind::H => (self.sectors.iter())
+                .flat_map(|s| s.weights.iter().copied())
+                .collect(),
+        }
+    }
+
+    /// An estimate of the modulus that the point's events have with the one-loop amplitude
+    /// evaluated, as the weights themselves are one of their sum.
+    fn modulus(&self, kind: EventKind, copies: usize) -> f64 {
+        let size = |weights: Vec<f64>| weights.iter().map(|w| w.abs()).sum::<f64>();
+        match &self.sampled {
+            None => size(self.picked_from(kind, copies)),
+            Some(sampled) => {
+                let near = size(self.of_copies(&sampled.with_stand_in, copies));
+                let evaluated = size(self.of_copies(&sampled.evaluated, copies));
+                near + (evaluated - near) / sampled.probability
+            }
+        }
     }
 
     /// The sector whose starting scale an S event of a flavour copy takes, at the uniform
@@ -267,18 +334,21 @@ impl<'a> MatchedIntegrand<'a> {
             channel,
             u,
             &self.fks.draw_born(channel, u),
+            OneLoop::Sampled,
             scratch,
             true,
         )
     }
 
     /// `keep` says whether the events' kinematics are returned.
+    #[allow(clippy::too_many_arguments)]
     fn evaluate(
         &self,
         kind: EventKind,
         channel: &FksChannel,
         u: &[f64],
         drawn: &DrawnBorn,
+        one_loop: OneLoop,
         scratch: &mut Scratch,
         keep: bool,
     ) -> MatchedWeights {
@@ -362,38 +432,71 @@ impl<'a> MatchedIntegrand<'a> {
         };
         let [r_xi, r_y] = [drawn_xi, drawn_y];
         if let (EventKind::S, Some(value)) = (kind, &value) {
-            contributions.clear();
-            let sample = fks.virtual_sample(&born, q2, r_phi);
-            let has_virtual = self.point.born_terms(
-                process,
-                &born,
-                value,
-                parameters,
-                q2,
-                sample,
-                matched,
-                contributions,
-            );
-            if let Some(s) = &s {
-                let born_terms = contributions.iter_mut().map(|c| &mut c.contribution);
-                subtract_first_order(born_terms, &s.sudakov);
-            }
             let spread = match self.born_spread {
                 BornSpread::LikeEmission => 4.0 * r_xi * r_y * slope,
                 BornSpread::Flat => 1.0,
             };
-            out.born = vec![0.0; copies];
-            for c in contributions.iter() {
-                weigh(c, None, None, spread, &mut out.born);
-                if c.contribution.term == Term::Born {
-                    let mut leading_order = vec![0.0; copies];
-                    weigh(c, None, None, spread, &mut leading_order);
-                    let size = leading_order.iter().map(|w| w.abs()).sum();
-                    out.leading_order = LeadingOrder::new(size, true);
-                    if !has_virtual {
-                        out.leading_order.without_virtual = size * sample.points_for_one();
+            // The weights of the copies, and whether the amplitude had a value or was not
+            // asked for.
+            let mut born_terms = |sample: VirtualSample, leading_order: &mut LeadingOrder| {
+                contributions.clear();
+                let has_virtual = self.point.born_terms(
+                    process,
+                    &born,
+                    value,
+                    parameters,
+                    q2,
+                    sample,
+                    matched,
+                    contributions,
+                );
+                if let Some(s) = &s {
+                    let born_terms = contributions.iter_mut().map(|c| &mut c.contribution);
+                    subtract_first_order(born_terms, &s.sudakov);
+                }
+                let mut weights = vec![0.0; copies];
+                for c in contributions.iter() {
+                    weigh(c, None, None, spread, &mut weights);
+                    if c.contribution.term == Term::Born {
+                        let mut of_born = vec![0.0; copies];
+                        weigh(c, None, None, spread, &mut of_born);
+                        let size = of_born.iter().map(|w| w.abs()).sum();
+                        *leading_order = LeadingOrder::new(size, has_virtual);
                     }
                 }
+                weights
+            };
+            let leading_order = &mut out.leading_order;
+            let evaluated = |ratio| VirtualSample::Corrected {
+                ratio,
+                probability: 1.0,
+            };
+            match (one_loop, fks.virtual_sample(&born, q2, r_phi)) {
+                (_, sample @ VirtualSample::Exact)
+                | (OneLoop::Sampled, sample @ VirtualSample::Near { .. }) => {
+                    out.born = born_terms(sample, leading_order);
+                }
+                (OneLoop::Sampled, VirtualSample::Corrected { ratio, probability }) => {
+                    let with_stand_in = born_terms(VirtualSample::Near { ratio }, leading_order);
+                    let evaluated = born_terms(evaluated(ratio), leading_order);
+                    leading_order.without_virtual /= probability;
+                    out.born = (with_stand_in.iter().zip(&evaluated))
+                        .map(|(near, exact)| near + (exact - near) / probability)
+                        .collect();
+                    out.sampled = Some(SampledBorn {
+                        with_stand_in,
+                        evaluated,
+                        probability,
+                    });
+                }
+                (
+                    OneLoop::StandIn,
+                    VirtualSample::Near { ratio } | VirtualSample::Corrected { ratio, .. },
+                ) => out.born = born_terms(VirtualSample::Near { ratio }, leading_order),
+                (
+                    OneLoop::Evaluated,
+                    VirtualSample::Near { ratio } | VirtualSample::Corrected { ratio, .. },
+                ) => out.born = born_terms(evaluated(ratio), leading_order),
             }
         }
 
@@ -462,15 +565,24 @@ impl<'a> MatchedIntegrand<'a> {
         out
     }
 
-    /// The weights an event is picked from by [`signed_pick`]: of each of the `copies` for
-    /// S, and for H of each copy in the first sector, then in the next.
-    fn picked_from(kind: EventKind, weights: &MatchedWeights, copies: usize) -> Vec<f64> {
-        match kind {
-            EventKind::S => (0..copies).map(|copy| weights.of_copy(copy)).collect(),
-            EventKind::H => (weights.sectors.iter())
-                .flat_map(|s| s.weights.iter().copied())
-                .collect(),
-        }
+    /// The kind of event and the weights of a point, and how many flavour copies its Born
+    /// has.
+    fn of_point(
+        &self,
+        channel: usize,
+        u: &[f64],
+        one_loop: OneLoop,
+    ) -> (EventKind, MatchedWeights, usize) {
+        let (kind, channel) = self.channel(channel);
+        let scratch = &mut *self.scratch.get_or_default().borrow_mut();
+        let drawn = self.fks.draw_born(channel, u);
+        let weights = self.evaluate(kind, channel, u, &drawn, one_loop, scratch, false);
+        (kind, weights, self.copies(channel).len())
+    }
+
+    /// The fixed-order integrand, to be [trained](FksIntegrand::train).
+    pub fn fixed_order_mut(&mut self) -> &mut FksIntegrand<'a> {
+        &mut self.fks
     }
 
     /// The flavour copies of the Born of a channel.
@@ -505,7 +617,7 @@ impl ChannelIntegrand for MatchedIntegrand<'_> {
     }
 
     fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
-        self.value_and_leading_order(channel, u).0
+        self.point(channel, u).value
     }
 }
 
@@ -531,14 +643,30 @@ impl EventIntegrand for MatchedIntegrand<'_> {
         vec![1.0 / n as f64; n]
     }
 
-    fn value_and_leading_order(&self, channel: usize, u: &[f64]) -> (f64, LeadingOrder) {
-        let (kind, channel) = self.channel(channel);
-        let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        let drawn = self.fks.draw_born(channel, u);
-        let weights = self.evaluate(kind, channel, u, &drawn, scratch, false);
-        let copies = self.copies(channel).len();
-        let pick = signed_pick(&Self::picked_from(kind, &weights, copies), u[u.len() - 1]);
-        (pick.map_or(0.0, |pick| pick.value), weights.leading_order)
+    fn point(&self, channel: usize, u: &[f64]) -> PointValue {
+        let (kind, weights, copies) = self.of_point(channel, u, OneLoop::Sampled);
+        let pick = signed_pick(&weights.picked_from(kind, copies), u[u.len() - 1]);
+        PointValue {
+            value: pick.map_or(0.0, |pick| pick.value),
+            modulus: weights.modulus(kind, copies),
+            leading_order: weights.leading_order,
+        }
+    }
+
+    fn event_value(&self, channel: usize, u: &[f64]) -> f64 {
+        let (kind, weights, copies) = self.of_point(channel, u, OneLoop::Evaluated);
+        let pick = signed_pick(&weights.picked_from(kind, copies), u[u.len() - 1]);
+        pick.map_or(0.0, |pick| pick.value)
+    }
+
+    fn envelope(&self, channel: usize, u: &[f64]) -> f64 {
+        let (kind, weights, copies) = self.of_point(channel, u, OneLoop::StandIn);
+        let margin = if self.fks.settings().virtual_share < 1.0 {
+            VIRTUAL_MARGIN * weights.leading_order.all
+        } else {
+            0.0
+        };
+        weights.modulus(kind, copies) + margin
     }
 
     fn candidate(
@@ -551,12 +679,11 @@ impl EventIntegrand for MatchedIntegrand<'_> {
         let (kind, channel) = self.channel(channel);
         let drawn = self.fks.draw_born(channel, u);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        let weights = self.evaluate(kind, channel, u, &drawn, scratch, true);
+        let weights = self.evaluate(kind, channel, u, &drawn, OneLoop::Evaluated, scratch, true);
         let copies = self.copies(channel);
-        let from = Self::picked_from(kind, &weights, copies.len());
-        let pick = signed_pick(&from, u[u.len() - 1])
-            .ok_or_else(|| failed("the point has no weight".to_string()))?
-            .index;
+        let from = weights.picked_from(kind, copies.len());
+        let SignedPick { index: pick, value } = signed_pick(&from, u[u.len() - 1])
+            .ok_or_else(|| failed("the point has no weight".to_string()))?;
         let (picked_sector, copy) = (pick / copies.len(), pick % copies.len());
 
         let fks = &self.fks;
@@ -644,6 +771,7 @@ impl EventIntegrand for MatchedIntegrand<'_> {
             (Vec::new(), fks.scale_choice().scales(term, &at).mu_r)
         });
         Ok(EventCandidate {
+            value,
             incoming: [legs[0], legs[1]],
             resonances: resonances(&own.resonances, self.bwcutoff, &outgoing),
             outgoing,

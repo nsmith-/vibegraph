@@ -52,7 +52,7 @@ use crate::vegas::{IterationCombination, VegasConfig};
 mod training;
 
 use training::OneLoopRatio;
-pub use training::Survey;
+pub use training::{OtherBorns, Survey, Trained};
 
 type Momentum = LorentzVector<f64>;
 
@@ -204,7 +204,7 @@ impl Draw {
 pub(in crate::nlo) struct FksChannel {
     pub born: usize,
     /// Of the Born's [`Draw`].
-    map: usize,
+    pub(in crate::nlo) map: usize,
     pub tau_min: f64,
     pub observable: Arc<dyn Observable>,
     pub born_outgoing: OutgoingLegs,

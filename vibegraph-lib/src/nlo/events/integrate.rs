@@ -2,10 +2,11 @@
 
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
+use rayon::prelude::*;
 use tracing::{info, warn};
 
 use super::artifact::{MatchedArtifact, MatchedChannel, MatchedPart, MatchedSetup, ProbePoint};
-use super::EventIntegrand;
+use super::{EventIntegrand, Provisional};
 use crate::artifact::{StoredMaxima, StoredScanBudget, WRITER_VERSION};
 use crate::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
 use crate::generate::scan_seed;
@@ -33,21 +34,20 @@ pub enum MatchedIntegrationError {
     NoWeight(#[from] NoUsableWeight),
 }
 
-/// Shares per part: the positive and the negative values, the leading-order weight and
-/// the part of it without a one-loop amplitude.
+/// Shares per part: the modulus, the negative values, the leading-order weight and the
+/// part of it without a one-loop amplitude.
 const SHARES: usize = 4;
 
-/// An integrand's value split by part and sign, so that the integration measures
-/// each part's modulus from the same points as its cross section, with the
-/// leading-order weight beside it.
-struct SplitBySign<'a, I> {
+/// An integrand with each part's modulus and leading-order weight for shares, so that the
+/// integration measures them from the same points as the part's cross section.
+struct WithModuli<'a, I> {
     integrand: &'a I,
     /// Per channel, its part.
     part: Vec<usize>,
     parts: usize,
 }
 
-impl<I: EventIntegrand> ChannelIntegrand for SplitBySign<'_, I> {
+impl<I: EventIntegrand> ChannelIntegrand for WithModuli<'_, I> {
     fn channel_count(&self) -> usize {
         self.integrand.channel_count()
     }
@@ -74,14 +74,15 @@ impl<I: EventIntegrand> ChannelIntegrand for SplitBySign<'_, I> {
         first..first + SHARES
     }
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
-        let (value, leading_order) = self.integrand.value_and_leading_order(channel, u);
-        if value != 0.0 {
+        let point = self.integrand.point(channel, u);
+        if point.value != 0.0 {
             let own = &mut shares[SHARES * self.part[channel]..][..SHARES];
-            own[usize::from(value < 0.0)] += value;
-            own[2] += leading_order.all;
-            own[3] += leading_order.without_virtual;
+            own[0] += point.modulus;
+            own[1] += point.value.min(0.0);
+            own[2] += point.leading_order.all;
+            own[3] += point.leading_order.without_virtual;
         }
-        value
+        point.value
     }
 }
 
@@ -116,7 +117,7 @@ pub fn integrate<I: EventIntegrand>(
             "the channel weights are not positive numbers that sum to one (sum {total})"
         )));
     }
-    let split = SplitBySign {
+    let split = WithModuli {
         integrand,
         part: layout
             .iter()
@@ -145,14 +146,14 @@ pub fn integrate<I: EventIntegrand>(
         first += p.channels;
         let sigma: f64 = own.iter().map(|c| c.result.integral).sum();
         let variance: f64 = own.iter().map(|c| c.result.std_dev.powi(2)).sum();
-        let [positive, negative, all, without_virtual] =
+        let [modulus, negative, all, without_virtual] =
             [0, 1, 2, 3].map(|s| report.shares[SHARES * k + s].integral);
         // Without a negative value the modulus is σ itself, to the bit: the event
         // strategies read an inequality as a sample with signs.
         let modulus = if negative == 0.0 {
             sigma
         } else {
-            (positive - negative).max(sigma.abs())
+            modulus.max(sigma.abs())
         };
         if !(sigma.is_finite() && variance.is_finite() && modulus.is_finite()) {
             return Err(MatchedIntegrationError::NotFinite);
@@ -171,7 +172,7 @@ pub fn integrate<I: EventIntegrand>(
 
     let rule = MaxRule::truncated(UNIT_EXCESS_SHARE).expect("a share below one");
     let scan = Unweighter::try_scan_stoppable(
-        integrand,
+        &Provisional(integrand),
         channels.iter().map(|c| (&c.grid, c.neval)),
         scan_seed(seed),
         rule,
@@ -214,22 +215,28 @@ pub fn integrate<I: EventIntegrand>(
     Ok(artifact)
 }
 
-/// The integrand's value at one point per channel, the first of a flat stream at
-/// which it does not vanish.
+/// The value of an event at one point per channel, the first of a flat stream at which
+/// the integrand does not vanish.
 fn probe<I: EventIntegrand>(
     integrand: &I,
     channels: &[ChannelIntegration],
     seed: u64,
 ) -> Vec<ProbePoint> {
     let mut rng = ChaCha8Rng::seed_from_u64(seed ^ PROBE_SEED_OFFSET);
-    (0..channels.len())
-        .filter_map(|channel| {
-            let ndim = integrand.channel_grid_ndim(channel) + integrand.scale_draw_ndim();
-            (0..PROBE_DRAWS).find_map(|_| {
-                let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
-                let value = integrand.value_in_channel(channel, &u);
-                (value != 0.0).then_some(ProbePoint { channel, u, value })
-            })
+    let drawn = (0..channels.len()).filter_map(|channel| {
+        let ndim = integrand.channel_grid_ndim(channel) + integrand.scale_draw_ndim();
+        (0..PROBE_DRAWS).find_map(|_| {
+            let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
+            (integrand.envelope(channel, &u) != 0.0).then_some((channel, u))
+        })
+    });
+    let drawn: Vec<_> = drawn.collect();
+    drawn
+        .into_par_iter()
+        .map(|(channel, u)| ProbePoint {
+            value: integrand.event_value(channel, &u),
+            channel,
+            u,
         })
         .collect()
 }

@@ -11,7 +11,7 @@ use std::ops::Range;
 use thiserror::Error;
 
 use crate::nlo::events::{
-    CandidateError, EventCandidate, EventIntegrand, EventPart, LeadingOrder, LABEL_DRAWS,
+    CandidateError, EventCandidate, EventIntegrand, EventPart, PointValue, LABEL_DRAWS,
 };
 use crate::sampler::CoordRole;
 use crate::unweight::ChannelIntegrand;
@@ -60,6 +60,11 @@ impl<I: ChannelIntegrand> Multiplicities<I> {
 
     pub fn members(&self) -> &[I] {
         &self.members
+    }
+
+    /// For a change that leaves each member's channels and dimensions as they are.
+    pub(in crate::nlo) fn members_mut(&mut self) -> &mut [I] {
+        &mut self.members
     }
 
     /// The channels of member `n`.
@@ -144,9 +149,19 @@ impl<I: EventIntegrand> EventIntegrand for Multiplicities<I> {
         of_each.map(|weight| weight / n).collect()
     }
 
-    fn value_and_leading_order(&self, channel: usize, u: &[f64]) -> (f64, LeadingOrder) {
+    fn point(&self, channel: usize, u: &[f64]) -> PointValue {
         let (member, channel) = self.locate(channel);
-        self.members[member].value_and_leading_order(channel, u)
+        self.members[member].point(channel, u)
+    }
+
+    fn event_value(&self, channel: usize, u: &[f64]) -> f64 {
+        let (member, channel) = self.locate(channel);
+        self.members[member].event_value(channel, u)
+    }
+
+    fn envelope(&self, channel: usize, u: &[f64]) -> f64 {
+        let (member, channel) = self.locate(channel);
+        self.members[member].envelope(channel, u)
     }
 
     fn candidate(

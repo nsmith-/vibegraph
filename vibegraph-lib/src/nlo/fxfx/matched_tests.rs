@@ -34,7 +34,9 @@ use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::integrand::proton::tests::{toy, toy_pdf};
 use crate::nlo::mcatnlo::integrand::{BornSpread, MatchedIntegrand, MatchedSettings};
 use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
-use crate::nlo::mcatnlo::run_card::{matched_processes, merged_sample, MatchedRunError};
+use crate::nlo::mcatnlo::run_card::{
+    matched_processes, merged_sample, virtual_share, MatchedRunError,
+};
 use crate::nlo::mcatnlo::scale::EventKind;
 use crate::nlo::mcatnlo::start::{FromKinematics, ShowerStart, StartPoint, StartingScales};
 use crate::nlo::subtraction::Legs;
@@ -404,7 +406,10 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
     for k in 0..POINTS {
         let channel = k % fixed_order.channel_count();
         let ndim = fixed_order.channel_grid_ndim(channel) + fixed_order.scale_draw_ndim();
-        let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
+        let mut u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
+        // Every point has to evaluate its amplitude, which the digits of the azimuth's
+        // uniform decide.
+        u[ndim - 2] = (u[ndim - 2] * 1024.0).floor() / 1024.0;
         let before = fixed_order.process().virtual_points();
         let terms = fixed_order.weighted(channel, &u);
         let born = terms.iter().find(|w| w.contribution.term == Term::Born);
@@ -416,6 +421,7 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
     }
 
     let setup = MatchedSetup {
+        trained: Vec::new(),
         process: "u u~ > e+ e- [QCD]".to_string(),
         proc_card: proc_card.to_string(),
         beam_pdg: [2212, 2212],
@@ -429,7 +435,7 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
         generate,
     };
     let budget = Budget::Fixed {
-        neval: 40_000,
+        neval: 200_000,
         niter: 4,
     };
     let counted = || run.members()[0].virtual_points();
@@ -440,7 +446,8 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
         / (points.evaluated - before.evaluated) as f64;
     let (share, want) = (artifact.without_virtual(), below / all);
     println!("{share:.4} of the leading order, {want:.4} at uniform points; {of_points:.4} of the points");
-    assert!((share / want - 1.0).abs() < 0.05);
+    // One S point in fifty evaluates the amplitude: 5% from seed to seed.
+    assert!((share / want - 1.0).abs() < 0.2);
     assert!((of_points / want - 1.0).abs() > 0.3);
     let [s, h] = &artifact.parts[..] else {
         panic!("two parts");
@@ -523,6 +530,7 @@ fn a_card_with_two_multiplicities_is_one_merged_run() {
                 ALPHA_S,
                 Settings {
                     jet_pt: PTJ,
+                    virtual_share: virtual_share(multiplicity as usize),
                     ..Settings::default()
                 },
             )
