@@ -1298,3 +1298,67 @@
   exactly since its files have no repeats), with a planted-file test and
   mutations; the gate is then re-read at five and at seven runs, and both
   readings, before and after, are recorded.
+* **R8's follow-up merged** (`5b795a8`; a conflict in `nlo_bank.py` with
+  R7's change, resolved keeping the three modes `--b`, `--b-bank`,
+  `--integration`; 51 tool tests pass, both bank-against-bank modes
+  smoke-tested). The 0+1+2 bank now holds two independent integrations
+  (`s501`, ten runs; `s502`, seed 502 and no floor, ten runs), each
+  integration's error counted once. `s502` against `s501`: PASS at both
+  merging scales, every scalar pull below 1. Combined, pb: merged 1893.6 ±
+  4.6 (20 GeV) and 1895.1 ± 3.5 (30); jets 1409.0 ± 2.3, 333.8 ± 2.1, 106.5
+  ± 1.9, 44.3 ± 0.9 and 1418.5 ± 2.3, 332.3 ± 1.5, 102.8 ± 1.2, 41.5 ±
+  0.8; before the shower 1797.4 ± 2.6, 911.6 ± 4.9, 414.6 ± 5.8.
+  **Three readings of aMC@NLO's two-jet integral** (signed): as quoted
+  (1/error weighting of the envelope step) 414.6 ± 5.8; by points 420.5 ±
+  9.2; from the event step 417.4 ± 4.8. So MINT's weighting does not
+  explain vibegraph's 437.2 ± 10.2 (+1.75σ against the event step, +1.2σ
+  by points): the difference stands as a fluctuation under 2σ. The
+  *absolute* integrals are another matter: quoted 2286.0 ± 6.4, by points
+  2368.7 ± 10.5, event step 2380.0 ± 4.8, 4% low as quoted, in every class
+  (`q g` alone +63 ± 6 pb); the bank normalises each multiplicity to the
+  signed integral, so its rates are unaffected, but within a multiplicity
+  the channels keep low absolute weights (two jets: `q q` 6%, `q g` 4%,
+  `g g` 2%), which can tilt shapes slightly. The floor of R8's first
+  integration saved no time and lowered 389 channels by 0.2% of the
+  two-jet part.
+* **The bank is now twice as precise, which moves the resolution rule.**
+  The rule (each scalar's error at most 1.5 times the bank's) was fixed
+  when the bank was one integration of ten runs, and the sample size here
+  (seven runs) was chosen against that. The gate is therefore read as
+  decided, against the integration it was decided on (`s501`, restored),
+  and in addition against `s502` alone, an independent replicate of the
+  reference, and against the combined bank, where "too coarse" is reported
+  with the reach at 3σ rather than answered by more runs. That choice is
+  the manager's, made before any reading against `s502` or the combined
+  bank exists, and is flagged to the owner.
+* **The Born-level starting scale, after the shower** (E2 `ced7f05`,
+  matched Drell–Yan, five runs each of 100 000 events, seeds 21 to 25):
+  * **folded `4, 4, 1` with the option against unfolded with the option:
+    PASS.** σ +0.44; jets −0.02, +0.53, +0.22, −0.87; shapes p 0.14 to
+    0.98; largest bin pull 2.91 against 4.03. Negative events 7.58% →
+    2.08%. So with a Born-level scale folding is neutral for the shower,
+    where with the pin's scale both programs' folded samples fail against
+    their unfolded ones.
+  * against the pinned aMC@NLO (`dy4f_0j`), for the record: σ agrees
+    (+0.12) and the jet rates do not: no jet 1457 against 1419 pb, one jet
+    282 against 316 (−10.6%), two jets 54.6 against 58.1; `pT(ee)` χ²
+    3357/16. That is the size and direction the later paper quotes for its
+    whole new construction (up to 12% near 30 GeV): the pin's S events
+    carry the top of the scale range where the sampled point has no
+    counterterm, an extra unsubtracted emission. **No reference with the
+    new construction exists here**, so the option is tested for internal
+    consistency only.
+* **E2 merged, gated** (`ace15b0`): `born = s_event_start` and `True =
+  folding_over_legs` in the run card, both off by default. Reported: fmt
+  and both clippy lines clean; workspace and hermetic 3172 passed, 0
+  failed, 58 ignored. Its table (toy densities, merged 0+1, three seeds):
+  negative 25.1% unfolded, 20.0% at `2, 2, 1`, 18.8% at `4, 4, 1`, 17.7% at
+  `2, 2, 1` over every emitting leg, at 1, 1.9, 5.7 and 3.4 times the cost
+  of a point; cost times cost factor 1, 1.34, 3.63, 2.01. **No option
+  pays for the generator alone.** 64% of what is left is H with one jet
+  at a soft second parton; with S entirely positive the sample would
+  still be about 14% negative. That is what the reweighting of
+  arXiv:2502.08053 proper would have to beat, and it acts on S; so for
+  this process it is not the next step, and the residue is in H, where
+  the remedy is a different matching (the MC@NLO-Δ of the same authors'
+  earlier paper, or a positive-definite scheme), not a reweighting.
