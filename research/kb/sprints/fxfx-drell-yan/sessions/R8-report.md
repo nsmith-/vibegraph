@@ -27,6 +27,9 @@ member 0 sha256 `4f1b505e…b964d`.
   hold the same events with that weight put back; only they come near the integral.
 - MadGraph's absolute cross section, which normalises the events, is 4 % low for two jets.
   The signed one, which normalises the bank, is right within its error (third section).
+- **The Born entry of the S-events equals vibegraph's within 0.4 % at every multiplicity**:
+  421.5 ± 1.0 pb against 420.4 ± 1.0 with two jets (fifth section).
+- vibegraph runs with seeds 8, 9 and 10 are banked in `runs/fxfx012/` (sixth section).
 - The limit is the integral of the two-jet multiplicity, 414.6 ± 5.8 pb (1.4 %). More
   events would help little; more integration would.
 - The patches pass the 0+1 control. Two jets needed one more repair, described below.
@@ -160,6 +163,86 @@ and points tried; "integrals" adds the error MadGraph gives each channel's quote
 
 aMC@NLO writes no event twice: `draw_numbers` finds 2 000 000 draws in the 2 000 000
 records of the 20 files.
+
+# The Born entry of the S-events
+
+Asked by the manager, to find where vibegraph's larger S part with two jets comes from.
+
+**From the logs it is too coarse.** Each iteration of MINT's envelope step prints a `Born`.
+By the source it counts only points that evaluated the virtual and is not divided by
+`virtual_fraction`, which is frozen in that step. Divided by it, by points, s501 and s502
+give 1584.6 ± 14.1, 674.8 ± 14.6 and 420.4 ± 10.9 pb (np = 0, 1, 2). Adding iterations of
+the grid step gives smaller errors, but at np = 2 the value then moves from 399 to 411 pb with
+the first iteration used, each quoted ± 5, so I dropped that.
+
+**MadGraph's `born` mode gives it at every point.** `validation/madgraph/fxfx_born.py` runs
+the envelope step again in that mode, on the finished grids, with the unmodified program:
+virtual, counterterms and real emission are off. In the source the Born still gets the FxFx
+factor, scales, densities and channel weight. All 600 channels of each set, by points, pb:
+
+| | `s501` grids | `s502` grids | mean | vibegraph |
+|---|---|---|---|---|
+| np = 0, rerun | 1589.03 ± 0.85 | 1588.24 ± 0.84 | 1588.6 ± 0.6 | 1589.0 ± 0.6 |
+| np = 0, first pass | 1582.1 ± 4.2 | 1581.8 ± 4.5 | 1582.0 ± 3.1 | |
+| np = 1 | 693.8 ± 1.6 | 689.1 ± 1.5 | 691.4 ± 1.1 | 691.7 ± 0.5 |
+| qg | 439.0 ± 1.3 | 434.7 ± 1.2 | 436.9 ± 0.9 | |
+| q q̄ | 254.8 ± 0.9 | 254.4 ± 0.9 | 254.6 ± 0.6 | |
+| np = 2 | 421.9 ± 1.1 | 421.0 ± 1.6 | **421.5 ± 1.0** | **420.4 ± 1.0** |
+| qg | 309.3 ± 1.0 | 308.7 ± 1.5 | 309.0 ± 0.9 | |
+| gg | 25.62 ± 0.20 | 25.80 ± 0.24 | 25.71 ± 0.16 | |
+| q q̄ → gg | 39.67 ± 0.25 | 39.21 ± 0.23 | 39.44 ± 0.17 | |
+| four quarks, same flavour | 14.62 ± 0.07 | 14.69 ± 0.06 | 14.66 ± 0.05 | |
+| four quarks, different | 32.74 ± 0.11 | 32.60 ± 0.13 | 32.67 ± 0.09 | |
+
+- vibegraph's column is the manager's, from six of their integrations; I did not compute it.
+- np = 0 was rerun after I had seen vibegraph's number, because the first pass was 2.3σ below
+  it: the same 8 channels with 18 times the points and new seeds. The rest was run once.
+- MINT's own 1/error average of the same iterations is 1 % lower at np = 2 (418.6, 416.8).
+- Not seen by this test: the other rows of S, and a region that the grids of both sets miss.
+
+The S part by class, from the events of both sets at their channels' event-step integrals
+(`restored_channels`), np = 2, pb. Classes are of the event's own initial state, which for
+H-events is that of the real emission:
+
+| | S + H | S | H |
+|---|---|---|---|
+| all | 417.8 ± 4.8 | 493.2 ± 3.6 | −75.4 ± 3.1 |
+| gg | 34.7 ± 0.9 | 33.9 ± 0.7 | 0.8 ± 0.6 |
+| qg | 291.3 ± 4.2 | 361.0 ± 3.3 | −69.7 ± 2.6 |
+| q q̄ | 50.4 ± 1.4 | 62.8 ± 1.0 | −12.4 ± 1.0 |
+| q q̄′ | 16.1 ± 0.9 | 13.6 ± 0.5 | 2.5 ± 0.7 |
+| qq, same flavour | 7.0 ± 0.8 | 6.6 ± 0.7 | 0.4 ± 0.4 |
+| qq, different | 18.3 ± 0.9 | 15.4 ± 0.6 | 2.9 ± 0.6 |
+
+# vibegraph runs
+
+Build `a6ef691`, 6 iterations of 4 million points, on this container's 4 cores. Seeds 8, 9
+and 10 have 50 000 events each (generate seed 100 + N), banked at both `qCut`s in
+`runs/fxfx012/`. I did not compare them with the MadGraph bank: the manager reads that gate.
+Integrals in pb:
+
+| seed | 8 | 9 | 10 |
+|---|---|---|---|
+| S, 0 jets | 1352.2 ± 2.0 | 1352.2 ± 1.9 | 1355.1 ± 1.9 |
+| H, 0 jets | 436.8 ± 1.3 | 439.9 ± 1.2 | 440.4 ± 1.2 |
+| S, 1 jet | 851.0 ± 6.2 | 858.9 ± 3.5 | 855.6 ± 3.5 |
+| H, 1 jet | 59.1 ± 3.2 | 51.9 ± 2.7 | 48.3 ± 2.7 |
+| S, 2 jets | 518.0 ± 10.0 | 501.1 ± 9.5 | 480.1 ± 12.2 |
+| H, 2 jets | −78.7 ± 10.1 | −89.1 ± 11.7 | −70.1 ± 8.3 |
+| total | 3138.4 ± 16.0 | 3115.0 ± 15.9 | 3109.4 ± 15.6 |
+| absolute | 6819.1 | 6753.5 | 6773.1 |
+| χ²/dof of the iterations | 2.75 | 0.54 | 1.69 |
+| negative events, expected | 26.99 % | 26.94 % | 27.05 % |
+| negative events, found | 26.94 % | 26.94 % | 26.99 % |
+| one-loop points without two digits | 518 of 130 004 | 502 of 140 243 | 519 of 138 712 |
+| their share of the leading order | 3.7e-4 | 1.9e-5 | 1.6e-4 |
+| sampling efficiency | 3.21e-3 | 2.82e-3 | 3.15e-3 |
+| records / draws | 50 004 / 48 578 | 50 000 / 48 700 | 50 000 / 48 557 |
+| largest draw, records | 38 | 46 | 86 |
+| integrate / events, s | 3068 / 3031 | 2690 / 3358 | 3000 / 3545 |
+
+Seeds 11 to 15, integration only, asked for to measure the spread of the two-jet part, are
+running; their rows follow here.
 
 # The patches
 
@@ -432,6 +515,9 @@ GRIDS=s501 VG_FXFX_REUSE=1 bash validation/madgraph/bank_fxfx_samples.sh dy4f_fx
 python3 validation/madgraph/fxfx_overflow.py collect $W/dy4f_fxfx012 s601
 python3 validation/madgraph/fxfx_overflow.py restore $W/dy4f_fxfx012/Events/s6??
 pixi run -e pythia python validation/pythia/nlo_bank.py add --reweight RUN/restored.npy --shower qcut20_restored ...
+LHAPDF_DATA_PATH=$W/two/lhapdf python3 validation/madgraph/fxfx_born.py $W/dy4f_fxfx012 $W/born/s501 --seed 9501
+LHAPDF_DATA_PATH=$W/two/lhapdf python3 validation/madgraph/fxfx_born.py $W/two/dy4f_fxfx012 $W/born/s502 --seed 9502
+python3 validation/madgraph/fxfx_born.py --read $W/born/s501 $W/born/s502   # np = 0 rerun: --accuracy 0.0006, seeds 9601, 9602
 pixi run -e pythia python validation/pythia/nlo_bank.py null --bank validation/nlo/fxfx/bank/dy4f_fxfx012 --shower qcut20_restored
 ```
 
@@ -466,13 +552,15 @@ committed: the rule is above, and a run without the floor does not need it.
 | a restored weight removes the shift within a multiplicity | a toy that holds the events thrice | wrong factors from MadGraph |
 | the restored events add up to the integral | MadGraph's own envelope step | a loss common to both; the low absolute normalisation |
 | the error of the paired shift | toys with four channels (`test_nlo_channel_shift.py`); without the points-tried term it fails | channels with few events, where it is too wide |
+| Born entry in `born` mode | vibegraph's Born entry; the other set of grids | the other rows of S; a region both sets of grids miss |
+| class of a Born process from its directory name | names written by hand (`test_nlo_channel_shift.py`) | a class the table does not name |
 | integrals by points and from the event step | each other, np = 0 | the grids and envelope, which they share |
 
 # Gate
 
 ```
 $ pixi run -e pythia test-nlo-pythia
-Ran 41 tests in 24.592s
+Ran 62 tests in 89.682s
 OK
 $ pixi run -e pythia test-mlm-pythia        # shares mlm_match.py
 Ran 30 tests in 0.011s
