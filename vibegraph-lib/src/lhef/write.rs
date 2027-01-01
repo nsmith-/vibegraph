@@ -1581,9 +1581,15 @@ mod tests {
             "iseed is the generation's seed"
         );
         // What only a next-to-leading-order card has is no part of MadGraph's.
-        let jets = ["jetalgo", "jetradius", "folding"];
-        assert!(jets.iter().all(|name| !fields.contains_key(*name)));
-        assert_eq!(fields.len(), parsed.iter().filter(|(name, _)| !jets.contains(name)).filter(|(_, v)| !matches!(v, ParamValue::Opaque(s) | ParamValue::Str(s) if s.trim().is_empty())).count());
+        let of_nlo = [
+            "jetalgo",
+            "jetradius",
+            "folding",
+            "folding_over_legs",
+            "s_event_start",
+        ];
+        assert!(of_nlo.iter().all(|name| !fields.contains_key(*name)));
+        assert_eq!(fields.len(), parsed.iter().filter(|(name, _)| !of_nlo.contains(name)).filter(|(_, v)| !matches!(v, ParamValue::Opaque(s) | ParamValue::Str(s) if s.trim().is_empty())).count());
     }
 
     /// The record joins the integration card with the generation's settings as
