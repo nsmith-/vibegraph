@@ -1479,3 +1479,31 @@
   means agree to every digit, so this is the formal test and a
   reproduction on a second machine, **not** more statistics. Two jets: 42
   minutes a seed there, due about 18:40 UTC.
+* **The two-jet part reads high on one side, and the one row without a
+  per-point oracle is being checked.** Seven independent integrations
+  (the manager's seeds 1 to 6, R8's seed 8: 439.2 ± 14.2): 437.4, 436.2,
+  449.4, 452.6, 410.2, 443.4, 439.2 pb; mean 438.3, spread/√7 5.2, quoted
+  errors in quadrature 7.8. Against aMC@NLO's 417.4 ± 4.8 (event step;
+  420.5 ± 9.2 by points): +5.0%, 2.3σ with the quoted errors and 2.9σ with
+  the spread, six of seven above. The fixed-order two-jet NLO is +0.85 ±
+  0.5% in the same direction. Inside the rule (`|pull| < 3`), and not
+  written off: a heavy negative tail makes the typical run read high (a
+  rare run holds the large negative H weights, as seed 5 did), which
+  would explain a one-sided scatter without a defect; but a defect of
+  that size in the virtual would look the same.
+  What has a per-point oracle at two partons: types 1, 3, 4, 5, 9, 11,
+  12, 13, scales, cuts, Sudakov factors (X3, 44 of 45 calls) and the
+  counterterm (M1, 89 points). What has none: **the virtual row**
+  (`points_two_partons.json` holds no type 14; the engine's amplitudes
+  agree with MadLoop per helicity at seven processes, and the virtual's
+  place in the integrand was compared with zero and one parton only), and
+  the sector partition of the full process (an identity covers it).
+  Asked: R3's session for two-parton calls with MadLoop's virtual rows;
+  X3 to extend the engine-virtual test to them and to read the
+  two-parton virtual's path for what the existing oracles cannot see
+  (first the folded flavour copies: up- and down-type lines couple
+  differently to the `Z`); R8 for aMC@NLO's two-jet events by class of
+  the incoming partons and by kind. vibegraph's, five files (pb): all
+  433.2 ± 7.5; S 511.5 ± 6.2, H −78.2 ± 4.3; `q g` 303.6 ± 6.5, `q q̄` of
+  one flavour 47.4 ± 2.2, `g g` 36.5 ± 2.0, `q q̄` of two flavours 18.3 ±
+  1.3, `q q'` 17.6 ± 1.5, `q q` 9.8 ± 1.1.
