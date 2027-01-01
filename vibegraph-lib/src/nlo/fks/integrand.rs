@@ -378,8 +378,9 @@ pub struct FksCrossSection {
     /// What the correction is made of, in the order of [`Part::ALL`]; of the same points,
     /// so that their errors do not add in quadrature.
     pub parts: [Estimate; Part::ALL.len()],
-    /// Of each Born of the process with the radiation off it, in the order of [`FksProcess::borns`](super::point::FksProcess::borns), over all the
-    /// flavours it stands for. Every one is finite, but the partition of the real emission
+    /// Of each Born of the process with the radiation off it, in the order of
+    /// [`FksProcess::borns`](super::point::FksProcess::borns), over all the flavours it
+    /// stands for. Every one is finite, but the partition of the real emission
     /// decides how much of that each Born has. They are independent of each other.
     pub borns: Vec<BornCrossSection>,
     /// The integral of the weight's modulus.
