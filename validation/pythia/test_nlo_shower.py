@@ -13,6 +13,7 @@ import re
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -160,6 +161,25 @@ class Reader(unittest.TestCase):
             self.assertEqual(f.run_card["folding"], "4,2,1")
             self.assertEqual(f.run_card["s_event_start"], "born")
 
+    def test_records_with_the_same_momenta_are_one_draw(self):
+        other = S_ONE.replace("0.1E+01", "0.10000001E+01")
+        recoloured = S_ONE.replace(" 501 0 ", " 502 0 ")
+        self.assertNotEqual(recoloured, S_ONE)
+        f = self.read(lhe([S_ONE, S_ONE, other, H_WEAK, recoloured, other, other]))
+        self.assertEqual(f.draw.tolist(), [0, 0, 1, 2, 0, 1, 1])
+        d = f.draws()
+        self.assertEqual([d[k] for k in ("records", "draws", "largest", "repeated_records", "split")], [7, 3, 3, 4, 2])
+        x = np.array([[1.0, 10], [2, 20], [3, 30], [4, 40], [5, 50], [6, 60], [7, 70]])
+        np.testing.assert_allclose(f.per_draw(x), np.array([[8.0, 80], [16, 160], [4, 40]]) * 3 / 7)
+        with self.assertRaisesRegex(ValueError, "both signs"):
+            self.read(lhe([S_ONE, S_ONE.replace("0.3E+02", "-.3E+02")]))
+
+    def test_a_file_without_repeats_is_untouched(self):
+        f = self.read(lhe([H_WEAK, S_ZERO, S_ONE]))
+        x = np.random.default_rng(3).normal(size=(3, 4))
+        self.assertTrue(np.array_equal(f.per_draw(x), x))
+        self.assertEqual((f.draws()["draws"], f.draws()["split"]), (3, 0))
+
     def test_masses_come_from_the_mass_block_and_the_widths_from_decay(self):
         self.assertEqual(self.read(lhe([S_ZERO])).masses, {
             "6:m0": "173.0", "23:m0": "91.188", "24:m0": "80.419", "25:m0": "125.0",
@@ -269,6 +289,13 @@ def toy_file(rng, n_events: int, negative: float, shift: float = 0.0, seeds: int
     return f, runs
 
 
+def written_as(f: n.NloFile, runs: list[np.ndarray], copies: np.ndarray) -> tuple[n.NloFile, list[np.ndarray]]:
+    """The file with event `i` written `copies[i]` times, all showered alike."""
+    at = np.repeat(np.arange(f.n_events), copies)
+    return replace(f, draw=at, **{k: getattr(f, k)[at] for k in ("weights", "npnlo", "n_match", "n_weak", "kind")
+                                  if getattr(f, k) is not None}), [d[at] for d in runs]
+
+
 def toy_sample(rng, files: int, n_events: int, negative: float, **kw) -> n.Sample:
     made = [toy_file(rng, n_events, negative, **kw) for _ in range(files)]
     return n.Sample([f for f, _ in made], [r for _, r in made])
@@ -334,6 +361,65 @@ class SignedStatistics(unittest.TestCase):
         self.assertAlmostEqual(np.mean(pulls), 0.0, delta=4 / math.sqrt(400))
         self.assertAlmostEqual(np.mean(chi2) / np.mean(dof), 1.0, delta=4 * math.sqrt(2 / np.mean(dof) / 400))
         self.assertAlmostEqual(np.mean(np.array(p) < 0.1), 0.1, delta=4 * math.sqrt(0.09 / 400))
+
+    def test_copies_are_the_event_written_once_with_their_number_as_weight(self):
+        rng = np.random.default_rng(20270118)
+        f, runs = toy_file(rng, 2000, 0.2, norm=0.01)
+        copies = np.ones(2000, int)
+        copies[[5, 700, 701]] = 90, 7, 12
+        g, repeated = written_as(f, runs, copies)
+        once = replace(f, weights=f.weights * copies * 2000 / copies.sum())
+        a, b = n.Sample([once], [runs]), n.Sample([g], [repeated])
+        for xa, xb in ((a.contributions([0, 1]), b.contributions([0, 1])),
+                       *((a.histogram(k), b.histogram(k)) for k in n.HISTOGRAMS)):
+            (ma, ca), (mb, cb) = n.mean_and_cov(xa), n.mean_and_cov(xb)
+            np.testing.assert_allclose(mb, ma, rtol=1e-12, atol=1e-12)
+            np.testing.assert_allclose(cb, ca, rtol=1e-12, atol=1e-12)
+            np.testing.assert_allclose(mb[0], xb[0].sum(0)[0] / len(copies))
+        np.testing.assert_allclose(b.contributions([])[0].mean(), n.accepted_weight(g.weights, repeated).mean())
+        da, db = n.describe(a), n.describe(b)
+        for k, row in da["cross_sections_pb"].items():
+            for name, v in row.items():
+                np.testing.assert_allclose(db["cross_sections_pb"][k][name], v, rtol=1e-12)
+        self.assertEqual(db["files"][0]["draws"]["largest"], 90)
+
+    def test_copies_with_different_showers_are_one_draw_at_every_seed(self):
+        # Three records of one draw and one of another, two seeds. The veto and the
+        # jets differ between the records and the seeds.
+        f = n.NloFile(Path("f"), "", {}, {}, 1.0, 0.0, -4, np.full(4, 2.0), np.zeros(4, int), np.zeros(4, int),
+                      np.zeros(4, int), draw=np.array([0, 0, 0, 1]))
+        runs = []
+        for accepted, njet in (([1, 0, 1, 1], [0, 0, 1, 0]), ([1, 1, 0, 0], [1, 0, 0, 2])):
+            d = np.zeros((4, len(n.COLUMNS)))
+            d[:, n.COL["accepted"]], d[:, n.COL["njet"]] = accepted, njet
+            runs.append(d)
+        s = n.Sample([f], [runs])
+        # Accepted weight by record: 2, 1, 1, 1; times draws / records = 1/2.
+        np.testing.assert_allclose(s.contributions([])[0][:, 0], [2.0, 0.5])
+        np.testing.assert_allclose(s.histogram("njet")[0][:, :2], [[1.0, 1.0], [0.5, 0.0]])
+        one, two = (s.select(seeds=slice(i, i + 1)) for i in (0, 1))
+        paired = n.compare(one, two, 0, paired=True)["cross_sections_pb"]["total"]
+        # Seed by seed the draws hold 2, 1 and 2, 0: differences 0 and -1.
+        self.assertAlmostEqual(paired["pull"], -0.5 / math.sqrt(0.5 / 2))
+
+    def test_shapes_with_repeated_events_are_calibrated_over_the_draws(self):
+        # One draw in fifty is written thirty times. Taken one by one, the records
+        # understate the spread of chi2; over the draws it is 1 within four
+        # standard errors.
+        rng = np.random.default_rng(20270119)
+        edges, chi2, dof, naive, naive_dof = [10, 25], [], [], [], []
+        for _ in range(300):
+            a, b = (written_as(*toy_file(rng, 4000, 0.1), np.where(rng.random(4000) < 0.02, 30, 1)) for _ in range(2))
+            x, y = ([f.per_draw(n.binned_weight(f.weights, r, "njet")[:, :3])] for f, r in (a, b))
+            h = n.compare_histogram(x, y, edges, 20)
+            chi2.append(h["chi2"])
+            dof.append(h["dof"])
+            x, y = ([n.binned_weight(f.weights, r, "njet")[:, :3]] for f, r in (a, b))
+            h = n.compare_histogram(x, y, edges, 20)
+            naive.append(h["chi2"])
+            naive_dof.append(h["dof"])
+        self.assertAlmostEqual(np.sum(chi2) / np.sum(dof), 1.0, delta=4 * math.sqrt(2 / np.sum(dof)) + 0.05)
+        self.assertGreater(np.sum(naive) / np.sum(naive_dof), 3)
 
     def test_the_chi2_does_not_depend_on_the_bin_left_out(self):
         # Reversing the bins leaves out the other end. Only the full covariance,

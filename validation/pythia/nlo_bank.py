@@ -2,8 +2,8 @@
 with a banked sample.
 
 An event file is too large to commit. What every statistic of `nlo_shower.py`
-needs of one is the number of events, the mean of the signed per-event
-contributions and their sample covariance, so that is what is kept: the
+needs of one is the number of the generator's draws, the mean of the signed
+per-draw contributions and their sample covariance, so that is what is kept: the
 comparison of a new file with a summary is the comparison with the file itself,
 to the digits written.
 
@@ -18,7 +18,9 @@ seed). A run holds:
   merging), when the block has one line per multiplicity with LPRUP = npNLO;
 * `before_shower`: events, negative events and SCALUP quantiles per Born
   multiplicity and type (S, H), and the partons the FxFx matching will leave
-  unmatched ("weak");
+  unmatched ("weak"). `draws` says how many records the file has, of how many
+  draws, and how many the largest draw was written as; a summary without it is
+  of a file where each record is a draw;
 * `showers`: per named choice of settings, every setting, the vetoes, and the
   moments of `rates` and of each histogram of `nlo_shower.HISTOGRAMS`, in pb. A
   choice named `*_restored` has each event's weight multiplied by what aMC@NLO's
@@ -31,8 +33,8 @@ the file, and `acc:c:t:k`, that of the accepted events with exactly `k` jets
 (anti-kT R = 0.4, |y| < 4.5, pT > 20 GeV on the shower's partons), the last `k`
 counting it and more. A histogram is kept per Born multiplicity; its first entry
 is that multiplicity's signed weight in the file, the bins follow. A covariance
-is written as its lower triangle, row by row; it is the events' sample
-covariance, so the error of a mean is `sqrt(cov / events)`. Events of different
+is written as its lower triangle, row by row; it is the draws' sample
+covariance, so the error of a mean is `sqrt(cov / draws)`. Events of different
 multiplicities are different events, so what lies between two blocks follows
 from their means.
 
@@ -91,17 +93,22 @@ def number(x: float) -> float:
 
 
 def pack(mo: n.Moments) -> dict:
-    """The number of events is the run's."""
+    """The number of draws is the run's."""
     k = len(mo.mean)
     return {"mean": [number(v) for v in mo.mean],
             "cov": [number(mo.cov[i, j]) for i in range(k) for j in range(i + 1)]}
 
 
-def unpack(d: dict, events: int) -> n.Moments:
+def n_draws(r: dict) -> int:
+    b = r["before_shower"]
+    return b["draws"]["draws"] if "draws" in b else b["events"]
+
+
+def unpack(d: dict, draws: int) -> n.Moments:
     k = len(d["mean"])
     cov = np.zeros((k, k))
     cov[np.tril_indices(k)] = d["cov"]
-    return n.Moments(events, np.array(d["mean"]), cov + np.tril(cov, -1).T)
+    return n.Moments(draws, np.array(d["mean"]), cov + np.tril(cov, -1).T)
 
 
 def class_name(born: int) -> str:
@@ -127,7 +134,7 @@ def quantiles(v: np.ndarray) -> list[float]:
 
 def before_shower(f: n.NloFile, scalup: np.ndarray | None = None) -> dict:
     out: dict = {"events": f.n_events, "weight_modulus_pb": sorted({number(x) for x in np.unique(abs(f.weights))}),
-                 "classes": {}}
+                 "draws": {k: number(v) if isinstance(v, float) else v for k, v in f.draws().items()}, "classes": {}}
     if len(out["weight_modulus_pb"]) > 4:
         raise ValueError(f"{f.path}: {len(out['weight_modulus_pb'])} different |XWGTUP|; the sample is not unweighted")
     for born in sorted(set(f.npnlo.tolist())):
@@ -171,7 +178,7 @@ def cost(run: Path) -> dict:
 
 def histogram_blocks(f: n.NloFile, data: list[np.ndarray], name: str) -> dict:
     x = np.concatenate([f.weights[:, None], n.binned_weight(f.weights, data, name)], axis=1)
-    return {class_name(c): pack(n.moments(x * (f.npnlo == c)[:, None])) for c in sorted(set(f.npnlo.tolist()))}
+    return {class_name(c): pack(n.moments(f.per_draw(x * (f.npnlo == c)[:, None]))) for c in sorted(set(f.npnlo.tolist()))}
 
 
 def shower_summary(f: n.NloFile, runs: list[dict], checks: list[dict], settings: list[dict]) -> dict:
@@ -190,7 +197,7 @@ def shower_summary(f: n.NloFile, runs: list[dict], checks: list[dict], settings:
         "events_summed_over_seeds": vetoes,
         "lost_to_errors": sum(c["lost_to_errors"] for c in checks),
         "messages": sorted({msg for c in checks for msg in c["messages"]}),
-        "rates": {"labels": labels, **pack(n.moments(x))},
+        "rates": {"labels": labels, **pack(n.moments(f.per_draw(x)))},
         "histograms": {name: {"edges": edges, "classes": histogram_blocks(f, data, name)}
                        for name, (_, _, edges) in n.HISTOGRAMS.items()},
     }
@@ -312,29 +319,29 @@ class Banked:
         docstring says how they are normalised."""
         sigma, scale = r["integration_pb"].get("sigma"), self.integration_scale(r)
         size = len(next(iter(blocks.values())).mean) - 1
-        events, mean, cov = r["before_shower"]["events"], np.zeros(size), np.zeros((size, size))
+        draws, mean, cov = n_draws(r), np.zeros(size), np.zeros((size, size))
         for c, x in blocks.items():
             if sigma:
                 ratio = x.mean[1:] / x.mean[0]
                 y = x.project(np.column_stack([-ratio, np.eye(size)]) * sigma[c][0] / x.mean[0])
                 mean += sigma[c][0] * ratio
-                cov += y.cov + events * (scale * sigma[c][1]) ** 2 * np.outer(ratio, ratio)
+                cov += y.cov + draws * (scale * sigma[c][1]) ** 2 * np.outer(ratio, ratio)
             else:
                 y = x.project(np.column_stack([np.zeros(size), np.eye(size)]))
                 # E[x_c x_c'] = 0 between multiplicities.
-                between = np.outer(mean, y.mean) * events / (events - 1)
+                between = np.outer(mean, y.mean) * draws / (draws - 1)
                 mean, cov = mean + y.mean, cov + y.cov - between - between.T
         if not sigma:
             xsec, err = r["integration_pb"]["xsecup"]
-            cov = cov + events * (scale * err / xsec) ** 2 * np.outer(mean, mean)
-        return n.Moments(events, mean, cov)
+            cov = cov + draws * (scale * err / xsec) ** 2 * np.outer(mean, mean)
+        return n.Moments(draws, mean, cov)
 
     def rates(self, *patterns: str) -> list[n.Moments]:
         """Per run, the sums of the rates whose labels match each pattern."""
         out = []
         for r in self.records:
             d = self.of(r)["rates"]
-            x = unpack(d, r["before_shower"]["events"])
+            x = unpack(d, n_draws(r))
             blocks = {}
             for c in r["before_shower"]["classes"]:
                 rows = [[float(label.split(":")[1] == c and re.fullmatch(p, label) is not None)
@@ -347,7 +354,7 @@ class Banked:
         return self.rates("acc:.*", *(f"acc:{c}:.*" for c in classes))
 
     def histogram(self, name: str) -> list[n.Moments]:
-        return [self.normalised(r, {c: unpack(b, r["before_shower"]["events"])
+        return [self.normalised(r, {c: unpack(b, n_draws(r))
                                     for c, b in self.of(r)["histograms"][name]["classes"].items()})
                 for r in self.records]
 
@@ -427,7 +434,8 @@ def scalars(s: Banked) -> dict[str, tuple[list[float], list[float]]]:
         rows = [v for c in r["before_shower"]["classes"].values() for t, v in c.items() if t in KINDS.values()]
         events = sum(v["events"] for v in rows)
         p = sum(v["negative"] for v in rows) / events
-        negative.append((p, math.sqrt(p * (1 - p) / events)))
+        known = r["before_shower"].get("draws")
+        negative.append((p, known["negative_fraction_error"] if known else math.sqrt(p * (1 - p) / events)))
     out["negative_fraction"] = ([v for v, _ in negative], [e for _, e in negative])
     return out
 
@@ -458,7 +466,7 @@ def events_over_integrated(s: Banked, c: str) -> tuple[list[float], list[float]]
     values, errors = [], []
     for r in s.records:
         d = s.of(r)["rates"]
-        x = unpack(d, r["before_shower"]["events"]).project(
+        x = unpack(d, n_draws(r)).project(
             np.array([[float(re.fullmatch(f"in:{c}:.*", label) is not None) for label in d["labels"]]]))
         sigma = r["integration_pb"]["sigma"][c][0]
         values.append(float(x.mean[0]) / sigma)
@@ -624,8 +632,11 @@ def print_null(r: dict) -> None:
         n.print_comparison("first half against second", r["halves"])
 
 
-def print_gate(title: str, report: dict) -> int:
+def print_gate(title: str, report: dict, new: Banked, names: list[str] | None = None) -> int:
     n.print_comparison(title, report["comparison"])
+    if all("draws" in r["before_shower"] for r in new.records):
+        names = names or [f"s{r['generator']['seed']}" for r in new.records]
+        n.print_draws([(name, r["before_shower"]["draws"]) for name, r in zip(names, new.records)])
     verdict = report["gate"]
     print(f"verdict: {verdict['status'].upper()} {verdict['distributions']}, failed pulls "
           f"{verdict['pulls_failed']}, too coarse {verdict['too_coarse']}, {verdict['runs']} runs")
@@ -688,7 +699,7 @@ def main() -> int:
         sides = [Banked([r for r in bank.records if (r["generator"].get("grids") == args.integration) == new],
                         args.shower) for new in (False, True)]
         report = gate(*sides, args.min_count)
-        status = print_gate(f"{args.integration} against the rest of the bank", report)
+        status = print_gate(f"{args.integration} against the rest of the bank", report, sides[1])
     else:
         shower = bank.of(bank.records[0])
         settings = shower["settings"]
@@ -701,7 +712,7 @@ def main() -> int:
                                     qed=settings["TimeShower:QEDshowerByL"] == "on") for p in args.b], args.shower)
         compatible([bank.records[0], *new.records], args.shower)
         report = gate(bank, new, args.min_count)
-        status = print_gate("new files against the bank", report)
+        status = print_gate("new files against the bank", report, new, [p.name for p in args.b or []])
     if args.out:
         dump(report, args.out)
     return status
