@@ -56,9 +56,11 @@ pub mod artifact;
 pub mod integrate;
 mod record;
 
+use crate::hadronic::VEGAS_ALPHA_MAPPED;
 use crate::nlo::fxfx::scales::Matching;
 use crate::nlo::mcatnlo::scale::EventKind;
 use crate::unweight::ChannelIntegrand;
+use crate::vegas::VegasConfig;
 
 pub use record::CandidateError;
 
@@ -107,6 +109,11 @@ pub trait EventIntegrand: ChannelIntegrand + Sync {
     /// integration first divides its points, and what a stored grid was trained
     /// under.
     fn channel_weights(&self) -> Vec<f64>;
+
+    /// The grids that an integration adapts.
+    fn grid_config(&self) -> VegasConfig {
+        VegasConfig::new(VEGAS_ALPHA_MAPPED)
+    }
 
     /// [`value_in_channel`](ChannelIntegrand::value_in_channel), with what an integration
     /// measures beside it.

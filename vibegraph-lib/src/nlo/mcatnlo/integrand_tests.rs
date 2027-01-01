@@ -29,8 +29,8 @@ use crate::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
 use crate::nlo::events::integrate::integrate as artifact_of;
 use crate::nlo::events::{EventCandidate, EventIntegrand, LABEL_DRAWS};
 use crate::nlo::fks::integrand::{
-    from_a_beam, Beams, FksIntegrand, OtherBorns, ScaleChoice, Scales, SectorChoice, Settings,
-    Survey,
+    drawn_share, equal_shares, from_a_beam, Aim, Beams, FksIntegrand, OtherBorns, ScaleChoice,
+    Scales, SectorChoice, Settings, Survey,
 };
 use crate::nlo::fks::jet_tests::{densities, process as loop_process};
 use crate::nlo::fks::point::{FksProcess, Term};
@@ -184,7 +184,7 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                 let r = [u[ndim - 4], u[ndim - 3]];
                 // Of the emissions from each leg, which are drawn in their own way.
                 let of_a_mother = |j: usize| {
-                    let fractions = fixed.draw_born(&fixed.channels()[channel], &u).fractions;
+                    let fractions = fixed.draw_born(channel, &u, Aim::Event).fractions;
                     let (r, slope) = match j < 2 {
                         true => from_a_beam(r, fractions[j]),
                         false => (r, 1.0),
@@ -202,13 +202,13 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                     }
                 };
                 let want = factor * on_born + rest;
-                let groups = 2 + jets as usize;
                 let mut got = 0.0;
                 let mut size: f64 = fixed_terms.iter().map(|w| w.weight.abs()).sum();
                 let mut seen = [0.0; 2];
-                for group in 0..groups {
-                    u[ndim - 1] = (group as f64 + 0.5) / groups as f64;
-                    for (kind, seen) in seen.iter_mut().enumerate() {
+                for (kind, seen) in seen.iter_mut().enumerate() {
+                    let groups = integrand.group_count(channel + kind * n);
+                    for group in 0..groups {
+                        u[ndim - 1] = (group as f64 + 0.5) / groups as f64;
                         let weights = integrand.weights(channel + kind * n, &u);
                         let of_sectors = weights.sectors.iter().flat_map(|s| &s.weights);
                         size += (weights.born.iter().chain(of_sectors))
@@ -259,6 +259,7 @@ pub(super) fn with_loops<'a>(
     let survey = Survey {
         points: 0,
         rounds: 0,
+        grid_points: 0,
         one_loop_points: 60,
     };
     fks.train(survey, 1);
@@ -304,9 +305,31 @@ fn a_folded_born_has_the_weights_and_events_of_each_of_its_flavours() {
         for h in [false, true] {
             let at = |channel: usize, count: usize| channel + usize::from(h) * count;
             let weights = of_folded.weights(at(n, foldeds.len()), &u);
-            let of_alone: Vec<MatchedWeights> = alone
-                .iter()
-                .map(|&c| of_single.weights(at(c, singles.len()), &u))
+            // The sector of a single Born that a copy makes of one of the folded Born; the
+            // two may list them in another order.
+            let sector_of = |copy: usize, sector: usize| {
+                let sector = term.sectors()[sector].sector();
+                let real: Vec<_> = (sector.real.pdg().iter())
+                    .map(|&p| term.copies()[copy].apply(p))
+                    .collect();
+                let mut sectors = single.borns()[singles[alone[copy]].0].sectors().iter();
+                sectors.position(|own| {
+                    let own = own.sector();
+                    own.j == sector.j && own.real.pdg() == real
+                })
+            };
+            let of_alone: Vec<MatchedWeights> = (alone.iter().enumerate())
+                .map(|(copy, &c)| {
+                    let channel = at(c, singles.len());
+                    let mut u = u.clone();
+                    if h {
+                        // The groups are the sectors, all as probable as each other.
+                        let count = term.sectors().len();
+                        let own = sector_of(copy, drawn_share(&equal_shares(count), u[ndim - 1]));
+                        u[ndim - 1] = (own.expect("the sector") as f64 + 0.5) / count as f64;
+                    }
+                    of_single.weights(channel, &u)
+                })
                 .collect();
             for (copy, own) in of_alone.iter().enumerate() {
                 let same = |got: f64, want: f64| {
@@ -320,18 +343,9 @@ fn a_folded_born_has_the_weights_and_events_of_each_of_its_flavours() {
                     same(weights.born[copy], *born);
                 }
                 assert_eq!(weights.sectors.len(), own.sectors.len());
-                // The two may list them in another order.
-                let of_copy = &term.copies()[copy];
-                let sectors = single.borns()[singles[alone[copy]].0].sectors();
                 for got in &weights.sectors {
-                    let sector = term.sectors()[got.sector].sector();
-                    let real: Vec<_> = (sector.real.pdg().iter())
-                        .map(|&p| of_copy.apply(p))
-                        .collect();
-                    let want = own.sectors.iter().find(|s| {
-                        let own = sectors[s.sector].sector();
-                        own.j == sector.j && own.real.pdg() == real
-                    });
+                    let sector = sector_of(copy, got.sector);
+                    let want = own.sectors.iter().find(|s| Some(s.sector) == sector);
                     let want = want.expect("the sector of the single Born").weights[0];
                     same(got.weights[copy], want);
                     compared += usize::from(want != 0.0);
@@ -468,6 +482,7 @@ fn what_was_trained_makes_another_integrand_the_same() {
     let survey = Survey {
         points: 500,
         rounds: 2,
+        grid_points: 100,
         one_loop_points: 30,
     };
     let mut trained = with_loops(&process, &pdf, 0.1);
@@ -837,7 +852,7 @@ fn the_events_are_those_of_the_picked_weight() {
             let fractions = match kind {
                 EventKind::S => vec![
                     fixed
-                        .draw_born(&fixed.channels()[channel % channels], &u)
+                        .draw_born(channel % channels, &u, Aim::Event)
                         .fractions,
                 ],
                 EventKind::H => {

@@ -1,12 +1,13 @@
 //! What a matched integrand can learn before it is integrated: what its
 //! [fixed-order](MatchedIntegrand::fixed_order) integrand learns, and the shares of the
-//! groups of sectors, for S and for H events. None of it changes an integral.
+//! groups of sectors and the [thinning](super::thinning) of each channel, for S and for H
+//! events. None of it changes an integral.
 
 use rand::Rng;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::{EventKind, MatchedIntegrand, OneLoop, Scratch};
+use super::{aim, EventKind, FullSize, MatchedIntegrand, OneLoop, Scratch};
 use crate::nlo::fks::integrand::{
     counts, drawn_share, sector_shares, surveyor, OtherBorns, Survey, Trained, EMISSION_NDIM,
 };
@@ -18,14 +19,16 @@ pub struct TrainedEvents {
     fixed_order: Trained,
     /// Of S and of H, per Born.
     group_shares: [Vec<Vec<f64>>; 2],
+    full_sizes: Option<[Vec<FullSize>; 2]>,
 }
 
 const KINDS: [EventKind; 2] = [EventKind::S, EventKind::H];
 
 impl MatchedIntegrand<'_> {
     /// Train on points of its own: the [fixed-order](super::FksIntegrand::train) integrand
-    /// first, then the draw of the leg that emits.
+    /// first, then the draw of the emitter and which points are evaluated.
     pub fn train(&mut self, survey: Survey, seed: u64) {
+        self.full_sizes = None;
         self.fks.train(survey, seed);
         let borns = self.borns.len();
         let channels: Vec<Vec<usize>> = (0..borns)
@@ -58,6 +61,17 @@ impl MatchedIntegrand<'_> {
                 }
             }
         }
+        self.full_sizes = self.fks.has_born_grids().then(|| {
+            KINDS.map(|kind| {
+                (0..self.fks.channels().len())
+                    .into_par_iter()
+                    .map(|channel| {
+                        let sizes = (self.fks).sizes(channel, aim(kind), survey.grid_points, seed);
+                        FullSize::best(&sizes)
+                    })
+                    .collect()
+            })
+        });
     }
 
     /// Of every group of a Born with the fixed-order `channels`: the mean square of the
@@ -79,7 +93,7 @@ impl MatchedIntegrand<'_> {
             let channel = &self.fks.channels()[channels[map]];
             let ndim = self.fks.born_ndim(channel) + EMISSION_NDIM;
             let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
-            let drawn = self.fks.draw_born(channel, &u);
+            let drawn = self.fks.draw_born(channels[map], &u, aim(kind));
             let weights =
                 self.evaluate(kind, channel, &u, &drawn, OneLoop::StandIn, scratch, false);
             let of_sectors = weights.sectors.iter().flat_map(|s| &s.weights);
@@ -99,6 +113,7 @@ impl MatchedIntegrand<'_> {
         TrainedEvents {
             fixed_order: self.fks.trained(),
             group_shares: self.group_shares.clone(),
+            full_sizes: self.full_sizes.clone(),
         }
     }
 
@@ -106,11 +121,15 @@ impl MatchedIntegrand<'_> {
     /// [trained](Self::train) to. The value of a point depends on it.
     pub fn restore(&mut self, trained: &TrainedEvents) -> Result<(), OtherBorns> {
         let counts = |shares: &[Vec<Vec<f64>>; 2]| shares.each_ref().map(|of| counts(of));
-        if counts(&trained.group_shares) != counts(&self.group_shares) {
+        let mut full_sizes = trained.full_sizes.iter().flatten();
+        if counts(&trained.group_shares) != counts(&self.group_shares)
+            || !full_sizes.all(|of| of.len() == self.fks.channels().len())
+        {
             return Err(OtherBorns);
         }
         self.fks.restore(&trained.fixed_order)?;
         self.group_shares = trained.group_shares.clone();
+        self.full_sizes = trained.full_sizes.clone();
         Ok(())
     }
 }
@@ -121,6 +140,7 @@ mod tests {
     use rand_chacha::ChaCha8Rng;
 
     use super::*;
+    use crate::nlo::events::{EventIntegrand, LABEL_DRAWS};
     use crate::nlo::fks::integrand::equal_shares;
     use crate::nlo::fks::jet_tests::{densities, process};
     use crate::nlo::fks::point::FksProcess;
@@ -141,9 +161,11 @@ mod tests {
         let survey = Survey {
             points: 300,
             rounds: 2,
+            grid_points: 100,
             one_loop_points: 30,
         };
         trained.train(survey, 1);
+        trained.full_sizes = None;
         let mut equal = with_loops(&process, &pdf, 0.1);
         equal.restore(&trained.trained()).unwrap();
         for shares in equal.group_shares.iter_mut().flatten() {
@@ -180,5 +202,82 @@ mod tests {
             compared[2 * channel / trained.channel_count()] += usize::from(size > 0.0);
         }
         assert!(compared.iter().all(|&n| n > 50), "{compared:?}");
+    }
+
+    /// With thinning, a point has the value, modulus, envelope and event of the same point
+    /// without, divided by the probability, where the last uniform keeps it, and none
+    /// where it does not. So the mean over that uniform is the value without.
+    ///
+    /// Catches a weight not divided by the probability, or by that of the other kind of
+    /// event or another channel, an envelope and a value that decide differently, and an
+    /// event picked with a uniform that depends on the decision. Blind to a probability
+    /// that is not the best.
+    #[test]
+    fn thinned_points_have_the_mean_of_all_points() {
+        let (sets, evaluated, provider) = process("p p > e+ e- j");
+        let process = FksProcess::folded(&sets, &evaluated, &provider).unwrap();
+        let pdf = densities();
+        let mut thinned = with_loops(&process, &pdf, 0.1);
+        let survey = Survey {
+            points: 100,
+            rounds: 1,
+            grid_points: 300,
+            one_loop_points: 30,
+        };
+        thinned.train(survey, 1);
+        let mut all = with_loops(&process, &pdf, 0.1);
+        all.restore(&thinned.trained()).unwrap();
+        all.full_sizes = None;
+        let full_sizes = thinned.full_sizes.as_ref().unwrap();
+        let fixed_order = thinned.fks.channels().len();
+        let scratch = &mut Scratch::default();
+        let labels = [0.5; LABEL_DRAWS];
+        let mut rng = ChaCha8Rng::seed_from_u64(7);
+        let mut seen = [[0; 2]; 2];
+        for n in 0..1500 {
+            let channel = n % thinned.channel_count();
+            let (kind, of) = (channel / fixed_order, channel % fixed_order);
+            let ndim = thinned.channel_grid_ndim(channel);
+            let mut u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+            let aim = aim(KINDS[kind]);
+            let drawn = thinned.fks.draw_born(of, &u, aim);
+            let size = thinned.fks.size_of(of, &drawn, aim, &mut scratch.of_size);
+            let p = full_sizes[kind][of].probability(size);
+            let without = all.point(channel, &u);
+            if without.modulus == 0.0 {
+                continue;
+            }
+            let (envelope, value) = (all.envelope(channel, &u), all.event_value(channel, &u));
+            let event = all.candidate(channel, &u, &labels).unwrap();
+            let pick = u[ndim];
+            u[ndim] = p * pick;
+            // The contributions to an H point can cancel to many digits.
+            let same = |got: f64, want: f64| {
+                assert!(
+                    (got * p - want).abs() <= 1e-4 * want.abs(),
+                    "{got} {want} {p}"
+                );
+            };
+            let point = thinned.point(channel, &u);
+            same(point.value, without.value);
+            same(point.modulus, without.modulus);
+            same(point.leading_order.all, without.leading_order.all);
+            same(thinned.envelope(channel, &u), envelope);
+            same(thinned.event_value(channel, &u), value);
+            let of_thinned = thinned.candidate(channel, &u, &labels).unwrap();
+            assert_eq!(
+                format!("{:?}", of_thinned.outgoing),
+                format!("{:?}", event.outgoing)
+            );
+            seen[kind][0] += 1;
+            if p < 1.0 {
+                u[ndim] = p + (1.0 - p) * pick;
+                assert_eq!(thinned.point(channel, &u).modulus, 0.0);
+                assert_eq!(thinned.envelope(channel, &u), 0.0);
+                assert_eq!(thinned.event_value(channel, &u), 0.0);
+                seen[kind][1] += 1;
+            }
+        }
+        assert!(seen.iter().flatten().all(|&n| n > 100), "{seen:?}");
     }
 }

@@ -45,9 +45,9 @@ use crate::pdf::PdfMember;
 use crate::phasespace::GEV2_TO_PB;
 use crate::proton::ProtonBeams;
 use crate::runcard::RunCard;
-use crate::sampler::CoordRole;
+use crate::sampler::{CoordRole, FrozenSampler};
 use crate::unweight::ChannelIntegrand;
-use crate::vegas::{IterationCombination, VegasConfig};
+use crate::vegas::{IterationCombination, VegasConfig, VegasGrid};
 
 mod training;
 
@@ -201,6 +201,15 @@ impl Draw {
     }
 }
 
+/// What a Born is drawn for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::nlo) enum Aim {
+    /// To pass the cuts itself.
+    Born,
+    /// An event with one more parton, which can pass where the Born does not.
+    Event,
+}
+
 /// One Born, drawn by one of its phase-space maps.
 pub(in crate::nlo) struct FksChannel {
     pub born: usize,
@@ -212,6 +221,10 @@ pub(in crate::nlo) struct FksChannel {
     /// Of every real process of the Born: the Born's legs and one more parton.
     pub real_outgoing: OutgoingLegs,
 }
+
+/// The share of the Borns of a trained integrand that are drawn without the grid of their
+/// map.
+const UNGRIDDED_SHARE: f64 = 0.1;
 
 /// A Born configuration that a channel drew.
 pub(in crate::nlo) struct DrawnBorn {
@@ -317,6 +330,9 @@ pub struct FksIntegrand<'a> {
     draws: Vec<Draw>,
     /// Of every Born: the probabilities of its sectors under [`SectorChoice::Draw`].
     sector_shares: Vec<Vec<f64>>,
+    /// The density of the uniforms of each channel's Born, for each [`Aim`]; uniform until
+    /// [trained](Self::train).
+    born_grids: Option<[Vec<VegasGrid>; 2]>,
     /// Of every Born: the `ratio` of [`VirtualSample::Near`].
     one_loop_ratios: Vec<OneLoopRatio>,
     channels: Vec<FksChannel>,
@@ -477,6 +493,7 @@ impl<'a> FksIntegrand<'a> {
             sector_shares: (process.borns().iter())
                 .map(|born| equal_shares(born.sectors().len()))
                 .collect(),
+            born_grids: None,
             one_loop_ratios: vec![OneLoopRatio::default(); draws.len()],
             draws,
             channels,
@@ -603,7 +620,7 @@ impl<'a> FksIntegrand<'a> {
     /// weights. Their sum is [`value_in_channel`](ChannelIntegrand::value_in_channel).
     pub fn weighted(&self, channel: usize, u: &[f64]) -> Vec<Weighted> {
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        self.evaluate(&self.channels[channel], u, scratch);
+        self.evaluate(channel, u, scratch);
         scratch.weighted.clone()
     }
 
@@ -613,7 +630,34 @@ impl<'a> FksIntegrand<'a> {
     }
 
     /// The Born of a channel at the first uniforms of `u`.
-    pub(in crate::nlo) fn draw_born(&self, channel: &FksChannel, u: &[f64]) -> DrawnBorn {
+    ///
+    /// The density that a weight is made of is the one of all maps together, without
+    /// their grids. So nothing but [`UNGRIDDED_SHARE`] bounds the weight of a point that
+    /// the grid of its own map makes rare.
+    pub(in crate::nlo) fn draw_born(&self, channel: usize, u: &[f64], aim: Aim) -> DrawnBorn {
+        let map = &self.channels[channel];
+        let Some(grids) = &self.born_grids else {
+            return self.map_born(map, u);
+        };
+        let grid = &grids[aim as usize][channel];
+        let mut of_map = u[..grid.ndim()].to_vec();
+        if of_map[0] < UNGRIDDED_SHARE {
+            of_map[0] /= UNGRIDDED_SHARE;
+        } else {
+            let mut of_grid = of_map.clone();
+            of_grid[0] = (of_grid[0] - UNGRIDDED_SHARE) / (1.0 - UNGRIDDED_SHARE);
+            let _: f64 = grid.draw(&of_grid, &mut of_map);
+        }
+        let of_grid: f64 = grid.jacobian_factors(&of_map).iter().product();
+        let drawn = self.map_born(map, &of_map);
+        DrawnBorn {
+            measure: drawn.measure / (UNGRIDDED_SHARE + (1.0 - UNGRIDDED_SHARE) / of_grid),
+            ..drawn
+        }
+    }
+
+    /// The Born that the map of a channel makes of `u`.
+    fn map_born(&self, channel: &FksChannel, u: &[f64]) -> DrawnBorn {
         match &self.draws[channel.born] {
             Draw::Direction(sqrt_s) => {
                 let (momenta, measure) = back_to_back(*sqrt_s, u[0], u[1]);
@@ -703,7 +747,7 @@ impl<'a> FksIntegrand<'a> {
         }
     }
 
-    fn evaluate(&self, channel: &FksChannel, u: &[f64], scratch: &mut Scratch) {
+    fn evaluate(&self, channel: usize, u: &[f64], scratch: &mut Scratch) {
         let Scratch {
             fks,
             at_born,
@@ -715,12 +759,13 @@ impl<'a> FksIntegrand<'a> {
         *lost = 0.0;
         weighted.clear();
         contributions.clear();
-        let ndim = self.born_ndim(channel);
         let DrawnBorn {
             momenta,
             fractions,
             measure,
-        } = self.draw_born(channel, u);
+        } = self.draw_born(channel, u, Aim::Event);
+        let channel = &self.channels[channel];
+        let ndim = self.born_ndim(channel);
         if measure == 0.0 {
             return;
         }
@@ -952,7 +997,7 @@ impl ChannelIntegrand for FksIntegrand<'_> {
     /// value. The others read the same points once more.
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        self.evaluate(&self.channels[channel], u, scratch);
+        self.evaluate(channel, u, scratch);
         let mut sums = [0.0; SHARES];
         for w in &scratch.weighted {
             match Part::of(w.contribution.term) {

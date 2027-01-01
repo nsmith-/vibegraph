@@ -154,6 +154,7 @@ pub fn merged_sample(processes: &[FksProcess], rc: &RunCard) -> Option<MergedSam
 const SURVEY: Survey = Survey {
     points: 1000,
     rounds: 4,
+    grid_points: 4000,
     one_loop_points: 200,
 };
 

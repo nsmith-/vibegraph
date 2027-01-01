@@ -98,12 +98,6 @@ fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
         let sqrt_s = BEAMS.sqrt_s();
         let draw = BornDraw::new(set, &legs, process.evaluated(), sqrt_s, WINDOW, PTJ).unwrap();
         let least = WINDOW[0] + PTJ * born.outgoing_partons() as f64;
-        let groups = {
-            let mut mothers: Vec<_> = born.sectors().iter().map(|s| s.sector().j).collect();
-            mothers.sort_unstable();
-            mothers.dedup();
-            mothers.len()
-        };
         let mut scratch = MatchedScratch::default();
         let mut rng = ChaCha8Rng::seed_from_u64(31);
         let n = fixed.channel_count();
@@ -121,9 +115,10 @@ fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
             let mut size: f64 = weights.iter().map(|w| w.weight.abs()).sum();
             let mut want: f64 = weights.iter().map(|w| w.weight).sum();
             let mut got = 0.0;
-            for group in 0..groups {
-                u[ndim - 1] = (group as f64 + 0.5) / groups as f64;
-                for kind in [0, n] {
+            for kind in [0, n] {
+                let groups = matched.group_count(channel + kind);
+                for group in 0..groups {
+                    u[ndim - 1] = (group as f64 + 0.5) / groups as f64;
                     let weights = matched.weights(channel + kind, &u);
                     got += weights.sum() / groups as f64;
                     let of_sectors = weights.sectors.iter().flat_map(|s| &s.weights);

@@ -2,8 +2,8 @@
 //! events.
 //!
 //! A point of either part is a Born configuration, the three radiation variables, and a
-//! *group* of sectors: those whose emission comes off the same leg of the Born. The
-//! sectors of the drawn group are evaluated together, at the same radiation variables.
+//! *group* of sectors. For S those are all whose emission comes off the same leg of the
+//! Born, evaluated together at the same radiation variables. For H a group is one sector.
 //! Every contribution of the [matched point](super::point) takes its scales and densities
 //! on its own kinematics; the terms on Born kinematics, the counter-events and the limits
 //! that replace the counterterm pass or fail the cuts with the Born, the real emission
@@ -15,9 +15,8 @@
 //!   Born kinematics and of every sector of the group: they are one event.
 //! * A Born that stands for several flavours has these weights for each of them, and one
 //!   is picked as if they were points of their own.
-//! * An H point has one weight for each sector of the group, the sum of the sector's
-//!   contributions: the sectors have different flavours. An event shows one of them,
-//!   picked by its modulus ([`signed_pick`]).
+//! * An H point has the sum of the contributions of its sector. Sectors have different
+//!   flavours, so that they are different events.
 //!
 //! Both follow aMC@NLO (`driver_mintMC.f`), and so do the moduli, on which the fraction of
 //! events with negative weight depends. The cross section depends on neither.
@@ -30,6 +29,11 @@
 //! accepted on the modulus with the stand-in and [a margin](VIRTUAL_MARGIN) of the Born,
 //! and evaluate it if they are.
 //!
+//! # Small Borns
+//!
+//! A [trained](MatchedIntegrand::train) integrand evaluates a point with a probability
+//! that grows with the size of its Born ([`thinning`]).
+//!
 //! # Merging
 //!
 //! Over a [merged](FksIntegrand::merged) fixed-order integrand the contributions take
@@ -38,13 +42,16 @@
 //! clustering. S and H events then have different factors on the counterterm, so the
 //! cross section depends on it, beyond next-to-leading order.
 
+mod thinning;
 mod training;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use thread_local::ThreadLocal;
 
+use thinning::{kept, FullSize};
 pub use training::TrainedEvents;
 
 use super::colour::emission_flow;
@@ -54,6 +61,7 @@ use super::point::{
 use super::scale::EventKind;
 use super::start::StartingScales;
 use crate::hadronic::boost_z;
+use crate::hadronic::VEGAS_ALPHA_MAPPED;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::lhef::resonance::{ResonanceLine, SubprocessResonances};
 use crate::lhef::LhefError;
@@ -63,11 +71,11 @@ use crate::nlo::events::{
 };
 use crate::nlo::fks::copies::FlavourMap;
 use crate::nlo::fks::integrand::{
-    drawn_share, equal_shares, from_a_beam, DrawnBorn, FksChannel, FksIntegrand, Scales, Weigher,
-    EMISSION_NDIM,
+    drawn_share, equal_shares, from_a_beam, Aim, DrawnBorn, FksChannel, FksIntegrand, Scales,
+    Weigher, EMISSION_NDIM,
 };
 use crate::nlo::fks::map::Kinematics;
-use crate::nlo::fks::point::{BornDrawn, BornTerm, SectorDrawn, Term, VirtualSample};
+use crate::nlo::fks::point::{BornDrawn, BornTerm, FksScratch, SectorDrawn, Term, VirtualSample};
 use crate::nlo::fxfx::cluster::FxfxError;
 use crate::nlo::fxfx::weights::{
     subtract_first_order, Clustered, MergedStart, PointReweighting, Reweighting, Role,
@@ -77,6 +85,7 @@ use crate::nlo::integrand::process::VirtualPoints;
 use crate::sampler::CoordRole;
 use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
+use crate::vegas::VegasConfig;
 
 type Momentum = LorentzVector<f64>;
 
@@ -132,10 +141,13 @@ impl MatchedSettings {
     }
 }
 
+/// The bound of the bins over the coordinates of a Born that trained grids draw.
+const TRAINED_BIN_WIDTH: f64 = 1.05;
+
 /// What the points of one Born need besides its amplitudes.
 struct BornEvents {
-    /// Its sectors by the leg their emission comes from.
-    groups: Vec<Vec<usize>>,
+    /// The groups of sectors of S and of H events.
+    groups: [Vec<Vec<usize>>; 2],
     /// Colourless propagators with a pole, over its outgoing legs.
     resonances: Vec<ResonanceLine>,
     /// Of every leg.
@@ -227,6 +239,7 @@ impl MatchedWeights {
 
 #[derive(Default)]
 struct Scratch {
+    of_size: FksScratch,
     matched: MatchedScratch,
     at_born: FinalStateBuffer,
     at_event: FinalStateBuffer,
@@ -241,6 +254,9 @@ pub struct MatchedIntegrand<'a> {
     borns: Vec<BornEvents>,
     /// Of S and of H, per Born: the probabilities of its groups of sectors.
     group_shares: [Vec<Vec<f64>>; 2],
+    /// Of S and of H, per channel of the fixed-order integrand. `None` evaluates every
+    /// point.
+    full_sizes: Option<[Vec<FullSize>; 2]>,
     born_multiplicity: u32,
     born_spread: BornSpread,
     alpha_qed: f64,
@@ -275,7 +291,10 @@ impl BornEvents {
         }
         let particles = evaluator.external_particles().iter();
         Ok(Self {
-            groups: groups(born),
+            groups: [
+                groups(born),
+                (0..born.sectors().len()).map(|s| vec![s]).collect(),
+            ],
             resonances,
             masses: particles.map(|&id| evaluated.mass(id)).collect(),
         })
@@ -304,11 +323,14 @@ impl<'a> MatchedIntegrand<'a> {
             None => settings.start,
         };
         let point = MatchedPoint::new(fks.process(), settings.modulations, start);
-        let equal = |born: &BornEvents| equal_shares(born.groups.len());
-        let of_a_kind: Vec<Vec<f64>> = borns.iter().map(equal).collect();
+        let equal = |kind: EventKind| -> Vec<Vec<f64>> {
+            let counts = borns.iter().map(|born| born.groups[kind as usize].len());
+            counts.map(equal_shares).collect()
+        };
         Ok(Self {
             point,
-            group_shares: [of_a_kind.clone(), of_a_kind],
+            group_shares: [equal(EventKind::S), equal(EventKind::H)],
+            full_sizes: None,
             borns,
             born_multiplicity: process.borns()[0].outgoing_partons() as u32,
             born_spread: settings.born_spread,
@@ -334,20 +356,41 @@ impl<'a> MatchedIntegrand<'a> {
         }
     }
 
-    /// The weights at the point `u` of a channel; the last coordinate, which picks among
-    /// them, is not read.
+    /// The Born of a channel at the first uniforms of `u`, and a uniform to pick an event
+    /// with. The last uniform is for it, and for whether the point is
+    /// [evaluated](thinning): if not, the measure is zero.
+    fn draw_born(&self, channel: usize, u: &[f64], scratch: &mut Scratch) -> (DrawnBorn, f64) {
+        let aim = aim(self.channel(channel).0);
+        let channel = channel % self.fks.channels().len();
+        let mut drawn = self.fks.draw_born(channel, u, aim);
+        let pick = u[u.len() - 1];
+        let Some(full_sizes) = &self.full_sizes else {
+            return (drawn, pick);
+        };
+        if drawn.measure == 0.0 {
+            return (drawn, pick);
+        }
+        let size = (self.fks).size_of(channel, &drawn, aim, &mut scratch.of_size);
+        let p = full_sizes[aim as usize][channel].probability(size);
+        match kept(p, pick) {
+            Some(pick) => {
+                drawn.measure /= p;
+                (drawn, pick)
+            }
+            None => {
+                drawn.measure = 0.0;
+                (drawn, 0.0)
+            }
+        }
+    }
+
+    /// The weights at the point `u` of a channel. Untrained, the last coordinate, which
+    /// picks among them, is not read.
     pub fn weights(&self, channel: usize, u: &[f64]) -> MatchedWeights {
-        let (kind, channel) = self.channel(channel);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        self.evaluate(
-            kind,
-            channel,
-            u,
-            &self.fks.draw_born(channel, u),
-            OneLoop::Sampled,
-            scratch,
-            true,
-        )
+        let (drawn, _) = self.draw_born(channel, u, scratch);
+        let (kind, channel) = self.channel(channel);
+        self.evaluate(kind, channel, u, &drawn, OneLoop::Sampled, scratch, true)
     }
 
     /// `keep` says whether the events' kinematics are returned.
@@ -371,6 +414,7 @@ impl<'a> MatchedIntegrand<'a> {
             at_born,
             at_event,
             contributions,
+            ..
         } = scratch;
         let fks = &self.fks;
         let process = fks.process();
@@ -427,7 +471,7 @@ impl<'a> MatchedIntegrand<'a> {
 
         let ndim = fks.born_ndim(channel);
         let [r_xi, r_y, r_phi, pick] = [0, 1, 2, 3].map(|n| u[ndim + n]);
-        let groups = &self.borns[channel.born].groups;
+        let groups = &self.borns[channel.born].groups[kind as usize];
         let group_shares = &self.group_shares[kind as usize][channel.born];
         let drawn_group = drawn_share(group_shares, pick);
         let group = groups.get(drawn_group);
@@ -576,19 +620,19 @@ impl<'a> MatchedIntegrand<'a> {
         out
     }
 
-    /// The kind of event and the weights of a point, and how many flavour copies its Born
-    /// has.
+    /// The kind of event and the weights of a point, how many flavour copies its Born has,
+    /// and the uniform that picks among the weights.
     fn of_point(
         &self,
         channel: usize,
         u: &[f64],
         one_loop: OneLoop,
-    ) -> (EventKind, MatchedWeights, usize) {
-        let (kind, channel) = self.channel(channel);
+    ) -> (EventKind, MatchedWeights, usize, f64) {
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        let drawn = self.fks.draw_born(channel, u);
+        let (drawn, pick) = self.draw_born(channel, u, scratch);
+        let (kind, channel) = self.channel(channel);
         let weights = self.evaluate(kind, channel, u, &drawn, one_loop, scratch, false);
-        (kind, weights, self.copies(channel).len())
+        (kind, weights, self.copies(channel).len(), pick)
     }
 
     /// The flavour copies of the Born of a channel.
@@ -603,6 +647,23 @@ impl<'a> MatchedIntegrand<'a> {
     }
 }
 
+/// What the Born of a kind of event is drawn for.
+fn aim(kind: EventKind) -> Aim {
+    match kind {
+        EventKind::S => Aim::Born,
+        EventKind::H => Aim::Event,
+    }
+}
+
+#[cfg(test)]
+impl MatchedIntegrand<'_> {
+    /// The groups of sectors that the last but one uniform of a channel picks from.
+    pub(in crate::nlo) fn group_count(&self, channel: usize) -> usize {
+        let (kind, channel) = self.channel(channel);
+        self.borns[channel.born].groups[kind as usize].len()
+    }
+}
+
 impl ChannelIntegrand for MatchedIntegrand<'_> {
     fn channel_count(&self) -> usize {
         2 * self.fks.channels().len()
@@ -612,7 +673,7 @@ impl ChannelIntegrand for MatchedIntegrand<'_> {
         self.fks.born_ndim(self.channel(channel).1) + EMISSION_NDIM
     }
 
-    /// The draw that picks what an event shows.
+    /// The draw that says whether the point is evaluated and picks what an event shows.
     fn scale_draw_ndim(&self) -> usize {
         1
     }
@@ -649,9 +710,30 @@ impl EventIntegrand for MatchedIntegrand<'_> {
         vec![1.0 / n as f64; n]
     }
 
+    /// The coordinates of a Born that is drawn by trained grids are all but left alone.
+    /// The product of two grids over each of them can make a point rare that has a large
+    /// weight.
+    fn grid_config(&self) -> VegasConfig {
+        let config = VegasConfig::new(VEGAS_ALPHA_MAPPED);
+        if !self.fks.has_born_grids() {
+            return config;
+        }
+        let channels = 0..self.fks.channels().len();
+        let roles: BTreeSet<CoordRole> = channels
+            .flat_map(|channel| {
+                let ndim = self.fks.born_ndim(&self.fks.channels()[channel]);
+                self.fks.coordinate_roles(channel).into_iter().take(ndim)
+            })
+            .collect();
+        let bounded = roles.into_iter().filter(|role| *role != CoordRole::Flat);
+        bounded.fold(config, |config, role| {
+            config.with_role_bound(role, TRAINED_BIN_WIDTH)
+        })
+    }
+
     fn point(&self, channel: usize, u: &[f64]) -> PointValue {
-        let (kind, weights, copies) = self.of_point(channel, u, OneLoop::Sampled);
-        let pick = signed_pick(&weights.picked_from(kind, copies), u[u.len() - 1]);
+        let (kind, weights, copies, pick) = self.of_point(channel, u, OneLoop::Sampled);
+        let pick = signed_pick(&weights.picked_from(kind, copies), pick);
         PointValue {
             value: pick.map_or(0.0, |pick| pick.value),
             modulus: weights.modulus(kind, copies),
@@ -660,13 +742,13 @@ impl EventIntegrand for MatchedIntegrand<'_> {
     }
 
     fn event_value(&self, channel: usize, u: &[f64]) -> f64 {
-        let (kind, weights, copies) = self.of_point(channel, u, OneLoop::Evaluated);
-        let pick = signed_pick(&weights.picked_from(kind, copies), u[u.len() - 1]);
+        let (kind, weights, copies, pick) = self.of_point(channel, u, OneLoop::Evaluated);
+        let pick = signed_pick(&weights.picked_from(kind, copies), pick);
         pick.map_or(0.0, |pick| pick.value)
     }
 
     fn envelope(&self, channel: usize, u: &[f64]) -> f64 {
-        let (kind, weights, copies) = self.of_point(channel, u, OneLoop::StandIn);
+        let (kind, weights, copies, _) = self.of_point(channel, u, OneLoop::StandIn);
         let margin = if self.fks.settings().virtual_share < 1.0 {
             VIRTUAL_MARGIN * weights.leading_order.all
         } else {
@@ -682,13 +764,13 @@ impl EventIntegrand for MatchedIntegrand<'_> {
         labels: &[f64; LABEL_DRAWS],
     ) -> Result<EventCandidate, CandidateError> {
         let failed = |why: String| CandidateError::Integrand(why);
-        let (kind, channel) = self.channel(channel);
-        let drawn = self.fks.draw_born(channel, u);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
+        let (drawn, pick) = self.draw_born(channel, u, scratch);
+        let (kind, channel) = self.channel(channel);
         let weights = self.evaluate(kind, channel, u, &drawn, OneLoop::Evaluated, scratch, true);
         let copies = self.copies(channel);
         let from = weights.picked_from(kind, copies.len());
-        let SignedPick { index: pick, value } = signed_pick(&from, u[u.len() - 1])
+        let SignedPick { index: pick, value } = signed_pick(&from, pick)
             .ok_or_else(|| failed("the point has no weight".to_string()))?;
         let (picked_sector, copy) = (pick / copies.len(), pick % copies.len());
 

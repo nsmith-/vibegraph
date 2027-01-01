@@ -10,12 +10,12 @@ use super::{EventIntegrand, Provisional};
 use crate::artifact::{StoredMaxima, StoredScanBudget, WRITER_VERSION};
 use crate::budget::{integrate_channels, BlockAllocation, Budget, StopSignal};
 use crate::generate::scan_seed;
-use crate::hadronic::{ChannelIntegration, VEGAS_ALPHA_MAPPED};
+use crate::hadronic::ChannelIntegration;
 use crate::phasespace::GEV2_TO_PB;
 use crate::sampler::CoordRole;
 use crate::ufo::reader_version::MODEL_READER_VERSION;
 use crate::unweight::{ChannelIntegrand, MaxRule, NoUsableWeight, Unweighter, UNIT_EXCESS_SHARE};
-use crate::vegas::{IterationCombination, VegasConfig};
+use crate::vegas::IterationCombination;
 
 /// Flat draws a channel's probe point is looked for in.
 const PROBE_DRAWS: usize = 10_000;
@@ -129,7 +129,7 @@ pub fn integrate<I: EventIntegrand>(
     let (channels, _, report) = integrate_channels(
         &split,
         &alphas,
-        &VegasConfig::new(VEGAS_ALPHA_MAPPED),
+        &integrand.grid_config(),
         IterationCombination::default(),
         budget,
         BlockAllocation::Neyman,

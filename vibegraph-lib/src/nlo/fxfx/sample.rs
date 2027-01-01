@@ -15,6 +15,7 @@ use crate::nlo::events::{
 };
 use crate::sampler::CoordRole;
 use crate::unweight::ChannelIntegrand;
+use crate::vegas::VegasConfig;
 
 /// Why integrands cannot stand side by side.
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
@@ -147,6 +148,17 @@ impl<I: EventIntegrand> EventIntegrand for Multiplicities<I> {
         let n = self.members.len() as f64;
         let of_each = self.members.iter().flat_map(I::channel_weights);
         of_each.map(|weight| weight / n).collect()
+    }
+
+    /// The bounds of every member's.
+    fn grid_config(&self) -> VegasConfig {
+        let configs = self.members.iter().map(I::grid_config);
+        let all = configs.reduce(|mut all, config| {
+            let bounds = config.max_bin_width_by_role;
+            all.max_bin_width_by_role.extend(bounds);
+            all
+        });
+        all.expect("a member")
     }
 
     fn point(&self, channel: usize, u: &[f64]) -> PointValue {

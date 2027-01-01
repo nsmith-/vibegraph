@@ -556,7 +556,7 @@ pub(crate) enum VegasGridError {
 /// (monotone edges, `0`/`1` endpoints, shape consistency) so a corrupt grid
 /// is rejected at deserialize time rather than surfacing as silent
 /// mis-sampling later.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct VegasGrid {
     ndim: usize,
     nbins: usize,

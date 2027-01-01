@@ -681,6 +681,11 @@ impl<'a> BoundFks<'a> {
         RadiationMap::new(configuration, sector.j).point(drawn.radiation, drawn.tau_min)
     }
 
+    /// The Born alone.
+    pub(super) fn born_alone(&self, born: &BornDrawn, scratch: &mut FksScratch) -> f64 {
+        self.borns[born.born].eval_m2(born.momenta, &mut scratch.amplitude)
+    }
+
     /// The Born with its colour links, which the terms on Born kinematics and the
     /// counter-events share.
     pub fn born_value(&self, born: &BornDrawn, scratch: &mut FksScratch) -> BornValue {

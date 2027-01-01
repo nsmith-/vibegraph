@@ -9,12 +9,19 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::{boost_z, drawn_share, BornDrawn, Draw, FksChannel, FksIntegrand, EMISSION_NDIM};
+use super::{
+    boost_z, drawn_share, Aim, Beams, BornDrawn, Draw, DrawnBorn, FksChannel, FksIntegrand,
+    Momentum, Scales, EMISSION_NDIM,
+};
+use crate::hadronic::VEGAS_ALPHA_MAPPED;
 use crate::nlo::dipole::kinematics::massless_dot;
 use crate::nlo::fks::limits::ALPHA_S_OVER_2PI;
 use crate::nlo::fks::point::{BoundFks, FksScratch, Term};
 use crate::nlo::integrand::observable::FinalStateBuffer;
 use crate::phasespace::kleiss_pittau_step;
+use crate::sampler::{fill_uniforms, AdaptiveSampler, Refine};
+use crate::unweight::ChannelIntegrand;
+use crate::vegas::{VegasConfig, VegasGrid};
 
 /// How much is spent on it, for each Born.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +29,10 @@ pub struct Survey {
     /// Points of each of the rounds in which the shares move.
     pub points: usize,
     pub rounds: usize,
+    /// Points of each of the [`GRID_ROUNDS`] in which the grid of a phase-space map adapts
+    /// to the Born, for each [`Aim`]. They take the Born alone, some ten times faster than
+    /// the points of the shares.
+    pub grid_points: usize,
     /// Points with a one-loop amplitude.
     pub one_loop_points: usize,
 }
@@ -33,8 +44,12 @@ pub struct Trained {
     shares: Vec<Vec<f64>>,
     /// Of the sectors of each Born.
     sector_shares: Vec<Vec<f64>>,
+    born_grids: Option<[Vec<VegasGrid>; 2]>,
     one_loop_ratios: Vec<OneLoopRatio>,
 }
+
+/// The rounds in which the grids of the phase-space maps adapt.
+pub const GRID_ROUNDS: usize = 6;
 
 /// What was learnt does not fit the Borns of an integrand.
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
@@ -158,10 +173,29 @@ pub(in crate::nlo) fn sector_shares(squares: &[f64]) -> Option<Vec<f64>> {
     })
 }
 
+/// The least of `p_T²` and `min(p_T²) ΔR²` among the partons, infinite without any.
+fn lowest_kt2(partons: &[usize], momenta: &[Momentum]) -> f64 {
+    let pt2 = |p: &Momentum| p.px() * p.px() + p.py() * p.py();
+    let rapidity = |p: &Momentum| 0.5 * ((p.e() + p.pz()) / (p.e() - p.pz())).ln();
+    let mut lowest = f64::INFINITY;
+    for (n, &k) in partons.iter().enumerate() {
+        let p = &momenta[k];
+        lowest = lowest.min(pt2(p));
+        for q in partons[..n].iter().map(|&l| &momenta[l]) {
+            let between = (p.px() * q.px() + p.py() * q.py()) / (pt2(p) * pt2(q)).sqrt();
+            let azimuth = between.clamp(-1.0, 1.0).acos();
+            let distance = (rapidity(p) - rapidity(q)).powi(2) + azimuth * azimuth;
+            lowest = lowest.min(pt2(p).min(pt2(q)) * distance);
+        }
+    }
+    lowest
+}
+
 impl FksIntegrand<'_> {
     /// Train on points of its own. The integrals of trained integrands with different
     /// `seed`s are independent.
     pub fn train(&mut self, survey: Survey, seed: u64) {
+        self.born_grids = None;
         let borns = 0..self.draws.len();
         let channels: Vec<Vec<usize>> = (borns.clone())
             .map(|born| {
@@ -201,6 +235,125 @@ impl FksIntegrand<'_> {
                 }
             }
         }
+        if survey.grid_points > 0 && matches!(self.beams, Beams::Protons { .. }) {
+            self.born_grids = Some([Aim::Born, Aim::Event].map(|aim| {
+                (0..self.channels.len())
+                    .into_par_iter()
+                    .map(|channel| self.born_grid(channel, aim, survey.grid_points, seed))
+                    .collect()
+            }));
+        }
+    }
+
+    /// A grid adapted to the Born of a channel.
+    fn born_grid(&self, channel: usize, aim: Aim, points: usize, seed: u64) -> VegasGrid {
+        let ndim = self.born_ndim(&self.channels[channel]);
+        let roles = &self.coordinate_roles(channel)[..ndim];
+        let mut grid = VegasConfig::new(VEGAS_ALPHA_MAPPED).grid(roles);
+        let stream = self.grid_stream(channel, aim);
+        let scratch = &mut FksScratch::default();
+        let mut r = vec![0.0; ndim];
+        let mut u = vec![0.0; ndim];
+        let mut bins = vec![0; ndim];
+        let mut record = vec![0; ndim];
+        for round in 0..GRID_ROUNDS {
+            let mut rng = surveyor(seed, stream, round);
+            let mut found = grid.accumulator();
+            for _ in 0..points {
+                fill_uniforms(&mut rng, &mut r);
+                let jacobian = grid.draw_recorded(&r, &mut u, &mut bins);
+                AdaptiveSampler::<f64>::unpack(&grid, &bins, 0, &mut record);
+                let drawn = self.map_born(&self.channels[channel], &u);
+                let size = self.size_of(channel, &drawn, aim, scratch);
+                grid.accumulate(&mut found, size * jacobian, &record);
+            }
+            grid.refine(&found, points);
+        }
+        grid
+    }
+
+    /// Whether it was trained to draw Borns by their size.
+    pub(in crate::nlo) fn has_born_grids(&self) -> bool {
+        self.born_grids.is_some()
+    }
+
+    /// The sizes of `points` Borns drawn in a channel, zeros included.
+    pub(in crate::nlo) fn sizes(
+        &self,
+        channel: usize,
+        aim: Aim,
+        points: usize,
+        seed: u64,
+    ) -> Vec<f64> {
+        // The round after those of its grid.
+        let stream = self.grid_stream(channel, aim);
+        let mut rng = surveyor(seed, stream, GRID_ROUNDS);
+        let scratch = &mut FksScratch::default();
+        let mut u = vec![0.0; self.born_ndim(&self.channels[channel])];
+        let sizes = (0..points).map(|_| {
+            fill_uniforms(&mut rng, &mut u);
+            self.size_of(channel, &self.draw_born(channel, &u, aim), aim, scratch)
+        });
+        sizes.collect()
+    }
+
+    /// Where the generators of the grid of a channel start, after those of the Borns.
+    fn grid_stream(&self, channel: usize, aim: Aim) -> usize {
+        self.draws.len() + 2 * channel + aim as usize
+    }
+
+    /// The size of the weights at a Born, up to a factor.
+    ///
+    /// Where the cuts reject it but an event from it may pass, that is the Born without a
+    /// Sudakov factor times the lesser of one and `k_T²` over the square of the jets'
+    /// `p_T`: the emission has to be the harder parton there, and the share of the sector
+    /// in which it is the unresolved one falls like that.
+    pub(in crate::nlo) fn size_of(
+        &self,
+        channel: usize,
+        drawn: &DrawnBorn,
+        aim: Aim,
+        scratch: &mut FksScratch,
+    ) -> f64 {
+        if drawn.measure == 0.0 {
+            return 0.0;
+        }
+        let channel = &self.channels[channel];
+        let beta = self.laboratory(drawn.fractions);
+        let momenta: Vec<_> = (drawn.momenta.iter().map(|p| boost_z(*p, beta))).collect();
+        let mut buffer = FinalStateBuffer::default();
+        let point = buffer.select(&channel.born_outgoing, &momenta);
+        let passes = channel.observable.accepts(&point);
+        let (scales, factor) = match self.merging.as_deref() {
+            _ if !passes && aim == Aim::Born => return 0.0,
+            None => (self.scales.scales(Term::Born, &point), 1.0),
+            Some(merging) => {
+                let clustered = merging.born(channel.born, &drawn.momenta);
+                match self.reweighted(merging, clustered) {
+                    Some(s) => (s.scales, s.sudakov.factor()),
+                    None if aim == Aim::Born => return 0.0,
+                    None => {
+                        let mu = self.settings.jet_pt.max(1.0);
+                        (Scales { mu_r: mu, mu_f: mu }, 1.0)
+                    }
+                }
+            }
+        };
+        let hardness = lowest_kt2(&channel.born_outgoing.partons, &momenta);
+        let below = (hardness / self.settings.jet_pt.powi(2)).min(1.0);
+        let born = BornDrawn {
+            born: channel.born,
+            momenta: &drawn.momenta,
+            fractions: drawn.fractions,
+            measure: drawn.measure,
+        };
+        let term = &self.process.process().borns()[channel.born];
+        let incoming = [term.legs().pdg()[0], term.legs().pdg()[1]];
+        let luminosity = self.luminosity(term.copies(), incoming, drawn.fractions, scales.mu_f);
+        let coupling = (self.alpha_s)(scales.mu_r).powi(term.outgoing_partons() as i32);
+        let s = 4.0 * drawn.momenta[0].e() * drawn.momenta[1].e();
+        let value = self.process.born_alone(&born, scratch);
+        (drawn.measure * value * luminosity * coupling * factor * below / s).abs()
     }
 
     /// What the training found.
@@ -208,6 +361,7 @@ impl FksIntegrand<'_> {
         Trained {
             shares: self.map_shares().iter().map(|of| of.to_vec()).collect(),
             sector_shares: self.sector_shares.clone(),
+            born_grids: self.born_grids.clone(),
             one_loop_ratios: self.one_loop_ratios.clone(),
         }
     }
@@ -218,6 +372,7 @@ impl FksIntegrand<'_> {
         if counts(&trained.shares) != counts(&self.map_shares())
             || counts(&trained.sector_shares) != counts(&self.sector_shares)
             || trained.one_loop_ratios.len() != self.draws.len()
+            || !(trained.born_grids.iter().flatten()).all(|grids| self.fits(grids))
         {
             return Err(OtherBorns);
         }
@@ -227,8 +382,15 @@ impl FksIntegrand<'_> {
             }
         }
         self.sector_shares = trained.sector_shares.clone();
+        self.born_grids = trained.born_grids.clone();
         self.one_loop_ratios = trained.one_loop_ratios.clone();
         Ok(())
+    }
+
+    /// Whether there is a grid for every channel, over the uniforms of its Born.
+    fn fits(&self, grids: &[VegasGrid]) -> bool {
+        grids.len() == self.channels.len()
+            && (grids.iter().zip(&self.channels)).all(|(g, c)| g.ndim() == self.born_ndim(c))
     }
 
     /// The shares of the maps of each Born, in the order of [`FksProcess::borns`].
@@ -359,6 +521,70 @@ mod tests {
     use crate::nlo::fks::point::FksProcess;
     use crate::unweight::ChannelIntegrand;
 
+    /// The Born drawn through the grids of a training integrates to the same as without
+    /// them, with less variance; those for events reach below the jet cut, and those for
+    /// Borns do not waste points there.
+    ///
+    /// Catches a missing or doubled determinant, a grid of another channel or aim, and
+    /// grids that learnt nothing. Blind to a grid that is not the best, and to a region
+    /// with much less than a per cent of the integral.
+    #[test]
+    fn grids_of_the_born_change_its_variance_and_not_its_integral() {
+        let (sets, evaluated, provider) = process("p p > e+ e- j");
+        let process = FksProcess::folded(&sets, &evaluated, &provider).unwrap();
+        let pdf = densities();
+        let untrained = integrand(&process, &pdf, Settings::default());
+        let mut trained = integrand(&process, &pdf, Settings::default());
+        let survey = Survey {
+            points: 0,
+            rounds: 0,
+            grid_points: 2000,
+            one_loop_points: 1,
+        };
+        trained.train(survey, 1);
+        let scratch = &mut FksScratch::default();
+        // The mean, its error and the root of the mean square of the Born's size, and the
+        // part of the mean from Borns below the jet cut.
+        let mut sample = |of: &FksIntegrand, channel: usize, aim: Aim| {
+            let mut rng = ChaCha8Rng::seed_from_u64(channel as u64);
+            let n = 20_000;
+            let (mut sum, mut square, mut below) = (0.0, 0.0, 0.0);
+            for _ in 0..n {
+                let u: Vec<f64> = (0..of.channel_grid_ndim(channel))
+                    .map(|_| rng.random())
+                    .collect();
+                let drawn = of.draw_born(channel, &u, aim);
+                let size = of.size_of(channel, &drawn, aim, scratch);
+                sum += size;
+                square += size * size;
+                let pt = drawn.momenta.last().unwrap();
+                if pt.px().hypot(pt.py()) < of.settings.jet_pt {
+                    below += size;
+                }
+            }
+            let (mean, square) = (sum / n as f64, square / n as f64);
+            let error = ((square - mean * mean) / n as f64).sqrt();
+            (mean, error, square.sqrt(), below / sum)
+        };
+        let mut pulls = Vec::new();
+        for channel in 0..trained.channels.len() {
+            for aim in [Aim::Born, Aim::Event] {
+                let (flat, flat_error, flat_root, _) = sample(&untrained, channel, aim);
+                let (mean, error, root, below) = sample(&trained, channel, aim);
+                let pull = (mean - flat) / flat_error.hypot(error);
+                let rest = |root: f64, mean: f64| (root / mean).powi(2) - 1.0;
+                let gain = rest(flat_root, flat) / rest(root, mean);
+                println!("{channel} {aim:?}: {mean:.4e} {pull:+.2} variance /{gain:.1} {below:.3}");
+                assert!(pull.abs() < 4.5, "channel {channel} {aim:?}: {pull}");
+                assert!(gain > 2.0, "channel {channel} {aim:?}: {gain}");
+                assert_eq!(below > 0.0, aim == Aim::Event, "channel {channel}: {below}");
+                pulls.push(pull * pull);
+            }
+        }
+        let chi2 = pulls.iter().sum::<f64>() / pulls.len() as f64;
+        assert!(chi2 < 2.0, "{chi2}");
+    }
+
     /// What the fitted ratio leaves of the one-loop amplitude at points it was not fitted
     /// to, in the square that enters the variance, against the best constant ratio.
     ///
@@ -413,6 +639,7 @@ mod tests {
         let survey = Survey {
             points: 200,
             rounds: 2,
+            grid_points: 100,
             one_loop_points: 0,
         };
         drawn.train(survey, 1);

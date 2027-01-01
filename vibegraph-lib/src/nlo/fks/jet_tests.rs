@@ -205,6 +205,7 @@ fn a_sampled_virtual_averages_to_the_virtual() {
     let survey = Survey {
         points: 0,
         rounds: 0,
+        grid_points: 0,
         one_loop_points: 5,
     };
     trained.train(survey, 1);
@@ -350,6 +351,7 @@ fn compare_settings(process: &FksProcess, (neval, niter): (usize, usize), at_mos
         let survey = Survey {
             points: 0,
             rounds: 0,
+            grid_points: 0,
             one_loop_points: 20,
         };
         integrand.train(survey, 3);
@@ -439,6 +441,7 @@ fn survey() {
     let survey = Survey {
         points: number("POINTS", 5000.0) as usize,
         rounds: number("ROUNDS", 4.0) as usize,
+        grid_points: 100,
         one_loop_points: number("LOOPS", 50.0) as usize,
     };
     integrand.train(survey, 7);
