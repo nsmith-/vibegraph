@@ -92,6 +92,13 @@ def main():
             sys.exit(f"!!! {name}: LO and NLO seeds differ")
         if len(alphas) != 1:
             sys.exit(f"!!! {name}: alpha_s is not one number: {alphas}")
+        accuracy = {}
+        for order in seeds:
+            cards = work.glob(f"{name}.{order}_s*.run_card.dat")
+            asked = {m[1] for c in cards for m in re.finditer(rf"(?m)^\s*{NUM}\s*=\s*req_acc_FO", c.read_text())}
+            if len(asked) != 1:
+                sys.exit(f"!!! {name}: the {order} runs asked for not one accuracy: {asked}")
+            accuracy[order.lower()] = float(asked.pop())
         lo, nlo = combine(seeds["LO"]), combine(seeds["NLO"])
         k = nlo["sigma_pb"] / lo["sigma_pb"]
         rel = math.hypot(*(max(x["error_pb"], x["seed_spread_error_pb"]) / x["sigma_pb"] for x in (lo, nlo)))
@@ -106,6 +113,7 @@ def main():
             "param_card": "validation/nlo/amcatnlo/param_card.dat",
             "vibegraph_run_card": f"validation/nlo/{vg_card}",
             "alpha_s": alphas.pop(),
+            "req_acc_FO": accuracy,
             "lo": lo, "nlo": nlo,
             "k_factor": k, "k_factor_error": k * rel,
             "by_directory": {o.lower(): {d: combine(r) for d, r in sorted(by_dir[o].items())}
@@ -121,7 +129,8 @@ def main():
     doc = {
         "_comment": "Fixed-order LO and NLO QCD cross sections from aMC@NLO, written by "
                     "validation/madgraph/gen_nlo_sigma.sh. The run card names the first seed; "
-                    "the others replace its iseed only.",
+                    "the others replace its iseed only, except that the LO runs of a row may ask for "
+                    "another accuracy: req_acc_FO.lo beside req_acc_FO.nlo, where a row has them.",
         "generator": "MadGraph5_aMC@NLO 3.7.1",
         "generator_commit": "b7687064b9a013317ca164aa1395bc9c0e39ae1e",
         "combination": "unweighted mean of the seeds; error_pb is the quoted errors in quadrature "

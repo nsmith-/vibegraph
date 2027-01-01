@@ -5,7 +5,8 @@
 #
 # A row is a process script (scripts/nlo_*.mg5), a committed aMC@NLO run card and
 # the committed parameter card; the card's `iseed` is the first seed and the only
-# line a seed replaces. Where the row cuts on the lepton-pair mass in a way the
+# line a seed replaces, but for the accuracy of some LO runs (row_lo_accuracy).
+# Where the row cuts on the lepton-pair mass in a way the
 # aMC@NLO card has no field for, it also has a Fortran cut function, which the
 # card's `custom_fcts` names as Cards/custom_cuts.f.
 #
@@ -82,6 +83,18 @@ row_timeout() {
   esac
 }
 
+# The req_acc_FO of a row's LO runs, empty for the card's own. aMC@NLO's total
+# comes out low while the grids are coarse: with two jets, five LO seeds at 0.01
+# average 77.62 +- 0.09 pb and at 0.001 77.85 +- 0.02, where the tree level is
+# 78.01 +- 0.04. An LO run is cheap enough to ask for more.
+row_lo_accuracy() {
+  case "$1" in
+    dy13_4f_j_*) echo 0.0007 ;;
+    dy13_4f_jj_*) echo 0.001 ;;
+    *) echo "" ;;
+  esac
+}
+
 # How many seeds, from 101 up, each row is averaged over. The Z-peak rows
 # take more: aMC@NLO's quoted NLO error is below the scatter of its seeds there,
 # and five seeds do not measure by how much.
@@ -100,10 +113,15 @@ row_seeds() {
 # run_seed ROW ORDER SEED — one calculate_xsect, checked by its output: MadGraph
 # exits 0 after an internal traceback.
 run_seed() {
-  local row="$1" order="$2" seed="$3" dir="$WORK/$1" tag="$2_s$3" card hash t0 res
+  local row="$1" order="$2" seed="$3" dir="$WORK/$1" tag="$2_s$3" card hash t0 res lo_acc
   card="$WORK/$row.$tag.run_card.dat"
   sed -E "s/^ *[0-9]+( *= *iseed)/ $seed\1/" "$CARDS/${row}_run_card.dat" > "$card"
   grep -qE "^ $seed *= *iseed" "$card" || { echo "!!! no iseed line in the $row card" >&2; return 1; }
+  lo_acc="$(row_lo_accuracy "$row")"
+  if [ "$order" = LO ] && [ -n "$lo_acc" ]; then
+    sed -E "s/^ *[-0-9.]+( *= *req_acc_FO)/ $lo_acc\1/" "$card" > "$card.tmp" && mv "$card.tmp" "$card"
+    grep -qE "^ $lo_acc *= *req_acc_FO" "$card" || { echo "!!! no req_acc_FO line in the $row card" >&2; return 1; }
+  fi
   hash="$({
     cat "$card" "$CARDS/param_card.dat"
     if [ -f "$CARDS/${row}_cuts.f" ]; then cat "$CARDS/${row}_cuts.f"; fi
@@ -175,7 +193,7 @@ case "${1:-}" in
     python3 "$HERE/gen_madloop_poles.py" --work "$WORK"
     ;;
   *)
-    sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,34p' >&2
+    sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,35p' >&2
     exit 2
     ;;
 esac
