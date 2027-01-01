@@ -705,3 +705,44 @@
   global-dipole bound and the 3 GeV cutoff (hermetic tests only), a pair
   joined by both lines within one flow, three or more leading flows. Its
   gates: workspace and hermetic 3130 passed, 0 failed, 48 ignored.
+* **FxFx-merged Drell–Yan with zero and one jet at NLO, through Pythia 8,
+  against aMC@NLO: PASS at qCut 20 and at qCut 30** (exit criterion 3 for
+  `njmax = 1`; the gate fixed before any vibegraph sample existed). The
+  manager's runs on this host, X3's `fb739ef7` (release build): `integrate
+  validation/nlo/dy13_fxfx01_proc_card.dat --run-card
+  validation/nlo/dy13_4f_fxfx_run_card.dat --param-card
+  validation/nlo/amcatnlo/param_card.dat --matched pythia8 --virtual loops
+  --fixed-budget --neval 2000000 --niter 6 --seed 1..5`, `generate
+  --nevents 100000 --seed 101..105`, then `nlo_bank.py compare --shower
+  qcut20|qcut30 --bank validation/nlo/fxfx/bank/dy4f_fxfx01`. About 20
+  minutes to integrate and 20 to generate a run on four cores.
+
+  Before the shower, five runs: 2700.9 ± 5.2, 2713.1 ± 6.4, 2706.7 ± 4.6,
+  2707.1 ± 4.9, 2701.8 ± 4.7 pb; the events' signs against each integration:
+  pulls +0.11, −1.07, −0.10, −1.23, +0.27; 1.7 to 1.9% of the modulus in
+  overweights, 0.8 to 0.9% above the maxima and kept as 790 to 903 repeated
+  records per 100 000.
+
+  | pb | aMC@NLO (bank) | vibegraph, 5 runs | pull, qCut 20 | aMC@NLO, qCut 30 | vibegraph | pull, qCut 30 |
+  |---|---|---|---|---|---|---|
+  | integrated | 2705 ± 5.1 | 2706 ± 2.3 | +0.18 | | | |
+  | integrated, no jet | 1793 ± 1.7 | 1794 ± 0.87 | +0.48 | | | |
+  | integrated, one jet | 911.6 ± 4.4 | 911.6 ± 2.2 | +0.02 | | | |
+  | merged | 1875 ± 4.4 | 1876 ± 3.0 | +0.19 | 1884 ± 3.4 | 1881 ± 3.5 | −0.55 |
+  | merged, from no jet | 1319 ± 2.5 | 1318 ± 1.7 | −0.64 | 1529 ± 1.9 | 1525 ± 1.5 | −1.47 |
+  | merged, from one jet | 555.3 ± 4.2 | 558.3 ± 2.7 | +0.59 | 354.9 ± 2.6 | 355.7 ± 2.9 | +0.22 |
+  | 0 jets | 1405 ± 2.8 | 1403 ± 1.9 | −0.50 | 1418 ± 2.2 | 1414 ± 1.6 | −1.53 |
+  | 1 jet | 334.2 ± 2.6 | 338.0 ± 2.0 | +1.13 | 331.0 ± 1.7 | 333.2 ± 1.8 | +0.90 |
+  | 2 jets | 97.48 ± 0.85 | 96.58 ± 0.82 | −0.76 | 96.45 ± 1.1 | 96.53 ± 1.1 | +0.05 |
+  | ≥3 jets | 38.51 ± 0.5 | 38.39 ± 0.61 | −0.16 | 38.11 ± 0.5 | 37.23 ± 0.49 | −1.26 |
+
+  Seven normalised shapes (`pT(ee)`, `y(ee)`, `pT(j1)`, jet multiplicity,
+  three kT splitting scales): `p` = 0.26 to 0.93 at qCut 20 and 0.07 to
+  0.62 at qCut 30; largest bin pull 2.16 and 2.54 against a bound of 4.04 at
+  93 bins. Verdict PASS, no failed pull, nothing too coarse, both.
+  Reading it: the bank's known deficit (0.24% in the merged σ, 0.5 to 0.9%
+  in the rates with jets, from aMC@NLO's dropped overweights) would show as
+  vibegraph high with jets; one jet reads +1.1σ and +0.9σ, which is of that
+  size and sign and not significant. The one-jet H part's scatter between
+  runs (50 to 60 pb) is inside these errors; the ξ map that removes it is
+  not in these runs.
