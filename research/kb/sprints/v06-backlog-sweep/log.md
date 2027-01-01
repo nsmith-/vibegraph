@@ -63,3 +63,9 @@
   `cuts.rs`. A flavour group can hold subprocesses of several process lines, so σ per
   line cannot be read from anything a run reports today. No other wave 1 session
   owns them.
+* **X1 located its cause** outside its files: `FixedBeamIntegrand::select_event`
+  (`hadronic.rs`) draws an event's labels at the sampling channel's clustered scale, while
+  the weight and the record use the drawn configuration's. The orchestrator read the
+  code and agrees; the per-event check is X1's to finish. X1 may change `select_event`,
+  its callers and the audit message. M2 and S2 were told. Labels of unchanged
+  mixed-order cards may move, so a decision record follows the measurement.
