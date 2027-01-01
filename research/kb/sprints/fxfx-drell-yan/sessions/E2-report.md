@@ -183,9 +183,19 @@ the first row of the same run.
 | | `2,2,1`, every leg | 3.87% of 1032 | 7.04% of 480 | 13.45% of 1211 | 41.63% of 1018 | 17.65% | 2.389 | 3.39 | 2.01 |
 | | Born-level | 11.59% of 1224 | 7.00% of 474 | 28.78% of 2153 | 42.41% of 994 | 25.10% | 4.034 | 0.96 | 0.96 |
 | | `2,2,1`, Born-level | 4.56% of 1047 | 6.99% of 478 | 19.72% of 1452 | 42.21% of 1007 | 19.89% | 2.758 | (a) | (a) |
-| merged 0+1+2 | none | 10.62% of 1216 | 7.04% of 476 | 28.41% of 2116 | 48.40% of 950 | 35.06% | 11.2 | 1 (350 µs) | 1 |
 
-Two jets in the last row: S 44.33% of 2433, H 55.71% of 1061 (one seed, σ_H −121 ± 55 pb). **Pending**: its other three options are still running.
+Merged 0+1+2, one seed of 20k × 5 (modulus in pb):
+
+| option | S, 0 | H, 0 | S, 1 | H, 1 | S, 2 | H, 2 | all | cost factor |
+|---|---|---|---|---|---|---|---|---|
+| none | 10.62% of 1216 | 7.04% of 476 | 28.41% of 2116 | 48.40% of 950 | 44.33% of 2433 | 55.71% of 1061 | 35.06% | 11.2 |
+| `2,2,1` | 4.18% of 1024 | 7.04% of 476 | 20.50% of 1481 | 48.03% of 938 | 41.68% of 1748 | 53.83% of 995 | 31.44% | 7.25 |
+| `2,2,1`, every leg | 4.10% of 1015 | 7.04% of 476 | 13.86% of 1217 | 48.34% of 950 | 33.48% of 1183 | 52.76% of 1064 | 28.12% | 5.22 |
+| Born-level | 10.62% of 1216 | 7.04% of 476 | 28.46% of 2097 | 48.41% of 951 | 44.42% of 2432 | 55.82% of 1068 | 35.15% | 11.3 |
+
+Read this table for its pattern only. It is one seed with a lighter training (3 rounds of 300 points instead of 5 of 2000), σ of H with two jets is −121 ± 55, −76 ± 39, −59 ± 49 and −124 ± 56 pb, and S with two jets
+has errors of 42 to 107 pb. A cost factor this steep in the fraction moves a lot for one point of it. There is **no usable cost**: compilations and test runs shared the machine
+(the times read 350, 1652, 3260 and 686 µs, and the last should equal the first). The order of the options is that of 0+1, and every leg gains most with two jets.
 
 "9.18% of 1194" is the negative fraction of a modulus of 1194 pb. H does not change between rows except by its statistics.
 (a) Its time, 398 µs, was taken while a compilation ran and is not used; the evaluations are those of `2,2,1`.
@@ -248,13 +258,15 @@ The brief asks for 1e-10 on the H sum. It holds to 5e-8: `1 − y` of a nearly c
 | the counterterm damped by the root of `D` | damping, cross section |
 | the range taken from the real configuration | radiation |
 | H scales of formerly vetoed points changed | merged, three couplings |
-| the card's line ignored | CLI |
+| the card's line `s_event_start` ignored | CLI |
+| the card's line `folding_over_legs` ignored | CLI, legs |
+| S events keep aMC@NLO's scale with the option on, under folding | the extended folding test |
 
 My first version of the merged test did not look at H scales, and nothing else did. It does now.
 
 # Gate
 
-**Pending.** The workspace, hermetic and clippy runs at `e0205fc9` have not finished. `cargo fmt --all --check` is clean.
+**Pending**: the final runs at `faf6243b` have not finished.
 
 # For the manager's host
 
@@ -296,4 +308,5 @@ For the legs: the merged card plus ` 2, 2, 1 = folding` and ` True = folding_ove
   clustering scale are suppressed neither by the merging's Sudakov factors nor by the shower; the paper counts this among the old construction's faults. The option keeps it.
 - Colour flows: the paper also asks that the flow of an S event be drawn with the probabilities of the counterterm. With up to one jet there is one flow. With two I did not check it.
 - How much `folding_over_legs` moves the default starting scale is not measured.
-
+- `cli_batch_stop::a_second_signal_takes_the_default_action` waits 60 s for the first iteration of 20 million points, which a busy machine does not finish. When it gives up it
+  leaves its `vibegraph integrate` running without end; two of them took a core and a half here for an hour. The harness should kill its child when it is dropped.
