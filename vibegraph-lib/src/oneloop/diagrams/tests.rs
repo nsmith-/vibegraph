@@ -1012,11 +1012,13 @@ fn what_the_integrals_do_not_cover_is_refused_by_name() {
         "{refused}"
     );
     let with_top = LoopContent::new(model, ["g", "ghG", "u", "d", "c", "s", "t"].map(id));
-    let refused = refusal("g g > g g", &evaluated, &with_top);
-    assert!(
-        matches!(&refused, LoopRefusal::MassiveLoopLine { particle, .. } if particle == "t"),
-        "{refused}"
-    );
+    let set = enumerate_loops(&trees("g g > g g", model), &evaluated, &with_top).unwrap();
+    let top = |d: &&LoopDiagram| d.loop_props()[0].particle == id("t");
+    let tops = set.diagrams.iter().filter(top);
+    assert!(tops.clone().count() > 0);
+    assert!(tops
+        .into_iter()
+        .all(|d| d.closed_line() == Some(ClosedLine::Fermion)));
     // The up quark is an external leg here, so its loops are not closed ones.
     let without_up = LoopContent::new(model, ["g", "ghG", "d", "c", "s"].map(id));
     let refused = refusal("u u~ > e+ e-", &evaluated, &without_up);
@@ -1037,16 +1039,19 @@ fn what_the_integrals_do_not_cover_is_refused_by_name() {
 }
 
 /// A massless external `b` turns into a top between two `W`s: the top line runs through
-/// the loop with an external quark, so it cannot be left out like a closed top loop.
+/// the loop with an external quark, so it cannot be left out like a closed top loop, and
+/// allowing the top in closed loops does not allow it here.
 #[test]
 fn a_massive_quark_on_an_open_line_through_the_loop_is_refused() {
     let evaluated = evaluated(SMRestrict::NoBMass);
     let light = LoopContent::massless_coloured(&evaluated);
-    let refused = refusal("b b~ > w+ w-", &evaluated, &light);
-    assert!(
-        matches!(&refused, LoopRefusal::MassiveLoopLine { particle, .. } if particle.starts_with('t')),
-        "{refused}"
-    );
+    for content in [light, LoopContent::every_coloured(evaluated.model())] {
+        let refused = refusal("b b~ > w+ w-", &evaluated, &content);
+        assert!(
+            matches!(&refused, LoopRefusal::MassiveLoopLine { particle, .. } if particle.starts_with('t')),
+            "{refused}"
+        );
+    }
 }
 
 #[test]

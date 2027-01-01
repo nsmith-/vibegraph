@@ -10,7 +10,13 @@ use crate::oneloop::numerator::sum::WalkSum;
 type Shape = (Vec<Vec<usize>>, String);
 
 fn by_shape(process: &str, model: &EvaluatedModel) -> (Vec<Leg>, Vec<Vec<Arc<LoopWalk>>>) {
-    let diagrams = loops(process, model);
+    shaped(loops(process, model), model)
+}
+
+fn shaped(
+    diagrams: Vec<LoopDiagram>,
+    model: &EvaluatedModel,
+) -> (Vec<Leg>, Vec<Vec<Arc<LoopWalk>>>) {
     let mut shapes: BTreeMap<Shape, Vec<Arc<LoopWalk>>> = BTreeMap::new();
     for diagram in &diagrams {
         let walk = LoopWalk::compile(diagram, model).unwrap();
@@ -24,7 +30,7 @@ fn by_shape(process: &str, model: &EvaluatedModel) -> (Vec<Leg>, Vec<Vec<Arc<Loo
 
 /// The sum with independent random complex weights for every configuration, diagram and
 /// chain is the sum of the [`LoopWalk::evaluate`] numerators with those weights,
-/// coefficient by coefficient, for every loop of the census. A second sum over a part of
+/// coefficient by coefficient, for every loop of the census and for massive ones. A second sum over a part of
 /// the configurations reuses the steps of the first. Both with the steps' tables and with
 /// steps from the kernels.
 ///
@@ -38,8 +44,10 @@ fn the_sum_in_the_walk_is_the_sum_of_the_walks() {
     let model = model();
     let mut rng = ChaCha8Rng::seed_from_u64(0x9018);
     let mut worst = 0.0f64;
-    for process in PROCESSES {
-        let (legs, shapes) = by_shape(process, &model);
+    let massive = WITH_MASSIVE_LOOPS.map(|p| (p, massive_loops(p, &model)));
+    let cases = PROCESSES.iter().map(|&p| (p, loops(p, &model)));
+    for (process, diagrams) in cases.chain(massive) {
+        let (legs, shapes) = shaped(diagrams, &model);
         let momenta = point(&legs, &model, &mut rng);
         let helicities = shuffled_helicities(&legs, &model, &mut rng);
         let (all, some): (Vec<usize>, Vec<usize>) = (
@@ -112,7 +120,10 @@ fn equal_steps_are_taken_once() {
     assert_eq!(legs.len(), 4);
     let mut quark_boxes = 0;
     for walks in shapes {
-        let quarks = walks[0].lines().iter().all(|l| matches!(l, Line::Quark(_)));
+        let quarks = walks[0]
+            .lines()
+            .iter()
+            .all(|l| matches!(l, Line::Quark { .. }));
         let sum = WalkSum::compile(walks.clone(), &helicities, &model);
         if walks[0].lines().len() == 4 {
             assert_eq!(sum.steps(), [2; 4], "{:?}", walks[0].lines());

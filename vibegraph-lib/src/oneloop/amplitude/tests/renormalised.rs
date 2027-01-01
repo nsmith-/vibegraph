@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::*;
 use crate::nlo::virtuals::{OutsideClass, QuarkLineProvider, VirtualProvider};
-use crate::oneloop::amplitude::provider::OneLoopProvider;
+use crate::oneloop::amplitude::provider::{OneLoopProvider, QuarkLoops};
 use crate::oneloop::amplitude::renormalised::{PointError, RenormalisedAmplitude};
 use crate::oneloop::diagrams::LoopRefusal;
 use crate::oneloop::testing::{
@@ -14,6 +14,8 @@ use crate::oneloop::testing::{
 };
 use crate::ufo::loop_model::LoopModel;
 use crate::ufo::loop_sm::loop_sm;
+
+mod massive;
 
 static LOOP_SM: LazyLock<EvaluatedModel> =
     LazyLock::new(|| EvaluatedModel::from_model(COUNTERTERMS.model().clone()));
@@ -338,10 +340,9 @@ fn the_provider_refuses_with_the_reason() {
     let refused = (engine_b.amplitude(&trees("u u~ > z g", model.model()), &model)).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "no one-loop amplitude for 'u u~ > Z G': 'u u~ > Z G' has closed loops of the massless \
+        "no one-loop amplitude for 'u u~ > Z G': 'u u~ > Z G' has closed loops of the \
          quarks d, u, s, c, b with a 'Z' attached, whose axial couplings to it do not cancel: \
-         the missing partner of a quark is massive, its loops are not implemented, and without \
-         them the result is anomalous"
+         the partner of a quark is left out of the loops, and without it the result is anomalous"
     );
     let set = trees("e+ e- > u u~", model.model());
     engine_b.amplitude(&set, &model).unwrap();

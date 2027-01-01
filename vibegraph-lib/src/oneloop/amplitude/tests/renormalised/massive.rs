@@ -1,0 +1,384 @@
+//! Closed loops of massive quarks: the bottom and the top of `loop_sm`.
+//!
+//! What is compared is, from the finest to the coarsest: the poles and the whole of a quark
+//! bubble per flow and helicity, as complex numbers; the Ward identity; the limits of a heavy
+//! and of a light quark; and MadLoop's interference at its own points.
+
+use super::*;
+
+/// Of every quark, the bottom and the top with their masses.
+fn every() -> LoopContent {
+    LoopContent::every_coloured(LOOP_SM.model())
+}
+
+/// The quarks of these names, the gluon and the ghost.
+fn with_quarks(names: &[&str]) -> LoopContent {
+    let ufo = LOOP_SM.model();
+    let allowed = ["g", "gh"].iter().chain(names);
+    LoopContent::new(ufo, allowed.map(|name| ufo.particle_id(name).unwrap()))
+}
+
+/// The model with these values in place of the masses of the bottom and the top.
+fn with_masses(bottom: f64, top: f64) -> EvaluatedModel {
+    let mut model = LOOP_SM.clone();
+    for (name, mass) in [("MB", bottom), ("MT", top)] {
+        let old = model.param_values.insert(name.into(), mass.into());
+        assert!(old.is_some(), "{name}");
+    }
+    model
+}
+
+fn amplitude(name: &str, model: &EvaluatedModel, content: &LoopContent) -> RenormalisedAmplitude {
+    RenormalisedAmplitude::compile(&born(name), &COUNTERTERMS, model, content).unwrap()
+}
+
+/// The powers of `αs` in the squared Born, and the external gluons.
+fn strong_order_and_gluons(name: &str) -> (f64, f64) {
+    let set = born(name);
+    let orders = set.diagrams[0].coupling_orders(LOOP_SM.model());
+    let gluon =
+        |l: &&crate::diagrams::diagram::Leg| LOOP_SM.model().particle(l.particle).color == 8;
+    let gluons = set.diagrams[0].legs.iter().filter(gluon).count();
+    (
+        orders.get("QCD").copied().unwrap_or(0) as f64,
+        gluons as f64,
+    )
+}
+
+/// A table with every entry of `a` less that of `b`.
+fn difference(a: &FlowAmplitudes, b: &FlowAmplitudes) -> Vec<Laurent> {
+    let entries = a.values.iter().zip(&b.values);
+    entries.map(|(a, b)| a.value - b.value).collect()
+}
+
+/// The largest coefficient of some series.
+fn size(series: &[Laurent]) -> f64 {
+    worst_of(series.iter().flat_map(|&s| over(s, 1.0)))
+}
+
+/// Massive loops leave no pole: with them the poles are those of the four massless flavours,
+/// per flow and helicity as complex numbers, at two scales.
+///
+/// Without the counterterms they are not: a massive flavour's loops have the pole
+/// `(n_g − n) 2/3 T_R/ε` times the Born, for `n_g` external gluons and a squared Born of
+/// order `αs^n`, which the coupling's constant and half the gluons' `δZ` take away. So a
+/// `½δZ` left out, counted twice or added without the Born shows wherever there is an external
+/// gluon.
+///
+/// Blind to every finite part: to the mass terms of boxes and triangles, and to the scale in
+/// the counterterms' logarithms.
+#[test]
+fn massive_loops_leave_no_pole() {
+    let names: Vec<&str> = (PROCESSES.iter().copied())
+        .chain(["u u~ > z z", "u u~ > w+ w- g"])
+        .chain(WITH_PENTAGONS)
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| loop {
+                let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&name) = names.get(n) else { break };
+                let mut rng = ChaCha8Rng::seed_from_u64(0x9201 + n as u64);
+                let s = subprocess_with(name, &every());
+                let whole = renormalised(name, &every());
+                let (order, gluons) = strong_order_and_gluons(name);
+                let momenta = s.point(&mut rng);
+                for mu in [91.188_f64, 350.0] {
+                    let flows = whole.flow_amplitudes(&momenta, mu * mu).unwrap();
+                    let linear = worst_deviation(&s, &flows, &momenta, mu * mu, N_F, 0.0);
+                    println!("{name:14} mu {mu:7}: {linear:.1e}");
+                    assert!(linear < left_by_rounding(name), "{name}: {linear:.1e}");
+                }
+                // The bare loops of the two massive flavours, over the Born.
+                let born = whole.loops().born_flows(&momenta);
+                let of = |content: &LoopContent| {
+                    let loops = subprocess_with(name, content).amplitude;
+                    loops
+                        .interference(&momenta, 8100.0)
+                        .unwrap()
+                        .value
+                        .single_pole
+                };
+                let massless = LoopContent::massless_coloured(&LOOP_SM);
+                let bare = (of(&every()) - of(&massless)) / whole.born_squared(&born);
+                let expected = (gluons - order) * 2.0 / 3.0;
+                assert!((bare - expected).abs() < 1e-7, "{name}: {bare} {expected}");
+            });
+        }
+    });
+}
+
+/// `∫₀¹ dx x(1−x) ln(1 − x(1−x) r − i0)` for `r = p²/m²` outside `[0, 4]`.
+fn subtracted_bubble(r: f64) -> Complex64 {
+    assert!(!(0.0..=4.0).contains(&r));
+    let beta = (1.0 - 4.0 / r).sqrt();
+    let log = Complex64::new(
+        ((1.0 + beta) / (1.0 - beta)).abs().ln(),
+        if r > 0.0 { -PI } else { 0.0 },
+    );
+    log * ((1.0 + 2.0 / r) * beta / 6.0) - 5.0 / 18.0 - 2.0 / (3.0 * r)
+}
+
+/// In the scattering of two quarks of different flavour a closed quark loop is the vacuum
+/// polarisation of the one gluon exchanged. Subtracted at zero momentum, that of a massive
+/// quark multiplies the Born amplitude by
+///
+/// ```text
+/// αs/π · ∫₀¹ dx x(1−x) ln(1 − x(1−x) p²/m² − i0),
+/// ```
+///
+/// for a time-like and a space-like `p²`, as a complex number per flow and helicity, at two
+/// scales, on which it does not depend.
+///
+/// The one comparison with a closed form that has the finite parts of the mass terms, their
+/// rational term and the finite part of the coupling's counterterm with its scale. Blind to
+/// loops of more than two propagators and to the external gluons' `δZ`.
+#[test]
+fn a_massive_bubble_is_the_subtracted_vacuum_polarisation() {
+    let mut rng = ChaCha8Rng::seed_from_u64(0x9202);
+    let alpha_s = LOOP_SM.alpha_s().unwrap();
+    let light = LoopContent::massless_coloured(&LOOP_SM);
+    for (name, exchanged) in [("u u~ > d d~", 1), ("u d > u d", 2)] {
+        let s = subprocess(name);
+        let momenta = s.point(&mut rng);
+        let p2 = match exchanged {
+            1 => (momenta[0] + momenta[1]).m2(),
+            _ => {
+                let same = s.born.particles_out.iter().position(|p| *p == "u").unwrap();
+                (momenta[0] - momenta[2 + same]).m2()
+            }
+        };
+        let factor: Complex64 = [4.7, 173.0]
+            .map(|m: f64| subtracted_bubble(p2 / (m * m)))
+            .iter()
+            .sum::<Complex64>()
+            * (alpha_s / PI);
+        for mu2 in [8100.0, 122_500.0] {
+            let with = renormalised(name, &every());
+            let without = renormalised(name, &light);
+            let at = |a: &RenormalisedAmplitude| a.flow_amplitudes(&momenta, mu2).unwrap();
+            let massive = difference(&at(&with), &at(&without));
+            let jamps = with.loops().born_flows(&momenta);
+            let expected: Vec<Laurent> = overlaps_with_flows(&s, &jamps)
+                .into_iter()
+                .map(|overlap| Laurent {
+                    finite: overlap * factor,
+                    ..Laurent::ZERO
+                })
+                .collect();
+            let off: Vec<Laurent> = massive
+                .iter()
+                .zip(&expected)
+                .map(|(&a, &b)| a - b)
+                .collect();
+            let error = size(&off) / size(&expected);
+            println!("{name} p2 {p2:.1} mu2 {mu2}: factor {factor:.6}, off {error:.1e}");
+            assert!(error < 1e-10, "{name}: {error:.1e}");
+        }
+    }
+}
+
+/// At a fixed `αs`, which does not run with the massive quarks, what their loops add does not
+/// depend on the renormalisation scale: the logarithm in the bare loops' ultraviolet pole
+/// cancels against those of the coupling's counterterm and of the external gluons' `δZ`.
+///
+/// Sees the scale handed to the counterterms, and `½δZ`, in the finite part. Blind to a term
+/// without a logarithm of the scale, and where there are as many external gluons as powers of
+/// `αs` (`u u~ > z g`) to both, as they cancel each other there.
+#[test]
+fn what_massive_loops_add_does_not_depend_on_the_scale() {
+    let mut rng = ChaCha8Rng::seed_from_u64(0x9203);
+    let light = LoopContent::massless_coloured(&LOOP_SM);
+    for name in ["u u~ > z g", "u g > u g", "g g > g g", "u u~ > u u~"] {
+        let momenta = subprocess(name).point(&mut rng);
+        let (with, without) = (renormalised(name, &every()), renormalised(name, &light));
+        let of = |mu2: f64| {
+            let at = |a: &RenormalisedAmplitude| a.flow_amplitudes(&momenta, mu2).unwrap();
+            difference(&at(&with), &at(&without))
+        };
+        let (low, high) = (of(100.0), of(1e6));
+        let born = with.loops().born_flows(&momenta);
+        let born = worst_of(born.values.iter().map(|j| j.norm()));
+        let scale = born * LOOP_SM.alpha_s().unwrap() / (2.0 * PI);
+        let off: Vec<Laurent> = low.iter().zip(&high).map(|(&a, &b)| a - b).collect();
+        let error = size(&off) / scale;
+        println!("{name}: {:.3e}, off {error:.1e}", size(&low) / scale);
+        assert!(error < 1e-8, "{name}: {error:.1e}");
+    }
+}
+
+/// What the quarks of `content` add to the finite part, over the Born, to the amplitude
+/// without `b` and `t`.
+fn added(
+    name: &str,
+    momenta: &[Momentum],
+    mu2: f64,
+    model: &EvaluatedModel,
+    quarks: &[&str],
+) -> f64 {
+    let light = ["u", "d", "c", "s"];
+    let finite = |content: &LoopContent| {
+        let whole = amplitude(name, model, content);
+        let born = whole.born_squared(&whole.loops().born_flows(momenta));
+        whole.interference(momenta, mu2).unwrap().value.finite / born
+    };
+    finite(&with_quarks(&[&light, quarks].concat())) - finite(&with_quarks(&light))
+}
+
+/// The processes the limits are taken on: a `Z` on the massive loop, and two to four gluons.
+const LIMITS: [&str; 4] = ["u u~ > z g", "u u~ > g g", "u g > u g", "g g > g g"];
+
+/// A doublet much heavier than the energy decouples: what its loops add falls with the
+/// square of the mass.
+///
+/// This holds for a complete doublet: the axial part of a single quark's triangle does not
+/// decouple. It sees a finite constant wrong in any one of the massive rational terms,
+/// counterterms and loops. Blind to what falls with the mass itself.
+#[test]
+fn a_heavy_doublet_decouples() {
+    let mut rng = ChaCha8Rng::seed_from_u64(0x9204);
+    for name in LIMITS {
+        let momenta = subprocess(name).point(&mut rng);
+        let at = |m: f64| added(name, &momenta, 8100.0, &with_masses(m, m), &["b", "t"]);
+        let found = [1500.0, 3000.0, 6000.0].map(at);
+        let falls = [found[0] / found[1], found[1] / found[2]];
+        println!("{name}: {found:?}, by {falls:?}");
+        assert!(found[0].abs() < 0.2, "{name}: {found:?}");
+        assert!((falls[0] - 4.0).abs() < 0.2, "{name}: {falls:?}");
+        assert!((falls[1] - 4.0).abs() < 0.05, "{name}: {falls:?}");
+    }
+}
+
+/// A quark much lighter than every invariant is one more massless flavour, up to the
+/// logarithms of its mass that the definitions of `αs` and of the external gluon leave:
+/// `(n_g − n)/3 · ln(m²/μ²)` times the Born, with `αs` decoupled from the massive quark and
+/// running with the massless one, and with the massless quark's collinear pole in the place of
+/// `δZ` of a gluon.
+///
+/// Blind to a term that vanishes with the mass.
+#[test]
+fn a_light_quark_is_one_more_massless_flavour() {
+    let mut rng = ChaCha8Rng::seed_from_u64(0x9205);
+    let mu2 = 8100.0;
+    for name in LIMITS {
+        let momenta = subprocess(name).point(&mut rng);
+        let (order, gluons) = strong_order_and_gluons(name);
+        let at = |m: f64| added(name, &momenta, mu2, &with_masses(m, 173.0), &["b"]);
+        let massless = at(0.0);
+        let left = [4.0, 1.0].map(|m: f64| {
+            let logarithms = (gluons - order) / 3.0 * (m * m / mu2).ln();
+            at(m) - massless - logarithms
+        });
+        println!("{name}: massless {massless}, left {left:?}");
+        assert!(left[0].abs() < 2e-2, "{name}: {left:?}");
+        assert!(left[1].abs() < 0.2 * left[0].abs(), "{name}: {left:?}");
+    }
+}
+
+/// The Ward identity of an external gluon with the massive loops in the amplitude, in all
+/// three coefficients.
+///
+/// Every flavour is transverse by itself, so what this sees is the consistency of one
+/// flavour's loops with its own rational terms and counterterms, mass terms included. Blind to
+/// a gauge-invariant error.
+#[test]
+fn a_longitudinal_gluon_decouples_from_massive_loops() {
+    let mut rng = ChaCha8Rng::seed_from_u64(0x9206);
+    for (name, leg) in LONGITUDINAL {
+        let whole = renormalised(name, &every());
+        let momenta = subprocess(name).point(&mut rng);
+        let mut parts = longitudinal_loops(whole.loops(), leg, &momenta, 8100.0);
+        let alter = |external: &mut [WaveformSlot<f64>]| longitudinal(external, leg, &momenta);
+        let born = whole.loops().born_flows(&momenta);
+        let counterterms = whole.altered_counterterm_flows(&momenta, &born, 8100.0, &alter);
+        parts.push(counterterms.unwrap());
+        let left = cancellation(&parts);
+        println!("{name} leg {leg}: {left:?}");
+        assert!(
+            left.iter().all(|&c| c < left_by_rounding(name)),
+            "{name} leg {leg}: {left:?}"
+        );
+    }
+}
+
+#[derive(Deserialize)]
+struct PoleTable {
+    points: Vec<PolePoint>,
+}
+
+#[derive(Deserialize)]
+struct PolePoint {
+    process: String,
+    mu_r: f64,
+    momenta: Vec<[f64; 4]>,
+    double_pole: f64,
+    single_pole: f64,
+    finite: f64,
+}
+
+/// The renormalised amplitude with bottom and top loops has MadLoop's poles and its finite
+/// part, at the 28 points of `validation/nlo/madloop_poles.json`, which has both quarks in the
+/// loops; and the provider gives the same.
+///
+/// The three processes without a closed loop hold the rest in place. Blind to a single
+/// helicity configuration and to everything the interference does not see.
+#[test]
+fn with_massive_loops_the_interference_is_madloops() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo/madloop_poles.json");
+    let table: PoleTable = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let engine = OneLoopProvider::with_quark_loops(COUNTERTERMS.clone(), QuarkLoops::Every);
+    let mut names: Vec<&str> = table.points.iter().map(|p| &p.process[..]).collect();
+    names.dedup();
+    assert_eq!((names.len(), table.points.len()), (7, 28));
+    let mut worst = [0.0_f64; 3];
+    for name in names {
+        let provided = engine.amplitude(&born(name), &LOOP_SM).unwrap();
+        for point in table.points.iter().filter(|p| p.process == name) {
+            let momenta: Vec<Momentum> = (point.momenta.iter())
+                .map(|p| Momentum::new(p[0], p[1], p[2], p[3]))
+                .collect();
+            let v = provided.interference(&momenta, 1.0, point.mu_r * point.mu_r);
+            let want = [point.double_pole, point.single_pole, point.finite];
+            let scale = want.iter().fold(1.0_f64, |m, c| m.max(c.abs()));
+            let got = [v.double_pole, v.single_pole, v.finite];
+            let errors: [f64; 3] = std::array::from_fn(|i| (got[i] - want[i]).abs() / scale);
+            println!("{name:14} mu {:7}: {got:?} off {errors:?}", point.mu_r);
+            worst = std::array::from_fn(|i| worst_of([worst[i], errors[i]]));
+        }
+    }
+    println!("worst {worst:?}");
+    assert!(worst.iter().all(|&w| w < MADLOOP_TOLERANCE), "{worst:?}");
+}
+
+/// The provider has the massive loops when asked for them and not else, and with them a
+/// massless bottom has its partner, so that a `Z` on a closed loop is not refused.
+#[test]
+fn the_provider_has_the_quark_loops_it_is_asked_for() {
+    let massless_b = without_b_mass();
+    let model = EvaluatedModel::from_model(massless_b.model().clone());
+    let set = trees("u u~ > z g", model.model());
+    let of = |quarks| OneLoopProvider::with_quark_loops(massless_b.clone(), quarks);
+    assert!(matches!(
+        of(QuarkLoops::MasslessOnly).admit(&set, &model),
+        Err(LoopAmplitudeRefusal::AxialAnomaly { .. })
+    ));
+    let complete = of(QuarkLoops::Every).admit(&set, &model).unwrap();
+    let triangles = |whole: &RenormalisedAmplitude| whole.loops().n_diagrams();
+    let light = of(QuarkLoops::MasslessOnly);
+    let set = born("u u~ > z g");
+    let count = |engine: &OneLoopProvider| triangles(&engine.admit(&set, &LOOP_SM).unwrap());
+    let engine = OneLoopProvider::new(COUNTERTERMS.clone());
+    let all = OneLoopProvider::with_quark_loops(COUNTERTERMS.clone(), QuarkLoops::Every);
+    // Two directions for each of the bottom and the top.
+    assert_eq!(count(&all), count(&engine) + 4);
+    assert_eq!(triangles(&complete), count(&all));
+    assert!(light.admit(&set, &LOOP_SM).is_err(), "another model");
+
+    let refused = all.admit(&born("u u~ > t t~"), &LOOP_SM).unwrap_err();
+    assert!(matches!(
+        refused,
+        LoopAmplitudeRefusal::Enumeration(LoopRefusal::MassiveColouredLeg { .. })
+    ));
+}

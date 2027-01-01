@@ -655,7 +655,13 @@ fn the_quark_self_energy_has_its_finite_part_with_its_rational_term() {
             *row_spinor_slots.entry(row).or_insert(0) += 1;
             let entering = [k, -k];
             let currents: Vec<WaveformSlot<f64>> = (0..2)
-                .map(|s| Line::Quark(adjoint(s)).wavefunction(random_vector(&mut rng), entering[s]))
+                .map(|s| {
+                    Line::Quark {
+                        adjoint: adjoint(s),
+                        mass: 0.0,
+                    }
+                    .wavefunction(random_vector(&mut rng), entering[s])
+                })
                 .collect();
             let attached: Vec<Vec<WaveformSlot<f64>>> = carrier
                 .cycle()

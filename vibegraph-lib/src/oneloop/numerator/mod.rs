@@ -1,10 +1,10 @@
 //! The numerator of a one-loop diagram as a polynomial in the loop momentum.
 //!
 //! [`LoopWalk`] compiles a [`LoopDiagram`] against a model and evaluates it at one
-//! phase-space point and one helicity assignment, for massless QCD lines in the loop:
-//! gluons in Feynman gauge, ghosts and quarks. The trees attached to the loop are
-//! evaluated first, vertices and propagators with their denominators, into one
-//! wavefunction per tree. The walk then cuts the loop at `D_0`, puts each value of the
+//! phase-space point and one helicity assignment, for QCD lines in the loop: gluons in
+//! Feynman gauge, ghosts, massless quarks, and massive quarks in closed loops. The trees
+//! attached to the loop are evaluated first, vertices and propagators with their
+//! denominators, into one wavefunction per tree. The walk then cuts the loop at `D_0`, puts each value of the
 //! cut line's index in turn on it, and carries it round the cycle of
 //! [`diagrams`](super::diagrams): through `V_0` with its attached currents, through the
 //! numerator of `D_1`, through `V_1`, and so on to the numerator of `D_0`, where the
@@ -30,7 +30,7 @@
 //! [`contract`](super::tensor::contraction::contract) returns for
 //! the numerator and for the offsets and the coefficients of the propagators that
 //! [`denominators`](LoopWalk::denominators) gives, and
-//! `D_k = (q + p_k)² + i0`.
+//! `D_k = (q + p_k)² − m_k² + i0`.
 //!
 //! `colour(chain)` is the colour of the diagram with structure `chain[v]` of the UFO
 //! colour list at vertex `v`, in [`LoopDiagram::vertices`] order, read slot by slot as
@@ -95,7 +95,10 @@ pub const LOOP_PREFACTOR: f64 = 1.0 / (16.0 * std::f64::consts::PI * std::f64::c
 /// Why a loop diagram has no numerator here.
 #[derive(Clone, Debug, Error)]
 pub enum NumeratorError {
-    #[error("'{particle}' in the loop is massive; the walk covers massless loop lines")]
+    #[error(
+        "'{particle}' in the loop is massive; the walk covers massive lines only in closed \
+         loops of quarks"
+    )]
     MassiveLine { particle: String },
     #[error(
         "'{particle}' in the loop is neither a gluon, a ghost nor a quark; the walk covers \
@@ -181,8 +184,8 @@ pub struct LoopWalk {
 }
 
 impl LoopWalk {
-    /// Prepare `diagram` for evaluation. `model` decides which loop lines are massless;
-    /// its values are otherwise not read here.
+    /// Prepare `diagram` for evaluation. The masses of the loop lines are those of `model`
+    /// for good; its values are otherwise not read here.
     pub fn compile(
         diagram: &LoopDiagram,
         model: &EvaluatedModel,
@@ -248,7 +251,7 @@ impl LoopWalk {
                 .by_colour
                 .iter()
                 .map(|(_, v)| v.momentum_power(&position, true));
-            let line = usize::from(matches!(lines[(k + 1) % n], Line::Quark(_)));
+            let line = usize::from(matches!(lines[(k + 1) % n], Line::Quark { .. }));
             let power = powers.max().unwrap_or(0) + line;
             if power > 1 {
                 return Err(NumeratorError::MomentumPower {
@@ -289,7 +292,7 @@ impl LoopWalk {
         })
     }
 
-    /// The loop propagators, all massless, with the invariants `(p_j − p_k)²`, and the
+    /// The loop propagators with their squared masses, the invariants `(p_j − p_k)²`, and the
     /// offset momenta `p_1 … p_{N−1}` (`p_0 = 0`). An invariant that is the squared
     /// momentum of a single external leg is that leg's squared mass exactly, so it is
     /// `0.0` for a massless leg.
@@ -312,6 +315,11 @@ impl LoopWalk {
     /// What runs along each loop propagator.
     pub(in crate::oneloop) fn lines(&self) -> &[Line] {
         &self.lines
+    }
+
+    /// The mass of each loop propagator.
+    pub(in crate::oneloop) fn masses(&self) -> impl Iterator<Item = f64> + '_ {
+        self.lines.iter().map(|l| l.mass())
     }
 
     /// The wavefunction of every external leg.
@@ -437,12 +445,13 @@ impl LoopWalk {
 
     fn propagators(&self, model: &EvaluatedModel, momenta: &[LorentzVector<f64>]) -> Propagators {
         let p = |j, k| self.invariant(j, k, model, momenta);
+        let m2 = |k: usize| self.lines[k].mass().powi(2);
         match self.lines.len() {
-            2 => Propagators::bubble(p(0, 1), [0.0; 2]),
-            3 => Propagators::triangle([p(0, 1), p(1, 2), p(0, 2)], [0.0; 3]),
+            2 => Propagators::bubble(p(0, 1), std::array::from_fn(m2)),
+            3 => Propagators::triangle([p(0, 1), p(1, 2), p(0, 2)], std::array::from_fn(m2)),
             4 => Propagators::quadrangle(
                 [p(0, 1), p(1, 2), p(2, 3), p(0, 3), p(0, 2), p(1, 3)],
-                [0.0; 4],
+                std::array::from_fn(m2),
             ),
             5 => Propagators::pentagon(
                 [
@@ -457,7 +466,7 @@ impl LoopWalk {
                     p(0, 3),
                     p(1, 4),
                 ],
-                [0.0; 5],
+                std::array::from_fn(m2),
             ),
             n => unreachable!("a compiled loop has two to five propagators, not {n}"),
         }
@@ -561,11 +570,16 @@ fn loop_line(
         Line::Gluon
     } else if particle.spin == 2 && particle.color.abs() == 3 {
         let binding = ends[k][diagram.cycle()[k].slot_in.0];
-        Line::Quark(binding.expect("a quark's slot has a spinor").adjoint)
+        Line::Quark {
+            adjoint: binding.expect("a quark's slot has a spinor").adjoint,
+            mass: model.mass(id),
+        }
     } else {
         return Err(NumeratorError::UnsupportedLine { particle: name() });
     };
-    if model.mass(id) != 0.0 {
+    let quark = matches!(line, Line::Quark { .. });
+    let closed = diagram.closed_line() == Some(ClosedLine::Fermion);
+    if model.mass(id) != 0.0 && !(quark && closed) {
         return Err(NumeratorError::MassiveLine { particle: name() });
     }
     Ok(line)
