@@ -50,7 +50,8 @@ def read_channel(directory):
         "born": directory.parent.name[1:].split("_")[0],
         "channel": directory.name[2:],
         "steps": [read_step(directory, i) for i in range(3)],
-        "floor": FLOOR in text[0],
+        # Written at a stopping test, so only the last iteration's counts.
+        "floor": text[0].rfind(FLOOR) > text[0].rfind("accumulated results ABS integral"),
         "rejected_iterations": text[0].count("Large fluctuation"),
         "failures": total(FAILURE, text[2]),
         "written": total(WRITTEN, text[2]),

@@ -46,8 +46,8 @@ step, which normalises the events, then had not finished after 830 CPU-seconds
 
 # The 0+1 control
 
-Three seeds with a floor of 5 pb (48 or 49 of the 56 channels are asked less than
-3 %, holding 635-718 of 2700 pb) against seven without: R7's five banked runs and
+Three seeds with a floor of 5 pb (48 of the 56 channels are asked less than
+3 %, holding 633-637 of 2700 pb) against seven without: R7's five banked runs and
 two of mine. 50 000 events a run, R7's 100 000. The patched runs have both patches.
 
 | pb | unpatched, 7 runs | patched, 3 runs | pull |
