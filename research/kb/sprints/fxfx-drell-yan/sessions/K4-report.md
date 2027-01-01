@@ -300,6 +300,27 @@ Wake on `first`, on `marker`, or when `kill -0 $(cat /tmp/k4-jj/driver.pid)`
 fails. After the first seed read σ_LO (77.7 pb), the error of σ_NLO (below 1%)
 and `virtual.fraction_without_value`.
 
+# One Born at a time
+
+`result.by_born` of the record has what each Born and the radiation off it add to
+σ_NLO (`FksCrossSection::borns`), with the PDG codes of the subprocesses it stands
+for. It costs nothing: every channel has one Born, and the sampling is unchanged
+(the seeds above come out digit for digit). With two jets the 46 Borns are one to
+one the 46 `P0_*` directories of R6's row (by particle content, 116 subprocesses).
+The share of the real emission that a Born gets follows from the partition `S_ij`,
+which K3 and X3 compared with aMC@NLO's points, so the numbers can be compared
+directory by directory. There is no σ_LO per Born.
+
+**The error of one Born from one seed is not to be trusted at small budgets.**
+With 5 × 1.5M points, two jets, `u d` read above `d u` in all of five seeds,
+0.567 ± 0.171 pb, where exchanging the beams must change nothing. It is chance:
+every term of every sector is the same from behind to 3e-14
+(`exchanging_the_beams_changes_no_term`), and with the channels of these two Borns
+alone, 8 × 6M points, the difference is 0.019 ± 0.016 pb (library's toy densities).
+Over all 18 such pairs the five seeds have χ² = 22.3. Read a Born over several
+seeds, with their spread, and add the two beam orders first. One jet, 4 × 16M:
+χ² = 4.1 for 6 pairs.
+
 # Oracles
 
 | test | compared with | cannot see |
@@ -312,6 +333,7 @@ and `virtual.fraction_without_value`.
 | `the_events_of_two_jet_borns_add_to_the_real_process` | the real \|M\|² | the counter-events |
 | `counter_events_of_two_jet_borns_cancel…` | the event near its limits | finite remainders |
 | `the_ellis_sexton_scale_drops_out*` | itself at three scales | the finite part without Q |
+| `exchanging_the_beams_changes_no_term` | the same point from behind | the draws; what is wrong for both beams alike |
 | `every_term_is_counted_on_its_own_kinematics` | the draw and weight written out | the matrix elements |
 | `a_good_value_beyond_the_bound_is_given`, `an_inaccurate_answer_is_not_a_number` | double against injected errors | an error of the finite part alone |
 | `a_jet_beside_a_lepton_pair_goes_over_the_sectors` | ordinary leading-order run | the correction, which is only bounded |
@@ -333,6 +355,8 @@ Each fails the test named, and the unchanged code passes:
 | sector drawn by its share, weighted as if equal | sectors add up |
 | rescue by the poles without the rotation | `each_half_of_the_measured_error…` |
 | rescue by rotation without the poles | `an_inaccurate_answer…`, `the_engine_states…` |
+| distances to beam 0 doubled in every sector alike | `exchanging_the_beams_changes_no_term` (and the counter-events); the sum over sectors still holds |
+| a Born given the channels of the next | the CLI test of the jet: beam-exchanged Borns differ |
 | `takes` always false | both CLI tests of the jet |
 | a lost share never refused | `a_run_that_lost_too_much_is_refused` |
 | the fitted ratio on the invariants of the wrong legs | the fitted ratio: 98% is left, the test allows 30% |
@@ -351,11 +375,15 @@ $ cargo test --locked --workspace --no-fail-fast          # rc=0
 3142 passed, 0 failed, 49 ignored (91 test binaries)
 ```
 
-One commit follows it that touches code, the error estimate of the engine as a
-function of its own with its test; after it clippy is clean and `oneloop::` has
-134 passed, 0 failed. The whole workspace was not run again.
+After the later commits, at `6f63463d` and in the working checkout, which has
+neither submodule nor density set either:
 
-In the working checkout at the same commit:
+```
+$ cargo test --locked --workspace --no-fail-fast          # rc=0
+3144 passed, 0 failed, 49 ignored
+```
+
+In the working checkout at `a9f9d583`:
 
 ```
 $ cargo fmt --all --check                                  # clean

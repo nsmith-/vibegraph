@@ -535,6 +535,27 @@ fn a_jet_beside_a_lepton_pair_goes_over_the_sectors() {
         (sum - total).abs() < 2.0 * number(&result["sigma_err"]),
         "{sum}, {total}"
     );
+    // Exchanging the beams changes nothing, and quarks of different charge, gluons and
+    // antiquarks give cross sections far apart.
+    let borns = result["by_born"].as_array().unwrap();
+    let sum: f64 = borns.iter().map(|b| number(&b["sigma"])).sum();
+    assert!((sum / total - 1.0).abs() < 1e-9, "{sum}, {total}");
+    assert_eq!(borns.len(), 12);
+    let incoming = |b: &Value| {
+        let legs = &b["subprocesses"][0];
+        [&legs[0], &legs[1]].map(|l| l.as_i64().unwrap())
+    };
+    let mut largest = 0.0_f64;
+    for born in borns {
+        let [a, b] = incoming(born);
+        let other = borns.iter().find(|o| incoming(o) == [b, a]).unwrap();
+        let [one, two] = [born, other].map(|b| number(&b["sigma"]));
+        let error = number(&born["sigma_err"]).hypot(number(&other["sigma_err"]));
+        println!("{a} {b}: {one} ± {}", born["sigma_err"]);
+        assert!((one - two).abs() < 4.0 * error, "{a} {b}: {one}, {two}");
+        largest = largest.max(number(&born["sigma"]) / number(&born["sigma_err"]));
+    }
+    assert!(largest > 5.0, "{largest}");
     let [k, k_error] = ["k_factor", "k_factor_err"].map(|f| number(&result[f]));
     assert!(k_error < 1.0, "K = {k} ± {k_error}");
     assert!((k - 1.0).abs() < 1.0 + 3.0 * k_error, "K = {k} ± {k_error}");
