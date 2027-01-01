@@ -142,6 +142,16 @@ impl StartingScales for FromKinematics {
 /// merging, where the two have Sudakov factors of their own, changes their sum by a
 /// relative order `α_s²`. The scales of H events stay as they are.
 ///
+/// This departs from aMC@NLO as it is here the reference, at the relative order `α_s` of
+/// the hardest emission. What it satisfies instead is the condition of Frederix and
+/// Torrielli (arXiv:2611.06769, Eq. (11)) that nothing the shower is given with an S event
+/// depends on the radiation. Of the former implementation that they describe (their
+/// Section 3, aMC@NLO up to 3.8) it drops the two rules for the scale that break the
+/// condition, (d) the scale where the counterterm vanishes and (e) the veto, and keeps the
+/// others: the range from half the transverse masses with its floors, the draw with merging
+/// too, and the scales of H events. Their new construction changes those as well; with
+/// merging it starts S events at the lowest clustering scale without a draw.
+///
 /// The range and `s_event` of the choice within have to be functions of the Born alone,
 /// as those of [`FromKinematics`] are, and with merging those of the clustered Born.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -350,9 +350,18 @@ than `4, 4, 1` over one. aMC@NLO has nothing like it.
 With `born = s_event_start` the scale is a function of the Born configuration and a
 random number alone, and folding leaves its distribution as it is. Without the line
 (`radiation`, as in aMC@NLO) an S event whose radiation point was so hard that it had
-no counterterm gets a higher scale. The two choices differ in the spectrum of the
-hardest emission by a relative order `α_s`. The cross section stays the same, with
-`ickkw = 3` up to a relative order `α_s²`.
+no counterterm gets a higher scale. With a jet in the Born process the line also keeps
+the counterterm where the radiation is harder than the jet, since the shower does not
+know of that veto.
+
+This departs from aMC@NLO 3.7.1, which vibegraph is compared with otherwise: the two
+differ in the spectrum of the hardest emission by a relative order `α_s`, so do not
+expect agreement with its events. What the option follows is the condition of Frederix
+and Torrielli ([arXiv:2611.06769](https://arxiv.org/abs/2611.06769)) that nothing the
+shower is told about an S event depends on the radiation point; they find that aMC@NLO
+up to 3.8 breaks it. It is not their new construction, whose scales are others, and it
+has not been compared with a release that has that. The cross section stays the same,
+with `ickkw = 3` up to a relative order `α_s²`.
 
 `ickkw = 3` in the run card merges consecutive numbers of jets in one run, as
 FxFx does in aMC@NLO:
