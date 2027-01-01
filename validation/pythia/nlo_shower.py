@@ -192,9 +192,10 @@ NOT_WRITTEN = {
 
 def settings_table(mode: str, pdf: Path, masses: dict[str, str], ptj: float | None = None,
                    qcut: float | None = None, njetmax: int | None = None,
-                   leg_scales: bool = True) -> list[dict]:
+                   leg_scales: bool = True, qed: bool = False) -> list[dict]:
     """Every line of the command file: key, value, aMC@NLO's value, source and,
-    where the two differ, the reason."""
+    where the two differ, the reason. `qed` turns the QED shower on, as in
+    aMC@NLO's default card."""
     grid = pdf.resolve() / f"{pdf.name}_0000.dat"
     values = {"PDF:pSet": f"LHAGrid1:{grid}", **masses}
     whys = {"PDF:pSet": "the environment has no LHAPDF library; Pythia reads the same grid itself"}
@@ -220,7 +221,8 @@ def settings_table(mode: str, pdf: Path, masses: dict[str, str], ptj: float | No
         raise ValueError(mode)
     out = []
     for s in rows:
-        value = values.get(s.key, s.ours if s.ours is not None else s.amcatnlo)
+        ours = s.ours if s.ours is not None and not (qed and s.why == _QED) else s.amcatnlo
+        value = values.get(s.key, ours)
         if value is None:
             raise ValueError(f"{s.key} depends on the run and was not given")
         theirs = amc.get(s.key, s.amcatnlo if s.amcatnlo is not None else value)
@@ -252,6 +254,10 @@ class NloFile:
     #: Light partons on the production scale SCALUP, and off it ("weak").
     n_match: np.ndarray
     n_weak: np.ndarray
+    #: 1 for an S event, 2 for an H event, 0 where no `#aMCatNLO` line says.
+    kind: np.ndarray | None = None
+    #: The `<init>` block's lines: process number (LPRUP), XSECUP, XERRUP.
+    processes: list[tuple[int, float, float]] | None = None
 
     @property
     def n_events(self) -> int:
@@ -303,11 +309,11 @@ def read_nlo(path: Path) -> NloFile:
     run_card: dict[str, str] = {}
     slha: list[str] = []
     init: list[list[str]] = []
-    weights, npnlo, n_match, n_weak = [], [], [], []
+    weights, npnlo, n_match, n_weak, kinds = [], [], [], [], []
     section = ""
     numbers: list[list[str]] = []
     scales = ""
-    born = -1
+    born, kind = -1, 0
     with m.open_text(path) as f:
         for line in f:
             s = line.strip()
@@ -315,7 +321,7 @@ def read_nlo(path: Path) -> NloFile:
             name = tag.group(2) if tag else ""
             if name in ("MGRunCard", "slha", "init", "event"):
                 if not tag.group(1):
-                    section, numbers, scales = name, [], ""
+                    section, numbers, scales, kind = name, [], "", 0
                     if name == "event":
                         attributes = {k: v for k, _, v in ATTRIBUTE.findall(s)}
                         born = int(attributes.get("npNLO", -1))
@@ -327,6 +333,7 @@ def read_nlo(path: Path) -> NloFile:
                     npnlo.append(born)
                     n_match.append(a)
                     n_weak.append(b)
+                    kinds.append(kind)
                 section = ""
             elif section == "MGRunCard":
                 card = m.RUN_CARD_LINE.match(line)
@@ -339,6 +346,8 @@ def read_nlo(path: Path) -> NloFile:
             elif section == "event":
                 if s.startswith("<scales"):
                     scales = s
+                elif s.startswith("#aMCatNLO"):
+                    kind = int(s.split()[1])
                 elif s and s[0] not in "<#" and (not numbers or len(numbers) <= int(numbers[0][0])):
                     numbers.append(s.split())
     if not weights or len(init) < 2:
@@ -347,7 +356,8 @@ def read_nlo(path: Path) -> NloFile:
     return NloFile(
         path, digest, run_card, run_masses(slha),
         sum(float(v[0]) for v in process), math.sqrt(sum(float(v[1]) ** 2 for v in process)),
-        int(init[0][8]), np.array(weights), np.array(npnlo), np.array(n_match), np.array(n_weak))
+        int(init[0][8]), np.array(weights), np.array(npnlo), np.array(n_match), np.array(n_weak),
+        np.array(kinds), [(int(v[3]), float(v[0]), float(v[1])) for v in process])
 
 
 def same_masses(a: dict[str, str], b: dict[str, str]) -> bool:
@@ -472,46 +482,75 @@ def binned_weight(weights: np.ndarray, runs: list[np.ndarray], name: str) -> np.
     return out * weights[:, None] / len(runs)
 
 
-def mean_and_cov(per_file: list[np.ndarray], norm_errors: list[float] | None = None):
+@dataclass
+class Moments:
+    """What every statistic below needs of one file's events x quantities matrix:
+    the number of events, the mean, and the events' sample covariance. A summary
+    that stores these can be compared without its event file."""
+    n: int
+    mean: np.ndarray
+    cov: np.ndarray
+
+    def project(self, t: np.ndarray) -> Moments:
+        """The moments of the linear combinations `t @ x`."""
+        return Moments(self.n, t @ self.mean, t @ self.cov @ t.T)
+
+
+def moments(x: np.ndarray | Moments) -> Moments:
+    if isinstance(x, Moments):
+        return x
+    x = x.reshape(len(x), -1)
+    mean = x.mean(0)
+    c = x - mean
+    return Moments(len(x), mean, c.T @ c / (len(x) - 1))
+
+
+def mean_and_cov(per_file: list[np.ndarray | Moments], norm_errors: list[float] | None = None):
     """The mean of the files' per-event averages and its covariance: per file the
     events' sample covariance over their number, plus the relative normalisation
     error common to a file's events."""
-    k = len(per_file)
-    means = [x.mean(0) for x in per_file]
-    cov = np.zeros((per_file[0].shape[1],) * 2)
-    for i, (x, mu) in enumerate(zip(per_file, means)):
-        c = x - mu
-        cov += c.T @ c / (len(x) - 1) / len(x)
-        if norm_errors:
-            cov += norm_errors[i] ** 2 * np.outer(mu, mu)
-    return np.mean(means, axis=0), cov / k ** 2
+    ms = [moments(x) for x in per_file]
+    cov = sum(x.cov / x.n for x in ms)
+    if norm_errors:
+        cov = cov + sum(e ** 2 * np.outer(x.mean, x.mean) for e, x in zip(norm_errors, ms))
+    return np.mean([x.mean for x in ms], axis=0), cov / len(ms) ** 2
 
 
-def shape(per_file: list[np.ndarray]):
-    """The normalised histogram of events x bins matrices, and each event's
-    first-order influence on it."""
-    h = np.mean([x.mean(0) for x in per_file], axis=0)
+def shape(per_file: list[np.ndarray | Moments]) -> tuple[np.ndarray, np.ndarray]:
+    """The normalised histogram of events x bins matrices, and the matrix that
+    takes an event's bins to its first-order influence on it."""
+    h = np.mean([moments(x).mean for x in per_file], axis=0)
     total = h.sum()
     s = h / total
-    return s, [(x - x.sum(1, keepdims=True) * s) / total for x in per_file]
+    return s, (np.eye(len(h)) - s[:, None]) / total
 
 
-def effective_entries(per_file: list[np.ndarray]) -> float:
-    x = np.concatenate(per_file)
-    square = float((x ** 2).sum())
-    return float(x.sum()) ** 2 / square if square > 0 else 0.0
+def effective_entries(per_file: list[np.ndarray | Moments]) -> float:
+    ms = [moments(x) for x in per_file]
+    total = sum(x.n * float(x.mean[0]) for x in ms)
+    square = sum((x.n - 1) * float(x.cov[0, 0]) + x.n * float(x.mean[0]) ** 2 for x in ms)
+    return total ** 2 / square if square > 0 else 0.0
 
 
-def merge_signed_bins(a: list[np.ndarray], b: list[np.ndarray], min_count: float) -> list[list[int]]:
+def grouping(groups: list[list[int]], n_bins: int) -> np.ndarray:
+    """The matrix that adds up the bins of each group."""
+    return np.array([[float(i in g) for i in range(n_bins)] for g in groups])
+
+
+def merge_signed_bins(a: list[np.ndarray | Moments], b: list[np.ndarray | Moments],
+                      min_count: float) -> list[list[int]]:
     """Neighbouring bins grouped from the left until each group holds `min_count`
     effective entries and a positive content on both sides; what is left over at
     the right joins the last group."""
+    a, b = [moments(x) for x in a], [moments(x) for x in b]
+    n_bins = len(a[0].mean)
+
     def enough(side, group):
-        cols = [x[:, group].sum(1) for x in side]
-        return sum(c.sum() for c in cols) > 0 and effective_entries(cols) >= min_count
+        cols = [x.project(grouping([group], n_bins)) for x in side]
+        return sum(c.n * c.mean[0] for c in cols) > 0 and effective_entries(cols) >= min_count
 
     groups, current = [], []
-    for i in range(a[0].shape[1]):
+    for i in range(n_bins):
         current.append(i)
         if enough(a, current) and enough(b, current):
             groups.append(current)
@@ -524,19 +563,21 @@ def merge_signed_bins(a: list[np.ndarray], b: list[np.ndarray], min_count: float
     return groups
 
 
-def compare_histogram(a: list[np.ndarray], b: list[np.ndarray], edges: list[float], min_count: float,
-                      paired: bool = False) -> dict:
+def compare_histogram(a: list[np.ndarray | Moments], b: list[np.ndarray | Moments], edges: list[float],
+                      min_count: float, paired: bool = False) -> dict:
     """Two normalised histograms, with the chi2 of their difference under its full
     covariance. `paired` is for the same events under different Pythia seeds: the
-    covariance is then that of the per-event differences."""
-    groups = merge_signed_bins(a, b, min_count)
-    ga = [np.stack([x[:, g].sum(1) for g in groups], axis=1) for x in a]
-    gb = [np.stack([x[:, g].sum(1) for g in groups], axis=1) for x in b]
-    sa, ya = shape(ga)
-    sb, yb = shape(gb)
-    cov_a, cov_b = mean_and_cov(ya)[1], mean_and_cov(yb)[1]
+    covariance is then that of the per-event differences, so it needs the events."""
+    ma, mb = [moments(x) for x in a], [moments(x) for x in b]
+    groups = merge_signed_bins(ma, mb, min_count)
+    g = grouping(groups, len(ma[0].mean))
+    ga, gb = [x.project(g) for x in ma], [x.project(g) for x in mb]
+    sa, ja = shape(ga)
+    sb, jb = shape(gb)
+    cov_a = mean_and_cov([x.project(ja) for x in ga])[1]
+    cov_b = mean_and_cov([x.project(jb) for x in gb])[1]
     if paired:
-        cov = mean_and_cov([u - v for u, v in zip(yb, ya)])[1]
+        cov = mean_and_cov([v @ (jb @ g).T - u @ (ja @ g).T for u, v in zip(a, b)])[1]
     else:
         cov = cov_a + cov_b
     dof = len(groups) - 1
@@ -719,6 +760,7 @@ def main() -> int:
                     help="the largest Born multiplicity of the sample; no default, MadGraph's own guess is one too high")
     ap.add_argument("--no-leg-scales", action="store_true",
                     help="negative control: Pythia ignores <scales>, so no parton is unmatched")
+    ap.add_argument("--qed", action="store_true", help="shower QED radiation too, as aMC@NLO's default card does")
     ap.add_argument("--seeds", nargs="+", type=int, default=DEFAULT_SEEDS)
     ap.add_argument("--min-count", type=float, default=50.0, help="effective entries per bin on each side")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
@@ -733,7 +775,7 @@ def main() -> int:
         settings = settings_table(
             mode, args.pdf, next(f.masses for f in everything if f.masses),
             float(everything[0].run_card["ptj"]) if mode == "fxfx" else None,
-            args.qcut, args.njetmax, not args.no_leg_scales)
+            args.qcut, args.njetmax, not args.no_leg_scales, args.qed)
     except ValueError as e:
         sys.exit(str(e))
     if mode == "fxfx":

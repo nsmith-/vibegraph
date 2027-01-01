@@ -56,6 +56,13 @@ class Settings(unittest.TestCase):
         a, b = table(), table(leg_scales=False)
         self.assertEqual({k for k in a if a[k]["value"] != b[k]["value"]}, {"Beams:setProductionScalesFromLHEF"})
 
+    def test_the_qed_switch_restores_aMCatNLOs_five_lines(self):
+        a, b = table(), table(qed=True)
+        self.assertEqual({k for k in a if a[k]["value"] != b[k]["value"]}, {
+            "TimeShower:QEDshowerByQ", "TimeShower:QEDshowerByL", "TimeShower:QEDshowerByGamma",
+            "SpaceShower:QEDshowerByQ", "SpaceShower:QEDshowerByL"})
+        self.assertEqual({k for k, r in b.items() if r["departure"]}, {"PDF:pSet", "HadronLevel:Hadronize"})
+
     def test_run_dependent_values_are_required(self):
         for kw in ({"njetmax": None}, {"qcut": None}, {"ptj": None}, {"qcut": 10.0}):
             with self.assertRaises(ValueError, msg=kw):
@@ -145,6 +152,7 @@ class Reader(unittest.TestCase):
             self.assertEqual(f.npnlo.tolist(), [1, 0, 1])
             self.assertEqual(f.n_match.tolist(), [1, 0, 1])
             self.assertEqual(f.n_weak.tolist(), [1, 0, 0])
+            self.assertEqual(f.kind.tolist(), [1, 1, 1])
             self.assertEqual((f.xsecup, f.xerrup, f.idwtup, f.sigma), (10.0, 0.1, -4, 10.0))
             self.assertEqual((f.run_card["ickkw"], f.run_card["ptj"]), ("3", "10.0"))
 

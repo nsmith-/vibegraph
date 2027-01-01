@@ -1,7 +1,7 @@
 # Drell-Yan plus jets at NLO in four flavours, from aMC@NLO
 
 Cards for `validation/madgraph/gen_fxfx_samples.sh`, which the header of that
-script documents. No cross section is banked here.
+script documents.
 
 | File | What it is |
 |---|---|
@@ -12,6 +12,8 @@ script documents. No cross section is banked here.
 | `dy4f_fxfx_run_card.dat` | FxFx (`ickkw = 3`), generation cut 10 GeV |
 | `m60_120_cuts.f` | the upper edge of the lepton-pair mass window, 120 GeV |
 | `summarise_events.py` | S and H events, signs, cross section per multiplicity |
+| `bank/<process>/s<seed>.json` | one independent run, reduced to a summary (below) |
+| `bank/<process>/combined.<shower>.json` | the runs against each other: means, errors, scatter, what a comparison can resolve |
 
 The parameter card is `../amcatnlo/param_card.dat`, the PDF set
 NNPDF30_nlo_as_0118_nf_4 (lhaid 260400). `/ b t` removes the heavy quarks from
@@ -22,3 +24,34 @@ weights: `SubProcesses/cluster.f` adds `g > Q Q~` for every flavour above
 The events are showered by `validation/pythia/nlo_shower.py`, which holds the
 settings aMC@NLO's own script writes, each with its source line, and drives
 `nlo_shower.cc`.
+
+## The banked samples
+
+`validation/madgraph/bank_fxfx_samples.sh` makes them: each run integrates from
+scratch with its own seed, writes 100 000 events, and is showered at four Pythia
+seeds. The event files are not kept. `validation/pythia/nlo_bank.py` describes
+the format, prints a bank against itself (`null`) and compares new event files
+with it (`compare`), for instance
+
+    pixi run -e pythia python validation/pythia/nlo_bank.py compare \
+        --bank validation/nlo/fxfx/bank/dy4f_fxfx01 --shower qcut20 \
+        --b run1.lhe.gz run2.lhe.gz run3.lhe.gz run4.lhe.gz run5.lhe.gz \
+        --pdf validation/pdf/NNPDF30_nlo_as_0118_nf_4
+
+| Process | Shower | What it is |
+|---|---|---|
+| `dy4f_0j` | `qed_off` | matched, no merging; the comparison |
+| | `qed_on` | one run with aMC@NLO's default QED shower; not for comparison |
+| `dy4f_fxfx01` | `qcut20`, `qcut30` | FxFx at `qCut` 20 and 30 GeV, `nJetMax = 1`, QED shower off |
+
+aMC@NLO accepts an integrand value above its unweighting bound as one event of
+the usual weight, so its files miss the excess. In `dy4f_0j` that is 0.1 % of
+`Σ|w|`; in the one-jet multiplicity of `dy4f_fxfx01` it is 2.4 %, more than
+half of it negative, and those events add up to about 3 % more than the integrated
+cross section (`events_over_integrated_1`). The bank therefore normalises each
+multiplicity to its line of the `<init>` block. What is left was measured by
+giving 100 000 events their lost weight back and comparing the same events with
+and without it: the merged cross section moves by +0.24 % at `qCut = 20`
+(+0.12 % at 30), the rates of one and more jets by +0.5 to +0.9 %, and the bins
+of the shapes by at most about 1.2 % where they are measured to better than
+0.5 %.
