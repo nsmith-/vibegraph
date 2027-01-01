@@ -668,3 +668,33 @@ new files against the bank:
 records / draws / largest draw: fold221_s21.lhe 100000 / 99479 / 28; fold221_s22.lhe 100000 / 99540 / 19; fold221_s23.lhe 100000 / 99447 / 11; fold221_s24.lhe 100000 / 99587 / 48; fold221_s25.lhe 100000 / 99499 / 16
 verdict: PASS {'mode': 'gate', 'verdict': 'pass'}, failed pulls [], too coarse [], 5 runs
 ```
+
+## With every emitting leg summed, for information
+
+Two runs with ` True = folding_over_legs` added, integrated with seeds 31 and 32, generated with 131
+and 132, all else as above. aMC@NLO has no such option.
+
+| | 2, 2, 1 (five runs) | seed 31 | seed 32 |
+|---|---|---|---|
+| S, 0 jets | 1353.8 ± 0.6 pb, 0.81% negative | 1353.6 ± 0.9, 0.22% | 1354.1 ± 0.9, 0.17% |
+| H, 0 jets | 439.9 ± 0.5, 7.30% | 439.4 ± 0.7, 7.40% | 441.0 ± 0.7, 7.30% |
+| S, 1 jet | 857.0 ± 0.8, 13.64% | 857.5 ± 1.6, 7.49% | 859.2 ± 1.3, 7.31% |
+| H, 1 jet | 54.9 ± 0.7, 46.13% | 52.4 ± 1.9, 46.31% | 55.4 ± 1.5, 46.08% |
+| all | 2705.6 ± 0.5, 14.20% | 2702.8 ± 2.8, 12.38% | 2709.8 ± 2.3, 12.24% |
+| cost factor | 1.95 | 1.77 | 1.75 |
+| records / draws / largest | above | 100000 / 99498 / 18 | 100003 / 99553 / 10 |
+| integrate, generate | 621 s, 647 s (means) | 1055 s, 916 s | 1155 s, 1114 s |
+
+It nearly halves the negative S events with one jet, for 1.8 times the integration time and 1.6 times
+the generation time, and moves no cross section. The cost factor falls by a tenth, so it pays only
+where an event costs much more after the generator than before it. (Part of seed 31's integration shared
+the machine with a shower run.)
+
+Against `dy4f_fxfx01_fold221` no pull reaches 3 and both shape legs pass at both `qCut`
+(largest scalar pull −1.34, smallest p 0.196, largest bin pull 2.37). The tool's verdict is FAIL
+because two runs are fewer than the five it asks for, and at `qCut` 30 also because three and more
+jets are too coarse. It is not a gate result.
+
+My driver stopped after seed 32 on its own check for exactly 100 000 records. The file is whole: its last
+draw was several copies, and `generate` writes a draw's copies all, so a file can hold a few records more
+than asked for.
