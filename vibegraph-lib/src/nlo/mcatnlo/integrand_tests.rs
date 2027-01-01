@@ -29,7 +29,8 @@ use crate::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
 use crate::nlo::events::integrate::integrate as artifact_of;
 use crate::nlo::events::{EventCandidate, EventIntegrand, LABEL_DRAWS};
 use crate::nlo::fks::integrand::{
-    from_a_beam, Beams, FksIntegrand, ScaleChoice, Scales, SectorChoice, Settings, Survey,
+    from_a_beam, Beams, FksIntegrand, OtherBorns, ScaleChoice, Scales, SectorChoice, Settings,
+    Survey, Trained,
 };
 use crate::nlo::fks::jet_tests::{densities, process as loop_process};
 use crate::nlo::fks::point::{FksProcess, Term};
@@ -452,6 +453,58 @@ fn a_sampled_virtual_changes_no_weight_modulus_or_event() {
     println!("{compared} points, {lost} without amplitude, {signs} change sign; {:.1e} of the modulus above the envelope", above / whole);
     assert!(compared > 500 && signs > 20 && lost > 0);
     assert!(above < 0.003 * whole);
+}
+
+/// What an integrand was trained to, written and read, makes an untrained one of the same
+/// process the same; that of another process is refused.
+///
+/// Catches a share or a stand-in that is not put back, either of which changes the value
+/// of points.
+#[test]
+fn what_was_trained_makes_another_integrand_the_same() {
+    let (sets, evaluated, provider) = loop_process("g u > e+ e- u");
+    let process = FksProcess::new(&sets, &evaluated, &provider).unwrap();
+    let pdf = densities();
+    let survey = Survey {
+        points: 500,
+        rounds: 2,
+        one_loop_points: 30,
+    };
+    let mut trained = with_loops(&process, &pdf, 0.1);
+    trained.fixed_order_mut().train(survey, 3);
+    let found = bincode::serialize(&trained.fixed_order().trained()).unwrap();
+    let found: Trained = bincode::deserialize(&found).unwrap();
+    let mut again = with_loops(&process, &pdf, 0.1);
+    let mut rng = ChaCha8Rng::seed_from_u64(13);
+    let mut points = Vec::new();
+    while points.len() < 200 {
+        let channel = rng.random_range(0..trained.channel_count());
+        let ndim = trained.channel_grid_ndim(channel);
+        let u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+        if trained.value_in_channel(channel, &u) != 0.0 {
+            points.push((channel, u));
+        }
+    }
+    let same = |again: &MatchedIntegrand| {
+        let of = |integrand: &MatchedIntegrand, (channel, u): &(usize, Vec<f64>)| {
+            (
+                integrand.point(*channel, u),
+                integrand.envelope(*channel, u),
+            )
+        };
+        points
+            .iter()
+            .filter(|p| of(again, p) == of(&trained, p))
+            .count()
+    };
+    assert!(same(&again) < 20);
+    again.fixed_order_mut().restore(&found).unwrap();
+    assert_eq!(same(&again), points.len());
+
+    let (sets, evaluated, provider) = loop_process("p p > e+ e- j");
+    let other = FksProcess::new(&sets, &evaluated, &provider).unwrap();
+    let mut other = with_loops(&other, &pdf, 0.1);
+    assert_eq!(other.fixed_order_mut().restore(&found), Err(OtherBorns));
 }
 
 /// One integration: `(σ, σ_abs)` of S and of H, and the total.
