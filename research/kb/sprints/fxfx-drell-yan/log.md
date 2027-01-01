@@ -1016,3 +1016,29 @@
   (`4, 4, 1`, 400k × 6): σ 1801.6 ± 1.2 pb; S 0.31% negative, H 7.30%, all
   2.24% (aMC@NLO at the same folding: 0.21%, 7.10%, 2.12%); modulus 1886.3
   against aMC@NLO's 1882.3 pb; the events written give 2.23%.
+* **Folded matched Drell–Yan against aMC@NLO at the same folding: PASS; and
+  against the unfolded bank it fails the way aMC@NLO's own folded sample
+  does.** The manager's runs on this host: E1's `f4e1340` (release), the
+  matched card plus `4, 4, 1 = folding`, five runs (seeds 21 to 25, 400k ×
+  6, 100 000 events each), `nlo_bank.py compare --shower qed_off`.
+
+  | pb | aMC@NLO `4, 4, 1` | vibegraph `4, 4, 1` | pull | aMC@NLO unfolded | pull of the folded sample |
+  |---|---|---|---|---|---|
+  | σ | 1801 ± 1.5 | 1803 ± 0.65 | +1.48 | 1802 ± 1.2 | +0.59 |
+  | 0 jets | 1421 ± 1.2 | 1423 ± 1.0 | +1.41 | 1419 ± 1.1 | +2.46 |
+  | 1 jet | 312.6 ± 0.78 | 312.4 ± 0.77 | −0.18 | 315.6 ± 0.9 | −2.74 |
+  | 2 jets | 57.70 ± 0.28 | 58.14 ± 0.28 | +1.13 | 58.08 ± 0.21 | +0.17 |
+  | ≥3 jets | 9.836 ± 0.10 | 9.774 ± 0.10 | −0.43 | 9.509 ± 0.076 | +2.09 |
+
+  Against the folded bank the seven shapes have `p` = 0.29 to 0.93 and the
+  largest bin pull is 2.54 against 4.03: verdict PASS, five runs. Against
+  the unfolded bank: `pT(ee)` `p` = 8e-8, leading-jet `pT` 2e-7, `d01`
+  2e-7, largest bin pull 5.28: verdict FAIL, as R7 found for aMC@NLO's
+  folded sample against its own unfolded one. So the folding reproduces
+  aMC@NLO's including what it does to the shower's starting scale, and the
+  gate has shown that it tells the two apart. Negative events: 2.24%
+  (S 0.31%, H 7.30%) against aMC@NLO's 2.12% (0.21%, 7.10%) and 7.8%
+  unfolded; the cost factor `(1 − 2f)⁻²` falls from 1.40 to 1.10.
+  E1 has since changed the strata from equal lengths to groups of cells of
+  the trained grid, as aMC@NLO has them (S negative 1.6% → 0.6% with toy
+  densities); these runs are of the equal-length version.
