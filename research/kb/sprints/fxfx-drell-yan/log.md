@@ -1189,3 +1189,28 @@
   file at close-out: what X3, E2, R7 and R8 leave, and the items on the
   precision of the two-jet parts and on the reweighting proper, which
   depend on their results.
+* **R7's addendum merged**: banks of folded FxFx samples
+  (`dy4f_fxfx01_fold221`, five runs; `dy4f_fxfx01_fold441`, one run, not
+  for comparison). aMC@NLO's negative fractions for FxFx 0+1: 20.0%
+  unfolded, 14.6% at `2, 2, 1`, 13.5% at `4, 4, 1` (CPU 2630, 5950, 19990 s
+  a run); with one jet H stays at 47% whatever the folding. Folding does
+  not visibly move the FxFx shapes: its `2, 2, 1` sample passes against
+  its unfolded bank at both merging scales, though `SCALUP` of S events
+  without a jet shifts as in the matched case. **A correction to the
+  unfolded 0+1 bank**: the weight aMC@NLO loses above its bound moves
+  about 12 pb of the one-jet multiplicity from H to S, so the bank's H
+  (477.8 ± 3.1) is low by 2.5% and an unbiased sample sits near 490
+  (491.4 ± 3.5 folded, where the loss is small). **vibegraph's five
+  unfolded runs give H = 493.3 ± 2.2 pb** (440.6 without a jet, 52.6 ± 2.1
+  with one), on the unbiased side, measured before this was known. S and H
+  were never among the gate's scalars for FxFx (the comparison lists σ
+  integrated, merged and the jet rates), so the 0+1 verdicts stand.
+* **E2's measurement of H summed over every sector that reaches one real
+  configuration** (toy densities, five seeds): with one jet the negative
+  fraction goes 45.1% → 42.4% and the negative modulus falls by a third;
+  at a soft second parton (5 to 10 GeV) the fraction rises. Inferred on
+  E1's table: merged 0+1 at `4, 4, 1` 14.0% → 11.2%, for 5.5 times the
+  cost of an H point and with no clean rule for the event's colour flow
+  and scale range. The negative weight at a soft second parton is a
+  property of the summed density, not of its split into sectors. Not
+  implemented, by the brief's rule; E2 goes on with the Born-level scale.
