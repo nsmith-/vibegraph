@@ -24,6 +24,55 @@ pub(super) fn li2_one_minus(r: f64, log: Complex64) -> Complex64 {
     PI * PI / 6.0 - r.li2() - log * (-r).ln_1p()
 }
 
+/// `Li₂(1 − z)` for complex `z ≠ 0`, continued to the sheet on which `ln z` is
+/// `log`.
+///
+/// `log` is a sum of two logarithms whose imaginary parts are at most `π`, so it
+/// is the principal logarithm of `z` or differs from it by `2πi`. Continued from
+/// small `|z|`, where `Li₂(1 − z) = π²/6 − Li₂(z) − ln z ln(1 − z)` has no cut but
+/// that of `ln z`, and by inversion elsewhere. Off the principal sheet `z = 1`
+/// is a logarithmic singularity.
+pub(super) fn li2_one_minus_complex(z: Complex64, log: Complex64) -> Complex64 {
+    if z.norm_sqr() > 1.0 {
+        return -li2_one_minus_complex(z.inv(), -log) - log * log * 0.5;
+    }
+    let real = z.im == 0.0;
+    if is_principal(z, log) && z.re > 0.5 {
+        return if real {
+            (1.0 - z.re).li2().into()
+        } else {
+            (1.0 - z).li2()
+        };
+    }
+    let li2 = if real { z.re.li2().into() } else { z.li2() };
+    PI * PI / 6.0 - li2 - log * (1.0 - z).ln()
+}
+
+/// `ln(z)/(1 − z) = d Li₂(1 − z)/dz` on the sheet of `log`; regular at `z = 1` on the principal one.
+pub(super) fn log_over_one_minus_complex(z: Complex64, log: Complex64) -> Complex64 {
+    let x = z - 1.0;
+    if x.norm() < 0.1 && is_principal(z, log) {
+        return -log_1p_over(x);
+    }
+    -log / x
+}
+
+/// `ln(1 + x)/x` for complex `x`, the principal logarithm.
+pub(super) fn log_1p_over(x: Complex64) -> Complex64 {
+    if x.norm() < 0.1 {
+        // Σ (−x)ⁿ/(n + 1), truncated below 10⁻¹⁷.
+        return (1..=17)
+            .rev()
+            .fold(Complex64::ZERO, |sum, n| 1.0 / n as f64 - sum * x);
+    }
+    (1.0 + x).ln() / x
+}
+
+/// Whether `log` is the principal logarithm of a `z` with positive real part.
+fn is_principal(z: Complex64, log: Complex64) -> bool {
+    z.re > 0.0 && log.im.abs() < 3.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

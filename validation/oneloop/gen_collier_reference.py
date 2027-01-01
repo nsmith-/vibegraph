@@ -16,7 +16,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from fractions import Fraction
-from itertools import product
+from itertools import combinations, permutations, product
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +33,10 @@ QUAD_NUDGE = 1e-30 / 1e-16
 # Above this estimated error the quadruple-precision reduction is no oracle.
 QUAD_RESOLVES = 1e-10
 SCALES = [1.0, 100.0, 2500.0, 8315.25]
+# The pairs of propagators the six box invariants belong to.
+PAIRS = [(0, 1), (1, 2), (2, 3), (0, 3), (0, 2), (1, 3)]
+# OneLOop confirms a COLLIER value of a massive integral if closer than this.
+CONFIRMS = 1e-9
 
 
 # ------------------------------------------------------------------ points
@@ -210,10 +214,152 @@ def scalar_points():
         ([0, 81, 0, 0, 300, -80], [0, 0, 25, 25]),
     ):
         pts.append(point(4, inv, m2, 100.0, "box.massive"))
+    pts += massive_points()
     for p in pts:
         if p["n"] > 1:
             p["extra"]["real_kinematics"] = real_kinematics(p["n"], p["inv"])
     return pts
+
+
+def massive_points():
+    """Triangles and boxes with every propagator massive, at the kinematics of
+    the processes that need them and beside the formulae's removable
+    singularities. Invariants are rounded to ten figures, so that the list does
+    not depend on the platform's libm; the momenta they come from are real."""
+    rng = random.Random(20270101)
+    figures = lambda x: float(f"{x:.10g}")
+    mt, mb, mz, mh = 173.2, 4.7, 91.1876, 125.0
+    pts = []
+
+    def add(inv, m2, config, **extra):
+        n = {3: 3, 6: 4}[len(inv)]
+        m2 = m2 if isinstance(m2, list) else [m2] * n
+        pts.append(point(n, map(figures, inv), m2, 100.0, config, **extra))
+
+    def leg_first(x, *rest):
+        """The three legs in a random order: a caller need not know a canonical one."""
+        legs = [x, *rest]
+        rng.shuffle(legs)
+        return legs
+
+    def one_leg_boxes(s, t, off_shell, m2, config):
+        u = off_shell - s - t
+        for a, b in ((s, t), (s, u), (t, u)):
+            legs = [0.0, 0.0, 0.0, off_shell]
+            turn = rng.randrange(4)
+            add(legs[turn:] + legs[:turn] + [a, b], m2, config)
+
+    # g g -> h g, from the threshold s = mh^2 to 5 TeV, central and forward. The
+    # triangles are its boxes' with one propagator removed.
+    for rs in (125.5, 150.0, 250.0, 340.0, 352.0, 500.0, 1000.0, 2000.0, 5000.0):
+        s = rs * rs
+        add(leg_first(0.0, 0.0, s), mt * mt, "massive.hg.triangle")
+        add(leg_first(0.0, mh * mh, s), mt * mt, "massive.hg.triangle")
+        for c in (0.0, -0.8, 0.998, -0.999998):
+            t = -(s - mh * mh) * (1 - c) / 2
+            one_leg_boxes(s, t, mh * mh, mt * mt, "massive.hg.box")
+            add(leg_first(0.0, 0.0, t), mt * mt, "massive.hg.triangle")
+            add(leg_first(0.0, mh * mh, t), mt * mt, "massive.hg.triangle")
+    add(leg_first(0.0, 0.0, mh * mh), mt * mt, "massive.hg.triangle")
+    add([0.0, 0.0, 0.0], mt * mt, "massive.hg.triangle")
+
+    # A Z and a gluon through a loop of top or bottom quarks.
+    for mq, name in ((mt, "t"), (mb, "b")):
+        for rs in (92.0, 200.0, 1000.0, 5000.0):
+            s = rs * rs
+            add(leg_first(0.0, mz * mz, s), mq * mq, f"massive.zg.{name}.triangle")
+            for c in (0.3, 0.999):
+                t = -(s - mz * mz) * (1 - c) / 2
+                one_leg_boxes(s, t, mz * mz, mq * mq, f"massive.zg.{name}.box")
+                add(leg_first(0.0, mz * mz, t), mq * mq, f"massive.zg.{name}.triangle")
+
+    # What a loop with five legs, four gluons and a Z or a Higgs boson, reduces
+    # to: every set of four and of three of its propagators.
+    for off_shell, mq, name in ((mh, mt, "h.t"), (mz, mt, "z.t"), (mz, mb, "z.b")):
+        for rs in (200.0, 600.0, 2500.0):
+            offsets, legs = five_legs(rng, rs, off_shell)
+            separation = lambda i, j: (
+                legs[i] if j == i + 1 else legs[4] if (i, j) == (0, 4) else square(offsets, i, j)
+            )
+            for kept in combinations(range(5), 4):
+                add(
+                    [separation(kept[i], kept[j]) for i, j in PAIRS],
+                    mq * mq,
+                    f"massive.five.{name}.box",
+                )
+            for kept in combinations(range(5), 3):
+                add(
+                    [separation(kept[i], kept[j]) for i, j in ((0, 1), (1, 2), (0, 2))],
+                    mq * mq,
+                    f"massive.five.{name}.triangle",
+                )
+
+    # Both sides of a threshold, and on it.
+    for gap in (-1e-2, -1e-6, 0.0, 1e-6, 1e-2):
+        s = 100.0 * (1 + gap)
+        add([0.0, 0.0, s], 25.0, "massive.threshold.triangle")
+        add([0.0, 40.0, s], 25.0, "massive.threshold.triangle")
+        add([-20.0, 40.0, s], 25.0, "massive.threshold.triangle")
+        add([0.0, 0.0, 0.0, 40.0, s, -30.0], 25.0, "massive.threshold.box")
+        add([0.0, -15.0, 0.0, 40.0, s, -30.0], 25.0, "massive.threshold.box")
+    # Equal or nearly equal legs, where the three-point formula is 0/0.
+    for b in (40.0, 40.0001, 160.0, 160.0001, -40.0, -40.0001):
+        add([0.0, {4: 40.0, 1: 160.0}[int(str(abs(b))[0])] * (1 if b > 0 else -1), b], 25.0,
+            "massive.degenerate.triangle")
+    # Towards a forward box, and towards a heavy quark.
+    for t in (-1.0, -1e-3, -1e-6, 0.0):
+        add([0.0, 0.0, 0.0, 40.0, 160.0, t], 25.0, "massive.degenerate.box")
+    for m2 in (1e3, 1e5):
+        add([0.0, 0.0, 0.0, 40.0, 160.0, -70.0], m2, "massive.degenerate.box")
+        add([-20.0, 40.0, 160.0], m2, "massive.degenerate.triangle")
+
+    # Four and three different masses, every sign of the invariants.
+    def size(lo, hi):
+        return figures(10 ** rng.uniform(lo, hi))
+
+    for sg in product((-1, 1), repeat=6):
+        if sum(x > 0 for x in sg) in (2, 3, 4) and rng.random() < 0.6:
+            inv = [x * size(0, 3) for x in sg]
+            add(inv, [size(0, 2.5) for _ in range(4)], "massive.unequal.box")
+    for sg in product((-1, 0, 1), repeat=3):
+        for _ in range(400):
+            inv = [x * size(0, 3) for x in sg]
+            if sum(x != 0 for x in inv) > 1 and real_kinematics(3, inv):
+                add(inv, [size(0, 2.5) for _ in range(3)], "massive.unequal.triangle")
+                break
+    return pts
+
+
+def five_legs(rng, rs, off_shell):
+    """Offset momenta of five legs, in a random order, of a massless pair that
+    goes to two massless particles and one of mass `off_shell`; and the legs'
+    squares."""
+    while True:
+        directions = []
+        for _ in range(2):
+            c, f = rng.uniform(-0.95, 0.95), rng.uniform(0, 2 * math.pi)
+            d = math.sqrt(1 - c * c)
+            directions.append((d * math.cos(f), d * math.sin(f), c))
+        e1 = rng.uniform(0.1, 0.9) * (rs * rs - off_shell**2) / (2 * rs)
+        cosine = sum(x * y for x, y in zip(*directions))
+        e2 = (rs * rs - off_shell**2 - 2 * rs * e1) / (2 * (rs - e1 * (1 - cosine)))
+        if e2 > 0.05 * rs / 2:
+            break
+    k1 = (e1, *(e1 * x for x in directions[0]))
+    k2 = (e2, *(e2 * x for x in directions[1]))
+    last = (rs - e1 - e2, *(-x - y for x, y in zip(k1[1:], k2[1:])))
+    incoming = [(-rs / 2, 0.0, 0.0, z * rs / 2) for z in (-1, 1)]
+    legs = [(p, 0.0) for p in [*incoming, k1, k2]] + [(last, off_shell**2)]
+    rng.shuffle(legs)
+    offsets = [(0.0,) * 4]
+    for p, _ in legs[:-1]:
+        offsets.append(tuple(x + y for x, y in zip(offsets[-1], p)))
+    return offsets, [m2 for _, m2 in legs]
+
+
+def square(offsets, i, j):
+    e, x, y, z = (a - b for a, b in zip(offsets[i], offsets[j]))
+    return e * e - x * x - y * y - z * z
 
 
 def minkowski(a, b):
@@ -532,7 +678,12 @@ def scaleless(p):
 
 def common(p):
     massless = not any(p["m2"])
-    core = p["n"] <= 2 or (massless and p["config"] != "box.4m")
+    if p["n"] <= 2:
+        core = True
+    elif massless:
+        core = p["config"] != "box.4m"
+    else:
+        core = all(p["m2"]) and (p["n"] == 4 or real_kinematics(3, p["inv"]))
     e = {
         "kind": f"{LETTER[p['n']]}{'0' if not p['rank'] else ''}",
         "config": p["config"],
@@ -543,6 +694,44 @@ def common(p):
     }
     e.update(p["extra"])
     return e
+
+
+def reordered(p, node):
+    """The same integral with its propagators in the order `node`."""
+    pairs = PAIRS if p["n"] == 4 else [(0, 1), (1, 2), (0, 2)]
+    at = lambda a, b: p["inv"][pairs.index((min(a, b), max(a, b)))]
+    return dict(
+        p,
+        inv=[at(node[i], node[j]) for i, j in pairs],
+        m2=[p["m2"][i] for i in node],
+    )
+
+
+def confirm_massive(evaluator, pts, results):
+    """Replaces OneLOop's value of a massive integral by that of the first
+    ordering of its propagators that COLLIER's value confirms.
+
+    OneLOop 3.7.2 returns a wrong finite part, with no precision lost, for some
+    orderings of some boxes with four masses and of triangles with a light-like
+    leg and two equal ones. Every such integral has orderings at which it agrees
+    with COLLIER."""
+    wrong = lambda p, r: distance(r["O"], r["T"][1][0]) > CONFIRMS
+    for n in (3, 4):
+        todo = [
+            (p, r)
+            for p, r in zip(pts, results)
+            if p["n"] == n and p["config"].startswith("massive.") and usable(r, 1) and wrong(p, r)
+        ]
+        if not todo:
+            continue
+        nodes = list(permutations(range(n)))
+        again = evaluate(evaluator, [reordered(p, node) for p, _ in todo for node in nodes])
+        for i, (p, r) in enumerate(todo):
+            orders = list(zip(nodes, again[i * len(nodes) : (i + 1) * len(nodes)]))
+            right = [(o, x["O"]) for o, x in orders if distance(x["O"], r["T"][1][0]) < CONFIRMS]
+            if right:
+                p["extra"]["oneloop_ordering"], r["O"] = list(right[0][0]), right[0][1]
+                p["extra"]["oneloop_orderings_wrong"] = len(nodes) - len(right)
 
 
 def scalar_entry(p, res):
@@ -563,6 +752,10 @@ def scalar_entry(p, res):
     e["coli_dd_rel"] = digits(distance(res["T"][2][0], res["T"][1][0])) if len(good) == 2 else None
     # A value taken from OneLOop has no OneLOop comparison, only the closed form's.
     e["oneloop_rel"] = None if e["source"] == "OneLOop" else digits(distance(value, res["O"]))
+    if p["config"].startswith("massive."):
+        e["quad"] = [res["O"][2].real, res["O"][2].imag]
+        if not good:
+            e["coli_flagged_rel"] = digits(distance(res["T"][1][0], res["O"]))
     if "K" in res:
         e["closed_form_rel"] = digits(distance(value, res["K"]))
     return e
@@ -715,10 +908,13 @@ def header(title, fields, pts):
 
 SCALAR_FIELDS = {
     "config": "integral family; legs are counted by their non-zero virtualities, whatever their position",
-    "scope": "core: tadpoles, bubbles, and triangles and boxes with massless internal lines and at most three off-shell legs; extended: the rest",
+    "scope": "core: tadpoles, bubbles, triangles and boxes with massless internal lines and at most three off-shell legs, and those with every internal line massive (triangles: with real momenta); extended: the rest",
     "real_kinematics": "whether real Minkowski momenta have these invariants; if not, the point is the i0 continuation only",
     "special": "a removable singularity of the closed form (closed_form_rel is then against its two-sided limit), or a strong hierarchy",
     "source": "COLLIER's branch the value is from; OneLOop where both branches fail with an error flag",
+    "quad": "the finite part from OneLOop in quadruple precision, for the massive.* points; it is the closer oracle, since COLLIER loses digits in forward boxes",
+    "oneloop_ordering": "the order of the propagators OneLOop's value is from, where its value for the order of the entry is wrong; oneloop_orderings_wrong of the 24 (box) or 6 (triangle) orders disagree with COLLIER, the rest agree",
+    "coli_flagged_rel": "where both branches fail with an error flag, the difference of COLI's flagged number from OneLOop",
     "coli_dd_rel": "null where DD fails with an error flag (triangles whose Kallen function is negative, and some boxes with such a pinched triangle)",
     "coli_dd_rel, oneloop_rel, closed_form_rel": "largest difference of the three Laurent coefficients from DD (or COLI), from OneLOop, and from the closed form of arXiv:0712.1851, relative to the largest coefficient",
 }
@@ -749,7 +945,10 @@ def dump(head, entries):
 def tolerance(entry, rank=None):
     """The scale of the values' own error, measured, with room for another
     compiler's rounding."""
-    seen = [entry.get("coli_dd_rel"), entry.get("oneloop_rel"), entry.get("quad_rel")]
+    seen = [entry.get("oneloop_rel"), entry.get("quad_rel")]
+    if "quad" not in entry:
+        # DD is off by more than its value in some of the massive forward boxes.
+        seen.append(entry.get("coli_dd_rel"))
     flat = [x if rank is None or not isinstance(x, list) else x[rank] for x in seen]
     return max([1e-12] + [100 * x for x in flat if x is not None])
 
@@ -841,10 +1040,11 @@ def disagreements(scalars, tensors):
     the cancellation in COLLIER's reduction (below 1e-9 over the whole table)."""
     bad = []
     for e in scalars:
-        for k in ("oneloop_rel", "closed_form_rel"):
+        for k in ("oneloop_rel", "closed_form_rel", "coli_flagged_rel"):
             if e.get(k) is not None and e[k] > 1e-10:
                 bad.append(f"{e['config']} {e['invariants']} {e['masses2']}: {k} {e[k]:.1e}")
-        if e["oneloop_rel"] is None and e.get("closed_form_rel") is None:
+        independent = ("oneloop_rel", "closed_form_rel", "coli_flagged_rel")
+        if all(e.get(k) is None for k in independent):
             bad.append(f"{e['config']} {e['invariants']}: no finite independent comparison")
     for e in tensors:
         worst = max((x for x in e.get("quad_rel", []) if x is not None), default=0.0)
@@ -858,7 +1058,9 @@ def disagreements(scalars, tensors):
 def main():
     evaluator = str(Path(sys.argv[1]).resolve())
     spts, tpts = scalar_points(), tensor_points()
-    scalars = [scalar_entry(p, r) for p, r in zip(spts, evaluate(evaluator, spts))]
+    sres = evaluate(evaluator, spts)
+    confirm_massive(evaluator, spts, sres)
+    scalars = [scalar_entry(p, r) for p, r in zip(spts, sres)]
     tensors = [tensor_entry(p, r) for p, r in zip(tpts, evaluate(evaluator, tpts))]
     print(summary(scalars, tensors))
     if bad := disagreements(scalars, tensors):

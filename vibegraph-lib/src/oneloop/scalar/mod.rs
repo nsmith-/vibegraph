@@ -2,9 +2,32 @@
 //!
 //! [`ClosedForm`] evaluates the closed forms of Ellis and Zanderighi, "Scalar
 //! one-loop integrals for QCD" (arXiv:0712.1851, "EZ" below), which share this
-//! module's normalisation. Integrals with three or four propagators are covered
-//! for massless propagators only. Five propagators need no scalar integral of their own:
-//! it is a sum of boxes up to `O(ε)`, which the tensor reduction does.
+//! module's normalisation, and for three and four massive propagators those of
+//! 't Hooft and Veltman and of Denner, Nierste and Scharf. Triangles and boxes
+//! that mix massless and massive propagators are refused. Five propagators need
+//! no scalar integral of their own: it is a sum of boxes up to `O(ε)`, which
+//! the tensor reduction does.
+//!
+//! # Accuracy
+//!
+//! The massive triangles and boxes are finite and come with a bound on their
+//! rounding error each
+//! ([`c0_with_precision`](ScalarIntegrals::c0_with_precision),
+//! [`d0_with_precision`](ScalarIntegrals::d0_with_precision)). Against
+//! quadruple precision their errors are of order `1e-15`, at worst `1e-12` for
+//! a closed loop of one quark, and:
+//!
+//! - a triangle of equal masses with a light-like leg keeps `1e-15` everywhere,
+//!   at the threshold of a leg as well;
+//! - any other triangle loses digits where the Källén function of its legs or
+//!   its leading Landau determinant is small beside its terms, and where the
+//!   masses are large beside the legs (`1e-12` typically, `5e-11` at worst over
+//!   random legs);
+//! - a box loses them in the extreme forward limit, `1e-12` at
+//!   `1 − |cos θ| = 1e-6`, and for masses far above its invariants.
+//!
+//! The bound follows these losses and overestimates them, usually tenfold.
+//! For the rest [`ClosedForm::PRECISION`] is the accuracy.
 //!
 //! # Continuation
 //!
@@ -24,6 +47,8 @@
 mod bubble;
 mod dilog;
 mod four_point;
+mod massive_box;
+mod massive_triangle;
 mod triangle;
 
 #[cfg(test)]
@@ -49,8 +74,8 @@ pub struct ClosedForm {
 }
 
 impl ClosedForm {
-    /// The accuracy to assume of a value, relative to its largest Laurent
-    /// coefficient.
+    /// The accuracy to assume of a value that has no bound of its own, relative
+    /// to its largest Laurent coefficient.
     ///
     /// Against COLLIER's values the worst case is a few `1e-14`, with a
     /// tolerance of this size; two orderings of one box differ by less than
@@ -101,17 +126,45 @@ impl ScalarIntegrals for ClosedForm {
         Ok(self.bubble(p10, m0, m1))
     }
 
-    /// Massless propagators only (EZ triangles 1 and 2, and the finite
-    /// triangle with three off-shell legs).
+    /// The value of [`c0_with_precision`](Self::c0_with_precision).
     fn c0(&self, invariants: [f64; 3], masses: [f64; 3]) -> Result<Laurent, ScalarIntegralError> {
-        check_arguments("C0", &invariants, &masses)?;
-        refuse_internal_masses("C0", &masses)?;
-        Ok(self.triangle(invariants))
+        Ok(self.c0_with_precision(invariants, masses)?.0)
     }
 
-    /// Massless propagators and at most three off-shell legs (EZ boxes 1 to 5).
+    /// The value of [`d0_with_precision`](Self::d0_with_precision).
+    fn d0(&self, invariants: [f64; 6], masses: [f64; 4]) -> Result<Laurent, ScalarIntegralError> {
+        Ok(self.d0_with_precision(invariants, masses)?.0)
+    }
+
+    /// All propagators massless (EZ triangles 1 and 2, and the finite triangle
+    /// with three off-shell legs), or all massive.
     ///
-    /// The integral is symmetric under all 24 orderings of its propagators, so
+    /// With three masses the integral is finite and has a bound of its own.
+    /// Refused are a triangle with some of its masses zero; legs that no real
+    /// momenta have, unless one is light-like and the masses are equal; a
+    /// vanishing Källén function of the legs, with the same exception; and the
+    /// leading Landau singularity.
+    fn c0_with_precision(
+        &self,
+        invariants: [f64; 3],
+        masses: [f64; 3],
+    ) -> Result<(Laurent, Option<f64>), ScalarIntegralError> {
+        check_arguments("C0", &invariants, &masses)?;
+        if all_massive("C0", &masses)? {
+            return Ok(massive_triangle::triangle(invariants, masses)?.series());
+        }
+        Ok((self.triangle(invariants), None))
+    }
+
+    /// All propagators massless, with at most three off-shell legs (EZ boxes 1
+    /// to 5), or all massive.
+    ///
+    /// With four masses the integral is finite and has a bound of its own. It
+    /// is refused if some of the masses are zero, or if every one of the six
+    /// invariants `(p_j − p_k)²` exceeds `(m_j − m_k)²`, which for equal masses
+    /// means that none is light-like or space-like.
+    ///
+    /// The massless integral is symmetric under all 24 orderings of its propagators, so
     /// a vanishing `p20` or `p31` is accepted too wherever some ordering turns
     /// the set of invariants into one of those boxes. Refused, besides the
     /// four-off-shell-leg box: the degenerate kinematics in which three
@@ -119,10 +172,16 @@ impl ScalarIntegrals for ClosedForm {
     /// separated from the other three (a two-to-two forward limit), and the
     /// leading Landau singularity `p20 p31 = p21 p30` in the region where the
     /// integral diverges there.
-    fn d0(&self, invariants: [f64; 6], masses: [f64; 4]) -> Result<Laurent, ScalarIntegralError> {
+    fn d0_with_precision(
+        &self,
+        invariants: [f64; 6],
+        masses: [f64; 4],
+    ) -> Result<(Laurent, Option<f64>), ScalarIntegralError> {
         check_arguments("D0", &invariants, &masses)?;
-        refuse_internal_masses("D0", &masses)?;
-        self.four_point(invariants)
+        if all_massive("D0", &masses)? {
+            return Ok(massive_box::four_point(invariants, masses)?.series());
+        }
+        Ok((self.four_point(invariants)?, None))
     }
 }
 
@@ -144,17 +203,44 @@ fn check_arguments(
     Ok(())
 }
 
-fn refuse_internal_masses(
-    integral: &'static str,
-    masses: &[f64],
-) -> Result<(), ScalarIntegralError> {
-    if masses.iter().any(|&m| m != 0.0) {
+/// Whether the propagators are all massive, not all massless; a mixture is refused.
+fn all_massive(integral: &'static str, masses: &[f64]) -> Result<bool, ScalarIntegralError> {
+    let massive = masses.iter().filter(|&&m| m != 0.0).count();
+    if massive != 0 && massive != masses.len() {
         return Err(unsupported(
             integral,
-            format!("internal masses are not all zero (squared masses {masses:?})"),
+            format!("massless and massive propagators together (squared masses {masses:?})"),
         ));
     }
-    Ok(())
+    Ok(massive != 0)
+}
+
+/// A finite integral with a bound on its relative error.
+struct Bounded {
+    value: Complex64,
+    precision: f64,
+}
+
+impl Bounded {
+    fn series(self) -> (Laurent, Option<f64>) {
+        (Laurent::constant(self.value), Some(self.precision))
+    }
+}
+
+/// Refuses a value of which no digit is known.
+fn bounded(
+    integral: &'static str,
+    value: Complex64,
+    precision: f64,
+) -> Result<Bounded, ScalarIntegralError> {
+    if value.is_finite() && precision < 1.0 {
+        Ok(Bounded { value, precision })
+    } else {
+        Err(unsupported(
+            integral,
+            "on or beside a singularity: cancellation leaves no digit".to_string(),
+        ))
+    }
 }
 
 /// The mean of `f` over the segment from `a` to `b` of the complex plane, by
