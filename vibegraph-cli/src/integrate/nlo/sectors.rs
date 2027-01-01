@@ -143,6 +143,19 @@ fn born_object(born: &BornTerm, sigma: BornCrossSection) -> BornObject {
         subprocesses: born.copies().iter().map(copy).collect(),
         sigma: sigma.nlo.into(),
         lo: sigma.lo.into(),
+        parts: (Part::ALL.into_iter().zip(sigma.parts))
+            .map(|(part, estimate)| (names(part).1, estimate.into()))
+            .collect(),
+    }
+}
+
+/// How a part is printed, and its name in the record.
+fn names(part: Part) -> (&'static str, &'static str) {
+    match part {
+        Part::Virtual => ("V", "virtual"),
+        Part::Integrated => ("I", "integrated"),
+        Part::Real => ("R - C", "real_minus_counterevents"),
+        Part::Remnants => ("remnants", "remnants"),
     }
 }
 
@@ -158,12 +171,8 @@ fn outcome(sigma: FksCrossSection, process: &FksProcess) -> Outcome {
     };
     let mut parts = vec![row("B", "born", sigma.lo)];
     for (part, estimate) in Part::ALL.into_iter().zip(sigma.parts) {
-        parts.push(match part {
-            Part::Virtual => row("V", "virtual", estimate),
-            Part::Integrated => row("I", "integrated", estimate),
-            Part::Real => row("R - C", "real_minus_counterevents", estimate),
-            Part::Remnants => row("remnants", "remnants", estimate),
-        });
+        let (label, name) = names(part);
+        parts.push(row(label, name, estimate));
     }
     let (lo, correction) = (sigma.lo, sigma.correction);
     let ratio = correction.value / lo.value;

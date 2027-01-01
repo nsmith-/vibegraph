@@ -729,7 +729,8 @@ kinds, bumps the version.
   `real_minus_counterevents` and `remnants`, whose last two fields are `null`),
   `by_born` (over sectors, what each Born and the radiation off it add to `σ_NLO`:
   `subprocesses`, lists of PDG codes with the incoming partons first, `sigma`, `sigma_err`,
-  and `lo` with the same two; `null` by dipoles),
+  `lo` with the same two, and `parts`, the same two for each part of the correction by
+  its name; `null` by dipoles),
   `mu_r`,
   `alpha_s` at it, `n_f`, `sqrt_s`, `pdf` (`lhaid`, `set`, `member`, or `null`),
   `virtual` (`provider`, `analytic` or `loops`; `points`, those a one-loop
