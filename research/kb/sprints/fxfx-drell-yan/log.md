@@ -1214,3 +1214,24 @@
   and scale range. The negative weight at a soft second parton is a
   property of the summed density, not of its split into sectors. Not
   implemented, by the brief's rule; E2 goes on with the Born-level scale.
+* **Correction to the entry above on S and H**: the comparison tool does
+  gate S and H for FxFx when both sides mark them; they were absent from
+  the 0+1 comparisons because vibegraph's merged files do not mark the two
+  kinds where the tool reads them, and the tool leaves out a type one side
+  lacks. The verdicts stand. R7 changes the tool so that S and H are
+  reported and not counted in FxFx mode, since the unfolded FxFx bank's
+  split is biased by the lost overweight.
+* **E2: the Born-level starting scale exists as an option** (`born =
+  s_event_start`, default `radiation`, which is the pin's choice) and
+  passes its per-point identity (folded against unfolded at fixed Born:
+  4e-18 of the cross section at another scale, against 1.7 to 5.0% by
+  default). E2 corrected the brief: the option is the condition the later
+  paper derives (nothing given to the shower with an S event may depend on
+  the radiation point; S4's section 3), and the pinned aMC@NLO violates it
+  even unfolded, writing the top of the range where the sampled point has
+  no counterterm. So the option will differ from the pinned reference,
+  folded or not, by the effect that paper quotes (up to 12% near `pT(ee)`
+  of 30 GeV for the whole new construction); the testable claim is
+  **folded with the option equals unfolded with the option**. Five runs
+  each are queued on this host behind the merged gate runs (driver
+  `born.sh`), with both also compared against `dy4f_0j` for the record.
