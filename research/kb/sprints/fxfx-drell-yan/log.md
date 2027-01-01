@@ -1172,3 +1172,5 @@
   history (`36c1932`) and the JSON holds every seed. `cargo check --locked
   --workspace --all-targets --features extended-validation` on `85cffc1`:
   clean; hermetic tests running.
+* Hermetic job on `85cffc1` (E1, K4 and R6 merged; no submodule, its own
+  build directory): 3161 passed, 0 failed, 53 ignored.
