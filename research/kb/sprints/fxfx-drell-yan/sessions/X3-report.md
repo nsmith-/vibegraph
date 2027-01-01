@@ -431,12 +431,21 @@ Blind to: the measure of the Born itself, common to all entries of a call, and t
 Sudakov factor included, summed over the points that evaluated the virtual only (`mint_module.f90`, `fks_singular.f`). Over the
 `virtual_fraction` of the step, the first number of the line `AVE` of `mint_grids`, it is the Born's part of S. Ours is `leading_order_pb` of the S part.
 
+The manager reports 421.5 ± 1.0 pb for aMC@NLO's Born entry with two jets (R8, its own born mode) against 420.4 ± 1.0 here:
+the excess is not in the Born, its Sudakov factor, scales or densities.
+
+**A wrong commit handed over.** "17 passed on `02f17807`" was measured with `12c3071c` and `2f7af486`, which were never pushed. I named
+`e7c58ac8` and `2cd45cda`, their copies on this branch, without testing those on the tip. In `e7c58ac8` the removal of the old
+`let groups = 2 + jets` was lost in the cherry-pick, as this branch has other lines there, so on the tip the two-jet sum
+failed for `u u > e+ e- u u`. The manager fixed it in `559a5fe`. The integrand was right; the test was wrong.
+
 `cross_sections_by_born` (ignored, `ARTIFACTS=a,b,…`) prints S and H of every Born in matched artifacts. On one small run its sums are the run's own.
 
 # Points near a limit for MadLoop
 
 `validation/oneloop/near_limit_points.json`: 22 points on six processes, 12 with `q g`, least `s_kl/ŝ` from 1.5e-5 to 9.7e-4, all accepted on
-their poles and a rotation. Coefficients as in `madloop_reference.json`. Selection and units are in the file. Not yet compared.
+their poles and a rotation. Coefficients as in `madloop_reference.json`. Selection and units are in the file. MadLoop agrees at all 22, at worst
+to 1e-4 of the Born (R3's run, as the manager reports it).
 
 # Points without a one-loop amplitude
 
