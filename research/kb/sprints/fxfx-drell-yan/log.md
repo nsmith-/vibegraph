@@ -1965,3 +1965,11 @@
   source; the two NLO options are what the command line lacks. Filed:
   the mode from the cards; which σ a gridpack prints and its bias; the
   run-card item raised to medium.
+* **The branch is `feat-nlo` from here** (owner, 2027-01-01): parallel to
+  `main`, one pull request when the owner asks. The old name could not be
+  deleted from this session and stays behind at `180211c`.
+* **The next sprint is planned**:
+  [massive-loops-higgs-jet](../massive-loops-higgs-jet/sprint.md), on the
+  owner's request for the four items the survey needs and `p p > h j`
+  through the top loop, compared at leading order with
+  LHCHXSWG-2019-002. Its log continues there.

@@ -28,7 +28,7 @@ sources:
   - {id: e1, resource: "sessions/E1-report.md", title: "E1 report: folding"}
   - {id: e2, resource: "sessions/E2-report.md", title: "E2 report: a Born-level starting scale"}
 ---
-Work on branch `claude/keen-lovelace-k3ytoj`, not merged; no pull request exists. Thirty
+Work on branch `feat-nlo` (until 2027-01-01 `claude/keen-lovelace-k3ytoj`), not merged; no pull request exists. Thirty
 sessions (Opus), each in a cloud session of its own or on the manager's host, planned in
 [sprint.md](sprint.md); the manager's running record is [log.md](log.md). Facts marked
 *Manager-run* were measured by the manager on its host; *agent-run* cells are a session's
