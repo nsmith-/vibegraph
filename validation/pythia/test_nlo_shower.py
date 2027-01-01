@@ -121,7 +121,7 @@ def event(weight: str, scalup: str, legs, born=None, scales: dict[int, str] | No
 def lhe(events: list[str], ickkw=3, idwtup=-4, xsec="0.1E+02", err="0.1E+00") -> str:
     return "\n".join([
         '<LesHouchesEvents version="3.0">', "<header>", "<MGRunCard>", "<![CDATA[",
-        f"  {ickkw} = ickkw", " 10.0 = ptj ! Min jet transverse momentum", "]]>", "</MGRunCard>",
+        f"  {ickkw} = ickkw", " 10.0 = ptj ! Min jet transverse momentum", " 4, 2, 1 = folding ! S events", "]]>", "</MGRunCard>",
         "<slha>", "Block mass", " 6 1.73e+02", " 23 9.1188e+01", " 24 8.0419e+01", " 25 1.25e+02",
         "Block sminputs", " 6 1.0 # not a mass", "DECAY 6 1.5", "DECAY 23 2.44", "DECAY 24 2.05",
         "DECAY 25 6.4e-3", "</slha>", "</header>", "<init>",
@@ -155,6 +155,7 @@ class Reader(unittest.TestCase):
             self.assertEqual(f.kind.tolist(), [1, 1, 1])
             self.assertEqual((f.xsecup, f.xerrup, f.idwtup, f.sigma), (10.0, 0.1, -4, 10.0))
             self.assertEqual((f.run_card["ickkw"], f.run_card["ptj"]), ("3", "10.0"))
+            self.assertEqual(f.run_card["folding"], "4,2,1")
 
     def test_masses_come_from_the_mass_block_and_the_widths_from_decay(self):
         self.assertEqual(self.read(lhe([S_ZERO])).masses, {
