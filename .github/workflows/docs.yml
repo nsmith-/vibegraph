@@ -56,7 +56,7 @@ jobs:
       # by the `kb` pixi environment. Marking the items open pull requests
       # claim lists them through the GitHub API; the job's read-only token
       # keeps that call off the unauthenticated rate limit shared by runners.
-      - uses: prefix-dev/setup-pixi@v0.11.3
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.84.1
           environments: kb
