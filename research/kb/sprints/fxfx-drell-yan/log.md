@@ -1585,3 +1585,23 @@
   process as the reference runs generate it; K4 to extend the one-jet
   sector-table comparison to them and to say how per-Born NLO numbers
   compare with aMC@NLO's per-directory ones.
+* **The two-parton virtual agrees call by call, in the amplitude and in
+  its place in the integrand** (*agent-run*, X3's session; the test is on
+  the tip by cherry-pick): R3's 54 calls of seven subprocesses, the
+  virtual over the Born and the virtual row over the Born's row. 52 agree
+  to 3e-9 or better; `u u~ > u u~` at 7.0 TeV to 1.9e-6 and `g g > u u~`
+  at 9.4 TeV to 6.1e-4, both our rounding (the value moves by as much
+  when every momentum is turned) and inside the 1e-2 the engine accepts.
+  The row's ratio to the Born's row deviates exactly as the amplitude
+  does, so Sudakov factor, cut, scales and power on the virtual row are
+  those of the reference. A virtual 1% too high fails the test. With this
+  every weight row of the two-parton S integrand has a per-call
+  reference. Still without one: the stand-in at lost points and points
+  nearer a limit than these.
+* **R1's census of the full two-jet process merged** (`fefbbcb`):
+  `validation/nlo/fks/sectors_two_jets.json`. aMC@NLO has 46 directories,
+  116 ordered Borns (64 unordered), 180 ordered real subprocesses (96),
+  364 sectors as lumped and 944 counting each flavour copy; R1 checked on
+  aMC@NLO's side that each (real, i, j, Born) occurs once and that each
+  real's symmetry factors sum to its number of pairs. K4 compares
+  vibegraph's enumeration with it.
