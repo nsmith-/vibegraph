@@ -777,3 +777,40 @@
   0.20 and 83.95 ± 0.52 (differences +0.66σ and +0.60σ); 30 minutes on four
   cores; 85 of 57 656 one-loop points without a value. Four more seeds and
   the one-jet row on the new code are queued.
+* **Gates on the merged tip with K4** (`e5092a6`, run by the manager on
+  this host). CI's hermetic job (`cargo test --locked --workspace
+  --no-fail-fast`, no submodule, its own build directory): **3143 passed, 0
+  failed, 49 ignored**. With the submodule and `NNPDF23_lo_as_0130_qed`:
+  `cargo test -p vibegraph-lib --features extended-validation --lib --
+  nlo:: oneloop::` → 375 passed, 0 failed, 16 ignored, the four tests K4
+  could not run each seen `ok` by name (the Ellis–Sexton scale dropping
+  out of engine amplitudes, the virtuals of the FKS reference, the FxFx
+  calls with the engine's virtual, the weights in pb) and the new test of
+  each half of the engine's measured error; `--test madloop_poles --test
+  nlo_loop_provider` → 2 passed and 4 passed, 1 ignored (at `73d5206`).
+  So the changed accuracy check of the loop engine keeps every MadLoop
+  comparison the repository has.
+* **R6: aMC@NLO is biased at loose accuracy requests and its quoted error
+  does not show it.** All five two-jet seeds are banked on R6's branch
+  (NLO 84.00 ± 0.32 pb, χ²/dof 0.54; LO 77.62 ± 0.08 at request 0.01);
+  vibegraph's tree level reads 78.01 ± 0.04, unchanged at four times the
+  points, and one aMC@NLO seed at request 0.0015 reads 77.89 ± 0.07. The
+  `e+ e-` jet-cut row shows the same at NLO (1.81344 banked, 1.81267 at a
+  three times tighter request, 1.81236 from an independent integral). R6
+  is re-running LO for both Drell–Yan rows with a tight request and holds
+  the two-jet NLO number to be possibly biased at the half-per-cent level
+  beyond its 0.38% error. The sector run's LO on this host (78.02 ± 0.07,
+  78.09 ± 0.08, seeds 11 and 12) agrees with vibegraph's ordinary tree
+  level; what remains against the tight aMC@NLO seed is +0.15%, the size
+  of the offset the backlog already holds for the whole
+  lepton-pair-plus-jet family against MadEvent
+  (`llj-family-reads-high-vs-seed-records`).
+* Two-jet fixed order, second seed: NLO 84.92 ± 0.55 (seed 11: 84.34 ±
+  0.39). Seeds 13 to 15 and the one-jet row wait behind the first merged
+  0+1+2 run.
+* **X3, interim: zero, one and two jets run merged end to end through the
+  command** (`a6ef691`, not a hand-back; with toy densities 1M × 5 in 13
+  minutes: S2 550 ± 31, H2 −26 ± 86 pb, 28% negative weights, a single
+  point in one H2 channel 80% of that part's variance; 1088 of 1192
+  channels at the point floor at that budget). The first run at the real
+  setup (4M × 6, seed 1, 20 000 events) started on this host at 03:22 UTC.
