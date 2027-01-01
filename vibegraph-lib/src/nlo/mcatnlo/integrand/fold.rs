@@ -24,7 +24,7 @@
 //! ([`MatchedWeights::sector_of_scale`]). Averaging therefore changes the distribution of
 //! that scale at a Born point wherever points of different sign are averaged.
 
-use super::{MatchedIntegrand, MatchedWeights, Scratch};
+use super::{MatchedIntegrand, MatchedWeights, OneLoop, SampledBorn, Scratch};
 use crate::nlo::events::{signed_pick, LeadingOrder};
 use crate::nlo::fks::integrand::{DrawnBorn, FksChannel};
 use crate::nlo::fxfx::weights::Reweighting;
@@ -37,8 +37,8 @@ pub struct Folding {
     pub xi: usize,
     pub y: usize,
     pub phi: usize,
-    /// Average over the legs of the Born that emit too, rather than draw one. aMC@NLO
-    /// draws one.
+    /// Average over the legs of the Born that emit too, each with the probability it is
+    /// drawn with otherwise. aMC@NLO draws one.
     pub every_mother: bool,
 }
 
@@ -93,30 +93,33 @@ pub(super) struct SameBorn {
     pub accepted: Option<(bool, Option<Reweighting>)>,
     /// `None` in it where the Born fails the cuts.
     pub value: Option<Option<MatchedBorn>>,
-    /// The weight of each term on Born kinematics before it is spread over the radiation,
-    /// with whether it is the leading-order one, and whether there was a one-loop
-    /// amplitude.
-    pub terms: Option<(Vec<(f64, bool)>, bool)>,
+    /// The terms on Born kinematics alone, before they are spread over the radiation. One
+    /// decision on evaluating the one-loop amplitude holds for all points.
+    pub terms: Option<MatchedWeights>,
 }
 
 /// The weights at a point of the hypercube: of one radiation point, or of those that an S
 /// event is the average of.
 #[derive(Clone, Debug)]
 pub struct FoldedWeights {
-    /// Each as it would be without folding. Never empty.
-    pub points: Vec<MatchedWeights>,
+    /// Each as it would be without folding, with its share in the average. Never empty.
+    pub points: Vec<(f64, MatchedWeights)>,
 }
 
 impl FoldedWeights {
     /// The signed weight.
     pub fn sum(&self) -> f64 {
-        self.points.iter().map(MatchedWeights::sum).sum::<f64>() / self.points.len() as f64
+        (self.points.iter())
+            .map(|(share, point)| share * point.sum())
+            .sum()
     }
 
     pub(super) fn leading_order(&self) -> LeadingOrder {
         let mean = |of: fn(&LeadingOrder) -> f64| {
-            let sum: f64 = self.points.iter().map(|p| of(&p.leading_order)).sum();
-            sum / self.points.len() as f64
+            let of_points = self.points.iter();
+            of_points
+                .map(|(share, p)| share * of(&p.leading_order))
+                .sum()
         };
         LeadingOrder {
             all: mean(|l| l.all),
@@ -124,19 +127,56 @@ impl FoldedWeights {
         }
     }
 
-    /// The weights an event is picked from by [`signed_pick`].
-    pub(super) fn picked_from(&self, kind: EventKind) -> Vec<f64> {
+    /// The average of an S event for each of the `copies`, with the terms on Born
+    /// kinematics that `born` gives.
+    fn of_copies(&self, copies: usize, born: impl Fn(&MatchedWeights) -> &Vec<f64>) -> Vec<f64> {
+        let mut mean = vec![0.0; copies];
+        for (share, point) in &self.points {
+            for (mean, weight) in mean.iter_mut().zip(point.of_copies(born(point), copies)) {
+                *mean += share * weight;
+            }
+        }
+        mean
+    }
+
+    /// The weights an event is picked from by [`signed_pick`]: of each of the `copies` for
+    /// S, and for H of each copy in the first sector, then in the next.
+    pub(super) fn picked_from(&self, kind: EventKind, copies: usize) -> Vec<f64> {
         match kind {
-            EventKind::S => vec![self.sum()],
-            EventKind::H => self.points[0].sectors.iter().map(|s| s.weight).collect(),
+            EventKind::S => self.of_copies(copies, |point| &point.born),
+            EventKind::H => {
+                let sectors = &self.points[0].1.sectors;
+                (sectors.iter().flat_map(|s| &s.weights).copied()).collect()
+            }
         }
     }
 
-    /// The point whose shower scale an S event takes, at the uniform `draw`; the only one
-    /// without folding.
-    pub fn point_of_scale(&self, draw: f64) -> &MatchedWeights {
-        let sums: Vec<f64> = self.points.iter().map(MatchedWeights::sum).collect();
-        &self.points[signed_pick(&sums, draw).map_or(0, |pick| pick.index)]
+    /// An estimate of the modulus that the point's events have with the one-loop amplitude
+    /// evaluated, as the weights themselves are one of their sum.
+    pub(super) fn modulus(&self, kind: EventKind, copies: usize) -> f64 {
+        let size = |weights: Vec<f64>| weights.iter().map(|w| w.abs()).sum::<f64>();
+        let with = |of: fn(&SampledBorn) -> &Vec<f64>| {
+            size(self.of_copies(copies, |point| {
+                point.sampled.as_ref().map_or(&point.born, of)
+            }))
+        };
+        match &self.points[0].1.sampled {
+            None => size(self.picked_from(kind, copies)),
+            Some(sampled) => {
+                let near = with(|sampled| &sampled.with_stand_in);
+                let evaluated = with(|sampled| &sampled.evaluated);
+                near + (evaluated - near) / sampled.probability
+            }
+        }
+    }
+
+    /// The point whose shower scale an S event of a flavour copy takes, at the uniform
+    /// `draw`; the only one without folding.
+    pub fn point_of_scale(&self, copy: usize, draw: f64) -> &MatchedWeights {
+        let weights: Vec<f64> = (self.points.iter())
+            .map(|(share, p)| share * p.of_copies(&p.born, copy + 1)[copy])
+            .collect();
+        &self.points[signed_pick(&weights, draw).map_or(0, |pick| pick.index)].1
     }
 }
 
@@ -146,16 +186,18 @@ impl MatchedIntegrand<'_> {
         let (kind, channel) = self.channel(channel);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
         let drawn = self.fks.draw_born(channel, u);
-        self.fold(kind, channel, u, &drawn, scratch, true)
+        self.fold(kind, channel, u, &drawn, OneLoop::Sampled, scratch, true)
     }
 
     /// `keep` as for [`MatchedIntegrand::evaluate`].
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn fold(
         &self,
         kind: EventKind,
         channel: &FksChannel,
         u: &[f64],
         drawn: &DrawnBorn,
+        one_loop: OneLoop,
         scratch: &mut Scratch,
         keep: bool,
     ) -> FoldedWeights {
@@ -165,21 +207,35 @@ impl MatchedIntegrand<'_> {
             EventKind::H => Folding::default(),
         };
         let first = self.fks.born_ndim(channel);
-        let mothers = match folding.every_mother {
-            true => self.borns[channel.born].groups.len().max(1),
-            false => 1,
+        let (radiation, pick) = ([0, 1, 2].map(|n| u[first + n]), u[first + 3]);
+        // The uniforms that pick each mother, with its share.
+        let mothers: Vec<(f64, f64)> = if folding.every_mother {
+            let mut below = 0.0;
+            let shares = &self.group_shares[kind as usize][channel.born];
+            (shares.iter())
+                .map(|&share| {
+                    below += share;
+                    (share, below - 0.5 * share)
+                })
+                .collect()
+        } else {
+            vec![(1.0, pick)]
         };
         let mut at = u.to_vec();
-        let mut points = Vec::with_capacity(folding.points() * mothers);
-        for radiation in folding.strata([0, 1, 2].map(|n| u[first + n])) {
+        let mut points = Vec::with_capacity(folding.points() * mothers.len());
+        for radiation in folding.strata(radiation) {
             at[first..first + 3].copy_from_slice(&radiation);
-            for mother in 0..mothers {
-                if folding.every_mother {
-                    at[first + 3] = (mother as f64 + 0.5) / mothers as f64;
-                }
-                points.push(self.evaluate(kind, channel, &at, drawn, &mut same, scratch, keep));
+            for &(share, pick) in &mothers {
+                at[first + 3] = pick;
+                let weights = self.evaluate(
+                    kind, channel, &at, drawn, one_loop, &mut same, scratch, keep,
+                );
+                points.push((share / folding.points() as f64, weights));
             }
         }
         FoldedWeights { points }
     }
 }
+
+#[cfg(test)]
+mod tests;

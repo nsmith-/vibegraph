@@ -365,7 +365,7 @@ impl Record<'_> {
 /// The reference takes `Π` as one minus a number close to one, which leaves an error of
 /// `1e-16` in it and so a relative one of `1e-16/Π` in every weight proportional to it. Its
 /// deviations are divided by this to be read at the same limit whatever `Π` is.
-pub(super) fn loss_of_digits(no_emission: f64) -> f64 {
+pub(in crate::nlo) fn loss_of_digits(no_emission: f64) -> f64 {
     1.0 + 1e-4 / no_emission
 }
 

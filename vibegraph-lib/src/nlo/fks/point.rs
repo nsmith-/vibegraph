@@ -391,6 +391,11 @@ impl FksProcess {
         &self.borns
     }
 
+    /// The distinct real processes of all sectors.
+    pub(in crate::nlo) fn reals(&self) -> &[Arc<RealSubprocess>] {
+        &self.reals
+    }
+
     /// Massless quark flavours, in the splittings and in the running of the coupling.
     pub fn n_f(&self) -> u32 {
         self.n_f
@@ -399,11 +404,6 @@ impl FksProcess {
     /// The number of real-emission amplitudes, each compiled once.
     pub fn real_count(&self) -> usize {
         self.reals.len()
-    }
-
-    /// The distinct real processes of all sectors.
-    pub(in crate::nlo) fn reals(&self) -> &[Arc<RealSubprocess>] {
-        &self.reals
     }
 
     /// The power of `g_s²` in the Born matrix element.
@@ -581,6 +581,16 @@ pub struct FksScratch {
 pub struct BornValue {
     born: f64,
     linked: Vec<f64>,
+}
+
+impl VirtualSample {
+    /// The number of points that one asking for the amplitude in this way stands for.
+    pub fn points_for_one(self) -> f64 {
+        match self {
+            Self::Exact | Self::Near { .. } => 1.0,
+            Self::Corrected { probability, .. } => probability.recip(),
+        }
+    }
 }
 
 impl BornValue {

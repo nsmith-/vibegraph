@@ -13,7 +13,7 @@ use std::sync::Arc;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
-use super::integrand_tests::{fks, merging, unmerged, BEAMS, GROWTH, WINDOW};
+use super::integrand_tests::{fks, merging, unmerged, unmerged_with, BEAMS, GROWTH, WINDOW};
 use super::sample::Multiplicities;
 use super::scales::Matching;
 use super::weights::{Clustered, MergedStart};
@@ -26,15 +26,17 @@ use crate::nlo::born_draw::BornDraw;
 use crate::nlo::events::artifact::{MatchedSetup, Virtuals};
 use crate::nlo::events::integrate::integrate;
 use crate::nlo::events::{EventCandidate, EventIntegrand};
-use crate::nlo::fks::integrand::SectorChoice;
+use crate::nlo::fks::integrand::{SectorChoice, Settings};
 use crate::nlo::fks::limits::Subtraction;
 use crate::nlo::fks::point::{BornDrawn, SectorDrawn, Term};
-use crate::nlo::fks::point_tests::Left;
+use crate::nlo::fks::point_tests::{two_parton_borns, Left};
 use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::integrand::proton::tests::{toy, toy_pdf};
 use crate::nlo::mcatnlo::integrand::{BornSpread, MatchedIntegrand, MatchedSettings};
 use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
-use crate::nlo::mcatnlo::run_card::{matched_processes, merged_sample, MatchedRunError};
+use crate::nlo::mcatnlo::run_card::{
+    matched_processes, merged_sample, virtual_share, MatchedRunError,
+};
 use crate::nlo::mcatnlo::scale::EventKind;
 use crate::nlo::mcatnlo::start::{FromKinematics, ShowerStart, StartPoint, StartingScales};
 use crate::nlo::subtraction::Legs;
@@ -49,12 +51,15 @@ use crate::unweight::ChannelIntegrand;
 const PTJ: f64 = 10.0;
 const ALPHA_S: f64 = 0.118;
 
-fn borns() -> [Legs; 3] {
-    [
+/// Borns with no parton, with one and with two.
+fn borns() -> Vec<Legs> {
+    let mut borns = vec![
         Legs::new(&[2, -2], &[11, -11]),
         Legs::new(&[2, -2], &[11, -11, 21]),
         Legs::new(&[21, 2], &[2, 11, -11]),
-    ]
+    ];
+    borns.extend(two_parton_borns());
+    borns
 }
 
 /// At each point of the hypercube, S and H averaged over the groups of sectors against
@@ -104,7 +109,12 @@ fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
         let n = fixed.channel_count();
         let ndim = fixed.channel_grid_ndim(0);
         let (mut kept, mut event_fails, mut worst) = (0, 0, 0.0_f64);
-        for k in 0..2500 {
+        let points = if born.outgoing_partons() < 2 {
+            2500
+        } else {
+            1000
+        };
+        for k in 0..points {
             let channel = k % n;
             let mut u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
             let weights = fixed.weighted(channel, &u[..ndim]);
@@ -116,8 +126,10 @@ fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
                 for kind in [0, n] {
                     let weights = matched.weights(channel + kind, &u);
                     got += weights.sum() / groups as f64;
-                    size += weights.born.abs();
-                    size += weights.sectors.iter().map(|s| s.weight.abs()).sum::<f64>();
+                    let of_sectors = weights.sectors.iter().flat_map(|s| &s.weights);
+                    size += (weights.born.iter().chain(of_sectors))
+                        .map(|w| w.abs())
+                        .sum::<f64>();
                 }
             }
             let drawn = draw.draw(channel, &u);
@@ -198,7 +210,7 @@ fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
              of an event that fails the cut"
         );
         if born.outgoing_partons() > 0 {
-            assert!(kept > 300 && event_fails > 10, "{kept}, {event_fails}");
+            assert!(kept > 200 && event_fails > 10, "{kept}, {event_fails}");
         } else {
             assert_eq!(kept, 0);
         }
@@ -212,7 +224,8 @@ fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
 ///
 /// Catches the matching of the Born written into an H event or in another order of the
 /// legs, a coupling at the unmerged scale, and starting scales that never reach the
-/// events. Blind to an error in the clustering, whose scales the reference's calls check.
+/// events; only Borns with two partons have a renormalisation scale that is not the
+/// factorisation scale too. Blind to an error in the clustering, whose scales the reference's calls check.
 #[test]
 fn merged_events_carry_their_own_clustering() {
     let pdf = toy_pdf(GROWTH);
@@ -241,7 +254,8 @@ fn merged_events_carry_their_own_clustering() {
         let mut seen: BTreeMap<(bool, usize), usize> = BTreeMap::new();
         let mut limited = 0;
         let parts = matched.parts();
-        for k in 0..6000 {
+        let points = if partons < 2 { 6000 } else { 2500 };
+        for k in 0..points {
             let channel = k % matched.channel_count();
             let ndim = matched.channel_grid_ndim(channel);
             let u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
@@ -315,7 +329,7 @@ fn merged_events_carry_their_own_clustering() {
                 .map(|(_, n)| n)
                 .sum()
         };
-        assert!(count(false) > 300 && count(true) > 300, "{seen:?}");
+        assert!(count(false) > 200 && count(true) > 300, "{seen:?}");
         assert!(partons == 0 || limited > 20, "{limited}");
     }
 }
@@ -392,7 +406,10 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
     for k in 0..POINTS {
         let channel = k % fixed_order.channel_count();
         let ndim = fixed_order.channel_grid_ndim(channel) + fixed_order.scale_draw_ndim();
-        let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
+        let mut u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
+        // Every point has to evaluate its amplitude, which the digits of the azimuth's
+        // uniform decide.
+        u[ndim - 2] = (u[ndim - 2] * 1024.0).floor() / 1024.0;
         let before = fixed_order.process().virtual_points();
         let terms = fixed_order.weighted(channel, &u);
         let born = terms.iter().find(|w| w.contribution.term == Term::Born);
@@ -404,6 +421,7 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
     }
 
     let setup = MatchedSetup {
+        trained: Vec::new(),
         process: "u u~ > e+ e- [QCD]".to_string(),
         proc_card: proc_card.to_string(),
         beam_pdg: [2212, 2212],
@@ -417,7 +435,7 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
         generate,
     };
     let budget = Budget::Fixed {
-        neval: 40_000,
+        neval: 200_000,
         niter: 4,
     };
     let counted = || run.members()[0].virtual_points();
@@ -428,7 +446,8 @@ fn the_leading_order_without_a_virtual_is_measured_by_its_weight() {
         / (points.evaluated - before.evaluated) as f64;
     let (share, want) = (artifact.without_virtual(), below / all);
     println!("{share:.4} of the leading order, {want:.4} at uniform points; {of_points:.4} of the points");
-    assert!((share / want - 1.0).abs() < 0.05);
+    // One S point in fifty evaluates the amplitude: 5% from seed to seed.
+    assert!((share / want - 1.0).abs() < 0.2);
     assert!((of_points / want - 1.0).abs() > 0.3);
     let [s, h] = &artifact.parts[..] else {
         panic!("two parts");
@@ -505,8 +524,17 @@ fn a_card_with_two_multiplicities_is_one_merged_run() {
     for (part, (kind, multiplicity)) in parts.iter().zip(layout) {
         let process = &processes[multiplicity as usize];
         let alone = MatchedIntegrand::new(
-            unmerged(process, &pdf, PTJ, ALPHA_S, SectorChoice::Sum)
-                .merged(Arc::new(merging(process, PTJ, true))),
+            unmerged_with(
+                process,
+                &pdf,
+                ALPHA_S,
+                Settings {
+                    jet_pt: PTJ,
+                    virtual_share: virtual_share(multiplicity as usize),
+                    ..Settings::default()
+                },
+            )
+            .merged(Arc::new(merging(process, PTJ, true))),
             MatchedSettings::new(Arc::new(FromKinematics::new(BEAMS.sqrt_s()))),
         )
         .unwrap();

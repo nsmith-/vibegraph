@@ -24,12 +24,14 @@ use super::scale::{EventKind, ScaleRange, ShowerScales};
 use super::start::{FromKinematics, ShowerStart, StartPoint, StartingScales};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::born_draw::BornDraw;
+use crate::nlo::dipole::kinematics::massless_dot;
 use crate::nlo::fks::limits::Subtraction;
 use crate::nlo::fks::nbody::ScaleCoefficients;
-use crate::nlo::fks::point::{BornDrawn, FksProcess, Needed, SectorDrawn, Term};
-use crate::nlo::fks::point_tests::{borns, Left};
+use crate::nlo::fks::point::{BornDrawn, FksProcess, Needed, SectorDrawn, Term, VirtualSample};
+use crate::nlo::fks::point_tests::{borns, two_parton_borns, Left};
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+use crate::phasespace::rambo_massless;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 
@@ -303,6 +305,123 @@ fn the_two_kinds_of_event_add_up_to_the_fks_point() {
 }
 
 /// The dump, as loosely typed as it is used.
+/// Massless momenta in their centre of mass, no two legs nearly parallel and none soft.
+fn hard_point(sqrt_s: f64, n_out: usize, rng: &mut ChaCha8Rng) -> Vec<LorentzVector<f64>> {
+    let half = 0.5 * sqrt_s;
+    loop {
+        let mut momenta = vec![
+            LorentzVector::new(half, 0.0, 0.0, half),
+            LorentzVector::new(half, 0.0, 0.0, -half),
+        ];
+        momenta.extend(rambo_massless(sqrt_s, n_out, rng));
+        let apart = (0..momenta.len())
+            .all(|k| (0..k).all(|l| massless_dot(&momenta[k], &momenta[l]) > 0.02 * sqrt_s * half));
+        if apart {
+            return momenta;
+        }
+    }
+}
+
+/// The H weight over the share of the real matrix element in it, on the way into a
+/// limit, for every sector of Borns with two partons and of one with a gluon.
+///
+/// The real matrix element and the counterterm are equal there, and near the soft corner
+/// the FKS limits stand in for the counterterm: what is left falls as the square root of
+/// the distance.
+///
+/// Catches shares of the colour flows or partner weights that do not add up to one, wrong
+/// averages or factors of identical partons, a partition of the real process that the
+/// counterterm has not, and a spin correlation with the wrong leg or direction. Blind to
+/// which partner a share belongs to and to everything that tends to a constant.
+#[test]
+fn h_loses_the_singularities_of_the_real_matrix_element() {
+    let mut cases = vec![(1, Legs::new(&[2, -2], &[11, -11, 21]))];
+    cases.extend(two_parton_borns().into_iter().map(|legs| (2, legs)));
+    // Without the damping at small hardness, which takes H to zero by itself.
+    let modulations = Modulations {
+        no_emission: |_| 1.0,
+        ..Modulations::default()
+    };
+    let start = Arc::new(FromKinematics::new(COLLIDER_ENERGY));
+    let parameters = Subtraction::default();
+    let mut rng = ChaCha8Rng::seed_from_u64(23);
+    let (mut checked, mut largest) = (0, 0.0_f64);
+    for (jets, legs) in cases {
+        let process = process(&borns(jets), &legs, jets, 2, &Left);
+        let bound = process.bind();
+        let term = &process.borns()[0];
+        let matched = MatchedPoint::new(&bound, modulations, start.clone());
+        let mut scratch = MatchedScratch::default();
+        for index in 0..term.sectors().len() {
+            let sector = term.sectors()[index].sector();
+            for limit in ["collinear", "soft"] {
+                if limit == "soft" && !term.sectors()[index].splitting().emits_a_gluon() {
+                    continue;
+                }
+                let mut ratios = [[0.0; 3]; 8];
+                for ratios in &mut ratios {
+                    let momenta = hard_point(300.0, legs.pdg().len() - 2, &mut rng);
+                    let born = BornDrawn {
+                        born: 0,
+                        momenta: &momenta,
+                        fractions: [0.05, 0.08],
+                        measure: 1.0,
+                    };
+                    let value = matched.born(&bound, &born, &mut scratch);
+                    let fixed: [f64; 2] = std::array::from_fn(|_| rng.random_range(0.3..0.7));
+                    for (ratio, distance) in ratios.iter_mut().zip([1e-2, 1e-4, 1e-6_f64]) {
+                        let near = distance.sqrt();
+                        let radiation = match limit {
+                            "soft" => [near, fixed[0], fixed[1]],
+                            _ => [fixed[0], near, fixed[1]],
+                        };
+                        let drawn = SectorDrawn {
+                            sector: index,
+                            probability: 1.0,
+                            radiation,
+                            tau_min: 0.0,
+                        };
+                        let kinematics = bound.kinematics(&born, &drawn);
+                        let mut found = Vec::new();
+                        matched.sector_terms(
+                            &bound,
+                            &born,
+                            Some(&value),
+                            &drawn,
+                            &kinematics,
+                            true,
+                            Wanted::Only(EventKind::H),
+                            &parameters,
+                            1.0,
+                            &mut scratch,
+                            &mut found,
+                        );
+                        let sum = |only: Option<Part>| -> f64 {
+                            (found.iter())
+                                .filter(|m| only.is_none_or(|part| m.part == part))
+                                .map(|m| m.contribution.coefficients.constant)
+                                .sum()
+                        };
+                        *ratio = sum(None) / sum(Some(Part::FixedOrder));
+                    }
+                }
+                let worst: [f64; 3] =
+                    std::array::from_fn(|n| ratios.iter().map(|r| r[n].abs()).fold(0.0, f64::max));
+                assert!(
+                    worst[2] < 0.05 && worst[2] < 0.15 * worst[1],
+                    "{legs}, {} from {}, {limit}: {worst:?}",
+                    sector.i(),
+                    sector.j
+                );
+                checked += 1;
+                largest = largest.max(worst[2]);
+            }
+        }
+    }
+    println!("{checked} limits; at most {largest:.1e} is left at the last distance");
+    assert!(checked > 90, "{checked}");
+}
+
 fn dump(jets: usize) -> Value {
     let name = ["pp_to_ll.json", "pp_to_llj.json", "pp_to_lljj.json"][jets];
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -482,6 +601,7 @@ fn points_are_those_of_the_reference() {
                     &value,
                     &parameters,
                     q2,
+                    VirtualSample::Exact,
                     &mut scratch,
                     &mut out,
                 );

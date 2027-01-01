@@ -43,7 +43,7 @@ use crate::nlo::fks::limits::{Splitting, Subtraction};
 use crate::nlo::fks::map::{Kinematics, PointKinematics};
 use crate::nlo::fks::point::{
     constant, measures, BornDrawn, BornValue, BoundFks, Contribution, CounterEvents, FksScratch,
-    SectorDrawn, Term,
+    SectorDrawn, Term, VirtualSample,
 };
 
 /// The coupling at `g_s = 1`, which matrix elements are bound at.
@@ -228,8 +228,8 @@ impl MatchedPoint {
         MatchedBorn { value, shares }
     }
 
-    /// The terms on Born kinematics, all of them in S. Returns whether there was a value
-    /// for the virtual.
+    /// The terms on Born kinematics, all of them in S, with the virtual as `sample` says.
+    /// Returns whether it had a value, or was not asked for.
     #[allow(clippy::too_many_arguments)]
     pub fn born_terms(
         &self,
@@ -238,12 +238,19 @@ impl MatchedPoint {
         value: &MatchedBorn,
         parameters: &Subtraction,
         q2: f64,
+        sample: VirtualSample,
         scratch: &mut MatchedScratch,
         out: &mut Vec<MatchedContribution>,
     ) -> bool {
         scratch.parts.clear();
-        let has_virtual =
-            process.born_terms(born, &value.value, parameters, q2, &mut scratch.parts);
+        let has_virtual = process.born_terms_sampled(
+            born,
+            &value.value,
+            parameters,
+            q2,
+            sample,
+            &mut scratch.parts,
+        );
         out.extend(scratch.parts.drain(..).map(fixed_order_in_s));
         has_virtual
     }

@@ -13,11 +13,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::{EventIntegrand, EventPart};
 use crate::artifact::{ArtifactError, EmbeddedModel, RunInputs, StoredMaxima};
 use crate::generate::GenerateSettings;
+use crate::nlo::mcatnlo::integrand::TrainedEvents;
 use crate::nlo::mcatnlo::scale::EventKind;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
 use crate::oneloop::amplitude::provider::OneLoopProvider;
@@ -34,7 +36,7 @@ const MAGIC: [u8; 8] = *b"VGMATCHD";
 
 /// The layout this build writes, and the only one it reads. The counterterms of
 /// [`Virtuals::Loops`] are part of it.
-pub const MATCHED_FORMAT_VERSION: u32 = 3;
+pub const MATCHED_FORMAT_VERSION: u32 = 4;
 
 const ZSTD_LEVEL: i32 = 19;
 
@@ -80,6 +82,21 @@ pub struct MatchedPart {
     pub without_virtual_pb: f64,
 }
 
+/// The share of events of negative weight where the signed weights integrate to `sigma`
+/// and their moduli to `modulus`; 0 where there are none.
+fn negative_fraction(sigma: f64, modulus: f64) -> f64 {
+    if modulus == 0.0 {
+        return 0.0;
+    }
+    0.5 * (1.0 - sigma / modulus)
+}
+
+/// How many times more events a sample needs than one of positive weights for the same
+/// relative error, with this share of negative ones: `(1 − 2f)⁻²`.
+pub fn cost_factor(negative_fraction: f64) -> f64 {
+    (1.0 - 2.0 * negative_fraction).powi(-2)
+}
+
 impl MatchedPart {
     pub fn layout(&self) -> EventPart {
         EventPart {
@@ -95,6 +112,11 @@ impl MatchedPart {
         let plural = if jets == 1 { "" } else { "s" };
         format!("{:?}, {jets} jet{plural}", self.kind)
     }
+
+    /// The share of the part's events that have negative weight.
+    pub fn negative_fraction(&self) -> f64 {
+        negative_fraction(self.sigma_pb, self.sigma_abs_pb)
+    }
 }
 
 /// One channel's trained grid.
@@ -109,7 +131,7 @@ pub struct MatchedChannel {
     pub sigma_err_pb: f64,
 }
 
-/// The integrand's value at one point.
+/// [`EventIntegrand::event_value`] at one point.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProbePoint {
     pub channel: usize,
@@ -160,6 +182,9 @@ pub struct MatchedSetup {
     pub generate: GenerateSettings,
     /// `None` for a sample of one Born multiplicity that is not to be merged.
     pub merging: Option<Merging>,
+    /// What the integrand of each Born multiplicity had learnt before the integration;
+    /// none for an integrand that learns nothing.
+    pub trained: Vec<TrainedEvents>,
 }
 
 /// A matched integration ready to generate from.
@@ -217,7 +242,7 @@ impl MatchedArtifact {
     }
 
     /// The share of the leading-order cross section at points that had no one-loop
-    /// amplitude and count without one.
+    /// amplitude and count with what stands in for it.
     pub fn without_virtual(&self) -> f64 {
         let sum = |of: fn(&MatchedPart) -> f64| self.parts.iter().map(of).sum::<f64>();
         let all = sum(|p| p.leading_order_pb);
@@ -229,7 +254,7 @@ impl MatchedArtifact {
 
     /// The share of events of negative weight a sample of this artifact has.
     pub fn negative_fraction(&self) -> f64 {
-        0.5 * (1.0 - self.sigma_pb().0 / self.sigma_abs_pb())
+        negative_fraction(self.sigma_pb().0, self.sigma_abs_pb())
     }
 
     pub fn loaded_model(&self) -> Result<LoadedModel, ArtifactError> {
@@ -350,7 +375,7 @@ impl MatchedArtifact {
                 ));
             }
         }
-        for p in &self.probe {
+        self.probe.par_iter().try_for_each(|p| {
             let ndim = self.channels[p.channel].grid.ndim() + integrand.scale_draw_ndim();
             if p.u.len() != ndim {
                 return other(format!(
@@ -360,7 +385,7 @@ impl MatchedArtifact {
                     p.u.len()
                 ));
             }
-            let value = integrand.value_in_channel(p.channel, &p.u);
+            let value = integrand.event_value(p.channel, &p.u);
             // Written so that a NaN fails.
             if !((value - p.value).abs() <= PROBE_TOLERANCE * p.value.abs()) {
                 return other(format!(
@@ -370,8 +395,8 @@ impl MatchedArtifact {
                     p.channel, p.value
                 ));
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 }
 

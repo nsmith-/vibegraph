@@ -6,6 +6,8 @@ use nalgebra::{DMatrix, DVector};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use super::{boost_z, drawn_share, BornDrawn, Draw, FksChannel, FksIntegrand, EMISSION_NDIM};
 use crate::nlo::dipole::kinematics::massless_dot;
@@ -23,6 +25,21 @@ pub struct Survey {
     /// Points with a one-loop amplitude.
     pub one_loop_points: usize,
 }
+
+/// What [`FksIntegrand::train`] found, for an integrand of the same process to have again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Trained {
+    /// Of the maps of each Born.
+    shares: Vec<Vec<f64>>,
+    /// Of the sectors of each Born.
+    sector_shares: Vec<Vec<f64>>,
+    one_loop_ratios: Vec<OneLoopRatio>,
+}
+
+/// What was learnt does not fit the Borns of an integrand.
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+#[error("the Born processes, their phase-space maps and sectors are not those of the training")]
+pub struct OtherBorns;
 
 /// The least share of a map, over an equal one. A map that a survey finds useless can be
 /// the only one that covers a region the survey did not see.
@@ -46,7 +63,7 @@ const TRIES: usize = 100;
 /// the true one: a constant and a multiple of `ln(|s_kl|/Q²)` for each pair of coloured
 /// legs. `I` has the double logarithms of `V`; what is left at invariants far from `Q²` are
 /// single ones. Zero until it is fitted.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct OneLoopRatio(Vec<f64>);
 
 /// A point of the fit.
@@ -107,6 +124,13 @@ impl OneLoopRatio {
     }
 }
 
+/// The generator of one round of one Born.
+pub(in crate::nlo) fn surveyor(seed: u64, born: usize, round: usize) -> ChaCha8Rng {
+    let mut rng = ChaCha8Rng::seed_from_u64(seed);
+    rng.set_stream(STREAMS | ((born as u64) << 16) | round as u64);
+    rng
+}
+
 /// What a round of points says of the shares of one Born.
 struct Step {
     maps: Option<Vec<f64>>,
@@ -120,8 +144,13 @@ fn with_least(least: f64, shares: impl ExactSizeIterator<Item = f64>) -> Vec<f64
     shares.map(|share| equal + (1.0 - least) * share).collect()
 }
 
+/// How many shares there are of each Born.
+pub(in crate::nlo) fn counts<T: AsRef<[f64]>>(shares: &[T]) -> Vec<usize> {
+    shares.iter().map(|of| of.as_ref().len()).collect()
+}
+
 /// The shares of sectors of least variance, each as the root of its mean square.
-fn sector_shares(squares: &[f64]) -> Option<Vec<f64>> {
+pub(in crate::nlo) fn sector_shares(squares: &[f64]) -> Option<Vec<f64>> {
     let total: f64 = squares.iter().map(|square| square.sqrt()).sum();
     (total > 0.0 && total.is_finite()).then(|| {
         let shares = squares.iter().map(|square| square.sqrt() / total);
@@ -140,15 +169,10 @@ impl FksIntegrand<'_> {
                 (0..self.channels.len()).filter(of_born).collect()
             })
             .collect();
-        let generator = |born: usize, round: usize| {
-            let mut rng = ChaCha8Rng::seed_from_u64(seed);
-            rng.set_stream(STREAMS | ((born as u64) << 16) | round as u64);
-            rng
-        };
         if self.settings.virtual_share < 1.0 {
             self.one_loop_ratios = (borns.clone().into_par_iter())
                 .map(|born| {
-                    let mut rng = generator(born, 0);
+                    let mut rng = surveyor(seed, born, 0);
                     self.one_loop_ratio(&channels[born], survey.one_loop_points, &mut rng)
                 })
                 .collect();
@@ -160,7 +184,7 @@ impl FksIntegrand<'_> {
         for round in 1..=survey.rounds {
             let steps: Vec<Option<Step>> = (borns.clone().into_par_iter())
                 .map(|born| {
-                    let mut rng = generator(born, round);
+                    let mut rng = surveyor(seed, born, round);
                     self.step(&channels[born], survey.points, &mut rng)
                 })
                 .collect();
@@ -177,6 +201,34 @@ impl FksIntegrand<'_> {
                 }
             }
         }
+    }
+
+    /// What the training found.
+    pub fn trained(&self) -> Trained {
+        Trained {
+            shares: self.map_shares().iter().map(|of| of.to_vec()).collect(),
+            sector_shares: self.sector_shares.clone(),
+            one_loop_ratios: self.one_loop_ratios.clone(),
+        }
+    }
+
+    /// Put back what an integrand of the same process, beams and cuts was
+    /// [trained](Self::trained) to. The value of a point depends on it.
+    pub fn restore(&mut self, trained: &Trained) -> Result<(), OtherBorns> {
+        if counts(&trained.shares) != counts(&self.map_shares())
+            || counts(&trained.sector_shares) != counts(&self.sector_shares)
+            || trained.one_loop_ratios.len() != self.draws.len()
+        {
+            return Err(OtherBorns);
+        }
+        for (draw, shares) in self.draws.iter_mut().zip(&trained.shares) {
+            if let Draw::Protons(draw) = draw {
+                draw.set_shares(shares.clone());
+            }
+        }
+        self.sector_shares = trained.sector_shares.clone();
+        self.one_loop_ratios = trained.one_loop_ratios.clone();
+        Ok(())
     }
 
     /// The shares of the maps of each Born, in the order of [`FksProcess::borns`].
@@ -269,7 +321,13 @@ impl FksIntegrand<'_> {
             return None;
         }
         let q2 = self.scales.ellis_sexton(&point).powi(2);
-        let mu_f = self.scales.scales(Term::Born, &point).mu_f;
+        let (mu_f, sudakov) = match self.merging.as_deref() {
+            None => (self.scales.scales(Term::Born, &point).mu_f, 1.0),
+            Some(merging) => {
+                let s = self.reweighted(merging, merging.born(channel.born, &at.momenta))?;
+                (s.scales.mu_f, s.sudakov.factor())
+            }
+        };
         let born = BornDrawn {
             born: channel.born,
             momenta: &at.momenta,
@@ -284,7 +342,7 @@ impl FksIntegrand<'_> {
         let incoming = [term.legs().pdg()[0], term.legs().pdg()[1]];
         let luminosity = self.luminosity(term.copies(), incoming, at.x, mu_f);
         let s = at.sqrt_shat * at.sqrt_shat;
-        let weight = (drawn.weight * value.born() * luminosity / s).abs();
+        let weight = (drawn.weight * value.born() * luminosity * sudakov / s).abs();
         (weight > 0.0 && ratio.is_finite()).then(|| RatioPoint {
             weight,
             ratio,

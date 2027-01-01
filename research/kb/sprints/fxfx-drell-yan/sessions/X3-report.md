@@ -1,10 +1,10 @@
 ---
 type: Session Report
-title: "X3 report: FxFx scales, factors and cut on the matched point"
-description: "Every weight row of the FxFx dump agrees; integrate --matched and generate give one merged 0+1 jet file from an ickkw = 3 card. First σ per multiplicity agrees with the bank; nothing is showered yet."
+title: "X3 report: FxFx merging of zero, one and two jets on the matched point"
+description: "0+1 jets pass the gate after the shower (manager's runs); 0+1+2 jets run through integrate and generate, every comparable two-parton weight of MadGraph is reproduced, and its cross section has not been compared yet."
 status: draft
 tags: [nlo, fxfx, merging, matching, report, sprint-fxfx-drell-yan]
-generated: {by: claude-code/claude-opus-5-6, at: 2026-12-31}
+generated: {by: claude-code/claude-opus-5-6, at: 2027-01-01}
 sources:
   - {id: point, resource: "https://github.com/nsmith-/vibegraph/commit/29024233c7d4ab6708d84fd4491505267c16ab44", title: "Scales, factors and cut on the FKS point"}
   - {id: matched, resource: "https://github.com/nsmith-/vibegraph/commit/0607746295b52929c236d682d5b505774670b31c", title: "The merging on matched S and H events"}
@@ -20,12 +20,15 @@ sources:
 Brief: [X3](X3.md).
 
 **State.** Scales, Sudakov factors, first-order subtraction, cut, shower scales and event
-contents are in, for S and H and for several multiplicities in one run, and `p p > e+ e- +
-0, 1 j` goes through `integrate --matched pythia8 --virtual loops` and `generate` into one
-file. Every comparable row of R3's dump agrees. **σ per multiplicity:** the first line of the
-manager's run with the real densities agrees with R7's bank at 0.3 % (no jet) and 2 % (one
-jet); the five-seed result of that test was not in when this was written. **Nothing has been
-showered.**
+contents are in, for S and H and for several multiplicities in one run.
+
+- **0+1 jets: done.** σ per multiplicity, and after the shower every rate and shape at both
+  merging scales, agree with aMC@NLO ([below](#cross-sections), run by the manager).
+- **0+1+2 jets: runs, not compared.** One card with `@0`, `@1`, `@2` goes through `integrate
+  --matched pythia8 --virtual loops` and `generate`. Every comparable weight of MadGraph's
+  two-parton calls is reproduced. There is no cross section against aMC@NLO here: its sample
+  and the density set are not on this host.
+- This branch carries K4 up to `ce18d00e` and the sprint branch up to `e5092a69`.
 
 # Signatures
 
@@ -53,17 +56,23 @@ FksIntegrand::merged(self, Arc<Merging>) -> Self
 MatchedIntegrand::new(fks, settings)                      // merges if `fks` does
 MatchedIntegrand::virtual_points() -> VirtualPoints;  BoundFks::virtual_points()
 
-// nlo::events: the leading order beside each value
+// nlo::events: a point, and the two steps in which an event is accepted
 struct LeadingOrder { all, without_virtual }              // moduli, at a point or integrated
-EventIntegrand::value_and_leading_order(channel, u) -> (f64, LeadingOrder)   // default: value, zeros
+struct PointValue { value, modulus, leading_order }
+EventIntegrand::point(channel, u) -> PointValue           // what is integrated
+EventIntegrand::envelope(channel, u) -> f64               // what trials are accepted on
+EventIntegrand::event_value(channel, u) -> f64            // the event's own weight; EventCandidate::value
+// the defaults of the three are one value: an integrand that samples nothing has one step
 MatchedPart::{leading_order_pb, without_virtual_pb};  MatchedArtifact::without_virtual() -> share
-MATCHED_FORMAT_VERSION = 3
+MATCHED_FORMAT_VERSION = 4;  MatchedSetup::trained: Vec<TrainedEvents>
 // BoundFks::born_terms and MatchedPoint::born_terms return whether the virtual had a value
 
 // nlo::mcatnlo::run_card
 enum MatchedScales { Fixed(Scales), Clustered(MergingSettings) };  matched_scales(&RunCard)
 matched_processes(&[DiagramSet], &EvaluatedModel, &dyn VirtualProvider, &RunCard) -> Result<Vec<FksProcess>, _>
 merged_sample(&[FksProcess], &RunCard) -> Option<artifact::Merging>
+MatchedIntegrand::{train(Survey, seed), trained() -> TrainedEvents, restore(&TrainedEvents)}
+Multiplicities::<MatchedIntegrand>::{train(seed), trained(), restore(&[TrainedEvents])}
 Multiplicities::<MatchedIntegrand>::from_run_card(&[FksProcess], &PdfMember, AlphaSSource, &RunCard)
 // nlo::integrand::run_card
 merging_settings(&RunCard) -> Result<MergingSettings, UnsupportedRunCard>
@@ -100,6 +109,28 @@ larger tolerance contain `α_s` at another scale, where MadGraph's table is inte
 | first-order term | 4, 0 | 36, 6.9e-13 | 1e-9 |
 | smallest scale of the cut S / H | 1.5e-14 / 2.6e-14 | 2.2e-13 / 2.0e-12 | 1e-9 |
 | `shower_S`, `shower_H`, `ref_H` | 1.5e-14, 2.6e-14, 8.0e-14 | 2.2e-13, 2.0e-12, 1.5e-12 | 1e-9, 1e-9, 1e-7 |
+
+**Two partons in the Born** (the dump's 45 two-parton calls, over
+`u ū → g g`, `g g → u ū`, `u u → u u`, `g u → u g`, `u ū → d d̄`): 44 calls agree and one differs by a tie.
+
+| Row | Rows, worst | Tolerance |
+|---|---|---|
+| 1 real in S | 67, 1.2e-6 | 4e-5 |
+| 3 integrated | 32, 1.4e-13 | 1e-9 |
+| 4, 5, 6 soft, collinear, both | 32, 54, 32; 5.2e-12 | 1e-9 |
+| 8, 9, 10 the same in H | 31, 23, 26; 5.2e-12 | 1e-9, over the digits `Π` has there |
+| 11 real in H | 53, 1.2e-6 | 4e-5 |
+| 12, 13 Monte Carlo in S, H | 66, 66; 1.2e-7, 1.6e-5 | 4e-5 |
+| `g_s` | 1.1e-5 | 3e-5 |
+
+Rows 1, 8 to 10, 12 and 13 contain the no-emission factor `Π`, which aMC@NLO takes as one minus a
+number near one. After M1 wrote ours without that loss the two were 1.6e-9 apart at one call
+with a tiny `Π`; the tolerance there is M1's `loss_of_digits`. Not compared: two-parton virtuals, and the
+remnants of three rows whose rapidity the dump lacks.
+
+**The tie** (`u ū → g g`, call 221): where the last propagator of the clustering can belong
+to either end, MadGraph's choice follows from round-off; ours takes the end with fewer external
+legs (`Clustering::tied()`). At such a point the scales can differ.
 
 Two gluons in the Born (`gluon_lines`, 6 configurations): S factor 2.5e-6, first-order term
 2.3e-13, cut and shower scale 5.4e-14. Not compared: the magnitude of 11 rows of type 1
@@ -179,50 +210,117 @@ The rules added after the merge, over `matched_tests`, `cli_matched` and the com
 | the command's limit on points | the limit's unit test |
 | `generate` with the analytic virtual | one jet, merged file |
 
+**Of the two-step acceptance only one mutation has been run:** the modulus of a sampled point without its
+correction fails `a_sampled_virtual_changes_no_weight_modulus_or_event`. Twelve more are prepared. The two-parton
+dump test has had none.
+
 **One mutant survived:** `ALPHA_QCD` at `μ_F`. With 0 or 1 parton in the Born the two scales
 are the same number (asserted over the same events), so it changes nothing there; no test
 of the event layer would see it with two.
 
 # Cross sections
 
-The manager's run of `validate_fxfx_sigma` at `58e159c8`, real densities, its first line
-(whole events, one seed, 400 k × 5), in pb. Reported to me, not run here:
+All against aMC@NLO by the manager, real densities, in pb. None was run here.
 
-| | vibegraph | aMC@NLO (R7) |
+**0+1 jets, `validate_fxfx_sigma`** (5370 s, PASS), whole events by five seeds:
+
+| | vibegraph | aMC@NLO (R7) | pull | χ²/dof of the seeds |
+|---|---|---|---|---|
+| no jet | 1792.51 ± 1.08 | 1793.37 ± 1.70 | −0.43 | 1.98 |
+| one jet | 914.84 ± 2.06 | 911.55 ± 4.36 | +0.68 | 0.94 |
+
+Negative fraction 0.1951 against 0.200. This ran on the older form of the test, with the plain
+draw of the emission; the present form has not been run.
+
+**0+1 jets after Pythia**, `nlo_bank.py compare`, five runs at `fb739ef7`, PASS at both merging scales:
+
+| | qCut 20: R7 / here (pull) | qCut 30: R7 / here (pull) |
 |---|---|---|
-| no jet | 1794.8 ± 4.8 | 1793.4 ± 1.7 |
-| one jet | 918.9 ± 17 | 911.6 ± 4.4 |
-| negative fraction | 19.51 % | 20.0 % |
+| merged | 1875 ± 4.4 / 1876 ± 3 (+0.19) | 1884 ± 3.4 / 1881 ± 3.5 (−0.55) |
+| from no jet | 1319 ± 2.5 / 1318 ± 1.7 (−0.64) | 1529 ± 1.9 / 1525 ± 1.5 (−1.47) |
+| from one jet | 555.3 ± 4.2 / 558.3 ± 2.7 (+0.59) | 354.9 ± 2.6 / 355.7 ± 2.9 (+0.22) |
+| 0 jets | 1405 ± 2.8 / 1403 ± 1.9 (−0.50) | 1418 ± 2.2 / 1414 ± 1.6 (−1.53) |
+| 1 jet | 334.2 ± 2.6 / 338 ± 2 (+1.13) | 331 ± 1.7 / 333.2 ± 1.8 (+0.90) |
+| 2 jets | 97.48 ± 0.85 / 96.58 ± 0.82 (−0.76) | 96.45 ± 1.1 / 96.53 ± 1.1 (+0.05) |
+| 3 or more | 38.51 ± 0.5 / 38.39 ± 0.61 (−0.16) | 38.11 ± 0.5 / 37.23 ± 0.49 (−1.26) |
 
-With **made-up densities** here (the values mean nothing), the test's two ways to integrate
-agree, pulls +2.1 and +1.4: S and H without the virtual plus the virtual apart, against whole
-events. The virtual takes nine tenths of the time and little of the variance.
+p-values of the seven shapes are 0.26 to 0.93 and 0.07 to 0.62; the largest pull of a bin is 2.16.
 
-Through the command, same densities, 150 k × 5 points and 20 000 events, `generate`'s own
-estimate against the integration: S 0j +0.21, H 0j +0.27, S 1j −0.81, H 1j −1.71.
+**0+1+2 jets, one seed** at `a6ef691d`, 4M × 6 points, against R8's grids. An early look, no gate:
 
-# Heavy tails with one jet
+| Born jets | vibegraph | aMC@NLO (R8) | pull |
+|---|---|---|---|
+| 0 | 1792.0 ± 2.3 | 1795.7 ± 3.8 | −0.8 |
+| 1 | 911.1 ± 4.9 | 909.0 ± 7.2 | +0.2 |
+| 2 | 437.4 ± 13.8 | 417.4 ± 8.1 | +1.25 |
 
-Of 1.5 M points ten carry 58 % (S) and 67 % (H) of the sum of squares; with fixed scales and
-no merging 60 % and 77 %, so it is the matched point's, not the merging's. Share of the sum of
-v² / of |v| over 1.2 M uniform points, `ptj` = 10, merged, toy densities:
+26.8 % negative; 565 of 138 976 one-loop points without an amplitude, with 9.2e-4 of the leading order. 74
+minutes on shared cores. 20 000 events took 73 ms each, at an efficiency of 4.0e-3, with 3.8 % of the modulus in overweights
+and 517 repeats; their signs give 3143 ± 42 against 3140.5 ± 14.8. Pythia's FxFx veto accepts them without an error.
 
-| | S | H |
+**The two-jet number is no test yet**: its error is twice aMC@NLO's.
+
+# Two jets in the Born
+
+**One flavour for many.** Borns that differ by a flavour have one amplitude
+(`FksProcess::folded`): 62 Borns and 1192 channels for 0+1+2. A matched point has the weights of
+every flavour, and its event is one of them, picked by its weight. `MatchedIntegrand::new`
+accepts a folded process; K4's note that it panics on one is overtaken.
+
+**The one-loop amplitude in two steps.** An evaluation takes 10 to 64 ms, a point without it
+about 0.1 ms. So:
+
+1. The integral evaluates it at 2 % of the S points (1 % with two partons) and uses K4's fitted stand-in elsewhere.
+   σ and the modulus are both unbiased sums over the same points.
+2. A trial of an event is accepted on an *envelope*: the modulus with the stand-in, plus half the Born.
+3. Only an accepted trial evaluates the amplitude. The event is kept with the probability
+   |value| / envelope, and is overweight where that is above one.
+
+The weight of an event therefore has no tail from the sampling. With toy densities 5629
+evaluations gave 4731 accepted points, **1.19 per event**; 5.9e-4 of the modulus was above the
+envelope, at most 1.27 times. Points without an amplitude keep the stand-in, in the integral and in the event.
+
+The margin of half a Born follows from what the fit leaves over (units of the Born, `ptj` 10, toy densities):
+
+| Born | rms | Cost of the amplitude |
 |---|---|---|
-| radiation coordinate of ξ above 0.9 | 94 % / 32 % | 88 % / 25 % |
-| coordinate of y below 0.2 (collinear) | 79 % / 28 % | 97 % / 43 % |
-| lowest scale of the Born between 8 and 12.5 GeV | 6 % / 20 % | 10 % / 17 % |
-| lowest scale of the Born below 8 GeV | 0 | 18 % / 14 % |
+| one jet | 0.05 to 0.09 | — |
+| g g → q q̄ | 0.07 to 0.08 | 57 to 64 ms |
+| q q̄ → g g | 0.13 to 0.15 | 57 to 64 ms |
+| g q | 0.14 to 0.37 | 57 to 64 ms |
+| same flavours | 0.20 to 0.27 | 22 to 28 ms |
+| different flavours | 0.09 to 0.13 | 10 ms |
 
-**The tail is hard radiation, not the jet threshold.** In all of the 24 largest points the FKS
-parton has ξ above 0.82 and the Born's jet below 0.44, at an event √ŝ several times the
-Born's. For an incoming mother that is z → 0; the 1/z of the splittings is the likely cause,
-but I have not separated incoming from outgoing mothers. `r = 1 − (1 − v)²` for ξ lowered the
-error by 17 % (S) and 44 % (H) in one comparison with one seed; I changed no map.
+The 90 % quantiles are 0.16 to 0.6 and the largest values 0.45 to 2.1.
 
-It reaches the sample: 1014 of the 20 000 events above are repeats of overweight ones, 5 % of
-the modulus, the largest at 49 times its maximum. An error that takes events as independent is
-too small there.
+**An artifact holds what was trained**: shares of maps, sectors and emitting legs, and the fit. A
+point's value depends on all of them, so `generate` restores them and checks stored probe points.
+
+# The draw of the emission
+
+**Hard radiation off a beam with one jet** was the tail of the first version: `1/z` at a small
+momentum fraction. K4's map (`from_a_beam`) draws it. Twelve seeds each, toy densities, one jet:
+
+| | plain: mean, spread of seeds | with the map |
+|---|---|---|
+| S | 230.05 ± 1.88, 6.5 | 230.70 ± 0.53, 1.8 |
+| H | 32.55 ± 1.50, 5.2 | 36.33 ± 0.82, 2.8 |
+
+H moves by 2.2σ in the direction of a tail that the plain draw missed; that is the reason to adopt it.
+
+**The emitting leg** is drawn by its share of the variance, for S and H apart, as K4 draws sectors at
+fixed order. One pair of seeds with two jets showed no difference beyond noise, so the gain is **not shown**.
+
+**What two jets need is points per channel.** `p p > e+ e- j j`, toy densities:
+
+- The variance is finite: no part of it gathers at soft or collinear Borns (6M points for H, 3M for S).
+- The error of a point over the modulus is 75 (S) and 71 (H) with flat draws, but about 130 after VEGAS
+  with 800 k points an iteration. 1088 channels share those, and a grid of a few hundred points learns noise.
+- At 4M an iteration (the manager's run above) it is about 20 (S) and 25 (H), if the budget was split evenly.
+
+**A trap.** `g u > e+ e- u g` by itself is not finite. `u u > e+ e- u g u` has the gluon collinear to a
+beam, which belongs to the Born `u u > e+ e- u u` of another process. One point of 2M had 1e11 pb. Seeds
+on that process, mine among them, say nothing; test with all Borns of `p p > e+ e- j j`.
 
 # Points without a one-loop amplitude
 
@@ -237,6 +335,9 @@ to reach the sum as `NaN`. It now counts as zero and is counted, as at fixed ord
 | error by rotating the momenta: median, 90 %, 99 % | 5.6e-7, 6e-4, 8e-2 | 4.7e-7, 7e-4, 1e-1 |
 
 Toy densities. After adaptation 1.3 to 1.9 % are lost. The bound is loose, the values are mostly good.
+
+With two jets, or wherever the integral samples the amplitude, such points keep the stand-in
+instead of zero; the limit is the same.
 
 **A matched run is limited by weight, not by points:** it is refused where more than 0.5 % of
 the leading-order cross section is at points without an amplitude, and states both numbers.
@@ -264,20 +365,19 @@ matrix element. With the engine's virtual a matched value costs about 135 μs wi
 
 # Gates
 
-Toolchain as pinned; `CARGO_PROFILE_DEV_OPT_LEVEL=1`, no debug info.
+Toolchain as pinned; `CARGO_PROFILE_DEV_OPT_LEVEL=1`, no debug info. All on `c21aaa8a`; what follows it
+changes this report only.
 
-| Command | On | Result |
-|---|---|---|
-| `cargo fmt --all --check` | final | clean |
-| `cargo clippy --workspace --all-targets -- -D warnings` | final | clean |
-| `cargo clippy -p vibegraph-lib --all-targets --features extended-validation -- -D warnings` | final | clean, and with `-p vibegraph` |
-| `cargo test --workspace --no-fail-fast` | `fb739ef7` | 3130 passed, 0 failed, 48 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, `../hermetic` without the submodule, its own build directory | final | 3130 passed, 0 failed, 48 ignored |
-| `cargo test -p vibegraph-lib --features extended-validation --lib nlo::fxfx` | final | 25 passed, 2 ignored |
-| `python -m unittest discover -s validation/pythia -p 'test_nlo_*.py'` | `fb739ef7` | 46 passed |
-| `python3 scripts/kb.py lint` | final | 0 errors |
-
-"Final" is `87dd5a67`; after `fb739ef7` it changes one test and the user documentation.
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | clean |
+| `cargo clippy -p vibegraph-lib -p vibegraph --all-targets --features extended-validation -- -D warnings` | clean |
+| `cargo test --workspace --no-fail-fast` | 3151 passed, 0 failed, 49 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, a checkout without the submodule, its own build directory | 3151 passed, 0 failed, 49 ignored |
+| `cargo test -p vibegraph-lib --features extended-validation --lib nlo::fxfx` | 26 passed, 2 ignored |
+| `python3 -m unittest discover -s validation/pythia -p 'test_nlo_*.py'` | 46 passed |
+| `python3 scripts/kb.py lint` | 0 errors |
 
 `cli_batch_stop::a_second_signal_takes_the_default_action` failed twice, in runs that shared
 four cores with another suite: once in the workspace run on `f73aec9c`, once in the hermetic
@@ -290,11 +390,25 @@ reaches it. Alone it passed in 8 of 8 repeats; this branch does not touch what i
 cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_fxfx_sigma -- --nocapture
 ```
 
-(`pixi run validate-fxfx-sigma` is the same.) Five seeds; asserts each multiplicity within
-3.5 combined errors of 1793.4 ± 1.7 and 911.6 ± 4.4 pb, own errors below 0.2 % and 1.2 %, the
-negative fraction within 0.015 of 0.200, and the split against whole events. Running at
-the manager's; its first line took 430 s there. If only one jet is off, σ there depends on
-`MC·(Δ_S − Δ_H)`, which no jet does not see.
+(`pixi run validate-fxfx-sigma` is the same.) Five seeds of whole events, 2M × 8 points each, over one trained
+integrand; asserts each multiplicity within 3.5 combined errors of 1793.4 ± 1.7 and 911.6 ± 4.4 pb, own
+errors below a limit and the negative fraction within 0.015 of 0.200. It is rewritten since it passed.
+
+Three multiplicities, with the card below as `proc012.dat`:
+
+```
+import model sm
+generate p p > e+ e- [QCD] @0
+add process p p > e+ e- j [QCD] @1
+add process p p > e+ e- j j [QCD] @2
+```
+
+```
+vibegraph integrate proc012.dat --run-card validation/nlo/dy13_4f_fxfx_run_card.dat \
+  --param-card validation/nlo/amcatnlo/param_card.dat --matched pythia8 --virtual loops \
+  --fixed-budget --neval 4000000 --niter 6 --seed 1 --out out012
+vibegraph generate out012/matched.bin.zst --seed 101 --nevents 20000 --out e012.lhe
+```
 
 # Deviations and decisions
 
@@ -315,8 +429,10 @@ the manager's; its first line took 430 s there. If only one jet is off, σ there
   `born_multiplicity`, the same for S and H; `matching` covers every outgoing leg.
 - Expect 110 μs per point and 10 ms per event on four cores at `opt-level = 1`. The rate of
   repeated events is printed by `generate`; more points per iteration should lower it.
-- **Artifact format 3**: a matched run integrated before `fb739ef7` has to be integrated again.
-- One-jet errors from one seed are not to be trusted, for the tails above.
+- **Artifact format 4**: a matched run integrated before `a6ef691d` has to be integrated again, also one
+  with format 4 from an earlier commit of this branch.
+- An integrand that is not trained is correct and much slower to converge; `integrate` trains.
+- Two-jet errors at a few hundred points per channel are not to be trusted.
 
 # Errors found
 
@@ -328,7 +444,9 @@ the manager's; its first line took 430 s there. If only one jet is off, σ there
 
 - The one-loop engine's error bound is far above the true error at most lost points (table
   above). A tighter bound or a retry at rotated momenta would recover nearly all.
-- One-jet matched runs need an importance map for radiation with ξ near its maximum; see the
-  tails above. The 0+1 file had an efficiency of 1.25 %.
+- **Channels of Borns with like topology could share a grid**, with the Born as one more coordinate. 544 channels per
+  kind of event with two jets is what makes small budgets fail.
+- **A process whose Borns do not cover the collinear limits of its real emission is accepted** (`g u > e+ e- u g`)
+  and has an infinite cross section. A refusal that names the missing Born would be better.
 - The fixed-order command could take its limit on lost points by weight too.
 - `cli_batch_stop::a_second_signal_takes_the_default_action` depends on timing under load.
