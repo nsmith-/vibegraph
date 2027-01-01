@@ -24,7 +24,8 @@ larger of the quoted errors in quadrature and the spread of the seeds over √n.
 | `dy13_4f_j_ptj30` | 224.88 ± 0.11 | 308.10 ± 0.30 | 1.3701 ± 0.0015 | 0.1122735 |
 | `dy13_4f_jj_ptj30` | 77.850 ± 0.022 | 84.00 ± 0.32 | 1.0791 ± 0.0041 | 0.1122735 |
 
-They are in `validation/nlo/amcatnlo_sigma_reference.json`, which the gates read.
+These are aMC@NLO's own totals, in `validation/nlo/amcatnlo_sigma_reference.json`. The gates read the
+[by-points numbers](#the-by-points-numbers-banked-and-gated) beside them, which are free of the bias below.
 The `e+ e-` row is gated and passes. The other two have no vibegraph number yet.
 
 **Read the errors as lower bounds.** aMC@NLO's totals move with the accuracy asked for, by more than
@@ -197,7 +198,7 @@ Not run: everything that needs NNPDF23 or the reference-data bundle, which the c
 
 # Found
 
-1. aMC@NLO's totals are biased at loose requests (above). The other banked rows were not checked for it.
+1. aMC@NLO's totals are biased at loose requests (above). The other five banked rows cannot be checked: their logs were not kept.
 2. `cli_batch_stop::a_second_signal_takes_the_default_action` is intermittent: it failed in the workspace run and in 1 of
    6 repeats on the loaded machine, 0 of 6 at low priority. This branch does not touch that code. It sends two SIGTERMs
    100 ms apart, so the kernel merging them is a possible cause; that is untested.
@@ -205,6 +206,10 @@ Not run: everything that needs NNPDF23 or the reference-data bundle, which the c
 4. R0's estimate of about 104 pb for the two-jet NLO does not hold: it is 84.
 5. The container restarted once, during the two-jet compilation, and left empty object files. Anyone
    resuming a MadGraph directory after that should clear the objects first. The cause is unknown.
+6. `extract_sigma.py` and `madevent_seeds.sh` read the first field of MadEvent's `results.dat`, the integral of |w|. The signed
+   cross section is the tenth. They differ for a PDF set that goes negative: by 0.11% on the two-jet row.
+7. One jet, MadEvent's 10 000-event runs read 0.11% below tighter ones (224.62 ± 0.08 against 224.88 ± 0.06). This is evidence for
+   `llj-family-reads-high-vs-seed-records`, at another PDF set, other cuts and another MadGraph version than that item's.
 
 # Addendum: whose is the two-jet LO difference?
 
@@ -227,8 +232,8 @@ Step 4 (fixed phase-space points) was therefore not needed, and was not done.
 
 `combine_iterations` in MINT (`mint_module.f90`) averages iterations with weights 1/error, and a run may also stop once its
 error is small enough. Low iterations quote small errors, so both favour them. aMC@NLO keeps
-every iteration in `alllogs_*.html`. Applying MINT's weights to those reproduces every banked seed to the four digits
-of the logs; weighting by the number of points instead gives:
+every iteration in `alllogs_*.html`. Applying MINT's weights to those reproduces every banked seed to 2·10⁻⁴
+(the logs print four digits); weighting by the number of points instead gives:
 
 | Row | Banked | By points | Change (%) |
 |---|---|---|---|
@@ -242,7 +247,7 @@ of the logs; weighting by the number of points instead gives:
 The `ee500…` NLO moves the other way, onto the separate Catani–Seymour integral (1.81236 ± 0.00008). Its
 weights have both signs, so a low iteration there is a missed negative region; that reading is a guess. The NLO of the Drell–Yan rows does not move beyond its error.
 
-Per seed, by points. The logs are in this container only, so these numbers are the record:
+Per seed, by points:
 
 | Row, order | 101 | 102 | 103 | 104 | 105 |
 |---|---|---|---|---|---|
@@ -347,8 +352,7 @@ about half of 0.2%. The test is the item's own card: a few seeds of `refine 0.00
 The ladder step at 0.0003 was not run. The recombination and the fixed-point runs separate the bias from the statistics, which a
 smaller request would not. 77.85 is not converged: the same logs give 77.96.
 
-- The banked JSON is unchanged: it still holds aMC@NLO's own numbers. A gate on the two-jet LO should compare with 77.963 ± 0.027, or allow 0.3%.
-- Better: have `extract_nlo_sigma.py` bank the by-points mean beside aMC@NLO's. It needs the `alllogs` of the runs, so either before this container goes or from new runs.
+- The by-points numbers are banked and the gates read them; see [below](#the-by-points-numbers-banked-and-gated).
 - For the two-jet NLO the 62 CPU-hours at 0.005 would now buy statistics, not remove a known bias. I would not spend them unless a gate needs better than 0.4%.
 
 ## Costs
@@ -358,3 +362,23 @@ fixed-point runs: 11.5 min each (two, by points 77.92 ± 0.09). One-jet MadEvent
 
 Two failures were caught and their output discarded. MadGraph's parallel `make` raced on `libmodel.a` when a parameter card was copied again, and the runs after it read back
 the previous `results.dat` with exit status 0. Building serially first, and requiring a fresh `results.dat`, fixed it.
+
+## The by-points numbers, banked and gated
+
+Each of the three rows now has `by_points` beside aMC@NLO's own numbers, which are unchanged: LO, NLO and K, the seeds, and every directory.
+`gate_reads` names the reading a gate compares with. It is `by_points` for these three rows, and `amcatnlo` for the five older rows,
+whose logs were not kept. `extract_nlo_sigma.py` writes both, and stops if MINT's weights applied to
+the logged iterations do not give the banked total to 2·10⁻⁴.
+
+| Row | LO | NLO | K |
+|---|---|---|---|
+| `ee500_jj_ptj100_etaj15` | 1.87781 ± 0.00017 | 1.81263 ± 0.00023 | 0.96529 ± 0.00015 |
+| `dy13_4f_j_ptj30` | 224.93 ± 0.09 | 308.13 ± 0.39 | 1.3699 ± 0.0018 |
+| `dy13_4f_jj_ptj30` | 77.963 ± 0.027 | 83.97 ± 0.37 | 1.0770 ± 0.0048 |
+
+**J1's row passes against the new numbers**, and closer: pulls −0.28 (LO), −0.03 (NLO), +0.19 (K), from −0.10, −1.35 and −1.55. vibegraph's
+twenty other seeds read −2.25σ (LO), −2.09σ (NLO) and −0.80σ (K), from −1.97, −4.08 and −3.18. K agrees with the separate integral's 0.96528 ± 0.00004.
+The two other `e+ e-` rows were run again through the changed reader and pass.
+
+Limits: the points of an iteration are the number per pass, as printed. MINT repeats the pass until enough points are non-zero, which the
+logs do not say, so the relative weights within a doubling step are approximate. Where a step had a fixed number of points they are equal.
