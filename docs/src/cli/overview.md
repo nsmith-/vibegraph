@@ -320,10 +320,12 @@ other setting counts emissions twice or not at all. The run card is that of a
 fixed-order run, with one factorisation scale. `--no-maxima-scan` is refused.
 
 A process with a jet, such as `p p > e+ e- j [QCD]`, needs `--virtual loops`
-and a jet cut. The artifact holds the model and its counterterms, so
-`generate` needs neither option nor model. Points without a one-loop amplitude
-count without one here too; the limit is 0.5% of the leading-order cross
-section, not a number of points.
+and a jet cut. The artifact holds the model and its counterterms, so `generate`
+needs neither option nor model. The integral evaluates the one-loop amplitude
+at a small share of its points and uses a fitted approximation at the others;
+every event that is written has the amplitude itself. Points without one keep
+the approximation; the limit is 0.5% of the leading-order cross section, not a
+number of points.
 
 `ickkw = 3` in the run card merges consecutive numbers of jets in one run, as
 FxFx does in aMC@NLO:

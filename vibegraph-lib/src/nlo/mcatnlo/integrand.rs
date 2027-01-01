@@ -596,8 +596,8 @@ impl<'a> MatchedIntegrand<'a> {
         self.fks.process().process().borns()[channel.born].copies()
     }
 
-    /// The one-loop amplitudes evaluated so far, of which those without a value count as
-    /// zero.
+    /// The one-loop amplitudes evaluated so far. Those without a value count as zero, or as
+    /// their stand-in where not every point evaluates one.
     pub fn virtual_points(&self) -> VirtualPoints {
         self.fks.process().virtual_points()
     }
