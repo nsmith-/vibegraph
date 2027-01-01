@@ -355,6 +355,11 @@ pub struct FksCrossSection {
     /// What the correction is made of, in the order of [`Part::ALL`]; of the same points,
     /// so that their errors do not add in quadrature.
     pub parts: [Estimate; Part::ALL.len()],
+    /// [`nlo`](Self::nlo) of each Born of the process with the radiation off it, in the
+    /// order of [`FksProcess::borns`](super::point::FksProcess::borns), over all the
+    /// flavours it stands for. Every one is finite, but the partition of the real emission
+    /// decides how much of that each Born has. They are independent of each other.
+    pub borns: Vec<Estimate>,
     /// The integral of the weight's modulus.
     pub modulus: f64,
     /// The points that asked for a one-loop amplitude, those of discarded iterations
@@ -557,12 +562,19 @@ impl<'a> FksIntegrand<'a> {
             share.map_or(Estimate::default(), |s| in_pb(s.integral, s.std_dev))
         };
         let (lo, correction) = (share(0), share(1));
+        let of_channels = |born: Option<usize>| {
+            let wanted = self.channels.iter().zip(&channels);
+            Estimate::sum(
+                wanted
+                    .filter(|(channel, _)| born.is_none_or(|b| channel.born == b))
+                    .map(|(_, c)| in_pb(c.result.integral, c.result.std_dev)),
+            )
+        };
         FksCrossSection {
-            nlo: Estimate::sum(
-                channels
-                    .iter()
-                    .map(|c| in_pb(c.result.integral, c.result.std_dev)),
-            ),
+            nlo: of_channels(None),
+            borns: (0..self.draws.len())
+                .map(|born| of_channels(Some(born)))
+                .collect(),
             lo,
             correction,
             parts: Part::ALL.map(|part| share(2 + part as usize)),

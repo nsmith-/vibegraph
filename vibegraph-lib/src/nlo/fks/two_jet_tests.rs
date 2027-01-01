@@ -346,3 +346,98 @@ fn the_ellis_sexton_scale_drops_out_with_two_jets() {
         assert!((virtuals[0] - virtuals[1]).abs() > 1.0, "{virtuals:?}");
     }
 }
+
+/// A collision seen from behind: the same with the beams exchanged.
+fn from_behind(momenta: &[Momentum]) -> Vec<Momentum> {
+    let turned = |p: &Momentum| Momentum::new(p.e(), p.px(), -p.py(), -p.pz());
+    let mut momenta: Vec<Momentum> = momenta.iter().map(turned).collect();
+    momenta.swap(0, 1);
+    momenta
+}
+
+/// The terms of a point are those of the point seen from behind, in the Born with its
+/// beams exchanged, sector by sector.
+///
+/// Catches a term that takes the wrong beam or the wrong sign of `z`, and a partition of the
+/// real emission that depends on the order of the legs, which the sum over the sectors
+/// hides. Cannot see the draws, nor what is wrong for both beams alike.
+#[test]
+fn exchanging_the_beams_changes_no_term() {
+    let (sets, evaluated) = sets(TWO_FLAVOURS);
+    let process = FksProcess::new(&sets, &evaluated, &Left).unwrap();
+    let bound = process.bind();
+    let mut scratch = FksScratch::default();
+    let mut rng = ChaCha8Rng::seed_from_u64(0x1601);
+    let mut point = |born: usize, momenta: &[Momentum], x, sector, radiation| {
+        let at = BornDrawn {
+            born,
+            momenta,
+            fractions: x,
+            measure: 1.0,
+        };
+        let drawn = SectorDrawn {
+            sector,
+            probability: 1.0,
+            radiation,
+            tau_min: 0.0,
+        };
+        bound.point(&at, &drawn, &Subtraction::default(), 1e4, &mut scratch)
+    };
+    let (mut compared, mut worst) = (0, 0.0_f64);
+    for (one, term) in process.borns().iter().enumerate() {
+        let mut exchanged = term.legs().pdg().to_vec();
+        exchanged.swap(0, 1);
+        // Where each leg of the other Born is in this one.
+        let (two, order) = (process.borns().iter().enumerate())
+            .find_map(|(n, other)| {
+                let found = assignments(&exchanged, other.legs().pdg());
+                found.first().map(|order| (n, order.clone()))
+            })
+            .expect("the Born with its beams exchanged");
+        let momenta = hard_point(500.0, exchanged.len() - 2, &mut rng);
+        let seen = from_behind(&momenta);
+        let behind: Vec<Momentum> = order.iter().map(|&k| seen[k]).collect();
+        for (sector, drawn) in term.sectors().iter().enumerate() {
+            let drawn = drawn.sector();
+            let [r_xi, r_y] = [0.3, 0.2];
+            let here = point(one, &momenta, FRACTIONS, sector, [r_xi, r_y, 0.3]);
+            let j = match drawn.j {
+                beam @ 0..2 => 1 - beam,
+                leg => order.iter().position(|&k| k == leg).unwrap(),
+            };
+            let pair = |s: &super::sectors::Sector| (s.real.pdg()[s.j], s.real.pdg()[s.i()]);
+            let same: Vec<usize> = (0..process.borns()[two].sectors().len())
+                .filter(|&n| {
+                    let other = process.borns()[two].sectors()[n].sector();
+                    other.j == j && pair(other) == pair(drawn)
+                })
+                .collect();
+            assert_eq!(same.len(), 1, "{}", drawn.real);
+            let real = here.kinematics.event.as_ref().unwrap();
+            // The azimuth of the emission about its parent, seen from behind.
+            let mut real = from_behind(&real.real.momenta);
+            let last = real.pop().unwrap();
+            let mut real: Vec<Momentum> = order.iter().map(|&k| real[k]).collect();
+            real.push(last);
+            let phi = project(&real, FRACTIONS, j).emission.phi / (2.0 * std::f64::consts::PI);
+            let x = [FRACTIONS[1], FRACTIONS[0]];
+            let there = point(two, &behind, x, same[0], [r_xi, r_y, phi.rem_euclid(1.0)]);
+            assert_eq!(here.contributions.len(), there.contributions.len());
+            for c in &here.contributions {
+                let other = there.contributions.iter().find(|o| o.term == c.term);
+                let (a, b) = (c.coefficients, other.unwrap().coefficients);
+                for (a, b) in [(a.constant, b.constant), (a.mu_r, b.mu_r), (a.mu_f, b.mu_f)] {
+                    let off = if a == b { 0.0 } else { (a - b).abs() / a.abs() };
+                    if off > 1e-8 {
+                        println!("{} {:?}: {a:e} {b:e}", drawn.real, c.term);
+                    }
+                    worst = worst.max(off);
+                }
+                compared += 1;
+            }
+        }
+    }
+    println!("{compared} terms, worst {worst:.1e}");
+    assert!(compared > 1000);
+    assert!(worst < 1e-8);
+}

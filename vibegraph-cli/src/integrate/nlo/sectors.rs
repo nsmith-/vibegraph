@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use vibegraph::budget::{Budget, StopSignal};
 use vibegraph::diagrams::DiagramSet;
+use vibegraph::nlo::fks::copies::FlavourMap;
 use vibegraph::nlo::fks::integrand::{
     Beams, ConstantScales, FksCrossSection, FksIntegrand, FksIntegrandError, Part, Scales,
     Settings, Survey,
 };
-use vibegraph::nlo::fks::point::FksProcess;
+use vibegraph::nlo::fks::point::{BornTerm, FksProcess};
 use vibegraph::nlo::integrand::observable::JetCuts;
 use vibegraph::nlo::integrand::process::Renormalisation;
 use vibegraph::nlo::integrand::Estimate;
@@ -18,7 +19,7 @@ use vibegraph::proton::ProtonBeams;
 use vibegraph::runcard::{BeamMode, RunCard};
 use vibegraph::ufo::{EvaluatedModel, UFOModel};
 
-use super::{process_error, Outcome, PartObject, PartRow};
+use super::{process_error, BornObject, Outcome, PartObject, PartRow};
 use crate::error::{err, CliError, ErrorKind};
 
 /// Whether the FKS integrand takes the process: one that has a parton in the final state
@@ -113,7 +114,7 @@ impl SectorRun {
         stop: &StopSignal,
     ) -> Outcome {
         integrand.train(SURVEY, seed);
-        outcome(integrand.integrate(budget, seed, stop))
+        outcome(integrand.integrate(budget, seed, stop), &self.process)
     }
 }
 
@@ -134,7 +135,17 @@ fn virtual_share(partons: usize) -> f64 {
     }
 }
 
-fn outcome(sigma: FksCrossSection) -> Outcome {
+/// The subprocesses that a Born stands for, and their cross section.
+fn born_object(born: &BornTerm, sigma: Estimate) -> BornObject {
+    let legs = born.legs();
+    let copy = |map: &FlavourMap| legs.pdg().iter().map(|&pdg| map.apply(pdg)).collect();
+    BornObject {
+        subprocesses: born.copies().iter().map(copy).collect(),
+        sigma: sigma.into(),
+    }
+}
+
+fn outcome(sigma: FksCrossSection, process: &FksProcess) -> Outcome {
     let row = |label: &str, part, sigma: Estimate| PartRow {
         label: label.to_owned(),
         object: PartObject {
@@ -164,6 +175,11 @@ fn outcome(sigma: FksCrossSection) -> Outcome {
         },
         modulus: sigma.modulus,
         parts,
+        borns: Some(
+            (process.borns().iter().zip(&sigma.borns))
+                .map(|(born, &sigma)| born_object(born, sigma))
+                .collect(),
+        ),
         virtual_points: sigma.virtual_points,
         lost: if sigma.lo_without_virtual.value == 0.0 {
             0.0

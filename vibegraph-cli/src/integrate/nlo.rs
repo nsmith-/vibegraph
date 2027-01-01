@@ -173,6 +173,15 @@ struct PartObject {
     chi2_per_dof: Option<f64>,
 }
 
+/// What one Born and the radiation off it add to `σ_NLO`.
+#[derive(Clone, Debug, Serialize)]
+struct BornObject {
+    /// The PDG codes of every subprocess it is the sum of, the two incoming partons first.
+    subprocesses: Vec<Vec<i64>>,
+    #[serde(flatten)]
+    sigma: SigmaObject,
+}
+
 /// A part with the name it is printed under.
 struct PartRow {
     label: String,
@@ -186,6 +195,8 @@ struct Outcome {
     k_factor: Estimate,
     modulus: f64,
     parts: Vec<PartRow>,
+    /// Over sectors only.
+    borns: Option<Vec<BornObject>>,
     virtual_points: VirtualPoints,
     /// How much has no one-loop amplitude. The points without one can lie where there is
     /// next to no cross section, so over sectors it is their part of `σ_LO`; the dipole
@@ -310,6 +321,8 @@ struct NloResult {
     /// They sum to `sigma`. By dipoles they are independent samples; over sectors they
     /// are read off the same points.
     parts: Vec<PartObject>,
+    /// They sum to `sigma`, and are independent of each other. `null` by dipoles.
+    by_born: Option<Vec<BornObject>>,
     #[serde(rename = "virtual")]
     virtuals: VirtualObject,
     mu_r: f64,
@@ -578,6 +591,7 @@ pub(super) fn run(
         k_factor_err: k.error,
         subtraction: nlo.name(),
         parts: sigma.parts.iter().map(|p| p.object.clone()).collect(),
+        by_born: sigma.borns,
         virtuals: VirtualObject {
             provider,
             points: points.evaluated,
@@ -647,6 +661,7 @@ fn by_dipoles(sigma: NloCrossSection, radiates: bool, densities: bool) -> Outcom
         k_factor: sigma.k_factor(),
         modulus: sigma.parts.iter().map(|p| p.modulus).sum(),
         parts,
+        borns: None,
         virtual_points: sigma.virtual_points,
         lost: sigma.virtual_points.lost(),
         report: sigma.report,
