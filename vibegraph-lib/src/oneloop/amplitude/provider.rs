@@ -113,25 +113,34 @@ impl RenormalisedAmplitude {
         if found.is_accurate_to(CUT) {
             return Some((found, born));
         }
-        let [double, single] = self.exact_poles(momenta, mu_r2)?;
+        let poles = self.exact_poles(momenta, mu_r2)?;
         let (other, other_born) = self.interference_and_born(&turned(momenta), mu_r2).ok()?;
-        let (a, b) = (found.value, other.value);
-        let ratio = born / other_born;
-        let change = [
-            (a.double_pole, b.double_pole),
-            (a.single_pole, b.single_pole),
-            (a.finite, b.finite),
-        ]
-        .map(|(a, b)| (a - ratio * b).abs());
-        let off = (a.double_pole - double).abs() + (a.single_pole - single).abs();
-        let size = a.double_pole.abs() + a.single_pole.abs() + a.finite.abs();
+        let error = measured_error(&found.value, poles, &other.value, born / other_born);
         let measured = Interference {
-            value: a,
-            // Sums, because they are `NaN` if one term is.
-            error: SAFETY * (off + change.iter().sum::<f64>()) + FLOOR * size,
+            value: found.value,
+            error,
         };
         measured.is_accurate_to(CUT).then_some((measured, born))
     }
+}
+
+/// The error of `a`, by what its poles are and by `ratio` times `b`, its value at turned
+/// momenta. `NaN` if any of them is.
+fn measured_error(
+    a: &LaurentCoefficients,
+    [double, single]: [f64; 2],
+    b: &LaurentCoefficients,
+    ratio: f64,
+) -> f64 {
+    let change = [
+        (a.double_pole, b.double_pole),
+        (a.single_pole, b.single_pole),
+        (a.finite, b.finite),
+    ]
+    .map(|(a, b)| (a - ratio * b).abs());
+    let off = (a.double_pole - double).abs() + (a.single_pole - single).abs();
+    let size = a.double_pole.abs() + a.single_pole.abs() + a.finite.abs();
+    SAFETY * (off + change.iter().sum::<f64>()) + FLOOR * size
 }
 
 impl VirtualAmplitude for RenormalisedAmplitude {
@@ -167,5 +176,37 @@ impl VirtualAmplitude for RenormalisedAmplitude {
             Some((i, own)) => (born / own * i.error).abs(),
             None => f64::INFINITY,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An error of a tenth in any coefficient is seen: in the finite part by the rotation
+    /// alone, as the poles are exact there, and in a pole that is the same at both by its
+    /// value alone.
+    #[test]
+    fn each_half_of_the_measured_error_sees_what_the_other_does_not() {
+        let value = |double_pole, single_pole, finite| LaurentCoefficients {
+            double_pole,
+            single_pole,
+            finite,
+        };
+        let size = 10.0;
+        let (right, poles) = (value(-2.0, 3.0, 5.0), [-2.0, 3.0]);
+        let half = value(-1.0, 1.5, 2.5);
+        let good = measured_error(&right, poles, &half, 2.0);
+        assert!(good <= 1e-5 * size, "{good}");
+        for (a, b) in [
+            (value(-2.0, 3.0, 5.5), right),
+            (right, value(-2.0, 3.0, 5.5)),
+            (value(-2.2, 3.0, 5.0), value(-2.2, 3.0, 5.0)),
+            (value(-2.0, 3.3, 5.0), value(-2.0, 3.3, 5.0)),
+        ] {
+            let error = measured_error(&a, poles, &b, 1.0);
+            assert!(error > CUT * size, "{error}");
+        }
+        assert!(measured_error(&right, poles, &value(-2.0, 3.0, f64::NAN), 1.0).is_nan());
     }
 }

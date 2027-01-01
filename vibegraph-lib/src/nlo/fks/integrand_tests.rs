@@ -36,8 +36,10 @@ use crate::nlo::integrand::tests::{
 use crate::nlo::integrand::Estimate;
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+use crate::oneloop::amplitude::provider::OneLoopProvider;
 use crate::proton::ProtonBeams;
 use crate::runcard::RunCard;
+use crate::ufo::loop_sm::loop_sm;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 use crate::unweight::ChannelIntegrand;
@@ -693,8 +695,8 @@ fn every_term_is_counted_on_its_own_kinematics() {
 }
 
 /// Prints the time each part of a point takes, for `u ū → e⁺e⁻` with the analytic
-/// virtual, and for `u g → u e⁺e⁻` with the one-loop engine's where `loop_sm` is there and
-/// none otherwise. A measurement, not a check.
+/// virtual, and for `u g → u e⁺e⁻` and `u g → u g e⁺e⁻` with the one-loop engine's. A
+/// measurement, not a check.
 #[test]
 #[ignore = "prints timings"]
 fn costs_per_point() {
@@ -707,29 +709,24 @@ fn costs_per_point() {
             1e6 * start.elapsed().as_secs_f64() / n as f64
         );
     };
-    let evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
-    #[cfg(feature = "extended-validation")]
-    let (evaluated, engine) = {
-        let loop_model = super::test_support::loop_sm();
-        let _ = evaluated;
-        (
-            EvaluatedModel::from_model(loop_model.model().clone()),
-            crate::oneloop::amplitude::provider::OneLoopProvider::new(loop_model),
-        )
-    };
-    #[cfg(not(feature = "extended-validation"))]
-    let engine = Left;
-    let cases: [(Legs, &dyn VirtualProvider); 2] = [
+    let model = loop_sm(SMRestrict::Default).unwrap();
+    let evaluated = EvaluatedModel::from_model(model.model().clone());
+    let engine = OneLoopProvider::new(model);
+    let cases: [(Legs, &dyn VirtualProvider); 3] = [
         (Legs::new(&[2, -2], &[11, -11]), &QuarkLineProvider),
         (Legs::new(&[2, 21], &[2, 11, -11]), &engine),
+        (Legs::new(&[2, 21], &[2, 21, 11, -11]), &engine),
     ];
     let pdf = toy_pdf(GROWTH);
     for (jets, (legs, provider)) in cases.into_iter().enumerate() {
         let orders = BTreeMap::from([("QCD".into(), jets as u32), ("QED".into(), 2)]);
         let wanted = |born: &Legs| *born == legs;
-        let process =
-            FksProcess::of_borns(&borns(jets as u32), &wanted, &orders, &evaluated, provider)
-                .unwrap();
+        // The other Borns matter to the partition, and not to what it costs.
+        let all = match jets {
+            2 => vec![legs.clone()],
+            _ => borns(jets as u32),
+        };
+        let process = FksProcess::of_borns(&all, &wanted, &orders, &evaluated, provider).unwrap();
         let bound = process.bind();
         let born = &process.borns()[0];
         let set = born.correlated().diagrams();

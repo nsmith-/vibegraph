@@ -32,7 +32,9 @@ use crate::nlo::fks::point::{
 };
 use crate::nlo::fks::point_tests::{borns, Left};
 use crate::nlo::integrand::observable::FinalState;
+use crate::nlo::mcatnlo::modulation::no_emission;
 use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
+use crate::nlo::mcatnlo::reference_tests::loss_of_digits;
 use crate::nlo::mcatnlo::scale::EventKind;
 use crate::nlo::mcatnlo::start::{FromKinematics, StartPoint, StartingScales};
 use crate::nlo::subtraction::Legs;
@@ -678,12 +680,16 @@ fn compare_call(
             let born_terms = contributions.iter_mut().map(|c| &mut c.contribution);
             subtract_first_order(born_terms, &s.sudakov);
         }
+        let kinematics = setup.bound.kinematics(&drawn_born, &rebuilt.drawn);
+        let (sector, event) = (rebuilt.drawn.sector, kinematics.event.as_ref());
+        let survival =
+            no_emission((matched.shower(&setup.bound, &drawn_born, sector, event)).hardness);
         matched.sector_terms(
             &setup.bound,
             &drawn_born,
             value.as_ref(),
             &rebuilt.drawn,
-            &setup.bound.kinematics(&drawn_born, &rebuilt.drawn),
+            &kinematics,
             event_passes,
             Wanted::Both,
             &parameters,
@@ -766,13 +772,22 @@ fn compare_call(
             let size = want.iter().fold(0.0, |m: f64, c| m.max(c.abs()));
             let same = factor == Kinematics::S && its_factor == Kinematics::S;
             let exact = same || (is_exact && it_is_exact);
-            let tolerance = if exact { KINEMATIC } else { 2.0 * EXPONENT };
+            let of_survival = [1, 8, 9, 10, 12, 13].contains(kind) && survival > 0.0;
+            let loss = if of_survival {
+                loss_of_digits(survival)
+            } else {
+                1.0
+            };
+            let tolerance = loss * if exact { KINEMATIC } else { 2.0 * EXPONENT };
             let powers = rows.iter().find(|w| w.0 == *kind).unwrap().2;
             assert_eq!(powers, power + 2);
             for (part, (got, want)) in ["1", "ln μR²", "ln μF²"].iter().zip(got.iter().zip(want))
             {
                 let off = (got * enhance - want).abs() / size;
-                let at = format!("{at}: {:e} against {want:e}", got * enhance);
+                let at = format!(
+                    "{at}, Π {survival:.1e}: {:e} against {want:e}",
+                    got * enhance
+                );
                 worst.add(format!("{what} × {part}"), off, tolerance, &at);
             }
         }

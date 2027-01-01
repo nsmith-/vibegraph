@@ -736,7 +736,7 @@ impl<'a> BoundFks<'a> {
     }
 
     /// [`born_terms`](Self::born_terms) with the one-loop amplitude as `sample` says.
-    /// Returns whether it had a value, or was not asked for.
+    /// Returns whether it had its value or was not asked for.
     pub fn born_terms_sampled(
         &self,
         born: &BornDrawn,
@@ -749,10 +749,10 @@ impl<'a> BoundFks<'a> {
         let term = &self.process.borns[born.born];
         let s = (born.momenta[0].e() + born.momenta[1].e()).powi(2);
         let factor = born.measure * term.average / (2.0 * s);
-        let mut lost = false;
+        let mut has_value = true;
         let mut exact = || {
             let found = self.one_loop(born, value, q2);
-            lost = found.is_none();
+            has_value = found.is_some();
             found
         };
         let near = |ratio: f64| self.near_one_loop(born, value, q2, ratio);
@@ -782,7 +782,7 @@ impl<'a> BoundFks<'a> {
                 coupling_power,
             }),
         );
-        !lost
+        has_value
     }
 
     /// The one-loop amplitude over `g_s²`, without the average and the measure; `None` where
