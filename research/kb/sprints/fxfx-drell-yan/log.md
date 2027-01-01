@@ -978,3 +978,15 @@
   2.07 against 4.00. The verdict is "too coarse" on nine scalars and
   nothing else: one run of 20 000 events is not the gate. Five runs of
   100 000 are being made.
+* **Hermetic job on the tip with X3's two-jet state and K4** (`c612b90`,
+  the manager's run, no submodule, its own build directory): 3152 passed,
+  0 failed, 49 ignored.
+* R8's addendum: with the lost weight put back the events' signed sums are
+  1788.3 ± 3.4, 916.1 ± 4.2 and 403.8 ± 6.4 pb for zero, one and two jets
+  against the integrals 1795.7 ± 3.8, 909.0 ± 7.2, 417.4 ± 8.1 (as written
+  942.4 and 437.7 for one and two jets). The restored errors are not
+  Gaussian with jets: 0.42% of the events carry a factor above 3 (largest
+  430) and make 49% of the event variance of the merged rate at qCut 20,
+  60% for two jets; a marginal two-jet pull is to be read with the largest
+  factors in hand. The bank is ten event runs on **one** integration: the
+  five-independent-runs rule holds on vibegraph's side only.
