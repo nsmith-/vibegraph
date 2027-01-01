@@ -52,12 +52,19 @@ struct Settings {
     niter: usize,
     /// The source of the one-loop amplitudes.
     virtuals: &'static str,
+    /// Largest relative difference of a cross section, and of a K-factor.
+    max_rel: f64,
+    /// Largest error of a reading relative to it. One larger could hide a missing
+    /// correction: the smallest of the rows by dipoles is the 3.7% of `e+ e- > j j`.
+    max_error: f64,
 }
 
 const BY_DIPOLES: Settings = Settings {
     neval: 400_000,
     niter: 6,
     virtuals: "analytic",
+    max_rel: 0.003,
+    max_error: 0.0015,
 };
 
 /// For an error of a seed's `σ_NLO` of about a quarter of a per cent.
@@ -65,6 +72,18 @@ const ONE_JET: Settings = Settings {
     neval: 2_000_000,
     niter: 8,
     virtuals: "loops",
+    max_rel: 0.003,
+    max_error: 0.0015,
+};
+
+/// For an error of the mean like that of the reference, 0.4% of a cross section that the
+/// correction changes by 8%.
+const TWO_JETS: Settings = Settings {
+    neval: 6_000_000,
+    niter: 8,
+    virtuals: "loops",
+    max_rel: 0.02,
+    max_error: 0.005,
 };
 
 /// Not the seeds `validate_nlo_drell_yan` runs, whose sampling of the `Z`-window row this
@@ -73,11 +92,6 @@ const SEEDS: std::ops::Range<u64> = 11..16;
 
 /// Largest pull of a reading.
 const MAX_PULL: f64 = 3.0;
-/// Largest relative difference of a cross section, and of a K-factor.
-const MAX_REL: f64 = 0.003;
-/// Largest error of a reading relative to it. One larger could hide a missing correction:
-/// the smallest here is the 3.7% of `e+ e- > j j`.
-const MAX_ERROR: f64 = 0.0015;
 const MAX_CHI2_PER_DOF: f64 = 5.0;
 
 #[derive(Deserialize)]
@@ -180,7 +194,7 @@ fn integrate(row: &Row, proc_card: &str, settings: Settings, seed: u64) -> [(f64
 }
 
 /// One reading's failures, empty when it agrees.
-fn judge(what: &str, ours: &SeedMean, reference: (f64, f64)) -> Vec<String> {
+fn judge(what: &str, ours: &SeedMean, reference: (f64, f64), settings: Settings) -> Vec<String> {
     let pull = ours.pull(reference.0, reference.1);
     let rel = ours.mean / reference.0 - 1.0;
     println!(
@@ -190,9 +204,9 @@ fn judge(what: &str, ours: &SeedMean, reference: (f64, f64)) -> Vec<String> {
     );
     [
         (pull.abs() < MAX_PULL, format!("pull {pull:+.2}")),
-        (rel.abs() < MAX_REL, format!("off by {rel:+.1e}")),
+        (rel.abs() < settings.max_rel, format!("off by {rel:+.1e}")),
         (
-            ours.err < MAX_ERROR * ours.mean,
+            ours.err < settings.max_error * ours.mean,
             format!("an error of {:.1e} decides nothing", ours.err),
         ),
         (
@@ -239,6 +253,7 @@ fn gate_with(name: &str, proc_card: &str, settings: Settings) {
             &format!("{name} {order}"),
             &ours,
             (reference.mean, reference.err),
+            settings,
         );
         let mut cell = IntegralsRow::new(&format!("nlo_{name}"), &row.process, "gate")
             .with_variant(&order.to_lowercase());
@@ -269,6 +284,7 @@ fn gate_with(name: &str, proc_card: &str, settings: Settings) {
         &format!("{name} K"),
         &k,
         (row.k_factor, row.k_factor_error),
+        settings,
     ));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -317,4 +333,13 @@ fn charged_current() {
 #[ignore = "long tier: minutes of sampling, and the four-flavour density set"]
 fn a_lepton_pair_with_a_jet() {
     gate_with("dy13_4f_j_ptj30", "dy13_4f_j_nlo_proc_card.dat", ONE_JET);
+}
+
+/// A lepton pair with two jets: Borns with two outgoing partons, whose own singular
+/// limits the cuts keep away and the emission's sectors have to tell from theirs, all
+/// splittings of an outgoing parton, and one-loop amplitudes with four coloured legs.
+#[test]
+#[ignore = "long tier: hours of sampling, and the four-flavour density set"]
+fn a_lepton_pair_with_two_jets() {
+    gate_with("dy13_4f_jj_ptj30", "dy13_4f_jj_nlo_proc_card.dat", TWO_JETS);
 }

@@ -141,8 +141,8 @@ pub enum Beams<'a> {
 /// Which sectors a point evaluates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SectorChoice {
-    /// One, picked with equal probabilities by a uniform of its own, to which the
-    /// integrator's grid adapts.
+    /// One, picked by a uniform of its own, to which the integrator's grid adapts. The
+    /// probabilities are equal until [trained](FksIntegrand::train).
     #[default]
     Draw,
     /// All of them, at the same radiation variables.
@@ -300,6 +300,8 @@ pub struct FksIntegrand<'a> {
     settings: Settings,
     /// Of every Born of the process.
     draws: Vec<Draw>,
+    /// Of every Born: the probabilities of its sectors under [`SectorChoice::Draw`].
+    sector_shares: Vec<Vec<f64>>,
     /// Of every Born: the `ratio` of [`VirtualSample::Near`].
     one_loop_ratios: Vec<OneLoopRatio>,
     merging: Option<Arc<Merging>>,
@@ -452,6 +454,9 @@ impl<'a> FksIntegrand<'a> {
             scales,
             alpha_s,
             settings,
+            sector_shares: (process.borns().iter())
+                .map(|born| equal_shares(born.sectors().len()))
+                .collect(),
             one_loop_ratios: vec![OneLoopRatio::default(); draws.len()],
             draws,
             merging: None,
@@ -745,8 +750,9 @@ impl<'a> FksIntegrand<'a> {
         };
         let (sectors, probability) = match self.settings.sectors {
             SectorChoice::Draw => {
-                let one = ((pick * n as f64) as usize).min(n.saturating_sub(1));
-                (one..(one + 1).min(n), 1.0 / n as f64)
+                let shares = &self.sector_shares[channel.born];
+                let one = drawn_share(shares, pick);
+                (one..(one + 1).min(n), shares.get(one).map_or(1.0, |s| *s))
             }
             SectorChoice::Sum => (0..n, 1.0),
         };
@@ -813,6 +819,19 @@ impl<'a> FksIntegrand<'a> {
             }
         }));
     }
+}
+
+fn equal_shares(n: usize) -> Vec<f64> {
+    vec![1.0 / n as f64; n]
+}
+
+/// The one of `shares`, which add up to one, that the uniform `pick` falls into.
+fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
+    let found = shares.iter().position(|share| {
+        pick -= share;
+        pick < 0.0
+    });
+    found.unwrap_or(shares.len().saturating_sub(1))
 }
 
 /// The uniforms of `ξ̂` and of `y` for an emission from a parton of the proton with the

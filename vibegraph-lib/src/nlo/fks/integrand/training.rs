@@ -7,13 +7,12 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
-use super::{boost_z, BornDrawn, Draw, FksChannel, FksIntegrand, EMISSION_NDIM};
+use super::{boost_z, drawn_share, BornDrawn, Draw, FksChannel, FksIntegrand, EMISSION_NDIM};
 use crate::nlo::dipole::kinematics::massless_dot;
 use crate::nlo::fks::limits::ALPHA_S_OVER_2PI;
 use crate::nlo::fks::point::{BoundFks, FksScratch, Term};
 use crate::nlo::integrand::observable::FinalStateBuffer;
 use crate::phasespace::kleiss_pittau_step;
-use crate::unweight::ChannelIntegrand;
 
 /// How much is spent on it, for each Born.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +27,9 @@ pub struct Survey {
 /// The least share of a map, over an equal one. A map that a survey finds useless can be
 /// the only one that covers a region the survey did not see.
 const LEAST_SHARE: f64 = 0.1;
+
+/// The same of a sector.
+const LEAST_SECTOR_SHARE: f64 = 0.2;
 
 /// The weight of the squared coefficients in the fit of the ratio, over the mean diagonal
 /// element of its matrix.
@@ -105,6 +107,28 @@ impl OneLoopRatio {
     }
 }
 
+/// What a round of points says of the shares of one Born.
+struct Step {
+    maps: Option<Vec<f64>>,
+    /// Of every sector: the mean square of the weight of its emission, up to a factor.
+    squares: Vec<f64>,
+}
+
+/// Shares with the part `least` of them equal.
+fn with_least(least: f64, shares: impl ExactSizeIterator<Item = f64>) -> Vec<f64> {
+    let equal = least / shares.len() as f64;
+    shares.map(|share| equal + (1.0 - least) * share).collect()
+}
+
+/// The shares of sectors of least variance, each as the root of its mean square.
+fn sector_shares(squares: &[f64]) -> Option<Vec<f64>> {
+    let total: f64 = squares.iter().map(|square| square.sqrt()).sum();
+    (total > 0.0 && total.is_finite()).then(|| {
+        let shares = squares.iter().map(|square| square.sqrt() / total);
+        with_least(LEAST_SECTOR_SHARE, shares)
+    })
+}
+
 impl FksIntegrand<'_> {
     /// Train on points of its own. The integrals of trained integrands with different
     /// `seed`s are independent.
@@ -129,16 +153,27 @@ impl FksIntegrand<'_> {
                 })
                 .collect();
         }
+        // The mean squares of the emission's weight in each sector.
+        let mut squares: Vec<Vec<f64>> = (self.sector_shares.iter())
+            .map(|sectors| vec![0.0; sectors.len()])
+            .collect();
         for round in 1..=survey.rounds {
-            let shares: Vec<Option<Vec<f64>>> = (borns.clone().into_par_iter())
+            let steps: Vec<Option<Step>> = (borns.clone().into_par_iter())
                 .map(|born| {
                     let mut rng = generator(born, round);
-                    self.next_shares(&channels[born], survey.points, &mut rng)
+                    self.step(&channels[born], survey.points, &mut rng)
                 })
                 .collect();
-            for (draw, shares) in self.draws.iter_mut().zip(shares) {
-                if let (Draw::Protons(draw), Some(shares)) = (draw, shares) {
-                    draw.set_shares(shares);
+            for (born, step) in steps.into_iter().enumerate() {
+                let Some(step) = step else { continue };
+                if let (Draw::Protons(draw), Some(maps)) = (&mut self.draws[born], step.maps) {
+                    draw.set_shares(maps);
+                }
+                for (sum, square) in squares[born].iter_mut().zip(step.squares) {
+                    *sum += square;
+                }
+                if let Some(shares) = sector_shares(&squares[born]) {
+                    self.sector_shares[born] = shares;
                 }
             }
         }
@@ -157,32 +192,32 @@ impl FksIntegrand<'_> {
             .collect()
     }
 
-    /// A step of the shares of one Born towards the least variance of the whole weight,
-    /// emission and all.
-    fn next_shares(
-        &self,
-        channels: &[usize],
-        points: usize,
-        rng: &mut ChaCha8Rng,
-    ) -> Option<Vec<f64>> {
+    /// A step of the shares of the maps of one Born towards the least variance of the whole
+    /// weight, emission and all, and what its sectors contribute to it.
+    fn step(&self, channels: &[usize], points: usize, rng: &mut ChaCha8Rng) -> Option<Step> {
+        let born = self.channels[channels[0]].born;
+        let sectors = &self.sector_shares[born];
+        let mut squares = vec![0.0; sectors.len()];
         let Draw::Protons(draw) = &self.draws[self.channels[channels[0]].born] else {
             return None;
         };
         let shares = draw.shares();
         let mut variance = vec![0.0; shares.len()];
         for _ in 0..points {
-            let mut pick: f64 = rng.random();
-            let map = shares.iter().position(|share| {
-                pick -= share;
-                pick < 0.0
-            });
-            let map = map.unwrap_or(shares.len() - 1);
+            let map = drawn_share(shares, rng.random());
             let u: Vec<f64> = (0..draw.ndim() + EMISSION_NDIM)
                 .map(|_| rng.random())
                 .collect();
-            let value = self.value_in_channel(channels[map], &u) / shares[map];
+            let weighted = self.weighted(channels[map], &u);
+            let value = weighted.iter().map(|w| w.weight).sum::<f64>() / shares[map];
             if value == 0.0 || !value.is_finite() {
                 continue;
+            }
+            let of_sector = weighted.iter().filter(|w| w.contribution.sector.is_some());
+            let emission = of_sector.map(|w| w.weight).sum::<f64>() / shares[map];
+            let sector = drawn_share(sectors, u[u.len() - 1]);
+            if let Some(square) = squares.get_mut(sector) {
+                *square += emission * emission * sectors[sector];
             }
             let at = draw.draw(map, &u).configuration;
             let densities = draw.channel_densities(&at);
@@ -191,13 +226,9 @@ impl FksIntegrand<'_> {
                 *variance += value * value * density / total;
             }
         }
-        let next = kleiss_pittau_step(shares, &variance, 0.5)?;
-        let least = LEAST_SHARE / next.len() as f64;
-        Some(
-            next.iter()
-                .map(|share| least + (1.0 - LEAST_SHARE) * share)
-                .collect(),
-        )
+        let maps = kleiss_pittau_step(shares, &variance, 0.5)
+            .map(|next| with_least(LEAST_SHARE, next.into_iter()));
+        Some(Step { maps, squares })
     }
 
     /// The ratio of `V + I` to the Born that comes nearest to it over `points` points that
@@ -265,9 +296,10 @@ impl FksIntegrand<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nlo::fks::integrand::Settings;
+    use crate::nlo::fks::integrand::{SectorChoice, Settings};
     use crate::nlo::fks::jet_tests::{densities, integrand, process};
     use crate::nlo::fks::point::FksProcess;
+    use crate::unweight::ChannelIntegrand;
 
     /// What the fitted ratio leaves of the one-loop amplitude at points it was not fitted
     /// to, in the square that enters the variance, against the best constant ratio.
@@ -307,5 +339,56 @@ mod tests {
             println!("{}: {share:.3}", term.legs());
             assert!(share < 0.3, "{}: {share}", term.legs());
         }
+    }
+
+    /// The emission in each sector times the probability it is drawn with, after a
+    /// training, adds up to the emission in all of them.
+    ///
+    /// Catches a probability that is not the one a sector is drawn with, and one that
+    /// training left out.
+    #[test]
+    fn sectors_drawn_by_their_shares_add_up() {
+        let (sets, evaluated, provider) = process("p p > e+ e- j");
+        let process = FksProcess::folded(&sets, &evaluated, &provider).unwrap();
+        let pdf = densities();
+        let mut drawn = integrand(&process, &pdf, Settings::default());
+        let survey = Survey {
+            points: 200,
+            rounds: 2,
+            one_loop_points: 0,
+        };
+        drawn.train(survey, 1);
+        let emission = |integrand: &FksIntegrand, channel: usize, u: &[f64]| -> f64 {
+            let weighted = integrand.weighted(channel, u);
+            let of_sector = weighted.iter().filter(|w| w.contribution.sector.is_some());
+            of_sector.map(|w| w.weight).sum()
+        };
+        let mut rng = ChaCha8Rng::seed_from_u64(3);
+        let mut compared = 0;
+        for n in 0..300 {
+            let channel = n % drawn.channel_count();
+            let mut u: Vec<f64> = (0..drawn.channel_grid_ndim(channel))
+                .map(|_| rng.random())
+                .collect();
+            drawn.settings.sectors = SectorChoice::Sum;
+            let want = emission(&drawn, channel, &u);
+            drawn.settings.sectors = SectorChoice::Draw;
+            let shares = &drawn.sector_shares[drawn.channels[channel].born];
+            assert!((shares.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+            assert!(shares
+                .iter()
+                .any(|s| (s * shares.len() as f64 - 1.0).abs() > 0.1));
+            let (mut got, mut size, mut below) = (0.0, 0.0, 0.0);
+            for share in shares {
+                *u.last_mut().unwrap() = below + share / 2.0;
+                let part = share * emission(&drawn, channel, &u);
+                got += part;
+                size += part.abs();
+                below += share;
+            }
+            assert!((got - want).abs() <= 1e-10 * size, "{got} against {want}");
+            compared += usize::from(size > 0.0);
+        }
+        assert!(compared > 100, "{compared}");
     }
 }
