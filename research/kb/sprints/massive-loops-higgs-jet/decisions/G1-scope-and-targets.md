@@ -34,10 +34,11 @@ Points 1 and 5 are the owner's words; the rest are the manager's, unreviewed.
    they exist; until then it says which it leaves out. The theory with heavy
    quarks left out, which the earlier sprints validated against aMC@NLO run with
    `/ b t`, must stay reachable and named, because its references are banked.
-5. **One public PDF set may be fetched**, `PDF4LHC15_nnlo_mc`, through the
-   repository's fetch script, by the sessions that need it (the document's
-   setup). The manager told the owner so before starting and the owner went on
-   without objecting; this is recorded as the manager's reading, not as the
-   owner's statement. Nothing else is fetched on that consent.
+5. **One public PDF set is needed**, `PDF4LHC15_nnlo_mc`, for the document's
+   setup. **Not allowed yet.** The manager told the owner it would let sessions
+   fetch it through the repository's fetch script and took the owner's going on
+   for consent; the reference session (RB) declined to act on that, rightly: its
+   consent names one other set, and silence is not a statement. The owner is
+   asked in words; until the answer is quoted here no session fetches the set.
 6. **The sprint stays on `feat-nlo`** (owner): parallel to `main`, merged as one
    pull request when an acceptable level of features is shown.

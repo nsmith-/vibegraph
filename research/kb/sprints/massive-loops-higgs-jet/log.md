@@ -29,3 +29,12 @@
 * **A note for the mainline planner** (`vg-planner`) was written on the
   owner's request and could not be sent from here (that session needs a
   trusted device); the owner carries it.
+* **RB held the download, and was right.** I had written the consent for
+  `PDF4LHC15_nnlo_mc` into G1 as my reading of the owner not objecting;
+  RB would not set the variable on that. G1 now says the set is not
+  allowed until the owner says so in words; the owner is asked. RB does
+  the row that needs no new set and prepares the others.
+* **Branches of the continued sessions**: RA's files are on
+  `claude/fxfx-S3` and RB's on `claude/fxfx-R6` (they can push nothing
+  else); I1 and M2 were told. RA's order: `g g > a a`, the top-loop
+  rows, then the virtuals with heavy loops.
