@@ -1,5 +1,5 @@
 {
-  "_comment": "Fixed-order LO and NLO QCD cross sections from aMC@NLO, written by validation/madgraph/gen_nlo_sigma.sh. The run card names the first seed; the others replace its iseed only.",
+  "_comment": "Fixed-order LO and NLO QCD cross sections from aMC@NLO, written by validation/madgraph/gen_nlo_sigma.sh. The run card names the first seed; the others replace its iseed only, except that the LO runs of a row may ask for another accuracy: req_acc_FO.lo beside req_acc_FO.nlo, where a row has them.",
   "generator": "MadGraph5_aMC@NLO 3.7.1",
   "generator_commit": "b7687064b9a013317ca164aa1395bc9c0e39ae1e",
   "combination": "unweighted mean of the seeds; error_pb is the quoted errors in quadrature over the number of seeds, seed_spread_error_pb the standard error of the mean from their scatter; k_factor_error takes the larger of the two",
@@ -1018,11 +1018,15 @@
       "param_card": "validation/nlo/amcatnlo/param_card.dat",
       "vibegraph_run_card": "validation/nlo/dy13_4f_jets_ptj30_run_card.dat",
       "alpha_s": 0.11227348553523188,
+      "req_acc_FO": {
+        "lo": 0.0007,
+        "nlo": 0.003
+      },
       "lo": {
-        "sigma_pb": 224.5552744,
-        "error_pb": 0.16106331838131238,
-        "seed_spread_error_pb": 0.15635798696056596,
-        "chi2_per_dof": 0.9245957915841777
+        "sigma_pb": 224.8756684,
+        "error_pb": 0.05372372879836246,
+        "seed_spread_error_pb": 0.10540382197415647,
+        "chi2_per_dof": 3.6970810500796616
       },
       "nlo": {
         "sigma_pb": 308.1000794,
@@ -1030,81 +1034,81 @@
         "seed_spread_error_pb": 0.30434345939523605,
         "chi2_per_dof": 1.1913117102843354
       },
-      "k_factor": 1.3720456142623565,
-      "k_factor_error": 0.0016749171794907761,
+      "k_factor": 1.3700907776823756,
+      "k_factor_error": 0.00149801856325399,
       "by_directory": {
         "lo": {
           "P0_ddx_emepg_no_bt": {
-            "sigma_pb": 13.36546682,
-            "error_pb": 0.03500353348734953,
-            "seed_spread_error_pb": 0.0268016249459318,
-            "chi2_per_dof": 0.5798380778362092
+            "sigma_pb": 13.367895579999999,
+            "error_pb": 0.011879515954785364,
+            "seed_spread_error_pb": 0.010918226631710881,
+            "chi2_per_dof": 0.9415995200358052
           },
           "P0_dg_demep_no_bt": {
-            "sigma_pb": 27.34257038,
-            "error_pb": 0.06242249200408455,
-            "seed_spread_error_pb": 0.08731918911170898,
-            "chi2_per_dof": 2.1506237907510783
+            "sigma_pb": 27.30128036,
+            "error_pb": 0.018863242583394828,
+            "seed_spread_error_pb": 0.027922470423918436,
+            "chi2_per_dof": 2.0658030832969936
           },
           "P0_dxd_emepg_no_bt": {
-            "sigma_pb": 13.389406059999999,
-            "error_pb": 0.03430874827329029,
-            "seed_spread_error_pb": 0.031027373233720592,
-            "chi2_per_dof": 0.8142255397703141
+            "sigma_pb": 13.38490354,
+            "error_pb": 0.012444019934088824,
+            "seed_spread_error_pb": 0.016617873597262613,
+            "chi2_per_dof": 2.1164155936450464
           },
           "P0_dxg_dxemep_no_bt": {
-            "sigma_pb": 15.995114079999999,
-            "error_pb": 0.036215675168081565,
-            "seed_spread_error_pb": 0.04529171473571508,
-            "chi2_per_dof": 1.624044970599457
+            "sigma_pb": 16.010340239999998,
+            "error_pb": 0.013695214676667174,
+            "seed_spread_error_pb": 0.020257633565710333,
+            "chi2_per_dof": 2.0578431907882715
           },
           "P0_gd_demep_no_bt": {
-            "sigma_pb": 27.158310519999997,
-            "error_pb": 0.06044163220827181,
-            "seed_spread_error_pb": 0.05120973782491406,
-            "chi2_per_dof": 0.7222570863111853
+            "sigma_pb": 27.33301676,
+            "error_pb": 0.01924218616166053,
+            "seed_spread_error_pb": 0.019821342463910145,
+            "chi2_per_dof": 1.2093736910888109
           },
           "P0_gdx_dxemep_no_bt": {
-            "sigma_pb": 16.01249564,
-            "error_pb": 0.03557855946381191,
-            "seed_spread_error_pb": 0.03220750928899323,
-            "chi2_per_dof": 0.7998864639724496
+            "sigma_pb": 16.008733040000003,
+            "error_pb": 0.014278199296830116,
+            "seed_spread_error_pb": 0.023234830021771097,
+            "chi2_per_dof": 2.5444933168480532
           },
           "P0_gu_uemep_no_bt": {
-            "sigma_pb": 31.14572596,
-            "error_pb": 0.06873725353838339,
-            "seed_spread_error_pb": 0.08298304483798878,
-            "chi2_per_dof": 1.549228448832591
+            "sigma_pb": 31.1435842,
+            "error_pb": 0.022060753476706094,
+            "seed_spread_error_pb": 0.01793329120945181,
+            "chi2_per_dof": 0.6209309277997875
           },
           "P0_gux_uxemep_no_bt": {
-            "sigma_pb": 11.10841784,
-            "error_pb": 0.026064997846153758,
-            "seed_spread_error_pb": 0.027653313936734723,
-            "chi2_per_dof": 1.1473668772716001
+            "sigma_pb": 11.1109467,
+            "error_pb": 0.010074234978399104,
+            "seed_spread_error_pb": 0.006993109128062888,
+            "chi2_per_dof": 0.4931613069315085
           },
           "P0_ug_uemep_no_bt": {
-            "sigma_pb": 31.01244704,
-            "error_pb": 0.06878954472883217,
-            "seed_spread_error_pb": 0.060046920060438026,
-            "chi2_per_dof": 0.7133187514572886
+            "sigma_pb": 31.126439500000004,
+            "error_pb": 0.021885878332842848,
+            "seed_spread_error_pb": 0.029565759512804896,
+            "chi2_per_dof": 1.6824901112588433
           },
           "P0_uux_emepg_no_bt": {
-            "sigma_pb": 13.455511519999998,
-            "error_pb": 0.03547632645976751,
-            "seed_spread_error_pb": 0.048904137296985416,
-            "chi2_per_dof": 1.9332252288530762
+            "sigma_pb": 13.50688184,
+            "error_pb": 0.01253764264285755,
+            "seed_spread_error_pb": 0.012731256060679838,
+            "chi2_per_dof": 1.0706429346024675
           },
           "P0_uxg_uxemep_no_bt": {
-            "sigma_pb": 11.11543172,
-            "error_pb": 0.026579254611068387,
-            "seed_spread_error_pb": 0.012195247391849096,
-            "chi2_per_dof": 0.21521406873684926
+            "sigma_pb": 11.12044358,
+            "error_pb": 0.010312660752686477,
+            "seed_spread_error_pb": 0.0037687643474220768,
+            "chi2_per_dof": 0.1355379898492204
           },
           "P0_uxu_emepg_no_bt": {
-            "sigma_pb": 13.454376880000002,
-            "error_pb": 0.03620544760060287,
-            "seed_spread_error_pb": 0.03253549647461049,
-            "chi2_per_dof": 0.8246777864902425
+            "sigma_pb": 13.46120302,
+            "error_pb": 0.01191848263161045,
+            "seed_spread_error_pb": 0.01858486955750283,
+            "chi2_per_dof": 2.0885925016457634
           }
         },
         "nlo": {
@@ -1186,28 +1190,28 @@
         "LO": [
           {
             "seed": 101,
-            "sigma_pb": 224.873232,
-            "error_pb": 0.36501
+            "sigma_pb": 224.653702,
+            "error_pb": 0.12097
           },
           {
             "seed": 102,
-            "sigma_pb": 224.281807,
-            "error_pb": 0.35229
+            "sigma_pb": 225.196317,
+            "error_pb": 0.12755
           },
           {
             "seed": 103,
-            "sigma_pb": 224.585199,
-            "error_pb": 0.35125
+            "sigma_pb": 224.851565,
+            "error_pb": 0.12055
           },
           {
             "seed": 104,
-            "sigma_pb": 224.124741,
-            "error_pb": 0.36659
+            "sigma_pb": 224.655687,
+            "error_pb": 0.12068
           },
           {
             "seed": 105,
-            "sigma_pb": 224.911393,
-            "error_pb": 0.36528
+            "sigma_pb": 225.021071,
+            "error_pb": 0.11026
           }
         ],
         "NLO": [
