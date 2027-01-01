@@ -615,6 +615,10 @@
       "param_card": "validation/nlo/amcatnlo/param_card.dat",
       "vibegraph_run_card": "validation/nlo/ee500_jj_ptj100_etaj15_run_card.dat",
       "alpha_s": 0.11800044614252592,
+      "req_acc_FO": {
+        "lo": 0.0003,
+        "nlo": 0.0003
+      },
       "lo": {
         "sigma_pb": 1.877733748,
         "error_pb": 0.00017283552262483542,
