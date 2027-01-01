@@ -80,7 +80,9 @@ def of_record(path):
         raise SystemExit(f"{path} has no by_born")
     found = []
     for born in result["by_born"]:
-        numbers = {"lo": pair(born["lo"]), "nlo": pair(born)}
+        numbers = {"nlo": pair(born)}
+        if "lo" in born:
+            numbers["lo"] = pair(born["lo"])
         for part, sigma in born.get("parts", {}).items():
             numbers[part] = pair(sigma)
         found.append(([content(s) for s in born["subprocesses"]], numbers))
@@ -129,10 +131,13 @@ def main():
         groups.setdefault(label, []).append(n)
     groups["all"] = range(len(borns))
 
-    # A record holds the parts only if its version wrote them.
+    # A record holds the leading order and the parts only if its version wrote them.
     parts = [p for p in PARTS if all(p in r[0][1] for r in records)]
+    orders = [o for o in ("lo", "nlo") if all(o in r[0][1] for r in records)]
     beside = ["aMC@NLO", "pull"] if reference else []
-    header = ["lo", *beside, "nlo", *beside, "nlo - lo", *beside[:1]]
+    header = [h for order in orders for h in (order, *beside)]
+    if "lo" in orders:
+        header += ["nlo - lo", *beside[:1]]
     width = max(len(label) for label in groups) + 1
     print(f"{'pb':{width}}" + "".join(f"{h:>18}" if h != "pull" else f"{h:>7}" for h in header))
 
@@ -143,7 +148,7 @@ def main():
         line = f"{label:{width}}"
         of_parts = []
         ours, theirs = {}, {}
-        for order in ("lo", "nlo"):
+        for order in orders:
             ours[order] = mean([total([r[n][1][order] for n in members]) for r in records])
             line += cell(ours[order])
             if reference:
@@ -152,7 +157,7 @@ def main():
                 pull = difference / math.hypot(ours[order][1], theirs[order][1])
                 line += cell(theirs[order]) + f"{pull:>+7.2f}"
         for numbers in (ours, theirs):
-            if numbers:
+            if "lo" in numbers:
                 line += f"{numbers['nlo'][0] - numbers['lo'][0]:>+18.3f}"
         print(line)
     if parts:
