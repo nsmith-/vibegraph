@@ -24,7 +24,9 @@ member 0 sha256 `4f1b505e…b964d`.
 - The two integrations agree in everything the tool tests (next section).
 - **Compare vibegraph with `qcut20_restored` and `qcut30_restored`.** aMC@NLO's
   unweighting loses 9 % of the absolute weight of the two-jet events. These two choices
-  hold the same events with that weight put back; only they add up to the integral.
+  hold the same events with that weight put back; only they come near the integral.
+- MadGraph's absolute cross section, which normalises the events, is 4 % low for two jets.
+  The signed one, which normalises the bank, is right within its error (third section).
 - The limit is the integral of the two-jet multiplicity, 414.6 ± 5.8 pb (1.4 %). More
   events would help little; more integration would.
 - The patches pass the 0+1 control. Two jets needed one more repair, described below.
@@ -73,8 +75,8 @@ by 1.3 % at 4σ. Signed they are 39.0 ± 0.4 and 40.0 ± 0.4 pb: 0.9 ± 0.6 pb, 
 
 **The lost weight** is the same: 0.1, 2.6 and 8.4 % of Σ|w| for np = 0, 1, 2. Put back, the
 events of `s502` sum to 1790.3 ± 3.4, 900.6 ± 4.1 and 403.5 ± 6.1 pb, 1.8, 1.7 and 0.8σ
-below its integrals. Over both integrations np = 0 is 2.3σ low, as it is without the factors
-(−1.9σ), and np = 2 1.5σ. Over both, putting it back moves the merged σ by +0.38 ± 0.06 %
+below its integrals. Over both integrations np = 0 is 2.3σ low, as it is without the
+factors (−1.9σ), and np = 2 1.5σ; the next section has the reason. Over both, putting it back moves the merged σ by +0.38 ± 0.06 %
 (`qCut` 20) and +0.16 ± 0.03 % (30), one jet by +1.2 and +0.6 %, two jets by +1.7 ± 0.6 and
 +1.1 ± 0.4 %.
 
@@ -85,6 +87,43 @@ five asked for, so that the plain mean weighs the two integrations alike.
 `nlo_bank.py` tests runs within their integration, takes the two integrations as the halves
 of the bank's null, and counts each one's error once. A toy with two integrations
 checks the combined error, the runs' χ² and the calibration of the comparison.
+
+# Three readings of the integrals
+
+Asked by the manager: MINT averages its iterations with weights of 1/error, which reads low
+where the weights have a long tail. `validation/madgraph/fxfx_readings.py` redoes that
+average (it reproduces `res_1.dat` in all 1200 channels), averages the same iterations by
+their number of points, and reads the integral from the event step: volume of the envelope
+times the accepted events' factors over the points tried, all ten runs of a set. The third
+averages no iterations and uses other points, on the same grids and envelope.
+
+Mean of `s501` and `s502`, pb. The quoted numbers are those of the envelope step.
+
+| | signed: quoted | by points | event step | absolute: quoted | by points | event step |
+|---|---|---|---|---|---|---|
+| np = 0 | 1797.4 ± 2.6 | 1797.2 ± 2.6 | 1796.3 ± 2.7 | 2178.7 ± 2.5 | 2181.1 ± 2.6 | 2186.3 ± 2.7 |
+| np = 1 | 911.6 ± 4.9 | 921.9 ± 7.7 | 916.6 ± 3.0 | 2356.0 ± 5.8 | 2382.2 ± 8.4 | 2378.3 ± 3.0 |
+| np = 2 | 414.6 ± 5.8 | 420.5 ± 9.2 | 417.4 ± 4.8 | 2286.0 ± 6.4 | 2368.7 ± 10.5 | 2380.0 ± 4.8 |
+| np = 2, qg | 304.5 ± 5.7 | 308.3 ± 8.9 | 308.6 ± 4.4 | 1742.0 ± 6.3 | 1805.0 ± 10.2 | 1815.5 ± 4.4 |
+| gg | 31.9 ± 0.6 | 31.6 ± 0.8 | 31.8 ± 0.8 | 148.9 ± 0.8 | 150.7 ± 0.9 | 152.1 ± 0.8 |
+| q q̄ | 59.8 ± 0.5 | 60.4 ± 1.0 | 60.6 ± 1.3 | 216.1 ± 0.6 | 223.5 ± 1.1 | 223.3 ± 1.3 |
+| q q̄′ | 8.1 ± 0.2 | 8.1 ± 0.4 | 7.5 ± 0.6 | 63.4 ± 0.2 | 66.4 ± 0.4 | 65.8 ± 0.6 |
+| qq, q̄q̄ | 10.3 ± 0.4 | 12.2 ± 1.9 | 9.0 ± 1.1 | 115.6 ± 0.4 | 123.2 ± 1.9 | 123.2 ± 1.1 |
+
+- **Signed σ(np = 2) does not move**: no class shifts by more than 1.2σ of the difference.
+  For np = 1, q q̄ goes up by 5.9 ± 1.9 pb by points; the event step (339.9 ± 1.8 against
+  340.1 quoted) does not confirm it.
+- **Absolute σ(np = 2) is quoted 4 % low**, 82.7 ± 6.6 pb by points and 94 by the event
+  step; np = 1 by 1 %. It happens in both sets, so their agreement above does not show it.
+- It sets the events' weights, so the restored events sum low. Scaled to the event step's
+  absolute value their sums are about 1796 (np = 0) and 420 pb (np = 2), and the tensions of
+  the last section are gone.
+- The bank scales each np to the quoted signed integral; to the event step would be +0.5 % for
+  np = 1 and +0.7 % for np = 2, within its errors. **Not corrected:** inside one np the
+  channels keep the low absolute weights (np = 2: qq 6 %, qg 4 %, gg 2 % low), which can tilt a
+  shape. Its size is not measured.
+- Errors quoted for the 1/error reading are too small for the absolute values. The comparisons
+  of absolute σ in this report (the floor, the retrained channels) use that reading on both sides.
 
 # The patches
 
@@ -389,7 +428,8 @@ committed: the rule is above, and a run without the floor does not need it.
 | runs on one integration share its error | toy runs with one integral; by hand | grids that miss a region |
 | two integrations are independent and tested against each other | toys with two integrals | a region both miss |
 | a restored weight removes the shift within a multiplicity | a toy that holds the events thrice | wrong factors from MadGraph |
-| the restored events add up to the integral | MadGraph's own envelope step | a loss common to both |
+| the restored events add up to the integral | MadGraph's own envelope step | a loss common to both; the low absolute normalisation |
+| integrals by points and from the event step | each other, np = 0 | the grids and envelope, which they share |
 
 # Gate
 

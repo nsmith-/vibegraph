@@ -87,3 +87,8 @@ rate of one jet (`qCut` 20), and up to 2 % in a bin of a shape.
     bash validation/madgraph/fxfx_grids.sh save DIR grids012.tar.xz
     GRIDS=s501 bash validation/madgraph/bank_fxfx_samples.sh dy4f_fxfx012 601
     python3 validation/madgraph/fxfx_overflow.py collect DIR s601    # before the next seed
+
+MadGraph's absolute cross section, which weights its events, is 4 % low for two jets,
+because MINT averages iterations with weights of 1/error. The signed integrals that
+normalise this bank are right within their errors. `fxfx_readings.py DIR s601 ...`
+prints both beside two readings without that average.
