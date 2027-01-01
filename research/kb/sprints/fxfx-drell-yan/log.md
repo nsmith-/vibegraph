@@ -1808,3 +1808,42 @@
   its mean. The repository's rule for such a row is twenty seeds before
   its spread is believed; asked R8 for five more integrations (seeds 11
   to 15, no events).
+* **THE MERGED GATE WITH UP TO TWO JETS, READ AT SEVEN RUNS AND AT TEN**
+  (*manager-run*; runs 1 to 7 on this host, 8 to 10 in R8's session, all
+  of build `a6ef691`, which gives the tip's numbers seed for seed; the
+  ten summaries are `runs/fxfx012/`, the twelve readings with their text
+  `runs/fxfx012-gate/`). Restored bank, as decided beforehand; the gate's
+  reading is the one against the integration it was sized on.
+
+  | runs | against | qCut 20 | qCut 30 | largest pull | least shape p |
+  |---|---|---|---|---|---|
+  | 7 | `s501` | **PASS** | **PASS** | +1.80 (two jets before the shower) | 0.062, 0.054 |
+  | 7 | `s502` | PASS | PASS | +2.25 (the same) | 0.18, 0.41 |
+  | 7 | both | too coarse: 3 scalars | too coarse: 4 | +2.35 | 0.060, 0.16 |
+  | 10 | `s501` | **PASS** | **PASS** | +1.50 | 0.065, 0.077 |
+  | 10 | `s502` | PASS | PASS | +2.01 | 0.145, 0.24 |
+  | 10 | both | PASS | too coarse: three or more jets | +2.13 | 0.053, 0.12 |
+
+  No pull fails and no shape fails in any of the twelve. At ten runs
+  against `s501`, pb: merged 1896.8 ± 5.2 against 1890.7 ± 6.6 (qCut 20)
+  and 1889.5 ± 3.8 against 1892.4 ± 5.0 (qCut 30); with qCut 20, zero to
+  three-or-more jets 1406.9 ± 2.2, 337.6 ± 3.0, 108.7 ± 2.5, 43.7 ± 1.3
+  against 1407.4 ± 3.3, 333.4 ± 3.0, 105.3 ± 2.6, 44.5 ± 1.3; with qCut
+  30, 1416.0 ± 1.9, 330.1 ± 2.0, 102.4 ± 1.7, 41.1 ± 1.3 against 1416.7 ±
+  3.2, 332.3 ± 2.2, 102.6 ± 1.7, 40.8 ± 1.1. Before the shower: no jet
+  1794 ± 0.9 against 1796 ± 3.8 (−0.48), one jet 911.8 ± 1.6 against 909
+  ± 7.2 (+0.38), two jets 432.5 ± 6.1 against 417.4 ± 8.0 (+1.50). The
+  one-sided two-jet reading is the largest pull of every reading and
+  inside the rule in all; after the veto it is not seen in any rate.
+  The tool refused the ten runs as one bank because the first has twice
+  the events: `nevents` was compared as a setting. Fixed with a test
+  (`9d2d799`); the seven-run readings used the event files and were not
+  affected.
+* **The events' signs against their integration**, the seven files: pulls
+  −0.89, +0.86, −0.46, +0.16, +0.64, +2.06, +2.81. Each is the command's
+  own check; together +2.0σ high. The same direction as a typical run
+  reading above the mean, and not a gate.
+* **Lint**: the tip failed `clippy` on a binding never read in a test
+  taken by cherry-pick (K4 saw it); removed (`c8b2aa4`), both lint lines
+  and `fmt` clean on the tip (*manager-run*). My omission: I ran `fmt`
+  after that cherry-pick and not the lint.
