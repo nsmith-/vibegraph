@@ -50,6 +50,7 @@ Usage (in the pythia environment):
     nlo_bank.py null --bank BANK --shower NAME [--out null.json]
     nlo_bank.py compare --bank BANK --shower NAME --b F.lhe ... --pdf SET [--out r.json]
     nlo_bank.py compare --bank BANK --shower NAME --b-bank OTHER_BANK [--out r.json]
+    nlo_bank.py compare --bank BANK --shower NAME --integration GRIDS --pdf SET [--out r.json]
 """
 
 from __future__ import annotations
@@ -282,6 +283,15 @@ class Banked:
     def select(self, files: slice) -> Banked:
         return Banked(self.records[files], self.shower, self.scatter)
 
+    def integrations(self) -> list[Banked]:
+        """The runs in groups that share an integration, in the order of the names;
+        one group of all of them when none is shared."""
+        names = sorted({str(x["generator"].get("grids", x["generator"].get("seed"))) for x in self.records})
+        if all(x["generator"].get("grids") is None for x in self.records):
+            return [self]
+        return [Banked([x for x in self.records if str(x["generator"].get("grids", x["generator"].get("seed"))) == name],
+                       self.shower, self.scatter) for name in names]
+
     def integration_scale(self, r: dict) -> float:
         """What a run's integration error is multiplied by, so that the mean of
         the runs, whose errors are added as if independent, has the right one."""
@@ -471,6 +481,18 @@ def combine(values: list[float], errors: list[float]) -> dict:
     return out
 
 
+def scatter_within(row: dict, groups: list[dict]) -> None:
+    """Replace the test of a mean's runs against each other by the sum over the
+    groups that share an integration, each group against its own mean."""
+    for key in ("chi2", "dof", "p_value", "max_abs_pull"):
+        row.pop(key, None)
+    tested = [g for g in groups if "chi2" in g]
+    if tested:
+        row["chi2"], row["dof"] = sum(g["chi2"] for g in tested), sum(g["dof"] for g in tested)
+        row["p_value"] = n.m.chi2_sf(row["chi2"], row["dof"])
+        row["max_abs_pull"] = max(g["max_abs_pull"] for g in tested)
+
+
 def larger_error(c: dict) -> float:
     """The larger of the runs' own error and their scatter: a generator's quoted
     integration error can understate the scatter of independent runs."""
@@ -478,7 +500,7 @@ def larger_error(c: dict) -> float:
 
 
 def shape_spread(s: Banked, name: str, min_count: float) -> dict:
-    """The runs' shapes against their unweighted mean: chi2 of `(runs - 1) x
+    """The runs' shapes against the unweighted mean of their integration: chi2 of `(runs - 1) x
     (bins - 1)` degrees of freedom under the mean of their covariances, which are
     without an integration the runs share, and what the combined shape resolves."""
     ms = s.histogram(name)
@@ -486,17 +508,19 @@ def shape_spread(s: Banked, name: str, min_count: float) -> dict:
     groups = min(each, key=len)
     g = n.grouping(groups, len(ms[0].mean))
     ms = [x.project(g) for x in ms]
-    shapes, covs = [], []
-    for x in [x.project(g) for x in Banked(s.records, s.shower, scatter=True).histogram(name)]:
-        h, j = n.shape([x])
-        shapes.append(h)
-        covs.append(x.project(j).cov / x.n)
-    centre = np.mean(shapes, axis=0)
-    dof = len(groups) - 1
-    inverse = np.linalg.inv(np.mean(covs, axis=0)[:-1, :-1])
-    chi2 = float(sum((h - centre)[:-1] @ inverse @ (h - centre)[:-1] for h in shapes))
+    chi2, free = 0.0, 0
+    for integration in s.integrations():
+        shapes, covs = [], []
+        for x in [x.project(g) for x in Banked(integration.records, s.shower, scatter=True).histogram(name)]:
+            h, j = n.shape([x])
+            shapes.append(h)
+            covs.append(x.project(j).cov / x.n)
+        centre = np.mean(shapes, axis=0)
+        inverse = np.linalg.inv(np.mean(covs, axis=0)[:-1, :-1])
+        chi2 += float(sum((h - centre)[:-1] @ inverse @ (h - centre)[:-1] for h in shapes))
+        free += (len(groups) - 1) * (len(shapes) - 1)
     out = {"bins": n.m.group_edges(np.array(n.HISTOGRAMS[name][2], dtype=float), groups),
-           "chi2": chi2, "dof": dof * (len(ms) - 1)}
+           "chi2": chi2, "dof": free}
     out["p_value"] = n.m.chi2_sf(chi2, out["dof"])
     combined, j = n.shape(ms)
     cov = n.mean_and_cov([x.project(j) for x in ms])[1]
@@ -519,6 +543,12 @@ def halves(s: Banked, min_count: float) -> dict | None:
     k = len(s.records)
     if k < 2:
         return None
+    groups = s.integrations()
+    if len(groups) > 1:
+        # Integrations against each other, each side with its integrals' errors.
+        first, second = (Banked([r for g in part for r in g.records], s.shower)
+                         for part in (groups[:(len(groups) + 1) // 2], groups[(len(groups) + 1) // 2:]))
+        return compare_samples(first, second, min_count)
     alone = Banked(s.records, s.shower, scatter=True)
     return compare_samples(alone.select(slice(0, (k + 1) // 2)), alone.select(slice((k + 1) // 2, k)), min_count)
 
@@ -565,14 +595,10 @@ def gate(a: Banked, b: Banked, min_count: float) -> dict:
 
 def null_report(s: Banked, min_count: float) -> dict:
     """The bank against itself: every run against the mean, and half against half."""
-    alone = Banked(s.records, s.shower, scatter=True)
     table = {k: combine(v, e) for k, (v, e) in scalars(s).items()}
-    for k, (v, e) in scalars(alone).items():
-        of_events = combine(v, e)
-        for key in ("chi2", "dof", "p_value", "max_abs_pull"):
-            table[k].pop(key, None)
-            if key in of_events:
-                table[k][key] = of_events[key]
+    groups = [scalars(Banked(g.records, s.shower, scatter=True)) for g in s.integrations()]
+    for k, row in table.items():
+        scatter_within(row, [combine(*g[k]) for g in groups])
     for k, row in table.items():
         # Against a sample with the bank's own errors.
         row["relative_seen_at_3_sigma"] = 3 * math.sqrt(2) * larger_error(row) / abs(row["mean"])
@@ -596,6 +622,14 @@ def print_null(r: dict) -> None:
               f"bins {len(rel)}, errors {min(rel):.2f} to {max(rel):.2f}%, tilt {100 * v['tilt_seen_at_3_sigma']:.2f}%")
     if r["halves"]:
         n.print_comparison("first half against second", r["halves"])
+
+
+def print_gate(title: str, report: dict) -> int:
+    n.print_comparison(title, report["comparison"])
+    verdict = report["gate"]
+    print(f"verdict: {verdict['status'].upper()} {verdict['distributions']}, failed pulls "
+          f"{verdict['pulls_failed']}, too coarse {verdict['too_coarse']}, {verdict['runs']} runs")
+    return 0 if verdict["status"] == "pass" else 1
 
 
 def main() -> int:
@@ -623,12 +657,12 @@ def main() -> int:
     add.add_argument("--qed", action="store_true")
     add.add_argument("--seeds", nargs="+", type=int, default=n.DEFAULT_SEEDS)
     add.add_argument("--out", type=Path, required=True)
-    cmp_.add_argument("--b", nargs="+", type=Path, help="event files, one per independent run")
-    cmp_.add_argument("--b-bank", type=Path, help="a second bank in place of event files")
+    side = cmp_.add_mutually_exclusive_group(required=True)
+    side.add_argument("--b", nargs="+", type=Path, help="event files, one per independent run")
+    side.add_argument("--b-bank", type=Path, help="a second bank in place of event files")
+    side.add_argument("--integration", help="no new files: the bank's runs on this integration against its others")
     args = ap.parse_args()
 
-    if args.command == "compare" and bool(args.b) == bool(args.b_bank):
-        ap.error("--b or --b-bank")
     if (args.command == "add" or getattr(args, "b", None)) and not args.pdf:
         ap.error("--pdf")
     if args.command == "add":
@@ -650,6 +684,11 @@ def main() -> int:
         report = null_report(bank, args.min_count)
         print_null(report)
         status = 0
+    elif args.integration:
+        sides = [Banked([r for r in bank.records if (r["generator"].get("grids") == args.integration) == new],
+                        args.shower) for new in (False, True)]
+        report = gate(*sides, args.min_count)
+        status = print_gate(f"{args.integration} against the rest of the bank", report)
     else:
         shower = bank.of(bank.records[0])
         settings = shower["settings"]
@@ -662,11 +701,7 @@ def main() -> int:
                                     qed=settings["TimeShower:QEDshowerByL"] == "on") for p in args.b], args.shower)
         compatible([bank.records[0], *new.records], args.shower)
         report = gate(bank, new, args.min_count)
-        n.print_comparison("new files against the bank", report["comparison"])
-        print(f"verdict: {report['gate']['status'].upper()} {report['gate']['distributions']}, failed pulls "
-              f"{report['gate']['pulls_failed']}, too coarse {report['gate']['too_coarse']}, "
-              f"{report['gate']['runs']} runs")
-        status = 0 if report["gate"]["status"] == "pass" else 1
+        status = print_gate("new files against the bank", report)
     if args.out:
         dump(report, args.out)
     return status

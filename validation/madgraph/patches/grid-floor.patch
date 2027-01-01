@@ -14,7 +14,8 @@ MadGraph combines iterations with weights 1/error. Hence the 10 %, without which
 such a channel stops at 40 %. With it some quark-quark channels with two jets
 still came out 7 % low, and had to be trained again without the floor: those
 whose average over the grid step's iterations, weighted by points, is more than
-1.1 times MadGraph's own. With that the floor saved a fifth of the grid step.
+1.1 times MadGraph's own. With that the floor saved nothing: the whole
+grid step without it took 16 CPU-hours, and 19 with it.
 
 Applied to a copy of the pinned MadGraph 3.7.1 tree or to a generated process
 directory, never to the tree itself.
