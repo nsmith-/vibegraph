@@ -11,10 +11,9 @@
 //! As aMC@NLO lays them out (`get_random_x_next_fold`, `mint_module.f90`): the range of
 //! each variable is cut into `n` strata, one draw gives the same place in every one of
 //! them, and every combination of strata is a point. The Born point, the leg that emits
-//! and the one-loop amplitude are common to all. There the strata are groups of cells of
-//! the integration's grid; here they have equal lengths in the variable that the grid is
-//! over. Every weight of a single point counts as it would without folding, divided by
-//! the number of points.
+//! and the one-loop amplitude are common to all. The strata are groups of cells of a grid
+//! that is trained [without folding](MatchedIntegrand::train_strata), so that each has
+//! about the same part of the variance; until then they have equal lengths.
 //!
 //! # What the shower is told
 //!
@@ -24,12 +23,21 @@
 //! ([`MatchedWeights::sector_of_scale`]). Averaging therefore changes the distribution of
 //! that scale at a Born point wherever points of different sign are averaged.
 
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+
 use super::{MatchedIntegrand, MatchedWeights, OneLoop, SampledBorn, Scratch};
+use crate::budget::adapt::Adapt;
+use crate::hadronic::VEGAS_ALPHA_MAPPED;
 use crate::nlo::events::{signed_pick, LeadingOrder};
-use crate::nlo::fks::integrand::{DrawnBorn, FksChannel};
+use crate::nlo::fks::integrand::DrawnBorn;
 use crate::nlo::fxfx::weights::Reweighting;
 use crate::nlo::mcatnlo::point::MatchedBorn;
 use crate::nlo::mcatnlo::scale::EventKind;
+use crate::unweight::ChannelIntegrand;
+use crate::vegas::VegasConfig;
 
 /// Into how many strata the range of each radiation variable of an S event is cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,19 +80,52 @@ impl Folding {
         self.xi * self.y * self.phi
     }
 
-    /// The radiation variables of every point, from the draw of one.
-    fn strata(self, [xi, y, phi]: [f64; 3]) -> impl Iterator<Item = [f64; 3]> {
+    /// The radiation variables of every point, from the draw of one, each point with its
+    /// share in the average.
+    fn points_at(
+        self,
+        [xi, y, phi]: [f64; 3],
+        strata: Option<&Strata>,
+    ) -> impl Iterator<Item = (f64, [f64; 3])> + '_ {
         let at = |stratum: usize, draw: f64, n: usize| (stratum as f64 + draw) / n as f64;
         (0..self.points()).map(move |point| {
             let (of_xi, rest) = (point % self.xi, point / self.xi);
-            [
+            let mut radiation = [
                 at(of_xi, xi, self.xi),
                 at(rest % self.y, y, self.y),
                 at(rest / self.y, phi, self.phi),
-            ]
+            ];
+            let mut share = 1.0 / self.points() as f64;
+            if let Some(strata) = strata {
+                share *= strata.place(&mut radiation);
+            }
+            (share, radiation)
         })
     }
 }
+
+/// Per radiation variable, the edges of cells that have the same number of points.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Strata([Vec<f64>; 3]);
+
+impl Strata {
+    /// Take uniforms to where the cells are, and give the determinant of the derivatives.
+    fn place(&self, uniforms: &mut [f64; 3]) -> f64 {
+        let mut jacobian = 1.0;
+        for (u, edges) in uniforms.iter_mut().zip(&self.0) {
+            let cells = (edges.len() - 1) as f64;
+            let cell = ((*u * cells) as usize).min(edges.len() - 2);
+            let width = edges[cell + 1] - edges[cell];
+            *u = edges[cell] + (*u * cells - cell as f64) * width;
+            jacobian *= cells * width;
+        }
+        jacobian
+    }
+}
+
+/// Points of each iteration that trains the strata of a channel.
+const STRATA_POINTS: usize = 2000;
+const STRATA_ITERATIONS: usize = 5;
 
 /// What the points at one Born have in common, filled by the first of them.
 #[derive(Default)]
@@ -183,24 +224,57 @@ impl FoldedWeights {
 impl MatchedIntegrand<'_> {
     /// [`weights`](MatchedIntegrand::weights) with the average of an S event.
     pub fn folded_weights(&self, channel: usize, u: &[f64]) -> FoldedWeights {
-        let (kind, channel) = self.channel(channel);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        let drawn = self.fks.draw_born(channel, u);
-        self.fold(kind, channel, u, &drawn, OneLoop::Sampled, scratch, true)
+        let drawn = self.fks.draw_born(self.channel(channel).1, u);
+        self.fold(channel, u, &drawn, OneLoop::Sampled, scratch, true)
     }
 
-    /// `keep` as for [`MatchedIntegrand::evaluate`].
-    #[allow(clippy::too_many_arguments)]
+    /// Cut the range of every radiation variable of the S events into strata that each
+    /// have about the same part of the variance, by a grid that adapts to the events
+    /// without folding, as aMC@NLO's does. Nothing where nothing is folded. It changes
+    /// no integral.
+    pub(super) fn train_strata(&mut self, seed: u64) {
+        if self.folding.points() == 1 {
+            return;
+        }
+        let trained = (0..self.fks.channels().len())
+            .into_par_iter()
+            .map(|index| {
+                let channel = &self.fks.channels()[index];
+                let roles = self.coordinate_roles(index);
+                let mut grid = VegasConfig::new(VEGAS_ALPHA_MAPPED).grid(&roles);
+                let scratch = &mut Scratch::default();
+                let weight = |u: &[f64]| {
+                    let drawn = self.fks.draw_born(channel, u);
+                    let same = &mut SameBorn::default();
+                    let one_loop = OneLoop::StandIn;
+                    let kind = EventKind::S;
+                    let weights =
+                        self.evaluate(kind, channel, u, &drawn, one_loop, same, scratch, false);
+                    let of_copies = weights.of_copies(&weights.born, self.copies(channel).len());
+                    of_copies.iter().map(|w| w.abs()).sum()
+                };
+                let mut rng = ChaCha8Rng::seed_from_u64(seed);
+                rng.set_stream(index as u64);
+                grid.adapt(weight, STRATA_POINTS, STRATA_ITERATIONS, &mut rng);
+                let first = self.fks.born_ndim(channel);
+                Some(Strata([0, 1, 2].map(|n| grid.xi()[first + n].clone())))
+            })
+            .collect();
+        self.strata = trained;
+    }
+
+    /// The point `u` of the channel `index`; `keep` as for [`MatchedIntegrand::evaluate`].
     pub(super) fn fold(
         &self,
-        kind: EventKind,
-        channel: &FksChannel,
+        index: usize,
         u: &[f64],
         drawn: &DrawnBorn,
         one_loop: OneLoop,
         scratch: &mut Scratch,
         keep: bool,
     ) -> FoldedWeights {
+        let (kind, channel) = self.channel(index);
         let mut same = SameBorn::default();
         let folding = match kind {
             EventKind::S => self.folding,
@@ -223,14 +297,18 @@ impl MatchedIntegrand<'_> {
         };
         let mut at = u.to_vec();
         let mut points = Vec::with_capacity(folding.points() * mothers.len());
-        for radiation in folding.strata(radiation) {
+        let strata = match folding.points() {
+            1 => None,
+            _ => self.strata[index].as_ref(),
+        };
+        for (of_point, radiation) in folding.points_at(radiation, strata) {
             at[first..first + 3].copy_from_slice(&radiation);
             for &(share, pick) in &mothers {
                 at[first + 3] = pick;
                 let weights = self.evaluate(
                     kind, channel, &at, drawn, one_loop, &mut same, scratch, keep,
                 );
-                points.push((share / folding.points() as f64, weights));
+                points.push((share * of_point, weights));
             }
         }
         FoldedWeights { points }

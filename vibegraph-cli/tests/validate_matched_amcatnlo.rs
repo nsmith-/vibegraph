@@ -34,13 +34,40 @@ const MODULUS: (f64, f64) = (2138.7, 1.1);
 /// sampling may do differently at the level of a per cent.
 const MODULUS_WITHIN: f64 = 0.02;
 
+/// The negative fractions of S and of H are printed, for comparison with the reference's
+/// event files, which give them by class.
 #[test]
 fn s_and_h_are_those_of_amcatnlo() {
+    let modulus = compare("1, 1, 1");
+    assert!((modulus / MODULUS.0 - 1.0).abs() < MODULUS_WITHIN);
+}
+
+/// Folding moves the modulus and neither cross section.
+#[test]
+fn s_and_h_stay_those_of_amcatnlo_when_s_events_are_folded() {
+    for folding in ["2, 2, 1", "4, 4, 1"] {
+        let modulus = compare(folding);
+        assert!(modulus < MODULUS.0 * (1.0 - MODULUS_WITHIN), "{folding}");
+    }
+}
+
+/// The mean modulus with a run card's `folding`, after σ of S, of H and of both were
+/// compared with the bank.
+fn compare(folding: &str) -> f64 {
     let validation = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation");
     let bank = validation.join("nlo/fxfx/bank/dy4f_0j/combined.qed_off.json");
     let bank: Value = serde_json::from_str(&std::fs::read_to_string(bank).unwrap()).unwrap();
     let mut readings: [Vec<(f64, f64)>; 3] = Default::default();
     let mut moduli = Vec::new();
+    let mut fractions: [Vec<f64>; 2] = Default::default();
+    let card = std::fs::read_to_string(validation.join("nlo/dy13_4f_matched_run_card.dat"));
+    let cards = tempfile::tempdir().unwrap();
+    let run_card = cards.path().join("run_card.dat");
+    std::fs::write(
+        &run_card,
+        format!("{}\n{folding} = folding\n", card.unwrap()),
+    )
+    .unwrap();
     for seed in SEEDS {
         let work = tempfile::tempdir().unwrap();
         let output = vibegraph_ambient()
@@ -49,7 +76,7 @@ fn s_and_h_are_those_of_amcatnlo() {
             .args(["--no-network", "--output-ldjson", "integrate"])
             .arg(validation.join("nlo/dy13_nlo_proc_card.dat"))
             .arg("--run-card")
-            .arg(validation.join("nlo/dy13_4f_matched_run_card.dat"))
+            .arg(&run_card)
             .arg("--param-card")
             .arg(validation.join("nlo/amcatnlo/param_card.dat"))
             .arg("--out")
@@ -76,6 +103,9 @@ fn s_and_h_are_those_of_amcatnlo() {
         readings[1].push(reading(part("S")));
         readings[2].push(reading(part("H")));
         moduli.push(number(&result["sigma_abs"]));
+        for (fractions, name) in fractions.iter_mut().zip(["S", "H"]) {
+            fractions.push(number(&part(name)["negative_fraction"]));
+        }
     }
     let mut failed = Vec::new();
     for (name, readings) in ["integrated", "S", "H"].into_iter().zip(&readings) {
@@ -100,11 +130,13 @@ fn s_and_h_are_those_of_amcatnlo() {
     let modulus = moduli.iter().sum::<f64>() / moduli.len() as f64;
     let total = combine(&readings[0]).mean;
     println!(
-        "Σ|w| {modulus:.1} against {:.1} ± {:.1}; negative {:.2}% against 7.80%",
+        "Σ|w| {modulus:.1} against {:.1} ± {:.1}; negative {:.2}% against 7.80% without folding",
         MODULUS.0,
         MODULUS.1,
         50.0 * (1.0 - total / modulus)
     );
-    assert!((modulus / MODULUS.0 - 1.0).abs() < MODULUS_WITHIN);
+    let [s, h] = fractions.map(|f| 100.0 * f.iter().sum::<f64>() / f.len() as f64);
+    println!("folding {folding}: S {s:.2}% negative, H {h:.2}%");
     assert!(failed.is_empty(), "{failed:?}");
+    modulus
 }

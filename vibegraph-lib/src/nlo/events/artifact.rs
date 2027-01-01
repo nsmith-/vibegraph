@@ -36,7 +36,7 @@ const MAGIC: [u8; 8] = *b"VGMATCHD";
 
 /// The layout this build writes, and the only one it reads. The counterterms of
 /// [`Virtuals::Loops`] are part of it.
-pub const MATCHED_FORMAT_VERSION: u32 = 4;
+pub const MATCHED_FORMAT_VERSION: u32 = 5;
 
 const ZSTD_LEVEL: i32 = 19;
 

@@ -6,7 +6,7 @@ use rand::Rng;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::fold::SameBorn;
+use super::fold::{SameBorn, Strata};
 use super::{EventKind, MatchedIntegrand, OneLoop, Scratch};
 use crate::nlo::fks::integrand::{
     counts, drawn_share, sector_shares, surveyor, OtherBorns, Survey, Trained, EMISSION_NDIM,
@@ -19,13 +19,15 @@ pub struct TrainedEvents {
     fixed_order: Trained,
     /// Of S and of H, per Born.
     group_shares: [Vec<Vec<f64>>; 2],
+    /// Of the S events of each channel, where they are folded.
+    strata: Vec<Option<Strata>>,
 }
 
 const KINDS: [EventKind; 2] = [EventKind::S, EventKind::H];
 
 impl MatchedIntegrand<'_> {
     /// Train on points of its own: the [fixed-order](super::FksIntegrand::train) integrand
-    /// first, then the draw of the leg that emits.
+    /// first, then the draw of the leg that emits, then the strata of a fold.
     pub fn train(&mut self, survey: Survey, seed: u64) {
         self.fks.train(survey, seed);
         let borns = self.borns.len();
@@ -59,6 +61,7 @@ impl MatchedIntegrand<'_> {
                 }
             }
         }
+        self.train_strata(seed);
     }
 
     /// Of every group of a Born with the fixed-order `channels`: the mean square of the
@@ -101,6 +104,7 @@ impl MatchedIntegrand<'_> {
         TrainedEvents {
             fixed_order: self.fks.trained(),
             group_shares: self.group_shares.clone(),
+            strata: self.strata.clone(),
         }
     }
 
@@ -108,11 +112,14 @@ impl MatchedIntegrand<'_> {
     /// [trained](Self::train) to. The value of a point depends on it.
     pub fn restore(&mut self, trained: &TrainedEvents) -> Result<(), OtherBorns> {
         let counts = |shares: &[Vec<Vec<f64>>; 2]| shares.each_ref().map(|of| counts(of));
-        if counts(&trained.group_shares) != counts(&self.group_shares) {
+        if counts(&trained.group_shares) != counts(&self.group_shares)
+            || trained.strata.len() != self.strata.len()
+        {
             return Err(OtherBorns);
         }
         self.fks.restore(&trained.fixed_order)?;
         self.group_shares = trained.group_shares.clone();
+        self.strata = trained.strata.clone();
         Ok(())
     }
 }

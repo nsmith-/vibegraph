@@ -52,7 +52,7 @@ use thread_local::ThreadLocal;
 pub use fold::{FoldedWeights, Folding};
 pub use training::TrainedEvents;
 
-use self::fold::SameBorn;
+use self::fold::{SameBorn, Strata};
 use super::colour::emission_flow;
 use super::point::{
     MatchedContribution, MatchedPoint, MatchedScratch, Modulations, SectorShower, Wanted,
@@ -246,6 +246,8 @@ pub struct MatchedIntegrand<'a> {
     born_multiplicity: u32,
     born_spread: BornSpread,
     folding: Folding,
+    /// Of the S events of each fixed-order channel, where they are folded.
+    strata: Vec<Option<Strata>>,
     alpha_qed: f64,
     bwcutoff: f64,
     scratch: ThreadLocal<RefCell<Scratch>>,
@@ -316,6 +318,7 @@ impl<'a> MatchedIntegrand<'a> {
             born_multiplicity: process.borns()[0].outgoing_partons() as u32,
             born_spread: settings.born_spread,
             folding: settings.folding,
+            strata: vec![None; fks.channels().len()],
             alpha_qed: evaluated.param_values.get("aEW").map_or(0.0, |v| v.re),
             bwcutoff: settings.bwcutoff,
             fks,
@@ -599,11 +602,11 @@ impl<'a> MatchedIntegrand<'a> {
         u: &[f64],
         one_loop: OneLoop,
     ) -> (EventKind, FoldedWeights, usize) {
-        let (kind, channel) = self.channel(channel);
+        let (kind, of_channel) = self.channel(channel);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        let drawn = self.fks.draw_born(channel, u);
-        let weights = self.fold(kind, channel, u, &drawn, one_loop, scratch, false);
-        (kind, weights, self.copies(channel).len())
+        let drawn = self.fks.draw_born(of_channel, u);
+        let weights = self.fold(channel, u, &drawn, one_loop, scratch, false);
+        (kind, weights, self.copies(of_channel).len())
     }
 
     /// The flavour copies of the Born of a channel.
@@ -698,10 +701,11 @@ impl EventIntegrand for MatchedIntegrand<'_> {
         labels: &[f64; LABEL_DRAWS],
     ) -> Result<EventCandidate, CandidateError> {
         let failed = |why: String| CandidateError::Integrand(why);
-        let (kind, channel) = self.channel(channel);
+        let index = channel;
+        let (kind, channel) = self.channel(index);
         let drawn = self.fks.draw_born(channel, u);
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
-        let weights = self.fold(kind, channel, u, &drawn, OneLoop::Evaluated, scratch, true);
+        let weights = self.fold(index, u, &drawn, OneLoop::Evaluated, scratch, true);
         let copies = self.copies(channel);
         let from = weights.picked_from(kind, copies.len());
         let SignedPick { index: pick, value } = signed_pick(&from, u[u.len() - 1])
