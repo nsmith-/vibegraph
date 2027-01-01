@@ -461,3 +461,35 @@ No directory is beyond 2.5σ, at LO or NLO. The pulls of the 46 have χ² 47.9 (
   what an unlike split of the real emission among Borns would give, so this does not say that q g is wrong.
 - **The q q̄ → g g pull at LO is half the reference's.** The reference of that class is 0.56% low from its run's budget (the
   class table of the addendum); against vibegraph's tree level of the class, 3.7322 ± 0.0010, the sector run is 1.6σ high.
+
+## aMC@NLO's q g at NLO, sharpened
+
+Asked by the manager: does the q g reference move towards vibegraph, or stay at 62.20 and sharpen? **It moved up by 0.6 pb, 1.3σ, and vibegraph's excess is
+no longer significant.** The target of 0.12 pb was not reached: 2.5 hours ended first, at 0.30.
+
+**Method.** The `madevent_mintFO` executable of the banked runs with the same cards and cuts, in a copy outside the banked work area, and new seeds. Every job
+is 4 iterations of 294 912 points on a frozen grid with no stopping rule, and all are averaged by points. Three things differ from the banked runs. The jobs were
+started directly, so that channel G2, which carries the error, got most of the points. The grids of G2 in `gu` and `ug` were trained for 6 iterations instead of 4 or 5.
+The other grids are those of the banked seed 105, so they are shared, but no points are. 81 jobs, 95 million points, 9.5 CPU-hours. Errors are the larger of
+quoted and spread. The iterations are in `R6-qg-nlo-iterations.json` beside this report. `amcatnlo_sigma_reference.json` is unchanged.
+
+| Directory | Banked (pb) | New (pb) | New − banked | vibegraph (pb) |
+|---|---|---|---|---|
+| `P0_gu_uemepg` | 12.882 ± 0.253 | 12.990 ± 0.179 | +0.3σ | 13.231 ± 0.096 |
+| `P0_ug_uemepg` | 13.075 ± 0.108 | 13.271 ± 0.133 | +1.1σ | 13.288 ± 0.070 |
+| `P0_gd_demepg` | 10.118 ± 0.085 | 10.352 ± 0.157 | +1.3σ | 10.351 ± 0.096 |
+| `P0_dg_demepg` | 10.136 ± 0.146 | 10.254 ± 0.079 | +0.7σ | 10.213 ± 0.054 |
+| `P0_gux_uxemepg` | 3.274 ± 0.099 | 3.222 ± 0.050 | −0.5σ | 3.176 ± 0.087 |
+| `P0_uxg_uxemepg` | 3.213 ± 0.056 | 3.222 ± 0.034 | +0.1σ | 3.236 ± 0.055 |
+| `P0_gdx_dxemepg` | 4.775 ± 0.061 | 4.753 ± 0.048 | −0.3σ | 4.795 ± 0.064 |
+| `P0_dxg_dxemepg` | 4.727 ± 0.061 | 4.725 ± 0.057 | −0.0σ | 4.761 ± 0.038 |
+| **q g** | **62.20 ± 0.35** | **62.79 ± 0.30** | **+1.3σ** | **63.05 ± 0.19** |
+
+vibegraph's q g is 0.26 pb above the new value alone (+0.7σ) and 0.50 ± 0.30 pb above both together, 62.55 ± 0.23 (+1.7σ). With that q g the
+two-jet reference would be 84.32 ± 0.26, and the gate's 84.53 ± 0.22 would be 0.6σ above it.
+
+**Rare large weights decide this class.** Of the iterations whose error is above 2.5 times their channel's median, 14 lie above the median value and 3 below.
+Leaving them out gives 62.34, and weighting by one over the error 62.36, against 62.79. So a run without such a weight reads about 0.4 pb low and quotes
+a small error. That is the direction of the banked value, and it means that 62.20 ± 0.35 understates its own uncertainty. The same holds for 62.79 ± 0.30 to some degree.
+
+This does not exclude a real excess of 1%. Reaching 0.12 pb on the combination would take about 40 more CPU-hours by the usual scaling, and vibegraph's own 0.19 pb would then dominate.
