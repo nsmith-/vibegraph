@@ -81,3 +81,8 @@
   card). M3 may redefine `chi2_per_dof` as the stop rule's pooled factor, if a table shows that
   it still flags the runs the old value flags for a good reason.
 * **Fetch consent** is allowed to every session for the three fetches CI makes.
+* **U1's model-reader version** stays at 1 only if U1 shows that no artifact written before reads
+  differently now. Otherwise the affected artifacts alone are refused by name. A bump would
+  refuse every existing artifact. U1 also adds `rustpython-ast`'s `visitor` feature (already
+  in the lock file) and refuses a model that ships `running.py`. Decision records follow
+  its evidence.
