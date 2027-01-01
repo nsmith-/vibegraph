@@ -1,7 +1,7 @@
 ---
 type: Backlog Item
 title: "A [QCD] run with massive quarks in the model leaves their loops out without saying so"
-description: "With --virtual loops on loop_sm (massive b and t) the run integrates with no heavy-quark loops and logs nothing; aMC@NLO on the same card includes them, so a survey would compare unlike things silently."
+description: "With --virtual loops on loop_sm (massive b and t) the run integrates with no heavy-quark loops and logs nothing; aMC@NLO on the same card includes them, so a survey would compare unlike things unsaid."
 area: validation
 state: open
 priority: medium
