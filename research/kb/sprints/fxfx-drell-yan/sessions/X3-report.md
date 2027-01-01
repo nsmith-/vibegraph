@@ -348,6 +348,9 @@ Matched artifact format 6, to be reconciled with E2's.
 
 - **No gain per point is shown.** The manager's five runs of the old code, at as many points, scatter by 16.7 pb
   in S + H. That is with real densities and loops, so the two are not the same measurement.
+- **Three seeds of the old code** with the same toy densities (21, 31, 32; two more were lost to a restart of the host):
+  S 295.5 ± 3.1, H −65.6 ± 13.1, S + H 229.9 ± 16.1, scatter of S + H 28.0. Both codes give the same cross section;
+  three seeds do not say which scatters less.
 - **The time is shorter:** 630 s on four quiet cores, 190 of them training. One seed of both codes under the same load
   took 602 and 3438 s. That was with the third power. The one old seed
   quotes 7.5 (S) and 11.1 (H), less than the new one's 9.1 and 12.3.
@@ -412,6 +415,28 @@ How a value is accepted, over the leading order of `p p > e+ e- j j` at ptj = 10
 - Averaged over all points the sampled correction is 0.000 ± 0.006 of the leading order.
 - MadLoop is compared at four points accepted by a rotation, all with a least `s_kl/ŝ` above 1.4e-2 (1e-9 or better, 1.9e-6, 6.1e-4).
   Of the 6.6 %, 4.6 % is below 1e-3, where no reference value is banked. The repeated evaluations do not see an error they share.
+
+# What pins the measure of S with two partons
+
+| Test | What it shows | Result |
+|---|---|---|
+| `calls_with_*` in `nlo/fxfx/weight_tests.rs`, now with the "probability of the leg that emits" | the emission's measure in the real entry, over the factor that spreads the Born's entries, is aMC@NLO's up to one number: one over the number of legs that can emit. Before, that number was fitted and not looked at | 1e-9 at every sector whose rapidity the dump fixes; not checked at 55 of 262, all beam emissions |
+| `the_two_kinds_of_event_add_up_to_the_fixed_order_integrand`, now with six two-parton Borns | S + H is the fixed-order weight at every point of the hypercube, averaged over the emitting leg | 1.4e-16 |
+| `trained_shares_of_the_legs_that_emit_change_no_sum` | the same with trained, unequal shares | within 1 % |
+
+Mutations caught: a trained share not divided out (third only); the slope of the draw near a beam dropped (second, third).
+Blind to: the measure of the Born itself, common to all entries of a call, and the densities. A shower term in S cancels in S + H.
+
+**A heavy-tail-free comparison of S** needs no run. aMC@NLO's `log_MINT1.txt` has a line `Born` per iteration: the Born entry of S,
+Sudakov factor included, summed over the points that evaluated the virtual only (`mint_module.f90`, `fks_singular.f`). Over the
+`virtual_fraction` of the step, the first number of the line `AVE` of `mint_grids`, it is the Born's part of S. Ours is `leading_order_pb` of the S part.
+
+`cross_sections_by_born` (ignored, `ARTIFACTS=a,b,…`) prints S and H of every Born in matched artifacts. On one small run its sums are the run's own.
+
+# Points near a limit for MadLoop
+
+`validation/oneloop/near_limit_points.json`: 22 points on six processes, 12 with `q g`, least `s_kl/ŝ` from 1.5e-5 to 9.7e-4, all accepted on
+their poles and a rotation. Coefficients as in `madloop_reference.json`. Selection and units are in the file. Not yet compared.
 
 # Points without a one-loop amplitude
 
