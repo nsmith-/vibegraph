@@ -34,7 +34,7 @@ use crate::nlo::fks::integrand::{
 };
 use crate::nlo::fks::jet_tests::{densities, process as loop_process};
 use crate::nlo::fks::point::{FksProcess, Term};
-use crate::nlo::fks::point_tests::{borns, Left};
+use crate::nlo::fks::point_tests::{borns, two_parton_borns, Left};
 use crate::nlo::integrand::observable::FinalState;
 use crate::nlo::integrand::proton::tests::toy_pdf;
 use crate::nlo::integrand::tests::Sweep;
@@ -127,7 +127,7 @@ pub(super) fn settings() -> MatchedSettings {
 
 /// At each point of the hypercube, S and H averaged over the group of sectors are the
 /// fixed-order weight summed over the sectors, for `p p → e⁺e⁻` and for `p p → e⁺e⁻ j`
-/// with a jet cut, scales of each term's own, and densities.
+/// and `p p → e⁺e⁻ j j` with a jet cut, scales of each term's own, and densities.
 ///
 /// Catches cuts, scales, densities or a coupling that the matched integrand takes
 /// elsewhere than the fixed-order one, a sector left out of the groups or in two, a wrong
@@ -136,7 +136,7 @@ pub(super) fn settings() -> MatchedSettings {
 #[test]
 fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
     let pdf = toy_pdf(0.8);
-    let kinds: [(u32, f64, Vec<Legs>); 2] = [
+    let kinds: [(u32, f64, Vec<Legs>); 3] = [
         (0, 0.0, vec![Legs::new(&[2, -2], &[11, -11])]),
         (
             1,
@@ -146,6 +146,7 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                 Legs::new(&[21, -1], &[-1, 11, -11]),
             ],
         ),
+        (2, 20.0, two_parton_borns()),
     ];
     for (jets, ptj, legs) in kinds {
         let process = process(jets, &|born| legs.contains(born));
@@ -191,12 +192,12 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                     };
                     4.0 * r[0] * r[1] * slope
                 };
+                let sectors = process.borns()[fixed.channels()[channel].born].sectors();
+                let mothers: BTreeSet<usize> = sectors.iter().map(|s| s.sector().j).collect();
+                let groups = mothers.len();
                 let factor = match spread {
                     BornSpread::Flat => 1.0,
                     BornSpread::LikeEmission => {
-                        let sectors = process.borns()[fixed.channels()[channel].born].sectors();
-                        let mothers: BTreeSet<usize> =
-                            sectors.iter().map(|s| s.sector().j).collect();
                         let sum: f64 = mothers.iter().map(|&j| of_a_mother(j)).sum();
                         sum / mothers.len() as f64
                     }
@@ -229,10 +230,70 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                 only_h += usize::from(seen[0] == 0.0 && seen[1] != 0.0);
             }
             println!("{jets} jets, {spread:?}: off by {worst:.1e}; {nonzero} with S and H, {only_h} with H only");
-            assert!(nonzero > 400);
+            assert!(nonzero > if jets == 2 { 200 } else { 400 });
             assert!(jets == 0 || only_h > 20);
         }
     }
+}
+
+/// The same over the draw of the leg that emits with the shares it was trained to, with two
+/// partons in the Born.
+///
+/// Catches a share that is trained and not divided out, or divided out of one kind of
+/// event or part of S only. Blind to an error below a part in a hundred, as the draw is
+/// summed on a grid.
+#[test]
+fn trained_shares_of_the_legs_that_emit_change_no_sum() {
+    const PICKS: usize = 1000;
+    let pdf = toy_pdf(0.8);
+    let legs = (two_parton_borns().into_iter())
+        .find(|born| born.pdg()[..2] == [21, 2])
+        .unwrap();
+    let process = process(2, &|born| *born == legs);
+    let fixed = fixed_order(&process, &pdf, Arc::new(Moving), 20.0);
+    let flat = MatchedSettings {
+        born_spread: BornSpread::Flat,
+        ..settings()
+    };
+    let mut integrand = MatchedIntegrand::new(fixed, flat).unwrap();
+    let survey = Survey {
+        points: 500,
+        rounds: 2,
+        one_loop_points: 0,
+    };
+    integrand.train(survey, 3);
+    let fixed = integrand.fixed_order();
+    let n = fixed.channel_count();
+    let mut rng = ChaCha8Rng::seed_from_u64(9);
+    let (mut compared, mut unequal) = (0, 0);
+    while compared < 10 {
+        let channel = rng.random_range(0..n);
+        let ndim = fixed.channel_grid_ndim(channel);
+        let mut u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+        let terms = fixed.weighted(channel, &u[..ndim]);
+        let want: f64 = terms.iter().map(|w| w.weight).sum();
+        if terms.iter().all(|w| w.contribution.sector.is_some()) {
+            continue;
+        }
+        let (mut sum, mut largest) = (0.0, 0.0_f64);
+        let mut steps = Vec::new();
+        for pick in 0..PICKS {
+            u[ndim - 1] = (pick as f64 + 0.5) / PICKS as f64;
+            let weights = [channel, channel + n].map(|c| integrand.weights(c, &u).sum());
+            let both = weights[0] + weights[1];
+            sum += both / PICKS as f64;
+            largest = largest.max(weights[0].abs() + weights[1].abs());
+            if steps.last().is_none_or(|(last, _)| *last != weights) {
+                steps.push((weights, pick));
+            }
+        }
+        let tolerance = 10.0 * largest / PICKS as f64;
+        assert!((sum - want).abs() < tolerance, "{sum:e} against {want:e}");
+        let widths = steps.windows(2).map(|s| s[1].1 - s[0].1);
+        unequal += usize::from(widths.clone().max() > widths.min().map(|w| w + PICKS / 20));
+        compared += 1;
+    }
+    assert!(unequal > 6, "{unequal}");
 }
 
 /// A matched integrand of `p p → e⁺e⁻ j` with the one-loop engine's virtual.
