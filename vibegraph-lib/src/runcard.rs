@@ -196,6 +196,17 @@ pub enum RunCardError {
          to a shower; a leading-order run has none. Drop the line"
     )]
     FoldingAtLeadingOrder(String),
+    #[error(
+        "run card sets s_event_start = '{0}': the values are 'radiation', with which an S \
+         event's shower starts where aMC@NLO's does, and 'born', with which that scale is \
+         drawn from the Born configuration alone"
+    )]
+    EventStart(String),
+    #[error(
+        "run card sets s_event_start = {0}, which chooses where the shower of a matched [QCD] \
+         run starts; a leading-order run has no S events. Drop the line"
+    )]
+    EventStartAtLeadingOrder(String),
     #[error("unknown run-card parameter '{name}' (line {line}) — check for a typo")]
     UnknownParam { name: String, line: usize },
     #[error(
@@ -511,9 +522,18 @@ impl RunCard {
         })
     }
 
+    /// `s_event_start`: whether the shower of an S event of a matched run starts at a scale
+    /// drawn from its Born alone, rather than where aMC@NLO starts it, which depends on
+    /// the radiation the event does not show. vibegraph's own key.
+    pub fn starts_at_the_born(&self) -> bool {
+        let line = self.values.get("s_event_start").map(ParamValue::as_str);
+        line == Some(EVENT_STARTS[1])
+    }
+
     /// Refuse what only a next-to-leading-order run has: the merging `ickkw = 3`, the
-    /// folding of its radiation, and a jet algorithm or radius off its default, which has
-    /// no effect where `ptj` and `etaj` cut on partons.
+    /// folding of its radiation, the choice of where S events start their shower, and a jet
+    /// algorithm or radius off its default, which has no effect where `ptj` and `etaj` cut
+    /// on partons.
     pub fn refuse_next_to_leading_settings(&self) -> Result<(), RunCardError> {
         if self.merges_next_to_leading() {
             return Err(RunCardError::UnsupportedIckkw { ickkw: 3 });
@@ -521,6 +541,10 @@ impl RunCard {
         if self.folding() != [1; 3] {
             let line = self.values["folding"].as_str();
             return Err(RunCardError::FoldingAtLeadingOrder(line.to_string()));
+        }
+        if self.starts_at_the_born() {
+            let line = EVENT_STARTS[1].to_string();
+            return Err(RunCardError::EventStartAtLeadingOrder(line));
         }
         for name in JET_DEFINITION {
             let value = self.values.get(name);
@@ -979,6 +1003,10 @@ impl RunCard {
         if parse_folding(folding).is_none() {
             return Err(RunCardError::Folding(folding.to_string()));
         }
+        let start = values.get("s_event_start").expect("known param").as_str();
+        if !EVENT_STARTS.contains(&start) {
+            return Err(RunCardError::EventStart(start.to_string()));
+        }
 
         let iseed = i("iseed");
         if iseed < 0 {
@@ -1153,7 +1181,10 @@ fn parse_folding(line: &str) -> Option<[usize; 3]> {
 }
 
 /// The parameters that only a next-to-leading-order card has.
-const NEXT_TO_LEADING: [&str; 3] = ["jetalgo", "jetradius", "folding"];
+const NEXT_TO_LEADING: [&str; 4] = ["jetalgo", "jetradius", "folding", "s_event_start"];
+
+/// The values of `s_event_start`, the default first.
+const EVENT_STARTS: [&str; 2] = ["radiation", "born"];
 
 /// Those of them that define its jets.
 const JET_DEFINITION: [&str; 2] = ["jetalgo", "jetradius"];
@@ -1273,6 +1304,7 @@ static PARAM_DEFAULTS: &[(&str, Def)] = &[
     ("jetalgo", Def::F(1.0)),
     ("jetradius", Def::F(0.7)),
     ("folding", Def::O("1, 1, 1")),
+    ("s_event_start", Def::S("radiation")),
     ("etab", Def::F(-1.0)),
     ("etaa", Def::F(2.5)),
     ("etal", Def::F(2.5)),
@@ -2024,6 +2056,28 @@ mod tests {
         RunCard::parse("").unwrap();
     }
 
+    /// `s_event_start`: aMC@NLO's choice if absent, any spelling but the two values
+    /// refused, and the other one refused by a leading-order run.
+    #[test]
+    fn the_start_of_s_events_is_one_of_two() {
+        let of = |line: &str| RunCard::parse(line).map(|card| card.starts_at_the_born());
+        assert!(!of("").unwrap());
+        assert!(!of("radiation = s_event_start\n").unwrap());
+        assert!(of("born = s_event_start\n").unwrap());
+        for line in ["Born", "1", "born, born"] {
+            let found = of(&format!("{line} = s_event_start\n"));
+            assert!(
+                matches!(&found, Err(RunCardError::EventStart(v)) if v == line),
+                "{found:?}"
+            );
+        }
+        let card = RunCard::parse("born = s_event_start\n").unwrap();
+        assert!(matches!(
+            card.refuse_next_to_leading_settings(),
+            Err(RunCardError::EventStartAtLeadingOrder(_))
+        ));
+    }
+
     #[test]
     fn fixed_energy_beams_accepted() {
         let rc =
@@ -2146,7 +2200,13 @@ mod tests {
 
         let departures = departures();
         // Keys MadGraph's leading-order card does not have.
-        let own = ["identical_decay_pairing", "jetalgo", "jetradius", "folding"];
+        let own = [
+            "identical_decay_pairing",
+            "jetalgo",
+            "jetradius",
+            "folding",
+            "s_event_start",
+        ];
         for (name, def) in PARAM_DEFAULTS {
             if own.contains(name) {
                 assert!(

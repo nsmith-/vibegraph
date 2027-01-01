@@ -52,4 +52,6 @@ mod point_tests;
 #[cfg(test)]
 pub(in crate::nlo) mod reference_tests;
 #[cfg(test)]
+mod start_tests;
+#[cfg(test)]
 mod tests;

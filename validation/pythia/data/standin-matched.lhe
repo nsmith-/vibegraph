@@ -187,6 +187,7 @@ quota: each part's events N*sigma_k/sigma, rounded systematically, at one XWGTUP
   0.4 = r0gamma
   -1 = refine_evt_by_job
   tag_1 = run_tag
+  radiation = s_event_start
   91.188 = scale
   1.0 = scalefact
   0.9 = second_refine_treshold

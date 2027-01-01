@@ -448,7 +448,7 @@ impl StartingScales for MergedStart {
     /// At a point of another process than the merging's, or one that has no clustering,
     /// which finite momenta always have.
     fn start(&self, point: &StartPoint) -> ShowerStart {
-        let ShowerStart { range, scales } = self.unmerged.start(point);
+        let unmerged = self.unmerged.start(point);
         let Merging {
             borns,
             reals,
@@ -467,8 +467,8 @@ impl StartingScales for MergedStart {
             of(real, Kinematics::H, &event.momenta)
         });
         ShowerStart {
-            range,
-            scales: shower_scales(&scales, &born, event.as_ref()),
+            scales: shower_scales(&unmerged.scales, &born, event.as_ref()),
+            ..unmerged
         }
     }
 }

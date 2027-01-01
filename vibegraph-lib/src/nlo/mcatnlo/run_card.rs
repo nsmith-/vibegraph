@@ -9,7 +9,7 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use super::integrand::{Folding, MatchedIntegrand, MatchedSettings, TrainedEvents};
-use super::start::FromKinematics;
+use super::start::{BornLevel, FromKinematics, StartingScales};
 use crate::coupling::alphas::AlphaSSource;
 use crate::diagrams::DiagramSet;
 use crate::lhef::LhefError;
@@ -210,7 +210,8 @@ impl<'a> Multiplicities<MatchedIntegrand<'a>> {
 
 impl<'a> MatchedIntegrand<'a> {
     /// With the beams, scales, cuts, `folding` and `bwcutoff` of `rc`, and the starting
-    /// scales of aMC@NLO at a `shower_scale_factor` of one; with the merging of an
+    /// scales of aMC@NLO at a `shower_scale_factor` of one, those of S events at the
+    /// [Born level](BornLevel) if its `s_event_start` says so; with the merging of an
     /// `ickkw = 3` card.
     ///
     /// What an artifact records determines all of it, with what the integrand was
@@ -224,7 +225,12 @@ impl<'a> MatchedIntegrand<'a> {
     ) -> Result<Self, MatchedRunError> {
         let scales = matched_scales(rc)?;
         let beams = ProtonBeams::from_run_card(rc);
-        let start = Arc::new(FromKinematics::new(beams.sqrt_s()));
+        let start = FromKinematics::new(beams.sqrt_s());
+        let start: Arc<dyn StartingScales> = if rc.starts_at_the_born() {
+            Arc::new(BornLevel(start))
+        } else {
+            Arc::new(start)
+        };
         let (scales, merging): (Arc<dyn ScaleChoice>, _) = match scales {
             MatchedScales::Fixed(scales) => (Arc::new(ConstantScales::new(scales)), None),
             MatchedScales::Clustered(settings) => (

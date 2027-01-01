@@ -71,6 +71,10 @@ const R_FOLDING: &str =
                          is matched to a shower is the average of. It moves the fraction of \
                          negative events and no cross section, so a fixed-order run does not \
                          read it, as aMC@NLO; a leading-order run refuses a value off the default";
+const R_EVENT_START: &str =
+    "RunCard::starts_at_the_born, whether the shower of an S event of a [QCD] run that is \
+     matched to one starts at a scale of its Born alone. A fixed-order run does not read \
+     it; a leading-order run refuses a value off the default";
 const R_CUT_LITERAL: &str = "cuts::Cuts::compile, by literal name";
 const R_CUT_SINGLE: &str = "cuts::Cuts::compile's single-leg block; the name is built as \
                             pt{c} / e{c}max / eta{c}min and so on over the jet, b, photon and \
@@ -346,6 +350,7 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("jetalgo",                 Integrate, Consumed(R_JETS)),
     ("jetradius",               Integrate, Consumed(R_JETS)),
     ("folding",                 Integrate, Consumed(R_FOLDING)),
+    ("s_event_start",           Integrate, Consumed(R_EVENT_START)),
     ("etab",                    Integrate, Consumed(R_CUT_SINGLE)),
     ("etaa",                    Integrate, Consumed(R_CUT_SINGLE)),
     ("etal",                    Integrate, Consumed(R_CUT_SINGLE)),

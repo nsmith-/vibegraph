@@ -33,12 +33,16 @@ use crate::nlo::fks::point_tests::{two_parton_borns, Left};
 use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::integrand::proton::tests::{toy, toy_pdf};
 use crate::nlo::mcatnlo::integrand::{BornSpread, MatchedIntegrand, MatchedSettings};
-use crate::nlo::mcatnlo::point::{MatchedPoint, MatchedScratch, Modulations, Part, Wanted};
+use crate::nlo::mcatnlo::point::{
+    Counterterm, MatchedPoint, MatchedScratch, Modulations, Part, Wanted,
+};
 use crate::nlo::mcatnlo::run_card::{
     matched_processes, merged_sample, virtual_share, MatchedRunError,
 };
 use crate::nlo::mcatnlo::scale::EventKind;
-use crate::nlo::mcatnlo::start::{FromKinematics, ShowerStart, StartPoint, StartingScales};
+use crate::nlo::mcatnlo::start::{
+    BornLevel, FromKinematics, ShowerStart, StartPoint, StartingScales,
+};
 use crate::nlo::subtraction::Legs;
 use crate::nlo::virtuals::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use crate::phasespace::GEV2_TO_PB;
@@ -217,6 +221,76 @@ fn s_and_h_are_the_merged_fixed_order_point_and_the_counterterm() {
     }
 }
 
+/// What a [Born-level](BornLevel) start changes in the cross section of S and H events
+/// together, relative to the leading order, from the same points at couplings that shrink
+/// by four: sixteen times less at each step, so nothing of the next-to-leading order.
+///
+/// The counterterm that is no longer vetoed is in both with the opposite sign, and only the
+/// Sudakov factors, of the Born in S and of the event in H, keep it from cancelling.
+/// Catches a counterterm that only one of the two has, which leaves a change of first
+/// order, and a veto that stays, with which there are no such points. Blind to how the
+/// cross section divides between S and H, and to the scales that are written.
+#[test]
+fn a_born_level_start_changes_the_merged_cross_section_beyond_next_to_leading_order_only() {
+    const COUPLINGS: [f64; 3] = [ALPHA_S, ALPHA_S / 4.0, ALPHA_S / 16.0];
+    let pdf = toy_pdf(GROWTH);
+    let legs = Legs::new(&[2, -2], &[11, -11, 21]);
+    let process = fks(&legs);
+    let rules = Arc::new(merging(&process, PTJ, true));
+    let integrands = COUPLINGS.map(|alpha_s| {
+        let from_kinematics = FromKinematics::new(BEAMS.sqrt_s());
+        let starts: [Arc<dyn StartingScales>; 2] = [
+            Arc::new(from_kinematics),
+            Arc::new(BornLevel(from_kinematics)),
+        ];
+        starts.map(|start| {
+            let fks = unmerged(&process, &pdf, PTJ, alpha_s, SectorChoice::Draw);
+            MatchedIntegrand::new(fks.merged(rules.clone()), MatchedSettings::new(start)).unwrap()
+        })
+    });
+    let n = integrands[0][0].channel_count() / 2;
+    let mut rng = ChaCha8Rng::seed_from_u64(19);
+    // The two starts differ where the radiation is harder than the jet and the shower
+    // could have emitted it: few points, and none of them soft.
+    let (mut tried, mut points) = (0, Vec::new());
+    while points.len() < 12 {
+        tried += 1;
+        assert!(tried < 400_000, "{legs}: {} points", points.len());
+        let channel = tried % n;
+        let ndim = integrands[0][0].channel_grid_ndim(channel);
+        let mut u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+        u[ndim - 4] = u[ndim - 4].powf(0.5);
+        let of = integrands[0][1].weights(channel, &u);
+        if (of.sectors.iter()).any(|s| {
+            s.shower.start.scales.radiation_is_hardest()
+                && s.shower.counterterm == Counterterm::Present
+        }) {
+            points.push((channel, u));
+        }
+    }
+    let changes = integrands.map(|[default, level]| {
+        let (mut of_s, mut change, mut moduli, mut lo) = (0.0, 0.0, 0.0, 0.0);
+        for (channel, u) in &points {
+            let [s, h] = [*channel, channel + n]
+                .map(|channel| level.weights(channel, u).sum() - default.weights(channel, u).sum());
+            of_s += s;
+            change += s + h;
+            moduli += (s + h).abs();
+            lo += default.weights(*channel, u).leading_order.all;
+        }
+        [of_s / lo, change / lo, moduli / lo]
+    });
+    let ratios = [0, 1].map(|n| [0, 1, 2].map(|k| changes[n][k] / changes[n + 1][k]));
+    println!(
+        "{legs}: {} points of {tried}; of S, of the sum and its modulus {changes:?}, \
+         ratios {ratios:.2?}",
+        points.len()
+    );
+    assert!((ratios[1][0] / 4.0 - 1.0).abs() < 0.25, "{legs}");
+    assert!((ratios[1][1] / 16.0 - 1.0).abs() < 0.25, "{legs}");
+    assert!((ratios[1][2] / 16.0 - 1.0).abs() < 0.25, "{legs}");
+}
+
 /// The events of merged points: a record can be made of each; it says of every outgoing
 /// leg what the clustering of its own configuration does; its coupling is at that
 /// configuration's renormalisation scale; an S event starts no harder than its smallest
@@ -301,7 +375,7 @@ fn merged_events_carry_their_own_clustering() {
                     pdg[2..] == own[..]
                         && kinematics.event.is_some_and(|e| {
                             let h = rules.event(0, sector, &e.real.momenta).unwrap();
-                            let ShowerStart { range, scales } = own_start.start(&StartPoint {
+                            let ShowerStart { range, scales, .. } = own_start.start(&StartPoint {
                                 born,
                                 momenta: &at.momenta,
                                 sector: born.sectors()[sector].sector(),

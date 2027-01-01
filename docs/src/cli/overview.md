@@ -340,7 +340,14 @@ average of several radiation points, as many as the product of its three numbers
 H events are not averaged, so their part of `f` stays. The cross sections do not
 change, and a point costs up to as many times more as it has radiation points. The
 starting scale written to an S event is that of one of its radiation points, so
-with jets in the Born process folding changes the distribution of that scale.
+folding changes the distribution of that scale.
+
+With `born = s_event_start` the scale is a function of the Born configuration and a
+random number alone, and folding leaves its distribution as it is. Without the line
+(`radiation`, as in aMC@NLO) an S event whose radiation point was so hard that it had
+no counterterm gets a higher scale. The two choices differ in the spectrum of the
+hardest emission by a relative order `α_s`. The cross section stays the same, with
+`ickkw = 3` up to a relative order `α_s²`.
 
 `ickkw = 3` in the run card merges consecutive numbers of jets in one run, as
 FxFx does in aMC@NLO:
