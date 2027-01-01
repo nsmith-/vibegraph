@@ -990,3 +990,29 @@
   60% for two jets; a marginal two-jet pull is to be read with the largest
   factors in hand. The bank is ten event runs on **one** integration: the
   five-independent-runs rule holds on vibegraph's side only.
+* **R6, interim: most of the two-jet leading-order difference is
+  aMC@NLO's, and the mechanism is found.** MINT weights its iterations by
+  1/error (`mint_module.f90`, `combine_iterations`), and an iteration that
+  misses a peak is both low and quotes a small error. Redoing that
+  weighting from the saved logs reproduces every banked seed; averaging the
+  same iterations by their points gives two-jet LO 77.963 ± 0.027 (banked
+  77.850; every seed moves up), two-jet NLO 83.97 ± 0.37 (banked 84.00, no
+  common direction), one-jet LO 224.93 ± 0.09, one-jet NLO 308.13 ± 0.39,
+  and the `e+ e-` jet-cut NLO 1.81263 ± 0.00023 (banked 1.81344; the
+  separate integral 1.81236 ± 0.00008). The subprocess census is
+  machine-checked equal (116 ordered subprocesses on both sides, 28
+  classes). vibegraph's ordinary tree level per class sums to 77.949 ±
+  0.023 (two seeds so far); MadEvent, one run, reads 77.97 ± 0.05. Per
+  group the difference is not uniform (so not a coupling, flux or cut
+  factor); `q q̄ → g g` stays 0.5% apart (20 fb), unexplained.
+* **That leaves the sector run's own leading order as the open point**:
+  78.070 ± 0.037 over four seeds (spread 0.016 against quoted 0.075 each)
+  is +0.14%, 2.8σ, above three integrators that agree at 77.96. K4 is
+  asked for the leading order per Born in the record, a hermetic
+  comparison of the sector run's Born part with the ordinary integration
+  at a precision that sees 0.1%, and why four seeds agree five times
+  better than their quoted errors.
+* E1's folding at the real setup, first of five runs on this host
+  (`4, 4, 1`, 400k × 6): σ 1801.6 ± 1.2 pb; S 0.31% negative, H 7.30%, all
+  2.24% (aMC@NLO at the same folding: 0.21%, 7.10%, 2.12%); modulus 1886.3
+  against aMC@NLO's 1882.3 pb; the events written give 2.23%.
