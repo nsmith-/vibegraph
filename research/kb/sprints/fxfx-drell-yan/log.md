@@ -652,3 +652,56 @@
 * R3 banked two-parton FxFx records in minutes
   (`validation/nlo/fxfx/points_two_partons.json`, five Borns, nine calls
   each, and `sectors.json`); merged, X3 told.
+* R3's second bank merged: `validation/nlo/mcatnlo/pp_to_lljj.json`, 89
+  points of five two-parton Borns with two leading colour flows each, in the
+  counterterm format ("using only a partner's first flow fails on this file
+  and passes on the other two"). M1's session is asked to extend its
+  piece-by-piece tests to it; X3 keeps the matched point and the merging.
+* **X3, two partons, interim**: against R3's two-parton dump every
+  comparable call agrees (44 of 45; the one left out is a round-off tie
+  MadGraph broke the other way): histories, cuts, scales and shower scales
+  to 1e-9, Sudakov factors to 6e-6, weights of types 1, 3 to 6, 8 to 13 to
+  1e-9. No physics code changed. Not compared: the virtual, and types 5 and
+  9 in three sectors. **The tails, by 12 seeds** (one jet, stand-in
+  densities): a map of ξ towards its endpoint takes the seed spread of S
+  from 6.5 to 1.8 pb and of H from 5.2 to 2.8; the means of H differ by
+  2.2σ between the two maps (32.6 ± 1.5 without, 36.3 ± 0.8 with), the
+  direction a missed tail gives. Adopted. X3 is merging K4's `381e04a`
+  (folded flavour copies, the sampled virtual, the engine fix) for the
+  two-jet parts; K4 has not gated that commit itself yet.
+* Two merged 0+1 runs through the command so far: totals 2700.9 ± 5.2 and
+  2713.1 ± 6.4 pb; the one-jet H part reads 50.0 ± 3.3 and 60.2 ± 5.1, the
+  same scatter. These five runs stay on `fb739ef7` for the showered gate
+  and are repeated with the ξ map afterwards.
+* Authorship: K4's commits carry its container's default identity. They
+  reach the sprint branch through merges with their ancestry; the manager
+  rewrites authors on the sprint branch before any pull request, with the
+  owner's word, rather than by squashing now.
+* **First FxFx-merged result after the shower** (early checkpoint, the
+  manager's run on this host: the first two of the five 0+1 runs on
+  `fb739ef7`, 100 000 events each, Pythia 8 through the driver, qCut 20,
+  `nlo_bank.py compare` against R7's bank): merged σ 1877 ± 8.3 against
+  1875 ± 4.4 pb (pull +0.21); integrated per multiplicity 1793 ± 1.4 and
+  913.6 ± 5.9 against 1793 ± 1.7 and 911.6 ± 4.4; after the veto per
+  multiplicity 1317 ± 2.6 and 559.4 ± 7 against 1319 ± 2.5 and 555.3 ± 4.2;
+  jets 0, 1, 2, ≥3: 1402 ± 2.9, 339 ± 4.8, 98.1 ± 1.3, 37.42 ± 0.8 against
+  1405 ± 2.8, 334.2 ± 2.6, 97.48 ± 0.85, 38.51 ± 0.5 (pulls −0.57, +0.87,
+  +0.39, −1.16); seven shapes `p` = 0.066 to 0.82, largest bin pull 2.67
+  against 4.03. The tool's verdict is FAIL for one reason only: two runs
+  are too coarse for four scalars under the gate's rule (five runs, error
+  at most 1.5 times the bank's). The five-run gate follows.
+* **M1's addendum merged** (`2060775`): every counterterm piece and M2's
+  matched point agree with aMC@NLO on the two-parton bank (89 points, 252
+  sectors, 523 partners): kernels and a partner's counterterm to 7e-12,
+  `B̃/B` and flow shares from our own amplitudes to 1.5e-13, partners in two
+  flows exact, the matched point's types 1, 3 to 6, 8 to 13 within 1.4e-10
+  (one type-11 row at `1 − y = 1.2e-6` off by 2.5e-6, traced to the
+  rounding of the reference's printed momenta). No formula changed. Fixed: a
+  loss of digits in two modulation factors where they are small (no effect
+  on a cross section); the test of the matched point now compares partner
+  by partner (summed, it hid wrong flow shares); the factor 2 for a pair
+  joined by both colour lines has a hermetic test (it had none, though the
+  first report implied it). Still not tested against aMC@NLO: the
+  global-dipole bound and the 3 GeV cutoff (hermetic tests only), a pair
+  joined by both lines within one flow, three or more leading flows. Its
+  gates: workspace and hermetic 3130 passed, 0 failed, 48 ignored.

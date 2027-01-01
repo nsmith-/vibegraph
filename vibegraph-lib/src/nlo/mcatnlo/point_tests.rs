@@ -14,12 +14,12 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use serde_json::Value;
 
-use super::modulation::{CornerFunction, CornerParameters};
+use super::modulation::{no_emission, CornerFunction, CornerParameters};
 use super::point::{
     Counterterm, MatchedContribution, MatchedPoint, MatchedScratch, Modulations, Part,
     SectorShower, Wanted,
 };
-use super::reference_tests::Worst;
+use super::reference_tests::{loss_of_digits, Worst};
 use super::scale::{EventKind, ScaleRange, ShowerScales};
 use super::start::{FromKinematics, ShowerStart, StartPoint, StartingScales};
 use crate::helas::repr::lorentz::LorentzVector;
@@ -423,7 +423,7 @@ fn h_loses_the_singularities_of_the_real_matrix_element() {
 }
 
 fn dump(jets: usize) -> Value {
-    let name = ["pp_to_ll.json", "pp_to_llj.json"][jets];
+    let name = ["pp_to_ll.json", "pp_to_llj.json", "pp_to_lljj.json"][jets];
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../validation/nlo/mcatnlo")
         .join(name);
@@ -498,10 +498,14 @@ fn sector_index(process: &FksProcess, real: &[i64], j: usize) -> usize {
 /// Below this `ξ` or `1 − y` MadGraph has a limit for the real matrix element, the soft one zero
 /// for a radiated quark, and no kernel.
 const NO_EVENT: f64 = 1e-6;
-/// Below this in `ξ` or `1 − y` the real matrix element is compared to `1e-7`: its
+/// Below this in `ξ` or `1 − y` the real matrix element is compared to [`NEAR_CORNER`]: its
 /// diagrams grow as `1/s_ij` and their sum as `1/√s_ij`, which leaves a relative error of
-/// `ε (1 − y)^(−3/2)`, `3e-8` at the closest banked point.
+/// `ε (1 − y)^(−3/2)`, `3e-8` at the closest banked point with up to one jet.
 const SINGULAR: f64 = 1e-5;
+/// By the number of jets. With two, the reference's momenta are off ours by `3e-9` at one
+/// point, and the matrix element here at those momenta by the `2.5e-6` that the
+/// reference's is.
+const NEAR_CORNER: [f64; 3] = [1e-7, 1e-7, 1e-5];
 
 /// Every weight of every banked point: the coefficient of `1`, `ln μR²` and `ln μF²`, the
 /// power of `g` and the momentum fractions of the real in both kinds of event, of the
@@ -513,26 +517,35 @@ const SINGULAR: f64 = 1e-5;
 /// is no comparison therefore. The virtual is compared for the Born without a jet. The
 /// terms on the event's kinematics are left out where MadGraph has their soft limit.
 ///
+/// The counterterm is compared partner by partner too, as shares of their sum, in which a
+/// wrong share of the colour flows cancels.
+///
 /// Catches a wrong value of any factor of any contribution, a contribution in the wrong
 /// kind of event or present where aMC@NLO has none, densities at the wrong fraction, and
-/// a wrong scale. Blind to what no banked point has: several leading flows, pairs of
-/// gluons joined twice, Borns that fail the cuts, a counterterm whose fraction exceeds
-/// one, and the partons of the densities.
+/// a wrong scale. Blind to what no banked point has: legs joined by both lines, Borns that
+/// fail the cuts, and the partons of the densities.
 #[test]
 fn points_are_those_of_the_reference() {
     let mut worst: BTreeMap<(usize, u64, bool), Worst> = BTreeMap::new();
     let mut fractions = Worst::new("momentum fractions");
     let mut scales = ["scale, S", "scale, H", "scale, Born terms"].map(Worst::new);
+    let mut by_partner = Worst::new("share of a partner in the counterterm");
+    let mut closed = 0;
     let mut states: BTreeMap<String, usize> = BTreeMap::new();
     let mut left_out = 0;
-    for jets in [0, 1] {
+    for jets in [0, 1, 2] {
         let document = dump(jets);
         let q2 = number(&document["scales"]["q_es"]).powi(2);
         for run in list(&document["runs"]) {
             let born_pdg = integers(&run["born_flavours"][0]);
             let legs = Legs::new(&born_pdg[..2], &born_pdg[2..]);
+            // The Borns with two partons were generated one by one.
+            let all = match jets {
+                2 => vec![legs.clone()],
+                _ => borns(jets as u32),
+            };
             let provider: &dyn VirtualProvider = if jets == 0 { &QuarkLineProvider } else { &Left };
-            let process = process(&borns(jets as u32), &legs, jets as u32, 2, provider);
+            let process = process(&all, &legs, jets as u32, 2, provider);
             let bound = process.bind();
             let matched = MatchedPoint::new(
                 &bound,
@@ -614,6 +627,9 @@ fn points_are_those_of_the_reference() {
                     }
                 };
                 record(0, &out);
+                let mut survival = BTreeMap::new();
+                // Entries with a counter-event of the FKS subtraction.
+                let mut subtracted = BTreeSet::new();
                 let mut of_born: Option<SectorShower> = None;
                 let mut in_soft_limit = BTreeSet::new();
                 let mut singular = BTreeSet::new();
@@ -648,6 +664,41 @@ fn points_are_those_of_the_reference() {
                         &mut out,
                     );
                     record(index, &out);
+                    survival.insert(index, no_emission(shower.hardness));
+                    if number(&sector["xi"]) >= NO_EVENT {
+                        let partners = list(&sector["partners"]);
+                        let theirs = partners.iter().map(|p| {
+                            let open = p["luminosity"]["factor"].as_f64().unwrap_or(0.0);
+                            closed += usize::from(open == 0.0 && number(&p["mc"]) != 0.0);
+                            (
+                                p["partner"].as_u64().unwrap() as usize - 1,
+                                open * number(&p["mc"]),
+                            )
+                        });
+                        let theirs: BTreeMap<usize, f64> = theirs.collect();
+                        let in_s = |partner: usize| {
+                            let of = |m: &&MatchedContribution| {
+                                m.event == EventKind::S && m.part == Part::MonteCarlo { partner }
+                            };
+                            let found = out.iter().filter(of);
+                            found
+                                .map(|m| m.contribution.coefficients.constant)
+                                .sum::<f64>()
+                        };
+                        let ours: BTreeMap<usize, f64> = theirs
+                            .keys()
+                            .map(|&partner| (partner, in_s(partner)))
+                            .collect();
+                        let [total, want_total] = [&ours, &theirs].map(|m| m.values().sum::<f64>());
+                        for (partner, want) in theirs {
+                            if want_total != 0.0 {
+                                let got = ours[&partner] / total;
+                                by_partner.add_scaled(got, want / want_total, 1.0, &what);
+                            }
+                        }
+                    }
+                    let counter_events = out.iter().filter(|m| m.part == Part::FixedOrder);
+                    subtracted.extend(counter_events.map(|m| (entry_type(m), index)));
                     let corner = number(&sector["xi"]).min(1.0 - number(&sector["y"]));
                     if corner < NO_EVENT {
                         in_soft_limit.insert(index);
@@ -684,7 +735,7 @@ fn points_are_those_of_the_reference() {
 
                 let keys: BTreeSet<_> = ours.keys().chain(theirs.keys()).copied().collect();
                 for key in keys {
-                    if key.0 == 14 && jets == 1 {
+                    if key.0 == 14 && jets > 0 {
                         continue;
                     }
                     if [1, 11, 12, 13].contains(&key.0) && in_soft_limit.contains(&key.1) {
@@ -695,7 +746,12 @@ fn points_are_those_of_the_reference() {
                     let zero = ([0.0; 3], [0.0; 2]);
                     let got = ours.get(&key).unwrap_or(&zero);
                     let want = theirs.get(&key).unwrap_or(&zero);
-                    let size = want.0.iter().fold(0.0, |m: f64, c| m.max(c.abs()));
+                    let mut size = want.0.iter().fold(0.0, |m: f64, c| m.max(c.abs()));
+                    // The entries proportional to `Π`.
+                    let only_limits = [4, 5, 6].contains(&key.0) && !subtracted.contains(&key);
+                    if [1, 8, 9, 10, 12, 13].contains(&key.0) || only_limits {
+                        size *= loss_of_digits(survival[&key.1]);
+                    }
                     let close = [1, 11].contains(&key.0) && singular.contains(&key.1);
                     let entry = worst.entry((jets, key.0, close)).or_insert_with(|| {
                         let near = if close { ", near a corner" } else { "" };
@@ -712,9 +768,12 @@ fn points_are_those_of_the_reference() {
         }
     }
     println!("counterterms: {states:?}; {left_out} terms at events in MadGraph's soft limit");
+    println!("{closed} counterterms with a momentum fraction above one");
+    assert_eq!(by_partner.assert_below(1e-10), 341);
+    assert_eq!(closed, 71);
     let mut nonzero: Vec<usize> = worst
         .iter()
-        .map(|((_, _, close), w)| w.assert_below(if *close { 1e-7 } else { 1e-9 }))
+        .map(|((jets, _, close), w)| w.assert_below(if *close { NEAR_CORNER[*jets] } else { 1e-9 }))
         .collect();
     nonzero.extend(
         [&fractions]
@@ -724,8 +783,8 @@ fn points_are_those_of_the_reference() {
     );
     let expected = [
         30, 20, 40, 15, 52, 22, 5, 4, 4, 16, 10, 10, 20, 119, 54, 162, 48, 186, 51, 12, 9, 9, 37,
-        8, 74, 74, 1658, 198, 198, 74,
+        8, 74, 74, 163, 89, 267, 75, 317, 81, 24, 18, 18, 82, 19, 75, 75, 3600, 446, 446, 163,
     ];
     assert_eq!(nonzero, expected, "nonzero references");
-    assert_eq!(left_out, 17);
+    assert_eq!(left_out, 21);
 }

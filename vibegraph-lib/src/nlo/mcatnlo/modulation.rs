@@ -10,6 +10,11 @@ fn smooth_step(t: f64, power: f64) -> f64 {
     rising / (rising + (1.0 - t).powf(power))
 }
 
+/// `1 − smooth_step(t)`, which keeps its digits where it is small.
+fn falling_step(t: f64, power: f64) -> f64 {
+    smooth_step(1.0 - t, power)
+}
+
 /// `D(q)`: the fraction of S events whose shower starts above the hardness `q`
 /// (`emscwgt` of `xmcsubt`).
 ///
@@ -21,7 +26,7 @@ pub fn starting_scale_damping(hardness: f64, range: &ScaleRange) -> f64 {
         return if hardness <= range.max { 1.0 } else { 0.0 };
     }
     let position = (hardness - range.min) / (range.max - range.min);
-    1.0 - smooth_step(position.clamp(0.0, 1.0), 2.0)
+    falling_step(position.clamp(0.0, 1.0), 2.0)
 }
 
 /// Below this hardness the real emission belongs to S events altogether, GeV.
@@ -32,8 +37,8 @@ const NO_EMISSION_UPPER: f64 = 10.0;
 /// `Π(q)`: the smooth stand-in for the shower's no-emission probability that multiplies
 /// the counterterm and the H event's real matrix element (`bogus_probne_fun`).
 pub fn no_emission(hardness: f64) -> f64 {
-    let below = (NO_EMISSION_UPPER - hardness) / (NO_EMISSION_UPPER - NO_EMISSION_LOWER);
-    1.0 - smooth_step(below.clamp(0.0, 1.0), 4.0)
+    let above = (hardness - NO_EMISSION_LOWER) / (NO_EMISSION_UPPER - NO_EMISSION_LOWER);
+    smooth_step(above.clamp(0.0, 1.0), 4.0)
 }
 
 /// A function of `|w|` that is 1 away from `|w| = 1` and falls to 0 before it
@@ -71,7 +76,7 @@ impl CornerFunction {
         if w >= CORNER {
             0.0
         } else if w > edge {
-            1.0 - smooth_step((w - edge) / (1.0 - edge), 2.0 * self.alpha)
+            falling_step((w - edge) / (1.0 - edge), 2.0 * self.alpha)
         } else {
             1.0
         }
