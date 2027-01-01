@@ -876,3 +876,31 @@
   aMC@NLO: matched 7.77% against 7.80%; merged 0+1 19.7% against 20.0%;
   merged 0+1+2 26.8% (one run); cost factors `(1 − 2f)⁻²` of 1.40, 2.72
   and 4.6.
+* **X3 merged, gated, with two jets in the Born** (`c612b90`; its code
+  `c21aaa8`): `@0`, `@1`, `@2` merged through the command; folded Borns with
+  a flavour copy picked per event; the sampled virtual in S with its fit,
+  the map shares, the sector shares and the group shares stored in the
+  artifact; events accepted in two steps with the exact one-loop amplitude
+  in the second (1.19 evaluations per event). Reported by X3: workspace
+  and hermetic 3151 passed, 0 failed, 49 ignored; clippy clean with and
+  without `extended-validation`; the two-parton dump reproduced call by
+  call (44 of 45, one round-off tie). The manager type-checked the merge
+  with K4's per-Born record (`cargo check --workspace --all-targets`,
+  clean); the hermetic job on the merged tip is running. X3's correction:
+  the heavy tail it first blamed on the Born below the cut came from a
+  single process line taken alone, which is not finite (the same finding
+  as K4's); on the full two-jet process the variance is finite and the
+  limit is points per channel (544 channels per kind).
+* **R7, from the pinned source**: a folded S event carries one fold's
+  scale, picked with probability `|w_fold|/Σ|w_fold|` and then one FKS
+  configuration inside it by modulus without the Born and n-body terms;
+  the folds are a tensor product over `ξ`, `y`, `φ`, stratified in
+  intervals of the adapted grid with all Born variables and the position
+  inside the cell shared; only S signs are averaged, an H event is one
+  fold's contribution; the virtual is computed once; the grid step runs
+  unfolded. Passed on to E1. Its first `4, 4, 1` run is going.
+* **The five 0+1+2 runs for the gate started on this host** at 05:22 UTC
+  (4M × 6 and 100 000 events each, the binary of `a6ef691`, which X3 states
+  differs from the merged state in a warning text and documentation only):
+  about two hours a run, so the showered comparison against R8's bank
+  comes in the afternoon (UTC) unless X3's sampling work shortens it.
