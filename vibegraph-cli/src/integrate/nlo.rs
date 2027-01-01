@@ -16,6 +16,7 @@
 //! run reads, the process, the run card with every setting it has to change, and last
 //! the parton densities, the only input that can need the network.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -182,6 +183,8 @@ struct BornObject {
     sigma: SigmaObject,
     /// Without the correction; of the same points.
     lo: SigmaObject,
+    /// What the correction is made of, by the names of [`PartObject::part`].
+    parts: BTreeMap<&'static str, SigmaObject>,
 }
 
 /// A part with the name it is printed under.

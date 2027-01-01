@@ -365,6 +365,8 @@ pub struct BornCrossSection {
     pub nlo: Estimate,
     /// Of the same points as [`nlo`](Self::nlo).
     pub lo: Estimate,
+    /// What the correction is made of, in the order of [`Part::ALL`]; of the same points.
+    pub parts: [Estimate; Part::ALL.len()],
 }
 
 /// The integral of the weight, pb.
@@ -601,6 +603,7 @@ impl<'a> FksIntegrand<'a> {
                 .map(|born| BornCrossSection {
                     nlo: of_channels(Some(born)),
                     lo: of_born(born, 0),
+                    parts: Part::ALL.map(|part| of_born(born, 2 + part as usize)),
                 })
                 .collect(),
             lo,
