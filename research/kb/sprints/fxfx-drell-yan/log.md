@@ -1447,3 +1447,35 @@
 * Sixth merged integration (seed 6): no jet 1796.9 ± 2.3, one jet 910.1 ±
   4.5, two jets 443.4 ± 14.6, total 3150.3 ± 15.4 pb; 26.89% negative; 548
   of 140 187 one-loop points without a value, 1.3e-4 of the leading order.
+* **Does the gate's build speak for the tip?** The merged 0+1+2 runs are
+  made with X3's `a6ef691`; K4's shares, E1 and E2 were merged after it.
+  The manager built the tip (`aee4064`, release) and ran both builds on the
+  0+1+2 card at one seed (77, 300 000 × 2): the same points accepted in
+  each iteration (373 139 of 757 088, then 1 072 009 of 1 752 247) and the
+  six parts equal to six or seven digits (total 3096.292 against 3096.291
+  pb; S with two jets 352.2095 against 352.2085, on a part that cancels
+  from a modulus of 2067). The difference is the order of one
+  multiplication (X3, from the diff: E1 multiplies the Born terms by the
+  spread after summing them). So the tip samples what `a6ef691` samples,
+  and the gate's runs stand for it; the artifact format differs (4 and 5),
+  so the events of a run are made by the build that integrated it.
+* **X3 does not hand its sampling work back for this sprint**; it stays on
+  `claude/fxfx-X3` (`70201bb1`, code `454a2b92`, gated there without E2
+  and without real densities). Its own correction of what it reported
+  earlier: the "5.7 times" is one seed's wall time on a shared machine
+  without loops, not a per-point figure and not a gain in error; over
+  eight seeds the two-jet parts scatter by 18 pb where runs quote 8 to 9,
+  no gain at equal points; the heaviest H points are real emissions off a
+  Born below the jet cut, which the new code makes heavier by evaluating
+  such Borns with a probability as low as 0.05. The sprint closes on the
+  current tip.
+* **The formal fixed-order gate, one jet, run by R6 on its machine**
+  (`pixi run validate-nlo-jets` on `2dbbbe0`, unedited): every reading
+  inside its limits against the by-points row: LO 224.884 ± 0.058 against
+  224.926 ± 0.094 (−0.38), NLO 308.61 ± 0.27 against 308.13 ± 0.39
+  (+1.01), K 1.3723 ± 0.0012 against 1.3699 ± 0.0018 (+1.09); no lost
+  one-loop point. R6's correction to the manager's message: these are the
+  seeds (11 to 15) and budgets of the manager's earlier runs, and the
+  means agree to every digit, so this is the formal test and a
+  reproduction on a second machine, **not** more statistics. Two jets: 42
+  minutes a seed there, due about 18:40 UTC.
