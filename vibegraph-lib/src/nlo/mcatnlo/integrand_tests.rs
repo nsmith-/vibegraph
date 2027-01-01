@@ -206,7 +206,8 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                     }
                 };
                 let want = factor * on_born + rest;
-                let groups = 2 + jets as usize;
+                // One group for each leg that emits: of identical partons only one does.
+                let groups = mothers.len();
                 let mut got = 0.0;
                 let mut size: f64 = fixed_terms.iter().map(|w| w.weight.abs()).sum();
                 let mut seen = [0.0; 2];
