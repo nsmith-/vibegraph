@@ -18,9 +18,9 @@ next-to-leading order it computes one thing, a **fixed-order QCD cross section**
 for a class of processes with massless partons ([design](nlo-subtraction-design.md)).
 NLO is outside the release goal ([release-scope decision](../decisions/release-scope-lo-mlm.md);
 its enforcement is in [release scope](release-scope.md)). Still missing are
-[events and matching to a shower](../backlog/feature/nlo-events-and-shower-matching-missing.md),
+events and matching to a shower (closed by the fxfx-drell-yan sprint),
 [massive partons](../backlog/feature/nlo-massive-coloured-partons-refused.md),
-[a jet definition](../backlog/feature/nlo-jet-definition-missing.md),
+a jet definition (closed by the fxfx-drell-yan sprint),
 [electroweak corrections](../backlog/feature/nlo-electroweak-corrections-missing.md)
 and [loop-level models](../backlog/feature/loop-level-ufo-models-unsupported.md) on
 a process card. This concept records what NLO needs in general, so that the

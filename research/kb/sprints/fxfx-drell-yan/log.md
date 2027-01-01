@@ -990,3 +990,121 @@
   60% for two jets; a marginal two-jet pull is to be read with the largest
   factors in hand. The bank is ten event runs on **one** integration: the
   five-independent-runs rule holds on vibegraph's side only.
+* **R6, interim: most of the two-jet leading-order difference is
+  aMC@NLO's, and the mechanism is found.** MINT weights its iterations by
+  1/error (`mint_module.f90`, `combine_iterations`), and an iteration that
+  misses a peak is both low and quotes a small error. Redoing that
+  weighting from the saved logs reproduces every banked seed; averaging the
+  same iterations by their points gives two-jet LO 77.963 ± 0.027 (banked
+  77.850; every seed moves up), two-jet NLO 83.97 ± 0.37 (banked 84.00, no
+  common direction), one-jet LO 224.93 ± 0.09, one-jet NLO 308.13 ± 0.39,
+  and the `e+ e-` jet-cut NLO 1.81263 ± 0.00023 (banked 1.81344; the
+  separate integral 1.81236 ± 0.00008). The subprocess census is
+  machine-checked equal (116 ordered subprocesses on both sides, 28
+  classes). vibegraph's ordinary tree level per class sums to 77.949 ±
+  0.023 (two seeds so far); MadEvent, one run, reads 77.97 ± 0.05. Per
+  group the difference is not uniform (so not a coupling, flux or cut
+  factor); `q q̄ → g g` stays 0.5% apart (20 fb), unexplained.
+* **That leaves the sector run's own leading order as the open point**:
+  78.070 ± 0.037 over four seeds (spread 0.016 against quoted 0.075 each)
+  is +0.14%, 2.8σ, above three integrators that agree at 77.96. K4 is
+  asked for the leading order per Born in the record, a hermetic
+  comparison of the sector run's Born part with the ordinary integration
+  at a precision that sees 0.1%, and why four seeds agree five times
+  better than their quoted errors.
+* E1's folding at the real setup, first of five runs on this host
+  (`4, 4, 1`, 400k × 6): σ 1801.6 ± 1.2 pb; S 0.31% negative, H 7.30%, all
+  2.24% (aMC@NLO at the same folding: 0.21%, 7.10%, 2.12%); modulus 1886.3
+  against aMC@NLO's 1882.3 pb; the events written give 2.23%.
+* **Folded matched Drell–Yan against aMC@NLO at the same folding: PASS; and
+  against the unfolded bank it fails the way aMC@NLO's own folded sample
+  does.** The manager's runs on this host: E1's `f4e1340` (release), the
+  matched card plus `4, 4, 1 = folding`, five runs (seeds 21 to 25, 400k ×
+  6, 100 000 events each), `nlo_bank.py compare --shower qed_off`.
+
+  | pb | aMC@NLO `4, 4, 1` | vibegraph `4, 4, 1` | pull | aMC@NLO unfolded | pull of the folded sample |
+  |---|---|---|---|---|---|
+  | σ | 1801 ± 1.5 | 1803 ± 0.65 | +1.48 | 1802 ± 1.2 | +0.59 |
+  | 0 jets | 1421 ± 1.2 | 1423 ± 1.0 | +1.41 | 1419 ± 1.1 | +2.46 |
+  | 1 jet | 312.6 ± 0.78 | 312.4 ± 0.77 | −0.18 | 315.6 ± 0.9 | −2.74 |
+  | 2 jets | 57.70 ± 0.28 | 58.14 ± 0.28 | +1.13 | 58.08 ± 0.21 | +0.17 |
+  | ≥3 jets | 9.836 ± 0.10 | 9.774 ± 0.10 | −0.43 | 9.509 ± 0.076 | +2.09 |
+
+  Against the folded bank the seven shapes have `p` = 0.29 to 0.93 and the
+  largest bin pull is 2.54 against 4.03: verdict PASS, five runs. Against
+  the unfolded bank: `pT(ee)` `p` = 8e-8, leading-jet `pT` 2e-7, `d01`
+  2e-7, largest bin pull 5.28: verdict FAIL, as R7 found for aMC@NLO's
+  folded sample against its own unfolded one. So the folding reproduces
+  aMC@NLO's including what it does to the shower's starting scale, and the
+  gate has shown that it tells the two apart. Negative events: 2.24%
+  (S 0.31%, H 7.30%) against aMC@NLO's 2.12% (0.21%, 7.10%) and 7.8%
+  unfolded; the cost factor `(1 − 2f)⁻²` falls from 1.40 to 1.10.
+  E1 has since changed the strata from equal lengths to groups of cells of
+  the trained grid, as aMC@NLO has them (S negative 1.6% → 0.6% with toy
+  densities); these runs are of the equal-length version.
+* **Fixed order with one and two jets against aMC@NLO, five seeds each**
+  (exit criterion 1; the manager's runs on this host with K4's test line,
+  `--virtual loops --fixed-budget --niter 8`, seeds 11 to 15, real
+  densities; one jet at 2M points on the merged code with the per-Born
+  record, two jets at 6M, four seeds on K4's `ee9ede0` and one on the
+  merged code, which K4 states sample identically; unweighted means, error
+  the larger of quoted and spread):
+
+  | | vibegraph | aMC@NLO, banked | pull | aMC@NLO, iterations averaged by points (R6) | pull |
+  |---|---|---|---|---|---|
+  | one jet, LO | 224.884 ± 0.058 (χ²/dof 0.53) | 224.876 ± 0.105 | +0.07 | 224.93 ± 0.09 | −0.43 |
+  | one jet, NLO | 308.61 ± 0.27 (0.89) | 308.10 ± 0.28 | +1.32 | 308.13 ± 0.39 | +1.01 |
+  | one jet, K | 1.3723 ± 0.0012 | 1.3701 ± 0.0015 | +1.15 | | |
+  | two jets, LO | 78.059 ± 0.033 (0.26) | 77.850 ± 0.022 | +5.24 | 77.963 ± 0.027 | +2.25 |
+  | two jets, NLO | 84.68 ± 0.22 (0.81) | 84.00 ± 0.32 | +1.75 | 83.97 ± 0.37 | +1.66 |
+  | two jets, K | 1.0849 ± 0.0028 | 1.0790 ± 0.0041 | +1.17 | | |
+
+  One-loop points without a value: none of 229 417 with one jet; 60 to 85
+  of 57 000 a seed with two. **Reading.** The NLO cross sections agree with
+  aMC@NLO within 1.8σ for both multiplicities (+0.16% and +0.81%), inside
+  K4's pre-set limits (pull < 3; relative 0.3% and 3%). The two-jet leading
+  order does not agree with the banked number, whose bias R6 has explained
+  (above), and is 2.25σ above the corrected one; against vibegraph's own
+  ordinary tree level (77.949 ± 0.023) the sector run's Born part is
+  +0.14%, with a seed spread half its quoted error. That is an open
+  question about the sector run's Born part (K4 has it), not a pass. The
+  formal test `validate_nlo_amcatnlo` has not been run on the banked rows:
+  its two-jet LO reading would fail on the banked 77.850 for the reason R6
+  found; how the row is banked (MINT's weighting or the average by points)
+  is R6's to propose.
+* Folding over the trained grid's strata (E1's `000c26d`), the same five
+  runs repeated on this host: **PASS** against aMC@NLO's `4, 4, 1` bank (σ
+  +1.43; 0, 1, 2, ≥3 jets +1.51, −0.21, +0.66, −0.78; shapes `p` = 0.36 to
+  0.97; largest bin pull 2.45 against 4.03); negative events 2.07% (S
+  0.08%, against aMC@NLO's 0.21%; all 2.12%). R7 is asked for five folded
+  FxFx 0+1 runs at `2, 2, 1` (one run at `4, 4, 1` costs it 2 to 2.5
+  hours) as the reference for the merged folded comparison.
+* **0+1+2, first full run after the shower** (seed 1, 100 000 events,
+  qCut 20, against the restored bank; bank against vibegraph, pb): merged
+  1891 ± 6.6 against 1879 ± 10 (−0.96); from 0, 1, 2 jets −0.67, +0.43,
+  −1.19; 0, 1, 2, ≥3 jets 1407 ± 3.3, 333.4 ± 3.0, 105.3 ± 2.6, 44.48 ± 1.3
+  against 1408 ± 5, 330.8 ± 5, 98.79 ± 4.3, 41.59 ± 2.4 (+0.10, −0.45,
+  −1.30, −1.06); shapes `p` = 0.12 to 0.84; largest bin pull 2.63 against
+  4.03; "too coarse" on seven scalars with one run and nothing else. The
+  events' signs give 3190 ± 19 pb against the integration's 3141 ± 15
+  (pull +2.06): 4.0% of the modulus in overweights, 2.2% above the maxima
+  as 2703 repeated records, largest ratio 102.
+  **Cost and a change of plan**: 100 000 events took 113 minutes on shared
+  cores, so five such runs would end late in the evening (UTC). One run's
+  errors are 1.5 to 1.8 times the bank's; five runs of 50 000 events reach
+  the gate's rule (each scalar's error within 1.5 times the bank's) with
+  room, so runs 2 to 5 make 50 000 events. Decided on the errors, with run
+  1's pulls already seen (none above 1.3).
+* **Four backlog items closed and deleted**, each on a measurement the
+  manager ran: `cli-cannot-use-the-loop-engine` (`--virtual loops`, lost
+  points counted and recorded with the provider in `nlo.json`; `p p > e+
+  e- j [QCD]`, outside the analytic class, 308.61 ± 0.27 against aMC@NLO's
+  308.10 ± 0.28 pb); `nlo-jet-definition-missing` (anti-kT on the real and
+  the subtraction kinematics; the `e+ e-` jet-cut row is gated and passes,
+  and the jet rows above); `nlo-coloured-final-states-at-proton-beams-refused`
+  (the same one-jet row, by FKS sectors rather than the dipole maps the
+  item foresaw); `nlo-events-and-shower-matching-missing` (matched `p p >
+  e+ e- [QCD]`: σ, S, H against aMC@NLO and the showered comparison
+  pass). Links to them in the two earlier close-outs, two pipeline
+  concepts, two backlog items and the gridpack-refusal table now read as
+  plain text.

@@ -27,4 +27,4 @@ with `−I`, but a pole is blind to a finite constant ([M2](../../sprints/nlo-fi
 parts agree with MadLoop
 ([measurement](../../validation/one-loop-amplitudes-against-madloop.md)). That says nothing about
 `K_g`, `K̄^gg` or `K̃^gg`, which belong to the subtraction, so this item gains weight once the
-engine is [reachable from the CLI](../feature/cli-cannot-use-the-loop-engine.md).
+engine is reachable from the CLI (closed by the fxfx-drell-yan sprint).
