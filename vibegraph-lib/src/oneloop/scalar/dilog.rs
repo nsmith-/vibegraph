@@ -155,4 +155,38 @@ mod tests {
             }
         }
     }
+
+    /// The same for an endpoint anywhere in the complex plane, where the
+    /// logarithm is the principal one or not by the length of the path, with
+    /// the derivative taken from the code as well. Blind to the sheet the
+    /// caller asks for.
+    #[test]
+    fn the_complex_continuation_is_the_integral_along_the_path() {
+        for size in [0.2_f64, 0.9, 1.3, 7.0] {
+            for turns in [-1.9_f64, -1.3, -0.7, -0.05, 0.05, 0.7, 1.3, 1.9] {
+                let start = Complex64::new(size.ln(), 0.0);
+                let end = start + Complex64::new(0.0, PI * turns);
+                let steps = 400;
+                let step = (end - start) / steps as f64;
+                let integral: Complex64 = (0..steps)
+                    .map(|k| {
+                        let a = start + step * k as f64;
+                        super::super::segment_mean(a, a + step, |log| {
+                            log.exp() * log_over_one_minus_complex(log.exp(), log)
+                        }) * step
+                    })
+                    .sum();
+                let continued = li2_one_minus_complex(end.exp(), end);
+                let expected = li2_one_minus(size, start) + integral;
+                assert!(
+                    (continued - expected).norm() < 1e-12,
+                    "|z| = {size}, {turns} half turns: {continued} against {expected}"
+                );
+            }
+        }
+        for x in [0.0999, 0.1001] {
+            let x = Complex64::new(0.6 * x, 0.8 * x);
+            assert_close(log_1p_over(x) * x, (1.0 + x).ln());
+        }
+    }
 }
