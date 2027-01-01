@@ -1434,3 +1434,16 @@
   `runs/fxfx012/` of this sprint's folder, where the manager's own runs'
   summaries go too, so that the gate's cells can be recomputed with
   `nlo_bank.py compare --b-bank` from the tree.
+* **R8's informational bank choice merged** (`aed6b5d`; 61 tool tests pass
+  here): `qcut20_restored_channels`, `qcut30_restored_channels`, each
+  channel normalised to its event-step integral, not to be gated on. Paired
+  against `*_restored` on the same events no shape moves (p 0.17 to 0.92),
+  no bin by more than 0.83% or 0.27 of the bank's error, the merged σ by
+  +0.02%, rates with two or more jets by +0.2 to +0.4%. So aMC@NLO's low
+  absolute weights per channel do not bear on the gate. R8's caveat: its
+  paired errors are too large by up to a factor of two, so a small real
+  tilt could hide; the size limits do not depend on that. None of R8's
+  2 000 000 records repeats.
+* Sixth merged integration (seed 6): no jet 1796.9 ± 2.3, one jet 910.1 ±
+  4.5, two jets 443.4 ± 14.6, total 3150.3 ± 15.4 pb; 26.89% negative; 548
+  of 140 187 one-loop points without a value, 1.3e-4 of the leading order.
