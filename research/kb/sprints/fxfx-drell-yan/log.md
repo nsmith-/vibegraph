@@ -1152,3 +1152,99 @@
   implementation of H summed over the sectors of one real configuration,
   S over all mother legs on the merged sample, and the table that decides
   whether the reweighting of arXiv:2502.08053 proper is worth building.
+* **R6 and K4 merged** (`46d71da`, `85cffc1`; one conflict in the
+  fixed-order test, both sides kept: the reading a row names and the
+  settings per row). The reference file holds the by-points reading beside
+  aMC@NLO's own for the three rows whose logs exist, and `gate_reads` says
+  which a gate uses; R6 recomputed MINT's 1/error average from the
+  iterations for all 40 runs (agreement to 2e-4, enforced by the
+  extractor, which stops under a planted equal weighting). The jet-cut
+  `e+ e-` row passes closer than before (pulls −0.28, −0.03, +0.19). K4:
+  `by_born[i].lo`; the Born's weight in the sector run equals the ordinary
+  integrand point by point (1e-9, a test); a Born-only build against the
+  ordinary integration over ten seeds each, toy densities, −0.027 ±
+  0.032%; the quoted errors are calibrated (χ²/dof 0.958 on 414). So the
+  low scatter of the five seeds was chance, and the two-jet leading order
+  is closed as a reference effect. The
+  [comparison concept](../../validation/nlo-amcatnlo-comparison.md) has a
+  section on the two readings. R6 removed the two-jet raw seed records
+  from the tree before my message asking to keep them; they are in
+  history (`36c1932`) and the JSON holds every seed. `cargo check --locked
+  --workspace --all-targets --features extended-validation` on `85cffc1`:
+  clean; hermetic tests running.
+* Hermetic job on `85cffc1` (E1, K4 and R6 merged; no submodule, its own
+  build directory): 3161 passed, 0 failed, 53 ignored.
+* **Found items filed, first batch: 25 backlog items** from the reports of
+  the sessions that have ended (B1, D1, E0, E1, G1, J1, K2, K3, K4, M1, P5,
+  R0–R3, R6–R8, S2–S4, V1, X1, X3), and R6's evidence added to
+  `llj-family-reads-high-vs-seed-records`. Two are `needs-user`: the
+  MadGraph defects found and not reported upstream, and the 23 commits on
+  the sprint branch authored as the model. Not filed, with the reason:
+  K1's invalid JSON in the FKS bank (no `Infinity` is left in it); R0's
+  `AlphaS_MZ` label (the coupling is interpolated from the set's table,
+  and the manifest records the label's meaning); S3's note on
+  `mlm_match.py` (the NLO samples have their own reader); V1's items that
+  later sessions closed (the engine on a real set, the refusal of the
+  one-jet process); small API notes the next session resolved. Still to
+  file at close-out: what X3, E2, R7 and R8 leave, and the items on the
+  precision of the two-jet parts and on the reweighting proper, which
+  depend on their results.
+* **R7's addendum merged**: banks of folded FxFx samples
+  (`dy4f_fxfx01_fold221`, five runs; `dy4f_fxfx01_fold441`, one run, not
+  for comparison). aMC@NLO's negative fractions for FxFx 0+1: 20.0%
+  unfolded, 14.6% at `2, 2, 1`, 13.5% at `4, 4, 1` (CPU 2630, 5950, 19990 s
+  a run); with one jet H stays at 47% whatever the folding. Folding does
+  not visibly move the FxFx shapes: its `2, 2, 1` sample passes against
+  its unfolded bank at both merging scales, though `SCALUP` of S events
+  without a jet shifts as in the matched case. **A correction to the
+  unfolded 0+1 bank**: the weight aMC@NLO loses above its bound moves
+  about 12 pb of the one-jet multiplicity from H to S, so the bank's H
+  (477.8 ± 3.1) is low by 2.5% and an unbiased sample sits near 490
+  (491.4 ± 3.5 folded, where the loss is small). **vibegraph's five
+  unfolded runs give H = 493.3 ± 2.2 pb** (440.6 without a jet, 52.6 ± 2.1
+  with one), on the unbiased side, measured before this was known. S and H
+  were never among the gate's scalars for FxFx (the comparison lists σ
+  integrated, merged and the jet rates), so the 0+1 verdicts stand.
+* **E2's measurement of H summed over every sector that reaches one real
+  configuration** (toy densities, five seeds): with one jet the negative
+  fraction goes 45.1% → 42.4% and the negative modulus falls by a third;
+  at a soft second parton (5 to 10 GeV) the fraction rises. Inferred on
+  E1's table: merged 0+1 at `4, 4, 1` 14.0% → 11.2%, for 5.5 times the
+  cost of an H point and with no clean rule for the event's colour flow
+  and scale range. The negative weight at a soft second parton is a
+  property of the summed density, not of its split into sectors. Not
+  implemented, by the brief's rule; E2 goes on with the Born-level scale.
+* **Correction to the entry above on S and H**: the comparison tool does
+  gate S and H for FxFx when both sides mark them; they were absent from
+  the 0+1 comparisons because vibegraph's merged files do not mark the two
+  kinds where the tool reads them, and the tool leaves out a type one side
+  lacks. The verdicts stand. R7 changes the tool so that S and H are
+  reported and not counted in FxFx mode, since the unfolded FxFx bank's
+  split is biased by the lost overweight.
+* **E2: the Born-level starting scale exists as an option** (`born =
+  s_event_start`, default `radiation`, which is the pin's choice) and
+  passes its per-point identity (folded against unfolded at fixed Born:
+  4e-18 of the cross section at another scale, against 1.7 to 5.0% by
+  default). E2 corrected the brief: the option is the condition the later
+  paper derives (nothing given to the shower with an S event may depend on
+  the radiation point; S4's section 3), and the pinned aMC@NLO violates it
+  even unfolded, writing the top of the range where the sampled point has
+  no counterterm. So the option will differ from the pinned reference,
+  folded or not, by the effect that paper quotes (up to 12% near `pT(ee)`
+  of 30 GeV for the whole new construction); the testable claim is
+  **folded with the option equals unfolded with the option**. Five runs
+  each are queued on this host behind the merged gate runs (driver
+  `born.sh`), with both also compared against `dy4f_0j` for the record.
+* **Three of the five merged 0+1+2 runs, preview** (run 1 with 100 000
+  events, runs 2 and 3 with 50 000; against the restored bank): no pull
+  fails at either merging scale (largest 1.56, on the integration's
+  total), all seven shapes pass (p 0.11 to 0.76 at 20 GeV, 0.034 to 0.87
+  at 30; largest bin pull 2.29 and 3.00 against 4.03). Too coarse at
+  three runs: the two-jet scalars and the rate of three or more jets.
+  Seed 3's two-jet H part has an error of 33 pb where seeds 1 and 2 have 9
+  and 14. **Decided now, on the errors and before the five-run pulls
+  exist**: the rate of three or more jets is limited by events, and 300 000
+  events would leave its error at 1.5 to 1.6 times the bank's, at or above
+  the rule's 1.5; so two more runs (seeds 6 and 7, 50 000 events each) are
+  queued behind the five, and the gate is read at five and at seven. The
+  reading at five is recorded whatever it says.

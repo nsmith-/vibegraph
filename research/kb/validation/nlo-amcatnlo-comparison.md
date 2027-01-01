@@ -63,6 +63,33 @@ the two Drell–Yan windows and 1.114767 for the W; both programs agree with the
 above is the context. The W row's K scatters more than its quoted error at this
 budget ([item](../backlog/validation/nlo-w-row-k-error-understated.md)).
 
+## Two readings of aMC@NLO's runs
+
+aMC@NLO's integrator (MINT, `combine_iterations` in `mint_module.f90`) weights
+the iterations of each integration job by one over their error. An iteration
+that misses a peak reads low and quotes a small error, so it counts too much,
+and at a loose accuracy the total comes out low by more than its error. The
+reference file therefore holds, for the rows whose run logs were kept, a second
+reading (`by_points`): the same iterations averaged by their number of points.
+A row's `gate_reads` names the reading its gate compares with; the five rows
+above read aMC@NLO's own numbers, since their logs were not kept, and may carry
+the same bias below their errors.
+
+Rows with jets (σ in pb; anti-kT, fixed scale):
+
+| row | | aMC@NLO's own | by points | vibegraph, seeds 11–15 |
+|---|---|---|---|---|
+| `ee500_jj_ptj100_etaj15` | NLO | — | 1.81263(23) | gate pull −0.03 |
+| `dy13_4f_j_ptj30` | LO | 224.876(105) | 224.93(9) | 224.884(58) |
+| | NLO | 308.10(28) | 308.13(39) | 308.61(27) |
+| `dy13_4f_jj_ptj30` | LO | 77.850(22) | 77.963(27) | 78.059(33) |
+| | NLO | 84.00(32) | 83.97(37) | 84.68(22) |
+
+The two-jet leading order is where the bias shows: MadEvent gives 77.980(24) and
+vibegraph's ordinary tree-level integration 78.011(26) for the same setup, both
+with the by-points reading and 5σ from aMC@NLO's own. The record of how this was
+found is the `fxfx-drell-yan` sprint's R6 report.
+
 ## Poles and finite parts
 
 Seven processes at four points each (two kinematic points, two `μR`), relative to

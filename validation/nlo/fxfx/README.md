@@ -44,13 +44,15 @@ with it (`compare`), for instance
 | | `qed_on` | one run with aMC@NLO's default QED shower; not for comparison |
 | `dy4f_0j_fold221`, `dy4f_0j_fold441` | `qed_off` | the same with the S events folded (`folding = 2, 2, 1` and `4, 4, 1`) |
 | `dy4f_fxfx01` | `qcut20`, `qcut30` | FxFx at `qCut` 20 and 30 GeV, `nJetMax = 1`, QED shower off |
-| `dy4f_fxfx012` | `qcut20`, `qcut30` | the same with up to two jets, `nJetMax = 2` |
+| `dy4f_fxfx01_fold221` | the same | with the S events folded `2, 2, 1` |
+| `dy4f_fxfx01_fold441` | the same | folded `4, 4, 1`, one run: for its negative fractions, too small to compare with |
+| `dy4f_fxfx012` | `qcut20`, `qcut30` | the same as `dy4f_fxfx01` with up to two jets, `nJetMax = 2` |
 | | `qcut20_restored`, `qcut30_restored` | the same events with the weight put back that the unweighting loses (below) |
 
 aMC@NLO accepts an integrand value above its unweighting bound as one event of
 the usual weight, so its files miss the excess. In `dy4f_0j` that is 0.1 % of
 `Σ|w|`; in the one-jet multiplicity of `dy4f_fxfx01` it is 2.4 %, more than
-half of it negative, and those events add up to about 3 % more than the integrated
+half of it negative, and those events add up to 1.9 ± 0.7 % more than the integrated
 cross section (`events_over_integrated_1`). The bank therefore normalises each
 multiplicity to its line of the `<init>` block. What is left was measured by
 giving 100 000 events their lost weight back and comparing the same events with
@@ -58,6 +60,12 @@ and without it: the merged cross section moves by +0.24 % at `qCut = 20`
 (+0.12 % at 30), the rates of one and more jets by +0.5 to +0.9 %, and the bins
 of the shapes by at most about 1.2 % where they are measured to better than
 0.5 %.
+
+The same loss moves 12 pb of the one-jet multiplicity from H to S, which no
+normalisation by multiplicity repairs: the H cross section of `dy4f_fxfx01` is
+low by about 2.5 %, more than its quoted error. For FxFx, `compare` therefore
+prints S and H as not gated and leaves them out of the verdict; matched samples
+are still judged by them.
 
 ## Folded samples
 

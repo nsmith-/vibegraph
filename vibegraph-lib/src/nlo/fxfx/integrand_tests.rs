@@ -270,7 +270,7 @@ fn the_factors_change_the_cross_section_beyond_next_to_leading_order_only() {
                 for _ in 0..POINTS {
                     let u: Vec<f64> = (0..ndim).map(|_| rng.random()).collect();
                     let channel = rng.random_range(0..with.channel_count());
-                    let mut shares = [0.0; 2];
+                    let mut shares = [0.0; SHARES];
                     let plain = without.value_in_channel_shared(channel, &u, &mut shares);
                     let difference = with.value_in_channel(channel, &u) - plain;
                     change += difference;

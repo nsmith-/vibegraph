@@ -8,6 +8,11 @@
 //! `max(quoted, spread)` (`common/seeds.rs`): aMC@NLO quotes about half its own seed
 //! scatter on the `Z`-window row.
 //!
+//! A row says which reading of aMC@NLO's runs it is compared with (`gate_reads`). aMC@NLO
+//! averages the iterations of a run with weights of one over their error, which biases its
+//! total: the file's `by_points` averages the same iterations by their number of points, and
+//! a row that has it reads it. The rows whose logs were not kept read aMC@NLO's own totals.
+//!
 //! The two sides share the parton density set and the electroweak inputs, and nothing
 //! else: another program, FKS subtraction instead of dipoles, MadLoop's virtuals instead
 //! of the analytic ones. The rows with jets beside a lepton pair at protons use FKS
@@ -106,6 +111,23 @@ struct Row {
     process: String,
     vibegraph_run_card: String,
     alpha_s: f64,
+    gate_reads: Reading,
+    /// aMC@NLO's own totals.
+    #[serde(flatten)]
+    amcatnlo: Totals,
+    by_points: Option<Totals>,
+}
+
+/// Which average of aMC@NLO's iterations a row is compared with.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Reading {
+    Amcatnlo,
+    ByPoints,
+}
+
+#[derive(Deserialize)]
+struct Totals {
     k_factor: f64,
     k_factor_error: f64,
     seeds: BTreeMap<String, Vec<Seed>>,
@@ -131,7 +153,19 @@ fn row(name: &str) -> Row {
 }
 
 impl Row {
-    fn amcatnlo(&self, order: &str) -> SeedMean {
+    fn reference(&self) -> &Totals {
+        match self.gate_reads {
+            Reading::Amcatnlo => &self.amcatnlo,
+            Reading::ByPoints => self
+                .by_points
+                .as_ref()
+                .unwrap_or_else(|| panic!("{} has no by_points", self.name)),
+        }
+    }
+}
+
+impl Totals {
+    fn order(&self, order: &str) -> SeedMean {
         let seeds: Vec<(f64, f64)> = self.seeds[order]
             .iter()
             .map(|s| (s.sigma_pb, s.error_pb))
@@ -228,6 +262,7 @@ fn gate(name: &str, proc_card: &str) {
 fn gate_with(name: &str, proc_card: &str, settings: Settings) {
     let watch = Stopwatch::start();
     let row = row(name);
+    let totals = row.reference();
     let runs: Vec<[(f64, f64); 3]> = SEEDS
         .map(|seed| integrate(&row, proc_card, settings, seed))
         .collect();
@@ -238,14 +273,14 @@ fn gate_with(name: &str, proc_card: &str, settings: Settings) {
         "K = {:.5} ± {:.5} against {:.5} ± {:.5}, pull {:+.2}",
         k.mean,
         k.err,
-        row.k_factor,
-        row.k_factor_error,
-        k.pull(row.k_factor, row.k_factor_error)
+        totals.k_factor,
+        totals.k_factor_error,
+        k.pull(totals.k_factor, totals.k_factor_error)
     );
     let mut failures = Vec::new();
     for (n, order) in ["LO", "NLO"].into_iter().enumerate() {
         let per_seed = sweep(n);
-        let (ours, reference) = (combine(&per_seed), row.amcatnlo(order));
+        let (ours, reference) = (combine(&per_seed), totals.order(order));
         println!(
             "{name} {order}: aMC@NLO's {} seeds have χ²/dof {:.2}",
             reference.n, reference.chi2_per_dof
@@ -284,7 +319,7 @@ fn gate_with(name: &str, proc_card: &str, settings: Settings) {
     failures.extend(judge(
         &format!("{name} K"),
         &k,
-        (row.k_factor, row.k_factor_error),
+        (totals.k_factor, totals.k_factor_error),
         settings,
     ));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
