@@ -50,3 +50,10 @@
   to relay, as [validator inputs](validator-inputs.md) at f543d963.
 * **Notice 1 to the NLO manager** given to the user to relay: M2, M3, M0, U1, G1 and
   H1, the two format numbers, and the two items annotated on `feat-nlo`.
+* **Format layout agreed early (M0, M2).** The grid artifact goes 30 to 31 in M1, by one
+  trailing field, so that `feat-nlo`'s `MatchedArtifact`, which embeds `StoredMaxima`, keeps
+  its layout (checked on `origin/feat-nlo`). M1's ldjson fields are additions inside M2's
+  version 4, and M2 keeps their names free. Working basis only: the decision waits for
+  M0's measurements.
+* **G1 may fetch the refdata bundle** through `pixi run fetch-refdata`, to run the new results
+  check over every banked row.
