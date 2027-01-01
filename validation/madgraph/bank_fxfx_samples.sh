@@ -34,16 +34,16 @@ LIMIT="${VG_NLO_TIMEOUT:-14400}"
 PROC="$1"
 shift
 
-MODE=MC
+MODE=MC PATCHED=""
 case "$PROC" in
   dy4f_0j) CARD=dy4f_0j; showers=("qed_off" "qed_on --qed") ;;
   dy4f_fxfx01) CARD=dy4f_fxfx; showers=("qcut20 --qcut 20 --njetmax 1" "qcut30 --qcut 30 --njetmax 1") ;;
-  dy4f_fxfx012) CARD=dy4f_fxfx; MODE=EV; : "${GRIDS:?names the integration}"; showers=("qcut20 --qcut 20 --njetmax 2" "qcut30 --qcut 30 --njetmax 2") ;;
+  dy4f_fxfx012) CARD=dy4f_fxfx; MODE=EV; PATCHED=" with grid-floor.patch and fxfx-sudakov.patch"; : "${GRIDS:?names the integration}"; showers=("qcut20 --qcut 20 --njetmax 2" "qcut30 --qcut 30 --njetmax 2") ;;
   *) echo "!!! no bank recipe for $PROC" >&2; exit 2 ;;
 esac
 
 MG="$ROOT/research/refs/mg5amcnlo"
-PROGRAM="MadGraph5_aMC@NLO $(sed -n 's/^version = //p' "$MG/VERSION") at $(git -C "$MG" rev-parse HEAD)"
+PROGRAM="MadGraph5_aMC@NLO $(sed -n 's/^version = //p' "$MG/VERSION") at $(git -C "$MG" rev-parse HEAD)$PATCHED"
 mkdir -p "$VG_FXFX_WORK"
 STATUS="$VG_FXFX_WORK/$PROC.bank.status"
 echo $$ > "$VG_FXFX_WORK/$PROC.bank.pid"
