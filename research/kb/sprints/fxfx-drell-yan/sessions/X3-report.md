@@ -410,7 +410,7 @@ How a value is accepted, over the leading order of `p p > e+ e- j j` at ptj = 10
 - The stand-in is too low where a point is lost, so σ misses +6e-4 of the leading order: it reads low, not high. The bias grows
   towards the cut on the error: +0.37, +0.80, +0.99, +1.50 for estimated errors up to 1e-5, 1e-4, 1e-3, 1e-2.
 - Averaged over all points the sampled correction is 0.000 ± 0.006 of the leading order.
-- MadLoop is compared at four points accepted by a rotation, all with a least `s_kl/ŝ` above 1.4e-2 (2e-9 to 6e-4).
+- MadLoop is compared at four points accepted by a rotation, all with a least `s_kl/ŝ` above 1.4e-2 (1e-9 or better, 1.9e-6, 6.1e-4).
   Of the 6.6 %, 4.6 % is below 1e-3, where no reference value is banked. The repeated evaluations do not see an error they share.
 
 # Points without a one-loop amplitude
