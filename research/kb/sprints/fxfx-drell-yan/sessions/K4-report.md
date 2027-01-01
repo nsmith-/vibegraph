@@ -359,9 +359,13 @@ densities:
    7 × 1.8M points the full run is the other way: 1.62 for σ_LO and 2.07 for σ_NLO
    over 276, its errors too small for a single Born.
 
-What is left is a fluctuation (2.7σ, with the ordinary side resting on two seeds), or
-something of the real density set that made-up ones do not have. The build of 2 on the
-real densities decides it: 4 to 6 minutes a seed on four cores, ±0.02% with ten. Its
+**Settled since** (the manager's message, R6's runs; not mine): with five seeds a
+class the ordinary tree level at the real densities is 78.011 ± 0.026, MadEvent
+77.980 ± 0.024, aMC@NLO by points 77.963 ± 0.027. The sector run is 0.05 ± 0.04 pb
+above the first, 1.1σ. Over the five seeds of both rows the scatter of σ_LO has
+χ² = 1.04 and 2.12 for 4 each, together as low as this in 8% of cases.
+
+The build of 2, should it be wanted again: 4 to 6 minutes a seed on four cores. Its
 change, in `FksIntegrand::evaluate` and `virtual_sample`, not committed:
 
 ```diff
