@@ -40,3 +40,14 @@
   rows, then the virtuals with heavy loops.
 * **The owner allowed the download**, in words: "yes, sessions may
   download PDF4LHC15_nnlo_mc". Quoted in G1, sent to RB.
+* **M2, interim (23:13 UTC, *agent-run*, `69472d6b` on `claude/mlh-M2`)**:
+  with b and t in closed loops the renormalised poles agree with MadLoop
+  at all 28 points of `madloop_poles.json` (1.6e-15 double, 1.7e-13
+  single). Measured with an uncommitted stub returning zero for massive
+  `C_0` and `D_0`, which have no poles, so finite parts of triangles and
+  boxes are unchecked until M1 merges; finite parts that need only
+  massive bubbles agree already (vacuum polarisation in closed form,
+  3e-14; MadLoop's `u u~ > g g` and `u g > u g`, 1e-12). The provider's
+  default stays the decoupled theory (`OneLoopProvider::new`); the full
+  content is `with_quark_loops(model, QuarkLoops::Every)`, and making it
+  the command's default is a later session's (G1, point 4).
