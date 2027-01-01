@@ -378,4 +378,13 @@ energy, off an outgoing emitter whose Born dipole is large.
 
 ## Gates
 
-Clippy, the full suite and the hermetic job were running on `62b2976` when this was committed.
+On `62b2976`; only this report changed after it. Built without debug information.
+
+- `cargo fmt --all --check`: rc=0.
+- `cargo clippy --workspace --all-targets -- -D warnings`: rc=0.
+- `cargo test --workspace --no-fail-fast`: rc=0; 95 test binaries, 3130 passed, 0 failed,
+  48 ignored.
+- CI's hermetic job, `cargo test --locked --workspace --no-fail-fast` in a checkout without
+  the submodule: rc=0, the same counts.
+- `python3 scripts/kb.py lint`: 0 errors, 11 warnings, none in this file.
+- `extended-validation` was not run: no amplitude, colour or sampling code changed.
