@@ -268,6 +268,10 @@ generate-grammar-sigma = "bash validation/madgraph/gen_grammar_sigma.sh"
 # (validation/nlo/fks/), from a patched copy of the pinned tree; about ten
 # minutes from nothing. Append `--check` to compare a fresh run instead.
 generate-fks-points = { cmd = "bash validation/madgraph/gen_fks_points.sh", depends-on = ["init-sm-submodule", "fetch-pdf"] }
+# The Borns and FKS sectors of every subprocess directory of aMC@NLO's two-jet
+# Drell-Yan process (validation/nlo/fks/sectors_two_jets.json). Generates the
+# process, runs nothing. Append `--check` to compare instead.
+generate-fks-sectors = { cmd = "bash validation/madgraph/gen_fks_sectors.sh", depends-on = ["init-sm-submodule"] }
 # aMC@NLO's Sudakov exponents (validation/nlo/fxfx_sudakov/reference.csv), from the
 # routine in the pinned submodule; needs gfortran, which the madgraph environment has
 generate-fxfx-sudakov = { cmd = "bash validation/nlo/fxfx_sudakov/gen_reference.sh", depends-on = ["init-sm-submodule"] }
