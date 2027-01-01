@@ -57,3 +57,9 @@
   M0's measurements.
 * **G1 may fetch the refdata bundle** through `pixi run fetch-refdata`, to run the new results
   check over every banked row.
+* **Decision [P1](decisions/P1-result-record-drops-channel-rows.md)**: ldjson schema 4 drops the
+  per-configuration and the per-channel rows.
+* **M2's files widened** to `proton.rs`, `hadronic.rs`, their lane code, `config_share.rs` and
+  `cuts.rs`. A flavour group can hold subprocesses of several process lines, so σ per
+  line cannot be read from anything a run reports today. No other wave 1 session
+  owns them.
