@@ -90,6 +90,16 @@ fn massive_loops_leave_no_pole() {
                     println!("{name:14} mu {mu:7}: {linear:.1e}");
                     assert!(linear < left_by_rounding(name), "{name}: {linear:.1e}");
                 }
+                // The poles the provider measures its errors by have the massless flavours alone.
+                let exact = whole.exact_poles(&momenta, 8100.0).unwrap();
+                let found = whole.interference(&momenta, 8100.0).unwrap().value;
+                let size = exact[0].abs().max(exact[1].abs());
+                for (found, exact) in [found.double_pole, found.single_pole].iter().zip(exact) {
+                    assert!(
+                        (found - exact).abs() < 1e-9 * size,
+                        "{name}: {found} {exact}"
+                    );
+                }
                 // The bare loops of the two massive flavours, over the Born.
                 let born = whole.loops().born_flows(&momenta);
                 let of = |content: &LoopContent| {
@@ -299,7 +309,7 @@ fn a_light_quark_is_one_more_massless_flavour() {
 ///
 /// Every flavour is transverse by itself, so what this sees is the consistency of one
 /// flavour's loops with its own rational terms and counterterms, mass terms included. Blind to
-/// a gauge-invariant error.
+/// a gauge-invariant error and to `δZ`, which multiplies the Born and with it vanishes here.
 #[test]
 fn a_longitudinal_gluon_decouples_from_massive_loops() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9206);
@@ -348,6 +358,9 @@ struct PolePoint {
 /// helicity configuration and to everything the interference does not see.
 #[test]
 fn with_massive_loops_the_interference_is_madloops() {
+    // The worst, `1e-9` in the finite part of `g g > g g`, is MadLoop's: the value here changes
+    // by `1e-14` when the momenta turn. The other processes agree to `2e-12`.
+    const TOLERANCE: f64 = 5e-9;
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo/madloop_poles.json");
     let table: PoleTable = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -372,7 +385,7 @@ fn with_massive_loops_the_interference_is_madloops() {
         }
     }
     println!("worst {worst:?}");
-    assert!(worst.iter().all(|&w| w < MADLOOP_TOLERANCE), "{worst:?}");
+    assert!(worst.iter().all(|&w| w < TOLERANCE), "{worst:?}");
 }
 
 /// The provider has the massive loops when asked for them and not else, and with them a
@@ -404,4 +417,107 @@ fn the_provider_has_the_quark_loops_it_is_asked_for() {
         refused,
         LoopAmplitudeRefusal::Enumeration(LoopRefusal::MassiveColouredLeg { .. })
     ));
+}
+
+/// What the loops of the bottom and the top are in `p p > e+ e- j`: per channel, at a lepton
+/// pair of a given mass and a jet of a given transverse momentum at 90° in the partonic frame,
+/// integrated over the directions of the leptons. Those enter the integrand to second degree,
+/// so the six directions along the axes integrate it exactly.
+#[test]
+#[ignore = "a measurement: prints a table and asserts nothing"]
+fn how_large_the_massive_loops_are_beside_a_jet() {
+    let unit = LOOP_SM.alpha_s().unwrap() / (2.0 * PI);
+    let light = LoopContent::massless_coloured(&LOOP_SM);
+    println!("process, m_ll, pT, sqrt(s): V(b, t)/V - 1, of it b alone; (V(b, t) - V) as/2pi/B");
+    for name in [
+        "u u~ > e+ e- g",
+        "d d~ > e+ e- g",
+        "g u > e+ e- u",
+        "g d > e+ e- d",
+    ] {
+        let every = renormalised(name, &every());
+        let bottom = renormalised(name, &with_quarks(&["u", "d", "c", "s", "b"]));
+        let none = renormalised(name, &light);
+        for (m_ll, pt) in [
+            (60.0_f64, 30.0_f64),
+            (91.188, 20.0),
+            (91.188, 50.0),
+            (91.188, 100.0),
+            (91.188, 200.0),
+            (91.188, 500.0),
+            (91.188, 1500.0),
+            (400.0, 100.0),
+        ] {
+            let energy = pt.hypot(m_ll);
+            let e = 0.5 * (pt + energy);
+            let mut sums = [0.0; 4];
+            for direction in 0..6 {
+                let mut n = [0.0; 3];
+                n[direction / 2] = if direction % 2 == 0 { 1.0 } else { -1.0 };
+                let pair = [0.5, -0.5].map(|sign| {
+                    let [x, y, z] = n.map(|c| sign * m_ll * c);
+                    Momentum::new(0.5 * m_ll, x, y, z)
+                });
+                let (gamma, boost) = (energy / m_ll, pt / m_ll);
+                let boosted = pair.iter().map(|p| {
+                    let (e, x) = (
+                        gamma * p.e() + boost * p.px(),
+                        gamma * p.px() + boost * p.e(),
+                    );
+                    Momentum::new(e, x, p.py(), p.pz())
+                });
+                let mut momenta = vec![
+                    Momentum::new(e, 0.0, 0.0, e),
+                    Momentum::new(e, 0.0, 0.0, -e),
+                ];
+                momenta.extend(boosted);
+                momenta.push(Momentum::new(pt, -pt, 0.0, 0.0));
+                let of = |whole: &RenormalisedAmplitude| {
+                    whole
+                        .interference(&momenta, m_ll * m_ll)
+                        .unwrap()
+                        .value
+                        .finite
+                };
+                sums[0] += none.born_squared(&none.loops().born_flows(&momenta));
+                for (sum, whole) in sums[1..].iter_mut().zip([&none, &bottom, &every]) {
+                    *sum += of(whole);
+                }
+            }
+            let [born, without, with_bottom, with] = sums;
+            println!(
+                "{name}, {m_ll}, {pt}, {:.0}: {:.2e}, {:.2e}; {:.2e} (V/B {:.3})",
+                2.0 * e,
+                with / without - 1.0,
+                with_bottom / without - 1.0,
+                (with - without) / born * unit,
+                without / born,
+            );
+        }
+    }
+}
+
+/// What the massive loops cost.
+#[test]
+#[ignore = "a measurement: prints a table and asserts nothing"]
+fn how_long_the_massive_loops_take() {
+    const POINTS: usize = 5;
+    let light = LoopContent::massless_coloured(&LOOP_SM);
+    println!("process: ms/point without, with; the bound with");
+    for name in PROCESSES.iter().chain(&WITH_PENTAGONS) {
+        let mut rng = ChaCha8Rng::seed_from_u64(0x9208);
+        let s = subprocess(name);
+        let points: Vec<_> = (0..POINTS).map(|_| s.point(&mut rng)).collect();
+        let [(without, _), (with, bound)] = [&light, &every()].map(|content| {
+            let whole = renormalised(name, content);
+            let start = std::time::Instant::now();
+            let bounds = points.iter().map(|p| {
+                let found = whole.interference(p, 8100.0).unwrap();
+                found.error / found.value.finite.abs()
+            });
+            let bound = worst_of(bounds);
+            (start.elapsed().as_secs_f64() * 1e3 / POINTS as f64, bound)
+        });
+        println!("{name:14}: {without:.3}, {with:.3}; {bound:.1e}");
+    }
 }
