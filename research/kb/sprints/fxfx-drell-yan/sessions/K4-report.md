@@ -65,7 +65,8 @@ impl FksIntegrand { pub fn train(&mut self, Survey, seed: u64); pub fn map_share
 - **The matched integrand draws emissions with the plain map.** Comparing it
   with the fixed-order one *at one point* needs `beam_draw: false`; M2's and
   X3's tests set it.
-- `born_terms` returns whether the point *has* its virtual, in X3's sense.
+- `born_terms` and `born_terms_sampled` return whether the point *has* its
+  virtual, in X3's sense. At `381e04a` the second returned the opposite.
 - The stand-in's fit and the sector shares are not stored anywhere. Events from
   an artifact need them stored, or `virtual_share = 1`.
 
@@ -207,7 +208,8 @@ finishes.
 - Two existing tests were moved to harder points, because the engine has good
   values where they expected none.
 - Not seen by any test: an error of the finite part alone that also survives a
-  rotation. The rotation half has no test of its own.
+  rotation. `each_half_of_the_measured_error_sees_what_the_other_does_not` holds the rotation
+  half, on numbers.
 
 Lost now: none of 229 000 sampled virtuals with one jet, 1.6e-6 to 1.2e-3 of σ_LO a seed with two.
 A point that loses its virtual counts as its stand-in, and the run is refused
@@ -329,6 +331,7 @@ Each fails the test named, and the unchanged code passes:
 | links between outgoing legs dropped | Ellis–Sexton scale (both) |
 | a singular pair dropped from the partition | events add to the real process |
 | sector drawn by its share, weighted as if equal | sectors add up |
+| rescue by the poles without the rotation | `each_half_of_the_measured_error…` |
 | rescue by rotation without the poles | `an_inaccurate_answer…`, `the_engine_states…` |
 | `takes` always false | both CLI tests of the jet |
 | a lost share never refused | `a_run_that_lost_too_much_is_refused` |
@@ -347,6 +350,10 @@ set, CI's hermetic job:
 $ cargo test --locked --workspace --no-fail-fast          # rc=0
 3142 passed, 0 failed, 49 ignored (91 test binaries)
 ```
+
+One commit follows it that touches code, the error estimate of the engine as a
+function of its own with its test; after it clippy is clean and `oneloop::` has
+134 passed, 0 failed. The whole workspace was not run again.
 
 In the working checkout at the same commit:
 
