@@ -73,6 +73,10 @@ lists them, one `Backlog: <slug>` line each.
 - A claim written into the item file would be visible only once merged. A
   draft PR is visible to every stream the moment it opens, and claiming edits
   no item file.
+- **An orchestrated sprint claims through its plan instead.** Its PR opens only
+  at the end, so that CI runs once. Until then, the claim is the item table in
+  its `sprint.md` on `main`, with `active: true`. Another stream checks the
+  active sprints as well as the open PRs before it takes an item.
 - The claim ends when the PR merges (the closed items' files are gone with it)
   or closes. At close-out, the `Backlog:` lines of items left open are dropped,
   which releases them.

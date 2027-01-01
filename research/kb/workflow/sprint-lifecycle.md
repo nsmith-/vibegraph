@@ -22,6 +22,11 @@ returns its report, including **Found**, as its final message, and edits
 nothing under `research/kb/` unless its assignment says so; the manager
 records the report as `sessions/<id>-report.md`.
 
+A sprint whose sessions each run on their own cloud machine follows
+[cloud sub-sessions](cloud-sub-sessions.md) as well: the orchestrator merges
+their branches into its own and opens one PR at the end, its plan on `main` is
+the claim, and each dev session writes its own report file.
+
 Under [one PR per backlog item](../decisions/pr-per-backlog-item.md), most work
 is a single item's PR. A manager runs feature, validation and performance
 sessions on it in turn, and later hygiene sessions as well. The same pieces
