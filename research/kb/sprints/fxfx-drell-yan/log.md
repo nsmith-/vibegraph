@@ -1095,3 +1095,16 @@
   the gate's rule (each scalar's error within 1.5 times the bank's) with
   room, so runs 2 to 5 make 50 000 events. Decided on the errors, with run
   1's pulls already seen (none above 1.3).
+* **Four backlog items closed and deleted**, each on a measurement the
+  manager ran: `cli-cannot-use-the-loop-engine` (`--virtual loops`, lost
+  points counted and recorded with the provider in `nlo.json`; `p p > e+
+  e- j [QCD]`, outside the analytic class, 308.61 ± 0.27 against aMC@NLO's
+  308.10 ± 0.28 pb); `nlo-jet-definition-missing` (anti-kT on the real and
+  the subtraction kinematics; the `e+ e-` jet-cut row is gated and passes,
+  and the jet rows above); `nlo-coloured-final-states-at-proton-beams-refused`
+  (the same one-jet row, by FKS sectors rather than the dipole maps the
+  item foresaw); `nlo-events-and-shower-matching-missing` (matched `p p >
+  e+ e- [QCD]`: σ, S, H against aMC@NLO and the showered comparison
+  pass). Links to them in the two earlier close-outs, two pipeline
+  concepts, two backlog items and the gridpack-refusal table now read as
+  plain text.

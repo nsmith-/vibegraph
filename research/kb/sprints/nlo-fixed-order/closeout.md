@@ -187,11 +187,11 @@ Filed:
 
 - **Scope left out:**
   [massive partons](../../backlog/feature/nlo-massive-coloured-partons-refused.md),
-  [jet definition](../../backlog/feature/nlo-jet-definition-missing.md),
-  [coloured final states at proton beams](../../backlog/feature/nlo-coloured-final-states-at-proton-beams-refused.md),
+  jet definition (closed by the fxfx-drell-yan sprint),
+  coloured final states at proton beams (closed by the fxfx-drell-yan sprint),
   [dynamical scales](../../backlog/feature/nlo-dynamical-scales-refused.md),
   [aMC@NLO run cards](../../backlog/feature/amcatnlo-run-cards-not-read.md),
-  [events and matching](../../backlog/feature/nlo-events-and-shower-matching-missing.md),
+  events and matching (closed by the fxfx-drell-yan sprint),
   [electroweak corrections](../../backlog/feature/nlo-electroweak-corrections-missing.md),
   [other loop modes and selections](../../backlog/feature/nlo-loop-modes-and-selections-refused.md),
   [an external one-loop provider](../../backlog/feature/external-one-loop-provider-not-connected.md),

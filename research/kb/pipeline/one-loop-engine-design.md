@@ -16,7 +16,7 @@ sources:
 The engine lives in `vibegraph-lib/src/oneloop/` and plugs into the `VirtualProvider`
 of the [subtraction design](nlo-subtraction-design.md) as `OneLoopProvider`. It is a
 library: no command uses it
-([backlog](../backlog/feature/cli-cannot-use-the-loop-engine.md)). It was built in the
+(backlog (closed by the fxfx-drell-yan sprint)). It was built in the
 [one-loop-engine](../sprints/one-loop-engine/closeout.md) sprint; no person has reviewed
 the design (`status: draft`).
 

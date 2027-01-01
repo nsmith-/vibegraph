@@ -51,7 +51,7 @@ Items marked *Sprint H branch* are on `sprinth-kb` and not yet on `main`.
 | 17 | clustering scale with a four-line vertex | 1 | [clustering-scale-contact-vertex-refused](../backlog/feature/clustering-scale-contact-vertex-refused.md) | low |
 | 18 | custom `propagators.py` form | 1 | [custom-ufo-propagators-unevaluated](../backlog/feature/custom-ufo-propagators-unevaluated.md) | low |
 | 19 | zero weight on every point (TpTp) | 1 | `tptp-integrand-zero-on-every-point` (closed: the card leaves the one coupling that feeds `s0 > b b~` at zero) | low |
-| — | NLO or split-order proc card | 36 | `nlo-generation-missing`, closed ([nlo-fixed-order](../sprints/nlo-fixed-order/closeout.md)); events at NLO remain [refused](../backlog/feature/nlo-events-and-shower-matching-missing.md) | low; outside the LO charter |
+| — | NLO or split-order proc card | 36 | `nlo-generation-missing`, closed ([nlo-fixed-order](../sprints/nlo-fixed-order/closeout.md)); events at NLO were refused at that commit (matched events exist since the fxfx-drell-yan sprint) | low; outside the LO charter |
 | — | μF below the PDF floor (QCD-4Jets_HT-100to200) | 1 | Sprint H fix in progress | — |
 
 Total 93. The Majorana and fermion-number-violating refusals are the largest
