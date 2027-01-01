@@ -266,7 +266,21 @@ My first version of the merged test did not look at H scales, and nothing else d
 
 # Gate
 
-**Pending**: the final runs at `faf6243b` have not finished.
+At `faf6243b`; only this report changed since.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| the same with `--features extended-validation` | exit 0 |
+| `cargo test --workspace --no-fail-fast` | 3172 passed, 0 failed, 58 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 3172 passed, 0 failed, 58 ignored |
+| `python3 -m pytest validation/pythia/test_nlo_shower.py validation/pythia/test_nlo_bank.py` | 50 passed |
+| `python3 scripts/kb.py lint` | 0 errors, 11 warnings, none in this file |
+
+It was not green at once. At `e0205fc9` the test of MadGraph's card record failed in both checkouts, because its list of next-to-leading-order keys lacked the two new ones;
+`faf6243b` is that fix. The first runs at `faf6243b` shared the machine with the two-jet table, and `a_second_signal_takes_the_default_action` timed out in both (see Found).
+It then passed five times alone and in the runs above. Nothing behind `extended-validation` was run, only compiled.
 
 # For the manager's host
 
