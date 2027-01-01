@@ -445,7 +445,7 @@ What the pass does not say:
 
 ### The two-jet row by class of Born
 
-The `by_born` records of the same five seeds, read with K4's `compare_by_directory.py` (`574f98e6`) against the by-points directories. pb:
+The `by_born` records of the same five seeds (`R6-jj-seed11.json` to `R6-jj-seed15.json` beside this report), read with K4's `compare_by_directory.py` (`574f98e6`) against the by-points directories. pb:
 
 | Class | LO | Reference | Pull | NLO | Reference | Pull | NLO − LO | Reference |
 |---|---|---|---|---|---|---|---|---|
