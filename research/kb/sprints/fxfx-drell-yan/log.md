@@ -1847,3 +1847,61 @@
   taken by cherry-pick (K4 saw it); removed (`c8b2aa4`), both lint lines
   and `fmt` clean on the tip (*manager-run*). My omission: I ran `fmt`
   after that cherry-pick and not the lint.
+* **The hermetic job on the tip FAILED one test, and the test was wrong,
+  not the code** (*manager-run*, `71ff913`, no submodule, own build
+  directory: check rc 0; 3176 passed, **1 failed**, 59 ignored).
+  `the_two_kinds_of_event_add_up_to_the_fixed_order_integrand`: "2 jets,
+  point 37: 1.2276e-10 against 8.9127e-11". Printed at every failing
+  point: 268 of 1500, all `u u > e+ e- u u`, the one Born of the test
+  with two identical partons in the final state. There only one of the
+  two emits, the integrand has three groups of sectors and weighs each by
+  three (its S and H per group say so), and the test walked `2 + jets` =
+  four and counted one twice (ratios 0.75 to 1.5). X3's commit replaced
+  that line by the count of emitting legs; the cherry-pick kept both
+  lines, the lint complained about the first being unused, and I removed
+  the right one and kept the wrong one (`c8b2aa4`). X3 confirms its
+  "17 passed" was of a tree with two local commits and not of what I
+  picked. Fixed (`559a5fe`): all ten tests of the module pass, S + H is
+  the fixed-order weight at 1500 two-parton points to 1.4e-16, lints
+  clean. No production code was wrong or touched; the gate runs were of
+  `a6ef691`, where the test is not. **What this was worth**: the check
+  that S and H add up to the fixed-order weight with two partons was not
+  in force on the sprint branch between `a62e672` and `559a5fe`, and is
+  now, including the identical-parton Born. Hermetic job restarted on the
+  corrected tip.
+* **aMC@NLO's `q g` directories with two jets at NLO, 95.6 million new
+  points: the reference moves up, towards us** (*agent-run*, R6, merged;
+  *manager-checked*: the class total recomputed by points from the 81
+  jobs of `sessions/R6-qg-nlo-iterations.json`, 62.790 ± 0.299). Banked
+  62.20 ± 0.35; new seeds alone **62.79 ± 0.30**; ours 63.05 ± 0.19:
+  **+0.7σ against the new runs**, +1.7σ against old and new together
+  (62.55 ± 0.23). With the new `q g` the two-jet reference would be 84.32
+  ± 0.26 and the gate's 84.53 ± 0.22 is +0.6σ. The banked reference file
+  is unchanged. R6's reading of why the banked value is low: iterations
+  with a large error are mostly above their channel's median (14 above, 3
+  below), so a run that misses the rare large weights reads about 0.4 pb
+  low and quotes a small error; weighted by 1/error the same iterations
+  give 62.36, by points 62.79. It does not exclude a difference of 1%:
+  that needs about 40 more CPU-hours on their side and more seeds on
+  ours.
+* **aMC@NLO's Born entry on both grid sets** (*agent-run*, R8, merged with
+  its script `validation/madgraph/fxfx_born.py`), by points, pb: no jet
+  1588.6 ± 0.6 against our 1589.0 ± 0.6; one jet 691.4 ± 1.1 against
+  691.7 ± 0.5; **two jets 421.5 ± 1.0 against 420.4 ± 1.0**. R8 says
+  plainly that the no-jet row was rerun with more points after a first
+  pass 2.3σ from ours, knowing our number; one and two jets are first
+  passes. MINT's own 1/error average of the two-jet iterations reads
+  418.6 and 416.8, 1% low.
+* **An eleventh integration** (R8, seed 11): two jets S 513.1 ± 7.6, H
+  −78.8 ± 8.5, 434.3 ± 11.4; total 3146.2 ± 13.1. Eleven: 432.7 ± 4.6.
+  Seeds 12 to 15 follow.
+* **Where the two-jet reading stands.** Fixed order: the excess was in
+  `q g` at +2.1σ against a reference that its own further points moved
+  up by 0.9%; now +0.7σ. Merged: +2.1σ at eleven integrations against
+  event-step integrals of two aMC@NLO integrations, which R8 and R6 both
+  find to lose rare large weights in the same class. Everything that can
+  be compared point by point agrees: virtual (24 + 54 + 22 points),
+  census (46 Borns, 944 sectors), Born entry (0.3%), S + H against the
+  fixed-order weight, three-jet events against the tree. No gate fails.
+  Not closed: a 1% difference is excluded by neither side; filed as a
+  precision matter with the seeds it needs.

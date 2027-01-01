@@ -32,3 +32,14 @@ Not done: twenty seeds at the gate's budget and a second rung at four times the
 points, which is the repository's rule before a heavy-tailed row's spread is
 believed. Related: the sampling work that might narrow it
 ([item](../performance/merged-sampling-work-unmerged-on-a-branch.md)).
+
+The reference has the same property. aMC@NLO's `q g` directories at fixed order,
+banked at 62.20 ± 0.35 pb, read 62.79 ± 0.30 on 95.6 million further points
+([R6](../../sprints/fxfx-drell-yan/sessions/R6-report.md)): runs that miss the rare
+large positive weights read 0.4 pb low with a small quoted error. Ours is 63.05 ±
+0.19 from five seeds. So the one-sided two-jet readings of the sprint (+1.3σ at
+fixed order, +2.1σ merged before the shower, every gate inside its rule) are what two
+skewed estimators give; a difference of 1% is excluded by neither. Closing this item
+means the seeds on our side and, for the reference, about 40 CPU-hours more on the
+`q g` directories and a by-points reading of the merged bank's integrals.
+
