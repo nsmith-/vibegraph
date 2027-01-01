@@ -1152,3 +1152,23 @@
   implementation of H summed over the sectors of one real configuration,
   S over all mother legs on the merged sample, and the table that decides
   whether the reweighting of arXiv:2502.08053 proper is worth building.
+* **R6 and K4 merged** (`46d71da`, `85cffc1`; one conflict in the
+  fixed-order test, both sides kept: the reading a row names and the
+  settings per row). The reference file holds the by-points reading beside
+  aMC@NLO's own for the three rows whose logs exist, and `gate_reads` says
+  which a gate uses; R6 recomputed MINT's 1/error average from the
+  iterations for all 40 runs (agreement to 2e-4, enforced by the
+  extractor, which stops under a planted equal weighting). The jet-cut
+  `e+ e-` row passes closer than before (pulls −0.28, −0.03, +0.19). K4:
+  `by_born[i].lo`; the Born's weight in the sector run equals the ordinary
+  integrand point by point (1e-9, a test); a Born-only build against the
+  ordinary integration over ten seeds each, toy densities, −0.027 ±
+  0.032%; the quoted errors are calibrated (χ²/dof 0.958 on 414). So the
+  low scatter of the five seeds was chance, and the two-jet leading order
+  is closed as a reference effect. The
+  [comparison concept](../../validation/nlo-amcatnlo-comparison.md) has a
+  section on the two readings. R6 removed the two-jet raw seed records
+  from the tree before my message asking to keep them; they are in
+  history (`36c1932`) and the JSON holds every seed. `cargo check --locked
+  --workspace --all-targets --features extended-validation` on `85cffc1`:
+  clean; hermetic tests running.
