@@ -508,3 +508,49 @@ Commits carry this container's default identity; the manager rewrites it.
    iteration.
 3. The matched integrand could use the sector shares and the draw in `y`. X3
    measured the gain of the ξ part for S and H.
+
+# Addendum: the census of two jets, and the correction by class
+
+**The process is made of what aMC@NLO's is.** `nlo/fks/census_tests.rs` builds the
+four-flavour `p p > e+ e- j j` as the command does and compares it with R1's
+`sectors_two_jets.json` by particle content: 46 evaluated Borns, 116 ordered ones, 180
+ordered reals and 944 (real, `i`, `j`, Born) on both sides, in 364 rows there. Equal for
+every entry: the folded flavours, all pairs in the denominator of `S_ij`, symmetry
+factors, averages of Borns, events and counterterms, and the incoming partons of every
+product of densities. Only the lumping differs: emitted quarks of other flavours share a
+row there and are sectors of their own here. So the two codes split the reals among the
+Borns alike, and the NLO numbers of single Borns can be compared with aMC@NLO's
+directories (`validation/nlo/compare_by_directory.py`). The comparison cannot see matrix
+elements, fractions and scales, phase space or sampling.
+
+| mutation | caught by |
+|---|---|
+| no outgoing `g → c c̄` | the tables of whole processes, of single subprocesses, and the ordinary enumeration |
+| no sector with `i = c` from a beam, in large processes only | the single subprocesses |
+| pairs of `S_ij` not restricted to the Borns of the process | both kinds of tables |
+| the ratio of identical-particle factors left out of the counterterms | the factors |
+| the second beam not renamed in the copies | the densities |
+
+**By class, made-up densities**, 5 seeds of 1.5M × 8, pb; not comparable with aMC@NLO,
+whose banked numbers are not split into parts either:
+
+| | LO | NLO | virtual | integrated | real − counter-events | remnants |
+|---|---|---|---|---|---|---|
+| g g → q q̄ | 7.778 ± 0.032 | 10.31 ± 0.15 | 0.41 | 0.00 | −4.11 ± 0.14 | 6.23 |
+| q g | 85.96 ± 0.11 | 97.0 ± 5.6 | 22.8 ± 0.5 | 2.80 | −57.6 ± 5.6 | 43.0 ± 0.2 |
+| four quarks, one flavour | 5.088 ± 0.031 | 3.92 ± 0.20 | 2.85 ± 0.18 | 0.77 | −5.55 ± 0.12 | 0.77 |
+| four quarks, two flavours | 11.833 ± 0.049 | 9.91 ± 0.22 | 6.43 ± 0.10 | 1.21 | −11.45 ± 0.21 | 1.89 |
+| q q̄ → g g | 4.414 ± 0.060 | 5.39 ± 0.23 | 0.61 ± 0.05 | −0.48 | 0.13 ± 0.23 | 0.72 |
+
+**One point carries the error of the q g class.** Seed 304 gives 146.1 ± 27.5 pb, the
+others 118.5 to 123.8. The excess is all in the real emission of one Born, `g d → g d`,
+which quotes the size of its excess as its error: one point. The largest event of that
+Born is an emission whose event passes the jet cuts while the Born does not, 2.3·10⁵ pb in
+one of 544 channels. Such points are part of the answer, and the seed stays in the table;
+without it the total would be 121.7 ± 1.5. Points where only the counter-events pass reach
+−1.8·10⁶ pb. So at a small budget a seed can be far off in either direction, and a mean
+of few seeds, none of which shows such a point, has an error that does not know of them.
+Whether this has to do with the 0.7 pb at the real densities is not shown.
+
+Gate at `141ab760`, `cargo test --locked --workspace --no-fail-fast`: 3176 passed,
+0 failed, 58 ignored; fmt and both clippy lines clean.
