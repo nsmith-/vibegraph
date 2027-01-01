@@ -22,11 +22,12 @@
 # a run card there, without `_run_card.dat`; KEY=VALUE replaces a value of the
 # card. `run` compiles what is not compiled yet. Every log line carries the time
 # it was written, so build and run are separated afterwards.
-# `patch` applies patches/grid-floor.patch and patches/fxfx-sudakov.patch to the
-# generated directory (not to the MadGraph tree). The first does nothing until
-# VG_GRID_FLOOR=<pb> is in the environment of an MC run; it then asks less than 3 %
-# of the small channels in the grid step. The second halves the time of the
-# two-jet channels and moves the Sudakov factors in the sixth digit.
+# `patch` applies three patches to the generated directory (not to the MadGraph
+# tree). patches/grid-floor.patch does nothing until VG_GRID_FLOOR=<pb> is in the
+# environment of an MC run; it then asks less than 3 % of the small channels in the
+# grid step. patches/fxfx-sudakov.patch halves the time of the two-jet channels and
+# moves the Sudakov factors in the sixth digit. patches/overflow-record.patch
+# changes no event; it writes what fxfx_overflow.py reads.
 # VG_FXFX_WORK is the work area, VG_NLO_CORES the number of cores (default 4),
 # VG_FXFX_REUSE=1 skips compilation in an MC run (the run card is compiled in, so
 # only iseed, nevents, nevt_job and req_acc may differ from the compiled run's),
@@ -112,7 +113,7 @@ run() {
   echo "$(date +%H:%M:%S) end [$proc] $tag" >> "$log"
   # MadGraph exits 0 after an internal traceback: only the output counts.
   grep -q 'Total cross section' "$dir/Events/$tag/summary.txt" 2> /dev/null || die "[$tag] no cross section; see $log"
-  [ "$mode" = NLO ] || grep -qE '^ *0 *= *nevents' "$out" || [ -s "$dir/Events/$tag/events.lhe.gz" ] || die "[$tag] no event file; see $log"
+  [ "$mode" = NLO ] || grep -qE '^[[:space:]]*0[[:space:]]*=[[:space:]]*nevents' "$out" || [ -s "$dir/Events/$tag/events.lhe.gz" ] || die "[$tag] no event file; see $log"
   echo "[$proc] $tag $(sed -n '1p;$p' "$log" | cut -d' ' -f1 | paste -sd'-') du=$(du -sh "$dir" | cut -f1)"
   grep 'Total cross section\|absolute cross' "$dir/Events/$tag/summary.txt"
 }
@@ -124,6 +125,7 @@ patch_process() {
     patch -s "$sub/$file" "$HERE/patches/$patch" || die "[$1] $patch does not apply"
   done <<'END'
 grid-floor.patch mint_module.f90 VG_GRID_FLOOR
+overflow-record.patch mint_module.f90 overflow.dat
 fxfx-sudakov.patch cluster.f vg_log_gauss
 END
   # Rebuilt by the next run, whatever the time stamps say.
@@ -135,5 +137,5 @@ case "${1:-}" in
   generate) shift; for p in "$@"; do generate "$p"; done ;;
   patch) shift; for p in "$@"; do patch_process "$p"; done ;;
   run) shift; [ $# -ge 4 ] || die "run PROC MODE CARD TAG [KEY=VALUE...]"; run "$@" ;;
-  *) sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,37p' >&2; exit 2 ;;
+  *) sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,35p' >&2; exit 2 ;;
 esac

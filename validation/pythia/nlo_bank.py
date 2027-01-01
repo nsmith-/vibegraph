@@ -20,7 +20,10 @@ seed). A run holds:
   multiplicity and type (S, H), and the partons the FxFx matching will leave
   unmatched ("weak");
 * `showers`: per named choice of settings, every setting, the vetoes, and the
-  moments of `rates` and of each histogram of `nlo_shower.HISTOGRAMS`, in pb.
+  moments of `rates` and of each histogram of `nlo_shower.HISTOGRAMS`, in pb. A
+  choice named `*_restored` has each event's weight multiplied by what aMC@NLO's
+  unweighting lost of it (validation/madgraph/fxfx_overflow.py); `before_shower`
+  is always the file's.
 
 `rates` are, per Born multiplicity `c` (`all` without merging) and event type
 `t` (S, H, or `-` where the file does not say), `in:c:t`, the signed weight in
@@ -58,7 +61,7 @@ import os
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -196,9 +199,20 @@ def portable(value: str) -> str:
     return re.sub(r"^(LHAGrid1:).*/", r"\1", value)
 
 
+def reweighted(f: n.NloFile, factor: np.ndarray | None) -> n.NloFile:
+    """The file with each weight multiplied. The shower does not read a weight, so
+    the showered events serve both."""
+    if factor is None:
+        return f
+    if factor.shape != f.weights.shape or not (factor > 0).all():
+        raise ValueError(f"{factor.shape} factors for {f.n_events} events, or one that is not positive")
+    return replace(f, weights=f.weights * factor)
+
+
 def summarise(path: Path, name: str, pdf: Path, seeds: list[int], work: Path, jobs: int, run: Path | None = None,
               qcut: float | None = None, njetmax: int | None = None, qed: bool = False,
-              generator_seed: int | None = None, program: str | None = None, grids: str | None = None) -> dict:
+              generator_seed: int | None = None, program: str | None = None, grids: str | None = None,
+              reweight: np.ndarray | None = None) -> dict:
     """Shower one event file and reduce it to a run's summary."""
     f = n.read_nlo(path)
     mode = n.check_inputs([f])
@@ -218,7 +232,7 @@ def summarise(path: Path, name: str, pdf: Path, seeds: list[int], work: Path, jo
                       "run_card": {k: v for k, v in sorted(f.run_card.items()) if k != "iseed"}},
         "integration_pb": integration(f),
         "before_shower": before_shower(f, read_scalup(path)),
-        "showers": {name: shower_summary(f, runs, checks, settings)},
+        "showers": {name: shower_summary(reweighted(f, reweight), runs, checks, settings)},
     }
 
 
@@ -593,6 +607,7 @@ def main() -> int:
     add.add_argument("--seed", type=int, help="the generator's seed")
     add.add_argument("--program", help="the generator's name and version")
     add.add_argument("--grids", help="name of the integration, when several runs made events on one")
+    add.add_argument("--reweight", type=Path, help="a factor for each event's weight (.npy), for this shower choice only")
     add.add_argument("--qcut", type=float)
     add.add_argument("--njetmax", type=int)
     add.add_argument("--qed", action="store_true")
@@ -606,7 +621,7 @@ def main() -> int:
             ap.error("--events or --run")
         record = summarise(args.events or args.run / "events.lhe.gz", args.shower, args.pdf, args.seeds, args.work,
                            args.jobs, args.run, args.qcut, args.njetmax, args.qed, args.seed,
-                           args.program, args.grids)
+                           args.program, args.grids, np.load(args.reweight) if args.reweight else None)
         if args.out.is_file():
             old = json.loads(args.out.read_text())
             if old["generator"]["events_sha256"] == record["generator"]["events_sha256"]:

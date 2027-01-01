@@ -131,6 +131,29 @@ class Summary(unittest.TestCase):
         self.assertGreater((value["events_over_integrated_1"][0] - 1) / value["events_over_integrated_1"][1], 3)
         self.assertLess(abs(value["events_over_integrated_0"][0] - 1) / value["events_over_integrated_0"][1], 4)
 
+    def test_a_restored_weight_removes_the_shift_within_a_multiplicity(self):
+        # Half of the one-jet events with a hard jet stand for three events each. The
+        # file's own rates know nothing of it, whatever they are normalised to; with
+        # the factors they are those of the sample that holds such events thrice.
+        rng = np.random.default_rng(20270119)
+        f, runs = t.toy_file(rng, 40000, 0.1, norm=0.003)
+        for d in runs:
+            d[:, n.COL["njet"]] = np.digitize(d[:, n.COL["ptj1"]], [20, 40, 60, 80])
+        hard = (f.npnlo == 1) & (runs[0][:, n.COL["njet"]] >= 2)
+        factor = np.where(hard & (rng.random(f.n_events) < 0.5), 3.0, 1.0)
+        f.processes = [(1, 1.5, 0.003), (0, 1.5, 0.003)]
+        pick = np.repeat(np.arange(f.n_events), factor.astype(int))
+        g, _ = t.toy_file(rng, len(pick), 0.1, norm=0.003)
+        g.weights, g.npnlo, g.processes = f.weights[pick], f.npnlo[pick], f.processes
+        value = []
+        for sample, data in ((f, runs), (k.reweighted(f, factor), runs), (g, [d[pick] for d in runs])):
+            v = k.scalars(k.Banked([toy_record(sample, data)], "x"))
+            value.append([v[name][0][0] for name in ("merged_1", "jets_0", "jets_2")])
+        np.testing.assert_allclose(value[1], value[2], rtol=1e-6)
+        self.assertGreater(abs(value[0][2] / value[2][2] - 1), 0.05)
+        with self.assertRaises(ValueError):
+            k.reweighted(f, factor[1:])
+
     def test_the_integration_by_multiplicity_needs_a_line_for_each(self):
         f, _ = t.toy_file(np.random.default_rng(20270117), 50, 0.1)
         for processes, sigma in (([(1, 2.0, 0.1), (0, 3.0, 0.2)], {"0": [3.0, 0.2], "1": [2.0, 0.1]}),
@@ -234,11 +257,19 @@ class Committed(unittest.TestCase):
                 sigma = r["integration_pb"]["sigma"]
                 self.assertAlmostEqual(sum(v for v, _ in sigma.values()), r["integration_pb"]["xsecup"][0], delta=1e-3)
                 for c in sigma:
+                    # The unweighting loses weight of both signs, a tenth of all of it
+                    # with two jets, so a file's own sum may be off by a few per cent.
                     (ratio,), (error,) = k.events_over_integrated(bank, c)
-                    self.assertLess(abs(ratio - 1), 0.08, (path.name, c))
+                    self.assertLess(abs(ratio - 1), 0.05 + 3 * error, (path.name, name, c))
         for directory in {p.parent for p in paths}:
             for name in json.loads(min(directory.glob("s*.json")).read_text())["showers"]:
-                k.load_bank(directory, name)
+                bank = k.load_bank(directory, name)
+                if not name.endswith("_restored"):
+                    continue
+                # With the lost weight put back the events add up to the integral.
+                for c, (value, integral) in bank.records[0]["integration_pb"]["sigma"].items():
+                    ratio = k.combine(*k.events_over_integrated(bank, c))
+                    self.assertLess(abs(ratio["mean"] - 1), 3.5 * math.hypot(ratio["error"], integral / value), (name, c))
 
 
 if __name__ == "__main__":
