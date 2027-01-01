@@ -1108,3 +1108,26 @@
   pass). Links to them in the two earlier close-outs, two pipeline
   concepts, two backlog items and the gridpack-refusal table now read as
   plain text.
+* **The two-jet leading-order difference is aMC@NLO's** (R6's addendum,
+  merged). Four estimates, pb: aMC@NLO's own iterations averaged by points
+  77.963 ± 0.027; MadEvent (signed) 77.980 ± 0.024 over six seeds;
+  vibegraph's ordinary tree level, 28 class runs summed, 78.011 ± 0.026
+  over five seeds; the sector run on this host 78.059 ± 0.033 over five.
+  vibegraph against MadEvent: +0.04 ± 0.05%. Per group all three
+  integrators agree (`q g` 57.25, 57.22, 57.24; four quarks 13.18, 13.21,
+  13.22; `g g` 3.821, 3.825, 3.826; `q q̄ → g g` 3.711 → 3.7311 ± 0.0016 at
+  a fixed budget over 16 seeds, 3.7313, 3.7322). So the sector run's Born
+  part is no longer in question at 0.1% (+0.05 ± 0.04 pb against the class
+  sum). Two-jet NLO by points: 83.97 ± 0.37, no bias visible at 0.4%.
+  **Decided**: the reference JSON banks the by-points mean beside
+  aMC@NLO's own numbers and the gates read the by-points numbers (not a
+  wider tolerance); R6 is doing it while its logs exist. Also from R6:
+  MadEvent's `results.dat` begins with the integral of `|w|`, which the
+  repository's extraction scripts read (harmless for a positive set, 0.11%
+  wrong for this NLO set); and one-jet MadEvent records made with 10 000
+  events read about 0.11% below a tight refine, which bears on the
+  backlog's +0.2% of the lepton-pair-plus-jet family.
+* Second merged 0+1+2 integration (seed 2): no jet 1798.4 ± 2.4, one jet
+  918.5 ± 4.6, two jets 436.2 ± 16.8, total 3153.1 ± 17.6 pb (seed 1:
+  1792.0, 911.1, 437.4 ± 13.8; aMC@NLO 1795.7 ± 3.8, 909.0 ± 7.2, 417.4 ±
+  8.1). Forty minutes with the cores to itself.
