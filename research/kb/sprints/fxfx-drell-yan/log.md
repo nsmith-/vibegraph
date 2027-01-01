@@ -1605,3 +1605,75 @@
   aMC@NLO's side that each (real, i, j, Born) occurs once and that each
   real's symmetry factors sum to its number of pairs. K4 compares
   vibegraph's enumeration with it.
+* **aMC@NLO's two-jet events by class and kind** (*agent-run*, R8's
+  session; its 20 restored runs with each channel at its event-step
+  integral, against the five vibegraph files; signed pb):
+
+  | | aMC@NLO | vibegraph, five files | difference |
+  |---|---|---|---|
+  | all | 417.8 ± 4.8 | 433.2 ± 7.5 | +15.4 |
+  | S | 493.2 ± 3.6 | 511.5 ± 6.2 | +18.3 |
+  | H | −75.4 ± 3.1 | −78.2 ± 4.3 | −2.8 |
+  | `g g` | 34.7 ± 0.9 | 36.5 ± 2.0 | +1.8 |
+  | `q g` | 291.3 ± 4.2 (S 361.0, H −69.7) | 303.6 ± 6.5 (S 375.5, H −71.9) | +12.3 |
+  | `q q~` same flavour | 50.4 ± 1.4 | 47.4 ± 2.2 | −3.0 |
+  | `q q~` different | 16.1 ± 0.9 | 18.3 ± 1.3 | +2.2 |
+  | `q q` same flavour | 7.0 ± 0.8 | 9.8 ± 1.1 | +2.8 |
+  | `q q'` | 18.3 ± 0.9 | 17.6 ± 1.5 | −0.7 |
+
+  R8's reading: no class or kind stands out beyond its share of the
+  cross section; "no difference" has χ² 11 for 6 classes, one common
+  factor of +3.7% has 9 for 5; neither excluded. R8's correction: the
+  plain restored sums carry MadGraph's low normalisation of the first
+  step (403.7); the per-channel event-step integrals are the ones to use.
+  **From the seven integrations** the split is S 504.8 ± 2.8 (spread over
+  seeds; ± 3.9 from the quoted errors) and H −66.4 ± 6.1 against 493.2 ±
+  3.6 and −75.4 ± 3.1. So the part of the excess that is not heavy-tailed
+  is in S: +2.4 ± 0.9%, 2.2 to 2.5σ. H is within its scatter.
+* **The stand-in at lost points is biased low** (*agent-run*, X3; 17 113
+  two-jet points at ptj = 10 from the trained maps, toy densities, each
+  doubtful point evaluated up to 12 times with turned and boosted
+  momenta). Accepted under the rounding bound: 93.4% of the leading
+  order, mean virtual over Born +0.48; accepted by poles and rotation:
+  6.6 ± 0.5%, +1.37, so 17% of the virtual; lost: 0.04%, +1.9 ± 0.4. The
+  stand-in is right on average over all points (0.000 ± 0.006 Born) but
+  low by +0.37, +0.80, +0.99, +1.50 Born where the estimated error is up
+  to 1e-5, 1e-4, 1e-3, 1e-2. On the 1e-3 to 4.5e-3 of the leading order
+  lost in the runs that is +0.15% to +0.7% of it missing: the opposite
+  sign to the excess. Points accepted by rotation agree with their best
+  value to 1e-8 Born at the median and 2e-3 at worst; four of R3's calls
+  are of that kind, none nearer a limit than s_kl/ŝ = 1.4e-2. Without
+  outside reference: such points below 1e-3, 4.6% of the leading order.
+  X3 writes twenty of them for MadLoop.
+* **Folding over legs in FxFx 0+1** (*agent-run*, R7; two runs,
+  informational): negative events 14.20% → 12.3%, S with one jet 13.6% →
+  7.4%; no part of the cross section moves (2702.8 ± 2.8 and 2709.8 ± 2.3
+  against 2705.6 ± 0.5); 1.8 times the integration and 1.6 times the
+  generation. What remains negative is H with one jet (46%). R7's note:
+  `generate --nevents N` may write a few records more than N, since the
+  last draw's copies are all written.
+* **Banked layer on `fc42461`, in progress**: its one failed target so
+  far, `validate_matched_amcatnlo` (2 tests, 0.1 s), is my worktree: the
+  reference PDF set was not in it. The test prints an empty message when
+  the command fails (the error is in the line-JSON on standard output).
+  Set copied in; the target is rerun when the layer has finished.
+* **The census of the full two-jet process agrees entry by entry**
+  (K4's tests, on the tip by cherry-pick; *manager-run* there:
+  `nlo::fks::census_tests`, 4 passed, 114 s). vibegraph's four-flavour
+  `p p > e+ e- j j` against `sectors_two_jets.json`: 46 evaluated Borns,
+  116 ordered Borns, 180 ordered real processes, 944 (real, i, j, Born)
+  in aMC@NLO's 364 rows. Equal for every entry, by particle content: the
+  Borns folded into each directory; the list of sectors; all pairs in the
+  denominator of each sector's partition, including those leading to
+  another Born of the process (920 of the 944 have such pairs, and no
+  subprocess generated alone can show them); symmetry factors; the
+  averages of the Born, of each real event and of each counterterm; the
+  incoming partons of every copy, 116 products of densities for the Borns
+  and 944 for the sectors. K4's mutations, each caught: a final-state
+  `g > c c~` dropped, incoming-c sectors dropped, the partition's pairs
+  not restricted to the process's Borns, the identical-particle ratio
+  dropped, the second beam not renamed in the copies. Blind to: a matrix
+  element, the momentum fractions and scales of the densities, the phase
+  space, the sampling. **So the excess is not a missing, doubled or
+  wrongly weighted subprocess**, and the per-Born cross sections of the
+  two programs may be compared directory by directory.
