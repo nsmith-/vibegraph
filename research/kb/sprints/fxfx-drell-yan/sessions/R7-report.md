@@ -10,6 +10,8 @@ sources:
   - {id: matched, resource: "https://github.com/nsmith-/vibegraph/commit/5bd705c", title: "The ten matched runs"}
   - {id: format2, resource: "https://github.com/nsmith-/vibegraph/commit/d1fa2b5", title: "Format 2: normalisation per multiplicity"}
   - {id: fxfx, resource: "https://github.com/nsmith-/vibegraph/commit/2b8ae56", title: "The five FxFx runs"}
+  - {id: folded, resource: "https://github.com/nsmith-/vibegraph/commit/e0efddd", title: "The folded matched runs"}
+  - {id: folded-fxfx, resource: "https://github.com/nsmith-/vibegraph/commit/ca62525", title: "The folded FxFx runs"}
 ---
 Brief: [R7](R7.md). No Rust, no vibegraph file. MadGraph5_aMC@NLO 3.7.1 at
 `b7687064`, Pythia 8.312, PDF set member 0 sha256 `4f1b505e…b964d`.
@@ -203,7 +205,8 @@ its nulls are flat, so any 3σ difference is a difference. For FxFx the known
 floor is at most a quarter of the 3σ reach. **If an FxFx comparison fails by less
 than 1.5 % with vibegraph high in the regions of one and more jets, suspect the
 loss above before vibegraph.** S against H is specific to the subtraction: it
-holds only because vibegraph takes MC@NLO's Pythia 8 counterterms; if it
+holds only because vibegraph takes MC@NLO's Pythia 8 counterterms (**and for FxFx
+not at all: see the addendum's correction**); if it
 legitimately uses another shower-scale choice, drop these two rows, not σ.
 
 False failures: 400 pairs of toy samples (five runs a side, two multiplicities)
@@ -317,3 +320,200 @@ None that mattered.
   efficiency, or a second unweighting that keeps the factor as a weight.
 - vibegraph's own unweighting needs the same check: per multiplicity, events
   against integral, which one ratio in the log would show.
+
+# Addendum: folded S events
+
+Asked for afterwards, as the reference at equal folding for the negative-weight
+stage. Same cards, scripts and shower; the run card's `folding` is set by a
+suffix of the sample's name:
+
+```
+bash validation/madgraph/bank_fxfx_samples.sh dy4f_0j_fold441 201 202 203 204 205
+bash validation/madgraph/bank_fxfx_samples.sh dy4f_0j_fold221 301 302 303 304 305
+bash validation/madgraph/bank_fxfx_samples.sh dy4f_fxfx01_fold441 201
+bash validation/madgraph/bank_fxfx_samples.sh dy4f_fxfx01_fold221 301 302 303 304 305
+$N compare --bank $B/dy4f_0j --shower qed_off --b-bank $B/dy4f_0j_fold441     # two banks, new
+```
+
+The seeds are new because the grid step always runs unfolded: seed 101 would
+repeat the unfolded bank's.
+
+## How the folds are laid out
+
+Lines of `Template/NLO/SubProcesses/` in the pinned source.
+
+- `folding = a, b, c` is ξ_i, y_ij, φ_i, the last three dimensions
+  (`driver_mintMC.f:195-200`); all a·b·c combinations, φ fastest
+  (`mint_module.f90:1289`).
+- Strata are groups of intervals of the adapted grid, not of x: 32 intervals in
+  `ifold` groups. One cell number and one position in the cell are drawn per
+  dimension (`:1660-1671`); fold k is the same position in cell + (k−1)·32/`ifold`
+  (`:841-843`).
+- All folds share the Born variables, those numbers and the FKS group
+  (`driver_mintMC.f:786-787`). Each fold's volume carries the average
+  (`mint_module.f90:842`).
+- S terms are summed over FKS configurations and folds before the absolute value
+  (`fks_singular.f:3320-3327`, `3656`); H terms are separate events per fold.
+- The virtual is computed once, at the first fold (`fks_singular.f:7079-7120`).
+- Folding applies to the envelope and the events, not to the grids
+  (`amcatnlo_run_interface.py:2235-2239`).
+
+## What the S event carries
+
+The scale of one fold, not an average (`update_shower_scale_Sevents_v2`,
+`fks_singular.f:3469-3625`): a fold is picked by the modulus of its whole S weight;
+in it an FKS configuration by the modulus of its weight without the Born and n-body
+terms, unless there are no others; `SCALUP` is that configuration's scale. Each
+fold and configuration draws its scale with a new random number
+(`montecarlocounter.f:4558-4563`), between 0.1 and 1 times half the Born `Σ m_T`, the
+same for every fold. So the radiation point enters only when its own scale is
+above the upper end, through the hard-emission switch and the partner, and through
+the weights of the pick. Per-leg scales matter only with MC@NLO-Δ; the FxFx
+`<scales>` repeat `SCALUP` (`add_write_info.f:631-650`).
+
+## Matched: negative weights and cost
+
+From the event files, errors from the scatter of the runs:
+
+| | unfolded, 10 runs | 2, 2, 1, 5 runs | 4, 4, 1, 5 runs |
+|---|---|---|---|
+| negative, S | 7.99 ± 0.04 % | 0.97 ± 0.03 % | 0.21 ± 0.01 % |
+| negative, H | 7.21 ± 0.04 % | 7.24 ± 0.07 % | 7.10 ± 0.08 % |
+| negative, all | 7.80 ± 0.03 % | 2.69 ± 0.04 % | 2.12 ± 0.02 % |
+| (1 − σ/Σ\|w\|)/2, integration | 7.86 ± 0.02 % | 2.70 ± 0.01 % | 2.17 ± 0.01 % |
+| Σ\|w\|, pb | 2138.7 ± 1.1 | 1905.9 ± 0.3 | 1882.3 ± 1.5 |
+| (Σ\|w\|/σ)², events needed for one precision | 1.408 | 1.117 | 1.093 |
+| σ integrated, pb | 1802.4 ± 1.2 | 1803.0 ± 1.1 | 1800.8 ± 1.5 |
+| S, pb | 1354.9 ± 1.3 | 1356.2 ± 1.5 | 1351.6 ± 1.4 |
+| H, pb | 447.5 ± 1.1 | 446.9 ± 1.2 | 449.2 ± 1.2 |
+| CPU, one run | 78 s | 195 s | 760 s |
+| wall, 4 cores | 68 s | 64 s | 199–247 s |
+
+aMC@NLO prints no negative fraction by class; the fourth row is what its
+integration says of both together. H events cannot gain, and they are most of
+what is left. 4, 4, 1 costs four times 2, 2, 1 and saves another 2 % of the events.
+
+## The shower sees the folding
+
+| against the unfolded bank | 2, 2, 1 | 4, 4, 1 |
+|---|---|---|
+| gate | pass (largest bin pull 3.81) | **fail** (4.35, limit 4.03) |
+| pT(ee) | 36.6/16, p 0.002 | 48.9/16, p 3·10⁻⁵ |
+| ptj1 | 28.6/13, p 0.007 | 42.3/13, p 6·10⁻⁵ |
+| njet | 13.8/4 | 17.9/4 |
+| y(ee) | 17.5/17 | 13.0/17 |
+| 0, 1, 2, ≥ 3 jets, pulls | +1.5, −1.6, −1.6, +2.3 | +0.9, −2.6, −1.1, +2.6 |
+| mean `SCALUP` of S, GeV (30.37 unfolded) | 29.96 ± 0.01 | 29.77 ± 0.02 |
+| mean `SCALUP` of H (36.77) | 36.77 ± 0.02 | 36.80 ± 0.04 |
+
+2, 2, 1 against 4, 4, 1 passes (ptj1 10.2/13). Both nulls pass. In ptj1 the 4, 4, 1
+sample is 0.4–0.9 % high below 5 GeV and 0.9–1.9 % low between 10 and 25 GeV. The bins of
+`SCALUP` move by up to +12 % at 15–24 GeV and −10 % at 30.
+
+Cause: unfolded, a negative S event subtracts at its scale; folded, the point that
+made it is picked by |w| and adds at its scale. I tested this on the unfolded
+files by giving their S events |w| (rescaled to the same S cross section):
+
+| rms of the bins' pulls, 4, 4, 1 against | unfolded | unfolded, \|w\| for S |
+|---|---|---|
+| `SCALUP` of S | 11.9 | 5.3 (overshoots) |
+| ptj1 | 2.2 | 1.3 |
+| pT(ee) | 2.1 | 1.6 |
+| njet | 2.8 | 2.5 |
+| d12 | 1.7 | 1.9 |
+
+So this gives the direction and much of the size, and the folded sample lies
+between the two; it is not the whole account. The excess at three and more jets is
+not explained by it and is 2.6σ. I take the shift to be beyond NLO accuracy; I
+have not shown it.
+
+**Consequence**: a folded vibegraph sample is compared with the bank of the same
+folding, and a folded and an unfolded sample of one generator need not pass
+against each other. The manager reports (not checked here) that vibegraph's own 4, 4, 1
+sample does the same: it passes against `dy4f_0j_fold441` and fails against `dy4f_0j` on
+pT(ee), ptj1 and d01, with 2.24 % negative events. Two programs making the same
+shift is better evidence that it belongs to the rule than my test above.
+
+## FxFx, zero and one jet
+
+Five runs at 2, 2, 1 and one at 4, 4, 1 (its errors are one run's, about 0.2 to 0.5 %
+on the fractions). Before the shower:
+
+| | unfolded, 5 runs | 2, 2, 1, 5 runs | 4, 4, 1, 1 run |
+|---|---|---|---|
+| negative, np = 0, S | 9.41 ± 0.06 % | 2.95 ± 0.02 % | 2.0 % |
+| negative, np = 0, H | 7.35 ± 0.19 % | 7.33 ± 0.14 % | 7.5 % |
+| negative, np = 0 | 8.93 ± 0.06 % | 4.11 ± 0.04 % | 3.5 % |
+| negative, np = 1, S | 23.26 ± 0.04 % | 13.02 ± 0.09 % | 9.5 % |
+| negative, np = 1, H | 47.10 ± 0.13 % | 46.47 ± 0.20 % | 46.8 % |
+| negative, np = 1 | 30.29 ± 0.07 % | 25.57 ± 0.12 % | 24.4 % |
+| negative, all | 20.03 ± 0.04 % | 14.63 ± 0.03 % | 13.5 % |
+| Σ\|w\|, pb | 4538.1 ± 3.8 | 3841.2 ± 3.4 | 3707.8 |
+| (Σ\|w\|/σ)² | 2.81 | 2.01 | 1.88 |
+| σ integrated, pb | 2704.9 ± 5.1 | 2707.1 ± 2.5 | 2702.0 ± 4.2 |
+| CPU, one run | 2630 s | 5950 s | 19 990 s |
+| wall, 4 cores | 12–25 min | 25–27 min | 87 min |
+
+The H events of np = 1 cannot gain; folded, they are over half of its negative events.
+
+After the shower, 2, 2, 1 against the unfolded bank **passes** at both `qCut`:
+
+| pb | `qCut` 20: unfolded | 2, 2, 1 | pull | `qCut` 30: unfolded | 2, 2, 1 | pull |
+|---|---|---|---|---|---|---|
+| merged σ | 1874.8 ± 4.4 | 1882.2 ± 2.6 | +1.4 | 1883.7 ± 3.4 | 1883.7 ± 2.4 | 0.0 |
+| 0 jets | 1404.6 ± 2.8 | 1408.7 ± 2.0 | +1.2 | 1418.2 ± 2.2 | 1418.9 ± 1.8 | +0.2 |
+| 1 jet | 334.2 ± 2.6 | 336.8 ± 2.0 | +0.8 | 331.0 ± 1.7 | 330.9 ± 1.6 | 0.0 |
+| 2 jets | 97.5 ± 0.9 | 98.2 ± 1.0 | +0.5 | 96.4 ± 1.1 | 96.5 ± 1.1 | 0.0 |
+| ≥ 3 jets | 38.5 ± 0.5 | 38.6 ± 0.4 | +0.1 | 38.1 ± 0.5 | 37.4 ± 0.4 | −1.1 |
+| largest bin pull | | 2.68 | | | 2.76 | limit 4.04 |
+| ptj1, pT(ee) | | 12.7/13, 13.2/16 | | | 16.0/13, 15.6/16 | |
+
+Both nulls pass; the merged σ's χ² is 0.4/4 and 0.8/4, low but p = 0.99 and 0.94 in a
+table of fourteen correlated rows.
+
+**Does folding move the shapes as in the matched sample? Not visibly.** The scale
+of the np = 0 S events moves exactly as there (30.37 → 29.95 GeV at 2, 2, 1, 29.71 at
+4, 4, 1; matched 29.96, 29.77). That of np = 1 does not at 2, 2, 1 (27.03 ± 0.04 → 27.10 ±
+0.06) and rises at 4, 4, 1 (27.52 ± 0.09). In the observables nothing exceeds the
+errors, 0.4–1.2 % a bin below 30 GeV. At `qCut` 30 the 10–15 GeV bin of ptj1 is low in both samples
+(−1.6 ± 0.6 % and −3.2 ± 1.0 %), the matched direction; at `qCut` 20 it is not. An effect of
+the matched size would be 1 to 1.5 % in a few bins and is not excluded.
+
+## A correction: S against H in the unfolded FxFx bank
+
+H is 477.8 ± 3.1 pb unfolded and 491.4 ± 3.5 at 2, 2, 1 (+2.9σ), though folding
+leaves H alone. The cause is the weight aMC@NLO loses above its bound. My study of it
+did not split S from H. Done now on the same 100 000 events, one-jet multiplicity,
+normalised to the integral:
+
+| np = 1 | S, pb | H, pb | mean `SCALUP` of H (capped at 100 GeV) |
+|---|---|---|---|
+| as written | 879.1 | 32.3 | 60.0 |
+| loss restored | 867.1 | 44.3 | 48.3 |
+
+The shift is 12.0 ± 1.6 pb from S to H; np = 0 moves by 0.4. So the unfolded FxFx
+bank's **H is low by about 2.5 %, four times its quoted error, and S high by 0.5 %**. That
+is one run's loss, and it varies with the grids. Normalising per multiplicity cannot
+repair it. Folded, less is lost (events over integral for np = 1: 1.009 ± 0.008
+against 1.019 ± 0.007). Merged σ, jet rates and shapes keep the bounds given above.
+
+**Proposed change to the FxFx gate**: S and H reported, not gated, against
+`dy4f_fxfx01`. `compare` still prints and counts them, so read a failure of those
+two rows alone as this bias. The matched gate is unaffected (0.1 % lost).
+
+## Addendum's gate
+
+```
+$ pixi run -e pythia test-nlo-pythia
+Ran 39 tests in 9.925s
+OK
+$ pixi run -e pythia test-mlm-pythia
+Ran 30 tests in 0.017s
+OK
+$ python3 scripts/kb.py lint
+1702 concepts, 613 backlog items; 0 errors, 11 warnings
+```
+
+New tests: a list in the run card is read; a bank refuses mixed folding and a
+repeated seed. Their three mutations are caught. The summaries made before this
+have no `folding` entry; the reader had dropped it.
