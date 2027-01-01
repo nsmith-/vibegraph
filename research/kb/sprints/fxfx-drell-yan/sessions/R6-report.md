@@ -442,3 +442,22 @@ What the pass does not say:
   over classes (78.011 ± 0.026). The gate does not close K4's question about the Born part of the sector run.
 - **Against aMC@NLO's own LO, 77.850 ± 0.022, the row would fail** with a pull of +5.1. It passes because the reference is the by-points reading.
 - **The NLO reference is good to 0.44%.** The row tests the 8% correction, not effects of a few per mille.
+
+### The two-jet row by class of Born
+
+The `by_born` records of the same five seeds, read with K4's `compare_by_directory.py` (`574f98e6`) against the by-points directories. pb:
+
+| Class | LO | Reference | Pull | NLO | Reference | Pull | NLO − LO | Reference |
+|---|---|---|---|---|---|---|---|---|
+| g g → q q̄ | 3.825 ± 0.010 | 3.821 ± 0.005 | +0.37 | 5.423 ± 0.032 | 5.438 ± 0.028 | −0.36 | +1.598 | +1.617 |
+| q g | 57.247 ± 0.024 | 57.248 ± 0.027 | −0.02 | 63.05 ± 0.19 | 62.20 ± 0.35 | +2.12 | +5.80 | +4.95 |
+| four quarks, one flavour | 3.969 ± 0.013 | 3.939 ± 0.007 | +1.99 | 3.200 ± 0.043 | 3.258 ± 0.038 | −1.02 | −0.77 | −0.68 |
+| four quarks, two flavours | 9.258 ± 0.013 | 9.244 ± 0.008 | +0.86 | 8.558 ± 0.065 | 8.708 ± 0.115 | −1.14 | −0.70 | −0.54 |
+| q q̄ → g g | 3.751 ± 0.012 | 3.711 ± 0.004 | +3.20 | 4.300 ± 0.069 | 4.365 ± 0.031 | −0.85 | +0.55 | +0.65 |
+
+No directory is beyond 2.5σ, at LO or NLO. The pulls of the 46 have χ² 47.9 (LO) and 45.7 (NLO).
+
+- **The NLO excess sits in q g**: +0.85 ± 0.40 pb (+1.4%, 2.1σ). The other four classes are all low and sum to −0.29 ± 0.17 pb. Opposite signs are
+  what an unlike split of the real emission among Borns would give, so this does not say that q g is wrong.
+- **The q q̄ → g g pull at LO is half the reference's.** The reference of that class is 0.56% low from its run's budget (the
+  class table of the addendum); against vibegraph's tree level of the class, 3.7322 ± 0.0010, the sector run is 1.6σ high.
