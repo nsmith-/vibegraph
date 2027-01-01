@@ -29,6 +29,8 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+#[cfg(test)]
+use super::cluster::Clustering;
 use super::cluster::{FxfxError, Species, Topologies};
 use super::cut::{CutRecord, MergingCut};
 use super::scales::{FxfxScales, Kinematics, SCALE_FLOOR};
@@ -354,6 +356,13 @@ impl Merging {
             cut: self.cut.apply(kinematics, &momenta[2..], &fxfx),
             fxfx,
         })
+    }
+
+    /// The merges [`born`](Self::born) reads its scales from.
+    #[cfg(test)]
+    pub(super) fn history_of_born(&self, born: usize, momenta: &[Momentum]) -> Clustering {
+        let clustering = self.borns[born].cluster(&components(momenta), None);
+        clustering.expect("a Born clusters")
     }
 
     /// The scales and the Sudakov factor of a configuration. `alpha_s` is the coupling

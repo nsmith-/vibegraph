@@ -97,7 +97,11 @@ pub(super) fn run(
         )
     })?;
     let rc = &artifact.setup.run_card;
-    let integrand = crate::integrate::matched::integrand(&processes, &pdf.set, &pdf.member, rc)?;
+    let mut integrand =
+        crate::integrate::matched::integrand(&processes, &pdf.set, &pdf.member, rc)?;
+    integrand
+        .restore(&artifact.setup.trained)
+        .map_err(|e| unusable(e.to_string()))?;
     let assets = MatchedAssets {
         evaluated: &evaluated,
         inputs: &inputs,

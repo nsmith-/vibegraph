@@ -16,6 +16,19 @@
 //! * [`crate::generate::matched::generate`] draws events from that artifact and
 //!   writes the Les Houches file a shower reads.
 //!
+//! # A value that is not cheap
+//!
+//! A one-loop amplitude can take a thousand times as long as the rest of a point. An
+//! integrand may then evaluate it at a share of its points, and use something near it at
+//! the others: the integral is the same. The moduli of such values are not those of the
+//! integrand, and an event's weight would carry the sampling's fluctuations, so
+//!
+//! * [`EventIntegrand::point`] gives an estimate of the modulus beside that of the value;
+//! * events are accepted in two steps. The trials of the accept/reject pass see
+//!   [`EventIntegrand::envelope`], which is cheap and about as large as the modulus. Only a
+//!   point that passes gets its [`EventIntegrand::event_value`], and is an event with the
+//!   probability `|value|/envelope`, or weighs that much where it is above one.
+//!
 //! # The value, and which contribution an event shows
 //!
 //! At one point several contributions with different labels overlap: the flavour
@@ -52,7 +65,7 @@ pub use record::CandidateError;
 /// Uniform draws [`EventIntegrand::candidate`] is given for what the weight does
 /// not depend on: the colour flow, the order of a gluon's two colour lines, the
 /// shower's starting scale. They are independent of the point and of each other.
-pub const LABEL_DRAWS: usize = 8;
+pub const LABEL_DRAWS: usize = 7;
 
 /// One separately normalised part of a matched cross section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +96,8 @@ impl EventPart {
 /// [`signed_pick`] picks there (see the [module](self)), in GeV⁻² and including
 /// the channel's weight, so that the channels sum to the cross section. It has to
 /// be a function of the point alone: a value taken twice at one point is the same.
+/// An integrand that evaluates a part of it at some points only says so with the methods
+/// that are given here for one that does not.
 pub trait EventIntegrand: ChannelIntegrand + Sync {
     /// The parts, in channel order; their channel counts add up to
     /// [`channel_count`](ChannelIntegrand::channel_count).
@@ -93,10 +108,28 @@ pub trait EventIntegrand: ChannelIntegrand + Sync {
     /// under.
     fn channel_weights(&self) -> Vec<f64>;
 
-    /// [`value_in_channel`](ChannelIntegrand::value_in_channel), and the leading-order
-    /// weight at the same point, for an integrand that may lack one-loop amplitudes.
-    fn value_and_leading_order(&self, channel: usize, u: &[f64]) -> (f64, LeadingOrder) {
-        (self.value_in_channel(channel, u), LeadingOrder::default())
+    /// [`value_in_channel`](ChannelIntegrand::value_in_channel), with what an integration
+    /// measures beside it.
+    fn point(&self, channel: usize, u: &[f64]) -> PointValue {
+        let value = self.value_in_channel(channel, u);
+        PointValue {
+            value,
+            modulus: value.abs(),
+            leading_order: LeadingOrder::default(),
+        }
+    }
+
+    /// The value at a point with every part of it evaluated. Its integral is that of
+    /// [`value_in_channel`](ChannelIntegrand::value_in_channel), and its modulus is what
+    /// events are distributed by.
+    fn event_value(&self, channel: usize, u: &[f64]) -> f64 {
+        self.value_in_channel(channel, u)
+    }
+
+    /// What points are provisionally accepted on: positive wherever
+    /// [`event_value`](Self::event_value) is not zero, and best a little above its modulus.
+    fn envelope(&self, channel: usize, u: &[f64]) -> f64 {
+        self.event_value(channel, u).abs()
     }
 
     /// The event at a point of non-zero value. `u` is the point as
@@ -108,6 +141,35 @@ pub trait EventIntegrand: ChannelIntegrand + Sync {
         u: &[f64],
         labels: &[f64; LABEL_DRAWS],
     ) -> Result<EventCandidate, CandidateError>;
+}
+
+/// The value of a point, and what an integration measures beside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PointValue {
+    pub value: f64,
+    /// Integrates to the integral of the modulus of [`EventIntegrand::event_value`].
+    pub modulus: f64,
+    /// For an integrand that may lack one-loop amplitudes.
+    pub leading_order: LeadingOrder,
+}
+
+/// An [`EventIntegrand`] as the trials of an accept/reject pass see it: its
+/// [envelope](EventIntegrand::envelope).
+pub(crate) struct Provisional<'a, I>(pub(crate) &'a I);
+
+impl<I: EventIntegrand> ChannelIntegrand for Provisional<'_, I> {
+    fn channel_count(&self) -> usize {
+        self.0.channel_count()
+    }
+    fn channel_grid_ndim(&self, channel: usize) -> usize {
+        self.0.channel_grid_ndim(channel)
+    }
+    fn scale_draw_ndim(&self) -> usize {
+        self.0.scale_draw_ndim()
+    }
+    fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
+        self.0.envelope(channel, u)
+    }
 }
 
 /// The modulus of the leading-order weight of a point, or its integral.
@@ -180,6 +242,9 @@ pub struct CandidateResonance {
 /// it, and its Born multiplicity, which is its part's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventCandidate {
+    /// [`EventIntegrand::event_value`] of the point, which takes its sign from the
+    /// contribution that the event shows.
+    pub value: f64,
     pub incoming: [CandidateLeg; 2],
     pub outgoing: Vec<CandidateLeg>,
     pub resonances: Vec<CandidateResonance>,

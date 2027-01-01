@@ -52,7 +52,8 @@ use crate::vegas::{IterationCombination, VegasConfig};
 mod training;
 
 use training::OneLoopRatio;
-pub use training::Survey;
+pub(in crate::nlo) use training::{counts, sector_shares, surveyor};
+pub use training::{OtherBorns, Survey, Trained};
 
 type Momentum = LorentzVector<f64>;
 
@@ -204,7 +205,7 @@ impl Draw {
 pub(in crate::nlo) struct FksChannel {
     pub born: usize,
     /// Of the Born's [`Draw`].
-    map: usize,
+    pub(in crate::nlo) map: usize,
     pub tau_min: f64,
     pub observable: Arc<dyn Observable>,
     pub born_outgoing: OutgoingLegs,
@@ -224,7 +225,10 @@ pub(in crate::nlo) struct DrawnBorn {
 /// each other, and share their densities and coupling.
 pub(in crate::nlo) struct Weigher<'t> {
     copies: &'t [FlavourMap],
-    densities: Option<([i64; 2], [f64; 2], f64, f64)>,
+    /// What `luminosities` belongs to: partons, fractions and factorisation scale.
+    densities: Option<([i64; 2], [f64; 2], f64)>,
+    /// `f_a(x₁) f_b(x₂)` of each copy.
+    luminosities: Vec<f64>,
     coupling: Option<(f64, f64)>,
 }
 
@@ -234,12 +238,13 @@ impl<'t> Weigher<'t> {
         Self {
             copies,
             densities: None,
+            luminosities: vec![0.0; copies.len()],
             coupling: None,
         }
     }
 
     /// The weight of `c` at `scales`, GeV⁻², with `q2` the square of the Ellis–Sexton
-    /// scale its coefficients are for.
+    /// scale its coefficients are for, summed over the copies.
     pub fn weight(
         &mut self,
         integrand: &FksIntegrand,
@@ -247,15 +252,23 @@ impl<'t> Weigher<'t> {
         scales: Scales,
         q2: f64,
     ) -> f64 {
-        let luminosity = match self.densities {
-            Some((incoming, x, mu_f, l))
-                if (incoming, x, mu_f) == (c.incoming, c.fractions, scales.mu_f) =>
-            {
-                l
-            }
-            _ => integrand.luminosity(self.copies, c.incoming, c.fractions, scales.mu_f),
-        };
-        self.densities = Some((c.incoming, c.fractions, scales.mu_f, luminosity));
+        let (common, luminosities) = self.of_copies(integrand, c, scales, q2);
+        common * luminosities.iter().sum::<f64>()
+    }
+
+    /// The same as a common factor and the luminosity of each copy.
+    pub fn of_copies(
+        &mut self,
+        integrand: &FksIntegrand,
+        c: &Contribution,
+        scales: Scales,
+        q2: f64,
+    ) -> (f64, &[f64]) {
+        let at = (c.incoming, c.fractions, scales.mu_f);
+        if self.densities.replace(at) != Some(at) {
+            let (incoming, x, mu_f) = at;
+            integrand.luminosities(self.copies, incoming, x, mu_f, &mut self.luminosities);
+        }
         let g2 = match self.coupling {
             Some((mu_r, g2)) if mu_r == scales.mu_r => g2,
             _ => 4.0 * PI * (integrand.alpha_s)(scales.mu_r),
@@ -264,7 +277,8 @@ impl<'t> Weigher<'t> {
         let coefficient =
             c.coefficients
                 .at(scales.mu_r * scales.mu_r, scales.mu_f * scales.mu_f, q2);
-        coefficient * g2.powi((c.coupling_power / 2) as i32) * luminosity
+        let common = coefficient * g2.powi((c.coupling_power / 2) as i32);
+        (common, &self.luminosities)
     }
 }
 
@@ -298,13 +312,13 @@ pub struct FksIntegrand<'a> {
     scales: Arc<dyn ScaleChoice>,
     alpha_s: Arc<Coupling>,
     settings: Settings,
+    merging: Option<Arc<Merging>>,
     /// Of every Born of the process.
     draws: Vec<Draw>,
     /// Of every Born: the probabilities of its sectors under [`SectorChoice::Draw`].
     sector_shares: Vec<Vec<f64>>,
     /// Of every Born: the `ratio` of [`VirtualSample::Near`].
     one_loop_ratios: Vec<OneLoopRatio>,
-    merging: Option<Arc<Merging>>,
     channels: Vec<FksChannel>,
     scratch: ThreadLocal<RefCell<Scratch>>,
 }
@@ -340,7 +354,7 @@ impl Part {
 
 /// The shares of a value: the Born, the correction, the parts of the correction, the
 /// modulus of the whole, and the Born where the one-loop amplitude has no value.
-const SHARES: usize = 4 + Part::ALL.len();
+pub(in crate::nlo) const SHARES: usize = 4 + Part::ALL.len();
 const MODULUS: usize = SHARES - 2;
 const LOST: usize = SHARES - 1;
 
@@ -459,12 +473,12 @@ impl<'a> FksIntegrand<'a> {
             scales,
             alpha_s,
             settings,
+            merging: None,
             sector_shares: (process.borns().iter())
                 .map(|born| equal_shares(born.sectors().len()))
                 .collect(),
             one_loop_ratios: vec![OneLoopRatio::default(); draws.len()],
             draws,
-            merging: None,
             channels,
             scratch: ThreadLocal::new(),
         })
@@ -622,28 +636,44 @@ impl<'a> FksIntegrand<'a> {
 
     /// `f_a(x₁) f_b(x₂)` summed over the copies; their number for colourless beams.
     fn luminosity(&self, copies: &[FlavourMap], incoming: [i64; 2], x: [f64; 2], mu_f: f64) -> f64 {
+        let mut of_copies = vec![0.0; copies.len()];
+        self.luminosities(copies, incoming, x, mu_f, &mut of_copies);
+        of_copies.iter().sum()
+    }
+
+    /// `f_a(x₁) f_b(x₂)` of each copy; 1 for colourless beams.
+    fn luminosities(
+        &self,
+        copies: &[FlavourMap],
+        incoming: [i64; 2],
+        x: [f64; 2],
+        mu_f: f64,
+        out: &mut [f64],
+    ) {
         match self.beams {
-            Beams::Fixed(_) => copies.len() as f64,
+            Beams::Fixed(_) => out.fill(1.0),
             Beams::Protons { densities, .. } => {
                 // A fraction at its upper limit can round to just above one.
                 let x = x.map(|x| x.min(1.0));
                 let density = |leg: usize, pdg: i64| {
                     densities.xfx_q2(pdg as i32, x[leg], mu_f * mu_f) / x[leg]
                 };
-                copies
-                    .iter()
-                    .map(|copy| {
-                        let [a, b] = copy.incoming(incoming);
-                        density(0, a) * density(1, b)
-                    })
-                    .sum()
+                for (out, copy) in out.iter_mut().zip(copies) {
+                    let [a, b] = copy.incoming(incoming);
+                    *out = density(0, a) * density(1, b);
+                }
             }
         }
     }
 
     /// How a point takes its one-loop amplitude: a function of the point, so that a
     /// repeated evaluation repeats it.
-    fn virtual_sample(&self, born: &BornDrawn, q2: f64, r_phi: f64) -> VirtualSample {
+    pub(in crate::nlo) fn virtual_sample(
+        &self,
+        born: &BornDrawn,
+        q2: f64,
+        r_phi: f64,
+    ) -> VirtualSample {
         let probability = self.settings.virtual_share;
         if probability >= 1.0 {
             return VirtualSample::Exact;
@@ -732,10 +762,7 @@ impl<'a> FksIntegrand<'a> {
                 contributions,
             );
             if !has_value {
-                *lost = match sample {
-                    VirtualSample::Corrected { probability, .. } => probability.recip(),
-                    VirtualSample::Exact | VirtualSample::Near { .. } => 1.0,
-                };
+                *lost = sample.points_for_one();
             }
             if let Some(s) = &s {
                 subtract_first_order(contributions.iter_mut(), &s.sudakov);
@@ -781,7 +808,6 @@ impl<'a> FksIntegrand<'a> {
         let mut reweighted: Vec<(Scales, f64)> = contributions.iter().map(on_born).collect();
         let sectors = sectors.map(|sector| drawn(sector, probability));
         for drawn in sectors.filter(resolved) {
-            let sector = drawn.sector;
             let kinematics = self.process.kinematics(&born, &drawn);
             let of_the_event = kinematics.event.as_ref().and_then(|event| {
                 let momenta = in_laboratory(&event.real.momenta);
@@ -793,7 +819,8 @@ impl<'a> FksIntegrand<'a> {
                     return Some((self.scales.scales(Term::Event, &point), 1.0));
                 };
                 let real = &event.real.momenta;
-                let h = self.reweighted(merging, merging.event(channel.born, sector, real))?;
+                let h =
+                    self.reweighted(merging, merging.event(channel.born, drawn.sector, real))?;
                 Some(PointReweighting { s, h: Some(h) }.of(Role::Real))
             });
             let needed = Needed {
@@ -833,12 +860,12 @@ impl<'a> FksIntegrand<'a> {
     }
 }
 
-fn equal_shares(n: usize) -> Vec<f64> {
+pub(in crate::nlo) fn equal_shares(n: usize) -> Vec<f64> {
     vec![1.0 / n as f64; n]
 }
 
 /// The one of `shares`, which add up to one, that the uniform `pick` falls into.
-fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
+pub(in crate::nlo) fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
     let found = shares.iter().position(|share| {
         pick -= share;
         pick < 0.0
@@ -853,7 +880,7 @@ fn drawn_share(shares: &[f64], mut pick: f64) -> usize {
 /// that is the probability that a cut keeps the event and not its counter-events, or these
 /// alone. What it keeps grows as `1/(1 − y)`. With `1 − y` the square of a uniform the
 /// variance of such points diverges, logarithmically; with a higher power it does not.
-fn from_a_beam([u, v]: [f64; 2], x: f64) -> ([f64; 2], f64) {
+pub(in crate::nlo) fn from_a_beam([u, v]: [f64; 2], x: f64) -> ([f64; 2], f64) {
     const POWER: f64 = 1.5;
     let (r_xi, slope) = towards_the_endpoint(u, x);
     let r_y = v.powf(POWER);

@@ -166,7 +166,7 @@ impl StandIn {
     }
 
     /// The part of `channel`, and the channel's share of it.
-    fn part(&self, mut channel: usize) -> (&StandInPart, f64) {
+    pub fn part(&self, mut channel: usize) -> (&StandInPart, f64) {
         for part in &self.parts {
             match part.channels.get(channel) {
                 Some(share) => return (part, *share),
@@ -177,7 +177,7 @@ impl StandIn {
     }
 
     /// The part's contributions at a point, in pb.
-    fn weights(part: &StandInPart, u: &[f64]) -> Vec<f64> {
+    pub fn weights(part: &StandInPart, u: &[f64]) -> Vec<f64> {
         part.contributions
             .iter()
             .map(|c| c.weight(u[0], u[1]))
@@ -289,6 +289,7 @@ impl EventIntegrand for StandIn {
             EventKind::H => jets.iter().map(|p| p[1].hypot(p[2])).fold(0.0, f64::max),
         };
         Ok(EventCandidate {
+            value: self.event_value(channel, u),
             incoming,
             outgoing,
             resonances: vec![CandidateResonance {
@@ -384,6 +385,7 @@ pub fn setup(integrand: &StandIn) -> MatchedSetup {
         .expect("the card splits");
     let highest = integrand.parts.iter().map(|p| p.born_multiplicity).max();
     MatchedSetup {
+        trained: Vec::new(),
         process: "p p > e+ e- [QCD]".to_string(),
         proc_card: "import model sm\ngenerate p p > e+ e- [QCD]\n".to_string(),
         beam_pdg: [2212, 2212],

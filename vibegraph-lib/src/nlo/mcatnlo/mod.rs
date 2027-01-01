@@ -50,6 +50,6 @@ mod integrand_tests;
 #[cfg(test)]
 mod point_tests;
 #[cfg(test)]
-mod reference_tests;
+pub(in crate::nlo) mod reference_tests;
 #[cfg(test)]
 mod tests;

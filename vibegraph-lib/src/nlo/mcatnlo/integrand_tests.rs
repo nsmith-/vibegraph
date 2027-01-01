@@ -16,7 +16,7 @@ use rand_chacha::ChaCha8Rng;
 
 use super::colour::emission_flow;
 use super::integrand::{
-    BornSpread, MatchedIntegrand, MatchedSettings, MatchedWeights, SectorWeight,
+    BornSpread, MatchedIntegrand, MatchedSettings, MatchedWeights, SectorWeight, TrainedEvents,
 };
 use super::modulation::CornerParameters;
 use super::scale::EventKind;
@@ -27,10 +27,12 @@ use crate::hadronic::VEGAS_ALPHA_MAPPED;
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::nlo::events::artifact::{MatchedArtifact, MatchedSetup, Virtuals};
 use crate::nlo::events::integrate::integrate as artifact_of;
-use crate::nlo::events::EventIntegrand;
+use crate::nlo::events::{EventCandidate, EventIntegrand, LABEL_DRAWS};
 use crate::nlo::fks::integrand::{
-    Beams, FksIntegrand, ScaleChoice, Scales, SectorChoice, Settings,
+    from_a_beam, Beams, FksIntegrand, OtherBorns, ScaleChoice, Scales, SectorChoice, Settings,
+    Survey,
 };
+use crate::nlo::fks::jet_tests::{densities, process as loop_process};
 use crate::nlo::fks::point::{FksProcess, Term};
 use crate::nlo::fks::point_tests::{borns, Left};
 use crate::nlo::integrand::observable::FinalState;
@@ -112,8 +114,6 @@ fn fixed_order<'a>(
         Arc::new(|mu_r: f64| 0.118 / (1.0 + 0.17 * (mu_r / 91.188).ln())),
         Settings {
             sectors: SectorChoice::Sum,
-            // The matched integrand's draw, for a comparison at one point.
-            beam_draw: false,
             ..Settings::default()
         },
         &card(ptj),
@@ -182,9 +182,24 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                     .sum();
                 let rest: f64 = fixed_terms.iter().map(|w| w.weight).sum::<f64>() - on_born;
                 let r = [u[ndim - 4], u[ndim - 3]];
+                // Of the emissions from each leg, which are drawn in their own way.
+                let of_a_mother = |j: usize| {
+                    let fractions = fixed.draw_born(&fixed.channels()[channel], &u).fractions;
+                    let (r, slope) = match j < 2 {
+                        true => from_a_beam(r, fractions[j]),
+                        false => (r, 1.0),
+                    };
+                    4.0 * r[0] * r[1] * slope
+                };
                 let factor = match spread {
                     BornSpread::Flat => 1.0,
-                    BornSpread::LikeEmission => 4.0 * r[0] * r[1],
+                    BornSpread::LikeEmission => {
+                        let sectors = process.borns()[fixed.channels()[channel].born].sectors();
+                        let mothers: BTreeSet<usize> =
+                            sectors.iter().map(|s| s.sector().j).collect();
+                        let sum: f64 = mothers.iter().map(|&j| of_a_mother(j)).sum();
+                        sum / mothers.len() as f64
+                    }
                 };
                 let want = factor * on_born + rest;
                 let groups = 2 + jets as usize;
@@ -195,8 +210,10 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                     u[ndim - 1] = (group as f64 + 0.5) / groups as f64;
                     for (kind, seen) in seen.iter_mut().enumerate() {
                         let weights = integrand.weights(channel + kind * n, &u);
-                        size += weights.born.abs();
-                        size += weights.sectors.iter().map(|s| s.weight.abs()).sum::<f64>();
+                        let of_sectors = weights.sectors.iter().flat_map(|s| &s.weights);
+                        size += (weights.born.iter().chain(of_sectors))
+                            .map(|w| w.abs())
+                            .sum::<f64>();
                         *seen += weights.sum() / groups as f64;
                         got += weights.sum() / groups as f64;
                     }
@@ -216,6 +233,278 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
             assert!(jets == 0 || only_h > 20);
         }
     }
+}
+
+/// A matched integrand of `p p → e⁺e⁻ j` with the one-loop engine's virtual.
+pub(super) fn with_loops<'a>(
+    process: &'a FksProcess,
+    densities: &'a PdfMember,
+    virtual_share: f64,
+) -> MatchedIntegrand<'a> {
+    let mut fks = FksIntegrand::new(
+        process,
+        Beams::Protons {
+            beams: BEAMS,
+            densities,
+        },
+        Arc::new(Moving),
+        Arc::new(|_| 0.118),
+        Settings {
+            virtual_share,
+            ..Settings::default()
+        },
+        &card(20.0),
+    )
+    .unwrap();
+    let survey = Survey {
+        points: 0,
+        rounds: 0,
+        one_loop_points: 60,
+    };
+    fks.train(survey, 1);
+    MatchedIntegrand::new(fks, settings()).unwrap()
+}
+
+/// A Born that stands for several flavours has, for each of them, the weights that the
+/// Born of these flavours has by itself, and its events are those of one of them.
+///
+/// Catches densities of another copy or in the other beam, copies' weights added before
+/// one is picked, and an event with the flavours of another copy or of the representative.
+#[test]
+fn a_folded_born_has_the_weights_and_events_of_each_of_its_flavours() {
+    let (sets, evaluated, provider) = loop_process("p p > e+ e- j");
+    let single = FksProcess::new(&sets, &evaluated, &provider).unwrap();
+    let folded = FksProcess::folded(&sets, &evaluated, &provider).unwrap();
+    assert!(folded.borns().len() < single.borns().len());
+    let pdf = densities();
+    let [of_single, of_folded] = [&single, &folded].map(|of| with_loops(of, &pdf, 1.0));
+    let channels = |of: &MatchedIntegrand| -> Vec<(usize, usize)> {
+        let channels = of.fixed_order().channels().iter();
+        channels.map(|c| (c.born, c.map)).collect()
+    };
+    let (singles, foldeds) = (channels(&of_single), channels(&of_folded));
+    let mut rng = ChaCha8Rng::seed_from_u64(11);
+    let mut shown = BTreeSet::new();
+    let (mut compared, mut events) = (0, 0);
+    for k in 0..3000 {
+        let n = k % foldeds.len();
+        let (born, map) = foldeds[n];
+        let term = &folded.borns()[born];
+        let ndim = of_folded.channel_grid_ndim(n);
+        let u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+        let labels = std::array::from_fn(|_| rng.random());
+        let alone: Vec<usize> = (term.copies().iter())
+            .map(|copy| {
+                let pdg: Vec<_> = term.legs().pdg().iter().map(|&p| copy.apply(p)).collect();
+                let own = single.borns().iter().position(|b| b.legs().pdg() == pdg);
+                let own = (own.expect("its own Born"), map);
+                singles.iter().position(|c| *c == own).expect("its channel")
+            })
+            .collect();
+        for h in [false, true] {
+            let at = |channel: usize, count: usize| channel + usize::from(h) * count;
+            let weights = of_folded.weights(at(n, foldeds.len()), &u);
+            let of_alone: Vec<MatchedWeights> = alone
+                .iter()
+                .map(|&c| of_single.weights(at(c, singles.len()), &u))
+                .collect();
+            for (copy, own) in of_alone.iter().enumerate() {
+                let same = |got: f64, want: f64| {
+                    assert!(
+                        (got - want).abs() <= 1e-10 * want.abs(),
+                        "{got:e} against {want:e}"
+                    );
+                };
+                assert_eq!(weights.born.is_empty(), own.born.is_empty());
+                if let Some(born) = own.born.first() {
+                    same(weights.born[copy], *born);
+                }
+                assert_eq!(weights.sectors.len(), own.sectors.len());
+                // The two may list them in another order.
+                let of_copy = &term.copies()[copy];
+                let sectors = single.borns()[singles[alone[copy]].0].sectors();
+                for got in &weights.sectors {
+                    let sector = term.sectors()[got.sector].sector();
+                    let real: Vec<_> = (sector.real.pdg().iter())
+                        .map(|&p| of_copy.apply(p))
+                        .collect();
+                    let want = own.sectors.iter().find(|s| {
+                        let own = sectors[s.sector].sector();
+                        own.j == sector.j && own.real.pdg() == real
+                    });
+                    let want = want.expect("the sector of the single Born").weights[0];
+                    same(got.weights[copy], want);
+                    compared += usize::from(want != 0.0);
+                }
+            }
+            let value = of_folded.value_in_channel(at(n, foldeds.len()), &u);
+            if value == 0.0 {
+                continue;
+            }
+            let event = of_folded
+                .candidate(at(n, foldeds.len()), &u, &labels)
+                .unwrap();
+            let size: f64 = match h {
+                false => of_alone.iter().map(|w| w.sum().abs()).sum(),
+                true => {
+                    let sectors = of_alone.iter().flat_map(|w| &w.sectors);
+                    sectors.map(|s| s.weights[0].abs()).sum()
+                }
+            };
+            assert!((value.abs() / size - 1.0).abs() < 1e-10);
+            let pdg = |event: &EventCandidate| -> Vec<i64> {
+                let legs = event.incoming.iter().chain(&event.outgoing);
+                legs.map(|leg| leg.pdg.into()).collect()
+            };
+            let found = (alone.iter().zip(&of_alone)).any(|(&channel, own)| {
+                let born = &single.borns()[singles[channel].0];
+                match h {
+                    false => own.sum() != 0.0 && born.legs().pdg() == pdg(&event),
+                    true => own.sectors.iter().any(|s| {
+                        let real = born.sectors()[s.sector].sector().real.pdg();
+                        s.weights[0] != 0.0 && real == pdg(&event)
+                    }),
+                }
+            });
+            assert!(found, "{:?}", pdg(&event));
+            shown.insert(pdg(&event));
+            events += 1;
+        }
+    }
+    println!(
+        "{compared} weights, {events} events of {} flavours",
+        shown.len()
+    );
+    assert!(compared > 1000 && events > 500 && shown.len() > 40);
+}
+
+/// An integral that evaluates the one-loop amplitude at a share of its points has the
+/// weights and moduli of the one that always does, in the mean over the digits that
+/// decide; its events have the amplitude at every point, and the envelope has it nowhere.
+///
+/// Catches a share taken into account in one of the two only, a modulus of the corrected
+/// weight, an event without the correction, and an envelope that costs an amplitude. Blind
+/// to how near the stand-in is.
+#[test]
+fn a_sampled_virtual_changes_no_weight_modulus_or_event() {
+    const SHARE: f64 = 0.25;
+    let (sets, evaluated, provider) = loop_process("u u~ > e+ e- g");
+    let process = FksProcess::new(&sets, &evaluated, &provider).unwrap();
+    let pdf = densities();
+    let always = with_loops(&process, &pdf, 1.0);
+    let sampled = with_loops(&process, &pdf, SHARE);
+    let mut rng = ChaCha8Rng::seed_from_u64(12);
+    let labels = [0.5; LABEL_DRAWS];
+    let (mut compared, mut signs, mut lost) = (0, 0, 0);
+    let (mut above, mut whole) = (0.0, 0.0);
+    for k in 0..4000 {
+        let channel = k % always.channel_count();
+        let ndim = always.channel_grid_ndim(channel);
+        let mut u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+        // The decision is by what follows the twentieth binary digit of the azimuth's.
+        const STEP: f64 = 1.0 / (1u32 << 20) as f64;
+        let azimuth = (u[ndim - 2] / STEP).floor() * STEP;
+        let [wanted, mut points] = [&always, &sampled].map(|integrand| {
+            [0.0, 0.5].map(|digits| {
+                u[ndim - 2] = azimuth + digits * STEP;
+                let modulus = integrand.point(channel, &u).modulus;
+                (integrand.weights(channel, &u).sum(), modulus)
+            })
+        });
+        let evaluated = sampled.virtual_points().evaluated;
+        let envelope = sampled.envelope(channel, &u);
+        assert_eq!(sampled.virtual_points().evaluated, evaluated);
+        let size = envelope.max(wanted[0].1);
+        if size == 0.0 {
+            continue;
+        }
+        if always.point(channel, &u).leading_order.without_virtual > 0.0 {
+            // Without a value the one has nothing for the amplitude and the other what stands
+            // in for it, in the integral and in the event alike.
+            let value = sampled.event_value(channel, &u).abs();
+            assert!((value - points[0].1).abs() < 1e-3 * size);
+            assert!((value - points[1].1).abs() < 1e-9 * size);
+            lost += 1;
+            continue;
+        }
+        let mean = |of: [f64; 2]| SHARE * of[0] + (1.0 - SHARE) * of[1];
+        let off = mean(points.map(|p| p.0)) - mean(wanted.map(|p| p.0));
+        assert!(
+            off.abs() < 1e-6 * size,
+            "point {k}: off by {off:e} of {size:e}"
+        );
+        let off = mean(points.map(|p| p.1)) - mean(wanted.map(|p| p.1));
+        assert!(
+            off.abs() < 1e-3 * size,
+            "point {k}: modulus off by {off:e} of {size:e}"
+        );
+        let value = sampled.event_value(channel, &u);
+        assert!((value - always.value_in_channel(channel, &u)).abs() < 1e-9 * size);
+        if value != 0.0 {
+            let event = sampled.candidate(channel, &u, &labels).unwrap();
+            assert_eq!(event.value, value);
+            above += (value.abs() - envelope).max(0.0);
+            whole += value.abs();
+        }
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        signs += usize::from(points[0].0 * points[1].0 < 0.0);
+        compared += usize::from(points[0].0 != points[1].0);
+    }
+    println!("{compared} points, {lost} without amplitude, {signs} change sign; {:.1e} of the modulus above the envelope", above / whole);
+    assert!(compared > 500 && signs > 20 && lost > 0);
+    assert!(above < 0.003 * whole);
+}
+
+/// What an integrand was trained to, written and read, makes an untrained one of the same
+/// process the same; that of another process is refused.
+///
+/// Catches a share or a stand-in that is not put back, either of which changes the value
+/// of points.
+#[test]
+fn what_was_trained_makes_another_integrand_the_same() {
+    let (sets, evaluated, provider) = loop_process("g u > e+ e- u");
+    let process = FksProcess::new(&sets, &evaluated, &provider).unwrap();
+    let pdf = densities();
+    let survey = Survey {
+        points: 500,
+        rounds: 2,
+        one_loop_points: 30,
+    };
+    let mut trained = with_loops(&process, &pdf, 0.1);
+    trained.train(survey, 3);
+    let found = bincode::serialize(&trained.trained()).unwrap();
+    let found: TrainedEvents = bincode::deserialize(&found).unwrap();
+    let mut again = with_loops(&process, &pdf, 0.1);
+    let mut rng = ChaCha8Rng::seed_from_u64(13);
+    let mut points = Vec::new();
+    while points.len() < 200 {
+        let channel = rng.random_range(0..trained.channel_count());
+        let ndim = trained.channel_grid_ndim(channel);
+        let u: Vec<f64> = (0..=ndim).map(|_| rng.random()).collect();
+        if trained.value_in_channel(channel, &u) != 0.0 {
+            points.push((channel, u));
+        }
+    }
+    let same = |again: &MatchedIntegrand| {
+        let of = |integrand: &MatchedIntegrand, (channel, u): &(usize, Vec<f64>)| {
+            (
+                integrand.point(*channel, u),
+                integrand.envelope(*channel, u),
+            )
+        };
+        points
+            .iter()
+            .filter(|p| of(again, p) == of(&trained, p))
+            .count()
+    };
+    assert!(same(&again) < 20);
+    again.restore(&found).unwrap();
+    assert_eq!(same(&again), points.len());
+
+    let (sets, evaluated, provider) = loop_process("p p > e+ e- j");
+    let other = FksProcess::new(&sets, &evaluated, &provider).unwrap();
+    let mut other = with_loops(&other, &pdf, 0.1);
+    assert_eq!(other.restore(&found), Err(OtherBorns));
 }
 
 /// One integration: `(σ, σ_abs)` of S and of H, and the total.
@@ -534,6 +823,7 @@ fn the_events_are_those_of_the_picked_weight() {
             let part = &parts[channel / channels];
             let kind = part.kind;
             let record = event.record(part, false).unwrap();
+            assert_eq!(event.value, value);
             assert_eq!(record.scale, event.scale);
             assert!(event.scale >= 3.0);
             seen[usize::from(kind == EventKind::H)] += 1;
@@ -591,6 +881,7 @@ fn the_events_are_those_of_the_picked_weight() {
                 if integrand.value_in_channel(channel, &u) != 0.0 {
                     let mut other = integrand.candidate(channel, &u, &labels).unwrap();
                     other.scale = event.scale;
+                    other.value = event.value;
                     assert_eq!(other, event);
                 }
             }
@@ -631,12 +922,15 @@ fn the_sector_of_the_scale_is_that_of_the_reference() {
                     continue;
                 }
                 let mut sums: BTreeMap<u64, f64> = BTreeMap::new();
-                let mut weights = MatchedWeights::default();
+                let mut weights = MatchedWeights {
+                    born: vec![0.0],
+                    ..MatchedWeights::default()
+                };
                 for w in point["weights"].as_array().unwrap() {
                     let kind = w[1].as_u64().unwrap();
                     let weight = w[10].as_f64().unwrap();
                     if w[3] == 0 && [2, 3, 14, 15].contains(&kind) {
-                        weights.born += weight;
+                        weights.born[0] += weight;
                     } else if w[3] == 0 {
                         *sums.entry(w[2].as_u64().unwrap()).or_default() += weight;
                     }
@@ -644,12 +938,12 @@ fn the_sector_of_the_scale_is_that_of_the_reference() {
                 for (&sector, &weight) in &sums {
                     weights.sectors.push(SectorWeight {
                         sector: sector as usize,
-                        weight,
+                        weights: vec![weight],
                         ..of_a_sector.clone()
                     });
                 }
                 let want = draw["sector"].as_u64().unwrap();
-                let got = weights.sector_of_scale(draw["r_sector"].as_f64().unwrap());
+                let got = weights.sector_of_scale(0, draw["r_sector"].as_f64().unwrap());
                 if let Some(got) = got {
                     assert_eq!(
                         got.sector as u64, want,
@@ -692,6 +986,7 @@ fn an_artifact_gives_back_an_integrand_with_loops() {
     let process = of(&loaded, virtuals.provider(&loaded.model).unwrap().as_ref());
     let (run_card, generate) = card(20.0).split().unwrap();
     let setup = MatchedSetup {
+        trained: Vec::new(),
         process: CARD.to_string(),
         proc_card: CARD.to_string(),
         beam_pdg: [2212; 2],

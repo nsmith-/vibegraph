@@ -266,6 +266,7 @@ mod tests {
         let (s, c) = (60.0_f64.to_radians()).sin_cos();
         let at = |x: f64, y: f64| [20.0, 20.0 * x, 20.0 * y, 0.0];
         EventCandidate {
+            value: 1.0,
             incoming: [
                 leg(2, [501, 0], [30.0, 0.0, 0.0, 30.0]),
                 leg(-2, [0, 502], [30.0, 0.0, 0.0, -30.0]),

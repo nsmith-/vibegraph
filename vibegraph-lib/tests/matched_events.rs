@@ -24,17 +24,26 @@ use vibegraph::nlo::events::artifact::{
     MatchedArtifact, MatchedArtifactError, MATCHED_FORMAT_VERSION,
 };
 use vibegraph::nlo::events::integrate::{integrate, summary, MatchedIntegrationError};
-use vibegraph::nlo::events::{EventIntegrand, LABEL_DRAWS};
+use vibegraph::nlo::events::{
+    signed_pick, CandidateError, EventCandidate, EventIntegrand, EventPart, LeadingOrder,
+    PointValue, LABEL_DRAWS,
+};
 use vibegraph::nlo::fxfx::sample::Multiplicities;
 use vibegraph::nlo::mcatnlo::scale::EventKind;
+use vibegraph::phasespace::GEV2_TO_PB;
 use vibegraph::ufo::bind::bind_recorded;
 use vibegraph::unweight::{ChannelIntegrand, ScanBudget};
 
 const SEEDS: std::ops::Range<u64> = 1..11;
 
 fn integrated(standin: &StandIn, seed: u64) -> MatchedArtifact {
+    integrated_as(standin, standin, seed)
+}
+
+/// The integration of an integrand that has the cross sections of `standin`.
+fn integrated_as(integrand: &impl EventIntegrand, standin: &StandIn, seed: u64) -> MatchedArtifact {
     integrate(
-        standin,
+        integrand,
         setup(standin),
         Budget::Fixed {
             neval: 20_000,
@@ -44,6 +53,102 @@ fn integrated(standin: &StandIn, seed: u64) -> MatchedArtifact {
         &StopSignal::default(),
     )
     .expect("the integration")
+}
+
+/// A [`StandIn`] that evaluates a part of its contributions at a tenth of an integration's
+/// points: a multiple of the contribution's amplitude that rises with a coordinate the
+/// rest does not depend on, and whose mean is not zero. It is negative, above the
+/// envelope's margin and in either order with the rest's sign somewhere.
+struct Costly(StandIn);
+
+impl Costly {
+    const SHARE: f64 = 0.1;
+    const MARGIN: f64 = 0.15;
+
+    /// The contributions without the costly part, and with it.
+    fn weights(&self, channel: usize, u: &[f64]) -> [Vec<f64>; 2] {
+        let (part, _) = self.0.part(channel);
+        let whole = StandIn::weights(part, u);
+        let without = (whole.iter().zip(&part.contributions))
+            .map(|(w, c)| w - 0.4 * c.amplitude.abs() * (u[2] - 0.2))
+            .collect();
+        [without, whole]
+    }
+
+    fn pick(&self, channel: usize, u: &[f64], weights: &[f64]) -> f64 {
+        let pick = signed_pick(weights, u[u.len() - 1]);
+        pick.map_or(0.0, |pick| pick.value) * self.factor(channel)
+    }
+
+    fn factor(&self, channel: usize) -> f64 {
+        self.0.part(channel).1 / GEV2_TO_PB
+    }
+}
+
+fn size(weights: &[f64]) -> f64 {
+    weights.iter().map(|w| w.abs()).sum()
+}
+
+impl ChannelIntegrand for Costly {
+    fn channel_count(&self) -> usize {
+        self.0.channel_count()
+    }
+    fn channel_grid_ndim(&self, channel: usize) -> usize {
+        self.0.channel_grid_ndim(channel)
+    }
+    fn scale_draw_ndim(&self) -> usize {
+        self.0.scale_draw_ndim()
+    }
+    fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
+        self.point(channel, u).value
+    }
+}
+
+impl EventIntegrand for Costly {
+    fn parts(&self) -> Vec<EventPart> {
+        self.0.parts()
+    }
+    fn channel_weights(&self) -> Vec<f64> {
+        self.0.channel_weights()
+    }
+
+    fn point(&self, channel: usize, u: &[f64]) -> PointValue {
+        let [without, whole] = self.weights(channel, u);
+        let share = if (u[3] * 1024.0).fract() < Self::SHARE {
+            1.0 / Self::SHARE
+        } else {
+            0.0
+        };
+        let sampled: Vec<f64> = (without.iter().zip(&whole))
+            .map(|(near, whole)| near + share * (whole - near))
+            .collect();
+        let modulus = size(&without) + share * (size(&whole) - size(&without));
+        PointValue {
+            value: self.pick(channel, u, &sampled),
+            modulus: modulus * self.factor(channel),
+            leading_order: LeadingOrder::default(),
+        }
+    }
+
+    fn event_value(&self, channel: usize, u: &[f64]) -> f64 {
+        self.0.value_in_channel(channel, u)
+    }
+
+    fn envelope(&self, channel: usize, u: &[f64]) -> f64 {
+        let (part, _) = self.0.part(channel);
+        let margin: f64 = part.contributions.iter().map(|c| c.amplitude.abs()).sum();
+        let [without, _] = self.weights(channel, u);
+        (size(&without) + Self::MARGIN * margin) * self.factor(channel)
+    }
+
+    fn candidate(
+        &self,
+        channel: usize,
+        u: &[f64],
+        labels: &[f64; LABEL_DRAWS],
+    ) -> Result<EventCandidate, CandidateError> {
+        self.0.candidate(channel, u, labels)
+    }
 }
 
 fn options(out: PathBuf, strategy: Strategy, seed: u64) -> GenerateOptions<'static> {
@@ -66,7 +171,7 @@ fn options(out: PathBuf, strategy: Strategy, seed: u64) -> GenerateOptions<'stat
 
 fn draw(
     artifact: &MatchedArtifact,
-    standin: &StandIn,
+    integrand: &impl EventIntegrand,
     nevents: u64,
     options: &GenerateOptions<'_>,
 ) -> Result<GenerateSummary, GenerateError> {
@@ -80,7 +185,7 @@ fn draw(
     settings.nevents = nevents;
     generate(
         artifact,
-        standin,
+        integrand,
         &MatchedAssets {
             evaluated: &evaluated,
             inputs: &inputs,
@@ -93,7 +198,7 @@ fn draw(
 /// The file of `nevents` events, read back.
 fn sample(
     artifact: &MatchedArtifact,
-    standin: &StandIn,
+    integrand: &impl EventIntegrand,
     nevents: u64,
     strategy: Strategy,
     seed: u64,
@@ -102,7 +207,7 @@ fn sample(
     let out = dir.path().join("events.lhe");
     let summary = draw(
         artifact,
-        standin,
+        integrand,
         nevents,
         &options(out.clone(), strategy, seed),
     )
@@ -143,7 +248,20 @@ fn assert_seeds_agree(what: &str, estimates: &[(f64, f64)], exact: f64) {
 #[test]
 fn every_part_integrates_to_its_closed_form() {
     let standin = StandIn::merged();
-    let runs: Vec<MatchedArtifact> = SEEDS.map(|seed| integrated(&standin, seed)).collect();
+    assert_closed_form(&standin, |seed| integrated(&standin, seed));
+}
+
+/// The same where a part of the integrand is evaluated at some points only, the modulus
+/// included, which is that of the whole integrand and not of what the points add up.
+#[test]
+fn a_part_evaluated_at_some_points_leaves_the_integrals_alone() {
+    let standin = StandIn::merged();
+    let costly = Costly(standin.clone());
+    assert_closed_form(&standin, |seed| integrated_as(&costly, &standin, seed));
+}
+
+fn assert_closed_form(standin: &StandIn, run: impl Fn(u64) -> MatchedArtifact) {
+    let runs: Vec<MatchedArtifact> = SEEDS.map(run).collect();
     for (k, part) in standin.parts.iter().enumerate() {
         let sigma: Vec<(f64, f64)> = runs
             .iter()
@@ -271,7 +389,23 @@ fn part_of(standin: &StandIn, event: &LheEvent) -> usize {
 /// and these wrong by up to half their size.
 #[test]
 fn flavours_whose_signs_differ_at_one_point_come_out_right() {
-    flavours_come_out_right(1.0, Strategy::Quota);
+    let standin = StandIn::unmerged();
+    flavours_come_out_right(&standin, &standin, 1.0, Strategy::Quota);
+}
+
+/// The same for an integrand whose events are accepted in two steps, with a correction
+/// between them that changes the signs, the shape and the total, and that the envelope
+/// does not always cover.
+///
+/// Catches events distributed by the value without the correction, by the envelope, or
+/// with the sampled one's fluctuations, a weight above the envelope that is dropped, and a
+/// second acceptance that is not independent of the event's labels.
+#[test]
+fn events_have_the_whole_value_that_the_trials_do_not_see() {
+    let standin = StandIn::unmerged();
+    let costly = Costly(standin.clone());
+    flavours_come_out_right(&costly, &standin, 1.0, Strategy::Quota);
+    flavours_come_out_right(&costly, &standin, 1.0, Strategy::Unit);
 }
 
 /// The same where the S events' maxima are far too low, so that most of their
@@ -284,13 +418,19 @@ fn flavours_whose_signs_differ_at_one_point_come_out_right() {
 /// makes up for, would not show.
 #[test]
 fn weight_above_the_maxima_is_kept() {
-    flavours_come_out_right(0.2, Strategy::Unit);
+    let standin = StandIn::unmerged();
+    flavours_come_out_right(&standin, &standin, 0.2, Strategy::Unit);
 }
 
-/// With the maxima of the S events' channels multiplied by `lowered`.
-fn flavours_come_out_right(lowered: f64, strategy: Strategy) {
-    let standin = StandIn::unmerged();
-    let mut artifact = integrated(&standin, 9);
+/// The events of an integrand that has the cross sections of `standin`, with the maxima of
+/// the S events' channels multiplied by `lowered`.
+fn flavours_come_out_right(
+    integrand: &impl EventIntegrand,
+    standin: &StandIn,
+    lowered: f64,
+    strategy: Strategy,
+) {
+    let mut artifact = integrated_as(integrand, standin, 9);
     let of_s = artifact.parts[0].channels;
     for c in &mut artifact.maxima.channels[..of_s] {
         c.w_max *= lowered;
@@ -299,7 +439,7 @@ fn flavours_come_out_right(lowered: f64, strategy: Strategy) {
     let to = 0.35;
     let mut estimates = vec![Vec::new(); 2 * part.contributions.len()];
     for seed in SEEDS {
-        let (_, _, file) = sample(&artifact, &standin, 8000, strategy, seed);
+        let (_, _, file) = sample(&artifact, integrand, 8000, strategy, seed);
         let n = file.events.len() as f64;
         for (i, c) in part.contributions.iter().enumerate() {
             for (slot, below) in [f64::INFINITY, pair_mass(to)].into_iter().enumerate() {
