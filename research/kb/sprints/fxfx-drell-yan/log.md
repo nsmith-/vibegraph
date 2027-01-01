@@ -1937,3 +1937,31 @@
   artifact, with the heavy loops left out and no word of it in the
   output. Filed: the last point; the rest have items (run cards, massive
   loops, dynamical scales at fixed order, selections).
+* **How the gridpack survey runs a build that is not a release**, as the
+  survey's own session (`vg-validator`) answered; the user carried the
+  question and the answer, as that session runs on the user's machine
+  and this one was not given access to it. *Asserted by that session,
+  not checked here.* (1) Whole surveys use release binaries; other code
+  gets targeted reruns, from a local build or from
+  `.github/workflows/dev-build.yml` run by hand on a full sha (static
+  x86-64-v3 musl, artifact `vibegraph-dev-<sha>`), fixed budgets only.
+  (2) One command line for every gridpack: `integrate` with the three
+  cards, `--neval --niter --fixed-budget --seed -j 4 --parallel-diagrams
+  --output-ldjson --out --log-file --no-network`; options differ by
+  gridpack id at most, never by class of card, and no extra flag can be
+  passed today. (3) The cards are those MadGraph ran with; for an
+  aMC@NLO gridpack the aMC-format run card. A changed card or command is
+  a patched run and not a pass. (4) The reference is the gridpack's own
+  printed σ: at NLO the last final σ after event collection (139 of 170
+  have one). Five seeds, every pull within 3. (5) **170 of 1010
+  gridpacks are NLO: 104 FxFx, 9 MLM, 57 unmatched. All are refused at
+  the process line today, and no NLO σ has ever been compared.**
+  What it asks of the binary: the mode from the cards, the aMC run card
+  read, nothing left out silently, σ of the same definition.
+* **Checked here against that** (*manager-run*, the tip's binary, the
+  survey's command line): both NLO modes accept `-j 4
+  --parallel-diagrams --output-ldjson --log-file --no-network` and write
+  one `result` record with σ, its error, the order and the virtual's
+  source; the two NLO options are what the command line lacks. Filed:
+  the mode from the cards; which σ a gridpack prints and its bias; the
+  run-card item raised to medium.
