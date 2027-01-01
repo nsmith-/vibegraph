@@ -2,21 +2,27 @@
 //! a reference program is banked.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
-use super::jet_tests::process;
+use super::integrand::{Beams, ConstantScales, FksIntegrand, Scales, Settings, Weigher};
+use super::jet_tests::{densities, process};
 use super::limits::Subtraction;
 use super::map::{project, Born, RadiationMap};
 use super::point::{BornDrawn, BoundFks, FksProcess, FksScratch, SectorDrawn, Term};
 use super::point_tests::Left;
 use super::test_support::Momentum;
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
-use crate::hadronic::{initial_spin_color_average, outgoing_symmetry_factor};
+use crate::hadronic::{boost_z, initial_spin_color_average, outgoing_symmetry_factor};
 use crate::helas::eval::{BoundAmplitude, ScratchSpace};
-use crate::nlo::subtraction::{Legs, Subprocesses};
+use crate::nlo::integrand::observable::FinalStateBuffer;
+use crate::nlo::integrand::process::legs_of;
+use crate::nlo::subtraction::{particle_and_mass, Legs, Subprocesses};
 use crate::phasespace::rambo_massless;
+use crate::proton::{derive_flavor_groups, ProtonBeams, ProtonIntegrand};
+use crate::runcard::RunCard;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 
@@ -24,6 +30,9 @@ const CARD: &str = "generate p p > e+ e- j j";
 /// Two flavours of quark in the Borns; a gluon still splits into four.
 const TWO_FLAVOURS: &str =
     "define p = g u u~ d d~\ndefine j = g u u~ d d~\ngenerate p p > e+ e- j j";
+/// Two flavours that couple alike, so that a folded Born stands for several.
+const SAME_CHARGE: &str =
+    "define p = g u u~ c c~\ndefine j = g u u~ c c~\ngenerate p p > e+ e- j j";
 const FRACTIONS: [f64; 2] = [0.08, 0.15];
 
 fn sets(card: &str) -> (Vec<crate::diagrams::DiagramSet>, EvaluatedModel) {
@@ -440,4 +449,153 @@ fn exchanging_the_beams_changes_no_term() {
     println!("{compared} terms, worst {worst:.1e}");
     assert!(compared > 1000);
     assert!(worst < 1e-8);
+}
+
+/// The Born's weight at a drawn point, with its cuts, densities, averages and copies of the
+/// flavours, is the integrand of the leading-order cross section at the same momenta and
+/// fractions, summed over the copies. Each of these is integrated by itself there.
+///
+/// Catches a wrong average, symmetry factor, flux or coupling, a copy left out or with the
+/// densities of other partons, and jets that are not what `drjj` separates. Cannot see the
+/// draw of the Born, whose measure is replaced by the leading-order one.
+#[test]
+fn the_weight_of_a_born_is_the_leading_order_one() {
+    const MU_F: f64 = 91.188;
+    let (all, evaluated) = sets(SAME_CHARGE);
+    let model = evaluated.model();
+    let process = FksProcess::folded(&all, &evaluated, &Left).unwrap();
+    let pdf = densities();
+    let with_jets = |more: &str| {
+        let common = "6500 = ebeam1\n6500 = ebeam2\n30 = ptj\n4.5 = etaj\n0 = ptl\n-1 = etal\n\
+                      0 = drll\n0 = drjl\n0 = draj\n50 = mmll\n";
+        RunCard::parse(&format!("{common}{more}")).unwrap()
+    };
+    let jets = with_jets("0 = drjj\n-1 = jetalgo\n0.4 = jetradius\n");
+    let partons = with_jets("0.4 = drjj\n");
+    let beams = ProtonBeams::equal(13000.0);
+    let alpha_s = evaluated.alpha_s().unwrap();
+    let scales = Scales {
+        mu_r: MU_F,
+        mu_f: MU_F,
+    };
+    let integrand = FksIntegrand::new(
+        &process,
+        Beams::Protons {
+            beams,
+            densities: &pdf,
+        },
+        Arc::new(ConstantScales::new(scales)),
+        Arc::new(move |_| alpha_s),
+        Settings::default(),
+        &jets,
+    )
+    .unwrap();
+    let bound = process.bind();
+    let mut scratch = FksScratch::default();
+    let mut rng = ChaCha8Rng::seed_from_u64(0x10);
+    let (mut compared, mut cut, mut copies) = (0, 0, 0);
+    for (born, term) in process.borns().iter().enumerate() {
+        copies = copies.max(term.copies().len());
+        let channel = integrand
+            .channels()
+            .iter()
+            .find(|c| c.born == born)
+            .unwrap();
+        // The leading-order integrand of each copy, and where it has the legs of the Born.
+        let groups: Vec<_> = (term.copies().iter())
+            .map(|copy| {
+                let pdg: Vec<i64> = term.legs().pdg().iter().map(|&p| copy.apply(p)).collect();
+                let name = |pdg: &i64| particle_and_mass(*pdg, &evaluated).unwrap().0.name.clone();
+                let names: Vec<String> = pdg.iter().map(name).collect();
+                let line = format!("{} > {}", names[..2].join(" "), names[2..].join(" "));
+                let (own, _) = sets(&format!("generate {line}"));
+                assert_eq!(own.len(), 1, "{line}");
+                assert_eq!(legs_of(&own[0], model).pdg(), pdg);
+                derive_flavor_groups(own, model, &evaluated, &partons).unwrap()
+            })
+            .collect();
+        let amplitudes: Vec<Vec<_>> = (groups.iter())
+            .map(|g| {
+                (g.groups().iter())
+                    .map(|g| BoundAmplitude::<f64>::bind(g.evaluator(), &evaluated))
+                    .collect()
+            })
+            .collect();
+        let leading: Vec<_> = (groups.iter().zip(&amplitudes))
+            .map(|(g, a)| ProtonIntegrand::new(g, a, &evaluated, &pdf, beams, MU_F).unwrap())
+            .collect();
+        let mut found = 0;
+        for n in 0.. {
+            assert!(n < 200_000, "{}", term.legs());
+            if found == 20 {
+                break;
+            }
+            let first = &leading[0];
+            let map = n % first.channel_count();
+            let u: Vec<f64> = (0..first.point_ndim()).map(|_| rng.random()).collect();
+            let Some(at) = first.point_anatomy(map, &u) else {
+                continue;
+            };
+            let want: f64 = (leading.iter())
+                .map(|one| {
+                    let other = one.point_anatomy(map, &u).unwrap();
+                    assert_eq!(other.event.cm, at.event.cm);
+                    other.event.weight
+                })
+                .sum();
+            let outer = first.outer_point(&u);
+            let x = at.event.x;
+            // The density of the final state has no powers of `2π`: four legs, and `δ⁴`.
+            let phase_space = (2.0 * std::f64::consts::PI).powi(4 - 3 * 4);
+            let share = at.alphas[map] / at.mixture_density();
+            let measure = outer.jac * x[0] * x[1] * phase_space * share;
+            let drawn = BornDrawn {
+                born,
+                momenta: &at.event.cm,
+                fractions: x,
+                measure,
+            };
+            let value = bound.born_value(&drawn, &mut scratch);
+            let mut terms = Vec::new();
+            bound.born_terms(&drawn, &value, &Subtraction::default(), 1.0, &mut terms);
+            let c = terms.iter().find(|c| c.term == Term::Born).unwrap();
+            let got = Weigher::new(term.copies()).weight(&integrand, c, scales, 1.0);
+            let passes = |momenta: &[Momentum]| {
+                let beta = integrand.laboratory(x);
+                let lab: Vec<Momentum> = momenta.iter().map(|p| boost_z(*p, beta)).collect();
+                let mut buffer = FinalStateBuffer::default();
+                (channel.observable).accepts(&buffer.select(&channel.born_outgoing, &lab))
+            };
+            assert!(passes(&at.event.cm), "{}", term.legs());
+            if n % 50 == 0 || found < 3 {
+                println!("{} {got:e} {want:e} {:.12}", term.legs(), got / want);
+            }
+            assert!(
+                (got / want - 1.0).abs() < 1e-9,
+                "{}: {got}, {want}",
+                term.legs()
+            );
+            found += 1;
+            compared += 1;
+        }
+        // The same points are cut: near the thresholds, where the maps draw most.
+        let cuts = groups[0].groups()[0].cuts();
+        for _ in 0..2000 {
+            let u: Vec<f64> = (0..integrand.born_ndim(channel))
+                .map(|_| rng.random())
+                .collect();
+            let at = integrand.draw_born(channel, &u);
+            if at.measure == 0.0 {
+                continue;
+            }
+            let beta = integrand.laboratory(at.fractions);
+            let lab: Vec<Momentum> = at.momenta.iter().map(|p| boost_z(*p, beta)).collect();
+            let mut buffer = FinalStateBuffer::default();
+            let here = (channel.observable).accepts(&buffer.select(&channel.born_outgoing, &lab));
+            assert_eq!(here, cuts.pass(&lab), "{}: {lab:?}", term.legs());
+            cut += usize::from(!here);
+        }
+    }
+    println!("{compared} points, {cut} cut, up to {copies} copies");
+    assert!(compared > 100 && cut > 1000 && copies > 1);
 }

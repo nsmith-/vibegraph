@@ -16,6 +16,7 @@
 
 use std::cell::RefCell;
 use std::f64::consts::PI;
+use std::ops::Range;
 use std::sync::Arc;
 
 use thiserror::Error;
@@ -358,6 +359,14 @@ pub(in crate::nlo) const SHARES: usize = 4 + Part::ALL.len();
 const MODULUS: usize = SHARES - 2;
 const LOST: usize = SHARES - 1;
 
+/// One Born's part of a [`FksCrossSection`], pb.
+#[derive(Clone, Copy, Debug)]
+pub struct BornCrossSection {
+    pub nlo: Estimate,
+    /// Of the same points as [`nlo`](Self::nlo).
+    pub lo: Estimate,
+}
+
 /// The integral of the weight, pb.
 #[derive(Clone, Debug)]
 pub struct FksCrossSection {
@@ -369,11 +378,11 @@ pub struct FksCrossSection {
     /// What the correction is made of, in the order of [`Part::ALL`]; of the same points,
     /// so that their errors do not add in quadrature.
     pub parts: [Estimate; Part::ALL.len()],
-    /// [`nlo`](Self::nlo) of each Born of the process with the radiation off it, in the
-    /// order of [`FksProcess::borns`](super::point::FksProcess::borns), over all the
-    /// flavours it stands for. Every one is finite, but the partition of the real emission
+    /// Of each Born of the process with the radiation off it, in the order of
+    /// [`FksProcess::borns`](super::point::FksProcess::borns), over all the flavours it
+    /// stands for. Every one is finite, but the partition of the real emission
     /// decides how much of that each Born has. They are independent of each other.
-    pub borns: Vec<Estimate>,
+    pub borns: Vec<BornCrossSection>,
     /// The integral of the weight's modulus.
     pub modulus: f64,
     /// The points that asked for a one-loop amplitude, those of discarded iterations
@@ -571,10 +580,12 @@ impl<'a> FksIntegrand<'a> {
             value: value * GEV2_TO_PB,
             error: error * GEV2_TO_PB,
         };
-        let share = |n: usize| {
-            let share = report.shares.get(n);
+        let of_born = |born: usize, n: usize| {
+            let share = report.shares.get(SHARES * born + n);
             share.map_or(Estimate::default(), |s| in_pb(s.integral, s.std_dev))
         };
+        let borns = 0..self.draws.len();
+        let share = |n: usize| Estimate::sum(borns.clone().map(|born| of_born(born, n)));
         let (lo, correction) = (share(0), share(1));
         let of_channels = |born: Option<usize>| {
             let wanted = self.channels.iter().zip(&channels);
@@ -586,8 +597,11 @@ impl<'a> FksIntegrand<'a> {
         };
         FksCrossSection {
             nlo: of_channels(None),
-            borns: (0..self.draws.len())
-                .map(|born| of_channels(Some(born)))
+            borns: (borns.clone())
+                .map(|born| BornCrossSection {
+                    nlo: of_channels(Some(born)),
+                    lo: of_born(born, 0),
+                })
                 .collect(),
             lo,
             correction,
@@ -941,16 +955,32 @@ impl ChannelIntegrand for FksIntegrand<'_> {
     }
 
     fn value_in_channel(&self, channel: usize, u: &[f64]) -> f64 {
-        self.value_in_channel_shared(channel, u, &mut [0.0; SHARES])
+        self.shares(channel, u).0
     }
 
     fn share_count(&self) -> usize {
-        SHARES
+        SHARES * self.draws.len()
     }
 
-    /// The first two shares, the Born and the correction to it, are the split of the
-    /// value. The others read the same points once more.
+    /// Every Born has [`SHARES`] of its own.
+    fn share_window(&self, channel: usize) -> Range<usize> {
+        let first = SHARES * self.channels[channel].born;
+        first..first + SHARES
+    }
+
     fn value_in_channel_shared(&self, channel: usize, u: &[f64], shares: &mut [f64]) -> f64 {
+        let (value, sums) = self.shares(channel, u);
+        for (share, sum) in shares[self.share_window(channel)].iter_mut().zip(sums) {
+            *share += sum;
+        }
+        value
+    }
+}
+
+impl FksIntegrand<'_> {
+    /// The value and its shares. The first two, the Born and the correction to it, are the
+    /// split of the value; the others read the same point once more.
+    fn shares(&self, channel: usize, u: &[f64]) -> (f64, [f64; SHARES]) {
         let scratch = &mut *self.scratch.get_or_default().borrow_mut();
         self.evaluate(&self.channels[channel], u, scratch);
         let mut sums = [0.0; SHARES];
@@ -966,9 +996,6 @@ impl ChannelIntegrand for FksIntegrand<'_> {
         let value = sums[0] + sums[1];
         sums[MODULUS] = value.abs();
         sums[LOST] = sums[0] * scratch.lost;
-        for (share, sum) in shares.iter_mut().zip(sums) {
-            *share += sum;
-        }
-        value
+        (value, sums)
     }
 }

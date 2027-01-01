@@ -309,7 +309,7 @@ for. It costs nothing: every channel has one Born, and the sampling is unchanged
 one the 46 `P0_*` directories of R6's row (by particle content, 116 subprocesses).
 The share of the real emission that a Born gets follows from the partition `S_ij`,
 which K3 and X3 compared with aMC@NLO's points, so the numbers can be compared
-directory by directory. There is no σ_LO per Born.
+directory by directory. `lo` has σ_LO of the same Born and points.
 
 **The error of one Born from one seed is not to be trusted at small budgets.**
 With 5 × 1.5M points, two jets, `u d` read above `d u` in all of five seeds,
@@ -320,6 +320,63 @@ alone, 8 × 6M points, the difference is 0.019 ± 0.016 pb (library's toy densit
 Over all 18 such pairs the five seeds have χ² = 22.3. Read a Born over several
 seeds, with their spread, and add the two beam orders first. One jet, 4 × 16M:
 χ² = 4.1 for 6 pairs.
+
+# Is the Born part of the sector run high?
+
+Asked by the manager: with the real densities it reads 78.059 ± 0.033 pb (five
+seeds), vibegraph's ordinary tree level 77.949 ± 0.023 (two seeds), +0.14%.
+**Nothing found in the sector run that makes it so.** All of this is with made-up
+densities:
+
+1. **The weight is the same.** At the same momenta and fractions the weight of a
+   Born (flux, densities, averages, copies) is the ordinary integrand's to 1e-9 for
+   all 46 Borns, and the same points are cut
+   (`the_weight_of_a_born_is_the_leading_order_one`; run with two flavours of one
+   charge in the suite, once with all four).
+2. **The draw is unbiased to 0.03%.** A throwaway build that evaluates only the Born
+   of the sector run, with its own maps, shares, grids and cards, 10 × 48M points,
+   against the ordinary integration of each class, 10 × 8M points a class. Errors:
+   the larger of quoted and spread.
+
+   | pb | ordinary | sector run's Borns | difference |
+   |---|---|---|---|
+   | q g | 85.993 ± 0.031 | 85.955 ± 0.017 | −0.04%, −1.1σ |
+   | g g | 7.7534 ± 0.0018 | 7.7508 ± 0.0048 | −0.03%, −0.5σ |
+   | q q̄ → g g | 4.4572 ± 0.0013 | 4.4624 ± 0.0039 | +0.12%, +1.3σ |
+   | four quarks | 17.061 ± 0.008 | 17.065 ± 0.008 | +0.02%, +0.3σ |
+   | all | 115.265 ± 0.032 | 115.233 ± 0.019 | −0.027 ± 0.032% |
+
+3. **Nothing selects by result.** A fixed warm-up is dropped and the other iterations
+   are averaged with equal weights; grids and allocation come from earlier
+   iterations only. The full run's grids follow σ_NLO and not the Born, which costs
+   error, not bias. Full runs at the row's size are the weak spot of this check:
+   those made here average to 115.27 ± 0.06 pb, 0.5σ above the numbers in the table
+   and 2σ below an excess of 0.14%.
+4. **The quoted errors are right, not inflated, and the seeds are independent.** Born
+   by Born over the ten seeds of 2, χ²/dof is 0.958 over 414 degrees of freedom
+   (1 ± 0.07), for the sum 1.23. Four seeds as close as 78.022, 78.087, 78.080,
+   78.091 with 0.075 each have χ² = 0.55 for 3, which happens in 9% of cases. At
+   7 × 1.8M points the full run is the other way: 1.62 for σ_LO and 2.07 for σ_NLO
+   over 276, its errors too small for a single Born.
+
+**Settled since** (the manager's message, R6's runs; not mine): with five seeds a
+class the ordinary tree level at the real densities is 78.011 ± 0.026, MadEvent
+77.980 ± 0.024, aMC@NLO by points 77.963 ± 0.027. The sector run is 0.05 ± 0.04 pb
+above the first, 1.1σ. Over the five seeds of both rows the scatter of σ_LO has
+χ² = 1.04 and 2.12 for 4 each, together as low as this in 8% of cases.
+
+The build of 2, should it be wanted again: 4 to 6 minutes a seed on four cores. Its
+change, in `FksIntegrand::evaluate` and `virtual_sample`, not committed:
+
+```diff
+-        let probability = self.settings.virtual_share;
++        let probability = self.settings.virtual_share.min(1e-15);
+@@
+         let sectors = sectors.map(|sector| drawn(sector, probability));
++        contributions.retain(|c| c.term == Term::Born);
++        reweighted.truncate(contributions.len());
++        let sectors = sectors.filter(|_| false);
+```
 
 # Oracles
 
@@ -333,6 +390,7 @@ seeds, with their spread, and add the two beam orders first. One jet, 4 × 16M:
 | `the_events_of_two_jet_borns_add_to_the_real_process` | the real \|M\|² | the counter-events |
 | `counter_events_of_two_jet_borns_cancel…` | the event near its limits | finite remainders |
 | `the_ellis_sexton_scale_drops_out*` | itself at three scales | the finite part without Q |
+| `the_weight_of_a_born_is_the_leading_order_one` | the ordinary integrand at the same point, each copy from its own process line | the draw of the Born |
 | `exchanging_the_beams_changes_no_term` | the same point from behind | the draws; what is wrong for both beams alike |
 | `every_term_is_counted_on_its_own_kinematics` | the draw and weight written out | the matrix elements |
 | `a_good_value_beyond_the_bound_is_given`, `an_inaccurate_answer_is_not_a_number` | double against injected errors | an error of the finite part alone |
@@ -356,6 +414,7 @@ Each fails the test named, and the unchanged code passes:
 | rescue by the poles without the rotation | `each_half_of_the_measured_error…` |
 | rescue by rotation without the poles | `an_inaccurate_answer…`, `the_engine_states…` |
 | distances to beam 0 doubled in every sector alike | `exchanging_the_beams_changes_no_term` (and the counter-events); the sum over sectors still holds |
+| the first beam's density taken of the copy, the second's of the original | `the_weight_of_a_born_is_the_leading_order_one` |
 | a Born given the channels of the next | the CLI test of the jet: beam-exchanged Borns differ |
 | `takes` always false | both CLI tests of the jet |
 | a lost share never refused | `a_run_that_lost_too_much_is_refused` |
@@ -382,6 +441,9 @@ neither submodule nor density set either:
 $ cargo test --locked --workspace --no-fail-fast          # rc=0
 3144 passed, 0 failed, 49 ignored
 ```
+
+With the leading order per Born, at `e12986f9`, the same command: 3153 passed,
+0 failed, 49 ignored; fmt and both clippy lines clean.
 
 In the working checkout at `a9f9d583`:
 

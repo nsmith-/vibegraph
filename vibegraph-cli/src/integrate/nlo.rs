@@ -180,6 +180,8 @@ struct BornObject {
     subprocesses: Vec<Vec<i64>>,
     #[serde(flatten)]
     sigma: SigmaObject,
+    /// Without the correction; of the same points.
+    lo: SigmaObject,
 }
 
 /// A part with the name it is printed under.
