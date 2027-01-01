@@ -1515,3 +1515,25 @@
   reduce an integration's error). The gate is read at seven integrations
   (400 000 events) and, whatever that reading says about resolution, again
   at ten with R8's three; both readings are recorded.
+* **R3's two-parton virtual bank merged** (`196332b`):
+  `validation/nlo/fxfx/points_two_partons_virtual.json`, seven
+  subprocesses, 54 calls with one helicity-summed type-14 row each
+  (MadLoop's poles equal the subtraction's to 5e-9 on all 743 dumped
+  virtuals; return code 211 everywhere). The virtual row over the Born
+  row runs from −0.8 to +1.7, typically +0.2 to +0.6: a large part of S,
+  so a 10% error there would be the 5% seen. X3 runs the engine against
+  it.
+* **Folded FxFx 0+1 at `2, 2, 1` against aMC@NLO's folded bank: PASS at
+  qCut 20 and 30** (*agent-run*: R7's session, release build of `2dbbbe0`,
+  seeds 21 to 25, 2M × 6, 100 000 events each; the comparison's text and
+  both JSON outputs are beside its report). Merged 1882 ± 2.3 against 1882
+  ± 2.6 pb and 1884 ± 2.1 against 1884 ± 2.4; largest scalar pull −1.11;
+  shapes p 0.047 to 0.97 and 0.51 to 0.997; largest bin pulls 2.96 and
+  2.13 against 4.04; nothing too coarse. Negative events 14.20% against
+  aMC@NLO's 14.63% (S without a jet 0.81% against 2.95%, the one fraction
+  off by a factor; S with one jet 13.64% against 13.02%; H 7.30% and
+  46.13% against 7.33% and 46.47%). R7's cautions: the same five runs
+  also pass against the unfolded bank at qCut 20, so the cell says "right
+  within errors", not "the starting scales match"; H without a jet
+  scatters with χ² 9.7/4 over the seeds. R7's correction of the brief: the
+  run card is the FxFx one plus the folding line, not the matched card.
