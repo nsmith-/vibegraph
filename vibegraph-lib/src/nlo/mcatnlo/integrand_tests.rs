@@ -198,7 +198,6 @@ fn the_two_kinds_of_event_add_up_to_the_fixed_order_integrand() {
                 };
                 let sectors = process.borns()[fixed.channels()[channel].born].sectors();
                 let mothers: BTreeSet<usize> = sectors.iter().map(|s| s.sector().j).collect();
-                let groups = mothers.len();
                 let factor = match spread {
                     BornSpread::Flat => 1.0,
                     BornSpread::LikeEmission => {
