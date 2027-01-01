@@ -1420,3 +1420,17 @@
   the consent for the one density set only, no change to a test, a tool or
   a threshold, and the output committed beside the report. Both will be
   agent-run cells, marked so.
+* **Sample size for the 0+1+2 gate, the rule as it now stands** (fixed at
+  15:00 UTC, with only the five-run readings above seen). Part of the error
+  of the rates with two or more jets is the integration's (two-jet part ±
+  14 to ± 36 pb a run), which more events on the same grids do not reduce;
+  the earlier estimate "at most 1.34" assumed they would. So: the gate is
+  read at seven integrations (550 000 events, runs banked with their
+  integration named so that its error counts once); if a scalar is still
+  too coarse, three more integrations made in R8's session with the same
+  build and commands (seeds 8 to 10) are added and it is read at ten. The
+  size is decided by error ratios only. R8's runs are made and banked
+  whatever the seven-run reading says, as summaries under
+  `runs/fxfx012/` of this sprint's folder, where the manager's own runs'
+  summaries go too, so that the gate's cells can be recomputed with
+  `nlo_bank.py compare --b-bank` from the tree.
