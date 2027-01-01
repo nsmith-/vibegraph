@@ -11,3 +11,21 @@
 * **The owner fixed the Higgs comparison at leading order** and allowed
   further tests of the massive loops; the exact NLO needs two-loop
   amplitudes.
+* **Dispatched, 22:58 UTC**, six sessions (Opus), each under
+  [the dispatch notes](sessions/dispatch.md). New cloud sessions off
+  `feat-nlo` at `754c090`: [C1](sessions/C1.md)
+  (`session_01Cw9Vetqnuvkw1e63WDPkcg`, `claude/mlh-C1`),
+  [M1](sessions/M1.md) (`session_01Cw9VetEyuGZKjJc1mjKLTx`,
+  `claude/mlh-M1`), [M2](sessions/M2.md)
+  (`session_01Cw9VetGujXtf5LYbAJQoxV`, `claude/mlh-M2`),
+  [I1](sessions/I1.md) (`session_01Cw9Vevz1aAEypvHpaoK4mU`,
+  `claude/mlh-I1`). Continued sessions of the last sprint, for their
+  MadGraph set-ups: [RA](sessions/RA.md) in R3's
+  (`session_01Cw9VevSKb3tzfbSqV7mnCQ`) and [RB](sessions/RB.md) in R6's
+  (`session_01Cw9Vev2qi2t9S4Zde8JDd9`); each was asked to push
+  `claude/mlh-RA` / `claude/mlh-RB` or to say which branch it can push.
+  RB alone was given the download consent, for `PDF4LHC15_nnlo_mc` only.
+  H1 and M3 wait on these.
+* **A note for the mainline planner** (`vg-planner`) was written on the
+  owner's request and could not be sent from here (that session needs a
+  trusted device); the owner carries it.
