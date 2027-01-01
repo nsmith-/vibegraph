@@ -3,7 +3,8 @@ C     check_sa.f by gen_madloop_poles.py, which also writes
 C     driver_dims.inc (array dimensions of this subprocess).
 C
 C     Reads points.dat: the number of points, then for each point muR
-C     and one line "E px py pz" per leg. Writes, for each point:
+C     and one line "E px py pz" per leg. A negative number of points
+C     leaves out all but POINT and SUM. Writes, for each point:
 C       POINT i alpha_s/(2 pi)
 C       SUM accuracy code  born finite 1/eps 1/eps^2
 C       CTS                R2(finite 1/eps 1/eps^2) UV(finite ...)
@@ -23,6 +24,7 @@ C     CTH are sums over colour with no average.
       REAL*8 P(0:3,NEXTERNAL),ANS(0:3,0:MAX(NSQSO_BORN,NSQUAREDSO))
       REAL*8 PREC(0:NSQUAREDSO),CT(3,2),CTSUM(3,2)
       INTEGER I,J,K,H,NPOINTS,CODE
+      LOGICAL SUMONLY
       INTEGER HELC(NEXTERNAL,NCOMB)
       COMMON/ML5_0_HELCONFIGS/HELC
 
@@ -30,6 +32,8 @@ C     CTH are sums over colour with no average.
       OPEN(10,FILE='points.dat',STATUS='OLD',ACTION='READ')
       OPEN(11,FILE='points.out',STATUS='REPLACE',ACTION='WRITE')
       READ(10,*) NPOINTS
+      SUMONLY=NPOINTS.LT.0
+      NPOINTS=ABS(NPOINTS)
       DO I=1,NPOINTS
         READ(10,*) MU_R
         DO J=1,NEXTERNAL
@@ -40,6 +44,7 @@ C     CTH are sums over colour with no average.
         CALL ML5_0_SLOOPMATRIXHEL_THRES(P,-1,ANS,-1D0,PREC,CODE)
         WRITE(11,'(A,ES12.4E3,I5,4ES26.17E3)') 'SUM',PREC(0),CODE,
      &    (ANS(K,0),K=0,3)
+        IF (SUMONLY) CYCLE
         DO J=1,2
           DO K=1,3
             CTSUM(K,J)=0D0
