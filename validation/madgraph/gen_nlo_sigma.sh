@@ -85,8 +85,8 @@ row_timeout() {
 
 # The req_acc_FO of a row's LO runs, empty for the card's own. aMC@NLO's total
 # comes out low while the grids are coarse: with two jets, five LO seeds at 0.01
-# average 77.62 +- 0.09 pb, where the tree level is 78.01 +- 0.04. An LO run is
-# cheap enough to ask for more.
+# average 77.62 +- 0.09 pb and at 0.001 77.85 +- 0.02, where the tree level is
+# 78.01 +- 0.04. An LO run is cheap enough to ask for more.
 row_lo_accuracy() {
   case "$1" in
     dy13_4f_j_*) echo 0.0007 ;;

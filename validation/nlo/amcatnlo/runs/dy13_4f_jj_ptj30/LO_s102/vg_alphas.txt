@@ -1,3 +1,0 @@
-New value of alpha_s from PDF lhapdf :  0.11227348553523188
-Old value of alpha_s from param_card:   0.11799999999999999
-alpha_s value used for the virtuals is (for the first PS point):   0.11227348553523188
