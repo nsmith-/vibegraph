@@ -746,3 +746,34 @@
   size and sign and not significant. The one-jet H part's scatter between
   runs (50 to 60 pb) is inside these errors; the ξ map that removes it is
   not in these runs.
+* **K4 merged** (`73d5206`; its code head `a9f9d58`): `p p > e+ e- j [QCD]`
+  and `p p > e+ e- j j [QCD]` at fixed order over FKS sectors through the
+  command, the one-loop amplitude sampled with a fitted stand-in, sectors
+  drawn by their part of the variance. Reported by K4, not yet run by the
+  manager: hermetic 3142 passed, 0 failed, 49 ignored; clippy clean with
+  and without `extended-validation`; with synthetic densities five seeds of
+  one jet scatter by 0.057 pb in LO and 0.14 in NLO against quoted 0.068
+  and 0.295, and an ordinary leading-order run reads 223.504 ± 0.028
+  against the sector run's 223.475 ± 0.068 (so the +1.7σ the manager saw in
+  LO against aMC@NLO is not a bias of the sector run); two jets 115.299 ±
+  0.070 against the ordinary 115.18 ± 0.16, NLO 119.13 ± 0.96 with one
+  heavy seed (± 3.91).
+  **Outside its brief, and to be judged by the loop engine's own gates:**
+  the engine's accuracy check now accepts a value its rounding bound
+  rejects when the poles agree with the insertion operator's and a rotation
+  of the momenta leaves the value unchanged (the bound overstates the error
+  by up to 10⁷ at five-point loops; without the change 5% of two-jet
+  virtuals were lost and the run refused). What no test sees: an error of
+  the finite part alone that survives a rotation. The submodule tests K4
+  could not run are running on this host.
+  Authorship: its 13 commits carry the container's default identity and
+  are now in the sprint branch's ancestry (see above).
+  Found by K4: a jet line that leaves Borns out (`u u~ > e+ e- g g [QCD]`)
+  is not infrared safe and is not refused (776 ± 100 pb for a σ_LO of
+  1.0 pb); R0's 104 pb for the two-jet σ_LO was wrong (R6: 77.7).
+* Two-jet fixed order on this host (K4's `ee9ede0`, release, K4's test
+  line at 6M × 8, real densities), first seed: LO 78.022 ± 0.073, NLO
+  84.34 ± 0.39 pb, K 1.0810 ± 0.0050, against aMC@NLO's first seed 77.88 ±
+  0.20 and 83.95 ± 0.52 (differences +0.66σ and +0.60σ); 30 minutes on four
+  cores; 85 of 57 656 one-loop points without a value. Four more seeds and
+  the one-jet row on the new code are queued.
