@@ -1768,3 +1768,21 @@
   fixed-order `q g`; R8 the Born entry; K4 the independence of the sum
   without the virtual from the subtraction parameters for
   `u g > e+ e- u g`, with the tails counted.
+* **The banked validation layer on `fc42461`** (*manager-run*: `pixi run
+  --skip-deps bash validation/validate.sh` in a worktree with the
+  submodule and the density sets, 15:53 to 19:57 UTC beside other jobs):
+  3789 tests passed, 148 ignored, 2 failed, both in
+  `validate_matched_amcatnlo` for the missing density set in my worktree;
+  rerun with the set in place: 2 passed (integrated 1802.60 ± 0.96
+  against 1802.41 ± 1.17, S −0.03, H +0.20; folded `2, 2, 1` and `4, 4,
+  1`: +0.40 and +0.52). The report: 87 rows, 226 cells measured, 219
+  passed, 7 measured and not enforced (rows of earlier sprints), "every
+  gate cell passed". Among them `validate_fxfx_sigma`: no jet 1793.56 ±
+  0.62 against 1793.37 ± 1.70 (+0.11), one jet 914.39 ± 1.29 against
+  911.55 ± 4.36 (+0.62), negative 19.68% against 20.0%. Since `fc42461`
+  the tip has only tests and one additive field of the fixed-order
+  record (`by_born[i].parts`); the hermetic job is rerun on the tip.
+* **Seventh integration** (seed 7): no jet 1792.4, one jet 911.4, two
+  jets S 499.2 ± 12.6 and H −64.5 ± 10.4, total 3138.4 ± 17.1, 27.01%
+  negative. With R8's seeds 8 and 9 (439.2, 412.0) the nine two-jet
+  values average 435.0 ± 4.9 (spread) against 417.5 ± 4.8: +2.5σ.
