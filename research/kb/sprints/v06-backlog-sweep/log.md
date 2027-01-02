@@ -347,3 +347,8 @@
 * **L4, interim:** built and tested, waiting for D1 and V1 in `chain.rs`. Card 98 without its duplicate lines reads 610.5(5) zb, and half of
   MadGraph 3.7.1's double count is 610.8(4): the dropped W decay and the factor of two are both confirmed. For the merge of D1 and V1: both
   texts of the `chain-jamps` entry in `validation/manifest.toml` are kept.
+* **L3 merged** (5cc03b6b, the report only). The 4% on the vector-like-lepton cards was the floor on the decay window's width, which
+  #321 removed in v0.4.1: head agrees with MadGraph 3.7.1 at 1.0022(17) and 1.0017(15) on cards 787 and 142, and putting the floor back gives
+  3.4%. Closed: `vlferm-4321-to-4b-reads-high`. Checked by the orchestrator: its public top chain reads 975.6, 976.8 and 975.5(1.1) µb on
+  three seeds, MadGraph 977.1(5). Two follow-ups go to L3 after D1 is merged: the σ row, and four concepts that still describe the floor. For the
+  close-out: cards with a very narrow forced line, last read before v0.4.1, are worth reading again.
