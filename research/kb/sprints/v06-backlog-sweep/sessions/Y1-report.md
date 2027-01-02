@@ -34,25 +34,19 @@ and messages. "Checked" was run; "read" was only read.
 | P2 | 4 | `hadronic.rs`, two places | `# Panics` omitted the panic of a pairing veto without `with_pairing_vetoes`. Read: both library callers go through it, so no card reaches it | documentation | `a50aabe8` |
 | P3, P5 | 4 | `ConvergenceReport::largest_variance_share`, `MIN_EFFECTIVE_POINTS` (`support.rs`) | `pub`, used only inside the library | it compiles | `be7aa4ce` |
 | P4 | 3 | `cli_mssm_sigma.rs` | read the submodule's models without naming them when absent | checked: with the model moved away the test says what it needs; with it, the three rows agree | `e3a83f41` |
+| Q2 | 4 | `support.rs`, `TooFewEffective` | the refusal said why and not what to do | it names the option that bounded the run: `--neval` or `--niter`, `--max-points`, `--max-iters`, or for a target already met `--neval` and `--target-rel`. `OneIteration` is left: `overview.md` says a longer run does not cure it by itself | `8ada47cc` |
+| H1 | 2 | `proton.rs`, `proton/lanes.rs` | the pair of `OrderingLuminosity` built by hand at four sites | checked: 6 pairs of artifacts are the same files before and after: a plain, a pairing-weighted and a matched card, the last two of two lines that share groups, at `--lanes 1` and 4 | `98b8a3e9` |
+| H2, H3, H4 | 1, 4 | `proton.rs`, `cuts.rs`, `cuts/missing_et.rs`, `proton/process_lines.rs` | a panic not listed; three functions `pub` for nobody outside; over-long doc lines | it compiles | `98b8a3e9`, `574fef2f` |
 
-### Waiting for an answer
+### I1's diff, `git diff 8c93b22...5161a7f8`
 
-| id | point | place | what is wrong | proposal | risk |
+| id | point | place | what was wrong | evidence | commit |
 |---|---|---|---|---|---|
-| Q2 | 4 | `support.rs`, `TooFewEffective` and `OneIteration` | the refusal says why and not what to do; only a signed proton run on the inverse-square map gets a hint. Read. | add that more points (`--neval`, `--niter`, or `--max-points` for a target run) may carry it. I recommend it. | the text of a refusal changes, which the brief rules out without your word |
+| I1 | 3 | `Cuts::shat_min_by_mmll` | counting `mmjj` into it passed every test. A grid trained before the new floor would then be replayed over the moved range | checked: the new test fails on it | `5bb6244b` |
+| I2 | 3 | `ProcessShape::core_legs` over diagrams of two and of three legs | taking the last diagram's count passed every test | checked: the test fails on it now | `5bb6244b` |
+| I3 | 1 | `TauMap::Log`, `TauMap::InverseSquare`, the short help of `--map-tau auto` | the docs gave the former rule, and the help left out the cards without a floor on ŝ | read; `reference.md` follows, and `cli_reference_docs` passes | `574fef2f` |
 
-### Held until you say that I1 is merged
-
-Answered: not yet, its later commits are still in their gate.
-
-| id | point | place | what is wrong | change |
-|---|---|---|---|---|
-| H1 | 2 | `proton.rs:4205`, `4599`, `4781`, `lanes.rs:957` | the pair of `OrderingLuminosity` is built four times, twice almost alike | a constructor for the two that match |
-| H2 | 4 | `proton.rs:3265` | as P2 | the same sentence |
-| H3 | 4 | `with_neutral_colourless`, `missing_et_is_set` (`cuts.rs:861`, `cuts.rs:164`), `line_slot_count` (`proton/process_lines.rs:78`) | `pub`, used only inside the library | `pub(crate)` |
-| H4 | 1 | `cuts.rs:2384` | a doc line of 140 characters | wrap it |
-
-### What I would leave alone
+### Left alone
 
 - **Panics.** The other added `panic!`, `expect` and asserts are invariants between our
   own functions. I found none that a card or a model reaches; this is by reading.
@@ -87,10 +81,15 @@ members have different factors, and I know no card that makes one. I wrote a tes
 
 20 and 28 remove two checks for the same fault, one at a time, and each is caught.
 
+I1's code, on the merge `c486a6aa`: 14 changes (31 to 44) against the unit tests of
+its modules, and 31 against `cli_support_refusals.rs` too. 31, 32, 34 to 39 and 42 to 44
+are caught. 33 and 40 survived and are caught now (I2, I1). 41 changes nothing: it drops a
+condition for final states of one particle, which have no pair.
+
 ## Backlog items met
 
 - `second-signal-test-races-under-load` (F1).
-- `batch-stop-tests-leave-children-running` (F2).
+- `batch-stop-tests-leave-children-running` (F2 and F9; F2 alone left the plain-text test out).
 - `cli-test-ldjson-parser-five-copies` (F3).
 
 ## Found
@@ -104,10 +103,53 @@ members have different factors, and I know no card that makes one. I wrote a tes
 - `scan_maxima.rs:94`, `check_output`, is one more for `overwrite-refusal-five-copies`.
 - `cache/lhapdf.rs:40`: `CVMFS_SETS_VAR` is `pub` and used only there. The file is in
   neither half's list.
+- `cargo doc -p vibegraph-lib --document-private-items` gives 21 warnings, links to
+  renamed items for the most part. Three are on lines of this sprint: `budget.rs:403` and
+  `:919`, `ufo/bilinear.rs:14`. Ten are in `vegas.rs`. Not fixed.
+
+## Routed
+
+Nothing to validation or performance: I found no physics and no performance defect.
+
+## Brief corrections
+
+- Two sessions' files were in neither half: `support.rs`, which I was then given, and
+  `cache/lhapdf.rs`.
+- `pixi` is not installed in this container. The density set was fetched with
+  `bash validation/pdf/fetch.sh`, the command of the `fetch-pdf` task.
+
+## Method
+
+Reading the diff by file, a script that lists added panics and grown functions, and
+changes to the code chosen by an environment variable in one build. The changes found
+what reading had not: five gaps in the tests. Two leads did not hold up: change 3, and a
+test written for it that passed for another reason. One claim of mine was wrong and is
+corrected above (F2).
 
 ## Gate
 
-Not run yet. At `5cfc5947` and before the documentation
-commit, `cargo fmt --all --check` and clippy, with default and with all features, were
-clean. The workspace tests, the clean clone, `cargo doc`, the tracked-files check and
-the feature-gated tests have not been run.
+On `5bb6244b`, pushed, at the workspace profile. The commit after it adds only this report.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
+| `bash scripts/check-tracked-files.sh` | rc 0, 3079 files |
+| `cargo doc --no-deps --document-private-items`, `-p vibegraph-lib` and `-p vibegraph` | rc 0; 21 warnings and none |
+| `cargo test --workspace --no-fail-fast` | rc 0, 97 binaries, 2927 passed, 0 failed, 35 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, clean worktree without the submodule, `CARGO_INCREMENTAL=0` | rc 0, 97 binaries, 2927 passed, 0 failed, 35 ignored |
+| five CLI test files, 20 runs each under 8 busy loops on 4 cores | 20 of 20 each: `cli_batch_stop`, `cli_worker_panic`, `cli_generate_output`, `cli_scan_maxima`, `cli_phase_timing` |
+
+The run without the submodule stopped twice on a full disk before it compiled. The
+result is the third run's.
+
+Clippy with `--all-features` was clean on H1 to H4 before they were committed. The two
+tests of `5bb6244b` came after it.
+
+Not run on this commit:
+
+- `validate`: `pixi` is not installed here.
+- The gated tests whose files I changed: `cli_mssm_sigma`, `cli_smeft_contact_sigma` and
+  `cli_refused_card_sigma_proton`. They passed on `e3a83f41`, before I1's new τ map and
+  floor on ŝ came in, so they say nothing about I1.
