@@ -358,7 +358,7 @@
   default gives about 12. The limit in [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) is now max(1/2, 3/(k+2)). A change of the automatic rule is a
   separate piece after I1's hand-back. The orchestrator repeats the comparison with another PDF set.
 * **The orchestrator repeated I1's comparison** on the reduced 709, with PDF 247000 and 300k × 8: seed 1 reads −169.9(1.0) ab with
-  `--map-tau log`, and 0.0 effective points (refused) with the default. Seeds 2 and 3 are running.
+  `--map-tau log`, and 0.0 effective points (refused) with the default. Seeds 2 and 3: see the entry below.
 * **V1 item 3 merged** (c0123e5c): a `$` on a decay vetoes that decay's own lines. Authors, trailers and scope checked; no private
   content. Its gate: 2735 passed, 0 failed. Closed: `onshell-veto-on-decay-refused`, and `onshell-veto-with-pairing-weighted-cut-refused`,
   since cards 54 and 53 integrate with their own PDF at −1.1% (error 2.4%) and +0.3% (2.7%) of MadGraph's σ. `zh_h4l_veto` stays in plain `cargo test`
@@ -366,3 +366,5 @@
 * **D1's last part merged** (75737434): test rows, references and a toy model only, no library code. Its own gate is still running, so the
   orchestrator gates the merge. D1's MadGraph runs on the private chain cards were refused by its permission check and left. L4 and L3 may now finish.
 * **V1 checked and archived.** E1 dispatched: enumeration of the large cards.
+* **The reduced 709, three seeds by the orchestrator** (PDF 247000, 300k × 8): −169.9(1.0), −169.6(0.9) and −171.3(1.1) ab with `--map-tau log`. The
+  default is refused on all three, with 0.0, 9.5 and 6.4 effective points. Seeds agreeing do not show that the value is right: I1's MadGraph number does.
