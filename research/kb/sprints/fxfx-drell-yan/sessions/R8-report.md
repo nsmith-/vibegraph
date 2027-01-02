@@ -29,7 +29,8 @@ member 0 sha256 `4f1b505e…b964d`.
   The signed one, which normalises the bank, is right within its error (third section).
 - **The Born entry of the S-events equals vibegraph's within 0.4 % at every multiplicity**:
   421.5 ± 1.0 pb against 420.4 ± 1.0 with two jets (fifth section).
-- vibegraph runs with seeds 8, 9 and 10 are banked in `runs/fxfx012/` (sixth section).
+- Eight vibegraph integrations give 419.4 ± 7.2 pb with two jets, no excess over aMC@NLO's
+  417.4 ± 4.8; seeds 8, 9 and 10 are banked in `runs/fxfx012/` (sixth section).
 - The limit is the integral of the two-jet multiplicity, 414.6 ± 5.8 pb (1.4 %). More
   events would help little; more integration would.
 - The patches pass the 0+1 control. Two jets needed one more repair, described below.
@@ -241,8 +242,43 @@ Integrals in pb:
 | largest draw, records | 38 | 46 | 86 |
 | integrate / events, s | 3068 / 3031 | 2690 / 3358 | 3000 / 3545 |
 
-Seeds 11 to 15, integration only, asked for to measure the spread of the two-jet part, are
-running; their rows follow here.
+Seeds 11 to 15 are integrations only, asked for to measure the spread of the two-jet part:
+
+| seed | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|
+| S, 0 jets | 1356.6 ± 1.9 | 1352.1 ± 1.9 | 1351.6 ± 1.9 | 1351.9 ± 2.0 | 1353.8 ± 2.1 |
+| H, 0 jets | 441.1 ± 1.2 | 439.1 ± 1.2 | 439.7 ± 1.2 | 441.4 ± 1.3 | 440.1 ± 1.3 |
+| S, 1 jet | 853.9 ± 5.1 | 856.6 ± 3.3 | 862.5 ± 3.3 | 849.3 ± 11.9 | 855.3 ± 3.8 |
+| H, 1 jet | 60.2 ± 3.4 | 56.0 ± 3.0 | 57.0 ± 3.0 | 52.9 ± 3.0 | 54.0 ± 3.1 |
+| S, 2 jets | 513.1 ± 7.6 | 502.6 ± 8.8 | 484.4 ± 7.6 | 497.2 ± 12.1 | 457.1 ± 36.2 |
+| H, 2 jets | −78.8 ± 8.5 | −68.8 ± 8.5 | −79.7 ± 8.6 | −58.6 ± 11.6 | −74.3 ± 9.3 |
+| total | 3146.2 ± 13.1 | 3137.5 ± 13.2 | 3115.4 ± 12.5 | 3134.1 ± 21.0 | 3085.9 ± 37.8 |
+| absolute | 6775.0 | 6769.3 | 6769.1 | 6809.2 | 6832.6 |
+| χ²/dof of the iterations | 1.67 | 0.90 | 0.59 | 1.53 | 5.67 |
+| negative events, expected | 26.78 % | 26.83 % | 26.99 % | 26.99 % | 27.42 % |
+| one-loop points without two digits, share of LO | 611 of 141 434, 8.5e-05 | 463 of 139 166, 2.1e-05 | 549 of 140 034, 1.6e-05 | 474 of 140 417, 2.3e-04 | 596 of 144 880, 3.1e-05 |
+| integrate, s | 2864 | 2687 | 2460 | 3027 | 2419 |
+
+The eight seeds together, unweighted means, pb. "Spread" is the seeds' standard deviation
+over √8, "own" the error from the runs' own errors; the χ² has 7 degrees of freedom:
+
+| | mean | spread | own | χ² | without seed 15 (spread) | aMC@NLO, event step |
+|---|---|---|---|---|---|---|
+| np = 0 | 1793.0 | 1.0 | 0.8 | 9.9 | 1792.9 ± 1.1 | 1796.3 ± 2.7 |
+| np = 1 | 910.3 | 1.9 | 2.3 | 7.2 | 910.4 ± 2.2 | 916.6 ± 3.0 |
+| np = 2 | 419.4 | 7.2 | 6.5 | 8.9 | 424.7 ± 5.7 | 417.4 ± 4.8 |
+| S, 2 jets | 494.2 | 7.0 | 5.6 | 14.7 | 499.5 ± 5.2 | 493.2 ± 3.6 (events) |
+| H, 2 jets | −74.8 | 3.2 | 3.4 | 5.0 | −74.8 ± 3.7 | −75.4 ± 3.1 (events) |
+
+- **These eight seeds show no excess of the two-jet part over aMC@NLO.** The number to use is
+  the one with all eight; the column without seed 15 only shows how much one seed does.
+- **Seed 15 fell on large weights**: its sixth iteration gives a total of 2951 ± 139 pb
+  where iterations 3 to 5 give 3075 to 3169, and its S part with two jets has an error of 36 pb, three
+  to five times the others'. I did not look for the points behind it.
+- S with two jets scatters more than the runs' errors say (χ² 14.7 for 7, p = 0.04). Seed 14
+  shows the same kind of tail in S with one jet (error 11.9 pb against 3.3 to 6.2).
+- Eight seeds are fewer than the twenty the repository asks for before a heavy-tailed
+  spread is believed.
 
 # The patches
 

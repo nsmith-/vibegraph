@@ -43,3 +43,9 @@ skewed estimators give; a difference of 1% is excluded by neither. Closing this 
 means the seeds on our side and, for the reference, about 40 CPU-hours more on the
 `q g` directories and a by-points reading of the merged bank's integrals.
 
+At fifteen integrations (2027-01-02) the two-jet part is 427.9 ± 5.0 pb against
+417.4 ± 4.8, +1.5σ: seeds 1 to 7 average 437.7 ± 5.3, seeds 8 to 15 419.4 ± 7.2, and
+they differ in H, not in S. Seed 15 reads 382.8 ± 37.4 on large weights, which also
+reached the one-jet S part of seed 14. Five more seeds and a trace of seed 15's
+points are running in R8's session.
+
