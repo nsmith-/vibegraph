@@ -237,8 +237,17 @@ Unchanged, σ and error to the last digit at seed 1 against the build of `6cc872
 
 Banked rows that draw other points. The rule: `pp_to_llj`, `_dyn`, `_fixed`, `_mlm`, `_mlm_alps2`, `_xqcut_only`, `pp_to_ttx_0j1j_mlm`. The bound: the same
 without `pp_to_llj` and `pp_to_ttx_0j1j_mlm`, and `pp_to_ll_0j2j_mlm`. That last one read 1104 ± 29 pb at seed 1 beside 1067 ± 10 before, so it was run on
-40 seeds a side at 20000 × 8: 1066.2 ± 1.7 with the bound, 1066.3 ± 1.2 before. Two things differ in the tail, and are not resolved: the scatter is 10.8
-against 7.4 pb, and the largest quoted error 29 against 15.5. Without seed 1 the sides agree.
+more seeds, 20000 × 8:
+
+| seeds | | mean (pb) | scatter | mean quoted error | χ²/dof | largest quoted error |
+|---|---|---|---|---|---|---|
+| 1 to 40 | with the bound | 1066.2 ± 1.7 | 10.8 | 7.7 | 1.96 | 29 |
+| | before | 1066.3 ± 1.2 | 7.4 | 7.4 | 1.09 | 15.5 |
+| 41 to 120 | with the bound | 1066.2 ± 0.9 | 8.2 | 7.3 | 1.24 | 20 |
+| | before | 1066.3 ± 0.9 | 7.6 | 7.2 | 1.03 | 17 |
+
+σ agrees. The excess scatter of the first 40, which contain the seed that started this, is not confirmed by the 80 new ones: 1.24 is 1.5 standard deviations above
+1. A quoted error about 10% too small at this budget is not excluded.
 
 `generate` refuses a grid whose ŝ range the bound moved (`l+ l- j`, `mmll = 50`, made by the older build) and says to integrate again; an older Drell–Yan grid
 with `mmll = 60` still generates.
