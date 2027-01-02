@@ -504,3 +504,6 @@
   MadGraph 3.7.1 over five seeds. Closed: `misset-cut-unimplemented`. Two refusals of P20 stay until rows with a capped `smin` are banked ([P23](decisions/P23-two-smin-rows-compare-with-madevent-capped.md)); K1 does that next. Filed: the
   sampling of 425 and 427, and the modulus that `madevent_seeds.sh` records. The upstream draft on isoEM is ready for the user.
 * **`u u > u u g g` against MadGraph 3.7.1,** 13.6 TeV, default cuts: 157.5(4) nb. Here at a small budget over three seeds: automatic 162(10), `log` 159.8(30).
+* **The automatic τ rule is decided** (P24, I1 writes it with the code): `log`, with inverse-square kept for exactly two final-state legs without a whole-state resonance. I1's second table withdrew the line at four legs: a dominating
+  operator makes `log` 1.8 to 4 times better at three legs already, and no two-leg process loses on inverse-square, a contact included. Rejected: `log` everywhere, which takes about 1.5 times as long on `b b~` for no gain; and an even blend of the two maps, which
+  falls to 0.31 of the better one on card 709's operator.
