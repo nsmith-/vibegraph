@@ -250,6 +250,18 @@ The Dirac fermions `at` and `bt` and the neutral vector `vt` of `vibegraph_toy_f
 a charged scalar `dq` on `at bt` and on `at at`. The model is not Hermitian: with all four
 couplings independent, one read in place of another shows.
 
+## `vibegraph_toy_boson_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Charged vertices with no fermion, one coupling order per structure: two momentum structures of a vector and two scalars, the metric, a two-momentum and a CP-odd structure of two vectors and a scalar, and a four-boson contact |
+
+Dirac fermions `ut` and `dt`, charged `wt+` and `hp+`, neutral `zt` and `st`. The couplings
+of the two charge states are independent complex numbers, so the model is not Hermitian and
+one read in place of another shows; one partner lists its particles in another order.
+
 ## `vibegraph_toy_charged_UFO`
 
 | | |

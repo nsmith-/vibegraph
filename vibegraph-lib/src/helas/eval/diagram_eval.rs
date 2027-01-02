@@ -681,7 +681,7 @@ mod tests {
     }
 
     /// Every row of `validation/madgraph/standalone/` on a committed model, compiled once
-    /// as it is and once with each charged two-fermion vertex evaluating its partners'
+    /// as it is and once with each charged vertex evaluating its partners'
     /// terms in place of its own: the same complex flow amplitudes at every helicity. The
     /// rows themselves hold the first against MadGraph (`tests/standalone_jamps.rs`), so
     /// this holds the second to it on structures no model in reach writes differently in

@@ -1,4 +1,4 @@
-//! Normal forms in which a two-fermion vertex's terms are compared with those of its
+//! Normal forms in which a vertex's terms are compared with those of its
 //! Hermitian partner, whatever spelling, slot order or dummy names each is written in.
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use super::lorentz::{LorentzOp as Op, LorentzStructure};
 /// and whether a `γ⁵` closes it; each with its coefficient in units of `1e-9`.
 pub(super) type ChainForm = Vec<((Option<isize>, Vec<String>, Vec<String>, bool), i64)>;
 
-/// The normal form of a two-fermion Lorentz structure on the slots `slots` gives its own,
+/// The normal form of a Lorentz structure of two fermions or none on the slots `slots` gives its own,
 /// or, with `image` set, of its image `γ⁰L†γ⁰` with every momentum reversed (see
 /// [`UFOModel::conjugate_couplings`](super::UFOModel::conjugate_couplings)), and the sign
 /// taken out of it.
@@ -20,8 +20,7 @@ pub(super) type ChainForm = Vec<((Option<isize>, Vec<String>, Vec<String>, bool)
 /// chiral factors (`P_L`, `P_R`, `γ⁵`) are commuted to the column end and expanded on `1`
 /// and `γ⁵`. Equal structures written in different term orders, dummy names or projector
 /// placements have equal normal forms, and so do a structure and its negative. `None` for
-/// a structure with other than two fermion slots, a `C`, or a spinor operator off the
-/// chain.
+/// a structure of more fermions, one with a `C`, or with a spinor operator off the chain.
 ///
 /// A tensor index of a spin-2 leg (see [`on_slot`]) is carried like any other, so that
 /// such a vertex pairs with its partner and the evaluator is what refuses it, for its spin.
@@ -34,23 +33,35 @@ pub(super) fn chain_form(
         .filter(|&s| structure.spins[s] == 2)
         .map(|s| s as isize)
         .collect();
-    let &[a, b] = fermions.as_slice() else {
-        return None;
+    let ends = match fermions.as_slice() {
+        &[a, b] => Some([a, b]),
+        [] => None,
+        _ => return None,
     };
     let conjugate = image;
     let slot = |s: isize| on_slot(slots, s);
     let mut form = BTreeMap::new();
     for term in &structure.expr {
         let ops = metrics_contracted(&term.ops);
-        // The row slot is the fermion slot an operator holds as its first index.
-        let row = ops
-            .iter()
-            .filter_map(Op::spinor_pair)
-            .find_map(|(i, _)| [a, b].contains(&i).then_some(i))?;
-        let col = if row == a { b } else { a };
-        // The chain from the row; the image reads it from the column.
+        let (start, end) = match ends {
+            Some(ends) => {
+                // The row slot is the fermion slot an operator holds as its first index;
+                // the image reads the chain from the column.
+                let row = ops
+                    .iter()
+                    .filter_map(Op::spinor_pair)
+                    .find_map(|(i, _)| ends.contains(&i).then_some(i))?;
+                let col = if row == ends[0] { ends[1] } else { ends[0] };
+                if conjugate {
+                    (col, row)
+                } else {
+                    (row, col)
+                }
+            }
+            // No chain to walk.
+            None => (0, 0),
+        };
         let mut walked: Vec<usize> = Vec::new();
-        let (start, end) = if conjugate { (col, row) } else { (row, col) };
         let mut cursor = start;
         while cursor != end {
             let (k, (i, j)) = ops
@@ -172,7 +183,7 @@ pub(super) fn chain_form(
     Some((form.into_iter().collect(), if negative { -1 } else { 1 }))
 }
 
-/// The image `γ⁰L†γ⁰` of a two-fermion structure with every momentum reversed, on the
+/// The image `γ⁰L†γ⁰` of a structure of two fermions or none, with every momentum reversed, on the
 /// slots `slots` gives its own, times `weight`: each chain reversed, `P_L` and `P_R`
 /// exchanged, `γ⁵` negated, and `−1` per momentum. It is its own inverse.
 ///
@@ -185,7 +196,7 @@ pub(super) fn chain_form(
 pub(super) fn image(
     structure: &LorentzStructure,
     slots: &[usize],
-    row: usize,
+    row: Option<usize>,
     weight: f64,
 ) -> Option<LorentzStructure> {
     let to = |k: isize| if k >= 0 { on_slot(slots, k) } else { k };
@@ -235,7 +246,10 @@ pub(super) fn image(
                 Op::C { .. } => return None,
             };
         }
-        let ends_on_row = |op: &Op| op.spinor_pair().is_some_and(|(_, j)| j == row as isize);
+        let ends_on_row = |op: &Op| {
+            op.spinor_pair()
+                .is_some_and(|(_, j)| Some(j as usize) == row)
+        };
         if term.ops.iter().any(ends_on_row) {
             for op in &mut term.ops {
                 match op {
@@ -455,7 +469,11 @@ mod tests {
         assert!(form(&own, &[0, 1, 2, 3], false).is_some());
         assert_eq!(
             form(&own, &slots, true),
-            form(&image(&own, &slots, 1, 1.0).unwrap(), &[0, 1, 2, 3], false)
+            form(
+                &image(&own, &slots, Some(1), 1.0).unwrap(),
+                &[0, 1, 2, 3],
+                false
+            )
         );
         let moved = form(&own, &[0, 1, 3, 2], false);
         assert_eq!(moved, form(&contact(1, 0, 3, 2), &[0, 1, 2, 3], false));

@@ -139,6 +139,10 @@ class Row:
         return os.path.join(MODELS_DIR, self.model) + f"-{self.restrict}"
 
 
+# Every coupling order of `vibegraph_toy_boson_UFO`, unrestricted.
+BOSON_ORDERS = "QED<=3 NPA<=3 NPB<=3 NPC<=3 NPD<=3 NPE<=3 NPF<=3"
+
+
 def bilinear_rows() -> list:
     """The rows of `vibegraph_toy_bilinear_UFO`: one graph per fermion bilinear, on a
     neutral and on a charged vertex, beside a vertex with the plain vector coupling.
@@ -608,6 +612,23 @@ ROWS = {
         Row("ffx_to_xwxwxw_qed1_toy_negorder", "fw~ fw > xw xw xw QED==1",
             (-9000111, 9000111), (9000135,) * 3, 700.0, 3, 5443,
             model="vibegraph_toy_negorder_UFO", zero_widths=True, bank_amps=True),
+        # A charged Higgs beside a W from a bottom pair: the pseudoscalar's `A0 W H` vertex has
+        # a real coupling beside the imaginary `h W H` of the other graphs.
+        Row("bbx_to_wphm_mssm", "b b~ > w+ h-", (5, -5), (24, -37), 1000.0, 3, 5430,
+            model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
+        Row("bbx_to_wmhp_mssm", "b b~ > w- h+", (5, -5), (-24, 37), 1000.0, 3, 5431,
+            model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
+        # Two different bottom squarks: the `A0` exchange's real coupling to them, in a
+        # coloured final state.
+        Row("bbx_to_b1b2x_mssm", "b b~ > b1 b2~ QCD=0 QED=2", (5, -5), (1000005, -2000005),
+            2000.0, 3, 5432, model="MSSM_SLHA2", restrict="default", bundled=True,
+            zero_widths=True),
+        # The four-point `a W A0 H` contact beside the three-point vertex.
+        Row("udx_to_hph3a_mssm", "u d~ > h+ h3 a", (2, -1), (37, 36, 22), 1000.0, 3, 5433,
+            model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
         # Neutralinos in the MSSM. Two different Majoranas in the final state: the
         # s-channel Z on its chiral `n2 n1 Z` vertex, beside t- and u-channel selectrons
         # on lines joining the electron or positron to a neutralino through a chiral
@@ -757,6 +778,22 @@ ROWS = {
         Row("axax_to_dqxvt_toy_fnchiral", "at~ at~ > dq~ vt QED<=2 NPL<=2 NPR<=2", (-9000001, -9000001),
             (-9000006, 9000023), 1000.0, 3, 5500, model="vibegraph_toy_fnchiral_UFO",
             zero_widths=True, bank_amps=True),
+        # Charged vertices of bosons alone, an independent complex coupling per structure and
+        # charge state.
+        *(Row(f"{key}_toy_boson", f"{process} {BOSON_ORDERS}", initial, final, 1000.0, 3, seed,
+              model="vibegraph_toy_boson_UFO", zero_widths=True, bank_amps=True)
+          for seed, (key, process, initial, final) in enumerate([
+              ("udx_to_hps", "ut dt~ > hp+ st", (9000002, -9000001), (9000037, 9000025)),
+              ("dux_to_hms", "dt ut~ > hp- st", (9000001, -9000002), (-9000037, 9000025)),
+              ("udx_to_hpz", "ut dt~ > hp+ zt", (9000002, -9000001), (9000037, 9000023)),
+              ("dux_to_hmz", "dt ut~ > hp- zt", (9000001, -9000002), (-9000037, 9000023)),
+              ("su_to_hpd", "st ut > hp+ dt", (9000025, 9000002), (9000037, 9000001)),
+              ("zd_to_hmu", "zt dt > hp- ut", (9000023, 9000001), (-9000037, 9000002)),
+              ("wphm_to_uux", "wt+ hp- > ut ut~", (9000024, -9000037), (9000002, -9000002)),
+              ("wmhp_to_ddx", "wt- hp+ > dt dt~", (-9000024, 9000037), (9000001, -9000001)),
+              ("udx_to_hpzs", "ut dt~ > hp+ zt st", (9000002, -9000001), (9000037, 9000023, 9000025)),
+              ("dux_to_hmzs", "dt ut~ > hp- zt st", (9000001, -9000002), (-9000037, 9000023, 9000025)),
+          ], 5510)),
         # Complex couplings on the two vertex classes where the coupling a diagram
         # binds is not the vertex's own as written: the charged two-fermion
         # contact, whose Hermitian partner carries the conjugate coupling on the

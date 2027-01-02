@@ -179,6 +179,31 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("udx_to_x1pn1_mssm", &[0, 1, 2]),
     ("en1_to_en1_mssm", &[0, 1, 2, 3, 4]),
     ("ttx_to_hphm_mssm", &[0, 1, 2, 3, 4]),
+    ("udx_to_hps_toy_boson", &[0, 1, 2, 3]),
+    ("dux_to_hms_toy_boson", &[0, 1, 2, 3]),
+    ("udx_to_hpz_toy_boson", &[0, 1, 2, 3, 4]),
+    ("dux_to_hmz_toy_boson", &[0, 1, 2, 3, 4]),
+    ("su_to_hpd_toy_boson", &[0, 1, 2, 3]),
+    ("zd_to_hmu_toy_boson", &[0, 1, 2, 3, 4]),
+    ("wphm_to_uux_toy_boson", &[0, 1, 2, 3, 4, 5]),
+    ("wmhp_to_ddx_toy_boson", &[0, 1, 2, 3, 4, 5]),
+    (
+        "udx_to_hpzs_toy_boson",
+        &[
+            12, 6, 9, 7, 10, 8, 11, 0, 2, 4, 1, 3, 5, 14, 13, 17, 18, 16, 15, 21, 22, 23, 20, 19,
+            24, 25, 26, 27, 28,
+        ],
+    ),
+    (
+        "dux_to_hmzs_toy_boson",
+        &[
+            12, 6, 9, 7, 10, 8, 11, 0, 2, 4, 1, 3, 5, 14, 13, 17, 18, 16, 15, 21, 22, 23, 20, 19,
+            24, 25, 26, 27, 28,
+        ],
+    ),
+    ("bbx_to_wphm_mssm", &[0, 1, 2, 3]),
+    ("bbx_to_wmhp_mssm", &[0, 1, 2, 3]),
+    ("udx_to_hph3a_mssm", &[2, 1, 0, 3, 4]),
     ("bbx_to_x1px2m_mssm", &[0, 1, 2, 3, 4, 5, 6]),
     ("bbx_to_x1mx2p_mssm", &[0, 1, 2, 3, 4, 5, 6]),
     ("ee_to_n1n3_mssm", &[0, 1, 2, 3, 4]),
@@ -1720,6 +1745,68 @@ fn axax_to_dqxvt_toy_fnchiral() {
     check("axax_to_dqxvt_toy_fnchiral");
 }
 
+/// A charged vector, a charged scalar and a neutral scalar: two momentum structures, each
+/// with a complex coupling independent of its partner's, which lists its particles in
+/// another order.
+#[test]
+fn udx_to_hps_toy_boson() {
+    check("udx_to_hps_toy_boson");
+}
+
+/// The other charge state of `udx_to_hps_toy_boson`.
+#[test]
+fn dux_to_hms_toy_boson() {
+    check("dux_to_hms_toy_boson");
+}
+
+/// Two vectors and a charged scalar: the metric, a two-momentum and a CP-odd structure.
+#[test]
+fn udx_to_hpz_toy_boson() {
+    check("udx_to_hpz_toy_boson");
+}
+
+/// The other charge state of `udx_to_hpz_toy_boson`.
+#[test]
+fn dux_to_hmz_toy_boson() {
+    check("dux_to_hmz_toy_boson");
+}
+
+/// `udx_to_hps_toy_boson` with the charged vector exchanged in the t-channel.
+#[test]
+fn su_to_hpd_toy_boson() {
+    check("su_to_hpd_toy_boson");
+}
+
+/// `dux_to_hmz_toy_boson` with the charged vector exchanged in the t-channel.
+#[test]
+fn zd_to_hmu_toy_boson() {
+    check("zd_to_hmu_toy_boson");
+}
+
+/// Both charged bosons external, the neutral ones off shell.
+#[test]
+fn wphm_to_uux_toy_boson() {
+    check("wphm_to_uux_toy_boson");
+}
+
+/// The other charge state of `wphm_to_uux_toy_boson`.
+#[test]
+fn wmhp_to_ddx_toy_boson() {
+    check("wmhp_to_ddx_toy_boson");
+}
+
+/// The four-boson contact beside chains of two charged boson vertices: 29 graphs.
+#[test]
+fn udx_to_hpzs_toy_boson() {
+    check("udx_to_hpzs_toy_boson");
+}
+
+/// The other charge state of `udx_to_hpzs_toy_boson`.
+#[test]
+fn dux_to_hmzs_toy_boson() {
+    check("dux_to_hmzs_toy_boson");
+}
+
 /// A charged two-fermion contact with a complex coupling, `[γ^μ, γ^ν] P_L` on
 /// `[dt~ ut zt wt-]`, whose Hermitian partner `[ut~ dt zt wt+]` carries the conjugate
 /// coupling on `[γ^μ, γ^ν] P_R`; beside the self-conjugate `ut` dipole, whose CP-odd
@@ -2180,6 +2267,38 @@ fn bbx_to_x1px2m_mssm() {
 #[test]
 fn bbx_to_x1mx2p_mssm() {
     check("bbx_to_x1mx2p_mssm");
+}
+
+/// The pseudoscalar's `A0 W- H+` vertex has a real coupling and no fermion: taken as its
+/// own in place of its partner's, it flips the `A0` graph against the scalars' and the
+/// top's, at the MSSM's default card.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_wphm_mssm() {
+    check("bbx_to_wphm_mssm");
+}
+
+/// The other charge state of `bbx_to_wphm_mssm`.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_wmhp_mssm() {
+    check("bbx_to_wmhp_mssm");
+}
+
+/// The pseudoscalar's real coupling to two different bottom squarks, in a coloured final
+/// state: flows, with the gluon's graph left out.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_b1b2x_mssm() {
+    check("bbx_to_b1b2x_mssm");
+}
+
+/// The four-point `a W A0 H` contact, whose coupling changes sign between the charge
+/// states, beside the three-point vertex, whose does not.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn udx_to_hph3a_mssm() {
+    check("udx_to_hph3a_mssm");
 }
 
 /// The per-graph gate of `wpwm_to_wpwmz_cw` sees a wrong pairing where the values

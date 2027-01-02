@@ -804,7 +804,7 @@ impl UFOModel {
     /// as its two orders with a coupling each, the vertex evaluates the partners' terms
     /// themselves ([`partner_terms`](Self::partner_terms)).
     ///
-    /// A vertex of other than two fermions keeps its own, as does one whose interaction
+    /// A vertex of more than two fermions keeps its own, as does one whose interaction
     /// the model does not write on the antiparticles; that is the partner's only if the
     /// coupling is purely imaginary and the model Hermitian.
     pub(crate) fn vertex_binding(&self, vertex: VertexId) -> VertexBinding {
@@ -847,7 +847,7 @@ impl UFOModel {
         }
     }
 
-    /// For a vertex with two fermion slots, the coupling each of `vertex`'s terms binds
+    /// For a vertex of two fermions or none, the coupling each of `vertex`'s terms binds
     /// and the sign it enters with, by term key.
     ///
     /// A vertex whose particles are their own conjugate set (`t~ t g`) is one interaction
@@ -861,7 +861,8 @@ impl UFOModel {
     /// `[γ^μ, p̸]P_L`, the commutator's `−1` against the momentum's; for `[γ^μ, γ^ν]P_R` it
     /// is `−[γ^μ, γ^ν]P_L`; for a Yukawa `P_R` it is `P_L`; for `σ^{μν}p_ν P_R`,
     /// `−σ^{μν}p_ν P_L`; for `p₁^μ P_R`, `p₁` a fermion's momentum, `−p₁^μ P_L` with `p₁`
-    /// the same particle's.
+    /// the same particle's. Of bosons alone only the momenta's signs are left: for
+    /// `p₁^μ − p₂^μ` on a vector and two scalars it is `p₂^μ − p₁^μ`.
     ///
     /// All of these are measured against MadGraph's `AMP()` at complex coefficients, graph
     /// by graph, in both charge states, with the line entering, leaving and running
@@ -877,7 +878,7 @@ impl UFOModel {
     /// a colour structure, Lorentz structure and coupling orders, the other set must hold
     /// as many, and they are paired in order, which the sum over the vertices cannot see.
     ///
-    /// `None` for a vertex without two fermion slots, or where any term of either set is
+    /// `None` for a vertex of more fermions, or where any term of either set is
     /// left without a partner: the pairing holds for the two sets whole or not at all, or
     /// the sum over the vertices would count a term twice or not at all.
     pub(crate) fn conjugate_couplings(
@@ -885,13 +886,7 @@ impl UFOModel {
         vertex: VertexId,
     ) -> Option<BTreeMap<(usize, usize), BoundCoupling>> {
         let v = self.vertex_def(vertex);
-        let spin_count = |s: i32| {
-            v.particles
-                .iter()
-                .filter(|&&p| self.particle(p).spin == s)
-                .count()
-        };
-        if spin_count(2) != 2 {
+        if !self.has_normal_form(v) {
             return None;
         }
         let sorted = |mut ids: Vec<ParticleId>| {
@@ -955,6 +950,13 @@ impl UFOModel {
         all_paired.then(|| bound.into_iter().collect())
     }
 
+    /// Whether `v` has two fermions or none, the vertices whose structures [`partner`] gives
+    /// a normal form.
+    fn has_normal_form(&self, v: &Vertex) -> bool {
+        let spins = v.particles.iter().map(|&p| self.particle(p).spin);
+        matches!(spins.filter(|s| *s == 2).count(), 0 | 2)
+    }
+
     /// The vertices whose particles are `particles`, in any order.
     fn vertices_of(&self, particles: &[ParticleId]) -> Vec<(&String, &Vertex)> {
         let sorted = |ids: &[ParticleId]| {
@@ -969,7 +971,7 @@ impl UFOModel {
             .collect()
     }
 
-    /// The terms of the Hermitian partners of the two-fermion vertex `vertex`, as a diagram
+    /// The terms of the Hermitian partners of `vertex`, a vertex of two fermions or none, as a diagram
     /// vertex bound to it evaluates them: on its colour structures and slots, each with its
     /// own coupling.
     ///
@@ -983,16 +985,11 @@ impl UFOModel {
     /// counts the vertices of this model, after its restriction pruned the ones with no
     /// coupling left.
     ///
-    /// `None` for a vertex without two fermion slots or without partners, or where one of
+    /// `None` for a vertex of more fermions or without partners, or where one of
     /// the two sets carries a colour structure or coupling orders the other does not.
     fn partner_terms(&self, vertex: VertexId) -> Option<Vec<PartnerTerm>> {
         let v = self.vertex_def(vertex);
-        if v.particles
-            .iter()
-            .filter(|&&p| self.particle(p).spin == 2)
-            .count()
-            != 2
-        {
+        if !self.has_normal_form(v) {
             return None;
         }
         let anti: Vec<ParticleId> = v
@@ -1003,7 +1000,10 @@ impl UFOModel {
         let partners = self.vertices_of(&anti);
         let (_, reference) = partners.first()?;
 
-        let (_, row) = *topo::flow_groups(v, &self.lorentz).first()?.flow.first()?;
+        let row = topo::flow_groups(v, &self.lorentz)
+            .first()
+            .and_then(|group| group.flow.first())
+            .map(|&(_, row)| row);
 
         // The colour structures of the vertices on these particles, by class.
         type Carrier<'a> = (&'a String, usize, i8);
@@ -1129,7 +1129,7 @@ fn identical_slot_orders(
 
 #[cfg(test)]
 thread_local! {
-    /// Makes every charged two-fermion vertex that has partners evaluate their terms, in
+    /// Makes every charged vertex that has partners evaluate their terms, in
     /// place of its own, on this thread.
     pub(crate) static PREFER_PARTNER_TERMS: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
