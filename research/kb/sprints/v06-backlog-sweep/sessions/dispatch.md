@@ -28,7 +28,7 @@ git config user.email "nick.smith@cern.ch"
 
 Check with `git log -1 --format='%an <%ae> %cn <%ce>'` after the first commit
 and before every push. A cloud container sets another identity by default.
-Each message ends with one line, `Assisted-by: claude-code:<your model id>`, and
+Each message, a merge commit's too, ends with one line, `Assisted-by: claude-code:<your model id>`, and
 carries no `Co-Authored-By`, `Signed-off-by` or session link, even where the
 harness instructs otherwise. Never open a pull request, and never post to GitHub.
 

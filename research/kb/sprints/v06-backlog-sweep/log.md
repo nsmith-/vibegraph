@@ -130,3 +130,12 @@
   the condition set for it (it drops the warning on all 13 flagged runs of a heavy-tailed
   card), so it is used for channels only. Runs and parts get a form with the residual's own
   variance. M2 writes the sentence into schema 4's notes.
+* **Gate after G1's merge**, on b7274491 in a checkout without the submodule: format and both clippy
+  lines clean, 2620 passed, 0 failed, 30 ignored, and the four scripts pass.
+* **C1, U1 and R1 handed back.** Authors, trailers and scope checked; one claim of each is being
+  re-run before its merge. R1's and U1's branches carry one merge commit each without an
+  `Assisted-by` line (77af018f, bdc93194), and H1's has one too (146454b8). They hold no
+  content of their own and were already pushed, so nothing was rewritten.
+* **Decisions [P6](decisions/P6-undeclared-antiparticles-without-a-reader-bump.md) and
+  [P7](decisions/P7-refuse-models-with-running-py.md)**, both from U1's work. U1 also adds the
+  variable `VIBEGRAPH_CVMFS_SETS`, which its brief asked for; the default is unchanged.
