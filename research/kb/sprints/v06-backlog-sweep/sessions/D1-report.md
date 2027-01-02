@@ -167,4 +167,22 @@ arrow, and which slots are interchangeable.
 
 ## Gate
 
-**Pending**: the gate is still running on 020a86b; no result is claimed here yet.
+All on 020a86b, which has the integration branch at 8b87ceb merged; later commits touch
+only this report.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | clean |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | clean |
+| `cargo test --workspace --no-fail-fast` | 2695 passed, 0 failed, 32 ignored; `cli_fermion_flow` 6 passed among them |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule, its own target directory | 2695 passed, 0 failed, 32 ignored |
+| `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed |
+| `pixi run --skip-deps -e madgraph validate-diagrams` | 63 passed, 0 failed |
+| `cargo test -p vibegraph-lib --features extended-validation --no-fail-fast --test standalone_jamps --test decay_chain_amplitudes` | 123 passed, 0 failed, 1 ignored |
+| `python3 scripts/kb.py lint` | 0 errors, 10 warnings, none in this session's files |
+
+The two pixi tasks read the fetched reference bundle (`--skip-deps`); MadGraph did not
+regenerate it. **Not run:** the HNL test, the 38 cards, and the other extended gates,
+the cross-section ones among them. The digests above and the σ comparison are what
+stands in for those.
