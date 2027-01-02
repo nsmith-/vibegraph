@@ -342,5 +342,5 @@
 * **A1, interim:** the charged-coupling defect also hits vertices of bosons alone (`W H+ A` in every 2HDM type model). Fixed on
   its branch, 14 rows. Asked for: one σ before and after, no silent four-fermion contact, and a trial cherry-pick onto v0.5.1.
 * **M2's banked layer is green** on 86b77650 (`validation/validate.sh`): 3283 passed, 0 failed, 120 ignored. Of 220 measured cells 215 pass
-  and 5 are warnings that the manifest does not enforce, one of them new to the orchestrator: the samples row of `ee_to_mumua`, KS p = 0.004. Z0's
-  run of the same layer on the merged code shows whether it repeats. M2 archived.
+  and 5 are warnings that the manifest does not enforce. The samples row of `ee_to_mumua` (KS p = 0.004) is a standing one: the
+  manifest's own diagnosis puts the error in the banked sample. M2 archived.
