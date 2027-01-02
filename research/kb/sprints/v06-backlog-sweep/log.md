@@ -357,3 +357,9 @@
 * **I1, interim: the spike of the refused VBS card 709 comes from the automatic τ map.** `--map-tau log` gives 10⁵ effective points where the
   default gives about 12. The limit in [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) is now max(1/2, 3/(k+2)). A change of the automatic rule is a
   separate piece after I1's hand-back. The orchestrator repeats the comparison with another PDF set.
+* **The orchestrator repeated I1's comparison** on the reduced 709, with PDF 247000 and 300k × 8: seed 1 reads −169.9(1.0) ab with
+  `--map-tau log`, and 0.0 effective points (refused) with the default. Seeds 2 and 3 are running.
+* **V1 item 3 merged** (c0123e5c): a `$` on a decay vetoes that decay's own lines. Authors, trailers and scope checked; no private
+  content. Its gate: 2735 passed, 0 failed. Closed: `onshell-veto-on-decay-refused`, and `onshell-veto-with-pairing-weighted-cut-refused`,
+  since cards 54 and 53 integrate with their own PDF at −1.1% (error 2.4%) and +0.3% (2.7%) of MadGraph's σ. `zh_h4l_veto` stays in plain `cargo test`
+  although its test takes 210 s: it is the item's oracle. Its five seeds sit at +2.4 and twenty others at +0.7.
