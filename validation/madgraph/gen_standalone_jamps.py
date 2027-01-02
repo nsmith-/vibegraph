@@ -644,6 +644,16 @@ ROWS = {
         Row("ttx_to_hphm_mssm", "t t~ > H+ H-", (6, -6), (37, -37), 1500.0, 3, 5425,
             model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
             bank_amps=True),
+        # Two different charginos from a bottom pair, in both charge states: the
+        # pseudoscalar's chiral `x2- x1+ A0` vertex, whose couplings are real at the
+        # default card and so the opposite of their Hermitian partner's, beside the
+        # s-channel Z and scalars and the t-channel stops it interferes with.
+        Row("bbx_to_x1px2m_mssm", "b b~ > x1+ x2-", (5, -5), (1000024, -1000037), 1500.0, 3,
+            5428, model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
+        Row("bbx_to_x1mx2p_mssm", "b b~ > x1- x2+", (5, -5), (-1000024, 1000037), 1500.0, 3,
+            5429, model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
         # Fermion-number violation in the toy diquark model: two particles meeting at
         # the diquark vertex, beside the vector exchange between their lines.
         Row("ab_to_ab_toy_fnv", "at bt > at bt", (9000001, 9000003), (9000001, 9000003),

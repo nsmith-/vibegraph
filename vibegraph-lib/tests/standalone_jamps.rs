@@ -164,6 +164,8 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("udx_to_x1pn1_mssm", &[0, 1, 2]),
     ("en1_to_en1_mssm", &[0, 1, 2, 3, 4]),
     ("ttx_to_hphm_mssm", &[0, 1, 2, 3, 4]),
+    ("bbx_to_x1px2m_mssm", &[0, 1, 2, 3, 4, 5, 6]),
+    ("bbx_to_x1mx2p_mssm", &[0, 1, 2, 3, 4, 5, 6]),
     ("ee_to_n1n3_mssm", &[0, 1, 2, 3, 4]),
     ("x1px1m_to_wpwm_mssm", &[0, 1, 2, 3, 4, 5, 6, 7]),
     ("sl_to_sl_toy_dscalar", &[0, 1, 2, 3]),
@@ -1982,6 +1984,23 @@ fn x1px1m_to_wpwm_mssm() {
 #[test]
 fn ttx_to_hphm_mssm() {
     check("ttx_to_hphm_mssm");
+}
+
+/// A chiral Yukawa with real couplings on a vertex that is not its own conjugate, at the
+/// MSSM's default card: `x2- x1+ A0` carries the opposite of the coupling its partner
+/// `x1- x2+ A0` does, and the pseudoscalar's graph takes the partner's. Binding the
+/// vertex's own flips that one graph against the Z, the scalars and the stops.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_x1px2m_mssm() {
+    check("bbx_to_x1px2m_mssm");
+}
+
+/// The other charge state of `bbx_to_x1px2m_mssm`.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_x1mx2p_mssm() {
+    check("bbx_to_x1mx2p_mssm");
 }
 
 /// The per-graph gate of `wpwm_to_wpwmz_cw` sees a wrong pairing where the values
