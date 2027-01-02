@@ -322,3 +322,6 @@
   `feature/diagram-artifact-lacks-a-sets-process-line`, `hygiene/zeroed-part-prints-140-decimal-zeros`. For the owner:
   valdb's `gpdb/parse.py` has to read schema 4 before the next campaign. T1 and M1 dispatched.
 
+* **L4, interim.** MadGraph's rule for a decay without nested parentheses, from its source and 23 cards. Decisions
+  [P16](decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md) (drop with a warning) and
+  [P17](decisions/P17-sum-two-lines-that-give-one-process.md) (sum equal lines with a warning). L4 commits after D1 and V1.
