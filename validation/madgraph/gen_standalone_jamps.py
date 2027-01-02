@@ -906,6 +906,30 @@ ROWS = {
         Row("bxg_to_txwpa_ctwim", "b~ g > t~ w+ a NP<=1 SMHLOOP=0", (-5, 21), (-6, 24, 22),
             800.0, 2, 5452, model=SMEFT, restrict="vg_ctWIm", zero_widths=True,
             bank_amps=True),
+        # Contacts of four fermions, charged and neutral, an independent complex coupling per
+        # structure and charge state, beside the exchange of a vector; a radiated `zt` takes
+        # each leg of the contact off shell.
+        *(Row(f"{key}_toy_contact",
+              process + " QED<=3 " + " ".join(f"NP{a}<=1" for a in "ABCDEFGHJK"), initial, final,
+              600.0, 2, seed, model="vibegraph_toy_contact_UFO", bank_amps=True, amp_points=1)
+          for seed, (key, process, initial, final) in enumerate([
+              ("udx_to_exnz", "ut dt~ > et~ nt zt", (9000002, -9000001),
+               (-9000011, 9000012, 9000023)),
+              ("dux_to_enxz", "dt ut~ > et nt~ zt", (9000001, -9000002),
+               (9000011, -9000012, 9000023)),
+              ("ue_to_dnz", "ut et > dt nt zt", (9000002, 9000011),
+               (9000001, 9000012, 9000023)),
+              ("dn_to_uez", "dt nt > ut et zt", (9000001, 9000012),
+               (9000002, 9000011, 9000023)),
+              ("unx_to_dexz", "ut nt~ > dt et~ zt", (9000002, -9000012),
+               (9000001, -9000011, 9000023)),
+              ("uux_to_exez", "ut ut~ > et~ et zt", (9000002, -9000002),
+               (-9000011, 9000011, 9000023)),
+              ("ue_to_uez", "ut et > ut et zt", (9000002, 9000011),
+               (9000002, 9000011, 9000023)),
+              ("uex_to_uexz", "ut et~ > ut et~ zt", (9000002, -9000011),
+               (9000002, -9000011, 9000023)),
+          ], 5530)),
         *bilinear_rows(),
     ]
 }

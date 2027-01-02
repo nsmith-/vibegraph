@@ -814,14 +814,6 @@ impl UFOModel {
     /// own amplitude changes chirality with the order the process names the two in.
     pub(crate) fn vertex_binding(&self, vertex: VertexId) -> Result<VertexBinding, String> {
         let v = self.vertex_def(vertex);
-        if !self.has_normal_form(v) {
-            return Ok(VertexBinding::Own(
-                v.couplings
-                    .iter()
-                    .map(|(&key, &id)| (key, BoundCoupling { id, sign: 1 }))
-                    .collect(),
-            ));
-        }
         if self.joins_particles_by_a_gamma(v) {
             return Err(
                 "it joins two particles, or two antiparticles, through a gamma matrix, and the \
@@ -861,21 +853,19 @@ impl UFOModel {
     /// Whether `v` joins two particles or two antiparticles (by the signs of their PDG
     /// codes, as its particles are written) through a structure with a `γ` or `σ`.
     fn joins_particles_by_a_gamma(&self, v: &Vertex) -> bool {
-        let fermions = v.particles.iter().map(|&p| self.particle(p));
-        let fermions: Vec<_> = fermions.filter(|p| p.spin == 2).collect();
-        let &[a, b] = fermions.as_slice() else {
-            return false;
+        let slots: Vec<usize> = (0..v.particles.len()).collect();
+        let same_sign = |a: isize, b: isize| {
+            let [a, b] = [a, b].map(|slot| self.particle(v.particles[slot as usize]));
+            !a.is_self_conjugate && !b.is_self_conjugate && (a.pdg_code > 0) == (b.pdg_code > 0)
         };
-        !a.is_self_conjugate
-            && !b.is_self_conjugate
-            && (a.pdg_code > 0) == (b.pdg_code > 0)
-            && v.couplings.keys().any(|&(_, l)| {
-                let structure = self.lorentz_struct(v.lorentz[l]);
-                structure.expr.iter().flat_map(|t| &t.ops).any(|op| {
-                    use lorentz::LorentzOp as Op;
-                    matches!(op, Op::Gamma { .. } | Op::Sigma { .. })
-                })
+        v.couplings.keys().any(|&(_, l)| {
+            let structure = self.lorentz_struct(v.lorentz[l]);
+            partner::chain_form(structure, &slots, false).is_some_and(|(form, _)| {
+                form.iter()
+                    .flat_map(|((chains, _), _)| chains)
+                    .any(|((a, b), carriers, _)| !carriers.is_empty() && same_sign(*a, *b))
             })
+        })
     }
 
     /// The vertices of physical particles whose Hermitian conjugate the model does not
@@ -975,9 +965,6 @@ impl UFOModel {
         vertex: VertexId,
     ) -> Option<BTreeMap<(usize, usize), BoundCoupling>> {
         let v = self.vertex_def(vertex);
-        if !self.has_normal_form(v) {
-            return None;
-        }
         let sorted = |mut ids: Vec<ParticleId>| {
             ids.sort_by_key(|p| p.index());
             ids
@@ -1034,13 +1021,6 @@ impl UFOModel {
         all_paired.then(|| bound.into_iter().collect())
     }
 
-    /// Whether `v` has two fermions or none, the vertices whose structures [`partner`] gives
-    /// a normal form.
-    fn has_normal_form(&self, v: &Vertex) -> bool {
-        let spins = v.particles.iter().map(|&p| self.particle(p).spin);
-        matches!(spins.filter(|s| *s == 2).count(), 0 | 2)
-    }
-
     /// The vertices whose particles are `particles`, in any order.
     fn vertices_of(&self, particles: &[ParticleId]) -> Vec<(&String, &Vertex)> {
         let count = |ids: &[ParticleId], p: ParticleId| ids.iter().filter(|&&q| q == p).count();
@@ -1073,26 +1053,30 @@ impl UFOModel {
     /// the two sets carries a colour structure or coupling orders the other does not.
     fn partner_terms(&self, vertex: VertexId) -> Option<Vec<PartnerTerm>> {
         let v = self.vertex_def(vertex);
-        if !self.has_normal_form(v) {
-            return None;
-        }
         let anti = self.antiparticles(v);
         let partners = self.vertices_of(&anti);
         let (_, reference) = partners.first()?;
 
-        let row = topo::flow_groups(v, &self.lorentz)
-            .first()
-            .and_then(|group| group.flow.first())
-            .map(|&(_, row)| row);
+        let groups = topo::flow_groups(v, &self.lorentz);
+        let rows: BTreeSet<usize> = groups
+            .iter()
+            .flat_map(|g| g.flow.iter().map(|&(_, row)| row))
+            .collect();
+        let rows: Vec<usize> = rows.into_iter().collect();
 
-        // The colour structures of the vertices on these particles, by class.
+        // The colour structures of the vertices on these particles, by class: the fermion
+        // pairs beside them, and the coupling orders.
         type Carrier<'a> = (&'a String, usize, i8);
-        let mut carriers: BTreeMap<(String, String), Vec<Carrier>> = BTreeMap::new();
+        type Class = (String, Vec<(usize, usize)>, String);
+        let mut carriers: BTreeMap<Class, Vec<Carrier>> = BTreeMap::new();
         for (name, w) in self.vertices_of(&v.particles) {
             let slots = self.antiparticle_slots(w, reference)?;
-            for (&(colour, _), &g) in &w.couplings {
+            for (&(colour, lorentz), &g) in &w.couplings {
                 let (form, sign) = partner::colour_form(&w.color[colour], &slots, true);
-                let of_class = carriers.entry((form, self.orders_form(g))).or_default();
+                let pairs = self.fermion_pairs(w.lorentz[lorentz], &slots);
+                let of_class = carriers
+                    .entry((form, pairs, self.orders_form(g)))
+                    .or_default();
                 if !of_class.contains(&(name, colour, sign)) {
                     of_class.push((name, colour, sign));
                 }
@@ -1105,7 +1089,8 @@ impl UFOModel {
             let to_vertex = self.antiparticle_slots(w, v)?;
             for (&(colour, lorentz), &coupling) in &w.couplings {
                 let (form, sign) = partner::colour_form(&w.color[colour], &to_reference, false);
-                let class = (form, self.orders_form(coupling));
+                let pairs = self.fermion_pairs(w.lorentz[lorentz], &to_reference);
+                let class = (form, pairs, self.orders_form(coupling));
                 let of_class = carriers.get(&class)?;
                 classes.insert(class);
                 for &(_, color_idx, own_sign) in of_class.iter().filter(|(n, ..)| *n == &v.name) {
@@ -1115,7 +1100,7 @@ impl UFOModel {
                         structure: partner::image(
                             self.lorentz_struct(w.lorentz[lorentz]),
                             &to_vertex,
-                            row,
+                            &rows,
                             weight,
                         )?,
                         coupling,
@@ -1124,6 +1109,19 @@ impl UFOModel {
             }
         }
         (classes.len() == carriers.len()).then_some(terms)
+    }
+
+    /// The pairs of slots a structure's fermion lines join, on the slots `slots` gives them.
+    fn fermion_pairs(&self, lorentz: LorentzId, slots: &[usize]) -> Vec<(usize, usize)> {
+        let spin_map = &self.lorentz_struct(lorentz).spin_map;
+        let mut pairs: Vec<(usize, usize)> = spin_map
+            .iter()
+            .enumerate()
+            .map(|(a, &b)| (slots[a], slots[b as usize]))
+            .filter(|(a, b)| a < b)
+            .collect();
+        pairs.sort_unstable();
+        pairs
     }
 
     fn orders_form(&self, coupling: CouplingId) -> String {

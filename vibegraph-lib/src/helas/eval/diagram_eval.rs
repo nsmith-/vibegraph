@@ -12,7 +12,7 @@ use itertools::Itertools;
 
 use super::root_lorentz::{Adjoint, LegAdjoint, RootLorentzError, RootedTerm};
 use crate::helas::repr::numbers::Charge;
-use crate::ufo::bilinear::{evaluated_terms, LineReading};
+use crate::ufo::bilinear::{evaluated_contact_terms, evaluated_terms, ContactLine, LineReading};
 use crate::ufo::couplings::CouplingId;
 #[cfg(test)]
 use crate::ufo::lorentz::LorentzId;
@@ -98,44 +98,12 @@ pub(crate) struct VertexTerm {
 enum TermReading<'a> {
     /// The terms as the model writes them.
     AsWritten,
-    /// The terms with the chirality of every chain that carries no gamma exchanged
-    /// ([`conjugate_standalone_projectors`]).
-    ConjugateChirality,
     /// The terms of a two-fermion vertex as one line reads them ([`evaluated_terms`]).
     Line(&'a LineReading<'a>),
-}
-
-/// `term` with each chiral projector of a chain that carries no `Gamma` or `Sigma`
-/// exchanged for the other chirality, and each `Gamma5` of such a chain negated
-/// (`P_L ↔ P_R` is `γ⁵ → −γ⁵`, so `Identity − Gamma5` reads as `2 ProjM` does).
-///
-/// This is the reading of a vertex of four or more fermions whose particles are not their
-/// own conjugate set (`b~ u ve~ e-`-type contacts): MadGraph evaluates its Hermitian
-/// partner, whose structure is the Dirac conjugate `γ⁰Γ†γ⁰` of the one matched here. For
-/// `γ^μ P_χ` that is the structure itself, and for a bare projector the other chirality,
-/// `γ⁰ P_L† γ⁰ = P_R`. A vertex of two fermions is read by [`evaluated_terms`] instead.
-fn conjugate_standalone_projectors(term: &LorentzTerm) -> LorentzTerm {
-    let chained = term
-        .ops
-        .iter()
-        .any(|op| matches!(op, LorentzOp::Gamma { .. } | LorentzOp::Sigma { .. }));
-    if chained {
-        return term.clone();
-    }
-    let mut out = term.clone();
-    for op in &mut out.ops {
-        let swapped = match op {
-            LorentzOp::ProjM { i, j } => LorentzOp::ProjP { i: *i, j: *j },
-            LorentzOp::ProjP { i, j } => LorentzOp::ProjM { i: *i, j: *j },
-            LorentzOp::Gamma5 { .. } => {
-                out.coeff = -out.coeff;
-                continue;
-            }
-            _ => continue,
-        };
-        *op = swapped;
-    }
-    out
+    /// The terms of a contact of four or more fermions as its lines read them, with each
+    /// slot's antiparticle's where the vertex is its own conjugate set
+    /// ([`evaluated_contact_terms`]).
+    Contact(&'a [ContactLine], Option<&'a [usize]>),
 }
 
 /// A term whose spinor chain is one `Gamma` beside a `Gamma5` (`γ^μ γ⁵`, the axial
@@ -254,10 +222,14 @@ impl VertexTerm {
         }
         let read = match reading {
             TermReading::AsWritten => written,
-            TermReading::ConjugateChirality => written
-                .iter()
-                .map(conjugate_standalone_projectors)
-                .collect(),
+            TermReading::Contact(lines, own_conjugate) => {
+                evaluated_contact_terms(&lorentz.expr, lines, own_conjugate).map_err(|why| {
+                    RootLorentzError::UnsupportedVertex(format!(
+                        "the contact structure {} = {} is not supported: {why}",
+                        lorentz.name, lorentz.structure
+                    ))
+                })?
+            }
             TermReading::Line(line) => evaluated_terms(&written, line).map_err(|why| {
                 RootLorentzError::UnsupportedVertex(format!(
                     "the two-fermion structure {} = {} is not supported: {why}",
@@ -436,6 +408,7 @@ impl VertexInfo {
         let group = vertex_flow_group(model, id, flow_group);
         let flows = &against_arrow(&group.flow, result_leg_idx, flows);
         let own_conjugate = model.antiparticle_slots(vertex, vertex);
+        let crossed = |slot: usize| matches!(flows.get(slot), Some(Some(b)) if b.crossed);
         let line = (group.flow.len() == 1).then(|| {
             let (col, row) = group.flow[0];
             let input_is = |slot: usize, adjoint: Adjoint| {
@@ -446,16 +419,24 @@ impl VertexInfo {
                 row,
                 col,
                 own_conjugate: own_conjugate.as_deref(),
-                against_arrow: [row, col]
-                    .iter()
-                    .any(|&s| matches!(flows.get(s), Some(Some(b)) if b.crossed)),
+                against_arrow: crossed(row) || crossed(col),
                 ket_input: [row, col].into_iter().find(|&s| input_is(s, Adjoint::Ket)),
+                tensor: false,
             }
         });
+        let lines: Vec<ContactLine> = group
+            .flow
+            .iter()
+            .map(|&(col, row)| ContactLine {
+                row,
+                col,
+                against_arrow: crossed(row) || crossed(col),
+            })
+            .collect();
         let reading = match &line {
             Some(line) => TermReading::Line(line),
-            None if own_conjugate.is_some() => TermReading::AsWritten,
-            None => TermReading::ConjugateChirality,
+            None if lines.is_empty() => TermReading::AsWritten,
+            None => TermReading::Contact(&lines, own_conjugate.as_deref()),
         };
         let term = |structure: &LorentzStructure, coupling: BoundCoupling| {
             VertexTerm::from_ufo_read(
@@ -484,7 +465,7 @@ impl VertexInfo {
                 .collect::<Result<Vec<_>, _>>()?,
             VertexBinding::Partners(partners) => partners
                 .iter()
-                .filter(|t| t.color_idx == color_idx)
+                .filter(|t| t.color_idx == color_idx && t.structure.spin_map == group.spin_map)
                 .map(|t| {
                     let id = t.coupling;
                     term(&t.structure, BoundCoupling { id, sign: 1 })

@@ -49,6 +49,9 @@ pub(crate) struct LineReading<'a> {
     pub(crate) against_arrow: bool,
     /// The fermion slot an input ket is bound to, if any.
     pub(crate) ket_input: Option<usize>,
+    /// Whether the chain is contracted with another through both its Lorentz indices, which
+    /// the rooting evaluates as a tensor without exchanging a projector's chirality.
+    pub(crate) tensor: bool,
 }
 
 /// The terms to root in place of `terms` (see the module documentation), or why the
@@ -62,28 +65,155 @@ pub(crate) fn evaluated_terms(
 ) -> Result<Vec<LorentzTerm>, String> {
     let mut read = Vec::new();
     for term in terms {
-        let term = with_chirality_at_the_column(term, reading.row, reading.col)?;
+        let lowest = lowest_index(term).min(0);
+        let term = with_chirality_at_the_column(term, reading.row, reading.col, lowest)?;
         for part in odd_chain_gamma5_split(term) {
             read.push(evaluated_term(part, reading)?);
         }
     }
+    Ok(as_written_if_same(read, terms))
+}
+
+/// One fermion line through a contact of four or more fermions.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ContactLine {
+    /// The structure's row (bra) slot and column (ket) slot of the line's chain.
+    pub(crate) row: usize,
+    pub(crate) col: usize,
+    /// Whether the line runs against the vertex's arrow.
+    pub(crate) against_arrow: bool,
+}
+
+/// The terms to root in place of `terms`, those of a contact of four or more fermions
+/// passed by `lines`: each chain read as [`evaluated_terms`] reads the one of a
+/// two-fermion vertex. `own_conjugate` is that of [`LineReading`].
+///
+/// Where the vertex is its own conjugate set, `T` has every leg in its antiparticle's
+/// slot, so a chain from `r` to `c` belongs to the line between the antiparticles' slots:
+/// another line, where the structure joins one pair's fermion to another's.
+///
+/// No term here reads a momentum: the caller refuses those.
+pub(crate) fn evaluated_contact_terms(
+    terms: &[LorentzTerm],
+    lines: &[ContactLine],
+    own_conjugate: Option<&[usize]>,
+) -> Result<Vec<LorentzTerm>, String> {
+    let mut read = Vec::new();
+    for term in terms {
+        let mut rest = term.clone();
+        rest.ops.retain(|op| op.spinor_pair().is_none());
+        if let Some(slots) = own_conjugate {
+            exchange_slots(&mut rest, slots);
+        }
+        let mut parts = vec![rest];
+        let mut on_chains = 0;
+        let mut lowest = lowest_index(term).min(0);
+        for line in lines {
+            // The chain of `term` this line reads.
+            let (row, col) = match own_conjugate {
+                Some(slots) => (slots[line.col], slots[line.row]),
+                None => (line.row, line.col),
+            };
+            let chain = chain_between(term, row, col)?;
+            on_chains += chain.len();
+            let mut ops: Vec<Op> = chain.iter().map(|&k| term.ops[k].clone()).collect();
+            for op in &mut ops {
+                if let Some((i, j)) = op.spinor_pair_mut() {
+                    for (index, from, to) in [(i, row, line.row), (j, col, line.col)] {
+                        if *index == from as isize {
+                            *index = to as isize;
+                        }
+                    }
+                }
+            }
+            let alone = with_chirality_at_the_column(
+                &LorentzTerm { coeff: 1.0, ops },
+                line.row,
+                line.col,
+                lowest,
+            )?;
+            lowest = lowest.min(lowest_index(&alone));
+            let summed: Vec<isize> = (chain.iter())
+                .flat_map(|&k| match term.ops[k] {
+                    Op::Gamma { mu, .. } => vec![mu],
+                    Op::Sigma { mu, nu, .. } => vec![mu, nu],
+                    _ => vec![],
+                })
+                .collect();
+            let met_by_chains = |mu: isize| {
+                mu < 0
+                    && term.ops.iter().enumerate().any(|(k, op)| {
+                        !chain.contains(&k)
+                            && match *op {
+                                Op::Gamma { mu: m, .. } => m == mu,
+                                Op::Sigma { mu: m, nu, .. } => m == mu || nu == mu,
+                                _ => false,
+                            }
+                    })
+            };
+            let tensor = summed.len() == 2 && summed.iter().all(|&mu| met_by_chains(mu));
+            if summed.len() > 1 && !tensor {
+                return Err("a chain of two gammas not summed with another chain's".into());
+            }
+            let reading = LineReading {
+                row: line.row,
+                col: line.col,
+                own_conjugate,
+                against_arrow: line.against_arrow,
+                ket_input: None,
+                tensor,
+            };
+            let mut joined = Vec::new();
+            for half in odd_chain_gamma5_split(alone) {
+                let half = evaluated_term(half, &reading)?;
+                for part in &parts {
+                    joined.push(LorentzTerm {
+                        coeff: part.coeff * half.coeff,
+                        ops: part.ops.iter().chain(&half.ops).cloned().collect(),
+                    });
+                }
+            }
+            parts = joined;
+        }
+        if on_chains != term.ops.iter().filter(|op| op.on_spinor_chain()).count() {
+            return Err("it has a spinor operator off the chains of its fermion legs".into());
+        }
+        read.extend(parts);
+    }
+    Ok(as_written_if_same(read, terms))
+}
+
+/// `read`, or `terms` in its written order and spelling where the two are the same up to a
+/// common sign, which is kept.
+fn as_written_if_same(read: Vec<LorentzTerm>, terms: &[LorentzTerm]) -> Vec<LorentzTerm> {
+    let same_ops = |a: &[Op], b: &[Op]| {
+        a.len() == b.len() && {
+            let mut rest: Vec<&Op> = a.iter().collect();
+            b.iter().all(|op| {
+                rest.iter()
+                    .position(|r| *r == op)
+                    .map(|k| rest.swap_remove(k))
+                    .is_some()
+            })
+        }
+    };
     for sign in [1.0, -1.0] {
         let mut rest: Vec<&LorentzTerm> = read.iter().collect();
         let same = terms.iter().all(|t| {
             rest.iter()
-                .position(|r| r.ops == t.ops && r.coeff == sign * t.coeff)
+                .position(|r| same_ops(&r.ops, &t.ops) && r.coeff == sign * t.coeff)
                 .map(|k| rest.swap_remove(k))
                 .is_some()
         });
-        if same {
+        if same && rest.is_empty() {
             let mut out = terms.to_vec();
             for term in &mut out {
                 term.coeff *= sign;
             }
-            return Ok(out);
+            return out;
         }
     }
-    Ok(read)
+    read
 }
 
 /// The reading of one term whose chirality stands at the column end, a `Gamma5` only
@@ -129,7 +259,7 @@ fn evaluated_term(mut term: LorentzTerm, reading: &LineReading) -> Result<Lorent
     // The chain the rooting turns into the line's reading of `T`.
     reverse_chain ^= reading.against_arrow;
     let even_gammas = gammas > 0 && !odd(gammas);
-    let projector_exchange = exchange_chirality ^ even_gammas;
+    let projector_exchange = exchange_chirality ^ (even_gammas && !reading.tensor);
     for op in &mut term.ops {
         *op = match *op {
             Op::ProjM { i, j } if projector_exchange => Op::ProjP { i, j },
@@ -232,8 +362,18 @@ fn exchange_slots(term: &mut LorentzTerm, slots: &[usize]) {
     }
 }
 
-/// The operators of `term`'s spinor chain from the `row` slot to the `col` slot.
+/// The operators of `term`'s spinor chain from the `row` slot to the `col` slot, which
+/// hold every spinor operator of it.
 fn spinor_chain(term: &LorentzTerm, row: usize, col: usize) -> Result<Vec<usize>, String> {
+    let walked = chain_between(term, row, col)?;
+    if term.ops.iter().filter(|op| op.on_spinor_chain()).count() != walked.len() {
+        return Err("it has a spinor operator off the chain of its fermion legs".into());
+    }
+    Ok(walked)
+}
+
+/// The operators of `term`'s spinor chain from the `row` slot to the `col` slot.
+fn chain_between(term: &LorentzTerm, row: usize, col: usize) -> Result<Vec<usize>, String> {
     let mut walked: Vec<usize> = Vec::new();
     let mut cursor = row as isize;
     while cursor != col as isize {
@@ -247,19 +387,37 @@ fn spinor_chain(term: &LorentzTerm, row: usize, col: usize) -> Result<Vec<usize>
         walked.push(k);
         cursor = j;
     }
-    let on_chain = |op: &Op| op.spinor_pair().is_some() || matches!(op, Op::C { .. });
-    if term.ops.iter().filter(|op| on_chain(op)).count() != walked.len() {
-        return Err("it has a spinor operator off the chain of its fermion legs".into());
-    }
     Ok(walked)
+}
+
+/// The lowest index `term` uses.
+fn lowest_index(term: &LorentzTerm) -> isize {
+    term.ops
+        .iter()
+        .flat_map(|op| match *op {
+            Op::Gamma { mu, i, j } => vec![mu, i, j],
+            Op::Sigma { mu, nu, i, j } => vec![mu, nu, i, j],
+            Op::Metric { mu, nu } => vec![mu, nu],
+            Op::P { mu, .. } => vec![mu],
+            Op::Epsilon { mu, nu, rho, sigma } => vec![mu, nu, rho, sigma],
+            Op::Identity { i, j }
+            | Op::ProjM { i, j }
+            | Op::ProjP { i, j }
+            | Op::Gamma5 { i, j }
+            | Op::C { i, j } => vec![i, j],
+        })
+        .min()
+        .unwrap_or(0)
 }
 
 /// `term` with the chiral factors of a chain carrying a gamma or a `Sigma` gathered into
 /// at most one, next to the column slot. A term already in that form is returned as it is.
+/// The rewritten chain's spinor indices are below `lowest`.
 fn with_chirality_at_the_column(
     term: &LorentzTerm,
     row: usize,
     col: usize,
+    lowest: isize,
 ) -> Result<LorentzTerm, String> {
     let chain = spinor_chain(term, row, col)?;
     let carrier = |k: usize| matches!(term.ops[k], Op::Gamma { .. } | Op::Sigma { .. });
@@ -293,25 +451,6 @@ fn with_chirality_at_the_column(
             .map(|k| term.ops[k].clone())
             .collect(),
     };
-    // Spinor indices of the rewritten chain, below every index the term uses.
-    let lowest = term
-        .ops
-        .iter()
-        .flat_map(|op| match *op {
-            Op::Gamma { mu, i, j } => vec![mu, i, j],
-            Op::Sigma { mu, nu, i, j } => vec![mu, nu, i, j],
-            Op::Metric { mu, nu } => vec![mu, nu],
-            Op::P { mu, .. } => vec![mu],
-            Op::Epsilon { mu, nu, rho, sigma } => vec![mu, nu, rho, sigma],
-            Op::Identity { i, j }
-            | Op::ProjM { i, j }
-            | Op::ProjP { i, j }
-            | Op::Gamma5 { i, j }
-            | Op::C { i, j } => vec![i, j],
-        })
-        .min()
-        .unwrap_or(0)
-        .min(0);
     let carriers: Vec<usize> = chain.iter().copied().filter(|&k| carrier(k)).collect();
     let ends_in_chirality = y != 0.0;
     let mut at = row as isize;
