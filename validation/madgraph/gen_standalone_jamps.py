@@ -443,6 +443,23 @@ ROWS = {
         Row("tata_to_ttxa_tensor4f", "ta+ ta- > t t~ a NP<=1 SMHLOOP=0", (-15, 15),
             (6, -6, 22), 1000.0, 3, 5102, model=SMEFT, restrict="vg_cleQt3",
             model_row="tata_to_ttx_tensor4f", bank_amps=True),
+        # The same operator's charged contact `vt~ ta- b~ t`, beside a W exchange, in both
+        # charge states.
+        Row("bvt_to_tta_tensor4f", "b vt > t ta- NP<=1 SMHLOOP=0", (5, 16), (6, 15),
+            1000.0, 3, 5538, model=SMEFT, restrict="vg_cleQt3",
+            model_row="tata_to_ttx_tensor4f", zero_widths=True, bank_amps=True),
+        Row("tta_to_bvt_tensor4f", "t ta- > b vt NP<=1 SMHLOOP=0", (6, 15), (5, 16),
+            1000.0, 3, 5539, model=SMEFT, restrict="vg_cleQt3",
+            model_row="tata_to_ttx_tensor4f", zero_widths=True, bank_amps=True),
+        # The scalar operator on the same contact, interfering with the tensor: real
+        # coefficients, then complex ones. MadGraph draws the contact once per coupling
+        # order, so the rows compare its one colour flow and not the graphs.
+        Row("bvt_to_tta_contact_real", "b vt > t ta- NP<=1 SMHLOOP=0", (5, 16), (6, 15),
+            1000.0, 3, 5540, model=SMEFT, restrict="vg_cleQt13",
+            zero_widths=True),
+        Row("bvt_to_tta_contact_complex", "b vt > t ta- NP<=1 SMHLOOP=0", (5, 16), (6, 15),
+            1000.0, 3, 5541, model=SMEFT, restrict="vg_cleQt13Im",
+            zero_widths=True),
         # A negative Z mass, at the parameters MadEvent's Fortran reads: MadGraph's
         # `write_inc_file` negates WZ beside it, so the s-channel Z keeps a
         # positive M*Gamma. Just below the pole the width carries most of the Z
@@ -906,6 +923,30 @@ ROWS = {
         Row("bxg_to_txwpa_ctwim", "b~ g > t~ w+ a NP<=1 SMHLOOP=0", (-5, 21), (-6, 24, 22),
             800.0, 2, 5452, model=SMEFT, restrict="vg_ctWIm", zero_widths=True,
             bank_amps=True),
+        # Contacts of four fermions, charged and neutral, an independent complex coupling per
+        # structure and charge state, beside the exchange of a vector; a radiated `zt` takes
+        # each leg of the contact off shell.
+        *(Row(f"{key}_toy_contact",
+              process + " QED<=3 " + " ".join(f"NP{a}<=1" for a in "ABCDEFGHJK"), initial, final,
+              600.0, 2, seed, model="vibegraph_toy_contact_UFO", bank_amps=True, amp_points=1)
+          for seed, (key, process, initial, final) in enumerate([
+              ("udx_to_exnz", "ut dt~ > et~ nt zt", (9000002, -9000001),
+               (-9000011, 9000012, 9000023)),
+              ("dux_to_enxz", "dt ut~ > et nt~ zt", (9000001, -9000002),
+               (9000011, -9000012, 9000023)),
+              ("ue_to_dnz", "ut et > dt nt zt", (9000002, 9000011),
+               (9000001, 9000012, 9000023)),
+              ("dn_to_uez", "dt nt > ut et zt", (9000001, 9000012),
+               (9000002, 9000011, 9000023)),
+              ("unx_to_dexz", "ut nt~ > dt et~ zt", (9000002, -9000012),
+               (9000001, -9000011, 9000023)),
+              ("uux_to_exez", "ut ut~ > et~ et zt", (9000002, -9000002),
+               (-9000011, 9000011, 9000023)),
+              ("ue_to_uez", "ut et > ut et zt", (9000002, 9000011),
+               (9000002, 9000011, 9000023)),
+              ("uex_to_uexz", "ut et~ > ut et~ zt", (9000002, -9000011),
+               (9000002, -9000011, 9000023)),
+          ], 5530)),
         *bilinear_rows(),
     ]
 }

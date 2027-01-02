@@ -19,11 +19,12 @@ use serde::Deserialize;
 mod seeds;
 
 mod common;
+#[path = "common/madevent_table.rs"]
+mod madevent_table;
 
-const SEEDS: [u64; 5] = [11, 22, 33, 44, 55];
-/// The two seed means, in combined standard errors.
-const PULL_LIMIT: f64 = 3.0;
-/// Their relative difference: a hundredth of the smallest defect the rows hold.
+use madevent_table::{compare, run_card, Cards, Run};
+
+/// A hundredth of the smallest defect the rows hold.
 const REL_LIMIT: f64 = 4e-3;
 
 #[derive(Deserialize)]
@@ -40,83 +41,24 @@ struct Row {
     runs: Vec<Run>,
 }
 
-#[derive(Deserialize)]
-struct Run {
-    value: f64,
-    err: f64,
-}
-
-impl Table {
-    /// The run card MadEvent read, as far as a fixed-beam run without cuts depends on it.
-    fn run_card(&self) -> String {
-        let base = common::validation_dir().join(&self.run_card);
-        let mut text = std::fs::read_to_string(base).unwrap();
-        let overrides = self.overrides.split(';').chain(["use_syst=False"]);
-        for (key, value) in overrides.map(|kv| kv.split_once('=').unwrap()) {
-            let sets = |line: &str| {
-                line.split(['!', '#'])
-                    .next()
-                    .and_then(|l| l.split_once('='))
-                    .is_some_and(|(_, k)| k.trim().eq_ignore_ascii_case(key))
-            };
-            let kept: Vec<&str> = text.lines().filter(|l| !sets(l)).collect();
-            text = format!("{}\n  {value} = {key}\n", kept.join("\n"));
-        }
-        text
-    }
-}
-
 #[test]
 fn the_pseudoscalars_graph_interferes_with_madgraphs_sign() {
     let table = common::validation_dir().join("mssm_sigma_reference.json");
     let table: Table = serde_json::from_str(&std::fs::read_to_string(table).unwrap()).unwrap();
     assert_eq!(table.rows.len(), 3);
     let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models");
-    let mut failures = Vec::new();
-    for (name, row) in &table.rows {
-        let tmp = tempfile::tempdir().unwrap();
-        let (proc_card, run_card) = (tmp.path().join("proc.dat"), tmp.path().join("run.dat"));
-        let process = format!("import model {}\ngenerate {}\n", table.model, row.process);
-        std::fs::write(&proc_card, process).unwrap();
-        std::fs::write(&run_card, table.run_card()).unwrap();
-        let ours: Vec<(f64, f64)> = SEEDS
-            .iter()
-            .map(|seed| {
-                let output = common::vibegraph(tmp.path(), tmp.path())
-                    .args(["integrate", "--no-network", "--no-maxima-scan", "--force"])
-                    .arg(&proc_card)
-                    .arg("--run-card")
-                    .arg(&run_card)
-                    .arg("--ufo-dir")
-                    .arg(&models)
-                    .arg("--out")
-                    .arg(tmp.path().join(seed.to_string()))
-                    .args(["--seed", &seed.to_string(), "--target-rel", "1e-3"])
-                    .output()
-                    .expect("spawn vibegraph");
-                assert!(
-                    output.status.success(),
-                    "{name}: {}",
-                    common::stderr_of(&output)
-                );
-                let stdout = common::stdout_of(&output);
-                let result = common::result_line(&stdout);
-                (result.value, result.error)
-            })
-            .collect();
-        let theirs: Vec<(f64, f64)> = row.runs.iter().map(|r| (r.value, r.err)).collect();
-        assert!(theirs.len() >= 5, "{name}: {} MadEvent seeds", theirs.len());
-        let (ours, theirs) = (seeds::combine(&ours), seeds::combine(&theirs));
-        let pull = (ours.mean - theirs.mean) / ours.err.hypot(theirs.err);
-        let rel = ours.mean / theirs.mean - 1.0;
-        println!(
-            "{name}: here {:.6e} ± {:.1e} pb (χ²/dof {:.2}), MadEvent {:.6e} ± {:.1e} (χ²/dof \
-             {:.2}), rel {rel:+.2e}, pull {pull:+.2}",
-            ours.mean, ours.err, ours.chi2_per_dof, theirs.mean, theirs.err, theirs.chi2_per_dof
-        );
-        if pull.abs() > PULL_LIMIT || rel.abs() > REL_LIMIT {
-            failures.push(format!("{name}: rel {rel:+.2e}, pull {pull:+.2}"));
-        }
-    }
+    let failures: Vec<String> = table
+        .rows
+        .iter()
+        .filter_map(|(name, row)| {
+            let cards = Cards {
+                process: format!("import model {}\ngenerate {}\n", table.model, row.process),
+                run_card: run_card(&table.run_card, &table.overrides),
+                param_card: None,
+                models: &models,
+            };
+            compare(name, &cards, &row.runs, REL_LIMIT)
+        })
+        .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

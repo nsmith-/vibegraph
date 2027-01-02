@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "A1 report: couplings and chirality of charged scalar, dipole, momentum and boson vertices"
-description: "Every vertex of two fermions or none now evaluates the structure and coupling MadGraph evaluates, or is refused by name; b b~ > w+ h- in the MSSM was 41 times too high in every release; contacts of four fermions are still wrong and are a second piece."
+description: "Every vertex, contacts of four fermions included, now evaluates the structure and coupling MadGraph evaluates, or is refused by name; b b~ > w+ h- in the MSSM was 41 times too high in every release, and charged tensor contacts lost their interference with the scalar."
 status: draft
 tags: [couplings, chirality, charged-vertex, mssm, 2hdm, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
@@ -9,8 +9,8 @@ generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 Branch `sprint-p/A1`. Everything here was measured against MadGraph 3.7.1 of the
 pinned checkout.
 
-**Still wrong, silently:** charged contacts of four fermions, and some neutral tensor
-contacts. See [Found](#found), first entry.
+The work came in two pieces: vertices of two fermions or none, and then
+[contacts of four fermions](#contacts-of-four-fermions).
 
 ## The rule
 
@@ -109,10 +109,14 @@ vanish at the card, `REFUSED` one a process cannot use now.
 | a fermion's momentum, charged or neutral | **yes**, real coefficients too |
 | `pslash gamma5`, neutral scalar | only through interference with a graph that has a different number of such vertices |
 | charged vertices that join two particles through a gamma; vertices with no partner | refused now, where they gave a number |
-| contacts of four fermions | no change in this piece |
+| contacts of four fermions | **yes**, charged ones and products of two-gamma chains: see [below](#contacts-of-four-fermions) |
 
-A grid written by v0.5.1 or earlier for an affected card keeps the old numbers. Nothing
-refuses to reuse it: its identity is the card's and the model's, which did not change.
+A grid written by v0.5.1 or earlier for an affected process is refused. Grids hold |M|² at
+probe points from v0.2.1 on, and `generate` recomputes them to 1e-10; the formats of
+v0.2.0 and before are not read at all. Tried with two v0.5.1 grids of
+`b vt > t ta-`, with both contact operators (0.34 off at the first probe) and with the tensor alone
+(2.9e-3): "this build computes a different matrix element". An old event sample
+carries no such mark.
 No artifact's format or schema moved (grid 30, ldjson 3), and for unaffected cards no
 byte of a grid hash depends on this change. `ufo/report.rs` lists the parameters of the
 couplings a vertex binds, so for an affected charged vertex the list can name the
@@ -160,7 +164,87 @@ configuration written to an event, the colour-flow pick, and a comparison per gr
 for those vertices the channel weights are not MadGraph's graph by graph; the cross
 section does not depend on them.
 
-## New tests
+## Contacts of four fermions
+
+What was wrong up to this piece:
+
+- a charged contact used its own coupling in place of its partner's;
+- a charged tensor contact with a projector had the wrong chirality, at real
+  coefficients too. This is SMEFTsim's charged `O_lequ3`;
+- `1 ⊗ gamma5` had an extra `−1`;
+- on a neutral vertex, the product of two two-gamma chains is minus the product with one
+  chain's gammas in the other order, and that minus was missing. An operator written as
+  commutators hides it, as SMEFTsim's neutral `O_lequ3` does; a Fierz-transformed or
+  hand-written contact need not.
+
+Each fermion chain now follows [the rule](#the-rule) on its own. Two chains of two gammas
+contracted with each other are read as one tensor. A chain of two gammas that is not
+summed with another is refused by name, since no row holds its reading.
+
+**Size**, `b vt > t ta-` at 1 TeV without cuts, each operator at C/Lambda^2 = 1 TeV^-2,
+means of 5 seeds in pb (`topU3l` with the coefficients divided by the tau's Yukawa
+coupling; gated by `cli_smeft_contact_sigma`):
+
+| scalar, tensor | v0.5.1 | new binding | MadGraph |
+|---|---|---|---|
+| 0, 1 | 120.67 | 120.91(4) | 120.96(3) |
+| 1, 1 | 121.26 | 111.86(3) | 111.90(3) |
+| -1, 1 | 121.31 | 131.20(4) | 131.22(4) |
+
+The release misses the interference of the two. **v0.2.3 to v0.5.1 are wrong**; v0.2.0 to
+v0.2.2 are right within 0.4% of the new binding and v0.1.0 refuses the model (one seed
+each, on SMEFTsim `top` with the default lepton cuts, where 93.79 pb becomes 84.47). Other contact
+structures were not tried on old releases. In
+`g b > t ta- vt~` at 1 TeV, where the resonant W dominates, nothing moves beyond the
+errors of 0.2%. In `topU3l` at C/Lambda^2 = 1 TeV^-2 the Yukawa coupling suppresses the contact and
+σ does not move.
+
+**Which operators**, each alone at 1, from the vertices (a census, not a cross section):
+
+| SMEFTsim 3 variant | right at a real coefficient | changes at a real coefficient |
+|---|---|---|
+| `topU3l`, `top` | every scalar and vector operator | `cleju3`, `cleQt3` |
+| `U35`, `MFV` | the vertices whose CKM elements are real | `clequ3` everywhere; every other charged operator but `cll1` on the vertices with a complex CKM element |
+| `general` | 458 coefficients | 1222, real and imaginary parts together |
+
+An imaginary coefficient of a scalar or vector operator has the wrong sign. The two
+dim6top versions change for `ctlT`, `cQtqd1T`, `cQtqd8T`, `cQbqu1T`, `cQbqu8T` and their
+flavour-changing forms. No public model is refused for a contact (423
+directories; 28 have charged ones).
+
+### Tests of this piece
+
+| test | what it cannot see |
+|---|---|
+| `*_toy_contact` (8 rows, 10 structures, per graph, flow and helicity) | structures not in the toy |
+| `bvt_to_tta_*`, `tta_to_bvt_tensor4f` (4 rows, SMEFTsim `topU3l`) | single graphs: MadGraph draws the contact once per coupling order |
+| `cli_smeft_contact_sigma` | an error of σ below about 0.1%; imaginary coefficients |
+| `a_contact_chain_of_two_gammas_is_read_only_against_another_chain` | only the refusal and its exception |
+| `a_contact_takes_its_partners_terms_on_its_own_fermion_pairs` | signs |
+| `only_a_gamma_free_chain_has_no_direction` | nothing beyond the normal form |
+
+Twelve mutations of the contact code, one run each of the library tests,
+`hermitian_partners`, `majorana_flow` and `standalone_jamps`:
+
+| mutation | failing tests |
+|---|---|
+| tensor read as an ordinary chain of two gammas | 13 |
+| slots of a neutral contact not exchanged | 4 |
+| contact read as written | 14 |
+| two gammas accepted without a second chain | **0**, then 1 with the new test |
+| contacts keep their own couplings | 0 as first written, on a branch no contact reaches; 6 when placed where contacts bind (`standalone_jamps` only) |
+| fermion pairs left out when terms are matched | **0**, then 1 with the new test |
+| rows of every pairing handed to the image | 0: it can only refuse more, by reading, and no model is refused |
+| image turns no chain | 2 |
+| a gamma-free chain keeps its direction | **0**, then 1 with the new test |
+| the second chain loses its projector | 6 |
+| a chain against the arrow not turned | 4 |
+| same-sign check off | 2 |
+
+The three survivors were gaps in the tests, not errors in the code. The new tests were
+run against the three mutations together, and each failed.
+
+## New tests of the first piece
 
 Each row compares with MadGraph per flow and helicity, most also per graph, at three points.
 None can see a phase common to every graph and helicity: it is fitted.
@@ -199,7 +283,7 @@ interference. I had claimed otherwise in 031eb583; 2af137c2 corrects it.
 **Compile time.** `enumerate` on `p p > t t~ j` (SMEFTsim) and `p p > x1+ x1- j j`
 (MSSM) takes 1.5–2.3 s before and 1.6–1.7 s after, three runs each: no visible cost.
 
-## Gate
+## Gate of the first piece
 
 On the code of 1ddf7a79 (the integration branch at 04a70365 merged). Results are read from
 the logs.
@@ -221,11 +305,36 @@ After merging the integration branch at dc667295 (0d2a33a7), only these were run
 `cargo fmt --all --check`, no output; clippy with `extended-validation`, no warning;
 `cargo test --workspace --no-fail-fast`, 2858 passed, 0 failed, 33 ignored.
 
+## Gate of the contacts
+
+On 0f49d0a5, before the three tests of the survivors and before D2 and E1 were merged:
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | no output |
+| `cargo clippy --workspace --all-targets -- -D warnings`, and with `extended-validation` | finished, no warning |
+| `cargo test --workspace --no-fail-fast` | 2886 passed, **5 failed**, all in `validation-report`: they looked for `validation/manifest.toml` in `/home/user/hermetic`, a deleted worktree that had shared this target directory. All 5 pass in the next row and after the merge |
+| `cargo test --locked --workspace --no-fail-fast`, clean worktree without the submodule | 2891 passed, 0 failed, 34 ignored |
+| `pixi run -e helas-validation validate-helas` | 1 passed; the regenerated reference differs by at most 1e-14 and was not committed |
+| `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed |
+| `pixi run validate-reweight` | 1 and 3 passed |
+| `pixi run --skip-deps validate` | 3473 passed, 0 failed (exit 0); the measured cells are the declared ones |
+
+On 56f6c4a0, with the three tests, D2 and E1 merged: `cargo fmt --all --check`, no output;
+clippy with `extended-validation`, no warning; `cargo test --workspace --no-fail-fast`, 2901 passed,
+0 failed, 34 ignored.
+
+On 31473ce8, with K1's second part merged too: format and clippy the same;
+`validate-amplitudes`, 51 passed; `validate-reweight`, 1 and 3 passed; `cli_smeft_contact_sigma`
+and `cli_mssm_sigma`, 1 passed each; the workspace, 2908 passed and the same 5 of `validation-report`
+failed on the same stale binary. After `cargo clean -p vibegraph-validation-report` that
+crate passes, 100 tests, 0 failed. `validate` was not run again on a merge.
+
 ## Items
 
 `charged-non-vector-vertices-bind-own-coupling`: **met** for its text, fermion–fermion–boson
 vertices: each structure maps to its image and takes the partner's coupling, at complex
-coefficients. Charged contacts have an item of their own.
+coefficients. Charged contacts: [above](#contacts-of-four-fermions).
 
 `vertex-momentum-signs-wrong-on-neutral-fermion-vertices`:
 
@@ -286,72 +395,41 @@ The fix applies to v0.5.1 as 6057ae74, 91754c66, 16d23720, 7901e1ff, e35f221b, d
 > nor does any SMEFTsim result we compare with MadGraph. **You may be affected** if your process has a
 > charged Higgs boson, charginos, a flavour-changing scalar or squarks beside a
 > pseudoscalar, or another vertex above. Run the card again with this release
-> and compare. Integrate again from the start: a saved grid or event sample from an older release keeps
-> the old numbers, and nothing refuses it. Some vertices that gave a number are now
+> and compare. Integrate again from the start: a saved grid of an affected
+> process is refused, an old event sample carries no mark and keeps the old numbers. Some vertices that gave a number are now
 > refused by name.
 
-If the contacts of four fermions do not land in v0.6, the notes need a known-issue line
-on them as well (Found 1).
+For the contacts of four fermions:
+
+> **Wrong cross sections with effective operators of four fermions, in v0.2.3 to
+> v0.5.1.** On a charged contact (one that joins, say, `b`, `t`, `tau` and its neutrino) the tensor
+> operator was put on the wrong chirality, so its interference with the scalar
+> operator was lost. With SMEFTsim's scalar and tensor operators (`cleQt1`, `cleQt3`) both of strength
+> 1/TeV², `b vt > t ta-` at 1 TeV came out at 121.3 pb instead of 111.9, and with the sign of
+> one reversed at 121.3 instead of 131.2. The
+> affected operators at real coefficients are `cleQt3` and `cleju3` in SMEFTsim's `top`
+> and `topU3l` models, `clequ3` in `U35` and `MFV`, and `ctlT`, `cQtqd1T`, `cQtqd8T`,
+> `cQbqu1T` and `cQbqu8T` in dim6top. An **imaginary** coefficient of any charged scalar or
+> vector contact entered with the wrong sign, and so did the complex phase of the CKM
+> matrix in such a contact (the `U35`, `MFV` and `general` models). In SMEFTsim 3's `top`
+> and `topU3l` models, scalar and vector operators with real coefficients were right.
+
+What each statement rests on:
+
+| statement | evidence |
+|---|---|
+| `cleQt3`, `cleQt1` with `cleQt3`, real and complex, in `topU3l` | MadGraph, amplitudes and (real) σ |
+| charged contacts of every structure with complex coefficients | MadGraph, on the toy |
+| `cleju3`, and the same operators in `top`, `U35`, `MFV`, `general` and dim6top | the census of the models' vertices |
+| the phase of the CKM matrix | the census; a complex coupling on the toy |
+| the releases | the published binaries, on one process, one seed |
 
 ## Found
 
-1. **Contacts of four fermions are silently wrong (high; the second piece).** Measured
-   on a new toy, 8 MadGraph rows, 10 structures.
-   - A charged contact uses its own coupling in place of its partner's: each graph is off by exactly that
-     ratio. SMEFTsim's charged contacts with real coefficients may be unaffected; not
-     measured.
-   - `1 ⊗ gamma5` has an extra `−1`.
-   - A charged tensor contact with a projector has the wrong structure, at real
-     coefficients too.
-   - On a neutral vertex, `q q~ > l+ l-`, the product of a two-gamma chain with another
-     evaluates minus the product with one chain's gammas in the other order. `q l > q l` in the same model is
-     right. **A tensor operator written as commutators is not touched by this**: it
-     changes sign under that exchange, which cancels the minus. SMEFTsim writes
-     `O_lequ3` that way (`GC_1047` on `FFFF5` and `FFFF6`, `-2 GC_1047` on `FFFF8`),
-     and its rows `tata_to_ttx_tensor4f` and `tata_to_ttxa_tensor4f` agree. What is
-     wrong is the symmetric part, which a Fierz-transformed or hand-written contact can
-     have.
-   - SMEFTsim's **charged** `O_lequ3` (`vt~ ta- b~ t`, coefficient `cleQt3Re`) **is
-     wrong at a real coefficient**: it fills the helicities of the opposite chirality.
-     Two MadGraph rows, `b vt > t ta-` and `t ta- > b vt` with `vg_cleQt3` at 1 TeV: amplitudes
-     where MadGraph has zero, of 2.9% and 6.8% of the largest. |M|² of one helicity is
-     off by 0.35% and 1.4% there. The size grows with the coefficient, and no σ was
-     measured.
-
-   **Size**, SMEFTsim `top` at C/Lambda^2 = 1 TeV^-2, `b vt > t ta-` at 1 TeV, mean of
-   5 seeds, v0.5.1 against the new binding, no MadGraph run:
-
-   | `cleQt1Re33`, `cleQt3Re33` | v0.5.1 | new binding |
-   |---|---|---|
-   | 0, 1 | 93.20 pb | 93.44 pb |
-   | 1, 1 | 93.79 pb | 84.47 pb |
-   | -1, 1 | 93.83 pb | 103.62 pb |
-
-   The release misses the interference of the scalar and the tensor operator. **v0.2.3 to
-   v0.5.1 are wrong** on the last two rows; v0.2.0 to v0.2.2 give 84.23(4) and
-   103.30(6) pb, right within 0.3%; v0.1.0 refuses the model (one seed each). Other contact
-   structures were not tried on old releases. In
-   `g b > t ta- vt~` at 1 TeV, where the resonant W dominates, nothing moves beyond the
-   errors of 0.2%. In the `topU3l` variant the operators carry the tau's Yukawa coupling and
-   σ does not move at C/Lambda^2 = 1 TeV^-2.
-
-   **Which operators**, each alone at 1, from the vertices (a census, not a cross section):
-
-   | SMEFTsim 3 variant | right at a real coefficient | changes at a real coefficient |
-   |---|---|---|
-   | `topU3l`, `top` | every scalar and vector operator | `cleju3`, `cleQt3` |
-   | `U35`, `MFV` | the vertices whose CKM elements are real | `clequ3` everywhere; every other charged operator but `cll1` on the vertices with a complex CKM element |
-   | `general` | 458 coefficients | 1222, real and imaginary parts together |
-
-   An imaginary coefficient of a scalar or vector operator has the wrong sign. The two
-   dim6top versions change for `ctlT`, `cQtqd1T`, `cQtqd8T`, `cQbqu1T`, `cQbqu8T` and their
-   flavour-changing forms. No public model is refused for a contact (423
-   directories; 28 have charged ones).
-
-   A binding with which the 8 toy rows and these two agree exists, on top of this
-   branch. Its library tests pass; its mutations, census and the full gate are not done. `closes_when`: every structure of the contact toy agrees per
-   graph, flow and helicity, or is refused by name; the rows of
-   SMEFTsim's charged `O_lequ3` are enforced; the public models it refuses are counted.
+1. **Two rows for contacts on models other than SMEFTsim `topU3l` are missing**: the
+   complex phase of the CKM matrix (`U35`, `MFV`) and `ctlT` of dim6top. Both models are
+   downloads, which this session may not import into MadGraph. The orchestrator files
+   this as an item that waits on the owner.
 2. **MadGraph's own amplitude depends on the order of the process line** for a vector
    that joins two particles (X53 and MonoTops models: `u u > x53`-type, `d d vc`). One toy,
    one phase-space point, `at` of helicity −1 and `bt` of +1, longitudinal `yq`: |M|² is
@@ -379,7 +457,9 @@ on them as well (Found 1).
 
 ## Not done
 
-- The contacts (Found 1).
+- The two contact rows of Found 1.
+- Contact structures other than SMEFTsim's tensor and scalar on old releases; the releases
+  were tried on one process with one seed.
 - A row on a public model with a fermion-momentum vertex (above).
 - The private cards (the command is above).
 - A bisection of the v0.2.3 change.
