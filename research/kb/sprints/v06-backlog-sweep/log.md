@@ -377,3 +377,9 @@
   0 failed, 32 ignored, script self-tests pass.
 * **A1, interim: `b b~ > w+ h-` in the MSSM is 41 times too high in every release up to v0.5.1**, and right on A1's branch
   ([item](../../backlog/validation/charged-non-vector-vertices-bind-own-coupling.md)). The orchestrator repeats it. The user is asked about a patch release.
+* **The orchestrator repeated A1's `b b~ > w+ h-`:** 713.3, 714.3 and 713.6(4) fb on three seeds of the sprint's code without A1's fix; MadGraph 3.7.1
+  gives 17.43, 17.41 and 17.43(2) fb. The user was asked about a v0.5.2.
+* **L1 merged** (48343a93, the report only). The 9% and 7% on cards 408 and 410 come from MadGraph 2.9.18, whose channel weight at
+  `sde_strategy = 2` has a false Z pole at 9.55 GeV. vibegraph over a refined 3.7.1: 1.0020(9) and 1.0010(14). The three lines exchanged between the
+  releases move the loss with them. Closed: `dy1j-low-mass-reads-high`. For the validator: 27 of the sprint's cards have a reference from a release
+  with that weight, 25 of them with an unmeasured loss.
