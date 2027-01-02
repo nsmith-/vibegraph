@@ -118,3 +118,20 @@
   is anomalous for the `Z` and serves only as a subtraction. Found:
   MadLoop's double-precision accuracy estimate was off by 4000 at one
   `g g > a a` point.
+* **I1 merged** (`claude/mlh-I1` at `8376136a`): loop-induced leading
+  order from the card to a cross section. *Agent-run* on `5fd38f9b`:
+  fmt, both clippy lines, workspace and hermetic 3234 passed, 0 failed,
+  65 ignored; `g g > a a` against RA's bank per helicity, worst 1.6e-7
+  over 29 of 30 points (the thirtieth, `pT²/ŝ` 4e-4, has no value);
+  `g g > a g` against two MadLoop points, 1.3e-12; σ with a toy density
+  against a quadrature of the closed form, 0.09356 ± 0.00076 for
+  0.09384 pb; 3.3 ms a point. The tolerance that was changed after a
+  reading: now `1e-10 + 10 ε x^-4`, derived from four Gram divisions,
+  and the bank that arrived later follows `x^-3.95` at 0.73 ε: derived,
+  not fitted; the factor 10 is a choice. *Manager-run* on the merged
+  tip `e777753`: fmt, both clippy lines. Open: σ against RB's
+  2.7944 ± 0.0057 pb, which I1 could not run for want of the PDF set;
+  running on this host, five seeds, RB's cards with `nhel` set to 0.
+  Two items filed (no value at small `pT`; MadGraph's cards need an
+  edit). For H1: the command hard-wires massless loops; the Higgs
+  scale goes through `with_scales`; two outgoing particles only.
