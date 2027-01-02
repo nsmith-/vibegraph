@@ -12,7 +12,7 @@
 //! [`ParameterRecord`] does not reshape the existing ones. A width a card sets
 //! to `Auto` is one such field ([`ParameterRecord::computed_width`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -216,29 +216,30 @@ fn reads(model: &UFOModel, sets: &[DiagramSet]) -> Reads {
         masses_widths: BTreeSet::new(),
         external_pdgs: BTreeSet::new(),
     };
-    for set in sets {
-        for d in &set.diagrams {
-            for leg in &d.legs {
-                r.external_pdgs
-                    .insert(model.particle(leg.particle).pdg_code.abs());
-            }
-            let particles = d
-                .legs
-                .iter()
-                .map(|l| l.particle)
-                .chain(d.props.iter().map(|p| p.particle));
-            for pid in particles {
-                let p = model.particle(pid);
-                r.masses_widths.insert(p.mass_param.clone());
-                r.masses_widths.insert(p.width_param.clone());
-            }
-            for vertex in &d.vertices {
-                for &key in model.vertex_def(vertex.interaction).couplings.keys() {
-                    let coupling = model.bound_coupling(vertex.interaction, key).id;
-                    r.couplings
-                        .extend(model.coupling_def(coupling).deps.iter().cloned());
-                }
-            }
+    // An enumeration meets the same few particles and interactions in millions of
+    // places, so each is looked up once.
+    let mut external = HashSet::new();
+    let mut lines = HashSet::new();
+    let mut interactions = HashSet::new();
+    for d in sets.iter().flat_map(|set| &set.diagrams) {
+        external.extend(d.legs.iter().map(|l| l.particle));
+        lines.extend(d.props.iter().map(|p| p.particle));
+        interactions.extend(d.vertices.iter().map(|v| v.interaction));
+    }
+    for &pid in external.union(&lines) {
+        let p = model.particle(pid);
+        r.masses_widths.insert(p.mass_param.clone());
+        r.masses_widths.insert(p.width_param.clone());
+    }
+    r.external_pdgs = external
+        .iter()
+        .map(|&pid| model.particle(pid).pdg_code.abs())
+        .collect();
+    for interaction in interactions {
+        for &key in model.vertex_def(interaction).couplings.keys() {
+            let coupling = model.bound_coupling(interaction, key).id;
+            r.couplings
+                .extend(model.coupling_def(coupling).deps.iter().cloned());
         }
     }
     r
