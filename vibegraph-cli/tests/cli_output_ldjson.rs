@@ -65,6 +65,9 @@ fn without_run_outcome(result: &Value) -> Value {
         "no kept iteration: {result}"
     );
     result["iterations"] = Value::Array(Vec::new());
+    let lines = result["process_lines"].as_array().expect("process lines");
+    assert_eq!(lines.len(), 1, "{result}");
+    assert_eq!(lines[0]["sigma"], result["sigma"], "{result}");
     assert!(result["surveys"].is_array(), "{result}");
     result["surveys"] = Value::Array(Vec::new());
     assert_eq!(
@@ -84,6 +87,7 @@ fn without_run_outcome(result: &Value) -> Value {
         "projected_wall_s",
         "projected_cap_hit",
         "pilot",
+        "process_lines",
     ] {
         result[field] = Value::Null;
     }
