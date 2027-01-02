@@ -28,18 +28,19 @@
 //! and the options of how many events to write, where, and under which weight
 //! strategy.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::{Args, ValueEnum};
 use vibegraph::artifact::IntegrateArtifact;
 use vibegraph::diagrams::{parse_proc_card, ParsingOptions, SupportedCard};
 use vibegraph::generate::{
-    check_collider_energy, check_process, default_max_rule, generate, reads_parton_densities,
-    sample_pull, GenerateAssets, GenerateError, GenerateOptions, MaximaSource, OutputEncoding,
+    check_collider_energy, check_process, generate, reads_parton_densities, sample_pull,
+    GenerateAssets, GenerateError, GenerateOptions, MaximaSource, OutputEncoding,
     Strategy as SampleStrategy,
 };
 use vibegraph::lhef::write::InputsRead;
-use vibegraph::pdf::select::load_recorded;
+use vibegraph::pdf::select::{load_recorded, LoadedPdf};
 use vibegraph::reweight::card::ReweightCard;
 use vibegraph::reweight::engine::{HelicityRatio, ReweightOptions};
 use vibegraph::reweight::{resolve, resolve_couplings, Launch};
@@ -47,7 +48,7 @@ use vibegraph::runcard::EventNorm;
 use vibegraph::systematics::plan::resolve as resolve_systematics;
 use vibegraph::systematics::request::VariationRequest;
 use vibegraph::ufo::bind::bind_recorded;
-use vibegraph::ufo::UFOModel;
+use vibegraph::ufo::{EvaluatedModel, UFOModel};
 use vibegraph::unweight::{MaxRule, ScanBudget};
 
 use crate::assets;
@@ -61,13 +62,6 @@ use crate::tui;
 
 /// Default output file.
 const DEFAULT_OUTPUT: &str = "events.lhe";
-
-/// Default `--scan-points`. Measured on the 24-channel `p p > l+ l- j` grids, a
-/// flat per-channel budget and the integration's own allocation sit on the same
-/// trade-off curve between the summed maximum (which sets acceptance) and the
-/// cross-section share above the maxima, so the allocation that costs nothing to
-/// compute is the default. [`ScanBudget`] carries what the curve is.
-const DEFAULT_SCAN_POINTS: &str = "share";
 
 /// How the accept/reject weights become the file's events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -197,33 +191,33 @@ pub(crate) struct GenerateArgs {
 
     /// Points the frozen `w_max` scan spends on *each* channel, or `share` to give
     /// every channel the integration's own per-channel budget instead, or
-    /// `share*K` for `K` times that budget (never stored by `integrate`, so it
-    /// always scans). What the
-    /// budget buys depends on `--max-truncation`: at zero a larger budget raises
-    /// the maxima, trading acceptance for fewer events above them; under a
-    /// truncation it sharpens the quantile the maxima converge to.
+    /// `share*K` for `K` times that budget. What the budget buys depends on
+    /// `--max-truncation`: at zero a larger budget raises the maxima, trading
+    /// acceptance for fewer events above them; under a truncation it sharpens the
+    /// quantile the maxima converge to. Defaults to `share`, or to what
+    /// `scan-maxima` stored.
     #[arg(
         long,
         value_name = "N|share|share*K",
-        default_value = DEFAULT_SCAN_POINTS,
         value_parser = parse_scan_budget
     )]
-    pub(crate) scan_points: ScanBudget,
+    pub(crate) scan_points: Option<ScanBudget>,
 
     /// Share of each channel's scanned cross section its maximum may leave above
     /// itself. `0` takes the largest weight the scan saw instead; a larger share
     /// lowers the maxima, accepting more trials and giving more of the accepted
-    /// events a weight above one. Defaults to 0.003 under `--strategy quota` and
-    /// `unit`, which write those events as copies, and to MadGraph's 0.01 under
-    /// `buffer`; `integrate` stores maxima at 0.003, so a `buffer` run rescans
-    /// unless this names 0.003.
+    /// events a weight above one. Defaults to what `scan-maxima` stored; on an
+    /// artifact it was not run on, to 0.003 under `--strategy quota` and `unit`,
+    /// which write those events as copies, and to MadGraph's 0.01 under `buffer`.
+    /// `integrate` stores maxima at 0.003, so a `buffer` run on its artifact scans
+    /// again unless this names 0.003.
     #[arg(long, value_name = "SHARE", value_parser = parse_excess_share)]
     pub(crate) max_truncation: Option<f64>,
 
-    /// Scan for the maxima even where the artifact stores some `integrate`
-    /// scanned under the same `--scan-points` and `--max-truncation`. Without it
-    /// those stored maxima are read and no scan runs; a different budget or
-    /// truncation scans anyway, and the log says which.
+    /// Scan for the maxima even where the artifact stores some scanned under the
+    /// same `--scan-points` and `--max-truncation`. Without it those stored maxima
+    /// are read and no scan runs; a different budget or truncation scans anyway,
+    /// and the log says which.
     #[arg(long)]
     pub(crate) rescan: bool,
 
@@ -294,7 +288,7 @@ fn parse_max_scale(raw: &str) -> Result<f64, String> {
 
 /// `--scan-points` accepts a per-channel count, the word that ties the scan to
 /// the integration's own per-channel allocation, or `share*K` for `K` times it.
-fn parse_scan_budget(raw: &str) -> Result<ScanBudget, String> {
+pub(crate) fn parse_scan_budget(raw: &str) -> Result<ScanBudget, String> {
     if raw == "share" {
         return Ok(ScanBudget::IntegrationShare);
     }
@@ -317,7 +311,7 @@ fn parse_scan_budget(raw: &str) -> Result<ScanBudget, String> {
 /// `--max-truncation` is a share of a channel's own scanned cross section, so a
 /// value of one or more would ask for every scanned point to sit above the
 /// maximum and is a refusal rather than a clamp.
-fn parse_excess_share(raw: &str) -> Result<f64, String> {
+pub(crate) fn parse_excess_share(raw: &str) -> Result<f64, String> {
     let share: f64 = raw
         .parse()
         .map_err(|_| format!("expected a share in [0, 1), got `{raw}`"))?;
@@ -327,13 +321,9 @@ fn parse_excess_share(raw: &str) -> Result<f64, String> {
     }
 }
 
-/// The rule the run reads its maxima off. The share is validated by the parser,
-/// so a run that reached here has one.
-fn max_rule(args: &GenerateArgs) -> MaxRule {
-    match args.max_truncation {
-        Some(share) => MaxRule::truncated(share).expect("--max-truncation is a share below one"),
-        None => default_max_rule(args.strategy.into()),
-    }
+/// The rule a `--max-truncation` names, a share [`parse_excess_share`] took.
+pub(crate) fn truncation(share: f64) -> MaxRule {
+    MaxRule::truncated(share).expect("--max-truncation is a share below one")
 }
 
 /// The reweight card's hypotheses and how to evaluate them, resolved against the
@@ -444,7 +434,7 @@ fn refuse_retired_strategy(strategy: Strategy) -> Result<(), CliError> {
 
 /// The library's refusal, in this command's terms: a refusal a flag can fix
 /// names the flag.
-fn cli_error(e: GenerateError) -> CliError {
+pub(crate) fn cli_error(e: GenerateError) -> CliError {
     match e {
         GenerateError::RoundingOffAverage { norm } => err(
             ErrorKind::Usage,
@@ -471,6 +461,120 @@ fn cli_error(e: GenerateError) -> CliError {
         // region: a run failure that a larger scan fixes.
         e @ GenerateError::NoUsableWeight(_) => err(ErrorKind::Run, format!("{e} (--scan-points)")),
         other => err(ErrorKind::Run, other.to_string()),
+    }
+}
+
+/// An artifact read back, with what its recorded inputs are rebuilt to.
+pub(crate) struct SavedRun {
+    pub(crate) artifact: IntegrateArtifact,
+    /// SHA-256 of the artifact's file.
+    pub(crate) sha256: String,
+    pub(crate) card: SupportedCard,
+    pub(crate) model: Arc<UFOModel>,
+    /// `model` at the parameters the artifact records.
+    pub(crate) evaluated: EvaluatedModel,
+}
+
+impl SavedRun {
+    /// Read the artifact at `path` and rebuild the card, model and parameters
+    /// it was integrated with. An artifact whose grids cannot be sampled is
+    /// refused: one that banks no cross section, one this build reads as
+    /// another process, one trained at another collision energy.
+    pub(crate) fn read(path: &Path) -> Result<Self, CliError> {
+        let (artifact, grid_sha256) = IntegrateArtifact::read_hashed(path).map_err(|e| {
+            err(
+                ErrorKind::Artifact,
+                format!("cannot read {}: {e}", path.display()),
+            )
+            .with_reason(&e)
+        })?;
+        // `integrate` refuses to bank a cross section of zero, but an artifact from a
+        // build without that refusal can hold one, and a zero σ has no maximum
+        // weight to unweight against.
+        if artifact.sigma_pb == 0.0 {
+            return Err(err(
+                ErrorKind::Artifact,
+                format!(
+                    "{} records σ = 0: no point of that integration carried weight, so there is \
+             nothing to sample; re-integrate, and check the cuts and the parameters if it \
+             is refused",
+                    path.display()
+                ),
+            ));
+        }
+        let parsed =
+            parse_proc_card(&artifact.proc_card, &ParsingOptions::default()).map_err(|e| {
+                err(
+                    ErrorKind::Artifact,
+                    format!(
+                        "cannot parse the proc card recorded in {}: {e}; re-integrate",
+                        path.display()
+                    ),
+                )
+            })?;
+        check_process(&artifact, &process_string(&parsed)?).map_err(cli_error)?;
+
+        // The embedded model was checked against the recorded digest on read.
+        let loaded = artifact.loaded_model().map_err(|e| {
+            err(
+                ErrorKind::Artifact,
+                format!("cannot read {}: {e}", path.display()),
+            )
+        })?;
+        let (model, model_id) = (loaded.model.clone(), loaded.identity.clone());
+        // The library refuses a stale collider energy too; checking it here does so
+        // before the PDF set is read, which may mean a download.
+        check_collider_energy(&artifact, &parsed).map_err(cli_error)?;
+
+        tui::state::describe_model(
+            &model_id.label(),
+            &model_id.digest,
+            model.particles.len(),
+            model.vertices.len(),
+            model.couplings.len(),
+        );
+        tui::state::describe_process(&artifact.process, observable_of(&parsed));
+        tui::state::note_channels(artifact.channels.len());
+
+        // The parameter point the grid was trained at: the embedded model's
+        // restricted defaults with the recorded moves applied.
+        let evaluated = bind_recorded(
+            model.clone(),
+            &artifact.inputs.params,
+            &artifact.inputs.decays,
+        )
+        .map_err(|e| {
+            err(
+                ErrorKind::Artifact,
+                format!(
+                    "cannot bind the parameters recorded in {}: {e}; re-integrate",
+                    path.display()
+                ),
+            )
+        })?;
+        Ok(SavedRun {
+            artifact,
+            sha256: grid_sha256,
+            card: parsed,
+            model,
+            evaluated,
+        })
+    }
+}
+
+/// The parton densities `artifact` was integrated with, or `None` where a
+/// sample of it convolves with none.
+pub(crate) fn recorded_pdf(
+    artifact: &IntegrateArtifact,
+    card: &SupportedCard,
+    network: NetworkPolicy,
+) -> Result<Option<LoadedPdf>, CliError> {
+    if reads_parton_densities(artifact, card) {
+        let tiers = assets::pdf_tiers();
+        load_recorded(&artifact.inputs.pdf, &tiers, &assets::pdf_fetch(network))
+            .map_err(|e| err(pdf_error_kind(&e), e.to_string()))
+    } else {
+        Ok(None)
     }
 }
 
@@ -503,59 +607,13 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
 
     phase::plan(&phase::generate_phases());
     let input_phase = phase::start(PhaseName::Input);
-    let (artifact, grid_sha256) = IntegrateArtifact::read_hashed(&args.artifact).map_err(|e| {
-        err(
-            ErrorKind::Artifact,
-            format!("cannot read {}: {e}", args.artifact.display()),
-        )
-        .with_reason(&e)
-    })?;
-    // `integrate` refuses to bank a cross section of zero, but an artifact from a
-    // build without that refusal can hold one, and a zero σ has no maximum
-    // weight to unweight against.
-    if artifact.sigma_pb == 0.0 {
-        return Err(err(
-            ErrorKind::Artifact,
-            format!(
-                "{} records σ = 0: no point of that integration carried weight, so there is \
-             nothing to sample; re-integrate, and check the cuts and the parameters if it \
-             is refused",
-                args.artifact.display()
-            ),
-        ));
-    }
-    let parsed = parse_proc_card(&artifact.proc_card, &ParsingOptions::default()).map_err(|e| {
-        err(
-            ErrorKind::Artifact,
-            format!(
-                "cannot parse the proc card recorded in {}: {e}; re-integrate",
-                args.artifact.display()
-            ),
-        )
-    })?;
-    check_process(&artifact, &process_string(&parsed)?).map_err(cli_error)?;
-
-    // The embedded model was checked against the recorded digest on read.
-    let loaded = artifact.loaded_model().map_err(|e| {
-        err(
-            ErrorKind::Artifact,
-            format!("cannot read {}: {e}", args.artifact.display()),
-        )
-    })?;
-    let (model, model_id) = (loaded.model.clone(), loaded.identity.clone());
-    // The library refuses a stale collider energy too; checking it here does so
-    // before the PDF set is read, which may mean a download.
-    check_collider_energy(&artifact, &parsed).map_err(cli_error)?;
-
-    tui::state::describe_model(
-        &model_id.label(),
-        &model_id.digest,
-        model.particles.len(),
-        model.vertices.len(),
-        model.couplings.len(),
-    );
-    tui::state::describe_process(&artifact.process, observable_of(&parsed));
-    tui::state::note_channels(artifact.channels.len());
+    let SavedRun {
+        artifact,
+        sha256: grid_sha256,
+        card: parsed,
+        model,
+        evaluated,
+    } = SavedRun::read(&args.artifact)?;
 
     let mut settings = artifact.generate.clone();
     if let Some(nevents) = args.nevents {
@@ -604,33 +662,11 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         ));
     }
 
-    // The parameter point the grid was trained at: the embedded model's
-    // restricted defaults with the recorded moves applied.
-    let evaluated = bind_recorded(
-        model.clone(),
-        &artifact.inputs.params,
-        &artifact.inputs.decays,
-    )
-    .map_err(|e| {
-        err(
-            ErrorKind::Artifact,
-            format!(
-                "cannot bind the parameters recorded in {}: {e}; re-integrate",
-                args.artifact.display()
-            ),
-        )
-    })?;
     let reweight = reweight_launches(args, &parsed, &model)?;
     input_phase.end();
 
     let pdf_phase = phase::start(PhaseName::Pdf);
-    let pdf = if reads_parton_densities(&artifact, &parsed) {
-        let tiers = assets::pdf_tiers();
-        load_recorded(&artifact.inputs.pdf, &tiers, &assets::pdf_fetch(network))
-            .map_err(|e| err(pdf_error_kind(&e), e.to_string()))?
-    } else {
-        None
-    };
+    let pdf = recorded_pdf(&artifact, &parsed, network)?;
     let systematics = match (&pdf, &settings.systematics.request) {
         (Some(central), Some(request)) if settings.systematics.enabled => {
             let tiers = assets::pdf_tiers();
@@ -667,9 +703,8 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         seed,
         strategy: args.strategy.into(),
         scan_points: args.scan_points,
-        max_rule: max_rule(args),
+        max_rule: args.max_truncation.map(truncation),
         rescan: args.rescan,
-        max_rule_named: args.max_truncation.is_some(),
         max_scale: args.max_scale,
         reweight,
         out: args.out.clone(),
@@ -708,6 +743,11 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
             MaximaSource::Stored => "stored",
             MaximaSource::Scanned => "scanned",
         },
+        maxima_scan: (&generated.scan).into(),
+        max_scale: args.max_scale,
+        acceptance: generated.acceptance,
+        largest_weight_over_maximum: summary.largest_ratio,
+        most_copies: summary.most_copies,
         overweight_share: generated.overweight_share,
         strategy: args.strategy.name(),
         duplicate_share: generated.duplicate_share(),

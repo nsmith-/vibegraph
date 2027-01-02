@@ -13,12 +13,13 @@ use std::path::Path;
 
 /// The subcommands the chapter documents, in the script's order. `help` is
 /// clap's own and has no page.
-const COMMANDS: [&str; 7] = [
+const COMMANDS: [&str; 8] = [
     "enumerate",
     "run-card",
     "parameters",
     "integrate",
     "generate",
+    "scan-maxima",
     "check-events",
     "inspect",
 ];
