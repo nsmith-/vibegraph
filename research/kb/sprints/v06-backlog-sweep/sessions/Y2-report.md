@@ -109,7 +109,8 @@ now starts with the vertex's name.
 | `check_slot_reps`, `f` and `d` on octets | deleted | `an_adjoint_index_off_an_octet_is_refused` (panic, `colorize.rs`) |
 | `partner_terms`, the rows given to `partner::image` | none given | `partner_terms_evaluate_to_the_vertexs_own_reading`, refused there as unreadable: that test is not vacuous |
 | `identity::hex` | no leading zeros | the two pinned-version tests and two known digests |
-| `conjugate_rerooted_chain`, `Gamma5` arm | does nothing | running when this was written |
+| `conjugate_rerooted_chain`, `Gamma5` arm | does nothing | `a_rerooted_gamma5_is_conjugated_as_its_projectors_are` **alone**, see Found |
+| the same, the two projector arms | deleted | 24 banked amplitude rows, `bg_to_twm_ctw` and `udx_to_wpz_toy_bilinear` among them |
 
 Not caught: `distinct_slots` in decreasing order. No library test depends on the order, which
 the function's own doc states; the change kept it.
@@ -124,6 +125,11 @@ Read the diff file by file with its tests; wrote the table before editing. Refac
 unchanged values: known digests, banked amplitude tables, and MadEvent's own numbers.
 
 ## Found
+
+- The `Gamma5` arm of `conjugate_rerooted_chain` is reached by at least twelve banked amplitude
+  rows, and they pass with its sign lost (`standalone_jamps`, 31 rows of the `toy_bilinear`,
+  `ctwim` and `ctg` families run). I did not find out why. The unit test added here ties the arm
+  to the projector arms, which the tables do hold. No row against MadGraph holds it directly.
 
 - `sigma_reference.json` lacks three fixed-energy rows that `extract_sigma.py` would write from
   `refdata-15` (named under F2). Other gates read those runs; the file is simply older.
