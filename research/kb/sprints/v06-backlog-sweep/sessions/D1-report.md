@@ -52,10 +52,12 @@ re-orientation, three of R1's rows and three of the new ones panic in
 | fermion rows with identical fermions, over every pairing | | 7.4e-15 |
 | `uux_to_nn_n_lw`: a Majorana exchanged between two identical Majoranas, both decaying | 3 | 9.1e-16 |
 
-**The two HNL rows were not run.** They are set to `Today::Enforced` in
-`EXTERNAL_ROWS`, but the test is `#[ignore]` and needs a model whose download I had
-no permission for. R1 measured both as agreeing with the refusal lifted, before
-this code existed. Treat them as expected, not measured.
+**The two HNL rows were not run.** The orchestrator allowed the model's download, but
+this session's permission mode blocked it, and it was not fetched another way. R1
+measured both rows as agreeing with the refusal lifted, before this code existed.
+They are marked `Today::Enforced` in `EXTERNAL_ROWS` because `Today::Refused` would be
+false: the refusal's message no longer exists. The test stays `#[ignore]`, so nothing
+in CI asserts them. **Expected, not measured**, until someone runs it.
 
 ## Cross sections against MadEvent
 
@@ -135,8 +137,9 @@ arrow, and which slots are interchangeable.
 
 ## Decisions wanted
 
-- Whether a session may download the HNL model, which carries no licence, to run the
-  ignored test. Nothing from it would be committed.
+- Who runs the HNL test. It needs a session, or a person, permitted to download the
+  model. If the rows should not read `Enforced` until then, they would have to be
+  taken out of `EXTERNAL_ROWS`, since neither state of `Today` says "not measured".
 
 ## Found
 
