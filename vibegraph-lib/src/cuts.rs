@@ -964,6 +964,27 @@ struct HtCut {
     iht_max: f64,
 }
 
+impl HtCut {
+    /// The minimum no point can pass: a sum over no leg is zero.
+    fn unmet(&self) -> Option<UnmetMinimum> {
+        let (no_jet, no_b) = (self.jets.is_empty(), self.bjets.is_empty());
+        let (cut, value, class) = if self.htj_min > 0.0 && no_jet {
+            ("htjmin", self.htj_min, "jet")
+        } else if self.iht_min > 0.0 && no_jet && no_b {
+            ("ihtmin", self.iht_min, "jet or b quark")
+        } else {
+            return None;
+        };
+        Some(UnmetMinimum {
+            cut,
+            value,
+            needed: 1,
+            members: 0,
+            class,
+        })
+    }
+}
+
 /// The transverse-momentum cuts on the pT-ranked members of one class: the
 /// jets (`ptj1min`–`ptj4min`, `ptj1max`–`ptj4max`, `cuts.f:816-871`) or the
 /// charged leptons (`ptl1min`–`ptl4min`, `ptl1max`–`ptl4max`, `cuts.f:916-972`),
@@ -1061,11 +1082,11 @@ fn rank_cut(rc: &RunCard, infos: &[LegInfo], class: Letter) -> Option<RankCut> {
     )
 }
 
-/// A rank minimum no point of a final state can pass
-/// ([`Cuts::unmet_rank_minimum`]).
+/// A transverse-momentum minimum, of one ranked leg or of a scalar sum, that no
+/// point of a final state can pass for want of legs ([`Cuts::unmet_minimum`]).
 #[derive(Clone, Debug, PartialEq)]
-pub struct UnmetRankMinimum {
-    /// The run-card parameter, `ptj2min`.
+pub struct UnmetMinimum {
+    /// The run-card parameter, `ptj2min` or `htjmin`.
     pub cut: &'static str,
     /// Its value (GeV).
     pub value: f64,
@@ -1073,16 +1094,21 @@ pub struct UnmetRankMinimum {
     pub needed: usize,
     /// How many the final state has.
     pub members: usize,
-    /// The class, `jet` or `charged lepton`.
+    /// The class, `jet`, `charged lepton` or `jet or b quark`.
     pub class: &'static str,
 }
 
-impl std::fmt::Display for UnmetRankMinimum {
+impl std::fmt::Display for UnmetMinimum {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} = {} needs {} {}s and the final state has {}",
-            self.cut, self.value, self.needed, self.class, self.members
+            "{} = {} needs {} {}{} and the final state has {}",
+            self.cut,
+            self.value,
+            self.needed,
+            self.class,
+            if self.needed == 1 { "" } else { "s" },
+            self.members
         )
     }
 }
@@ -2387,17 +2413,18 @@ impl Cuts {
                 .any(RankCut::has_min)
     }
 
-    /// The transverse-momentum rank minimum no point of this final state can
-    /// pass: a positive `pt{N}min` whose class has fewer than `N` legs
-    /// ([`RankCut`]). `None` where there is none, which does not mean some point
-    /// passes. Under a pairing-weighted filter every pairing's own filter has to
-    /// hold one, and the first's is named.
-    pub fn unmet_rank_minimum(&self) -> Option<UnmetRankMinimum> {
+    /// The transverse-momentum minimum no point of this final state can pass: a
+    /// positive `pt{N}min` whose class has fewer than `N` legs ([`RankCut`]), or a
+    /// positive `htjmin` or `ihtmin` with no leg in its sum ([`HtCut`]). `None`
+    /// where there is none, which does not mean some point passes. Under a
+    /// pairing-weighted filter every pairing's own filter has to hold one, and the
+    /// first's is named.
+    pub fn unmet_minimum(&self) -> Option<UnmetMinimum> {
         if let Some((first, rest)) = self.pairings.split_first() {
-            let unmet = first.cuts.unmet_rank_minimum()?;
+            let unmet = first.cuts.unmet_minimum()?;
             return rest
                 .iter()
-                .all(|p| p.cuts.unmet_rank_minimum().is_some())
+                .all(|p| p.cuts.unmet_minimum().is_some())
                 .then_some(unmet);
         }
         [('j', &self.jet_rank), ('l', &self.lepton_rank)]
@@ -2406,7 +2433,7 @@ impl Cuts {
                 let rank = rank.as_ref()?;
                 let members = rank.members.len();
                 let n = (members + 1..=4).find(|&n| rank.min[n - 1] > 0.0)?;
-                Some(UnmetRankMinimum {
+                Some(UnmetMinimum {
                     cut: rank_min_name(class, n),
                     value: rank.min[n - 1],
                     needed: n,
@@ -2418,6 +2445,7 @@ impl Cuts {
                     },
                 })
             })
+            .or_else(|| self.ht.as_ref()?.unmet())
     }
 
     /// Whether the compiled filter admits every point of every phase space: no ŝ

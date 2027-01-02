@@ -49,10 +49,11 @@ use crate::helas::eval::{AmplitudeEvaluator, Lanes, SupportedLanes};
 use crate::onshell::{group_vetoes, OnShellVeto};
 use crate::phasespace::channel::AlphaAdaptation;
 use crate::phasespace::maps::{MapChoices, MapOptions, ProcessShape};
+use crate::process_lines::part_unmet_minimum;
 use crate::progress::{self, Group};
 use crate::proton::{
-    derive_flavor_groups_with, final_masses_against, process_shape, FlavorGroups, PointAnatomy,
-    ProtonError, ProtonEvent, ProtonIntegrand, SampledPointFault, WindowLayout,
+    derive_flavor_groups_with, final_masses_against, lacks_shat_floor, process_shape, FlavorGroups,
+    PointAnatomy, ProtonError, ProtonEvent, ProtonIntegrand, SampledPointFault, WindowLayout,
 };
 use crate::runcard::RunCard;
 use crate::sampler::CoordRole;
@@ -192,6 +193,26 @@ pub(crate) fn split_by_external_masses<T>(
 pub struct MultiplicityGroups {
     pub groups: Vec<FlavorGroups>,
     pub vetoes: Vec<Vec<Option<OnShellVeto>>>,
+    /// The phase spaces left out of the sum: each has a minimum no point of it
+    /// passes ([`Cuts::unmet_minimum`](crate::cuts::Cuts::unmet_minimum)) and no
+    /// lower bound on `ŝ` to draw it over.
+    pub left_out: Vec<FlavorGroups>,
+}
+
+/// Why a card has no decomposition to integrate.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum DecompositionError {
+    /// The cuts remove every phase space of the card.
+    #[error("the cuts reject every point of every process: {0}")]
+    CutsRejectAll(String),
+    #[error("{0}")]
+    Refused(String),
+}
+
+impl From<String> for DecompositionError {
+    fn from(text: String) -> Self {
+        DecompositionError::Refused(text)
+    }
 }
 
 /// Enumerate the card and decompose each of its phase spaces into flavour
@@ -202,7 +223,7 @@ pub fn multiplicity_groups(
     evaluated: &EvaluatedModel,
     rc: &RunCard,
     enumeration: EnumerationPool,
-) -> Result<MultiplicityGroups, String> {
+) -> Result<MultiplicityGroups, DecompositionError> {
     let sets = generate_from_proc_card_in(parsed, model, enumeration)
         .map_err(|e| format!("failed to enumerate process: {e}"))?;
     let forbidden = forbidden_onshell_lists(parsed, model).map_err(|e| e.to_string())?;
@@ -224,7 +245,7 @@ pub fn multiplicity_groups_of(
     model: &UFOModel,
     evaluated: &EvaluatedModel,
     rc: &RunCard,
-) -> Result<MultiplicityGroups, String> {
+) -> Result<MultiplicityGroups, DecompositionError> {
     let precompiled = sets.iter().map(|_| None).collect();
     multiplicity_groups_of_with(sets, precompiled, forbidden, model, evaluated, rc)
 }
@@ -241,7 +262,7 @@ pub fn multiplicity_groups_of_with(
     model: &UFOModel,
     evaluated: &EvaluatedModel,
     rc: &RunCard,
-) -> Result<MultiplicityGroups, String> {
+) -> Result<MultiplicityGroups, DecompositionError> {
     debug_assert_eq!(sets.len(), precompiled.len());
     let items: Vec<(DiagramSet, Option<AmplitudeEvaluator>)> =
         sets.into_iter().zip(precompiled).collect();
@@ -251,7 +272,9 @@ pub fn multiplicity_groups_of_with(
     let mut out = MultiplicityGroups {
         groups: Vec::new(),
         vetoes: Vec::new(),
+        left_out: Vec::new(),
     };
+    let mut removed: Vec<String> = Vec::new();
     let mut dropped_one_body: Option<String> = None;
     let mut all_parts = Vec::new();
     for multiplicity in split_by_multiplicity_of(items, set_of, rc) {
@@ -291,20 +314,55 @@ pub fn multiplicity_groups_of_with(
                 dropped_one_body.get_or_insert(process);
                 continue;
             }
-            Err(e) => return Err(format!("failed to decompose into flavour groups: {e}")),
+            Err(e) => return Err(format!("failed to decompose into flavour groups: {e}").into()),
         };
+        // Where the part has a floor to draw from, its zero is measured like any
+        // other.
+        if let (true, Some(unmet)) = (lacks_shat_floor(&groups), part_unmet_minimum(&groups)) {
+            let named = part_name(&groups);
+            tracing::info!("{named} left out of the sum: the cuts reject every point, {unmet}");
+            removed.push(format!("{named} cut: {unmet}"));
+            out.left_out.push(groups);
+            continue;
+        }
         let vetoes = group_vetoes(&groups, forbidden, evaluated, rc).map_err(|e| e.to_string())?;
         out.groups.push(groups);
         out.vetoes.push(vetoes);
+    }
+    if out.groups.is_empty() && !removed.is_empty() {
+        if let Some(process) = dropped_one_body {
+            removed.push(format!(
+                "{process} and its like are cut by the pT minimum on a single particle"
+            ));
+        }
+        return Err(DecompositionError::CutsRejectAll(removed.join("; ")));
     }
     if let (true, Some(process)) = (out.groups.is_empty(), dropped_one_body) {
         return Err(format!(
             "every final state of the card is a single particle the run card's pT minimum cuts \
              to zero ({process} is one), so the cross section it asks for is zero by \
              construction"
-        ));
+        )
+        .into());
     }
     Ok(out)
+}
+
+/// A phase space named by its first subprocess, how many more it holds and the process
+/// numbers they carry, with the verb that follows it: `u u~ > ve ve~ and 14 more
+/// subprocesses (process @0) are`.
+pub fn part_name(part: &FlavorGroups) -> String {
+    let ids: Vec<String> = set_process_ids(part.groups().iter().map(|g| g.diagram_set()))
+        .iter()
+        .map(|id| format!("@{id}"))
+        .collect();
+    let first = part.groups()[0].diagram_set().label();
+    let ids = ids.join(" ");
+    match part.subprocess_count() - 1 {
+        0 => format!("{first} (process {ids}) is"),
+        1 => format!("{first} and 1 more subprocess (process {ids}) are"),
+        n => format!("{first} and {n} more subprocesses (process {ids}) are"),
+    }
 }
 
 /// The process numbers (`@N`) the diagrams of `sets` carry, each once, in
@@ -1692,7 +1750,7 @@ mod tests {
             "the default Standard Model's tau is massive: {mta}"
         );
 
-        let MultiplicityGroups { groups, vetoes } = mixed_mass_groups(&model, &evaluated);
+        let MultiplicityGroups { groups, vetoes, .. } = mixed_mass_groups(&model, &evaluated);
         assert_eq!(groups.len(), 2, "one part per set of outgoing masses");
         assert_eq!(vetoes.len(), 2);
         let counts: Vec<usize> = groups.iter().map(|g| g.groups().len()).collect();
@@ -1877,7 +1935,10 @@ mod tests {
     /// one-body `δ(ŝ − M²)`, beside one with a continuous phase space.
     const ONE_BODY_AND_JET: &str = "generate p p > z\nadd process p p > z j\n";
 
-    fn one_body_groups(card_text: &str, run_card: &RunCard) -> Result<MultiplicityGroups, String> {
+    fn one_body_groups(
+        card_text: &str,
+        run_card: &RunCard,
+    ) -> Result<MultiplicityGroups, DecompositionError> {
         let model = sm_model(SMRestrict::Default);
         let evaluated = EvaluatedModel::from_model(model.clone());
         let parsed = parse_proc_card(card_text, &ParsingOptions::default()).expect("proc card");
@@ -1967,7 +2028,7 @@ mod tests {
             }
         }
         match one_body_groups("generate p p > z\n", &z_pt_card(10.0)) {
-            Err(e) => assert!(e.contains("zero by construction"), "{e}"),
+            Err(e) => assert!(e.to_string().contains("zero by construction"), "{e}"),
             Ok(_) => panic!("a card of nothing but a cut-to-zero part is refused"),
         }
         // `pT > 0` is no cut on a `pT = 0` particle only when the minimum is zero.

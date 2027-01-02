@@ -48,7 +48,7 @@ use crate::cuts::Cuts;
 use crate::diagrams::diagram::Diagram;
 use crate::ufo::EvaluatedModel;
 
-use super::{label, FlavorGroups, ProtonError};
+use super::{label, FlavorGroup, FlavorGroups, ProtonError};
 
 /// Where the `τ` draw of a cross section that is finite down to `ŝ = 0` starts:
 /// this share of the lightest mass in its propagators, or of a lower mass or
@@ -146,8 +146,11 @@ fn carries_whole_shat(diagram: &Diagram, momentum: &[i8]) -> bool {
 
 /// The lower end of the `ŝ` draw of `groups` at hadronic energy `sqrt_s`, each
 /// group cut by `filters[group_filter[g]]`, where some filter bounds `ŝ` by
-/// nothing: the least, over the groups with a cross section, of the group's own
+/// nothing: the least, over the groups with a cross section (not vanishing at the
+/// card, and with no minimum in their filter that no point passes), of the group's own
 /// cut floor and, where it has none, of the floor its diagrams allow.
+///
+/// Beside it, whether some group's floor is its diagrams' and not its cuts'.
 ///
 /// Refused ([`ProtonError::ZeroTauFloor`]) where a group with no cut floor is not
 /// shown to have a finite cross section.
@@ -157,12 +160,13 @@ pub(crate) fn shat_floor(
     group_filter: &[usize],
     model: &EvaluatedModel,
     sqrt_s: f64,
-) -> Result<f64, ProtonError> {
+) -> Result<(f64, bool), ProtonError> {
     let all = groups.groups();
-    let any_live = all.iter().any(|g| !g.vanishes());
-    let mut floor = f64::INFINITY;
+    let contributes = |g: &FlavorGroup| !g.vanishes() && g.cuts().unmet_minimum().is_none();
+    let any_live = all.iter().any(contributes);
+    let (mut floor, mut open) = (f64::INFINITY, false);
     for (g, &k) in group_filter.iter().enumerate() {
-        if any_live && all[g].vanishes() {
+        if any_live && !contributes(&all[g]) {
             continue;
         }
         let cuts = filters[k];
@@ -175,11 +179,12 @@ pub(crate) fn shat_floor(
             LowShat::Finite { lightest } => {
                 let scale = lightest.min(sqrt_s).min(cuts.lowest_upper_bound());
                 floor = floor.min((FLOOR_SHARE * scale).powi(2));
+                open = true;
             }
             verdict => return Err(refusal(groups, g, cuts, &verdict)),
         }
     }
-    Ok(floor)
+    Ok((floor, open))
 }
 
 /// The refusal of group `g`, naming its outgoing legs with no `pT` minimum.
@@ -243,7 +248,8 @@ mod tests {
     use crate::pdf::PdfMember;
     use crate::phasespace::maps::{MapOptions, TauMap};
     use crate::proton::{
-        derive_flavor_groups, probe_momenta, process_shape, ProtonBeams, ProtonIntegrand, V,
+        derive_flavor_groups, distinct_filters, probe_momenta, process_shape, shat_draw,
+        ProtonBeams, ProtonIntegrand, V,
     };
     use crate::runcard::RunCard;
     use crate::ufo::sm::{sm_model, SMRestrict};
@@ -494,5 +500,28 @@ mod tests {
         assert!(four.contains("not shown to be finite"), "{four}");
         assert!(!four.contains("diverge"), "{four}");
         assert!(four.ends_with("; set dsqrt_shat"), "{four}");
+    }
+
+    /// A flavour group whose cuts no point can pass does not ask for a floor: with
+    /// `d d~` beside `ve ve~` in one phase space and `htjmin` set, the draw starts at
+    /// the jets' own `htjmin`. Without `htjmin` both are open, and the pair of quarks
+    /// is refused.
+    #[test]
+    fn a_group_its_cuts_remove_sets_no_floor() {
+        let model = sm(SMRestrict::Default);
+        let card_text = "define x = ve d\ndefine y = ve~ d~\ngenerate u u~ > x y QCD=2 QED=2\n";
+        let parsed = parse_proc_card(card_text, &ParsingOptions::default()).unwrap();
+        let floor = |extra: &str| {
+            let card = card(&format!("2.5 = etaj\n{extra}"));
+            let sets = generate_from_proc_card(&parsed, model.model()).unwrap();
+            let groups = derive_flavor_groups(sets, model.model(), &model, &card).unwrap();
+            assert!(groups.groups().len() > 1);
+            let (filters, of) = distinct_filters(&groups);
+            shat_draw(&groups, &filters, &of, &model, 13000.0).map(|d| (d.tau_min, d.open))
+        };
+        let (tau_min, open) = floor("80 = htjmin\n").unwrap();
+        assert!((tau_min * 13000.0 * 13000.0 / 6400.0 - 1.0).abs() < 1e-12);
+        assert!(!open);
+        assert!(floor("").is_err());
     }
 }

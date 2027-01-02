@@ -59,9 +59,9 @@ use vibegraph::hadronic::{
 use vibegraph::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use vibegraph::lhef::write::InputsRead;
 use vibegraph::multiplicity::{
-    multiplicity_groups_of_with, multiplicity_maps, refuse_exchanged_beam_orderings,
-    refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
-    MultiplicitySum,
+    multiplicity_groups_of_with, multiplicity_maps, part_name, refuse_exchanged_beam_orderings,
+    refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, DecompositionError,
+    MultiplicityGroups, MultiplicitySum,
 };
 use vibegraph::onshell::{subprocess_vetoes, with_pairing_vetoes};
 use vibegraph::pairing::subprocess_pairing_splits;
@@ -1965,7 +1965,11 @@ fn integrate_hadronic(
     let sqrt_s_had = beams.sqrt_s();
 
     let mut compile = phase::start(PhaseName::Compile);
-    let MultiplicityGroups { groups, vetoes } = multiplicity_groups_of_with(
+    let MultiplicityGroups {
+        groups,
+        vetoes,
+        left_out,
+    } = multiplicity_groups_of_with(
         sets.to_vec(),
         precompiled,
         &forbidden_onshell(parsed, model)?,
@@ -1973,7 +1977,7 @@ fn integrate_hadronic(
         evaluated,
         rc,
     )
-    .map_err(|e| err(ErrorKind::Process, e))?;
+    .map_err(|e| err(decomposition_kind(&e), e.to_string()))?;
     if let Some(request) = systematics {
         refuse_single_particle_et(request, &groups).map_err(|e| {
             err(
@@ -2089,6 +2093,7 @@ fn integrate_hadronic(
         lines,
         &part_lines,
         &groups,
+        &left_out,
         &integ,
         &per_channel,
         &convergence.shares,
@@ -2102,6 +2107,19 @@ fn integrate_hadronic(
         let told = held.slots().iter().all(|&s| slots[s].zero.is_some());
         if let (Some(cause @ ZeroCause::Cuts(_)), false) = (cause, told) {
             warn!("{} have no cross section: {cause}", part_label(part));
+        }
+    }
+    for part in &left_out {
+        let held = lines
+            .slots_of(part, sets, model)
+            .map_err(|e| err(ErrorKind::Process, e))?;
+        let told = held.iter().all(|&s| slots[s].zero.is_some());
+        if let (Some(unmet), false) = (process_lines::part_unmet_minimum(part), told) {
+            warn!(
+                "{} left out of the sum: {}",
+                part_name(part),
+                ZeroCause::Cuts(CutCause::Minimum(unmet))
+            );
         }
     }
     let (configurations, members) = config_share::hadronic(
@@ -2288,7 +2306,7 @@ fn line_results(parsed: &SupportedCard, slots: &[SlotTotal], unit: f64) -> Vec<P
                 zeroed_by: slot.zero.as_ref().map(|cause| match cause {
                     ZeroCause::Cuts(cuts) => ZeroedBy::Cuts {
                         cut: match cuts {
-                            CutCause::Rank(unmet) => Some(unmet.cut.to_string()),
+                            CutCause::Minimum(unmet) => Some(unmet.cut.to_string()),
                             CutCause::OneBody | CutCause::Unnamed => None,
                         },
                         why: cause.to_string(),
@@ -2301,6 +2319,16 @@ fn line_results(parsed: &SupportedCard, slots: &[SlotTotal], unit: f64) -> Vec<P
         .collect();
     out.sort_by_key(|entry| entry.line);
     out
+}
+
+/// The kind of a card that has no decomposition to integrate: cuts that remove
+/// every phase space leave a run without support, as they do when the sampling
+/// finds it.
+pub(crate) fn decomposition_kind(error: &DecompositionError) -> ErrorKind {
+    match error {
+        DecompositionError::CutsRejectAll(_) => ErrorKind::Support,
+        DecompositionError::Refused(_) => ErrorKind::Process,
+    }
 }
 
 /// Warn of every process line that contributes nothing to the run, with why.

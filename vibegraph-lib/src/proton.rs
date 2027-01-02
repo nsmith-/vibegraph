@@ -1243,6 +1243,19 @@ pub fn process_shape(
     )
 }
 
+/// Whether `ŝ` runs down to zero in `groups` where no cut stops it: two outgoing
+/// particles or more, which a `τ` is drawn for, on massless incoming partons. Massive
+/// outgoing particles are a floor of the filter's own.
+fn reaches_zero_shat(groups: &FlavorGroups) -> bool {
+    groups.groups()[0].final_masses().len() > 1 && groups.initial_masses() == [0.0; 2]
+}
+
+/// Whether some flavour group of `groups` has no lower bound on `ŝ`, neither
+/// from its cuts nor from its particles' masses.
+pub(crate) fn lacks_shat_floor(groups: &FlavorGroups) -> bool {
+    reaches_zero_shat(groups) && groups.groups().iter().any(|g| !(g.cuts().shat_min() > 0.0))
+}
+
 /// The `τ` range of `groups`, before the incoming partons' masses raise its
 /// floor: what the cuts bound, and where they leave `τ` reaching zero on a
 /// massless initial state, the floor the diagrams allow
@@ -1256,16 +1269,15 @@ fn shat_draw(
 ) -> Result<ShatDraw, ProtonError> {
     let s = sqrt_s_had * sqrt_s_had;
     let cut = ShatDraw::of_cuts(&UnionBounds(filters), s);
-    let one_body = groups.groups()[0].final_masses().len() == 1;
-    let heavy = groups.initial_masses().iter().sum::<f64>() > 0.0;
-    if cut.tau_min > 0.0 || one_body || heavy {
+    if cut.tau_min > 0.0 || !reaches_zero_shat(groups) {
         return Ok(cut);
     }
-    let floor = low_shat::shat_floor(groups, filters, group_filter, model, sqrt_s_had)? / s;
+    let (floor, open) = low_shat::shat_floor(groups, filters, group_filter, model, sqrt_s_had)?;
+    let tau_min = floor / s;
     Ok(ShatDraw {
-        tau_min: floor,
-        tau_max: cut.tau_max.max(floor),
-        open: true,
+        tau_min,
+        tau_max: cut.tau_max.max(tau_min),
+        open,
     })
 }
 

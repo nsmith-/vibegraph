@@ -12,7 +12,6 @@ mod refused_cards;
 
 use refused_cards::{pull, Table, Today};
 
-const NO_FLOOR: &str = "has no lower bound on ŝ";
 const DIVERGES: &str = "the massless a that carries all of ŝ makes the cross section diverge";
 
 /// The lower end of the proton `τ` draw: an `mmnl` window with no lepton pT cut,
@@ -40,7 +39,7 @@ fn shat_floor_rows() {
         ("w_mmnl_ptl0", "", Today::Agrees { target_rel: 1e-3 }),
         ("w_mmnl_ptl1", "", Today::Agrees { target_rel: 1e-3 }),
         ("znunu_nocut", "", Today::Agrees { target_rel: 1e-3 }),
-        ("znunu_0j1j_mlm", "", Today::Refuses(NO_FLOOR)),
+        ("znunu_0j1j_mlm", "", Today::Agrees { target_rel: 1e-3 }),
         ("znunu_1j_mlm", "", Today::Agrees { target_rel: 2e-3 }),
         ("ee_photon_nocut", "", Today::NoCrossSection(DIVERGES)),
     ]);
