@@ -12,6 +12,7 @@ use itertools::Itertools;
 
 use super::root_lorentz::{Adjoint, LegAdjoint, RootLorentzError, RootedTerm};
 use crate::helas::repr::numbers::Charge;
+use crate::ufo::bilinear::{evaluated_terms, LineReading};
 use crate::ufo::couplings::CouplingId;
 use crate::ufo::lorentz::{LorentzId, LorentzTerm};
 use crate::ufo::particles::ParticleId;
@@ -90,38 +91,27 @@ pub(crate) struct VertexTerm {
     pub(crate) coupling_id: CouplingId,
 }
 
-/// Whether the vertex's particles, all conjugated, are the same multiset: the vertex
-/// is its own hermitian-conjugate partner.
-fn self_conjugate_set(model: &UFOModel, id: VertexId) -> bool {
-    let particles = &model.vertex_def(id).particles;
-    let mut conjugate: Vec<ParticleId> = particles
-        .iter()
-        .map(|&p| crate::diagrams::diagram::antiparticle(model, p))
-        .collect();
-    particles.iter().all(|p| {
-        conjugate
-            .iter()
-            .position(|q| q == p)
-            .map(|k| conjugate.swap_remove(k))
-            .is_some()
-    })
+/// How [`VertexTerm::from_ufo_read`] turns a structure's terms into the ones it roots.
+#[derive(Clone, Copy, Debug)]
+enum TermReading<'a> {
+    /// The terms as the model writes them.
+    AsWritten,
+    /// The terms with the chirality of every chain that carries no gamma exchanged
+    /// ([`conjugate_standalone_projectors`]).
+    ConjugateChirality,
+    /// The terms of a two-fermion vertex as one line reads them ([`evaluated_terms`]).
+    Line(&'a LineReading<'a>),
 }
 
 /// `term` with each chiral projector of a chain that carries no `Gamma` or `Sigma`
 /// exchanged for the other chirality, and each `Gamma5` of such a chain negated
 /// (`P_L ↔ P_R` is `γ⁵ → −γ⁵`, so `Identity − Gamma5` reads as `2 ProjM` does).
 ///
-/// Diagram enumeration matches a vertex to its legs read all-incoming, and MadGraph
-/// binds the same legs read all-outgoing. Where the vertex's particles are not their
-/// own conjugate set (`t~ b H+`, a lepton–neutralino–slepton vertex), the two pick the
-/// two hermitian-conjugate halves of the interaction, and MadGraph evaluates the half
-/// whose structure is the Dirac conjugate `γ⁰Γ†γ⁰` of the one matched here, with the
-/// matched half's coupling. For the vector and tensor structures that conjugate is
-/// the structure itself (`γ^μ`, `γ^μ P_χ`, `γ^μ γ⁵`, `σ^{μν}`, the identity), and the
-/// reversed reading accounts for the rest; a bare projector's is the other chirality,
-/// `γ⁰ P_L† γ⁰ = P_R`. Without the exchange, `t t~ > H+ H-` in the MSSM disagrees with
-/// MadGraph's `AMP()` on its bottom-exchange diagram (overlap 0.85), and every
-/// neutralino–sfermion diagram comes out with the opposite chirality's coupling.
+/// This is the reading of a vertex of four or more fermions whose particles are not their
+/// own conjugate set (`b~ u ve~ e-`-type contacts): MadGraph evaluates its Hermitian
+/// partner, whose structure is the Dirac conjugate `γ⁰Γ†γ⁰` of the one matched here. For
+/// `γ^μ P_χ` that is the structure itself, and for a bare projector the other chirality,
+/// `γ⁰ P_L† γ⁰ = P_R`. A vertex of two fermions is read by [`evaluated_terms`] instead.
 fn conjugate_standalone_projectors(term: &LorentzTerm) -> LorentzTerm {
     use crate::ufo::lorentz::LorentzOp;
     let chained = term
@@ -224,15 +214,13 @@ impl VertexTerm {
             flow,
             result_leg_idx,
             flows,
-            false,
+            TermReading::AsWritten,
         )
     }
 
     /// Generate a VertexTerm from a UFO vertex definition, given the model and the
-    /// desired index of the result leg (0-indexed), with every chiral projector of a
-    /// chain that carries no gamma exchanged for the other chirality where
-    /// `swap_standalone_chirality` is set ([`conjugate_standalone_projectors`]). The
-    /// coupling's sign multiplies every Lorentz term's coefficient.
+    /// desired index of the result leg (0-indexed) and how the structure is read there.
+    /// The coupling's sign multiplies every Lorentz term's coefficient.
     #[allow(clippy::too_many_arguments)]
     fn from_ufo_read(
         model: &UFOModel,
@@ -242,7 +230,7 @@ impl VertexTerm {
         flow: &[(usize, usize)],
         result_leg_idx: Option<usize>,
         flows: &[Option<LegAdjoint>],
-        swap_standalone_chirality: bool,
+        reading: TermReading,
     ) -> Result<Self, RootLorentzError> {
         let lorentz = model.lorentz_struct(lorentz_id);
         super::root_lorentz::reject_cyclic_structure(
@@ -252,18 +240,23 @@ impl VertexTerm {
             &lorentz.expr,
         )?;
 
-        let swap = swap_standalone_chirality;
-        let terms = lorentz
-            .expr
-            .iter()
-            .flat_map(split_chained_gamma5)
-            .map(|term| {
-                if swap {
-                    conjugate_standalone_projectors(&term)
-                } else {
-                    term
-                }
-            })
+        let written: Vec<LorentzTerm> =
+            lorentz.expr.iter().flat_map(split_chained_gamma5).collect();
+        let read = match reading {
+            TermReading::AsWritten => written,
+            TermReading::ConjugateChirality => written
+                .iter()
+                .map(conjugate_standalone_projectors)
+                .collect(),
+            TermReading::Line(line) => evaluated_terms(&written, line).map_err(|why| {
+                RootLorentzError::UnsupportedVertex(format!(
+                    "the two-fermion structure {} = {} has {why}",
+                    lorentz.name, lorentz.structure
+                ))
+            })?,
+        };
+        let terms = read
+            .into_iter()
             .map(|mut term| {
                 if coupling.sign < 0 {
                     term.coeff = -term.coeff;
@@ -432,7 +425,28 @@ impl VertexInfo {
         let vertex = model.vertex_def(id);
         let group = vertex_flow_group(model, id, flow_group);
         let flows = &against_arrow(&group.flow, result_leg_idx, flows);
-        let swap = !self_conjugate_set(model, id);
+        let own_conjugate = model.antiparticle_slots(vertex, vertex);
+        let line = (group.flow.len() == 1).then(|| {
+            let (col, row) = group.flow[0];
+            let input_is = |slot: usize, adjoint: Adjoint| {
+                Some(slot) != result_leg_idx
+                    && matches!(flows.get(slot), Some(Some(b)) if b.adjoint == adjoint)
+            };
+            LineReading {
+                row,
+                col,
+                own_conjugate: own_conjugate.as_deref(),
+                against_arrow: [row, col]
+                    .iter()
+                    .any(|&s| matches!(flows.get(s), Some(Some(b)) if b.crossed)),
+                ket_input: [row, col].into_iter().find(|&s| input_is(s, Adjoint::Ket)),
+            }
+        });
+        let reading = match &line {
+            Some(line) => TermReading::Line(line),
+            None if own_conjugate.is_some() => TermReading::AsWritten,
+            None => TermReading::ConjugateChirality,
+        };
         let terms = vertex
             .couplings
             .keys()
@@ -446,7 +460,7 @@ impl VertexInfo {
                     &group.flow,
                     result_leg_idx,
                     flows,
-                    swap,
+                    reading,
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;

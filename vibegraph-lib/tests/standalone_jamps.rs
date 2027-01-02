@@ -831,63 +831,7 @@ fn measure_with(
 /// exemption cannot outlive the defect. The exemption covers the measured deviations
 /// only: a listed row whose table is missing or whose process stops matching the
 /// table's colour and helicity structure fails like any other.
-const KNOWN_DISAGREEMENT: &[(&str, &str)] = &[
-    ("udx_to_hpz_toy_charged", CHARGED_YUKAWA),
-    ("dux_to_hmz_toy_charged", CHARGED_YUKAWA),
-    ("zu_to_hpd_toy_charged", CHARGED_YUKAWA),
-    ("udx_to_wpz_toy_chargedtensor", CHARGED_SIGMA),
-    ("dux_to_wmz_toy_chargedtensor", CHARGED_SIGMA),
-    ("zu_to_wpd_toy_chargedtensor", CHARGED_SIGMA),
-    ("udx_to_wpz_toy_chargedtensor_real", CHARGED_SIGMA),
-    ("udx_to_wpz_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
-    ("dux_to_wmz_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
-    ("zu_to_wpd_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
-    ("udx_to_wpz_toy_chargedderiv_real", CHARGED_FERMION_MOMENTUM),
-    ("uux_to_xz_toy_bilinear", BILINEARS),
-    ("zu_to_xu_toy_bilinear", BILINEARS),
-    ("zux_to_xux_toy_bilinear", BILINEARS),
-    ("zx_to_uux_toy_bilinear", BILINEARS),
-    ("uux_to_hz_toy_bilinear", BILINEARS),
-    ("zu_to_hu_toy_bilinear", BILINEARS),
-    ("zux_to_hux_toy_bilinear", BILINEARS),
-    ("zh_to_uux_toy_bilinear", BILINEARS),
-    ("udx_to_wpz_toy_bilinear", BILINEARS),
-    ("dux_to_wmz_toy_bilinear", BILINEARS),
-    ("zu_to_wpd_toy_bilinear", BILINEARS),
-    ("zd_to_wmu_toy_bilinear", BILINEARS),
-    ("zux_to_wmdx_toy_bilinear", BILINEARS),
-    ("zdx_to_wpux_toy_bilinear", BILINEARS),
-    ("zwp_to_udx_toy_bilinear", BILINEARS),
-    ("zwm_to_dux_toy_bilinear", BILINEARS),
-    ("udx_to_spz_toy_bilinear", BILINEARS),
-    ("dux_to_smz_toy_bilinear", BILINEARS),
-    ("zu_to_spd_toy_bilinear", BILINEARS),
-    ("zd_to_smu_toy_bilinear", BILINEARS),
-    ("zux_to_smdx_toy_bilinear", BILINEARS),
-    ("zdx_to_spux_toy_bilinear", BILINEARS),
-    ("zsp_to_udx_toy_bilinear", BILINEARS),
-    ("zsm_to_dux_toy_bilinear", BILINEARS),
-    ("uux_to_ddx_toy_bilinear", BILINEARS),
-    ("ud_to_ud_toy_bilinear", BILINEARS),
-];
-
-/// The chiral Yukawas of a charged scalar carry their own vertex's coupling where
-/// MadGraph evaluates the Hermitian partner's, its complex conjugate: each such graph is
-/// off by the phase `conj(c) / c`, and agrees at a real coefficient.
-const CHARGED_YUKAWA: &str = "a charged scalar's chiral Yukawa binds the conjugate coupling";
-/// A charged dipole written with a literal `Sigma` beside a projector is evaluated at the
-/// other chirality, at real coefficients too; with no projector it agrees.
-const CHARGED_SIGMA: &str = "a charged literal-Sigma dipole is evaluated at the other chirality";
-/// A charged vertex reading a fermion's momentum takes it with the sign MadGraph gives it
-/// in the graph exchanging one fermion and the opposite sign in the graph exchanging the
-/// other, at real coefficients too, and binds the conjugate coupling.
-const CHARGED_FERMION_MOMENTUM: &str =
-    "a fermion's momentum in a charged vertex has the wrong sign in one of two graphs";
-
-/// Structures of the bilinear toy enter some graphs with the wrong sign or the wrong
-/// matrix: those reading a fermion's momentum, `p̸γ⁵`, and a one-chirality chain of two
-/// gammas in one fixed order.
-const BILINEARS: &str = "momentum signs and chain readings differ graph by graph";
+const KNOWN_DISAGREEMENT: &[(&str, &str)] = &[];
 
 fn check(key: &str) {
     let known = KNOWN_DISAGREEMENT.iter().find(|(k, _)| *k == key);

@@ -1,4 +1,5 @@
 pub(crate) mod ast_util;
+pub(crate) mod bilinear;
 pub mod bind;
 #[cfg(test)]
 pub(crate) mod card_classes;
@@ -14,6 +15,7 @@ pub mod lorentz;
 pub mod names;
 pub mod parameters;
 pub mod particles;
+pub(crate) mod partner;
 pub(crate) mod propagators;
 pub mod reader_version;
 pub mod report;
@@ -793,20 +795,13 @@ impl UFOModel {
     /// readings name Hermitian-conjugate interactions, so a diagram vertex bound to
     /// `[b~, u, W-]` stands for the interaction the UFO writes as `[u~, b, W+]`, and
     /// its coupling is that one's (`∝ conj(CKM1x3)`, where the bound vertex carries
-    /// `∝ CKM1x3`). The Lorentz side of the exchange is carried by the rooting's
-    /// crossing and reversal corrections, which evaluate the bound structure on the
-    /// conjugate interaction's spinor slots.
+    /// `∝ CKM1x3`). The structure that goes with it is the evaluator's side of the
+    /// exchange ([`bilinear`]).
     ///
-    /// The exchange is made term by term ([`conjugate_couplings`](Self::conjugate_couplings)):
-    /// each term of the bound vertex takes the coupling the conjugate interaction
-    /// carries on the conjugate of its structure, times the sign relating the two
-    /// structures. A vector current is its own conjugate, so its term keeps its key; a
-    /// momentum-slashed chain with one chirality conjugates into the other
-    /// (`FFV10 ↔ FFV4` in SMEFTsim), and a two-gamma contact `[γ^μ, γ^ν] P_R` into
-    /// minus the other chirality's. The coupling differs from the bound one wherever
-    /// the coefficient is complex — the CP-odd parts of the dipoles. A structure
-    /// outside the chain normal form, or a vertex with no unique conjugate, keeps its
-    /// own coupling with sign `+1`.
+    /// The exchange is made term by term ([`conjugate_couplings`](Self::conjugate_couplings)).
+    /// Where that finds no partner, the vertex keeps its own coupling with sign `+1`,
+    /// which is the partner's only if the coupling is purely imaginary and the model
+    /// Hermitian.
     pub(crate) fn bound_coupling(&self, vertex: VertexId, key: (usize, usize)) -> BoundCoupling {
         match self.conjugate_couplings(vertex) {
             Some(couplings) => couplings[&key],
@@ -820,38 +815,34 @@ impl UFOModel {
     /// For a vertex with two fermion slots, the coupling each of `vertex`'s terms binds
     /// and the sign it enters with, by term key.
     ///
-    /// For a charged vertex the coupling is the one the Hermitian-conjugate
-    /// interaction carries on the conjugate of the term. The conjugate of a term is
-    /// what this crate's binding evaluates in its place: `γ⁰L†γ⁰` with the fermion
-    /// slots exchanged, read with each momentum's sign reversed (the kernels read
-    /// momenta incoming, against MadGraph's outgoing; see `boson_momentum_sign` in
-    /// `helas::eval::root_diagram`). For a vector current that is the structure
-    /// itself; for `[γ^μ, p̸]P_R` it is `[γ^μ, p̸]P_L` (the `−1` of
-    /// `γ⁰[γ^μ, p̸]†γ⁰ = [p̸, γ^μ]` against that of the momentum); for
-    /// `[γ^μ, γ^ν]P_R` it is `−[γ^μ, γ^ν]P_L`, with no momentum to absorb the
-    /// commutator's sign. The conjugate interaction is the unique vertex with the
-    /// antiparticles of `vertex`'s particles and the same colour structures whose
-    /// terms are those conjugates one to one up to a sign each, at the same colour
-    /// index and coupling orders, and the sign is the one relating the conjugate to
-    /// the partner's term. The exchange is made only where every term carries a
-    /// gamma, whatever the bosons beside it: a charged scalar or chiral-scalar
-    /// structure (`FFS`, a charged Goldstone's or Higgs's Yukawa) keeps its own
-    /// coupling with sign `+1`, since what such a term's conjugate is under this
-    /// crate's binding has not been measured against MadGraph, and the binding is a
-    /// convention, not an identity, so it is not extended to it by analogy.
+    /// A vertex whose particles are their own conjugate set (`t~ t g`) is one interaction
+    /// in both readings, so each term keeps its own coupling, with sign `+1`.
     ///
-    /// A vertex whose particles are their own conjugate set (`t~ t g`) is read by
-    /// MadGraph and by this crate as the same interaction, so each term keeps its own
-    /// coupling, whatever the bosons. Its sign is the one relating the structure the
-    /// rooting evaluates to the structure as written
-    /// ([`even_chain_chirality_flipped`]): `−1` for a two-gamma chain whose chirality
-    /// is written with projectors and is not symmetric (the dim6top model's
-    /// `[γ^μ, p̸](P_L − P_R)`, alone or beside a scalar), and `+1` for the same chain
-    /// written with `Gamma5` (SMEFTsim's), for one with both projectors at equal
-    /// weight, for every vector current and for every Yukawa.
+    /// For any other (charged) vertex the coupling is the one the Hermitian-conjugate
+    /// interaction carries on the image of the term, `γ⁰L†γ⁰` on the partner's slots with
+    /// every momentum reversed (the kernels read momenta incoming, against MadGraph's
+    /// outgoing), and the sign is the one between that image and the partner's term. For a
+    /// vector current the image is the structure itself; for `[γ^μ, p̸]P_R` it is
+    /// `[γ^μ, p̸]P_L`, the commutator's `−1` against the momentum's; for `[γ^μ, γ^ν]P_R` it
+    /// is `−[γ^μ, γ^ν]P_L`; for a Yukawa `P_R` it is `P_L`; for `σ^{μν}p_ν P_R`,
+    /// `−σ^{μν}p_ν P_L`; for `p₁^μ P_R`, `p₁` a fermion's momentum, `−p₁^μ P_L` with `p₁`
+    /// the same particle's.
     ///
-    /// `None` for any other vertex, a structure outside [`chain_normal_form`], or no
-    /// unique conjugate.
+    /// All of these are measured against MadGraph's `AMP()` at complex coefficients, graph
+    /// by graph, in both charge states, with the line entering, leaving and running
+    /// through, and with each leg of the vertex off shell in turn: the charged
+    /// `*_toy_bilinear`, `*_toy_charged`, `*_toy_chargedtensor`, `*_toy_chargedderiv` and
+    /// `*_toy_cpodd` rows of `tests/standalone_jamps.rs`. No row measures a vertex whose
+    /// fermions are both particles, or one with a Majorana fermion, that carries a gamma
+    /// beside a momentum.
+    ///
+    /// Terms are compared in normal form ([`partner`]) within the whole set of vertices on
+    /// these particles and the whole set on their antiparticles, since a model may spread
+    /// one interaction's terms differently over the two. Where several terms of a set share
+    /// a colour structure, Lorentz structure and coupling orders, the other set must hold
+    /// as many, and they are paired in order, which the sum over the vertices cannot see.
+    ///
+    /// `None` for a vertex without two fermion slots, or with a term that has no partner.
     pub(crate) fn conjugate_couplings(
         &self,
         vertex: VertexId,
@@ -878,69 +869,138 @@ impl UFOModel {
                 .collect::<Option<Vec<_>>>()?,
         );
         if own == anti {
-            return v
-                .couplings
-                .iter()
-                .map(|(&key, &g)| {
-                    let structure = self.lorentz_struct(v.lorentz[key.1]);
-                    let written = chain_normal_form(structure, false)?;
-                    let evaluated =
-                        chain_normal_form(&even_chain_chirality_flipped(structure), false)?;
-                    let sign = form_sign(&evaluated, &written)?;
-                    Some((key, BoundCoupling { id: g, sign }))
-                })
-                .collect();
-        }
-        let every_term_carries_a_gamma = v.lorentz.iter().all(|&l| {
-            self.lorentz_struct(l).expr.iter().all(|term| {
-                term.ops
+            return Some(
+                v.couplings
                     .iter()
-                    .any(|op| matches!(op, lorentz::LorentzOp::Gamma { .. }))
-            })
-        });
-        if !every_term_carries_a_gamma {
-            return None;
+                    .map(|(&key, &id)| (key, BoundCoupling { id, sign: 1 }))
+                    .collect(),
+            );
         }
-        let targets = v
-            .couplings
-            .iter()
-            .map(|(&key, &g)| {
-                let form = chain_normal_form(self.lorentz_struct(v.lorentz[key.1]), true)?;
-                Some((key, form, &self.coupling_def(g).orders))
-            })
-            .collect::<Option<Vec<_>>>()?;
-        let mut found = None;
-        for w in self.vertices.values() {
-            if sorted(w.particles.clone()) != anti
-                || w.color != v.color
-                || w.couplings.len() != targets.len()
-            {
-                continue;
+        // Every term of the vertices with these particles, on the slots of the first
+        // vertex with their antiparticles, and every term of the vertices with those.
+        let of = |particles: &[ParticleId]| {
+            self.vertices
+                .iter()
+                .filter(|(_, w)| {
+                    w.particles.len() == particles.len() && sorted(w.particles.clone()) == particles
+                })
+                .collect::<Vec<_>>()
+        };
+        let partners = of(&anti);
+        let (_, reference) = partners.first()?;
+        let mut theirs: BTreeMap<TermClass, Vec<(CouplingId, i8)>> = BTreeMap::new();
+        for (_, w) in &partners {
+            let slots = self.same_particle_slots(w, reference)?;
+            for (&key, &g) in &w.couplings {
+                if let Some((class, sign)) = self.term_class(w, key, g, &slots, false) {
+                    theirs.entry(class).or_default().push((g, sign));
+                }
             }
-            let mut couplings = BTreeMap::new();
-            let matched = targets.iter().all(|(key, form, orders)| {
-                let mut hits = w.couplings.iter().filter_map(|(&(c, l), &g)| {
-                    if c != key.0 || self.coupling_def(g).orders != **orders {
-                        return None;
+        }
+        // Slots of one particle are interchangeable, so each order of them is tried.
+        let ours = of(&own);
+        identical_slot_orders(&v.particles).find_map(|order| {
+            let mut counts: BTreeMap<TermClass, usize> = BTreeMap::new();
+            let mut bound = Vec::new();
+            for (name, w) in &ours {
+                let slots = self.antiparticle_slots(w, reference)?;
+                let slots: Vec<usize> = if *name == &v.name {
+                    order.iter().map(|&s| slots[s]).collect()
+                } else {
+                    slots
+                };
+                for (&key, &g) in &w.couplings {
+                    if let Some((class, sign)) = self.term_class(w, key, g, &slots, true) {
+                        let nth = counts.entry(class.clone()).or_default();
+                        if *name == &v.name {
+                            bound.push((key, class, *nth, sign));
+                        }
+                        *nth += 1;
                     }
-                    let theirs = chain_normal_form(self.lorentz_struct(w.lorentz[l]), false)?;
-                    let sign = form_sign(form, &theirs)?;
-                    Some(BoundCoupling { id: g, sign })
-                });
-                match (hits.next(), hits.next()) {
-                    (Some(bound), None) => couplings.insert(*key, bound).is_none(),
-                    _ => false,
                 }
-            });
-            if matched {
-                if found.is_some() {
-                    return None;
-                }
-                found = Some(couplings);
             }
-        }
-        found
+            if bound.len() != v.couplings.len() {
+                return None;
+            }
+            bound
+                .into_iter()
+                .map(|(key, class, nth, sign)| {
+                    let hits = theirs.get(&class)?;
+                    let (id, other) = *hits.get(nth).filter(|_| hits.len() == counts[&class])?;
+                    let sign = sign * other;
+                    Some((key, BoundCoupling { id, sign }))
+                })
+                .collect()
+        })
     }
+
+    /// What identifies the term `key` of `v`, with its coupling `g`, among the terms of
+    /// its Hermitian partners, or the partners' own where `image` is unset: its colour
+    /// structure, its Lorentz structure up to a sign, returned beside it, and its
+    /// coupling orders, on the slots `slots` names.
+    fn term_class(
+        &self,
+        v: &Vertex,
+        key: (usize, usize),
+        g: CouplingId,
+        slots: &[usize],
+        image: bool,
+    ) -> Option<(TermClass, i8)> {
+        let (colour, colour_sign) = partner::colour_form(&v.color[key.0], slots, image);
+        let structure = self.lorentz_struct(v.lorentz[key.1]);
+        let (form, form_sign) = partner::chain_form(structure, slots, image)?;
+        let orders = format!("{:?}", self.coupling_def(g).orders);
+        Some(((colour, form, orders), colour_sign * form_sign))
+    }
+
+    /// For each slot of `v`, the slot of `w` that holds the same particle, the `n`-th slot
+    /// of a particle against the `n`-th; `None` where their particles differ.
+    fn same_particle_slots(&self, v: &Vertex, w: &Vertex) -> Option<Vec<usize>> {
+        paired_slots(&v.particles, &w.particles, Some)
+    }
+
+    /// For each slot of `v`, the slot of `w` that holds its antiparticle, the `n`-th slot
+    /// of a particle against the `n`-th of its antiparticle; `None` where `w`'s particles
+    /// are not the antiparticles of `v`'s.
+    pub(crate) fn antiparticle_slots(&self, v: &Vertex, w: &Vertex) -> Option<Vec<usize>> {
+        paired_slots(&v.particles, &w.particles, |p| {
+            self.particle_id(&self.particle(p).antiname)
+        })
+    }
+}
+
+/// A term's colour structure, Lorentz structure and coupling orders, in normal form.
+type TermClass = (String, partner::ChainForm, String);
+
+/// For each slot of `v`, the slot of `w` holding `partner` of its particle, the `n`-th slot
+/// of a particle against the `n`-th of its partner.
+fn paired_slots(
+    v: &[ParticleId],
+    w: &[ParticleId],
+    partner: impl Fn(ParticleId) -> Option<ParticleId>,
+) -> Option<Vec<usize>> {
+    if v.len() != w.len() {
+        return None;
+    }
+    (0..v.len())
+        .map(|slot| {
+            let n = v[..slot].iter().filter(|&&q| q == v[slot]).count();
+            let wanted = partner(v[slot])?;
+            (0..w.len()).filter(|&s| w[s] == wanted).nth(n)
+        })
+        .collect()
+}
+
+/// The orders of a vertex's slots that exchange only slots of one particle, the order as
+/// written first.
+fn identical_slot_orders(particles: &[ParticleId]) -> impl Iterator<Item = Vec<usize>> + '_ {
+    use itertools::Itertools;
+    let n = particles.len();
+    let repeats = (0..n).any(|s| particles[..s].contains(&particles[s]));
+    (0..n)
+        .permutations(n)
+        .take(if repeats { usize::MAX } else { 1 })
+        .filter(move |order| (0..n).all(|s| particles[order[s]] == particles[s]))
 }
 
 /// A coupling as a diagram vertex binds it: the model coupling `id`, entering the
@@ -954,196 +1014,6 @@ impl UFOModel {
 pub(crate) struct BoundCoupling {
     pub(crate) id: CouplingId,
     pub(crate) sign: i8,
-}
-
-/// `structure` with `P_L ↔ P_R` exchanged in every term whose spinor chain carries
-/// an even, non-zero number of `Gamma`s and no `Sigma`; every other term, and every
-/// `Gamma5`, as written.
-///
-/// This is the structure the rooting evaluates for a two-gamma chain written with
-/// projectors on a vertex whose particles are their own conjugate set: it
-/// conjugates a gamma-chained projector where a line reads the vertex against its
-/// arrow, which `γ^μ P_χ = P_χ̄ γ^μ` makes right through one gamma, while through two
-/// the chirality is unchanged. A `Gamma5` reached through a summed index is not
-/// conjugated, and a projector beside a literal `Sigma` keeps its chirality, so
-/// neither is exchanged here.
-fn even_chain_chirality_flipped(
-    structure: &lorentz::LorentzStructure,
-) -> lorentz::LorentzStructure {
-    use lorentz::LorentzOp as Op;
-    let mut flipped = structure.clone();
-    for term in &mut flipped.expr {
-        let gammas = term
-            .ops
-            .iter()
-            .filter(|op| matches!(op, Op::Gamma { .. }))
-            .count();
-        let sigma = term.ops.iter().any(|op| matches!(op, Op::Sigma { .. }));
-        if sigma || gammas == 0 || gammas % 2 == 1 {
-            continue;
-        }
-        for op in &mut term.ops {
-            match *op {
-                Op::ProjM { i, j } => *op = Op::ProjP { i, j },
-                Op::ProjP { i, j } => *op = Op::ProjM { i, j },
-                _ => {}
-            }
-        }
-    }
-    flipped
-}
-
-/// `+1` where two chain normal forms are equal, `−1` where one is the other negated,
-/// `None` otherwise.
-fn form_sign(
-    a: &BTreeMap<(Vec<String>, bool), i64>,
-    b: &BTreeMap<(Vec<String>, bool), i64>,
-) -> Option<i8> {
-    if a == b {
-        return Some(1);
-    }
-    let negated = a.len() == b.len() && a.iter().all(|(k, &x)| b.get(k).is_some_and(|&y| x == -y));
-    negated.then_some(-1)
-}
-
-/// The normal form of a two-fermion Lorentz structure, or of its Hermitian
-/// conjugate read the way this crate binds it (see
-/// [`UFOModel::conjugate_couplings`]): each term's chain of `Gamma` and `Sigma`
-/// factors from the row slot, every Lorentz index named by what it meets, with the
-/// chiral factors (`P_L`, `P_R`, `γ⁵`) commuted to the column end and expanded on
-/// `1` and `γ⁵`. Equal structures written in different term orders, dummy names or
-/// projector placements have equal normal forms. `None` for a structure with other
-/// than two fermion slots or with an operator outside the chain (`Metric`,
-/// `Epsilon`, `C`).
-fn chain_normal_form(
-    structure: &lorentz::LorentzStructure,
-    conjugate: bool,
-) -> Option<BTreeMap<(Vec<String>, bool), i64>> {
-    use lorentz::LorentzOp as Op;
-    let fermions: Vec<isize> = (0..structure.spins.len())
-        .filter(|&s| structure.spins[s] == 2)
-        .map(|s| s as isize)
-        .collect();
-    let &[a, b] = fermions.as_slice() else {
-        return None;
-    };
-    let mut form: BTreeMap<(Vec<String>, bool), i64> = BTreeMap::new();
-    for term in &structure.expr {
-        let spinor_ends = |op: &Op| match *op {
-            Op::Gamma { i, j, .. }
-            | Op::Sigma { i, j, .. }
-            | Op::Identity { i, j }
-            | Op::ProjM { i, j }
-            | Op::ProjP { i, j }
-            | Op::Gamma5 { i, j } => Some((i, j)),
-            _ => None,
-        };
-        // The row slot is the fermion slot an operator holds as its first index.
-        let row = term
-            .ops
-            .iter()
-            .filter_map(spinor_ends)
-            .find_map(|(i, _)| [a, b].contains(&i).then_some(i))?;
-        let col = if row == a { b } else { a };
-        // The chain from the row; the conjugate structure reads it from the column.
-        let mut walked: Vec<usize> = Vec::new();
-        let mut cursor = if conjugate { col } else { row };
-        let end = if conjugate { row } else { col };
-        while cursor != end {
-            let (k, (i, j)) = term
-                .ops
-                .iter()
-                .enumerate()
-                .filter(|(k, _)| !walked.contains(k))
-                .find_map(|(k, op)| {
-                    spinor_ends(op)
-                        .filter(|&(i, j)| i == cursor || j == cursor)
-                        .map(|e| (k, e))
-                })?;
-            walked.push(k);
-            cursor = if i == cursor { j } else { i };
-        }
-        let mut n_p = 0usize;
-        for (k, op) in term.ops.iter().enumerate() {
-            match op {
-                Op::P { .. } => n_p += 1,
-                Op::Metric { .. } | Op::Epsilon { .. } | Op::C { .. } => return None,
-                _ if !walked.contains(&k) => return None,
-                _ => {}
-            }
-        }
-        // What a Lorentz index meets: an external boson slot, a momentum (whose
-        // fermion slot the conjugate exchanges), or another carrier of the chain.
-        let leg_name = |leg: isize| -> isize {
-            match (conjugate, leg) {
-                (true, l) if l == a => b,
-                (true, l) if l == b => a,
-                (_, l) => l,
-            }
-        };
-        let mut dummies: Vec<isize> = Vec::new();
-        let mut name = |mu: isize| -> Option<String> {
-            if mu >= 0 {
-                return Some(format!("E{mu}"));
-            }
-            if let Some(leg) = term.ops.iter().find_map(|op| match *op {
-                Op::P { mu: m, leg } if m == mu => Some(leg),
-                _ => None,
-            }) {
-                return Some(format!("P{}", leg_name(leg)));
-            }
-            let n = dummies.iter().position(|&d| d == mu).unwrap_or_else(|| {
-                dummies.push(mu);
-                dummies.len() - 1
-            });
-            Some(format!("D{n}"))
-        };
-        // Chiral factor `(x + y γ⁵) / scale`, moved to the column end: through a gamma
-        // `γ⁵` changes sign, through a `Sigma` not.
-        let (mut x, mut y) = (1i64, 0i64);
-        let mut scale = 1i64;
-        let mut carriers: Vec<String> = Vec::new();
-        for (pos, &k) in walked.iter().enumerate() {
-            let gammas_after = walked[pos + 1..]
-                .iter()
-                .filter(|&&q| matches!(term.ops[q], Op::Gamma { .. }))
-                .count() as i64;
-            let flip = if gammas_after % 2 == 0 { 1 } else { -1 };
-            let factor = match term.ops[k] {
-                Op::Gamma { mu, .. } => {
-                    carriers.push(format!("G{}", name(mu)?));
-                    None
-                }
-                Op::Sigma { mu, nu, .. } => {
-                    carriers.push(format!("S{},{}", name(mu)?, name(nu)?));
-                    None
-                }
-                Op::Identity { .. } => None,
-                // γ⁰P_L†γ⁰ = P_R and γ⁰γ⁵†γ⁰ = −γ⁵ under conjugation.
-                Op::ProjM { .. } => Some((if conjugate { (1, 1) } else { (1, -1) }, 2)),
-                Op::ProjP { .. } => Some((if conjugate { (1, -1) } else { (1, 1) }, 2)),
-                Op::Gamma5 { .. } => Some((if conjugate { (0, -1) } else { (0, 1) }, 1)),
-                _ => return None,
-            };
-            if let Some(((p, q), halves)) = factor {
-                let q = q * flip;
-                (x, y) = (x * p + y * q, x * q + y * p);
-                scale *= halves;
-            }
-        }
-        // The term's coefficient, with this crate's momentum sign on the conjugate.
-        let sign = if conjugate && n_p % 2 == 1 { -1.0 } else { 1.0 };
-        let coeff = term.coeff * sign;
-        for (g5, part) in [(false, x), (true, y)] {
-            if part == 0 {
-                continue;
-            }
-            let value = coeff * part as f64 / scale as f64;
-            *form.entry((carriers.clone(), g5)).or_default() += (value * 1e9).round() as i64;
-        }
-    }
-    form.retain(|_, v| *v != 0);
-    Some(form)
 }
 
 /// Resolve raw vertex definitions into `Vertex`es
@@ -1810,27 +1680,29 @@ mod tests {
         }
     }
 
-    /// The partner exchange stays on the class it was measured on. A charged Goldstone's
-    /// Yukawa (`V_88`, `[t~, b, G+]`, `FFS1`/`FFS3`) keeps its own couplings; a CKM
-    /// vector current keeps binding its partner's coupling on the same key. Mapping
-    /// every two-fermion charged vertex would flip the Goldstone Yukawas (`GC_15`,
-    /// `GC_21` against their partner's), which no measurement supports. SMEFTsim's
-    /// `t b W H` contacts (`V_290`, `V_329`, `FFVS*`) carry a gamma on every term and
-    /// bind their partners; with every coefficient real, as `restrict_massless` sets
-    /// them, the value each binds is its own.
+    /// A charged Goldstone's Yukawa (`V_88`, `[t~, b, G+]`, `P_L` and `P_R`) binds its
+    /// partner's couplings on the exchanged chirality, and the value it binds is minus the
+    /// conjugate of its own, as Hermiticity has it; a CKM vector current binds its
+    /// partner's coupling on the same key. SMEFTsim's `t b W H` contacts (`V_290`,
+    /// `V_329`, `FFVS*`) bind their partners; with every coefficient real, as
+    /// `restrict_massless` sets them, the value each binds is its own.
     #[test]
-    fn the_partner_exchange_is_limited_to_gamma_currents() {
+    fn charged_yukawas_and_currents_bind_their_partners() {
         let sm = sm::sm_model(sm::SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(sm.clone());
         let id = sm.vertex_id("V_88").unwrap();
-        assert!(sm.conjugate_couplings(id).is_none());
-        for key in sm.vertex_def(id).couplings.keys() {
-            assert_eq!(
-                sm.bound_coupling(id, *key),
-                BoundCoupling {
-                    id: sm.vertex_def(id).couplings[key],
-                    sign: 1
-                },
-                "V_88 {key:?}"
+        let map = sm.conjugate_couplings(id).expect("V_88 has a partner");
+        for (key, &own) in &sm.vertex_def(id).couplings {
+            let bound = map[key];
+            assert_ne!(bound.id, own, "V_88 {key:?}");
+            assert_eq!(sm.bound_coupling(id, *key), bound);
+            let (own, value) = (
+                evaluated.coupling(own),
+                evaluated.coupling(bound.id) * f64::from(bound.sign),
+            );
+            assert!(
+                (value + own.conj()).norm() <= 1e-15 * own.norm(),
+                "V_88 {key:?}: binds {value}, its own is {own}"
             );
         }
 
@@ -2035,15 +1907,11 @@ mod tests {
         }
     }
 
-    /// The self-conjugate dipole keeps its couplings, and its CP-odd term, written as
-    /// `[γ^μ, p̸](P_L − P_R)` with projectors, enters negated: the rooting evaluates
-    /// that chain with its projectors exchanged. The gauge term and the CP-even
-    /// `[γ^μ, p̸]` enter as written; so do both terms of the Yukawa, the pseudoscalar
-    /// one's real coupling included, and the same chains beside a scalar behave as
-    /// the dipole's. Dropping the sign fails this test, and every
-    /// `*_toy_cpodd` row against MadGraph.
+    /// Every term of a self-conjugate vertex, the CP-odd `[γ^μ, p̸](P_L − P_R)` among
+    /// them, keeps its own coupling with sign `+1`: what the vertex's two readings differ
+    /// by is in the structure the evaluator roots, not in the coupling.
     #[test]
-    fn a_projector_written_cp_odd_dipole_term_enters_negated() {
+    fn a_self_conjugate_vertex_keeps_its_couplings_and_signs() {
         let model = toy_cpodd();
         // Enumeration splits the vertex by coupling orders (`V_ututzt#1`, ...).
         let mut seen = Vec::new();
@@ -2053,7 +1921,7 @@ mod tests {
             }
             for (key, &g) in &v.couplings {
                 let name = model.lorentz_struct(v.lorentz[key.1]).python_name.clone();
-                let sign = if name == "FFV9" { -1 } else { 1 };
+                let sign = 1;
                 assert_eq!(
                     model.bound_coupling(VertexId(i), *key),
                     BoundCoupling { id: g, sign },
@@ -2066,7 +1934,7 @@ mod tests {
         seen.sort();
         assert_eq!(seen, ["FFV1", "FFV11", "FFV9"]);
         // The same chains beside a scalar, and the Yukawas, whose chains carry no gamma.
-        for (base, negated) in [("V_ututzht", "FFVS4"), ("V_ututht", "")] {
+        for base in ["V_ututzht", "V_ututht"] {
             let mut terms = 0;
             for (i, v) in model.vertices.values().enumerate() {
                 if v.name.split('#').next() != Some(base) {
@@ -2074,7 +1942,7 @@ mod tests {
                 }
                 for (key, &g) in &v.couplings {
                     let name = model.lorentz_struct(v.lorentz[key.1]).python_name.as_str();
-                    let sign = if name == negated { -1 } else { 1 };
+                    let sign = 1;
                     assert_eq!(
                         model.bound_coupling(VertexId(i), *key),
                         BoundCoupling { id: g, sign },
