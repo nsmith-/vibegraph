@@ -274,11 +274,58 @@ over √8, "own" the error from the runs' own errors; the χ² has 7 degrees of 
   the one with all eight; the column without seed 15 only shows how much one seed does.
 - **Seed 15 fell on large weights**: its sixth iteration gives a total of 2951 ± 139 pb
   where iterations 3 to 5 give 3075 to 3169, and its S part with two jets has an error of 36 pb, three
-  to five times the others'. I did not look for the points behind it.
+  to five times the others'. One point is behind it (next section).
 - S with two jets scatters more than the runs' errors say (χ² 14.7 for 7, p = 0.04). Seed 14
   shows the same kind of tail in S with one jet (error 11.9 pb against 3.3 to 6.2).
 - Eight seeds are fewer than the twenty the repository asks for before a heavy-tailed
   spread is believed.
+
+# The point behind seed 15
+
+I ran seed 15 again with a build of `a6ef691` that only prints: every point of the kept iterations
+3 to 6 worth more than 0.5 pb in its iteration. Iterations and parts are the original's. Each of the
+970 points, evaluated again alone, gives its weight back.
+
+**One point of the sixth iteration is worth −135.9 pb**, 2.0 % of the run's modulus. Without it the
+iteration gives 3087 pb. If the four iterations count equally it moved the seed by −34 pb
+(an estimate; I did not integrate without it).
+
+- S with two jets, Born u u → e+ e− u u (or its charm copy), jets at 10.05 and 12.17 GeV, cut at 10.
+- A gluon of pT 0.30 GeV near beam 0: ξ = 0.0066, 1 − y = 0.0012.
+- Terms: soft −136.4, collinear −117.5, soft-collinear +118.3, Born 0.0008, virtual (its stand-in) 0.003 pb.
+- The event's jets pass (10.11 and 12.17 GeV), but its lowest clustering scale is 9.992 GeV:
+  the merging cut drops the event by 0.008 GeV. At this hardness Π = 0, so the event would be in S
+  and cancel the counterterms.
+
+The same point with another emission:
+
+| | event | weight, pb |
+|---|---|---|
+| ξ 0.0066 → 0.0032 | passes | −1.3 |
+| ξ down to 1.7e-5 (six more steps) | passes | −0.4 to +0.14 |
+| 1 − y down to 1.0e-6 (five steps) | passes | −1.0 to −0.02 |
+| 24 azimuths | fails at 18 | −111 to −143; else −1.3 to −6.6 |
+
+**The cancellation returns in both limits, so this is a sampling tail, not a fault in the
+subtraction.** That is one point; it does not show that every such point behaves.
+
+All 883 points of the two-jet parts above 0.5 pb (iterations 3 to 6):
+
+| | points | sum, pb | share of Σw² | negative |
+|---|---|---|---|---|
+| S: Born passes, event fails | 108 | −251 | 95 % (about half without the one point) | 93 |
+| S: shower vetoed (radiation hardest) | 115 | +52 | 2.5 % | 37 |
+| S: both pass | 267 | −18 | 2.6 % | 133 |
+| H: both pass | 228 | −189 | 69 % | 183 |
+| H: Born fails, event passes | 122 | +158 | 27 % | 0 |
+| H: event fails | 27 | −24 | 2 % | 27 |
+| H: vetoed | 16 | +14 | 1 % | 0 |
+
+- In S the largest weights are mostly negative. A seed without one should then read S a little
+  high, with a small error. This is inferred from one traced run.
+- In H most of the large weights are the shower's counterterm.
+- Not done: `from_a_beam` draws y denser towards a beam because of this mismatch; nothing of the
+  kind protects small ξ. Whether that would help is not tested.
 
 # The patches
 
