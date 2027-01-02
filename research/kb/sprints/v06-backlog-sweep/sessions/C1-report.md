@@ -93,7 +93,18 @@ Mutations, on `639189e4`:
 
 ## Gate
 
-Running on `639189e4`; results to be added.
+Measured on `639189e4`, which has the integration branch merged at `a7b3494`.
+Later commits on this branch change only this report. Debug info and incremental
+builds were off (disk only).
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
+| `cargo test --workspace --no-fail-fast` | 2620 passed, 0 failed, 31 ignored, 83 binaries |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout, submodule empty | 2620 passed, 0 failed, 31 ignored, 83 binaries |
+| `python3 scripts/kb.py lint` | 0 errors, 11 warnings, none on a file of this session |
 
 `validate-sigma` and `validate-hadronic` were not run: the brief asks for them
 only if a map changed.
