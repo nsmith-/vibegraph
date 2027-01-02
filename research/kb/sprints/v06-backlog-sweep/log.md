@@ -354,3 +354,6 @@
   close-out: cards with a very narrow forced line, last read before v0.4.1, are worth reading again.
 * **L2, interim:** on card 195 the diagrams (21456) and |M|² (four classes, 1e-12) equal MadGraph 3.7.1's. The current code still reads about 6.19 pb
   (one short seed). 3.7.1 on the whole card is running. Allowed: MadGraph 2.6.5 and Python 2.7, in scratch.
+* **I1, interim: the spike of the refused VBS card 709 comes from the automatic τ map.** `--map-tau log` gives 10⁵ effective points where the
+  default gives about 12. The limit in [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) is now max(1/2, 3/(k+2)). A change of the automatic rule is a
+  separate piece after I1's hand-back. The orchestrator repeats the comparison with another PDF set.
