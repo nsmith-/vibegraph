@@ -554,3 +554,73 @@ Whether this has to do with the 0.7 pb at the real densities is not shown.
 
 Gate at `141ab760`, `cargo test --locked --workspace --no-fail-fast`: 3176 passed,
 0 failed, 58 ignored; fmt and both clippy lines clean.
+
+# Addendum: the measure of the radiation with two jets
+
+Asked by the manager: is the integration over the radiation variables and the sectors
+behind the excess in `q g`? **Nothing was found wrong, at 0.2 to 0.4% of the leading
+order.** Toy densities, no virtual, `α_s` 0.118; the tests are in
+`vibegraph-lib/src/nlo/fks/radiation_tests.rs`. Means are unweighted, errors quoted.
+
+**The draw of a sector** is exact: its average over the pick equals the sum over the
+sectors to 1e-10 at 1473 points of four Borns, with even and with learnt shares (one 7.83
+times the even one). In the suite.
+
+**The subtraction parameters.** `u g → e⁺e⁻ u g`, leading order 14.90 pb; the change of
+everything but the virtual against the defaults (`ξ_cut` 0.5, `δ_I` = `δ_O` = 1), at the
+same points, 200k × 8 a seed:
+
+| Settings | Seeds | Change (pb) | χ²/dof |
+|---|---|---|---|
+| wide: `ξ_cut` 1.0, `δ_I` 2.0, `δ_O` 1.6 | 5 | −0.021 ± 0.034 | 0.15 |
+| narrow: 0.2, 0.3, 0.5, ranges 0.3 and 0.6 | 5 | −0.053 ± 0.062 | 0.87 |
+| `δ_I` 0.2 | 5 | +0.0014 ± 0.0008 | 0.33 |
+| `δ_O` 0.2 | 5 | −0.0014 ± 0.0100 | 0.80 |
+| `ξ_cut` 0.1 | 5 | +0.139 ± 0.087 | 2.08 |
+| `ξ_cut` 0.1, ten other seeds, 400k × 8 | 10 | −0.009 ± 0.041 | 1.17 |
+| `g u`, wide | 5 | −0.038 ± 0.056 | 1.70 |
+
+The first `ξ_cut` row scattered more than its errors allow, hence the second. The 0.2% asked
+for (0.03 pb) is met by the two `δ` rows only; wide and the second `ξ_cut` row are at
+0.23% and 0.27%, narrow at 0.42%, `g u` at 0.37%.
+
+**Part by part**, independent runs, 5 seeds of 1M × 8 (about 60k points a channel and
+iteration on average, far above the 512-point floor), pb:
+
+| | Integrated | Real − counter-events | Remnants | Sum | χ²/dof | Largest weight | Beyond 1e4 pb, a run |
+|---|---|---|---|---|---|---|---|
+| default | 1.249 ± 0.005 | −13.249 ± 0.090 | 8.899 ± 0.020 | −3.101 ± 0.090 | 0.08 | 3.3e6 | 14 000 to 30 000 |
+| wide | 1.128 ± 0.006 | −8.559 ± 0.195 | 4.497 ± 0.027 | −2.934 ± 0.194 | 0.73 | 2.3e6 | 12 000 to 32 000 |
+| narrow | 2.518 ± 0.006 | −12.253 ± 0.114 | 6.688 ± 0.018 | −3.047 ± 0.114 | 0.48 | 1.6e6 | 8 000 to 27 000 |
+
+The sums are good to 0.6 to 1.3% of the leading order only. Weights are before the
+Jacobian of VEGAS.
+
+**Hard radiation**, where there are no counter-events and the parameters cannot show
+anything: events of the two-jet sectors with three jets are the leading order of three jets.
+Beams of `g` and `u`, `α_s` 0.1123: 21.291 ± 0.048 pb from the sectors (5 seeds of
+2M × 8, χ²/dof 0.62), 21.246 ± 0.076 from `vibegraph integrate` of `p p > e+ e- j j j`
+(5 seeds of 500k × 8): +0.045 ± 0.090, or 0.2 ± 0.4%.
+
+**Not excluded**: a fault below these errors, one of the virtual, or one that only the real
+densities show (the densities and luminosities have their own test, above).
+
+**Mutations.** One build with both the probability of the drawn sector replaced by 1/n and
+the measure of event and counter-events times 1.1 fails all three tests: −6.3 ± 0.1 and
++17.3 ± 0.2 pb for zero, 106.5 ± 0.5 pb for 21.25, and the exact test. In the two
+statistical tests the limit on the error trips first; the values are off by more than 50σ
+as well. The 1.1 was not run alone. It is linear in the real part, so the table above
+predicts +0.47 pb for wide, 11σ for the test, and only 0.1 pb for narrow, which would
+not see it.
+
+**To run** the two long tests, 14 and 6 minutes, ignored in the suite:
+`cargo test -p vibegraph-lib --lib radiation_tests::two_jets -- --ignored` and
+`… radiation_tests::radiation_that -- --ignored`. Both pass at these budgets.
+
+**Not run**: `g u` with the narrow settings; the full sum over sectors as an integral, since
+the draw is exact point by point.
+
+Outside the test files only `FksIntegrand::sector_shares` changed, to `pub(super)`.
+
+Gate on the merge with the sprint branch at `180211c7`, `cargo test --locked --workspace
+--no-fail-fast`: 3178 passed, 0 failed, 64 ignored; fmt and both clippy lines clean.
