@@ -68,7 +68,8 @@ pub enum InducedIntegrandError {
     #[error(
         "dynamical_scale_choice = -1 takes the scale from a clustering along tree diagrams, \
          which a loop-induced process does not have; set dynamical_scale_choice = 3 (half the \
-         sum of the transverse masses) or fix the scales with fixed_ren_scale, \
+         sum of the transverse masses) or first_transverse_mass (that of the first outgoing \
+         particle), or fix the scales with fixed_ren_scale, \
          fixed_fac_scale1 and fixed_fac_scale2, and leave matching off (ickkw = 0)"
     )]
     ClusteredScale,

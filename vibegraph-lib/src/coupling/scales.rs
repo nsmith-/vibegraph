@@ -113,7 +113,21 @@ pub enum DynamicalChoice {
     PartonicEnergy,
     /// `5`: invariant mass of the first incoming leg, for decay processes.
     DecayingMass,
+    /// [`FIRST_TRANSVERSE_MASS`]: transverse mass `√((E + p_z)(E − p_z))` of the first
+    /// outgoing leg, in the order of the process line.
+    FirstTransverseMass,
 }
+
+/// The `dynamical_scale_choice` of [`DynamicalChoice::FirstTransverseMass`], which a run
+/// card may also give as the word [`FIRST_TRANSVERSE_MASS_WORD`].
+///
+/// It is no value of MadGraph's, whose `setscales.f` stops on it: there the same scale is a
+/// `user_dynamical_scale`, such as `validation/nlo/loop_induced/higgs_mt_scale.f`, under
+/// `dynamical_scale_choice = 0`.
+pub const FIRST_TRANSVERSE_MASS: i64 = 101;
+
+/// How a run card names [`FIRST_TRANSVERSE_MASS`].
+pub const FIRST_TRANSVERSE_MASS_WORD: &str = "first_transverse_mass";
 
 impl DynamicalChoice {
     /// The run-card integer, or `None` for `0` (a user-edited Fortran function)
@@ -126,6 +140,7 @@ impl DynamicalChoice {
             3 => Some(DynamicalChoice::HalfSumTransverseMass),
             4 => Some(DynamicalChoice::PartonicEnergy),
             5 => Some(DynamicalChoice::DecayingMass),
+            FIRST_TRANSVERSE_MASS => Some(DynamicalChoice::FirstTransverseMass),
             _ => None,
         }
     }
@@ -139,6 +154,7 @@ impl DynamicalChoice {
             DynamicalChoice::HalfSumTransverseMass => 3,
             DynamicalChoice::PartonicEnergy => 4,
             DynamicalChoice::DecayingMass => 5,
+            DynamicalChoice::FirstTransverseMass => FIRST_TRANSVERSE_MASS,
         }
     }
 
@@ -152,7 +168,9 @@ impl DynamicalChoice {
     /// collider energy, a constant of the run checkable by inspection; at
     /// hadron beams it varies per event and no run selects it. Choices 1, 2
     /// and 5 have value tests and no reference run, so a cross section under
-    /// one has nothing on the other side of it.
+    /// one has nothing on the other side of it. [`FIRST_TRANSVERSE_MASS`] is measured at
+    /// proton beams, by the Higgs-plus-jet runs of
+    /// `validation/nlo/loop_induced_sigma_reference.json`.
     fn has_oracle(self, closed: ClosedForms) -> bool {
         match closed {
             ClosedForms::FixedBeams => matches!(
@@ -163,7 +181,9 @@ impl DynamicalChoice {
             ),
             ClosedForms::HadronBeams => matches!(
                 self,
-                DynamicalChoice::Clustered | DynamicalChoice::HalfSumTransverseMass
+                DynamicalChoice::Clustered
+                    | DynamicalChoice::HalfSumTransverseMass
+                    | DynamicalChoice::FirstTransverseMass
             ),
             ClosedForms::Refuse => self == DynamicalChoice::Clustered,
         }
@@ -319,7 +339,8 @@ fn carry_memo(role: MemoRole, input: &ClusterInput<'_>, memo: JetMemo) {
 pub enum ScaleError {
     #[error(
         "run card selects dynamical_scale_choice = {choice}: setscales.f implements 0 as a \
-         user-edited Fortran function and stops on every other value"
+         user-edited Fortran function and stops on every other value (the transverse mass of \
+         the first outgoing particle, sqrt(m^2 + pT^2), is first_transverse_mass here)"
     )]
     UnsupportedChoice { choice: i64 },
     #[error(
@@ -370,7 +391,7 @@ pub enum ScaleError {
         "run card selects dynamical_scale_choice = {choice}: of the closed forms 1-5, only 3 \
          (measured by banked runs at fixed and at proton beams) and, at fixed beams, 4 (the \
          collider energy) are evaluated; no reference run selects 1, 2 or 5, or 4 at hadron \
-         beams"
+         beams, or 101 (first_transverse_mass) at fixed beams"
     )]
     UnhonouredScaleChoice { choice: i64 },
 }
@@ -393,7 +414,8 @@ pub enum ClosedForms {
     FixedBeams,
     /// Proton beams: choice 3, checked by `pp_to_ttx_dsc3` and `pp_to_zj_dsc3`
     /// (cross sections over five seeds and the per-event `SCALUP`, `<rscale>`
-    /// and `<pdfrwt>` of every banked event). 1, 2, 4 and 5 are refused: `√ŝ`
+    /// and `<pdfrwt>` of every banked event), and [`FIRST_TRANSVERSE_MASS`], checked by
+    /// cross sections of Higgs plus jet. 1, 2, 4 and 5 are refused: `√ŝ`
     /// is no constant there, and no banked run selects any of them.
     HadronBeams,
     /// Every closed form refused, for a caller with no oracle for any.
@@ -920,6 +942,7 @@ fn closed_form_value<F: Real>(
             let p = &incoming[0];
             mg_dot(p, p).max(F::zero()).sqrt()
         }
+        DynamicalChoice::FirstTransverseMass => transverse_mass(&outgoing[0]),
         DynamicalChoice::Clustered => unreachable!("handled by the caller"),
     }
 }
@@ -1376,7 +1399,8 @@ mod tests {
     /// rather than approximated. [`ClosedForms::FixedBeams`] compiles choice 3
     /// (`gg_to_gg_cg`'s banked run measures it per event) and choice 4 (the
     /// collider energy there); [`ClosedForms::HadronBeams`] compiles choice 3
-    /// alone (`pp_to_ttx_dsc3` and `pp_to_zj_dsc3`); both refuse 1, 2 and 5,
+    /// (`pp_to_ttx_dsc3` and `pp_to_zj_dsc3`) and the transverse mass of the
+    /// first outgoing leg; both refuse 1, 2 and 5,
     /// which rest on this module's value tests alone, and
     /// [`ClosedForms::Refuse`] refuses all five.
     ///
@@ -1386,7 +1410,7 @@ mod tests {
     /// refusal the code cannot justify.
     #[test]
     fn an_unhonoured_scale_choice_is_refused() {
-        for choice in [1, 2, 3, 4, 5] {
+        for choice in [1, 2, 3, 4, 5, FIRST_TRANSVERSE_MASS] {
             let text = format!("{choice} = dynamical_scale_choice");
             assert_eq!(
                 ScaleChoice::from_run_card(&card(&text)),
@@ -1398,7 +1422,7 @@ mod tests {
             // none does.
             for (closed, honoured_choices) in [
                 (ClosedForms::FixedBeams, &[3, 4][..]),
-                (ClosedForms::HadronBeams, &[3][..]),
+                (ClosedForms::HadronBeams, &[3, FIRST_TRANSVERSE_MASS][..]),
             ] {
                 let compiled = ScaleChoice::from_run_card_for(&card(&text), closed);
                 if honoured_choices.contains(&choice) {
@@ -1593,6 +1617,22 @@ mod tests {
             .scales(&event(&CLOSED_FORM_LEGS))
             .expect("scales");
         assert_dynamic(scales, 52f64.sqrt() + 13.0, "choice 2");
+    }
+
+    /// [`FIRST_TRANSVERSE_MASS`], by its word as by its number: the transverse mass
+    /// `√(m² + p_T²)` of the first leg alone, `√52`.
+    #[test]
+    fn the_first_transverse_mass_is_that_of_the_first_outgoing_leg() {
+        let by_number = compiled(FIRST_TRANSVERSE_MASS);
+        let by_word = ScaleChoice::compile(&partonic_card(
+            "first_transverse_mass = dynamical_scale_choice",
+        ))
+        .expect("the word is read");
+        assert_eq!(by_number, by_word);
+        assert_eq!(by_word.choice(), DynamicalChoice::FirstTransverseMass);
+        let scales = by_word.scales(&event(&CLOSED_FORM_LEGS)).expect("scales");
+        assert_dynamic(scales, 52f64.sqrt(), "the first transverse mass");
+        assert!((52f64.sqrt() - (27f64 + 25.0).sqrt()).abs() < 1e-15);
     }
 
     /// Choice 5, the invariant mass of the first incoming leg, read off a moving

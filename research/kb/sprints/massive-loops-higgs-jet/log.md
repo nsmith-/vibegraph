@@ -203,3 +203,47 @@
   within the table's rounding, the other 9 higher by 0.1 to 0.9% past
   the rounding edge; suspected, not proven, the top mass or the
   table's own integration error. Sent to H1: gate on these.
+* **RB merged** (`claude/fxfx-R6` at `7c6fb798`, *agent-run*): four rows,
+  five seeds each: `hj_top` (above); the effective vertex 32.461 ± 0.005
+  fb above 400 GeV, agreeing with a closed form at 18 thresholds;
+  `g g > a a` 2.794 ± 0.006 pb; five flavours, `p p > e+ e- j`, LO
+  245.23 ± 0.08, NLO 338.52 ± 0.49 pb, K 1.3804 ± 0.0020. MadGraph keeps
+  `q q~ > a a` under `[noborn=QCD]` though its squared loop has poles
+  and says nothing; `p p > h j` has 16 subprocesses and no tree. RB's
+  mutation (t and u exchanged in `q g`) survives both cross-section
+  rows.
+* **H1 merged** (`claude/mlh-H1` at `65c1673a`): `p p > h j` through
+  the top loop. *Agent-run* on `659e9afe`: fmt, both clippy lines,
+  workspace and hermetic 3262 passed, 0 failed; amplitudes against
+  RA's bank 4e-11 or better for the four processes of `h j`; 18 slices
+  against MadGraph, mean pull +0.28 ± 0.24, χ² 27; above 400 GeV
+  11.929 ± 0.014 against 11.939 ± 0.011 fb; the table's heavy-top
+  column at all 18 thresholds; its top-loop column low at nine by up
+  to 0.6% past rounding, and a top mass of 172.76 GeV reproduces all
+  18 (evidence, not proof). New: scale `first_transverse_mass`;
+  `[noborn=QCD]` runs include every massive quark; a one-point test of
+  which beam the gluon came from (no cross section sees it).
+  *Manager-run* on the merged tip `4398f48`, with `PDF4LHC15_nnlo_mc`
+  fetched here under the owner's consent: fmt, both clippy lines,
+  hermetic **3262 passed, 0 failed, 68 ignored**;
+  `validate_loop_induced_quadrature` 2 passed (`hj_top` χ² 12.9 for 18
+  slices, `hj_eft` 14.6); `validate_loop_induced` 2 passed (3029 s).
+* **Not clean, and open**: the binary's cumulative values between 700
+  and 900 GeV are above the noise-free quadrature by 0.2 to 0.4% at
+  +3.1, +2.3, +2.3, +2.5, +1.9σ, and 1.6σ below it at 1250; the gate
+  passes because each pull against MadGraph is under its bound. Five
+  in a row of one sign is not chance: the sampler's error, a bias at
+  the threshold, or the references. H1 asked for 20 seeds above 700
+  against the quadrature; the gate is not to be loosened.
+* **The excess from 700 to 900 GeV was a fluctuation** (H1, *agent-run*,
+  merged at `9655afce`): against 0.496001 fb from the quadrature above
+  700 GeV, the gate's five seeds read +3.1σ; 20 fresh seeds in one open
+  run 0.495722 ± 0.000243 (−1.15σ, spread over quoted error 1.00); 20
+  fresh seeds of every slice sum to 0.496028 ± 0.000276 (+0.10σ); the
+  command's own integrand on a grid without the sampler 0.495999. Over
+  all slices χ²/dof 0.99 on 361; mean slice pull 0.00 ± 0.24, so an
+  offset of the gate's size is excluded at 6σ and one below 0.1% is
+  not. My premise was wrong: the thresholds are sums of the same
+  slices, not independent runs. Gate, seeds and limits unchanged; a
+  grid test added. *Manager-run* on the merged tip: fmt, both clippy
+  lines.

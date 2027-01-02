@@ -73,8 +73,8 @@ struct SubprocessObject {
 struct AmplitudeObject {
     /// One-loop diagrams of the amplitudes evaluated.
     diagrams: usize,
-    /// The massive quarks whose loops were left out. Empty if every quark the process
-    /// card allows is in the loops.
+    /// The quarks whose loops were left out though the process card allows them. Always
+    /// empty: every quark of the model is in the loops, a massive one with its mass.
     quarks_left_out: Vec<String>,
     /// The subprocesses left out because they have a tree diagram at leading order.
     subprocesses_with_tree: Vec<String>,
@@ -143,7 +143,7 @@ pub(super) fn require_run_card(args: &IntegrateArgs) -> Result<(), CliError> {
         ErrorKind::Card,
         "a [noborn=QCD] process needs a --run-card: the default one chooses the scales by \
          clustering tree diagrams (dynamical_scale_choice = -1), which the process has none of. \
-         Give one with dynamical_scale_choice = 3 or fixed scales",
+         Give one with dynamical_scale_choice = 3 or first_transverse_mass, or fixed scales",
     ))
 }
 
@@ -173,7 +173,7 @@ pub(super) fn run(
     }
 
     let mut compile = phase::start(PhaseName::Compile);
-    let content = LoopContent::massless_coloured(evaluated);
+    let content = LoopContent::every_coloured(loops.model());
     let induced = InducedProcess::new(card, loops, evaluated, &content).map_err(|e| {
         err(
             ErrorKind::Process,
@@ -185,14 +185,6 @@ pub(super) fn run(
             "{} left out of '{process}': each has a tree diagram, so its leading order is not \
              loop-induced; integrate it without the brackets",
             induced.with_tree().join(", ")
-        );
-    }
-    if !induced.quarks_left_out().is_empty() {
-        warn!(
-            "only massless quarks are in the loops; those of {} are left out. Exclude them in \
-             the process ('/ {}') for a cross section that says so",
-            induced.quarks_left_out().join(", "),
-            induced.quarks_left_out().join(" ")
         );
     }
     let groups = induced.groups();

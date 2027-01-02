@@ -232,6 +232,10 @@ name = "validate_nlo_drell_yan"
 required-features = ["extended-validation"]
 
 [[test]]
+name = "validate_loop_induced_quadrature"
+required-features = ["extended-validation"]
+
+[[test]]
 name = "validate_nlo_fks"
 required-features = ["extended-validation"]
 
