@@ -1,7 +1,7 @@
 ---
 type: Session Report
-title: "V1 report: `$` lists per process line, and vetoed pairing weights"
-description: "Each subprocess is vetoed by its own line's `$` list, and a vetoed card's pairings are weighted by their vetoed amplitudes: dy_two_lists 481.93(24) against MadEvent's 481.89(34) pb. `$` on a decay waits for D1."
+title: "V1 report: `$` lists per process line and per decay, and vetoed pairing weights"
+description: "Each subprocess is vetoed by its own line's `$` list, and a vetoed card's pairings are weighted by their vetoed amplitudes: dy_two_lists 481.93(24) against MadEvent's 481.89(34) pb. `$` on a decay: e+ e- > z h, h > e+ e- mu+ mu- $ z reads 80.57(7) zb against MadEvent's 80.51(6)."
 status: draft
 tags: [sprint-p, onshell-veto, decay-chains, identical-particles, cuts, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
@@ -13,8 +13,10 @@ sources:
   - {id: r1, resource: "R1-report.md", title: "R1 report, the amplitudes"}
   - {id: r2, resource: "R2-report.md", title: "R2 report, the cross sections"}
 ---
-Starting commit `7ac997b5`. Item 1 is `528f71a2`, item 2 is `712cae98`. **Item 3, a
-veto on a decay, is not started**: it needs D1 merged.
+Starting commit `7ac997b5`. Item 1 is `528f71a2`, item 2 is `712cae98`, item 3 is
+`90b3e176`, on the integration branch with D1 in it (`702c3564`). Items 1 and 2 were
+handed back first, and their sections read as they did then. **[Item 3](#item-3-a-veto-on-a-decay)
+has a section and a gate of its own.**
 
 ## What changed
 
@@ -141,7 +143,8 @@ that such a card integrates, on `u d~ > z e+ ve $ w+, z > e+ e-`;
 
 ## Signatures changed
 
-`diagrams/check.rs` is untouched so far.
+These are items 1 and 2, which leave `diagrams/check.rs` alone. Item 3's are in
+[its section](#item-3-a-veto-on-a-decay).
 
 - Removed: `diagrams::forbidden_onshell_ids`, `onshell::refuse_vetoed_pairing_weights`,
   `OnShellVetoError::PairingWeighted`.
@@ -166,7 +169,7 @@ Not reached. This crate never evaluates that propagator form: it drops the diagr
 carry a zeroed line, for a pairing's veto as for a subprocess's. Vetoed fermions are
 handled as before, and `w+ b w- b~ $ t t~` stays informational.
 
-## Gate
+## Gate of items 1 and 2
 
 On `a20c8143`, items 1 and 2 with the integration branch merged in. The commits after
 it change only this report.
@@ -198,17 +201,165 @@ Not run: `pixi run validate`, `validate-hadronic`, the long tiers.
 | `onshell-veto-lists-differing-per-line-refused` | a card with a list per line runs, each subprocess vetoing its own | met |
 | | σ check against MadEvent on one such card | met, `dy_two_lists` |
 | `onshell-veto-with-pairing-weighted-cut-refused` | weights formed from the vetoed amplitudes | met |
-| | the two Wto2Q-3Jets HT cards integrate, or stay refused with the reason recorded | **open**, the cards are private |
-| `onshell-veto-on-decay-refused` | both | open, item 3 |
+| | the two Wto2Q-3Jets HT cards integrate, or stay refused with the reason recorded | met, both integrate |
+| `onshell-veto-on-decay-refused` | a chain card with `$` on a decay runs | met |
+| | its σ matches MadEvent's under the seed policy | met, `zh_h4l_veto` |
 
-For the two private cards, HT-400to800 and HT-800to1500:
+The two private cards, each with its own run card, parameter card and PDF set (325300),
+through `vibegraph integrate ... --target-rel 0.03 --no-maxima-scan -j 2` on `90b3e176`.
+One seed each:
+
+| card | `--check` | σ here / MadGraph − 1 | pull | wall |
+|---|---|---|---|---|
+| HT-400to800 | ok | −1.1 % ± 2.4 % | −0.5 | 418 s |
+| HT-800to1500 | ok, with a substitute PDF set | +0.3 % ± 2.7 % | +0.1 | 399 s |
+
+Both sides are the matrix-element cross section, with `xqcut` and the `ickkw = 1` scales
+applied and **before** the shower's MLM veto, so matching does not enter the comparison. It
+excludes a gross error in the veto or the pairing weights, not one of a few percent.
+MadGraph's numbers are from 2.9.18, and its survey step.
+
+## Item 3: a veto on a decay
+
+The core and every decay of a line, nested ones included, have a `$` list of their own. A
+propagator takes the list of the innermost decay whose products include all of the
+line's, found by the chain node the diagram already records. Nothing new is stored on a
+diagram, and no format number moves.
+
+On `702c3564`, the base of this item, the binary says of `zh_h4l_veto`:
 
 ```text
-vibegraph integrate <card>_proc_card.dat --run-card <card>_run_card.dat --out out --check
+ERROR ... the forbidden on-shell s-channel '$ z' is on the decay 'h > e+ e- mu+ mu-',
+which is not supported: the veto marks the core process's propagators only.
 ```
 
-It should get past the message "carries a '$' veto, and its cut_decays = F exemption
-varies". They timed out before that refusal existed, so `--check` first.
+### The marks through gluing and relabelling
+
+MadGraph's `matrix.f` says which propagators are `P1D`, and the amplitude rows compare
+every diagram, helicity and point with it. All five rows agree to 3e-12 or better.
+
+| row | what it shows |
+|---|---|
+| `ee_to_zh_h_eemumu_vetoz`, the amplitude of `zh_h4l_veto` | both `Z` lines marked, inside, outside and either side of the window |
+| `ee_to_zh_h_eetata_vetoz` | the photon diagrams survive |
+| `ee_to_mumuh_h_eetata_vetoz` | the core's own `Z` on its pole is not marked |
+| `udx_to_lm_m_lln_vetow`, **new** | `mt > lt- lt+ nt $ wt+`: a **Majorana** decays, and its `lt+` is identical to the core's. Both pairings equal MadGraph's at exchanged momenta. The `wt-` line is left alone |
+| `udx_to_w_w_lm_m_lln_vetow`, **new** | the same list one decay deeper, below a forced line of the vetoed particle |
+
+The products of `zh_h4l_veto` are four different particles, so it has no relabelling to
+survive. Identical particles are covered by the two new rows and by
+`a_decays_list_marks_its_own_lines`: seven chains, nested, with a list on either of two
+decays, or a muon or electron pair shared between parts.
+
+The new rows were banked with the pinned MadGraph. `gen_chain_jamps.py` could not read a
+`W(1,n)` broken over two Fortran lines, which is fixed; a committed table
+(`ee_to_mumuh_h_eetata_vetoz`) regenerates byte for byte.
+
+### Cross section
+
+pb, unweighted means.
+
+| row | MadEvent, five seeds | here | pull | χ²/dof |
+|---|---|---|---|---|
+| `zh_h4l_veto`, the gate's five seeds | 8.0509(62)e-8 | 8.0812(110)e-8 | **+2.42** | 0.57 |
+| `zh_h4l_veto`, twenty others | 8.0509(62)e-8 | 8.0572(72)e-8 | +0.66 | 0.94 |
+| `zh_h4l`, the gate's five seeds | 2.1191(26)e-6 | 2.1214(25)e-6 | +0.64 | 0.55 |
+| `zh_h4l`, eight others at twice the precision | 2.1191(26)e-6 | 2.1241(10)e-6 | +1.81 | 0.27 |
+
+The +2.42 passes the test's limit of 3 but is close, so I checked it two ways. Twenty
+other seeds do not repeat it. And neither card has a cut, nor the decay a photon diagram,
+so the share of the width that the veto leaves is an exact two-dimensional quadrature:
+
+| | σ(veto)/σ(full) |
+|---|---|
+| quadrature | 0.037956 |
+| here, twenty and eight seeds | 0.03793(4) |
+| MadEvent | 0.03799(6) |
+
+`generate` runs on the same grid: of 5000 events, none has an electron or muon pair in
+the window (54.567 to 127.809 GeV; the largest pair mass is 54.566), and each carries the
+Higgs as its one status-2 record.
+
+### What is refused, by name
+
+Two decays of one particle to the same products with **different** lists:
+
+- `e+ e- > z z, z > e+ e- mu+ mu- $ z, z > e+ e- mu+ mu-`. Exchanging all of the
+  products gives the same graph with the other decay's lines marked, so the sum over
+  pairings has no one vetoed amplitude.
+- `e+ e- > z z z, z > e+ e- $ z, z > e+ e-`. MadGraph's process identity leaves the list
+  out (`base_objects.py:3795`), so it takes the two for one and drops a list silently.
+
+Equal lists run, and so do different lists that mark nothing. The fermion `P1D` is still
+never evaluated: a decay's zeroed line drops its diagrams, as a core's does.
+
+### An unchanged card
+
+The release binary of `702c3564` against item 3's, by the check used for items 1 and 2:
+96 of 96 enumerations equal (13 refused alike) and 8 of 8 fixed-seed grids equal, by SHA-256.
+
+### Tests and mutations
+
+| mutation | tests that fail |
+|---|---|
+| every line read against the core's list | the amplitude rows, `a_decays_list_marks…`, `…has_a_veto_per_pairing`, `decays_vetoed_in_two_ways…` |
+| the outermost decay instead of the innermost | the amplitude rows, `a_decays_list_marks…` |
+| forced lines marked too | `a_decays_list_marks…`, `decays_vetoed_in_two_ways…` |
+| a decay's products taken where they were before relabelling | all four of the first row |
+| the decays' lists dropped | the same four, and `lines_sharing_a_process_number…` |
+| the decays' lists in reverse order | the amplitude rows, `a_decays_list_marks…` |
+| a nested decay's nodes numbered from the wrong place | `decays_vetoed_in_two_ways…` |
+| either of the two refusals dropped | `decays_vetoed_in_two_ways…` |
+
+None of these tests sees the phase space or the flavour grouping; the σ row sees the
+first, `lines_with_different_lists_are_marked_apart` the second. The σ row cannot see
+anything below about 0.3 %.
+
+**Tests changed because they pinned the refusal**: `check.rs`'s
+`a_forbidden_onshell_line_on_a_decay_is_refused` became
+`a_forbidden_onshell_line_is_kept_by_the_part_it_is_on`; in `cli_hard_errors`,
+`cli_a_forbidden_onshell_line_on_a_decay_is_refused` became
+`cli_decays_vetoed_in_two_ways_are_refused`; one card of `cli_check_only` changed the same way.
+
+### Signatures changed by item 3
+
+- `diagrams/check.rs`: the variant `Unsupported::DecayOnShellVeto` and the private
+  `decay_text` are removed. No function signature changes.
+- `diagrams/mod.rs`, crate-private: `LineLists` is new, and `OnShellLists::of` returns it
+  in place of `&[i64]`. `OnShellLists::ids` and `is_empty` now cover the decays.
+- `diagrams/chain.rs`, private: `stitch_set` takes the lists, `assignments` can refuse.
+- `onshell.rs`, crate-private: `OnShellVeto::new`, `marked_lines` and `with_pairings` take
+  `&LineLists`.
+
+D1's lines (`slot_symmetric_key`, the relabelling) are untouched.
+
+`ProcessFacts::onshell_veto` still reads the core alone: MadGraph sets `sde_strategy = 1`
+from the line's own process and never looks at its decays (`banner.py:5058`).
+
+## Gate of item 3
+
+On `285ff713`, item 3 with the integration branch merged in, M2 included. The commits
+after it change this report, one concept and a line number in a comment.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | ok |
+| `cargo clippy --workspace --all-targets -- -D warnings` | ok |
+| the same with both `extended-validation` features | ok |
+| `cargo test --workspace --no-fail-fast` | 2735 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2735 passed, 0 failed, 32 ignored |
+| `pixi run --skip-deps validate-diagrams` | 63 passed, 0 failed |
+| `pixi run --skip-deps validate-amplitudes` | 51 passed, 0 failed |
+| `pixi run --skip-deps validate-sigma` | 8 passed, 0 failed, 33 ignored (probes and the long tier) |
+| `cli_onshell_veto`, `cli_refused_card_sigma`, `cli_refused_card_sigma_proton` | 4, 1 and 3 passed |
+| `cli_decay_chain_events`, `a_forbidden_onshell_line_on_a_chain_core_matches_madevent` | 1 passed, pull +0.59 |
+| `scripts/check-tracked-files.sh`, `python3 scripts/kb.py lint` | ok |
+
+Not run: `pixi run validate`, `validate-hadronic`, the long tiers. The unchanged-card check,
+the twenty seeds and the event sample used `90b3e176`, before the merge.
+
+`zh_h4l_veto` also runs in the plain `cargo test`, where `onshell_veto_chain_rows` now takes
+210 s on four cores. The refused row cost nothing there before.
 
 ## Found
 
@@ -220,6 +371,10 @@ varies". They timed out before that refusal existed, so `--check` first.
 - **A card that generates one subprocess twice is refused here and summed by MadGraph.**
   This is not new and not about `$`.
 
+- **One seed in twenty of `zh_h4l_veto` missed its target by a factor of seven**: seed 16
+  quotes 81.5 ± 1.1 zb at `--target-rel 2e-3`, the others 0.10 to 0.34. Its value is
+  consistent, so this is a rare large weight and no bias. I did not look further.
+
 ## Concepts corrected
 
 - [s-channel restrictions](../../../process/s-channel-restrictions.md): a list per line,
@@ -228,3 +383,8 @@ varies". They timed out before that refusal existed, so `--check` first.
   `MixedOnShellVeto` means.
 - [identical particles across decays](../../../process/identical-particles-across-decays.md):
   the `$` interaction.
+- For item 3: [s-channel restrictions](../../../process/s-channel-restrictions.md),
+  [supported-card check](../../../process/supported-card-check.md),
+  [decay chains](../../../process/decay-chains.md),
+  [release scope](../../../pipeline/release-scope.md), and the guide's
+  `docs/src/guide/03-diagrams.md`, which also still said that all lines share one list.
