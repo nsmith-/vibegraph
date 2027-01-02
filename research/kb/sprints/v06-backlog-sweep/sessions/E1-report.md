@@ -116,7 +116,8 @@ Three manifest rows name a shell script without a process line (`covered-by`
 of my paths, on both builds alike; it was rerun with the models in place, and the table
 is the rerun. The 107 cards were compared again with the merged head's binary: identical, but
 for the build's own commit in `parameters.json` (`"version"`), which was replaced for
-the comparison.
+the comparison. On the merge with L4, the integration head's binary `e110dc4` against the
+merged one's: 119 cards identical, 5 refused alike, none different.
 
 The record's fields now come in the order the program declares them, not
 alphabetically. Its content is equal, and JSON gives the order no meaning.
@@ -170,15 +171,16 @@ the binary's `output` and `enumerate` ones:
 
 ## Gate
 
-Run at the merge `eb5fea0` of `d184b9f`.
+Run at the merge `8f5f901` of `e110dc4`, with L4 and D1 in it (`validate-reweight` at the merge
+before it, `eb5fea0`).
 
 | command | result |
 |---|---|
 | `cargo fmt --all --check` | rc 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
-| `cargo test --workspace --no-fail-fast` | rc 0: 92 result lines, 2748 passed, 0 failed, 32 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0: 92 result lines, 2748 passed, 0 failed, 32 ignored |
+| `cargo test --workspace --no-fail-fast` | rc 0: 93 result lines, 2752 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0: 93 result lines, 2752 passed, 0 failed, 32 ignored |
 | `pixi run -e madgraph --skip-deps validate-diagrams` | rc 0: 63 passed, 0 failed |
 | `pixi run --skip-deps validate-reweight` (after `fetch-refdata`, `fetch-pdf`) | rc 0: 1 and 3 passed, 0 failed |
 
