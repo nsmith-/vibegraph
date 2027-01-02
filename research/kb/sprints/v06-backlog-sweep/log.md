@@ -196,3 +196,7 @@
   `exact-references-for-two-body-rows`; the MadEvent reproducer is in `madevent-default-survey-bias.md`.
 * **`smeftsim-charged-cp-odd-contacts-have-no-row` closed** by R1's two rows. Re-run by the orchestrator:
   `bg_to_twma_ctwim` and `bxg_to_txwpa_ctwim` agree with MadGraph, 2016 graph entries each, worst 6.9e-16.
+* **R2 merged** at 3f1556c6, before its last gate result was in: it adds tests, tables and generators and
+  changes no source file. Re-run by the orchestrator: `cut_decisions`. Not re-run: the MadEvent cross
+  sections and R2's own σ readers. For T1: the comments on `refuse_misset_floor` call MadEvent's τ minimum a
+  limit, and it is only a scale of the map. V1's brief is written.
