@@ -3,11 +3,15 @@
 //! `gen_cut_decisions.py` with `cuts.f` and `setcuts.f` compiled from each case's
 //! run card.
 //!
-//! Three families: `control` (cards with neither cut below), `met` (`misset`,
-//! `missetmax`) and `iso` (`ptgmin` and the parameters it reads). A family in
-//! [`ENFORCED`] must reproduce every decision. A case of any other family must be
-//! refused, so the first build that compiles one fails here until the family is
-//! added to the list.
+//! Families: `control` (cards with neither cut below), `met` (`misset`,
+//! `missetmax` on Standard Model final states) and `iso` (`ptgmin` and the
+//! parameters it reads). A family in [`ENFORCED`] must reproduce every decision. A
+//! case of any other must be refused, so the first build that compiles one fails
+//! here until the family is added to the list.
+//!
+//! [`RECORD_ONLY`] is the exception: what MadGraph does with a neutral particle
+//! that is no neutrino, which it leaves out of the missing momentum. Those cases
+//! are printed and never required of this crate, whether it refuses them or not.
 //!
 //! What the tables cannot see: a threshold moved by less than the distance of the
 //! nearest point (about 5e-6 relative), and whatever a card outside the cases
@@ -25,6 +29,8 @@ use vibegraph::runcard::RunCard;
 
 /// The families whose every decision this crate reproduces.
 const ENFORCED: &[&str] = &["control"];
+/// The family banked as a record of MadGraph's behaviour, not as a target.
+const RECORD_ONLY: &str = "met_dark_matter";
 
 #[derive(Deserialize)]
 struct Table {
@@ -33,6 +39,9 @@ struct Table {
 
 #[derive(Deserialize)]
 struct Case {
+    /// How many points the isolation formula the run card describes decides
+    /// otherwise than `cuts.f`.
+    documented_formula_differs_at: usize,
     family: String,
     process: String,
     run_card: Vec<String>,
@@ -112,19 +121,27 @@ impl Case {
 fn decisions_match_cuts_f_in_every_enforced_family() {
     let table = table();
     let families: BTreeSet<&str> = table.cases.values().map(|c| c.family.as_str()).collect();
-    assert_eq!(families, BTreeSet::from(["control", "iso", "met"]));
+    assert_eq!(
+        families,
+        BTreeSet::from(["control", "iso", "met", RECORD_ONLY])
+    );
     let mut failures = Vec::new();
     for (name, case) in &table.cases {
         let enforced = ENFORCED.contains(&case.family.as_str());
+        let record_only = case.family == RECORD_ONLY;
         let cuts = match (case.compile(), enforced) {
-            (Ok(cuts), true) => cuts,
+            (Ok(cuts), _) if enforced || record_only => cuts,
+            (Err(e), _) if record_only => {
+                eprintln!("[{name}] {}: {e}", case.process);
+                continue;
+            }
             (Err(CutError::UnimplementedCutActive { name: cut, .. }), false) => {
                 assert!(["misset", "missetmax", "ptgmin"].contains(&cut.as_str()));
                 eprintln!("[{name}] {}: refused for {cut}", case.process);
                 continue;
             }
             (Err(e), _) => panic!("[{name}] {e}"),
-            (Ok(_), false) => panic!(
+            (Ok(_), _) => panic!(
                 "[{name}] compiles now: add its family \"{}\" to ENFORCED",
                 case.family
             ),
@@ -141,7 +158,7 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
             wrong.len(),
             case.points.len()
         );
-        if !wrong.is_empty() {
+        if !wrong.is_empty() && !record_only {
             failures.push((name, wrong));
         }
     }
@@ -166,6 +183,19 @@ fn every_family_holds_both_decisions() {
             accepted >= 40 && rejected >= floor,
             "[{name}] {accepted}/{rejected}"
         );
+    }
+}
+
+/// `cuts.f` rejects on any lepton or other photon inside the cone. Points with a
+/// lepton, and points with a second photon, must tell that from the formula the run
+/// card describes; two photons can only do so at `epsgamma > 1`.
+#[test]
+fn the_table_separates_the_two_readings_of_isoem() {
+    let table = table();
+    for name in ["iso_a_ll_j", "iso_aa_j_epsgamma4"] {
+        let n = table.cases[name].documented_formula_differs_at;
+        eprintln!("[{name}] {n} points");
+        assert!(n >= 20, "[{name}] {n} points");
     }
 }
 

@@ -58,7 +58,9 @@ SEPARATION = {"pta": 20, "draj": 0.4, "ptj": 10, "drjj": 0.4, "etaa": 2.5}
 
 SM, MSSM = "sm", "MSSM_SLHA2"
 # name: (family, model, process, overrides). The control family holds cards with
-# neither cut, on the processes and the point generators of the other two.
+# neither cut, on the processes and the point generators of the other two. The
+# met_dark_matter family records what MadGraph does where a neutral particle that
+# is no neutrino is in the final state, and is not meant to be reproduced.
 CASES = {
     "control_evg": ("control", SM, "u d~ > e+ ve g", {"ptl": 25, "etal": 2.5, "ptj": 20}),
     "control_a_jj": ("control", SM, "u u~ > a g g", SEPARATION),
@@ -71,8 +73,8 @@ CASES = {
     "met_no_neutrino": ("met", SM, "u u~ > e+ e- g", {"misset": 100, "ptl": 25}),
     "met_from_a_decay": ("met", SM, "u d~ > w+ g, w+ > e+ ve",
                          {"misset": 40, "cut_decays": False}),
-    "met_dark_matter_only": ("met", MSSM, "u u~ > n1 n1 g", {"misset": 150, "ptj": 60}),
-    "met_dark_matter_and_neutrinos": ("met", MSSM, "e+ e- > n1 n1 ve ve~", {"misset": 60}),
+    "met_dark_matter_only": ("met_dark_matter", MSSM, "u u~ > n1 n1 g", {"misset": 150, "ptj": 60}),
+    "met_dark_matter_and_neutrinos": ("met_dark_matter", MSSM, "e+ e- > n1 n1 ve ve~", {"misset": 60}),
     "iso_a_j": ("iso", SM, "u u~ > a g", ISO),
     "iso_a_jj": ("iso", SM, "u u~ > a g g", ISO),
     "iso_a_jjj": ("iso", SM, "u u~ > a g g g", ISO),
@@ -81,6 +83,10 @@ CASES = {
     "iso_a_jj_default_cuts": ("iso", SM, "u u~ > a g g", {
         **ISO, "ptj": 20, "etaj": 5, "etaa": 2.5, "drjj": 0.4}),
     "iso_aa_j": ("iso", SM, "u u~ > a a g", ISO),
+    # The limit is symmetric between two photons, so at epsgamma <= 1 the formula
+    # the run card describes rejects every photon pair inside the cone too. Above 1
+    # it accepts some that cuts.f rejects.
+    "iso_aa_j_epsgamma4": ("iso", SM, "u u~ > a a g", {**ISO, "epsgamma": 4.0}),
     "iso_aa_jj": ("iso", SM, "u u~ > a a g g", ISO),
     "iso_aa_jj_no_em": ("iso", SM, "u u~ > a a g g", {**ISO, "isoEM": False}),
     "iso_aa_jjj": ("iso", SM, "u u~ > a a u u~ g", ISO),
@@ -132,8 +138,11 @@ def classes(pdgs, card):
     return out
 
 
-def expected(case, pdgs, masses, point):
-    """(accepted, relative distance to the nearest threshold that was compared)."""
+def expected(case, pdgs, masses, point, documented=False):
+    """(accepted, relative distance to the nearest threshold that was compared).
+
+    `documented` puts each electromagnetic partial sum against the limit at its own
+    distance, as the run card describes the cut, and not as cuts.f computes it."""
     _, _, _, overrides = CASES[case]
     card = {**OFF, **overrides}
     cls = classes(pdgs, card)
@@ -200,7 +209,8 @@ def expected(case, pdgs, masses, point):
                         # in the limit, so each partial sum meets the limit at the
                         # distance before its own: 0 for the nearest partner, whose
                         # limit is then 0. Any partner inside the cone rejects.
-                        at = previous if partners is electromagnetic else d
+                        slipped = partners is electromagnetic and not documented
+                        at = previous if slipped else d
                         limit = eps * pt(point[g]) * (
                             (1 - math.cos(at)) / (1 - math.cos(r0))) ** abs(n)
                         check(total <= limit, total, limit if limit else 1.0)
@@ -392,7 +402,13 @@ def decide(case):
     near = sum(1 for _, _, m in points if m < 1e-3)
     print("%-32s %3d accepted, %3d rejected, %3d within 1e-3 of a threshold, nearest %.1e  %s" % (
         case, accepted, len(points) - accepted, near, min(m for _, _, m in points), compiled))
+    documented = sum(expected(case, pdgs, masses, [[float(x) for x in p] for p in text],
+                              documented=True)[0] != d
+                     for d, (text, _, _) in zip(decisions, points))
+    if documented:
+        print("%-32s %3d decided otherwise by the documented formula" % ("", documented))
     return {
+        "documented_formula_differs_at": documented,
         "family": CASES[case][0], "model": model, "process": process,
         "run_card": run_card(case).splitlines(),
         "madgraph_run_card_inc": compiled,

@@ -9,6 +9,7 @@
    ],
    "run_card": "dy13_default_run_card.dat",
    "overrides": "ptl=0;etal=-1;drll=0;nevents=20000",
+   "note": "Not a reference: no cut and no resonance bounds s-hat, so the value is set by the lower edge of MadEvent sampling at 1 GeV.",
    "compiled": {
     "PTL": "0.000000000000000D+00",
     "MMNL": "0.000000000000000D+00",

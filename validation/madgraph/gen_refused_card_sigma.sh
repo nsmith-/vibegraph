@@ -186,6 +186,8 @@ printf '%s\n' "${selected[@]}" | python3 -c '
 import json, os, re, sys
 here, work, seeds, version_file = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4]
 version = re.search(r"version\s*=\s*(\S+)", open(version_file).read()).group(1)
+notes = {"ee_photon_nocut": "Not a reference: no cut and no resonance bounds s-hat, so the value "
+         "is set by the lower edge of MadEvent sampling at 1 GeV."}
 groups = {}
 for line in sys.stdin:
     name, group, proc, base, overrides = line.rstrip("\n").split("|")
@@ -194,6 +196,7 @@ for line in sys.stdin:
     assert all([r[k] for k in ("compiled", "smin")] == keep for r in runs), name
     groups.setdefault(group, {})[name] = {
         "proc_lines": proc.split(";"), "run_card": base, "overrides": overrides,
+        **({"note": notes[name]} if name in notes else {}),
         "compiled": {k: v for k, v in keep[0].items() if v is not None}, "smin": keep[1],
         "runs": [{k: r[k] for k in ("iseed", "value", "err", "min_sqrt_shat", "lines")} for r in runs]}
 for group, rows in groups.items():
