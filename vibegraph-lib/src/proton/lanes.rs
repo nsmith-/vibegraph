@@ -445,6 +445,7 @@ impl<'a> ProtonIntegrand<'a> {
                         "the census replay read another point's shape"
                     );
                     sc.census.passed(ls.passing.shape[i]);
+                    self.inject_fault();
                 }
             }
         }

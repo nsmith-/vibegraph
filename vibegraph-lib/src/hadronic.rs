@@ -2366,6 +2366,9 @@ pub struct FixedBeamIntegrand<'a> {
     alpha_s_dependent: bool,
     /// The first refusal a sampled point ran into ([`FixedBeamIntegrand::fault`]).
     fault: OnceLock<SampledPointFault>,
+    /// Raised with the first fault ([`stop_at_fault`](Self::stop_at_fault)); a
+    /// signal nobody reads until a caller installs its own.
+    fault_stop: StopSignal,
     /// Whether no leg of any subprocess is polarized, so the matrix element is
     /// summed over every helicity of every external state.
     unpolarized: bool,
@@ -2725,6 +2728,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             config_weights: None,
             alpha_s_dependent: false,
             fault: OnceLock::new(),
+            fault_stop: StopSignal::new(),
             unpolarized,
             map_options: MapOptions::default(),
             maps: None,
@@ -3303,6 +3307,22 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// Keep `fault` unless an earlier one is kept already.
     fn record_fault(&self, fault: SampledPointFault) {
         let _ = self.fault.set(fault);
+        self.fault_stop.request();
+    }
+
+    /// Keep the refusal a debug build injects at the point just evaluated, if
+    /// any ([`crate::fault_point`]).
+    fn inject_fault(&self) {
+        if let Some(fault) = crate::fault_point::at_point() {
+            self.record_fault(fault);
+        }
+    }
+
+    /// Raise `stop` at the first sampled-point [`fault`](Self::fault), so a
+    /// loop that reads it ends at its next check instead of spending its
+    /// budget on a run that will be refused.
+    pub fn stop_at_fault(&mut self, stop: StopSignal) {
+        self.fault_stop = stop;
     }
 
     /// The uniforms the active phase-space map consumes as one mixture: `4n` for
@@ -3432,6 +3452,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             self.prefactor() * weight * m2
         };
         sc.census.passed(value);
+        self.inject_fault();
         value
     }
 
@@ -3505,7 +3526,16 @@ impl<'a> FixedBeamIntegrand<'a> {
                 let scale_u: Vec<f64> = (0..scale_ndim)
                     .map(|_| scale_draw.borrow_mut().next_uniform::<f64>())
                     .collect();
-                self.matrix_element(self.scratch(), momenta, channel, &scale_u)
+                // Past a fault the run is refused, whatever the survey finds: a
+                // survey of zeros ends at its next iteration.
+                if self.fault().is_some() {
+                    return 0.0;
+                }
+                let m2 = self.matrix_element(self.scratch(), momenta, channel, &scale_u);
+                if m2 != 0.0 {
+                    self.inject_fault();
+                }
+                m2
             },
             seed,
             MULTICHANNEL_ADAPT_STREAM,
@@ -3742,6 +3772,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             self.prefactor() * weight * m2
         };
         sc.census.passed(value);
+        self.inject_fault();
         value
     }
 

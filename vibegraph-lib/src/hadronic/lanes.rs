@@ -340,7 +340,10 @@ impl<'a> FixedBeamIntegrand<'a> {
         for (at, outcome) in ls.outcome.iter().enumerate() {
             match outcome {
                 None => sc.census.rejected(),
-                Some(_) => sc.census.passed(out[at / N][at % N]),
+                Some(_) => {
+                    sc.census.passed(out[at / N][at % N]);
+                    self.inject_fault();
+                }
             }
         }
         if let Some(shares) = shares {
@@ -463,6 +466,7 @@ impl<'a> FixedBeamIntegrand<'a> {
                 out[k] = prefactor * weights[k] * ls.m2[k];
             }
             sc.census.passed(out[k]);
+            self.inject_fault();
         }
     }
 

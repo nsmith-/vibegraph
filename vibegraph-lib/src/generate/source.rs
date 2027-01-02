@@ -107,6 +107,10 @@ struct FixedBeamPrepared {
 impl EventSource for SampleSource<'_, '_> {
     fn next_event(&mut self) -> Option<WeightedEvent> {
         let integrand = self.integrand;
+        // The run is refused at a fault, so no event past it is drawn.
+        if integrand.fault().is_some() {
+            return None;
+        }
         let card = self.card;
         let prepare = |point: &AcceptedPoint, u| {
             let mut momenta = Vec::new();
@@ -628,6 +632,10 @@ impl<'s, 'a> ProtonSampleSource<'s, 'a> {
     /// The next event of pass `lane`.
     fn next_from(&mut self, lane: usize) -> Option<WeightedEvent> {
         let sum = self.integrand;
+        // The run is refused at a fault, so no event past it is drawn.
+        if sum.fault().is_some() {
+            return None;
+        }
         let prepare = |point: &AcceptedPoint, u| {
             let (k, event) = sum.event_in_channel(point.channel, &point.u)?;
             let integrand: &ProtonIntegrand<'_> = &sum.parts()[k];

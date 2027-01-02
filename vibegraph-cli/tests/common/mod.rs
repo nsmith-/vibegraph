@@ -8,9 +8,11 @@
 //! item added without one is reported by the first binary that does not call it.
 
 use std::ffi::OsStr;
-use std::fmt::Display;
+use std::fmt::{Display, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use vibegraph::cache::pinned::DEFAULT_PDF_SET;
 
 /// The binary in `cwd`, with `VIBEGRAPH_HOME` pointed at `home` so `cache_root()`
 /// never touches the real `$HOME`, and none of the environment's overrides of
@@ -213,4 +215,85 @@ fn measurement<'a>(line: &'a str, text: &'a str) -> ResultLine<'a> {
         value: in_recorded(value_text),
         error: in_recorded(error_text),
     }
+}
+
+/// A one-member LHAPDF set under [`DEFAULT_PDF_SET`]'s name in `base`: every
+/// parton's `x f(x, Q)` a positive power law in `x` and `1 - x`, the same at
+/// every `Q`, and `αs` falling through its tabulated points.
+#[allow(dead_code)]
+pub fn synthetic_pdf_set(base: &Path) {
+    let dir = base.join(DEFAULT_PDF_SET);
+    std::fs::create_dir_all(&dir).unwrap();
+    let flavors = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 21];
+    let flavor_list = flavors.map(|f| f.to_string()).join(", ");
+    let info = format!(
+        "SetDesc: \"synthetic stand-in grid for a hermetic test\"\n\
+         SetIndex: 247000\n\
+         Format: lhagrid1\n\
+         DataVersion: 1\n\
+         NumMembers: 1\n\
+         Particle: 2212\n\
+         Flavors: [{flavor_list}]\n\
+         OrderQCD: 0\n\
+         FlavorScheme: variable\n\
+         NumFlavors: 5\n\
+         ErrorType: replicas\n\
+         XMin: 1e-07\n\
+         XMax: 1\n\
+         QMin: 1\n\
+         QMax: 100000\n\
+         MZ: 91.1876\n\
+         MUp: 0\n\
+         MDown: 0\n\
+         MStrange: 0\n\
+         MCharm: 1.275\n\
+         MBottom: 4.18\n\
+         MTop: 173.07\n\
+         AlphaS_MZ: 0.118\n\
+         AlphaS_OrderQCD: 0\n\
+         AlphaS_Type: ipol\n\
+         AlphaS_Qs: [1.0, 3.0, 10.0, 30.0, 91.1876, 300.0, 1000.0, 3000.0, 10000.0, 100000.0]\n\
+         AlphaS_Vals: [0.45, 0.25, 0.18, 0.145, 0.118, 0.101, 0.089, 0.080, 0.073, 0.062]\n"
+    );
+    std::fs::write(dir.join(format!("{DEFAULT_PDF_SET}.info")), info).unwrap();
+
+    let x: Vec<f64> = (0..=28)
+        .map(|k| {
+            if k == 28 {
+                1.0
+            } else {
+                10f64.powf(-7.0 + 7.0 * f64::from(k) / 28.0) * 0.999
+            }
+        })
+        .collect();
+    let q = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0];
+    let xf = |flavor: i32, x: f64| -> f64 {
+        let sea = 0.2 * x.powf(-0.1) * (1.0 - x).powi(7);
+        match flavor {
+            21 => 1.5 * x.powf(-0.1) * (1.0 - x).powi(5),
+            2 => sea + 2.0 * x.sqrt() * (1.0 - x).powi(3),
+            1 => sea + x.sqrt() * (1.0 - x).powi(4),
+            f if f.abs() >= 4 => 0.3 * sea,
+            _ => sea,
+        }
+    };
+    let mut dat = String::from("PdfType: central\nFormat: lhagrid1\n---\n");
+    let row = |values: &[f64]| {
+        values
+            .iter()
+            .map(|v| format!("{v:.8e}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    writeln!(dat, "{}", row(&x)).unwrap();
+    writeln!(dat, "{}", row(&q)).unwrap();
+    writeln!(dat, "{}", flavors.map(|f| f.to_string()).join(" ")).unwrap();
+    for &xi in &x {
+        for _ in &q {
+            let values: Vec<f64> = flavors.iter().map(|&f| xf(f, xi)).collect();
+            writeln!(dat, "{}", row(&values)).unwrap();
+        }
+    }
+    dat.push_str("---\n");
+    std::fs::write(dir.join(format!("{DEFAULT_PDF_SET}_0000.dat")), dat).unwrap();
 }

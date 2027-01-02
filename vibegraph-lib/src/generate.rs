@@ -329,20 +329,6 @@ fn refuse_sampled_fault(fault: Option<&SampledPointFault>) -> Result<(), Generat
     }
 }
 
-/// [`refuse_sampled_fault`] for a run whose event file `out` is already in
-/// place: its events were drawn from points the fault weighted zero, so the
-/// file is removed with the refusal.
-fn refuse_emitted_fault(
-    out: &std::path::Path,
-    fault: Option<&SampledPointFault>,
-) -> Result<(), GenerateError> {
-    let refused = refuse_sampled_fault(fault);
-    if refused.is_err() {
-        let _ = std::fs::remove_file(out);
-    }
-    refused
-}
-
 /// Refuse an artifact whose recorded proc card no longer parses, in this build,
 /// to the process the artifact records. `reparsed` is the process string of the
 /// recorded card as this build parses it.
@@ -783,8 +769,12 @@ fn generate_sample(
     };
     let observable = initial.observable();
 
-    let (scan, maxima) = maxima_for(&integ, artifact, options, stage, observable)?;
+    let stop = options.stop.cloned().unwrap_or_default();
+    integ.stop_at_fault(stop.clone());
+    let scanned = maxima_for(&integ, artifact, options, &stop, stage, observable);
+    // A fault stops the scan, whose own error would only say that it stopped.
     refuse_sampled_fault(integ.fault())?;
+    let (scan, maxima) = scanned?;
     if stage == Stage::ScanOnly {
         return Ok(Generated::Maxima(stored_maxima(&scan, options)));
     }
@@ -839,8 +829,9 @@ fn generate_sample(
         systematics: None,
     };
 
-    let summary = emit_to(options, &mut source, &plan, strategy.as_ref())?;
-    refuse_emitted_fault(&options.out, integ.fault())?;
+    let summary = emit_to(options, &mut source, &plan, strategy.as_ref(), &|| {
+        refuse_sampled_fault(integ.fault())
+    })?;
     report_resonances(source.tally, summary.drawn);
     if reweight_plan.is_some() {
         source.audit.finish(&options.out)?;
@@ -1036,11 +1027,13 @@ fn stored_maxima_mismatch(
 /// on a scan why the stored maxima were not used.
 ///
 /// A [`Stage::ScanOnly`] run always scans, on the options' seed itself; a
-/// sampling run scans on a seed derived from the generation seed.
+/// sampling run scans on a seed derived from the generation seed. A raised
+/// `stop` abandons the scan.
 fn maxima_for<I: ChannelIntegrand + Sync>(
     integ: &I,
     artifact: &IntegrateArtifact,
     options: &GenerateOptions<'_>,
+    stop: &StopSignal,
     stage: Stage,
     observable: Observable,
 ) -> Result<(Unweighter, MaximaSource), GenerateError> {
@@ -1088,7 +1081,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
             .map(|c| (&c.grid, options.scan_points.draws_for(c.neval))),
         seed,
         rule,
-        options.stop,
+        Some(stop),
     )?
     .ok_or(GenerateError::ScanStopped)?;
     let scan = scaled(scan, options.max_scale);
@@ -1233,9 +1226,13 @@ fn emit_to(
     source: &mut dyn EventSource,
     plan: &EmitPlan,
     strategy: &dyn UnweightStrategy,
+    refusal: &dyn Fn() -> Result<(), GenerateError>,
 ) -> Result<EmitSummary, GenerateError> {
     let partial = partial_path(&options.out);
     let written = write_events(options, &partial, source, plan, strategy);
+    // Before the strategy's own error, which for a source that ended at the
+    // refusal would only say the sample could not be filled.
+    let written = refusal().and(written);
     match written {
         Ok(summary) => {
             std::fs::rename(&partial, &options.out).map_err(|e| {
@@ -1551,8 +1548,19 @@ fn generate_proton_sample(
         .enabled
         .then(|| RecordFill::new(&groups, model, pdf));
 
-    let (scan, maxima) = maxima_for(&integ, artifact, options, stage, Observable::CrossSection)?;
+    let stop = options.stop.cloned().unwrap_or_default();
+    integ.stop_at_fault(&stop);
+    let scanned = maxima_for(
+        &integ,
+        artifact,
+        options,
+        &stop,
+        stage,
+        Observable::CrossSection,
+    );
+    // A fault stops the scan, whose own error would only say that it stopped.
     refuse_sampled_fault(integ.fault())?;
+    let (scan, maxima) = scanned?;
     if stage == Stage::ScanOnly {
         return Ok(Generated::Maxima(stored_maxima(&scan, options)));
     }
@@ -1615,8 +1623,9 @@ fn generate_proton_sample(
         systematics,
     };
 
-    let summary = emit_to(options, &mut source, &plan, strategy.as_ref())?;
-    refuse_emitted_fault(&options.out, integ.fault())?;
+    let summary = emit_to(options, &mut source, &plan, strategy.as_ref(), &|| {
+        refuse_sampled_fault(integ.fault())
+    })?;
     report_resonances(source.tally, summary.drawn);
     if reweight_plan.is_some() {
         source.audit.finish(&options.out)?;
@@ -2118,29 +2127,6 @@ mod tests {
         }
     }
 
-    /// A sampled-point fault read after the event file is in place refuses the
-    /// run and takes the file with it; with no fault the file stays.
-    #[test]
-    fn a_fault_after_the_file_is_in_place_removes_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let out = dir.path().join("ev.lhe");
-        std::fs::write(&out, "events").unwrap();
-        refuse_emitted_fault(&out, None).unwrap();
-        assert!(out.exists());
-        let fault =
-            SampledPointFault::Scale(crate::coupling::scales::ScaleError::UnsupportedChoice {
-                choice: 0,
-            });
-        let message = refuse_emitted_fault(&out, Some(&fault))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            message.contains("per-event scale on a sampled point")
-                && message.contains("the run is refused"),
-            "{message}"
-        );
-        assert!(!out.exists(), "the refused run's file is left in place");
-    }
     use crate::artifact::{ChannelGrid, ChannelKey, FORMAT_VERSION};
     use crate::hadronic::FixedBeams;
     use crate::phasespace::maps::MapChoices;

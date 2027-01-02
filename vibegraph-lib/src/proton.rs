@@ -2543,6 +2543,9 @@ pub struct ProtonIntegrand<'a> {
     scale_draw_fallbacks: AtomicU64,
     /// The first refusal a sampled point ran into.
     fault: OnceLock<SampledPointFault>,
+    /// Raised with the first fault ([`stop_at_fault`](Self::stop_at_fault)); a
+    /// signal nobody reads until a caller installs its own.
+    fault_stop: StopSignal,
     /// The mean of the mixture estimator `f/g` over the last α-survey — that
     /// survey's estimate of the cross section — and zero before any survey.
     survey_mean: f64,
@@ -3009,6 +3012,7 @@ impl<'a> ProtonIntegrand<'a> {
             amp2_alpha_s: None,
             scale_draw_fallbacks: AtomicU64::new(0),
             fault: OnceLock::new(),
+            fault_stop: StopSignal::new(),
             survey_mean: 0.0,
             group_calibration: Vec::new(),
             group_alpha_s_power: Vec::new(),
@@ -3716,6 +3720,7 @@ impl<'a> ProtonIntegrand<'a> {
             m.jac * flux * self.lips_2pi * acc
         };
         sc.census.passed(value);
+        self.inject_fault();
         value
     }
 
@@ -4811,6 +4816,22 @@ impl<'a> ProtonIntegrand<'a> {
     /// Keep `fault` unless an earlier one is kept already.
     fn record_fault(&self, fault: SampledPointFault) {
         let _ = self.fault.set(fault);
+        self.fault_stop.request();
+    }
+
+    /// Keep the refusal a debug build injects at the point just evaluated, if
+    /// any ([`crate::fault_point`]).
+    fn inject_fault(&self) {
+        if let Some(fault) = crate::fault_point::at_point() {
+            self.record_fault(fault);
+        }
+    }
+
+    /// Raise `stop` at the first sampled-point [`fault`](Self::fault), so a
+    /// loop that reads it ends at its next check instead of spending its
+    /// budget on a run that will be refused.
+    pub fn stop_at_fault(&mut self, stop: StopSignal) {
+        self.fault_stop = stop;
     }
 
     /// The scales at the lab-frame point currently in the frame buffers, in the
@@ -5445,6 +5466,9 @@ impl<'a> ProtonIntegrand<'a> {
     /// set) where any lies below it, and the floored set is installed as the
     /// trajectory's last entry: the entry before it stays the weights the final
     /// survey drew with.
+    ///
+    /// A survey iteration that ran into a [`fault`](Self::fault) is the last,
+    /// and its estimate is dropped.
     pub fn adapt_alphas(
         &mut self,
         seed: u64,
@@ -5462,6 +5486,9 @@ impl<'a> ProtonIntegrand<'a> {
         self.survey_iterations.clear();
         for it in 0..n_iter {
             let (w, mean) = self.survey_variance(seed, ADAPT_STREAM + it as u64, n_survey);
+            if self.fault().is_some() {
+                break;
+            }
             self.survey_mean = mean;
             self.survey_iterations.push(survey_iteration(
                 self.combiner.alphas(),

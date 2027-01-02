@@ -2035,6 +2035,7 @@ fn integrate_hadronic(
     let mut survey = phase::start(PhaseName::AlphaSurvey);
     survey.size("points_per_iteration", n_survey);
     survey.size("iterations", ADAPT_ITERS);
+    integ.stop_at_fault(&tui::stop_signal());
     integ.adapt_alphas(seed, n_survey, ADAPT_ITERS, ADAPT_DAMPING);
     refuse_sampled_fault(integ.fault())?;
     survey.end();
@@ -2352,10 +2353,12 @@ fn integrate_fixed_energy(
     let mut survey = phase::start(PhaseName::AlphaSurvey);
     survey.size("points_per_iteration", n_survey);
     survey.size("iterations", ADAPT_ITERS);
+    integ.stop_at_fault(tui::stop_signal());
     {
         let _group = progress::enter_group(sole_group(sets, Some(diagrams.len())));
         integ.use_multichannel(&diagrams, evaluated, n_survey, ADAPT_ITERS, seed);
     }
+    refuse_sampled_fault(integ.fault())?;
     survey.end();
     // A process with no diagram to map keeps flat RAMBO, which draws its angles
     // isotropically and has no chain: the legacy choices describe it exactly.

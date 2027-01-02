@@ -7,6 +7,7 @@ pub mod config_share;
 pub mod coupling;
 pub mod cuts;
 pub mod diagrams;
+mod fault_point;
 pub mod generate;
 pub mod hadronic;
 pub mod helas;
