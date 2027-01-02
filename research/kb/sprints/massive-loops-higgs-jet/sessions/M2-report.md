@@ -5,7 +5,7 @@ description: "Closed loops of b and t in the one-loop engine, equal to MadLoop p
 status: draft
 tags: [nlo, one-loop, massive-quarks, massive-loops, madloop, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
-sources: [69472d6b, 6e7a0a42, fca0d6f2, 1a215de7, 2a1322b5, b35ef07e, fb4b022c, 3e73b29a, c9f41e3e]
+sources: [69472d6b, 6e7a0a42, fca0d6f2, 1a215de7, 2a1322b5, b35ef07e, fb4b022c, 3e73b29a, c9f41e3e, 9e089222, 64794ed9]
 ---
 Answers the brief [M2](M2.md), item
 one-loop-massive-quark-loops-missing (closed by the sprint `massive-loops-higgs-jet`).
@@ -23,6 +23,19 @@ pub fn LoopContent::every_coloured(model: &UFOModel) -> LoopContent;
 // oneloop/amplitude/provider.rs
 pub enum QuarkLoops { Every, MasslessOnly }
 pub fn OneLoopProvider::with_quark_loops(model: LoopModel, quarks: QuarkLoops) -> OneLoopProvider;
+```
+
+What a run leaves out, for the notice:
+
+```rust
+// nlo/virtuals/mod.rs; empty by default
+fn VirtualAmplitude::quarks_left_out(&self) -> Vec<ParticleId>;
+// nlo/virtuals/left_out.rs, in place of the function `quarks_left_out`
+pub struct Recorded<'a>; // a VirtualProvider round another one
+pub fn Recorded::new(provider: &'a dyn VirtualProvider) -> Recorded<'a>;
+pub fn Recorded::quarks_left_out(&self) -> Vec<String>;
+// oneloop/diagrams/mod.rs; `Omitted` is no longer `Copy`
+pub Omitted::particles_not_allowed: BTreeSet<ParticleId>;
 ```
 
 Unchanged in signature and in every number: `OneLoopProvider::new` (it is
@@ -145,10 +158,12 @@ unmutated.
   drivers, as the brief allows. RA's larger bank arrived under the same file names before the
   gate and replaced mine; `1cc15e28` in the history has the smaller one. Only its `g g > g g`
   per helicity (9e-10) is not in RA's.
-- **One file outside my list**: `vibegraph-lib/src/nlo/virtuals/left_out.rs`, added by C1 while
-  I worked. Its test pinned that a massive closed loop is refused, which this session ends. The
-  test now pins that `OneLoopProvider::new` lacks the loops of the quarks it names, by the
-  diagram counts of the two providers. The function is unchanged, only its documentation.
+- **Files outside my list**, as the manager asked while I worked: what a run says it leaves
+  out now comes from the amplitudes. C1's function enumerated the loops a second time and
+  assumed the provider's content, and its test pinned the refusal that this session ends. The
+  files are `nlo/virtuals/{mod,left_out}.rs` and, in the command, `integrate.rs` and
+  `integrate/{choice,nlo,matched}.rs`. This part (`9e089222`, `a07fc67e`) was written after the
+  first merge of this branch.
 - The branch also holds `claude/fxfx-S3` (RA) and the integration branch with M1, C1 and I1. I1
   and this session met in `oneloop/diagrams/mod.rs`, in two neighbouring methods; both are kept.
 - Poles were first measured (`69472d6b`) with a stub, never committed, that returned zero for
@@ -156,7 +171,7 @@ unmutated.
 
 ## Gate
 
-All on `c9f41e3e`, the merge of `feat-nlo` with M1, C1, RA and I1 in it. Only this report
+All on `64794ed9`, the merge of `feat-nlo` with M1, C1, RA and I1 in it. Only this report
 follows it. `CARGO_INCREMENTAL=0`, no debug information, the workspace's optimisation level.
 
 | command | result |
@@ -164,11 +179,13 @@ follows it. `CARGO_INCREMENTAL=0`, no debug information, the workspace's optimis
 | `cargo fmt --all --check` | passed |
 | `cargo clippy --workspace --all-targets -- -D warnings` | passed |
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | passed |
-| `cargo test --workspace --no-fail-fast` | passed: 3244 passed, 0 failed, 67 ignored, 96 binaries |
-| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | passed: 3244 passed, 0 failed, 67 ignored, 96 binaries |
+| `cargo test --workspace --no-fail-fast` | passed: 3245 passed, 0 failed, 67 ignored, 96 binaries |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | passed: 3245 passed, 0 failed, 67 ignored, 96 binaries |
 
 No gated number was edited. `pixi run validate` was not run, as the rules of the sprint say.
-The mutations were run before the last merges; the test in `left_out.rs` has none.
+The mutations of the table were run before the last merges. For the quarks left out: recording
+only the first species fails the census of the second enumeration and the test of the names;
+an accessor that is always empty fails both tests of the names with the engine.
 
 Failures on the way: `cli_nlo::loops_are_refused_where_there_are_none` at `1cc15e28` pinned the
 wording of the anomaly refusal, which I had changed (`2a1322b5` restores it);
@@ -183,8 +200,8 @@ with both suites running at once. It then passed three times alone and in every 
   (line 404) and `vibegraph-lib/src/nlo/events/artifact.rs` (line 160). Both need
   `with_quark_loops(model, QuarkLoops::Every)` for b and t. The artifact's `Virtuals::Loops`
   does not hold the choice; it must, or a replay evaluates another theory than the integration
-  did, and an artifact without the field means `MasslessOnly`. C1's warning and its
-  `quarks_left_out` (`integrate/choice.rs`) have to follow the same choice. With a massless `b`,
+  did, and an artifact without the field means `MasslessOnly`. The
+  warning and `quarks_left_out` of the result follow the provider by themselves. With a massless `b`,
   `e+ e- > u u~ g` is admitted under `Every`, so the refusal that
   `cli_nlo::loops_are_refused_where_there_are_none` pins goes away with the switch.
 - **M3: comparisons.** For the dependence on `μR` use a process with other numbers of external
