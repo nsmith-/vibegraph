@@ -147,3 +147,16 @@
   `topology-ladder-constructors-accept-bare-massless-pole`.
 * **P5 corrected.** M3 found that counting a run's empty iterations makes its χ²/dof read 35–74 on a
   card with a rare cut. They are left out of the run value again. M2 has the new sentence.
+* **U1 merged** (6487c899). Re-run by the orchestrator: its 26 loader tests pass, and on the starting
+  commit's sources 21 pass and the 5 named ones fail (one `match` on a new error variant had to be
+  loosened for the old sources to compile). Not re-run: the CLI suite with a set at `/cvmfs`.
+  Closed: its six items. Filed: `ufo-other-constructors-outside-read-statements`,
+  `ufo-particle-with-only-a-negative-pdg-code`. Corrected here: the function names in
+  `tooling/asset-resolution.md`. Open in P7: whether SMEFTatNLO 1.0.3 ships `running.py`.
+* **M0 handed back its design.** All four recommendations accepted:
+  [P8](decisions/P8-scan-maxima-command-and-one-stored-scan.md) the command and its defaults,
+  [P9](decisions/P9-no-refusal-above-a-weight-threshold.md) no refusal,
+  [P10](decisions/P10-two-numbers-in-the-event-file-comments.md) the event file's comments.
+  The item's premise, that merged jobs under-count rare large weights, does not hold: M0 measured it on
+  three grids, and a toy by the orchestrator agrees. To ask through the user: what `vg-simshop` saw, and
+  whether something downstream drops repeated events.

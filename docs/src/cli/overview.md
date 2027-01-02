@@ -390,8 +390,12 @@ The Standard Model is compiled in. Two kinds of data are resolved on demand:
 The PDF variables are read as LHAPDF reads them: a `:`-separated list of
 directories, searched in order for `<set>/`, with `$LHAPATH` read only when
 `$LHAPDF_DATA_PATH` is unset. A user whose LHAPDF installation works
-therefore needs no setting of vibegraph's own. `$VIBEGRAPH_PDF_DIR` is no
-longer read, and a run that finds it set says so.
+therefore needs no setting of vibegraph's own. After them, and before the cache,
+comes the CVMFS LHAPDF area
+`/cvmfs/sft.cern.ch/lcg/external/lhapdfsets/current` where it is mounted;
+`$VIBEGRAPH_CVMFS_SETS` names another directory in its place, or, set to the
+empty string, leaves it out. `$VIBEGRAPH_PDF_DIR` is no longer read, and a run
+that finds it set says so.
 
 A missing PDF set can be downloaded. The binary shows the URL, the size and
 the SHA-256 it will check against, and asks; the checksum is compiled in, so

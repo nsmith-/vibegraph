@@ -60,10 +60,27 @@ pub struct LoadedModel {
 /// Build the model a restricted [`ParsedModel`] describes, its particles named
 /// per `naming`. The restriction is already baked in, so this only builds the
 /// topology and the name table.
+///
+/// A model with a particle whose antiparticle has no entry is refused
+/// ([`UfoError::NoAntiparticle`]). The reader makes none, but an artifact written
+/// before it added undeclared antiparticles may embed one, and that model would
+/// not resolve or enumerate what the same UFO directory now does. Its reader
+/// version is this build's: it is refused here, so that the version need not
+/// refuse the artifacts of every other model.
 pub(crate) fn build_restricted(
     parsed: &ParsedModel,
     naming: &ModelNaming,
 ) -> Result<UFOModel, UfoError> {
+    if let Some(p) = parsed
+        .particles
+        .values()
+        .find(|p| !parsed.particles.contains_key(&p.antiname))
+    {
+        return Err(UfoError::NoAntiparticle {
+            particle: p.name.clone(),
+            antiname: p.antiname.clone(),
+        });
+    }
     parsed
         .clone()
         .into_model(None)?
@@ -173,5 +190,27 @@ mod tests {
             assert!(rebuilt.couplings.keys().eq(loaded.model.couplings.keys()));
             assert_eq!(rebuilt.particle_names(), loaded.model.particle_names());
         }
+    }
+
+    /// A recorded model without one particle's antiparticle is refused naming
+    /// both, on the path both artifacts rebuild their model through. The same
+    /// model with the entry builds.
+    #[test]
+    fn a_recorded_model_without_an_antiparticle_is_refused_by_name() {
+        let whole = sm_parsed_model();
+        let rebuild = |parsed: ParsedModel| {
+            LoadedModel::from_restricted(parsed, ModelNaming::interned_sm(), "sm", "full")
+        };
+        assert!(rebuild(whole.clone()).is_ok());
+        let mut without = whole;
+        without.particles.shift_remove("e+").unwrap();
+        let message = match rebuild(without) {
+            Ok(_) => panic!("a model without e+ builds"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            message.contains("particle 'e-' has the antiname 'e+'"),
+            "{message}"
+        );
     }
 }
