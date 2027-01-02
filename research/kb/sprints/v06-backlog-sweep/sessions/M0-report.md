@@ -107,7 +107,10 @@ against today.
 
 ## The layout sent to M2
 
-Sent on 2027-01-01 and logged by the orchestrator. The design keeps it unchanged.
+Sent on 2027-01-01 and logged by the orchestrator. The artifact layout is unchanged. Two
+changes to the ldjson keys, made on the orchestrator's review: inside `maxima_scan`, the
+boolean `chosen` became the string `origin` (`integrate`, `scan-maxima`, `generate`), and `generate`'s
+result gains a top-level `max_scale`. M2 must keep that key free too.
 
 ## Gate
 

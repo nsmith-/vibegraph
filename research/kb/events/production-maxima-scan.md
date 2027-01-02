@@ -257,24 +257,50 @@ The stored maxima are read when `--rescan` is not given, the run's recipe equals
 the stored one and the channel counts agree. Otherwise the run scans under its
 own recipe, on a seed derived from its own, as now.
 
-| Stored scan | Command line | Result |
-|---|---|---|
-| `integrate`'s | nothing named, `quota` or `unit` | read, as now |
-| `integrate`'s | nothing named, `buffer` | scan at 0.01, as now |
-| `integrate`'s | `--scan-points share*16` | scan, as now |
-| chosen (0, `share*16`) | nothing named, any strategy | **read** |
-| chosen (0, `share*16`) | `--max-truncation 0 --scan-points share*16` | **read** |
-| chosen (0, `share*16`) | `--max-truncation 0.003` | scan at (0.003, `share*16`), **warn** |
-| chosen | `--rescan` | scan under the chosen recipe, log at info |
-| none | any | scan, as now |
+The full table, for `generate`. "Flags" are `--max-truncation` and `--scan-points`; "agree"
+means that each one named equals the stored value. No row refuses. R1 to S6 name the log
+lines below it.
+
+| Stored scan | Strategy | Flags | `--rescan` | Result | Log |
+|---|---|---|---|---|---|
+| `integrate`'s (0.003, `share`) | `quota`, `unit` | none | no | read, as now | info R1 |
+| `integrate`'s | `quota`, `unit` | agree | no | read, as now | info R1 |
+| `integrate`'s | `quota`, `unit` | one or both differ | no | scan; the unnamed setting is the strategy's default, as now | info S1 |
+| `integrate`'s | `buffer` | none, or `--scan-points` alone | no | scan at 0.01, as now | info S2 |
+| `integrate`'s | `buffer` | `--max-truncation 0.003`, budget unnamed or `share` | no | read, as now | info R1 |
+| `integrate`'s | `buffer` | `--max-truncation` other than 0.003, or a budget other than `share` | no | scan, as now | info S1 |
+| chosen | `quota`, `unit` | none, or agree | no | **read** | info R2 |
+| chosen | `buffer` | none, or agree | no | **read** | info R2, and R3 if truncated at other than 0.01 |
+| chosen | any | one or both differ | no | scan; the unnamed setting is the **stored** one | **warn** S3 |
+| `integrate`'s | any | any | yes | scan under the flags, else the strategy's default, as now | info S4 |
+| chosen | any | any | yes | scan under the flags, else the **stored** recipe | info S4 |
+| none | any | any | either | scan under the flags, else the strategy's default, as now | info S5 |
+| any, with another channel count | any | any | no | scan under the same recipe | info S6 (chosen: warn) |
+
+A flag cannot conflict with another flag: `--rescan` with a named recipe scans under that
+recipe. `stochastic-rounding` is refused before any of this, as now.
+
+```text
+R1 maxima:   stored by integrate: <budget>, <rule>, scan seed N; not scanned
+R2 maxima:   stored by scan-maxima: <budget>, <rule>, scan seed N; not scanned
+R3 maxima:   --strategy buffer truncates at 0.01 by default; this run reads maxima truncated at 0 (the largest weight seen), as scan-maxima stored them. Name --max-truncation 0.01 to scan at the default
+S1 scan:     not reading stored maxima: --max-truncation asks for X, the stored maxima were truncated at 0.003
+S2 scan:     not reading stored maxima: buffer strategy truncates at 0.01
+S3 the warning below
+S4 scan:     not reading stored maxima: --rescan asks for a scan
+S5 scan:     not reading stored maxima: the artifact stores no maxima (format version N)
+S6 scan:     not reading stored maxima: the stored maxima cover A channels, the artifact has B
+```
+
+R1 and S1 to S6 but S3 are today's texts. S1 has today's second form for `--scan-points`.
 
 **A mismatch against a chosen scan warns** instead of refusing. The flags are
 explicit, and the sample is still correct. What is lost is the one thing the
 chosen scan was for, and a line at info level (today's) is easily missed in a
-batch log:
+batch log (at `warn`):
 
 ```text
-WARN maxima:   not reading the maxima stored by scan-maxima: --max-truncation asks for 0.003, they were scanned at 0. This job scans its own; to give every job the same ones, store them with `vibegraph scan-maxima`.
+S3 maxima:   not reading the maxima stored by scan-maxima: --max-truncation asks for 0.003, they were scanned at 0. This job scans its own; to give every job the same ones, store them with `vibegraph scan-maxima`.
 ```
 
 A mismatch against `integrate`'s own scan keeps its info line.
@@ -376,28 +402,38 @@ field: they belong to events, not to maxima. So `feat-nlo` merges with grid form
 
 ## 4. What is reported
 
-**`generate`'s result** (`--output-ldjson`) gains four keys, all additions:
+**`generate`'s result** (`--output-ldjson`) gains five keys, all additions:
 
 | Key | Meaning |
 |---|---|
 | `largest_weight_over_maximum` | the largest `r = \|w\|/w_max` over the run's trials, after `--max-scale`; below 1 where nothing was overweight |
 | `most_copies` | the largest number of records of one event, the `m` of `#vibegraph copy k of m`; 1 where nothing was repeated, and under `buffer` |
-| `acceptance` | accepted events over trials, over all parts |
+| `acceptance` | accepted events over trials, over all parts, with `--max-scale` in it |
+| `max_scale` | the `--max-scale` of the run; 1 by default |
 | `maxima_scan` | the scan the maxima came from, whether read or run here |
 
 `maxima_scan` is one object, the same everywhere it appears:
 
 ```json
 {"scan_points": "share*16", "max_truncation": 0.0, "seed": 1554455157,
- "chosen": true, "summed_maximum": 3.568e4, "expected_acceptance": 0.0192}
+ "origin": "scan-maxima", "summed_maximum": 3.568e4, "expected_acceptance": 0.0192}
 ```
 
-`scan_points` is spelled as the flag takes it, `chosen` is true for a
-`scan-maxima` scan, and `summed_maximum` is in the result's `unit`. `integrate`'s
+`scan_points` is spelled as the flag takes it, `origin` names the command whose
+scan it is, `integrate`, `scan-maxima` or `generate` (this run scanned), and `summed_maximum` is in the result's `unit`. `integrate`'s
 and `inspect`'s results carry it too, `null` where no maxima are stored.
 `scan-maxima`'s own result is `{artifact, output, unit, maxima_scan, replaced,
 channels, empty_channels, draws}`, where `replaced` is the former `maxima_scan` or
 `null`. `maxima` (`stored` or `scanned`) stays.
+
+**`acceptance` against `expected_acceptance`.** The expected one is a property of the stored
+scan, so it is *before* `--max-scale`, in the artifact and in every result. A run with
+`--max-scale S` expects `expected_acceptance / S`. `acceptance` is what the run did, with the
+factor in it. So compare `acceptance` with `expected_acceptance / S`. It reads lower by the
+share of the cross section above the maxima, since a trial accepts at most one event however
+large its weight: 2% on ee at 0.01, under 1% on most rows above. What is left is
+statistical, and includes the integration's own error on sigma. The result carries `max_scale`
+too, so that the comparison needs no command line. `scan-maxima` has no `--max-scale`.
 
 **The text log** adds to the closing summary
 `maxima:   largest weight 3.41 times its maximum; at most 4 copies of one event`.
@@ -512,7 +548,7 @@ them.
 
 - A new command, `vibegraph scan-maxima`.
 - `generate` on an artifact nobody ran it on writes the same events. The file differs
-  in two comment lines, and the result has four more keys.
+  in two comment lines, and the result has five more keys.
 - New artifacts are format 31, which v0.5.0 refuses by number. Old ones are read.
 - Options appear in a different order in `--help`, once.
 
@@ -524,7 +560,7 @@ Each with the mutation that must fail it.
 |---|---|---|
 | 1 | `scan-maxima --max-truncation 0.003 --scan-points share` on `integrate`'s artifact gives `integrate`'s `StoredMaxima`, bit for bit | another default seed |
 | 2 | a bare `generate` after a chosen scan at (0, `share*4`) reports `maxima: stored` and that recipe | step 2 of the recipe rule dropped |
-| 3 | the same artifact under `--strategy buffer` reads the chosen scan, and a plain `integrate` artifact under `buffer` still scans at 0.01 | step 2 applied to `Integration` too |
+| 3 | the same artifact under `--strategy buffer` reads the chosen scan and logs R3, and a plain `integrate` artifact under `buffer` still scans at 0.01 | step 2 applied to `Integration` too |
 | 4 | a chosen scan at (0, `share*4`) read, and the same recipe with `--rescan` on the matching seed, write byte-identical files | header line taken from the source of the maxima |
 | 5 | `--max-truncation 0.003` against a chosen scan at 0 scans at (0.003, the chosen budget) and logs at `warn`; against `integrate`'s scan it logs at `info` | level fixed at `info`; the unnamed setting taken from the default |
 | 6 | at truncation 0, each channel's maximum at `share*4` is at least that at `share`, and one is larger | the scan seed mixed with K |
@@ -535,7 +571,7 @@ Each with the mutation that must fail it.
 | 11 | a write that fails (the target's directory made unwritable, or the temporary name taken) leaves the old file and no partial one | `std::fs::write` restored |
 | 12 | `largest_weight_over_maximum` and `most_copies` agree with the file: the largest `m` over its `copy k of m` lines, and `most_copies` is the floor or the ceiling of a ratio no larger than the reported one | part 0's ratio reported for all parts |
 | 13 | under `buffer`, `most_copies` is 1 and the largest `XWGTUP` over the mode is `largest_weight_over_maximum`, in a run that has an overweight | ratio taken before `--max-scale` (run with `--max-scale 2`) |
-| 14 | `expected_acceptance` agrees with `acceptance` within 5 standard errors, on a two-part card; and equals σ over the sum of the file's `w_max` | the scale of `observable.per_natural_unit` dropped |
+| 14 | `expected_acceptance` agrees with `acceptance` within 5 standard errors and the share above the maxima, on a two-part card, and agrees after division by 2 under `--max-scale 2`; and equals σ over the sum of the file's `w_max` | the scale of `observable.per_natural_unit` dropped |
 | 15 | the closing comment with the two new pairs is read by `sample_records_in`, as is one without them | the pairs written as a line of their own |
 | 16 | a signed interference card is refused with `generate`'s message, and a stop request writes nothing | the stop check after the scan dropped |
 | 17 | the reference test covers `scan-maxima`, and adding a command moves no other command's help: every global argument has an explicit `display_order` | one global argument without it |
