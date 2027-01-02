@@ -1,7 +1,7 @@
 ---
 type: Caveat
 title: What a green CI run covers
-description: "ci.yml runs fmt, kb-lint, featureless clippy plus hermetic cargo test, and the banked layer; extended-validation code, cfg-gated guards and the SM blob have their own rules."
+description: "ci.yml runs fmt, kb-lint, script checks, clippy with and without the extended-validation features, hermetic cargo test, and the banked layer; cfg-gated guards and the SM blob have their own rules."
 status: draft
 verified: [{by: claude-code/claude-opus-5-5, at: 2026-10-09}]
 tags: [ci, testing, clippy, validation, features]
@@ -19,7 +19,7 @@ sources:
 
 `.github/workflows/ci.yml` runs on pushes to `main` and to `release/v*`
 ([release branches](release-branches.md)), and on pull requests. A
-green check means the six jobs passed (on a pull request `banked` may pass by
+green check means the seven jobs passed (on a pull request `banked` may pass by
 being skipped), and each covers a defined slice. Branch protection requires
 only `all-pass`, which aggregates the rest. The
 layer definitions themselves are in
@@ -30,10 +30,11 @@ is in `AGENTS.md` ("Lints are gates, not advice").
 |---|---|---|
 | `fmt` | `cargo fmt --all --check` | formatting, everywhere. It compiles nothing; it is the only place the rule is enforced for everyone, since agent worktrees share no git hooks |
 | `kb` | `pixi run kb-lint` | knowledge-bundle conformance (frontmatter, backlog keys, generated indexes) |
-| `test` | `cargo clippy --workspace --all-targets --locked -- -D warnings`, then `cargo test --locked --workspace` | the **hermetic** layer: every default-feature target |
+| `scripts` | `scripts/check-tracked-files.sh`, then the self-tests of it, of `release-latest.sh` and of the MadEvent results checks | tracked build output and files over 1 MiB outside an allow list; the generators' refusal of an empty MadEvent run, against a stub. It compiles nothing |
+| `test` | `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --locked --workspace`, then clippy again with both `extended-validation` features | the **hermetic** layer: every default-feature target. The last step only compiles and lints the gated targets; it runs none of them |
 | `changes` | `scripts/banked-inputs-changed.sh` on a pull request's diff | whether `banked` has anything to check |
 | `banked` (needs `test`, `changes`) | fetch the PDF sets and the refdata bundle, then `pixi run --skip-deps validate` | the **banked** layer: every `extended-validation` gate under `release-debug`, clippy with the feature on, the report collator |
-| `all-pass` (needs all five, runs always) | checks each job's result | nothing itself: it passes only when every other job succeeded, or `banked` was skipped because `changes` found no banked input. A skip for any other reason (a failed `test`) fails it |
+| `all-pass` (needs all six, runs always) | checks each job's result | nothing itself: it passes only when every other job succeeded, or `banked` was skipped because `changes` found no banked input. A skip for any other reason (a failed `test`) fails it |
 
 Both compiling jobs set `RUSTFLAGS=-C target-cpu=x86-64-v3`; nothing they
 build ships. The oracle layer (anything that runs MadGraph, LHAPDF or f2py)
@@ -87,13 +88,13 @@ layer never runs; copy at least `models/` in before a banked run
 
 ## Lints with the feature on
 
-CI's `test` job lints with **no features**, which leaves every
-`extended-validation` target, the gates and their shared `common/` modules,
-unlinted there. A lint can therefore be green in that step and red on the code
-the banked layer is made of; this happened with 21 errors over six files
-(`type_complexity`, `dead_code`, `zombie_processes`, `for_kv_map`,
-…).[^n35-t2][^n35-clippy] The fix is structural: `validation/validate.sh` runs, before
-the gates,
+A build with **no features** leaves out every `extended-validation` target, the
+gates and their shared `common/` modules. Such a build can therefore be green
+while the code the banked layer is made of has lint errors (21 over six files
+once: `type_complexity`, `dead_code`, `zombie_processes`, `for_kv_map`,
+…)[^n35-t2][^n35-clippy] or does not compile (a changed `part_results`
+signature, a field added to `DiagramSet`). Two places close this. The `test`
+job, and `validation/validate.sh` before the gates, both run
 
 ```
 cargo clippy --workspace --all-targets \
@@ -101,7 +102,8 @@ cargo clippy --workspace --all-targets \
   -- -D warnings
 ```
 
-so the `banked` job catches it. It runs first because it is cheap to read and
+It needs no reference data, which is read at run time. In the `test` job it is
+never skipped, and it fails in minutes. In `validate.sh` it runs first because it is cheap to read and
 the gates take minutes, and it is not allowed to skip the gates; the script's
 exit status names gate failures first, then lint failures, then the
 collator. Locally, `cargo clippy` without the feature is not the full lint:

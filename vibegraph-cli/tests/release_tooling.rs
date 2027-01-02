@@ -72,7 +72,21 @@ fn a_release_candidate_tag_is_a_version_tag() {
 
 #[test]
 fn release_check_accepts_and_refuses_the_expected_inputs() {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/test-release-check.sh");
+    script_passes("test-release-check.sh");
+}
+
+/// The rule for GitHub's "Latest" flag: the highest final version, compared as
+/// numbers, whatever order the lines are released in.
+#[test]
+fn only_the_highest_final_version_is_the_latest_release() {
+    script_passes("test-release-latest.sh");
+}
+
+/// Runs a self-testing script from `scripts/`, showing its output on failure.
+fn script_passes(name: &str) {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../scripts")
+        .join(name);
     let output = Command::new("bash")
         .arg(&script)
         .output()
@@ -109,6 +123,45 @@ fn only_a_tag_push_publishes_a_release() {
         !condition.contains("||"),
         "an alternative clause could reopen publishing, got `{condition}`"
     );
+}
+
+/// Every release states whether it is the latest, from `release-latest.sh` over
+/// the repository's tags. Those exist only in a checkout with full history.
+#[test]
+fn publishing_sets_the_latest_flag_from_the_tags() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/release.yml");
+    let text = std::fs::read_to_string(&path).expect("release.yml reads");
+    let workflow: yaml_serde::Value = yaml_serde::from_str(&text).expect("release.yml parses");
+    let steps = workflow["jobs"]["publish"]["steps"]
+        .as_sequence()
+        .expect("the publish job's steps");
+    let checkout = steps
+        .iter()
+        .find(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with("actions/checkout@"))
+        })
+        .expect("publish checks the repository out");
+    assert_eq!(
+        checkout["with"]["fetch-depth"].as_u64(),
+        Some(0),
+        "a shallow checkout has no tags to compare"
+    );
+    let create = steps
+        .iter()
+        .find(|step| step["name"].as_str() == Some("create release"))
+        .and_then(|step| step["run"].as_str())
+        .expect("the create release step");
+    for line in [
+        r#"latest="$(git tag --list | bash scripts/release-latest.sh "$TAG")""#,
+        r#"flags+=("--latest=$latest")"#,
+    ] {
+        assert!(
+            create.lines().any(|l| l.trim() == line),
+            "the create release step must run `{line}`"
+        );
+    }
 }
 
 /// The lane width each release asset evaluates at without `--lanes`: both

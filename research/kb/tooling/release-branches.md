@@ -111,12 +111,14 @@ rehearsed against `scripts/release-check.sh` (accepted: `prerelease=false`,
 binary whose `--version` reports `vibegraph v0.2.4`. The workflow has not yet
 run on such a tag.
 
-**Open: "Latest" after v0.3.0.** `gh release create` is called without
-`--latest`, and the gh CLI documents its default as "automatic based on date
-and version". Until a v0.3.0 release exists, a v0.2.x patch is the newest
-release either way. After that, whether a later-dated v0.2.x would take
-"Latest" from v0.3.0 has not been checked. The weekly acceptance run tests
-whatever is "Latest".
+**"Latest".** On `main`, `release.yml` passes `--latest=true` only for the
+highest final version tag
+([the rule](release-binaries.md#which-release-is-latest)), so a v0.2.x patch
+does not take the flag from v0.3.0. A tag runs the workflow of its own commit,
+and `release/v0.2` was cut before the rule: **backport `release.yml`,
+`scripts/release-latest.sh` and its test there before tagging the next v0.2.x**,
+or set the flag back by hand (`gh release edit <newest tag> --latest`). The
+weekly acceptance run tests whatever is "Latest".
 
 **Dry run.** `release.yml`'s `workflow_dispatch` builds and smoke-tests every
 leg without publishing: `gh workflow run release.yml --ref release/v0.2
