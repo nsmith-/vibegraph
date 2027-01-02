@@ -383,5 +383,5 @@
   `sde_strategy = 2` has a false Z pole at 9.55 GeV. vibegraph over a refined 3.7.1: 1.0020(9) and 1.0010(14). The three lines exchanged between the
   releases move the loss with them. Closed: `dy1j-low-mass-reads-high`. For the validator: 27 of the sprint's cards have a reference from a release
   with that weight, 25 of them with an unmeasured loss.
-* **L1's register entry merged** (38d557d9), with a caution on `sde_strategy = 1` as a cross-check. Left unexplained there: card 411's gridpack
+* **L1's register entry merged** (38d557d2), with a caution on `sde_strategy = 1` as a cross-check. Left unexplained there: card 411's gridpack
   σ is 1.4% above 3.7.1's. The orchestrator ran card 408 once: 377.21(36) fb, L1's number for that seed. L1 archived.
