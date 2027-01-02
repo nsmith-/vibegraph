@@ -875,6 +875,7 @@ fn generate_sample(
             options,
             artifact,
             strategy.as_ref(),
+            &maxima.scan,
             observable,
         )),
         reweights: declared_reweights(reweight_plan.as_ref()),
@@ -1286,11 +1287,14 @@ fn weight_strategy(options: &GenerateOptions<'_>) -> Box<dyn UnweightStrategy> {
     }
 }
 
-/// The provenance block the file carries in its `<header>`.
+/// The provenance block the file carries in its `<header>`. It names the scan
+/// the maxima came from and not whether this run read or ran it: the same scan
+/// either way gives the same file.
 fn file_header(
     options: &GenerateOptions<'_>,
     artifact: &IntegrateArtifact,
     strategy: &dyn UnweightStrategy,
+    scan: &ScanSummary,
     observable: Observable,
 ) -> String {
     let quantity = match observable {
@@ -1300,13 +1304,17 @@ fn file_header(
         Observable::PartialWidth => "width (XSECUP and XWGTUP in GeV)",
     };
     format!(
-        "process {}\nartifact {}\nintegration {quantity} {:.6e} +- {:.6e} {}\nseed {}\n{}",
+        "process {}\nartifact {}\nintegration {quantity} {:.6e} +- {:.6e} {}\nseed {}\n\
+         maxima {} truncation {} scan seed {}\n{}",
         artifact.process,
         options.artifact_label,
         artifact.sigma_pb,
         artifact.sigma_err_pb,
         observable.unit(),
         options.seed,
+        scan.budget,
+        scan.excess_share,
+        scan.seed,
         strategy.describe(),
     )
 }
@@ -1709,6 +1717,7 @@ fn generate_proton_sample(
             options,
             artifact,
             strategy.as_ref(),
+            &maxima.scan,
             Observable::CrossSection,
         )),
         reweights: declared_reweights(reweight_plan.as_ref()),
