@@ -9,7 +9,7 @@ sources:
   - {id: brief, resource: "Y1.md", title: "Y1 brief"}
 ---
 Reviewed: `git diff 776b77f4...5f5352f` over the files of the brief. Line numbers
-are at `dbf6d714`. The final gate has not been run yet.
+are at `dbf6d714`. `support.rs` was added to the files during the session. The final gate has not been run yet.
 
 ## Findings
 
@@ -21,33 +21,29 @@ and messages. "Checked" was run; "read" was only read.
 | id | point | place | what was wrong | evidence | commit |
 |---|---|---|---|---|---|
 | F1 | 3 | `cli_batch_stop.rs`, second signal | two signals 100 ms apart can merge | checked: 20 of 20 under 8 busy loops on 4 cores; the old test failed | `5f5352f2` |
-| F2 | 3 | `cli_batch_stop.rs`, the other tests | a 1 s sleep stood for "sampling has begun", a 200 ms timeout for "the stream has ended"; a failing test left its endless run behind | checked: the file passes 20 of 20 under the same load; a forced panic leaves 1 process with the old file, 0 with the new | `859337c9` |
+| F2 | 3 | `cli_batch_stop.rs`, the other tests | a 1 s sleep stood for "sampling has begun", a 200 ms timeout for "the stream has ended"; a failing test left its endless run behind | checked: the file passes 20 of 20 under the same load; a forced panic in a test that uses `Run` leaves 1 process with the old file, 0 with the new. The plain-text test was missed here: see F9 | `859337c9` |
 | F3 | 2 | `vibegraph-cli/tests` | several ldjson parsers, model-copy loops and hand-sent signals | checked: the 14 default test files pass; `cli_smeft_contact_sigma` is only compiled | `cb18b4e5` |
 | F4 | 2, 4 | `madevent_table.rs`, `refused_cards.rs`, `cli_onshell_veto.rs` | three readers of the reference rows' `overrides`; an unread field `compiled` | checked with a throwaway test: 96 and 13 card texts are identical, old against new, and 2 cards parse alike | `34ff1300` |
 | F5 | 3 | `multiplicity.rs:1040` | with every flavour group called "passed the cuts" (M21), all tests run passed | checked: the new test fails on M21 | `5cfc5947` |
 | F6 | 3 | the offset of a part's configurations among the shares | a wrong offset (M22) passed | checked: four tests fail on M22 now | `5cfc5947` |
 | F7 | 3 | `proton/low_shat.rs` | not counting the powers of α_s (M8) passed | checked: the test fails on M8 now | `5cfc5947` |
 | F8 | 1 | `signals.rs`, `output.rs`, headers of the refused-card tests | the docs left out `scan-maxima`, and called rows refused that agree | read | `dbf6d714` |
+| F9 | 3 | `cli_batch_stop.rs` (plain text), `cli_phase_timing.rs`, `cli_scan_maxima.rs`, `cli_generate_output.rs` | each starts a long run outside the guard of F2 and left it behind on a failure; one waited 200 ms for "an iteration is under way"; one had to be signalled within a 4 s scan | checked: a forced panic in each of the four leaves 0 processes; each file, and `cli_worker_panic.rs`, passes 20 of 20 under 8 busy loops | `df276260` |
+| Q1 | 4 | `scan_maxima.rs`, `signals.rs`, `main.rs` | a first SIGTERM after the scan warned that no artifact would be written, and it was written: 60 of 60 | the warning speaks of an unfinished scan only, and the run says that the artifact is written. The new test fails without that line. Exit status unchanged | `c5011ebc` |
+| P1 | 2 | `proton/calibration.rs`, `proton/lanes.rs` | the same gather of momenta into lanes | checked: `p p > l+ l- j`, 4000 × 4, seed 3: the artifact is the same file before and after, at `--lanes 1` and at 4 | `537dd82d` |
+| P2 | 4 | `hadronic.rs`, two places | `# Panics` omitted the panic of a pairing veto without `with_pairing_vetoes`. Read: both library callers go through it, so no card reaches it | documentation | `a50aabe8` |
+| P3, P5 | 4 | `ConvergenceReport::largest_variance_share`, `MIN_EFFECTIVE_POINTS` (`support.rs`) | `pub`, used only inside the library | it compiles | `be7aa4ce` |
+| P4 | 3 | `cli_mssm_sigma.rs` | read the submodule's models without naming them when absent | checked: with the model moved away the test says what it needs; with it, the three rows agree | `e3a83f41` |
 
-### Your decision
+### Waiting for an answer
 
 | id | point | place | what is wrong | proposal | risk |
 |---|---|---|---|---|---|
-| Q1 | 4 | `scan_maxima.rs:166`, `signals.rs` | The first SIGTERM after the scan, while the artifact is written, warns "the maxima scan ends without writing an artifact"; the artifact is then written and the exit status is 0. Checked: 60 of 60. | (a) after the scan, a first signal takes the default action, as it does before sampling; (b) read the request once more before writing, and refuse; (c) leave it: the module doc now says it. I recommend (b): the message becomes true, and the write itself is not cut. | (b) changes a run that exits 0 today into a refusal |
-
-### Proposed, after your answer
-
-| id | point | place | what is wrong | change | risk |
-|---|---|---|---|---|---|
-| P1 | 2 | `proton/calibration.rs:75`, `proton/lanes.rs:215` | the same gather of momenta into lanes | one function that takes a closure from (lane, leg) to the momentum | low; the calibration tests compare values |
-| P2 | 4 | `hadronic.rs:2803`, `hadronic.rs:2850` | `# Panics` omits the panic of a pairing veto without `with_pairing_vetoes`. Read: both library callers go through it, so no card reaches it | add the sentence | none |
-| P3 | 4 | `ConvergenceReport::largest_variance_share` | `pub`, used only inside the library | `pub(crate)` | none outside the workspace's own use |
-| P4 | 3 | `cli_mssm_sigma.rs:49` | reads the submodule's models without the check that names the missing input | use `validation::require` | none; feature-gated |
+| Q2 | 4 | `support.rs`, `TooFewEffective` and `OneIteration` | the refusal says why and not what to do; only a signed proton run on the inverse-square map gets a hint. Read. | add that more points (`--neval`, `--niter`, or `--max-points` for a target run) may carry it. I recommend it. | the text of a refusal changes, which the brief rules out without your word |
 
 ### Held until you say that I1 is merged
 
-The log of the integration branch says it is (`1761d9b1`, `2afd34d6`). The brief asks
-me to wait for your word.
+Answered: not yet, its later commits are still in their gate.
 
 | id | point | place | what is wrong | change |
 |---|---|---|---|---|
@@ -99,6 +95,9 @@ members have different factors, and I know no card that makes one. I wrote a tes
 
 ## Found
 
+- `proton/process_lines.rs:139`, `record_line_luminosity`: no test notices when the
+  member's symmetry factor is dropped (change 3 above). It needs a flavour group whose
+  members have different factors.
 - `process_lines.rs` (Y2's file): `split_part` and `slots_of` each work out the slot
   list. Read only.
 - `refused_cards::pdf_dir` is one more copy for `cli-tests-define-pdf-dir-per-file`.
@@ -108,7 +107,7 @@ members have different factors, and I know no card that makes one. I wrote a tes
 
 ## Gate
 
-Not run yet: this is the findings push. At `5cfc5947` and before the documentation
+Not run yet. At `5cfc5947` and before the documentation
 commit, `cargo fmt --all --check` and clippy, with default and with all features, were
 clean. The workspace tests, the clean clone, `cargo doc`, the tracked-files check and
 the feature-gated tests have not been run.
