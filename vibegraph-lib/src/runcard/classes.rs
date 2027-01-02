@@ -63,6 +63,10 @@ const R_BWCUTOFF: &str = "cuts::Cuts::compile_with, the half-width in widths of 
                           window (myamp.f:179) and of the channel maps' forced draws; and \
                           coupling::scales::ScaleChoice::from_run_card, whose clustering \
                           reads it for the on-shell test";
+const R_AS_NEUTRINOS: &str = "cuts::Cuts::compile, which counts the listed PDG codes beside the \
+                              neutrinos in misset, missetmax, mmnl, ptllmin and ptllmax. This \
+                              crate's own key: MadGraph fixes the list to the neutrinos, and a \
+                              dark-matter sample there adds its codes to setcuts.f by hand";
 const R_CUT_LITERAL: &str = "cuts::Cuts::compile, by literal name";
 const R_CUT_SINGLE: &str = "cuts::Cuts::compile's single-leg block; the name is built as \
                             pt{c} / e{c}max / eta{c}min and so on over the jet, b, photon and \
@@ -310,6 +314,7 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("bwcutoff",                Integrate, Consumed(R_BWCUTOFF)),
     ("cut_decays",              Integrate, Consumed(R_CUT_DECAYS)),
     ("identical_decay_pairing", Integrate, Consumed(R_DECAY_PAIRING)),
+    ("pdgs_as_neutrinos",       Integrate, Consumed(R_AS_NEUTRINOS)),
     ("dsqrt_shat",              Integrate, Consumed(R_CUT_LITERAL)),
     ("dsqrt_shatmax",           Integrate, Consumed(R_CUT_LITERAL)),
     ("nhel",                    Integrate, IgnoredPhysics { why: P_NHEL }),
@@ -318,14 +323,14 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("ptb",                     Integrate, Consumed(R_CUT_SINGLE)),
     ("pta",                     Integrate, Consumed(R_CUT_LITERAL)),
     ("ptl",                     Integrate, Consumed(R_CUT_SINGLE)),
-    ("misset",                  Integrate, Consumed(R_UNIMPL)),
+    ("misset",                  Integrate, Consumed(R_CUT_LITERAL)),
     ("ptheavy",                 Integrate, Consumed(R_UNIMPL)),
     ("ptonium",                 Integrate, IgnoredBenign(B_ONIUM)),
     ("ptjmax",                  Integrate, Consumed(R_CUT_SINGLE)),
     ("ptbmax",                  Integrate, Consumed(R_CUT_SINGLE)),
     ("ptamax",                  Integrate, Consumed(R_CUT_SINGLE)),
     ("ptlmax",                  Integrate, Consumed(R_CUT_SINGLE)),
-    ("missetmax",               Integrate, Consumed(R_UNIMPL)),
+    ("missetmax",               Integrate, Consumed(R_CUT_LITERAL)),
     ("ej",                      Integrate, Consumed(R_CUT_SINGLE)),
     ("eb",                      Integrate, Consumed(R_CUT_SINGLE)),
     ("ea",                      Integrate, Consumed(R_CUT_SINGLE)),
@@ -686,7 +691,8 @@ mod tests {
         let mut mismatched: Vec<String> = Vec::new();
         for (name, _) in PARAM_DEFAULTS {
             let stored = param_default(name).expect("recognized");
-            if !matches!(stored, ParamValue::Opaque(_)) {
+            // `pdgs_as_neutrinos` is vibegraph's own key, which the dump cannot hold.
+            if !matches!(stored, ParamValue::Opaque(_)) || *name == "pdgs_as_neutrinos" {
                 continue;
             }
             opaque += 1;

@@ -24,11 +24,13 @@ use std::path::Path;
 
 use serde::Deserialize;
 use vibegraph::cuts::{CutError, Cuts, ExternalLeg};
+use vibegraph::helas::eval::LaneField;
+use vibegraph::helas::repr::lanewise::{Lanewise, Mask};
 use vibegraph::helas::repr::lorentz::LorentzVector;
 use vibegraph::runcard::RunCard;
 
 /// The families whose every decision this crate reproduces.
-const ENFORCED: &[&str] = &["control"];
+const ENFORCED: &[&str] = &["control", "met"];
 /// The family banked as a record of MadGraph's behaviour, not as a target.
 const RECORD_ONLY: &str = "met_dark_matter";
 
@@ -136,7 +138,7 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
                 continue;
             }
             (Err(CutError::UnimplementedCutActive { name: cut, .. }), false) => {
-                assert!(["misset", "missetmax", "ptgmin"].contains(&cut.as_str()));
+                assert!(cut == "ptgmin");
                 eprintln!("[{name}] {}: refused for {cut}", case.process);
                 continue;
             }
@@ -163,6 +165,44 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
         }
     }
     assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// A pack of four points decides as its points do one by one, in every enforced
+/// family, and packs of both verdicts are among them.
+#[test]
+fn a_lane_pack_decides_as_its_points_do() {
+    type Pack = LaneField<4>;
+    let table = table();
+    for (name, case) in &table.cases {
+        if !ENFORCED.contains(&case.family.as_str()) {
+            continue;
+        }
+        let cuts = case.compile().unwrap();
+        let momenta: Vec<Vec<LorentzVector<f64>>> =
+            case.points.iter().map(|p| case.point(p).1).collect();
+        let mut mixed = 0;
+        for four in momenta.chunks_exact(4) {
+            let packed: Vec<LorentzVector<Pack>> = (0..four[0].len())
+                .map(|i| {
+                    let of = |f: fn(LorentzVector<f64>) -> f64| {
+                        Pack::from_array(std::array::from_fn(|k| f(four[k][i])))
+                    };
+                    LorentzVector::new(
+                        of(|p| p.e()),
+                        of(|p| p.px()),
+                        of(|p| p.py()),
+                        of(|p| p.pz()),
+                    )
+                })
+                .collect();
+            let verdict = cuts.pass(&packed);
+            let each: Vec<bool> = four.iter().map(|p| cuts.pass(p)).collect();
+            let lanes: Vec<bool> = (0..Pack::LANES).map(|k| verdict.lane(k)).collect();
+            assert_eq!(lanes, each, "[{name}]");
+            mixed += usize::from(each.contains(&true) && each.contains(&false));
+        }
+        assert!(mixed > 0, "[{name}]");
+    }
 }
 
 /// A case is evidence only with both answers in it.

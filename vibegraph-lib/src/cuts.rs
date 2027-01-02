@@ -126,6 +126,10 @@
 //!   members under a single-leg minimum, where MadEvent's scale can exceed what
 //!   the cuts imply.
 //!
+//! - **Missing transverse momentum** (`misset`, `missetmax`, `cuts.f:346-383`): the
+//!   vector sum of the neutrinos' transverse momenta, and of the particles the
+//!   card lists in `pdgs_as_neutrinos`; see [`missing_et`].
+//!
 //! - **MadEvent's `smin`** (`setcuts.f:525-708`) is the scale of its `τ` map and
 //!   removes no phase space: `genps.f:1659` draws `τ` from zero, `myamp.f:568-582`
 //!   passes `smin/s` to the `1/τ²` map as its width, and `transpole.f:99-101`
@@ -136,8 +140,8 @@
 //!
 //! Cut families implemented here: ŝ window, single-leg pT/E/η (classes
 //! j/b/a/l), the per-PDG pT minimum, pairwise ΔR and invariant mass, `ptll`,
-//! `mmnl`, `htj` and `iht`, the jet and lepton pT ranks, and the decay-chain
-//! Breit–Wigner windows. Every other
+//! `mmnl`, `misset` and `missetmax`, `htj` and `iht`, the jet and lepton pT ranks,
+//! and the decay-chain Breit–Wigner windows. Every other
 //! `cut=`-tagged parameter is parse-and-detect: [`Cuts::compile`] hard-errors
 //! with [`CutError::UnimplementedCutActive`] if its value deviates from the MG
 //! default, so an active but unimplemented cut is never silently ignored.
@@ -151,6 +155,11 @@ use crate::helas::repr::{debug_assert_log_domain, Real};
 use crate::runcard::{decay_cut_reset, param_default, ParamValue, RunCard};
 use crate::ufo::particles::ParticleId;
 use crate::ufo::EvaluatedModel;
+
+mod missing_et;
+
+pub use missing_et::{missing_et_has_no_leg, missing_et_is_set};
+use missing_et::{CountedCodes, MissingEtCut};
 
 /// MadGraph's `small_width_treatment` default, the floor on every width as a
 /// fraction of its mass. The run card cannot move it: a value off the default is
@@ -894,7 +903,9 @@ struct LegInfo {
     idx: usize,
     pdg: i32,
     letter: Option<Letter>,
-    is_neutrino: bool,
+    /// Counts as missing momentum: a neutrino, or a code the card's
+    /// `pdgs_as_neutrinos` lists (`is_a_nu`, `setcuts.f:235`).
+    counts_as_neutrino: bool,
     /// Single-leg and pairwise dr/mass cuts apply (mass ≤ 20 GeV, not a neutrino,
     /// and not a decay product under `cut_decays = F`).
     do_cuts: bool,
@@ -1104,7 +1115,8 @@ pub struct UnmetMinimum {
     pub needed: usize,
     /// How many the final state has.
     pub members: usize,
-    /// The class, `jet`, `charged lepton` or `jet or b quark`.
+    /// The class, `jet`, `charged lepton`, `jet or b quark`, or for `misset` a
+    /// particle that does not count as missing.
     pub class: &'static str,
 }
 
@@ -1354,6 +1366,9 @@ pub struct Cuts {
     pairs: Vec<PairCut>,
     mmnl: Option<MmnlCut>,
     ht: Option<HtCut>,
+    /// The missing-transverse-momentum cut, `None` when it is off or no outgoing
+    /// leg counts.
+    missing_et: Option<MissingEtCut>,
     /// The jets' pT-ranked cuts, `None` when none is active.
     jet_rank: Option<RankCut>,
     /// The charged leptons' pT-ranked cuts, `None` when none is active.
@@ -1387,8 +1402,6 @@ pub(crate) struct PairingFilter {
 /// Cut parameters implemented by [`Cuts::compile`]; every other `cut=`-tagged
 /// parameter is parse-and-detect.
 const UNIMPLEMENTED_CUTS: &[&str] = &[
-    "misset",
-    "missetmax",
     "ptheavy",
     "xptj",
     "xptb",
@@ -1426,14 +1439,8 @@ const UNIMPLEMENTED_CUTS: &[&str] = &[
 /// (`setcuts.f:835-879`). `reweight.f`, `setscales.f` and `initcluster.f`
 /// declare the common block and read none of the four.
 ///
-/// `misset` is the missing-transverse-momentum minimum: `cuts.f:371` fails an
-/// event when `pT(miss) < misset`, never true at a value at or below zero, and
-/// `setcuts.f:776` reports it only when `> 0`. `ptheavy` is guarded `> 0` at
-/// `cuts.f:390` and `setcuts.f:781`. The one other read of `misset`,
-/// `setcuts.f:675`, squares it into the scale of MadEvent's `τ` map, which a
-/// negative value can raise: [`refuse_misset_floor`] names
-/// the cards where `misset²` is that term's maximum and refuses them.
-const NONPOSITIVE_IS_OFF: &[&str] = &["xptj", "xptb", "xpta", "xptl", "misset", "ptheavy"];
+/// `ptheavy` is guarded `> 0` at `cuts.f:390` and `setcuts.f:781`.
+const NONPOSITIVE_IS_OFF: &[&str] = &["xptj", "xptb", "xpta", "xptl", "ptheavy"];
 
 /// `ht2max`–`ht4max`: an upper bound on the summed pT of the two, three or four
 /// hardest jets, tested as `htjmax4(i).ge.0d0.and.htj.gt.htjmax4(i)`
@@ -1842,7 +1849,7 @@ fn mmnl_cut(rc: &RunCard, infos: &[LegInfo]) -> Option<MmnlCut> {
     }
     let members: Vec<usize> = infos
         .iter()
-        .filter(|i| i.letter == Some(Letter::Lepton) || i.is_neutrino)
+        .filter(|i| i.letter == Some(Letter::Lepton) || i.counts_as_neutrino)
         .map(|i| i.idx)
         .collect();
     (!members.is_empty()).then_some(MmnlCut {
@@ -1965,6 +1972,7 @@ impl Cuts {
     ) -> Result<Cuts, CutError> {
         detect_unimplemented(rc)?;
         let pdg_pt_min = PdgPtMin::from_card(rc)?;
+        let counted = CountedCodes::from_card(rc)?;
         if guard {
             refuse_ir_unsafe_exemption(uncut_products, forced, legs)?;
         }
@@ -1983,7 +1991,7 @@ impl Cuts {
             .filter(|(_, l)| l.is_final)
             .enumerate()
             .map(|(k, (idx, l))| {
-                let mut info = classify(idx, l, maxjetflavor);
+                let mut info = classify(idx, l, maxjetflavor, &counted);
                 if k < 64 && uncut_products & (1u64 << k) != 0 {
                     info.do_cuts = false;
                     info.uncut_decay = true;
@@ -2018,6 +2026,7 @@ impl Cuts {
         }
         let mmnl_cut = mmnl_cut(rc, &infos);
         let ht = ht_cut(rc, &infos);
+        let missing_et = MissingEtCut::compile(rc, &infos);
 
         let dsqrt_shat = rc.float("dsqrt_shat");
         let dsqrt_shatmax = rc.float("dsqrt_shatmax");
@@ -2025,6 +2034,7 @@ impl Cuts {
         let shat_min_hint = shat_min_hint(rc, legs, &infos, &single, &ranks)
             .max(ht_shat_floor(ht.as_ref()))
             .max(mmnl_shat_floor(mmnl_cut.as_ref()))
+            .max(missing_et.as_ref().map_or(0.0, |m| m.shat_floor(legs)))
             .max(forced_shat_floor(legs, forced, bwcutoff));
         let shat_max_hint = forced_shat_ceiling(finals.len(), forced, bwcutoff);
 
@@ -2033,6 +2043,7 @@ impl Cuts {
             pairs = pairs.len(),
             mmnl = mmnl_cut.is_some(),
             ht = ht.is_some(),
+            missing_et = missing_et.is_some(),
             jet_rank = jet_rank.is_some(),
             lepton_rank = lepton_rank.is_some(),
             sqrt_shat_min = dsqrt_shat,
@@ -2057,6 +2068,7 @@ impl Cuts {
             pairs,
             mmnl: mmnl_cut,
             ht,
+            missing_et,
             jet_rank,
             lepton_rank,
             shat_min_hint,
@@ -2116,6 +2128,7 @@ impl Cuts {
                     .filter(|&m2| m2 > 0.0)
                     .map(f64::sqrt)
                     .chain(c.mmnl.iter().map(|m| m.max))
+                    .chain(c.missing_et.iter().map(|m| m.max))
                     .chain(ht)
                     .chain(ranks)
                     .chain(single)
@@ -2409,8 +2422,8 @@ impl Cuts {
 
     /// Whether the filter rejects every configuration in which the outgoing legs
     /// carry no transverse momentum: some outgoing leg has a positive `pT`
-    /// minimum, which [`Cuts::pass`] fails at `pT = 0` (`pt < pt_min`, as
-    /// `cuts.f` compares it).
+    /// minimum, or the missing momentum has one, which [`Cuts::pass`] fails at
+    /// `pT = 0` (`pt < pt_min`, as `cuts.f` compares it).
     ///
     /// A `2 → 1` subprocess at collinear beams puts its single outgoing particle
     /// at exactly `pT = 0`, so for one this is the statement that the cuts zero
@@ -2423,11 +2436,13 @@ impl Cuts {
                 .iter()
                 .chain(&self.lepton_rank)
                 .any(RankCut::has_min)
+            || self.missing_et.as_ref().is_some_and(MissingEtCut::has_min)
     }
 
     /// The transverse-momentum minimum no point of this final state can pass: a
     /// positive `pt{N}min` whose class has fewer than `N` legs ([`RankCut`]), or a
-    /// positive `htjmin` or `ihtmin` with no leg in its sum ([`HtCut`]). `None`
+    /// positive `htjmin` or `ihtmin` with no leg in its sum ([`HtCut`]), or a
+    /// positive `misset` with no leg for the missing momentum to recoil against. `None`
     /// where there is none, which does not mean some point passes. Under a
     /// pairing-weighted filter every pairing's own filter has to hold one, and the
     /// first's is named.
@@ -2458,11 +2473,12 @@ impl Cuts {
                 })
             })
             .or_else(|| self.ht.as_ref()?.unmet())
+            .or_else(|| self.missing_et.as_ref()?.unmet())
     }
 
     /// Whether the compiled filter admits every point of every phase space: no ŝ
     /// window, no decay-chain window, no lepton-plus-neutrino mass window, no HT
-    /// threshold, no pairwise threshold, and every single-leg threshold at a value no momentum
+    /// threshold, no missing-momentum bound, no pairwise threshold, and every single-leg threshold at a value no momentum
     /// fails.
     ///
     /// A sufficient condition, read off the thresholds and not off any sample: a
@@ -2482,6 +2498,7 @@ impl Cuts {
             pairs,
             mmnl,
             ht,
+            missing_et,
             jet_rank,
             lepton_rank,
             // A sampling aid derived from the thresholds above; it rejects nothing.
@@ -2500,6 +2517,7 @@ impl Cuts {
             && pairs.is_empty()
             && mmnl.is_none()
             && ht.is_none()
+            && missing_et.is_none()
             && jet_rank.is_none()
             && lepton_rank.is_none()
             && windows.is_empty()
@@ -2632,6 +2650,10 @@ impl Cuts {
 
         if let Some(h) = &self.ht {
             reject!(!ht_ok(h, momenta));
+        }
+
+        if let Some(m) = &self.missing_et {
+            reject!(!m.ok(momenta));
         }
 
         // Two explicit checks rather than a loop over the pair: with `rank_ok`
@@ -2792,20 +2814,6 @@ fn forced_shat_ceiling(n_final: usize, forced: &ForcedResonances, bwcutoff: f64)
         .fold(0.0f64, f64::max)
 }
 
-/// `missetmax`, the upper bound on the transverse momentum of the neutrino
-/// momentum sum.
-///
-/// That momentum cannot reach half the partonic centre-of-mass energy, nor can
-/// any one final-state object's ([`cutuse_refusal`] reads the same ceiling for
-/// `ptj1max`–`ptj4max`): in the partonic rest frame the object's momentum
-/// balances the rest of the final state, so `|p| <= E_object` and `|p| <=
-/// E_rest` give `|p| <= sqrt(s_hat)/2`, and the transverse momentum is
-/// boost-invariant along the beam. Head-on beams collide at `sqrt(s_hat) <=
-/// ebeam1 + ebeam2` whatever their masses (`2 sqrt(ebeam1 ebeam2)` for massless
-/// proton beams, which is no larger), so a bound at or above `(ebeam1 + ebeam2)
-/// / 2` cannot exclude any point and reads as the default.
-const SINGLE_PT_MAXIMA: &[&str] = &["missetmax"];
-
 /// The refusal of `cutuse` at a value other than 0 while a jet rank bound would
 /// cut, `None` otherwise.
 ///
@@ -2816,8 +2824,14 @@ const SINGLE_PT_MAXIMA: &[&str] = &["missetmax"];
 /// `setcuts.f:539-562` still folds `ptj1min`–`ptj4min` into the scale of MadEvent's
 /// `τ` map (`smin`) as though each had to hold, so MadEvent leaves points the rule
 /// keeps almost unsampled. A bound is on when its minimum
-/// is positive or its maximum lies in `[0, (ebeam1 + ebeam2) / 2)`
-/// ([`SINGLE_PT_MAXIMA`] argues the ceiling).
+/// is positive or its maximum lies in `[0, (ebeam1 + ebeam2) / 2)`.
+///
+/// No jet's transverse momentum reaches half the partonic centre-of-mass energy:
+/// in the partonic rest frame its momentum balances the rest of the final state, so
+/// `|p| <= E_jet` and `|p| <= E_rest` give `|p| <= sqrt(s_hat)/2`, and the
+/// transverse momentum is boost-invariant along the beam. Head-on beams collide at
+/// `sqrt(s_hat) <= ebeam1 + ebeam2` whatever their masses, so a maximum at or above
+/// half that sum excludes no point.
 pub(crate) fn cutuse_refusal(rc: &RunCard) -> Option<CutError> {
     let cutuse = rc.get("cutuse")?;
     if *cutuse == ParamValue::Int(0) {
@@ -2848,11 +2862,13 @@ pub(crate) fn cutuse_refusal(rc: &RunCard) -> Option<CutError> {
 }
 
 /// Refuse a run card that activates a cut this crate parses but does not apply,
-/// or a `pt_min_pdg` MadGraph refuses. Reads the run card alone, so callers run
+/// a `pt_min_pdg` MadGraph refuses, or a `pdgs_as_neutrinos` naming a particle that
+/// is seen. Reads the run card alone, so callers run
 /// it before any process enumeration. A value MadGraph's `cuts.f` provably
 /// ignores reads as the default ([`unimplemented_cut_refusal`]).
 pub fn detect_unimplemented(rc: &RunCard) -> Result<(), CutError> {
     PdgPtMin::from_card(rc)?;
+    CountedCodes::from_card(rc)?;
     let beam_sum = rc.ebeam1 + rc.ebeam2;
     for &name in UNIMPLEMENTED_CUTS {
         if let Some(cur) = rc.get(name) {
@@ -2866,8 +2882,7 @@ pub fn detect_unimplemented(rc: &RunCard) -> Result<(), CutError> {
 
 /// The refusal for one cut parameter in [`UNIMPLEMENTED_CUTS`] at value `cur`,
 /// `None` when the value is one `cuts.f` ignores: the default, the value
-/// `remove_all_cut` resets it to, a single-object pT maximum at or above the
-/// collider's ceiling, a [`NONPOSITIVE_IS_OFF`] parameter at or below zero, an
+/// `remove_all_cut` resets it to, a [`NONPOSITIVE_IS_OFF`] parameter at or below zero, an
 /// [`HT_MAXIMA`] bound that is negative or at or above `ebeam1 + ebeam2`.
 /// `beam_sum` is `ebeam1 + ebeam2`.
 pub(crate) fn unimplemented_cut_refusal(
@@ -2890,8 +2905,7 @@ pub(crate) fn unimplemented_cut_refusal(
         _ => None,
     };
     let inert = value.is_some_and(|x| {
-        (SINGLE_PT_MAXIMA.contains(&name) && x >= 0.5 * beam_sum)
-            || (NONPOSITIVE_IS_OFF.contains(&name) && x <= 0.0)
+        (NONPOSITIVE_IS_OFF.contains(&name) && x <= 0.0)
             || (HT_MAXIMA.contains(&name) && (x < 0.0 || x >= beam_sum))
     });
     if inert {
@@ -2914,9 +2928,6 @@ pub(crate) fn inert_values(name: &str) -> Option<String> {
     if let Some(reset) = decay_cut_reset(name) {
         parts.push(format!("{} (a decay's reset)", describe(&reset)));
     }
-    if SINGLE_PT_MAXIMA.contains(&name) {
-        parts.push("at or above (ebeam1 + ebeam2) / 2".to_string());
-    }
     if NONPOSITIVE_IS_OFF.contains(&name) {
         parts.push("at or below 0".to_string());
     }
@@ -2926,9 +2937,12 @@ pub(crate) fn inert_values(name: &str) -> Option<String> {
     Some(parts.join("; "))
 }
 
-/// The refusal of a `pt_min_pdg` or `mxx_only_part_antipart` MadGraph refuses.
+/// The refusal of a `pt_min_pdg` or `mxx_only_part_antipart` MadGraph refuses, or of
+/// a `pdgs_as_neutrinos` that lists a particle which is seen.
 pub(crate) fn pdg_cut_refusal(rc: &RunCard) -> Option<CutError> {
-    PdgPtMin::from_card(rc).err()
+    PdgPtMin::from_card(rc)
+        .err()
+        .or_else(|| CountedCodes::from_card(rc).err())
 }
 
 /// The names of the cut parameters parsed and detected rather than applied.
@@ -2948,32 +2962,33 @@ pub(crate) fn describe(v: &ParamValue) -> String {
 /// The cut class `cuts.f` files an outgoing particle under — `j`, `b`, `l` or
 /// `a` — or `None` for one no class-keyed cut reads.
 pub(crate) fn cut_class(pdg: i32, maxjetflavor: i64) -> Option<char> {
-    classify(0, &ExternalLeg::outgoing(pdg, 0.0), maxjetflavor)
-        .letter
-        .map(letter_char)
+    letter_of(pdg, maxjetflavor).map(letter_char)
 }
 
-fn classify(idx: usize, leg: &ExternalLeg, maxjetflavor: i64) -> LegInfo {
-    let a = leg.pdg.unsigned_abs() as i64;
-    let is_neutrino = matches!(a, 12 | 14 | 16);
-    let letter = if a == 21 || a <= maxjetflavor.min(6) {
+fn letter_of(pdg: i32, maxjetflavor: i64) -> Option<Letter> {
+    let a = pdg.unsigned_abs() as i64;
+    if a == 21 || a <= maxjetflavor.min(6) {
         Some(Letter::Jet)
     } else if a > maxjetflavor && a <= 5 {
         Some(Letter::B)
     } else if matches!(a, 11 | 13 | 15) {
         Some(Letter::Lepton)
-    } else if leg.pdg == 22 {
+    } else if pdg == 22 {
         Some(Letter::Photon)
     } else {
         None
-    };
+    }
+}
+
+fn classify(idx: usize, leg: &ExternalLeg, maxjetflavor: i64, counted: &CountedCodes) -> LegInfo {
     // Neutrinos and heavy (> 20 GeV) resonances receive no single-leg / dr / mass cuts.
-    let do_cuts = !is_neutrino && leg.mass <= 20.0;
+    // A particle the card counts as missing beside the neutrinos does not change this.
+    let do_cuts = !matches!(leg.pdg.unsigned_abs(), 12 | 14 | 16) && leg.mass <= 20.0;
     LegInfo {
         idx,
         pdg: leg.pdg,
-        letter,
-        is_neutrino,
+        letter: letter_of(leg.pdg, maxjetflavor),
+        counts_as_neutrino: counted.contains(leg.pdg),
         do_cuts,
         uncut_decay: false,
     }
@@ -3069,9 +3084,9 @@ fn pair_ptll(rc: &RunCard, li: LegInfo, lj: LegInfo) -> (f64, f64) {
         && lj.letter == Some(Letter::Lepton)
         && li.pdg.unsigned_abs() == lj.pdg.unsigned_abs()
         && li.pdg * lj.pdg < 0;
-    let is_nl = (li.is_neutrino && lj.letter == Some(Letter::Lepton))
-        || (li.letter == Some(Letter::Lepton) && lj.is_neutrino);
-    let is_nn = li.is_neutrino && lj.is_neutrino;
+    let is_nl = (li.counts_as_neutrino && lj.letter == Some(Letter::Lepton))
+        || (li.letter == Some(Letter::Lepton) && lj.counts_as_neutrino);
+    let is_nn = li.counts_as_neutrino && lj.counts_as_neutrino;
     if is_ll || is_nl || is_nn {
         (
             signed_sq(rc.float("ptllmin")),
@@ -3109,7 +3124,7 @@ fn pair_ptll(rc: &RunCard, li: LegInfo, lj: LegInfo) -> (f64, f64) {
 /// what `dsqrt_shat` is for: no cut implies no threshold.
 ///
 /// The cuts compiled on their own, `HT` ([`ht_shat_floor`]) and `mmnl`
-/// ([`mmnl_shat_floor`]), and the forced lines ([`forced_shat_floor`]) bound ŝ
+/// ([`mmnl_shat_floor`]), `misset`, and the forced lines ([`forced_shat_floor`]) bound ŝ
 /// separately; the caller takes the largest.
 fn shat_min_hint(
     rc: &RunCard,
@@ -4045,10 +4060,11 @@ mod tests {
 
     /// The leg classification `Cuts::compile` hands the floor.
     fn lepton_infos(rc: &RunCard, legs: &[ExternalLeg]) -> Vec<LegInfo> {
+        let counted = CountedCodes::from_card(rc).unwrap();
         legs.iter()
             .enumerate()
             .filter(|(_, l)| l.is_final)
-            .map(|(idx, l)| classify(idx, l, rc.maxjetflavor))
+            .map(|(idx, l)| classify(idx, l, rc.maxjetflavor, &counted))
             .collect()
     }
 
@@ -4097,13 +4113,7 @@ mod tests {
         assert!(message.contains("set misset = 0"), "{message}");
     }
 
-    #[test]
-    fn misset_activation_errors() {
-        let err = Cuts::compile(&card("15 = misset\n"), &dy_legs()).unwrap_err();
-        assert!(matches!(err, CutError::UnimplementedCutActive { .. }));
-    }
-
-    /// Cards at 13 TeV (`ebeam = 6500`): the transverse-momentum ceiling is 6500.
+    /// Cards at 13 TeV (`ebeam = 6500`): the beams sum to 13000.
     const LHC: &str = "6500 = ebeam1\n6500 = ebeam2\n";
 
     fn lhc(extra: &str) -> RunCard {
@@ -4119,27 +4129,13 @@ mod tests {
         ));
     }
 
-    /// The unimplemented single-object transverse-momentum maxima, written out
-    /// here so that membership of `SINGLE_PT_MAXIMA` is checked against an
-    /// independent list.
-    const UNIMPLEMENTED_PT_MAXIMA: [&str; 1] = ["missetmax"];
-
-    #[test]
-    fn unbindable_pt_maxima_read_as_default() {
-        for name in UNIMPLEMENTED_PT_MAXIMA {
-            let cut = lhc(&format!("1e5 = {name}\n"));
-            assert!(detect_unimplemented(&cut).is_ok(), "{name}");
-            assert!(Cuts::compile(&cut, &dy_legs()).is_ok(), "{name}");
-        }
-    }
-
     /// Every other unimplemented cut stays refused at a value no collider can
-    /// bind, so the no-op rule covers exactly `UNIMPLEMENTED_PT_MAXIMA` and `HT_MAXIMA`.
+    /// bind, so the no-op rule covers exactly `HT_MAXIMA`.
     #[test]
     fn no_other_unimplemented_cut_reads_an_unbindable_value_as_default() {
         let mut refused = 0;
         for &name in UNIMPLEMENTED_CUTS {
-            if UNIMPLEMENTED_PT_MAXIMA.contains(&name) || HT_MAXIMA.contains(&name) {
+            if HT_MAXIMA.contains(&name) {
                 continue;
             }
             let Ok(cut) = RunCard::parse(&format!("{LHC}1e5 = {name}\n")) else {
@@ -4154,37 +4150,14 @@ mod tests {
             );
             refused += 1;
         }
-        assert!(refused > 20, "only {refused} cuts exercised");
-    }
-
-    #[test]
-    fn bindable_pt_maxima_are_refused() {
-        for name in UNIMPLEMENTED_PT_MAXIMA {
-            let err = detect_unimplemented(&lhc(&format!("500 = {name}\n"))).unwrap_err();
-            match err {
-                CutError::UnimplementedCutActive { name: n, value, .. } => {
-                    assert_eq!(n, name);
-                    assert_eq!(value, "500");
-                }
-                other => panic!("{name}: {other}"),
-            }
-        }
-    }
-
-    #[test]
-    fn pt_maximum_threshold_is_half_the_collider_energy() {
-        assert!(detect_unimplemented(&lhc("6500 = missetmax\n")).is_ok());
-        assert!(detect_unimplemented(&lhc("6499.9 = missetmax\n")).is_err());
-        let beams = "100 = ebeam1\n50 = ebeam2\n";
-        assert!(detect_unimplemented(&card(&format!("{beams}75 = missetmax\n"))).is_ok());
-        assert!(detect_unimplemented(&card(&format!("{beams}74.9 = missetmax\n"))).is_err());
+        assert_eq!(refused, UNIMPLEMENTED_CUTS.len() - HT_MAXIMA.len());
     }
 
     #[test]
     fn unbindable_value_does_not_excuse_other_cuts() {
-        match detect_unimplemented(&lhc("1e5 = missetmax\n1e5 = misset\n")) {
-            Err(CutError::UnimplementedCutActive { name, .. }) => assert_eq!(name, "misset"),
-            Ok(()) => panic!("misset = 1e5 is an active cut"),
+        match detect_unimplemented(&lhc("1e5 = ht2max\n1e5 = ptheavy\n")) {
+            Err(CutError::UnimplementedCutActive { name, .. }) => assert_eq!(name, "ptheavy"),
+            Ok(()) => panic!("ptheavy = 1e5 is an active cut"),
             Err(other) => panic!("{other}"),
         }
         assert!(detect_unimplemented(&lhc("1e5 = ht2min\n")).is_err());
@@ -6163,8 +6136,8 @@ mod tests {
         "misset", "ptheavy",
     ];
 
-    /// The two of [`SENTINEL_MINIMA`] that are not implemented.
-    const UNIMPLEMENTED_MINIMA: [&str; 2] = ["misset", "ptheavy"];
+    /// The one of [`SENTINEL_MINIMA`] that is not implemented.
+    const UNIMPLEMENTED_MINIMA: [&str; 1] = ["ptheavy"];
 
     /// A value at or below zero is the default's filter on every class.
     #[test]
@@ -6244,15 +6217,11 @@ mod tests {
     /// have one.
     #[test]
     fn the_inert_value_description_follows_the_rules() {
-        for name in NONPOSITIVE_IS_OFF
-            .iter()
-            .chain(HT_MAXIMA)
-            .chain(SINGLE_PT_MAXIMA)
-        {
+        for name in NONPOSITIVE_IS_OFF.iter().chain(HT_MAXIMA) {
             assert!(UNIMPLEMENTED_CUTS.contains(name), "{name}");
             assert!(inert_values(name).unwrap().contains("default"));
         }
-        assert!(inert_values("misset").unwrap().contains("at or below 0"));
+        assert!(inert_values("ptheavy").unwrap().contains("at or below 0"));
         assert!(inert_values("ht3max").unwrap().contains("ebeam1 + ebeam2"));
         assert_eq!(
             inert_values("eta_max_pdg").as_deref(),

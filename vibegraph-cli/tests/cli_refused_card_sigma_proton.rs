@@ -58,7 +58,7 @@ fn met_and_isolation_rows() {
         assert!(pull(table.madevent(on), table.madevent(off)).abs() > 5.0);
     }
     table.check(&[
-        ("wj_met40", "", Today::Refuses("activates cut 'misset'")),
+        ("wj_met40", "", Today::Agrees { target_rel: 2e-3 }),
         ("wj_met0", "", Today::Agrees { target_rel: 2e-3 }),
         ("ajj_iso", "", Today::Refuses("activates cut 'ptgmin'")),
         ("ajj_draj", "", Today::Agrees { target_rel: 4e-3 }),

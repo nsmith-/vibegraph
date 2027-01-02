@@ -40,7 +40,7 @@ use vibegraph::artifact::{
 use vibegraph::config::{process_facts, GlobalConfig, LoadRunCardError};
 use vibegraph::config_share;
 use vibegraph::coupling::scales::{ClosedForms, ScaleChoice};
-use vibegraph::cuts::{detect_unimplemented, Cuts, ForcedResonances};
+use vibegraph::cuts::{detect_unimplemented, missing_et_has_no_leg, Cuts, ForcedResonances};
 use vibegraph::diagrams::artifact::{diagram_set_digest, DiagramArtifact, ENUMERATION_VERSION};
 use vibegraph::diagrams::decay_pairing::select_pairing;
 use vibegraph::diagrams::{
@@ -1280,6 +1280,18 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     // one pairing before anything reads it, so the cuts, windows, integrand and
     // artifact all see the same diagrams.
     let sets = select_pairing(sets, rc.identical_decay_pairing());
+    let finals = sets
+        .iter()
+        .flat_map(|s| &s.particles_out)
+        .filter_map(|name| model.particle_id(name))
+        .map(|id| model.particle(id).pdg_code as i32);
+    if missing_et_has_no_leg(&rc, finals).map_err(|e| err(ErrorKind::Card, e.to_string()))? {
+        warn!(
+            "the run card sets misset or missetmax and no subprocess has an outgoing neutrino: \
+             the cut rejects nothing, as in MadGraph, which counts neutrinos alone as missing \
+             momentum (pdgs_as_neutrinos lists further PDG codes to count)"
+        );
+    }
     // Each set is compiled once, across the pool, for the probe and the integrand
     // alike, so the probe's phase holds the run's compiles.
     let mut probe_phase = phase::start(PhaseName::AmplitudeProbe);

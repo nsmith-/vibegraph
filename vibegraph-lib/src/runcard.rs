@@ -1135,6 +1135,9 @@ static PARAM_DEFAULTS: &[(&str, Def)] = &[
     ("cut_decays", Def::B(false)),
     // vibegraph's own: MadGraph has no such key, its single pairing being fixed.
     ("identical_decay_pairing", Def::S("all")),
+    // vibegraph's own: the PDG codes that count as missing momentum beside the
+    // neutrinos, which MadGraph fixes in setcuts.f.
+    ("pdgs_as_neutrinos", Def::O("")),
     ("dsqrt_shat", Def::F(0.0)),
     ("dsqrt_shatmax", Def::F(-1.0)),
     ("nhel", Def::I(0)),
@@ -2036,7 +2039,7 @@ mod tests {
 
         let departures = departures();
         // vibegraph's own keys, which MadGraph's card does not have.
-        let own = ["identical_decay_pairing"];
+        let own = ["identical_decay_pairing", "pdgs_as_neutrinos"];
         for (name, def) in PARAM_DEFAULTS {
             if own.contains(name) {
                 assert!(
