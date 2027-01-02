@@ -4,8 +4,10 @@
 //! run card.
 //!
 //! Families: `control` (cards with neither cut below), `met` (`misset`,
-//! `missetmax` on Standard Model final states) and `iso` (`ptgmin` and the
-//! parameters it reads). A family in [`ENFORCED`] must reproduce every decision. A
+//! `missetmax` on Standard Model final states), `met_listed` (a neutral fermion
+//! listed in `pdgs_as_neutrinos`, `setcuts.f` counting its code beside the
+//! neutrinos'; the cases cut on `misset`, `missetmax`, `mmnl`, `ptllmin` and
+//! `ptllmax`) and `iso` (`ptgmin` and the parameters it reads). A family in [`ENFORCED`] must reproduce every decision. A
 //! case of any other must be refused, so the first build that compiles one fails
 //! here until the family is added to the list.
 //!
@@ -16,8 +18,7 @@
 //! What the tables cannot see: a threshold moved by less than the distance of the
 //! nearest point (about 5e-6 relative), and whatever a card outside the cases
 //! would switch on. Every case is at fixed beams in the partonic frame, so a cut
-//! taken in the wrong one of the laboratory and partonic frames passes: both cuts
-//! read only transverse momenta and rapidity differences.
+//! taken in the wrong one of the laboratory and partonic frames passes here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -30,7 +31,7 @@ use vibegraph::helas::repr::lorentz::LorentzVector;
 use vibegraph::runcard::RunCard;
 
 /// The families whose every decision this crate reproduces.
-const ENFORCED: &[&str] = &["control", "met"];
+const ENFORCED: &[&str] = &["control", "met", "met_listed"];
 /// The family banked as a record of MadGraph's behaviour, not as a target.
 const RECORD_ONLY: &str = "met_dark_matter";
 
@@ -125,7 +126,7 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
     let families: BTreeSet<&str> = table.cases.values().map(|c| c.family.as_str()).collect();
     assert_eq!(
         families,
-        BTreeSet::from(["control", "iso", "met", RECORD_ONLY])
+        BTreeSet::from(["control", "iso", "met", "met_listed", RECORD_ONLY])
     );
     let mut failures = Vec::new();
     for (name, case) in &table.cases {
