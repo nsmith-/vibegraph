@@ -43,6 +43,12 @@
 #                    setcuts.f counts the Higgs four times when 25 is the third code of
 #                    MadGraph's hash-ordered list, which PYTHONHASHSEED = 5 makes it;
 #                    sqrt(smin) = 114 GeV against 101
+#                  The last two are run twice per seed. Even at these energies the
+#                  stock MadEvent reads 0.6% and 1.2% low, by thin sampling below
+#                  smin that its quoted error does not show. Their `runs` have one
+#                  line before setcuts.f prints smin, `smin=min(smin,(CAP)**2)`, with CAP
+#                  below what the cuts allow: it moves the scale of the map and no
+#                  cut. `stock` holds the same cards and seeds without it
 #   onshell_veto_chain  `$` in a decay, and on a core that shares a particle with one
 #                  (onshell_veto_chain_sigma_reference.json)
 #     zh_h4l_veto    e+ e- > z h, h > e+ e- mu+ mu- $ z at 500 GeV
@@ -104,7 +110,8 @@ N1="ptj=20;etaj=5;nevents=10000"
 ZH="ebeam1=250;ebeam2=250;ptl=0;etal=-1;drll=0;nevents=10000"
 
 # name|group|proc lines (';'-separated)|base card|overrides|param-card values
-# (`block code value`, ';'-separated; may be left out)
+# (`block code value`, ';'-separated; may be left out)|cap on sqrt(smin) in GeV
+# (may be left out)
 ALL_ROWS=(
   "w_mmnl_ptl0|shat_floor|generate p p > e+ ve|$PP|ptl=0;mmnl=120;mmnlmax=200;nevents=20000"
   "w_mmnl_ptl1|shat_floor|generate p p > e+ ve|$PP|ptl=1;mmnl=120;mmnlmax=200;nevents=20000"
@@ -119,8 +126,8 @@ ALL_ROWS=(
   "n1n1j_met100|met_isolation|import model MSSM_SLHA2;generate p p > n1 n1 j|$PP|$N1;misset=100;pdgs_as_neutrinos=1000022"
   "n1n1j_met0|met_isolation|import model MSSM_SLHA2;generate p p > n1 n1 j|$PP|$N1"
   "ee_misset_neg|smin_above_cuts|generate p p > e+ e-|$PP|ebeam1=100;ebeam2=100;ptl=0;etal=-1;drll=0;mmll=20;misset=-40;nevents=20000"
-  "wj_rank_mixed|smin_above_cuts|generate p p > w+ j, w+ > u d~|$PP|ebeam1=500;ebeam2=500;ptj=100;etaj=5;ptj1min=100;ptj2min=100;cut_decays=False;nevents=20000"
-  "hbb_pdg_three|smin_above_cuts|generate p p > h b b~|$PP|ebeam1=250;ebeam2=250;ptb=20;etab=2.5;drbb=0.4;ihtmin=50;pt_min_pdg={25:50,24:0,23:0};nevents=20000|mass 25 10"
+  "wj_rank_mixed|smin_above_cuts|generate p p > w+ j, w+ > u d~|$PP|ebeam1=500;ebeam2=500;ptj=100;etaj=5;ptj1min=100;ptj2min=100;cut_decays=False;nevents=20000||200"
+  "hbb_pdg_three|smin_above_cuts|generate p p > h b b~|$PP|ebeam1=250;ebeam2=250;ptb=20;etab=2.5;drbb=0.4;ihtmin=50;pt_min_pdg={25:50,24:0,23:0};nevents=20000|mass 25 10|100"
   "zh_h4l_veto|onshell_veto_chain|generate e+ e- > z h, h > e+ e- mu+ mu- \$ z|$EE|$ZH"
   "zh_h4l|onshell_veto_chain|generate e+ e- > z h, h > e+ e- mu+ mu-|$EE|$ZH"
   "dy_two_lists|onshell_veto_lists|define uu = u u~;define dd = d d~;generate uu uu > e+ e- \$ z;add process dd dd > e+ e- \$ h|$PP|$DY"
@@ -168,9 +175,24 @@ open(path, "w").write("\n".join(lines))
 PY
 }
 
-# run_seed NAME BASE OVERRIDES TEMPLATE SEED PARAMS — leaves WORK/results/NAME.SEED.json.
+# smin_cap_line CAP: the line cap_smin adds.
+smin_cap_line() { printf '      smin=min(smin,(%s.d0)**2)' "$1"; }
+
+# cap_smin SETCUTS CAP: hold smin at CAP^2 from where setcuts.f prints it on.
+cap_smin() {
+  python3 - "$1" "$(smin_cap_line "$2")" <<'PY'
+import sys
+path, cap = sys.argv[1:3]
+lines = open(path).read().split("\n")
+at, = [i for i, l in enumerate(lines) if "Define smin to" in l]
+lines.insert(at, cap)
+open(path, "w").write("\n".join(lines))
+PY
+}
+
+# run_seed NAME BASE OVERRIDES TEMPLATE SEED PARAMS [CAP] — leaves WORK/results/NAME.SEED.json.
 run_seed() {
-  local name="$1" base="$2" overrides="$3" tmpl="$4" seed="$5" params="$6" counted=""
+  local name="$1" base="$2" overrides="$3" tmpl="$4" seed="$5" params="$6" cap="${7:-}" counted=""
   # This crate's own key, which MadGraph's card does not have.
   case ";$overrides" in
     *";pdgs_as_neutrinos="*)
@@ -189,6 +211,7 @@ run_seed() {
   cp "$card.new" "$dir/Cards/run_card.dat"
   [ -z "$params" ] || set_params "$dir/Cards/param_card.dat" "$params"
   [ -z "$counted" ] || count_as_neutrinos "$dir/SubProcesses/setcuts.f" "$counted"
+  [ -z "$cap" ] || cap_smin "$dir/SubProcesses/setcuts.f" "$cap"
   local nev
   nev="$(sed -n 's/^ *\([0-9]*\) *= *nevents.*/\1/p' "$card.new")"
   mes_run_seed "$dir" "$seed" "$WORK/logs/$name.$seed.log" > "$WORK/results/$name.$seed.txt" || return 1
@@ -242,9 +265,13 @@ PY
   echo ">>> [$name $seed] $(cat "$WORK/results/$name.$seed.txt")" >&2
 }
 
+wait_for_slot() {
+  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n || { echo "!!! a seed failed; see $WORK/logs" >&2; exit 1; }; done
+}
+
 selected=()
 for row in "${ALL_ROWS[@]}"; do
-  IFS='|' read -r name group proc base overrides params <<< "$row"
+  IFS='|' read -r name group proc base overrides params cap <<< "$row"
   case " $GROUPS_TO_RUN " in *" $group "*) ;; *) continue ;; esac
   case " $ROWS " in *" $name "*) ;; *) continue ;; esac
   selected+=("$row")
@@ -252,8 +279,11 @@ for row in "${ALL_ROWS[@]}"; do
   mes_generate_dir "$tmpl" "$proc" "$NB_CORE" > "$WORK/logs/$name.generate.log" 2>&1 ||
     { tail -30 "$WORK/logs/$name.generate.log" >&2; exit 1; }
   for seed in $SEEDS; do
-    while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n || { echo "!!! a seed failed; see $WORK/logs" >&2; exit 1; }; done
-    run_seed "$name" "$base" "$overrides" "$tmpl" "$seed" "$params" &
+    wait_for_slot
+    run_seed "$name" "$base" "$overrides" "$tmpl" "$seed" "$params" "$cap" &
+    [ -n "$cap" ] || continue
+    wait_for_slot
+    run_seed "$name.stock" "$base" "$overrides" "$tmpl" "$seed" "$params" &
   done
 done
 while [ -n "$(jobs -rp)" ]; do wait -n || { echo "!!! a seed failed; see $WORK/logs" >&2; exit 1; }; done
@@ -261,22 +291,33 @@ while [ -n "$(jobs -rp)" ]; do wait -n || { echo "!!! a seed failed; see $WORK/l
 [ "${#selected[@]}" -gt 0 ] || { echo "!!! no row selected" >&2; exit 1; }
 printf '%s\n' "${selected[@]}" | python3 -c '
 import json, os, re, sys
-here, work, seeds, version_file = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4]
+here, work, seeds, version_file, cap_line = sys.argv[1], sys.argv[2], sys.argv[3].split(), *sys.argv[4:6]
 version = re.search(r"version\s*=\s*(\S+)", open(version_file).read()).group(1)
 notes = {"ee_photon_nocut": "Not a reference: no cut and no resonance bounds s-hat, so the value "
          "is set by the lower edge of MadEvent sampling at 1 GeV."}
 groups = {}
 for line in sys.stdin:
-    name, group, proc, base, overrides, params = (line.rstrip("\n").split("|") + [""])[:6]
-    runs = [json.load(open("%s/results/%s.%s.json" % (work, name, s))) for s in seeds]
-    keep = [runs[0][k] for k in ("compiled", "smin")]
-    assert all([r[k] for k in ("compiled", "smin")] == keep for r in runs), name
+    name, group, proc, base, overrides, params, cap = (line.rstrip("\n").split("|") + ["", ""])[:7]
+    def read(name):
+        runs = [json.load(open("%s/results/%s.%s.json" % (work, name, s))) for s in seeds]
+        keep = [runs[0][k] for k in ("compiled", "smin")]
+        assert all([r[k] for k in ("compiled", "smin")] == keep for r in runs), name
+        return keep, [{k: r[k] for k in ("iseed", "value", "err", "min_sqrt_shat", "lines")} for r in runs]
+    keep, runs = read(name)
+    stock = {}
+    if cap:
+        (stock_compiled, stock_smin), stock_runs = read(name + ".stock")
+        assert stock_compiled == keep[0], name
+        stock = {"setcuts_line": cap_line.replace("CAP", cap), "stock": {
+            "note": "The same cards and seeds on the unpatched setcuts.f. They read low: MadEvent "
+                    "draws almost no point between what the cuts allow and its smin.",
+            "smin": stock_smin, "runs": stock_runs}}
     groups.setdefault(group, {})[name] = {
         "proc_lines": proc.split(";"), "run_card": base, "overrides": overrides,
         **({"params": params.split(";")} if params else {}),
         **({"note": notes[name]} if name in notes else {}),
         "compiled": {k: v for k, v in keep[0].items() if v is not None}, "smin": keep[1],
-        "runs": [{k: r[k] for k in ("iseed", "value", "err", "min_sqrt_shat", "lines")} for r in runs]}
+        "runs": runs, **stock}
 for group, rows in groups.items():
     path = "%s/%s_sigma_reference.json" % (here, group)
     old = json.load(open(path))["rows"] if os.path.exists(path) else {}
@@ -285,8 +326,9 @@ for group, rows in groups.items():
                "directory of its own; `lines` is the cross section per P directory, `min_sqrt_shat` the "
                "lowest partonic energy in GeV among its unweighted events, `compiled` what "
                "MadGraph wrote into run_card.inc, `smin` what setcuts.f printed. "
+               "A row with `setcuts_line` ran with that line before setcuts.f prints smin. "
                "Generated by validation/madgraph/gen_refused_card_sigma.sh.",
                "mg_version": version, "hard_survey": 2,
                "rows": dict(sorted(old.items()))}, open(path, "w"), indent=1)
     print("wrote", path)
-' "$HERE" "$WORK" "$SEEDS" "$ROOT/research/refs/mg5amcnlo/VERSION"
+' "$HERE" "$WORK" "$SEEDS" "$ROOT/research/refs/mg5amcnlo/VERSION" "$(smin_cap_line CAP)"
