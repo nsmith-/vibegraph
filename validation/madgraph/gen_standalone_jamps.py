@@ -544,6 +544,16 @@ ROWS = {
         Row("ll_to_ntntvt_toy_majorana", "lt~ lt > nt nt vt", (-9000011, 9000011),
             (9000022, 9000022, 9000023), 1000.0, 3, 5406, model="vibegraph_toy_majorana_UFO",
             zero_widths=True, bank_amps=True),
+        # A charged scalar on a chiral vertex whose two projectors carry different
+        # couplings, between two different Dirac fermions: twice on one line beside
+        # an s-channel vector, and with the vector attached to the line on either
+        # side of it. Widths are zero for the spacelike lines.
+        Row("ffx_to_hchc_toy_chiral", "ft ft~ > hc+ hc-", (9000031, -9000031),
+            (9000037, -9000037), 700.0, 3, 5441, model="vibegraph_toy_chiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("vb_to_fhc_toy_chiral", "vt bt > ft hc-", (9000033, 9000032),
+            (9000031, -9000037), 700.0, 3, 5442, model="vibegraph_toy_chiral_UFO",
+            zero_widths=True, bank_amps=True),
         # Neutralinos in the MSSM. Two different Majoranas in the final state: the
         # s-channel Z on its chiral `n2 n1 Z` vertex, beside t- and u-channel selectrons
         # on lines joining the electron or positron to a neutralino through a chiral
@@ -637,6 +647,71 @@ ROWS = {
         Row("dux_to_wmh_toy_cpodd", "dt ut~ > wt- ht QED<=2 NPC<=1 NPA<=1",
             (9000001, -9000002), (-9000024, 9000025), 600.0, 3, 5438,
             model="vibegraph_toy_cpodd_UFO", bank_amps=True),
+        # Charged vertices whose structures are not vector currents, each term with a
+        # complex coefficient and an order of its own, beside diagrams with real couplings
+        # only: a charged scalar's two chiral Yukawas and its derivative current; a charged
+        # vector's tensor dipole written with a literal `Sigma`; and its coupling to the
+        # difference of the fermion momenta. Per family, one row per charge, the crossing
+        # with the line from an initial to a final fermion, and the first row again at real
+        # coefficients.
+        Row("udx_to_hpz_toy_charged",
+            "ut dt~ > hp+ zt QED<=2 NPL<=1 NPR<=1 NPD<=1 NPT=0 NPV=0",
+            (9000002, -9000001), (9000037, 9000023), 600.0, 3, 5441,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("dux_to_hmz_toy_charged",
+            "dt ut~ > hp- zt QED<=2 NPL<=1 NPR<=1 NPD<=1 NPT=0 NPV=0",
+            (9000001, -9000002), (-9000037, 9000023), 600.0, 3, 5442,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("zu_to_hpd_toy_charged",
+            "zt ut > hp+ dt QED<=2 NPL<=1 NPR<=1 NPD<=1 NPT=0 NPV=0",
+            (9000023, 9000002), (9000037, 9000001), 600.0, 3, 5443,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("udx_to_hpz_toy_charged_real",
+            "ut dt~ > hp+ zt QED<=2 NPL<=1 NPR<=1 NPD<=1 NPT=0 NPV=0",
+            (9000002, -9000001), (9000037, 9000023), 600.0, 3, 5444,
+            model="vibegraph_toy_charged_UFO", bank_amps=True,
+            card_edits=(("toycoup", 6, 0.0), ("toycoup", 8, 0.0), ("toycoup", 10, 0.0))),
+        Row("udx_to_wpz_toy_chargedtensor",
+            "ut dt~ > wt+ zt QED<=2 NPT<=1 NPL=0 NPR=0 NPD=0 NPV=0",
+            (9000002, -9000001), (9000024, 9000023), 600.0, 3, 5445,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("dux_to_wmz_toy_chargedtensor",
+            "dt ut~ > wt- zt QED<=2 NPT<=1 NPL=0 NPR=0 NPD=0 NPV=0",
+            (9000001, -9000002), (-9000024, 9000023), 600.0, 3, 5446,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("zu_to_wpd_toy_chargedtensor",
+            "zt ut > wt+ dt QED<=2 NPT<=1 NPL=0 NPR=0 NPD=0 NPV=0",
+            (9000023, 9000002), (9000024, 9000001), 600.0, 3, 5447,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("udx_to_wpz_toy_chargedtensor_real",
+            "ut dt~ > wt+ zt QED<=2 NPT<=1 NPL=0 NPR=0 NPD=0 NPV=0",
+            (9000002, -9000001), (9000024, 9000023), 600.0, 3, 5448,
+            model="vibegraph_toy_charged_UFO", bank_amps=True,
+            card_edits=(("toycoup", 12, 0.0),)),
+        Row("udx_to_wpz_toy_chargedderiv",
+            "ut dt~ > wt+ zt QED<=2 NPV<=1 NPL=0 NPR=0 NPD=0 NPT=0",
+            (9000002, -9000001), (9000024, 9000023), 600.0, 3, 5449,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("dux_to_wmz_toy_chargedderiv",
+            "dt ut~ > wt- zt QED<=2 NPV<=1 NPL=0 NPR=0 NPD=0 NPT=0",
+            (9000001, -9000002), (-9000024, 9000023), 600.0, 3, 5450,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("zu_to_wpd_toy_chargedderiv",
+            "zt ut > wt+ dt QED<=2 NPV<=1 NPL=0 NPR=0 NPD=0 NPT=0",
+            (9000023, 9000002), (9000024, 9000001), 600.0, 3, 5451,
+            model="vibegraph_toy_charged_UFO", bank_amps=True),
+        Row("udx_to_wpz_toy_chargedderiv_real",
+            "ut dt~ > wt+ zt QED<=2 NPV<=1 NPL=0 NPR=0 NPD=0 NPT=0",
+            (9000002, -9000001), (9000024, 9000023), 600.0, 3, 5452,
+            model="vibegraph_toy_charged_UFO", bank_amps=True,
+            card_edits=(("toycoup", 14, 0.0),)),
+        # SMEFTsim's charged contact `t b W a` with the CP-odd W dipole alone, beside the
+        # dipole on the W vertex: one row per charge.
+        Row("bg_to_twma_ctwim", "b g > t w- a NP<=1 SMHLOOP=0", (5, 21), (6, -24, 22), 800.0,
+            2, 5451, model=SMEFT, restrict="vg_ctWIm", zero_widths=True, bank_amps=True),
+        Row("bxg_to_txwpa_ctwim", "b~ g > t~ w+ a NP<=1 SMHLOOP=0", (-5, 21), (-6, 24, 22),
+            800.0, 2, 5452, model=SMEFT, restrict="vg_ctWIm", zero_widths=True,
+            bank_amps=True),
     ]
 }
 

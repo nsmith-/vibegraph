@@ -535,6 +535,7 @@ fn generate_and_check(row: &Row) {
         let Some(selection) = integ.select_event(
             &momenta,
             point.channel,
+            &point.u,
             [rng.random(), rng.random(), rng.random(), rng.random()],
         ) else {
             panic!("an accepted point carries weight, so its labels are defined");

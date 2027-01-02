@@ -30,6 +30,7 @@ only the topology it needs to enumerate diagrams. The paper that defines the for
 | `vertices.py` | particles, `color` strings, `lorentz` names and `couplings={(colour_i, lorentz_j): C.GC_n}` | required |
 | `coupling_orders.py` | each order's `hierarchy` and `expansion_order` | optional; absent → `QCD = 1, QED = 2` |
 | `propagators.py` | custom propagator forms | optional |
+| `running.py` | parameters MadGraph evolves to each event's renormalization scale | no: a model shipping it is refused (`UfoError::RunningParameters`) |
 | `restrict_*.dat` | restrict cards (SLHA) | by `import model <name>-<variant>` |
 | `object_library.py`, `function_library.py`, `decays.py`, `write_param_card.py`, `CT_*.py` | base classes, helper functions, widths, card writer, loop counterterms | not read |
 
@@ -67,6 +68,13 @@ model), the optional `GhostNumber`, `line` and `propagator`, a missing
 reads as the standard denominator), and a missing
 `expansion_order`, which MadGraph's import tolerates by leaving the model
 uncapped when any order lacks one.
+
+**What is read in `particles.py` and `parameters.py`.** An antiparticle
+named only by its particle's `antiname`, with no `.anti()` line, gets
+an entry at parse, since MadGraph finds a particle by either name
+(`ParticleList.find_name`); an `antiname` that is the name of an unrelated particle is
+refused. A `Parameter(...)` anywhere but the value of an assignment, at module level or
+under an evaluated `if`, is refused with its name and line.
 
 **A parameter is known by its UFO `name`**, not its Python variable, as in
 MadGraph: a value string names it so (`model_reader.py` binds `param.name`), and

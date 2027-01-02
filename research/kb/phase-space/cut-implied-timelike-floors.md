@@ -113,7 +113,10 @@ then derive phase-space hints:[^mg-myamp] a jet leg's energy floor
 `xe = max(…, √(xqcut² − m²))` (`:345-348`), an s-channel jet-pair mass floor
 `xm = xqcut` (`:395`), and a τ minimum `(Σ xe)²/s`, the lower limit of the ŝ
 map (`:540-588`). `xm` only presets a grid (`setgrid` keeps 10% of
-the bins below it); the τ minimum is the one hard limit. After the rewrite the
+the bins below it). The τ minimum is a scale of the map, not a hard limit:
+`GENCMS` draws τ with `TAUMIN = 0` (`genps.f:1659`), and the 1/s map returns a
+draw below `τ_min` unchanged (`transpole.f:99-101`), so τ below it is reached
+with probability about `τ_min` and is in practice never sampled. After the rewrite the
 compiled cuts carry both floors, so the maps already start there:[^n41-m6]
 
 | MadEvent hint | vibegraph, from the rewritten cuts |

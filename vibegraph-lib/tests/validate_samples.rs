@@ -49,6 +49,15 @@
 //! carried the same way, so a run whose events do not all share a weight is
 //! handled without a special case.
 //!
+//! # Rows with an exact distribution
+//!
+//! A banked sample is one draw, and every generation seed compared with it shares
+//! its fluctuation. The `e+ e- > w+ w-` rows ([`EXACT_ANGLE_ROWS`]) take their
+//! kinematic columns against the angular distribution itself, by quadrature of
+//! MadGraph's |M|² ([`PairAngle`]), and add a binned χ² on a sample two orders of
+//! magnitude larger than the banked one. Every other column of those rows is read
+//! against the banked sample like any other row's.
+//!
 //! # What this gate provably cannot detect
 //!
 //! * Anything both sides get right about *shape* and wrong about *normalisation*:
@@ -91,8 +100,9 @@ use vibegraph::ufo::slha::ParamCard;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::unweight::blocks::BlockedPass;
 use vibegraph::unweight::{AcceptedPoint, UnweightStats, Unweighter};
+use vibegraph::validation::pair_angle::{AngleFit, PairAngle, ANGLE_BINS};
 use vibegraph::validation::samples::{
-    compare, labelling_for, Chi2Column, EventSample, FieldColumn, FieldKind, Spectrum,
+    compare, labelling_for, Chi2Column, Comparison, EventSample, FieldColumn, FieldKind, Spectrum,
 };
 use vibegraph::vegas::Chi2PerDof;
 
@@ -126,7 +136,7 @@ const MAX_TRIALS_PER_EVENT: usize = 400;
 /// The p-value a column must clear.
 ///
 /// Chosen from the trial count, not from taste. A run takes the smallest p over
-/// every observable of every gating row on every seed: forty fixed-beam rows
+/// every observable of every gating row on every seed: 42 fixed-beam rows
 /// and four proton ones, three seeds and seven to twenty-one observables each, and
 /// the observables of a `2 → 2` row are heavily correlated (both legs' `pT` are one
 /// number at fixed beams), so the draws from the null distribution number a few
@@ -136,9 +146,7 @@ const MAX_TRIALS_PER_EVENT: usize = 400;
 ///
 /// The measured minimum over every gating row and three seeds is `2.667e-3`
 /// (`uux_to_ttx_4f`, `y(t)`, seed `0x5a4d0003`), with `ddx_to_epemg` at
-/// `4.267e-3` and `uux_to_epemg` at `5.297e-3` behind it. `ee_to_wpwm` and
-/// `ee_to_wpwm_cw` are not among them: their KS columns are informational
-/// ([`KS_INFO_ROWS`]), reading `5.742e-5` and `8.025e-5` on seed `0x5a4d0003`.
+/// `4.267e-3` and `uux_to_epemg` at `5.297e-3` behind it.
 /// `ee_to_mumua` is informational and so not among these — its `pt(a)` column
 /// measures the reference's own sample, and its manifest note carries the
 /// measurement and the diagnosis.
@@ -160,7 +168,7 @@ const MAX_TRIALS_PER_EVENT: usize = 400;
 ///
 /// Two extra seeds move it, as they are expected to.
 /// `probe_samples_p_floor_headroom` repeats the whole comparison over
-/// [`GEN_SEEDS`] plus two more: six of the forty gating rows move their own
+/// [`GEN_SEEDS`] plus two more: six of the 42 gating rows move their own
 /// minimum downward, `ud_to_epemud_qcd0` to `4.880e-4` (`m(e+,u)`, seed
 /// `0x5a4d0005`, `4.9x` the floor; its three-seed minimum is `1.939e-2`) and
 /// the other five no lower than `1.196e-2`.
@@ -193,16 +201,22 @@ struct Row {
     mode: &'static str,
 }
 
-/// Rows whose KS columns are informational while their categorical columns,
-/// incoming legs and reported scales gate: the outgoing angular shape
-/// disagrees with MadGraph's banked sample under any accept/reject pass.
-/// `probe_wpwm_sampler_census` measures it over twenty seeds on two passes, a
-/// single generator advanced trial by trial and the blocked parallel one: the
-/// `y(w+)` KS p falls below 0.05 on fifteen of twenty seeds under each, so the
-/// readings are not uniform and the floor is met or missed by which seeds the
-/// gate happens to hold. The KS columns are still computed and reported on
-/// every run, so a fix shows as a change in them.
-const KS_INFO_ROWS: &[&str] = &["ee_to_wpwm", "ee_to_wpwm_cw"];
+/// Rows whose kinematic columns are compared with an exact angular distribution
+/// instead of the banked sample, each with the PDG code of the leg whose angle the
+/// table holds.
+///
+/// Both banked samples were drawn by MadEvent at the same `iseed`, 21, and both
+/// depart from the exact distribution by the same fluctuation (KS `D` 0.0180 and
+/// 0.0173 at 10 000 events, `p` 3e-3 and 5e-3). Against such a reference the
+/// readings of independent generation seeds are not independent, and fifteen of
+/// twenty fall below 0.05 with nothing wrong on this side.
+const EXACT_ANGLE_ROWS: &[(&str, i32)] = &[("ee_to_wpwm", 24), ("ee_to_wpwm_cw", 24)];
+
+/// Events behind each seed's binned angular χ². Sized for a tilt
+/// `1 + 0.02·cos θ`, which moves no CDF value by more than 0.0019: over twenty
+/// seeds (`probe_exact_angle_census`) one seed's χ² puts it below [`P_FLOOR`]
+/// about nine times in ten, and [`GEN_SEEDS`] gives three chances.
+const ANGLE_EVENTS: usize = 2_000_000;
 
 /// Rows whose reported scale columns (`SCALUP`, `AQCDUP`) are informational
 /// while every other column gates: the record's scale spectrum disagrees with
@@ -245,7 +259,7 @@ const ROWS: &[Row] = &[
         process: "e+ e- > w+ w-",
         neval: 20_000,
         niter: 4,
-        mode: "info",
+        mode: "gate",
     },
     Row {
         key: "ee_to_zh",
@@ -374,7 +388,7 @@ const ROWS: &[Row] = &[
         process: "e+ e- > w+ w- NP<=1",
         neval: 20_000,
         niter: 4,
-        mode: "info",
+        mode: "gate",
     },
     Row {
         key: "ee_to_ttx_dipole",
@@ -797,7 +811,7 @@ fn generate(
     let prepare = |point: &AcceptedPoint, u| {
         let mut momenta = Vec::new();
         integ.event_in_channel(point.channel, &point.u, &mut momenta);
-        let selection = integ.select_event(&momenta, point.channel, u)?;
+        let selection = integ.select_event(&momenta, point.channel, &point.u, u)?;
         let scales = integ
             .record_scales(&momenta, point.channel, &point.u, run_card)
             .ok();
@@ -886,18 +900,95 @@ fn field_disagreements(key: &str, seed: u64, what: &str, columns: &[FieldColumn]
         .collect()
 }
 
+/// The exact angular distribution of an [`EXACT_ANGLE_ROWS`] row, as a table and
+/// as the events its kinematic columns are compared with.
+struct ExactAngle {
+    angle: PairAngle,
+    sample: EventSample,
+}
+
+fn exact_angle(key: &str, banked: &EventSample) -> Option<ExactAngle> {
+    let &(_, pdg) = EXACT_ANGLE_ROWS.iter().find(|row| row.0 == key)?;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/madgraph/w_pair_angle_reference.json");
+    let angle = PairAngle::load(&path, key)
+        .unwrap_or_else(|| panic!("[{key}] has no row in {}", path.display()));
+    let sample = angle.as_sample(&banked.events[0], pdg);
+    Some(ExactAngle { angle, sample })
+}
+
+/// A generated sample against the banked one, with the kinematic columns taken
+/// against the exact distribution where the row has one.
+fn compare_row(
+    ours: &EventSample,
+    theirs: &EventSample,
+    exact: Option<&ExactAngle>,
+    labelling: Labelling,
+) -> Comparison {
+    let mut found = compare(ours, theirs, labelling);
+    if let Some(exact) = exact {
+        found.ks = compare(ours, &exact.sample, labelling).ks;
+    }
+    found
+}
+
+/// The polar cosine and weight of the first outgoing leg over [`ANGLE_EVENTS`]
+/// accepted points, off the same grids, maxima and pass as [`generate`] but with
+/// no record built.
+fn pair_cosines(integ: &FixedBeamIntegrand, uw: &Unweighter, seed: u64) -> Vec<(f64, f64)> {
+    let budget = (ANGLE_EVENTS * MAX_TRIALS_PER_EVENT) as u64;
+    let prepare = |point: &AcceptedPoint, _: [f64; 4]| {
+        let mut momenta = Vec::new();
+        integ.event_in_channel(point.channel, &point.u, &mut momenta);
+        let p = &momenta[0];
+        p.pz() / (p.px().powi(2) + p.py().powi(2) + p.pz().powi(2)).sqrt()
+    };
+    let mut pass = BlockedPass::new(uw.clone(), seed, budget);
+    (0..ANGLE_EVENTS)
+        .map(|_| {
+            let (point, cos) = pass.next(integ, &prepare).expect("a point within budget");
+            (cos, point.weight)
+        })
+        .collect()
+}
+
+/// An angular fit as the report row records it.
+fn angle_cell(fit: &AngleFit) -> Chi2Cell {
+    Chi2Cell {
+        column: "cos(w+) exact".to_string(),
+        chi2: fit.chi2,
+        dof: fit.dof,
+        p: fit.p,
+        categories: ANGLE_BINS,
+        distinct_keys: ANGLE_BINS,
+        pooled_share: 0.0,
+        detail: fit
+            .counts
+            .iter()
+            .enumerate()
+            .map(|(bin, &ours)| CategoryCount {
+                key: format!("bin {bin:02}"),
+                ours,
+                theirs: fit.expected,
+            })
+            .collect(),
+    }
+}
+
 /// Compare one generated sample against MadGraph's, filling in a report row's
 /// per-seed entry and returning what disagreed.
+#[allow(clippy::too_many_arguments)]
 fn compare_seed(
     key: &str,
     seed: u64,
     ours: &EventSample,
     theirs: &EventSample,
+    exact: Option<&ExactAngle>,
     labelling: Labelling,
     unenforced: &[&str],
     row: &mut SamplesRow,
 ) -> Disagreements {
-    let found = compare(ours, theirs, labelling);
+    let found = compare_row(ours, theirs, exact, labelling);
     let worst = found
         .worst_ks()
         .expect("a row has one comparable observable");
@@ -1059,6 +1150,16 @@ fn samples_gate(rows: &[Row]) {
             mg.len(),
             mg.sigma_pb
         );
+        let exact = exact_angle(row.key, &mg);
+        if let Some(exact) = &exact {
+            let banked = compare(&mg, &exact.sample, labelling_for(&mg, &exact.sample));
+            let worst = banked.worst_ks().expect("a kinematic column");
+            eprintln!(
+                "  exact angular distribution, sigma {:.6e} pb; the banked sample against it: {} \
+                 KS p {:.3e} (D {:.4}), not enforced",
+                exact.angle.sigma_pb, worst.observable, worst.p, worst.d
+            );
+        }
         with_integrand(row, |integ, records, run_card| {
             let grids = Stopwatch::start();
             let (channels, _) = integ.adapt_grids(row.neval, row.niter, SEED);
@@ -1077,16 +1178,13 @@ fn samples_gate(rows: &[Row]) {
             // Every column is enforced at the row's own mode: the outgoing
             // distributions, the incoming legs and the scales the record reports
             // alike. A row is informational on all of them or on none, except a
-            // row in KS_INFO_ROWS, whose continuous distributions alone are
-            // informational and every other column gates, and a row in
-            // SCALE_INFO_ROWS, whose reported scales alone are informational.
-            let ks_only = KS_INFO_ROWS.contains(&row.key);
-            let others = if ks_only { "gate" } else { row.mode };
-            let beams = others;
+            // row in SCALE_INFO_ROWS, whose reported scales alone are
+            // informational.
+            let beams = row.mode;
             let scales = if SCALE_INFO_ROWS.contains(&row.key) {
                 "info"
             } else {
-                others
+                row.mode
             };
             // Every banked fixed-beam card asks for a scale, so every row has a
             // prescription to report one from. A row that compiled none would
@@ -1181,13 +1279,39 @@ fn samples_gate(rows: &[Row]) {
                     Labelling::Fine => "fine",
                     Labelling::Coarse => "coarse",
                 };
-                let found = compare_seed(row.key, seed, &ours, &mg, l, unenforced, &mut report);
+                let mut found = compare_seed(
+                    row.key,
+                    seed,
+                    &ours,
+                    &mg,
+                    exact.as_ref(),
+                    l,
+                    unenforced,
+                    &mut report,
+                );
+                if let Some(exact) = &exact {
+                    let fit = exact.angle.fit(&pair_cosines(integ, &uw, seed));
+                    eprintln!(
+                        "             chi2 cos(w+) against the exact distribution p {:.3e} \
+                         ({:.1}/{} dof over {ANGLE_EVENTS} events)",
+                        fit.p, fit.chi2, fit.dof
+                    );
+                    if fit.p < P_FLOOR {
+                        found.categories.push(format!(
+                            "[{}] seed {seed:#010x} chi2 cos(w+) against the exact distribution \
+                             p {:.3e} ({:.1}/{} dof) below the {P_FLOOR:.0e} floor",
+                            row.key, fit.p, fit.chi2, fit.dof
+                        ));
+                    }
+                    let recorded = report.per_seed.last_mut().expect("the seed just compared");
+                    recorded.chi2.push(angle_cell(&fit));
+                }
                 if !found.beams.is_empty() {
                     beams_disagreed.insert(row.key);
                 }
                 for (mode, what) in [
                     (row.mode, found.columns),
-                    (others, found.categories),
+                    (row.mode, found.categories),
                     (beams, found.beams),
                     (scales, found.scales),
                     ("info", found.unenforced_scales),
@@ -1291,6 +1415,7 @@ fn probe_samples_p_floor_headroom() {
     let mut five: Vec<(f64, String)> = Vec::new();
     for row in ROWS {
         let mg = banked_sample(row.key);
+        let exact = exact_angle(row.key, &mg);
         with_integrand(row, |integ, records, run_card| {
             let (channels, _) = integ.adapt_grids(row.neval, row.niter, SEED);
             let uw = Unweighter::scan(
@@ -1313,7 +1438,7 @@ fn probe_samples_p_floor_headroom() {
                 let rel = (sw2 / (sw * sw) - 1.0 / trials as f64).max(0.0).sqrt();
                 sigmas.push((ours.sigma_pb, ours.sigma_pb * rel));
                 let l = *labelling.get_or_insert_with(|| labelling_for(&ours, &mg));
-                let found = compare(&ours, &mg, l);
+                let found = compare_row(&ours, &mg, exact.as_ref(), l);
                 let mut worst = (f64::INFINITY, String::new());
                 for cell in &found.ks {
                     if cell.p < worst.0 {
@@ -2675,147 +2800,154 @@ fn probe_pta_windows_against_madgraph() {
     }
 }
 
-/// The `ee_to_wpwm` sample against MadGraph's under two accept/reject passes on
-/// the same frozen grids and maxima: a single generator advanced trial by trial
-/// (`Unweighter::trial` on `ChaCha8Rng::seed_from_u64(seed)`, each accepted
-/// point's labels drawn from the same generator) and the blocked parallel pass.
-///
-/// Twenty seeds each, printing every seed's KS p on `y(w+)`, `cos(w+)` and
-/// `pt(w+)` and its minimum over every KS column, then each column's minimum,
-/// median and count below 0.05.
-/// Under agreement with MadGraph the p values are uniform; two passes drawing
-/// the same distribution give the same census whatever it is. So the probe
-/// separates a disagreement in the sample from one introduced by the pass. Run
-/// with `--ignored --nocapture`.
-#[test]
-#[ignore]
-fn probe_wpwm_sampler_census() {
-    const SEEDS: u64 = 20;
-    let row = ROWS
+/// A sampled angle weighted by `1 + tilt·cos θ`.
+fn tilted(sample: &[(f64, f64)], tilt: f64) -> Vec<(f64, f64)> {
+    sample
         .iter()
-        .find(|r| r.key == "ee_to_wpwm")
-        .expect("ee_to_wpwm is a samples row");
-    let mg = banked_sample(row.key);
-    with_integrand(row, |integ, records, run_card| {
-        let (channels, _) = integ.adapt_grids(row.neval, row.niter, SEED);
-        let uw = Unweighter::scan(
-            integ,
-            channels.iter().map(|c| (&c.grid, c.neval)),
-            SCAN_SEED,
-        );
-        let serial = |seed: u64| {
-            let mut uw = uw.clone();
-            let mut rng = ChaCha8Rng::seed_from_u64(seed);
-            let mut momenta = Vec::new();
-            let mut events = Vec::new();
-            let mut weights = Vec::new();
-            while events.len() < EVENTS_PER_SEED {
-                let Some(point) = uw.trial(integ, &mut rng) else {
-                    continue;
-                };
-                integ.event_in_channel(point.channel, &point.u, &mut momenta);
-                let u = [rng.random(), rng.random(), rng.random(), rng.random()];
-                let Some(selection) = integ.select_event(&momenta, point.channel, u) else {
-                    continue;
-                };
-                let beams = integ.incoming();
-                let mut external: Vec<[f64; 4]> = vec![
-                    [beams[0].e(), beams[0].px(), beams[0].py(), beams[0].pz()],
-                    [beams[1].e(), beams[1].px(), beams[1].py(), beams[1].pz()],
-                ];
-                external.extend(momenta.iter().map(|p| [p.e(), p.px(), p.py(), p.pz()]));
-                let (scale, alpha_qcd) = integ
-                    .record_scales(&momenta, point.channel, &point.u, run_card)
-                    .expect("an accepted point has its scales");
-                let header = EventHeader {
-                    process_id: 1,
-                    weight: point.weight,
-                    scale,
-                    alpha_qed: f64::NAN,
-                    alpha_qcd,
-                };
-                events.push(
-                    records[selection.subprocess]
-                        .event(&external, &selection.helicity, selection.flow, header)
-                        .expect("an accepted point assembles into a record"),
-                );
-                weights.push(point.weight);
-            }
-            EventSample {
-                events,
-                weights,
-                sigma_pb: f64::NAN,
-            }
-        };
-        const COLUMNS: [&str; 3] = ["y(w+)", "cos(w+)", "pt(w+)"];
-        for (label, blocked) in [("serial", false), ("blocked", true)] {
-            let mut table: Vec<[f64; 4]> = Vec::new();
-            for k in 0..SEEDS {
-                let seed = GEN_SEEDS[0] + k;
-                let ours = if blocked {
-                    generate(integ, records, run_card, &uw, seed).0
-                } else {
-                    serial(seed)
-                };
-                let found = compare(&ours, &mg, labelling_for(&ours, &mg));
-                let p = |name: &str| {
-                    found
-                        .ks
-                        .iter()
-                        .find(|c| c.observable == name)
-                        .unwrap_or_else(|| panic!("a {name} column"))
-                        .p
-                };
-                let min = found.ks.iter().map(|c| c.p).fold(1.0, f64::min);
-                let row = [p(COLUMNS[0]), p(COLUMNS[1]), p(COLUMNS[2]), min];
-                eprintln!(
-                    "{label} seed {seed:#010x} | {} {:.3e} | {} {:.3e} | {} {:.3e} | min over KS \
-                     columns {:.3e}",
-                    COLUMNS[0], row[0], COLUMNS[1], row[1], COLUMNS[2], row[2], row[3]
-                );
-                table.push(row);
-            }
-            for (c, name) in COLUMNS
-                .iter()
-                .chain(["min over KS columns"].iter())
-                .enumerate()
-            {
-                let mut ps: Vec<f64> = table.iter().map(|r| r[c]).collect();
-                ps.sort_by(f64::total_cmp);
-                let median = 0.5 * (ps[ps.len() / 2 - 1] + ps[ps.len() / 2]);
-                eprintln!(
-                    "{label} {name}: min {:.3e}, median {median:.3e}, {} of {SEEDS} below 0.05",
-                    ps[0],
-                    ps.iter().filter(|&&p| p < 0.05).count()
-                );
-            }
-        }
-    });
+        .map(|&(c, w)| (c, w * (1.0 + tilt * c)))
+        .collect()
 }
 
-/// Every key a column-demotion list names is a row the gate runs, at the one mode
-/// under which the list changes anything, so a renamed or mistyped key, or a row
-/// whose mode makes its listing a no-op, fails here instead of silently demoting
-/// nothing: a [`KS_INFO_ROWS`] row's KS columns run at its own mode, so it is
-/// demoted only while that mode is `info`, and a [`SCALE_INFO_ROWS`] row's scales
-/// are informational anyway unless its mode is `gate`.
+/// The angular χ² has to catch the distortion it is sized for: each
+/// [`EXACT_ANGLE_ROWS`] row's own events, weighted by `1 ± 0.02·cos θ`, must fall
+/// below the floor the gate enforces, on one generation seed.
 #[test]
-fn every_demoted_row_is_a_gated_row() {
-    let mode = |key: &str| {
-        ROWS.iter()
-            .chain(LONG_ROWS)
-            .find(|row| row.key == key)
-            .map(|row| row.mode)
-    };
-    for (list, wanted) in [(KS_INFO_ROWS, "info"), (SCALE_INFO_ROWS, "gate")] {
-        for key in list {
-            match mode(key) {
-                None => panic!("{key} names no samples row"),
-                Some(m) => assert_eq!(
-                    m, wanted,
-                    "{key} is listed for demotion but runs at mode {m}, where the listing changes nothing"
-                ),
+fn the_exact_angle_rejects_a_two_percent_tilt() {
+    for (key, _) in EXACT_ANGLE_ROWS {
+        let row = ROWS.iter().find(|r| r.key == *key).expect("a samples row");
+        let exact = exact_angle(key, &banked_sample(key)).expect("an exact row");
+        with_integrand(row, |integ, _, _| {
+            let (channels, _) = integ.adapt_grids(row.neval, row.niter, SEED);
+            let uw = Unweighter::scan(
+                integ,
+                channels.iter().map(|c| (&c.grid, c.neval)),
+                SCAN_SEED,
+            );
+            let cosines = pair_cosines(integ, &uw, GEN_SEEDS[0]);
+            for tilt in [0.02, -0.02] {
+                let fit = exact.angle.fit(&tilted(&cosines, tilt));
+                eprintln!(
+                    "  {key} tilted by {tilt:+}: p {:.3e} ({:.1}/{} dof)",
+                    fit.p, fit.chi2, fit.dof
+                );
+                assert!(
+                    fit.p < P_FLOOR,
+                    "[{key}] a {tilt:+} tilt passed at p {:.3e}",
+                    fit.p
+                );
             }
-        }
+        });
+    }
+}
+
+/// The calibration of the [`EXACT_ANGLE_ROWS`] comparisons over twenty seeds.
+///
+/// Prints, per row and seed, the smallest KS p over the kinematic columns against
+/// the exact distribution and against the banked sample, the KS p of `cos(w+)`
+/// against both and against a second generated sample on a seed of its own, and
+/// the binned χ² p with and without a 2% tilt. Then, per column, the minimum, the
+/// median and the count below 0.05. Against the exact distribution and between
+/// two generated samples the readings are independent and should be uniform;
+/// against the banked sample they share its fluctuation. Run with
+/// `--ignored --nocapture`.
+#[test]
+#[ignore]
+fn probe_exact_angle_census() {
+    const SEEDS: u64 = 20;
+    const COLUMNS: [&str; 7] = [
+        "min KS, exact",
+        "cos KS, exact",
+        "min KS, banked",
+        "cos KS, banked",
+        "cos KS, generated",
+        "chi2, exact",
+        "chi2, 2% tilt",
+    ];
+    for (key, _) in EXACT_ANGLE_ROWS {
+        let row = ROWS.iter().find(|r| r.key == *key).expect("a samples row");
+        let mg = banked_sample(key);
+        let exact = exact_angle(key, &mg).expect("an exact row");
+        with_integrand(row, |integ, records, run_card| {
+            let (channels, _) = integ.adapt_grids(row.neval, row.niter, SEED);
+            let uw = Unweighter::scan(
+                integ,
+                channels.iter().map(|c| (&c.grid, c.neval)),
+                SCAN_SEED,
+            );
+            let mut table: Vec<[f64; 7]> = Vec::new();
+            let mut pooled = Vec::new();
+            for k in 0..SEEDS {
+                let seed = GEN_SEEDS[0] + k;
+                let ours = generate(integ, records, run_card, &uw, seed).0;
+                let other = generate(integ, records, run_card, &uw, seed + 0x1000).0;
+                let against = |theirs: &EventSample| {
+                    let found = compare(&ours, theirs, labelling_for(&ours, theirs));
+                    let cos = found.ks.iter().find(|c| c.observable == "cos(w+)");
+                    let cos = cos.expect("a cos(w+) column");
+                    (found.worst_ks().expect("a column").p, cos.p, cos.d)
+                };
+                let (to_exact, to_banked) = (against(&exact.sample), against(&mg));
+                let cosines = pair_cosines(integ, &uw, seed);
+                let reading = [
+                    to_exact.0,
+                    to_exact.1,
+                    to_banked.0,
+                    to_banked.1,
+                    against(&other).1,
+                    exact.angle.fit(&cosines).p,
+                    exact.angle.fit(&tilted(&cosines, 0.02)).p,
+                ];
+                eprintln!(
+                    "{key} seed {seed:#010x} | cos D exact {:.5}, banked {:.5} | {}",
+                    to_exact.2,
+                    to_banked.2,
+                    COLUMNS
+                        .iter()
+                        .zip(reading)
+                        .map(|(name, p)| format!("{name} {p:.3e}"))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                );
+                table.push(reading);
+                pooled.extend(cosines);
+            }
+            for (c, name) in COLUMNS.iter().enumerate() {
+                let mut ps: Vec<f64> = table.iter().map(|r| r[c]).collect();
+                ps.sort_by(f64::total_cmp);
+                eprintln!(
+                    "{key} {name}: min {:.3e}, median {:.3e}, {} of {SEEDS} below 0.05, {} below \
+                     the floor",
+                    ps[0],
+                    0.5 * (ps[ps.len() / 2 - 1] + ps[ps.len() / 2]),
+                    ps.iter().filter(|&&p| p < 0.05).count(),
+                    ps.iter().filter(|&&p| p < P_FLOOR).count(),
+                );
+            }
+            let fit = exact.angle.fit(&pooled);
+            eprintln!(
+                "{key} all {} events pooled: chi2 {:.1}/{} dof, p {:.3e}",
+                pooled.len(),
+                fit.chi2,
+                fit.dof,
+                fit.p
+            );
+        });
+    }
+}
+
+/// Every key a column list names is a row the gate runs at the one mode under
+/// which the list changes anything, so a renamed or mistyped key fails here
+/// instead of silently selecting nothing: an [`EXACT_ANGLE_ROWS`] row's comparison
+/// is enforced only at mode `gate`, and a [`SCALE_INFO_ROWS`] row's scales are
+/// informational anyway unless its mode is `gate`.
+#[test]
+fn every_listed_row_is_a_gated_row() {
+    let exact: Vec<&str> = EXACT_ANGLE_ROWS.iter().map(|row| row.0).collect();
+    for key in SCALE_INFO_ROWS.iter().copied().chain(exact) {
+        let row = ROWS.iter().chain(LONG_ROWS).find(|row| row.key == key);
+        let mode = row
+            .unwrap_or_else(|| panic!("{key} names no samples row"))
+            .mode;
+        assert_eq!(mode, "gate", "{key} is listed but runs at mode {mode}");
     }
 }
