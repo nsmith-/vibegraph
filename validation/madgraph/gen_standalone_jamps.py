@@ -188,6 +188,13 @@ def bilinear_rows() -> list:
         out.append(Row(f"{name}_toy_bilinear", f"{process} {orders}", initial, final, 600.0, 2,
                        5460 + k, model="vibegraph_toy_bilinear_UFO", bank_amps=True,
                        amp_points=1))
+    # The axial coupling to a boson's momentum beside the plain Yukawa alone. In a 2 -> 2
+    # process the helicity sum drops a scalar's interference with a pseudoscalar; with
+    # three in the final state the sum keeps the sign of `NPH` against `QED`.
+    out.append(Row("uux_to_hzz_toy_bilinear",
+                   "ut ut~ > ht zt zt QED<=3 NPH<=1 NPJ=0 NPK=0 NPL=0", (ut, -ut),
+                   (ht, zt, zt), 600.0, 3, 5520, model="vibegraph_toy_bilinear_UFO",
+                   bank_amps=True, amp_points=1))
     return out
 
 

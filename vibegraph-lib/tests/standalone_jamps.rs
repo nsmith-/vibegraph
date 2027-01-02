@@ -274,6 +274,10 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("uux_to_ddx_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
     ("ud_to_ud_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
     (
+        "uux_to_hzz_toy_bilinear",
+        &[2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9],
+    ),
+    (
         "bg_to_twma_ctwim",
         &[
             7, 20, 5, 6, 2, 3, 4, 0, 1, 11, 12, 13, 8, 9, 10, 16, 17, 14, 15, 18, 19,
@@ -2087,6 +2091,15 @@ fn uux_to_ddx_toy_bilinear() {
 #[test]
 fn ud_to_ud_toy_bilinear() {
     check("ud_to_ud_toy_bilinear");
+}
+
+/// The derivative coupling of a neutral pseudoscalar beside a plain Yukawa, and no other
+/// structure. Its sign against MadGraph is the same in every graph that holds it, so only
+/// the interference with the Yukawa's graphs shows it: three particles in the final state
+/// keep that in the helicity-summed `|M|²`, which the row compares too.
+#[test]
+fn uux_to_hzz_toy_bilinear() {
+    check("uux_to_hzz_toy_bilinear");
 }
 
 /// SMEFTsim's CP-odd W dipole alone in `t W a` production: the charged contact `t b W a`
