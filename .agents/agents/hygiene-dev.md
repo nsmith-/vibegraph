@@ -103,6 +103,8 @@ evidence; do not start on it.
   and a distinctive body line workspace-wide.
 - No hand-written standard primitive (gcd or rational arithmetic, temp
   directories, permutation checks, `gzip` shell-outs).
+- No build output or oversized file: run `bash scripts/check-tracked-files.sh`,
+  and read a new line of its allow list as part of the change.
 
 **2. Non-vacuity**, for each new or changed test
 - Name the mutation it must catch, and run it.

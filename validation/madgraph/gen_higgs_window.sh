@@ -138,16 +138,19 @@ run_one() {
   local procdir="$1" tag="$2"
   echo ">>> [$tag] running madevent in $procdir ..." >&2
   local log="$OUT/higgs_window_$tag.log"
+  local results="$procdir/SubProcesses/results.dat"
+  # The directory is reused: without this a run that wrote no result would be
+  # read as the last one.
+  rm -f "$results"
   LDFLAGS="$(mes_ldflags)" "$procdir/bin/generate_events" -f "run_$tag" >"$log" 2>&1 || {
     echo "!!! [$tag] generate_events failed; see $log" >&2
     tail -40 "$log" >&2
   }
-  local results="$procdir/SubProcesses/results.dat"
-  if [ ! -s "$results" ]; then
-    echo "!!! [$tag] no results.dat at $results" >&2
+  # The cross section alone: no event of these runs is read.
+  mes_check_sigma "$results" || {
+    echo "!!! [$tag] the run has no usable cross section; see $log" >&2
     exit 1
-  fi
-  awk 'NR==1{printf "%.10g %.10g\n", $1, $2}' "$results"
+  }
 }
 
 WIN="$OUT/ee_to_mumu_tata_qcd0_hwindow"

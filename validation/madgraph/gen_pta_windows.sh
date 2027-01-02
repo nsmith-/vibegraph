@@ -304,15 +304,18 @@ run_one() {
   }
   rm -rf "$scratch"
   local results="$dir/SubProcesses/results.dat"
-  if [ ! -s "$results" ]; then
-    echo "!!! [$tag] no results.dat at $results" >&2
+  # The cross section alone: a window MadEvent could not fill with `nevents`
+  # events is still a measurement (see the header).
+  local result
+  result="$(mes_check_sigma "$results")" || {
+    echo "!!! [$tag] the run has no usable cross section; see $log" >&2
     tail -30 "$log" >&2
     exit 1
-  fi
+  }
   # The integration strategy actually used, read off the generated include
   # rather than off the card: this is the quantity the design's premise rests on.
   echo ">>> [$tag] $(grep -E 'TMIN_FOR_CHANNEL|SDE_STRAT' "$dir/Source/run_card.inc" | tr -d ' ' | tr '\n' ' ')" >&2
-  awk 'NR==1{printf "%.10g %.10g\n", $1, $2}' "$results"
+  echo "$result"
 }
 
 # One measurement: clone, configure, run, append a row to the stage's TSV.

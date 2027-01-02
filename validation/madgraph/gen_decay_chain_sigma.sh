@@ -86,7 +86,8 @@ for row in "${ALL_ROWS[@]}"; do
   seeds="${USER_SEEDS:-${row_seeds:-$DEFAULT_SEEDS}}"
   for seed in $seeds; do
     mes_install_card "$HERE/$card" "$procdir/Cards/run_card.dat" "" "$seed"
-    result="$(mes_run_seed "$procdir" "${name}_$seed" "$OUT/chain_${name}_$seed.log")"
+    nev="$(mes_card_nevents "$procdir/Cards/run_card.dat")"
+    result="$(mes_run_seed "$procdir" "${name}_$seed" "$OUT/chain_${name}_$seed.log" "$nev")"
     read -r sigma err wall <<< "$result"
     printf '%s|%s|%s|%s|%s|%s|%s\n' "$name" "$process" "$card" "$seed" "$sigma" "$err" "$wall" | tee -a "$RESULTS" >&2
   done
