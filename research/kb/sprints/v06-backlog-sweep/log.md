@@ -507,3 +507,5 @@
 * **The automatic τ rule is decided** (P24, I1 writes it with the code): `log`, with inverse-square kept for exactly two final-state legs without a whole-state resonance. I1's second table withdrew the line at four legs: a dominating
   operator makes `log` 1.8 to 4 times better at three legs already, and no two-leg process loses on inverse-square, a contact included. Rejected: `log` everywhere, which takes about 1.5 times as long on `b b~` for no gain; and an even blend of the two maps, which
   falls to 0.31 of the better one on card 709's operator.
+* **`u u > u u g g` is settled:** I1's card has `mmjj = 100`, and on the orchestrator's card I1 gets the orchestrator's numbers. With the pair-mass cut, inverse-square at a small budget is refused on some seeds and reads low by up to 4 to 5 of
+  its own errors on the worst. The code does not use such a cut for the floor of ŝ ([item](../../backlog/performance/pair-mass-cuts-give-no-shat-floor.md)).
