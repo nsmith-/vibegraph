@@ -533,3 +533,4 @@
   [two rows that wait for the owner](../../backlog/validation/smeft-contact-phases-lack-a-madgraph-row.md).
 * **Card 351's three-jet line is high:** four seeds 2.576(21) nb against MadGraph's 2.439(9); MadGraph's iterations weighted by points give 2.492. By class, quark-quark to gluon and two quarks differs most, 478(11) against 417(3) pb. Two jets agree in every
   class. Single flavours are running; `u u~ > ve ve~ g d d~` agrees within 1%, 361 against 357.5 fb.
+* **Gate on 9477de89** (A1's contacts in), run by the orchestrator under load: 2912 passed, 1 failed, 34 ignored; the failure is the known signal race. The contact σ repeated: 111.86(3), 131.20(4), 120.91(4) pb against MadGraph's 111.90(3), 131.22(4), 120.96(3).
