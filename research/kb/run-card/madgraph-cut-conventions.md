@@ -156,10 +156,15 @@ it (`setcuts.f:675`); from a ranked class that mixes cut and uncut members under
 single-leg minimum, whose per-leg terms can count the hardest member's bound twice;
 and from three or more per-PDG codes, through the loop index of `setcuts.f:681`.
 MadEvent then draws the interval between the two with a probability of about
-`smin/s` and weights it correctly, so the cross section is the same integral and
-the three kinds of card run here. The `smin_above_cuts` rows of
-`gen_refused_card_sigma.sh` are one of each, at beam energies low enough for
-MadEvent to sample the interval. `cutuse = 1` with a jet bound on is refused, since
+`smin/s`. The cross section is the same integral, but a run of ordinary length can
+read low. The `smin_above_cuts` rows of `gen_refused_card_sigma.sh` are one card of
+each kind, at beam energies low enough for MadEvent to reach the interval:
+
+- a negative `misset` and three per-PDG codes run here, and MadEvent agrees;
+- the mixed ranked class is refused: MadEvent reads 0.6 % below this crate, and
+  agrees with it once its `smin` is held below what the cuts allow.
+
+`cutuse = 1` with a jet bound on is refused, since
 its "all fail" rule is not implemented.
 
 **Missing transverse momentum** (`misset`, `missetmax`; `cuts.f:346-383`). The

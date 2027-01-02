@@ -79,8 +79,11 @@ fn met_and_isolation_rows() {
 }
 
 /// Cards on which the `smin` MadEvent prints exceeds what the cuts admit. It is the
-/// scale of MadEvent's `τ` map and no cut, so the two integrate alike. Cut at that
-/// scale the first two come out far lower.
+/// scale of MadEvent's `τ` map and no cut, so the two integrate alike where MadEvent
+/// draws enough points below it. Cut at that scale the first card comes out far lower.
+///
+/// On `wj_rank_mixed` MadEvent does not: its seeds average 0.6% below the same runs
+/// with `smin` held under the cuts' bound. That card is refused.
 #[test]
 fn smin_above_cuts_rows() {
     let table = Table::load("smin_above_cuts_sigma_reference.json");
@@ -91,12 +94,7 @@ fn smin_above_cuts_rows() {
             "dsqrt_shat=40",
             Today::Deviates { target_rel: 2e-3 },
         ),
-        ("wj_rank_mixed", "", Today::Agrees { target_rel: 2e-3 }),
-        (
-            "wj_rank_mixed",
-            "dsqrt_shat=300",
-            Today::Deviates { target_rel: 2e-3 },
-        ),
+        ("wj_rank_mixed", "", Today::Refuses("ptj1min")),
         ("hbb_pdg_three", "", Today::Agrees { target_rel: 2e-3 }),
     ]);
 }
