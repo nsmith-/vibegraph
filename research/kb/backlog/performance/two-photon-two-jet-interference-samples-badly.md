@@ -13,5 +13,7 @@ generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 sources:
   - {id: k1, resource: "../../sprints/v06-backlog-sweep/sessions/K1-report.md", title: "K1 report, sprint P, Found"}
 ---
-`p p > a a j j` with `QCD^2==2`. The same card with a fixed `draj` in place of the isolation converges as badly. Not diagnosed. First things to try: the logarithmic τ map, which helps the
-[signed weak-boson cards](../validation/interference-only-vbs-card-refused-on-effective-sample.md), and what the degenerate points have in common ([guard](../validation/degenerate-point-guard-masks-structural-errors.md)).
+`p p > a a j j` with `QCD^2==2`. The same card with a fixed `draj` in place of the isolation converges as badly. Not diagnosed. First to look at: what the degenerate points have in common ([guard](../validation/degenerate-point-guard-masks-structural-errors.md)).
+
+**The τ map is not the cause** (orchestrator, 2027-01-02): automatic takes `log` already, because a whole-state resonance sits in the draw. Three seeds of 30 × 200 000 points give 39.4(15) and 38.7(15) fb and one refusal at 13.3 effective points; the
+record is 36.91(29) fb. 2.4% of the points are zeroed as degenerate, which the run itself calls a sign of a map that draws outside its range.

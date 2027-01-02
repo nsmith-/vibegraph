@@ -518,3 +518,5 @@
 * **Gate on 0b5413ab** (K1's first part in), run by the orchestrator: 2898 passed, 0 failed, 33 ignored, the rest clean.
 * **Card 351 whole** (Z to neutrinos with up to four jets, MLM), one seed stopped at one hour: 23.92 ± 0.43 nb against 25.19(6) on record, 2.9 standard errors low. By jet count 10.464(36), 6.24(11), 3.72(19), 2.41(25), 1.08(27) nb. The
   two-jet line alone gives 4.073(16) nb, so the merged run seems to undersample the high multiplicities. Under study, with MadGraph 3.7.1 on single lines.
+* Card 425 does not gain from the τ map: automatic is `log` already ([item](../../backlog/performance/two-photon-two-jet-interference-samples-badly.md)). Card 351's three-jet line alone gives 2.553(45) nb, in agreement with the merged run's
+  2.41(25).
