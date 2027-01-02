@@ -32,10 +32,11 @@ exp(−20 N/N_max), which is 1e-3 at the threshold.
 **Precedent.** The effective-sample floor of 20 points is the accepted limit for a
 cross section. The early stop uses the same number.
 
-**What users notice.** A card that the cuts zero stops after at most 35% of its budget
-(about 69M points, not 400M, on the default target run: by arithmetic so far). Short fixed
-budgets stop at the first kept iteration.
+**What users notice.** A card that the cuts zero stops early: after 20.8M points where a default target run
+took 119.8M, and after 70.7M where one with large iterations took 393.4M (M3's measurements). Short fixed budgets stop
+at the first kept iteration. 3 of 47 seeds of a card that is refused either way now get the "none passed the cuts" refusal
+instead of "an effective 1 point".
 
 **The item** stays open until the user accepts the changed wording.
 
-**To undo.** Revert M3's commit for this rule. Runs then go to the cap again.
+**To undo.** Revert 2718ddbf, b8f52e18 and 6129765a. Runs then go to the cap again.

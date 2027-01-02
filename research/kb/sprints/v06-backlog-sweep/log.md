@@ -277,3 +277,8 @@
 * **A1 corrects its census:** `MSSM_SLHA2` has the defect at its default card, on the pseudoscalar Higgs coupling to
   two different charginos, where the sign is wrong. Its first message said none, and the orchestrator had passed
   that on. It measures `b b~ > x1+ x2-` against MadGraph, before and after, on the model's own card.
+* **M3 merged** (dde9e44f): an integrand that no point passes is refused early (P2), and one iteration can no longer set
+  χ²/dof (P5). `vegas-printed-chi2-overflows` is closed; `zero-weight-integrand-runs-to-point-cap` waits for the user's
+  wording. Filed: `validation/quoted-error-too-small-when-a-spike-is-missed` (high) and
+  `performance/reported-stage-sized-from-empty-pilot-iterations`. The orchestrator re-runs the command-line tests with and
+  without the rule.

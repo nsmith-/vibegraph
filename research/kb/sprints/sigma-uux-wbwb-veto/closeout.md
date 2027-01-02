@@ -55,5 +55,5 @@ per-channel analysis is the sessions'.
 
 - `vegas-under-covers-heavily-cut-slice` (closed by sprint G's G-V2: the deficit does not reproduce on main; [report](../v02-diagnoses/sessions/G-V2-report.md))
   (this side, medium)
-- [vegas-printed-chi2-overflows](../../backlog/validation/vegas-printed-chi2-overflows.md)
+- `vegas-printed-chi2-overflows` (closed by sprint P)
 - [madevent-mirror-pair-consistency](../../backlog/validation/madevent-mirror-pair-consistency.md)
