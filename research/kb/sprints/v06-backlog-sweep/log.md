@@ -539,3 +539,7 @@
 * **The gap needs neither matching nor densities.** The same subprocess with fixed scales, jets above 10 GeV and no matching: 8.116(32) here, 7.819(14) in MadGraph. With fixed beams at 500 GeV: 1.169(5), the mean of two seeds, against 1.148(2). An integral of MadGraph's own
   matrix element over a fixed density, by neither sampler, is running.
 * **I1's rule and bound are written, not landed:** the check set is accepted on five seeds throughout. `pp_to_ll_0j2j_mlm` scatters 1.4 times its quoted error with the bound, over 40 seeds; 80 more a side decide.
+* **L2 merged** (a2af4293), no source change. Card 195 is explained: the record is a 2.6.5 survey without a refine. Our integrand equals 3.7.1's at 3000 of our own points (3e-11), a flat Monte Carlo agrees (0.7202(68) against 0.7188(22) pb on a slice), and so does 3.7.1 once it takes a
+  fixed number of points, 0.9549(14) against 0.9562(9). Its refined runs keep 2–3% of bias. Item closed. Repeated by the orchestrator on K1's build: `u d > z z u d` with `--map-tau log` 1.4074(48) pb, as reported.
+* **The three-jet gap, a third estimate:** `u d > ve ve~ g u d` at 500 GeV by flat phase space over MadGraph's own matrix element, 48 million points: 365.8(13) fb with jets above 20 GeV and 151.6(3) above 30, against 365.8(8) and 151.4(3) here. Our side is right there. Above 10 GeV
+  it is too noisy to decide, 1.150(11) pb. MadEvent with fixed points is running on the card's own cuts.
