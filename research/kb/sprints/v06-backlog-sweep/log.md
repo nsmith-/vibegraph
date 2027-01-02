@@ -297,3 +297,28 @@
   release notes, and for the owner to judge whether it needs a patch release before v0.6.
 * **Hermetic gate on 9ad76251** (H1, S1, G2's second part, D1 and M3 added), run by the orchestrator without the submodule:
   `cargo fmt` and both `clippy` forms clean, 2710 passed, 0 failed, 32 ignored, script self-tests pass.
+* **V1's first two parts merged** (7e0a80eb as 2a57b2a8): each process line vetoes its own `$` list, and a vetoed card's
+  pairings are weighted by their vetoed amplitudes. Its gate: 2698 passed, 0 failed. Closed:
+  `onshell-veto-lists-differing-per-line-refused`. `onshell-veto-with-pairing-weighted-cut-refused` waits only for two private
+  cards. Filed: `feature/same-process-number-with-different-veto-lists-refused`. Part 3, a veto on a decay, is running.
+* **I1, interim.** The effective sample is the relative error in disguise, so it refuses cancelling cards whose errors are honest.
+  Decision [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md): count on |w|, accept with a warning,
+  no early end. `effective_points` and `support_points` go into the result record after M2. `feat-nlo` has
+  signed weights and inherits this: for the next NLO notice.
+* **The user answered (2027-01-02).** P3 is confirmed: reproduce, and write an upstream report. P4: a run-card flag may add
+  dark-matter codes if CMS patches MadGraph to count them. MadGraph has no such list for cuts; MadWeight has one.
+  **The validator request has been relayed by the user;** its answer comes on `steering/sprint-p-inputs` of valdb.
+* **V1 checked** on 2a57b2a8 by the orchestrator: 22 veto and pairing tests pass, and every required row of
+  `cli_onshell_veto` agrees with MadEvent, as do the four rows of `onshell_veto_list_rows` (`dy_two_lists` 481.93(24) against
+  481.89(34) pb). Not re-run: `zev_veto`. The orchestrator's first try failed on a full disk, and then on a PDF set
+  missing from its checkout.
+* **The validator has answered,** through `vg-planner`: 79 cards, 11 models and the facts
+  ([summary](validator-inputs.md#the-answer)). The orchestrator read the `setcuts.f` diff, the per-subprocess σ and three cards. One line of
+  the message was wrong: stock MadGraph does not reject every bbDM event, it skips the cut. **P4's flag will be built:** CMS does
+  patch MadGraph. Wave 3 starts: L1–L4 dispatched.
+* **M2 merged** (81334f8f as 081e2a93): **wave 1 is complete.** Its gate on 86b77650: 2710 passed, 0 failed, 32 ignored; its banked
+  layer (`validation/validate.sh`) is still running. One conflict, the import list of `integrate.rs`, resolved by the
+  orchestrator. Closed: its four items. Filed: `hygiene/second-signal-test-races-under-load`,
+  `feature/diagram-artifact-lacks-a-sets-process-line`, `hygiene/zeroed-part-prints-140-decimal-zeros`. For the owner:
+  valdb's `gpdb/parse.py` has to read schema 4 before the next campaign. T1 and M1 dispatched.
+

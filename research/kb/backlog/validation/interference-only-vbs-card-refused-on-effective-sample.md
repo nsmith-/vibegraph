@@ -70,3 +70,7 @@ about 71 h, just inside the 3-day wall, and were refused the same way: 16.5
 and 0.3 effective points. So five interference cards are refused (709, 764,
 706 = 764, 136, 726) and five integrate (703 = 761, 707, 708, 728, 760). The
 refusals cost 9.8–71 h each.
+
+**709 and 760 are the same card** (validator, 2027-01-02: run, proc and param cards equal by value, one model;
+MadGraph gives -1.284e-3 pb for both). "709's run card" above is wrong: one was refused and the other accepted because of the run
+(fixed budget against a target of 0.01), not the card.
