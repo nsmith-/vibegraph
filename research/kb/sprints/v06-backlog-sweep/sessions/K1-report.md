@@ -131,7 +131,15 @@ there. Each card over its own record (2.9.18), one seed here except 154:
 
 Their cards hold the same lines in another order. They generate an interference, `QCD^2==2`, whose σ is signed.
 **P3 cannot make a difference there:** there is no charged lepton, and `draa = 0.2` already keeps the two photons
-outside each other's cone of 0.1. Runs at a fixed seed before and after P3, and the σ comparison: *still running*.
+outside each other's cone of 0.1. Binaries before and after P3 write byte-identical grid artifacts for it at a fixed seed.
+
+**The card runs, but its σ is not tested to any useful accuracy.** MadGraph 3.7.1 is steady, and its four seeds are 0.985(6) of
+the record. Five seeds here at 80 iterations of 250 000 points give, over MadGraph's mean, 1.12(4), 1.06(7), 1.01(8), 1.13(16)
+and 0.4(8). The unweighted mean is 0.95(13); four of the five read high, and weighting by the errors would give 1.09(3). The runs
+warn that they miss their target and that 2.6 % of the points were zeroed as degenerate.
+
+**Isolation is not the cause:** the same card with `ptgmin = 0` and `draj = 0.1` converges as badly (one seed: error 7 % of σ
+against 7 %, χ²/dof 3.1 against 2.0, 2.4 % of the points zeroed against 3.2 %). Binary of `a4f29d9`, which has I1's work.
 
 ## Evidence
 
@@ -167,7 +175,8 @@ Each mutation was applied alone, in a worktree of its own.
 | `the_shat_floor_is_reached_and_never_passed` | the floor with the lowest ŝ of passing points | – | masses left out → `assertion failed: (cuts.shat_min() / shat - 1.0).abs() < 1e-12` |
 | `met_and_isolation_rows`, `smin_above_cuts_rows` | σ with MadEvent's | errors that compensate | the starting commit: refused |
 
-Two more mutations, a negative `ptgmin` dropping `draj` and decay products exempted, are *still running*.
+Two more: a negative `ptgmin` that drops `draj` fails `photon_isolation_replaces_draj_and_pta` and the decisions; decay products
+exempted from isolation fail `a_photon_from_a_decay_is_isolated_and_held_above_ptgmin`. All twelve mutations were caught.
 
 ### Gates, on `aa09c37`
 
@@ -193,7 +202,9 @@ except 154. σ of the capped-`smin` runs is not banked.
 **`photon-isolation-ptgmin-unimplemented`**
 - "ptgmin ≠ 0 compiles to MadGraph's isolation … draj dropped": met.
 - "a per-event cut-decision comparison": met, 15 cases.
-- "Cards 425 and 427 run through gpdb with a 5-seed σ against MG": *running*.
+- "Cards 425 and 427 run through gpdb with a 5-seed σ against MG": **not met as I read it.** The card runs here, not through gpdb, and five
+  seeds agree only within 13 %. The isolation itself is confirmed by `ajj_iso` at 0.3 % and by the decisions. Either the
+  clause is read as met by those, or it waits for the sampling of this interference (Found).
 
 ## Concepts corrected
 
@@ -215,6 +226,9 @@ Taken: the entry refuses codes with cuts of their own (quarks, charged leptons, 
 
 ## Found
 
+- **Card 425/427 samples badly**, with isolation or without: tails that one seed in five meets, and 2–3 % of points
+  zeroed as degenerate. MadEvent reaches 0.7 % of σ with a survey and 10 000 events. Near to `degenerate-point-guard-masks-structural-errors`
+  and to I1's signed runs. Not diagnosed.
 - **`mlm-ptj-below-xqcut-refused` rests on the same misreading, in my opinion.** The `xqcut` τ minimum is the scale of the same
   map and removes nothing. Expect MadEvent to read low where that scale is far above the cuts, as on two of the three rows here,
   so its reference needs a capped run as well. Read, not run.
