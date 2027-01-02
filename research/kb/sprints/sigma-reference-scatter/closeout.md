@@ -62,7 +62,7 @@ the M3. The CI report is the run's own.
 
 ## Filed
 
-- [madevent-generators-accept-empty-results](../../backlog/validation/madevent-generators-accept-empty-results.md)
+- `madevent-generators-accept-empty-results`
 - [cli-integrate-dy13-skips-seed-record](../../backlog/validation/cli-integrate-dy13-skips-seed-record.md)
 - [pta-windows-need-full-mg-work-area](../../backlog/validation/pta-windows-need-full-mg-work-area.md)
 - `sigma-pulls-lean-high-on-seeded-refs` (closed in [sigma-pulls-lean-high](../sigma-pulls-lean-high/closeout.md))
