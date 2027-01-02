@@ -475,3 +475,7 @@
 * **M1 merged** (499accf3): `scan-maxima`, one stored scan, grid format 31 ([design](../../events/production-maxima-scan.md)). Authors, trailers and scope checked. Closed: `stored-maxima-scan-chosen-once`,
   `new-subcommand-reorders-global-options`. Its `validate.sh` still runs on 38d055fe (green before on c1cb130e). Grid files hold nothing in the order of colour flows, so D2's coming fix needs no format change. For a revert of
   P10 (59169c4) two checks in later tests go with it.
+* **A1's cross sections repeated** by the orchestrator, release build of 2b602d25, MSSM default card, 1500 GeV, three seeds: `b b~ > x1+ x2-` 6.813, 6.810, 6.812 (±0.004) fb against MadGraph's 6.816 ± 0.005; `b b~ > w+ h-` 17.427, 17.428,
+  17.428 (±0.011) fb against 17.42 ± 0.02.
+* **The private two-Higgs-doublet cards do not move with A1's fix**, on the processes tried: card 154 (one seed, its missing-energy cut left out because K1's work is not in) and the zero- and one-jet lines of 894 for h+ give the same σ to
+  every printed digit before and after. Cards 155 and 870–874 have 154's process. Not tried: 894's two-jet line and its h- lines. So no CMS card in hand is known to change; the vertices that change need a pseudoscalar beside a charged Higgs boson.
