@@ -83,6 +83,19 @@ pub(crate) fn note_born_only(card: &SupportedCard, report: &str) {
     }
 }
 
+/// Refuse a card of loop-induced processes, which have no tree diagrams, for a command that
+/// reads those.
+pub(crate) fn refuse_loop_induced(card: &SupportedCard) -> Result<(), CliError> {
+    if card.perturbative_order() != PerturbativeOrder::LoopInduced {
+        return Ok(());
+    }
+    Err(err(
+        ErrorKind::Process,
+        "a [noborn=QCD] process has no tree diagrams to enumerate; only integrate computes it, \
+         from the process card itself",
+    ))
+}
+
 /// `--version` output: version line, then every license notice the binary is
 /// required to carry. The binary is distributed bare (no accompanying files),
 /// so it is the only vehicle for the notices its contents demand: vibegraph's

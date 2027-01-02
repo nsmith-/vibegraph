@@ -34,6 +34,7 @@ pub mod check;
 pub mod decay_pairing;
 pub mod diagram;
 pub mod draw;
+pub(crate) mod expand;
 pub mod parse;
 mod reduction;
 pub mod resolve;

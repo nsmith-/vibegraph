@@ -304,6 +304,30 @@ points is refused.
 `e+ e- > j j j [QCD]`. With more than two outgoing partons the run card has to
 cut on jets (`ptj` above zero).
 
+A process line ending in `[noborn=QCD]` is loop-induced: it has no tree
+diagram, and its leading order is the square of its one-loop amplitude.
+
+```bash
+echo 'import model loop_sm-no_b_mass
+generate g g > a a / t [noborn=QCD]' > proc_card.dat
+vibegraph integrate proc_card.dat --run-card run_card.dat --out gg_to_aa/
+```
+
+It is integrated at proton beams, for two outgoing particles. The run card has
+to be given: its scales are fixed or `dynamical_scale_choice = 3`, since the
+default clusters tree diagrams, and a minimum transverse momentum is needed
+where an outgoing parton could otherwise be soft. Only massless quarks are in
+the loops: a process with others too runs without them and says so, unless the
+line excludes them (`/ t`), and one whose loops are all massive is refused. Of
+a line with several subprocesses, such as `p p > a a [noborn=QCD]`, those with
+a tree diagram (`u u~ > a a`) are left out with a warning that names them;
+MadGraph keeps them, so its cross section of that line is of more processes.
+The run prints `σ`
+and writes it with the text of the cards to `loop_induced.json`, with no grids
+and no events: `generate` and `inspect` refuse it. The same options are refused
+as on a `[QCD]` line, and a run that loses more than 1% of its points to
+rounding is refused too.
+
 `--matched pythia8` integrates a `[QCD]` process at proton beams for events
 instead: as the S and the H events of MC@NLO, with the counterterm of
 Pythia 8's shower, as aMC@NLO matches to it. Without the option the run card
@@ -788,6 +812,15 @@ kinds, bumps the version.
   of `σ_LO` over sectors),
   `iterations` and `points`. It has no channels, no format versions and no
   digests; `artifact` is the path of `nlo.json`, whose `result` is this object.
+  On a `[noborn=QCD]` card `perturbative_order` is `LO loop-induced`, and `sigma`
+  is that cross section. The object has `subprocesses` (each with `label`, `pdg`,
+  `sigma`, `sigma_err`; they sum to `sigma`), `alpha_s_powers` (the power of `αs`
+  in the cross section, one for each that occurs), `amplitudes` (`diagrams`;
+  `quarks_left_out`, the massive ones not in the loops; `subprocesses_with_tree`,
+  those left out; `points` and `points_without_value` as above), `mu_r` and
+  `alpha_s` (`null` where the scale is chosen per event, by
+  `dynamical_scale_choice`, which is `null` where every scale is fixed), and
+  `chi2_per_dof`; `artifact` is the path of `loop_induced.json`.
   A matched run has `matched` (`pythia8`), `mode` as above, `sigma_abs`,
   `negative_fraction` (of the events `generate` writes),
   `leading_order_without_virtual` (the share of the leading-order cross section
@@ -880,7 +913,8 @@ shares and channel records) and `bank` (the artifact written). The VEGAS
 iterations inside `vegas` are the `progress` objects of the `vegas` stage.
 `--check` ends after `channels`. A `[QCD]` card has no `amplitude_probe`,
 `alpha_survey` or `configurations`, and its `compile` comes before `pdf`
-(`subprocesses`, `real_subprocesses`). `generate` enters `input`, `pdf` and
+(`subprocesses`, `real_subprocesses`); a `[noborn=QCD]` card has no `enumerate`
+either. `generate` enters `input`, `pdf` and
 `generate` (`channels`, `events_written`), the last resolved further by its
 `compile`, `weight_scan` and `unweight` progress stages.
 
@@ -905,6 +939,7 @@ phases it executes, each object also carries `phases`, that count:
 | `integrate`, proton beams, from a proc card | 10: `input`, `enumerate`, `amplitude_probe`, `pdf`, `compile`, `channels`, `alpha_survey`, `vegas`, `configurations`, `bank` |
 | `integrate`, fixed-energy beams or a decay | 9: the same without `pdf` |
 | `integrate` of a `[QCD]` card, proton beams, from a proc card | 7: `input`, `enumerate`, `compile`, `pdf`, `channels`, `vegas`, `bank`; 6 without `pdf` at fixed-energy beams |
+| `integrate` of a `[noborn=QCD]` card | 6: `input`, `compile`, `pdf`, `channels`, `vegas`, `bank` |
 | `integrate` from a diagram artifact | one fewer: no `enumerate` |
 | `integrate --check` | the phases up to and including `channels` |
 | `generate` | 3: `input`, `pdf`, `generate` |

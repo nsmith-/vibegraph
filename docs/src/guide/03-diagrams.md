@@ -60,7 +60,10 @@ The refusals are the feature backlog against MadGraph's process language:
 | `WEIGHTED==n`, `WEIGHTED>n` | supported: the diagrams' weighted order filtered as MadGraph filters it |
 | `[QCD]`, `[all=QCD]` | supported for a class of processes (see [below](#next-to-leading-order)): a cross section, without events |
 | `[QED]`, `[QCD QED]` | refused: the only correction computed is the one in QCD |
-| `[real=QCD]`, `[virt=QCD]`, `[LOonly=QCD]`, `[sqrvirt=QCD]`, `[noborn=QCD]`, `[tree=QCD]`, `[only=QCD]` | refused: only the complete correction is computed |
+| `[real=QCD]`, `[virt=QCD]`, `[LOonly=QCD]`, `[sqrvirt=QCD]`, `[tree=QCD]`, `[only=QCD]` | refused: only the complete correction is computed |
+| `[noborn=QCD]` | supported for two outgoing particles at proton beams and massless quarks in the loops (see [below](#loop-induced-processes)): a cross section, without events |
+| `[noborn=QCD]` with `> z >`, `$ z`, `$$ z`, `g{+}`, `QCD==2`, `QCD^2<=4` | refused: not read for loop diagrams; `/ t` and bounds `QCD<=n` are |
+| `[noborn=QCD]` on some lines of a card and not on others | refused: run the two separately |
 | `t > w+ b [QCD]` | refused: a width is computed at leading order only |
 | `[QCD]` with `> z >`, `/ a`, `$ z` or `$$ z` | refused: the selection has no counterpart in the loop and the real emission |
 | `[QCD]` on some lines of a card and not on others | refused: a card has one order |
@@ -436,6 +439,33 @@ file. With `--matched pythia8` a process at proton beams is integrated as the
 S and H events of MC@NLO, on FKS sectors whatever its Born and with a
 counterterm for Pythia 8, and `generate` writes events of either sign for that
 shower ([command line](../cli/overview.md)).
+
+## Loop-induced processes
+
+`[noborn=QCD]` at the end of a process line asks for the leading-order cross
+section of a process that has no tree diagram, from its one-loop amplitude
+squared:
+
+```text
+import model loop_sm-no_b_mass
+generate g g > a a / t [noborn=QCD]
+```
+
+The coupling orders are the leading ones that have a loop of coloured lines,
+here `αs²α²`, and `αs` is taken at each event's renormalisation scale. A bound
+such as `QED<=2` holds for the amplitude, and one on `QCD` for the tree that the
+loop would correct, two powers fewer. The amplitude has no divergence: that is
+checked at each point, where the poles of the diagrams have to cancel.
+
+A subprocess with a tree diagram at these orders is not loop-induced. Of
+`p p > a a [noborn=QCD]` only `g g > a a` is computed, and a warning names the
+quark channels, whose leading order is the one of `p p > a a`. MadGraph generates
+them for this line too, with their squared one-loop amplitude: to compare, write
+`g g > a a [noborn=QCD]` in both.
+
+`/ X` excludes a particle from the loops as well. Only massless quarks are in
+them; see the [command line](../cli/overview.md) for what a run asks of its run
+card and what it saves.
 
 ## What is validated
 

@@ -677,4 +677,4 @@ impl ChannelIntegrand for ProtonNlo<'_> {
 }
 
 #[cfg(test)]
-pub(in crate::nlo) mod tests;
+pub(crate) mod tests;

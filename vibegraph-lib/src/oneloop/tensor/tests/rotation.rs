@@ -81,14 +81,14 @@ impl ScalarIntegrals for NoNumber {
     }
 }
 
-fn vectors(point: &Point) -> Vec<LorentzVector<f64>> {
+pub(super) fn vectors(point: &Point) -> Vec<LorentzVector<f64>> {
     let vector = |p: &[f64; 4]| LorentzVector::new(p[0], p[1], p[2], p[3]);
     point.offsets[1..].iter().map(vector).collect()
 }
 
 /// A polynomial with every coefficient up to `rank` drawn at random, so not a
 /// product of linear factors.
-fn random_numerator(rng: &mut ChaCha8Rng, rank: usize) -> Numerator {
+pub(super) fn random_numerator(rng: &mut ChaCha8Rng, rank: usize) -> Numerator {
     let mut numerator = Numerator::zero(rank);
     for degree in 0..=rank {
         for monomial in sorted_lists(degree, 0, 3) {

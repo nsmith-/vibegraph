@@ -141,6 +141,7 @@ pub(crate) fn run(args: &ParametersArgs) -> Result<(), CliError> {
         }
     }
     let (parsed, _) = crate::read_proc_card_text(&args.proc_card, &ParsingOptions::default())?;
+    crate::refuse_loop_induced(&parsed)?;
     crate::note_born_only(
         &parsed,
         "the parameters reported as entering, which leave out aS, are read from",

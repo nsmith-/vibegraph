@@ -18,6 +18,7 @@
 //! Equation labels in this module's documentation are those of A. Denner and
 //! S. Dittmaier, Nucl. Phys. B734 (2006) 62 (hep-ph/0509141).
 
+pub mod batch;
 pub mod contraction;
 mod pentagon;
 pub mod reduction;

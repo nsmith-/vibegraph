@@ -26,7 +26,7 @@ const FLOOR: f64 = 1e-6;
 /// axis, so that every component of every momentum is rounded anew.
 const TURN: [f64; 2] = [1.1, 0.7];
 
-fn turned(momenta: &[LorentzVector<f64>]) -> Vec<LorentzVector<f64>> {
+pub(super) fn turned(momenta: &[LorentzVector<f64>]) -> Vec<LorentzVector<f64>> {
     let [(s1, c1), (s2, c2)] = TURN.map(f64::sin_cos);
     momenta
         .iter()

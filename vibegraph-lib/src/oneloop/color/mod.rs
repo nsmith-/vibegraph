@@ -196,6 +196,14 @@ impl BornColor {
         self.flows.len()
     }
 
+    /// Every reduced structure met in the diagrams projected so far, in a fixed order.
+    /// Together they span the colour of those diagrams, and may be linearly dependent.
+    pub(in crate::oneloop) fn structures(&self) -> Vec<ImmutableString> {
+        let mut met: Vec<_> = self.overlaps.keys().cloned().collect();
+        met.sort_unstable();
+        met
+    }
+
     /// The overlaps of a one-loop diagram.
     pub fn loop_diagram(
         &mut self,
