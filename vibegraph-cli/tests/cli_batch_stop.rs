@@ -191,6 +191,16 @@ impl Run {
         });
     }
 
+    /// Past the log line that contains `text`.
+    fn until_logged(&mut self, text: &str) {
+        self.until(|v| {
+            v["kind"] == "log"
+                && v["fields"]["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains(text))
+        });
+    }
+
     fn signal(&self, name: &str) {
         let status = Command::new("kill")
             .arg(format!("-{name}"))
@@ -330,18 +340,22 @@ fn the_first_term_stops_a_plain_text_run_too() {
 
 /// A second signal while the run finishes its iteration takes the default
 /// action: the process dies of the signal, and no artifact is banked.
+///
+/// Two signals pending at once merge into one, so the second is sent only when
+/// the run has answered the first. The run reads a stop at the end of an
+/// iteration, so the first is sent at the start of one, on the line the run logs
+/// as it enters the first: nothing ends the run between the two.
 #[test]
 fn a_second_signal_takes_the_default_action() {
     let tmp = tempfile::tempdir().unwrap();
-    // An iteration long enough that the second signal lands inside it.
     let mut run = Run::start(endless(tmp.path(), "20000000", &[]));
-    run.until(|v| v["kind"] == "progress" && v["fields"]["stage"] == "vegas");
+    run.until_logged("vegas: points evaluated");
     run.signal("TERM");
-    std::thread::sleep(Duration::from_millis(100));
+    run.until_logged("a second signal ends it at once");
     run.signal("TERM");
-    let (status, _) = run.finish();
+    let (status, lines) = run.finish();
     use std::os::unix::process::ExitStatusExt;
-    assert_eq!(status.signal(), Some(15), "{status:?}");
+    assert_eq!(status.signal(), Some(15), "{status:?}\n{lines:#?}");
     assert!(!tmp.path().join("out/grid.bin.zst").exists());
 }
 

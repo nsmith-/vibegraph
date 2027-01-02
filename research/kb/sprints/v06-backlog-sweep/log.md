@@ -524,7 +524,7 @@
   line follows.
 * Card 351's three-jet line in MadGraph 3.7.1: 2.439(9) nb, one seed; here 2.553(45), one seed, 2.5 standard errors high. More seeds are running, and the one-jet line on both sides.
 * **Gate on 6934c8a2** (K1's second part in), run by the orchestrator under load: 2897 passed, **1 failed**, 33 ignored, the rest clean. The failure is `a_second_signal_takes_the_default_action`, a known race between two signals
-  ([item](../../backlog/hygiene/second-signal-test-races-under-load.md)); alone it passes 2 of 2. To be fixed in this sprint by Y1. K1 archived.
+  (item closed since); alone it passes 2 of 2. To be fixed in this sprint by Y1. K1 archived.
 * **I1: the pair-mass floor is done** as its own commit, not yet gated. With the rule on top 8 banked rows draw new points. Old grids are refused where the floor moved, by the map digest. mmjj 1000 and 2000 dijets run on the default on five seeds; `u u > d d e+ mu+ ve vm` still needs the rule.
 * **L2 so far:** in five-seed surveys by slices in ŝ, 2.6.5 reads 0.87 and 0.86 of ours on ud and uu, 3.7.1 0.98 and 0.97, against 0.6 and 0.8 over the full range: most of card 195's gap is MadGraph's survey. A remainder of 2–4% in refined runs is open. L2 is asked for a
   point-by-point comparison, which tells ours from theirs without trusting a sampler.
@@ -553,3 +553,9 @@
 * **A1 finished** (54ef7174 merged). The 2.4e-12 on `t g > t g` was no rounding, as the orchestrator had guessed: one point failed to conserve momentum by 6e-13 of the energy. The generator now draws such a point again. With the new point all nine rows agree within 4e-15, repeated by the orchestrator. Closed:
   `vertex-momentum-signs-wrong-on-neutral-fermion-vertices`.
 * **The hygiene review starts** while I1's gate runs, in two halves because the diff has 54 000 lines: [Y1](sessions/Y1.md) and [Y2](sessions/Y2.md).
+* **Y1's first commit merged** (5f5352f): the second-signal test waits for the run's own messages and has no sleep. Y1 shows 20 of 20 under load and the old failure reproduced; the orchestrator repeated 6 of 6 at load 7. Item closed.
+* **Y2's findings are in,** 30 rows on its branch. Seven needed an answer, and all are accepted. The two that matter: a model whose structure names a missing leg panics since A1's work where it was refused before, and a full rebuild of the reference diagrams would stop at a signed process. Y2 fixes both.
+* **Card 351 whole, second seed:** 24.59(26) nb, target met, against 25.19(6). Every part agrees with its line run alone except the four-jet one, 1.03(12) against 1.546(93): [the known weakness of parts with a thousand channels](../../backlog/performance/sampler-under-trains-thousand-channel-multiplicities.md),
+  not the change that lets the card run. Card 199 cut to three jets is next, both programs.
+* **Gate on 98aa6be1** (A1 finished, the signal test mended), run by the orchestrator: 2913 passed 0 failed 35 ignored, the rest clean.
+* **The close-out is begun** as a [draft](closeout.md), with every decision in one list.
