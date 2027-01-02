@@ -232,3 +232,6 @@
   points, one at a time on one thread. Nothing is computed twice. It may evaluate them in lanes and on all
   threads, in `calibrate_group_draw_in_scope` only, with artifacts byte-identical. Fewer points would cut more
   but move every fixed-seed number, so that is not done.
+* **H1's item closed.** The orchestrator's own run of `integrate --check` on `g g > g g g g g`, release build of
+  72caaf3c at `-j 4`, ends with rc 0 after the channels phase at a peak RSS of 1 070 224 kB, against 1 037 736 kB in
+  H1's report and the limit of 2 GB. The heap test reads 21.7 MB over 18.3 MB, as reported.
