@@ -973,6 +973,24 @@ impl<'a> MultiplicitySum<'a> {
         self.parts.iter().find_map(ProtonIntegrand::fault)
     }
 
+    /// Per part and flavour group, whether the group's cuts accepted any point
+    /// evaluated so far ([`ProtonIntegrand::groups_passed_cuts`]). A part whose
+    /// values are not split over process lines keeps no count per group, and
+    /// every group of it takes the part's [`census`](Self::census), which
+    /// [`clear_census`](Self::clear_census) restarts.
+    pub fn groups_passed_cuts(&mut self) -> Vec<Vec<bool>> {
+        self.parts
+            .iter_mut()
+            .map(|p| {
+                if p.line_slot_count() > 0 {
+                    p.groups_passed_cuts()
+                } else {
+                    vec![p.census().passed_cuts > 0; p.groups().groups().len()]
+                }
+            })
+            .collect()
+    }
+
     /// Raise `stop` at the first fault a point of any part runs into
     /// ([`ProtonIntegrand::stop_at_fault`]).
     pub fn stop_at_fault(&mut self, stop: &StopSignal) {

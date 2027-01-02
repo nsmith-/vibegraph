@@ -301,6 +301,53 @@ pub(crate) struct MultiplicityResult {
     pub(crate) chi2_per_dof: Option<f64>,
 }
 
+/// One process line of the card: what it contributes to the run's `sigma`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct ProcessLineResult {
+    /// The line's place among the card's `generate` and `add process` lines,
+    /// from 1.
+    pub(crate) line: usize,
+    /// The line as `process` spells it.
+    pub(crate) process: String,
+    /// The process number (`@N`) it carries.
+    pub(crate) process_id: u32,
+    /// The line's own cross section and its error; the lines' cross sections
+    /// add up to the run's. `null` where `sigma_missing` says why.
+    pub(crate) sigma: Option<f64>,
+    pub(crate) sigma_err: Option<f64>,
+    /// Why `sigma` is `null`; `null` where it is not.
+    pub(crate) sigma_missing: Option<SigmaMissing>,
+    /// Why `sigma` is zero; `null` where it is not.
+    pub(crate) zeroed_by: Option<ZeroedBy>,
+}
+
+/// Why a process line's cross section is not known.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum SigmaMissing {
+    /// The run started from a diagram artifact, which records the process
+    /// number of each diagram set and not its line, and `lines` are neighbours
+    /// that carry one number. `sigma` is theirs together.
+    LinesShareProcessNumber {
+        lines: Vec<usize>,
+        sigma: f64,
+        sigma_err: f64,
+    },
+}
+
+/// Why a process line's cross section is zero.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum ZeroedBy {
+    /// The cuts rejected every point. `cut` is the run-card parameter that
+    /// alone does so, `null` where none was found to.
+    Cuts { cut: Option<String>, why: String },
+    /// Every subprocess passes through a coupling that is zero at the card.
+    VanishingMatrixElement,
+    /// Points passed the cuts and none carried weight.
+    NoWeight,
+}
+
 /// One iteration of a run ([`vibegraph::budget::IterationRecord`]), its
 /// total in the result's unit.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -474,6 +521,10 @@ pub(crate) struct IntegrateResult {
     /// Each final-state phase space's total at proton beams, in part order;
     /// empty for fixed-energy beams and decays.
     pub(crate) multiplicities: Vec<MultiplicityResult>,
+    /// Each process line's own cross section, in card order, whatever process
+    /// number the lines carry. `null` from `inspect`: the artifact does not
+    /// record it.
+    pub(crate) process_lines: Option<Vec<ProcessLineResult>>,
     /// How many phase-space channels the artifact banks. `inspect --ranking`
     /// writes each one's σ, error, points and selection weight.
     pub(crate) channel_count: usize,

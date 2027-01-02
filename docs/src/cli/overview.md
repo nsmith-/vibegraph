@@ -317,6 +317,38 @@ counts. A process whose phase space the sampler reaches only by chance, such as
 a resonance far narrower than the window a decay chain holds it in, ends this
 way.
 
+A point the run cannot evaluate as MadGraph would (a scale prescription that
+does not apply to it, a matched reweighting that refuses its flavours) ends the
+run too: `integrate` stops at the iteration it is in, or in the survey, and
+writes no artifact; `generate` stops scanning or drawing and leaves no event
+file.
+
+### The cross section of each process line
+
+A card's lines are integrated together, and the ldjson result's `process_lines`
+says what each contributes: `line` (its place in the card, from 1), `process`,
+`process_id` (its `@N`), `sigma` and `sigma_err`. The lines' `sigma` add up to
+the run's.
+
+A line that contributes nothing says why in `zeroed_by`, tagged by `type`:
+
+- `cuts`: the cuts rejected every point. `cut` names the run-card parameter
+  where one alone can be shown to do it, as `ptj2min` does to `p p > z j`, which
+  has one jet; otherwise it is `null`. `why` is the sentence the log gives.
+- `vanishing_matrix_element`: every subprocess of the line passes through a
+  coupling that is zero at the parameter card.
+- `no_weight`: points passed the cuts and none carried weight.
+
+`integrate` also warns, naming the process and the cut, of a line that
+contributes nothing, and of a final-state phase space the cuts reject whole
+beside others of the same line that pass.
+
+A diagram artifact records each diagram set's `@N` and not its line, so a run
+started from one cannot separate neighbouring lines that carry the same number.
+Their `sigma` is then `null`, and `sigma_missing` says so: `type`
+`lines_share_process_number`, the `lines`, and their joint `sigma` and
+`sigma_err`. Integrating the process card itself separates them.
+
 ## The artifact
 
 `grid.bin.zst` is a bincode + zstd snapshot of the adapted per-channel VEGAS
@@ -584,6 +616,8 @@ kinds, bumps the version.
   (`sigma_abs`, what that relative error is relative to; `null` under
   `--fixed-budget`), `multiplicities` (each final-state phase space of a proton run:
   `final_state`, `process_ids`, `final_masses`, `channels` and its σ),
+  `process_lines` (one entry per `generate` and `add process` line, in card
+  order, whatever `@N` the lines carry; see [below](#the-cross-section-of-each-process-line)),
   `iterations` (every iteration's own σ, `points` and `accepted`; the same
   counts per channel are not in the object but in the log, under
   `--log-level debug`: one `points per channel` event per iteration, whose
@@ -606,8 +640,8 @@ kinds, bumps the version.
   `param_card` (whether a param card's text is banked).
   `inspect --output-ldjson` prints the same
   object for a saved artifact, with `stop_reason`, `target_rel`,
-  `rel_err_quoted`, `rel_err_scaled` and `stop_denominator` `null`, since the artifact does not
-  record how its run ended; with `--ranking <file>` its result carries
+  `rel_err_quoted`, `rel_err_scaled`, `stop_denominator` and `process_lines` `null`, since the
+  artifact does not record how its run ended or what each line gave; with `--ranking <file>` its result carries
   `ranking_path` and the document under `ranking` instead. `generate`'s carries `events_written`,
   `events_drawn`, the `output` file, the `artifact` it read, the sample's own
   `sample_sigma` ± `sample_sigma_err`, the integration's `integration_sigma` ±

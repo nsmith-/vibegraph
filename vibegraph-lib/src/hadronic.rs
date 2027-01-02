@@ -1888,23 +1888,32 @@ pub(crate) fn enhancement_weights(
 /// Inactive until [`begin`](Self::begin), so a point evaluated for anything but
 /// an integration's shares pays nothing for it.
 ///
+/// After the configurations' parts an integrand may lay out one part per process
+/// line its terms come from ([`add_to_line`](Self::add_to_line)): a second
+/// partition of the same terms, scaled with the first and not counted in the
+/// sum the scale is read off.
+///
 /// The parts are zero between points: [`finish`](Self::finish) clears what
 /// [`split`](Self::split) wrote, so a point that records no term (a rejected
 /// one) touches no part.
 pub(crate) struct ShareSplit {
     on: Cell<bool>,
     written: Cell<bool>,
+    /// How many leading parts partition the value over the configurations.
+    configurations: usize,
     parts: RefCell<Vec<f64>>,
     weights: RefCell<Vec<f64>>,
 }
 
 impl ShareSplit {
-    /// `len` parts in all, and room for `widest` configuration weights.
-    pub(crate) fn new(len: usize, widest: usize) -> Self {
+    /// `configurations` parts over the configurations and `lines` over the
+    /// process lines, and room for `widest` configuration weights.
+    pub(crate) fn new(configurations: usize, lines: usize, widest: usize) -> Self {
         ShareSplit {
             on: Cell::new(false),
             written: Cell::new(false),
-            parts: RefCell::new(vec![0.0; len]),
+            configurations,
+            parts: RefCell::new(vec![0.0; configurations + lines]),
             weights: RefCell::new(vec![0.0; widest]),
         }
     }
@@ -1952,6 +1961,12 @@ impl ShareSplit {
         }
     }
 
+    /// Count `amount` of the terms [`split`](Self::split) records as process
+    /// line slot `slot`'s.
+    pub(crate) fn add_to_line(&self, slot: usize, amount: f64) {
+        self.parts.borrow_mut()[self.configurations + slot] += amount;
+    }
+
     /// End a point whose value was `value`: add each part's share of it into
     /// `out`, the parts scaled by `value` over their own sum, so the shares sum
     /// to `value` whatever constant factors stand between the terms and it.
@@ -1962,7 +1977,9 @@ impl ShareSplit {
             return;
         }
         let mut parts = self.parts.borrow_mut();
-        add_shares(&parts, value, |s, share| out[s] += share);
+        add_shares(&parts, self.configurations, value, |s, share| {
+            out[s] += share
+        });
         parts.fill(0.0);
     }
 
@@ -1986,6 +2003,7 @@ impl ShareSplit {
     /// `saved`, `written` being what that returned: each part's share of
     /// `value` handed to `add` with its index.
     pub(crate) fn finish_saved(
+        &self,
         written: bool,
         saved: &[f64],
         value: f64,
@@ -1995,17 +2013,17 @@ impl ShareSplit {
             debug_assert!(value == 0.0, "a point of value {value} recorded no term");
             return;
         }
-        add_shares(saved, value, add);
+        add_shares(saved, self.configurations, value, add);
     }
 }
 
-/// Each of `parts`' share of `value`, the parts scaled by `value` over their
-/// own sum, handed to `add` with its index.
-fn add_shares(parts: &[f64], value: f64, mut add: impl FnMut(usize, f64)) {
+/// Each of `parts`' share of `value`, the parts scaled by `value` over the sum
+/// of the first `configurations` of them, handed to `add` with its index.
+fn add_shares(parts: &[f64], configurations: usize, value: f64, mut add: impl FnMut(usize, f64)) {
     if value == 0.0 {
         return;
     }
-    let total: f64 = parts.iter().sum();
+    let total: f64 = parts[..configurations].iter().sum();
     debug_assert!(total != 0.0, "a point of value {value} recorded no term");
     if total != 0.0 {
         let scale = value / total;
@@ -2402,6 +2420,11 @@ pub struct FixedBeamIntegrand<'a> {
     /// The multichannel map at the lane width, under the scalar one's selection
     /// weights; none at one lane or under the flat map.
     lane_combiner: LaneCombiner,
+    /// Per subprocess, the process line its term belongs to, below
+    /// `line_count`; empty where values are not split over lines
+    /// ([`use_process_lines`](Self::use_process_lines)).
+    line_of: Vec<usize>,
+    line_count: usize,
     /// Per subprocess, its first part of a point's split over configurations
     /// ([`ShareSplit`]), and the total last.
     share_offsets: Vec<usize>,
@@ -2740,6 +2763,8 @@ impl<'a> FixedBeamIntegrand<'a> {
             lane_width: LaneWidth::One,
             lane_combiner: LaneCombiner::none(),
             share_offsets,
+            line_of: Vec::new(),
+            line_count: 0,
         }
     }
 
@@ -2968,7 +2993,8 @@ impl<'a> FixedBeamIntegrand<'a> {
                 .collect(),
             census: CensusCell::default(),
             shares: ShareSplit::new(
-                self.share_count(),
+                self.configuration_share_count(),
+                self.line_count,
                 self.subs
                     .iter()
                     .map(|s| s.evaluator().n_configs())
@@ -2982,9 +3008,30 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// The parts [`value_in_channel_shared`](Self::value_in_channel_shared)
     /// splits a value into: per subprocess, in subprocess order, one per
     /// integration configuration of its evaluator (the order `AMP2` takes) and
-    /// one for the weight no configuration carried.
+    /// one for the weight no configuration carried; then, under
+    /// [`use_process_lines`](Self::use_process_lines), one per process line.
     pub fn share_count(&self) -> usize {
+        self.configuration_share_count() + self.line_count
+    }
+
+    /// The leading parts of [`share_count`](Self::share_count) that partition a
+    /// value over the configurations.
+    pub fn configuration_share_count(&self) -> usize {
         self.share_offsets.last().copied().unwrap_or(0)
+    }
+
+    /// Split every value over the process lines as well: `line_of[i]` is the
+    /// line, in `0..lines`, subprocess `i`'s term belongs to.
+    ///
+    /// # Panics
+    ///
+    /// Unless `line_of` holds one line below `lines` per subprocess.
+    pub fn use_process_lines(&mut self, line_of: Vec<usize>, lines: usize) {
+        assert_eq!(line_of.len(), self.subs.len(), "one line per subprocess");
+        assert!(line_of.iter().all(|&l| l < lines), "a line below {lines}");
+        self.line_of = line_of;
+        self.line_count = lines;
+        self.reset_scratch();
     }
 
     /// Subprocess `i`'s first part in [`share_count`](Self::share_count)'s
@@ -3419,6 +3466,16 @@ impl<'a> FixedBeamIntegrand<'a> {
             None => sc.shares.split(offset, n, term, |w| {
                 enhancement_weights(vetoed_of(&sc.vetoed, i), sub, ext, None, w)
             }),
+        }
+        self.count_in_line(sc, i, term);
+    }
+
+    /// Count subprocess `i`'s `term`, already split over its configurations, as
+    /// its process line's, where the integrand keeps lines
+    /// ([`use_process_lines`](Self::use_process_lines)).
+    fn count_in_line(&self, sc: &FixedBeamScratch<'a>, i: usize, term: f64) {
+        if let Some(&line) = self.line_of.get(i) {
+            sc.shares.add_to_line(line, term);
         }
     }
 

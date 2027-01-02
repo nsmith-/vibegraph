@@ -125,6 +125,10 @@ where
     /// Per group and lane (group-major), a lane-by-lane group's configuration
     /// weights, kept for the split.
     fills: Vec<Vec<f64>>,
+    /// Per group and lane (group-major), the luminosity each process line
+    /// brings to a group of several lines
+    /// ([`ProtonIntegrand::record_line_luminosity`]), kept for the split.
+    line_luminosity: Vec<Vec<f64>>,
     /// Per group, the pack's `AMP2` off its evaluation, kept for the split.
     amp2: Vec<Vec<LaneField<N>>>,
     /// Per lane, its point's configuration split, held until its value is known.
@@ -171,6 +175,7 @@ where
             terms: vec![[0.0; N]; n_groups],
             evaluated: vec![false; n_groups],
             fills: vec![vec![0.0; widest]; n_groups * N],
+            line_luminosity: vec![vec![0.0; integ.line_slot_count()]; n_groups * N],
             amp2: integ
                 .groups
                 .groups()
@@ -403,6 +408,8 @@ impl<'a> ProtonIntegrand<'a> {
             self.cut_pack(ls, combiner, channel, pu, pack_live, p * N);
         }
 
+        self.note_filters(sc, &ls.passing.words);
+
         // The second stage, on packs of passing points.
         let passed = ls.passing.point.len();
         ls.passing.shape.resize(passed, 0.0);
@@ -459,9 +466,10 @@ impl<'a> ProtonIntegrand<'a> {
             for i in 0..passed {
                 let (p, k) = (point[i] / N, point[i] % N);
                 let at = p * layout.share + layout.at;
-                ShareSplit::finish_saved(written[i], &parts[i], out[p][k], |s, v| {
-                    shares[at + s][k] += v;
-                });
+                sc.shares
+                    .finish_saved(written[i], &parts[i], out[p][k], |s, v| {
+                        shares[at + s][k] += v;
+                    });
                 written[i] = false;
             }
         }
@@ -942,6 +950,20 @@ impl<'a> ProtonIntegrand<'a> {
                 if shared && ls.evaluated[gi] && self.config_weights.is_none() {
                     ls.subs[gi].filled_amp2(&mut ls.amp2[gi]);
                 }
+                if shared && self.mixes_lines(gi) {
+                    for k in (0..live).filter(|&k| need.lane(k)) {
+                        let f1_k = f1.map(|x| x.lane(k));
+                        let f2_k = f2.map(|x| x.lane(k));
+                        let orderings = [direct, mirrored].map(|m| OrderingLuminosity {
+                            open: m.lane(k),
+                            weight: 1.0,
+                            rewgt: None,
+                        });
+                        self.record_line_luminosity(sc, gi, g, [&f1_k, &f2_k], orderings);
+                        ls.line_luminosity[gi * N + k]
+                            .copy_from_slice(&sc.line_luminosity.borrow());
+                    }
+                }
                 term
             } else {
                 // Lane by lane through the scalar copy, at each lane's own
@@ -960,6 +982,8 @@ impl<'a> ProtonIntegrand<'a> {
                     let term = self.group_term(sc, gi, g, sub, &ls.scalar_cm, &f1_k, &f2_k);
                     ls.terms[gi][k] = term;
                     if term != 0.0 && shared {
+                        ls.line_luminosity[gi * N + k]
+                            .copy_from_slice(&sc.line_luminosity.borrow());
                         let n = g.evaluator().n_configs();
                         let cuts = self
                             .config_weights
@@ -1020,6 +1044,7 @@ impl<'a> ProtonIntegrand<'a> {
                             }
                         }
                     });
+                    self.count_in_lines(sc, gi, term, &ls.line_luminosity[gi * N + k]);
                 }
             }
             ls.written[k] = sc.shares.suspend(&mut ls.parts[k]);

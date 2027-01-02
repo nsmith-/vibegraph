@@ -269,9 +269,10 @@ impl<'a> FixedBeamIntegrand<'a> {
                 self.gathered_pack(sc, ls, combiner, channel, pu, pack_live, shared, out);
                 if let Some(shares) = shares.as_deref_mut() {
                     for k in 0..pack_live {
-                        ShareSplit::finish_saved(ls.written[k], &ls.parts[k], out[k], |s, v| {
-                            shares[p * share + s][k] += v;
-                        });
+                        sc.shares
+                            .finish_saved(ls.written[k], &ls.parts[k], out[k], |s, v| {
+                                shares[p * share + s][k] += v;
+                            });
                         ls.written[k] = false;
                     }
                 }
@@ -355,9 +356,10 @@ impl<'a> FixedBeamIntegrand<'a> {
             } = &mut ls.passing;
             for i in 0..passed {
                 let (p, k) = (point[i] / N, point[i] % N);
-                ShareSplit::finish_saved(written[i], &parts[i], out[p][k], |s, v| {
-                    shares[p * share + s][k] += v;
-                });
+                sc.shares
+                    .finish_saved(written[i], &parts[i], out[p][k], |s, v| {
+                        shares[p * share + s][k] += v;
+                    });
                 written[i] = false;
             }
         }
@@ -607,6 +609,7 @@ impl<'a> FixedBeamIntegrand<'a> {
                                     }
                                 }
                             });
+                        self.count_in_line(sc, s, ls.terms[s][k]);
                     }
                 }
                 ls.passing.written[i] = sc.shares.suspend(&mut ls.passing.parts[i]);

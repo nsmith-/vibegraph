@@ -19,6 +19,7 @@ pub mod onshell;
 pub mod pairing;
 pub mod pdf;
 pub mod phasespace;
+pub mod process_lines;
 pub mod progress;
 pub mod proton;
 pub mod reweight;
