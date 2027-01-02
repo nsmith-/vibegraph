@@ -388,3 +388,5 @@
 * **P1 merged** (2b2c5ddb): the channels phase takes 3.2 times fewer instructions on `p p > 4j`, and 1.7 to 1.8 times less CPU on 5j; artifacts unchanged on its
   four cards. Authors, trailers and scope checked. Its gate: 2740 passed; its run without the submodule had 1 failure, the known race of the
   second-signal test, to whose item a second cause was added. Closed: `channels-phase-dominates-five-jet-setup`.
+* **P1 checked on the merge:** `p p > j j j` with the per-event scale, built before and after: the same `grid.bin.zst` digest (538105fe…) at `-j 1` and
+  `-j 4`, and the channels phase goes from 0.27 s to 0.15 and 0.10 s. With fixed scales the phase does not run, so a check there shows nothing.
