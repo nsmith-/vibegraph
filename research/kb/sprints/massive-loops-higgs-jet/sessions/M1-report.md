@@ -134,8 +134,8 @@ Measured on `09025163ab01213b7cf07cfa20b25ec1ba0ea547`, with
 | `cargo clippy --workspace --all-targets -- -D warnings` | passed |
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | passed |
 | `pixi run --locked kb-lint` (with this report) | 0 errors, 11 warnings, none in this sprint |
-| `cargo test --workspace --no-fail-fast` | still running |
-| hermetic worktree, `cargo test --locked --workspace --no-fail-fast` | still running |
+| `cargo test --workspace --no-fail-fast` | 95 binaries, 3184 passed, 0 failed, 59 ignored (853 s) |
+| hermetic worktree without submodules, at `8f72ea38` (`09025163` and this report), `cargo test --locked --workspace --no-fail-fast` | 95 binaries, 3184 passed, 0 failed, 59 ignored (857 s) |
 
 `pixi` was not installed in this container; 0.84.1 from conda-forge was used outside the
 checkout. `pixi run validate` was not run, as instructed.
