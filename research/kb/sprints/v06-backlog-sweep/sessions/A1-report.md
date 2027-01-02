@@ -210,7 +210,7 @@ the logs.
 | `cargo clippy --workspace --all-targets -- -D warnings` | finished, no warning |
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | finished, no warning |
 | `cargo test --workspace --no-fail-fast` | 2821 passed, 0 failed, 33 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, clean worktree without the submodule | first run 2819 passed, 2 failed: two `cli_pdf_cache` tests could not read the worktree, which was in a directory private to root. Repeated in `/home/user/hermetic`: **still running** |
+| `cargo test --locked --workspace --no-fail-fast`, clean worktree without the submodule | 2821 passed, 0 failed, 33 ignored, in `/home/user/hermetic`. A first run in a directory private to root had 2 failures: two `cli_pdf_cache` tests could not read it |
 | `pixi run -e helas-validation validate-helas` | 1 passed; the regenerated reference differs from the committed one by at most 1.7e-15 and was not committed |
 | `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed. Without `--skip-deps` the f2py probe does not build in this container (`'nexternal' undeclared`) |
 | `pixi run validate-reweight` | 1 and 3 passed |
@@ -307,13 +307,17 @@ on them as well (Found 1).
      and its rows `tata_to_ttx_tensor4f` and `tata_to_ttxa_tensor4f` agree. What is
      wrong is the symmetric part, which a Fierz-transformed or hand-written contact can
      have.
-   - SMEFTsim's **charged** `O_lequ3` (`ve~ e- b~ t`) has no row. By the third point it
-     should be wrong at real coefficients. Not measured.
+   - SMEFTsim's **charged** `O_lequ3` (`vt~ ta- b~ t`, coefficient `cleQt3Re`) **is
+     wrong at a real coefficient**: it fills the helicities of the opposite chirality.
+     Two MadGraph rows, `b vt > t ta-` and `t ta- > b vt` with `vg_cleQt3` at 1 TeV: amplitudes
+     where MadGraph has zero, of 2.9% and 6.8% of the largest. |M|² of one helicity is
+     off by 0.35% and 1.4% there. The size grows with the coefficient, and no σ was
+     measured.
 
-   A binding with which all 8 rows agree exists; its library tests, mutations and
-   census are not done. `closes_when`: every structure of the contact toy agrees per
-   graph, flow and helicity, or is refused by name; SMEFTsim's charged `O_lequ3` has an agreeing
-   row; the public models it refuses are counted.
+   A binding with which the 8 toy rows and these two agree exists, on top of this
+   branch. Its library tests pass; its mutations, census and the full gate are not done. `closes_when`: every structure of the contact toy agrees per
+   graph, flow and helicity, or is refused by name; the rows of
+   SMEFTsim's charged `O_lequ3` are enforced; the public models it refuses are counted.
 2. **MadGraph's own amplitude depends on the order of the process line** for a vector
    that joins two particles (X53 and MonoTops models: `u u > x53`-type, `d d vc`). One toy,
    one phase-space point, `at` of helicity −1 and `bt` of +1, longitudinal `yq`: |M|² is
