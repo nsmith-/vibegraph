@@ -492,3 +492,5 @@
 * **E1 merged** (dd02023c): `enumerate` deduplicates each side of a process line before it walks the product, writes its files as they are serialized, and its record counts diagrams where it listed them
   ([P18](decisions/P18-enumerate-record-drops-per-diagram-rows.md)). 141 cards: 136 identical files, 5 refused alike. Closed: `ssww-enumerate-oom-in-teardown`, `four-jet-enumeration-walk-serial`. Filed: the single-thread encode. Authors,
   trailers and scope checked. The orchestrator's gate runs on D2 and E1 together.
+* A1: grids of v0.5.1 with the contact defect are refused by the probe too (off by 3.4e-1 with both operators, 2.9e-3 for the tensor alone). Grids hold the probe since v0.2.1 (format 24), and older formats are not read, so no old grid of an
+  affected process is usable. Its final gate on the contacts is running.
