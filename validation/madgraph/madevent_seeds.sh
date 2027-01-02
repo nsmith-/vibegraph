@@ -1,7 +1,6 @@
-# Shared by the generators that bank a MadEvent reference as one run per seed
-# (gen_decay_widths.sh, gen_decay_chain_sigma.sh, gen_decay_chain_events.sh,
-# gen_onshell_veto.sh, gen_grammar_sigma.sh, gen_mlm_references.sh,
-# bank_seeded_sigma.sh). Sourced, not run.
+# Shared by the generators that bank a MadEvent reference: the per-seed runs
+# (mes_run_seed) and the checks every banked run passes (mes_check_sigma,
+# mes_check_events). Sourced, not run.
 #
 # The caching rule is the madgraph stage's: a process directory that exists is
 # never regenerated, and a seed whose run already finished under the same run
@@ -9,8 +8,8 @@
 # `Events/run_<tag>/vg_seed_result.txt` holding its results.dat value, error,
 # wall time and the SHA-256 of the run card it ran with; a later call with the
 # same tag reuses it only when the card it would install hashes the same, so
-# editing a committed run card re-runs every seed that read it. VG_FORCE=1
-# re-runs every seed regardless.
+# editing a committed run card re-runs every seed that read it. Only a run that
+# passes the checks leaves a record. VG_FORCE=1 re-runs every seed regardless.
 #
 # The caller sets HERE (validation/madgraph) before sourcing.
 
@@ -88,28 +87,112 @@ open(dst, "w").write(text)
 PY
 }
 
-# Run madevent once on the card already installed in the process directory and
-# echo "<value> <err> <wall_s>" from results.dat (pb, or GeV for a decay). A run
-# of the same tag that finished under a byte-identical run card is read back
-# instead.
+# What a finished run has to hold. MadGraph exits 0 on runs that computed nothing
+# (a failed link, or a parallel compile that lost the `libgammaUPC.a` race and
+# left an empty results.dat), so an exit status is not evidence of a result.
+
+# mes_check_sigma RESULTS — the first line of RESULTS starts with a positive
+# finite value and a finite error, which are printed as `<value> <err>`. RESULTS
+# is a results.dat, or a seed record, whose line starts the same way.
+mes_check_sigma() {
+  python3 - "$1" <<'PY'
+import math, sys
+results = sys.argv[1]
+try:
+    with open(results) as f:
+        fields = f.readline().split()
+    value, err = (float(f.replace("D", "E")) for f in fields[:2])
+except (OSError, ValueError) as e:
+    sys.exit("!!! no cross section on the first line of %s: %s" % (results, e))
+if not (math.isfinite(value) and value > 0 and math.isfinite(err)):
+    sys.exit("!!! %s reports %r +- %r, not a positive finite cross section" % (results, value, err))
+print("%.10g %.10g" % (value, err))
+PY
+}
+
+# mes_check_events LHE NEVENTS — the gzipped event file LHE holds at least
+# NEVENTS events; prints how many.
+mes_check_events() {
+  python3 - "$1" "$2" <<'PY'
+import gzip, re, sys
+lhe, nev = sys.argv[1], int(sys.argv[2])
+event = re.compile(r"^\s*<event[\s>]")
+try:
+    with gzip.open(lhe, "rt") as f:
+        n = sum(1 for line in f if event.match(line))
+except (OSError, EOFError) as e:
+    sys.exit("!!! cannot read the event file %s: %s" % (lhe, e))
+if n < nev:
+    sys.exit("!!! %s holds %d events, the run card asked for %d" % (lhe, n, nev))
+print(n)
+PY
+}
+
+# mes_check_run PROCDIR TAG NEVENTS — both checks on the run `run_<tag>` the
+# directory made last. The event count is written to
+# `Events/run_<tag>/vg_events_written.txt`.
+mes_check_run() {
+  local procdir="$1" tag="$2" nev="$3"
+  local rundir="$procdir/Events/run_$tag" written
+  mes_check_sigma "$procdir/SubProcesses/results.dat" > /dev/null || return 1
+  written="$(mes_check_events "$rundir/unweighted_events.lhe.gz" "$nev")" || return 1
+  echo "$written" > "$rundir/vg_events_written.txt"
+}
+
+# mes_card_nevents CARD — the event count a run card asks for.
+mes_card_nevents() {
+  local nev
+  nev="$(awk '$2 == "=" && tolower($3) == "nevents" { print $1; exit }' "$1")"
+  case "$nev" in
+    '' | *[!0-9]*)
+      echo "!!! no whole number for nevents in $1" >&2
+      return 1
+      ;;
+  esac
+  echo "$nev"
+}
+
+# mes_seed_kept PROCDIR TAG CARD [NEVENTS] — run `run_<tag>` finished under a run
+# card byte-identical to CARD, its record holds a positive finite value, and
+# (given NEVENTS) its event file is complete. Says why when a record exists and
+# does not serve.
+mes_seed_kept() {
+  local rundir="$1/Events/run_$2" tag="$2" card="$3" nev="${4:-}"
+  local record="$rundir/vg_seed_result.txt" sha
+  [ "${VG_FORCE:-0}" != 1 ] && [ -s "$record" ] || return 1
+  read -r _ _ _ sha < "$record"
+  if [ "$sha" != "$(mes_sha256 "$card")" ]; then
+    echo ">>> [$tag] cached under another run card" >&2
+    return 1
+  fi
+  mes_check_sigma "$record" > /dev/null || return 1
+  [ -z "$nev" ] || mes_check_events "$rundir/unweighted_events.lhe.gz" "$nev" > /dev/null
+}
+
+# mes_run_seed PROCDIR TAG LOG [NEVENTS] — run madevent once on the card already
+# installed in the process directory and echo "<value> <err> <wall_s>" from
+# results.dat (pb, or GeV for a decay). A kept run (mes_seed_kept) is read back
+# instead. The run is refused, and no record written, unless results.dat holds a
+# positive finite value and, given NEVENTS, the event file that many events. A
+# caller whose events are read, or whose reference states their number, gives it.
 mes_run_seed() {
-  local procdir="$1" tag="$2" log="$3"
+  local procdir="$1" tag="$2" log="$3" nev="${4:-}"
   local rundir="$procdir/Events/run_$tag"
   local record="$rundir/vg_seed_result.txt"
-  local card_sha
+  local results="$procdir/SubProcesses/results.dat"
+  local value err wall card_sha
+  # Before the run: MadEvent may rewrite the installed card.
   card_sha="$(mes_sha256 "$procdir/Cards/run_card.dat")"
-  if [ "${VG_FORCE:-0}" != 1 ] && [ -s "$record" ]; then
-    local value err wall sha
-    read -r value err wall sha < "$record"
-    if [ "$sha" = "$card_sha" ]; then
-      echo ">>> [$tag] cached: $value +- $err" >&2
-      printf '%s %s %s\n' "$value" "$err" "$wall"
-      return 0
-    fi
-    echo ">>> [$tag] cached under another run card; re-running" >&2
+  if mes_seed_kept "$procdir" "$tag" "$procdir/Cards/run_card.dat" "$nev"; then
+    read -r value err wall _ < "$record"
+    echo ">>> [$tag] cached: $value +- $err" >&2
+    printf '%s %s %s\n' "$value" "$err" "$wall"
+    return 0
   fi
   echo ">>> [$tag] madevent ..." >&2
-  rm -rf "$rundir"
+  # The directory's previous run left its results.dat here; a run that wrote none
+  # would otherwise report that one's value as its own.
+  rm -rf "$rundir" "$results"
   local started scratch status=0
   started="$(date +%s)"
   # From a scratch working directory: a failed generate_events leaves an
@@ -123,48 +206,20 @@ mes_run_seed() {
     tail -40 "$log" >&2
     return 1
   fi
-  local wall=$(($(date +%s) - started))
-  local result
-  result="$(awk -v wall="$wall" 'NR==1{printf "%.10g %.10g %d\n", $1, $2, wall}' \
-    "$procdir/SubProcesses/results.dat")"
+  wall=$(($(date +%s) - started))
   [ -d "$rundir" ] || {
     echo "!!! [$tag] madevent wrote no $rundir" >&2
     return 1
   }
-  printf '%s %s\n' "$result" "$card_sha" > "$record"
-  echo "$result"
-}
-
-# mes_check_run PROCDIR TAG NEVENTS — the run `run_<tag>` holds what it ran
-# for: a positive finite cross section on results.dat's first line, and at least
-# NEVENTS events in its event file. generate_events exits 0 on runs that hold
-# neither (a parallel compile that lost the `libgammaUPC.a` race leaves an empty
-# results.dat), so its exit status is not this check. The count is written to
-# `Events/run_<tag>/vg_events_written.txt`.
-mes_check_run() {
-  local procdir="$1" tag="$2" nev="$3"
-  local rundir="$procdir/Events/run_$tag"
-  python3 - "$procdir/SubProcesses/results.dat" "$rundir/unweighted_events.lhe.gz" \
-    "$nev" "$rundir/vg_events_written.txt" <<'PY'
-import gzip, math, re, sys
-results, lhe, nev, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
-try:
-    fields = open(results).readline().split()
-    value, err = (float(f.replace("D", "E")) for f in fields[:2])
-except (OSError, ValueError) as e:
-    sys.exit("no cross section on the first line of %s: %s" % (results, e))
-if not (math.isfinite(value) and value > 0 and math.isfinite(err)):
-    sys.exit("%s reports %r +- %r, not a positive finite cross section" % (results, value, err))
-event = re.compile(r"^\s*<event[\s>]")
-try:
-    with gzip.open(lhe, "rt") as f:
-        n = sum(1 for line in f if event.match(line))
-except (OSError, EOFError) as e:
-    sys.exit("cannot read the event file %s: %s" % (lhe, e))
-if n < nev:
-    sys.exit("%s holds %d events, the run card asked for %d" % (lhe, n, nev))
-open(out, "w").write("%d\n" % n)
-PY
+  local result
+  if ! result="$(mes_check_sigma "$results")" ||
+    { [ -n "$nev" ] && ! mes_check_events "$rundir/unweighted_events.lhe.gz" "$nev" > /dev/null; }; then
+    echo "!!! [$tag] generate_events exited 0 without a usable run; see $log" >&2
+    tail -40 "$log" >&2
+    return 1
+  fi
+  printf '%s %s %s\n' "$result" "$wall" "$card_sha" > "$record"
+  echo "$result $wall"
 }
 
 # The `set` lines of a .mg5 script's launch block, comments dropped, one per

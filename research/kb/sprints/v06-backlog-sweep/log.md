@@ -110,3 +110,23 @@
   which the line must reverse across the stitch panic in `helas/eval/layout.rs:767`. So D1
   must fix the orientation before it lifts the refusal for fermion stitches. For V1, a `$` on
   a core beside identical particles already agrees in both pairings.
+* **G1 merged** (b8be4c8c, as b0e4cc31). Authors, trailers and scope checked. Re-run by the
+  orchestrator: the four scripts; the mutation that keeps the previous seed's `results.dat`
+  (caught); a commit that tracks `target/junk` (refused); and a broken call at
+  `validate_hadronic.rs:5832`, which the old clippy step passes and the new one fails. Not
+  re-run: the 36 fresh MadGraph values and the census of the banked rows.
+  - Closed: `ci-does-not-refuse-tracked-ignored-files`, `release-latest-flag-unset-across-lines`,
+    `build-sh-reports-success-without-results`, `madevent-generators-accept-empty-results`.
+  - Kept, `needs-user`: the two items that ask for a pull request that goes red.
+  - Readings accepted: "the highest semver tag" is the highest *final* version; the size
+    limit of 1 MiB covers every tracked file, with a list of exceptions by exact path. A
+    new table over 1 MiB needs a line in `scripts/check-tracked-files.sh`.
+  - Filed from Found: `release-v02-branch-lacks-latest-rule`,
+    `hadronic-sigma-reference-lacks-unequal-beam-entry`; the `libgammaUPC` finding went into
+    `madevent-seed-drivers-drop-failed-compiles`. `gen_pta_windows.sh` on the bundle was
+    already filed (`pta-windows-need-full-mg-work-area`). The three copies of
+    `silence_madgraph_ui` go to Y1.
+* **Decision [P5](decisions/P5-chi2-per-dof-over-the-residuals-own-variance.md)**: the pooled χ²/dof fails
+  the condition set for it (it drops the warning on all 13 flagged runs of a heavy-tailed
+  card), so it is used for channels only. Runs and parts get a form with the residual's own
+  variance. M2 writes the sentence into schema 4's notes.
