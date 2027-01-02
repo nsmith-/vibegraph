@@ -74,14 +74,14 @@ const AMBIGUOUS: &str = "which of them is on shell is ambiguous";
 const ROWS: &[(&str, Today)] = &[
     // Chains that stitch only bosons.
     ("udx_to_wz_w_udx", Today::Enforced),
-    ("udx_to_wz_w_ln", Today::Refused(FLOW)),
-    ("dux_to_wz_w_ln", Today::Refused(FLOW)),
-    ("udx_to_w_w_lnz", Today::Refused(FLOW)),
-    ("uux_to_nnz_z_ll", Today::Refused(FLOW)),
-    ("ud_to_dqz_dq_ud", Today::Refused(FLOW)),
-    ("uxdx_to_dqz_dq_uxdx", Today::Refused(FLOW)),
-    ("uux_to_ww_w_ln_w_ln", Today::Refused(FLOW)),
-    ("uux_to_zz_z_nn", Today::Refused(FLOW)),
+    ("udx_to_wz_w_ln", Today::Enforced),
+    ("dux_to_wz_w_ln", Today::Enforced),
+    ("udx_to_w_w_lnz", Today::Enforced),
+    ("uux_to_nnz_z_ll", Today::Enforced),
+    ("ud_to_dqz_dq_ud", Today::Enforced),
+    ("uxdx_to_dqz_dq_uxdx", Today::Enforced),
+    ("uux_to_ww_w_ln_w_ln", Today::Enforced),
+    ("uux_to_zz_z_nn", Today::Enforced),
     // Chains that stitch a fermion.
     ("udx_to_lm_m_lw", Today::Refused(FLOW)),
     ("udx_to_lm_m_lxw", Today::Refused(FLOW)),
@@ -104,8 +104,8 @@ const ROWS: &[(&str, Today)] = &[
 /// Rows on a model that carries no licence and so is not in the repository. Their
 /// tables are, and name the archive the model comes from.
 const EXTERNAL_ROWS: &[(&str, Today)] = &[
-    ("hnl_udx_to_w_w_tan", Today::Refused(FLOW)),
-    ("hnl_udx_to_wg_w_tan", Today::Refused(FLOW)),
+    ("hnl_udx_to_w_w_tan", Today::Enforced),
+    ("hnl_udx_to_wg_w_tan", Today::Enforced),
 ];
 
 #[derive(Deserialize)]

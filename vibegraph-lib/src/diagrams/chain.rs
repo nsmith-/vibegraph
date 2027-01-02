@@ -54,11 +54,12 @@
 //! set, since every pairing cuts the same particles.
 //!
 //! **What is rebuilt from the graph.** A stitched diagram's propagator momenta
-//! ([`Diagram::tree_momentum`]) and its sign (the fermion-pairing parity times the line
-//! sign) are recomputed from the stitched graph, not combined from the parts: both are
+//! ([`Diagram::tree_momentum`]), the direction each of its fermion lines is read in
+//! ([`Diagram::orient_fermion_lines`]) and its sign (the fermion-pairing parity times the
+//! line sign) are recomputed from the stitched graph, not combined from the parts: all are
 //! functions of the whole graph (the momentum representative drops the last external leg,
-//! the pairing parity reads the global leg order), and both reproduce the enumeration on
-//! every diagram it produces.
+//! the orientation of a line without a fermion-number arrow and the pairing parity read
+//! the global leg order), and all reproduce the enumeration on every diagram it produces.
 
 use std::collections::{HashMap, HashSet};
 
@@ -506,14 +507,14 @@ fn stitch_set(
                 .map(|(&(pos, node, _), &d)| (n_in + pos, node, d))
                 .collect();
             let glued = glue(core_diagram, &parts);
-            if glued.violates_fermion_flow(model) {
+            if let Some(prop) = glued.forced_line_without_arrow(model) {
                 return Err(format!(
-                    "in {} > {}, a decay-chain diagram carries a Majorana fermion or a \
-                     fermion-number-violating vertex; its lines are oriented per core and \
-                     per decay, and orienting a line across the stitched propagator is not \
-                     validated against MadGraph",
+                    "in {} > {}, the decaying '{}' is a fermion on a line that carries a \
+                     Majorana fermion or a fermion-number-violating vertex; orienting a \
+                     line across the stitched propagator is not validated against MadGraph",
                     core.particles_in.join(" "),
-                    particles_out.join(" ")
+                    particles_out.join(" "),
+                    model.particle(glued.prop(prop).particle).name
                 ));
             }
             for permutation in &permutations {
@@ -821,7 +822,8 @@ fn lowest_leg_beyond(d: &Diagram, ray: Ray) -> usize {
 }
 
 /// `diagram` with its final-state legs relabelled, final-state position `i` moving to
-/// `permutation[i]`, and its momenta and sign rebuilt from the graph.
+/// `permutation[i]`, and its fermion-line orientations, momenta and sign rebuilt from the
+/// graph.
 pub(super) fn relabelled(
     diagram: &Diagram,
     permutation: &[usize],
@@ -865,6 +867,7 @@ pub(super) fn relabelled(
     for p in 0..d.props.len() {
         d.props[p].momentum = d.tree_momentum(PropIdx(p));
     }
+    d.orient_fermion_lines(model);
     d.sign = d.fermion_pairing_sign(model) * d.fermion_line_sign(model);
     d
 }

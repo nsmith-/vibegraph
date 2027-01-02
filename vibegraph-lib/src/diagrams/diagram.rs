@@ -619,7 +619,14 @@ impl Diagram {
     ///
     /// A line whose ends already carry opposite charges keeps them, so every line of a
     /// fermion-number-conserving diagram is left as diagram enumeration bound it.
-    fn orient_fermion_lines(&mut self, model: &UFOModel) {
+    ///
+    /// The ends are read from their particles' PDG signs, not from the charges they
+    /// carry, so orienting twice, or after legs were joined or relabelled, gives what
+    /// orienting the finished diagram once does.
+    pub(super) fn orient_fermion_lines(&mut self, model: &UFOModel) {
+        for leg in self.legs.iter_mut() {
+            leg.charge = pdg_charge(model, leg.particle);
+        }
         for line in self.fermion_lines(model) {
             let [a, b] = line.legs;
             if self.leg(a).charge != self.leg(b).charge {
@@ -678,6 +685,37 @@ impl Diagram {
                 .vertices
                 .iter()
                 .any(|v| fermion_number_violating_pair(model, v).is_some())
+    }
+
+    /// The first propagator flagged [`OnShell::Forced`] that lies on a fermion line
+    /// without a fermion-number arrow: a Majorana fermion at an end or on a propagator
+    /// of the line, or a vertex of it pairing two particles or two antiparticles.
+    pub(super) fn forced_line_without_arrow(&self, model: &UFOModel) -> Option<PropIdx> {
+        let majorana = |pid: ParticleId| model.particle(pid).is_majorana();
+        self.fermion_lines(model).iter().find_map(|line| {
+            let props: Vec<PropIdx> = (0..self.props.len())
+                .map(PropIdx)
+                .filter(|&p| {
+                    let prop = self.prop(p);
+                    model.particle(prop.particle).spin.abs() == 2
+                        && prop
+                            .endpoints
+                            .iter()
+                            .all(|(v, _)| line.vertices.contains(v))
+                })
+                .collect();
+            let forced = props
+                .iter()
+                .copied()
+                .find(|&p| self.prop(p).onshell == OnShell::Forced)?;
+            let arrowless = line.legs.iter().any(|&l| majorana(self.leg(l).particle))
+                || props.iter().any(|&p| majorana(self.prop(p).particle))
+                || line
+                    .vertices
+                    .iter()
+                    .any(|&v| fermion_number_violating_pair(model, self.vertex(v)).is_some());
+            arrowless.then_some(forced)
+        })
     }
 
     /// Refuse a diagram with a Majorana fermion or a fermion-number-violating pairing
@@ -1021,6 +1059,15 @@ fn fermion_number_violating_pair(
     None
 }
 
+/// The charge a leg is read with before its fermion line is oriented: its PDG sign.
+fn pdg_charge(model: &UFOModel, particle: ParticleId) -> Charge {
+    if model.particle(particle).pdg_code < 0 {
+        Charge::Antiparticle
+    } else {
+        Charge::Particle
+    }
+}
+
 /// The antiparticle of `particle` (itself when self-conjugate).
 pub(crate) fn antiparticle(model: &UFOModel, particle: ParticleId) -> ParticleId {
     let p = model.particle(particle);
@@ -1055,11 +1102,7 @@ fn make_leg(model: &UFOModel, leg: &LegView, li: usize, n_in: usize) -> Result<L
     }
     Ok(Leg {
         particle: pid,
-        charge: if particle.is_anti() {
-            Charge::Antiparticle
-        } else {
-            Charge::Particle
-        },
+        charge: pdg_charge(model, pid),
         spin: mp.spin,
         leg_idx: LegIdx(li),
         incoming: li < n_in,
