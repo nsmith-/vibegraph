@@ -2738,6 +2738,49 @@ mod tests {
         assert!(why.contains("C {"), "{why}");
     }
 
+    /// A re-rooted chain of two gammas is conjugated alike in either spelling of its
+    /// chirality: `γ⁵` as the difference `P_R − P_L`. The operators keep their places.
+    /// Not seen here: whether the chain has to be conjugated, which the amplitude tables
+    /// hold for the projectors.
+    #[test]
+    fn a_rerooted_gamma5_is_conjugated_as_its_projectors_are() {
+        let chain = |last: LorentzOp| LorentzTerm {
+            coeff: 1.0,
+            ops: vec![
+                LorentzOp::Gamma { mu: 2, i: 1, j: -1 },
+                LorentzOp::Gamma {
+                    mu: -3,
+                    i: -1,
+                    j: -2,
+                },
+                LorentzOp::P { mu: -3, leg: 2 },
+                last,
+            ],
+        };
+        let (i, j) = (-2, 0);
+        let [five, right, left] = [
+            LorentzOp::Gamma5 { i, j },
+            LorentzOp::ProjP { i, j },
+            LorentzOp::ProjM { i, j },
+        ]
+        .map(chain);
+        let flow = Some(LegAdjoint {
+            adjoint: Adjoint::Ket,
+            crossed: false,
+        });
+        let conjugated = |term: &LorentzTerm| {
+            conjugate_rerooted_chain(term, Some(0), Some(1), &[flow, flow, None]).into_owned()
+        };
+        assert_eq!(conjugated(&right), left);
+        assert_eq!(conjugated(&left), right);
+        // P_R − P_L goes to P_L − P_R.
+        let minus_five = LorentzTerm {
+            coeff: -1.0,
+            ..five.clone()
+        };
+        assert_eq!(conjugated(&five), minus_five);
+    }
+
     /// An index at or above the vertex's leg count (a UFO spin-2 tensor index
     /// `1000+k`, here `1003` after the one-based shift) is refused before any walk,
     /// at every root, so it never becomes a `Leg` node.
