@@ -12,12 +12,15 @@ use itertools::Itertools;
 
 use super::root_lorentz::{Adjoint, LegAdjoint, RootLorentzError, RootedTerm};
 use crate::helas::repr::numbers::Charge;
+use crate::ufo::bilinear::{evaluated_terms, LineReading};
 use crate::ufo::couplings::CouplingId;
-use crate::ufo::lorentz::{LorentzId, LorentzTerm};
+#[cfg(test)]
+use crate::ufo::lorentz::LorentzId;
+use crate::ufo::lorentz::{LorentzOp, LorentzStructure, LorentzTerm};
 use crate::ufo::particles::ParticleId;
 use crate::ufo::topo::{flow_groups, FlowGroup};
 use crate::ufo::vertices::VertexId;
-use crate::ufo::{BoundCoupling, UFOModel};
+use crate::ufo::{BoundCoupling, UFOModel, VertexBinding};
 
 /// Description of an external leg baked in at compile time.
 #[derive(Clone, Debug)]
@@ -90,40 +93,28 @@ pub(crate) struct VertexTerm {
     pub(crate) coupling_id: CouplingId,
 }
 
-/// Whether the vertex's particles, all conjugated, are the same multiset: the vertex
-/// is its own hermitian-conjugate partner.
-fn self_conjugate_set(model: &UFOModel, id: VertexId) -> bool {
-    let particles = &model.vertex_def(id).particles;
-    let mut conjugate: Vec<ParticleId> = particles
-        .iter()
-        .map(|&p| crate::diagrams::diagram::antiparticle(model, p))
-        .collect();
-    particles.iter().all(|p| {
-        conjugate
-            .iter()
-            .position(|q| q == p)
-            .map(|k| conjugate.swap_remove(k))
-            .is_some()
-    })
+/// How [`VertexTerm::from_ufo_read`] turns a structure's terms into the ones it roots.
+#[derive(Clone, Copy, Debug)]
+enum TermReading<'a> {
+    /// The terms as the model writes them.
+    AsWritten,
+    /// The terms with the chirality of every chain that carries no gamma exchanged
+    /// ([`conjugate_standalone_projectors`]).
+    ConjugateChirality,
+    /// The terms of a two-fermion vertex as one line reads them ([`evaluated_terms`]).
+    Line(&'a LineReading<'a>),
 }
 
 /// `term` with each chiral projector of a chain that carries no `Gamma` or `Sigma`
 /// exchanged for the other chirality, and each `Gamma5` of such a chain negated
 /// (`P_L ↔ P_R` is `γ⁵ → −γ⁵`, so `Identity − Gamma5` reads as `2 ProjM` does).
 ///
-/// Diagram enumeration matches a vertex to its legs read all-incoming, and MadGraph
-/// binds the same legs read all-outgoing. Where the vertex's particles are not their
-/// own conjugate set (`t~ b H+`, a lepton–neutralino–slepton vertex), the two pick the
-/// two hermitian-conjugate halves of the interaction, and MadGraph evaluates the half
-/// whose structure is the Dirac conjugate `γ⁰Γ†γ⁰` of the one matched here, with the
-/// matched half's coupling. For the vector and tensor structures that conjugate is
-/// the structure itself (`γ^μ`, `γ^μ P_χ`, `γ^μ γ⁵`, `σ^{μν}`, the identity), and the
-/// reversed reading accounts for the rest; a bare projector's is the other chirality,
-/// `γ⁰ P_L† γ⁰ = P_R`. Without the exchange, `t t~ > H+ H-` in the MSSM disagrees with
-/// MadGraph's `AMP()` on its bottom-exchange diagram (overlap 0.85), and every
-/// neutralino–sfermion diagram comes out with the opposite chirality's coupling.
+/// This is the reading of a vertex of four or more fermions whose particles are not their
+/// own conjugate set (`b~ u ve~ e-`-type contacts): MadGraph evaluates its Hermitian
+/// partner, whose structure is the Dirac conjugate `γ⁰Γ†γ⁰` of the one matched here. For
+/// `γ^μ P_χ` that is the structure itself, and for a bare projector the other chirality,
+/// `γ⁰ P_L† γ⁰ = P_R`. A vertex of two fermions is read by [`evaluated_terms`] instead.
 fn conjugate_standalone_projectors(term: &LorentzTerm) -> LorentzTerm {
-    use crate::ufo::lorentz::LorentzOp;
     let chained = term
         .ops
         .iter()
@@ -158,7 +149,6 @@ fn conjugate_standalone_projectors(term: &LorentzTerm) -> LorentzTerm {
 /// rooting performs. Chains of two gammas keep their `Gamma5`: their chirality is
 /// restored by the chain reordering instead.
 fn split_chained_gamma5(term: &LorentzTerm) -> Vec<LorentzTerm> {
-    use crate::ufo::lorentz::LorentzOp;
     let gammas = term
         .ops
         .iter()
@@ -214,8 +204,7 @@ impl VertexTerm {
         flows: &[Option<LegAdjoint>],
     ) -> Result<Self, RootLorentzError> {
         Self::from_ufo_read(
-            model,
-            lorentz_id,
+            model.lorentz_struct(lorentz_id),
             color,
             BoundCoupling {
                 id: coupling_id,
@@ -224,27 +213,23 @@ impl VertexTerm {
             flow,
             result_leg_idx,
             flows,
-            false,
+            TermReading::AsWritten,
         )
     }
 
-    /// Generate a VertexTerm from a UFO vertex definition, given the model and the
-    /// desired index of the result leg (0-indexed), with every chiral projector of a
-    /// chain that carries no gamma exchanged for the other chirality where
-    /// `swap_standalone_chirality` is set ([`conjugate_standalone_projectors`]). The
-    /// coupling's sign multiplies every Lorentz term's coefficient.
+    /// Generate a VertexTerm from a Lorentz structure on the vertex's slots, given the
+    /// desired index of the result leg (0-indexed) and how the structure is read there.
+    /// The coupling's sign multiplies every Lorentz term's coefficient.
     #[allow(clippy::too_many_arguments)]
     fn from_ufo_read(
-        model: &UFOModel,
-        lorentz_id: LorentzId,
+        lorentz: &LorentzStructure,
         _color: &crate::ufo::color::ColorExpr, // TODO: handle color structures if needed
         coupling: BoundCoupling,
         flow: &[(usize, usize)],
         result_leg_idx: Option<usize>,
         flows: &[Option<LegAdjoint>],
-        swap_standalone_chirality: bool,
+        reading: TermReading,
     ) -> Result<Self, RootLorentzError> {
-        let lorentz = model.lorentz_struct(lorentz_id);
         super::root_lorentz::reject_cyclic_structure(
             &lorentz.name,
             &lorentz.structure,
@@ -252,18 +237,36 @@ impl VertexTerm {
             &lorentz.expr,
         )?;
 
-        let swap = swap_standalone_chirality;
-        let terms = lorentz
+        let written: Vec<LorentzTerm> =
+            lorentz.expr.iter().flat_map(split_chained_gamma5).collect();
+        // No row against MadGraph has a momentum in a contact of four or more fermions.
+        let reads_momentum = lorentz
             .expr
             .iter()
-            .flat_map(split_chained_gamma5)
-            .map(|term| {
-                if swap {
-                    conjugate_standalone_projectors(&term)
-                } else {
-                    term
-                }
-            })
+            .flat_map(|t| &t.ops)
+            .any(|op| matches!(op, LorentzOp::P { .. }));
+        if reads_momentum && lorentz.spins.iter().filter(|&&s| s == 2).count() > 2 {
+            return Err(RootLorentzError::UnsupportedVertex(format!(
+                "the structure {} = {} reads a momentum in a contact of more than two \
+                 fermions, whose sign against MadGraph is not measured",
+                lorentz.name, lorentz.structure
+            )));
+        }
+        let read = match reading {
+            TermReading::AsWritten => written,
+            TermReading::ConjugateChirality => written
+                .iter()
+                .map(conjugate_standalone_projectors)
+                .collect(),
+            TermReading::Line(line) => evaluated_terms(&written, line).map_err(|why| {
+                RootLorentzError::UnsupportedVertex(format!(
+                    "the two-fermion structure {} = {} is not supported: {why}",
+                    lorentz.name, lorentz.structure
+                ))
+            })?,
+        };
+        let terms = read
+            .into_iter()
             .map(|mut term| {
                 if coupling.sign < 0 {
                     term.coeff = -term.coeff;
@@ -432,24 +435,62 @@ impl VertexInfo {
         let vertex = model.vertex_def(id);
         let group = vertex_flow_group(model, id, flow_group);
         let flows = &against_arrow(&group.flow, result_leg_idx, flows);
-        let swap = !self_conjugate_set(model, id);
-        let terms = vertex
-            .couplings
-            .keys()
-            .filter(|&&(c, l)| c == color_idx && group.lorentz.contains(&l))
-            .map(|&key| {
-                VertexTerm::from_ufo_read(
-                    model,
-                    vertex.lorentz[key.1],
-                    &vertex.color[color_idx],
-                    model.bound_coupling(id, key),
-                    &group.flow,
-                    result_leg_idx,
-                    flows,
-                    swap,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let own_conjugate = model.antiparticle_slots(vertex, vertex);
+        let line = (group.flow.len() == 1).then(|| {
+            let (col, row) = group.flow[0];
+            let input_is = |slot: usize, adjoint: Adjoint| {
+                Some(slot) != result_leg_idx
+                    && matches!(flows.get(slot), Some(Some(b)) if b.adjoint == adjoint)
+            };
+            LineReading {
+                row,
+                col,
+                own_conjugate: own_conjugate.as_deref(),
+                against_arrow: [row, col]
+                    .iter()
+                    .any(|&s| matches!(flows.get(s), Some(Some(b)) if b.crossed)),
+                ket_input: [row, col].into_iter().find(|&s| input_is(s, Adjoint::Ket)),
+            }
+        });
+        let reading = match &line {
+            Some(line) => TermReading::Line(line),
+            None if own_conjugate.is_some() => TermReading::AsWritten,
+            None => TermReading::ConjugateChirality,
+        };
+        let term = |structure: &LorentzStructure, coupling: BoundCoupling| {
+            VertexTerm::from_ufo_read(
+                structure,
+                &vertex.color[color_idx],
+                coupling,
+                &group.flow,
+                result_leg_idx,
+                flows,
+                reading,
+            )
+        };
+        let binding = model.vertex_binding(id).map_err(|why| {
+            let names = vertex.particles.iter().map(|&p| &*model.particle(p).name);
+            let names = names.collect::<Vec<_>>().join(" ");
+            RootLorentzError::UnsupportedVertex(format!(
+                "vertex '{}' ({names}) is not supported: {why}",
+                vertex.name
+            ))
+        })?;
+        let terms = match binding {
+            VertexBinding::Own(couplings) => couplings
+                .iter()
+                .filter(|(&(c, l), _)| c == color_idx && group.lorentz.contains(&l))
+                .map(|(&(_, l), &coupling)| term(model.lorentz_struct(vertex.lorentz[l]), coupling))
+                .collect::<Result<Vec<_>, _>>()?,
+            VertexBinding::Partners(partners) => partners
+                .iter()
+                .filter(|t| t.color_idx == color_idx)
+                .map(|t| {
+                    let id = t.coupling;
+                    term(&t.structure, BoundCoupling { id, sign: 1 })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        };
         // An occurrence with no coupling would lower to an empty sum, which has no
         // momentum or value to route; the color walk only pairs a vertex with color
         // structures its flow group couples, so reaching this is a caller defect.
@@ -645,5 +686,89 @@ mod tests {
                 .unwrap_or_else(|e| panic!("color {color_idx}, group {flow_group}: {e:?}"));
             assert!(!info.terms.is_empty());
         }
+    }
+
+    /// Every row of `validation/madgraph/standalone/` on a committed model, compiled once
+    /// as it is and once with each charged vertex evaluating its partners'
+    /// terms in place of its own: the same complex flow amplitudes at every helicity. The
+    /// rows themselves hold the first against MadGraph (`tests/standalone_jamps.rs`), so
+    /// this holds the second to it on structures no model in reach writes differently in
+    /// its two charge states.
+    #[test]
+    fn partner_terms_evaluate_to_the_vertexs_own_reading() {
+        use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+        use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
+        use crate::helas::LorentzVector;
+        use crate::ufo::{EvaluatedModel, PREFER_PARTNER_TERMS};
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let tables = std::fs::read_dir(repo.join("validation/madgraph/standalone")).unwrap();
+        let mut tables: Vec<_> = tables.map(|f| f.unwrap().path()).collect();
+        tables.sort();
+        let mut switched = 0;
+        for path in tables {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let table: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let Some(dir) = table["ufo"]["dir"]
+                .as_str()
+                .filter(|d| d.starts_with("validation/ufo/"))
+            else {
+                continue;
+            };
+            let card = table["ufo"]["restrict_card"].as_str();
+            let card = card.map(|c| repo.join(c));
+            let model = UFOModel::load(&repo.join(dir), card.as_deref()).unwrap();
+            let evaluated = EvaluatedModel::from_model(model.clone());
+            let key = table["key"].as_str().unwrap();
+            let process = format!("generate {}", table["process"].as_str().unwrap());
+            let proc_card = parse_proc_card(&process, &ParsingOptions::default()).unwrap();
+            let set = generate_from_proc_card(&proc_card, &model)
+                .unwrap()
+                .remove(0);
+            let charged = |id: VertexId| {
+                let v = model.vertex_def(id);
+                let fermions = v.particles.iter().filter(|&&p| model.particle(p).spin == 2);
+                fermions.count() == 2 && model.antiparticle_slots(v, v).is_none()
+            };
+            let mut vertices = set.diagrams.iter().flat_map(|d| &d.vertices);
+            if !vertices.any(|v| charged(v.interaction)) {
+                continue;
+            }
+            let own = AmplitudeEvaluator::compile(&set, &model).unwrap();
+            PREFER_PARTNER_TERMS.set(true);
+            let partners = AmplitudeEvaluator::compile(&set, &model).unwrap();
+            PREFER_PARTNER_TERMS.set(false);
+            switched += 1;
+
+            let momenta: Vec<LorentzVector<f64>> = table["points"][0]["momenta"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| {
+                    let c = |i: usize| k[i].as_f64().unwrap();
+                    LorentzVector::new(c(0), c(1), c(2), c(3))
+                })
+                .collect();
+            let flows = |evaluator: &AmplitudeEvaluator| {
+                let bound = BoundAmplitude::<f64>::bind(evaluator, &evaluated);
+                let mut scratch = bound.scratch_space();
+                own.helicities()
+                    .iter()
+                    .flat_map(|h| {
+                        if evaluator.n_flows() == 1 {
+                            vec![bound.eval_amplitude(&momenta, h, &mut scratch)]
+                        } else {
+                            bound.run_flows(&momenta, h, &mut scratch)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let (a, b) = (flows(&own), flows(&partners));
+            let scale = a.iter().map(|x| x.norm()).fold(0.0, f64::max);
+            assert!(scale > 0.0, "{key}: every amplitude vanishes");
+            for (x, y) in a.iter().zip(&b) {
+                assert!((x - y).norm() <= 1e-12 * scale, "{key}: {x} against {y}");
+            }
+        }
+        assert!(switched >= 50, "{switched} rows with a charged vertex");
     }
 }

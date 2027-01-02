@@ -13,9 +13,13 @@ generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 ---
 Found by sprint P's A1. Enumeration reads a vertex's particles all-incoming, and the UFO lists them
 all-outgoing. In a Hermitian model the conjugate vertex makes up for it, with
-[the partner's coupling](charged-non-vector-vertices-bind-own-coupling.md). Without one, `u d~ > w+ z` on a toy that has only
+[the partner's coupling](../../sprints/v06-backlog-sweep/decisions/P22-charged-vertices-follow-madgraphs-reading.md). Without one, `u d~ > w+ z` on a toy that has only
 `[ut~, dt, wt+]` has no diagrams here and does in MadGraph, and `d u~ > w- z` the reverse.
 
 Sprint P refuses the diagrams that should not be there and warns about the model. The lost ones remain.
 Known families: `Vector_Triplet_free_Width` (`t~ b Vc+`) and `RPVMSSM_UFO` (`t~ d~ sd3~`, whose conjugate has
 another coupling order).
+
+**A1's proposal (2027-01-02, sprint P):** give feyngraph each vertex with antiparticles in place of its particles. Its incoming reading then matches what MadGraph's outgoing reading matches, which should give MadGraph's graphs for every
+model, and make the partner matching with its shares and two refusals unnecessary. It changes the slot order of every vertex: one change of convention, with every row as its test. An argument, not a measurement. Since sprint P
+enumeration warns about such a model ([P22](../../sprints/v06-backlog-sweep/decisions/P22-charged-vertices-follow-madgraphs-reading.md)).

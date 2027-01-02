@@ -52,7 +52,9 @@ use std::sync::OnceLock;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use vibegraph::artifact::LineZero;
 use vibegraph::budget::StopReason;
+use vibegraph::generate::{ScanSource, ScanSummary};
 use vibegraph::hadronic::Observable;
 
 use crate::error::{ArtifactReason, CliError, ErrorKind};
@@ -354,6 +356,19 @@ pub(crate) enum ZeroedBy {
     NoWeight,
 }
 
+impl From<&LineZero> for ZeroedBy {
+    fn from(zero: &LineZero) -> Self {
+        match zero {
+            LineZero::Cuts { cut, why } => ZeroedBy::Cuts {
+                cut: cut.clone(),
+                why: why.clone(),
+            },
+            LineZero::VanishingMatrixElement => ZeroedBy::VanishingMatrixElement,
+            LineZero::NoWeight => ZeroedBy::NoWeight,
+        }
+    }
+}
+
 /// One iteration of a run ([`vibegraph::budget::IterationRecord`]), its
 /// total in the result's unit.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -437,13 +452,6 @@ impl SurveyResult {
     }
 }
 
-/// `integrate`'s final object, and `inspect`'s for the artifact it reads.
-///
-/// Every field but `observable` and `unit` is read from the artifact. Those two
-/// are the run's integrand's for `integrate`, and for `inspect` the recorded
-/// proc card's (`integrate::recorded_observable`), which name the same
-/// observable; so `inspect` of a run's artifact emits the object the run
-/// emitted.
 /// A two-stage run's pilot: why it stopped, what it spent, and its own
 /// estimate in the result's `unit`.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -457,6 +465,48 @@ pub(crate) struct PilotResult {
     pub(crate) rel_err_scaled: f64,
 }
 
+/// A scan of the unweighting maxima: how it was run, and what it predicts.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct MaximaScan {
+    /// The budget, as `--scan-points` spells it.
+    pub(crate) scan_points: String,
+    /// The share of each channel's scanned cross section left above its
+    /// maximum; `0` where the maximum is the largest weight seen.
+    pub(crate) max_truncation: f64,
+    /// The seed the scan ran on.
+    pub(crate) seed: u64,
+    /// The command whose scan it is.
+    pub(crate) origin: &'static str,
+    /// The channels' maxima summed, in the result's `unit`.
+    pub(crate) summed_maximum: f64,
+    /// Accepted events per trial the maxima predict, before any `--max-scale`.
+    pub(crate) expected_acceptance: f64,
+}
+
+impl From<&ScanSummary> for MaximaScan {
+    fn from(scan: &ScanSummary) -> Self {
+        MaximaScan {
+            scan_points: scan.budget.to_string(),
+            max_truncation: scan.excess_share,
+            seed: scan.seed,
+            origin: match scan.source {
+                ScanSource::Integrate => "integrate",
+                ScanSource::ScanMaxima => "scan-maxima",
+                ScanSource::Generate => "generate",
+            },
+            summed_maximum: scan.summed_maximum,
+            expected_acceptance: scan.expected_acceptance,
+        }
+    }
+}
+
+/// `integrate`'s final object, and `inspect`'s for the artifact it reads.
+///
+/// Every field but `observable` and `unit` is read from the artifact. Those two
+/// are the run's integrand's for `integrate`, and for `inspect` the recorded
+/// proc card's (`integrate::recorded_observable`), which name the same
+/// observable; so `inspect` of a run's artifact emits the object the run
+/// emitted.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct IntegrateResult {
     /// The process string the run integrated.
@@ -537,9 +587,12 @@ pub(crate) struct IntegrateResult {
     /// empty for fixed-energy beams and decays.
     pub(crate) multiplicities: Vec<MultiplicityResult>,
     /// Each process line's own cross section, in card order, whatever process
-    /// number the lines carry. `null` from `inspect`: the artifact does not
-    /// record it.
+    /// number the lines carry. `null` from `inspect` on an artifact of format 30
+    /// or older, which does not record it.
     pub(crate) process_lines: Option<Vec<ProcessLineResult>>,
+    /// The scan of the unweighting maxima the artifact stores, `null` where it
+    /// stores none.
+    pub(crate) maxima_scan: Option<MaximaScan>,
     /// How many phase-space channels the artifact banks. `inspect --ranking`
     /// writes each one's σ, error, points and selection weight.
     pub(crate) channel_count: usize,
@@ -611,6 +664,21 @@ pub(crate) struct GenerateResult {
     /// Where the unweighting maxima came from: `stored` when read from the
     /// artifact, `scanned` when this run scanned the frozen grids.
     pub(crate) maxima: &'static str,
+    /// The scan the maxima came from, whether read or run here.
+    pub(crate) maxima_scan: MaximaScan,
+    /// The `--max-scale` every maximum of that scan was multiplied by.
+    pub(crate) max_scale: f64,
+    /// Accepted events per trial, over every part. To compare it with the
+    /// scan's `expected_acceptance`, divide that by `max_scale`; it is lower
+    /// still by the share of the cross section above the maxima.
+    pub(crate) acceptance: f64,
+    /// The largest trial weight over its channel's maximum, `max_scale`
+    /// included; below 1 where nothing was overweight. It grows with the number
+    /// of events drawn.
+    pub(crate) largest_weight_over_maximum: f64,
+    /// The most records any one event was written as; 1 where nothing was
+    /// repeated, and under `buffer`.
+    pub(crate) most_copies: u64,
     /// The share of the sample's cross section carried by events above their
     /// channel's maximum.
     pub(crate) overweight_share: f64,

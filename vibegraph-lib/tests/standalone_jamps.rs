@@ -163,11 +163,49 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("dux_to_wmh_toy_cpodd", &[0, 1, 2]),
     ("ab_to_dqvt_toy_fnv", &[0, 1]),
     ("dqxvt_to_abx_toy_fnv", &[0, 1]),
+    ("ab_to_ab_toy_fnchiral", &[3, 2, 1, 0, 4]),
+    ("ab_to_dqvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("ba_to_dqvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("axbx_to_dqxvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("bxax_to_dqxvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("dqxvt_to_axbx_toy_fnchiral", &[1, 0, 3, 2]),
+    ("dqvt_to_ba_toy_fnchiral", &[1, 0, 3, 2]),
+    ("adqx_to_bxvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("axdq_to_bvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("aa_to_dqvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("axax_to_dqxvt_toy_fnchiral", &[1, 0, 3, 2]),
     ("ee_to_n1n2_mssm", &[0, 1, 2, 3, 4]),
     ("uux_to_n1n1_mssm", &[0, 1, 2, 3, 4]),
     ("udx_to_x1pn1_mssm", &[0, 1, 2]),
     ("en1_to_en1_mssm", &[0, 1, 2, 3, 4]),
     ("ttx_to_hphm_mssm", &[0, 1, 2, 3, 4]),
+    ("udx_to_hps_toy_boson", &[0, 1, 2, 3]),
+    ("dux_to_hms_toy_boson", &[0, 1, 2, 3]),
+    ("udx_to_hpz_toy_boson", &[0, 1, 2, 3, 4]),
+    ("dux_to_hmz_toy_boson", &[0, 1, 2, 3, 4]),
+    ("su_to_hpd_toy_boson", &[0, 1, 2, 3]),
+    ("zd_to_hmu_toy_boson", &[0, 1, 2, 3, 4]),
+    ("wphm_to_uux_toy_boson", &[0, 1, 2, 3, 4, 5]),
+    ("wmhp_to_ddx_toy_boson", &[0, 1, 2, 3, 4, 5]),
+    (
+        "udx_to_hpzs_toy_boson",
+        &[
+            12, 6, 9, 7, 10, 8, 11, 0, 2, 4, 1, 3, 5, 14, 13, 17, 18, 16, 15, 21, 22, 23, 20, 19,
+            24, 25, 26, 27, 28,
+        ],
+    ),
+    (
+        "dux_to_hmzs_toy_boson",
+        &[
+            12, 6, 9, 7, 10, 8, 11, 0, 2, 4, 1, 3, 5, 14, 13, 17, 18, 16, 15, 21, 22, 23, 20, 19,
+            24, 25, 26, 27, 28,
+        ],
+    ),
+    ("bbx_to_wphm_mssm", &[0, 1, 2, 3]),
+    ("bbx_to_wmhp_mssm", &[0, 1, 2, 3]),
+    ("udx_to_hph3a_mssm", &[2, 1, 0, 3, 4]),
+    ("bbx_to_x1px2m_mssm", &[0, 1, 2, 3, 4, 5, 6]),
+    ("bbx_to_x1mx2p_mssm", &[0, 1, 2, 3, 4, 5, 6]),
     ("ee_to_n1n3_mssm", &[0, 1, 2, 3, 4]),
     ("x1px1m_to_wpwm_mssm", &[0, 1, 2, 3, 4, 5, 6, 7]),
     ("sl_to_sl_toy_dscalar", &[0, 1, 2, 3]),
@@ -209,6 +247,33 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("dux_to_wmz_toy_chargedderiv", &[0, 1, 2, 3]),
     ("zu_to_wpd_toy_chargedderiv", &[0, 1, 2, 3]),
     ("udx_to_wpz_toy_chargedderiv_real", &[0, 1, 2, 3]),
+    ("uux_to_xz_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zu_to_xu_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zux_to_xux_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zx_to_uux_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("uux_to_hz_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zu_to_hu_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zux_to_hux_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zh_to_uux_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("udx_to_wpz_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("dux_to_wmz_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zu_to_wpd_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zd_to_wmu_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zux_to_wmdx_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zdx_to_wpux_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zwp_to_udx_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zwm_to_dux_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("udx_to_spz_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("dux_to_smz_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zu_to_spd_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zd_to_smu_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zux_to_smdx_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zdx_to_spux_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zsp_to_udx_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zsm_to_dux_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("uux_to_ddx_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
+    ("ud_to_ud_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
+    ("udx_to_hwp_toy_bilinear", &[0, 1, 2]),
     (
         "bg_to_twma_ctwim",
         &[
@@ -297,6 +362,21 @@ const HH_TO_HH_GRAPHS: &[usize] = &[
     0, 2, 1, 3, 4, 5, 11, 10, 12, 13, 7, 6, 8, 9, 14, 20, 19, 21, 22, 16, 15, 17, 18, 23, 29, 28,
     30, 31, 25, 24, 26, 27,
 ];
+
+const fn identity<const N: usize>() -> [usize; N] {
+    let mut out = [0; N];
+    let mut k = 0;
+    while k < N {
+        out[k] = k;
+        k += 1;
+    }
+    out
+}
+
+/// The `*_toy_bilinear` rows: both sides enumerate the structures in one order.
+const BILINEAR_VECTOR_GRAPHS: &[usize] = &identity::<24>();
+const BILINEAR_SCALAR_GRAPHS: &[usize] = &identity::<10>();
+const BILINEAR_EXCHANGE_GRAPHS: &[usize] = &identity::<187>();
 
 /// The per-graph level of a row that banks `AMP()`.
 struct GraphLevel {
@@ -794,32 +874,7 @@ fn measure_with(
 /// exemption cannot outlive the defect. The exemption covers the measured deviations
 /// only: a listed row whose table is missing or whose process stops matching the
 /// table's colour and helicity structure fails like any other.
-const KNOWN_DISAGREEMENT: &[(&str, &str)] = &[
-    ("udx_to_hpz_toy_charged", CHARGED_YUKAWA),
-    ("dux_to_hmz_toy_charged", CHARGED_YUKAWA),
-    ("zu_to_hpd_toy_charged", CHARGED_YUKAWA),
-    ("udx_to_wpz_toy_chargedtensor", CHARGED_SIGMA),
-    ("dux_to_wmz_toy_chargedtensor", CHARGED_SIGMA),
-    ("zu_to_wpd_toy_chargedtensor", CHARGED_SIGMA),
-    ("udx_to_wpz_toy_chargedtensor_real", CHARGED_SIGMA),
-    ("udx_to_wpz_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
-    ("dux_to_wmz_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
-    ("zu_to_wpd_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
-    ("udx_to_wpz_toy_chargedderiv_real", CHARGED_FERMION_MOMENTUM),
-];
-
-/// The chiral Yukawas of a charged scalar carry their own vertex's coupling where
-/// MadGraph evaluates the Hermitian partner's, its complex conjugate: each such graph is
-/// off by the phase `conj(c) / c`, and agrees at a real coefficient.
-const CHARGED_YUKAWA: &str = "a charged scalar's chiral Yukawa binds the conjugate coupling";
-/// A charged dipole written with a literal `Sigma` beside a projector is evaluated at the
-/// other chirality, at real coefficients too; with no projector it agrees.
-const CHARGED_SIGMA: &str = "a charged literal-Sigma dipole is evaluated at the other chirality";
-/// A charged vertex reading a fermion's momentum takes it with the sign MadGraph gives it
-/// in the graph exchanging one fermion and the opposite sign in the graph exchanging the
-/// other, at real coefficients too, and binds the conjugate coupling.
-const CHARGED_FERMION_MOMENTUM: &str =
-    "a fermion's momentum in a charged vertex has the wrong sign in one of two graphs";
+const KNOWN_DISAGREEMENT: &[(&str, &str)] = &[];
 
 fn check(key: &str) {
     let known = KNOWN_DISAGREEMENT.iter().find(|(k, _)| *k == key);
@@ -1624,6 +1679,135 @@ fn dqxvt_to_abx_toy_fnv() {
     check("dqxvt_to_abx_toy_fnv");
 }
 
+/// Two particles meeting at each end of a charged scalar whose chiral couplings are four
+/// independent complex numbers, beside the vector exchange between their lines.
+#[test]
+fn ab_to_ab_toy_fnchiral() {
+    check("ab_to_ab_toy_fnchiral");
+}
+
+/// Two particles on one line, each chirality with a complex coupling of its own.
+#[test]
+fn ab_to_dqvt_toy_fnchiral() {
+    check("ab_to_dqvt_toy_fnchiral");
+}
+
+/// `ab_to_dqvt_toy_fnchiral` with the two fermions named the other way round.
+#[test]
+fn ba_to_dqvt_toy_fnchiral() {
+    check("ba_to_dqvt_toy_fnchiral");
+}
+
+/// Two antiparticles on one line, the other charge state of `ab_to_dqvt_toy_fnchiral`.
+#[test]
+fn axbx_to_dqxvt_toy_fnchiral() {
+    check("axbx_to_dqxvt_toy_fnchiral");
+}
+
+/// `axbx_to_dqxvt_toy_fnchiral` with the two fermions named the other way round.
+#[test]
+fn bxax_to_dqxvt_toy_fnchiral() {
+    check("bxax_to_dqxvt_toy_fnchiral");
+}
+
+/// Two antiparticles in the final state.
+#[test]
+fn dqxvt_to_axbx_toy_fnchiral() {
+    check("dqxvt_to_axbx_toy_fnchiral");
+}
+
+/// Two particles in the final state.
+#[test]
+fn dqvt_to_ba_toy_fnchiral() {
+    check("dqvt_to_ba_toy_fnchiral");
+}
+
+/// The line from an initial particle to a final antiparticle.
+#[test]
+fn adqx_to_bxvt_toy_fnchiral() {
+    check("adqx_to_bxvt_toy_fnchiral");
+}
+
+/// The line from an initial antiparticle to a final particle.
+#[test]
+fn axdq_to_bvt_toy_fnchiral() {
+    check("axdq_to_bvt_toy_fnchiral");
+}
+
+/// Two particles alike on one line.
+#[test]
+fn aa_to_dqvt_toy_fnchiral() {
+    check("aa_to_dqvt_toy_fnchiral");
+}
+
+/// Two antiparticles alike on one line.
+#[test]
+fn axax_to_dqxvt_toy_fnchiral() {
+    check("axax_to_dqxvt_toy_fnchiral");
+}
+
+/// A charged vector, a charged scalar and a neutral scalar: two momentum structures, each
+/// with a complex coupling independent of its partner's, which lists its particles in
+/// another order.
+#[test]
+fn udx_to_hps_toy_boson() {
+    check("udx_to_hps_toy_boson");
+}
+
+/// The other charge state of `udx_to_hps_toy_boson`.
+#[test]
+fn dux_to_hms_toy_boson() {
+    check("dux_to_hms_toy_boson");
+}
+
+/// Two vectors and a charged scalar: the metric, a two-momentum and a CP-odd structure.
+#[test]
+fn udx_to_hpz_toy_boson() {
+    check("udx_to_hpz_toy_boson");
+}
+
+/// The other charge state of `udx_to_hpz_toy_boson`.
+#[test]
+fn dux_to_hmz_toy_boson() {
+    check("dux_to_hmz_toy_boson");
+}
+
+/// `udx_to_hps_toy_boson` with the charged vector exchanged in the t-channel.
+#[test]
+fn su_to_hpd_toy_boson() {
+    check("su_to_hpd_toy_boson");
+}
+
+/// `dux_to_hmz_toy_boson` with the charged vector exchanged in the t-channel.
+#[test]
+fn zd_to_hmu_toy_boson() {
+    check("zd_to_hmu_toy_boson");
+}
+
+/// Both charged bosons external, the neutral ones off shell.
+#[test]
+fn wphm_to_uux_toy_boson() {
+    check("wphm_to_uux_toy_boson");
+}
+
+/// The other charge state of `wphm_to_uux_toy_boson`.
+#[test]
+fn wmhp_to_ddx_toy_boson() {
+    check("wmhp_to_ddx_toy_boson");
+}
+
+/// The four-boson contact beside chains of two charged boson vertices: 29 graphs.
+#[test]
+fn udx_to_hpzs_toy_boson() {
+    check("udx_to_hpzs_toy_boson");
+}
+
+/// The other charge state of `udx_to_hpzs_toy_boson`.
+#[test]
+fn dux_to_hmzs_toy_boson() {
+    check("dux_to_hmzs_toy_boson");
+}
+
 /// A charged two-fermion contact with a complex coupling, `[γ^μ, γ^ν] P_L` on
 /// `[dt~ ut zt wt-]`, whose Hermitian partner `[ut~ dt zt wt+]` carries the conjugate
 /// coupling on `[γ^μ, γ^ν] P_R`; beside the self-conjugate `ut` dipole, whose CP-odd
@@ -1767,6 +1951,154 @@ fn udx_to_wpz_toy_chargedderiv_real() {
     check("udx_to_wpz_toy_chargedderiv_real");
 }
 
+// The `*_toy_bilinear` rows: one graph per fermion bilinear (chirality, `σ` and gamma
+// chains, momenta of the boson and of either fermion), each at its own complex
+// coefficient, beside a graph of plain vector couplings that fixes the row's phase. The
+// first eight are on vertices whose particles are their own conjugate set, the rest on
+// charged ones, in both charge states; each vertex is met with both fermions incoming,
+// both outgoing, and on a line running from the initial to the final state as a fermion
+// and as an antifermion. In the last two the structures sit at both ends of an exchanged
+// boson, so each is rooted at the boson leg too.
+
+#[test]
+fn uux_to_xz_toy_bilinear() {
+    check("uux_to_xz_toy_bilinear");
+}
+
+#[test]
+fn zu_to_xu_toy_bilinear() {
+    check("zu_to_xu_toy_bilinear");
+}
+
+#[test]
+fn zux_to_xux_toy_bilinear() {
+    check("zux_to_xux_toy_bilinear");
+}
+
+#[test]
+fn zx_to_uux_toy_bilinear() {
+    check("zx_to_uux_toy_bilinear");
+}
+
+#[test]
+fn uux_to_hz_toy_bilinear() {
+    check("uux_to_hz_toy_bilinear");
+}
+
+#[test]
+fn zu_to_hu_toy_bilinear() {
+    check("zu_to_hu_toy_bilinear");
+}
+
+#[test]
+fn zux_to_hux_toy_bilinear() {
+    check("zux_to_hux_toy_bilinear");
+}
+
+#[test]
+fn zh_to_uux_toy_bilinear() {
+    check("zh_to_uux_toy_bilinear");
+}
+
+#[test]
+fn udx_to_wpz_toy_bilinear() {
+    check("udx_to_wpz_toy_bilinear");
+}
+
+#[test]
+fn dux_to_wmz_toy_bilinear() {
+    check("dux_to_wmz_toy_bilinear");
+}
+
+#[test]
+fn zu_to_wpd_toy_bilinear() {
+    check("zu_to_wpd_toy_bilinear");
+}
+
+#[test]
+fn zd_to_wmu_toy_bilinear() {
+    check("zd_to_wmu_toy_bilinear");
+}
+
+#[test]
+fn zux_to_wmdx_toy_bilinear() {
+    check("zux_to_wmdx_toy_bilinear");
+}
+
+#[test]
+fn zdx_to_wpux_toy_bilinear() {
+    check("zdx_to_wpux_toy_bilinear");
+}
+
+#[test]
+fn zwp_to_udx_toy_bilinear() {
+    check("zwp_to_udx_toy_bilinear");
+}
+
+#[test]
+fn zwm_to_dux_toy_bilinear() {
+    check("zwm_to_dux_toy_bilinear");
+}
+
+#[test]
+fn udx_to_spz_toy_bilinear() {
+    check("udx_to_spz_toy_bilinear");
+}
+
+#[test]
+fn dux_to_smz_toy_bilinear() {
+    check("dux_to_smz_toy_bilinear");
+}
+
+#[test]
+fn zu_to_spd_toy_bilinear() {
+    check("zu_to_spd_toy_bilinear");
+}
+
+#[test]
+fn zd_to_smu_toy_bilinear() {
+    check("zd_to_smu_toy_bilinear");
+}
+
+#[test]
+fn zux_to_smdx_toy_bilinear() {
+    check("zux_to_smdx_toy_bilinear");
+}
+
+#[test]
+fn zdx_to_spux_toy_bilinear() {
+    check("zdx_to_spux_toy_bilinear");
+}
+
+#[test]
+fn zsp_to_udx_toy_bilinear() {
+    check("zsp_to_udx_toy_bilinear");
+}
+
+#[test]
+fn zsm_to_dux_toy_bilinear() {
+    check("zsm_to_dux_toy_bilinear");
+}
+
+#[test]
+fn uux_to_ddx_toy_bilinear() {
+    check("uux_to_ddx_toy_bilinear");
+}
+
+#[test]
+fn ud_to_ud_toy_bilinear() {
+    check("ud_to_ud_toy_bilinear");
+}
+
+/// The derivative coupling of a neutral pseudoscalar beside plain Yukawas, and no other
+/// structure. Its sign against MadGraph is the same in every graph that holds it, so only
+/// the interference with a Yukawa's graph shows it, which the left-handed current keeps in
+/// the helicity-summed `|M|²`.
+#[test]
+fn udx_to_hwp_toy_bilinear() {
+    check("udx_to_hwp_toy_bilinear");
+}
+
 /// SMEFTsim's CP-odd W dipole alone in `t W a` production: the charged contact `t b W a`
 /// beside the dipole on the W vertex, 21 graphs.
 #[test]
@@ -1832,6 +2164,95 @@ fn x1px1m_to_wpwm_mssm() {
     check("x1px1m_to_wpwm_mssm");
 }
 
+/// A charged dipole with one coupling on its commutator, whose Hermitian partner is
+/// written as the commutator's two orders with a coupling each: the vertex evaluates
+/// the partner's two terms.
+#[test]
+fn udx_to_wpz_toy_split() {
+    check("udx_to_wpz_toy_split");
+}
+
+/// The other charge state: two terms whose partner is one commutator with one coupling.
+#[test]
+fn dux_to_wmz_toy_split() {
+    check("dux_to_wmz_toy_split");
+}
+
+/// `udx_to_wpz_toy_split` with the line running from the initial to the final state.
+#[test]
+fn zu_to_wpd_toy_split() {
+    check("zu_to_wpd_toy_split");
+}
+
+/// `dux_to_wmz_toy_split` with the line running from the initial to the final state.
+#[test]
+fn zd_to_wmu_toy_split() {
+    check("zd_to_wmu_toy_split");
+}
+
+/// Two Yukawa vertices on the same particles, whose Hermitian partner is one vertex with
+/// one coupling: each takes half of it.
+#[test]
+fn udx_to_spz_toy_split() {
+    check("udx_to_spz_toy_split");
+}
+
+/// The other charge state: one vertex whose partner is two, and which evaluates both.
+#[test]
+fn dux_to_smz_toy_split() {
+    check("dux_to_smz_toy_split");
+}
+
+/// `udx_to_spz_toy_split` with the line running from the initial to the final state.
+#[test]
+fn zu_to_spd_toy_split() {
+    check("zu_to_spd_toy_split");
+}
+
+/// `dux_to_smz_toy_split` with the line running from the initial to the final state.
+#[test]
+fn zd_to_smu_toy_split() {
+    check("zd_to_smu_toy_split");
+}
+
+/// The first of the two Yukawa vertices pruned by a zero coupling: the one left carries
+/// the whole of its partner.
+#[test]
+fn udx_to_spz_toy_split_zeroya() {
+    check("udx_to_spz_toy_split_zeroya");
+}
+
+/// The other charge state of `udx_to_spz_toy_split_zeroya`.
+#[test]
+fn dux_to_smz_toy_split_zeroya() {
+    check("dux_to_smz_toy_split_zeroya");
+}
+
+/// The second of the two Yukawa vertices pruned by a zero coupling: the one left carries
+/// the whole of its partner.
+#[test]
+fn udx_to_spz_toy_split_zeroyb() {
+    check("udx_to_spz_toy_split_zeroyb");
+}
+
+/// The other charge state of `udx_to_spz_toy_split_zeroyb`.
+#[test]
+fn dux_to_smz_toy_split_zeroyb() {
+    check("dux_to_smz_toy_split_zeroyb");
+}
+
+/// `udx_to_spz_toy_split` with the exchange of a `dt` forbidden.
+#[test]
+fn udx_to_spz_toy_split_nodt() {
+    check("udx_to_spz_toy_split_nodt");
+}
+
+/// `dux_to_smz_toy_split` with the exchange of a `dt` forbidden.
+#[test]
+fn dux_to_smz_toy_split_nodt() {
+    check("dux_to_smz_toy_split_nodt");
+}
+
 /// A Dirac control for the chiral scalar vertex `t~ b H+`, whose two chiralities carry
 /// different couplings: the bottom exchange reads the projectors of the vertex's
 /// hermitian-conjugate partner, as MadGraph does.
@@ -1839,6 +2260,55 @@ fn x1px1m_to_wpwm_mssm() {
 #[test]
 fn ttx_to_hphm_mssm() {
     check("ttx_to_hphm_mssm");
+}
+
+/// A chiral Yukawa with real couplings on a vertex that is not its own conjugate, at the
+/// MSSM's default card: `x2- x1+ A0` carries the opposite of the coupling its partner
+/// `x1- x2+ A0` does, and the pseudoscalar's graph takes the partner's. Binding the
+/// vertex's own flips that one graph against the Z, the scalars and the stops.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_x1px2m_mssm() {
+    check("bbx_to_x1px2m_mssm");
+}
+
+/// The other charge state of `bbx_to_x1px2m_mssm`.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_x1mx2p_mssm() {
+    check("bbx_to_x1mx2p_mssm");
+}
+
+/// The pseudoscalar's `A0 W- H+` vertex has a real coupling and no fermion: taken as its
+/// own in place of its partner's, it flips the `A0` graph against the scalars' and the
+/// top's, at the MSSM's default card.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_wphm_mssm() {
+    check("bbx_to_wphm_mssm");
+}
+
+/// The other charge state of `bbx_to_wphm_mssm`.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_wmhp_mssm() {
+    check("bbx_to_wmhp_mssm");
+}
+
+/// The pseudoscalar's real coupling to two different bottom squarks, in a coloured final
+/// state: flows, with the gluon's graph left out.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn bbx_to_b1b2x_mssm() {
+    check("bbx_to_b1b2x_mssm");
+}
+
+/// The four-point `a W A0 H` contact, whose coupling changes sign between the charge
+/// states, beside the three-point vertex, whose does not.
+#[cfg(feature = "extended-validation")]
+#[test]
+fn udx_to_hph3a_mssm() {
+    check("udx_to_hph3a_mssm");
 }
 
 /// The per-graph gate of `wpwm_to_wpwmz_cw` sees a wrong pairing where the values
@@ -2017,13 +2487,29 @@ fn probe_one(key: &str) {
         set.diagrams.len(),
         coefs.len()
     );
+    // The declared graph of a diagram, or its own index, unless another graph overlaps it
+    // better: two structures that agree between on-shell spinors tie at the last ulp.
+    let declared = MG_GRAPH_DIAGRAMS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, graphs)| *graphs);
     for (d, diagram) in set.diagrams.iter().enumerate() {
-        let (best, overlap) = (0..coefs.len())
-            .map(|k| {
-                let o = dot(&theirs[k], &ours[d]).norm() / (norm(&theirs[k]) * norm(&ours[d]));
-                (k, o)
-            })
-            .fold((0, -1.0), |acc, x| if x.1 > acc.1 { x } else { acc });
+        let overlap =
+            |k: usize| dot(&theirs[k], &ours[d]).norm() / (norm(&theirs[k]) * norm(&ours[d]));
+        let first = declared
+            .map_or(Some(d), |graphs| graphs.iter().position(|&g| g == d))
+            .filter(|&k| k < coefs.len())
+            .unwrap_or(0);
+        let (best, overlap) =
+            (0..coefs.len())
+                .map(|k| (k, overlap(k)))
+                .fold((first, overlap(first)), |acc, x| {
+                    if x.1 > acc.1 + 1e-9 {
+                        x
+                    } else {
+                        acc
+                    }
+                });
         let ratio = dot(&theirs[best], &ours[d]) / dot(&theirs[best], &theirs[best]).re;
         println!(
             "  diagram {d:3} -> AMP({:3})  overlap {overlap:.12}  ratio ({:+.12}, {:+.12})  |ours| {:.3e}  {}",

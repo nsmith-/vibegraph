@@ -376,7 +376,7 @@
 * **Hermetic gate on 219c146f** (V1's item 3 and D1's last part in), run by the orchestrator: fmt and both clippy forms clean, 2735 passed,
   0 failed, 32 ignored, script self-tests pass.
 * **A1, interim: `b b~ > w+ h-` in the MSSM is 41 times too high in every release up to v0.5.1**, and right on A1's branch
-  ([item](../../backlog/validation/charged-non-vector-vertices-bind-own-coupling.md)). The orchestrator repeats it. The user is asked about a patch release.
+  ([item](../../sprints/v06-backlog-sweep/decisions/P22-charged-vertices-follow-madgraphs-reading.md)). The orchestrator repeats it. The user is asked about a patch release.
 * **The orchestrator repeated A1's `b b~ > w+ h-`:** 713.3, 714.3 and 713.6(4) fb on three seeds of the sprint's code without A1's fix; MadGraph 3.7.1
   gives 17.43, 17.41 and 17.43(2) fb. The user was asked about a v0.5.2.
 * **L1 merged** (48343a93, the report only). The 9% and 7% on cards 408 and 410 come from MadGraph 2.9.18, whose channel weight at
@@ -454,3 +454,28 @@
 * **D2 finds the cause one level up: our colour flows.** With two epsilon pairs, the colour reduction (`helas/color/factor.rs`) can pair an epsilon of one decay with an anti-epsilon of the other, so events carry colour lines that
   MadGraph's never have. |M|² does not see it. With the order corrected, Pythia reads 300 of 300 where 173 failed, with all intermediate lines but P21's. So the orchestrator's decision to leave out four lines is **withdrawn**, and D2
   makes the fix, with MadGraph's own flow set as the oracle.
+* **`sextet-to-four-body-event-scale-differs` closed.** On the toy the scale agrees with the patched MadEvent on 10 000 of 10 000 events (D2). On card 114 three more seeds at 0.2% were run before a time limit ended the job:
+  all eight give 16.82 ± 0.05 zb against 16.89 ± 0.02 for the patched MadGraph 3.7.1, 1.3 standard errors.
+* **M1, interim:** `scan-maxima` and grid format 31 are built, with the full gate and the banked layer green on c1cb130e (3342 passed). It has resolved the conflicts with T1, I1 and D2 and repeats the gate. Merges into `integrate.rs`
+  and `generate.rs` wait for its hand-back.
+* **A1's first piece merged** (2403120f): charged vertices take the coupling and the structure MadGraph binds. [P22](decisions/P22-charged-vertices-follow-madgraphs-reading.md). Authors, trailers, scope and file sizes checked. Three items closed:
+  `charged-non-vector-vertices-bind-own-coupling`, `conjugate-vector-current-fallback-silent` (refused by name now), `fermion-vertex-momentum-parity-compensation-unexplained` (the counterexample was found and fixed).
+  `vertex-momentum-signs-wrong-on-neutral-fermion-vertices` lacks its row on a public model, which needs MadGraph to import a download. A1's full `validate` ended with 11 failures from two stray directories of its own; without
+  them the four binaries pass. The rehearsal repeats that layer.
+* **The contacts are larger than thought:** SMEFTsim's scalar and tensor operators together are off by 10% in σ since v0.2.3 ([item](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)).
+* E1 is told to merge and hand back.
+* **Gate on 861ebadd** (D2 in), run by the orchestrator: 2784 passed, 0 failed, 32 ignored, the rest clean. **`param-card-without-the-merged-parameter-refused` closed:** TypeIII cards 540, 541 and 543 pass `integrate --check` with
+  their param cards as supplied, where the build before D2 refuses 541 for `mtrm`. Their restriction files are stand-ins, since the inputs lack them. The gate on A1's merge is running, then both MSSM cross sections.
+* **I1, the gap on card 709's operator is explained:** MadGraph reads low, because it weights iterations by (mean/error)². With fixed points and the survey combined by points it gives 299.2 ± 0.3 ab where we have 298.7 ± 0.4
+  (Σ|w|, one seed a slice on its side, five running). The orchestrator confirmed the weighting in 3.7.1's `dsample.f`. I1's runs used 3.5.7, the version of the pixi environment; one run with 3.7.1 is asked for. Its part on refinement is an
+  inference. Next for I1: a proposal for the automatic τ rule.
+* All six TypeIII cards (112's siblings 113, 539–543) pass `integrate --check` as supplied, with stand-ins for their restriction files.
+* **Gate on 2b602d25** (A1 in), run by the orchestrator: 2858 passed, 0 failed, 33 ignored, the rest clean. Private cards 154 and 870 (`Pseudoscalar_2HDM`): 12 vertices between bosons change, no Yukawa one. Card 894 (`g2HDM`): 18 between
+  bosons and 6 Yukawa.
+* **M1 merged** (499accf3): `scan-maxima`, one stored scan, grid format 31 ([design](../../events/production-maxima-scan.md)). Authors, trailers and scope checked. Closed: `stored-maxima-scan-chosen-once`,
+  `new-subcommand-reorders-global-options`. Its `validate.sh` still runs on 38d055fe (green before on c1cb130e). Grid files hold nothing in the order of colour flows, so D2's coming fix needs no format change. For a revert of
+  P10 (59169c4) two checks in later tests go with it.
+* **A1's cross sections repeated** by the orchestrator, release build of 2b602d25, MSSM default card, 1500 GeV, three seeds: `b b~ > x1+ x2-` 6.813, 6.810, 6.812 (±0.004) fb against MadGraph's 6.816 ± 0.005; `b b~ > w+ h-` 17.427, 17.428,
+  17.428 (±0.011) fb against 17.42 ± 0.02.
+* **The private two-Higgs-doublet cards do not move with A1's fix**, on the processes tried: card 154 (one seed, its missing-energy cut left out because K1's work is not in) and the zero- and one-jet lines of 894 for h+ give the same σ to
+  every printed digit before and after. Cards 155 and 870–874 have 154's process. Not tried: 894's two-jet line and its h- lines. So no CMS card in hand is known to change; the vertices that change need a pseudoscalar beside a charged Higgs boson.
