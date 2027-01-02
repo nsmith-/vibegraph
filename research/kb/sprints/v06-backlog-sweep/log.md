@@ -224,3 +224,7 @@
 * **D1, interim.** Fermion stitches are in (85e2255) and being gated. The heavy-neutral-lepton model could not
   be downloaded there: the session's permission check refused it, and nobody worked around that. Its two rows
   become "unmeasured" and go on the close-out's list for the owner.
+* **A1, interim, before its fix** (8bf79330). Re-run by the orchestrator: all 26 rows of the bilinear toy model disagree
+  with MadGraph, the worst graph of each by 0.3 to 2.1 in relative terms, and `u d~ > s+ z`'s |M|² by 35%. The toy
+  turns on many structures at random couplings, so this is the size of the error class and not of a
+  published result. The fix, uncommitted there, is reported to bring all of them into agreement.
