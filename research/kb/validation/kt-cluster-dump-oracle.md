@@ -197,6 +197,12 @@ if it takes a branch the reference never took.
 this crate's derived channel forests and the generated ones, with the QCD order
 that partitions them.
 
+`madevents_printed_scales_miss_the_draw_its_channels_follow` scores
+`uux_to_ccx_emmm_qcd0`'s events against the
+[configuration draw](../scales-pdf/clustering-configuration-draw.md): channel
+counts, and the mean scale at each event's own momenta. It reads the replay's own
+event file beside the dump, which the normal generation leaves in place.
+
 ## Diagnosed exceptions
 
 - **`isbw` is stale across events.** `cluster.f`'s on-shell flags live in a
@@ -255,7 +261,10 @@ replay, [the MLM dump oracle](mlm-dump-oracle.md). `pp_to_jj`'s nine former
 tie-break misses were a frame error in the replay, not a tie below printed
 precision; replayed in the partonic CM they reproduce ([scale replay](scale-replay-gate.md)).
 
-*Blind to*: cross-event state the engine deliberately does not carry (the
+*Blind to*: whether the momenta clustered are the record's. The dump's `MOM`
+records are what `cluster()` received, and grouped MadEvent hands it the
+unpermuted point ([the first call](madgraph-permuted-first-call.md)), so a scale
+that is wrong for the printed event reproduces here. Also cross-event state the engine deliberately does not carry (the
 `ipdgcl` common block, the per-directory jet memo) beyond the two diagnosed
 exceptions; branches no banked run reaches.
 
