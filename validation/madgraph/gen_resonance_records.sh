@@ -15,6 +15,7 @@
 #   triplet_pair    a d3 d3~ pair produced and decayed at epsilon vertices
 #   sextet_pair     a d6 d6~ pair
 #   nested          a bt decaying to a d3~ that decays, epsilon below epsilon
+#   nested_pair     a bt bt~ pair with both sides decaying so
 #   single          an s-channel d3~ or d6 and nothing else
 #   leptoquark_pair triplets whose colour their daughters carry
 #
@@ -40,6 +41,7 @@ ROWS=(
   "triplet_pair|ut ut~ > d3 d3~, d3 > ut~ dt~, d3~ > ut dt|900|"
   "sextet_pair|ut ut~ > d6 d6~, d6 > ut dt, d6~ > ut~ dt~|900|"
   "nested|dt dt~ > bt dt~, (bt > ut~ d3~, d3~ > ut dt)|1000|MBT=1200 WBT=10"
+  "nested_pair|dt dt~ > bt bt~, (bt > ut~ d3~, d3~ > ut dt), (bt~ > ut d3, d3 > ut~ dt~)|1500|MBT=1200 WBT=10"
   "single|ut dt > ut dt|300|"
   "leptoquark_pair|dt dt~ > q4 q4~, q4 > lt- dt, q4~ > lt+ dt~|900|"
 )
@@ -51,7 +53,8 @@ run_row() {
   rm -rf "$dir"
   printf 'import model %s\ngenerate %s\noutput %s -nojpeg\n' "$MODEL" "$lines" "$dir" > "$OUT/$name.mg5"
   bash "$HERE/mg5_pinned.sh" "$OUT/$name.mg5" > "$OUT/$name.generate.log" 2>&1
-  mes_configure_dir "$dir" 2
+  # One core: a parallel make of Source can link an archive before it is indexed.
+  mes_configure_dir "$dir" 1
   python3 "$HERE/resonance_record_dump.py" instrument "$dir"
   cp "$dir/Cards/run_card.dat" "$dir/Cards/run_card_default.dat"
   mes_install_card "$dir/Cards/run_card_default.dat" "$dir/Cards/run_card.dat" \

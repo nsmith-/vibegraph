@@ -163,11 +163,12 @@ impl Process {
 
     /// The flow carrying the pattern's external lines, and its labels' names there.
     fn flow(&self, pattern: &Pattern) -> (usize, BTreeMap<i32, i32>) {
+        let (colors, _) = external_lines(pattern);
         let found: Vec<(usize, BTreeMap<i32, i32>)> = (0..self.record.n_flows())
             .filter_map(|flow| {
                 let mut names = BTreeMap::new();
                 let ours = self.record.leg_colors(flow);
-                let agree = ours.iter().flatten().zip(pattern.colors.iter().flatten());
+                let agree = ours.iter().flatten().zip(colors.iter().flatten());
                 for (&own, &theirs) in agree {
                     if *names.entry(own).or_insert(theirs) != theirs {
                         return None;
@@ -238,17 +239,58 @@ fn written(
     out
 }
 
-/// The one line MadEvent writes that is left out here, by row and PDG code: a `d3~`
-/// that comes out of an `ε` vertex beside a `ut~` and decays at another, which
-/// Pythia rejects in MadEvent's own file.
-const LEFT_OUT: (&str, i32) = ("nested", -9000061);
+/// Whether a line MadEvent writes is left out here: in `nested` the `d3~` that comes
+/// out of an `ε` vertex beside a `ut~` and decays at another, in `nested_pair` that
+/// `d3~` and the `d3` of the other side. Pythia rejects the events of MadEvent's own
+/// file with them, and reads them without.
+fn left_out(row: &str, pdg: i32) -> bool {
+    matches!(
+        (row, pdg),
+        ("nested" | "nested_pair", -9000061) | ("nested_pair", 9000061)
+    )
+}
 
-/// The lines MadEvent wrote, without [`LEFT_OUT`].
+fn without_colors(lines: &BTreeSet<Written>) -> BTreeSet<Written> {
+    lines
+        .iter()
+        .map(|&(a, b, c, _)| (a, b, c, [0, 0]))
+        .collect()
+}
+
+/// The external lines of `pattern`, with the one line MadEvent leaves open joined, and
+/// whether it did: in `nested_pair`, where the beams share a line, it writes a label of
+/// its own on one leg, and its flow table has the label of the leg that is left. One
+/// open colour and one open anticolour join in one way only. Its `bt` and `bt~` carry a
+/// label no decay product has in the same events, so their colours are no reference.
+fn external_lines(pattern: &Pattern) -> (Vec<[i32; 2]>, bool) {
+    let labels = || pattern.colors.iter().flatten().copied();
+    let open: BTreeSet<i32> = labels()
+        .filter(|&l| l != 0 && labels().filter(|&m| m == l).count() == 1)
+        .collect();
+    let mut colors = pattern.colors.clone();
+    if open.is_empty() {
+        return (colors, false);
+    }
+    let ends = |slot: usize| -> Vec<i32> {
+        let of_slot = pattern.colors.iter().map(|c| c[slot]);
+        of_slot.filter(|l| open.contains(l)).collect()
+    };
+    let (ends_0, ends_1) = (ends(0), ends(1));
+    let (&[color], &[anticolor]) = (&ends_0[..], &ends_1[..]) else {
+        panic!("more than one open line: {open:?}");
+    };
+    for label in colors.iter_mut().flatten().filter(|l| **l == anticolor) {
+        *label = color;
+    }
+    (colors, true)
+}
+
+/// The lines MadEvent wrote, without those [`left_out`].
 fn madevents(row: &str, pattern: &Pattern) -> BTreeSet<Written> {
     let listed: Vec<&Line> = pattern
         .lines
         .iter()
-        .filter(|l| l.written && (row, l.pdg) != LEFT_OUT)
+        .filter(|l| l.written && !left_out(row, l.pdg))
         .collect();
     listed
         .iter()
@@ -265,7 +307,7 @@ fn madevents(row: &str, pattern: &Pattern) -> BTreeSet<Written> {
 
 /// Every pattern of resonance lines MadEvent wrote on the toy is written here the
 /// same: which propagators, under which mothers, with which colour lines. The one
-/// exception is [`LEFT_OUT`]: everything else of those events agrees too, and every
+/// exception is what [`left_out`] names: everything else of those events agrees too, and every
 /// other diquark, single, paired or a sextet, is written as MadEvent writes it.
 #[test]
 fn diquark_events_carry_the_resonance_lines_madevent_writes() {
@@ -283,7 +325,8 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
     let mut failures = Vec::new();
     // Diquark lines compared, by what MadEvent wrote: a triplet's one line, a
     // sextet's two.
-    let (mut events, mut triplets, mut sextets, mut left_out) = (0, 0, 0, 0);
+    let (mut events, mut triplets, mut sextets, mut omitted) = (0, 0, 0, 0);
+    let mut joined = Vec::new();
     for row in &reference.rows {
         let process = Process::new(row);
         for pattern in &row.patterns {
@@ -294,10 +337,14 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
             assert_eq!(process.record.pdg(), pattern.pdg, "{}", row.name);
             let config = process.config(pattern);
             let (flow, names) = process.flow(pattern);
-            let want = madevents(&row.name, pattern);
+            let mut want = madevents(&row.name, pattern);
+            let colors_compare = !external_lines(pattern).1;
+            if !colors_compare {
+                joined.push(row.name.as_str());
+            }
             for line in pattern.lines.iter().filter(|l| l.written) {
-                let out = (row.name.as_str(), line.pdg) == LEFT_OUT;
-                left_out += usize::from(out);
+                let out = left_out(&row.name, line.pdg);
+                omitted += usize::from(out);
                 triplets += usize::from(line.pdg.abs() == 9000061 && !out);
                 sextets += usize::from(matches!(line.pdg.abs(), 9000062 | 9000063));
             }
@@ -319,10 +366,14 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
                 let expected = pattern
                     .lines
                     .iter()
-                    .any(|l| l.written && (row.name.as_str(), l.pdg) == LEFT_OUT);
+                    .any(|l| l.written && left_out(&row.name, l.pdg));
                 assert_eq!(warnings.len(), usize::from(expected), "{warnings:?}");
                 assert!(warnings.iter().all(|w| w.contains("Pythia 8 rejects")));
-                let got = written(&event, &names, &want);
+                let mut got = written(&event, &names, &want);
+                if !colors_compare {
+                    got = without_colors(&got);
+                    want = without_colors(&want);
+                }
                 if got != want {
                     failures.push(format!(
                         "{} configuration {}: MadEvent {want:?}, here {got:?}",
@@ -334,7 +385,7 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
     }
     println!(
         "{events} events, {triplets} triplet and {sextets} sextet diquark patterns, \
-         {left_out} with the line left out"
+         {omitted} with the line left out"
     );
     assert!(
         failures.is_empty(),
@@ -343,5 +394,9 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
         failures.join("\n")
     );
     assert!(triplets >= 20 && sextets >= 20, "{triplets} {sextets}");
-    assert!(left_out > 0, "the left-out line is in the reference");
+    assert!(omitted > 0, "the left-out line is in the reference");
+    assert_eq!(
+        joined, ["nested_pair"; 4],
+        "patterns compared without colours"
+    );
 }
