@@ -86,7 +86,19 @@ Five seeds a side (here 11, 22, 33, 44, 55), unweighted mean; the rms is the spr
 
 ### The private cards
 
-`integrate --check` on the 12 cards: **running; no result yet.**
+`integrate --check` at the full multiplicity, up to four jets, each card with its own PDF and param card: **12 of 12
+rc 0, `check ok`**. Binary of `c103359`, before the merges. The 12 cards hold three distinct process lists, so each list was
+enumerated once (`enumerate --svg none`) and the checks read that diagram artifact.
+
+| Cards | The ŝ floor |
+|---|---|
+| 57, 58, 328, 329 | `mmnl²` |
+| 199, 200, 1006–1010 | the 0-jet phase space leaves the sum, `htjmin` named |
+| 351 | none from the cuts; the draw starts at 9.1 MeV, and the run says so |
+
+**No σ was measured at the full multiplicity.** The σ rows above are private copies of cards 58 and 351 that keep the 0- and
+1-jet lines, the same card on both sides, `hard_survey = 2` and 10 000 events for MadGraph. They cannot be compared with
+the σ on record. Card 351's read NNPDF2.3 LO, card 58's its own PDF.
 
 Their PDF, set 325300 (`NNPDF31_nnlo_as_0118_mc_hessian_pdfas`), was downloaded once with
 `validation/pdf/fetch.sh` and read by both programs, from outside the checkout. `NumMembers: 103`, and 103 member
@@ -98,7 +110,7 @@ after unpacking, and I did not download it again. The unpacked files are 128 769
 
 ### An unchanged card keeps its numbers
 
-Binaries of `27a5600` and the branch, one seed, `--fixed-budget`; the grid artifact (unpacked) and the events of
+Binaries of `27a5600` and `c103359` (the last code change but a help text), one seed, `--fixed-budget`; the grid artifact (unpacked) and the events of
 `p p > e+ e-`, a `W + 0,1 j` MLM card, `p p > t t~` and `p p > vl vl~ j` with `htjmin = 100`: SHA-256 equal on all four.
 
 ### Tests, what each cannot see, and the mutation that fails it
@@ -121,10 +133,25 @@ Each mutation was applied alone, in a worktree of its own.
 | `a_card_whose_every_line_htjmin_removes_is_refused` | the refusal, its kind and its cut | – | kind `process` → `left: String("process") right: "support"`; never dropped → refused only after 20 760 000 points |
 | `shat_floor_rows` | the σ above with MadEvent's | errors that compensate | the starting commit: refused |
 
-### Gates, on `9a68fb1`
+### Gates, on `60b4de9`
 
-**Running; no result yet**, but for `cargo fmt --all --check`, `scripts/check-tracked-files.sh` and
-`cargo clippy --workspace --all-targets -- -D warnings`, each rc 0.
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
+| `cargo test --workspace --no-fail-fast` | rc 0; 92 binaries, 2755 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0; 92 binaries, 2755 passed, 0 failed, 32 ignored |
+| `cargo test -p vibegraph --profile release-debug --features extended-validation --test cli_refused_card_sigma_proton` | rc 0; 3 passed; largest pull 1.35 |
+| `pixi run --skip-deps validate-sigma` | rc 0; 8 passed, 33 ignored; 35 processes asserted |
+| `cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_hadronic` | rc 0; 22 passed, 26 ignored |
+| `scripts/check-tracked-files.sh`, `python3 scripts/kb.py lint` | rc 0 each; 0 errors |
+
+The test runs had `CARGO_INCREMENTAL=0`, at the workspace profile. An earlier run on `9a68fb1` had stopped while
+compiling, on a full disk, before any test.
+
+**Not run:** the whole banked layer (`validation/validate.sh`), and the ignored long-tier rows, `validate-mlm-sigma`
+among them. Commits after `60b4de9` change this report only.
 
 ## Items
 
@@ -132,12 +159,14 @@ Each mutation was applied alone, in a worktree of its own.
 - "mmnl² enters the cut-implied ŝ floor": met.
 - "`p p > e+ ve` with mmnl = 120, mmnlmax = 200 and ptl = 0 integrates": met, `w_mmnl_ptl0`.
 - "a test pins the floor": met.
-- "cards 57, 58, 328 and 329 integrate": **open**, the `--check` runs are not finished; card 58 cut to 0 and 1 jet integrates and agrees.
+- "cards 57, 58, 328 and 329 integrate": shown by `--check` on all four, and by
+  σ on card 58 cut to 0 and 1 jet. None was integrated with its 2- to 4-jet lines.
 
 **`zero-tau-floor-refuses-finite-cross-sections`**
 - "`p p > vl vl~` with no cuts … agree[s] with MadGraph": met, `znunu_nocut`.
 - "an MLM Z → νν̄ card whose htjmin removes the 0-jet line … agree[s]": met, `znunu_0j1j_mlm`.
-- "cards 199, 200, 1006–1010 and 351 are re-read": **open**, the same; card 351 cut to 0 and 1 jet integrates and agrees.
+- "cards 199, 200, 1006–1010 and 351 are re-read": met: none is refused, by `--check` on
+  all eight. σ agrees on card 351 cut to 0 and 1 jet.
 
 ## Concepts corrected
 
