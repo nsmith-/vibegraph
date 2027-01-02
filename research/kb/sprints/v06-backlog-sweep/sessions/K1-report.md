@@ -134,7 +134,7 @@ Their cards hold the same lines in another order. They generate an interference,
 outside each other's cone of 0.1. Binaries before and after P3 write byte-identical grid artifacts for it at a fixed seed.
 
 **The card runs, but its σ is not tested to any useful accuracy.** MadGraph 3.7.1 is steady, and its five seeds are 0.988(8) of
-the record. Five seeds here at 80 iterations of 250 000 points give, over MadGraph's mean, 1.12(4), 1.06(7), 1.01(8), 1.13(16)
+the record. Five seeds here at 80 iterations of 250 000 points give, over MadGraph's mean, 1.12(4), 1.05(7), 1.01(8), 1.12(16)
 and 0.4(8). The unweighted mean is 0.95(13); four of the five read high, and weighting by the errors would give 1.09(3). The runs
 warn that they miss their target and that 2.6 % of the points were zeroed as degenerate.
 
