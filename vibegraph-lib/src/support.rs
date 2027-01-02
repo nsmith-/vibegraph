@@ -62,7 +62,7 @@ const BOUND_ERRORS: f64 = 2.0;
 /// `ptl` the beams can barely reach 1 to 143 over eighteen runs (six seeds at
 /// each of three `ptl`). The floor is ten times the resonance's worst and four
 /// and a half times below the lowest legitimate run measured.
-pub const MIN_EFFECTIVE_POINTS: f64 = 20.0;
+pub(crate) const MIN_EFFECTIVE_POINTS: f64 = 20.0;
 
 /// How many times the mean variance of the other kept iterations the heaviest may
 /// have in a run accepted as [`CancelledSigma`]; from four kept iterations on the

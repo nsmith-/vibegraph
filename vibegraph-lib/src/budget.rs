@@ -549,7 +549,7 @@ impl ConvergenceReport {
     /// summed variance: `1/k` where `k` iterations quote one error, and near one
     /// where a single iteration's draws set the error of the whole run. At least
     /// a half for one or two iterations, and NaN where none quotes an error.
-    pub fn largest_variance_share(&self) -> f64 {
+    pub(crate) fn largest_variance_share(&self) -> f64 {
         let variances = || {
             self.per_iteration
                 .iter()
