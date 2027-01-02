@@ -138,7 +138,8 @@ All on 8e3059bd, which contains the integration branch at 8d895a91.
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | ok |
 | `cargo test --workspace --no-fail-fast` | 2740 passed, 0 failed, 32 ignored |
 | `cargo test --locked --workspace --no-fail-fast`, in a worktree without the `mg5amcnlo` submodule, first run | 2739 passed, **1 failed**, 32 ignored |
-| the same, second run | still running |
+| the same worktree, `cargo test --locked -p vibegraph --test cli_batch_stop`, twice after | 10 passed, 0 failed, both times |
+| the same worktree, the whole suite again | stopped by a time limit I set, after 304 passed, 0 failed |
 | `cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_sigma --test validate_hadronic` | 30 passed, 0 failed, 59 ignored |
 | `python3 scripts/kb.py lint` | ok |
 
