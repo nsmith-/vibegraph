@@ -230,11 +230,35 @@ pub fn hadronic(
         &channel_members,
         model,
         n_channels,
-        totals,
+        &configuration_totals(integ, totals),
         unit,
     )?;
-    assert_eq!(shares.len(), integ.share_count(), "one entry per share");
+    let counted: usize = integ
+        .parts()
+        .iter()
+        .map(|part| part.configuration_share_count())
+        .sum();
+    assert_eq!(shares.len(), counted, "one entry per configuration share");
     Ok((shares, members))
+}
+
+/// The shares of `totals` that are configurations', part after part: each
+/// part's own, without its process lines' that follow them.
+fn configuration_totals(integ: &MultiplicitySum<'_>, totals: &[ShareResult]) -> Vec<ShareResult> {
+    if totals.is_empty() {
+        return Vec::new();
+    }
+    integ
+        .parts()
+        .iter()
+        .enumerate()
+        .flat_map(|(k, part)| {
+            let at = integ.share_offset(k);
+            totals[at..at + part.configuration_share_count()]
+                .iter()
+                .copied()
+        })
+        .collect()
 }
 
 /// [`hadronic`] over each part's channels given as the `(group, channel)` pairs
