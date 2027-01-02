@@ -544,3 +544,4 @@
 * **The three-jet gap, a third estimate:** `u d > ve ve~ g u d` at 500 GeV by flat phase space over MadGraph's own matrix element, 48 million points: 365.8(13) fb with jets above 20 GeV and 151.6(3) above 30, against 365.8(8) and 151.4(3) here. Our side is right there. Above 10 GeV
   it is too noisy to decide, 1.150(11) pb. MadEvent with fixed points is running on the card's own cuts.
 * **The three-jet gap is MadEvent's adaptive sampling,** at fixed beams: with a fixed number of points (20 000 × 5, no refine, last three iterations by points) 3.7.1 gives 1.1644(5) pb at 500 GeV, against 1.148(2) from its normal run and 1.169(3) here. The same recipe on the card's own cuts is running.
+* **Owner's decision:** sessions may run MadGraph on models downloaded from the CMS generator model store, and from no other site. A1 is asked for rows on SMEFTsim with a CKM phase, dim6top, `SM_Composite_Top_Ops_UFO` and, if cheap, `2HDM_UFO`; the store has all four.
