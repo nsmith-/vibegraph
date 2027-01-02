@@ -324,10 +324,44 @@
 
 * **L4, interim.** MadGraph's rule for a decay without nested parentheses, from its source and 23 cards. Decisions
   [P16](decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md) (drop with a warning) and
-  [P17](decisions/P17-sum-two-lines-that-give-one-process.md) (sum equal lines with a warning). L4 commits after D1 and V1.
+  P17 (sum equal lines with a warning; reversed below). L4 commits after D1 and V1.
 * **I1: the four CMS cards missed a region.** Their refusals were right. P15 is amended so that it does not accept such a run.
   The orchestrator unfolded the four tables itself and found the same single iterations.
 
 * **L1, interim:** MadGraph 3.7.1 repeats 0.3748(20) pb on card 408, as vibegraph reads; 3.5.7 reads low like the 2.9.18
   reference. Suspected: a false Z pole in the older `get_channel_cut` (`genps.f`). One seed each so far. Allowed: the
   upstream tag v2.9.18, in scratch.
+* **The user reversed P17 (2027-01-02):** [two lines that give one process stay an error](decisions/P17-refuse-two-lines-that-give-one-process.md),
+  which says that MadGraph counts the process twice. L4 was told before it built anything. The LQLQ cards stay refused, with this reason.
+* **Hermetic gate on 081e2a93** (all of wave 1, D1's first part, V1's first two), run by the orchestrator: fmt and both clippy
+  forms clean, 2732 passed, 0 failed, 32 ignored, script self-tests pass. **M2 checked** by hand: on `p p > z j` with `p p > z j j`
+  and `ptj2min = 30` the record gives line 1 as zero, "ptj2min = 30 needs 2 jets and the final state has 1". Z0 rehearses CI.
+* **L3, interim: the 4% on the vector-like-lepton cards is gone at head.** Card 787, 5 seeds a side: 8.593(10)e-4 pb against MadGraph
+  3.7.1's 8.574(11)e-4. Probably fixed by #321 (v0.4.1), which is being tested by reverting its line. The readings in
+  the item are from v0.2.2 and v0.3.0. L2 is told to read the current head first.
+* **A1, interim:** the charged-coupling defect also hits vertices of bosons alone (`W H+ A` in every 2HDM type model). Fixed on
+  its branch, 14 rows. Asked for: one σ before and after, no silent four-fermion contact, and a trial cherry-pick onto v0.5.1.
+* **M2's banked layer is green** on 86b77650 (`validation/validate.sh`): 3283 passed, 0 failed, 120 ignored. Of 220 measured cells 215 pass
+  and 5 are warnings that the manifest does not enforce. The samples row of `ee_to_mumua` (KS p = 0.004) is a standing one: the
+  manifest's own diagnosis puts the error in the banked sample. M2 archived.
+* **L4, interim:** built and tested, waiting for D1 and V1 in `chain.rs`. Card 98 without its duplicate lines reads 610.5(5) zb, and half of
+  MadGraph 3.7.1's double count is 610.8(4): the dropped W decay and the factor of two are both confirmed. For the merge of D1 and V1: both
+  texts of the `chain-jamps` entry in `validation/manifest.toml` are kept.
+* **L3 merged** (5cc03b6b, the report only). The 4% on the vector-like-lepton cards was the floor on the decay window's width, which
+  #321 removed in v0.4.1: head agrees with MadGraph 3.7.1 at 1.0022(17) and 1.0017(15) on cards 787 and 142, and putting the floor back gives
+  3.4%. Closed: `vlferm-4321-to-4b-reads-high`. Checked by the orchestrator: its public top chain reads 975.6, 976.8 and 975.5(1.1) µb on
+  three seeds, MadGraph 977.1(5). Two follow-ups go to L3 after D1 is merged: the σ row, and four concepts that still describe the floor. For the
+  close-out: cards with a very narrow forced line, last read before v0.4.1, are worth reading again.
+* **L2, interim:** on card 195 the diagrams (21456) and |M|² (four classes, 1e-12) equal MadGraph 3.7.1's. The current code still reads about 6.19 pb
+  (one short seed). 3.7.1 on the whole card is running. Allowed: MadGraph 2.6.5 and Python 2.7, in scratch.
+* **I1, interim: the spike of the refused VBS card 709 comes from the automatic τ map.** `--map-tau log` gives 10⁵ effective points where the
+  default gives about 12. The limit in [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) is now max(1/2, 3/(k+2)). A change of the automatic rule is a
+  separate piece after I1's hand-back. The orchestrator repeats the comparison with another PDF set.
+* **The orchestrator repeated I1's comparison** on the reduced 709, with PDF 247000 and 300k × 8: seed 1 reads −169.9(1.0) ab with
+  `--map-tau log`, and 0.0 effective points (refused) with the default. Seeds 2 and 3 are running.
+* **V1 item 3 merged** (c0123e5c): a `$` on a decay vetoes that decay's own lines. Authors, trailers and scope checked; no private
+  content. Its gate: 2735 passed, 0 failed. Closed: `onshell-veto-on-decay-refused`, and `onshell-veto-with-pairing-weighted-cut-refused`,
+  since cards 54 and 53 integrate with their own PDF at −1.1% (error 2.4%) and +0.3% (2.7%) of MadGraph's σ. `zh_h4l_veto` stays in plain `cargo test`
+  although its test takes 210 s: it is the item's oracle. Its five seeds sit at +2.4 and twenty others at +0.7.
+* **D1's last part merged** (75737434): test rows, references and a toy model only, no library code. Its own gate is still running, so the
+  orchestrator gates the merge. D1's MadGraph runs on the private chain cards were refused by its permission check and left. L4 and L3 may now finish.

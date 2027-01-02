@@ -40,8 +40,13 @@ one card, and the safe rule catches 5 of 36 refused ones. The cost is accepted.
 136, 726) show something else than cancellation. One iteration holds most of the variance (I1: 85 to 93%; the orchestrator's
 cruder count: 67 to 86%), and its value equals its error, which is what a single point gives. So a region was missed and
 then hit once. The first form of this decision would have accepted 709. A cancelling run is therefore
-accepted only if it kept at least 3 iterations and none carries more than half of the variance. **The four cards stay
+accepted only if no kept iteration carries more than max(1/2, 3/(k+2)) of the variance, where k is the number of kept
+iterations: 3/4 for two, 3/5 for three, half from four up. On I1's groups that refuses 3 to 5% of honest runs at any k from 2 to 6, and 13 to
+23% of the spiking ones, so most short spiking runs still pass with the warning. **The four cards stay
 refused,** with a message that gives this reason.
+
+**The cause on 709** (I1, on one subprocess of the card): the automatic draw of ŝ puts nearly all points at low ŝ, and the operator's
+interference lies at high ŝ. With `--map-tau log` the effective sample goes from about 12 to 10⁵. The message suggests that flag.
 
 **Precedent.** None on signed weights. The guard's own reason is a number "set by those few draws"
 (`support.rs`), which is not the case here.

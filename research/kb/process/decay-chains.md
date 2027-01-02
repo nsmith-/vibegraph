@@ -132,6 +132,7 @@ the 6 of the undecayed final state.
 - `Diagram::provenance: Provenance { process (the @N), decays: Vec<DecayOrigin { node,
   prop }> }`, not part of the key. `ChainNode` is the preorder index of a decay on the
   card: the core is 0, and `(t > w+ b, w+ > e+ ve), t~ > w- b~` numbers its decays 1, 2, 3.
+  The `$` veto finds a propagator's list by it.
   Event records find a forced line's mother through `Diagram::final_state_side`
   ([resonance records](../events/resonance-records.md)).
 - `Prop::particle` is the particle of the slot at `endpoints[1]`; renumbering a diagram
@@ -147,10 +148,11 @@ the 6 of the undecayed final state.
 - decays that give final states of different multiplicities;
 - an **ambiguous forced line**: in `e+ e- > z e+ e-, z > e+ e-` the core holds its own
   s-channel `Z → e+ e-`, so after permutation one graph is stitched twice with a different
-  line forced (64 stitched against 60 filtered).
+  line forced (64 stitched against 60 filtered);
+- two decays of one particle to the same products with **different `$` lists**
+  ([s-channel restrictions](s-channel-restrictions.md)).
 
-Card-level refusals: a polarization on a decayed leg (`DecayedPolarization`), a `$` inside
-a decay (`DecayOnShellVeto`), and an overall order that a part bounds with `==` or `>`
+Card-level refusals: a polarization on a decayed leg (`DecayedPolarization`), and an overall order that a part bounds with `==` or `>`
 (`ChainOrders`).
 
 **Overall orders** (`@1 QED=4`) are supported: each part's upper bound becomes the lesser
@@ -193,7 +195,13 @@ an overall order is removed (`helas_objects.py:3986`). [^n38-d3]
    pairings of identical fermions across decays are compared through the signed sum of
    MadGraph's amplitude at exchanged momenta. The same shapes are container-equal to the
    filtered undecayed final state (`stitched_arrowless_lines_are_the_filtered_final_state`).
-   Every row is colourless.
+   Nine more rows, on `vibegraph_toy_diquark_UFO`, have several colour flows and are
+   compared per flow, MadGraph's `JAMP`s placed by the colour lines they connect, and in
+   |M|² through the colour matrix: a diquark stitched at an epsilon vertex (both charges)
+   and at a sextet vertex, two identical fermions made through a sextet and both decaying,
+   and fermions decaying through an epsilon, a sextet or a leptoquark vertex. None carries
+   a gluon, so an epsilon or a sextet next to a generator is not covered on a chain; an
+   octet Majorana fermion on a chain is refused.
 
 These oracles are blind to the forced-window phase space, which the σ gates cover.
 

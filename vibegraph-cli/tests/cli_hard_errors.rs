@@ -51,18 +51,18 @@ fn cli_polarized_beam_card_is_refused() {
     );
 }
 
-/// A forbidden on-shell s-channel on a decay of a decay chain is refused by the
-/// card check, naming the decay, before any model or artifact is read: the
-/// veto marks the core's propagators only, so the decay's list would go unread.
+/// Two decays of one particle to the same products under different `$` lists are
+/// refused, naming the line: an exchange of the identical products is one diagram with
+/// two sets of vetoed lines.
 #[test]
-fn cli_a_forbidden_onshell_line_on_a_decay_is_refused() {
+fn cli_decays_vetoed_in_two_ways_are_refused() {
     let home = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
 
     let proc_card = cwd.path().join("proc_card.dat");
     std::fs::write(
         &proc_card,
-        "import model sm\ngenerate e+ e- > z h, h > e+ e- mu+ mu- $ z\n",
+        "import model sm\ngenerate e+ e- > z z, z > e+ e- mu+ mu- $ z, z > e+ e- mu+ mu-\n",
     )
     .unwrap();
 
@@ -75,10 +75,13 @@ fn cli_a_forbidden_onshell_line_on_a_decay_is_refused() {
         .output()
         .expect("spawn vibegraph");
 
-    assert!(!output.status.success(), "a '$' on a decay must be refused");
+    assert!(
+        !output.status.success(),
+        "two '$' lists on one decay must be refused"
+    );
     let stderr = stderr_of(&output);
     assert!(
-        stderr.contains("'$ z' is on the decay") && stderr.contains("h > e+ e- mu+ mu-"),
+        stderr.contains("different '$' lists") && stderr.contains("z > e+ e- mu+ mu- $ z"),
         "got:\n{stderr}"
     );
 }

@@ -513,47 +513,115 @@ pub fn enumerate_lines_in(
     }
 }
 
-/// A card's forbidden on-shell s-channels (`$ A`), one list per process line.
+/// A card's forbidden on-shell s-channels (`$ A`): per process line, one list for its
+/// core and one for each of its decays.
 ///
-/// Each line's list marks the propagators of its own subprocesses only, as
-/// MadGraph marks a process's diagrams with that process's list while it
-/// generates them (`Amplitude.generate_diagrams`, `diagram_generation.py:781`).
-/// A subprocess's line is found by the process number its diagrams carry
-/// ([`Provenance::process`]).
+/// Each list marks the propagators of its own process only, as MadGraph marks a
+/// process's diagrams with that process's list while it generates them, a decay's before
+/// it is attached (`Amplitude.generate_diagrams`, `diagram_generation.py:781`). A
+/// subprocess's line is found by the process number its diagrams carry
+/// ([`Provenance::process`]), and a propagator's decay by the chain node the diagram
+/// records for it.
 ///
 /// [`Provenance::process`]: diagram::Provenance
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OnShellLists {
-    /// Per process number, its line's list as sorted PDG codes, empty for a line
-    /// without one.
-    by_process: std::collections::BTreeMap<u32, Vec<i64>>,
+    by_process: std::collections::BTreeMap<u32, LineLists>,
+}
+
+/// One process line's `$` lists as sorted PDG codes, by chain node: the core's, then each
+/// decay's in the order [`ChainNode`](diagram::ChainNode) numbers them. Trailing empty
+/// lists are left out, so two lines without a `$` hold the same lists whatever decays
+/// they have.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LineLists(Vec<Vec<i64>>);
+
+impl LineLists {
+    /// The lists of `process` and its decays.
+    fn of_process(process: &SupportedProcess, model: &UFOModel) -> Result<Self, DiagramError> {
+        fn collect(
+            process: &SupportedProcess,
+            model: &UFOModel,
+            out: &mut Vec<Vec<i64>>,
+        ) -> Result<(), DiagramError> {
+            let aliases = model_aliases(&process.aliases, model);
+            let mut ids =
+                forbidden_s_channel_ids(&process.forbidden_onshell_s_channels, &aliases, model)?;
+            ids.sort_unstable();
+            ids.dedup();
+            out.push(ids);
+            process
+                .decays
+                .iter()
+                .try_for_each(|decay| collect(decay, model, out))
+        }
+        let mut lists = Vec::new();
+        collect(process, model, &mut lists)?;
+        while lists.last().is_some_and(Vec::is_empty) {
+            lists.pop();
+        }
+        Ok(LineLists(lists))
+    }
+
+    /// The lists of `process`, a decay that is chain node `node` of its line, as its own
+    /// diagrams read them: it is their core, so its list is the one of node 0, while the
+    /// decays below it keep the numbers they have in the whole chain.
+    fn rooted_at(
+        process: &SupportedProcess,
+        node: diagram::ChainNode,
+        model: &UFOModel,
+    ) -> Result<Self, DiagramError> {
+        let mut lists = Self::of_process(process, model)?;
+        if lists.0.len() > 1 {
+            let above = std::iter::repeat_n(Vec::new(), node.0);
+            lists.0.splice(1..1, above);
+        }
+        Ok(lists)
+    }
+
+    /// Whether neither the core nor a decay has a list.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The list of one node of the line's decay chain.
+    pub(crate) fn node(&self, node: diagram::ChainNode) -> &[i64] {
+        self.0.get(node.0).map_or(&[], Vec::as_slice)
+    }
+
+    /// The lists of a line without decays, or with a list on its core alone.
+    #[cfg(test)]
+    pub(crate) fn core(ids: &[i64]) -> Self {
+        LineLists(vec![ids.to_vec()])
+    }
 }
 
 impl OnShellLists {
-    /// Whether no process line has a `$` list.
+    /// Whether no process line, nor any of its decays, has a `$` list.
     pub fn is_empty(&self) -> bool {
-        self.by_process.values().all(Vec::is_empty)
+        self.by_process.values().all(LineLists::is_empty)
     }
 
-    /// Every PDG code some line's list names, sorted, each once: for a message
-    /// that names a card's restrictions. Never what a subprocess is vetoed by,
-    /// since it marks lines another process line forbids.
+    /// Every PDG code some list names, sorted, each once: for a message that names a
+    /// card's restrictions. Never what a subprocess is vetoed by, since it marks lines
+    /// another process line, or another part of a decay chain, forbids.
     pub fn ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self.by_process.values().flatten().copied().collect();
+        let lines = self.by_process.values();
+        let mut ids: Vec<i64> = lines.flat_map(|line| &line.0).flatten().copied().collect();
         ids.sort_unstable();
         ids.dedup();
         ids
     }
 
-    /// The list of the line `diagrams` were enumerated from, or `None` when the
+    /// The lists of the line `diagrams` were enumerated from, or `None` when the
     /// card these lists were read from has no such line.
-    pub(crate) fn of(&self, diagrams: &[Diagram]) -> Option<&[i64]> {
+    pub(crate) fn of(&self, diagrams: &[Diagram]) -> Option<&LineLists> {
         let process = diagrams.first()?.provenance.process;
-        self.by_process.get(&process).map(Vec::as_slice)
+        self.by_process.get(&process)
     }
 }
 
-/// The card's forbidden on-shell s-channels (`$ A`) per process line, each list
+/// The card's forbidden on-shell s-channels (`$ A`) per process line and decay, each list
 /// read as the `$$` list is: the particle as written, compared against a
 /// propagator's oriented s-channel id, so `$ t` leaves an s-channel `t~` alone.
 ///
@@ -566,13 +634,9 @@ pub fn forbidden_onshell_lists(
 ) -> Result<OnShellLists, DiagramError> {
     let mut lists = OnShellLists::default();
     for (i, process) in proc_card.processes.iter().enumerate() {
-        let aliases = model_aliases(&process.aliases, model);
-        let mut ids =
-            forbidden_s_channel_ids(&process.forbidden_onshell_s_channels, &aliases, model)?;
-        ids.sort_unstable();
-        ids.dedup();
+        let line = LineLists::of_process(process, model)?;
         if let Some(seen) = lists.by_process.get(&process.id) {
-            if *seen != ids {
+            if *seen != line {
                 let first = proc_card.processes[..i]
                     .iter()
                     .find(|p| p.id == process.id)
@@ -583,7 +647,7 @@ pub fn forbidden_onshell_lists(
                 });
             }
         }
-        lists.by_process.insert(process.id, ids);
+        lists.by_process.insert(process.id, line);
     }
     Ok(lists)
 }

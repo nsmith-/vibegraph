@@ -53,7 +53,7 @@ card at once rather than the first.
 | Integrate artifact | `generate`'s artifact read | An artifact recording `σ = 0`. |
 
 `SupportedCard` is a **narrower type**: it has no field for a refused feature,
-so code downstream cannot read a `$` on a decay or a squared-order constraint,
+so code downstream cannot read a polarization on a decayed leg or a loop specifier,
 because the type has nowhere to hold one.[^check-rs] The run card follows the same
 pattern through its classification table
 ([run-card field classification](../run-card/field-classification.md)): each
@@ -75,7 +75,7 @@ Each variant of `Unsupported` carries the MadGraph feature and the work that
 would lift it. Its doc table in `check.rs` replaces scattered "descoped" lists.
 Variants today include `SquaredOrder`, `WeightedOrder` (`==`/`>`), `LoopSpec`
 and `PhotonTag` (NLO), `DecayedPolarization`, `PropagatorPolarization`,
-`DecayOnShellVeto`, `ChainOrders`, `ProcessOption`, `SetOption`,
+`ChainOrders`, `ProcessOption`, `SetOption`,
 `LaunchDialogue`, `ModelOption` and `Command`. Two more, `MixedInitialStates` and
 `InitialState`, report MadGraph errors rather than missing features.
 
