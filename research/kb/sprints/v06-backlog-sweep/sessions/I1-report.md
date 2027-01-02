@@ -249,6 +249,10 @@ more seeds, 20000 × 8:
 σ agrees. The excess scatter of the first 40, which contain the seed that started this, is not confirmed by the 80 new ones: 1.24 is 1.5 standard deviations above
 1. A quoted error about 10% too small at this budget is not excluded.
 
+The rule also moves a chain row that my scan of the cards missed: `g g > z u u~, z > u u~` (`gg_zuu`, `gg_zuu_cut`; three core legs). In the gated, single-pairing mode it reads
+7.205 ± 0.006 pb against MadGraph's 7.206 ± 0.013, and 5.278 ± 0.004 against 5.288 ± 0.009. The informational mode with all pairings prints a pull of +2.99: 7.249 ± 0.006, where J-W1 had
+7.249 ± 0.009 before the change. That difference is MadGraph's single pairing, not the map.
+
 `generate` refuses a grid whose ŝ range the bound moved (`l+ l- j`, `mmll = 50`, made by the older build) and says to integrate again; an older Drell–Yan grid
 with `mmll = 60` still generates.
 
