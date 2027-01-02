@@ -214,7 +214,7 @@ the logs.
 | `pixi run -e helas-validation validate-helas` | 1 passed; the regenerated reference differs from the committed one by at most 1.7e-15 and was not committed |
 | `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed. Without `--skip-deps` the f2py probe does not build in this container (`'nexternal' undeclared`) |
 | `pixi run validate-reweight` | 1 and 3 passed |
-| `pixi run --skip-deps validate` | **still running** |
+| `pixi run --skip-deps validate` | 3395 passed, 11 failed in 127 targets (exit 101); all validation-report cells measured. Eleven tests in four files failed (`color_cf_oracle` 2, `color_flow_tags_oracle` 2, `validate_alphas` 1, `validate_scales` 6): all on `ee_to_ttx_np1` and `_np2`, two directories my failed `validate-amplitudes` run had generated and the reference bundle does not hold. With them removed, the same four binaries pass: 127, 272, 2 and 10, 0 failed |
 | `python3 scripts/kb.py lint` | 0 errors, 12 warnings, none on a file of this session |
 
 ## Items
@@ -313,6 +313,36 @@ on them as well (Found 1).
      where MadGraph has zero, of 2.9% and 6.8% of the largest. |M|² of one helicity is
      off by 0.35% and 1.4% there. The size grows with the coefficient, and no σ was
      measured.
+
+   **Size**, SMEFTsim `top` at C/Lambda^2 = 1 TeV^-2, `b vt > t ta-` at 1 TeV, mean of
+   5 seeds, v0.5.1 against the new binding, no MadGraph run:
+
+   | `cleQt1Re33`, `cleQt3Re33` | v0.5.1 | new binding |
+   |---|---|---|
+   | 0, 1 | 93.20 pb | 93.44 pb |
+   | 1, 1 | 93.79 pb | 84.47 pb |
+   | -1, 1 | 93.83 pb | 103.62 pb |
+
+   The release misses the interference of the scalar and the tensor operator. **v0.2.3 to
+   v0.5.1 are wrong** on the last two rows; v0.2.0 to v0.2.2 give 84.23(4) and
+   103.30(6) pb, right within 0.3%; v0.1.0 refuses the model (one seed each). Other contact
+   structures were not tried on old releases. In
+   `g b > t ta- vt~` at 1 TeV, where the resonant W dominates, nothing moves beyond the
+   errors of 0.2%. In the `topU3l` variant the operators carry the tau's Yukawa coupling and
+   σ does not move at C/Lambda^2 = 1 TeV^-2.
+
+   **Which operators**, each alone at 1, from the vertices (a census, not a cross section):
+
+   | SMEFTsim 3 variant | right at a real coefficient | changes at a real coefficient |
+   |---|---|---|
+   | `topU3l`, `top` | every scalar and vector operator | `cleju3`, `cleQt3` |
+   | `U35`, `MFV` | the vertices whose CKM elements are real | `clequ3` everywhere; every other charged operator but `cll1` on the vertices with a complex CKM element |
+   | `general` | 458 coefficients | 1222, real and imaginary parts together |
+
+   An imaginary coefficient of a scalar or vector operator has the wrong sign. The two
+   dim6top versions change for `ctlT`, `cQtqd1T`, `cQtqd8T`, `cQbqu1T`, `cQbqu8T` and their
+   flavour-changing forms. No public model is refused for a contact (423
+   directories; 28 have charged ones).
 
    A binding with which the 8 toy rows and these two agree exists, on top of this
    branch. Its library tests pass; its mutations, census and the full gate are not done. `closes_when`: every structure of the contact toy agrees per
