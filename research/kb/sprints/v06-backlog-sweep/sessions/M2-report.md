@@ -79,7 +79,7 @@ mutations `no_stop_*` and `emit_check` below put its behaviour back one part at 
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
 | `cargo test --workspace --no-fail-fast` | rc 0; 91 binaries, 2710 passed, 0 failed, 32 ignored |
 | `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0; 91 binaries, 2710 passed, 0 failed, 32 ignored |
-| `bash validation/validate.sh` (what `pixi run --skip-deps validate` runs; holds `validate_unweighting` and `cli_generate_proton`) | **running; no result yet** |
+| `bash validation/validate.sh` (what `pixi run --skip-deps validate` runs; holds `validate_unweighting` and `cli_generate_proton`) | rc 0; 121 binaries, 3283 passed, 0 failed, 120 ignored; 215 of 220 measured cells pass, 5 are warnings the manifest does not enforce |
 
 `pixi` is not installed in this container, so the scripts behind its tasks were run
 directly. The three allowed fetches were made with `VIBEGRAPH_FETCH_CONSENT=1`; `zstd` was

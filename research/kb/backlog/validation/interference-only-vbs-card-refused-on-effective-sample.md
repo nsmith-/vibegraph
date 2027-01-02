@@ -74,3 +74,7 @@ refusals cost 9.8–71 h each.
 **709 and 760 are the same card** (validator, 2027-01-02: run, proc and param cards equal by value, one model;
 MadGraph gives -1.284e-3 pb for both). "709's run card" above is wrong: one was refused and the other accepted because of the run
 (fixed budget against a target of 0.01), not the card.
+
+**Diagnosed from the iteration tables (sprint P's I1, 2027-01-02): a missed region, not cancellation.** On 709, 764, 136 and 726
+one iteration holds most of the variance, with a value equal to its error: one point. On three of the
+four the other iterations lie below MadGraph in size. Which channel it is, is being looked for on a reduced 709.
