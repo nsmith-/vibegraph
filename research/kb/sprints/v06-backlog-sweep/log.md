@@ -308,3 +308,7 @@
 * **The user answered (2027-01-02).** P3 is confirmed: reproduce, and write an upstream report. P4: a run-card flag may add
   dark-matter codes if CMS patches MadGraph to count them. MadGraph has no such list for cuts; MadWeight has one.
   **The validator request has been relayed by the user;** its answer comes on `steering/sprint-p-inputs` of valdb.
+* **V1 checked** on 2a57b2a8 by the orchestrator: 22 veto and pairing tests pass, and every required row of
+  `cli_onshell_veto` agrees with MadEvent, as do the four rows of `onshell_veto_list_rows` (`dy_two_lists` 481.93(24) against
+  481.89(34) pb). Not re-run: `zev_veto`. The orchestrator's first try failed on a full disk, and then on a PDF set
+  missing from its checkout.
