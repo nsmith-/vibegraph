@@ -214,7 +214,9 @@ varies". They timed out before that refusal existed, so `--check` first.
 
 - **Two lines with the same `@N` and different `$` lists are refused here and accepted by
   MadGraph.** A diagram records only the number of its line. The message says to use
-  different numbers, which unnumbered lines get by themselves.
+  different numbers, which unnumbered lines get by themselves. No card in this
+  checkout does it: 145 files hold process lines, 2 of them a `$` list, one of those
+  over several lines. CMS's cards are not in the checkout and were not counted.
 - **A card that generates one subprocess twice is refused here and summed by MadGraph.**
   This is not new and not about `$`.
 

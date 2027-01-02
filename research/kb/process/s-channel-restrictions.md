@@ -165,7 +165,10 @@ Scope of `$` here:
   `u u~ > e+ e- $ z` beside `d d~ > e+ e- $ h`
   (`onshell_veto_lists_sigma_reference.json`).
 - **Two lines that give the same subprocess**: in MadGraph neither wins. It generates and
-  keeps both, each marked by its own list, and sums them. This crate refuses such a card
+  keeps both, each marked by its own list, and sums them. Run on 3.7.1:
+  `e+ e- > mu+ mu- $ z` beside the same with `$ h` writes one directory with the vetoed
+  `Z` and one without, or, both `@1`, two matrix elements in one directory
+  (`output standalone` keeps only the last line's). This crate refuses such a card
   (`DiagramError::DuplicateSubprocess`), with or without a `$`, because the sum counts the
   subprocess twice. Two lines may still share a subprocess's particles with disjoint
   polarizations or decay assignments, and then each keeps its own line's list.

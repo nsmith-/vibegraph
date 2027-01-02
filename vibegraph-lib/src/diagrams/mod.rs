@@ -467,7 +467,9 @@ impl OnShellLists {
         self.by_process.values().all(Vec::is_empty)
     }
 
-    /// Every PDG code some line's list names, sorted, each once.
+    /// Every PDG code some line's list names, sorted, each once: for a message
+    /// that names a card's restrictions. Never what a subprocess is vetoed by,
+    /// since it marks lines another process line forbids.
     pub fn ids(&self) -> Vec<i64> {
         let mut ids: Vec<i64> = self.by_process.values().flatten().copied().collect();
         ids.sort_unstable();
