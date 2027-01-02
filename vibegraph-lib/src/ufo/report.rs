@@ -233,8 +233,7 @@ fn reads(model: &UFOModel, sets: &[DiagramSet]) -> Reads {
                 r.masses_widths.insert(p.width_param.clone());
             }
             for vertex in &d.vertices {
-                for &key in model.vertex_def(vertex.interaction).couplings.keys() {
-                    let coupling = model.bound_coupling(vertex.interaction, key).id;
+                for coupling in model.bound_coupling_ids(vertex.interaction) {
                     r.couplings
                         .extend(model.coupling_def(coupling).deps.iter().cloned());
                 }
@@ -799,9 +798,8 @@ mod tests {
         for set in &process {
             for d in &set.diagrams {
                 for v in &d.vertices {
-                    for &key in model.vertex_def(v.interaction).couplings.keys() {
-                        used.insert(model.bound_coupling(v.interaction, key).id.index());
-                    }
+                    let bound = model.bound_coupling_ids(v.interaction);
+                    used.extend(bound.iter().map(|c| c.index()));
                 }
             }
         }

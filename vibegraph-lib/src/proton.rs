@@ -1171,11 +1171,10 @@ pub(crate) fn vanishes_at_card(
     !set.diagrams.is_empty()
         && set.diagrams.iter().all(|diagram| {
             diagram.vertices.iter().any(|vertex| {
-                let couplings = &model.vertex_def(vertex.interaction).couplings;
+                let couplings = model.bound_coupling_ids(vertex.interaction);
                 !couplings.is_empty()
-                    && couplings.keys().all(|&key| {
-                        let value =
-                            evaluated.coupling(model.bound_coupling(vertex.interaction, key).id);
+                    && couplings.into_iter().all(|coupling| {
+                        let value = evaluated.coupling(coupling);
                         value.re == 0.0 && value.im == 0.0
                     })
             })
