@@ -308,6 +308,40 @@ fn integrate_with_env(cwd: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (bool, St
     (output.status.success(), common::stderr_of(&output))
 }
 
+/// `$VIBEGRAPH_CVMFS_SETS` stands in for the CVMFS LHAPDF directory: a set there
+/// is read from it, after the data path. [`common::vibegraph`] sets it empty,
+/// which leaves the tier off whatever the host mounts; the run of a command built
+/// by it cannot show that where nothing is mounted, so its environment is read.
+#[test]
+fn the_cvmfs_directory_can_be_replaced_and_the_shared_command_switches_it_off() {
+    let cwd = tempfile::tempdir().unwrap();
+    let cvmfs = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let on_cvmfs = placeholder_set(cvmfs.path());
+    let replaced = ("VIBEGRAPH_CVMFS_SETS", cvmfs.path().as_os_str());
+
+    let (ok, stderr) = integrate_with_env(cwd.path(), &[replaced]);
+    assert!(!ok && stderr.contains(&loaded_from(&on_cvmfs)), "{stderr}");
+
+    let on_data_path = placeholder_set(data.path());
+    let (ok, stderr) = integrate_with_env(
+        cwd.path(),
+        &[replaced, ("LHAPDF_DATA_PATH", data.path().as_os_str())],
+    );
+    assert!(
+        !ok && stderr.contains(&loaded_from(&on_data_path)),
+        "{stderr}"
+    );
+
+    let cmd = common::vibegraph(cwd.path(), cwd.path());
+    assert!(
+        cmd.get_envs()
+            .any(|(name, value)| name == "VIBEGRAPH_CVMFS_SETS"
+                && value.is_some_and(|v| v.is_empty())),
+        "the shared command leaves the CVMFS tier on"
+    );
+}
+
 /// `$LHAPDF_DATA_PATH` is a `:` list read in order: an empty entry and an
 /// entry without the set are passed over, and the first entry holding it is
 /// where the set is read from.
