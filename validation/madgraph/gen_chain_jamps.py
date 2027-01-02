@@ -130,6 +130,10 @@ D3_POLE, D6_POLE = (600.0, 8.0), (650.0, 9.0)
 M_POLE, K_POLE, B_POLE = (350.0, 3.0), (400.0, 5.0), (300.0, 4.0)
 EM, NE, MU, NM, TA, Z = 11, 12, 13, 14, 15, 23
 
+# A `bt` heavy enough to decay to a `d3` on its pole, and the two decays of a pair.
+HEAVY_B = (("mass", BT, 1200.0), ("decay", BT, 10.0))
+BOTH_NESTED = ("bt bt~, (bt > ut~ d3~, d3~ > ut dt), (bt~ > ut d3, d3 > ut~ dt~)")
+
 # Four points on a stitched line: two on the peak, one on its tail, one far below.
 ONE = [[0.1], [-0.7], [4.0], [-10.0]]
 TWO = [[0.1, -0.4], [-0.7, 0.9], [4.0, 0.2], [-9.0, 6.0]]
@@ -339,6 +343,40 @@ ROWS = {
                  for a, x, b in ((300.4, 150.0, 297.2), (316.0, 250.0, 260.0))])],
             stitched=((0, 1, 2), (3, 4)), model=DIQUARK,
             card_edits=(("decay", D3, 0.0), ("decay", D6, 0.0))),
+        # Chains with two or more pairs of epsilon tensors, where the flows depend on
+        # which two are reduced first. A heavy fermion decaying through a diquark that
+        # decays, beside a stable one and beside one that decays to a vector; both of a
+        # pair decaying so, off a vector and off a t-channel diquark of either kind;
+        # and a pair of diquarks made by exchange.
+        Row("ddx_to_bdx_b_uxd3_d3_ud_color",
+            ["dt dt~ > bt dt~, (bt > ut~ d3~, d3~ > ut dt)"], 2000.0, 42, [
+            Sub((DT, -DT), (-UT, UT, DT, -DT), ((0, (1, 2)), 3),
+                [{(0, 1, 2): a, (1, 2): b} for a, b in ((1201.0, 600.8), (1180.0, 640.0))])],
+            stitched=((0, 1, 2), (1, 2)), model=DIQUARK, card_edits=HEAVY_B),
+        Row("ddx_to_bbx_b_uxd3_d3_ud_bx_dxz_color",
+            ["dt dt~ > bt bt~, (bt > ut~ d3~, d3~ > ut dt), bt~ > dt~ zt"], 3000.0, 43, [
+            Sub((DT, -DT), (-UT, UT, DT, -DT, ZT), ((0, (1, 2)), (3, 4)),
+                [{(0, 1, 2): 1201.0, (1, 2): 600.8, (3, 4): 1195.0}])],
+            stitched=((0, 1, 2), (1, 2), (3, 4)), model=DIQUARK, card_edits=HEAVY_B),
+        Row("ddx_to_bbx_both_d3_color", [f"dt dt~ > {BOTH_NESTED}"], 3000.0, 44, [
+            Sub((DT, -DT), (-UT, UT, DT, UT, -UT, -DT), ((0, (1, 2)), (3, (4, 5))),
+                [{(0, 1, 2): 1201.0, (1, 2): 600.8, (3, 4, 5): 1195.0, (4, 5): 594.0}],
+                exchanges=(((1, 3),), ((0, 4),), ((1, 3), (0, 4))))],
+            stitched=((0, 1, 2), (1, 2), (3, 4, 5), (4, 5)), model=DIQUARK,
+            card_edits=HEAVY_B),
+        Row("uux_to_bbx_both_d3_color", [f"ut ut~ > {BOTH_NESTED}"], 3000.0, 45, [
+            Sub((UT, -UT), (-UT, UT, DT, UT, -UT, -DT), ((0, (1, 2)), (3, (4, 5))),
+                [{(0, 1, 2): 1201.0, (1, 2): 600.8, (3, 4, 5): 1195.0, (4, 5): 594.0}],
+                exchanges=(((1, 3),), ((0, 4),), ((1, 3), (0, 4))))],
+            stitched=((0, 1, 2), (1, 2), (3, 4, 5), (4, 5)), model=DIQUARK,
+            card_edits=(*HEAVY_B, ("decay", D3, 0.0), ("decay", D6, 0.0))),
+        Row("uux_to_d3d3x_color", ["ut ut~ > d3 d3~, d3 > ut~ dt~, d3~ > ut dt"],
+            1800.0, 46, [
+            Sub((UT, -UT), (-UT, -DT, UT, DT), ((0, 1), (2, 3)),
+                near({(0, 1): D3_POLE, (2, 3): D3_POLE}, TWO))],
+            stitched=((0, 1), (2, 3)), model=DIQUARK,
+            # The heavy fermion of the t-channel, given no width as the diquarks above.
+            card_edits=(("decay", BT, 0.0), ("decay", 9000008, 0.0))),
         # ── `$` lists ─────────────────────────────────────────────────────────────
         # The control: the same chain with no `$`.
         Row("ee_to_zh_h_eetata", ["e+ e- > z h, h > e+ e- ta+ ta-"], 300.0, 21, [
