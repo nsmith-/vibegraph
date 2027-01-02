@@ -498,3 +498,5 @@
   same files, drawings included; only the build's version differs in `parameters.json` (checked on 154). Card 703: peak 4.48 → 4.01 GB, CPU 657 → 520 s. D2 and E1 archived.
 * **I1's proposal for the automatic τ rule:** `log` in place of inverse-square from four final-state legs on, with a table of 20 processes. Two measurements asked for before a decision: growing operators at two and three legs, and one blended
   map in place of any rule. Its claim of a σ at half its value on `u u > u u g g` was not reproduced by the orchestrator at MadGraph's default cuts (auto is 2 to 8 times noisier there, and agrees); its card is asked for.
+* **Card 199 whole** (Z to neutrinos with up to four jets, HT above 600), one seed of the orchestrator, stopped at one hour before its 3% target: 29.9 ± 1.5 pb, MadGraph's record 32.42(5). 1.7 standard errors low; its iterations scatter from
+  23 to 34 pb. The same run with the logarithmic map follows, as a check of I1's proposal.
