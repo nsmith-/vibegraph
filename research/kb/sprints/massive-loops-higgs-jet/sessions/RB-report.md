@@ -91,6 +91,29 @@ The LO seeds scatter more than quoted (χ²/dof 1.8 by points, 3.1 in the totals
 **`/ t` is accepted** by aMC@NLO for this process. The generated virtuals then have no top mass in them,
 so no top runs in any loop. Only the generation was done, no cross section.
 
+# Which subprocesses MadGraph keeps
+
+Read from its own output (`display processes`, 3.7.1, `loop_sm-no_b_mass`):
+
+| Line | Kept | Directories |
+|---|---|---|
+| `p p > a a / t [noborn=QCD]` | `g g` and all five `q q~`; the same six without `/ t` | `P0_gg_aa`, `P0_qq_aa` |
+| `p p > h j [noborn=QCD]` | `g g > h g`, ten `g q > h q` and `g q~ > h q~`, five `q q~ > h g` | `P0_gg_hg`, `P0_gq_hq`, `P0_qq_hg` |
+| `p p > h j` at tree level | none: "No amplitudes generated" | |
+
+MadGraph does not discard `q q~ > a a` for having a tree, and **does not warn**. Its one warning, "Some loop
+diagrams … are discarded because they are not pure (QCD)-perturbation", is about single diagrams. At one
+phase-space point (√s = 1 TeV) MadLoop's squared loop is, unnormalised:
+
+| | finite | 1/ε | 1/ε² |
+|---|---|---|---|
+| `u u~ > a a` | 4.396e-4 | 2.637e-4 | 4.469e-5 |
+| `g g > a a` | 4.668e-5 | −2e-20 | −4e-21 |
+
+The standalone check prints only the finite part; the poles are in `MATELEM(2:3,0)`. An integrated
+`p p > a a [noborn=QCD]` therefore contains a meaningless `q q~` piece. No such number is banked. Row 3 is
+exactly `g g > a a / t`.
+
 # Commands and cost
 
 | Row | Command (in the madgraph environment) | core-hours |
