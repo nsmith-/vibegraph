@@ -344,3 +344,6 @@
 * **M2's banked layer is green** on 86b77650 (`validation/validate.sh`): 3283 passed, 0 failed, 120 ignored. Of 220 measured cells 215 pass
   and 5 are warnings that the manifest does not enforce. The samples row of `ee_to_mumua` (KS p = 0.004) is a standing one: the
   manifest's own diagnosis puts the error in the banked sample. M2 archived.
+* **L4, interim:** built and tested, waiting for D1 and V1 in `chain.rs`. Card 98 without its duplicate lines reads 610.5(5) zb, and half of
+  MadGraph 3.7.1's double count is 610.8(4): the dropped W decay and the factor of two are both confirmed. For the merge of D1 and V1: both
+  texts of the `chain-jamps` entry in `validation/manifest.toml` are kept.
