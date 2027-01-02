@@ -536,3 +536,6 @@
 * **Gate on 9477de89** (A1's contacts in), run by the orchestrator under load: 2912 passed, 1 failed, 34 ignored; the failure is the known signal race. The contact σ repeated: 111.86(3), 131.20(4), 120.91(4) pb against MadGraph's 111.90(3), 131.22(4), 120.96(3).
 * **The three-jet gap on one subprocess.** `u d > ve ve~ g u d` with card 351's cuts: 10.78(3) pb here (three seeds), 10.31(2) in MadGraph 3.7.1, 10.42 with its iterations weighted by points. With jets cut at a rapidity of 5: 9.776(50) against 9.477(14), 9.519 by points.
   Three known MadGraph effects are being tested: the iteration weighting, [the default survey](../../validation/madevent-default-survey-bias.md), and, for grouped flavours only, [the unpermuted first call](../../validation/madgraph-permuted-first-call.md).
+* **The gap needs neither matching nor densities.** The same subprocess with fixed scales, jets above 10 GeV and no matching: 8.116(32) here, 7.819(14) in MadGraph. With fixed beams at 500 GeV: 1.169(5), the mean of two seeds, against 1.148(2). An integral of MadGraph's own
+  matrix element over a fixed density, by neither sampler, is running.
+* **I1's rule and bound are written, not landed:** the check set is accepted on five seeds throughout. `pp_to_ll_0j2j_mlm` scatters 1.4 times its quoted error with the bound, over 40 seeds; 80 more a side decide.
