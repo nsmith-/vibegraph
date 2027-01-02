@@ -435,22 +435,21 @@ fn by_the_map(setup: &Setup, low: f64, n: usize) -> f64 {
     let sum = Mutex::new(0.0);
     std::thread::scope(|scope| {
         for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
-            scope.spawn(|| loop {
-                let Some(&(v, weight_v)) = nodes.get(next.fetch_add(1, Ordering::Relaxed)) else {
-                    break;
-                };
-                // The range of angles opens as the root of the distance from threshold.
-                let (tau, weight_tau) = (v * v, 2.0 * v * weight_v);
-                let mut part = 0.0;
-                for &(y, weight_y) in &nodes {
-                    for &(angle, weight_angle) in &nodes {
-                        for channel in 0..integrand.channel_count() {
-                            let value = integrand.value_in_channel(channel, &[tau, y, angle]);
-                            part += weight_tau * weight_y * weight_angle * value;
+            scope.spawn(|| {
+                while let Some(&(v, weight_v)) = nodes.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    // The range of angles opens as the root of the distance from threshold.
+                    let (tau, weight_tau) = (v * v, 2.0 * v * weight_v);
+                    let mut part = 0.0;
+                    for &(y, weight_y) in &nodes {
+                        for &(angle, weight_angle) in &nodes {
+                            for channel in 0..integrand.channel_count() {
+                                let value = integrand.value_in_channel(channel, &[tau, y, angle]);
+                                part += weight_tau * weight_y * weight_angle * value;
+                            }
                         }
                     }
+                    *sum.lock().unwrap() += part;
                 }
-                *sum.lock().unwrap() += part;
             });
         }
     });
