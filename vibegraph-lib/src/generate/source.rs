@@ -265,29 +265,80 @@ pub(super) fn event_record(
         tally.subleading += 1;
         return record.event(externals, helicity, flow, header).ok();
     };
+    let flagged = table.on_shell(config, &externals[record.n_in()..]);
+    let intermediates = intermediates(
+        table,
+        config,
+        &flagged,
+        codes,
+        &record.leg_colors(flow),
+        tally,
+    );
+    record_with(
+        record,
+        externals,
+        helicity,
+        flow,
+        header,
+        &intermediates,
+        tally,
+    )
+}
+
+/// The status-2 records of `config`'s `flagged` lines in an event whose legs carry
+/// `legs`' colours, each line under its code in `codes` where that is given. None
+/// at all, and the event counted, where one line has no code there or no colour.
+fn intermediates(
+    table: &SubprocessResonances,
+    config: usize,
+    flagged: &[usize],
+    codes: Option<&[Vec<LineCode>]>,
+    legs: &[[i32; 2]],
+    tally: &mut ResonanceTally,
+) -> Vec<Intermediate> {
+    if flagged.is_empty() {
+        return Vec::new();
+    }
     let lines = table.lines(config);
-    let intermediates: Option<Vec<Intermediate>> = table
-        .on_shell(config, &externals[record.n_in()..])
-        .into_iter()
-        .map(|i| {
-            let code = match codes {
-                Some(codes) => member_code(codes, config, i)?,
-                None => lines[i].code(),
-            };
-            Some(Intermediate {
-                pdg: code.pdg,
-                color: code.color,
-                slots: lines[i].slots,
-            })
-        })
-        .collect();
-    let Some(intermediates) = intermediates else {
-        tally.unresolved += 1;
-        return record.event(externals, helicity, flow, header).ok();
-    };
-    match record.event_with_intermediates(externals, helicity, flow, header, &intermediates) {
+    let own = codes.and_then(|codes| codes.get(config)).map(Vec::as_slice);
+    let colors = table.line_colors(config, own, flagged, legs);
+    let mut out = Vec::with_capacity(flagged.len());
+    for &i in flagged {
+        let code = match codes {
+            None => Some(lines[i].code()),
+            Some(codes) => member_code(codes, config, i),
+        };
+        let Some(code) = code else {
+            tally.unresolved += 1;
+            return Vec::new();
+        };
+        let Some(color) = colors[i] else {
+            tally.refused += 1;
+            return Vec::new();
+        };
+        out.push(Intermediate {
+            pdg: code.pdg,
+            color,
+            slots: lines[i].slots,
+        });
+    }
+    out
+}
+
+/// The event's record with `intermediates`, or without them, and counted, where
+/// two of them share their legs.
+fn record_with(
+    record: &SubprocessRecord,
+    externals: &[[f64; 4]],
+    helicity: &[i32],
+    flow: usize,
+    header: EventHeader,
+    intermediates: &[Intermediate],
+    tally: &mut ResonanceTally,
+) -> Option<LheEvent> {
+    match record.event_with_intermediates(externals, helicity, flow, header, intermediates) {
         Ok(event) => Some(event),
-        Err(LhefError::IntermediateColor { .. } | LhefError::IntermediateNesting { .. }) => {
+        Err(LhefError::IntermediateNesting { .. }) => {
             tally.refused += 1;
             record.event(externals, helicity, flow, header).ok()
         }
@@ -322,23 +373,9 @@ pub(super) fn matched_event_record(
     let n_in = record.n_in();
     let intermediates: Vec<Intermediate> = match (resonances, config) {
         (Some((table, codes)), Some(config)) if leading => {
-            let lines = table.lines(config);
-            let resolved: Option<Vec<Intermediate>> = table
-                .clustered_on_shell(config, &matched.on_shell, n_in)
-                .into_iter()
-                .map(|i| {
-                    let code = member_code(codes, config, i)?;
-                    Some(Intermediate {
-                        pdg: code.pdg,
-                        color: code.color,
-                        slots: lines[i].slots,
-                    })
-                })
-                .collect();
-            resolved.unwrap_or_else(|| {
-                tally.unresolved += 1;
-                Vec::new()
-            })
+            let flagged = table.clustered_on_shell(config, &matched.on_shell, n_in);
+            let legs = record.leg_colors(flow);
+            intermediates(table, config, &flagged, Some(codes), &legs, tally)
         }
         (Some(_), Some(_)) => {
             tally.subleading += 1;
@@ -346,15 +383,15 @@ pub(super) fn matched_event_record(
         }
         _ => Vec::new(),
     };
-    let mut event =
-        match record.event_with_intermediates(externals, helicity, flow, header, &intermediates) {
-            Ok(event) => event,
-            Err(LhefError::IntermediateColor { .. } | LhefError::IntermediateNesting { .. }) => {
-                tally.refused += 1;
-                record.event(externals, helicity, flow, header).ok()?
-            }
-            Err(_) => return None,
-        };
+    let mut event = record_with(
+        record,
+        externals,
+        helicity,
+        flow,
+        header,
+        &intermediates,
+        tally,
+    )?;
     let line = pt_clust_scales(&event, matched.ptclus.get(n_in..)?);
     event.trailer.push(line);
     Some(event)

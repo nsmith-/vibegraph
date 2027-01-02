@@ -15,6 +15,8 @@
 //! itself, drawn under the model's own parameters, is unchanged by it.
 
 mod audit;
+#[cfg(test)]
+mod resonance_replay;
 mod source;
 
 use std::path::PathBuf;
