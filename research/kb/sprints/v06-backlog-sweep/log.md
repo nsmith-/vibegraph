@@ -252,3 +252,8 @@
 * **The orchestrator's mistake, found by G2:** merge 05a6c7e4 committed a MadGraph model cache,
   `py3_model.pkl`. It is removed and such files are now ignored. No other merge added a file that is in
   neither parent.
+* **A1, interim.** Its matching of charged vertices to their conjugates now leaves 11 model families unmatched, from 73
+  models before. A refusal by name for the rest is declined: `d~ s a` alone would stop every new-physics Drell–Yan
+  card of SMEFTsim's general model, which is right today at real coefficients. Vertices whose partner is
+  split over two couplings get the sum; those with no partner in the model are refused. One public model that is
+  wrong at its default card, 2HDM, is to be compared with MadGraph before and after.
