@@ -336,3 +336,6 @@
 * **Hermetic gate on 081e2a93** (all of wave 1, D1's first part, V1's first two), run by the orchestrator: fmt and both clippy
   forms clean, 2732 passed, 0 failed, 32 ignored, script self-tests pass. **M2 checked** by hand: on `p p > z j` with `p p > z j j`
   and `ptj2min = 30` the record gives line 1 as zero, "ptj2min = 30 needs 2 jets and the final state has 1". Z0 rehearses CI.
+* **L3, interim: the 4% on the vector-like-lepton cards is gone at head.** Card 787, 5 seeds a side: 8.593(10)e-4 pb against MadGraph
+  3.7.1's 8.574(11)e-4. Probably fixed by #321 (v0.4.1), which is being tested by reverting its line. The readings in
+  the item are from v0.2.2 and v0.3.0. L2 is told to read the current head first.
