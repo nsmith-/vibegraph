@@ -263,7 +263,7 @@ the LQ cards' own set; the others name 325500, its four-flavour variant.
 | family | cards | `integrate --check` | σ of one seed at 1e-2, against the survey on record |
 |---|---|---|---|
 | HNL | 84, 85, 438–442 | 7 of 7 pass | 84: 1.017 ± 0.009 |
-| TypeIII | 112, 113, 539–543 | 1 of 7 as supplied, 7 of 7 with the inputs below | 112: one seed running |
+| TypeIII | 112, 113, 539–543 | 1 of 7 as supplied, 7 of 7 with the inputs below | 112: 0.992 ± 0.007, 37 process lines, target 3e-2, 1764 s |
 | LQ S3 | 100, 101, 478–482 | 7 of 7 pass | 100: 1.000 ± 0.006; 478: 0.987 ± 0.007 |
 | suu | 114, 115, 551–555 | 7 of 7 pass | **114: 0.872 ± 0.017; 555: 0.935 ± 0.011** |
 | VLQ | 498–507 | 10 of 10 pass | 498: 1.040 ± 0.014; 503: 1.048 ± 0.007 |
