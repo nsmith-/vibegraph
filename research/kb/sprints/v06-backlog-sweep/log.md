@@ -447,3 +447,5 @@
   three seeds (default scale), and `p p > e+ e-` without cuts is refused with the photon named.
 * **D2 merged** (d846465d). Authors, trailers and scope checked. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md) extended to what was built. Its items stay open for: card 114's
   tighter seeds, a TypeIII card as supplied, and the gluon pair nested on both sides, where 13 of 100 events still fail in Pythia.
+* **D2 corrects itself** (590b5ed7, merged): a pair of heavy quarks with nested diquark decays on both sides fails in Pythia on the public toy too, 173 of 300 events, and listing neither inner diquark makes it worse. What decides it is
+  whether the two outer particles share a colour line. Decided: where they do not, the event leaves out all four of these lines, as the starting commit did, and is counted in the warning. D2 builds it.
