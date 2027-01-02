@@ -26,6 +26,10 @@ leave few points reads the same in both. On one cancelling card the seeds scatte
 runs quote 0.111, so the refused runs were honest measurements. An interference term consistent with zero
 is a result, and a fit can use it.
 
+**The stop rule already reads Σ|w|.** A run with `--target-rel` stops when its error is that fraction of Σ|w|, so today a
+cancelling card can meet its target and then be refused. That rule does not change. Where it applies, the warning says
+that the target was on Σ|w|, and how large the error is relative to σ.
+
 **What it cannot see.** A region missed altogether. Neither number sees that
 ([item](../../../backlog/validation/quoted-error-too-small-when-a-spike-is-missed.md)).
 
