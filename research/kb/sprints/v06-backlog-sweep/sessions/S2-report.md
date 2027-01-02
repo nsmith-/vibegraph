@@ -144,20 +144,30 @@ seeds. Against the banked sample no event count on this side could reach it.
   If the owner wants MadGraph's *events* as the reference, the alternative is a
   new bundle with a 1 000 000-event or `hard_survey = 2` sample.
 
+- **Merge note for X1:** of the two `select_event` calls in `validate_samples.rs`,
+  the one in `generate` is untouched and the one in the serial census is deleted.
+
 ## Gate
 
-| command | commit | result |
-|---|---|---|
-| `cargo fmt --all --check` | 2f05b26f | clean |
-| `cargo clippy --workspace --all-targets -- -D warnings`, and with both `extended-validation` features | tree of e99bb504 | exit 0, exit 0 |
-| `validate_samples` in full, `release-debug`, `extended-validation` | tree of e99bb504 | 8 passed, 0 failed, 4 ignored |
-| `cargo test -p vibegraph-validation-report` | tree of e99bb504 | 78 passed, 0 failed |
-| `cargo test --locked --workspace --no-fail-fast`, no submodule | 822a44bc | still running |
-| `cargo test --workspace --no-fail-fast` | 2f05b26f | still running |
+All on 9358cbe7, which has the integration branch merged in. The commit after it
+changes this report only.
 
-2f05b26f differs from e99bb504 in two comment lines and the merged bundle
-files. `pixi run validate` was not run as a whole: no library code outside the
-validation module changed.
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| the same with both `extended-validation` features | exit 0 |
+| `cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_samples` | 8 passed, 0 failed, 4 ignored |
+| `cargo test -p vibegraph-lib --profile release-debug --features extended-validation --lib` | 1724 passed, 0 failed |
+| `cargo test --workspace --no-fail-fast` | 2620 passed, 0 failed |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2620 passed, 0 failed |
+
+`pixi run validate` was not run as a whole, because no library code outside the
+validation module changed. CI compiles `pair_angle`'s unit tests only with the
+feature on. An earlier commit of this branch (e99bb504) had one failing there, a
+panic at χ² = 0, which the hermetic suite could not see; it is fixed, and the
+mutations above were run again after the fix. The census of section 3 ran on the
+tree of e99bb504, where no χ² was 0.
 
 ## The item
 
