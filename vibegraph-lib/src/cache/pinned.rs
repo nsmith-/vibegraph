@@ -77,6 +77,15 @@ pub const PINNED_PDF_SETS: &[PinnedPdfSet] = &[
         set_index: 260400,
         num_members: 101,
     },
+    // Five active flavours.
+    PinnedPdfSet {
+        name: "PDF4LHC15_nnlo_mc",
+        url: "https://lhapdfsets.web.cern.ch/current/PDF4LHC15_nnlo_mc.tar.gz",
+        sha256: "77c4664bf664888ed40f0f63729ccf8ab5a019ded24e120a8fe5863ef674d630",
+        archive_bytes: 32_324_139,
+        set_index: 91500,
+        num_members: 101,
+    },
 ];
 
 /// The pin for `name`, or `None` if this build has none.

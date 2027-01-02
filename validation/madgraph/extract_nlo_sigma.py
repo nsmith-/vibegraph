@@ -34,6 +34,7 @@ ROWS = {
     "wp13_mlnu50": ("nlo_pp_to_wp_enu", "wp13_mlnu50_run_card.dat"),
     "dy13_4f_j_ptj30": ("nlo_pp_to_llj_nobt", "dy13_4f_jets_ptj30_run_card.dat"),
     "dy13_4f_jj_ptj30": ("nlo_pp_to_lljj_nobt", "dy13_4f_jets_ptj30_run_card.dat"),
+    "dy13_5f_j_ptj30": ("nlo_pp_to_llj_5f", "dy13_5f_jets_ptj30_run_card.dat"),
 }
 
 
@@ -202,6 +203,8 @@ def main():
                 sys.exit(f"!!! {name}: the {order} runs asked for not one accuracy: {asked}")
             accuracy[order.lower()] = float(asked.pop())
         cuts = f"{name}_cuts.f"
+        own_params = f"{name}_param_card.dat"
+        cards_dir = Path(__file__).parent.parent / "nlo" / "amcatnlo"
         row = {
             "name": name,
             "process": next(line.split(None, 1)[1] for line in
@@ -209,13 +212,14 @@ def main():
                             if line.startswith("generate ")),
             "mg5_script": f"validation/madgraph/scripts/{script}.mg5",
             "amcatnlo_run_card": f"validation/nlo/amcatnlo/{name}_run_card.dat",
-            "param_card": "validation/nlo/amcatnlo/param_card.dat",
+            "param_card": "validation/nlo/amcatnlo/"
+                          + (own_params if (cards_dir / own_params).exists() else "param_card.dat"),
             "vibegraph_run_card": f"validation/nlo/{vg_card}",
             "alpha_s": alphas.pop(),
             "req_acc_FO": accuracy,
             **summary(seeds, by_dir),
         }
-        if (Path(__file__).parent.parent / "nlo" / "amcatnlo" / cuts).exists():
+        if (cards_dir / cuts).exists():
             row["amcatnlo_custom_cuts"] = f"validation/nlo/amcatnlo/{cuts}"
         logged = all(len(points_seeds[o]) == len(seeds[o]) for o in seeds)
         row["gate_reads"] = "by_points" if logged else "amcatnlo"

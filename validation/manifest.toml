@@ -127,10 +127,12 @@ schema = 1
 #
 # NNPDF30_nlo_as_0118_nf_4 is the four-flavour set of the dy13_4f_* rows. The
 # AlphaS_MZ of its .info is 0.2228, alpha_s at the 4.18 GeV the file gives as MZ;
-# its table has alpha_s(91.188) = 0.1123.
+# its table has alpha_s(91.188) = 0.1123. PDF4LHC15_nnlo_mc is the five-flavour set
+# of the dy13_5f_* and the Higgs-plus-jet rows.
 [pdf_sets]
 NNPDF23_lo_as_0130_qed = "60d3c1df1c31e5840f91f4217163ae30a256b9291a5adc894882e86607ef5d63"
 NNPDF30_nlo_as_0118_nf_4 = "24133e84c213491e8c51ed84c3d693543facdb59ad44ca117c5078fc27fe2460"
+PDF4LHC15_nnlo_mc = "77c4664bf664888ed40f0f63729ccf8ab5a019ded24e120a8fe5863ef674d630"
 
 # ──────────────────────── the banked-reference bundle ────────────────────────
 #

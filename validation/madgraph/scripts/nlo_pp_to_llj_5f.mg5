@@ -1,0 +1,9 @@
+# MadGraph5_aMC@NLO batch script: p p > e+ e- j at NLO QCD, fixed order, with
+# five massless flavours in the proton and the jets.
+# built-by: validation/madgraph/gen_nlo_sigma.sh
+#
+# The top is in the closed loops of the virtual. Dropping it (`p p > e+ e- j / t
+# [QCD]`) is accepted too, and leaves no top in any loop.
+import model loop_sm-no_b_mass
+generate p p > e+ e- j [QCD]
+output nlo_pp_to_llj_5f -nojpeg
