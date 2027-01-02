@@ -284,3 +284,5 @@
   without the rule.
 * **D1 checked** on a3ab9487 by the orchestrator: 9 chain tests pass, with the worst graph of every printed row below 1e-13;
   without `orient_fermion_lines` three of them fail, as reported. Not re-run: the two MSSM cross sections.
+* **M3 checked** on dde9e44f by the orchestrator: both command-line tests, the 6 support refusals and 121 budget and VEGAS
+  tests pass; with the give-up test disabled both command-line tests fail, as reported.
