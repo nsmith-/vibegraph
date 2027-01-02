@@ -293,5 +293,5 @@
   Filed: `validation/one-directional-vertex-loses-diagrams` (high). The compile refusal covers what remains, and a
   warning names models whose vertex has no conjugate. The orchestrator re-runs the cross section itself.
 * **The 37% is confirmed** by the orchestrator, from its own MadGraph directory and cards: `b b~ > x1+ x2-`, 1500 GeV, 5 seeds
-  a side, 9.3609(20) fb here before the fix and 6.8162(28) in MadGraph 3.7.1. Released versions have this error. For the
+  a side, 9.3609(20) fb here before the fix and 6.8162(28) in MadGraph 3.7.1. Which releases have the error is for A1 to say. For the
   release notes, and for the owner to judge whether it needs a patch release before v0.6.
