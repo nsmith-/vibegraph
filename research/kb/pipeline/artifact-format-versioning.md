@@ -151,7 +151,8 @@ did not move between the enumeration-version-4 bump and the field's
 introduction: the known-answer digests replayed at both commits equal the pinned
 ones. The known-answer test `model_reader_output_matches_the_pinned_version`
 digests the restricted models of the authored toy UFOs, a copy of
-`vibegraph_toy_UFO` the test edits to add each Goldstone-flag spelling, and
+`vibegraph_toy_UFO` the test edits to add each Goldstone-flag spelling, another with
+a particle whose antiparticle no line declares, and
 SMEFTsim under two restrict cards; reverting the `GoldstoneBoson` spelling
 fails it on the edited toy alone. It cannot see a reader change that moves none
 of those models. One such change is refused by what it left in the file instead:

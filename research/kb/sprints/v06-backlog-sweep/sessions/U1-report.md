@@ -64,6 +64,15 @@ both vertices. The toy's cross sections are therefore not compared with MadGraph
 - `MODEL_READER_VERSION` stays 1: its known-answer digests pass with unedited pins.
   The reader's output moves only for a model that lacks an `.anti()` line, and no
   UFO in this tree does.
+- The orchestrator asked what an old artifact could hold. On the toy, the starting
+  commit enumerates only `S S > S S`, with the same cross section now (3.8828 ± 0.0083 pb);
+  `T S > S S` panicked and every process naming `T~` was refused. That is one toy, not
+  a proof, so the stricter branch is taken: an artifact with such a model is refused by
+  name, the constant's doc states the exception, and a toy with an undeclared antiparticle
+  is pinned in `model_reader_output_matches_the_pinned_version`. Removing the entry at
+  parse fails that test.
+- `Cargo.lock` gains one edge and no crate. `THIRD-PARTY-NOTICES` lists no Rust crate,
+  so it is unaffected.
 - Fixed seed 7, before and after: SM `e+ e- > mu+ mu-` 104.43 ± 0.41 fb, digest
   `75b82433…`; SMEFTsim `SMlimit_massless` 104.74 ± 0.41 fb, digest `d2699795…`.
 - The Standard Model, `loop_sm`, MSSM, SMEFTsim (14 tests) and every toy model load.
@@ -110,6 +119,10 @@ lints and the workspace suite again on `546c5d1`, its merge with the integration
 | `pixi run -e madgraph --skip-deps validate-couplings` | 50 passed |
 | `pixi run kb-lint` | 0 errors |
 | `cargo doc` for both packages, private items | no warning in a file this session touched |
+
+A later commit changes only the doc comment and the test in `reader_version.rs`. On it
+the lints are clean again and `cargo test -p vibegraph-lib --lib ufo::` gives 220 passed;
+the workspace suite was not run again.
 
 `validate-couplings` ran against the committed tables without regenerating them
 (`--skip-deps`): only Rust changed, and the tables come from MadGraph's own reader.
