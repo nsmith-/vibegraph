@@ -603,7 +603,9 @@ pub struct VegasResult {
     pub integral: f64,
     /// Standard deviation of the estimate.
     pub std_dev: f64,
-    /// χ²/dof across iterations: their scatter about the estimate over the mean
+    /// χ²/dof across iterations.  For a run or a part of one, each iteration's
+    /// residual over that residual's variance, the mean's error taken at the
+    /// median iteration's; for a channel, the iterations' scatter over the mean
     /// variance they quote.  Values near 1 indicate consistency between
     /// iterations; large values warn of poor convergence or a pathological
     /// integrand.  `None` where fewer than two iterations entered the estimate
@@ -1873,27 +1875,66 @@ pub(crate) fn combine_iterations(
     }
 }
 
-/// The χ²/dof of `k` iterations' `(integral, variance)` pairs about `center`:
-/// the variance they scatter with over the mean variance they quote,
-/// `[Σ(Iᵢ − center)²/(k − 1)] / [Σσᵢ²/k]`.
+/// The χ²/dof of a run's `k` iterations, `(integral, variance)` pairs, about
+/// `center`, their mean: each residual over the variance it has, averaged,
 ///
-/// Where every iteration quotes the same error this is the textbook
-/// `Σ(Iᵢ − center)²/σᵢ²/(k − 1)`. It differs where the errors differ, because no
-/// residual is divided by its own iteration's variance. That variance is
-/// estimated from the same points as the integral, and on a channel that lands
-/// one or two points an iteration it can sit many orders of magnitude under the
-/// others': one such iteration would then set the statistic whatever the rest
-/// do. Here a small quoted variance only adds little to the denominator, so the
-/// value is large only where the iterations scatter by more than they quote
-/// between them. The cost is the converse: one iteration quoting a large error
-/// hides a disagreement among the others smaller than it.
+/// `(1/k) Σ (Iᵢ − center)² / [σᵢ²(1 − 2/k) + m/k]`, `m` the median `σᵢ²`.
 ///
-/// `None` below two iterations, and where the iterations quote no positive
-/// finite variance between them, which leaves no error to compare with.
+/// A residual `Iᵢ − Ī` carries the iteration's own error and the mean's, which
+/// share `σᵢ²/k` twice over: its variance is `σᵢ²(1 − 2/k) + Σσⱼ²/k²`. Where
+/// every iteration quotes the same error this is the textbook
+/// `Σ(Iᵢ − Ī)²/σᵢ²/(k − 1)`, and where they quote similar ones it is close to
+/// it. Dividing by `σᵢ²` alone leaves the mean's error out, and an iteration
+/// quoting next to none (few points landed, all light) then sets the statistic
+/// alone, at any size. Here its term is at most `k(Iᵢ − Ī)²/m`.
 ///
-/// `center` is the estimate the iterations are tested against: the reported
-/// one, whatever rule combined them.
+/// The mean's error is taken at the median `σᵢ²` and not as the mean quotes it,
+/// because this is the statistic a heavy tail is read from. One iteration that
+/// drew a far-out point quotes an error as large as its shift, and the mean
+/// inherits both; against that error the quiet iterations agree with the mean,
+/// and the run would read as consistent. The median does not move with one
+/// iteration, so they read as many of their own errors away.
+///
+/// The median is over the iterations that quote an error; one that quotes none
+/// counts by its residual. `None` below two iterations, and where none quotes a
+/// positive error or one quotes a value that is not finite.
 pub(crate) fn chi2_per_dof_about(iterations: &[(f64, f64)], center: f64) -> Option<f64> {
+    let mut quoted: Vec<f64> = iterations
+        .iter()
+        .map(|&(_, v)| v)
+        .filter(|&v| v != 0.0)
+        .collect();
+    if iterations.len() < 2 || quoted.is_empty() || !quoted.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    quoted.sort_by(f64::total_cmp);
+    let n = quoted.len();
+    let median = 0.5 * (quoted[(n - 1) / 2] + quoted[n / 2]);
+    let k = iterations.len() as f64;
+    let sum: f64 = iterations
+        .iter()
+        .map(|&(i, v)| (i - center).powi(2) / (v * (1.0 - 2.0 / k) + median / k))
+        .sum();
+    Some(sum / k)
+}
+
+/// The χ²/dof of one channel's `k` iterations about `center`: the variance they
+/// scatter with over the mean variance they quote,
+/// `[Σ(Iᵢ − center)²/(k − 1)] / [Σσᵢ²/k]`, the ratio the convergence stop
+/// widens a channel's variance by. Equal to [`chi2_per_dof_about`] where every
+/// iteration quotes the same error.
+///
+/// A channel on the allocation's floor lands a point or two an iteration, and
+/// most of its iterations can quote next to no error: the median is then as
+/// small as the rest, and no form that divides by a typical iteration's variance
+/// is bounded. This one is large only where the iterations scatter by more than
+/// they quote between them. The cost is that one iteration quoting a large error
+/// hides any disagreement smaller than it, which the run's own statistic is
+/// there to show.
+///
+/// `None` below two iterations, and where they quote no positive finite variance
+/// between them.
+pub(crate) fn pooled_chi2_per_dof(iterations: &[(f64, f64)], center: f64) -> Option<f64> {
     let k = iterations.len() as f64;
     let quoted = iterations.iter().map(|&(_, v)| v).sum::<f64>() / k;
     (iterations.len() > 1 && quoted > 0.0 && quoted.is_finite()).then(|| {
@@ -2105,7 +2146,7 @@ mod tests {
         assert_matches_golden(r.std_dev, 4564401184564159150, "std_dev");
         assert_matches_golden(
             r.chi2_per_dof.expect("four kept iterations"),
-            0x3fe4_c464_7472_6f5e,
+            0x3feb_17ed_b19c_6d84,
             "chi2_per_dof",
         );
     }

@@ -116,9 +116,9 @@ use crate::sampler::AdaptiveSampler;
 use crate::sampler::Refine;
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
-    adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, BlockIteration, BlockPlan,
-    Chi2PerDof, IterationCombination, PointEval, ShareWindows, VegasConfig, VegasGrid, VegasResult,
-    LANE_WINDOW, SHARE_TILE,
+    adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, pooled_chi2_per_dof,
+    BlockIteration, BlockPlan, Chi2PerDof, IterationCombination, PointEval, ShareWindows,
+    VegasConfig, VegasGrid, VegasResult, LANE_WINDOW, SHARE_TILE,
 };
 use adapt::DEFAULT_WARMUP_ITERS;
 #[cfg(test)]
@@ -882,8 +882,14 @@ impl ChannelHistory {
     /// ones, but an iteration's budget is the same `neval` every iteration, so
     /// any such weight a channel could be given (its α share, say) is one
     /// number for all of its iterations and the weighted mean is the plain one.
+    ///
+    /// The χ²/dof is the channel's own, [`pooled_chi2_per_dof`].
     fn combine(&self) -> VegasResult {
-        combine_iterations(&self.kept, self.combination)
+        let term = combine_iterations(&self.kept, self.combination);
+        VegasResult {
+            chi2_per_dof: pooled_chi2_per_dof(&self.kept, term.integral),
+            ..term
+        }
     }
 
     /// This channel's `∫|f|`: its kept iterations' `∫|f|` estimates combined
@@ -3143,7 +3149,7 @@ mod tests {
     /// hundreds of its own errors from the mean the heavy one set.
     ///
     /// The run beside it has one iteration that quotes an error `10⁻⁸` of the
-    /// others' and lies where they do.
+    /// others' and lies where they do; then one that quotes none at all.
     #[test]
     fn a_near_zero_variance_iteration_cannot_set_the_chi2() {
         let channel: Vec<(f64, f64)> = [
@@ -3161,34 +3167,79 @@ mod tests {
         let chi2 = history(&channel).combine().chi2_per_dof.expect("errors");
         assert!((0.5..2.0).contains(&chi2), "channel χ²/dof {chi2}");
 
-        let run: Vec<(f64, f64)> = vec![(1.00, 1e-4), (1.01, 1e-4), (0.99, 1e-20), (1.01, 1e-4)];
-        assert!(own_variance_chi2(&run) > 1.0e14);
-        let chi2 = running_estimate(&[history(&run)])
-            .chi2_per_dof
-            .expect("errors");
-        assert!((0.5..2.0).contains(&chi2), "run χ²/dof {chi2}");
+        let run = |tiny: f64| vec![(1.00, 1e-4), (1.01, 1e-4), (0.99, tiny), (1.01, 1e-4)];
+        assert!(own_variance_chi2(&run(1e-20)) > 1.0e14);
+        for tiny in [1e-20, 1e-300, 0.0] {
+            let chi2 = running_estimate(&[history(&run(tiny))])
+                .chi2_per_dof
+                .expect("errors");
+            assert!((0.5..3.0).contains(&chi2), "run χ²/dof {chi2} at {tiny}");
+        }
     }
 
-    /// The statistic still reads a real disagreement: an iteration that missed a
-    /// tenth of the integral and quotes a tenth of the others' error.
+    /// Equal quoted errors: the run's statistic and a channel's are the textbook
+    /// `Σ(Iᵢ − Ī)²/σ²/(k − 1)`, at every `k`.
     #[test]
-    fn a_confidently_low_iteration_still_raises_the_chi2() {
-        let run = [(1.0, 1e-4), (1.005, 1e-4), (0.9, 1e-6), (0.995, 1e-4)];
-        let chi2 = history(&run).combine().chi2_per_dof.expect("errors");
-        assert!(chi2 > 20.0, "χ²/dof {chi2}");
+    fn equal_errors_give_the_textbook_chi2() {
+        let integrals = [1.0, 1.3, 0.8, 1.15, 0.95, 1.4];
+        for k in 2..=integrals.len() {
+            let kept: Vec<(f64, f64)> = integrals[..k].iter().map(|&i| (i, 0.01)).collect();
+            let textbook = own_variance_chi2(&kept);
+            let h = history(&kept);
+            let channel = h.combine().chi2_per_dof.expect("errors");
+            let run = running_estimate(&[h]).chi2_per_dof.expect("errors");
+            for got in [channel, run] {
+                assert!(
+                    (got / textbook - 1.0).abs() < 1e-12,
+                    "{got} vs {textbook} at k = {k}"
+                );
+            }
+        }
+    }
+
+    /// What the run's statistic has to keep saying: an iteration that missed a
+    /// tenth of the integral and quotes a tenth of the others' error, and one
+    /// that drew a far-out point and quotes an error as large as its shift. The
+    /// pooled ratio reads the second as consistent, which is why the run's value
+    /// is not that one.
+    #[test]
+    fn a_missed_region_and_a_spike_still_raise_the_run_chi2() {
+        let run_chi2 = |kept: &[(f64, f64)]| {
+            running_estimate(&[history(kept)])
+                .chi2_per_dof
+                .expect("errors")
+        };
+        let missed = [(1.0, 1e-4), (1.005, 1e-4), (0.9, 1e-6), (0.995, 1e-4)];
+        assert!(run_chi2(&missed) > 20.0, "{}", run_chi2(&missed));
+        let spike = [
+            (1.0, 1e-4),
+            (1.005, 1e-4),
+            (1.5, 0.25),
+            (0.995, 1e-4),
+            (1.002, 1e-4),
+        ];
+        assert!(run_chi2(&spike) > 20.0, "{}", run_chi2(&spike));
+        let pooled = history(&spike).combine().chi2_per_dof.expect("errors");
+        assert!(pooled < 2.0, "{pooled}");
     }
 
     /// Two channels' kept iterations: the run-level χ²/dof is formed over each
     /// iteration's own total (integrals and variances summed over the channels)
-    /// about the summed estimate.
+    /// about the summed estimate, each residual over its own variance and the
+    /// mean's at the median one.
     #[test]
     fn the_run_chi2_tests_each_iterations_own_total() {
         let a = history(&[(1.0, 0.04), (1.1, 0.04), (0.9, 0.04), (1.0, 0.0)]);
-        let b = history(&[(0.5, 0.0), (0.6, 0.01), (0.4, 0.01), (0.1, 0.0)]);
+        let b = history(&[(0.5, 0.0), (0.6, 0.01), (0.4, 0.02), (0.1, 0.0)]);
         let run = running_estimate(&[a, b]);
         assert!((run.integral - 1.4).abs() < 1e-15, "{}", run.integral);
-        // Totals 1.5, 1.7, 1.3, 1.1 quoting 0.04, 0.05, 0.05, 0.
-        let expected = ((0.01 + 0.09 + 0.01 + 0.09) / 3.0) / (0.14 / 4.0);
+        // Totals 1.5, 1.7, 1.3, 1.1 quoting 0.04, 0.05, 0.06, 0: the median of
+        // the three that quote an error is 0.05, a quarter of it the mean's.
+        let expected = (0.01 / (0.02 + 0.0125)
+            + 0.09 / (0.025 + 0.0125)
+            + 0.01 / (0.03 + 0.0125)
+            + 0.09 / 0.0125)
+            / 4.0;
         let chi2 = run.chi2_per_dof.expect("three totals quote a variance");
         assert!(
             (chi2 / expected - 1.0).abs() < 1e-12,
@@ -3218,12 +3269,11 @@ mod tests {
             (reported - mean_of_totals).abs() > 0.1,
             "the construction does not separate the two centres"
         );
-        let scatter = totals
+        let expected = totals
             .iter()
-            .map(|&(i, _)| (i - reported).powi(2))
+            .map(|&(i, v)| (i - reported).powi(2) / (v / 3.0 + 0.022 / 3.0))
             .sum::<f64>()
-            / 2.0;
-        let expected = scatter / (0.077 / 3.0);
+            / 3.0;
         let chi2 = run.chi2_per_dof.expect("three totals");
         assert!(
             (chi2 / expected - 1.0).abs() < 1e-12,
