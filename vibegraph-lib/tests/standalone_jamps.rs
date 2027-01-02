@@ -137,6 +137,8 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
         "ll_to_ntntvt_toy_majorana",
         &[1, 0, 3, 2, 5, 4, 8, 7, 6, 9, 10, 11],
     ),
+    ("ffx_to_hchc_toy_chiral", &[0, 1]),
+    ("vb_to_fhc_toy_chiral", &[0, 1, 2]),
     ("ab_to_ab_toy_fnv", &[0, 1]),
     ("udx_to_wpz_toy_cpodd", &[0, 1, 2, 3, 4]),
     ("dux_to_wmz_toy_cpodd", &[0, 1, 2, 3, 4]),
@@ -1573,6 +1575,21 @@ fn ntnt_to_llx_toy_majorana() {
 #[test]
 fn ll_to_ntntvt_toy_majorana() {
     check("ll_to_ntntvt_toy_majorana");
+}
+
+/// A scalar vertex with `P_L` and `P_R` at different couplings, twice on one line: an
+/// internal fermion between the two, beside the s-channel vector.
+#[test]
+fn ffx_to_hchc_toy_chiral() {
+    check("ffx_to_hchc_toy_chiral");
+}
+
+/// The chiral scalar vertex of `b g > t H-`'s shape, with the vector attached to the
+/// line before it, after it, and to the scalar. The incoming `bt` against the outgoing
+/// `ft` binds the vertex in the crossed sense to [`ffx_to_hchc_toy_chiral`]'s.
+#[test]
+fn vb_to_fhc_toy_chiral() {
+    check("vb_to_fhc_toy_chiral");
 }
 
 /// Fermion-number violation: two particles meeting at the diquark vertex, beside the

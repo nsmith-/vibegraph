@@ -39,6 +39,8 @@ mod reduction;
 pub mod resolve;
 pub mod schannel;
 pub(crate) mod selector;
+#[cfg(test)]
+mod selector_tests;
 pub mod squared;
 
 pub use check::{check_supported, SupportedCard, Unsupported};

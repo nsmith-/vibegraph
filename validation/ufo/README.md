@@ -222,3 +222,20 @@ Dirac fermions `ut` and `dt`, a charged vector `wt+`, a charged scalar `hp+` and
 neutral vector `zt`, every particle stable. Each charged vertex sits beside its
 Hermitian partner, and every process also has a graph with real couplings only, which
 a coefficient's phase is seen against. No restrict card.
+
+## `vibegraph_toy_chiral_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | A charged scalar vertex carrying `P_L` and `P_R` at different couplings (`H+ t~ b` of a two-Higgs-doublet model), whose Hermitian partner exchanges the two. An evaluator that binds a chirality the wrong way round where the line runs against the vertex's arrow exchanges the couplings, which a vertex with equal ones, or one chirality beside its own conjugate, can hide |
+
+Four fields: Dirac fermions `ft` and `bt` of different masses, a charged scalar
+`hc+` and a neutral vector `vt` coupled to all three with different strengths.
+Five vertices: `V_ftbthc` and `V_btfthc`, the chiral pair, and the three vector
+ones. Two processes are banked per diagram and helicity
+(`standalone_jamps.rs`, rows of `gen_standalone_jamps.py`), neither needing
+anything outside the repository: `ft ft~ > hc+ hc-`, with the vertex at each end
+of an internal `bt`, and `vt bt > ft hc-`, the shape of `b g > t H-`. No restrict
+card: every parameter is distinct, live at its default, and neither 0 nor 1.

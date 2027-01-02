@@ -544,6 +544,16 @@ ROWS = {
         Row("ll_to_ntntvt_toy_majorana", "lt~ lt > nt nt vt", (-9000011, 9000011),
             (9000022, 9000022, 9000023), 1000.0, 3, 5406, model="vibegraph_toy_majorana_UFO",
             zero_widths=True, bank_amps=True),
+        # A charged scalar on a chiral vertex whose two projectors carry different
+        # couplings, between two different Dirac fermions: twice on one line beside
+        # an s-channel vector, and with the vector attached to the line on either
+        # side of it. Widths are zero for the spacelike lines.
+        Row("ffx_to_hchc_toy_chiral", "ft ft~ > hc+ hc-", (9000031, -9000031),
+            (9000037, -9000037), 700.0, 3, 5441, model="vibegraph_toy_chiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("vb_to_fhc_toy_chiral", "vt bt > ft hc-", (9000033, 9000032),
+            (9000031, -9000037), 700.0, 3, 5442, model="vibegraph_toy_chiral_UFO",
+            zero_widths=True, bank_amps=True),
         # Neutralinos in the MSSM. Two different Majoranas in the final state: the
         # s-channel Z on its chiral `n2 n1 Z` vertex, beside t- and u-channel selectrons
         # on lines joining the electron or positron to a neutralino through a chiral

@@ -70,6 +70,8 @@ pub(crate) mod beams;
 pub(crate) mod channel;
 pub mod diagram_channel;
 pub mod maps;
+#[cfg(test)]
+mod pairing_transfer_tests;
 pub(crate) mod rambo;
 pub mod rng;
 
