@@ -41,8 +41,27 @@ and each decay as separate amplitudes [^mg-decay-amp]. A decay must have exactly
 initial particle. The core's decaying legs are flagged `onshell = True`, written as
 `gForceBW = 1`: MadEvent cuts the point outside the `bwcutoff` window and samples a
 Breit–Wigner inside it. `trim_diagrams(decay_ids)` removes nothing; it only sets that flag.
-A decay whose particle appears in no core final state is **discarded with a warning**
-(`diagram_generation.py:1405`).
+
+**A decay whose particle the process does not have is dropped** with a warning, and its
+own decays with it (`diagram_generation.py:1396`–`1431`). `p p > t t~, t > w+ b, w+ > e+ ve`,
+written without the inner parentheses, is `t > w+ b` with the W left undecayed: the W is a
+product of the top's decay, and the line asks for a W of `p p > t t~`. Measured on 3.7.1 by
+the census below:
+
+- The test is made at each nesting level against the process one level up, over all its
+  subprocesses. Inside parentheses only the inner decay goes.
+- A label loses the absent particles alone: `w+ w-, wz > l l` keeps the W.
+- If nothing is left, the core is generated undecayed.
+- Decays are assigned to legs (below) after the drop.
+- The legs counted are the incoming ones too. A decay of a particle that only the beams hold
+  (`t t~ > z z, t > w+ b, …`) is kept in silence: it decays nothing, but still counts as a
+  decay in the assignment.
+
+vibegraph does the same, and its warning names the decay, the process it was written under,
+and the parentheses that would keep it. It warns in the last case as well. Integrated,
+`e+ e- > t t~, t > w+ b, w+ > e+ ve, t~ > w- b~` agrees with MadEvent
+(`dropped_decay_sigma_reference.json`). A dropped decay's `$` list goes with it
+(`LineLists::of_process`).
 
 ## Stitching (`diagrams/chain.rs`)
 
@@ -125,8 +144,6 @@ the 6 of the undecayed final state.
 
 `DiagramError::DecayChain` refuses, each with its reason:
 
-- a decay whose particle is in no core final state (MadGraph drops it with a warning;
-  here it is almost always a missing parenthesis);
 - a core subprocess no decay applies to (MadGraph keeps it undecayed, beside decayed
   subprocesses of another multiplicity);
 - decays that give final states of different multiplicities;
@@ -162,11 +179,12 @@ an overall order is removed (`helas_objects.py:3986`). [^n38-d3]
    bit for bit at `4277158`, the two slot-swapped pairs included (worst relative 0.0).
 3. **MadGraph census** (`validation/madgraph/dump_decay_chain_census.py` →
    `decay_chain_census.json`, hermetic `decay_chain_census`, `HelasMultiProcess` on the
-   pinned checkout): 24 cards. The decay-chain set stitches 17 cards and matches 54
-   (process, decays) pairs, final-state order included, with MadGraph's per-matrix-element
-   diagram count equal to the stitched diagrams whose forced lines lead to MadGraph's
-   blocks; 2 are refused (a two-particle "decay", refused by both; a dropped `w+` decay,
-   refused here by design). Five overall-order cards (`pp_ttx_qed2`, `pp_ttx_qed4`,
+   pinned checkout): 47 cards. 42 are stitched and match every (process, decays) pair,
+   final-state order included, with MadGraph's per-matrix-element diagram count equal to
+   the stitched diagrams whose forced lines lead to MadGraph's blocks; in 9 of them
+   MadGraph drops a decay. 3 are refused by both, among them a two-particle "decay", and 2
+   are refused here alone, because two lines give one process
+   ([duplicates](proc-card-grammar.md)). Five overall-order cards (`pp_ttx_qed2`, `pp_ttx_qed4`,
    `pp_ttx_qcd0`, `ee_ttx_qed4`, and `ee_zz_qed3`, refused by both) pin the order rules.
    [^n38-d2] [^n38-d3]
 

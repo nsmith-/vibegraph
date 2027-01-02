@@ -222,8 +222,47 @@ CORPUS = [
         "gg_wpjj_wmjj_two_lines",
         "generate g g > w+ j j, w+ > j j @1\nadd process g g > w- j j, w- > j j @2",
     ),
-    # A decay whose particle the core does not have: MadGraph drops it with a warning.
+    # A decay whose particle the process one level up does not have: MadGraph drops it
+    # with a warning. At the core; two levels; inside parentheses, where the W keeps its
+    # decay and the tau loses its own; a parenthesised decay with its own decays; every
+    # decay; one particle of a label; and a particle the core holds decayed already.
     ("ee_ttx_unused_w", "generate e+ e- > t t~, t > w+ b, w+ > e+ ve"),
+    ("ee_ttx_unused_w_between", "generate e+ e- > t t~, t > w+ b, w+ > e+ ve, t~ > w- b~"),
+    ("ee_ttx_unused_w_ta", "generate e+ e- > t t~, t > w+ b, w+ > ta+ vt, ta+ > vt~ e+ ve"),
+    (
+        "ee_ttx_unused_ta_nested",
+        "generate e+ e- > t t~, (t > w+ b, w+ > ta+ vt, ta+ > vt~ e+ ve), t~ > w- b~",
+    ),
+    ("ee_ttx_unused_w_chain", "generate e+ e- > t t~, t > w+ b, (w+ > ta+ vt, ta+ > vt~ e+ ve)"),
+    ("ee_ttx_all_unused", "generate e+ e- > t t~, w+ > e+ ve"),
+    (
+        "ee_ww_unused_label_member",
+        "define wz = w+ z\ndefine ll = e- ve e+ ve~\ngenerate e+ e- > w+ w-, wz > ll ll",
+    ),
+    ("ee_txbw_unused_wm", "generate e+ e- > t~ b w+, t~ > w- b~, w+ > e+ ve, w- > mu- vm~"),
+    # The decays go to legs after the drop: two over two Z, one matrix element, where
+    # three would give every combination.
+    ("ee_zz_unused_t", "generate e+ e- > z z, t > w+ b, z > e+ e-, z > mu+ mu-"),
+    # A particle only the incoming legs hold: not dropped, no warning, decays nothing. It
+    # still counts as a decay, so the two Z decays go to legs in every combination.
+    ("ttx_zg_incoming_t", "generate t t~ > z g, t > w+ b"),
+    ("ttx_zz_incoming_t", "generate t t~ > z z, t > w+ b, z > e+ e-, z > mu+ mu-"),
+    ("ee_ww_own_parent", "generate e+ e- > w+ w-, (w+ > e+ ve, w+ > mu+ vm)"),
+    # Two lines that give one process: refused under one process number, generated twice
+    # under two; the second pair is one process only once its decays are dropped.
+    (
+        "ee_ttx_twice_one_number",
+        "generate e+ e- > t t~, t > w+ b @1\nadd process e+ e- > t t~, t > w+ b @1",
+    ),
+    (
+        "ee_ttx_twice",
+        "generate e+ e- > t t~, t > w+ b @1\nadd process e+ e- > t t~, t > w+ b @2",
+    ),
+    (
+        "ee_ttx_twice_dropped",
+        "generate e+ e- > t t~, t > w+ b, w+ > e+ ve\n"
+        "add process e+ e- > t t~, t > w+ b, w+ > mu+ vm",
+    ),
     # A decay with more than one initial particle.
     ("not_a_decay", "generate e+ e- > z z, e+ e- > mu+ mu-"),
 ]

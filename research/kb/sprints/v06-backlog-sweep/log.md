@@ -390,3 +390,17 @@
   second-signal test, to whose item a second cause was added. Closed: `channels-phase-dominates-five-jet-setup`.
 * **P1 checked on the merge:** `p p > j j j` with the per-event scale, built before and after: the same `grid.bin.zst` digest (538105fe…) at `-j 1` and
   `-j 4`, and the channels phase goes from 0.27 s to 0.15 and 0.10 s. With fixed scales the phase does not run, so a check there shows nothing.
+* **A1, interim:** its seven production commits apply to v0.5.1 without a conflict in production code, and the library compiles there; nothing was tested there.
+  New and high: [some four-fermion contacts are silently wrong](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md), neutral tensor
+  contacts included. A second piece for A1, after its hand-back.
+* **L3's second part merged** (703d593e): the σ row `ttx_wb_narrow`, which reads +0.014(52)% of MadEvent at head and +3.5% (pull 66, failed) with #321's line
+  reverted; five concepts corrected. Test code, references and bundle only. Authors and trailers checked; the process is the one the orchestrator ran
+  for L3's first part. The banked run in the next rehearsal covers the row. L3 archived.
+* **Hermetic gate on 1fc82623** (P1 and L1 in), run by the orchestrator: fmt and both clippy forms clean, 2743 passed, 0 failed, 32 ignored.
+* **L2, interim: on card 195 the 2.6.5 reference looks low, not vibegraph high.** MadGraph 3.7.1 on the full card, one survey seed: 6.05(12) pb; vibegraph at head, one
+  cheap seed: 6.37(16); the gridpack's 2.6.5: 4.454(82). Diagrams agree for all 255 subprocesses, and |M|² of 2.6.5, 3.7.1 and vibegraph agree on `uu` and `ud`.
+  Not closed: seeds on both sides, and the reason in 2.6.5.
+* **L4 merged** (d66de91c): P16 and P17 as decided. Authors, trailers and scope checked; nothing private. Its gate: 2739 passed, 0 failed, with and without the
+  submodule. σ: the public card with a dropped decay 526.53(27) fb against MadEvent's 526.24(14). Closed: `decay-chain-without-nested-parentheses-refused`.
+  Its last clause, a run of an LQLQ card as shipped, is replaced by the user's decision that such a card is refused. L4's own find: a dropped decay's `$` list still
+  counted among the card's lists; fixed.
