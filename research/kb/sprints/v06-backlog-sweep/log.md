@@ -139,3 +139,76 @@
 * **Decisions [P6](decisions/P6-undeclared-antiparticles-without-a-reader-bump.md) and
   [P7](decisions/P7-refuse-models-with-running-py.md)**, both from U1's work. U1 also adds the
   variable `VIBEGRAPH_CVMFS_SETS`, which its brief asked for; the default is unchanged.
+* **C1 merged** (a3bc6f37). Re-run by the orchestrator: the whole census, 4.1e7 points, with 0 flat
+  rungs and 0 lost points in all 14 rows, and the two tests. The worst gap of the uncut
+  five-body row reads 8.0e-2 here and 2.5e-2 in the report, with `target-cpu=x86-64-v3`. It is
+  5.0 roundings here and at most 11.4 there, so the reading as rounding stands. The
+  mutations were not re-run. Closed: `ladder-draw-branches-on-rounding-residue`. Filed:
+  `topology-ladder-constructors-accept-bare-massless-pole`.
+* **P5 corrected.** M3 found that counting a run's empty iterations makes its χ²/dof read 35–74 on a
+  card with a rare cut. They are left out of the run value again. M2 has the new sentence.
+* **U1 merged** (6487c899). Re-run by the orchestrator: its 26 loader tests pass, and on the starting
+  commit's sources 21 pass and the 5 named ones fail (one `match` on a new error variant had to be
+  loosened for the old sources to compile). Not re-run: the CLI suite with a set at `/cvmfs`.
+  Closed: its six items. Filed: `ufo-other-constructors-outside-read-statements`,
+  `ufo-particle-with-only-a-negative-pdg-code`. Corrected here: the function names in
+  `tooling/asset-resolution.md`. Open in P7: whether SMEFTatNLO 1.0.3 ships `running.py`.
+* **M0 handed back its design.** All four recommendations accepted:
+  [P8](decisions/P8-scan-maxima-command-and-one-stored-scan.md) the command and its defaults,
+  [P9](decisions/P9-no-refusal-above-a-weight-threshold.md) no refusal,
+  [P10](decisions/P10-two-numbers-in-the-event-file-comments.md) the event file's comments.
+  The item's premise, that merged jobs under-count rare large weights, does not hold: M0 measured it on
+  three grids, and a toy by the orchestrator agrees. To ask through the user: what `vg-simshop` saw, and
+  whether something downstream drops repeated events.
+* **R1 merged** (13f33c92). Re-run by the orchestrator: the chain oracle as pushed and the 12 charged
+  rows pass. With the chain refusal lifted in scratch, 11 refused rows agree and the 3 that R1 names
+  (`udx_to_lm_m_lxw`, `ud_to_ub_b_dz`, `udx_to_lmz_m_lxw`) panic at `helas/eval/layout.rs:767`.
+  Not re-run: the HNL row, whose model is not committed. For D1: orient the glued fermion line as a whole,
+  or keep refusing it by name; add `gen_chain_jamps.py` to `pixi.toml` and
+  `validation/generate_references.sh`. For Y1: `toy-ufo-models.md` still calls the Majorana and FNV toys
+  refusal fixtures without a MadGraph row, and `standalone_jamps.rs` has rows for both.
+* **G2 merged** (05a6c7e4); the README conflict was resolved by keeping all three toy sections. Re-run by
+  the orchestrator in MadGraph 3.7.1 itself, on the negative-order toy: `fw~ fw > xw xw xw` has 9 diagrams
+  at `QED==1`, 12 at `QED<=1` and 16 at `QED>-1`, and `xw xw > xw xw QED==0` has 3. So G2's Found 1 is real:
+  `==` gives a **wrong cross section without a message** on a model with negative orders. Not re-run: the
+  mutations, and the amplitude gates. Closed: its five items. Filed:
+  `order-equality-keeps-diagrams-madgraph-drops` (high), `order-above-negative-value-keeps-too-many`,
+  `helicity-filter-keeps-vanishing-interferences`.
+* **Added to the sprint:** the first two of those, given to G2, which already has the fix measured. D1 and
+  V1 start from its branch, since they share `diagrams/`.
+* **X1 merged.** Re-run by the orchestrator: `cli_reweight_fixed_beams` passes 3 of 3, and with
+  `select_event` back on the sampling channel's scale all 3 fail, on 73 of 200, 98 of 198 and 95 of 199
+  events, as reported. Not re-run: the label comparison behind
+  [P11](decisions/P11-fixed-beam-labels-at-the-weights-scale.md). Four commit hashes in the report were
+  off in the last digit and are corrected. Closed: `fixed-beam-reweight-audit-names-wrong-cause`.
+* **M0's numbers re-run** with a release binary built here: of 10 000 events a job, 66, 59 and 100 are
+  copies at today's recipe and 12, 11 and 11 at truncation 0 and `share*16`, as its report says.
+* **Wave 2 started early for two sessions** whose inputs are merged: D1
+  (`session_01Cw9VetUwnRo6PVumKAgsjL`) and A1 (`session_01Cw9Ves3ssgCTf6o6yp9FsY`).
+  The `cut_decisions` re-run on R2's head 3f1556c6 passes, with 0 of 240 decisions different on both
+  controls. R2 is merged when its own gate result is in.
+* **S2 merged.** vibegraph is right, and the banked MadGraph sample is an unlucky draw
+  ([P12](decisions/P12-exact-angle-reference-for-two-samples-rows.md)). Checked by the orchestrator with an
+  amplitude of its own and the events of refdata-15: σ 7.196023 against 7.196024 pb, the bank at p 3.0e-3,
+  and exact samples failing against it on 15.8 of 20 seeds. Not re-run: the census of vibegraph's own
+  seeds. Conflict with X1 in `validate_samples.rs`: the deleted census stays deleted. Closed:
+  `ee-to-wpwm-angular-shape-disagrees-with-madgraph-sample`. Filed: `banked-samples-share-one-random-stream`,
+  `exact-references-for-two-body-rows`; the MadEvent reproducer is in `madevent-default-survey-bias.md`.
+* **`smeftsim-charged-cp-odd-contacts-have-no-row` closed** by R1's two rows. Re-run by the orchestrator:
+  `bg_to_twma_ctwim` and `bxg_to_txwpa_ctwim` agree with MadGraph, 2016 graph entries each, worst 6.9e-16.
+* **R2 merged** at 3f1556c6, before its last gate result was in: it adds tests, tables and generators and
+  changes no source file. Re-run by the orchestrator: `cut_decisions`. Not re-run: the MadEvent cross
+  sections and R2's own σ readers. For T1: the comments on `refuse_misset_floor` call MadEvent's τ minimum a
+  limit, and it is only a scale of the map. V1's brief is written.
+* **A1 found that neutral vertices are wrong too,** at real coefficients. Filed and added to A1:
+  `vertex-momentum-signs-wrong-on-neutral-fermion-vertices` (high). Not re-run by the orchestrator yet.
+  V1 is running (`session_01Cw9Vet6AaWVCSvWZWZdXek`), and the briefs of T1, K1 and M1 are written.
+* **Hermetic gate on 13f33c92** (G1, C1, U1, M0 and R1 merged), run by the orchestrator without the
+  submodule: `cargo fmt` and both `clippy` forms clean, 2648 passed, 0 failed, 32 ignored, and the four
+  script self-tests pass.
+* **R2 is complete.** Its gate on b13f1859 passes in both checkouts, 2637 passed and 0 failed, and the three
+  proton σ readers pass. Only its report changed since the merge.
+* **H1 merged** (72caaf3c): the memory limits already held on the starting commit, and the session adds one
+  heap test and no production change. The item is closed after the orchestrator's own run of
+  `g g > g g g g g`. Not re-run here: card 986 (9.0 GB) and the mutation. For P1: the channels phase took 616 of
+  805 s on `p p > 5j --check`, and adds no memory.

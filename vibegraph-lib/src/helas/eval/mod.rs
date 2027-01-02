@@ -91,6 +91,8 @@ mod stitching;
 #[cfg(any(test, feature = "eval-schedule-study"))]
 #[cfg_attr(not(test), allow(dead_code))]
 mod schedule;
+#[cfg(test)]
+mod signed_selection;
 mod tree;
 #[cfg(test)]
 mod triple_gluon;

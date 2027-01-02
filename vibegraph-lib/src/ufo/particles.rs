@@ -14,6 +14,16 @@ pub enum ParticleError {
     Parse(String),
     #[error(transparent)]
     Field(#[from] FieldError),
+    #[error(
+        "particle '{particle}' (PDG {pdg}) has the antiname '{antiname}', which is the name of \
+         another particle (PDG {holder_pdg}) that is not its antiparticle"
+    )]
+    AntinameTaken {
+        particle: String,
+        pdg: i64,
+        antiname: String,
+        holder_pdg: i64,
+    },
 }
 
 /// What a particle's `mass` and `width` must be.
@@ -188,7 +198,9 @@ pub(crate) fn parse_particles(src: &str) -> Result<Vec<Particle>, ParticleError>
 /// (e.g. loop_sm's `.counterterm = ...`) are silently skipped.
 ///
 /// Anti-particle entries are created so vertex resolution can look up all
-/// particle python-names, including those defined via `.anti()`.
+/// particle python-names, including those defined via `.anti()`. An antiparticle
+/// the file names only through its particle's `antiname` gets an entry too
+/// ([`add_undeclared_antiparticles`]).
 ///
 /// MadGraph's import sets the charge to the parameter object's `value` at the
 /// time `particles.py` is read, which is the default `parameters.py` gives
@@ -243,7 +255,7 @@ pub(crate) fn parse_particles_with(
                     .any(|spelling| kwarg_bool(keywords, spelling) == Some(true));
                 let is_self_conjugate = name == antiname;
                 let line_style = extract_param_ref(keywords, "line");
-                let propagator = propagator_ref(keywords);
+                let propagator = propagator_ref(&fields)?;
 
                 seen.insert(&python_name, &name)?;
                 by_python_name.insert(python_name.clone(), particles.len());
@@ -304,7 +316,50 @@ pub(crate) fn parse_particles_with(
         }
     }
 
+    add_undeclared_antiparticles(&mut particles)?;
     Ok(particles)
+}
+
+/// Append the antiparticle of each particle whose `antiname` no entry carries:
+/// MadGraph keeps one entry per pair and finds it by `name` or `antiname`
+/// (`ParticleList.find_name`, `madgraph/core/base_objects.py`), so a UFO needs no
+/// `.anti()` line for its antiparticle to be usable there. The entry has no Python
+/// variable, so its `python_name` is the expression that would make it, which no
+/// `P.<variable>` reference can spell.
+///
+/// An `antiname` that names a particle with any but the opposite PDG code is
+/// refused. MadGraph does not check for it: its lookup returns whichever of the
+/// two comes first in the model, where an entry here is the other particle's.
+/// A ghost or Goldstone with such an `antiname` is left alone, since MadGraph
+/// drops those before any lookup.
+fn add_undeclared_antiparticles(particles: &mut Vec<Particle>) -> Result<(), ParticleError> {
+    let mut codes: std::collections::HashMap<String, i64> = particles
+        .iter()
+        .map(|p| (p.name.clone(), p.pdg_code))
+        .collect();
+    for i in 0..particles.len() {
+        let p = &particles[i];
+        if p.is_self_conjugate {
+            continue;
+        }
+        match codes.get(&p.antiname) {
+            None => {
+                let anti = p.make_anti(format!("{}.anti()", p.python_name));
+                codes.insert(anti.name.clone(), anti.pdg_code);
+                particles.push(anti);
+            }
+            Some(&holder_pdg) if holder_pdg != -p.pdg_code && !p.is_unphysical() => {
+                return Err(ParticleError::AntinameTaken {
+                    particle: p.name.clone(),
+                    pdg: p.pdg_code,
+                    antiname: p.antiname.clone(),
+                    holder_pdg,
+                });
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
 }
 
 /// The names `particles.py` imports from `parameters`, as `(local name, variable)`.
@@ -366,13 +421,18 @@ fn charge(
 
 /// The `propagator` keyword's `Prop.XXX` entry. MadGraph reads a list or a dict
 /// `propagator` as one entry per gauge and takes the first, the unitary-gauge one
-/// (`import_ufo.py`, `add_particle`: `value[0]`).
-fn propagator_ref(keywords: &[ast::Keyword]) -> Option<String> {
-    use super::ast_util::get_kwarg;
+/// (`import_ufo.py`, `add_particle`: `value[0]`), which raises on a dict without a
+/// key 0; such a dict is refused. An empty one is Python-false and MadGraph reads
+/// it as no propagator.
+fn propagator_ref(fields: &Fields<'_>) -> Result<Option<String>, FieldError> {
     let first = |expr: &ast::Expr| extract_attr(expr).map(|(_, attr)| attr.to_owned());
-    match get_kwarg(keywords, "propagator")? {
+    let Some(value) = fields.optional("propagator") else {
+        return Ok(None);
+    };
+    Ok(match value {
         ast::Expr::List(ast::ExprList { elts, .. })
         | ast::Expr::Tuple(ast::ExprTuple { elts, .. }) => elts.first().and_then(first),
+        ast::Expr::Dict(ast::ExprDict { keys, .. }) if keys.is_empty() => None,
         ast::Expr::Dict(ast::ExprDict { keys, values, .. }) => keys
             .iter()
             .zip(values)
@@ -381,9 +441,15 @@ fn propagator_ref(keywords: &[ast::Keyword]) -> Option<String> {
                     value: ast::Constant::Int(i), ..
                 })) if i.to_string() == "0")
             })
-            .and_then(|(_, value)| first(value)),
+            .map(|(_, value)| first(value))
+            .ok_or_else(|| {
+                fields.malformed(
+                    "propagator",
+                    "a propagator, a list of them, or a dict with one under key 0, the unitary gauge",
+                )
+            })?,
         other => first(other),
-    }
+    })
 }
 
 /// Extract `Param.XXX` reference from a keyword argument, returning `"XXX"`.
@@ -469,8 +535,10 @@ W__minus__ = W__plus__.anti()
     #[test]
     fn test_anti_resolved() {
         let ps = parse_particles(SAMPLE).unwrap();
-        // W__minus__ = W__plus__.anti() should now be included as an anti-particle entry.
-        assert_eq!(ps.len(), 4);
+        // `W__minus__ = W__plus__.anti()` is an entry of its own, and so is the
+        // positron, which the sample names only as the electron's antiname.
+        let names: Vec<&str> = ps.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["e-", "Z", "W+", "W-", "e+"]);
         let wm = ps.iter().find(|p| p.python_name == "W__minus__").unwrap();
         assert_eq!(wm.name, "W-");
         assert_eq!(wm.antiname, "W+");
@@ -532,9 +600,10 @@ b.loop_particles = [[['t']]]
     #[test]
     fn test_loop_sm_attributes_skipped() {
         let ps = parse_particles(LOOP_SM_FRAGMENT).unwrap();
-        // Only the Particle(...) assignment should be included
-        assert_eq!(ps.len(), 1);
-        assert_eq!(ps[0].python_name, "b");
+        // The Particle(...) assignment and the antiparticle it names, nothing from
+        // the attribute assignments.
+        let names: Vec<&str> = ps.iter().map(|p| p.python_name.as_str()).collect();
+        assert_eq!(names, ["b", "b.anti()"]);
     }
 
     #[test]
@@ -587,7 +656,9 @@ heco_bar = heco.anti()
                 ("HECO", 39.0),
                 ("OTH", -2.0),
                 ("THD", 39.0),
-                ("HECO~", -39.0)
+                ("HECO~", -39.0),
+                ("OTH~", 2.0),
+                ("THD~", -39.0)
             ]
         );
     }

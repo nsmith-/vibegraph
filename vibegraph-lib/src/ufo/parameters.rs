@@ -1,6 +1,6 @@
 use super::ast_util::{
     call_func_name, conditional_definitions, extract_float, extract_name, extract_string,
-    named_assignments, parse_stmts, FieldError, Fields, UniqueNames,
+    named_assignments, parse_stmts, unread_constructor_calls, FieldError, Fields, UniqueNames,
 };
 use super::config_eval::{
     config_subset, configuration_modules, eval_int, select_branch, Configuration, Scope,
@@ -30,6 +30,13 @@ pub enum ParameterError {
         config_subset!()
     )]
     ConditionOutside { names: String },
+    #[error(
+        "parameters.py defines {calls} where the loader does not read it: it reads a \
+         `Parameter(...)` assigned to a name at module level or under an `if` it evaluates, and \
+         not one in a loop, `with`, `try`, function, class or larger expression. MadGraph runs \
+         the module as Python, the loader does not"
+    )]
+    UnreadDefinition { calls: String },
     #[error(
         "parameter '{parameter}': `value` is a conditional expression whose condition is outside \
          the subset of Python the loader evaluates against configuration.py ({})",
@@ -403,6 +410,7 @@ pub(crate) fn parse_parameters_with_variables(
         bare: false,
     };
     let stmts = select_statements(&parsed, &scope)?;
+    refuse_unread_definitions(content, &stmts)?;
 
     let mut externals: Vec<Parameter> = Vec::new();
     let mut raw_internals: Vec<(String, bool, Expr, Vec<String>)> = Vec::new();
@@ -577,6 +585,27 @@ fn select_statements(
         }
     }
     Ok(out)
+}
+
+/// Refuse a `Parameter(...)` the loop over `stmts` would pass over, naming each
+/// and its line in `content`.
+fn refuse_unread_definitions(content: &str, stmts: &[ast::Stmt]) -> Result<(), ParameterError> {
+    let calls: Vec<String> = unread_constructor_calls(stmts, "Parameter")
+        .into_iter()
+        .map(|call| {
+            let line = 1 + content[..call.offset].matches('\n').count();
+            match call.name {
+                Some(name) => format!("'{name}' (line {line})"),
+                None => format!("a parameter whose name is not a literal (line {line})"),
+            }
+        })
+        .collect();
+    if calls.is_empty() {
+        return Ok(());
+    }
+    Err(ParameterError::UnreadDefinition {
+        calls: calls.join(", "),
+    })
 }
 
 /// The names an assignment in `stmts` binds, in any `if` branch at any depth.

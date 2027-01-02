@@ -4031,9 +4031,14 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// Fill in an accepted event's discrete labels: which subprocess produced it,
     /// which helicity combination, and which colour flow.
     ///
-    /// `momenta` are the accepted point's outgoing momenta and `u` four independent
-    /// uniforms. The subprocess is drawn `∝ |M_s|²` (the incoherent sum this
-    /// integrand forms), then within it the helicity `∝ |M_c|²` (MadGraph's
+    /// `momenta` are the outgoing momenta of the point drawn at `point` in `channel`
+    /// and `u` four independent uniforms. Every weight is read at the coupling that
+    /// point was evaluated at, whose scale `point`'s trailing uniform names the
+    /// configuration of ([`scale_draw_ndim`](Self::scale_draw_ndim)): the one
+    /// [`record_scales`](Self::record_scales) reports.
+    ///
+    /// The subprocess is drawn `∝ |M_s|²` (the incoherent sum this integrand forms),
+    /// then within it the helicity `∝ |M_c|²` (MadGraph's
     /// `SELECT_HEL`), and finally the colour flow through
     /// [`AmplitudeEvaluator::select_config_and_flow`] — the integration configuration
     /// from `u[2]` and the flow `∝ JAMP2(i)` within that configuration's admitted
@@ -4059,14 +4064,14 @@ impl<'a> FixedBeamIntegrand<'a> {
         &self,
         momenta: &[V],
         channel: usize,
+        point: &[f64],
         u: [f64; SELECT_EVENT_DRAWS],
     ) -> Option<EventSelection> {
+        let (_, scale_u) = self.split_point(point);
         let ext = self.externals(momenta);
         let sc = self.scratch();
-        // The diagonals are read at the event's own coupling, the one its |M|² was
-        // taken at — which is the point's own sampling channel's, since the
-        // cluster scale reads it.
-        if !self.apply_scale(sc, momenta, channel) {
+        let scale_channel = self.evaluation_channel(sc, &ext, channel, scale_u);
+        if !self.apply_scale(sc, momenta, scale_channel) {
             return None;
         }
 
@@ -4311,6 +4316,9 @@ mod lanes;
 
 #[cfg(test)]
 mod tail_probe;
+
+#[cfg(test)]
+mod event_coupling_tests;
 
 #[cfg(test)]
 mod tests {
@@ -5191,7 +5199,9 @@ mod tests {
         let at_rest = vec![V::new(0.0, 0.0, 0.0, 0.0); 2];
         let ext = integ.externals(&at_rest);
         assert_eq!(integ.matrix_element_at(sc, &ext, &at_rest, 0), 0.0);
-        assert!(integ.select_event(&at_rest, 0, [0.5; 4]).is_none());
+        assert!(integ
+            .select_event(&at_rest, 0, &vec![0.5; integ.point_ndim()], [0.5; 4])
+            .is_none());
         let first = integ.fault().expect("the refusal is kept");
         assert!(
             matches!(
@@ -6336,6 +6346,7 @@ mod tests {
                 .select_event(
                     &momenta,
                     0,
+                    &u,
                     [
                         s.next_uniform::<f64>(),
                         s.next_uniform::<f64>(),
@@ -6439,6 +6450,7 @@ mod tests {
                     .select_event(
                         &momenta,
                         point.channel,
+                        &point.u,
                         [
                             labels.next_uniform::<f64>(),
                             labels.next_uniform::<f64>(),

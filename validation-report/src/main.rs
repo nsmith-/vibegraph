@@ -66,6 +66,8 @@
 //! declares a `mode` must have written the same mode into its file.
 
 mod cells;
+#[cfg(test)]
+mod collate_tests;
 mod manifest;
 mod render;
 

@@ -13,13 +13,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// The binary in `cwd`, with `VIBEGRAPH_HOME` pointed at `home` so `cache_root()`
-/// never touches the real `$HOME`, and none of the environment's overrides of
-/// the network policy, the PDF data path or the UFO directory.
+/// never touches the real `$HOME`, the CVMFS PDF tier switched off so that a host
+/// that mounts it resolves what one without it does, and none of the
+/// environment's overrides of the network policy, the PDF data path or the UFO
+/// directory.
 #[allow(dead_code)]
 pub fn vibegraph(cwd: &Path, home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_vibegraph"));
     cmd.current_dir(cwd)
         .env("VIBEGRAPH_HOME", home)
+        .env("VIBEGRAPH_CVMFS_SETS", "")
         .env_remove("VIBEGRAPH_NO_NETWORK")
         .env_remove("LHAPDF_DATA_PATH")
         .env_remove("LHAPATH")

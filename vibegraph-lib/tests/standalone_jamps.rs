@@ -137,6 +137,8 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
         "ll_to_ntntvt_toy_majorana",
         &[1, 0, 3, 2, 5, 4, 8, 7, 6, 9, 10, 11],
     ),
+    ("ffx_to_hchc_toy_chiral", &[0, 1]),
+    ("vb_to_fhc_toy_chiral", &[0, 1, 2]),
     ("ab_to_ab_toy_fnv", &[0, 1]),
     ("udx_to_wpz_toy_cpodd", &[0, 1, 2, 3, 4]),
     ("dux_to_wmz_toy_cpodd", &[0, 1, 2, 3, 4]),
@@ -191,6 +193,30 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("gb_to_twm_cbw", &[0, 1, 2, 3]),
     ("bxg_to_txwp_ctw", &[0, 1, 2, 3]),
     ("ttx_to_wpwm_ctw", &[0, 1, 2, 3, 4, 5, 6, 7, 8]),
+    ("udx_to_hpz_toy_charged", &[0, 1, 2, 3, 4, 5, 6]),
+    ("dux_to_hmz_toy_charged", &[0, 1, 2, 3, 4, 5, 6]),
+    ("zu_to_hpd_toy_charged", &[0, 1, 2, 3, 4, 5, 6]),
+    ("udx_to_hpz_toy_charged_real", &[0, 1, 2, 3, 4, 5, 6]),
+    ("udx_to_wpz_toy_chargedtensor", &[0, 1, 2, 3]),
+    ("dux_to_wmz_toy_chargedtensor", &[0, 1, 2, 3]),
+    ("zu_to_wpd_toy_chargedtensor", &[0, 1, 2, 3]),
+    ("udx_to_wpz_toy_chargedtensor_real", &[0, 1, 2, 3]),
+    ("udx_to_wpz_toy_chargedderiv", &[0, 1, 2, 3]),
+    ("dux_to_wmz_toy_chargedderiv", &[0, 1, 2, 3]),
+    ("zu_to_wpd_toy_chargedderiv", &[0, 1, 2, 3]),
+    ("udx_to_wpz_toy_chargedderiv_real", &[0, 1, 2, 3]),
+    (
+        "bg_to_twma_ctwim",
+        &[
+            7, 20, 5, 6, 2, 3, 4, 0, 1, 11, 12, 13, 8, 9, 10, 16, 17, 14, 15, 18, 19,
+        ],
+    ),
+    (
+        "bxg_to_txwpa_ctwim",
+        &[
+            7, 20, 6, 5, 3, 4, 2, 1, 0, 12, 13, 11, 9, 10, 8, 17, 16, 15, 14, 19, 18,
+        ],
+    ),
 ];
 
 const VVS_PAIR_GRAPHS: &[usize] = &[2, 1, 0, 3, 8, 7, 6, 5, 4, 13, 12, 11, 10, 9];
@@ -764,7 +790,32 @@ fn measure_with(
 /// exemption cannot outlive the defect. The exemption covers the measured deviations
 /// only: a listed row whose table is missing or whose process stops matching the
 /// table's colour and helicity structure fails like any other.
-const KNOWN_DISAGREEMENT: &[(&str, &str)] = &[];
+const KNOWN_DISAGREEMENT: &[(&str, &str)] = &[
+    ("udx_to_hpz_toy_charged", CHARGED_YUKAWA),
+    ("dux_to_hmz_toy_charged", CHARGED_YUKAWA),
+    ("zu_to_hpd_toy_charged", CHARGED_YUKAWA),
+    ("udx_to_wpz_toy_chargedtensor", CHARGED_SIGMA),
+    ("dux_to_wmz_toy_chargedtensor", CHARGED_SIGMA),
+    ("zu_to_wpd_toy_chargedtensor", CHARGED_SIGMA),
+    ("udx_to_wpz_toy_chargedtensor_real", CHARGED_SIGMA),
+    ("udx_to_wpz_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
+    ("dux_to_wmz_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
+    ("zu_to_wpd_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
+    ("udx_to_wpz_toy_chargedderiv_real", CHARGED_FERMION_MOMENTUM),
+];
+
+/// The chiral Yukawas of a charged scalar carry their own vertex's coupling where
+/// MadGraph evaluates the Hermitian partner's, its complex conjugate: each such graph is
+/// off by the phase `conj(c) / c`, and agrees at a real coefficient.
+const CHARGED_YUKAWA: &str = "a charged scalar's chiral Yukawa binds the conjugate coupling";
+/// A charged dipole written with a literal `Sigma` beside a projector is evaluated at the
+/// other chirality, at real coefficients too; with no projector it agrees.
+const CHARGED_SIGMA: &str = "a charged literal-Sigma dipole is evaluated at the other chirality";
+/// A charged vertex reading a fermion's momentum takes it with the sign MadGraph gives it
+/// in the graph exchanging one fermion and the opposite sign in the graph exchanging the
+/// other, at real coefficients too, and binds the conjugate coupling.
+const CHARGED_FERMION_MOMENTUM: &str =
+    "a fermion's momentum in a charged vertex has the wrong sign in one of two graphs";
 
 fn check(key: &str) {
     let known = KNOWN_DISAGREEMENT.iter().find(|(k, _)| *k == key);
@@ -1526,6 +1577,21 @@ fn ll_to_ntntvt_toy_majorana() {
     check("ll_to_ntntvt_toy_majorana");
 }
 
+/// A scalar vertex with `P_L` and `P_R` at different couplings, twice on one line: an
+/// internal fermion between the two, beside the s-channel vector.
+#[test]
+fn ffx_to_hchc_toy_chiral() {
+    check("ffx_to_hchc_toy_chiral");
+}
+
+/// The chiral scalar vertex of `b g > t H-`'s shape, with the vector attached to the
+/// line before it, after it, and to the scalar. The incoming `bt` against the outgoing
+/// `ft` binds the vertex in the crossed sense to [`ffx_to_hchc_toy_chiral`]'s.
+#[test]
+fn vb_to_fhc_toy_chiral() {
+    check("vb_to_fhc_toy_chiral");
+}
+
 /// Fermion-number violation: two particles meeting at the diquark vertex, beside the
 /// vector exchange between their lines.
 #[test]
@@ -1608,6 +1674,98 @@ fn udx_to_wph_toy_cpodd() {
 #[test]
 fn dux_to_wmh_toy_cpodd() {
     check("dux_to_wmh_toy_cpodd");
+}
+
+/// A charged scalar's two chiral Yukawas and its derivative current, each with a complex
+/// coefficient, beside an s-channel graph whose couplings are all real.
+#[test]
+fn udx_to_hpz_toy_charged() {
+    check("udx_to_hpz_toy_charged");
+}
+
+/// The charge conjugate of [`udx_to_hpz_toy_charged`].
+#[test]
+fn dux_to_hmz_toy_charged() {
+    check("dux_to_hmz_toy_charged");
+}
+
+/// The crossing of [`udx_to_hpz_toy_charged`] with the line from an initial to a final
+/// fermion.
+#[test]
+fn zu_to_hpd_toy_charged() {
+    check("zu_to_hpd_toy_charged");
+}
+
+/// [`udx_to_hpz_toy_charged`] at real coefficients, where a coupling and its conjugate are
+/// the same number: the control of the rows above.
+#[test]
+fn udx_to_hpz_toy_charged_real() {
+    check("udx_to_hpz_toy_charged_real");
+}
+
+/// A charged vector's dipole `σ^{μν} p_μ P_R` written with a literal `Sigma`, at a complex
+/// coefficient, beside its left-handed current.
+#[test]
+fn udx_to_wpz_toy_chargedtensor() {
+    check("udx_to_wpz_toy_chargedtensor");
+}
+
+/// The charge conjugate of [`udx_to_wpz_toy_chargedtensor`].
+#[test]
+fn dux_to_wmz_toy_chargedtensor() {
+    check("dux_to_wmz_toy_chargedtensor");
+}
+
+/// The crossing of [`udx_to_wpz_toy_chargedtensor`] with the line from an initial to a
+/// final fermion.
+#[test]
+fn zu_to_wpd_toy_chargedtensor() {
+    check("zu_to_wpd_toy_chargedtensor");
+}
+
+/// [`udx_to_wpz_toy_chargedtensor`] at a real coefficient.
+#[test]
+fn udx_to_wpz_toy_chargedtensor_real() {
+    check("udx_to_wpz_toy_chargedtensor_real");
+}
+
+/// A charged vector coupled to the difference of the fermion momenta, a structure with no
+/// gamma matrix, at a complex coefficient, beside its left-handed current.
+#[test]
+fn udx_to_wpz_toy_chargedderiv() {
+    check("udx_to_wpz_toy_chargedderiv");
+}
+
+/// The charge conjugate of [`udx_to_wpz_toy_chargedderiv`].
+#[test]
+fn dux_to_wmz_toy_chargedderiv() {
+    check("dux_to_wmz_toy_chargedderiv");
+}
+
+/// The crossing of [`udx_to_wpz_toy_chargedderiv`] with the line from an initial to a final
+/// fermion.
+#[test]
+fn zu_to_wpd_toy_chargedderiv() {
+    check("zu_to_wpd_toy_chargedderiv");
+}
+
+/// [`udx_to_wpz_toy_chargedderiv`] at a real coefficient.
+#[test]
+fn udx_to_wpz_toy_chargedderiv_real() {
+    check("udx_to_wpz_toy_chargedderiv_real");
+}
+
+/// SMEFTsim's CP-odd W dipole alone in `t W a` production: the charged contact `t b W a`
+/// beside the dipole on the W vertex, 21 graphs.
+#[test]
+fn bg_to_twma_ctwim() {
+    check("bg_to_twma_ctwim");
+}
+
+/// The charge conjugate of [`bg_to_twma_ctwim`].
+#[test]
+fn bxg_to_txwpa_ctwim() {
+    check("bxg_to_txwpa_ctwim");
 }
 
 /// Two different neutralinos: the chiral `n2 n1 Z` vertex on a final-state line of two
