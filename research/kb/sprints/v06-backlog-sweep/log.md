@@ -257,3 +257,7 @@
   card of SMEFTsim's general model, which is right today at real coefficients. Vertices whose partner is
   split over two couplings get the sum; those with no partner in the model are refused. One public model that is
   wrong at its default card, 2HDM, is to be compared with MadGraph before and after.
+* **For the owner's list.** MadGraph runs a UFO's Python when it imports it, so the sessions' permission checks refuse
+  to run downloaded models. Not measured for that reason: 2HDM_UFO, Vector_Triplet and X53 (A1), and the
+  heavy-neutral-lepton model (D1). Nobody worked around it. A1 uses its own toys, and the MSSM of the pinned
+  MadGraph with complex mixing matrices.
