@@ -208,8 +208,9 @@ pub(crate) enum SplitAngleArg {
 pub(crate) enum TauMapArg {
     /// `log`; `inverse-square` on two final-state particles that no resonance
     /// spans, unless the run card bounds the jets' HT from above below the
-    /// collider energy (`0 < htjmax < √s`); and `breit-wigner` where a resonance
-    /// spans the final state and is too narrow for the log map.
+    /// collider energy (`0 < htjmax < √s`) or the cuts give `ŝ` no minimum; and
+    /// `breit-wigner` where a resonance spans the final state and is too narrow for
+    /// the log map.
     Auto,
     /// Density `∝ 1/τ` above the cut-implied `τ_min`.
     Log,

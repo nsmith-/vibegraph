@@ -48,12 +48,13 @@ pub enum SplitAngle {
 /// whole final state sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TauMap {
-    /// `τ = τ_min^(1−u) τ_max^u`, density `∝ 1/τ`: the rule's choice where a resonance
-    /// spans the whole final state, and the map of every artifact written before
-    /// the choices were banked.
+    /// `τ = τ_min^(1−u) τ_max^u`, density `∝ 1/τ`: the rule's choice on three
+    /// final-state legs or more and where a resonance spans the whole final state
+    /// ([`MapOptions::resolve`]), and the map of an artifact that records no choice.
     Log,
     /// Density `∝ 1/τ²`, MadEvent's `transpole(pole = −2)` for a hadronic run with
-    /// no resonance spanning the whole final state.
+    /// no resonance spanning the whole final state. The rule's choice on two
+    /// final-state legs without one.
     InverseSquare,
     /// The channel-averaged density of MadEvent's per-channel `τ` maps: each
     /// `(group, diagram)` channel whose diagram carries a finite-width resonance
@@ -223,9 +224,9 @@ pub(crate) fn pole_in_tau(mass: f64, s: f64, tau_min: f64, tau_max: f64) -> bool
 /// invariant `s`: from the cut-implied `ŝ_min/s` up to one, or to `ŝ_max/s`
 /// where a decay-chain window on the whole final state bounds `ŝ`
 /// ([`Cuts::shat_max`]), and never below the floor. Cuts that need more than the
-/// collision has leave the one point `τ = 1`, which they reject. At `τ_max = 1` the bounded
-/// logarithmic and inverse-square maps are their unbounded forms bit for bit
-/// (`1^u = 1`, `1/1 = 1`).
+/// collision has leave the one point `τ = 1`, which they reject. At `τ_max = 1` the
+/// bounded logarithmic and inverse-square maps are their unbounded forms bit for
+/// bit (`1^u = 1`, `1/1 = 1`).
 pub(crate) fn tau_range(cuts: &Cuts, s: f64) -> (f64, f64) {
     let tau_min = (cuts.shat_min() / s).min(1.0);
     (tau_min, (cuts.shat_max() / s).min(1.0).max(tau_min))

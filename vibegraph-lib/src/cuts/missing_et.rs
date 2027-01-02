@@ -80,7 +80,7 @@ impl CountedCodes {
 /// Whether the card sets a missing-momentum bound some event of a collision can
 /// fail. A maximum at or above half the beams' summed energy is not one: the missing
 /// momentum balances the rest of the final state, so it stays below `√ŝ/2`.
-pub fn missing_et_is_set(rc: &RunCard) -> bool {
+pub(super) fn missing_et_is_set(rc: &RunCard) -> bool {
     let ceiling = 0.5 * (rc.ebeam1 + rc.ebeam2);
     rc.float("misset") > 0.0 || (0.0..ceiling).contains(&rc.float("missetmax"))
 }

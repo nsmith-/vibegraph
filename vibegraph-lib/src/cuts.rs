@@ -161,7 +161,7 @@ mod isolation;
 mod missing_et;
 
 use isolation::Isolation;
-pub use missing_et::{missing_et_has_no_leg, missing_et_is_set};
+pub use missing_et::missing_et_has_no_leg;
 use missing_et::{CountedCodes, MissingEtCut};
 
 /// MadGraph's `small_width_treatment` default, the floor on every width as a
@@ -858,7 +858,7 @@ impl ExternalLeg {
         }
     }
     /// The leg, marked as carrying neither electric charge nor colour or not.
-    pub fn with_neutral_colourless(self, neutral_colourless: bool) -> Self {
+    pub(crate) fn with_neutral_colourless(self, neutral_colourless: bool) -> Self {
         Self {
             neutral_colourless,
             ..self
@@ -2386,8 +2386,8 @@ impl Cuts {
 
     /// Whether the compiled filter admits every point of every phase space: no ŝ
     /// window, no decay-chain window, no lepton-plus-neutrino mass window, no HT
-    /// threshold, no missing-momentum bound, no photon isolation, no pairwise threshold, and every single-leg threshold at a value no momentum
-    /// fails.
+    /// threshold, no missing-momentum bound, no photon isolation, no pairwise
+    /// threshold, and every single-leg threshold at a value no momentum fails.
     ///
     /// A sufficient condition, read off the thresholds and not off any sample: a
     /// leg's transverse momentum and absolute rapidity are non-negative and its
@@ -4613,8 +4613,8 @@ mod tests {
 
     /// The pairs' masses bound `ŝ`, and no more than they do. On each final state the
     /// floor is the stated value, no point drawn below it passes the cuts, and some
-    /// point drawn within 5% above it does (15% for four jets). The states mix massive and massless legs
-    /// and classes of pairs, hold a decay whose products the cuts exempt (`mmll`,
+    /// point drawn within 5% above it does (15% for four jets). The states mix massive
+    /// and massless legs and classes of pairs, hold a decay whose products the cuts exempt (`mmll`,
     /// which would put the floor 200 GeV higher, reads none of its pairs), and take
     /// the card of a matched run, whose `mmjj = xqcut` bounds less than its `ptj`.
     #[test]

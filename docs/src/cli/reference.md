@@ -402,7 +402,7 @@ Options:
           MadEvent takes `inverse-square` at any number of particles. With three or more it seldom reaches high `ŝ`, where electroweak boson scattering and an operator that grows with energy have their cross section, and can read it low. It is worth a try on a multi-particle QCD process whose matrix element is slow: on `g g > t t~ g g` it reaches the same error in about two thirds of the time.
 
           Possible values:
-          - auto:           `log`; `inverse-square` on two final-state particles that no resonance spans, unless the run card bounds the jets' HT from above below the collider energy (`0 < htjmax < √s`); and `breit-wigner` where a resonance spans the final state and is too narrow for the log map
+          - auto:           `log`; `inverse-square` on two final-state particles that no resonance spans, unless the run card bounds the jets' HT from above below the collider energy (`0 < htjmax < √s`) or the cuts give `ŝ` no minimum; and `breit-wigner` where a resonance spans the final state and is too narrow for the log map
           - log:            Density `∝ 1/τ` above the cut-implied `τ_min`
           - inverse-square: Density `∝ 1/τ²`, MadEvent's map for a hadronic run with no resonance spanning the whole final state
           - breit-wigner:   The channel average of MadEvent's per-channel maps: a Breit–Wigner at each channel's whole-state pole, the log map on channels without one
