@@ -390,3 +390,6 @@
   second-signal test, to whose item a second cause was added. Closed: `channels-phase-dominates-five-jet-setup`.
 * **P1 checked on the merge:** `p p > j j j` with the per-event scale, built before and after: the same `grid.bin.zst` digest (538105fe…) at `-j 1` and
   `-j 4`, and the channels phase goes from 0.27 s to 0.15 and 0.10 s. With fixed scales the phase does not run, so a check there shows nothing.
+* **A1, interim:** its seven production commits apply to v0.5.1 without a conflict in production code, and the library compiles there; nothing was tested there.
+  New and high: [some four-fermion contacts are silently wrong](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md), neutral tensor
+  contacts included. A second piece for A1, after its hand-back.
