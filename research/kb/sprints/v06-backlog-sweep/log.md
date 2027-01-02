@@ -139,3 +139,9 @@
 * **Decisions [P6](decisions/P6-undeclared-antiparticles-without-a-reader-bump.md) and
   [P7](decisions/P7-refuse-models-with-running-py.md)**, both from U1's work. U1 also adds the
   variable `VIBEGRAPH_CVMFS_SETS`, which its brief asked for; the default is unchanged.
+* **C1 merged** (a3bc6f37). Re-run by the orchestrator: the whole census, 4.1e7 points, with 0 flat
+  rungs and 0 lost points in all 14 rows, and the two tests. The worst gap of the uncut
+  five-body row reads 8.0e-2 here and 2.5e-2 in the report, with `target-cpu=x86-64-v3`. It is
+  5.0 roundings here and at most 11.4 there, so the reading as rounding stands. The
+  mutations were not re-run. Closed: `ladder-draw-branches-on-rounding-residue`. Filed:
+  `topology-ladder-constructors-accept-bare-massless-pole`.
