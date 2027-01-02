@@ -140,6 +140,26 @@ pub struct ProcessShape {
     /// Whether the cuts leave `ŝ` without a lower bound, so the `τ` range starts
     /// at a floor of the sampling's own ([`ShatDraw::open`]).
     pub(crate) open_shat: bool,
+    /// The most final-state legs any channel's core process has, a particle a
+    /// decay chain decays counting as one ([`core_legs`]).
+    pub(crate) core_legs: usize,
+}
+
+/// The final-state legs of `diagram`'s core process: its outgoing legs, with the
+/// products of each line a decay chain forces on shell counted as the one
+/// particle that decays. A line among another's products is part of that one.
+fn core_legs(diagram: &Diagram, model: &EvaluatedModel) -> usize {
+    let decays = forced_lines(diagram, model);
+    let merged: usize = decays
+        .iter()
+        .filter(|d| {
+            !decays
+                .iter()
+                .any(|o| o.slots != d.slots && o.slots & d.slots == d.slots)
+        })
+        .map(|d| d.slots.count_ones() as usize - 1)
+        .sum();
+    diagram.n_ext() - diagram.n_in - merged
 }
 
 /// The `τ` range a hadronic integrand draws over, and where its lower end comes
@@ -202,11 +222,12 @@ pub(crate) fn pole_in_tau(mass: f64, s: f64, tau_min: f64, tau_max: f64) -> bool
 /// The `[τ_min, τ_max]` a hadronic run's `τ` map draws over at hadronic
 /// invariant `s`: from the cut-implied `ŝ_min/s` up to one, or to `ŝ_max/s`
 /// where a decay-chain window on the whole final state bounds `ŝ`
-/// ([`Cuts::shat_max`]), and never below the floor. At `τ_max = 1` the bounded
+/// ([`Cuts::shat_max`]), and never below the floor. Cuts that need more than the
+/// collision has leave the one point `τ = 1`, which they reject. At `τ_max = 1` the bounded
 /// logarithmic and inverse-square maps are their unbounded forms bit for bit
 /// (`1^u = 1`, `1/1 = 1`).
 pub(crate) fn tau_range(cuts: &Cuts, s: f64) -> (f64, f64) {
-    let tau_min = cuts.shat_min() / s;
+    let tau_min = (cuts.shat_min() / s).min(1.0);
     (tau_min, (cuts.shat_max() / s).min(1.0).max(tau_min))
 }
 
@@ -357,6 +378,7 @@ impl ProcessShape {
             shape.soft_emission_splits +=
                 channel.splits_selected(&DiagramChannel::<f64>::soft_emission_rule(emitters));
             shape.max_rungs = shape.max_rungs.max(channel.rung_count());
+            shape.core_legs = shape.core_legs.max(core_legs(d, model));
             shape.resonant_pair_splits += channel.resonant_pair_splits();
             if let Some((mass, width)) = DiagramChannel::<f64>::whole_state_resonance(d, model) {
                 shape.whole_state_resonance = true;
@@ -488,14 +510,28 @@ impl MapOptions {
     ///   [`SplitAngle::SoftEmission`]; on `u u~ > g g g`, where every moving split
     ///   has a gluon daughter, it is the soft-emission map, 0.67 of isotropic. A
     ///   `2 → 2` process has no moving split, so every choice draws the same points.
-    /// * `tau`: MadEvent's rule, [`TauMap::InverseSquare`] unless a finite-width
-    ///   resonance spans the whole final state
-    ///   ([`ProcessShape::whole_state_resonance`]), where its peak sits in the `τ`
-    ///   draw and [`TauMap::Log`] keeps it. `p p > j j` 0.77 ± 0.03,
-    ///   `p p > b b~` 0.65 ± 0.05 in error² × evaluations (it stops on the
-    ///   iteration floor); Drell–Yan reads 1.06 ± 0.05 the other way, which the
-    ///   resonance exception keeps; `p p > l+ l- j` is neutral, 1.03 ± 0.05. The
-    ///   rule reads the whole process, not each channel as MadEvent does: one
+    /// * `tau`: [`TauMap::Log`], and MadEvent's [`TauMap::InverseSquare`] on a
+    ///   core process of two final-state legs ([`MAX_INVERSE_SQUARE_LEGS`]) that no
+    ///   finite-width resonance spans ([`ProcessShape::whole_state_resonance`]).
+    ///   There `1/τ²` reads `p p > j j` 0.77 ± 0.03 and `p p > b b~` 0.65 ± 0.05 of
+    ///   the log map in error² × evaluations (the latter stops on the iteration
+    ///   floor), and a contact operator that dominates `u u~ > t t~` costs it
+    ///   nothing. Drell–Yan reads 1.06 ± 0.05 the other way: its peak sits in the
+    ///   `τ` draw.
+    ///
+    ///   With three legs or more `1/τ²` gains little and can lose the cross
+    ///   section. Effective points per point kept, log against `1/τ²`, medians of
+    ///   five seeds on single subprocesses at 13.6 TeV: `g g > t t~ g` 0.29 and
+    ///   0.28; `u d > u d z QCD=0` 0.41 and 0.31; `u u > z z u u QCD=0` 0.12 and
+    ///   0.053, and 0.12 and 0.003 with a dominating quartic operator.
+    ///   `u u > d d e+ mu+ ve vm` reads 17% low under `1/τ²`, 2.49 ± 0.11 fb against
+    ///   3.01 ± 0.02, and with a quartic operator's interference alone it is refused
+    ///   on four seeds of five; the log map is accepted on all. The cost is on
+    ///   neutral processes with an expensive |M|², which `1/τ²` evaluates less
+    ///   often: `g g > t t~ g g` takes about 1.5 times the time. MadEvent takes
+    ///   `1/τ²` at any number of legs.
+    ///
+    ///   The rule reads the whole process, not each channel as MadEvent does: one
     ///   diagram with a whole-state resonance keeps every channel on the log map,
     ///   so `p p > b b~ QCD=2`, whose electroweak diagrams carry `Z` and `h`
     ///   propagators spanning the pair, stays on it. Where such a peak is too
@@ -555,6 +591,16 @@ impl MapOptions {
     }
 }
 
+/// The most final-state legs of the core process for which the rule takes
+/// [`TauMap::InverseSquare`].
+///
+/// A `1/τ²` draw crowds the lower end of the `τ` range. Two legs have most of their
+/// cross section there; with more, a process can have it at high `ŝ`, as
+/// electroweak boson scattering and an operator that grows with energy do. A
+/// channel then collects too few points to refine its grid, and keeps missing the
+/// region. See [`MapOptions::resolve`] for the measurements.
+const MAX_INVERSE_SQUARE_LEGS: usize = 2;
+
 /// The `τ` map the rule settles for `shape`, and why, as the run logs it.
 fn auto_tau(shape: &ProcessShape) -> (TauMap, &'static str) {
     if shape.narrow_whole_state_resonance {
@@ -578,10 +624,13 @@ fn auto_tau(shape: &ProcessShape) -> (TauMap, &'static str) {
             TauMap::Log,
             "no cut bounds ŝ from below, and the 1/τ² map would draw every point at the floor",
         )
+    } else if shape.core_legs > MAX_INVERSE_SQUARE_LEGS {
+        (TauMap::Log, "three or more final-state legs")
     } else {
         (
             TauMap::InverseSquare,
-            "no resonance spans the final state and nothing bounds the jets' HT from above",
+            "two final-state legs, no resonance that spans them, and nothing bounds the jets' HT \
+             from above",
         )
     }
 }
@@ -668,13 +717,15 @@ mod tests {
             narrow_whole_state_resonance: false,
             bounded_multijet_ht: false,
             open_shat: false,
+            core_legs: 2,
         };
         assert_eq!(auto.resolve(&with), flipped);
     }
 
     /// The rule reads real processes the way its documentation says: only
-    /// Drell–Yan carries a resonance spanning its final state and keeps the log
-    /// `τ` map, and every process takes the soft-shaped angle whether or not it has
+    /// Drell–Yan carries a resonance spanning its final state, two legs without
+    /// one take the inverse-square `τ` map and more legs the log map, and every
+    /// process takes the soft-shaped angle whether or not it has
     /// a single-gluon split (`u u~ > g g g` has; the lepton pair recoiling against a
     /// gluon has none, its gluon a leg of the root split or of a rung).
     #[test]
@@ -736,7 +787,7 @@ mod tests {
                 (21, false),
             ],
         );
-        assert_eq!(llj.0, choices(TauMap::InverseSquare));
+        assert_eq!(llj.0, choices(TauMap::Log));
         assert_eq!(
             (llj.1.whole_state_resonance, llj.1.soft_emission_splits),
             (false, 0)
@@ -745,7 +796,7 @@ mod tests {
             "u u~ > g g g",
             &[(2, true), (-2, true), (21, false), (21, false), (21, false)],
         );
-        assert_eq!(ggg.0, choices(TauMap::InverseSquare));
+        assert_eq!(ggg.0, choices(TauMap::Log));
         assert!(ggg.1.soft_emission_splits > 0);
         assert_eq!(dy.1.resonant_pair_splits, 0);
         // The s-channel `γ*/Z → W⁺W⁻` diagrams: two W pairs under one split.
@@ -809,6 +860,81 @@ mod tests {
         ));
         // No positive floor, no log map.
         assert!(!narrow_in_tau(3500.0, 1e-3, s, 0.0, tau_max));
+    }
+
+    /// The leg count the `τ` rule reads is the core process's: a particle that a
+    /// decay chain decays is one leg, whatever its decays decay to in turn, and a
+    /// line that is not a chain's leaves its products counted one by one.
+    #[test]
+    fn a_decayed_particle_is_one_leg_to_the_tau_rule() {
+        use crate::cuts::{Cuts, ExternalLeg};
+        use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+        use crate::runcard::RunCard;
+        use crate::ufo::sm::{sm_model, SMRestrict};
+
+        let m = sm_model(SMRestrict::Default);
+        let ev = EvaluatedModel::from_model(m.clone());
+        let read = |process: &str| -> (usize, TauMap) {
+            let card = parse_proc_card(&format!("generate {process}"), &ParsingOptions::default())
+                .unwrap();
+            let diagrams: Vec<Diagram> = generate_from_proc_card(&card, &m)
+                .unwrap()
+                .into_iter()
+                .flat_map(|s| s.diagrams)
+                .collect();
+            let first = &diagrams[0];
+            let legs: Vec<ExternalLeg> = (0..first.n_ext())
+                .map(|i| match i < first.n_in {
+                    true => ExternalLeg::incoming(21, 0.0),
+                    false => ExternalLeg::outgoing(22, 0.0),
+                })
+                .collect();
+            let cuts = Cuts::compile(&RunCard::default(), &legs).unwrap();
+            let shape = ProcessShape::of(&diagrams, &ev, 13000.0, &cuts);
+            assert!(!shape.whole_state_resonance, "{process}");
+            (shape.core_legs, MapOptions::default().resolve(&shape).tau)
+        };
+        let two = (2, TauMap::InverseSquare);
+        let three = (3, TauMap::Log);
+        assert_eq!(read("g g > t t~"), two);
+        assert_eq!(read("g g > t t~, t > w+ b, t~ > w- b~"), two);
+        assert_eq!(
+            read("g g > t t~, (t > w+ b, w+ > e+ ve), (t~ > w- b~, w- > mu- vm~)"),
+            two
+        );
+        assert_eq!(read("g g > t t~ g"), three);
+        assert_eq!(read("g g > t t~ g, (t > w+ b, w+ > e+ ve)"), three);
+        assert_eq!(read("g u > z u, z > e+ e-"), two);
+        assert_eq!(read("g u > e+ e- u"), three);
+    }
+
+    /// Three legs take the log map, whatever the log line's other reasons say, and
+    /// the line names this one; two legs keep inverse-square, and a resonance is
+    /// read before the legs are counted.
+    #[test]
+    fn the_leg_count_settles_the_tau_map_last() {
+        let legs = |core_legs| ProcessShape {
+            core_legs,
+            ..ProcessShape::default()
+        };
+        assert_eq!(auto_tau(&legs(2)).0, TauMap::InverseSquare);
+        for n in [3, 4, 6] {
+            assert_eq!(
+                auto_tau(&legs(n)),
+                (TauMap::Log, "three or more final-state legs")
+            );
+        }
+        let narrow = ProcessShape {
+            whole_state_resonance: true,
+            narrow_whole_state_resonance: true,
+            ..legs(4)
+        };
+        assert_eq!(auto_tau(&narrow).0, TauMap::BreitWigner);
+        let asked = MapOptions {
+            tau: Some(TauMap::InverseSquare),
+            ..MapOptions::default()
+        };
+        assert_eq!(asked.resolve(&legs(4)).tau, TauMap::InverseSquare);
     }
 
     /// On a real process the rule reads the model's own width: Drell–Yan at the
@@ -945,6 +1071,7 @@ mod tests {
             narrow_whole_state_resonance: false,
             bounded_multijet_ht: false,
             open_shat: false,
+            core_legs: 2,
         };
         let asked = MapOptions {
             split_angle: Some(SplitAngle::Isotropic),

@@ -1,7 +1,7 @@
 ---
 type: Design Decision
 title: "Phase-space map choices: --map-* flags, the auto rules and the measurements behind them"
-description: "MapOptions/MapChoices (split angle, τ map, rung order); auto = soft-all / MadEvent's τ rule (1/τ², log τ under a whole-state resonance) / derived order, banked in the artifact; why those are the defaults, from 20-seed evaluations-to-0.1%."
+description: "MapOptions/MapChoices (split angle, τ map, rung order); auto = soft-all / log τ, and 1/τ² on two legs without a resonance / derived order, banked in the artifact; why those are the defaults, from 20-seed evaluations-to-0.1%."
 status: draft
 tags: [phase-space, maps, vegas, madevent, configuration]
 generated: {by: claude-code/claude-sonnet-5-5, at: 2026-10-17}
@@ -29,7 +29,7 @@ weight, i.e. the evaluations a run needs to reach an accuracy. The types are in
 | Choice | Enum | Values | `auto` |
 |---|---|---|---|
 | 2-body split angle | `SplitAngle` | `Isotropic`, `Windowed`, `SoftEmission`, `SoftAll` | `SoftAll` |
-| `τ = ŝ/s` draw (proton beams) | `TauMap` (`:47`) | `Log` (∝ 1/τ), `InverseSquare` (∝ 1/τ²) | `InverseSquare`; `Log` when a finite-width resonance spans the whole final state, or the cuts give no floor on ŝ |
+| `τ = ŝ/s` draw (proton beams) | `TauMap` (`:47`) | `Log` (∝ 1/τ), `InverseSquare` (∝ 1/τ²) | `Log`; `InverseSquare` on a core process of two legs with no finite-width resonance over both, no upper bound on the jets' HT and a floor on ŝ |
 | peripheral chain rung order | `RungOrder` | `Derived`, `Reversed` | `Derived` |
 
 - `Windowed`: the isotropic angle confined to the angles at which both
@@ -113,8 +113,8 @@ Readings:
   `Z*/γ* → l⁺l⁻`, is where shaping pays. The window alone takes most of it, and
   the shape the rest with a far narrower seed spread (sd 0.8M against 3.0M):
   the isotropic draw spends its weight tail on leptons at the `pT` edge.
-- **τ behaves as MadEvent's rule predicts.** `1/τ²` wins where nothing spans
-  the final state (`j j`, `b b~`) and loses on Drell–Yan, where the Z peak sits
+- **On two legs τ behaves as MadEvent's rule predicts.** `1/τ²` wins where nothing
+  spans the final state (`j j`, `b b~`) and loses on Drell–Yan, where the Z peak sits
   in τ itself; neutral on llj.
 - **A 2σ σ-pull that was noise.** On `g u > e+ e- u` both shaped arms read σ
   high: +1.6σ at 20 seeds, +2.2σ at 60, growing with statistics like a bias.
@@ -149,7 +149,7 @@ to 0.1% in millions, seeds 20260719/20/21:[^n37-s3]
   against a single MadEvent run is unmoved; that offset was the reference's
   ([gating exceptions](../validation/sigma-row-gating-exceptions.md)).
 
-## Why `soft-all` and `1/τ²` are the defaults
+## Why `soft-all` is the default, and `1/τ²` on two legs
 
 Both maps measured better than what they replaced (the tables above). Each had
 been held back because, made the default, it took one banked gate cell over its
@@ -179,25 +179,60 @@ under the flip ([decision](../sprints/map-default-guards/decisions/D1-flip-on-to
   the map's
   ([backlog](../backlog/validation/jj-flavour-composition-excess-vs-madgraph.md)).
 
-The τ rule is MadEvent's: `1/τ²`, and `Log` when a finite-width resonance
-spans the whole final state, where its peak sits in the τ draw (Drell–Yan reads
-1.06 ± 0.05 the other way). It is decided once per process, over every diagram,
-where MadEvent decides per channel, so `p p > b b~ QCD=2` stays on `Log`
-([backlog](../backlog/performance/tau-rule-reads-whole-process.md)).
+The τ rule is decided once per process, over every diagram, where MadEvent
+decides per channel, so `p p > b b~ QCD=2` stays on `Log`
+([backlog](../backlog/performance/tau-rule-reads-whole-process.md)). A
+finite-width resonance over the whole final state keeps `Log`, its peak sitting in
+the τ draw (Drell–Yan reads 1.06 ± 0.05 the other way).
 
 A comparison that replays one generation seed through two maps or grids is
 paired, not independent
 ([backlog](../backlog/validation/seed-reuse-across-arms-audit.md)).
 
 Probe names: the calibration probes without a map suffix now run the shipped
-defaults, so `probe_llj_dyn_scatter_guard_calibration` is `soft-all` + `1/τ²`,
-and the arm the unsuffixed probe ran when 0.91 was measured (the isotropic,
+defaults, `soft-all` with `log τ` on `llj`. The `soft-all` + `1/τ²` readings above
+name the map the probe ran when they were taken, and the arm the unsuffixed probe ran when 0.91 was measured (the isotropic,
 `log τ` default of that time) is `…_legacy`.
 
 Two three-seed readings did not survive twenty seeds: reversed rungs "4–14%
 better" (1.01 ± 0.02 at twenty) and the lepton-pair window "worse than the
 shape's floor alone". Three seeds do not set a rule; read a rung-to-rung or
 arm-to-arm difference against a measured spread, as `AGENTS.md` requires.
+
+## Three legs or more draw `log τ`
+
+MadEvent takes `1/τ²` at any number of legs. Here `auto` takes it on two and the
+logarithm from three on ([decision](../sprints/v06-backlog-sweep/decisions/P24-log-tau-from-three-legs-on.md)).
+A particle that a decay chain decays is one leg, and a card of several
+multiplicities goes by its highest. The log line gives the reason.
+
+`1/τ²` seldom reaches high ŝ. A channel whose cross section lies there collects too
+few accepted points to refine its grid, and keeps missing it. Weak-boson
+scattering is such a process in the Standard Model, and any operator that grows
+with energy makes one. At 13.6 TeV, `mmjj = 100`, `--neval 20000 --niter 8`, fixed
+scales, five seeds, with the
+[pair-mass bound](hadronic-tau-y-sampling.md) on ŝ in place (S/N is effective
+points per point kept):
+
+| Subprocess | S/N, `log` | S/N, `1/τ²` | σ, `log` | σ, `1/τ²` |
+|---|---|---|---|---|
+| `g g > t t~ g` | 0.29 | 0.28 | 1346.2(1.6) pb | 1343.1(1.7) pb |
+| `g g > t t~ g g` | 0.026 | 0.024 | 710.1(1.6) pb | 709.5(1.4) pb |
+| `u d > u d z QCD=0` | 0.41 | 0.31 | 3.139(2) pb | 3.124(5) pb |
+| `u u > z z u u QCD=0` | 0.12 | 0.053 | 0.6011(9) fb | 0.6050(29) fb |
+| the same, a dominating quartic operator | 0.12 | 0.003 | 3.133(4) pb | 3.075(30) pb |
+| `u u > d d e+ mu+ ve vm QCD=0` | 0.005 | 0.0001 | 3.01(2) fb | 2.49(11) fb |
+| the same, a quartic operator's interference | 0.003 | refused on 4 of 5 | −0.188(5) fb | (one seed) |
+
+The errors are the scatter of the five seeds over √5. The price is on neutral
+processes whose |M|² is slow: under `1/τ²` more points fail the cuts, which is cheap,
+and `g g > t t~ g g` reaches one error in about 0.68 of the time.
+
+Two alternatives lose. Drawing τ from the even mixture of both maps keeps most of
+either's gain, but on the interference row its S/N is a third of `log`'s (read
+before the pair-mass bound). A line at
+four legs misses the three-leg rows, where `1/τ²` costs a factor 1.8 to 4 with an
+operator.
 
 ## Under `1/τ²`, the setup probe draws τ logarithmically
 

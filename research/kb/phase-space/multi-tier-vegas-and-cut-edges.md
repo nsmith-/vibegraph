@@ -521,9 +521,9 @@ through `event_in_channel` (with lab momenta), and bins the second moment by
 ## Found
 
 - [code] `probe_llj_weight_tail_regions` calls the outer draw "the shared
-  logarithmic `(τ, y)` draw" (`validate_hadronic.rs:4371`). For a run with no whole-state resonance (the
-  llj rows) the default is `TauMap::InverseSquare` (`maps.rs:44-55`, `:248`),
-  so the comment is stale.
+  logarithmic `(τ, y)` draw" (`validate_hadronic.rs:4371`). That holds for the
+  default on llj, which has three legs; `TauMap::InverseSquare` is the default on
+  two without a resonance over both.
 - [code] Several KB line references are stale:
   - `vegas-integrator.md` cites `refine_grid` at `vegas.rs:684` (now `:886`),
     `adapt_blocks_iteration` at `:799` (now `:1036`) and `VEGAS_NBINS` at
