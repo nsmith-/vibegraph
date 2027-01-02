@@ -202,11 +202,12 @@ pub(crate) fn pole_in_tau(mass: f64, s: f64, tau_min: f64, tau_max: f64) -> bool
 /// The `[τ_min, τ_max]` a hadronic run's `τ` map draws over at hadronic
 /// invariant `s`: from the cut-implied `ŝ_min/s` up to one, or to `ŝ_max/s`
 /// where a decay-chain window on the whole final state bounds `ŝ`
-/// ([`Cuts::shat_max`]), and never below the floor. At `τ_max = 1` the bounded
+/// ([`Cuts::shat_max`]), and never below the floor. Cuts that need more than the
+/// collision has leave the one point `τ = 1`, which they reject. At `τ_max = 1` the bounded
 /// logarithmic and inverse-square maps are their unbounded forms bit for bit
 /// (`1^u = 1`, `1/1 = 1`).
 pub(crate) fn tau_range(cuts: &Cuts, s: f64) -> (f64, f64) {
-    let tau_min = cuts.shat_min() / s;
+    let tau_min = (cuts.shat_min() / s).min(1.0);
     (tau_min, (cuts.shat_max() / s).min(1.0).max(tau_min))
 }
 

@@ -3028,6 +3028,20 @@ impl<'a> ProtonIntegrand<'a> {
                 (tau_min, draw.tau_max.max(tau_min))
             }
         };
+        // A grid trained over another `τ` range would be replayed shifted: a range
+        // that the pairs' masses start is part of every channel's map.
+        let least = |bound: fn(&Cuts) -> f64| {
+            filters
+                .iter()
+                .map(|c| bound(c))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let shat_min = least(Cuts::shat_min);
+        if one_body_tau.is_none() && shat_min != least(Cuts::shat_min_by_mmll) {
+            for key in &mut channel_map_keys {
+                key.push_str(&format!(";shat>={shat_min:.6e}"));
+            }
+        }
         let tau_mixture = match (maps.tau, one_body_tau) {
             (TauMap::BreitWigner, None) => TauMixture::of(groups, model, s_had, tau_min, tau_max),
             _ => None,
@@ -8006,6 +8020,41 @@ mod tests {
             "equal filters split a group"
         );
         assert!(same.groups().len() < groups.groups().len());
+    }
+
+    /// A `τ` range that the pairs' masses start is part of every channel's map key,
+    /// so a grid trained over the range `mmll²` alone starts has another digest and a
+    /// generation refuses it. Drell–Yan under the same `mmll` starts where it did, and
+    /// keeps its keys.
+    #[test]
+    fn a_moved_shat_floor_is_part_of_the_channel_maps() {
+        let m = model();
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        let pdf = probe_pdf();
+        let read = |process: &str| -> (f64, Vec<String>) {
+            let groups = derive_flavor_groups(enumerate(process, &m), &m, &evaluated, &llj_card())
+                .expect("flavour groups");
+            let amps = bind_all(&groups, &evaluated);
+            let integ = legacy_integrand(&groups, &amps, &evaluated, &pdf).expect("integrand");
+            (
+                integ.tau_min() * SQRT_S_HAD * SQRT_S_HAD,
+                integ.channel_map_keys().to_vec(),
+            )
+        };
+        let (shat, keys) = read(LLJ);
+        assert!((shat - 4900.0).abs() < 1e-9 * shat, "{shat}");
+        assert!(!keys.is_empty());
+        let bare: Vec<&str> = keys
+            .iter()
+            .map(|k| k.strip_suffix(";shat>=4.900000e3").expect("the floor"))
+            .collect();
+        assert_ne!(
+            crate::artifact::channel_map_digest(&keys),
+            crate::artifact::channel_map_digest(&bare)
+        );
+        let (shat, keys) = read("p p > e+ e-");
+        assert!((shat - 2500.0).abs() < 1e-9 * shat, "{shat}");
+        assert!(keys.iter().all(|k| !k.contains("shat")), "{keys:?}");
     }
 
     /// Every channel of a decomposition whose groups are cut by different filters

@@ -1316,6 +1316,9 @@ pub struct Cuts {
     /// The charged leptons' pT-ranked cuts, `None` when none is active.
     lepton_rank: Option<RankCut>,
     shat_min_hint: f64,
+    /// [`shat_min_hint`](Self::shat_min_hint) with the pair masses read through
+    /// `mmll²` alone ([`Cuts::shat_min_by_mmll`]).
+    shat_min_by_mmll: f64,
     /// An upper bound on ŝ (GeV²) the decay-chain windows imply, infinite where
     /// they imply none ([`Cuts::shat_max`]).
     shat_max_hint: f64,
@@ -1932,11 +1935,13 @@ impl Cuts {
         let dsqrt_shat = rc.float("dsqrt_shat");
         let dsqrt_shatmax = rc.float("dsqrt_shatmax");
         let two_incoming = incoming.len() == 2;
-        let shat_min_hint = shat_min_hint(rc, legs, &infos, &single, &ranks)
+        let shat_min_unpaired = shat_min_hint(rc, legs, &single, &ranks)
             .max(ht_shat_floor(ht.as_ref()))
             .max(mmnl_shat_floor(mmnl_cut.as_ref()))
             .max(missing_et.as_ref().map_or(0.0, |m| m.shat_floor(legs)))
             .max(forced_shat_floor(legs, forced, bwcutoff));
+        let shat_min_hint = shat_min_unpaired.max(pair_mass_shat_floor(legs, &single, &pairs));
+        let shat_min_by_mmll = shat_min_unpaired.max(mmll_shat_floor(&infos, &pairs));
         let shat_max_hint = forced_shat_ceiling(finals.len(), forced, bwcutoff);
 
         tracing::debug!(
@@ -1975,6 +1980,7 @@ impl Cuts {
             jet_rank,
             lepton_rank,
             shat_min_hint,
+            shat_min_by_mmll,
             shat_max_hint,
             windows,
             bwcutoff,
@@ -2005,6 +2011,13 @@ impl Cuts {
     /// true ŝ of a surviving point.
     pub fn shat_min(&self) -> f64 {
         self.union_bound(|c| c.shat_min_hint, f64::min)
+    }
+
+    /// [`shat_min`](Self::shat_min) as it reads with `mmll²` for the only pair-mass
+    /// bound. Where the two differ, a sampling grid trained over a range that
+    /// started here does not fit the range [`shat_min`](Self::shat_min) starts.
+    pub(crate) fn shat_min_by_mmll(&self) -> f64 {
+        self.union_bound(|c| c.shat_min_by_mmll, f64::min)
     }
 
     /// A conservative upper bound on ŝ (GeV²) implied by the decay-chain windows,
@@ -2301,12 +2314,7 @@ impl Cuts {
     /// The lower bound on one pair's invariant mass², from its own thresholds.
     /// See [`timelike_floor`](Self::timelike_floor) for the derivation.
     fn pair_mass2_floor(&self, pc: &PairCut) -> f64 {
-        let mut floor = 0.0f64;
-        // A normal window's lower edge is the bound; an inverted one (a veto band)
-        // admits everything below `m2_min` and implies nothing.
-        if pc.m2_min > 0.0 && (pc.m2_max < 0.0 || pc.m2_min <= pc.m2_max) {
-            floor = floor.max(pc.m2_min);
-        }
+        let mut floor = mass_minimum(pc);
         let (pt_i, pt_j) = (self.pt_min_of(pc.i), self.pt_min_of(pc.j));
         if pc.dr2_min > 0.0 && pt_i > 0.0 && pt_j > 0.0 {
             floor = floor.max(2.0 * pt_i * pt_j * min_separation_gap(pc.dr2_min));
@@ -2317,10 +2325,7 @@ impl Cuts {
     /// The transverse-momentum threshold the compiled single-leg cuts hold leg
     /// `idx` above, or `0` when it has none.
     fn pt_min_of(&self, idx: usize) -> f64 {
-        self.single
-            .iter()
-            .find(|c| c.idx == idx)
-            .map_or(0.0, |c| c.pt_min.max(0.0))
+        pt_min_of(&self.single, idx)
     }
 
     /// Whether the filter rejects every configuration in which the outgoing legs
@@ -2407,6 +2412,7 @@ impl Cuts {
             lepton_rank,
             // A sampling aid derived from the thresholds above; it rejects nothing.
             shat_min_hint: _,
+            shat_min_by_mmll: _,
             shat_max_hint: _,
             windows,
             // The width of the decay-chain windows, which `windows` already covers.
@@ -3006,8 +3012,114 @@ fn pair_ptll(rc: &RunCard, li: LegInfo, lj: LegInfo) -> (f64, f64) {
     }
 }
 
-/// Conservative lower bound on ŝ from the active cuts:
-/// `max(dsqrt_shat², min dilepton-mass², (Σ pT threshold)², (Σ final mass)²)`.
+/// The transverse-momentum threshold `single` holds leg `idx` above, or `0` when it
+/// has none.
+fn pt_min_of(single: &[SingleLegCut], idx: usize) -> f64 {
+    single
+        .iter()
+        .find(|c| c.idx == idx)
+        .map_or(0.0, |c| c.pt_min.max(0.0))
+}
+
+/// The minimum `pc` sets on its pair's invariant mass², or `0` where it sets none.
+/// A normal window's lower edge is one; an inverted window (a veto band) admits
+/// everything below `m2_min` and sets none.
+fn mass_minimum(pc: &PairCut) -> f64 {
+    if pc.m2_min > 0.0 && (pc.m2_max < 0.0 || pc.m2_min <= pc.m2_max) {
+        pc.m2_min
+    } else {
+        0.0
+    }
+}
+
+/// A lower bound on ŝ from the minima on the pairs' invariant masses, or `0` where
+/// the masses and transverse momenta of the legs bound it as well.
+///
+/// The squared mass of `k` momenta is a sum over their pairs,
+///
+/// ```text
+///   M² = (Σᵢ pᵢ)² = Σ_{i<j} m_ij² − (k − 2) Σᵢ mᵢ²,
+/// ```
+///
+/// so legs joined by such minima have at least the value with each pair at its own
+/// ([`mass_minimum`]), or at its threshold `(mᵢ + mⱼ)²` where that is higher or no
+/// cut reads the pair. A pair whose cut a decay product's exemption drops is one no
+/// cut reads.
+///
+/// In the partonic centre of mass `√ŝ` is the sum of the energies. A set of legs
+/// joined by minima has an energy of at least `M`, and every leg one of at least its
+/// transverse mass, so these add up to a bound on `√ŝ`. It is never
+/// below the identity taken over every outgoing leg at once: a pair across two sets
+/// enters that one at `(mᵢ + mⱼ)²`, and two sets' masses are at least the sums of
+/// their legs'. MadEvent adds the squares of the classes' masses instead
+/// (`setcuts.f:569`, `:598`, `:630`, `:673`), which is looser.
+fn pair_mass_shat_floor(legs: &[ExternalLeg], single: &[SingleLegCut], pairs: &[PairCut]) -> f64 {
+    let minima: Vec<(usize, usize, f64)> = pairs
+        .iter()
+        .map(|pc| (pc.i, pc.j, mass_minimum(pc)))
+        .filter(|&(_, _, m2)| m2 > 0.0)
+        .collect();
+    let mass = |i: usize| legs[i].mass.max(0.0);
+    let transverse_mass = |i: usize| {
+        let (m, pt) = (mass(i), pt_min_of(single, i));
+        (m * m + pt * pt).sqrt()
+    };
+    let mut loose: Vec<usize> = (0..legs.len()).filter(|&i| legs[i].is_final).collect();
+    let (mut root, mut raised) = (0.0f64, false);
+    while let Some(first) = loose.pop() {
+        let mut set = vec![first];
+        let mut k = 0;
+        while k < set.len() {
+            let at = set[k];
+            let (joined, rest) = loose.into_iter().partition(|&i| {
+                minima
+                    .iter()
+                    .any(|&(a, b, _)| (a, b) == (at, i) || (a, b) == (i, at))
+            });
+            set.extend::<Vec<usize>>(joined);
+            loose = rest;
+            k += 1;
+        }
+        let mut m2 = 0.0f64;
+        for (k, &i) in set.iter().enumerate() {
+            m2 -= (set.len() as f64 - 2.0) * mass(i) * mass(i);
+            for &j in &set[k + 1..] {
+                m2 += minima
+                    .iter()
+                    .filter(|&&(a, b, _)| (a, b) == (i, j) || (a, b) == (j, i))
+                    .map(|&(_, _, least)| least)
+                    .fold((mass(i) + mass(j)) * (mass(i) + mass(j)), f64::max);
+            }
+        }
+        let energies: f64 = set.iter().map(|&i| transverse_mass(i)).sum();
+        let m = m2.max(0.0).sqrt();
+        raised |= set.len() > 1 && m > energies;
+        root += m.max(energies);
+    }
+    if raised {
+        root * root
+    } else {
+        0.0
+    }
+}
+
+/// `mmll²` where the final state has a lepton pair that `mmll` cuts, and `0`
+/// otherwise.
+fn mmll_shat_floor(infos: &[LegInfo], pairs: &[PairCut]) -> f64 {
+    let lepton = |idx: usize| {
+        infos
+            .iter()
+            .any(|l| l.idx == idx && l.letter == Some(Letter::Lepton))
+    };
+    pairs
+        .iter()
+        .filter(|pc| lepton(pc.i) && lepton(pc.j))
+        .map(|pc| pc.m2_min.max(0.0))
+        .fold(0.0, f64::max)
+}
+
+/// Conservative lower bound on ŝ from the cuts on single legs:
+/// `max(dsqrt_shat², (Σ pT threshold)², (Σ final mass)²)`.
 ///
 /// The last two are the general bounds, and they are general because they are
 /// read off the partonic centre of mass, where `√ŝ = Σᵢ Eᵢ` over the final state.
@@ -3033,36 +3145,17 @@ fn pair_ptll(rc: &RunCard, li: LegInfo, lj: LegInfo) -> (f64, f64) {
 /// what `dsqrt_shat` is for: no cut implies no threshold.
 ///
 /// The cuts compiled on their own, `HT` ([`ht_shat_floor`]) and `mmnl`
-/// ([`mmnl_shat_floor`]), `misset`, and the forced lines ([`forced_shat_floor`]) bound ŝ
-/// separately; the caller takes the largest.
+/// ([`mmnl_shat_floor`]), `misset`, the pairs' masses ([`pair_mass_shat_floor`]) and the
+/// forced lines ([`forced_shat_floor`]) bound ŝ separately; the caller takes the
+/// largest.
 fn shat_min_hint(
     rc: &RunCard,
     legs: &[ExternalLeg],
-    infos: &[LegInfo],
     single: &[SingleLegCut],
     ranks: &[&RankCut],
 ) -> f64 {
     let dsqrt_shat = rc.float("dsqrt_shat");
     let mut hint = dsqrt_shat * dsqrt_shat;
-
-    // A same-flavour opposite-charge lepton pair carries the mmll bound;
-    // m_pair ≤ √ŝ makes mmll² a valid lower bound on ŝ.
-    let mmll = rc.float("mmll");
-    if mmll > 0.0 {
-        let has_ll_pair = infos.iter().enumerate().any(|(a, li)| {
-            infos.iter().skip(a + 1).any(|lj| {
-                li.do_cuts
-                    && lj.do_cuts
-                    && li.letter == Some(Letter::Lepton)
-                    && lj.letter == Some(Letter::Lepton)
-                    && li.pdg.unsigned_abs() == lj.pdg.unsigned_abs()
-                    && li.pdg * lj.pdg < 0
-            })
-        });
-        if has_ll_pair {
-            hint = hint.max(mmll * mmll);
-        }
-    }
 
     // Σ over the legs a single-leg cut holds above a transverse threshold. Legs
     // without one contribute nothing, which is what makes the sum a bound rather
@@ -3074,12 +3167,7 @@ fn shat_min_hint(
         let own: Vec<f64> = r
             .members
             .iter()
-            .map(|&idx| {
-                single
-                    .iter()
-                    .find(|c| c.idx == idx)
-                    .map_or(0.0, |c| c.pt_min.max(0.0))
-            })
+            .map(|&idx| pt_min_of(single, idx))
             .collect();
         let own_sum: f64 = own.iter().sum();
         pt_sum += (r.pt_sum_floor(&own) - own_sum).max(0.0);
@@ -4521,6 +4609,164 @@ mod tests {
         let partial = forced(vec![vec![z_line(0b0011)], vec![z_line(0b0110)]]);
         assert_eq!(partial.decay_products(), 0b0010);
         assert_eq!(ForcedResonances::none().decay_products(), 0);
+    }
+
+    /// The pairs' masses bound `ŝ`, and no more than they do. On each final state the
+    /// floor is the stated value, no point drawn below it passes the cuts, and some
+    /// point drawn within 5% above it does (15% for four jets). The states mix massive and massless legs
+    /// and classes of pairs, hold a decay whose products the cuts exempt (`mmll`,
+    /// which would put the floor 200 GeV higher, reads none of its pairs), and take
+    /// the card of a matched run, whose `mmjj = xqcut` bounds less than its `ptj`.
+    #[test]
+    fn no_accepted_configuration_sits_below_the_pair_mass_shat_floor() {
+        use crate::phasespace::channel::PhaseSpaceMap;
+        use crate::phasespace::rng::SubStream;
+        use crate::phasespace::RamboChannel;
+
+        let free = || forced(vec![vec![]]);
+        let off = "0 = ptj\n0 = ptb\n0 = ptl\n-1 = etaj\n-1 = etab\n-1 = etal\n0 = drjj\n\
+                   0 = drbb\n0 = drbj\n0 = drll\n0 = drjl\n0 = drbl\n";
+        let (mt, mb) = (173.0, 15.0);
+        type Case<'a> = (&'a str, &'a [(i32, f64)], ForcedResonances, f64);
+        let cases: [Case; 8] = [
+            ("100 = mmjj\n", &[(21, 0.0), (21, 0.0)], free(), 100.0),
+            (
+                "100 = mmjj\n",
+                &[(21, 0.0), (21, 0.0), (21, 0.0), (21, 0.0)],
+                free(),
+                600f64.sqrt() * 10.0,
+            ),
+            (
+                "100 = mmjj\n",
+                &[(6, mt), (-6, mt), (21, 0.0), (21, 0.0)],
+                free(),
+                2.0 * mt + 100.0,
+            ),
+            // Three pairs at 100 GeV less the one mass the identity takes off per leg.
+            (
+                "100 = mmbb\n4 = maxjetflavor\n",
+                &[(5, mb), (-5, mb), (5, mb)],
+                free(),
+                (3.0 * 1e4 - 3.0 * mb * mb).sqrt(),
+            ),
+            // No cut reads the two leptons of one charge, whose threshold counts instead.
+            (
+                "100 = mmll\n",
+                &[(-15, mb), (15, mb), (-15, mb)],
+                free(),
+                (2.0 * 1e4 + 4.0 * mb * mb - 3.0 * mb * mb).sqrt(),
+            ),
+            (
+                "100 = mmjj\n80 = mmll\n",
+                &[(-11, 0.0), (11, 0.0), (21, 0.0), (21, 0.0)],
+                free(),
+                180.0,
+            ),
+            (
+                "100 = mmjj\n200 = mmll\nF = cut_decays\n",
+                &[(-11, 0.0), (11, 0.0), (21, 0.0), (21, 0.0)],
+                forced(vec![vec![z_line(0b0011)]]),
+                100.0,
+            ),
+            (
+                "20 = xqcut\n20 = ptj\n",
+                &[(21, 0.0), (21, 0.0), (21, 0.0)],
+                free(),
+                60.0,
+            ),
+        ];
+        let mut stream = SubStream::from_stream(0x7F_1007, 3);
+        for (text, out, forced, root) in cases {
+            let text = format!("{off}{text}");
+            let mut set = vec![
+                ExternalLeg::incoming(21, 0.0),
+                ExternalLeg::incoming(21, 0.0),
+            ];
+            set.extend(out.iter().map(|&(pdg, m)| ExternalLeg::outgoing(pdg, m)));
+            let exempt = !forced.is_empty() && text.contains("cut_decays");
+            let cuts = Cuts::compile_with(&card(&text), &set, &forced).unwrap();
+            let floor = cuts.shat_min().sqrt();
+            assert!(
+                (floor / root - 1.0).abs() < 1e-12,
+                "[{text}] on {out:?}: {floor} GeV, not {root}"
+            );
+            let masses: Vec<f64> = out.iter().map(|&(_, m)| m).collect();
+            let mut drawn = |lo: f64, hi: f64, n: u32| -> usize {
+                let mut accepted = 0;
+                for k in 0..n {
+                    let sqrt_s = root * (lo + (hi - lo) * f64::from(k) / f64::from(n));
+                    let rambo = RamboChannel::<f64>::new(sqrt_s, masses.clone());
+                    let u = stream.uniforms::<f64>(rambo.ndim());
+                    let (b1, b2) = beams(0.5 * sqrt_s);
+                    let mut momenta = vec![b1, b2];
+                    momenta.extend(rambo.sample(&u).momenta.iter().cloned());
+                    accepted += usize::from(cuts.pass(&momenta));
+                }
+                accepted
+            };
+            let threshold = masses.iter().sum::<f64>() / root;
+            let below = drawn(threshold.max(0.8) * (1.0 + 1e-9), 1.0 - 1e-9, 50_000);
+            assert_eq!(below, 0, "[{text}] on {out:?}");
+            // An exempt decay opens at its window's lower edge on top of the jets, and
+            // four jets need all six pairs near their minimum at once.
+            let hi = match out.len() {
+                4 if exempt => 2.5,
+                4 if floor > 1.5 * threshold * root && out[0].0 == 21 => 1.15,
+                _ => 1.05,
+            };
+            let above = drawn(1.0, hi, 600_000);
+            assert!(above > 20, "[{text}] on {out:?}: {above} accepted");
+        }
+    }
+
+    /// The identity holds for the floor at a point that reaches it: four legs of one
+    /// mass with every pair at its minimum, the corners of a tetrahedron.
+    #[test]
+    fn a_configuration_with_every_pair_at_its_minimum_reaches_the_floor() {
+        let m = 15.0;
+        let mut set = vec![
+            ExternalLeg::incoming(21, 0.0),
+            ExternalLeg::incoming(21, 0.0),
+        ];
+        set.extend([5, -5, 5, -5].map(|pdg| ExternalLeg::outgoing(pdg, m)));
+        let rc = card("0 = ptb\n-1 = etab\n0 = drbb\n100 = mmbb\n4 = maxjetflavor\n");
+        let cuts = Cuts::compile(&rc, &set).unwrap();
+        // `m_ij² = 2m² + 2(E² + p²/3)` between corners at `cos θ = −1/3`.
+        let p = ((1e4 - 4.0 * m * m) * 3.0 / 8.0).sqrt();
+        let at = |p: f64| -> Vec<V> {
+            let (e, c) = ((m * m + p * p).sqrt(), p / 3f64.sqrt());
+            let (b1, b2) = beams(2.0 * e);
+            vec![
+                b1,
+                b2,
+                V::new(e, c, c, c),
+                V::new(e, c, -c, -c),
+                V::new(e, -c, c, -c),
+                V::new(e, -c, -c, c),
+            ]
+        };
+        let edge = at(p);
+        assert!(((edge[2] + edge[3]).m2() / 1e4 - 1.0).abs() < 1e-12);
+        let shat = (edge[0] + edge[1]).m2();
+        assert!((shat / (6e4 - 8.0 * m * m) - 1.0).abs() < 1e-12);
+        assert!((cuts.shat_min() / shat - 1.0).abs() < 1e-12);
+        assert!(cuts.pass(&at(1.0001 * p)) && !cuts.pass(&at(0.9999 * p)));
+    }
+
+    /// An inverted mass window is a veto: it accepts the masses below `mmll`, which
+    /// then bounds nothing. A floor from `mmll` alone stands, and the two readings
+    /// agree, on a final state of one lepton pair and nothing else.
+    #[test]
+    fn a_vetoed_mass_window_bounds_no_shat() {
+        let off = "0 = ptl\n-1 = etal\n0 = drll\n";
+        let of = |text: &str| Cuts::compile(&card(&format!("{off}{text}")), &dy_legs()).unwrap();
+        let window = of("60 = mmll\n120 = mmllmax\n");
+        assert_eq!(window.shat_min(), 3600.0);
+        assert_eq!(window.shat_min_by_mmll(), 3600.0);
+        let veto = of("120 = mmll\n60 = mmllmax\n");
+        let low = dy_momenta(lep(25.0, 0.0, 0.0), lep(25.0, 0.0, std::f64::consts::PI));
+        assert!(veto.pass(&low));
+        assert_eq!(veto.shat_min(), 0.0);
     }
 
     /// Each outermost forced line holds its system above `M − bwcutoff·Γ`, so their
