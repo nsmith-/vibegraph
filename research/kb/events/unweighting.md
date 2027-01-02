@@ -127,18 +127,31 @@ grids the two land on the same overweight-versus-efficiency curve within the
 per-channel streams, which moves no number[^n31-i2][^n32-out].
 
 **Stored maxima.** From integrate format 27, `integrate` runs this scan once,
-on its own frozen grids under `generate`'s default recipe (`share`, 1%
-truncation) and a seed derived from the integration seed, and stores each
-channel's maximum with the recipe (`IntegrateArtifact::stored_maxima`). It runs
+on its own frozen grids under the default recipe of `quota` and `unit`
+(`share`, 0.003 truncation) and a seed derived from the integration seed, and
+stores each channel's maximum with the recipe
+(`IntegrateArtifact::stored_maxima`). It runs
 `generate`'s own code path up to the scan (`generate::scan_maxima`), so a
-`generate --rescan` on the matching seed writes a byte-identical sample. A
-`generate` asking for the same recipe reads the stored maxima and scans
-nothing; a different `--scan-points` or `--max-truncation`, `--rescan`, or an
-older artifact scans, and the log names which and why. The final integration
+`generate --rescan` on the matching seed writes a byte-identical sample.
+`vibegraph scan-maxima` runs the same scan on an existing artifact at a recipe
+the user names, by default `share*16` untruncated, and replaces the stored
+maxima. From format 31 `IntegrateArtifact::maxima_scan` records which of the two
+commands scanned (`ScanOrigin`), with which build, and the acceptance the
+maxima predict.
+
+A `generate` resolves its recipe per setting (`generate::recipe`): the flag,
+else the stored scan's value where its origin is `scan-maxima`, else the
+strategy's default. It reads the stored maxima when that recipe is theirs and
+the channel counts agree, and scans otherwise or under `--rescan`; the log names
+which and why, as a warning where the scan passed over is one somebody chose.
+Why it is so, and the copies and acceptance measured under twelve recipes, is
+[the production maxima scan](production-maxima-scan.md). The final integration
 iteration's points cannot serve as the scan: the grid is refined once more
 after them. Every job then shares one draw of the maxima: σ̂ stays unbiased,
 but the overweight share is that draw's, not an average over draws
-(`cli_stored_maxima`).
+(`cli_stored_maxima`). Jobs that each scan for themselves merge into the same
+weight distribution, so sharing a scan corrects no bias; it saves the scans and
+fixes the cost.
 
 
 **Where truncation still cannot help.** The ladder cannot step below the top

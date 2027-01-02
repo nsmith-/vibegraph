@@ -430,8 +430,10 @@ fn contact_diagrams_are_listed_apart() {
     assert_eq!(set["configurations"].as_array().unwrap().len(), 3);
 }
 
-/// Under `--output-ldjson` the result object carries the paths written and the
-/// summary, identical to `diagrams.json`.
+/// Under `--output-ldjson` the result object carries the paths written, the
+/// totals, and the summary: `diagrams.json` with each set's configurations and
+/// contact diagrams counted and its diagram list, whose length the file already
+/// gives, left out.
 #[test]
 fn the_ldjson_result_is_the_summary() {
     let run = Run::new(CARD);
@@ -442,7 +444,24 @@ fn the_ldjson_result_is_the_summary() {
         .map(|l| serde_json::from_str::<Value>(l).unwrap())
         .find(|v| v["kind"] == "result")
         .unwrap_or_else(|| panic!("no result in {stdout}"));
-    assert_eq!(result["summary"], run.summary());
+    let mut counted = run.summary();
+    let mut diagrams = 0;
+    for set in counted["sets"].as_array_mut().unwrap() {
+        let set = set.as_object_mut().unwrap();
+        let mut take = |key: &str| set.remove(key).unwrap().as_array().unwrap().len();
+        let listed = take("diagram_list");
+        let (configurations, contact) = (take("configurations"), take("contact"));
+        set.insert("configuration_count".into(), configurations.into());
+        set.insert("contact_count".into(), contact.into());
+        assert_eq!(set["diagrams"], listed);
+        diagrams += listed;
+    }
+    assert_eq!(result["summary"], counted);
+    assert_eq!(result["diagrams"], diagrams);
+    assert_eq!(
+        result["subprocesses"],
+        counted["sets"].as_array().unwrap().len()
+    );
     assert_eq!(result["drawings"], 24);
     assert_eq!(
         result["artifact"],

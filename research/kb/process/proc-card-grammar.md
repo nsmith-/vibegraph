@@ -154,11 +154,16 @@ orders. [^mg-orders]
 - **`generate`** discards every earlier process (`clean_process`), then appends;
   **`add process`** appends. [^n38-commands]
 - **Duplicates.** MadGraph raises `Duplicate process … found` (L3378) only for identical
-  amplitudes, process number included: `generate p p > e+ e-` plus
-  `add process u u~ > e+ e-` generates `u u~ > e+ e-` twice (also under one `@1`), and
-  `--no_warning=duplicate` drops the second copy. Here a concrete subprocess that two lines
+  amplitudes, process number included. Two equal lines without `@N` get different numbers,
+  so they are generated twice and added: σ is doubled, and nothing in the output says so
+  (measured on 3.7.1). `generate p p > e+ e-` plus
+  `add process u u~ > e+ e-` generates `u u~ > e+ e-` twice, also under one `@1`, and
+  `--no_warning=duplicate` drops the second copy. Lines that read differently can be equal
+  once a decay is [dropped](decay-chains.md). Here a concrete subprocess that two lines
   would count with the same diagrams is refused (`DiagramError::DuplicateSubprocess`), flag
-  or not, because both would be added to σ. Three cases are kept, as MadGraph keeps them:
+  or not, because both would be added to σ. The message names the two lines, what they
+  share, what MadGraph does, and any dropped decay that made them equal. Three cases are
+  kept, as MadGraph keeps them:
   lines that split a process by disjoint polarizations; the two beam orderings of one
   initial state on two lines (`u u~ > e+ e-` and `u~ u > e+ e-`), each line's subprocess in
   its own ordering; and decay-chain lines that reach one subprocess through different decay

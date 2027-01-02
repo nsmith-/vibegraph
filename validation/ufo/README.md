@@ -226,6 +226,58 @@ which MadGraph reads as the fundamental delta. No restrict card.
 `validation/madgraph/gen_chain_jamps.py` writes the rows and
 `vibegraph-lib/src/chain_jamps_tests.rs` reads them.
 
+## `vibegraph_toy_bilinear_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | One fermion bilinear per Lorentz structure, each with a complex coefficient and a coupling order of its own, on a neutral and on a charged vertex side by side: scalar, `Sigma`, and one-, two- and three-gamma chains, with a projector or `Gamma5`, reading the momentum of the boson or of a fermion |
+
+Dirac fermions `ut` and `dt`, charged `wt+` and `hp+`, neutral vectors `zt` (plain
+couplings only) and `xt`, a neutral scalar `ht`. The charged vertices `V_utdtwp` and
+`V_utdthp` are listed beside their Hermitian partners. A coupling order per structure
+makes MadGraph bank one `AMP()` per structure, so each is compared alone, and every
+process also has a graph of plain vector couplings that fixes the row's phase. No
+restrict card.
+
+## `vibegraph_toy_split_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Charged interactions whose two charge states are written with different numbers of terms: a dipole with one coupling on the commutator `[gamma^mu, pslash]` against one on each of its orders, and a Yukawa split over two vertices against one vertex |
+
+Dirac fermions `ut` and `dt`, charged `wt+` and `st+`, a neutral vector `zt`. The
+couplings are complex and tied by the Lagrangian's hermiticity. `restrict_zeroya.dat` and
+`restrict_zeroyb.dat` zero the coupling of one of the two Yukawa vertices, which prunes it
+and leaves its partner with the other's.
+
+## `vibegraph_toy_fnchiral_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | A charged scalar on two particles, or two antiparticles, of one fermion line, with an independent complex coupling for each chirality and charge state |
+
+The Dirac fermions `at` and `bt` and the neutral vector `vt` of `vibegraph_toy_fnv_UFO`, and
+a charged scalar `dq` on `at bt` and on `at at`. The model is not Hermitian: with all four
+couplings independent, one read in place of another shows.
+
+## `vibegraph_toy_boson_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Charged vertices with no fermion, one coupling order per structure: two momentum structures of a vector and two scalars, the metric, a two-momentum and a CP-odd structure of two vectors and a scalar, and a four-boson contact |
+
+Dirac fermions `ut` and `dt`, charged `wt+` and `hp+`, neutral `zt` and `st`. The couplings
+of the two charge states are independent complex numbers, so the model is not Hermitian and
+one read in place of another shows; one partner lists its particles in another order.
+
 ## `vibegraph_toy_charged_UFO`
 
 | | |

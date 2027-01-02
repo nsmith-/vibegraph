@@ -80,7 +80,8 @@ and `logging::init` builds the layers for it (`logging::Sink`):
   are in the artifact, which the object names, and `inspect --ranking` writes
   them as JSON ([the ranking's schema](../pipeline/ranking-json.md)); the object
   holds their counts. Each iteration's points per channel are a debug log
-  event. A card of thousands of subprocesses otherwise ends its stream in a line
+  event. `enumerate`'s is set by the card's subprocesses, its rows per diagram and
+  per configuration being in `diagrams.json`. A card of thousands of subprocesses otherwise ends its stream in a line
   of tens of megabytes.
 - **The refusal** carries `error_kind` and `message`. `main` emits it in place
   of the `error!` line the text modes print.

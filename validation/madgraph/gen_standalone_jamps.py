@@ -139,6 +139,65 @@ class Row:
         return os.path.join(MODELS_DIR, self.model) + f"-{self.restrict}"
 
 
+# Every coupling order of `vibegraph_toy_boson_UFO`, unrestricted.
+BOSON_ORDERS = "QED<=3 NPA<=3 NPB<=3 NPC<=3 NPD<=3 NPE<=3 NPF<=3"
+
+
+def bilinear_rows() -> list:
+    """The rows of `vibegraph_toy_bilinear_UFO`: one graph per fermion bilinear, on a
+    neutral and on a charged vertex, beside a vertex with the plain vector coupling.
+
+    Every vertex is reached with both fermions incoming, both outgoing, and with the
+    line running from the initial to the final state as a fermion and as an
+    antifermion; the charged ones in both charge states. The two four-fermion rows put
+    the same vertices at the ends of an exchanged boson, off shell.
+    """
+    ut, dt, wp, hp, zt, xt, ht = (9000002, 9000001, 9000024, 9000037, 9000023, 9000022,
+                                  9000025)
+    vector = "QED<=2 " + " ".join(f"NP{a}<=1" for a in "ABCDEFGMNOQ")
+    scalar = "QED<=2 " + " ".join(f"NP{a}<=1" for a in "HJKL")
+    pdg = {"ut": ut, "ut~": -ut, "dt": dt, "dt~": -dt, "wt+": wp, "wt-": -wp, "hp+": hp,
+           "hp-": -hp, "zt": zt, "xt": xt, "ht": ht}
+    rows = []
+    for tag, boson, orders in [("x", "xt", vector), ("h", "ht", scalar)]:
+        rows += [
+            (f"uux_to_{tag}z", f"ut ut~ > {boson} zt", orders),
+            (f"zu_to_{tag}u", f"zt ut > {boson} ut", orders),
+            (f"zux_to_{tag}ux", f"zt ut~ > {boson} ut~", orders),
+            (f"z{tag}_to_uux", f"zt {boson} > ut ut~", orders),
+        ]
+    for tag, boson, orders in [("w", "wt", vector), ("s", "hp", scalar)]:
+        rows += [
+            (f"udx_to_{tag}pz", f"ut dt~ > {boson}+ zt", orders),
+            (f"dux_to_{tag}mz", f"dt ut~ > {boson}- zt", orders),
+            (f"zu_to_{tag}pd", f"zt ut > {boson}+ dt", orders),
+            (f"zd_to_{tag}mu", f"zt dt > {boson}- ut", orders),
+            (f"zux_to_{tag}mdx", f"zt ut~ > {boson}- dt~", orders),
+            (f"zdx_to_{tag}pux", f"zt dt~ > {boson}+ ut~", orders),
+            (f"z{tag}p_to_udx", f"zt {boson}+ > ut dt~", orders),
+            (f"z{tag}m_to_dux", f"zt {boson}- > dt ut~", orders),
+        ]
+    four = "QED<=2 " + " ".join(f"NP{a}<=2" for a in "ABCDEFGHJKLMNOQ")
+    rows += [
+        ("uux_to_ddx", "ut ut~ > dt dt~", four),
+        ("ud_to_ud", "ut dt > ut dt", four),
+    ]
+    out = []
+    for k, (name, process, orders) in enumerate(rows):
+        initial, final = (tuple(pdg[p] for p in side.split()) for side in process.split(" > "))
+        out.append(Row(f"{name}_toy_bilinear", f"{process} {orders}", initial, final, 600.0, 2,
+                       5460 + k, model="vibegraph_toy_bilinear_UFO", bank_amps=True,
+                       amp_points=1))
+    # The axial coupling to a boson's momentum beside plain Yukawas alone. The left-handed
+    # current keeps their interference, and with it the sign of `NPH` against `QED`, in the
+    # helicity-summed |M|^2; beside the vector current of `zt` the sum drops it.
+    zero = " ".join(f"NP{a}=0" for a in "ABCDEFGJKLMNOQ")
+    out.append(Row("udx_to_hwp_toy_bilinear", f"ut dt~ > ht wt+ QED<=2 NPH<=1 {zero}",
+                   (ut, -dt), (ht, wp), 600.0, 3, 5520, model="vibegraph_toy_bilinear_UFO",
+                   bank_amps=True, amp_points=1))
+    return out
+
+
 ROWS = {
     r.key: r
     for r in [
@@ -560,6 +619,23 @@ ROWS = {
         Row("ffx_to_xwxwxw_qed1_toy_negorder", "fw~ fw > xw xw xw QED==1",
             (-9000111, 9000111), (9000135,) * 3, 700.0, 3, 5443,
             model="vibegraph_toy_negorder_UFO", zero_widths=True, bank_amps=True),
+        # A charged Higgs beside a W from a bottom pair: the pseudoscalar's `A0 W H` vertex has
+        # a real coupling beside the imaginary `h W H` of the other graphs.
+        Row("bbx_to_wphm_mssm", "b b~ > w+ h-", (5, -5), (24, -37), 1000.0, 3, 5430,
+            model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
+        Row("bbx_to_wmhp_mssm", "b b~ > w- h+", (5, -5), (-24, 37), 1000.0, 3, 5431,
+            model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
+        # Two different bottom squarks: the `A0` exchange's real coupling to them, in a
+        # coloured final state.
+        Row("bbx_to_b1b2x_mssm", "b b~ > b1 b2~ QCD=0 QED=2", (5, -5), (1000005, -2000005),
+            2000.0, 3, 5432, model="MSSM_SLHA2", restrict="default", bundled=True,
+            zero_widths=True),
+        # The four-point `a W A0 H` contact beside the three-point vertex.
+        Row("udx_to_hph3a_mssm", "u d~ > h+ h3 a", (2, -1), (37, 36, 22), 1000.0, 3, 5433,
+            model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
         # Neutralinos in the MSSM. Two different Majoranas in the final state: the
         # s-channel Z on its chiral `n2 n1 Z` vertex, beside t- and u-channel selectrons
         # on lines joining the electron or positron to a neutralino through a chiral
@@ -602,6 +678,66 @@ ROWS = {
         Row("ttx_to_hphm_mssm", "t t~ > H+ H-", (6, -6), (37, -37), 1500.0, 3, 5425,
             model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
             bank_amps=True),
+        # Two different charginos from a bottom pair, in both charge states: the
+        # pseudoscalar's chiral `x2- x1+ A0` vertex, whose couplings are real at the
+        # default card and so the opposite of their Hermitian partner's, beside the
+        # s-channel Z and scalars and the t-channel stops it interferes with.
+        Row("bbx_to_x1px2m_mssm", "b b~ > x1+ x2-", (5, -5), (1000024, -1000037), 1500.0, 3,
+            5428, model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
+        Row("bbx_to_x1mx2p_mssm", "b b~ > x1- x2+", (5, -5), (-1000024, 1000037), 1500.0, 3,
+            5429, model="MSSM_SLHA2", restrict="default", bundled=True, zero_widths=True,
+            bank_amps=True),
+        # Charged interactions whose two charge states are written with different
+        # numbers of terms: a dipole with one coupling against one per gamma order, and
+        # two Yukawa vertices against one. Both charge states and the crossing with the
+        # fermion incoming; then with either of the two vertices' coupling zero, so the
+        # restriction prunes that vertex and leaves its partner. No `AMP()`: MadGraph
+        # has one graph where this crate has one per vertex of the other charge state,
+        # or the reverse.
+        Row("udx_to_wpz_toy_split", "ut dt~ > wt+ zt QED<=2 NPD<=1",
+            (9000002, -9000001), (9000024, 9000023), 600.0, 3, 5470,
+            model="vibegraph_toy_split_UFO"),
+        Row("dux_to_wmz_toy_split", "dt ut~ > wt- zt QED<=2 NPD<=1",
+            (9000001, -9000002), (-9000024, 9000023), 600.0, 3, 5471,
+            model="vibegraph_toy_split_UFO"),
+        Row("zu_to_wpd_toy_split", "zt ut > wt+ dt QED<=2 NPD<=1",
+            (9000023, 9000002), (9000024, 9000001), 600.0, 3, 5472,
+            model="vibegraph_toy_split_UFO"),
+        Row("zd_to_wmu_toy_split", "zt dt > wt- ut QED<=2 NPD<=1",
+            (9000023, 9000001), (-9000024, 9000002), 600.0, 3, 5473,
+            model="vibegraph_toy_split_UFO"),
+        Row("udx_to_spz_toy_split", "ut dt~ > st+ zt QED<=2 NPS<=1",
+            (9000002, -9000001), (9000037, 9000023), 600.0, 3, 5474,
+            model="vibegraph_toy_split_UFO"),
+        Row("dux_to_smz_toy_split", "dt ut~ > st- zt QED<=2 NPS<=1",
+            (9000001, -9000002), (-9000037, 9000023), 600.0, 3, 5475,
+            model="vibegraph_toy_split_UFO"),
+        Row("zu_to_spd_toy_split", "zt ut > st+ dt QED<=2 NPS<=1",
+            (9000023, 9000002), (9000037, 9000001), 600.0, 3, 5476,
+            model="vibegraph_toy_split_UFO"),
+        Row("zd_to_smu_toy_split", "zt dt > st- ut QED<=2 NPS<=1",
+            (9000023, 9000001), (-9000037, 9000002), 600.0, 3, 5477,
+            model="vibegraph_toy_split_UFO"),
+        Row("udx_to_spz_toy_split_zeroya", "ut dt~ > st+ zt QED<=2 NPS<=1",
+            (9000002, -9000001), (9000037, 9000023), 600.0, 3, 5478,
+            model="vibegraph_toy_split_UFO", restrict="zeroya"),
+        Row("dux_to_smz_toy_split_zeroya", "dt ut~ > st- zt QED<=2 NPS<=1",
+            (9000001, -9000002), (-9000037, 9000023), 600.0, 3, 5479,
+            model="vibegraph_toy_split_UFO", restrict="zeroya"),
+        Row("udx_to_spz_toy_split_zeroyb", "ut dt~ > st+ zt QED<=2 NPS<=1",
+            (9000002, -9000001), (9000037, 9000023), 600.0, 3, 5480,
+            model="vibegraph_toy_split_UFO", restrict="zeroyb"),
+        Row("dux_to_smz_toy_split_zeroyb", "dt ut~ > st- zt QED<=2 NPS<=1",
+            (9000001, -9000002), (-9000037, 9000023), 600.0, 3, 5481,
+            model="vibegraph_toy_split_UFO", restrict="zeroyb"),
+        # One of the two graphs of each Yukawa vertex forbidden.
+        Row("udx_to_spz_toy_split_nodt", "ut dt~ > st+ zt QED<=2 NPS<=1 / dt",
+            (9000002, -9000001), (9000037, 9000023), 600.0, 3, 5482,
+            model="vibegraph_toy_split_UFO"),
+        Row("dux_to_smz_toy_split_nodt", "dt ut~ > st- zt QED<=2 NPS<=1 / dt",
+            (9000001, -9000002), (-9000037, 9000023), 600.0, 3, 5483,
+            model="vibegraph_toy_split_UFO"),
         # Fermion-number violation in the toy diquark model: two particles meeting at
         # the diquark vertex, beside the vector exchange between their lines.
         Row("ab_to_ab_toy_fnv", "at bt > at bt", (9000001, 9000003), (9000001, 9000003),
@@ -613,6 +749,58 @@ ROWS = {
         # Two antiparticles in the final state from the same vertex.
         Row("dqxvt_to_abx_toy_fnv", "dq~ vt > at~ bt~", (-9000006, 9000023), (-9000001, -9000003),
             1000.0, 3, 5413, model="vibegraph_toy_fnv_UFO", zero_widths=True, bank_amps=True),
+        # A charged scalar on two particles, or two antiparticles, of one line, with an
+        # independent complex coupling per chirality and charge state, and the two fermions
+        # named in either order.
+        Row("ab_to_ab_toy_fnchiral", "at bt > at bt QED<=2 NPL<=2 NPR<=2", (9000001, 9000003),
+            (9000001, 9000003), 1000.0, 3, 5490, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("ab_to_dqvt_toy_fnchiral", "at bt > dq vt QED<=2 NPL<=2 NPR<=2", (9000001, 9000003),
+            (9000006, 9000023), 1000.0, 3, 5491, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("ba_to_dqvt_toy_fnchiral", "bt at > dq vt QED<=2 NPL<=2 NPR<=2", (9000003, 9000001),
+            (9000006, 9000023), 1000.0, 3, 5492, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("axbx_to_dqxvt_toy_fnchiral", "at~ bt~ > dq~ vt QED<=2 NPL<=2 NPR<=2", (-9000001, -9000003),
+            (-9000006, 9000023), 1000.0, 3, 5493, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("bxax_to_dqxvt_toy_fnchiral", "bt~ at~ > dq~ vt QED<=2 NPL<=2 NPR<=2", (-9000003, -9000001),
+            (-9000006, 9000023), 1000.0, 3, 5494, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("dqxvt_to_axbx_toy_fnchiral", "dq~ vt > at~ bt~ QED<=2 NPL<=2 NPR<=2", (-9000006, 9000023),
+            (-9000001, -9000003), 1000.0, 3, 5495, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("dqvt_to_ba_toy_fnchiral", "dq vt > bt at QED<=2 NPL<=2 NPR<=2", (9000006, 9000023),
+            (9000003, 9000001), 1000.0, 3, 5496, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("adqx_to_bxvt_toy_fnchiral", "at dq~ > bt~ vt QED<=2 NPL<=2 NPR<=2", (9000001, -9000006),
+            (-9000003, 9000023), 1000.0, 3, 5497, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("axdq_to_bvt_toy_fnchiral", "at~ dq > bt vt QED<=2 NPL<=2 NPR<=2", (-9000001, 9000006),
+            (9000003, 9000023), 1000.0, 3, 5498, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("aa_to_dqvt_toy_fnchiral", "at at > dq vt QED<=2 NPL<=2 NPR<=2", (9000001, 9000001),
+            (9000006, 9000023), 1000.0, 3, 5499, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        Row("axax_to_dqxvt_toy_fnchiral", "at~ at~ > dq~ vt QED<=2 NPL<=2 NPR<=2", (-9000001, -9000001),
+            (-9000006, 9000023), 1000.0, 3, 5500, model="vibegraph_toy_fnchiral_UFO",
+            zero_widths=True, bank_amps=True),
+        # Charged vertices of bosons alone, an independent complex coupling per structure and
+        # charge state.
+        *(Row(f"{key}_toy_boson", f"{process} {BOSON_ORDERS}", initial, final, 1000.0, 3, seed,
+              model="vibegraph_toy_boson_UFO", zero_widths=True, bank_amps=True)
+          for seed, (key, process, initial, final) in enumerate([
+              ("udx_to_hps", "ut dt~ > hp+ st", (9000002, -9000001), (9000037, 9000025)),
+              ("dux_to_hms", "dt ut~ > hp- st", (9000001, -9000002), (-9000037, 9000025)),
+              ("udx_to_hpz", "ut dt~ > hp+ zt", (9000002, -9000001), (9000037, 9000023)),
+              ("dux_to_hmz", "dt ut~ > hp- zt", (9000001, -9000002), (-9000037, 9000023)),
+              ("su_to_hpd", "st ut > hp+ dt", (9000025, 9000002), (9000037, 9000001)),
+              ("zd_to_hmu", "zt dt > hp- ut", (9000023, 9000001), (-9000037, 9000002)),
+              ("wphm_to_uux", "wt+ hp- > ut ut~", (9000024, -9000037), (9000002, -9000002)),
+              ("wmhp_to_ddx", "wt- hp+ > dt dt~", (-9000024, 9000037), (9000001, -9000001)),
+              ("udx_to_hpzs", "ut dt~ > hp+ zt st", (9000002, -9000001), (9000037, 9000023, 9000025)),
+              ("dux_to_hmzs", "dt ut~ > hp- zt st", (9000001, -9000002), (-9000037, 9000023, 9000025)),
+          ], 5510)),
         # Complex couplings on the two vertex classes where the coupling a diagram
         # binds is not the vertex's own as written: the charged two-fermion
         # contact, whose Hermitian partner carries the conjugate coupling on the
@@ -718,6 +906,7 @@ ROWS = {
         Row("bxg_to_txwpa_ctwim", "b~ g > t~ w+ a NP<=1 SMHLOOP=0", (-5, 21), (-6, 24, 22),
             800.0, 2, 5452, model=SMEFT, restrict="vg_ctWIm", zero_widths=True,
             bank_amps=True),
+        *bilinear_rows(),
     ]
 }
 

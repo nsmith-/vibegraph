@@ -355,7 +355,7 @@ impl Diagram {
         // a `(vertex, ordered slot) → (prop, endpoint)` map so vertex rays can reference
         // them by index. The key is unique (one ray per vertex slot), so this is safe for
         // multi-edges and self-loops that the raw pseudograph may contain.
-        let mut props = Vec::new();
+        let mut props = Vec::with_capacity(view.propagators().count());
         let mut slot_to_prop: HashMap<(usize, usize), (PropIdx, usize)> = HashMap::new();
         for (pi, p) in view.propagators().enumerate() {
             let pid = resolve_particle(model, p.particle().name())?;
@@ -388,7 +388,7 @@ impl Diagram {
             let interaction = model
                 .vertex_id(base)
                 .ok_or_else(|| ConvertError::VertexNotFound(base.to_string()))?;
-            let mut rays = Vec::new();
+            let mut rays = Vec::with_capacity(model.vertex_def(interaction).particles.len());
             for (slot, ray) in vtx.propagators_ordered().enumerate() {
                 match ray {
                     Either::Left(leg) => {

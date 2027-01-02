@@ -250,6 +250,11 @@ generate-decay-chain-sigma = "bash validation/madgraph/gen_decay_chain_sigma.sh"
 # MadEvent decay-chain and @N event samples, summarised into the records,
 # histograms and scale-replay events the decay-chain events gate reads
 generate-decay-chain-events = "bash validation/madgraph/gen_decay_chain_events.sh"
+# The colour lines MadEvent gives diquark resonances, event by event, on the
+# public toy, which the resonance-record replay reads
+generate-resonance-records = "bash validation/madgraph/gen_resonance_records.sh"
+# The scale MadEvent clusters each event of a sextet to four legs to, as it is written and with its first call corrected.
+generate-sextet-scale-events = "bash validation/madgraph/gen_sextet_scale_events.sh"
 # MadEvent cross sections for forbidden on-shell s-channels ($ A); the top-pair
 # row runs a patched copy of the pinned tree (validation/madgraph/patches/)
 generate-onshell-veto = "bash validation/madgraph/gen_onshell_veto.sh"

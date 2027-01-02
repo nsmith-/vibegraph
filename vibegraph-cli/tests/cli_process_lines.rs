@@ -52,7 +52,8 @@ impl Session {
             .expect("spawn vibegraph")
     }
 
-    /// The ldjson stream of an integration of `input`.
+    /// The ldjson stream of an integration of `input`, whose process lines
+    /// `inspect` is checked to read back from the artifact.
     fn integrate(&self, input: &str, seed: u32) -> Vec<Value> {
         self.integrate_with(input, seed, &[])
     }
@@ -77,7 +78,14 @@ impl Session {
             "3",
             "--output-ldjson",
         ];
-        objects(&self.run(&[&args, extra].concat()))
+        let stream = objects(&self.run(&[&args, extra].concat()));
+        let inspected = objects(&self.run(&["inspect", "run/grid.bin.zst", "--output-ldjson"]));
+        assert_eq!(
+            lines(result(&inspected)),
+            lines(result(&stream)),
+            "inspect reads back other process lines than integrate reported"
+        );
+        stream
     }
 
     /// Neither the scan of `stream`, the integration's, nor a generation's own
@@ -219,6 +227,106 @@ fn a_single_particle_line_its_pt_minimum_cuts_stays_in_the_record() {
         Vec::<&str>::new(),
         "the line is warned of twice"
     );
+}
+
+/// A massless line with no leg in the sum `htjmin` bounds has no point that
+/// passes and no lower end to draw `ŝ` from: it is left out, the record holds it
+/// at zero with the cut, one warning names both, and the events are drawn from
+/// the other line.
+#[test]
+fn a_line_htjmin_removes_is_left_out_of_the_sum() {
+    let session = Session::new(
+        "import model sm\ngenerate p p > ve ve~\nadd process p p > ve ve~ j\n",
+        &format!("{RUN_CARD}  60.0 = htjmin\n"),
+    );
+    let stream = session.integrate("proc_card.dat", 1);
+    let result = result(&stream);
+    let zeroed = &lines(result)[0];
+    assert_eq!(zeroed["sigma"], 0.0);
+    assert_eq!(zeroed["zeroed_by"]["type"], "cuts", "{zeroed}");
+    assert_eq!(zeroed["zeroed_by"]["cut"], "htjmin", "{zeroed}");
+    assert!(lines(result)[1]["sigma"].as_f64().unwrap() > 0.0);
+    assert_lines_sum_to_sigma(result);
+    let told = warnings(&stream, "htjmin");
+    assert_eq!(told.len(), 1, "{told:?}");
+    for part in [
+        "`p p > ve ve~` (process line 1, @1) has no cross section",
+        "htjmin = 60 needs 1 jet and the final state has 0",
+    ] {
+        assert!(told[0].contains(part), "{part:?} in {told:?}");
+    }
+    let generated = objects(&session.run(&[
+        "generate",
+        "run/grid.bin.zst",
+        "--rescan",
+        "--seed",
+        "2",
+        "--nevents",
+        "20",
+        "--out",
+        "events.lhe",
+        "--output-ldjson",
+    ]));
+    assert_eq!(
+        self::result(&generated)["events_written"],
+        20,
+        "{generated:?}"
+    );
+}
+
+/// The phase space `ihtmin` removes from a line that keeps another, here the
+/// neutrinos beside the massive `b` quarks, is named on its own.
+#[test]
+fn a_phase_space_ihtmin_removes_is_named_within_its_line() {
+    let session = Session::new(
+        "import model sm\ndefine x = ve b\ndefine y = ve~ b~\ngenerate u u~ > x y QCD=2 QED=2\n",
+        &format!("{RUN_CARD}  4 = maxjetflavor\n  50.0 = ihtmin\n"),
+    );
+    let stream = session.integrate("proc_card.dat", 1);
+    assert!(lines(result(&stream))[0]["zeroed_by"].is_null());
+    let told = warnings(&stream, "left out of the sum");
+    assert_eq!(told.len(), 1, "{told:?}");
+    for part in [
+        "u u~ > ve ve~",
+        "ihtmin = 50 needs 1 jet or b quark and the final state has 0",
+    ] {
+        assert!(told[0].contains(part), "{part:?} in {told:?}");
+    }
+}
+
+/// With every line removed there is no cross section to integrate: the run is
+/// refused as one whose points the cuts all reject, naming each phase space and
+/// its cut, and banks nothing.
+#[test]
+fn a_card_whose_every_line_htjmin_removes_is_refused() {
+    let session = Session::new(
+        "import model sm\ngenerate p p > ve ve~\nadd process p p > e+ ve\n",
+        &format!("{RUN_CARD}  60.0 = htjmin\n  0.0 = ptl\n"),
+    );
+    let output = session.run(&[
+        "integrate",
+        "proc_card.dat",
+        "--run-card",
+        "run_card.dat",
+        "--out",
+        "run",
+        "--output-ldjson",
+    ]);
+    assert!(!output.status.success());
+    let stdout = common::stdout_of(&output);
+    let last: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+    assert_eq!(last["kind"], "refusal", "{last}");
+    assert_eq!(last["error_kind"], "support", "{last}");
+    let text = last["message"].as_str().unwrap();
+    for part in [
+        "the cuts reject every point",
+        "u u~ > ve ve~",
+        "@1 @2",
+        "htjmin = 60",
+    ] {
+        assert!(text.contains(part), "{part:?} in {text}");
+    }
+    assert!(!session.dir().join("run/grid.bin.zst").exists());
 }
 
 /// A phase space the cuts reject whole is named where the line it belongs to

@@ -1,0 +1,353 @@
+//! The terms the evaluator roots in place of a two-fermion vertex's own, so that what it
+//! computes is what MadGraph's `COUP · L` is.
+//!
+//! Diagram enumeration binds a vertex `V` by its particles read all-incoming, and
+//! MadGraph the same legs read all-outgoing, so MadGraph evaluates the structure of the
+//! vertex whose particles are the antiparticles of `V`'s: `V` itself, with each leg in
+//! its antiparticle's slot, when its particles are their own conjugate set, and its
+//! Hermitian partner otherwise. Call `T` that structure on the slots `V`'s legs are
+//! bound to here:
+//!
+//! * own conjugate set: `V`'s structure with every slot but the spinor ends of its chain
+//!   exchanged for the antiparticle's;
+//! * otherwise: `γ⁰L†γ⁰` of `V`'s structure `L`, which is the partner's up to the sign
+//!   [`UFOModel::bound_coupling`](super::UFOModel::bound_coupling) carries. Its chain is
+//!   reversed, `P_L` and `P_R` are exchanged and `γ⁵` is negated; its legs are the ones
+//!   `V` names.
+//!
+//! A line that runs along the vertex's arrow reads `ψ̄ T ψ`, and one that runs against it
+//! `ψ̄ (C Tᵀ C⁻¹) ψ`: the chain reversed, `−1` per `γ` and per `σ`. [`evaluated_terms`]
+//! writes the terms the rooting (`helas::eval::root_lorentz`) turns into that. What the
+//! rooting does with a chain is measured, graph by graph, by the
+//! `*_toy_bilinear` rows of `tests/standalone_jamps.rs`:
+//!
+//! * along the arrow it evaluates the chain in its written order; against it, the chain
+//!   in its written order between the two ends' exchanged spinors, which is the reversed
+//!   chain of the other reading;
+//! * it exchanges the chirality of a projector beside a gamma, which is right for an odd
+//!   number of gammas and not for an even one. It never exchanges that of a projector
+//!   beside a `Sigma`, and it negates a `γ⁵` only behind two gammas of an off-shell
+//!   fermion current read along the arrow;
+//! * a diagram's convention sign takes `−1` at a vertex whose chain carries a gamma or a
+//!   `Sigma` and is read along the arrow (`root_diagram::vertex_root_signs`), and each
+//!   gamma of a line counts `−1` against MadGraph's, whichever way it is read;
+//! * momenta are incoming, against MadGraph's outgoing; and a fermion current stores the
+//!   momentum along its line, which for a ket is the outgoing one.
+
+use super::lorentz::{LorentzOp as Op, LorentzTerm};
+
+/// How one fermion line meets a two-fermion vertex at one rooting.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LineReading<'a> {
+    /// The structure's row (bra) slot and column (ket) slot.
+    pub(crate) row: usize,
+    pub(crate) col: usize,
+    /// For a vertex whose particles are their own conjugate set, each slot's
+    /// antiparticle's; `None` for any other vertex.
+    pub(crate) own_conjugate: Option<&'a [usize]>,
+    /// Whether the line runs against the vertex's arrow.
+    pub(crate) against_arrow: bool,
+    /// The fermion slot an input ket is bound to, if any.
+    pub(crate) ket_input: Option<usize>,
+}
+
+/// The terms to root in place of `terms` (see the module documentation), or why the
+/// chain has no reading this can write.
+///
+/// Where the result is `terms` up to a common sign, it is returned in the written order
+/// and spelling.
+pub(crate) fn evaluated_terms(
+    terms: &[LorentzTerm],
+    reading: &LineReading,
+) -> Result<Vec<LorentzTerm>, String> {
+    let mut read = Vec::new();
+    for term in terms {
+        let term = with_chirality_at_the_column(term, reading.row, reading.col)?;
+        for part in odd_chain_gamma5_split(term) {
+            read.push(evaluated_term(part, reading)?);
+        }
+    }
+    for sign in [1.0, -1.0] {
+        let mut rest: Vec<&LorentzTerm> = read.iter().collect();
+        let same = terms.iter().all(|t| {
+            rest.iter()
+                .position(|r| r.ops == t.ops && r.coeff == sign * t.coeff)
+                .map(|k| rest.swap_remove(k))
+                .is_some()
+        });
+        if same {
+            let mut out = terms.to_vec();
+            for term in &mut out {
+                term.coeff *= sign;
+            }
+            return Ok(out);
+        }
+    }
+    Ok(read)
+}
+
+/// The reading of one term whose chirality stands at the column end, a `Gamma5` only
+/// behind an even number of gammas.
+fn evaluated_term(mut term: LorentzTerm, reading: &LineReading) -> Result<LorentzTerm, String> {
+    let chain = spinor_chain(&term, reading.row, reading.col)?;
+    let carriers: Vec<usize> = chain
+        .iter()
+        .copied()
+        .filter(|&k| matches!(term.ops[k], Op::Gamma { .. } | Op::Sigma { .. }))
+        .collect();
+    let gammas = carriers
+        .iter()
+        .filter(|&&k| matches!(term.ops[k], Op::Gamma { .. }))
+        .count();
+    let sigmas = carriers.len() - gammas;
+    if sigmas > 0 && carriers.len() > 1 {
+        return Err("a Sigma beside another gamma or Sigma on one fermion chain".to_string());
+    }
+    let momenta = term
+        .ops
+        .iter()
+        .filter(|op| matches!(op, Op::P { .. }))
+        .count();
+    let odd = |n: usize| n % 2 == 1;
+    let charged = reading.own_conjugate.is_none();
+
+    let mut negative = false;
+    // Outgoing momenta against incoming ones. The partner's sign already counts them.
+    negative ^= !charged && odd(momenta);
+    negative ^= if reading.against_arrow {
+        odd(sigmas)
+    } else {
+        !carriers.is_empty() && !odd(gammas)
+    };
+
+    // `T` on this vertex's slots: its chain, chirality at the column end.
+    let exchange_chirality = charged && !odd(gammas);
+    let mut reverse_chain = charged;
+    if let Some(slots) = reading.own_conjugate {
+        exchange_slots(&mut term, slots);
+    }
+    // The chain the rooting turns into the line's reading of `T`.
+    reverse_chain ^= reading.against_arrow;
+    let even_gammas = gammas > 0 && !odd(gammas);
+    let projector_exchange = exchange_chirality ^ even_gammas;
+    for op in &mut term.ops {
+        *op = match *op {
+            Op::ProjM { i, j } if projector_exchange => Op::ProjP { i, j },
+            Op::ProjP { i, j } if projector_exchange => Op::ProjM { i, j },
+            Op::Gamma5 { i, j } => {
+                negative ^= exchange_chirality;
+                Op::Gamma5 { i, j }
+            }
+            _ => continue,
+        };
+    }
+    if reverse_chain && gammas > 1 {
+        let mus: Vec<isize> = carriers
+            .iter()
+            .filter_map(|&k| match term.ops[k] {
+                Op::Gamma { mu, .. } => Some(mu),
+                _ => None,
+            })
+            .collect();
+        for (&k, &reversed) in carriers.iter().zip(mus.iter().rev()) {
+            if let Op::Gamma { mu, .. } = &mut term.ops[k] {
+                *mu = reversed;
+            }
+        }
+    }
+
+    if let Some(ket) = reading.ket_input {
+        let along_the_line = term
+            .ops
+            .iter()
+            .filter(|op| matches!(op, Op::P { leg, .. } if *leg == ket as isize))
+            .count();
+        negative ^= odd(along_the_line);
+    }
+    if negative {
+        term.coeff = -term.coeff;
+    }
+    Ok(term)
+}
+
+/// `term` with a `Gamma5` beside an odd number of gammas written `P_R − P_L`, whose
+/// chirality the rooting exchanges as the reading needs; any other term as it is.
+fn odd_chain_gamma5_split(term: LorentzTerm) -> Vec<LorentzTerm> {
+    let gammas = term
+        .ops
+        .iter()
+        .filter(|op| matches!(op, Op::Gamma { .. }))
+        .count();
+    let five = term
+        .ops
+        .iter()
+        .position(|op| matches!(op, Op::Gamma5 { .. }));
+    let Some(Op::Gamma5 { i, j }) = five
+        .map(|k| term.ops[k].clone())
+        .filter(|_| gammas % 2 == 1)
+    else {
+        return vec![term];
+    };
+    let half = |op: Op, sign: f64| {
+        let mut half = term.clone();
+        half.ops[five.unwrap_or_default()] = op;
+        half.coeff *= sign;
+        half
+    };
+    vec![
+        half(Op::ProjP { i, j }, 1.0),
+        half(Op::ProjM { i, j }, -1.0),
+    ]
+}
+
+/// Every external index of `term` but the spinor ends of its chain exchanged for
+/// `slots` of it.
+fn exchange_slots(term: &mut LorentzTerm, slots: &[usize]) {
+    let swap = |k: &mut isize| {
+        if *k >= 0 {
+            if let Some(&to) = slots.get(*k as usize) {
+                *k = to as isize;
+            }
+        }
+    };
+    for op in &mut term.ops {
+        match op {
+            Op::Gamma { mu, .. } => swap(mu),
+            Op::Sigma { mu, nu, .. } | Op::Metric { mu, nu } => {
+                swap(mu);
+                swap(nu);
+            }
+            Op::P { mu, leg } => {
+                swap(mu);
+                swap(leg);
+            }
+            Op::Epsilon { mu, nu, rho, sigma } => {
+                swap(mu);
+                swap(nu);
+                swap(rho);
+                swap(sigma);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The operators of `term`'s spinor chain from the `row` slot to the `col` slot.
+fn spinor_chain(term: &LorentzTerm, row: usize, col: usize) -> Result<Vec<usize>, String> {
+    let mut walked: Vec<usize> = Vec::new();
+    let mut cursor = row as isize;
+    while cursor != col as isize {
+        let next = term.ops.iter().enumerate().find_map(|(k, op)| {
+            let (i, j) = op.spinor_pair()?;
+            (i == cursor && !walked.contains(&k)).then_some((k, j))
+        });
+        let Some((k, j)) = next else {
+            return Err("its spinor chain does not run from one fermion leg to the other".into());
+        };
+        walked.push(k);
+        cursor = j;
+    }
+    let on_chain = |op: &Op| op.spinor_pair().is_some() || matches!(op, Op::C { .. });
+    if term.ops.iter().filter(|op| on_chain(op)).count() != walked.len() {
+        return Err("it has a spinor operator off the chain of its fermion legs".into());
+    }
+    Ok(walked)
+}
+
+/// `term` with the chiral factors of a chain carrying a gamma or a `Sigma` gathered into
+/// at most one, next to the column slot. A term already in that form is returned as it is.
+fn with_chirality_at_the_column(
+    term: &LorentzTerm,
+    row: usize,
+    col: usize,
+) -> Result<LorentzTerm, String> {
+    let chain = spinor_chain(term, row, col)?;
+    let carrier = |k: usize| matches!(term.ops[k], Op::Gamma { .. } | Op::Sigma { .. });
+    let chiral = |k: usize| !carrier(k) && !matches!(term.ops[k], Op::Identity { .. });
+    let n_carriers = chain.iter().filter(|&&k| carrier(k)).count();
+    let n_chiral = chain.iter().filter(|&&k| chiral(k)).count();
+    if n_carriers == 0 || n_chiral == 0 || (n_chiral == 1 && chiral(chain[chain.len() - 1])) {
+        return Ok(term.clone());
+    }
+    // `(x + y γ⁵) / 2^halves`, each factor moved through the gammas after it.
+    let (mut x, mut y, mut scale) = (1.0f64, 0.0f64, 1.0f64);
+    for (at, &k) in chain.iter().enumerate() {
+        let (p, q, half) = match term.ops[k] {
+            Op::ProjM { .. } => (1.0, -1.0, 0.5),
+            Op::ProjP { .. } => (1.0, 1.0, 0.5),
+            Op::Gamma5 { .. } => (0.0, 1.0, 1.0),
+            _ => continue,
+        };
+        let after = chain[at + 1..]
+            .iter()
+            .filter(|&&m| matches!(term.ops[m], Op::Gamma { .. }))
+            .count();
+        let q = if after % 2 == 1 { -q } else { q };
+        (x, y) = (x * p + y * q, x * q + y * p);
+        scale *= half;
+    }
+    let mut out = LorentzTerm {
+        coeff: term.coeff * scale,
+        ops: (0..term.ops.len())
+            .filter(|k| !chain.contains(k))
+            .map(|k| term.ops[k].clone())
+            .collect(),
+    };
+    // Spinor indices of the rewritten chain, below every index the term uses.
+    let lowest = term
+        .ops
+        .iter()
+        .flat_map(|op| match *op {
+            Op::Gamma { mu, i, j } => vec![mu, i, j],
+            Op::Sigma { mu, nu, i, j } => vec![mu, nu, i, j],
+            Op::Metric { mu, nu } => vec![mu, nu],
+            Op::P { mu, .. } => vec![mu],
+            Op::Epsilon { mu, nu, rho, sigma } => vec![mu, nu, rho, sigma],
+            Op::Identity { i, j }
+            | Op::ProjM { i, j }
+            | Op::ProjP { i, j }
+            | Op::Gamma5 { i, j }
+            | Op::C { i, j } => vec![i, j],
+        })
+        .min()
+        .unwrap_or(0)
+        .min(0);
+    let carriers: Vec<usize> = chain.iter().copied().filter(|&k| carrier(k)).collect();
+    let ends_in_chirality = y != 0.0;
+    let mut at = row as isize;
+    for (n, &k) in carriers.iter().enumerate() {
+        let to = if n + 1 == carriers.len() && !ends_in_chirality {
+            col as isize
+        } else {
+            lowest - 1 - n as isize
+        };
+        out.ops.push(match term.ops[k] {
+            Op::Gamma { mu, .. } => Op::Gamma { mu, i: at, j: to },
+            Op::Sigma { mu, nu, .. } => Op::Sigma {
+                mu,
+                nu,
+                i: at,
+                j: to,
+            },
+            _ => unreachable!("a carrier is a Gamma or a Sigma"),
+        });
+        at = to;
+    }
+    let (i, j) = (at, col as isize);
+    if x == 0.0 && y == 0.0 {
+        out.coeff = 0.0;
+    } else if !ends_in_chirality {
+        out.coeff *= x;
+    } else if x == 0.0 {
+        out.coeff *= y;
+        out.ops.push(Op::Gamma5 { i, j });
+    } else if x == y {
+        out.coeff *= 2.0 * x;
+        out.ops.push(Op::ProjP { i, j });
+    } else {
+        // A product of projectors and `γ⁵` is `1`, `±γ⁵` or a multiple of one projector.
+        out.coeff *= 2.0 * x;
+        out.ops.push(Op::ProjM { i, j });
+    }
+    Ok(out)
+}

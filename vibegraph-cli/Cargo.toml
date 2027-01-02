@@ -101,6 +101,10 @@ name = "cli_refused_card_sigma_proton"
 required-features = ["extended-validation"]
 
 [[test]]
+name = "cli_mssm_sigma"
+required-features = ["extended-validation"]
+
+[[test]]
 name = "cli_reweight_proton"
 required-features = ["extended-validation"]
 

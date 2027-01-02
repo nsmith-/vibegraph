@@ -32475,6 +32475,863 @@
    ]
   },
   {
+   "name": "ee_ttx_unused_w_between",
+   "card": "generate e+ e- > t t~, t > w+ b, w+ > e+ ve, t~ > w- b~",
+   "warnings": [
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [
+        {
+         "initial": [
+          6
+         ],
+         "final": [
+          24,
+          5
+         ],
+         "decays": []
+        },
+        {
+         "initial": [
+          -6
+         ],
+         "final": [
+          -24,
+          -5
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         24,
+         5,
+         -24,
+         -5
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @1\n  Decay: t > w+ b WEIGHTED<=2\n  Decay: t~ > w- b~ WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_ttx_unused_w_ta",
+   "card": "generate e+ e- > t t~, t > w+ b, w+ > ta+ vt, ta+ > vt~ e+ ve",
+   "warnings": [
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [
+        {
+         "initial": [
+          6
+         ],
+         "final": [
+          24,
+          5
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         24,
+         5,
+         -6
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @1\n  Decay: t > w+ b WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_ttx_unused_ta_nested",
+   "card": "generate e+ e- > t t~, (t > w+ b, w+ > ta+ vt, ta+ > vt~ e+ ve), t~ > w- b~",
+   "warnings": [
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [
+        {
+         "initial": [
+          6
+         ],
+         "final": [
+          24,
+          5
+         ],
+         "decays": [
+          {
+           "initial": [
+            24
+           ],
+           "final": [
+            -15,
+            16
+           ],
+           "decays": []
+          }
+         ]
+        },
+        {
+         "initial": [
+          -6
+         ],
+         "final": [
+          -24,
+          -5
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         -15,
+         16,
+         5,
+         -24,
+         -5
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @1\n  Decay: t > w+ b WEIGHTED<=2\n    Decay: w+ > ta+ vt WEIGHTED<=2\n  Decay: t~ > w- b~ WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_ttx_unused_w_chain",
+   "card": "generate e+ e- > t t~, t > w+ b, (w+ > ta+ vt, ta+ > vt~ e+ ve)",
+   "warnings": [
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [
+        {
+         "initial": [
+          6
+         ],
+         "final": [
+          24,
+          5
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         24,
+         5,
+         -6
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @1\n  Decay: t > w+ b WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_ttx_all_unused",
+   "card": "generate e+ e- > t t~, w+ > e+ ve",
+   "warnings": [
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         6,
+         -6
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_ww_unused_label_member",
+   "card": "define wz = w+ z\ndefine ll = e- ve e+ ve~\ngenerate e+ e- > w+ w-, wz > ll ll",
+   "warnings": [
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 3,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        24,
+        -24
+       ],
+       "decays": [
+        {
+         "initial": [
+          24
+         ],
+         "final": [
+          12,
+          -11
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         12,
+         -11,
+         -24
+        ]
+       },
+       "process": "e+ e- > w+ w- WEIGHTED<=4 @1\n  Decay: w+ > ve e+ WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_txbw_unused_wm",
+   "card": "generate e+ e- > t~ b w+, t~ > w- b~, w+ > e+ ve, w- > mu- vm~",
+   "warnings": [
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 7,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        -6,
+        5,
+        24
+       ],
+       "decays": [
+        {
+         "initial": [
+          -6
+         ],
+         "final": [
+          -24,
+          -5
+         ],
+         "decays": []
+        },
+        {
+         "initial": [
+          24
+         ],
+         "final": [
+          -11,
+          12
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         -24,
+         -5,
+         5,
+         -11,
+         12
+        ]
+       },
+       "process": "e+ e- > t~ b w+ WEIGHTED<=6 @1\n  Decay: t~ > w- b~ WEIGHTED<=2\n  Decay: w+ > e+ ve WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_zz_unused_t",
+   "card": "generate e+ e- > z z, t > w+ b, z > e+ e-, z > mu+ mu-",
+   "warnings": [
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        23,
+        23
+       ],
+       "decays": [
+        {
+         "initial": [
+          23
+         ],
+         "final": [
+          -11,
+          11
+         ],
+         "decays": []
+        },
+        {
+         "initial": [
+          23
+         ],
+         "final": [
+          -13,
+          13
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         -11,
+         11,
+         -13,
+         13
+        ]
+       },
+       "process": "e+ e- > z z WEIGHTED<=4 @1\n  Decay: z > e+ e- WEIGHTED<=2\n  Decay: z > mu+ mu- WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ttx_zg_incoming_t",
+   "card": "generate t t~ > z g, t > w+ b",
+   "warnings": [],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        6,
+        -6
+       ],
+       "final": [
+        23,
+        21
+       ],
+       "decays": [],
+       "with_decays": {
+        "initial": [
+         6,
+         -6
+        ],
+        "final": [
+         23,
+         21
+        ]
+       },
+       "process": "t t~ > z g WEIGHTED<=3 @1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ttx_zz_incoming_t",
+   "card": "generate t t~ > z z, t > w+ b, z > e+ e-, z > mu+ mu-",
+   "warnings": [],
+   "matrix_elements": [
+    {
+     "diagrams": 3,
+     "identical_particle_factor": 2,
+     "processes": [
+      {
+       "initial": [
+        6,
+        -6
+       ],
+       "final": [
+        23,
+        23
+       ],
+       "decays": [
+        {
+         "initial": [
+          23
+         ],
+         "final": [
+          -11,
+          11
+         ],
+         "decays": []
+        },
+        {
+         "initial": [
+          23
+         ],
+         "final": [
+          -11,
+          11
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         6,
+         -6
+        ],
+        "final": [
+         -11,
+         11,
+         -11,
+         11
+        ]
+       },
+       "process": "t t~ > z z WEIGHTED<=4 @1\n  Decay: z > e+ e- WEIGHTED<=2\n  Decay: z > e+ e- WEIGHTED<=2"
+      },
+      {
+       "initial": [
+        6,
+        -6
+       ],
+       "final": [
+        23,
+        23
+       ],
+       "decays": [
+        {
+         "initial": [
+          23
+         ],
+         "final": [
+          -13,
+          13
+         ],
+         "decays": []
+        },
+        {
+         "initial": [
+          23
+         ],
+         "final": [
+          -13,
+          13
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         6,
+         -6
+        ],
+        "final": [
+         -13,
+         13,
+         -13,
+         13
+        ]
+       },
+       "process": "t t~ > z z WEIGHTED<=4 @1\n  Decay: z > mu+ mu- WEIGHTED<=2\n  Decay: z > mu+ mu- WEIGHTED<=2"
+      }
+     ]
+    },
+    {
+     "diagrams": 3,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        6,
+        -6
+       ],
+       "final": [
+        23,
+        23
+       ],
+       "decays": [
+        {
+         "initial": [
+          23
+         ],
+         "final": [
+          -11,
+          11
+         ],
+         "decays": []
+        },
+        {
+         "initial": [
+          23
+         ],
+         "final": [
+          -13,
+          13
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         6,
+         -6
+        ],
+        "final": [
+         -11,
+         11,
+         -13,
+         13
+        ]
+       },
+       "process": "t t~ > z z WEIGHTED<=4 @1\n  Decay: z > e+ e- WEIGHTED<=2\n  Decay: z > mu+ mu- WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_ww_own_parent",
+   "card": "generate e+ e- > w+ w-, (w+ > e+ ve, w+ > mu+ vm)",
+   "warnings": [],
+   "matrix_elements": [
+    {
+     "diagrams": 3,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        24,
+        -24
+       ],
+       "decays": [
+        {
+         "initial": [
+          24
+         ],
+         "final": [
+          -11,
+          12
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         -11,
+         12,
+         -24
+        ]
+       },
+       "process": "e+ e- > w+ w- WEIGHTED<=4 @1\n  Decay: w+ > e+ ve WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_ttx_twice_one_number",
+   "card": "generate e+ e- > t t~, t > w+ b @1\nadd process e+ e- > t t~, t > w+ b @1",
+   "error": "InvalidCmd: Duplicate process Process: e+ e- > t t~ WEIGHTED<=4 @1",
+   "warnings": []
+  },
+  {
+   "name": "ee_ttx_twice",
+   "card": "generate e+ e- > t t~, t > w+ b @1\nadd process e+ e- > t t~, t > w+ b @2",
+   "warnings": [],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [
+        {
+         "initial": [
+          6
+         ],
+         "final": [
+          24,
+          5
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         24,
+         5,
+         -6
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @1\n  Decay: t > w+ b WEIGHTED<=2"
+      }
+     ]
+    },
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [
+        {
+         "initial": [
+          6
+         ],
+         "final": [
+          24,
+          5
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         24,
+         5,
+         -6
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @2\n  Decay: t > w+ b WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ee_ttx_twice_dropped",
+   "card": "generate e+ e- > t t~, t > w+ b, w+ > e+ ve\nadd process e+ e- > t t~, t > w+ b, w+ > mu+ vm",
+   "warnings": [
+    "Decay without corresponding particle in core process found.",
+    "Decay without corresponding particle in core process found."
+   ],
+   "matrix_elements": [
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [
+        {
+         "initial": [
+          6
+         ],
+         "final": [
+          24,
+          5
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         24,
+         5,
+         -6
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @1\n  Decay: t > w+ b WEIGHTED<=2"
+      }
+     ]
+    },
+    {
+     "diagrams": 2,
+     "identical_particle_factor": 1,
+     "processes": [
+      {
+       "initial": [
+        -11,
+        11
+       ],
+       "final": [
+        6,
+        -6
+       ],
+       "decays": [
+        {
+         "initial": [
+          6
+         ],
+         "final": [
+          24,
+          5
+         ],
+         "decays": []
+        }
+       ],
+       "with_decays": {
+        "initial": [
+         -11,
+         11
+        ],
+        "final": [
+         24,
+         5,
+         -6
+        ]
+       },
+       "process": "e+ e- > t t~ WEIGHTED<=4 @2\n  Decay: t > w+ b WEIGHTED<=2"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "not_a_decay",
    "card": "generate e+ e- > z z, e+ e- > mu+ mu-",
    "error": "InvalidCmd: Decay chain process must have exactly one incoming particle",

@@ -11,7 +11,7 @@ sources:
   - {id: n21-production, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/21-resonance-sampling-and-events-plan.md#L300-L381", title: "Note 21, putting the sampler into production (massless pole, log map)"}
   - {id: n38-d3, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/38-process-grammar-sprint-plan.md#L689-L801", title: "Note 38 D3, decay-chain phase space, σ and the sampler ladder"}
   - {id: dc-rs, resource: "vibegraph-lib/src/phasespace/diagram_channel.rs#L1773-L1960", title: "bw_scale, LogMap, log_scale, draw_lo, windowed, draw_invariant, invariant_measure"}
-  - {id: cuts-rs, resource: "vibegraph-lib/src/cuts.rs#L76-L140", title: "SMALL_WIDTH_TREATMENT, ForcedLine::mass_window, ForcedResonances"}
+  - {id: cuts-rs, resource: "vibegraph-lib/src/cuts.rs#L76-L140", title: "ForcedLine::window_width, ForcedLine::mass_window, ForcedResonances"}
   - {id: maps-rs, resource: "vibegraph-lib/src/phasespace/maps.rs#L143-L170", title: "MapChoices::channel installs floors and forced windows"}
   - {id: mg-myamp, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/myamp.f", title: "MadEvent myamp.f: cut_bw, set_peaks"}
   - {id: mg-setgrid, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/Source/dsample.f#L938-L1007", title: "MadEvent dsample.f, setgrid"}
@@ -134,8 +134,9 @@ single-leg cuts and pairwise `ΔR`/`mm` cuts; `ptll` and `mmnl` do not read
 **Here.** `cuts::ForcedResonances::of(diagrams)` holds each diagram's set of
 forced lines (legs, mass, width), each distinct set once
 (`cuts.rs`)[^cuts-rs]. `Cuts::compile_with` turns them into windows: strict
-`<`, the width floored at `SMALL_WIDTH_TREATMENT · M = 1e-6·M`, a zero-width
-line never cut. A point passes when **every line of some set** is inside its
+`<`, in the width the propagator carries, a zero-width line never cut. That width is
+not floored at `1e-6·M`, where MadEvent floors its propagator and window alike
+([small widths](../process/madevent-small-width-treatment.md)). A point passes when **every line of some set** is inside its
 window. With identical particles across decays (`e+ e- > z z, z > e+ e-`)
 different diagrams force different leg pairings, and the union over pairings
 is symmetric under the permutation and independent of the sampler, which

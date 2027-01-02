@@ -12,7 +12,7 @@ mod refused_cards;
 
 use refused_cards::{pull, Table, Today};
 
-const NO_FLOOR: &str = "has no lower bound on ŝ";
+const DIVERGES: &str = "the massless a that carries all of ŝ makes the cross section diverge";
 
 /// The lower end of the proton `τ` draw: an `mmnl` window with no lepton pT cut,
 /// a resonance with no cut at all, and an MLM sum one of whose lines the cuts
@@ -36,16 +36,17 @@ fn shat_floor_rows() {
     assert!(pull(sum, line).abs() < 3.0);
 
     table.check(&[
-        ("w_mmnl_ptl0", "", Today::Refuses(NO_FLOOR)),
+        ("w_mmnl_ptl0", "", Today::Agrees { target_rel: 1e-3 }),
         ("w_mmnl_ptl1", "", Today::Agrees { target_rel: 1e-3 }),
-        ("znunu_nocut", "", Today::Refuses(NO_FLOOR)),
-        ("znunu_0j1j_mlm", "", Today::Refuses(NO_FLOOR)),
+        ("znunu_nocut", "", Today::Agrees { target_rel: 1e-3 }),
+        ("znunu_0j1j_mlm", "", Today::Agrees { target_rel: 1e-3 }),
         ("znunu_1j_mlm", "", Today::Agrees { target_rel: 2e-3 }),
-        ("ee_photon_nocut", "", Today::NoCrossSection(NO_FLOOR)),
+        ("ee_photon_nocut", "", Today::NoCrossSection(DIVERGES)),
     ]);
 }
 
-/// One card with a missing-ET minimum and one with photon isolation. The
+/// Two cards with a missing-ET minimum, the second counting a neutralino beside the
+/// neutrinos (`pdgs_as_neutrinos`), and one with photon isolation. The
 /// decisions themselves are pinned point by point in
 /// `vibegraph-lib/tests/cut_decisions.rs`; these see whether a point the cut
 /// rejects also leaves the integral.
@@ -54,14 +55,48 @@ fn met_and_isolation_rows() {
     let table = Table::load("met_isolation_sigma_reference.json");
     // A cut read from the card and never applied integrates to the control. The
     // isolated card differs from its own by 1.4%.
-    for (on, off) in [("wj_met40", "wj_met0"), ("ajj_iso", "ajj_draj")] {
+    for (on, off) in [
+        ("wj_met40", "wj_met0"),
+        ("n1n1j_met100", "n1n1j_met0"),
+        ("ajj_iso", "ajj_draj"),
+    ] {
         assert!(pull(table.madevent(on), table.madevent(off)).abs() > 5.0);
     }
     table.check(&[
-        ("wj_met40", "", Today::Refuses("activates cut 'misset'")),
+        ("wj_met40", "", Today::Agrees { target_rel: 2e-3 }),
         ("wj_met0", "", Today::Agrees { target_rel: 2e-3 }),
-        ("ajj_iso", "", Today::Refuses("activates cut 'ptgmin'")),
+        ("n1n1j_met100", "", Today::Agrees { target_rel: 1e-3 }),
+        ("n1n1j_met0", "", Today::Agrees { target_rel: 1e-3 }),
+        // Another code listed, and the neutralino would be left out of the sum.
+        (
+            "n1n1j_met100",
+            "pdgs_as_neutrinos=52",
+            Today::Refuses("(PDG 1000022), which the cut would leave out"),
+        ),
+        ("ajj_iso", "", Today::Agrees { target_rel: 4e-3 }),
         ("ajj_draj", "", Today::Agrees { target_rel: 4e-3 }),
+    ]);
+}
+
+/// Cards on which the `smin` MadEvent prints exceeds what the cuts admit. It is the
+/// scale of MadEvent's `τ` map and no cut, so the two integrate alike where MadEvent
+/// draws enough points below it, as on the first card. Cut at that scale it comes out
+/// far lower.
+///
+/// On the other two MadEvent does not: its seeds average 0.6% and 1.2% below the same
+/// runs with `smin` held under the cuts' bound. Those cards are refused.
+#[test]
+fn smin_above_cuts_rows() {
+    let table = Table::load("smin_above_cuts_sigma_reference.json");
+    table.check(&[
+        ("ee_misset_neg", "", Today::Agrees { target_rel: 2e-3 }),
+        (
+            "ee_misset_neg",
+            "dsqrt_shat=40",
+            Today::Deviates { target_rel: 2e-3 },
+        ),
+        ("wj_rank_mixed", "", Today::Refuses("ptj1min")),
+        ("hbb_pdg_three", "", Today::Refuses("it lists 3 codes")),
     ]);
 }
 

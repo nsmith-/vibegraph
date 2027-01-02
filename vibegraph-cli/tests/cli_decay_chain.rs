@@ -37,6 +37,12 @@
 //! identical particle across its decays, so `single` leaves its diagrams alone:
 //! one seed checks that its sets digest the same in both modes.
 //!
+//! `ttx_wb_narrow` sets the top width to 2e-7 of its mass, below the 1e-6 at which
+//! MadEvent floors it in the propagator and in the window alike. The window here is
+//! measured in the width the propagator carries, which keeps the same share of the line;
+//! a window floored while the propagator is not reads 3.5% high, and no other row
+//! sees it. The row is blind to the lineshape, which differs from MadEvent's.
+//!
 //! The rows on `MSSM_SLHA2` are chains with a Majorana fermion, read by a test of
 //! their own over [`MSSM_SEEDS`]: `squarks_mssm` stitches two bosons, each decaying to
 //! a neutralino, and `x1pn2_mssm` a chargino and a neutralino. The first is also
@@ -93,6 +99,9 @@ struct Row {
     process: String,
     /// A directory of the pinned MadGraph's `models/`; the Standard Model without one.
     model: Option<String>,
+    /// Widths (GeV) by PDG code, set over the model's default param card.
+    #[serde(default)]
+    widths: BTreeMap<String, f64>,
     run_card: String,
     runs: Vec<MgRun>,
 }
@@ -125,8 +134,15 @@ fn reference() -> Reference {
 /// One seed's artifact: `(σ, error)` in pb, read from it rather than the printed
 /// line, whose fixed six decimals do not resolve a femtobarn row, and its diagram
 /// sets' digest.
-fn integrate(dir: &Path, card: &Path, run_card: &Path, seed: u64) -> (f64, f64) {
-    let (sigma, err, _) = integrate_artifact(dir, card, run_card, seed, TARGET_REL, None);
+fn integrate(
+    dir: &Path,
+    card: &Path,
+    run_card: &Path,
+    param_card: Option<&Path>,
+    seed: u64,
+) -> (f64, f64) {
+    let (sigma, err, _) =
+        integrate_artifact(dir, card, run_card, param_card, seed, TARGET_REL, None);
     (sigma, err)
 }
 
@@ -134,6 +150,7 @@ fn integrate_artifact(
     dir: &Path,
     card: &Path,
     run_card: &Path,
+    param_card: Option<&Path>,
     seed: u64,
     target_rel: &str,
     ufo_dir: Option<&Path>,
@@ -145,6 +162,11 @@ fn integrate_artifact(
         .arg(card)
         .arg("--run-card")
         .arg(run_card)
+        .args(
+            param_card
+                .iter()
+                .flat_map(|c| [Path::new("--param-card"), *c]),
+        )
         .args(ufo_dir.iter().flat_map(|d| [Path::new("--ufo-dir"), *d]))
         .pdf_data_path(pdf_dir())
         .arg("--out")
@@ -181,6 +203,22 @@ fn single_pairing_card(dir: &Path, run_card: &Path) -> PathBuf {
     )
     .unwrap();
     path
+}
+
+/// A param card holding only the row's widths, every other parameter keeping the
+/// model's default; `None` for a row that sets none.
+fn widths_card(dir: &Path, row: &Row) -> Option<PathBuf> {
+    if row.widths.is_empty() {
+        return None;
+    }
+    let path = dir.join("param_card.dat");
+    let lines: String = row
+        .widths
+        .iter()
+        .map(|(pdg, width)| format!("DECAY {pdg} {width:e}\n"))
+        .collect();
+    std::fs::write(&path, lines).unwrap();
+    Some(path)
 }
 
 /// The seed sweep's reading of one mode of one row against MadEvent, printed; `true`
@@ -256,9 +294,10 @@ fn decay_chain_cross_sections_match_madevent_over_seeds() {
         )
         .unwrap();
         let run_card = madgraph_dir().join(&row.run_card);
+        let widths = widths_card(tmp.path(), row);
         let ours: Vec<(f64, f64)> = SEEDS
             .iter()
-            .map(|&seed| integrate(tmp.path(), &card, &run_card, seed))
+            .map(|&seed| integrate(tmp.path(), &card, &run_card, widths.as_deref(), seed))
             .collect();
         let gated = !INFORMATIONAL.contains(&name.as_str());
         if !read_row(name, "all", row, &ours, gated) {
@@ -268,17 +307,31 @@ fn decay_chain_cross_sections_match_madevent_over_seeds() {
         if SINGLE_PAIRING.contains(&name.as_str()) {
             let ours: Vec<(f64, f64)> = SEEDS
                 .iter()
-                .map(|&seed| integrate(tmp.path(), &card, &single, seed))
+                .map(|&seed| integrate(tmp.path(), &card, &single, widths.as_deref(), seed))
                 .collect();
             if !read_row(name, "single", row, &ours, true) {
                 failures.push(format!("{name} (single)"));
             }
         } else {
             let seed = SEEDS[0];
-            let (_, _, all) =
-                integrate_artifact(tmp.path(), &card, &run_card, seed, TARGET_REL, None);
-            let (_, _, one) =
-                integrate_artifact(tmp.path(), &card, &single, seed, TARGET_REL, None);
+            let (_, _, all) = integrate_artifact(
+                tmp.path(),
+                &card,
+                &run_card,
+                widths.as_deref(),
+                seed,
+                TARGET_REL,
+                None,
+            );
+            let (_, _, one) = integrate_artifact(
+                tmp.path(),
+                &card,
+                &single,
+                widths.as_deref(),
+                seed,
+                TARGET_REL,
+                None,
+            );
             println!(
                 "{name:<11} single: diagram sets digest {} the default's",
                 if all == one { "as" } else { "UNLIKE" }
@@ -315,6 +368,7 @@ fn majorana_decay_chain_cross_sections_match_madevent_over_seeds() {
         )
         .unwrap();
         let run_card = madgraph_dir().join(&row.run_card);
+        let widths = widths_card(tmp.path(), row);
         let sweep = |run_card: &Path, target: &str| -> Vec<(f64, f64)> {
             MSSM_SEEDS
                 .iter()
@@ -323,6 +377,7 @@ fn majorana_decay_chain_cross_sections_match_madevent_over_seeds() {
                         tmp.path(),
                         &card,
                         run_card,
+                        widths.as_deref(),
                         seed,
                         target,
                         Some(&models),

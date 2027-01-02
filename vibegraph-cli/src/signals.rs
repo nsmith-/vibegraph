@@ -8,10 +8,12 @@
 //! abandons it part-way, so the result follows the iteration at once.
 //! The second takes the default action, so a run that will not stop in time can
 //! still be ended. `q`, `^C` and the signals share one request, so one of each
-//! counts as two.
+//! counts as two. `scan-maxima` has nothing to keep of a scan cut short: its
+//! first signal ends it with a refusal that says no artifact was written.
 //!
 //! The request is only honoured once sampling has started, because the
-//! integration reads it at its iteration boundaries and nowhere earlier: a
+//! integration reads it at its iteration boundaries, and a scan between its
+//! draws, and nowhere earlier: a
 //! signal during enumeration, compilation or the channel survey takes the
 //! default action at once rather than waiting on a read that is not coming.
 //!
@@ -23,8 +25,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static SAMPLING: AtomicBool = AtomicBool::new(false);
 
-/// Mark the integration's iteration loop as about to start, from which point
-/// the first SIGTERM or SIGINT asks for a stop instead of ending the process.
+/// Mark the integration's iteration loop, or `scan-maxima`'s scan, as about to
+/// start, from which point the first SIGTERM or SIGINT asks for a stop instead
+/// of ending the process.
 pub(crate) fn sampling_started() {
     SAMPLING.store(true, Ordering::SeqCst);
 }
@@ -48,11 +51,11 @@ fn is_stop_request(signal: i32, graceful: bool, sampling: bool, already_requeste
 /// Take SIGTERM and SIGINT, and, for a run under the display, SIGHUP and
 /// SIGQUIT too, which only give the terminal back before the default action.
 ///
-/// `graceful` is whether the command reads the stop request; with it false
-/// every signal takes the default action at once, after the terminal has been
-/// handed back.
+/// `on_stop` is what the command does on a stop request, as the log says it;
+/// `None` for a command that reads none, whose every signal takes the default
+/// action at once, after the terminal has been handed back.
 #[cfg(unix)]
-pub(crate) fn install(graceful: bool, display: bool) {
+pub(crate) fn install(on_stop: Option<&'static str>, display: bool) {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
     use signal_hook::iterator::Signals;
 
@@ -71,14 +74,14 @@ pub(crate) fn install(graceful: bool, display: bool) {
             for signal in signals.forever() {
                 if is_stop_request(
                     signal,
-                    graceful,
+                    on_stop.is_some(),
                     SAMPLING.load(Ordering::SeqCst),
                     stop.requested(),
                 ) {
                     stop.request();
                     tracing::warn!(
-                        "stopping: the run is finishing the iteration in flight; \
-                         a second signal ends it at once"
+                        "stopping: {}; a second signal ends it at once",
+                        on_stop.unwrap_or_default()
                     );
                     continue;
                 }
@@ -89,7 +92,7 @@ pub(crate) fn install(graceful: bool, display: bool) {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn install(_graceful: bool, _display: bool) {}
+pub(crate) fn install(_on_stop: Option<&'static str>, _display: bool) {}
 
 #[cfg(all(test, unix))]
 mod tests {

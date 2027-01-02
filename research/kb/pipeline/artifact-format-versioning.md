@@ -100,9 +100,16 @@ committed file or test consumes a banked integrate artifact: every test writes
 its own with `vibegraph integrate`. So raising the floor breaks only users'
 files, and they are told to regenerate.
 
-The integrate artifact's floor is 24; its current version is 26, and 24 and
-25 are read by inserting the fields they lack (no writer at 24, no
-model-reader version at 24 or 25). No file older
+The integrate artifact's floor is 24; its current version is 31, and 24 to 30
+are read by inserting the fields they lack (no writer at 24, no
+model-reader version at 24 or 25) and, from 26 on, by appending the absent
+`Option` tags of the trailing fields each later version added: the stored
+maxima (27), the refinement guard (28), the lane width (29), Σ|w| (30), and the
+maxima scan's record with the process lines' cross sections (31). A new trailing
+`Option` field therefore costs one tag in the reader and no frozen struct.
+`scan-maxima` writes an older file it read at the current version, which claims
+nothing false only because no code reads meaning off an old version number; a
+guard of rule 7's kind would have to be weighed against it. No file older
 than 13 records a proc card, so `generate`, which takes none, has nothing to
 replay from one; 13 records no PDF checksums; 14 holds grids trained under
 channel maps that 15 builds differently for the same keys, and no channel-map

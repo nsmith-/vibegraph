@@ -163,7 +163,7 @@ use crate::pdf::{flavor_slot, FlavorRow, PdfMember, FLAVOR_SLOTS};
 use crate::phasespace::beams;
 use crate::phasespace::diagram_channel::{DiagramChannel, MapIdentity};
 use crate::phasespace::maps::{
-    pole_in_tau, ChannelBounds, MapChoices, MapOptions, ProcessShape, TauMap, UnionBounds,
+    pole_in_tau, MapChoices, MapOptions, ProcessShape, ShatDraw, TauMap, UnionBounds,
 };
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::phasespace::{
@@ -931,19 +931,21 @@ pub enum ProtonError {
          the luminosity of one group would weight another's matrix element"
     )]
     AmplitudeMismatch { index: usize },
-    /// No cut bounds `ŝ` from below: every outgoing leg is massless and no cut
-    /// keeps the partonic energy away from zero, so `τ_min = 0`. The `τ` map
-    /// divides by `ln(1/τ_min)` and the cross section is collinear-divergent
-    /// there; the card is refused before any point is drawn.
+    /// No cut bounds `ŝ` from below — every outgoing leg is massless and no cut
+    /// keeps the partonic energy away from zero — and the diagrams do not show
+    /// the cross section to be finite down to `ŝ = 0` ([`low_shat`]). Refused
+    /// before any point is drawn: the `τ` map needs a positive lower end, and a
+    /// divergent cross section has no value at any.
     #[error(
         "subprocess {process} has no lower bound on ŝ: the outgoing {legs} massless and \
-         uncut (no pT minimum, and no ŝ, invariant-mass or HT cut bounds the final state), so \
-         τ reaches 0 and the cross section diverges; give {them} a pT cut"
+         uncut (no pT minimum, and no ŝ, invariant-mass or HT cut bounds the final state), and \
+         {why}; {remedy}"
     )]
     ZeroTauFloor {
         process: String,
         legs: String,
-        them: &'static str,
+        why: String,
+        remedy: String,
     },
 }
 
@@ -1169,11 +1171,10 @@ pub(crate) fn vanishes_at_card(
     !set.diagrams.is_empty()
         && set.diagrams.iter().all(|diagram| {
             diagram.vertices.iter().any(|vertex| {
-                let couplings = &model.vertex_def(vertex.interaction).couplings;
+                let couplings = model.bound_coupling_ids(vertex.interaction);
                 !couplings.is_empty()
-                    && couplings.keys().all(|&key| {
-                        let value =
-                            evaluated.coupling(model.bound_coupling(vertex.interaction, key).id);
+                    && couplings.into_iter().all(|coupling| {
+                        let value = evaluated.coupling(coupling);
                         value.re == 0.0 && value.im == 0.0
                     })
             })
@@ -1189,39 +1190,6 @@ fn worst_rel(a: &[f64], b: &[f64]) -> f64 {
 }
 
 /// `u u~ > e+ e- g`-style label for an enumerated subprocess.
-/// The refusal for a decomposition whose `τ` floor is zero, naming a group cut
-/// by a filter with no `ŝ` floor and that group's outgoing legs with no `pT`
-/// minimum.
-fn zero_tau_floor(groups: &FlavorGroups, filters: &[&Cuts], group_filter: &[usize]) -> ProtonError {
-    let all = groups.groups();
-    let g = all
-        .iter()
-        .zip(group_filter)
-        .position(|(_, &k)| !(filters[k].shat_min() > 0.0))
-        .unwrap_or(0);
-    let group = &all[g];
-    let cuts = filters[group_filter[g]];
-    let n_in = group.n_in();
-    let outgoing = &group.members()[0].outgoing;
-    let name = |k: usize| format!("leg {} (PDG {})", n_in + k + 1, outgoing[k]);
-    let mut uncut: Vec<String> = (0..outgoing.len())
-        .filter(|&k| !cuts.has_pt_floor(n_in + k))
-        .map(name)
-        .collect();
-    if uncut.is_empty() {
-        uncut = (0..outgoing.len()).map(name).collect();
-    }
-    let (legs, them) = match uncut.len() {
-        1 => (format!("{} is", uncut[0]), "it"),
-        _ => (format!("{} are", uncut.join(", ")), "them"),
-    };
-    ProtonError::ZeroTauFloor {
-        process: label(group.diagram_set()),
-        legs,
-        them,
-    }
-}
-
 fn label(set: &DiagramSet) -> String {
     set.label()
 }
@@ -1257,16 +1225,59 @@ pub fn process_shape(
     model: &EvaluatedModel,
     sqrt_s_had: f64,
 ) -> ProcessShape {
-    let (filters, _) = distinct_filters(groups);
-    ProcessShape::of(
+    let (filters, group_filter) = distinct_filters(groups);
+    let bounds = UnionBounds(&filters);
+    // A refused decomposition is refused where its integrand is built.
+    let range = shat_draw(groups, &filters, &group_filter, model, sqrt_s_had)
+        .unwrap_or_else(|_| ShatDraw::of_cuts(&bounds, sqrt_s_had * sqrt_s_had));
+    ProcessShape::over(
         groups
             .groups()
             .iter()
             .flat_map(|g| channel_diagrams(g.diagrams(), model)),
         model,
         sqrt_s_had,
-        &UnionBounds(&filters),
+        &bounds,
+        range,
     )
+}
+
+/// Whether `ŝ` runs down to zero in `groups` where no cut stops it: two outgoing
+/// particles or more, which a `τ` is drawn for, on massless incoming partons. Massive
+/// outgoing particles are a floor of the filter's own.
+fn reaches_zero_shat(groups: &FlavorGroups) -> bool {
+    groups.groups()[0].final_masses().len() > 1 && groups.initial_masses() == [0.0; 2]
+}
+
+/// Whether some flavour group of `groups` has no lower bound on `ŝ`, neither
+/// from its cuts nor from its particles' masses.
+pub(crate) fn lacks_shat_floor(groups: &FlavorGroups) -> bool {
+    reaches_zero_shat(groups) && groups.groups().iter().any(|g| !(g.cuts().shat_min() > 0.0))
+}
+
+/// The `τ` range of `groups`, before the incoming partons' masses raise its
+/// floor: what the cuts bound, and where they leave `τ` reaching zero on a
+/// massless initial state, the floor the diagrams allow
+/// ([`low_shat::shat_floor`]).
+fn shat_draw(
+    groups: &FlavorGroups,
+    filters: &[&Cuts],
+    group_filter: &[usize],
+    model: &EvaluatedModel,
+    sqrt_s_had: f64,
+) -> Result<ShatDraw, ProtonError> {
+    let s = sqrt_s_had * sqrt_s_had;
+    let cut = ShatDraw::of_cuts(&UnionBounds(filters), s);
+    if cut.tau_min > 0.0 || !reaches_zero_shat(groups) {
+        return Ok(cut);
+    }
+    let (floor, open) = low_shat::shat_floor(groups, filters, group_filter, model, sqrt_s_had)?;
+    let tau_min = floor / s;
+    Ok(ShatDraw {
+        tau_min,
+        tau_max: cut.tau_max.max(tau_min),
+        open,
+    })
 }
 
 /// The distinct cut filters of `groups`, in order of first appearance, and per
@@ -3003,12 +3014,18 @@ impl<'a> ProtonIntegrand<'a> {
         let (tau_min, tau_max) = match one_body_tau {
             Some(tau) => (tau, tau),
             None => {
-                let (cut_tau_min, cut_tau_max) = bounds.tau_range(s_had);
-                let tau_min = cut_tau_min.max(threshold * threshold / s_had);
-                if !(tau_min > 0.0) {
-                    return Err(zero_tau_floor(groups, &filters, &group_filter));
+                let draw = shat_draw(groups, &filters, &group_filter, model, sqrt_s_had)?;
+                if draw.open {
+                    tracing::info!(
+                        "{} has no lower bound on ŝ from the cuts and a cross section that is \
+                         finite without one: √ŝ is drawn from {:.3e} GeV, and the part below \
+                         is left out (under 1e-4 of the whole)",
+                        label(groups.groups()[0].diagram_set()),
+                        (draw.tau_min * s_had).sqrt()
+                    );
                 }
-                (tau_min, cut_tau_max.max(tau_min))
+                let tau_min = draw.tau_min.max(threshold * threshold / s_had);
+                (tau_min, draw.tau_max.max(tau_min))
             }
         };
         let tau_mixture = match (maps.tau, one_body_tau) {
@@ -3453,6 +3470,7 @@ impl<'a> ProtonIntegrand<'a> {
     /// the weakest of the groups' own cuts imply.
     #[cfg(test)]
     pub(crate) fn spacelike_floor(&self) -> f64 {
+        use crate::phasespace::maps::ChannelBounds;
         UnionBounds(&self.filters).spacelike_floor()
     }
 
@@ -4393,58 +4411,12 @@ impl<'a> ProtonIntegrand<'a> {
     }
 
     fn calibrate_group_draw_in_scope(&self) -> Vec<f64> {
-        use rand::Rng;
-        let n = self.groups.groups().len();
-        let ndim = self.channel_grid_ndim();
-        let n_channels = self.channel_ids.len();
-        if n < 2 || n_channels == 0 {
+        if self.groups.groups().len() < 2 || self.channel_ids.is_empty() {
             return Vec::new();
         }
         let fallbacks = self.scale_draw_fallbacks.load(Ordering::Relaxed);
-        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(GROUP_CALIBRATION_SEED);
-        // Per calibration point, every group's (term, prior), kept to form each
-        // factor's sampling error.
-        let mut pairs: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
-        let mut prior = Vec::with_capacity(n);
-        let mut accepted = 0_usize;
-        for draw in 0..GROUP_CALIBRATION_DRAWS {
-            if accepted == GROUP_CALIBRATION_POINTS {
-                break;
-            }
-            let channel = draw % n_channels;
-            let u: Vec<f64> = (0..ndim).map(|_| rng.random::<f64>()).collect();
-            let v: f64 = rng.random();
-            let m = self.map_point(&u);
-            if self.inverse_flux(m.sqrt_shat).is_none() {
-                continue;
-            }
-            let pt = self
-                .combiner
-                .draw_in_channel_at(channel, m.sqrt_shat, &u[OUTER_NDIM..]);
-            if !pt.momenta.iter().all(physical_outgoing) {
-                continue;
-            }
-            let sc = self.scratch();
-            self.build_frames(sc, &m, &pt.momenta);
-            let cm = sc.cm_buf.borrow().clone();
-            if !self.cut_point(sc, &m, &cm) {
-                continue;
-            }
-            if self.group_prior(sc, &m, &cm, &mut prior) == 0 {
-                continue;
-            }
-            reset_slots(&mut sc.group_scales.borrow_mut(), n);
-            reset_slots(&mut sc.group_records.borrow_mut(), n);
-            reset_slots(&mut sc.group_histories.borrow_mut(), n);
-            reset_slots(&mut sc.group_rewgt.borrow_mut(), n);
-            for (gi, pair) in pairs.iter_mut().enumerate() {
-                pair.push((
-                    self.drawn_group_term(sc, &m, &cm, channel, gi, v, None),
-                    prior[gi],
-                ));
-            }
-            accepted += 1;
-        }
+        let pairs = self.calibration_pairs();
+        let accepted = pairs[0].len();
         self.scale_draw_fallbacks
             .store(fallbacks, Ordering::Relaxed);
         if accepted == 0 {
@@ -5861,9 +5833,11 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
     }
 }
 
+mod calibration;
 #[cfg(test)]
 mod edge_probe;
 mod lanes;
+mod low_shat;
 mod process_lines;
 
 use lanes::ProtonChannels;
@@ -13332,6 +13306,7 @@ mod tests {
         );
     }
 
+    mod calibration_terms;
     mod lane_values;
 }
 

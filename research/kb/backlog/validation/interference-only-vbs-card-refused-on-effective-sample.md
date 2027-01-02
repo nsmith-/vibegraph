@@ -84,3 +84,7 @@ inverse-square draw passes 0.1% of its first points through the cuts, 121 of 124
 the heaviest iteration is set by one point at √ŝ of 1.3 to 6.5 TeV. It reads −125(37), refused, −162(44) and −161(23) ab. With `--map-tau log` two seeds
 read −189.64(60) and −189.65(43), with 10⁵ effective points. No MadGraph number for it yet, and no full card was run. 764 is the same process.
 136 and 726 are WZ, where the rule may already choose `log`: being checked.
+
+**The gap to MadGraph is MadGraph's estimator (sprint P, I1, 2027-01-02).** One subprocess with 709's operator, slices in √ŝ summed, Σ|w| in ab: ours with the logarithmic map 298.7 ± 0.4 (five seeds); MadGraph 3.5.7 as reported
+292.4 ± 0.4; its survey alone with fixed points, combined by points, 299.2 ± 0.3 (one seed a slice; more are running). MadGraph weights each iteration by (mean/error)², in 3.7.1 too (`dsample.f:303`), which favours iterations that
+missed a spike. Unsliced, it reads 4% low in σ at 2000 events with a quoted error of 0.6%. So the references of the signed cards at low statistics may be low by more than their errors.
