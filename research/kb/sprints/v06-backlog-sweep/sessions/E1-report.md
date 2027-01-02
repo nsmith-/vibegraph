@@ -135,7 +135,15 @@ for the build's own commit in `parameters.json` (`"version"`), which was replace
 the comparison. On the merge with L4, the integration head's binary `e110dc4` against the
 merged one's: 119 cards identical, 5 refused alike, none different.
 
-These comparisons of the record were made before P18. With P18 the record differs by design:
+On the merge with A1, the integration head's binary `0198fa1` against the merged one's, at
+the same thread counts: **136 cards identical, 5 refused alike, none different**. That set adds the 15
+MSSM processes of the standalone tables, an MSSM card with multiparticle labels, and both directions of the split toy
+model. `parameters.json` holds the verdict of every external parameter, so this compares the
+cached report with the uncached one on the SM, SMEFTsim and the MSSM. The record was compared
+after counting the integration head's lists. W+0–4j and the whole card 703 were not repeated
+on this merge.
+
+The comparisons of the record with the starting commit were made before P18. With P18 the record differs by design:
 a set has `configuration_count` and `contact_count` in place of `configurations` and `contact`,
 and no `diagram_list`; `subprocesses` and `diagrams` are new totals. The four files are
 unchanged, card 703's included. Readers were searched for again: nothing in this repository
@@ -149,6 +157,7 @@ reads the dropped rows, and the three survey scripts on `vibegraph-valdb` that d
 | `the_result_is_reported_before_any_teardown` | the state is alive at the report and never dropped | whether `run` reports through it, or a file left unflushed |
 | `the_record_does_not_grow_with_the_diagrams` | the record's size for 1 and 5000 diagrams | a list added to the flavour-group preview |
 | `the_ldjson_result_is_the_summary` (changed: the relation is new) | the record with the file, lists counted | a run with a card given |
+| `a_charged_vertex_reads_the_couplings_it_binds` | the report of one vertex's diagrams with its partner's couplings | the second direction, where both readings give the same parameters |
 | `the_summary_text_is_never_held_whole` | bytes out when each element is serialized | the memory the value itself holds |
 | `deduplicating_each_side_is_deduplicating_the_product` | the sides' product with a naive walk of every candidate | the charge and conserved-number filters |
 | `a_refused_polarization_ends_the_expansion` | what is kept before a refusal | the walk |
@@ -173,6 +182,7 @@ the binary's `output` and `enumerate` ones:
 | an interaction's monomials lost | `amplitude_monomials_follow_the_diagrams` |
 | masses and widths never move | **none at first**; the same test, extended |
 | an exchanged particle's mass and width not read | **none at first**; `the_entering_list…`, extended |
+| `vertex_support` or `reads` takes the vertex's own couplings | `a_charged_vertex_reads_the_couplings_it_binds`, on `yb`, either way |
 | the digest misses the sets' count | `enumeration_output_matches_the_pinned_version` and one more |
 
 ## Signatures
@@ -182,6 +192,12 @@ the binary's `output` and `enumerate` ones:
 - Changed: `diagrams::flavour_balanced` takes two `Combination`s. Removed:
   `subprocess_key`, `is_exchanged_ordering`. No public signature, format number or
   schema moved.
+
+## The merge with A1
+
+A1 changed the loops that this session cached, in `reweight/poly.rs` and `ufo/report.rs`: a vertex
+now binds its partner's couplings. The binding depends on the interaction alone, so the resolution
+keeps both caches and iterates `model.bound_coupling_ids(interaction)` inside them.
 
 ## Deviations from the brief
 
@@ -196,16 +212,15 @@ the binary's `output` and `enumerate` ones:
 
 ## Gate
 
-Run at the merge `8f5f901` of `e110dc4`, with L4 and D1 in it (`validate-reweight` at the merge
-before it, `eb5fea0`).
+Run at the merge `e2ef111` of `0198fa1`, with A1, D2, T1, I1, L4 and D1 in it.
 
 | command | result |
 |---|---|
 | `cargo fmt --all --check` | rc 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
-| `cargo test --workspace --no-fail-fast` | rc 0: 93 result lines, 2752 passed, 0 failed, 32 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0: 93 result lines, 2752 passed, 0 failed, 32 ignored |
+| `cargo test --workspace --no-fail-fast` | rc 0: 97 result lines, 2865 passed, 0 failed, 33 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0: 97 result lines, 2865 passed, 0 failed, 33 ignored |
 | `pixi run -e madgraph --skip-deps validate-diagrams` | rc 0: 63 passed, 0 failed |
 | `pixi run --skip-deps validate-reweight` (after `fetch-refdata`, `fetch-pdf`) | rc 0: 1 and 3 passed, 0 failed |
 
