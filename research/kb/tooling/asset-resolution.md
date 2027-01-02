@@ -29,9 +29,10 @@ The cache root is `$VIBEGRAPH_HOME` if set, otherwise `~/.vibegraph`
 `dirs::home_dir().join(".vibegraph")`). Entries live at
 `<cache_root>/{pdf,ufo}/<name>/`.
 
-`cache::resolve::locate_pdf_set(name, flag, data_path, cache_root)` and
-`cache::resolve::locate(kind, name, flag, env, cache_root, dev_fallback)` (UFO)
-return `Located { dir, source, found }`:
+A PDF set is found by `cache::lhapdf::locate_set(name, tiers, fetch)`, which returns
+the directory and the tier it came from. A UFO model is found by
+`cache::resolve::locate(kind, name, flag, env, cache_root, dev_fallback)`, which
+returns `Located { dir, source, found }`:
 
 | step | PDF set | UFO model | existence checked? |
 |---|---|---|---|

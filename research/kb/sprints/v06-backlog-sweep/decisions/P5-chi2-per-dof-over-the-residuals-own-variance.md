@@ -53,4 +53,4 @@ high. And no form, the old one included, flags the 18 of those 48 runs that lie 
 few percent on ordinary cards. In a channel, an iteration that quotes no error now counts, where
 it was left out before. Schema 4's notes say so.
 
-**To undo.** Revert M3's two χ² commits (f003eec3 and 274206b9). No stored format depends on them.
+**To undo.** Revert M3's three χ² commits (5701578f, 274206b9 and f003eec3). No stored format depends on them.
