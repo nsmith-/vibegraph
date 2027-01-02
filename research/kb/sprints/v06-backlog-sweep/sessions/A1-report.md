@@ -286,12 +286,23 @@ The fix applies to v0.5.1 as 6057ae74, 91754c66, 16d23720, 7901e1ff, e35f221b, d
 > nor does any SMEFTsim result we compare with MadGraph. **You may be affected** if your process has a
 > charged Higgs boson, charginos, a flavour-changing scalar or squarks beside a
 > pseudoscalar, or another vertex above. Run the card again with this release
-> and compare. Integrate again from the start: a saved grid or event sample from an older release keeps
-> the old numbers, and nothing refuses it. Some vertices that gave a number are now
+> and compare. Integrate again from the start: a grid of an older release is refused, an old
+> event sample is not and keeps the old numbers. Some vertices that gave a number are now
 > refused by name.
 
-If the contacts of four fermions do not land in v0.6, the notes need a known-issue line
-on them as well (Found 1).
+For the contacts of four fermions, once the second piece is merged:
+
+> **Wrong cross sections with effective operators of four fermions, in v0.2.3 to
+> v0.5.1.** On a charged contact (one that joins, say, `b`, `t`, `tau` and its neutrino) the tensor
+> operator was put on the wrong chirality, so its interference with the scalar
+> operator was lost. With SMEFTsim's `cleQt1` and `cleQt3` both at 1/TeV², `b vt > t ta-`
+> at 1 TeV came out 8% too high, and 8% too low with the sign of one reversed. The
+> affected operators at real coefficients are `cleQt3` and `cleju3` in SMEFTsim's `top`
+> and `topU3l` models, `clequ3` in `U35` and `MFV`, and `ctlT`, `cQtqd1T`, `cQtqd8T`,
+> `cQbqu1T` and `cQbqu8T` in dim6top. An **imaginary** coefficient of any charged scalar or
+> vector contact entered with the wrong sign, and so did the complex phase of the CKM
+> matrix in such a contact (the `U35`, `MFV` and `general` models). In SMEFTsim 3's `top`
+> and `topU3l` models, scalar and vector operators with real coefficients were right.
 
 ## Found
 
@@ -318,22 +329,23 @@ on them as well (Found 1).
      off by 0.35% and 1.4% there. The size grows with the coefficient, and no σ was
      measured.
 
-   **Size**, SMEFTsim `top` at C/Lambda^2 = 1 TeV^-2, `b vt > t ta-` at 1 TeV, mean of
-   5 seeds, v0.5.1 against the new binding, no MadGraph run:
+   **Size**, `b vt > t ta-` at 1 TeV without cuts, each operator at C/Lambda^2 = 1 TeV^-2,
+   means of 5 seeds in pb (`topU3l` with the coefficients divided by the tau's Yukawa
+   coupling; gated by `cli_smeft_contact_sigma`):
 
-   | `cleQt1Re33`, `cleQt3Re33` | v0.5.1 | new binding |
-   |---|---|---|
-   | 0, 1 | 93.20 pb | 93.44 pb |
-   | 1, 1 | 93.79 pb | 84.47 pb |
-   | -1, 1 | 93.83 pb | 103.62 pb |
+   | scalar, tensor | v0.5.1 | new binding | MadGraph |
+   |---|---|---|---|
+   | 0, 1 | 120.67 | 120.91(4) | 120.96(3) |
+   | 1, 1 | 121.26 | 111.86(3) | 111.90(3) |
+   | -1, 1 | 121.31 | 131.20(4) | 131.22(4) |
 
-   The release misses the interference of the scalar and the tensor operator. **v0.2.3 to
-   v0.5.1 are wrong** on the last two rows; v0.2.0 to v0.2.2 give 84.23(4) and
-   103.30(6) pb, right within 0.3%; v0.1.0 refuses the model (one seed each). Other contact
+   The release misses the interference of the two. **v0.2.3 to v0.5.1 are wrong**; v0.2.0 to
+   v0.2.2 are right within 0.4% of the new binding and v0.1.0 refuses the model (one seed
+   each, on SMEFTsim `top` with the default lepton cuts, where 93.79 pb becomes 84.47). Other contact
    structures were not tried on old releases. In
    `g b > t ta- vt~` at 1 TeV, where the resonant W dominates, nothing moves beyond the
-   errors of 0.2%. In the `topU3l` variant the operators carry the tau's Yukawa coupling and
-   σ does not move at C/Lambda^2 = 1 TeV^-2.
+   errors of 0.2%. In `topU3l` at C/Lambda^2 = 1 TeV^-2 the Yukawa coupling suppresses the contact and
+   σ does not move.
 
    **Which operators**, each alone at 1, from the vertices (a census, not a cross section):
 

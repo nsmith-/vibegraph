@@ -451,6 +451,15 @@ ROWS = {
         Row("tta_to_bvt_tensor4f", "t ta- > b vt NP<=1 SMHLOOP=0", (6, 15), (5, 16),
             1000.0, 3, 5539, model=SMEFT, restrict="vg_cleQt3",
             model_row="tata_to_ttx_tensor4f", zero_widths=True, bank_amps=True),
+        # The scalar operator on the same contact, interfering with the tensor: real
+        # coefficients, then complex ones. MadGraph draws the contact once per coupling
+        # order, so the rows compare its one colour flow and not the graphs.
+        Row("bvt_to_tta_contact_real", "b vt > t ta- NP<=1 SMHLOOP=0", (5, 16), (6, 15),
+            1000.0, 3, 5540, model=SMEFT, restrict="vg_cleQt13",
+            zero_widths=True),
+        Row("bvt_to_tta_contact_complex", "b vt > t ta- NP<=1 SMHLOOP=0", (5, 16), (6, 15),
+            1000.0, 3, 5541, model=SMEFT, restrict="vg_cleQt13Im",
+            zero_widths=True),
         # A negative Z mass, at the parameters MadEvent's Fortran reads: MadGraph's
         # `write_inc_file` negates WZ beside it, so the s-channel Z keeps a
         # positive M*Gamma. Just below the pole the width carries most of the Z

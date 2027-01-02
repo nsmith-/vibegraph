@@ -2127,6 +2127,18 @@ fn tta_to_bvt_tensor4f() {
     check("tta_to_bvt_tensor4f");
 }
 
+/// Its scalar operator beside the tensor, at real coefficients.
+#[test]
+fn bvt_to_tta_contact_real() {
+    check("bvt_to_tta_contact_real");
+}
+
+/// The two at complex coefficients, which the vertex and its Hermitian partner conjugate.
+#[test]
+fn bvt_to_tta_contact_complex() {
+    check("bvt_to_tta_contact_complex");
+}
+
 // The `*_toy_contact` rows: a contact of four fermions per structure (vector, scalar,
 // pseudoscalar and tensor bilinears, and two that join one pair's fermion to the other's),
 // charged and neutral, with a coupling of its own per structure and charge state, each leg off
