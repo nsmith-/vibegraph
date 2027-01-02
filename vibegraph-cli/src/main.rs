@@ -107,17 +107,20 @@ struct Cli {
     #[command(subcommand)]
     command: Command,
 
+    // Every global argument pins its place in `--help`. Left to clap, a global
+    // argument sorts by how many arguments were declared before it in the whole
+    // command tree, so a new subcommand reorders the help of all the others.
     /// Never download anything; a missing asset becomes a refusal stating the
     /// URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`,
     /// set to any value, does the same for a whole environment, and either one
     /// outranks `--yes`.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, display_order = 900)]
     no_network: bool,
 
     /// Answer yes to any "may I download this?" question instead of asking.
     /// Needed to fetch an asset from a script, a CI job, or anything else with
     /// no terminal, where the default is to refuse.
-    #[arg(long, short = 'y', global = true)]
+    #[arg(long, short = 'y', global = true, display_order = 901)]
     yes: bool,
 
     #[command(flatten)]
