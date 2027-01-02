@@ -24,7 +24,6 @@ SEEDS = 5
 ROWS = {
     "hj_top": ("p p > h j [noborn=QCD]", "li_pp_to_hj"),
     "hj_eft": ("p p > h j, effective g g h vertex, heavy-top limit", "hjet_pp_to_hj_heft"),
-    "hj_eft_mt": ("p p > h j, effective g g h vertex at the top mass", "hjet_pp_to_hj_heft"),
     "aa": ("g g > a a / t [noborn=QCD]", "li_gg_to_aa_not"),
 }
 
