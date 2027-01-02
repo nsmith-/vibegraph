@@ -6057,6 +6057,18 @@ mod tests {
         assert!(!cut.pass(&far_jet));
     }
 
+    /// The cut is on the listed leg and not on the jet beside it. Behind one parton the two
+    /// have one transverse momentum and no cross section tells them apart, so the points here
+    /// are not balanced.
+    #[test]
+    fn pt_min_pdg_reads_the_momentum_of_the_leg_it_lists() {
+        let text = "{23: 100} = pt_min_pdg\n0 = ptj\n-1 = etaj\n";
+        let cut = Cuts::compile(&lhc(text), &zj_legs()).unwrap();
+        let point = |z: f64, jet: f64| with_beams(&[massive(MZ, z, 0.5, 0.0), lep(jet, 0.0, PI)]);
+        assert!(cut.pass(&point(101.0, 50.0)));
+        assert!(!cut.pass(&point(99.0, 200.0)));
+    }
+
     /// One threshold per `|PDG|`: an antiparticle is cut like its particle, and
     /// a code the process does not carry compiles to the default filter.
     #[test]

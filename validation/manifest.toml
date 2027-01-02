@@ -1578,6 +1578,20 @@ amplitudes = { tier = "uncovered", note = "no amplitude table with a lepton pair
 integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 6000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.03, an error below 0.01 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). Both sides say / b t. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. Measured 2027-01-01 on five seeds, the reference read by points: LO 78.050 +- 0.032 against 77.963 +- 0.027 (pull +2.06, chi2/dof 0.48); NLO 84.53 +- 0.22 against 83.97 +- 0.37 (pull +1.30, chi2/dof 0.24); K 1.0830 +- 0.0028 against 1.0770 +- 0.0048 (pull +1.08). Against aMC@NLO's own combination of iterations the leading order would fail (+5.1): that combination is biased low." }
 samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
 
+[[process]]
+key = "loop_induced_hj_top"
+process = "p p > h j [noborn=QCD]"
+script = "validation/madgraph/scripts/li_pp_to_hj.mg5"
+class = "single-channel"
+n_final = 2
+rationale = "A Higgs and a parton through the top loop above 400 to 1250 GeV of transverse momentum, the leading order of arXiv:2005.07762: the squared one-loop amplitude at protons, with a massive quark, five flavours, a scale per event and a tail over three decades. MadGraph's loop-induced mode is the second program, the published table the third."
+artifacts = ["validation/nlo/loop_induced_sigma_reference.json#hj_top", "validation/nlo/hj_top_proc_card.dat", "validation/nlo/hj_run_card.dat", "validation/nlo/loop_induced/hj_top_param_card.dat"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "no tree diagram; the library's oneloop::amplitude::induced tests hold the number of loop diagrams of each subprocess to MadLoop's" }
+amplitudes = { tier = "uncovered", note = "no MadEvent amplitude table; oneloop::amplitude::induced::tests::top_loop compares every helicity and colour with MadLoop's complex amplitudes at 30 points a subprocess (validation/oneloop/madloop_higgs_top_loop.json)" }
+integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_loop_induced under pixi run validate-loop-induced: 18 slices of pT(H) of the shipped binary at 20000 x 6 points, five seeds a slice (21-25, apart for each slice), summed above each threshold; a cell a threshold. |pull| < 3.5 for each slice, initial state and threshold, chi2/dof < 5, an error below 0.003, and the published table within its rounding, three errors and 1%. Measured 2027-01-02: above 400 GeV 11.929 +- 0.014 fb against MadGraph's 11.939 +- 0.011 (pull -0.55), above 1250 GeV 0.00704 +- 0.00001 against 0.00708 +- 0.00001 (-2.19, the sampler agreeing with the quadrature below); the 18 independent slices pull by +0.28 +- 0.24 on average. Two companions in the same task: a quark of 100 TeV against the published column of the effective vertex, and vibegraph-lib's validate_loop_induced_quadrature, which integrates the same amplitudes without the sampler to 2e-4: chi2 12.9 for MadGraph's 18 slices; the effective vertex from closed forms, chi2 14.6 for its 18 slices of MadGraph (row hj_eft) and the published column at all 18 thresholds; the published column of the top loop low by up to 0.6% beyond its rounding at nine." }
+samples = { tier = "uncovered", note = "a loop-induced cross section has no events" }
+
 # ─────────────────────────── standalone gates ────────────────────────────────
 #
 # Process-independent checks, run once per invocation of their layer and

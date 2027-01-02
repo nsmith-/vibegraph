@@ -1,0 +1,40 @@
+#*********************************************************************
+#  p p > h j at 13 TeV above a transverse momentum of the Higgs, in the setup
+#  of arXiv:2005.07762: the settings of the rows hj_top and hj_eft of
+#  loop_induced_sigma_reference.json, whose MadEvent cards are under
+#  loop_induced/. A run in slices replaces pt_min_pdg and adds ptjmax: with one parton
+#  the jet has the transverse momentum of the Higgs.
+#*********************************************************************
+  tag_1   = run_tag  ! name of the run
+  10000   = nevents  ! number of unweighted events requested
+  33      = iseed    ! rnd seed (fixed for reproducibility)
+#*********************************************************************
+# Collider: 13 TeV proton-proton
+#*********************************************************************
+  1       = lpp1
+  1       = lpp2
+  6500.0  = ebeam1
+  6500.0  = ebeam2
+#*********************************************************************
+# PDF: LHAPDF PDF4LHC15_nnlo_mc, a five-flavour set; alpha_s is the set's own.
+#*********************************************************************
+  lhapdf  = pdlabel
+  91500   = lhaid
+#*********************************************************************
+# muR = muF = sqrt(m_H^2 + pT(H)^2): the Higgs is the first outgoing particle.
+# MadGraph has no value for this scale; loop_induced/higgs_mt_scale.f is its hook.
+#*********************************************************************
+  False   = fixed_ren_scale
+  False   = fixed_fac_scale
+  first_transverse_mass = dynamical_scale_choice
+  1.0     = scalefact
+#*********************************************************************
+# Cuts: on the Higgs alone.
+#*********************************************************************
+  {25:400} = pt_min_pdg
+  0.0   = ptj
+  -1.0  = etaj
+#*********************************************************************
+  5     = maxjetflavor
+  0     = nhel
+  False = use_syst

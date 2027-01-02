@@ -61,7 +61,7 @@ The refusals are the feature backlog against MadGraph's process language:
 | `[QCD]`, `[all=QCD]` | supported for a class of processes (see [below](#next-to-leading-order)): a cross section, without events |
 | `[QED]`, `[QCD QED]` | refused: the only correction computed is the one in QCD |
 | `[real=QCD]`, `[virt=QCD]`, `[LOonly=QCD]`, `[sqrvirt=QCD]`, `[tree=QCD]`, `[only=QCD]` | refused: only the complete correction is computed |
-| `[noborn=QCD]` | supported for two outgoing particles at proton beams and massless quarks in the loops (see [below](#loop-induced-processes)): a cross section, without events |
+| `[noborn=QCD]` | supported for two outgoing particles at proton beams (see [below](#loop-induced-processes)): a cross section, without events |
 | `[noborn=QCD]` with `> z >`, `$ z`, `$$ z`, `g{+}`, `QCD==2`, `QCD^2<=4` | refused: not read for loop diagrams; `/ t` and bounds `QCD<=n` are |
 | `[noborn=QCD]` on some lines of a card and not on others | refused: run the two separately |
 | `t > w+ b [QCD]` | refused: a width is computed at leading order only |
@@ -464,8 +464,10 @@ quark channels, whose leading order is the one of `p p > a a`. MadGraph generate
 them for this line too, with their squared one-loop amplitude: to compare, write
 `g g > a a [noborn=QCD]` in both.
 
-`/ X` excludes a particle from the loops as well. Only massless quarks are in
-them; see the [command line](../cli/overview.md) for what a run asks of its run
+`/ X` excludes a particle from the loops as well. Every other quark is in them,
+with the mass and the Yukawa coupling of the parameter card and without a width:
+`p p > h j [noborn=QCD]` in `loop_sm-no_b_mass` is a Higgs through the top loop
+alone, since there the $b$ has neither. See the [command line](../cli/overview.md) for what a run asks of its run
 card and what it saves.
 
 ## What is validated

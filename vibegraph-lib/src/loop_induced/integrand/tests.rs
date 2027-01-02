@@ -69,9 +69,9 @@ fn density(pt: f64, y: [f64; 2], beams: [f64; 2], scales: impl Fn(f64) -> [f64; 
     0.5 * gluons * coupling * squared / 256.0 / (16.0 * PI * shat * shat) * 2.0 * pt
 }
 
-/// `p_T` and the laboratory rapidities of the point at `u`, from its momenta.
-fn laboratory(integrand: &InducedIntegrand, u: &[f64]) -> [f64; 3] {
-    let drawn = (integrand.channels[0].draw(u, integrand.beams.sqrt_s())).unwrap();
+/// `p_T` and the laboratory rapidities of the point at `u` of a channel, from its momenta.
+fn laboratory(integrand: &InducedIntegrand, channel: usize, u: &[f64]) -> [f64; 3] {
+    let drawn = (integrand.channels[channel].draw(u, integrand.beams.sqrt_s())).unwrap();
     let beta = integrand.boost(drawn.x);
     let [_, _, a, b] = drawn.momenta.map(|p| boost_z(p, beta));
     let rapidity = |p: &Momentum| 0.5 * ((p.e() + p.pz()) / (p.e() - p.pz())).ln();
@@ -79,13 +79,13 @@ fn laboratory(integrand: &InducedIntegrand, u: &[f64]) -> [f64; 3] {
 }
 
 /// `|∂(p_T, y₃, y₄)/∂u|` by central differences.
-fn jacobian(integrand: &InducedIntegrand, u: [f64; 3]) -> f64 {
+fn jacobian(integrand: &InducedIntegrand, channel: usize, u: [f64; 3]) -> f64 {
     const STEP: f64 = 1e-5;
     let rows: [[f64; 3]; 3] = std::array::from_fn(|k| {
         let at = |step: f64| {
             let mut u = u;
             u[k] += step;
-            laboratory(integrand, &u)
+            laboratory(integrand, channel, &u)
         };
         let (up, down) = (at(STEP), at(-STEP));
         std::array::from_fn(|i| (up[i] - down[i]) / (2.0 * STEP))
@@ -121,8 +121,8 @@ fn a_point_has_the_value_of_the_closed_form() {
         let (mut inside, mut outside) = (0, 0);
         for u in even(24) {
             let value = integrand.value_in_channel(0, &u);
-            let [pt, y3, y4] = laboratory(&integrand, &u);
-            let expected = density(pt, [y3, y4], beams, scales) * jacobian(&integrand, u);
+            let [pt, y3, y4] = laboratory(&integrand, 0, &u);
+            let expected = density(pt, [y3, y4], beams, scales) * jacobian(&integrand, 0, u);
             assert!(
                 (value - expected).abs() <= 1e-6 * expected,
                 "{u:?}: {value:e} against {expected:e}"
@@ -279,3 +279,5 @@ fn a_run_card_that_leaves_something_open_is_refused() {
     let soft = refused(&parton, &format!("{HALF_HT}0 = pta\n0 = ptj\n100 = mmaa\n"));
     assert!(soft.contains("diverges"), "{soft}");
 }
+
+mod higgs;

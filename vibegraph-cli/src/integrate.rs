@@ -1022,7 +1022,11 @@ impl FactorizationScale {
     /// the clustering does, so the constant cases are read from the fixed
     /// flags alone.
     fn of(card: &RunCard) -> Result<Self, CliError> {
-        let choice = ScaleChoice::from_run_card_for(card, ClosedForms::FixedBeams)
+        let closed = match card.beam_mode() {
+            BeamMode::FixedEnergy => ClosedForms::FixedBeams,
+            _ => ClosedForms::HadronBeams,
+        };
+        let choice = ScaleChoice::from_run_card_for(card, closed)
             .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
         Ok(match choice.fixed_factorisation_scales() {
             [Some(a), Some(b)] if a == b => FactorizationScale::Constant(a),

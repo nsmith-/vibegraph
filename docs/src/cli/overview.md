@@ -314,11 +314,12 @@ vibegraph integrate proc_card.dat --run-card run_card.dat --out gg_to_aa/
 ```
 
 It is integrated at proton beams, for two outgoing particles. The run card has
-to be given: its scales are fixed or `dynamical_scale_choice = 3`, since the
+to be given: its scales are fixed, `dynamical_scale_choice = 3`, or
+`first_transverse_mass` ([scales](../guide/10-hadronic.md#scales)), since the
 default clusters tree diagrams, and a minimum transverse momentum is needed
-where an outgoing parton could otherwise be soft. Only massless quarks are in
-the loops: a process with others too runs without them and says so, unless the
-line excludes them (`/ t`), and one whose loops are all massive is refused. Of
+where an outgoing parton could otherwise be soft. Every quark of the model is
+in the loops, a massive one with its real mass and its Yukawa coupling; `/ t`
+leaves the top out. Of
 a line with several subprocesses, such as `p p > a a [noborn=QCD]`, those with
 a tree diagram (`u u~ > a a`) are left out with a warning that names them;
 MadGraph keeps them, so its cross section of that line is of more processes.
@@ -820,7 +821,7 @@ kinds, bumps the version.
   is that cross section. The object has `subprocesses` (each with `label`, `pdg`,
   `sigma`, `sigma_err`; they sum to `sigma`), `alpha_s_powers` (the power of `αs`
   in the cross section, one for each that occurs), `amplitudes` (`diagrams`;
-  `quarks_left_out`, the massive ones not in the loops; `subprocesses_with_tree`,
+  `quarks_left_out`, always empty; `subprocesses_with_tree`,
   those left out; `points` and `points_without_value` as above), `mu_r` and
   `alpha_s` (`null` where the scale is chosen per event, by
   `dynamical_scale_choice`, which is `null` where every scale is fixed), and

@@ -118,6 +118,14 @@ per beam, three numbers. Each is either **fixed** to the card's value, or
 `dynamical_scale_choice` names. The default prescription, $-1$, names
 no closed form at all: it clusters the event.
 
+One value is not MadGraph's: `first_transverse_mass = dynamical_scale_choice`
+(or 101) takes $\sqrt{m^2 + p_T^2}$ of the first outgoing particle of the process
+line for all three scales, the usual choice for a heavy particle recoiling
+against jets. MadGraph has only the sum of the transverse masses, and half of it;
+for the same scale there, `dynamical_scale_choice = 0` and a `custom_fcts` file
+with a `user_dynamical_scale`, such as
+`validation/nlo/loop_induced/higgs_mt_scale.f`.
+
 MadGraph's default runs a $k_T$ clustering
 ([Catani et al. 2001](../bibliography.md#proton-beams)) backwards over the
 event's external momenta until a $2\to2$ core remains, using the
