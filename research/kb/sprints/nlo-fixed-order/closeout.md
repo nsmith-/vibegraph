@@ -190,7 +190,7 @@ Filed:
   jet definition (closed by the fxfx-drell-yan sprint),
   coloured final states at proton beams (closed by the fxfx-drell-yan sprint),
   [dynamical scales](../../backlog/feature/nlo-dynamical-scales-refused.md),
-  [aMC@NLO run cards](../../backlog/feature/amcatnlo-run-cards-not-read.md),
+  aMC@NLO run cards (since read: sprint `massive-loops-higgs-jet`),
   events and matching (closed by the fxfx-drell-yan sprint),
   [electroweak corrections](../../backlog/feature/nlo-electroweak-corrections-missing.md),
   [other loop modes and selections](../../backlog/feature/nlo-loop-modes-and-selections-refused.md),
