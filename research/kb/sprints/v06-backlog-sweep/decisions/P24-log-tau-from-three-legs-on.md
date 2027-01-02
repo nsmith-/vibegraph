@@ -53,7 +53,9 @@ A proton-beam run draws τ = ŝ/s by one of two maps. Up to now `auto` followed 
 **The price.** Neutral processes whose |M|² is slow: `g g > t t~ g g` takes about 1.5 times as long to one error, since more points pass the cuts and each is evaluated.
 
 **What users notice.** The points and the quoted errors change on every proton card with three final-state particles or more that no resonance spans. The cross section changes only where `1/τ²` read it low. The log line reads `τ map: log (three or more final-state legs)`.
-Weak-boson scattering and operator cards that were refused run. A grid keeps the map it was trained with, but one whose ŝ range the bound moved (`l+ l- j` with `mmll = 50`) is refused by `generate` with the advice to integrate again. MadEvent
-keeps `1/τ²` there. **To be confirmed by the user.**
+Weak-boson scattering and operator cards that were refused run. A grid keeps the map it was trained with. MadEvent keeps `1/τ²` there. **To be confirmed by the user.**
+
+**For the release notes: some grids have to be made again.** The bound raises the lowest ŝ of a card that has a pair-mass minimum beside other legs with a pT cut or a mass, such as `l+ l- j` with `mmll = 50` and `ptj = 20`, or dijets with `mmjj`.
+`generate` refuses a grid made before it for such a card and says to integrate again. Drell–Yan with `mmll` alone is not affected.
 
 **To undo.** `--map-tau inverse-square` on one run. For all, revert the rule's commit; the bound can stay, since it helps both maps.

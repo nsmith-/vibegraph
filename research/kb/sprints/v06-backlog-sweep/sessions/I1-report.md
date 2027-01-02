@@ -217,7 +217,8 @@ The choice, its options and the tables are in
 
 **The bound** (`Cuts::shat_min`): for legs joined by pair-mass minima, `M² = Σ m_ij² − (k − 2) Σ m_i²`, and `√ŝ` is at least the sum over
 such sets of `√(M² + pT²)`. Before, only `mmll` of one pair counted. It reads `mmjj`, `mmbb`, `mmaa`, `mmll` and `mxx_min_pdg`, and no veto
-window. The old `mmll` bound did read an inverted window as a minimum, and no longer does.
+window. Each multiplicity of a sum has its own bound
+(`a_jet_pair_minimum_bounds_the_two_jet_part_alone`: 50, 70 and 250 GeV for `e+ e-` with 0, 1 and 2 jets). The old `mmll` bound did read an inverted window as a minimum, and no longer does.
 
 **The rule** (`auto_tau`): last branch, `1/τ²` up to two core legs, `log` above.
 
