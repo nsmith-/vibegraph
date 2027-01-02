@@ -779,6 +779,10 @@ pub struct ExternalLeg {
     pub mass: f64,
     /// True for final-state legs (cuts apply); false for incoming beams.
     pub is_final: bool,
+    /// No electric charge and no colour, by the model. Only the missing-momentum
+    /// cut reads it, to refuse an unseen particle it would not count; false unless
+    /// [`ExternalLeg::with_neutral_colourless`] says otherwise.
+    neutral_colourless: bool,
 }
 
 impl ExternalLeg {
@@ -787,6 +791,7 @@ impl ExternalLeg {
             pdg,
             mass,
             is_final: false,
+            neutral_colourless: false,
         }
     }
     pub fn outgoing(pdg: i32, mass: f64) -> Self {
@@ -794,6 +799,14 @@ impl ExternalLeg {
             pdg,
             mass,
             is_final: true,
+            neutral_colourless: false,
+        }
+    }
+    /// The leg, marked as carrying neither electric charge nor colour or not.
+    pub fn with_neutral_colourless(self, neutral_colourless: bool) -> Self {
+        Self {
+            neutral_colourless,
+            ..self
         }
     }
 }
@@ -815,6 +828,17 @@ pub enum CutError {
         value: String,
         reason: String,
     },
+    /// A missing-momentum bound beside an unseen particle that it would not count.
+    #[error(
+        "the run card cuts on missing transverse momentum (misset or missetmax) and the final \
+         state has a neutral colourless particle from outside the Standard Model (PDG {pdg}), \
+         which the cut would leave out: like MadGraph's, it sums the neutrinos alone. If the \
+         particle is invisible, add '{} = pdgs_as_neutrinos' to the run card (a comma-separated \
+         list of PDG codes), which counts it as a neutrino in misset, missetmax, mmnl, ptllmin \
+         and ptllmax; if it is not, take the cut off",
+        .pdg.unsigned_abs()
+    )]
+    UncountedInvisible { pdg: i32 },
     /// A value of an implemented cut parameter whose MadGraph treatment is not
     /// reproduced at the card's other settings.
     #[error("run card's {field} = {value} is refused: {reason}")]
@@ -2026,7 +2050,7 @@ impl Cuts {
         }
         let mmnl_cut = mmnl_cut(rc, &infos);
         let ht = ht_cut(rc, &infos);
-        let missing_et = MissingEtCut::compile(rc, &infos);
+        let missing_et = MissingEtCut::compile(rc, legs, &infos)?;
 
         let dsqrt_shat = rc.float("dsqrt_shat");
         let dsqrt_shatmax = rc.float("dsqrt_shatmax");

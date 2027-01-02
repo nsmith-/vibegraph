@@ -23,6 +23,10 @@ use crate::runcard::RunCard;
 /// The run-card entry naming the codes that count beside the neutrinos.
 pub(super) const EXTRA_CODES: &str = "pdgs_as_neutrinos";
 
+/// The neutral colourless particles of the Standard Model. MadGraph counts the
+/// neutrinos among them and no other, and a card's author means no other by it.
+const STANDARD_MODEL_NEUTRALS: &[u32] = &[12, 14, 16, 22, 23, 25];
+
 /// The codes the entry cannot list: the quarks, charged leptons, gluon, photon and
 /// W. A jet, lepton or photon is cut by its own class, and a listed one would be
 /// counted as seen and as missing at once.
@@ -108,20 +112,37 @@ pub(super) struct MissingEtCut {
 impl MissingEtCut {
     /// The card's cut on this final state, `None` where it sets none or no leg
     /// counts.
-    pub(super) fn compile(rc: &RunCard, infos: &[LegInfo]) -> Option<Self> {
+    ///
+    /// A neutral colourless leg from outside the Standard Model that does not count
+    /// is refused while the card sets the cut. MadGraph runs such a card and leaves
+    /// the particle out of the sum, which for a dark-matter sample is a cross section
+    /// without the cut its author asked for.
+    pub(super) fn compile(
+        rc: &RunCard,
+        legs: &[ExternalLeg],
+        infos: &[LegInfo],
+    ) -> Result<Option<Self>, CutError> {
         let (min, max) = (rc.float("misset"), rc.float("missetmax"));
         if !(min > 0.0 || max >= 0.0) {
-            return None;
+            return Ok(None);
+        }
+        let unseen = |i: &&LegInfo| {
+            legs[i.idx].neutral_colourless
+                && !i.counts_as_neutrino
+                && !STANDARD_MODEL_NEUTRALS.contains(&i.pdg.unsigned_abs())
+        };
+        if let Some(leg) = infos.iter().find(unseen).filter(|_| missing_et_is_set(rc)) {
+            return Err(CutError::UncountedInvisible { pdg: leg.pdg });
         }
         let (members, visible): (Vec<&LegInfo>, Vec<&LegInfo>) =
             infos.iter().partition(|i| i.counts_as_neutrino);
         let index = |legs: Vec<&LegInfo>| legs.iter().map(|i| i.idx).collect::<Vec<usize>>();
-        (!members.is_empty()).then(|| MissingEtCut {
+        Ok((!members.is_empty()).then(|| MissingEtCut {
             members: index(members),
             visible: index(visible),
             min,
             max,
-        })
+        }))
     }
 
     /// Whether `momenta` pass.
@@ -322,6 +343,40 @@ mod tests {
         for text in ["[]", "52 53", "52,1000022", "12"] {
             CountedCodes::from_card(&card(&format!("{text} = pdgs_as_neutrinos\n"))).unwrap();
         }
+    }
+
+    /// A neutral colourless particle beyond the Standard Model is refused by name
+    /// where a bound is set and the card does not list it, beside neutrinos too; a
+    /// Z, a Higgs or a charged or coloured particle is not.
+    #[test]
+    fn an_unseen_particle_that_does_not_count_is_refused() {
+        let with = |pdg: i32| {
+            let mut set = legs(&[(12, 0.0), (-12, 0.0), (pdg, 90.0), (21, 0.0)]);
+            set[4] = set[4].with_neutral_colourless(true);
+            set
+        };
+        let error = Cuts::compile(&card("50 = misset\n"), &with(-CHI)).unwrap_err();
+        assert!(matches!(
+            error,
+            CutError::UncountedInvisible { pdg: -1000022 }
+        ));
+        let text = error.to_string();
+        assert!(text.contains("1000022 = pdgs_as_neutrinos"), "{text}");
+        assert!(Cuts::compile(&card("50 = missetmax\n"), &with(CHI)).is_err());
+        Cuts::compile(
+            &card("50 = misset\n1000022 = pdgs_as_neutrinos\n"),
+            &with(CHI),
+        )
+        .expect("listed, it counts");
+        for text in ["", "-1 = misset\n", "1e5 = missetmax\n"] {
+            Cuts::compile(&card(text), &with(CHI)).expect("no bound, nothing to miss");
+        }
+        for pdg in [23, 25] {
+            Cuts::compile(&card("50 = misset\n"), &with(pdg)).expect("a Standard Model particle");
+        }
+        let mut charged = with(CHI);
+        charged[4] = charged[4].with_neutral_colourless(false);
+        Cuts::compile(&card("50 = misset\n"), &charged).expect("a visible particle");
     }
 
     /// The ŝ floor is attained: the counted and the other legs back to back at
