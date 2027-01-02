@@ -220,12 +220,14 @@ projection and the log line ("consistency-scaled") changed.
     artifact): over each kept iteration's own total `Iₖ ± σₖ` summed over the
     channels, `(1/k) Σ (Iₖ − σ̂)² / [σₖ²(1 − 2/k) + m/k]`, `m` the median
     `σₖ²`. The denominator is the variance of the residual, the iteration's own
-    error and the mean's, the latter at the median iteration.
+    error and the mean's, the latter at the median iteration. Iterations that
+    quote no variance are left out, of `k` too. Counted by their residual, they
+    set the value on a rare cut: `e+ e- > mu+ mu-` with a `ptl` that passes 3
+    points in 10⁶ read 35–74 over five seeds so, and 0.4–0.7 without them.
   - **A channel**: the pooled ratio of the stop rule without its floor at 1,
     `[Σ(Iₖ − Ī)²/(k − 1)] / [Σσₖ²/k]`.
-  - Both are the textbook χ²/dof where the quoted errors are equal. Both count a
-    zero-variance iteration by its residual, and are undefined where no iteration
-    quotes an error.
+    An iteration without variance counts by its residual.
+  - Both are the textbook χ²/dof where the quoted errors are equal.
   - **Why the run does not use the pooled ratio.** One spike quotes an error as
     large as its shift and hides the disagreement. On `e+ e- > mu+ mu- e+ e-` with
     `mmll` in [86, 96] and `ptl > 40` (34 channels, 24 seeds each at `--neval`

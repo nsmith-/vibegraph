@@ -1895,23 +1895,26 @@ pub(crate) fn combine_iterations(
 /// and the run would read as consistent. The median does not move with one
 /// iteration, so they read as many of their own errors away.
 ///
-/// The median is over the iterations that quote an error; one that quotes none
-/// counts by its residual. `None` below two iterations, and where none quotes a
-/// positive error or one quotes a value that is not finite.
+/// Only the iterations that quote a positive finite variance are counted, in
+/// `k` as in the sum. One that quotes none had no accepted point, or points all
+/// equal, and holds no measure of its own error. On a cut that passes a few
+/// points in a million most iterations are of that kind, and each would put the
+/// whole estimate over the error of a mean of hundreds of iterations. `None`
+/// where fewer than two are left.
 pub(crate) fn chi2_per_dof_about(iterations: &[(f64, f64)], center: f64) -> Option<f64> {
-    let mut quoted: Vec<f64> = iterations
+    let mut quoting: Vec<(f64, f64)> = iterations
         .iter()
-        .map(|&(_, v)| v)
-        .filter(|&v| v != 0.0)
+        .copied()
+        .filter(|&(_, v)| v > 0.0 && v.is_finite())
         .collect();
-    if iterations.len() < 2 || quoted.is_empty() || !quoted.iter().all(|v| v.is_finite()) {
+    let n = quoting.len();
+    if n < 2 {
         return None;
     }
-    quoted.sort_by(f64::total_cmp);
-    let n = quoted.len();
-    let median = 0.5 * (quoted[(n - 1) / 2] + quoted[n / 2]);
-    let k = iterations.len() as f64;
-    let sum: f64 = iterations
+    quoting.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let median = 0.5 * (quoting[(n - 1) / 2].1 + quoting[n / 2].1);
+    let k = n as f64;
+    let sum: f64 = quoting
         .iter()
         .map(|&(i, v)| (i - center).powi(2) / (v * (1.0 - 2.0 / k) + median / k))
         .sum();

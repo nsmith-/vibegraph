@@ -3237,7 +3237,8 @@ mod tests {
     /// hundreds of its own errors from the mean the heavy one set.
     ///
     /// The run beside it has one iteration that quotes an error `10⁻⁸` of the
-    /// others' and lies where they do; then one that quotes none at all.
+    /// others' and lies where they do; then one that quotes none at all, which
+    /// is left out.
     #[test]
     fn a_near_zero_variance_iteration_cannot_set_the_chi2() {
         let channel: Vec<(f64, f64)> = [
@@ -3262,6 +3263,27 @@ mod tests {
                 .chi2_per_dof
                 .expect("errors");
             assert!((0.5..3.0).contains(&chi2), "run χ²/dof {chi2} at {tiny}");
+        }
+    }
+
+    /// A cut passing one point every third iteration of 300: an iteration that
+    /// accepted one quotes an error as large as itself, the others nothing.
+    /// Their iterations agree as well as such iterations can, and neither
+    /// statistic says otherwise.
+    #[test]
+    fn a_run_of_mostly_empty_iterations_reads_as_consistent() {
+        let kept: Vec<(f64, f64)> = (0..300)
+            .map(|k| match (k % 3, k % 2) {
+                (0, 0) => (1.0, 1.0),
+                (0, _) => (1.5, 2.25),
+                _ => (0.0, 0.0),
+            })
+            .collect();
+        let h = history(&kept);
+        let channel = h.combine().chi2_per_dof.expect("errors");
+        let run = running_estimate(&[h]).chi2_per_dof.expect("errors");
+        for got in [channel, run] {
+            assert!((0.1..2.0).contains(&got), "{got}");
         }
     }
 
@@ -3314,20 +3336,20 @@ mod tests {
     /// Two channels' kept iterations: the run-level χ²/dof is formed over each
     /// iteration's own total (integrals and variances summed over the channels)
     /// about the summed estimate, each residual over its own variance and the
-    /// mean's at the median one.
+    /// mean's at the median one; an iteration whose total quotes none is left
+    /// out.
     #[test]
     fn the_run_chi2_tests_each_iterations_own_total() {
         let a = history(&[(1.0, 0.04), (1.1, 0.04), (0.9, 0.04), (1.0, 0.0)]);
         let b = history(&[(0.5, 0.0), (0.6, 0.01), (0.4, 0.02), (0.1, 0.0)]);
         let run = running_estimate(&[a, b]);
         assert!((run.integral - 1.4).abs() < 1e-15, "{}", run.integral);
-        // Totals 1.5, 1.7, 1.3, 1.1 quoting 0.04, 0.05, 0.06, 0: the median of
-        // the three that quote an error is 0.05, a quarter of it the mean's.
-        let expected = (0.01 / (0.02 + 0.0125)
-            + 0.09 / (0.025 + 0.0125)
-            + 0.01 / (0.03 + 0.0125)
-            + 0.09 / 0.0125)
-            / 4.0;
+        // Totals 1.5, 1.7 and 1.3 quoting 0.04, 0.05 and 0.06, and one of 1.1
+        // that quotes none: the median is 0.05, a third of it the mean's.
+        let expected = (0.01 / (0.04 / 3.0 + 0.05 / 3.0)
+            + 0.09 / (0.05 / 3.0 + 0.05 / 3.0)
+            + 0.01 / (0.06 / 3.0 + 0.05 / 3.0))
+            / 3.0;
         let chi2 = run.chi2_per_dof.expect("three totals quote a variance");
         assert!(
             (chi2 / expected - 1.0).abs() < 1e-12,
