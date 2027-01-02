@@ -545,3 +545,6 @@
   it is too noisy to decide, 1.150(11) pb. MadEvent with fixed points is running on the card's own cuts.
 * **The three-jet gap is MadEvent's adaptive sampling,** at fixed beams: with a fixed number of points (20 000 × 5, no refine, last three iterations by points) 3.7.1 gives 1.1644(5) pb at 500 GeV, against 1.148(2) from its normal run and 1.169(3) here. The same recipe on the card's own cuts is running.
 * **Owner's decision:** sessions may run MadGraph on models downloaded from the CMS generator model store, and from no other site. A1 is asked for rows on SMEFTsim with a CKM phase, dim6top, `SM_Composite_Top_Ops_UFO` and, if cheap, `2HDM_UFO`; the store has all four.
+* **The three-jet gap is closed on the card's own cuts.** `u d > ve ve~ g u d`, MadGraph 3.7.1 with fixed points: 10.817(14) pb, against 10.78(3) here and 10.31(2) from its normal run. Without matching and at fixed scales 8.099(13) against 8.116(32) and 7.819(14). MadEvent's normal
+  run reads this process 3–5% low.
+* A1's permission check refused to import the CMS store's models. The owner gave the permission to the orchestrator, who runs the MadGraph part; A1 prepares the rows.
