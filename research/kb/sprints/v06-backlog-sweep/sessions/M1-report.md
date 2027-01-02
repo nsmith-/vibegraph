@@ -149,7 +149,7 @@ all are blind to a region neither side samples.
 
 ### Gates
 
-On `c1cb130`, the head with the integration branch of 2027-01-02 06:05 UTC merged in. The report's own commit changes nothing else.
+The full gate on `c1cb130`, which has the integration branch of 2027-01-02 06:05 UTC merged in:
 
 | Command | Result |
 |---|---|
@@ -160,7 +160,12 @@ On `c1cb130`, the head with the integration branch of 2027-01-02 06:05 UTC merge
 | `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0; 94 binaries, 2768 passed, 0 failed, 32 ignored |
 | `bash validation/validate.sh` (holds `validate_unweighting`, `validate_samples`, `validate_samples_proton`, `validate_lhef`, `cli_generate_proton`) | rc 0; 125 binaries, 3342 passed, 0 failed, 120 ignored; 215 of 220 measured cells pass, 5 are warnings the manifest does not enforce |
 
-Before that merge, on `c659889`: the workspace run had the one failure described below, and the second checkout's run had
+The integration branch then gained T1, I1 and D2. That merge had three conflicts (`line_totals` and `line_results` in
+`integrate.rs`, one pattern in `generate.rs`, one sentence in `overview.md`). On the merge, `38d055f`: `fmt` and both
+`clippy` lines rc 0; the workspace run and the second checkout's run rc 0, each 96 binaries, 2805 passed, 0 failed, 32
+ignored. `validate.sh` was still running on it at the hand-back.
+
+Before both merges, on `c659889`: the workspace run had the one failure described below, and the second checkout's run had
 none (2753 passed).
 
 
@@ -202,6 +207,9 @@ builds ran: exit 1 in place of death by SIGTERM. [M2](M2-report.md) saw the same
 `StoredMaxima`, `StoredChannelMaximum` and the signature of `scan_maxima` are unchanged. On `feat-nlo`,
 `generate/matched.rs` must call `recipe(options, None)` and pass its result with the channel count to
 `stored_maxima_mismatch`, as the design says; both are private to `generate`.
+
+**Colour flows.** The artifact stores nothing indexed by colour flow: maxima are per channel, on the full weight, and
+`generate` compiles the flow tables again from the stored diagrams. A change of flow order needs no new format.
 
 ## Deviations from the design
 
