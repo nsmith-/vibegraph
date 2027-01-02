@@ -5,11 +5,11 @@ description: "Top loop agrees with MadLoop per helicity and colour, and with Mad
 status: draft
 tags: [loop-induced, one-loop, higgs, massive-loops, scales, validation, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
-sources: [0b4b3bb4, 72976067, 3d450232, e9085a5b, 76b8000f]
+sources: [0b4b3bb4, 72976067, 3d450232, e9085a5b, 76b8000f, 078d31b9, dafce8f4]
 ---
 Answers the brief [H1](H1.md). Branch `claude/mlh-H1`. `0b4b3bb4` is the amplitudes, the scale
 and the command; `72976067` the cross-section gate; `3d450232` and `e9085a5b` the quadrature; `76b8000f` the test of
-the beams' orientation. The merges bring
+the beams' orientation; `078d31b9` and `dafce8f4` the command's integrand on a grid, after the merge. The merges bring
 RB's cards and rows (`claude/fxfx-R6` at `7ee476a6`) and `feat-nlo` at `0cc243a8`.
 
 **No defect of the engine was found, and no line of its arithmetic changed.**
@@ -53,10 +53,42 @@ for noise on faith. An earlier run (seeds 11 to 15, half the budget) was low abo
 up to 2.5σ against the same MadGraph seeds. The quadrature was written to decide it, and is between
 the two: above 1250 GeV it gives 0.007051 fb, the sampler 0.007040 ± 0.000009, MadGraph
 0.007075 ± 0.000015. The middle range is this sampler's own upward scatter (+2.1 and +1.9 at two
-slices).
+slices), which [20 further seeds](#the-sampler-from-700-to-900-gev) confirm.
 
 That earlier run failed the gate, by my limit on the error: 0.32% at 700 GeV, where 0.30% was
 allowed. I doubled the budget and took other seeds; the limit stayed.
+
+### The sampler from 700 to 900 GeV
+
+Asked by the manager after the merge: the binary lies 2 to 3σ above the quadrature there. Is its
+error understated, is the sampler or the cut biased, or are the quadrature and MadGraph low?
+**None of the three: the five seeds of the gate fluctuated.** Fixed before the runs: χ²/dof above 1.7 at 19
+degrees of freedom is an understated error, a mean of 20 seeds more than 3σ off is a bias.
+
+| Measurement | fb above 700 GeV | against 0.496001 | spread / quoted | χ²/dof |
+|---|---|---|---|---|
+| the gate, seeds 21 to 25, 12 slices | 0.49770 ± 0.00055 | +3.1σ, +0.34% | | 0.77 |
+| 20 fresh seeds, one open run each, 20 000 × 6 | 0.495722 ± 0.000243 | −1.15σ, −0.06% | 1.00 | 0.98 |
+| 20 fresh seeds for each of the 12 slices, the gate's cards and budget | 0.496028 ± 0.000276 | +0.10σ, +0.01% | | |
+| the command's own integrand and map on a grid, no sampler | 0.495999 | −4e-6 | | |
+
+- **The error is right.** Over all 18 slices and the open run, χ²/dof about the own means is 0.99
+  on 361 degrees of freedom. Single slices range from 0.46 to 1.82 (500 GeV). That one and 800 GeV, 1.72,
+  are above my 1.7; of 19 such numbers 0.5 are expected to be, and the total shows no excess.
+- **There is no bias.** The 18 slices have a mean pull of 0.00 ± 0.24 against the quadrature and χ²
+  8.7 for 18 (a low value, probability 3%). The largest are +1.44 at 850 and at 900 GeV. An offset of
+  the gate's size, 0.34%, is excluded at 6σ; one below about 0.1% is not.
+- **The quadrature is right.** `the_integrand_of_the_command_has_the_same_integral` integrates what
+  the command samples, with its map, cut, scale and sum over groups, and meets the quadrature to
+  −4.8e-5, −4e-6 and −2.2e-5 above 400, 700 and 1250 GeV. It is a third ignored test of the
+  quadrature's file, tolerance 5e-4, 143 seconds.
+- **Why it looked like more.** The thresholds from 700 to 900 GeV are sums of the same slices: the
+  correlation of 700 with 750 GeV is 0.75. Five pulls near +2 are mostly two slices, 700 (+2.1) and
+  800 GeV (+1.9). In a toy of 18 independent slices the largest of the 18 cumulative deviations
+  reaches 3.0σ in 4.6% of cases.
+
+The gate, its seeds and its limits are unchanged. These 380 runs are measurements of this session,
+not a test.
 
 **The published table.** Nine of the eighteen thresholds agree within the rounding, and **nine do not**: 550,
 600, 700, 800, 1000, 1100, 1150, 1200 and, by 0.01%, 1250 GeV. The published value is always the
@@ -215,6 +247,7 @@ quadrature takes 1.8 minutes on four cores, effective vertex included.
 | `a_higgs_and_a_jet_have_the_integral_of_the_closed_forms` | quadrature | the reading of the density set; the b quark, which the toy density has not; cuts and scale formula, written twice by me |
 | `validate_loop_induced`, MadGraph | RB's five seeds | an error shared with MadLoop's model file; the density set and the cards, which are common; the exchange of the Higgs and the jet in a cut |
 | `validate_loop_induced_quadrature`, top loop | the same row, without the sampler's noise | the same, and every defect of the integrand, the cuts and the sampler, which it does not use |
+| `validate_loop_induced_quadrature`, the command's integrand | the quadrature in laboratory variables | an error of the amplitudes, the densities or `αs`, which both use; the sampler; which beam a parton came from |
 | `validate_loop_induced_quadrature`, effective vertex | MadGraph's `hj_eft` and the heavy-top column | the loop; which beam a parton came from |
 | `a_higgs_and_a_jet_know_which_beam_the_gluon_came_from` | closed forms at single points, to 1e-4 once `1 + 11 q²/(60 m_t²)` of the off-shell gluon is in them (the coefficient read off the loop: linear over two decades) | the mass of the top; cuts; a change of both beams' energies, which are equal |
 | `validate_loop_induced`, the table | arXiv:2005.07762 | anything below the rounding, 0.3% to 2.5%, and the 1% allowed beyond it |
@@ -278,6 +311,10 @@ tests, the manifest, references and M3's change of the `[QCD]` runs.
 
 The first gate, on `f02351a7`, failed in two tests of `helas::eval::renumbering`, by my row in the
 manifest: a census of trees met a process that has none. It skips such rows now.
+
+After the merge, on `dafce8f4`, which changes the quadrature's test file alone: `cargo fmt` and clippy of that
+test clean, and its new test passed. The workspace suite was not repeated there. `078d31b9` by
+itself fails clippy; `dafce8f4` is the repair.
 
 `pixi` is not on this machine: what `pixi run kb-lint` and `pixi run validate-loop-induced` contain
 was run directly, the second with the release profile.
