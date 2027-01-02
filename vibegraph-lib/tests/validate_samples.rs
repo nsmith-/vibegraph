@@ -136,7 +136,7 @@ const MAX_TRIALS_PER_EVENT: usize = 400;
 /// The p-value a column must clear.
 ///
 /// Chosen from the trial count, not from taste. A run takes the smallest p over
-/// every observable of every gating row on every seed: forty fixed-beam rows
+/// every observable of every gating row on every seed: 42 fixed-beam rows
 /// and four proton ones, three seeds and seven to twenty-one observables each, and
 /// the observables of a `2 → 2` row are heavily correlated (both legs' `pT` are one
 /// number at fixed beams), so the draws from the null distribution number a few
@@ -168,7 +168,7 @@ const MAX_TRIALS_PER_EVENT: usize = 400;
 ///
 /// Two extra seeds move it, as they are expected to.
 /// `probe_samples_p_floor_headroom` repeats the whole comparison over
-/// [`GEN_SEEDS`] plus two more: six of the forty gating rows move their own
+/// [`GEN_SEEDS`] plus two more: six of the 42 gating rows move their own
 /// minimum downward, `ud_to_epemud_qcd0` to `4.880e-4` (`m(e+,u)`, seed
 /// `0x5a4d0005`, `4.9x` the floor; its three-seed minimum is `1.939e-2`) and
 /// the other five no lower than `1.196e-2`.
