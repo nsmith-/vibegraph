@@ -145,8 +145,8 @@ impl WeightNormalisation {
 pub struct Intermediate {
     /// `IDUP`.
     pub pdg: i32,
-    /// Its SU(3) representation in the UFO's code: `1`, `3`, `-3` or `8`.
-    pub color: i32,
+    /// `ICOLUP`, as [`SubprocessRecord::leg_colors`] labels the lines.
+    pub color: [i32; 2],
     /// The outgoing legs below it, bit `k` naming the `k`-th outgoing leg in the
     /// record's own order.
     pub slots: u64,
@@ -170,6 +170,8 @@ pub struct SubprocessRecord {
     legs: Vec<LegColor>,
     /// `(colour, anticolour)` line labels per leg, per flow.
     flows: ColorFlowTags,
+    /// The leg of the compiled subprocess each of this record's legs is.
+    order: Vec<usize>,
 }
 
 impl SubprocessRecord {
@@ -187,6 +189,7 @@ impl SubprocessRecord {
             mass.push(evaluated.mass(id));
         }
         Ok(SubprocessRecord {
+            order: (0..pdg.len()).collect(),
             pdg,
             mass,
             n_in: evaluator.n_in(),
@@ -260,7 +263,19 @@ impl SubprocessRecord {
             n_in: self.n_in,
             legs: legs.to_vec(),
             flows,
+            order: order.iter().map(|&leg| self.order[leg]).collect(),
         })
+    }
+
+    /// The `ICOLUP` pair of every leg in flow `flow`, in the leg order of the
+    /// compiled subprocess this record was first made for, whatever order
+    /// [`relabelled`](Self::relabelled) has put its legs in.
+    pub(crate) fn leg_colors(&self, flow: usize) -> Vec<[i32; 2]> {
+        let mut colors = vec![[NO_COLOR_LINE; 2]; self.n_ext()];
+        for (tag, &leg) in self.flows.flow(flow).iter().zip(&self.order) {
+            colors[leg] = tag.map(|label| label as i32);
+        }
+        colors
     }
 
     /// The colour rep and direction of every leg, in this record's own order.
@@ -391,15 +406,10 @@ impl SubprocessRecord {
     ///   initial state.
     /// * **Momentum and mass.** The sum of the outgoing legs below it, and its
     ///   virtuality `√max(0, p²)` rather than its pole mass.
-    /// * **Colour.** What its daughters leave open once every line one daughter
-    ///   carries as colour and another as anticolour is contracted
-    ///   (`elim_indices`, `addmothers.f:793`), which has to fit its own
-    ///   representation: nothing for a singlet, one colour for a triplet, one
-    ///   anticolour for an antitriplet, one of each for an octet.
+    /// * **Colour.** The intermediate's own ([`Intermediate::color`]).
     /// * **`SPINUP`** [`SPIN_UNKNOWN`]: an intermediate's helicity is summed over.
     ///
-    /// An intermediate that shares its outgoing legs with another, or whose
-    /// daughters' colour does not fit it, is refused rather than written.
+    /// An intermediate that shares its outgoing legs with another is refused.
     pub fn event_with_intermediates(
         &self,
         momenta: &[[f64; 4]],
@@ -459,61 +469,6 @@ impl SubprocessRecord {
                 .filter(|&i| intermediates[i].slots & (1u64 << leg) != 0)
                 .min_by_key(|&i| intermediates[i].slots.count_ones())
         };
-        // Colours, children before parents: larger masks contain smaller ones.
-        let mut colors: Vec<[i32; 2]> = vec![[NO_COLOR_LINE; 2]; n_res];
-        let mut by_size: Vec<usize> = (0..n_res).collect();
-        by_size.sort_by_key(|&i| intermediates[i].slots.count_ones());
-        for &i in &by_size {
-            let mut open: Vec<[i32; 2]> = (0..n_res)
-                .filter(|&j| parent[j] == Some(i))
-                .map(|j| colors[j])
-                .collect();
-            open.extend(
-                (0..outgoing.len())
-                    .filter(|&leg| above(leg) == Some(i))
-                    .map(|leg| outgoing[leg].color),
-            );
-            let labels_c: Vec<i32> = open
-                .iter()
-                .map(|c| c[0])
-                .filter(|&c| c != NO_COLOR_LINE)
-                .collect();
-            let labels_a: Vec<i32> = open
-                .iter()
-                .map(|c| c[1])
-                .filter(|&c| c != NO_COLOR_LINE)
-                .collect();
-            let free_c: Vec<i32> = labels_c
-                .iter()
-                .copied()
-                .filter(|c| !labels_a.contains(c))
-                .collect();
-            let free_a: Vec<i32> = labels_a
-                .iter()
-                .copied()
-                .filter(|a| !labels_c.contains(a))
-                .collect();
-            let res = &intermediates[i];
-            let want = match res.color {
-                1 => (0, 0),
-                3 => (1, 0),
-                -3 => (0, 1),
-                8 => (1, 1),
-                _ => (usize::MAX, usize::MAX),
-            };
-            if (free_c.len(), free_a.len()) != want {
-                return Err(LhefError::IntermediateColor {
-                    pdg: res.pdg,
-                    rep: res.color,
-                    colors: free_c.len(),
-                    anticolors: free_a.len(),
-                });
-            }
-            colors[i] = [
-                free_c.first().copied().unwrap_or(NO_COLOR_LINE),
-                free_a.first().copied().unwrap_or(NO_COLOR_LINE),
-            ];
-        }
         let mut records: Vec<LheParticle> = Vec::with_capacity(n_res);
         for &i in &order {
             let res = &intermediates[i];
@@ -533,7 +488,7 @@ impl SubprocessRecord {
                 pdg: res.pdg,
                 status: STATUS_INTERMEDIATE,
                 mothers,
-                color: colors[i],
+                color: res.color,
                 momentum: p,
                 mass: (p[0] * p[0] - p[1] * p[1] - p[2] * p[2] - p[3] * p[3])
                     .max(0.0)
@@ -597,6 +552,7 @@ mod tests {
             n_in: 2,
             legs: legs.to_vec(),
             flows: color_flow_tags(&basis, &legs).expect("flow tags"),
+            order: (0..legs.len()).collect(),
         }
     }
 
@@ -747,6 +703,7 @@ mod tests {
             n_in: 2,
             legs: legs.to_vec(),
             flows: color_flow_tags(&basis, &legs).expect("flow tags"),
+            order: (0..legs.len()).collect(),
         }
     }
 
@@ -774,22 +731,22 @@ mod tests {
         let intermediates = [
             Intermediate {
                 pdg: 24,
-                color: 1,
+                color: [0, 0],
                 slots: 0b000110,
             },
             Intermediate {
                 pdg: -6,
-                color: -3,
+                color: [0, 501],
                 slots: 0b111000,
             },
             Intermediate {
                 pdg: 6,
-                color: 3,
+                color: [501, 0],
                 slots: 0b000111,
             },
             Intermediate {
                 pdg: -24,
-                color: 1,
+                color: [0, 0],
                 slots: 0b110000,
             },
         ];
@@ -871,6 +828,7 @@ mod tests {
             n_in: 1,
             legs: legs.to_vec(),
             flows: color_flow_tags(&basis, &legs).expect("flow tags"),
+            order: (0..legs.len()).collect(),
         };
         let momenta = [
             [173.0, 0.0, 0.0, 0.0],
@@ -886,7 +844,7 @@ mod tests {
                 header(),
                 &[Intermediate {
                     pdg: 24,
-                    color: 1,
+                    color: [0, 0],
                     slots: 0b110,
                 }],
             )
@@ -895,30 +853,33 @@ mod tests {
         assert_eq!(mothers, [[0, 0], [1, 0], [1, 0], [2, 2], [2, 2]]);
     }
 
-    /// An intermediate whose daughters leave a colour line its representation
-    /// cannot carry is refused rather than written with a colour of its own
-    /// making, and so is one that shares its legs with another.
+    /// A record on exchanged beams gives its legs' colours in the order of the
+    /// subprocess it was made for, where the resonances' lines are resolved.
     #[test]
-    fn an_intermediate_that_does_not_fit_is_refused() {
+    fn leg_colors_are_in_the_compiled_leg_order() {
+        let record = ggttx();
+        let direct = record.leg_colors(0);
+        assert_eq!(direct, [[501, 502], [502, 503], [501, 0], [0, 503]]);
+        let exchanged = record
+            .relabelled(
+                &[1, 0, 2, 3],
+                &record.pdg,
+                &[1, 0, 2, 3].map(|leg: usize| record.legs[leg]),
+                &record.flows,
+            )
+            .expect("record");
+        assert_ne!(exchanged.flows.flow(0), record.flows.flow(0));
+        assert_eq!(exchanged.leg_colors(0), direct);
+    }
+
+    /// Two intermediates on the same legs are refused: neither is the other's
+    /// mother.
+    #[test]
+    fn two_intermediates_on_the_same_legs_are_refused() {
         let record = ttx_chain();
-        let lone_quark_singlet = Intermediate {
-            pdg: 24,
-            color: 1,
-            slots: 0b000011,
-        };
-        assert!(matches!(
-            record.event_with_intermediates(
-                &ttx_momenta(),
-                &[1; 8],
-                0,
-                header(),
-                &[lone_quark_singlet]
-            ),
-            Err(LhefError::IntermediateColor { pdg: 24, .. })
-        ));
         let twice = Intermediate {
             pdg: 6,
-            color: 3,
+            color: [501, 0],
             slots: 0b000111,
         };
         assert!(matches!(
@@ -937,7 +898,7 @@ mod tests {
         let record = ttx_chain();
         let intermediates = [Intermediate {
             pdg: 24,
-            color: 1,
+            color: [0, 0],
             slots: 0b000110,
         }];
         let helicity = [1; 8];

@@ -6,6 +6,8 @@
 //! `full_simplify` faithfully: single-object rules are applied before pair
 //! rules, only the first applicable rewrite fires per pass, similar strings
 //! are merged, and the whole factor is iterated to a fixed point.
+//! One order is fixed here that MadGraph leaves to its index numbers: which two
+//! epsilon tensors are paired first ([`ColorString::next_epsilon_pair`]).
 
 use super::coeff::ColorCoeff;
 use super::tensor::{ColorTensor, Idx, TensorKind};
@@ -119,6 +121,14 @@ impl ColorString {
     /// tried first (in tensor order), then pair rules (in nested order), and
     /// only the first applicable rewrite fires. Returns the replacement sum,
     /// or `None` if the string is irreducible.
+    ///
+    /// With two or more `Epsilon`–`EpsilonBar` pairs the expansion into deltas
+    /// depends on which are paired, since products of deltas are linearly
+    /// dependent at `Nc = 3`: every choice gives the same `|M|²` and another set
+    /// of colour flows. So of these pairs only [`next_epsilon_pair`] takes part,
+    /// and two with no index in common are expanded when nothing else applies.
+    ///
+    /// [`next_epsilon_pair`]: Self::next_epsilon_pair
     fn simplify(&self) -> Option<ColorFactor> {
         // Single-object rules.
         for i1 in 0..self.tensors.len() {
@@ -135,26 +145,60 @@ impl ColorString {
             }
         }
         // Pair rules.
-        for i1 in 0..self.tensors.len() {
-            for i2 in (i1 + 1)..self.tensors.len() {
-                let res = self.tensors[i1]
-                    .pair_simplify(&self.tensors[i2])
-                    .or_else(|| self.tensors[i2].pair_simplify(&self.tensors[i1]));
-                if let Some(res) = res {
-                    let mut out = Vec::with_capacity(res.0.len());
-                    for second in &res.0 {
-                        let mut first = self.clone();
-                        first.tensors.remove(i2);
-                        first.tensors.remove(i1);
-                        first.product(second);
-                        first.sort_tensors();
-                        out.push(first);
-                    }
-                    return Some(ColorFactor(out));
+        let pairs = || {
+            (0..self.tensors.len())
+                .flat_map(|i1| (i1 + 1..self.tensors.len()).map(move |i2| (i1, i2)))
+        };
+        let epsilons: Vec<(usize, usize)> = pairs().filter(|&p| self.is_epsilon_pair(p)).collect();
+        let next = self.next_epsilon_pair(&epsilons);
+        let in_order = pairs().filter(|p| next == Some(*p) || !epsilons.contains(p));
+        for (i1, i2) in in_order.chain(epsilons.iter().copied()) {
+            let res = self.tensors[i1]
+                .pair_simplify(&self.tensors[i2])
+                .or_else(|| self.tensors[i2].pair_simplify(&self.tensors[i1]));
+            if let Some(res) = res {
+                let mut out = Vec::with_capacity(res.0.len());
+                for second in &res.0 {
+                    let mut first = self.clone();
+                    first.tensors.remove(i2);
+                    first.tensors.remove(i1);
+                    first.product(second);
+                    first.sort_tensors();
+                    out.push(first);
                 }
+                return Some(ColorFactor(out));
             }
         }
         None
+    }
+
+    fn is_epsilon_pair(&self, (i1, i2): (usize, usize)) -> bool {
+        matches!(
+            (&self.tensors[i1], &self.tensors[i2]),
+            (ColorTensor::Epsilon(..), ColorTensor::EpsilonBar(..))
+                | (ColorTensor::EpsilonBar(..), ColorTensor::Epsilon(..))
+        )
+    }
+
+    /// Of `pairs` of `Epsilon` and `EpsilonBar`, the one to contract next: one that
+    /// shares an index, with a tensor that shares an index with the fewest others.
+    ///
+    /// The `ε` vertices of a tree diagram joined by triplet lines form a tree, which
+    /// has at most one pairing of every vertex with a neighbour, and pairing the
+    /// ends first finds it. That pairs the two vertices of a decay `b > u~ d3~,
+    /// d3~ > u d` with each other, which keeps the colour lines of the decay among
+    /// its own legs, as MadGraph's flows do.
+    fn next_epsilon_pair(&self, pairs: &[(usize, usize)]) -> Option<(usize, usize)> {
+        let joined: Vec<(usize, usize)> = pairs
+            .iter()
+            .copied()
+            .filter(|&(i1, i2)| self.tensors[i1].shares_epsilon_index(&self.tensors[i2]))
+            .collect();
+        let partners = |i: usize| joined.iter().filter(|p| p.0 == i || p.1 == i).count();
+        joined
+            .iter()
+            .copied()
+            .min_by_key(|&(i1, i2)| partners(i1).min(partners(i2)))
     }
 }
 

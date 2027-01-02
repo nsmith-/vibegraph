@@ -22,4 +22,10 @@ another, Pythia 8 rejects all events at hadron level: 0 of 300 accepted from Mad
 
 **What users notice.** In that topology a shower does not know the inner diquark's mass constraint, and the run warns with a count. σ and the final state do not change.
 
-**To undo.** One commit, with its row in the replay test.
+**As built** (D2), the rule is wider and has a second case:
+- The inner diquark's line is left out whenever a quark beside it ends a colour line of one of its daughters, also where the outer particle is off shell and not listed. There Pythia hangs on MadEvent's record. 25a5ccb9.
+- `g g > d3 d3~`: the two diquarks share one new colour line in place of MadEvent's gluon labels. Pythia fails on 116 and 65 of 150 of MadEvent's events, by colour flow, and reads 300 of 300 of ours. 522dd6ec.
+
+Counts with Pythia 8.312 at hadron level, one process per event. They are measured and not gated. The list is in [resonance records](../../../events/resonance-records.md).
+
+**To undo.** Each is one commit, with its row in the replay test.

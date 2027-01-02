@@ -140,6 +140,13 @@ pub trait EventSource {
         let _ = part;
         None
     }
+
+    /// The largest trial weight so far over its channel's maximum, over every
+    /// pass the source draws from: below `1` where nothing was overweight, and
+    /// `0` for a source that does not know its trials.
+    fn largest_ratio(&self) -> f64 {
+        0.0
+    }
 }
 
 /// Everything about the emitted file that does not depend on which events come
@@ -256,6 +263,12 @@ pub struct EmitSummary {
     /// `Σ max(k − 1, 0)` over the multiplicities `k` a strategy that writes the
     /// overweight tail as copies drew. `0` for [`Buffer`].
     pub duplicates: u64,
+    /// The most records any one event was written as, the `m` of the
+    /// [`COPY_MARKER`] lines: `1` where nothing was repeated.
+    pub most_copies: u64,
+    /// The largest trial weight over its channel's maximum
+    /// ([`EventSource::largest_ratio`]).
+    pub largest_ratio: f64,
     /// The mean generator weight over the events drawn — `1` when nothing went
     /// overweight, and the mean multiplicity a stochastic-rounding pass has to
     /// reproduce.
@@ -723,6 +736,8 @@ impl UnweightStrategy for Buffer {
             sample_sigma_err_pb,
             xmax,
             duplicates: 0,
+            most_copies: 1,
+            largest_ratio: source.largest_ratio(),
             mean_source_weight: if n > 0 { total_weight / n as f64 } else { 0.0 },
             parts: Vec::new(),
         })
@@ -1053,6 +1068,7 @@ impl UnweightStrategy for StochasticRounding {
         let _span = tracing::info_span!("unweight").entered();
         let mut drawn = 0usize;
         let mut duplicates = 0u64;
+        let mut most_copies = 1u64;
         let mut weight_total = 0.0f64;
         let mut weight_sq = 0.0f64;
         progress::unweighting(0, plan.nevents as u64);
@@ -1071,6 +1087,7 @@ impl UnweightStrategy for StochasticRounding {
             // overweight tail this strategy exists to represent.
             let copies = stochastic_multiplicity(event.weight, &mut rng);
             duplicates += copies.saturating_sub(1);
+            most_copies = most_copies.max(copies);
             let record = finished_record(&event, 1.0, plan, drawn - 1)?;
             write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
@@ -1085,6 +1102,8 @@ impl UnweightStrategy for StochasticRounding {
             sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
             xmax: 1.0,
             duplicates,
+            most_copies,
+            largest_ratio: source.largest_ratio(),
             mean_source_weight: if drawn > 0 {
                 weight_total / drawn as f64
             } else {
@@ -1196,6 +1215,7 @@ impl UnweightStrategy for UnitWeight {
         let _span = tracing::info_span!("unweight").entered();
         let mut drawn = 0usize;
         let mut duplicates = 0u64;
+        let mut most_copies = 1u64;
         let mut weight_total = 0.0f64;
         let mut weight_sq = 0.0f64;
         let mut part_written = vec![0u64; parts.len()];
@@ -1222,6 +1242,7 @@ impl UnweightStrategy for UnitWeight {
             part_drawn[event.part] += 1;
             part_duplicates[event.part] += copies.saturating_sub(1);
             duplicates += copies.saturating_sub(1);
+            most_copies = most_copies.max(copies);
             let record = finished_record(&event, xwgtup, plan, drawn - 1)?;
             write_copies(&mut writer, &record, copies)?;
             progress::unweighting(writer.events_written(), plan.nevents as u64);
@@ -1238,6 +1259,8 @@ impl UnweightStrategy for UnitWeight {
             sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
             xmax: xwgtup,
             duplicates,
+            most_copies,
+            largest_ratio: source.largest_ratio(),
             mean_source_weight: if drawn > 0 {
                 weight_total / drawn as f64
             } else {
@@ -1422,6 +1445,7 @@ impl Quota {
             visit(&event, copies, out.drawn)?;
             out.drawn += 1;
             out.duplicates += copies.saturating_sub(1);
+            out.most_copies = out.most_copies.max(copies);
             let part = &mut out.parts[k];
             part.drawn += 1;
             part.written += copies;
@@ -1439,6 +1463,8 @@ impl Quota {
 struct QuotaPass {
     drawn: usize,
     duplicates: u64,
+    /// The largest multiplicity of any event drawn.
+    most_copies: u64,
     parts: Vec<PartSample>,
     /// Per part, the summed generator weight and its square.
     sums: Vec<(f64, f64)>,
@@ -1547,6 +1573,8 @@ impl UnweightStrategy for Quota {
             sample_sigma_err_pb: estimate_error_from_sums(sample_sigma_pb, weight_total, weight_sq),
             xmax: xwgtup,
             duplicates: pass.duplicates,
+            most_copies: pass.most_copies.max(1),
+            largest_ratio: source.largest_ratio(),
             mean_source_weight: if pass.drawn > 0 {
                 weight_total / pass.drawn as f64
             } else {
@@ -1618,8 +1646,8 @@ fn write_copies<W: Write>(
 pub const SAMPLE_RECORD: &str = "vibegraph sample record";
 
 /// The sample's closing record: the strategy, the events drawn and the
-/// records written and copied, the sample's own estimate against the
-/// integration, and per part the same, as `key value` pairs, a line each.
+/// records written and copied with the most records of one event and the largest
+/// weight over its maximum, the sample's own estimate against the integration, and per part the same, as `key value` pairs, a line each.
 /// Written after the last event, so it needs no extra pass, and read back by
 /// [`sample_records_in`].
 ///
@@ -1631,8 +1659,12 @@ fn sample_record(strategy: &str, plan: &EmitPlan, summary: &EmitSummary) -> Stri
         SAMPLE_RECORD.to_string(),
         format!("strategy {strategy}"),
         format!(
-            "drawn {} written {} duplicates {}",
-            summary.drawn, summary.written, summary.duplicates
+            "drawn {} written {} duplicates {} most_copies {} largest_weight {:.4}",
+            summary.drawn,
+            summary.written,
+            summary.duplicates,
+            summary.most_copies,
+            summary.largest_ratio
         ),
         format!(
             "sample {:.6e} +- {:.6e} integration {:.6e} +- {:.6e}",
@@ -1663,6 +1695,12 @@ pub struct SampleRecord {
     pub drawn: u64,
     pub written: u64,
     pub duplicates: u64,
+    /// The most records any one event was written as; `None` where the record
+    /// does not say.
+    pub most_copies: Option<u64>,
+    /// The largest trial weight over its channel's maximum; `None` where the
+    /// record does not say. That of a merged sample is the largest of its files'.
+    pub largest_weight: Option<f64>,
     pub sample: (f64, f64),
     pub integration: (f64, f64),
     pub parts: Vec<PartRecord>,
@@ -1708,6 +1746,8 @@ pub fn sample_records_in(text: &str) -> Vec<SampleRecord> {
                     record.drawn = count("drawn");
                     record.written = count("written");
                     record.duplicates = count("duplicates");
+                    record.most_copies = value("most_copies").and_then(|v| v.parse().ok());
+                    record.largest_weight = value("largest_weight").and_then(|v| v.parse().ok());
                 }
                 Some("sample") => {
                     record.sample = pair("sample").unwrap_or_default();
@@ -1861,6 +1901,45 @@ mod tests {
         let mut out = Vec::new();
         let summary = strategy.emit(source, plan, &mut out).expect("emit");
         (String::from_utf8(out).expect("ASCII"), summary)
+    }
+
+    /// The closing record's most copies and largest weight are read back beside
+    /// the counts, and a record without them reads the same but for the two.
+    #[test]
+    fn the_closing_records_copies_and_largest_weight_are_read_by_name() {
+        let plan = plan(3, 2.0);
+        let summary = EmitSummary {
+            drawn: 2,
+            written: 5,
+            duplicates: 3,
+            most_copies: 4,
+            largest_ratio: 3.5,
+            ..EmitSummary::default()
+        };
+        let text = sample_record("quota", &plan, &summary);
+        let read = sample_records_in(&text);
+        assert_eq!(read.len(), 1, "{text}");
+        assert_eq!(
+            (read[0].drawn, read[0].written, read[0].duplicates),
+            (2, 5, 3)
+        );
+        assert_eq!(read[0].most_copies, Some(4));
+        assert_eq!(read[0].largest_weight, Some(3.5));
+        assert_eq!(
+            read[0].integration.0, 2.0,
+            "the lines after it are read too"
+        );
+
+        let without = text.replace(" most_copies 4 largest_weight 3.5000", "");
+        assert_ne!(without, text);
+        assert_eq!(
+            sample_records_in(&without),
+            [SampleRecord {
+                most_copies: None,
+                largest_weight: None,
+                ..read[0].clone()
+            }]
+        );
     }
 
     /// `IDWTUP = -4` promises a consumer that the cross section is the mean of the

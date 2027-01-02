@@ -105,6 +105,12 @@ const ROWS: &[(&str, Today)] = &[
     ("ud_to_ub_b_uxud_color", Today::Enforced),
     ("uux_to_bbx_b_dz_bx_dxz_color", Today::Enforced),
     ("uux_to_bbx_b_lld_bx_dxz_color", Today::Enforced),
+    // Two or more pairs of epsilon tensors.
+    ("ddx_to_bdx_b_uxd3_d3_ud_color", Today::Enforced),
+    ("ddx_to_bbx_b_uxd3_d3_ud_bx_dxz_color", Today::Enforced),
+    ("ddx_to_bbx_both_d3_color", Today::Enforced),
+    ("uux_to_bbx_both_d3_color", Today::Enforced),
+    ("uux_to_d3d3x_color", Today::Enforced),
     // `$` lists.
     ("ee_to_zh_h_eetata", Today::Enforced),
     ("ee_to_zh_h_eemumu_vetoz", Today::Enforced),

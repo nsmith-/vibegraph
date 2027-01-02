@@ -31,4 +31,4 @@ Two things to settle:
 - A line that the cuts zero should drop out of the sum, not refuse the card.
 
 The W → ℓν cards that showed the same message have their own cause:
-[shat-floor-ignores-mmnl](shat-floor-ignores-mmnl.md).
+shat-floor-ignores-mmnl.

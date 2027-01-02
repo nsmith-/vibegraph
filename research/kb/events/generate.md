@@ -44,7 +44,7 @@ narrowed run card and the generation settings
 enumerated and no UFO directory is read; only the PDF set is read again as an
 asset. Before anything is sampled:
 
-1. The artifact's version is checked against the floor (22). Reading it
+1. The artifact's version is checked against the floor (24). Reading it
    recomputes the embedded model's digest and the diagram sets' digest and
    refuses a mismatch with either recorded value.
 2. The recorded proc card is re-parsed, and its process string must equal the

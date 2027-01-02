@@ -14,8 +14,7 @@ use crate::helas::repr::lorentz::LorentzVector;
 use crate::lhef::build::{pt_clust_scales, scalup, EventHeader, Intermediate, SubprocessRecord};
 use crate::lhef::emit::{EventSource, WeightedEvent};
 use crate::lhef::record::LheEvent;
-use crate::lhef::resonance::{LineCode, SubprocessResonances};
-use crate::lhef::LhefError;
+use crate::lhef::resonance::{LineCode, SubprocessResonances, Unwritten};
 use crate::multiplicity::MultiplicitySum;
 use crate::pdf::PdfMember;
 use crate::phasespace::GEV2_TO_PB;
@@ -211,23 +210,30 @@ impl EventSource for SampleSource<'_, '_> {
         self.audit = ReweightAudit::default();
     }
 
+    fn largest_ratio(&self) -> f64 {
+        self.stats().ratio_max
+    }
+
     fn sigma_pb(&self) -> f64 {
         self.pass.sigma_from_events() * self.unit
     }
 }
 
-/// Events written without the intermediate records their configuration names.
+/// Events written without an intermediate record their configuration names.
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct ResonanceTally {
     /// Events whose colour flow their configuration does not reach at leading
     /// colour, for which MadEvent's `addmothers` writes no intermediate either.
     subleading: u64,
-    /// Events whose intermediates could not be given a colour their daughters
-    /// fit, written without them rather than with a wrong one.
+    /// Events with an intermediate that could not be given a colour its daughters
+    /// fit, written without it rather than with a wrong one.
     refused: u64,
+    /// Events with a diquark MadEvent lists and Pythia rejects
+    /// ([`Unwritten::ShowerRejects`]), written without it.
+    unshowerable: u64,
     /// Events whose subprocess holds no code for an intermediate it would
-    /// write, written without them rather than with the representative's.
+    /// write, written without it rather than with the representative's.
     unresolved: u64,
 }
 
@@ -245,8 +251,8 @@ fn member_code(codes: &[Vec<LineCode>], config: usize, line: usize) -> Option<Li
 /// records where `resonances` names a table: the lines MadEvent's `cut_bw` flags
 /// at the event's momenta ([`SubprocessResonances::on_shell`]), each carrying the
 /// code and colour `codes[config][line]` where the record's flavours differ from
-/// the table's, its own otherwise. An event a line of which the record holds no
-/// code for ([`LineCode::NONE`]) is written without intermediates and counted.
+/// the table's, its own otherwise. A line the record holds no code for
+/// ([`LineCode::NONE`]) is left out and the event counted.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn event_record(
     record: &SubprocessRecord,
@@ -265,34 +271,64 @@ pub(super) fn event_record(
         tally.subleading += 1;
         return record.event(externals, helicity, flow, header).ok();
     };
-    let lines = table.lines(config);
-    let intermediates: Option<Vec<Intermediate>> = table
-        .on_shell(config, &externals[record.n_in()..])
-        .into_iter()
-        .map(|i| {
-            let code = match codes {
-                Some(codes) => member_code(codes, config, i)?,
-                None => lines[i].code(),
-            };
-            Some(Intermediate {
-                pdg: code.pdg,
-                color: code.color,
-                slots: lines[i].slots,
-            })
-        })
-        .collect();
-    let Some(intermediates) = intermediates else {
-        tally.unresolved += 1;
-        return record.event(externals, helicity, flow, header).ok();
-    };
-    match record.event_with_intermediates(externals, helicity, flow, header, &intermediates) {
-        Ok(event) => Some(event),
-        Err(LhefError::IntermediateColor { .. } | LhefError::IntermediateNesting { .. }) => {
-            tally.refused += 1;
-            record.event(externals, helicity, flow, header).ok()
-        }
-        Err(_) => None,
+    let flagged = table.on_shell(config, &externals[record.n_in()..]);
+    let intermediates = intermediates(
+        table,
+        config,
+        &flagged,
+        codes,
+        &record.leg_colors(flow),
+        tally,
+    );
+    record
+        .event_with_intermediates(externals, helicity, flow, header, &intermediates)
+        .ok()
+}
+
+/// The status-2 records of `config`'s `flagged` lines in an event whose legs carry
+/// `legs`' colours, each line under its code in `codes` where that is given. A
+/// line with no code there, one whose daughters' lines do not fit it or whose own
+/// line a shower rejects, and two on the same legs, neither of which is the other's
+/// mother, are left out and the event counted; the others are written.
+fn intermediates(
+    table: &SubprocessResonances,
+    config: usize,
+    flagged: &[usize],
+    codes: Option<&[Vec<LineCode>]>,
+    legs: &[[i32; 2]],
+    tally: &mut ResonanceTally,
+) -> Vec<Intermediate> {
+    if flagged.is_empty() {
+        return Vec::new();
     }
+    let lines = table.lines(config);
+    let own = codes.and_then(|codes| codes.get(config)).map(Vec::as_slice);
+    let colors = table.line_colors(config, own, flagged, legs);
+    let (mut unresolved, mut refused, mut unshowerable) = (false, false, false);
+    let mut out = Vec::with_capacity(flagged.len());
+    for &i in flagged {
+        let code = match codes {
+            None => Some(lines[i].code()),
+            Some(codes) => member_code(codes, config, i),
+        };
+        let slots = lines[i].slots;
+        let alone = !flagged.iter().any(|&j| j != i && lines[j].slots == slots);
+        let color = colors[i].and_then(|color| alone.then_some(color).ok_or(Unwritten::DoesNotFit));
+        match (code, color) {
+            (None, _) => unresolved = true,
+            (Some(_), Err(Unwritten::DoesNotFit)) => refused = true,
+            (Some(_), Err(Unwritten::ShowerRejects)) => unshowerable = true,
+            (Some(code), Ok(color)) => out.push(Intermediate {
+                pdg: code.pdg,
+                color,
+                slots,
+            }),
+        }
+    }
+    tally.unresolved += u64::from(unresolved);
+    tally.refused += u64::from(refused);
+    tally.unshowerable += u64::from(unshowerable);
+    out
 }
 
 /// A matched (`ickkw > 0`) event's record: the resonances `addmothers` writes
@@ -303,8 +339,7 @@ pub(super) fn event_record(
 /// ([`SubprocessResonances::clustered_on_shell`]), none where the drawn flow is
 /// below leading colour in that configuration (`addmothers.f:129-131`, 195).
 /// `codes[config][line]` carries each line's code and colour in the record's
-/// flavours; an event a line of which it holds no code for is written without
-/// intermediates and counted.
+/// flavours; a line it holds no code for is left out and the event counted.
 /// `ptclus` is indexed like the record's legs: the record reorders only the
 /// incoming ones, which have none.
 #[allow(clippy::too_many_arguments)]
@@ -322,23 +357,9 @@ pub(super) fn matched_event_record(
     let n_in = record.n_in();
     let intermediates: Vec<Intermediate> = match (resonances, config) {
         (Some((table, codes)), Some(config)) if leading => {
-            let lines = table.lines(config);
-            let resolved: Option<Vec<Intermediate>> = table
-                .clustered_on_shell(config, &matched.on_shell, n_in)
-                .into_iter()
-                .map(|i| {
-                    let code = member_code(codes, config, i)?;
-                    Some(Intermediate {
-                        pdg: code.pdg,
-                        color: code.color,
-                        slots: lines[i].slots,
-                    })
-                })
-                .collect();
-            resolved.unwrap_or_else(|| {
-                tally.unresolved += 1;
-                Vec::new()
-            })
+            let flagged = table.clustered_on_shell(config, &matched.on_shell, n_in);
+            let legs = record.leg_colors(flow);
+            intermediates(table, config, &flagged, Some(codes), &legs, tally)
         }
         (Some(_), Some(_)) => {
             tally.subleading += 1;
@@ -346,21 +367,15 @@ pub(super) fn matched_event_record(
         }
         _ => Vec::new(),
     };
-    let mut event =
-        match record.event_with_intermediates(externals, helicity, flow, header, &intermediates) {
-            Ok(event) => event,
-            Err(LhefError::IntermediateColor { .. } | LhefError::IntermediateNesting { .. }) => {
-                tally.refused += 1;
-                record.event(externals, helicity, flow, header).ok()?
-            }
-            Err(_) => return None,
-        };
+    let mut event = record
+        .event_with_intermediates(externals, helicity, flow, header, &intermediates)
+        .ok()?;
     let line = pt_clust_scales(&event, matched.ptclus.get(n_in..)?);
     event.trailer.push(line);
     Some(event)
 }
 
-/// Say how many events went out without the intermediates their configuration
+/// Say how many events went out without an intermediate their configuration
 /// names.
 pub(super) fn report_resonances(tally: ResonanceTally, written: usize) {
     if tally.subleading > 0 {
@@ -375,21 +390,28 @@ pub(super) fn report_resonances(tally: ResonanceTally, written: usize) {
     }
 }
 
-/// The warnings [`report_resonances`] gives for events written without the
-/// intermediates their configuration names.
+/// The warnings [`report_resonances`] gives for events written without
+/// an intermediate their configuration names.
 pub(super) fn resonance_warnings(tally: ResonanceTally, written: usize) -> Vec<String> {
     let mut out = Vec::new();
     if tally.refused > 0 {
         out.push(format!(
-            "resonances: {} of {written} events list no intermediate record because a \
-             resonance's daughters leave colour lines that do not fit it",
+            "resonances: {} of {written} events leave out the intermediate record of a \
+             resonance whose daughters leave colour lines that do not fit it",
             tally.refused
+        ));
+    }
+    if tally.unshowerable > 0 {
+        out.push(format!(
+            "resonances: {} of {written} events leave out the intermediate record of a \
+             diquark between two epsilon vertices, whose colour lines Pythia 8 rejects",
+            tally.unshowerable
         ));
     }
     if tally.unresolved > 0 {
         out.push(format!(
-            "resonances: {} of {written} events list no intermediate record because their \
-             subprocess names no code for a resonance of its configuration",
+            "resonances: {} of {written} events leave out the intermediate record of a \
+             resonance their subprocess names no code for",
             tally.unresolved
         ));
     }
@@ -715,6 +737,13 @@ impl EventSource for ProtonSampleSource<'_, '_> {
         }
         self.tally = ResonanceTally::default();
         self.audit = ReweightAudit::default();
+    }
+
+    fn largest_ratio(&self) -> f64 {
+        self.passes
+            .iter()
+            .map(|p| p.stats().ratio_max)
+            .fold(0.0, f64::max)
     }
 
     fn sigma_pb(&self) -> f64 {

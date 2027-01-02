@@ -178,38 +178,50 @@ pub(crate) struct LogArgs {
         long,
         short = 'v',
         action = ArgAction::Count,
-        global = true,
+        global = true, display_order = 902,
         conflicts_with_all = ["quiet", "log_level"],
     )]
     pub(crate) verbose: u8,
 
     /// Report only warnings and errors.
-    #[arg(long, short = 'q', global = true, conflicts_with = "log_level")]
+    #[arg(
+        long,
+        short = 'q',
+        global = true,
+        display_order = 903,
+        conflicts_with = "log_level"
+    )]
     pub(crate) quiet: bool,
 
     /// Report at this level, instead of counting `-v`s.
-    #[arg(long, value_enum, value_name = "LEVEL", global = true)]
+    #[arg(
+        long,
+        value_enum,
+        value_name = "LEVEL",
+        global = true,
+        display_order = 904
+    )]
     pub(crate) log_level: Option<LogLevel>,
 
     /// Also record every event, at `trace`, to this file.
     ///
     /// The file is written whatever the terminal is showing, which is what makes
     /// a run reviewable afterwards at a level nobody chose to watch it at.
-    #[arg(long, value_name = "PATH", global = true)]
+    #[arg(long, value_name = "PATH", global = true, display_order = 905)]
     pub(crate) log_file: Option<PathBuf>,
 
     /// Draw the live status pane even where one would not be drawn by default.
-    #[arg(long, global = true, conflicts_with = "no_tui")]
+    #[arg(long, global = true, display_order = 906, conflicts_with = "no_tui")]
     pub(crate) tui: bool,
 
     /// Never draw the live status pane; report in plain lines.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, display_order = 907)]
     pub(crate) no_tui: bool,
 
     /// Report on `stdout` as line-delimited JSON: one object per log event and
     /// progress event, then the result or refusal. The live status pane is
     /// never drawn.
-    #[arg(long, global = true, conflicts_with = "tui")]
+    #[arg(long, global = true, display_order = 908, conflicts_with = "tui")]
     pub(crate) output_ldjson: bool,
 }
 
