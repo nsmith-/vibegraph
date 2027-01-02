@@ -45,3 +45,5 @@ checkout has 4, on `x2- x1+ A0` and its conjugate: the sign is wrong, 6.5093e-4 
 
 **Size (A1, 2027-01-02, one seed).** `b b~ > x1+ x2-` at 1500 GeV on `MSSM_SLHA2`'s own default card: 9.365(6) fb,
 where MadGraph 3.7.1 gives 6.816(5). That is 37% high. With A1's fix it is 6.818(4).
+The orchestrator's own runs of that card, before the fix (72caaf3c) and 5 seeds a side: 9.3609(20) fb against
+MadGraph's 6.8162(28), 37.3% high.
