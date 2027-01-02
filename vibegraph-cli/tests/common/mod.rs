@@ -222,13 +222,19 @@ fn measurement<'a>(line: &'a str, text: &'a str) -> ResultLine<'a> {
 /// every `Q`, and `αs` falling through its tabulated points.
 #[allow(dead_code)]
 pub fn synthetic_pdf_set(base: &Path) {
-    let dir = base.join(DEFAULT_PDF_SET);
+    synthetic_pdf_set_named(base, DEFAULT_PDF_SET, 247_000);
+}
+
+/// The grid of [`synthetic_pdf_set`] under the name and the LHAPDF id of another set.
+#[allow(dead_code)]
+pub fn synthetic_pdf_set_named(base: &Path, name: &str, lhaid: u32) {
+    let dir = base.join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let flavors = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 21];
     let flavor_list = flavors.map(|f| f.to_string()).join(", ");
     let info = format!(
         "SetDesc: \"synthetic stand-in grid for a hermetic test\"\n\
-         SetIndex: 247000\n\
+         SetIndex: {lhaid}\n\
          Format: lhagrid1\n\
          DataVersion: 1\n\
          NumMembers: 1\n\
@@ -255,7 +261,7 @@ pub fn synthetic_pdf_set(base: &Path) {
          AlphaS_Qs: [1.0, 3.0, 10.0, 30.0, 91.1876, 300.0, 1000.0, 3000.0, 10000.0, 100000.0]\n\
          AlphaS_Vals: [0.45, 0.25, 0.18, 0.145, 0.118, 0.101, 0.089, 0.080, 0.073, 0.062]\n"
     );
-    std::fs::write(dir.join(format!("{DEFAULT_PDF_SET}.info")), info).unwrap();
+    std::fs::write(dir.join(format!("{name}.info")), info).unwrap();
 
     let x: Vec<f64> = (0..=28)
         .map(|k| {
@@ -295,5 +301,5 @@ pub fn synthetic_pdf_set(base: &Path) {
         }
     }
     dat.push_str("---\n");
-    std::fs::write(dir.join(format!("{DEFAULT_PDF_SET}_0000.dat")), dat).unwrap();
+    std::fs::write(dir.join(format!("{name}_0000.dat")), dat).unwrap();
 }

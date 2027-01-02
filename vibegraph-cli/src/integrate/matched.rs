@@ -20,6 +20,7 @@ use vibegraph::nlo::mcatnlo::run_card::{
     matched_processes, matched_scales, merged_sample, MatchedRunError,
 };
 use vibegraph::nlo::virtuals::VirtualProvider;
+use vibegraph::oneloop::amplitude::provider::QuarkLoops;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
 use vibegraph::pdf::{PdfMember, PdfSet};
 use vibegraph::runcard::RunCard;
@@ -146,6 +147,8 @@ pub(super) struct Setup<'a> {
     pub(super) loaded: &'a LoadedModel,
     /// The counterterms over the same model, for the loop diagrams.
     pub(super) loops: Option<LoopModel>,
+    /// The quarks in the closed loops of those diagrams.
+    pub(super) quarks: QuarkLoops,
     pub(super) sets: &'a [DiagramSet],
     pub(super) evaluated: &'a EvaluatedModel,
     pub(super) moved: Vec<MovedParam>,
@@ -216,6 +219,7 @@ pub(super) fn run(
         param_card,
         loaded,
         loops,
+        quarks,
         sets,
         evaluated,
         moved,
@@ -227,7 +231,10 @@ pub(super) fn run(
     let mut compile = phase::start(PhaseName::Compile);
     let virtuals = match loops {
         None => Virtuals::Analytic,
-        Some(model) => Virtuals::Loops(model.content().clone()),
+        Some(model) => Virtuals::Loops {
+            content: model.content().clone(),
+            quarks,
+        },
     };
     let provider = virtuals
         .provider(&loaded.model)

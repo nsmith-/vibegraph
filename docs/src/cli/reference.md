@@ -312,7 +312,7 @@ Options:
 
           Possible values:
           - analytic: The closed form of the one vertex correction on a massless quark line, for a process whose coloured legs are one quark and one antiquark
-          - loops:    The loop diagrams, generated and reduced numerically, over a model with one-loop counterterms. `sm` stands for `loop_sm`, as in MadGraph, and `loop_sm` is built in. Slower. Massive quarks are left out of the loops
+          - loops:    The loop diagrams, generated and reduced numerically, over a model with one-loop counterterms. `sm` stands for `loop_sm`, as in MadGraph, and `loop_sm` is built in. Slower. Every quark of the model runs in the closed loops, a massive one with its mass, unless the process line excludes the massive ones (`/ b t`)
 
       --matched <SHOWER>
           Match a next-to-leading-order cross section to this shower, for events.

@@ -1,5 +1,7 @@
 //! The one-loop amplitudes as a [`VirtualProvider`].
 
+use serde::{Deserialize, Serialize};
+
 use super::anomaly::refuse_uncancelled;
 use super::renormalised::RenormalisedAmplitude;
 use super::{Interference, LoopAmplitudeRefusal};
@@ -44,7 +46,7 @@ pub(super) fn turned(momenta: &[LorentzVector<f64>]) -> Vec<LorentzVector<f64>> 
 /// quarks are decoupled from its running either way ([`crate::ufo::loop_model`]). They differ
 /// by what the massive loops leave, which falls with the squared mass at energies far below
 /// it, apart from the axial part of a doublet left incomplete.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum QuarkLoops {
     /// Every quark of the model, a massive one with its mass.
     Every,

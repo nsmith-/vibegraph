@@ -33,7 +33,7 @@ use vibegraph::nlo::integrand::proton::{ProtonNlo, ProtonNloError};
 use vibegraph::nlo::integrand::run_card::{fixed_scales, FixedScales};
 use vibegraph::nlo::integrand::{Estimate, FixedBeamError, FixedBeamNlo, NloCrossSection, Part};
 use vibegraph::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
-use vibegraph::oneloop::amplitude::provider::OneLoopProvider;
+use vibegraph::oneloop::amplitude::provider::{OneLoopProvider, QuarkLoops};
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
 use vibegraph::phasespace::DEFAULT_ALPHA_FLOOR;
 use vibegraph::proton::ProtonBeams;
@@ -143,6 +143,8 @@ pub(super) struct NloInputs<'a> {
     /// The counterterms over `ufo` to compute the one-loop amplitudes with; `None` for the
     /// analytic ones.
     pub(super) loops: Option<LoopModel>,
+    /// The quarks in the closed loops of those.
+    pub(super) quarks: QuarkLoops,
     pub(super) rc: &'a RunCard,
     pub(super) seed: u64,
 }
@@ -393,6 +395,7 @@ pub(super) fn run(
         sets,
         evaluated,
         loops,
+        quarks,
         rc,
         seed,
     } = inputs;
@@ -401,7 +404,7 @@ pub(super) fn run(
     let mut compile = phase::start(PhaseName::Compile);
     let amplitudes: Box<dyn VirtualProvider> = match loops {
         None => Box::new(QuarkLineProvider),
-        Some(model) => Box::new(OneLoopProvider::new(model)),
+        Some(model) => Box::new(OneLoopProvider::with_quark_loops(model, quarks)),
     };
     let nlo = if sectors::takes(rc, sets, ufo) {
         Calculation::Sectors(SectorRun::new(sets, evaluated, amplitudes.as_ref())?)

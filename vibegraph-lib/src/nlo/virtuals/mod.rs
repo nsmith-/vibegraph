@@ -30,6 +30,7 @@
 //! Equation labels are those of the LaTeX source of hep-ph/9605323.
 
 pub mod left_out;
+pub mod quark_loops;
 
 use std::f64::consts::PI;
 use std::fmt::{self, Debug};

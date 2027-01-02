@@ -351,8 +351,8 @@ fn assert_same_parts(what: &str, a: &Value, b: &Value, count: usize) {
 /// with what to change, or with the reason.
 ///
 /// Three partons are refused under a card that cuts on no jet, and accepted under one that
-/// does. The massless `b` is refused where its loops would couple to a `Z` without the `t`'s,
-/// and accepted where there is no such loop.
+/// does. Loops of a massless `b` without the `t` are refused where they would couple to a `Z`,
+/// and accepted where they would not, or with the `t`.
 #[test]
 fn loops_are_refused_where_there_are_none() {
     let bench = Bench::new();
@@ -364,11 +364,11 @@ fn loops_are_refused_where_there_are_none() {
         &["--virtual loops", "at leading order", "[QCD]"],
     );
     contains(
-        &refused("import model sm-ckm_no_b_mass\ne+ e- > u u~ [QCD]"),
-        &["ckm_no_b_mass", "loop_sm", "no_b_mass"],
+        &refused("import model sm-no_t_mass\ne+ e- > u u~ [QCD]"),
+        &["no_t_mass", "ckm_no_b_mass"],
     );
     contains(
-        &refused("import model sm-no_b_mass\ne+ e- > u u~ g [QCD]"),
+        &refused("import model sm-no_b_mass\ne+ e- > u u~ g / t [QCD]"),
         &[
             "closed loops of the massless quarks d, u, s, c, b with a 'Z' attached",
             "do not cancel",
@@ -379,8 +379,14 @@ fn loops_are_refused_where_there_are_none() {
         &["more than two outgoing partons", "cut on jets", "set ptj"],
     );
     let jets = card.clone() + THREE_JETS;
+    let five = jets.clone() + "5 = maxjetflavor\n";
     for (process, card) in [
         ("import model sm-no_b_mass\ne+ e- > u u~ [QCD]", &card),
+        ("import model sm-no_b_mass\ne+ e- > j j j [QCD]", &five),
+        (
+            "import model loop_sm-ckm_no_b_mass\ne+ e- > j j j [QCD]",
+            &five,
+        ),
         ("e+ e- > j j j [QCD]", &jets),
         ("import model loop_sm\ne+ e- > j j j [QCD]", &jets),
     ] {
@@ -409,7 +415,7 @@ fn loops_are_refused_where_there_are_none() {
 
 /// Without `--virtual` the closed form is used where it covers the process, and the loops
 /// elsewhere, over the same model with its counterterms; the log says which, why, and which
-/// massive quarks the loops lack where they lack any. From a diagram artifact there is no
+/// massive quarks the loops lack where the card takes any out. From a diagram artifact there is no
 /// model with counterterms to go to, which the refusal says beside what the closed form
 /// lacks.
 #[test]
@@ -430,12 +436,20 @@ fn the_source_of_the_loops_follows_the_process() {
             "virtual:  loops, by the closed form does not cover the process",
             "3 coloured external legs",
             "loop_sm",
+        ],
+    );
+    let decoupled = said("e+ e- > j j j / b t [QCD]", &[]);
+    contains(
+        &decoupled,
+        &[
+            "virtual:  loops, by",
+            "WARN",
             "leave out the closed loops of the massive quarks b, t",
         ],
     );
     let same = said("e+ e- > j j [QCD]", &["--virtual", "loops"]);
     contains(&same, &["virtual:  loops, by --virtual loops"]);
-    for quiet in [&two, &same] {
+    for quiet in [&two, &three, &same] {
         assert!(!quiet.contains("massive quarks"), "{quiet}");
     }
 

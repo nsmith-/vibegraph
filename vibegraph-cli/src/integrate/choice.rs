@@ -11,6 +11,7 @@ use tracing::{info, warn};
 use vibegraph::diagrams::DiagramSet;
 use vibegraph::nlo::virtuals::left_out::quarks_left_out;
 use vibegraph::nlo::virtuals::{QuarkLineProvider, VirtualRefusal};
+use vibegraph::oneloop::amplitude::provider::QuarkLoops;
 use vibegraph::runcard::amcatnlo::NloRunCard;
 use vibegraph::runcard::BeamMode;
 use vibegraph::ufo::EvaluatedModel;
@@ -112,8 +113,8 @@ pub(super) struct Source {
     pub(super) provider: &'static str,
     /// The option, or what of the process decided it.
     because: String,
-    /// The massive quarks whose closed loops the amplitudes leave out, by name. Empty where
-    /// nothing is left out.
+    /// The massive quarks whose closed loops the amplitudes leave out because the process card
+    /// excludes them, by name. Empty where nothing is left out.
     quarks_left_out: Vec<String>,
 }
 
@@ -155,14 +156,20 @@ impl Source {
 
     /// Record what the loops leave out of the amplitudes of `borns`, and warn of it. The
     /// closed form has no closed loop to leave out.
-    pub(super) fn note_left_out(&mut self, borns: &[DiagramSet], model: &EvaluatedModel) {
+    pub(super) fn note_left_out(
+        &mut self,
+        borns: &[DiagramSet],
+        model: &EvaluatedModel,
+        quarks: QuarkLoops,
+    ) {
         if self.provider != "loops" {
             return;
         }
-        self.quarks_left_out = quarks_left_out(borns, model);
+        self.quarks_left_out = quarks_left_out(borns, model, quarks);
         if !self.quarks_left_out.is_empty() {
             warn!(
-                "the one-loop amplitudes leave out the closed loops of the massive quarks {}",
+                "the one-loop amplitudes leave out the closed loops of the massive quarks {}, as \
+                 the process card asks",
                 self.quarks_left_out.join(", ")
             );
         }
