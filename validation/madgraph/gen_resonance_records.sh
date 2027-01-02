@@ -53,7 +53,8 @@ run_row() {
   rm -rf "$dir"
   printf 'import model %s\ngenerate %s\noutput %s -nojpeg\n' "$MODEL" "$lines" "$dir" > "$OUT/$name.mg5"
   bash "$HERE/mg5_pinned.sh" "$OUT/$name.mg5" > "$OUT/$name.generate.log" 2>&1
-  mes_configure_dir "$dir" 2
+  # One core: a parallel make of Source can link an archive before it is indexed.
+  mes_configure_dir "$dir" 1
   python3 "$HERE/resonance_record_dump.py" instrument "$dir"
   cp "$dir/Cards/run_card.dat" "$dir/Cards/run_card_default.dat"
   mes_install_card "$dir/Cards/run_card_default.dat" "$dir/Cards/run_card.dat" \
