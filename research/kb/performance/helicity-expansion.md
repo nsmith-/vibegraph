@@ -14,9 +14,12 @@ sources:
   - {id: n31-e1, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/research/notes/31-perf-sprint-3-plan.md#L560-L575", title: "Note 31 §E1 (working-set correction)"}
   - {id: compile-rs, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/vibegraph-lib/src/helas/eval/compile.rs#L60-L370", title: "compile.rs (folded_hel OnceLock, prune_zero_helicities)"}
   - {id: fa-report, resource: "../sprints/hygiene/sessions/F-A-report.md", title: "Hygiene sprint F-A report (the 162 188 live-slot reading)"}
-  - {id: fold-prune, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/vibegraph-lib/src/helas/eval/fold.rs#L289-L400", title: "fold.rs expand_helicities and prune_zero_scalar_operands"}
+  - {id: fold-prune, resource: "https://github.com/nsmith-/vibegraph/blob/787070e46f8b4d247ad020079ba9fcf9a5b37cd8/vibegraph-lib/src/helas/eval/fold.rs#L289-L400", title: "fold.rs expand_helicities, and the zero-operand prune as first built"}
+  - {id: pr306, resource: "https://github.com/nsmith-/vibegraph/pull/306", title: "#306: helicity expansion in bounded memory (merged as 222cafc9)"}
+  - {id: h1, resource: "../sprints/v06-backlog-sweep/sessions/H1-report.md", title: "Sprint P H1 report: peak RSS of wide expansions"}
 measured:
   - {commit: c9f826d, host: "Apple M3 Max", command: "cargo bench -p vibegraph-lib --bench eval_strategies"}
+  - {commit: f543d96, host: "cloud container, 4 cores, 15 GB, Linux x86_64, glibc", command: "/usr/bin/time -v vibegraph integrate <card> --check -j 4 (peak RSS)"}
 ---
 
 # Helicity expansion and zero-operand pruning
@@ -82,7 +85,7 @@ Companion pieces:
   sums `arena_sizes` over `folded_hel()` of `u u~ > c c~ e+ e- mu+ mu- QCD=0`
   compiled without helicity pruning[^fa-report]; note 31 §E1 recorded 149k.[^n31-e1]
 - **Lazy expansion.** `AmplitudeEvaluator::folded_hel` is a `OnceLock`, forced by
-  the first helicity-summed read-out (one-time cost ~150 ms on the 2→6, µs–ms
+  the first helicity-summed read-out unless the prune has already filled it (one-time cost ~150 ms on the 2→6, µs–ms
   elsewhere). `eval_amplitude`, Ward checks and probes keep the unexpanded
   program.[^compile-rs]
 - **Multi-flow contraction** scales each JAMP by the real CF entry (matching
@@ -96,12 +99,14 @@ processes).
 
 ## Combination filter
 
-`prune_zero_helicities` probes the full expansion at deterministic generic
-partonic-CM points, keeps the combinations above `HEL_PRUNE_REL = 1e-24` of the
+`prune_zero_helicities` evaluates every combination at deterministic generic
+partonic-CM points, one pass of the **unexpanded** program per combination
+(`BoundAmplitude::combination_weights`), and never builds the expansion over all
+of them.[^pr306] `mark_contributing_helicities` keeps the combinations above `HEL_PRUNE_REL = 1e-24` of the
 sum (MadGraph's madevent criterion, with a threshold far below its
 `LIMHEL = 1e-8`, so dropped terms sit below half an ulp and the pruned sum is
-bit-for-bit the unpruned one), and **re-expands** over the survivors: the pruned
-program is the expansion of the surviving subset.[^n15-filter][^compile-rs]
+bit-for-bit the unpruned one). The pruned program is the expansion of the
+surviving subset, built once, with the cuts of the next section applied.[^n15-filter][^compile-rs]
 Survivor counts match MadGraph's generated `NHEL` tables (e.g. 2→6 16/256 for
 `uux`, 32/256 for `bbx`). Removing 4–16× more combinations than MadGraph
 evaluated was most of the remaining gap to MadGraph's filtered `MATRIX1` at the
@@ -110,9 +115,13 @@ time; the 2→6 alone went 10.1× faster.
 ## Zero-operand pruning inside kept combinations
 
 MadGraph's second filter skips individual diagrams that are zero within a
-surviving combination. Here it is `Folded::prune_zero_scalar_operands`, run by
-`prune_zero_helicities` after the combination filter:[^n20-zeroamp][^fold-prune]
+surviving combination. Here `prune_zero_helicities` runs it
+(`prune_zero_amplitudes`) after the combination filter, and only when that filter
+dropped something:[^n20-zeroamp][^pr306]
 
+- `Folded::zero_operand_filter` decides one combination's cuts on the unexpanded
+  arena, and the combinations run in parallel. A pass holds one value per node of
+  that arena, so the working memory is one unexpanded arena per thread.
 - It marks scalar nodes that are **exactly `0.0`** at every probe point (the
   same generic partonic-CM points). Detection at the scalar `Add`-operand level
   is sufficient: dropping a zero diagram amplitude dead-code-eliminates its whole
@@ -123,7 +132,14 @@ surviving combination. Here it is `Folded::prune_zero_scalar_operands`, run by
   is re-folded over its survivors at every probe point and **reverted unless
   byte-identical** to the full sum. That closes the one floating-point hazard, a
   `-0.0` seed whose sign a dropped `+0.0` would flip.
-- `AmplitudeEvaluator::zeroamp_node_reduction()` reports before/after node counts.
+- `Folded::expand_helicities_filtered` then builds the expansion of the survivors
+  with the cuts applied, emitting only the nodes each combination still reaches.
+- `AmplitudeEvaluator::zeroamp_node_reduction()` (test-only) reports before/after
+  node counts; the count before builds the unfiltered expansion on demand.
+
+**Pins.** In `compile.rs::per_combination_filters`, to the bit: the kept combinations
+and the cuts equal those decided on the full expansion, the pruned |M|² equals the
+full expansion's, and each combination's JAMPs equal one unexpanded pass's.
 
 Effect: `forward` −17% to −32% on the colour-heavy 2→2s that were then the
 widest gaps to MadGraph (`ee_to_ee` −32%, `uux_to_uux` −27%, `gg_to_gg` −17%),
@@ -134,6 +150,24 @@ against the unpruned evaluation on all MG-validated processes.
 The zero-operand prune inherits the combination filter's frame contract: a
 contribution zeroed only in the partonic CM frame is dropped, so a pruned
 evaluator takes partonic-CM momenta with beams along ±z.
+
+## Memory
+
+What is kept is the filtered expansion; what must not be held is nodes ×
+helicities **values**. Deciding both filters on the full expansion did hold them:
+`integrate --check` on `g g > g g g g g` (138 323 nodes, 128 combinations, 112
+kept) peaked at 5 025 008 kB before #306 and 1 033 232 kB after it, at
+`-j 2`.[^pr306] At f543d96, `-j 4`, on a 4-core cloud container:[^h1]
+
+| `integrate --check` | peak RSS |
+|---|---|
+| `g g > g g g g g` | 1 037 736 kB |
+| `p p > j j j j j`, 636 sets held | 3 851 428 kB |
+
+`tests/helicity_expansion_bytes.rs` bounds the peak heap of the filters on
+`g g > g g g g` at 1.5 times the heap kept. It measures 1.19, and 6.3 with the cuts
+decided on the full expansion. On a card of many small sets the kept expansions
+dominate, so the filters' memory matters little there.[^pr306]
 
 ## Colour-flow factoring: no headroom
 
@@ -168,4 +202,6 @@ accepted event's helicity is chosen from the expanded per-helicity diagonals is 
 [^n31-e1]: Note 31 §E1, the corrected 2→6 working set.
 [^fa-report]: Hygiene sprint F-A report, Stopped and Found 2: the asserted bound of half the nodes fails because the read-out scalars are pinned live ([expansion-arena-bound-false](../backlog/performance/expansion-arena-bound-false.md)).
 [^compile-rs]: `AmplitudeEvaluator::folded_hel`, `prune_zero_helicities`, `HEL_PRUNE_REL`, `zeroamp_node_reduction` in `compile.rs`.
-[^fold-prune]: `Folded::expand_helicities` and `prune_zero_scalar_operands` in `fold.rs`.
+[^fold-prune]: `Folded::expand_helicities` in `fold.rs`.
+[^pr306]: #306, its description and the code it merged.
+[^h1]: H1 report, section 1.
