@@ -25,7 +25,7 @@ use vibegraph::ufo::UFOModel;
 
 use crate::assets;
 use crate::error::{err, io_error, CliError, ErrorKind};
-use crate::integrate::{bind_param_card, load_run_card, BoundParamCard};
+use crate::integrate::{bind_param_card, decomposition_kind, load_run_card, BoundParamCard};
 use crate::output::{self, ModelRef};
 use crate::parallel::ParallelArgs;
 use crate::parameters;
@@ -453,7 +453,7 @@ fn flavour_preview(
     let forbidden = forbidden_onshell_lists(parsed, model)
         .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
     let groups = multiplicity_groups_of(sets.to_vec(), &forbidden, model, evaluated, &rc)
-        .map_err(|e| err(ErrorKind::Process, e))?;
+        .map_err(|e| err(decomposition_kind(&e), e.to_string()))?;
     for (part, part_groups) in groups.groups.iter().enumerate() {
         for group in part_groups.groups() {
             let id = format!("g{}", preview.groups.len());
