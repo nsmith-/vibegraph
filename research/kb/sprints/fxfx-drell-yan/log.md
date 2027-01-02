@@ -1989,3 +1989,13 @@
   against the tree's 21.246 ± 0.076. Not excluded: a fault below 0.4%,
   one in the virtual, one that only real densities show. The record's
   two-jet section carries these in place of the interim value.
+* **K4's last work taken** as one commit (`claude/fxfx-K4` at
+  `668e2b75`, squashed so that no commit authored as the model enters):
+  the tests of the measure of the radiation off two jets and the report's
+  addendum. *Agent-run*: both long tests at full size pass (differences
+  wide −0.017 ± 0.041, narrow +0.016 ± 0.071 pb; three-jet 21.30 ± 0.18
+  for 21.246 ± 0.076); `g u` wide −0.038 ± 0.056; one mutation (a wrong
+  draw probability with the emission Jacobian times 1.1) fails all
+  three; 3178 passed, 0 failed, 64 ignored. *Manager-run* on the tip:
+  fmt, both clippy lines, the sector-draw test passes (the five long
+  ones are ignored in the suite and were not rerun here).
