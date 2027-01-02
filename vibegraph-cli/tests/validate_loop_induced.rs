@@ -13,13 +13,14 @@
 //! * At this order the jet has the transverse momentum of the Higgs: a cut on the one is a
 //!   cut on the other. The lower edge of a slice is a cut on the Higgs, the upper one a cut
 //!   on the jet, and nothing here could tell if they were exchanged.
-//! * The published numbers have two or three digits and no integration error, which for the
-//!   top loop is up to 0.7%: MadGraph's run misses the rounding of the same thresholds by as
-//!   much. An error below the sum of the two shows only against MadGraph.
+//! * The published numbers have two or three digits and state no integration error. A
+//!   quadrature of the top loop (`validate_loop_induced_quadrature`) is beyond their rounding
+//!   at half the thresholds, by up to 0.6%. An error below the sum of the two shows only
+//!   against MadGraph.
 //! * The table and MadGraph are sums over helicities and colours with real masses: neither
 //!   sees a phase, nor what the width of the top would change.
 //! * The heavy-top row is this library's loop with a heavy quark, and not its effective
-//!   vertex: it checks the limit, the densities and the scale, not a tree amplitude.
+//!   vertex, which `validate_loop_induced_quadrature` has from closed forms.
 
 mod common;
 
@@ -66,7 +67,7 @@ const SEEDS: std::ops::Range<u64> = 21..26;
 const SEED_STRIDE: u64 = 100;
 
 /// What the published numbers may be off beyond their rounding, relative to them. Measured:
-/// MadGraph's cross sections need 0.7% at one threshold and less than 0.5% at the others.
+/// up to 0.6% by quadrature, and 0.9% for MadGraph's cross sections.
 const TABLE_ERROR: f64 = 0.01;
 /// Largest pull of a threshold or a slice.
 const MAX_PULL: f64 = 3.5;
@@ -82,8 +83,9 @@ fn root() -> PathBuf {
 
 /// A row of the reference and what is run for it.
 struct Row {
-    /// The name in MadGraph's file.
     name: &'static str,
+    /// Whether MadGraph's file has the row by that name.
+    banked: bool,
     /// The mass of the quark in the loop, if not the parameter card's.
     top_mass: Option<f64>,
     neval: usize,
@@ -268,6 +270,10 @@ fn gate(row: &Row) {
         }
     }
 
+    if !row.banked {
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        return;
+    }
     let bank: Value = serde_json::from_str(
         &std::fs::read_to_string(root().join("validation/nlo/loop_induced_sigma_reference.json"))
             .unwrap(),
@@ -374,6 +380,7 @@ fn gate(row: &Row) {
 fn a_higgs_with_a_jet_through_the_top_loop() {
     gate(&Row {
         name: "hj_top",
+        banked: true,
         top_mass: None,
         neval: 20_000,
         max_error: 0.003,
@@ -381,12 +388,14 @@ fn a_higgs_with_a_jet_through_the_top_loop() {
     });
 }
 
-/// The limit of a heavy quark in the loop, which MadGraph has as an effective vertex.
+/// The limit of a heavy quark in the loop, against the published column of the effective
+/// vertex.
 #[test]
 #[ignore = "long tier: an hour of sampling, and the PDF4LHC15_nnlo_mc density set"]
 fn the_limit_of_a_heavy_quark_in_the_loop() {
     gate(&Row {
-        name: "hj_eft",
+        name: "heavy_quark",
+        banked: false,
         top_mass: Some(1e5),
         neval: 4_000,
         max_error: 0.006,
