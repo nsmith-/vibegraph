@@ -50,7 +50,7 @@ pub use diagram::Diagram;
 pub(crate) use parse::CouplingOp;
 pub use parse::{parse_proc_card_ast, ModelImport};
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::Instant;
 
@@ -82,16 +82,8 @@ pub enum DiagramError {
     Unsupported(#[from] UnsupportedCard),
     #[error("{0}")]
     Resolve(#[from] ResolveError),
-    #[error(
-        "subprocess '{subprocess}' is produced by two process lines ('{first}' and '{second}'); \
-         both would be added to the cross section, so the card is refused rather than \
-         counting it twice"
-    )]
-    DuplicateSubprocess {
-        subprocess: String,
-        first: String,
-        second: String,
-    },
+    #[error("{0}")]
+    DuplicateSubprocess(Box<DuplicateSubprocess>),
     #[error("'{process}' has {n_in} initial-state particles; a decay has exactly one")]
     NotADecay { process: String, n_in: usize },
     /// A decay-chain line whose decays cannot be stitched onto its core the way it is
@@ -147,6 +139,82 @@ pub enum DiagramError {
     TopologyAssignment { subprocess: String, why: String },
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// Two process lines of a card that both give one subprocess or more.
+#[derive(Debug)]
+pub struct DuplicateSubprocess {
+    /// The two lines, in card order.
+    pub first: RepeatedLine,
+    pub second: RepeatedLine,
+    /// What both give, in the second line's order: at least one.
+    pub subprocesses: Vec<String>,
+}
+
+/// One of the two lines of a [`DuplicateSubprocess`].
+#[derive(Debug)]
+pub struct RepeatedLine {
+    /// Its place among the card's process lines, from 1.
+    pub position: usize,
+    /// Its process number (`@N`).
+    pub number: u32,
+    pub process: String,
+    /// Its decays that are dropped because the process they are written under does not
+    /// have their particle.
+    pub dropped: Vec<String>,
+}
+
+impl std::error::Error for DuplicateSubprocess {}
+
+impl std::fmt::Display for DuplicateSubprocess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (a, b) = (&self.first, &self.second);
+        write!(
+            f,
+            "process lines {} ('{}') and {} ('{}') both give {}",
+            a.position, a.process, b.position, b.process, self.subprocesses[0]
+        )?;
+        match self.subprocesses.len() - 1 {
+            0 => write!(f, ", so the cross section would count it twice. ")?,
+            1 => write!(
+                f,
+                " and 1 more subprocess, so the cross section would count them twice. "
+            )?,
+            n => write!(
+                f,
+                " and {n} more subprocesses, so the cross section would count them twice. "
+            )?,
+        }
+        if a.number == b.number {
+            write!(
+                f,
+                "MadGraph refuses two lines of one process number (@{}) whose amplitudes are \
+                 equal, and otherwise adds both without saying so. ",
+                a.number
+            )?;
+        } else {
+            write!(
+                f,
+                "MadGraph generates both and adds them without saying so. "
+            )?;
+        }
+        if a.process == b.process || (a.dropped.is_empty() && b.dropped.is_empty()) {
+            return write!(f, "Remove one of the lines, or what they share from one");
+        }
+        let quoted = |line: &RepeatedLine| {
+            (!line.dropped.is_empty()).then(|| {
+                let decays = line.dropped.iter().map(|d| format!("'{d}'")).join(", ");
+                format!("{decays} from line {}", line.position)
+            })
+        };
+        write!(
+            f,
+            "The lines read differently, but these decays are dropped, because their particle \
+             is not in the process they are written under: {}. Nest each in parentheses with \
+             the decay that produces its particle, or remove one of the lines",
+            [quoted(a), quoted(b)].into_iter().flatten().join("; ")
+        )
+    }
 }
 
 // ── Output type ───────────────────────────────────────────────────────────────
@@ -672,12 +740,14 @@ fn enumerate(
     let started = Instant::now();
     let mut sets: Vec<DiagramSet> = Vec::new();
     let mut per_line = Vec::with_capacity(proc_card.processes.len());
+    // Where each line's sets start in `sets`, and where the last one's end.
+    let mut line_starts = vec![0];
     // Every process line's subprocesses are summed into one cross section, so a
     // subprocess two lines both produce would be counted twice. MadGraph's own
     // duplicate check compares whole amplitudes, process number included, and
     // lets exactly this through (`generate p p > e+ e-` then `add process
     // u u~ > e+ e-` generates `u u~ > e+ e-` twice), so the refusal here is on
-    // the subprocess alone.
+    // the subprocess alone, whatever the two lines' numbers.
     //
     // Two lines may produce the same particles with polarizations that sum
     // over disjoint helicity states (`e+ e- > z{0} h` and `e+ e- > z{T} h`),
@@ -706,6 +776,8 @@ fn enumerate(
                 process: process.to_string(),
             });
         }
+        // The earliest line that shares a subprocess with this one, and what they share.
+        let mut shared: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for (offset, set) in process_sets.iter().enumerate() {
             if set.diagrams.is_empty() {
                 continue;
@@ -717,15 +789,36 @@ fn enumerate(
                 }
                 let states = summed_states(set, model)?;
                 if !summed_states(&sets[at], model)?.is_disjoint(&states) {
-                    return Err(DiagramError::DuplicateSubprocess {
-                        subprocess: set.label(),
-                        first: proc_card.processes[first].to_string(),
-                        second: process.to_string(),
-                    });
+                    let labels = shared.entry(first).or_default();
+                    if labels.last() != Some(&set.label()) {
+                        labels.push(set.label());
+                    }
                 }
             }
             earlier.push((index, sets.len() + offset));
         }
+        if let Some((first, subprocesses)) = shared.pop_first() {
+            let line = |at: usize, sets: &[DiagramSet]| {
+                let process = &proc_card.processes[at];
+                RepeatedLine {
+                    position: at + 1,
+                    number: process.id,
+                    process: process.to_string(),
+                    dropped: chain::dropped_decays(process, sets)
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect(),
+                }
+            };
+            return Err(DiagramError::DuplicateSubprocess(Box::new(
+                DuplicateSubprocess {
+                    first: line(first, &sets[line_starts[first]..line_starts[first + 1]]),
+                    second: line(index, &process_sets),
+                    subprocesses,
+                },
+            )));
+        }
+        line_starts.push(sets.len() + process_sets.len());
         per_line.push(
             process_sets
                 .iter()

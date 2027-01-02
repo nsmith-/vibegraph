@@ -194,7 +194,7 @@ fn stitch(card: &str, model: &UFOModel) -> Outcome {
             e @ (DiagramError::DecayChain { .. }
             | DiagramError::NotADecay { .. }
             | DiagramError::NoDiagrams { .. }
-            | DiagramError::DuplicateSubprocess { .. }),
+            | DiagramError::DuplicateSubprocess(_)),
         ) => Outcome::Refused(e.to_string()),
         Err(e) => panic!("unexpected enumeration error: {e}"),
     }
@@ -241,11 +241,7 @@ fn decay_chain_census_matches_madgraph() {
         // MadGraph adds two lines' copies of one process; here the card is refused.
         let repeated = case.get("error").is_none() && banked(case).keys().any(|k| k.2 > 0);
         match (case.get("error"), stitch(card, &model)) {
-            (None, Outcome::Refused(e))
-                if repeated && e.contains("is produced by two process lines") =>
-            {
-                refused += 1
-            }
+            (None, Outcome::Refused(e)) if repeated && e.contains("both give") => refused += 1,
             (None, Outcome::Sets(_)) if repeated => failures.push(format!(
                 "{name}: two lines give one process; here it must be refused"
             )),
@@ -372,7 +368,7 @@ fn single_pairing_matches_the_madgraph_census() {
         };
         let sets = match generate_from_proc_card(&card, &model) {
             Ok(sets) => sets,
-            Err(DiagramError::DuplicateSubprocess { .. }) => continue,
+            Err(DiagramError::DuplicateSubprocess(_)) => continue,
             Err(e) => panic!("{name}: MadGraph generates, here refused: {e}"),
         };
         let sets = select_pairing(sets, DecayPairing::Single);

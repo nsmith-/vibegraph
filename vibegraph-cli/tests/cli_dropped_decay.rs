@@ -86,3 +86,22 @@ fn a_dropped_decay_is_named_with_the_parentheses_that_keep_it() {
     assert_eq!(warned.len(), 2, "{warned:#?}");
     assert!(warned[0].contains("is dropped for W+") && warned[1].contains("is dropped for ta+"));
 }
+
+/// Two lines that differ in the W decay they lose: each drop is a warning, and the
+/// refusal names them as what made the lines equal.
+#[test]
+fn lines_made_equal_by_their_dropped_decays_are_refused_with_them() {
+    let (ok, stderr) = enumerate(
+        "generate e+ e- > t t~, (t > w+ b), (t~ > w- b~), w- > e- ve~\n\
+         add process e+ e- > t t~, (t > w+ b), (t~ > w- b~), w- > j j\n",
+    );
+    assert!(!ok, "{stderr}");
+    assert_eq!(warnings_in(&stderr).len(), 2, "{stderr}");
+    for phrase in [
+        "both give e+ e- > W+ b W- b~, so the cross section would count it twice",
+        "MadGraph generates both and adds them without saying so",
+        "'w- > e- ve~' from line 1; 'w- > j j' from line 2",
+    ] {
+        assert!(stderr.contains(phrase), "{phrase}: {stderr}");
+    }
+}

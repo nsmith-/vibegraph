@@ -408,6 +408,39 @@ fn drop_absent(
     });
 }
 
+/// The decays of `process` that no diagram of `sets`, its enumeration, holds, each with
+/// its own decays: the ones [`drop_absent`] found nothing to decay for, whole.
+pub(super) fn dropped_decays<'a>(
+    process: &'a SupportedProcess,
+    sets: &[DiagramSet],
+) -> Vec<&'a SupportedProcess> {
+    fn walk<'a>(
+        process: &'a SupportedProcess,
+        node: usize,
+        used: &HashSet<usize>,
+        out: &mut Vec<&'a SupportedProcess>,
+    ) {
+        let mut next = node + 1;
+        for decay in &process.decays {
+            if used.contains(&next) {
+                walk(decay, next, used, out);
+            } else {
+                out.push(decay);
+            }
+            next += node_count(decay);
+        }
+    }
+    let used: HashSet<usize> = sets
+        .iter()
+        .flat_map(|s| &s.diagrams)
+        .flat_map(|d| &d.provenance.decays)
+        .map(|o| o.node.0)
+        .collect();
+    let mut out = Vec::new();
+    walk(process, 0, &used, &mut out);
+    out
+}
+
 /// A decay as it is written inside a decay chain: in parentheses when it has decays of
 /// its own.
 fn parenthesised(decay: &SupportedProcess) -> String {

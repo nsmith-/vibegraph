@@ -49,7 +49,11 @@ mechanism, not the scope.
 What the check cannot decide without a model is refused where the model is, during
 resolution and enumeration: names that resolve to no particle (`ResolveError`), order
 names the model does not define, and the same subprocess reached from two process lines
-(`DiagramError::DuplicateSubprocess`).
+(`DiagramError::DuplicateSubprocess`), which MadGraph adds without saying so unless the lines
+are equal and share one `@N` ([duplicates](proc-card-grammar.md)).
+
+One thing is dropped with a warning instead of refused: a decay of a particle its process does
+not have, as [MadGraph drops it](decay-chains.md).
 
 The run card has had the same pattern longer
 ([field classification](../run-card/field-classification.md)): every recognised
