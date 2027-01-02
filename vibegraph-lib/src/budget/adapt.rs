@@ -143,7 +143,7 @@ pub(crate) trait Adapt: AdaptiveSampler<f64> {
         for iter_idx in 0..niter {
             let (integral, var, acc) = self.run_iter_batched(&mut f, neval, batch_size, rng);
             if iter_idx >= warmup {
-                iter_results.push((integral, var.max(f64::MIN_POSITIVE)));
+                iter_results.push((integral, var));
             }
             if iter_idx + 1 < niter {
                 self.refine(&acc, neval);
@@ -199,7 +199,7 @@ pub(crate) trait Adapt: AdaptiveSampler<f64> {
             .pop()
             .expect("one block in, one block out");
             if iter_idx >= warmup {
-                iter_results.push((out.integral, out.variance.max(f64::MIN_POSITIVE)));
+                iter_results.push((out.integral, out.variance));
             }
             if iter_idx + 1 < niter {
                 self.refine(&out.acc, neval);
@@ -245,7 +245,7 @@ pub(crate) trait Adapt: AdaptiveSampler<f64> {
         Fb: FnMut(&[SamplePoint], &mut [f64]),
     {
         let (integral, var, _acc) = self.run_iter_batched(&mut f, neval, batch_size, rng);
-        combine_iterations(&[(integral, var.max(f64::MIN_POSITIVE))], combination)
+        combine_iterations(&[(integral, var)], combination)
     }
 
     /// One iteration of [`adapt`](Self::adapt) against the sampler as it
