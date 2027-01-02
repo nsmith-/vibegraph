@@ -111,18 +111,28 @@
 //!   exempts a decay product. Its `smin` term (`setcuts.f:678-690`) is not
 //!   reproduced: the ŝ floor here is derived from the thresholds, see
 //!   [`Cuts::shat_min`]. That term reads the wrong loop index and can raise
-//!   MadEvent's `τ` floor past the cuts on some cards, which are refused. The
+//!   the scale of MadEvent's `τ` map past the cuts on some cards, which are
+//!   refused. The
 //!   codes `mxx_only_part_antipart` lists join the same list at `pT ≥ 0`
 //!   (`banner.py:4711`), so they too replace a listed leg's class cuts.
 //!
 //! - **pT-ranked cuts** (`ptj1min`–`ptj4max`, `ptl1min`–`ptl4max`,
 //!   `cuts.f:816-871`, `:916-972`): the `n`-th hardest jet-class leg or charged
 //!   lepton between its bounds, `do_cuts` not read, with `cutuse = 0` ([`RankCut`]).
-//!   MadEvent's `τ` floor folds the minima in (`setcuts.f:534-566`, `:639-670`);
-//!   the floor here derives its own bound from them ([`Cuts::shat_min`]), and the
-//!   two cases where MadEvent's floor cuts on its own are refused: `cutuse = 1`
-//!   with a jet bound on, and a ranked class that mixes cut and uncut members
-//!   under a single-leg minimum.
+//!   MadEvent folds the minima into the scale of its `τ` map (`setcuts.f:534-566`,
+//!   `:639-670`); the floor here derives its own bound from them
+//!   ([`Cuts::shat_min`]). Two cases are refused: `cutuse = 1` with a jet bound
+//!   on, a rule not applied here, and a ranked class that mixes cut and uncut
+//!   members under a single-leg minimum, where MadEvent's scale can exceed what
+//!   the cuts imply.
+//!
+//! - **MadEvent's `smin`** (`setcuts.f:525-708`) is the scale of its `τ` map and
+//!   removes no phase space: `genps.f:1659` draws `τ` from zero, `myamp.f:568-582`
+//!   passes `smin/s` to the `1/τ²` map as its width, and `transpole.f:99-101`
+//!   leaves a draw below the width where it is, with unit Jacobian. An `smin` above
+//!   what the cuts imply leaves the cross section the same integral; the region
+//!   between the two is drawn with probability about `smin/s`, so a run of finite
+//!   length has few events there or none.
 //!
 //! Cut families implemented here: ŝ window, single-leg pT/E/η (classes
 //! j/b/a/l), the per-PDG pT minimum, pairwise ΔR and invariant mass, `ptll`,
@@ -1124,7 +1134,7 @@ fn rank_min_name(c: char, n: usize) -> &'static str {
     }
 }
 
-/// The lepton term of MadEvent's lower limit on ŝ (`setcuts.f:632-675`) without
+/// The lepton term of MadEvent's `smin` (`setcuts.f:632-675`) without
 /// its `misset²` argument, `max(smin_p², smin_m, mmnl², ptllmin²)`, or `None`
 /// when the subprocess has no charged lepton among the legs that loop reads (every
 /// final-state leg but the last).
@@ -1182,20 +1192,20 @@ fn lepton_floor_term(rc: &RunCard, legs: &[ExternalLeg], infos: &[LegInfo]) -> O
 }
 
 /// Refuse a negative `misset` on a subprocess where `setcuts.f:675` makes
-/// `misset²` the lepton term of MadEvent's lower limit on ŝ.
+/// `misset²` the lepton term of MadEvent's `smin`.
 ///
 /// `smin = max(smin_p², smin_m, mmnl², ptllmin², misset²)` is added, with the
-/// other classes' terms, to the limit `myamp.f:569-570` makes the lower edge of
-/// the `τ` draw, so at `misset = -1` (the older template's off value) a process
-/// whose lepton cuts all sit below 1 GeV has its limit raised by up to 1 GeV²
-/// over what the cuts allow. The raise removes whatever phase space the other
-/// cuts leave in that interval, and where they leave some (a two-jet cut whose
-/// `(Σ pT)²` is the limit, a lepton-only process with no cut at all) the cross
-/// section differs from the reference's by that sliver. The limit this crate
-/// floors `τ` at is the largest bound the cuts imply, never above the cuts'
-/// support, and reproducing MadEvent's would mean its whole class-by-class sum
-/// rather than one more argument of a max, so the card is refused where the
-/// term is the maximum.
+/// other classes' terms, to the scale of MadEvent's `τ` map, so at `misset = -1`
+/// (the older template's off value) a process whose lepton cuts all sit below
+/// 1 GeV has that scale raised by up to 1 GeV² over what the cuts allow. The
+/// scale removes no phase space (module notes, "MadEvent's `smin`"): as a cut a
+/// negative `misset` is off, and the cross section is the one of the other cuts.
+/// What changes is MadEvent's sampling of the interval between the cuts' own
+/// floor and the raised scale, which a run of ordinary length draws next to
+/// nothing in. The card is refused because the two programs then sample that
+/// interval differently and no reference run has measured by how much a quoted
+/// cross section or an event sample moves; it is not refused for want of a
+/// definite cross section.
 ///
 /// Where a lepton cut puts any other argument above `misset²` the term drops out
 /// of the max and the negative value is inert. The default `ptl = 10` is one.
@@ -1213,11 +1223,11 @@ fn refuse_misset_floor(
             field: "misset",
             value: misset.to_string(),
             reason: format!(
-                "setcuts.f:675 squares it into the lepton term of MadEvent's lower limit on \
-                 ŝ, and on this process the lepton cuts leave that term at {term} GeV², below \
-                 misset² = {} GeV², so the limit is raised above what the cuts imply and can \
-                 remove phase space they allow, which is not reproduced; set misset = 0, or \
-                 raise a lepton cut so that its term exceeds misset²",
+                "setcuts.f:675 squares it into the scale MadEvent's τ map starts from, and on \
+                 this process the lepton cuts leave that term at {term} GeV², below misset² = \
+                 {} GeV², so MadEvent samples the ŝ between the two with almost no points, \
+                 which is not reproduced; set misset = 0, which cuts the same, or raise a \
+                 lepton cut so that its term exceeds misset²",
                 misset * misset
             ),
         }),
@@ -1225,20 +1235,21 @@ fn refuse_misset_floor(
     }
 }
 
-/// Refuse the card on which MadEvent's `τ` floor from a ranked class can rise
-/// above the cuts.
+/// Refuse the card on which the scale of MadEvent's `τ` map from a ranked class
+/// can rise above the cuts.
 ///
 /// `setcuts.f:534-566` (jets) and `:639-670` (leptons) add one term per member,
 /// in leg order, to the class's transverse sum: a cut member (`do_cuts`) takes
 /// `max(e{c}, pt{c}, …, pt{k}min, …)` and an uncut one only the rank minima.
 /// With every member cut, or none, that sum is a lower bound on the members'
-/// summed transverse momentum, which `√ŝ` bounds, and the floor cuts nothing.
+/// summed transverse momentum, which `√ŝ` bounds.
 /// Where a class mixes the two (decay products under `cut_decays = F`, or a jet
 /// above 20 GeV, beside cut members) with a positive rank minimum and a
 /// positive single-leg minimum, the rank minimum can land on an uncut member's
 /// term while the hardest member is a cut one, counting the hardest member's
-/// bound twice: MadEvent's floor (`myamp.f:569-570`) then removes points that
-/// pass every cut, which is not reproduced.
+/// bound twice: MadEvent then draws almost no point between what the cuts allow
+/// and that scale, though its cross section includes the interval (module notes,
+/// "MadEvent's `smin`").
 fn refuse_rank_smin_overcount(
     rc: &RunCard,
     infos: &[LegInfo],
@@ -1270,8 +1281,8 @@ fn refuse_rank_smin_overcount(
         reason: format!(
             "this subprocess ranks {cut} cut and {} uncut {} (decay products under \
              cut_decays = F, or legs above 20 GeV) together, and with pt{c} or e{c} positive \
-             MadGraph's tau floor (setcuts.f smin) can count the hardest one's bound twice and \
-             cut points that pass every cut, which is not reproduced",
+             the scale of MadGraph's tau map (setcuts.f smin) can count the hardest one's bound \
+             twice and leave points that pass every cut almost unsampled, which is not reproduced",
             members.len() - cut,
             if c == 'j' { "jets" } else { "charged leptons" }
         ),
@@ -1419,8 +1430,8 @@ const UNIMPLEMENTED_CUTS: &[&str] = &[
 /// event when `pT(miss) < misset`, never true at a value at or below zero, and
 /// `setcuts.f:776` reports it only when `> 0`. `ptheavy` is guarded `> 0` at
 /// `cuts.f:390` and `setcuts.f:781`. The one other read of `misset`,
-/// `setcuts.f:675`, squares it into the lepton term of MadEvent's lower limit
-/// on ŝ, which is not inert at a negative value: [`refuse_misset_floor`] names
+/// `setcuts.f:675`, squares it into the scale of MadEvent's `τ` map, which a
+/// negative value can raise: [`refuse_misset_floor`] names
 /// the cards where `misset²` is that term's maximum and refuses them.
 const NONPOSITIVE_IS_OFF: &[&str] = &["xptj", "xptb", "xpta", "xptl", "misset", "ptheavy"];
 
@@ -1549,15 +1560,15 @@ impl PdgPtMin {
     }
 
     /// Refuse the cards on which MadEvent's `smin` from the per-PDG cuts can
-    /// exceed what the cuts allow and so remove phase space.
+    /// exceed what the cuts allow, and so leave phase space almost unsampled.
     ///
     /// `setcuts.f:678-690` counts the legs of the `i`-th listed code with
     /// `abs(idup(i,1,iproc)).eq.pdg_cut(i)` and `do_cuts(i)`, the list index
     /// where the leg index `j` is meant. The test then does not depend on `j`:
     /// it fails on every iteration, adding nothing, or passes on all
     /// `nexternal − nincoming + 1` of them, adding that many times
-    /// `pmass(nexternal)² + ptmin²` to `smin`, which `myamp.f:569-570` makes the
-    /// lower edge of the `τ` draw. Legs 1 and 2 are incoming partons, whose
+    /// `pmass(nexternal)² + ptmin²` to `smin`, the scale of its
+    /// `τ` map. Legs 1 and 2 are incoming partons, whose
     /// codes are refused here, so the overcount needs at least three listed
     /// codes and a listed outgoing leg with `do_cuts` set: at most 20 GeV, not
     /// a neutrino, not an uncut decay product. Which code is `i`-th is the
@@ -1581,7 +1592,8 @@ impl PdgPtMin {
                 "it lists {} codes and the outgoing PDG {} at or below 20 GeV, which \
                  setcuts.f:681 counts once per leg of the process when the code's place in \
                  MadGraph's hash-ordered pdg_cut list matches the leg's: its smin then \
-                 exceeds what the cut allows and removes phase space, in a run-dependent way",
+                 exceeds what the cut allows and leaves phase space almost unsampled, in a \
+                 run-dependent way",
                 self.entries.len(),
                 leg.pdg
             ),
@@ -2800,10 +2812,10 @@ const SINGLE_PT_MAXIMA: &[&str] = &["missetmax"];
 /// `cutuse = 1` sets `jetor` false (`setcuts.f:509`), and `cuts.f:858-861` then
 /// rejects a point only when every ranked jet fails its bound. With every bound
 /// off no ranked jet fails, so no point is rejected and the value is inert. With
-/// one on, `setcuts.f:539-562` still folds `ptj1min`–`ptj4min` into MadEvent's
-/// `τ` floor (`smin`, applied at `myamp.f:569-570`) as though each had to hold,
-/// so the floor itself cuts points the "all fail" rule keeps: the run's σ is
-/// that floor's, which is not reproduced here. A bound is on when its minimum
+/// one on, the "all fail" rule decides, which is not applied here; and
+/// `setcuts.f:539-562` still folds `ptj1min`–`ptj4min` into the scale of MadEvent's
+/// `τ` map (`smin`) as though each had to hold, so MadEvent leaves points the rule
+/// keeps almost unsampled. A bound is on when its minimum
 /// is positive or its maximum lies in `[0, (ebeam1 + ebeam2) / 2)`
 /// ([`SINGLE_PT_MAXIMA`] argues the ceiling).
 pub(crate) fn cutuse_refusal(rc: &RunCard) -> Option<CutError> {
@@ -2828,9 +2840,8 @@ pub(crate) fn cutuse_refusal(rc: &RunCard) -> Option<CutError> {
         value: describe(cutuse),
         reason: format!(
             "with the jet rank cuts on ({}), MadGraph rejects a point only when every ranked \
-             jet fails its bound, but folds ptj1min-ptj4min into its tau floor as though each \
-             had to hold, and that floor cuts on its own, which is not reproduced; set \
-             cutuse = 0 or turn the jet rank cuts off",
+             jet fails its bound, a rule not applied here, and samples with almost no points \
+             where not each of them holds; set cutuse = 0 or turn the jet rank cuts off",
             active.join(", ")
         ),
     })
@@ -5986,9 +5997,9 @@ mod tests {
     }
 
     /// A rank minimum on a class whose members the exemption splits, with a
-    /// single-leg minimum on the cut ones, is refused: MadEvent's τ floor can
-    /// exceed the cuts there. Without the single-leg minimum the floor is a
-    /// bound and the card compiles.
+    /// single-leg minimum on the cut ones, is refused: the scale of
+    /// MadEvent's τ map can exceed the cuts there. Without the single-leg minimum
+    /// it is a bound and the card compiles.
     #[test]
     fn a_rank_minimum_over_a_split_exemption_is_refused() {
         let set = legs([21, 21], &[21, 21]);
