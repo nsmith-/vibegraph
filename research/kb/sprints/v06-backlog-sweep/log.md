@@ -261,3 +261,7 @@
   to run downloaded models. Not measured for that reason: 2HDM_UFO, Vector_Triplet and X53 (A1), and the
   heavy-neutral-lepton model (D1). Nobody worked around it. A1 uses its own toys, and the MSSM of the pinned
   MadGraph with complex mixing matrices.
+* **S1's follow-ups merged.** The stale on-shell flags are in the defect register with a MadGraph-only reproducer, and
+  their outcome is [P13](decisions/P13-do-not-reproduce-stale-on-shell-flags.md). Filing upstream is the owner's, and the
+  reproducer must first run on MadGraph's latest release. The dump writer is about 17 times faster on one
+  channel, with an identical dump. Read by the orchestrator, not re-run.
