@@ -100,9 +100,24 @@ earlier banks use, 59 of 60 evaluations of `g g > a a` went to quadruple precisi
 empty work directory.
 
 ```
-COLDLOG
-LINT
+$ python3 -B validation/madgraph/gen_madloop_poles.py --check poles
+validation/nlo/madloop_poles.json: reproduced, worst difference 7.5e-12, 0.06 of its bound
+exit 0 53s
+$ python3 -B validation/madgraph/gen_madloop_poles.py --check --only u u~ > z g --only u u~ > e+ e- g reference
+validation/oneloop/madloop_reference.json: reproduced, worst difference 2.5e-11, 0.37 of its bound
+exit 0 14s
+$ python3 -B validation/madgraph/gen_madloop_heavy_loops.py --check
+validation/oneloop/madloop_heavy_loops.json: reproduced, worst difference 0.0e+00, 0.00 of its bound
+exit 0 1375s
+$ python3 -B validation/madgraph/gen_madloop_induced.py --check
+validation/oneloop/madloop_higgs_top_loop.json: worst difference 0 of its bound
+exit 0 2123s
+$ python3 scripts/kb.py lint
+1763 concepts, 641 backlog items; 0 errors, 12 warnings
 ```
+
+The last of these covers both loop-induced banks and exits 0 only if both are reproduced; the
+line of `madloop_gg_aa.json` is above the excerpt. None of the lint warnings is about this report.
 
 # Oracles
 
