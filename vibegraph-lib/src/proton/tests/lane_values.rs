@@ -18,18 +18,26 @@
 //! zero ones; a gathered group that carried weight).
 
 use super::*;
-use crate::lane_close::{assert_all_rel, assert_rel};
+use crate::lane_close::{assert_all_rel, assert_rel, assert_rel_scaled};
+use crate::phasespace::maps::TauMap;
 use crate::unweight::lane_values_by_point;
 use crate::vegas::LaneWidth;
 
 /// Lane against scalar, relative, on a point's integrand value and each
 /// group's share: the scales, PDFs, couplings and phase space reach it through
-/// the vector `exp`/`ln`/`powf`. Largest difference measured: 2.2e-11 (a drawn
-/// group off the bucket path), 8e-13 (pairing-weighted groups), at most 8e-14
-/// elsewhere. A
-/// wrong lane, point, flavor or group differs at order one; an error below
-/// this bound, or a systematic shift under it, passes.
+/// the vector `exp`/`ln`/`powf`. Largest difference measured: 4.7e-11 (the
+/// `l⁺ l⁻ j` cards, which reach high `ŝ`), 2.2e-11 (a drawn group off the bucket
+/// path), 8e-13 (pairing-weighted groups). A wrong lane, point, flavor or group
+/// differs at order one; an error below this bound, or a systematic shift under it, passes.
 const VALUE_REL: f64 = 1e-9;
+/// Lane against scalar on a point's value, and on each share relative to that
+/// value, where the points reach high `ŝ`. A share that cancels strongly there is
+/// ill-conditioned: one rounding unit on a coordinate moves it by up to 1.5e-8 of
+/// itself, and the lanes differ from the scalar path by as much. What enters σ, and
+/// the draw of a label, is a share's part of its point's value. Largest difference
+/// measured on that scale: 4.6e-10. The limit leaves a factor of 20 for another
+/// libm. A wrong share below 1e-8 of its point's value passes.
+const POINT_REL: f64 = 1e-8;
 /// A three-iteration integration at four lanes against the scalar one,
 /// relative, on each channel's and the total σ and error. Largest difference
 /// measured: 9.4e-15. A point that landed elsewhere (a flipped cut or bin)
@@ -149,6 +157,15 @@ struct Seen {
     both_routes: usize,
 }
 
+/// What a share's difference is measured against.
+#[derive(Clone, Copy, PartialEq)]
+enum ShareLimit {
+    /// [`VALUE_REL`] of the share, and of the point's value.
+    OfTheShare,
+    /// [`POINT_REL`] of the point's value.
+    OfThePoint,
+}
+
 /// The windowed values (plain and shared) of every window against the scalar
 /// path on `scalar`, a twin of `lanes`, with each one's census and kept fault.
 fn check<const N: usize>(
@@ -156,6 +173,7 @@ fn check<const N: usize>(
     lanes: &mut ProtonIntegrand<'_>,
     evaluated: &EvaluatedModel,
     windows: &[Window<N>],
+    limit: ShareLimit,
 ) -> Seen
 where
     Lanes<N>: SupportedLanes<N>,
@@ -175,6 +193,10 @@ where
     ] {
         taken(a);
     }
+    let value_rel = match limit {
+        ShareLimit::OfTheShare => VALUE_REL,
+        ShareLimit::OfThePoint => POINT_REL,
+    };
     let n_shares = scalar.share_count();
     let mut seen = Seen::default();
     for shared in [false, true] {
@@ -208,19 +230,19 @@ where
                 assert_rel(
                     out[p][k],
                     want,
-                    VALUE_REL,
+                    value_rel,
                     format_args!(
                         "channel {}, point {i} of {} (shared: {shared})",
                         w.channel, w.live
                     ),
                 );
                 for (s, &v) in want_shares.iter().enumerate() {
-                    assert_rel(
-                        shares[p * n_shares + s][k],
-                        v,
-                        VALUE_REL,
-                        format_args!("channel {}, point {i}, share {s}", w.channel),
-                    );
+                    let got = shares[p * n_shares + s][k];
+                    let what = format_args!("channel {}, point {i}, share {s}", w.channel);
+                    match limit {
+                        ShareLimit::OfTheShare => assert_rel(got, v, VALUE_REL, what),
+                        ShareLimit::OfThePoint => assert_rel_scaled(got, v, POINT_REL, want, what),
+                    }
                 }
                 let after = scalar.census();
                 seen.zero_passing += usize::from(
@@ -292,7 +314,13 @@ where
     let info = probe_alpha_s();
     let [mut scalar, mut lanes] = llj_twins(&groups, &amps, &evaluated, &m, &pdf, &info, card);
     let points = point_windows::<N>(&scalar, 10, 0x1A_7E5);
-    check(&mut scalar, &mut lanes, &evaluated, &points)
+    check(
+        &mut scalar,
+        &mut lanes,
+        &evaluated,
+        &points,
+        ShareLimit::OfTheShare,
+    )
 }
 
 fn assert_exercised(seen: &Seen, what: &str) {
@@ -391,7 +419,13 @@ fn a_zero_shape_passing_point_is_counted_as_zero() {
     let info = probe_alpha_s();
     let [mut scalar, mut lanes] = llj_twins(&groups, &amps, &evaluated, &m, &pdf, &info, &card);
     let windows = point_windows::<4>(&scalar, 20, 0x2E_A0);
-    let seen = check(&mut scalar, &mut lanes, &evaluated, &windows);
+    let seen = check(
+        &mut scalar,
+        &mut lanes,
+        &evaluated,
+        &windows,
+        ShareLimit::OfTheShare,
+    );
     assert_exercised(&seen, "zero-shape passing");
     assert!(
         seen.zero_passing > 20,
@@ -404,7 +438,13 @@ fn a_zero_shape_passing_point_is_counted_as_zero() {
 /// ordering is cut on its own exchanged event.
 #[test]
 fn a_pairing_weighted_group_is_the_scalar_value_lane_by_lane() {
-    let seen = check_pairing_card("");
+    let seen = check_pairing_process(
+        PAIRING,
+        "",
+        4,
+        TauMap::InverseSquare,
+        ShareLimit::OfTheShare,
+    );
     assert_exercised(&seen, "pairing-weighted");
 }
 
@@ -416,10 +456,11 @@ fn a_pairing_weighted_group_is_the_scalar_value_lane_by_lane() {
 #[test]
 fn a_drawn_group_off_the_bucket_path_is_the_scalar_value() {
     let seen = check_pairing_process(
-        "define q = d d~\ngenerate q q > z u u~, z > u u~\nadd process q q > z u u~, z > e+ e-",
-        "  -1 = dynamical_scale_choice\n  False = fixed_ren_scale\n  \
-         False = fixed_fac_scale1\n  False = fixed_fac_scale2\n",
+        PAIRING_BESIDE_LEPTONS,
+        CLUSTERED,
         12,
+        TauMap::InverseSquare,
+        ShareLimit::OfTheShare,
     );
     assert_exercised(&seen, "pairing-weighted, clustered");
     assert!(
@@ -428,19 +469,44 @@ fn a_drawn_group_off_the_bucket_path_is_the_scalar_value() {
     );
 }
 
-/// `q q > z u u~` between unequal beams, whose groups include pairing-weighted
-/// ones, under the run card's cuts plus `scales` (none: the fixed scale),
-/// checked at `N = 4`.
-fn check_pairing_card(scales: &str) -> Seen {
-    check_pairing_process(
-        "define q = d d~\ngenerate q q > z u u~, z > u u~",
-        scales,
-        4,
-    )
+/// The pairing-weighted groups of the two checks above on the logarithmic τ map,
+/// which reaches higher `ŝ` and is the map a run of three legs takes.
+#[test]
+fn a_pairing_weighted_share_at_high_shat_is_the_scalar_one_to_its_points_value() {
+    for (process, scales, per_channel) in
+        [(PAIRING, "", 4), (PAIRING_BESIDE_LEPTONS, CLUSTERED, 12)]
+    {
+        let seen = check_pairing_process(
+            process,
+            scales,
+            per_channel,
+            TauMap::Log,
+            ShareLimit::OfThePoint,
+        );
+        assert_exercised(&seen, process);
+    }
 }
 
-/// [`check_pairing_card`] on the processes `proc_card` generates.
-fn check_pairing_process(proc_card: &str, scales: &str, per_channel: usize) -> Seen {
+const PAIRING: &str = "define q = d d~\ngenerate q q > z u u~, z > u u~";
+const PAIRING_BESIDE_LEPTONS: &str =
+    "define q = d d~\ngenerate q q > z u u~, z > u u~\nadd process q q > z u u~, z > e+ e-";
+const CLUSTERED: &str = "  -1 = dynamical_scale_choice\n  False = fixed_ren_scale\n  \
+                         False = fixed_fac_scale1\n  False = fixed_fac_scale2\n";
+
+/// The processes `proc_card` generates between unequal beams, whose groups include
+/// pairing-weighted ones, under the run card's cuts plus `scales` (none: the fixed
+/// scale), checked at `N = 4` on the points `tau` draws.
+///
+/// [`ShareLimit::OfTheShare`] holds for the points of the inverse-square map, which
+/// stay near the lower end of `ŝ`. At high `ŝ` a share that cancels strongly is
+/// ill-conditioned, and is read against its point's value.
+fn check_pairing_process(
+    proc_card: &str,
+    scales: &str,
+    per_channel: usize,
+    tau: TauMap,
+    limit: ShareLimit,
+) -> Seen {
     let m = model();
     let evaluated = EvaluatedModel::from_model(m.clone());
     let card = RunCard::parse(&format!(
@@ -456,13 +522,17 @@ fn check_pairing_process(proc_card: &str, scales: &str, per_channel: usize) -> S
     let info = probe_alpha_s();
     let amps = bind_all(&groups, &evaluated);
     let [mut scalar, mut lanes] = std::array::from_fn(|_| {
-        let mut integ = ProtonIntegrand::new(
+        let mut integ = ProtonIntegrand::new_with_maps(
             &groups,
             &amps,
             &evaluated,
             &pdf,
             ProtonBeams::new(6500.0, 4000.0),
             MU_F,
+            MapOptions {
+                tau: Some(tau),
+                ..MapOptions::default()
+            },
         )
         .expect("integrand");
         if !scales.is_empty() {
@@ -473,7 +543,7 @@ fn check_pairing_process(proc_card: &str, scales: &str, per_channel: usize) -> S
         integ
     });
     let points = point_windows::<4>(&scalar, per_channel, 0x9A_12E);
-    check(&mut scalar, &mut lanes, &evaluated, &points)
+    check(&mut scalar, &mut lanes, &evaluated, &points, limit)
 }
 
 /// Every lane of every rotation of a pack is the same point's value

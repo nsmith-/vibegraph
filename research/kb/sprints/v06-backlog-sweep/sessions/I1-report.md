@@ -260,6 +260,38 @@ with `mmll = 60` still generates.
 Mutations, all caught. Bound: `n − 1` for `n − 2`; a veto read as a minimum; a pair without a minimum counted at zero; sets added in quadrature; the map digest without
 the bound; the range not capped at `s`. Rule: the line at three legs; the union without the maximum; a nested decay counted twice; a decayed particle counted by its products.
 
+### Two lane tests, and ill-conditioned points at high ŝ
+
+The first main test run failed `a_pairing_weighted_group_is_the_scalar_value_lane_by_lane` and `a_drawn_group_off_the_bucket_path_is_the_scalar_value`: a share
+differed by 1.06e-9 of itself between lanes and scalar, over the limit of 1e-9. Their card has three core legs, so it now draws on `log`.
+
+- Over 22804 nonzero shares, 40 are past 1e-9, the worst at 1.07e-8. Moving one coordinate by 1 to 4 × 2.2e-16 moves the scalar share as much: above
+  1e-11 no lane difference is over 2.0 times that, median 0.55. No whole value is past 4.6e-10. The lanes are not at fault.
+- On the orchestrator's decision the two tests name the inverse-square map, limit unchanged, and
+  `a_pairing_weighted_share_at_high_shat_is_the_scalar_one_to_its_points_value` checks the same groups on `log`: each share's difference over its point's value, and the
+  value, within 1e-8 (measured 4.6e-10).
+- It can fail. With 1e-7 of the value added to one lane's share: `channel 0, point 1, share 0: 7.453911560303572e-11 against 7.453899292169647e-11 at scale
+  1.2268134464944903e-9, over 1e-8 relative`. With 1e-9 it passes, as its comment says.
+
+**What makes the points ill-conditioned?** Mostly the energy. Largest relative change of a whole value when one coordinate moves by 1 or 2 × 2.2e-16, 3000 nonzero points a
+process, `ptj 20`, `drjj 0.4`, 13 TeV, `log`:
+
+| process | median | largest | √ŝ of the largest (TeV) |
+|---|---|---|---|
+| `q q > z u u~, z > u u~`, `cut_decays = F` | 2e-13 | 2.8e-8 | 8.8 |
+| the same, `cut_decays = T` | 2e-14 | 1.4e-11 | 5.0 |
+| `u u > d d w+ w+`, electroweak | 8e-14 | 2.4e-8 | 11.1 |
+| `u u~ > z u u~` | 3e-14 | 7.7e-9 | 13.0 |
+| `u d > u d z`, electroweak | 2e-14 | 4.9e-9 | 10.8 |
+| `u u~ > w+ w- g` | 4e-14 | 3.1e-9 | 12.0 |
+| `g g > t t~ g` | 2e-14 | 1.8e-9 | 10.0 |
+| `u u~ > e+ e- g` | 2e-14 | 2.2e-11 | 12.7 |
+| `g g > g g g` | 1e-14 | 1.7e-11 | 8.5 |
+
+Below 800 GeV no process with cut jets is past 2e-11. The large cases are processes with a massive particle, far above its mass; that it is the cancellation between diagrams is my reading, and was
+not isolated. The pairing card has a second cause: its worst points hold a soft or collinear pair of decay products that `cut_decays = F` leaves uncut, and with the cut on the largest
+falls by 2000. Weighted by the value, the mean is at most 3e-12. Nothing comes near 1e-6, so nothing is filed.
+
 ## Tests
 
 | test | compares against | cannot see |
