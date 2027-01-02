@@ -464,3 +464,5 @@
   them the four binaries pass. The rehearsal repeats that layer.
 * **The contacts are larger than thought:** SMEFTsim's scalar and tensor operators together are off by 10% in σ since v0.2.3 ([item](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)).
 * E1 is told to merge and hand back.
+* **Gate on 861ebadd** (D2 in), run by the orchestrator: 2784 passed, 0 failed, 32 ignored, the rest clean. **`param-card-without-the-merged-parameter-refused` closed:** TypeIII cards 540, 541 and 543 pass `integrate --check` with
+  their param cards as supplied, where the build before D2 refuses 541 for `mtrm`. Their restriction files are stand-ins, since the inputs lack them. The gate on A1's merge is running, then both MSSM cross sections.
