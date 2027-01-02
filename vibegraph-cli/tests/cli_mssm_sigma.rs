@@ -47,6 +47,13 @@ fn the_pseudoscalars_graph_interferes_with_madgraphs_sign() {
     let table: Table = serde_json::from_str(&std::fs::read_to_string(table).unwrap()).unwrap();
     assert_eq!(table.rows.len(), 3);
     let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models");
+    if !models.join(&table.model).is_dir() {
+        vibegraph::validation::require(
+            "the_pseudoscalars_graph_interferes_with_madgraphs_sign",
+            "MadGraph's own models, of the `research/refs/mg5amcnlo` submodule",
+            models.display(),
+        );
+    }
     let failures: Vec<String> = table
         .rows
         .iter()
