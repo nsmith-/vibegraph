@@ -24,6 +24,55 @@ pub(super) fn li2_one_minus(r: f64, log: Complex64) -> Complex64 {
     PI * PI / 6.0 - r.li2() - log * (-r).ln_1p()
 }
 
+/// `Li₂(1 − z)` for complex `z ≠ 0`, continued to the sheet on which `ln z` is
+/// `log`.
+///
+/// `log` is a sum of two logarithms whose imaginary parts are at most `π`, so it
+/// is the principal logarithm of `z` or differs from it by `2πi`. Continued from
+/// small `|z|`, where `Li₂(1 − z) = π²/6 − Li₂(z) − ln z ln(1 − z)` has no cut but
+/// that of `ln z`, and by inversion elsewhere. Off the principal sheet `z = 1`
+/// is a logarithmic singularity.
+pub(super) fn li2_one_minus_complex(z: Complex64, log: Complex64) -> Complex64 {
+    if z.norm_sqr() > 1.0 {
+        return -li2_one_minus_complex(z.inv(), -log) - log * log * 0.5;
+    }
+    let real = z.im == 0.0;
+    if is_principal(z, log) && z.re > 0.5 {
+        return if real {
+            (1.0 - z.re).li2().into()
+        } else {
+            (1.0 - z).li2()
+        };
+    }
+    let li2 = if real { z.re.li2().into() } else { z.li2() };
+    PI * PI / 6.0 - li2 - log * (1.0 - z).ln()
+}
+
+/// `ln(z)/(1 − z) = d Li₂(1 − z)/dz` on the sheet of `log`; regular at `z = 1` on the principal one.
+pub(super) fn log_over_one_minus_complex(z: Complex64, log: Complex64) -> Complex64 {
+    let x = z - 1.0;
+    if x.norm() < 0.1 && is_principal(z, log) {
+        return -log_1p_over(x);
+    }
+    -log / x
+}
+
+/// `ln(1 + x)/x` for complex `x`, the principal logarithm.
+pub(super) fn log_1p_over(x: Complex64) -> Complex64 {
+    if x.norm() < 0.1 {
+        // Σ (−x)ⁿ/(n + 1), truncated below 10⁻¹⁷.
+        return (1..=17)
+            .rev()
+            .fold(Complex64::ZERO, |sum, n| 1.0 / n as f64 - sum * x);
+    }
+    (1.0 + x).ln() / x
+}
+
+/// Whether `log` is the principal logarithm of a `z` with positive real part.
+fn is_principal(z: Complex64, log: Complex64) -> bool {
+    z.re > 0.0 && log.im.abs() < 3.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +153,40 @@ mod tests {
                     "|r| = {size}, {turns} half turns: {continued} against {expected}"
                 );
             }
+        }
+    }
+
+    /// The same for an endpoint anywhere in the complex plane, where the
+    /// logarithm is the principal one or not by the length of the path, with
+    /// the derivative taken from the code as well. Blind to the sheet the
+    /// caller asks for.
+    #[test]
+    fn the_complex_continuation_is_the_integral_along_the_path() {
+        for size in [0.2_f64, 0.9, 1.3, 7.0] {
+            for turns in [-1.9_f64, -1.3, -0.7, -0.05, 0.05, 0.7, 1.3, 1.9] {
+                let start = Complex64::new(size.ln(), 0.0);
+                let end = start + Complex64::new(0.0, PI * turns);
+                let steps = 400;
+                let step = (end - start) / steps as f64;
+                let integral: Complex64 = (0..steps)
+                    .map(|k| {
+                        let a = start + step * k as f64;
+                        super::super::segment_mean(a, a + step, |log| {
+                            log.exp() * log_over_one_minus_complex(log.exp(), log)
+                        }) * step
+                    })
+                    .sum();
+                let continued = li2_one_minus_complex(end.exp(), end);
+                let expected = li2_one_minus(size, start) + integral;
+                assert!(
+                    (continued - expected).norm() < 1e-12,
+                    "|z| = {size}, {turns} half turns: {continued} against {expected}"
+                );
+            }
+        }
+        for x in [0.0999, 0.1001] {
+            let x = Complex64::new(0.6 * x, 0.8 * x);
+            assert_close(log_1p_over(x) * x, (1.0 + x).ln());
         }
     }
 }

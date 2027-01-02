@@ -7,6 +7,8 @@ use super::four_point::PAIRS;
 use super::*;
 use crate::oneloop::testing::{gauss_legendre, permutations, worst_of};
 
+mod massive;
+
 const MU2: f64 = 1.7;
 
 fn at_scale() -> ClosedForm {
@@ -884,7 +886,7 @@ fn unsupported_configurations_are_refused() {
         refused(
             integrals.d0([0.0, 0.0, 0.0, 0.0, 3.0, -1.0], one_mass(i)),
             "D0",
-            "internal masses",
+            "massless and massive propagators together",
         );
     }
     for i in 0..3 {
@@ -892,9 +894,22 @@ fn unsupported_configurations_are_refused() {
         refused(
             integrals.c0([0.0, 0.0, -1.0], [m[0], m[1], m[2]]),
             "C0",
-            "internal masses",
+            "massless and massive propagators together",
         );
     }
+    refused(
+        integrals.c0([50.0, 70.0, 200.0], [25.0, 9.0, 4.0]),
+        "C0",
+        "no real momenta",
+    );
+    refused(
+        integrals.c0([-1.0, -4.0, -9.0], [1.0, 2.0, 3.0]),
+        "C0",
+        "vanishing Källén function",
+    );
+    // At the threshold of two equal legs the derivative of the bubble is infinite.
+    refused(integrals.c0([4.0, 0.0, 4.0], [1.0; 3]), "C0", "no digit");
+    refused(integrals.d0([5.0; 6], [1.0; 4]), "D0", "every pair");
     refused(
         integrals.d0([0.1, 0.2, 0.3, 0.4, 3.0, -1.0], [0.0; 4]),
         "D0",

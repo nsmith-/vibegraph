@@ -13,6 +13,7 @@ use super::reduction::{reduce, Propagators, TensorCoefficients, TensorError};
 use super::{magnitude, Estimate};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::oneloop::laurent::Laurent;
+use crate::oneloop::scalar::ClosedForm;
 use crate::oneloop::testing::{gauss_legendre, permutations, worst_of};
 use crate::oneloop::{ScalarIntegralError, ScalarIntegrals};
 
@@ -1071,6 +1072,26 @@ fn integrals_without_a_reduction_are_errors() {
         reduce(&Massless, 0.0, &massive, 0),
         Err(TensorError::Scalar(unsupported("B0")))
     );
+}
+
+/// The bound that comes with a scalar integral is the one the reduction starts
+/// from, not the accuracy stated for all of them.
+///
+/// The masses are far above the invariants, where the scalar box loses digits.
+/// Blind to whether the bound is right.
+#[test]
+fn the_bound_of_a_scalar_integral_enters_the_reduction() {
+    let (p, m) = ([0.0, 0.0, 0.0, 0.5, 3.0, -1.0], [1e7; 4]);
+    let scalars = ClosedForm::new(MU2);
+    let (value, bound) = scalars.d0_with_precision(p, m).unwrap();
+    let bound = bound.unwrap();
+    assert!(bound > 1e3 * ClosedForm::PRECISION);
+    let propagators = Propagators::quadrangle(p, m);
+    let reduced = reduce(&scalars, ClosedForm::PRECISION, &propagators, 1).unwrap();
+    let scalar = reduced.get(&[]);
+    assert_eq!(scalar.value, value);
+    assert!((scalar.relative_error() / bound - 1.0).abs() < 1e-12);
+    assert!(reduced.get(&[1]).relative_error() > bound);
 }
 
 /// Without any scale an integral vanishes, whatever its rank, and no scalar
