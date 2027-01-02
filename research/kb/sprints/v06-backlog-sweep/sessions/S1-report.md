@@ -91,7 +91,16 @@ record's own momenta:
 **End to end**, MadEvent with both states corrected in its own source (a scratch
 directory, nothing committed), against vibegraph's three seeds:
 
-Pending: the second corrected seed is running.
+| MadEvent sample | `SCALUP` p (D) | `AQCDUP` p |
+|---|---|---|
+| banked | 2.9e-4, 1.6e-2, 2.6e-4 (0.019–0.027) | 3.0e-4, 1.3e-2, 4.2e-4 |
+| replay, as shipped | 1.4e-4, 7.7e-3, 1.6e-4 (0.021–0.027) | 1.7e-4, 1.0e-2, 1.5e-4 |
+| corrected, seed 21 | 0.77, 0.86, 0.46 (0.008–0.011) | 0.38, 0.46, 0.86 |
+| corrected, seed 22 | 0.50, 0.89, 0.17 (0.007–0.014) | 0.18, 0.67, 0.23 |
+
+Seed 21 is the replay's seed. Its corrected run shares 4619 events with the replay, and
+on all 4619 it prints exactly the scale vibegraph computes for that channel and those
+legs. Seed 22 is an independent sample.
 
 **What a KS distance can see here.** At 10 000 reference events and n_eff ≈ 17 000,
 p = 0.05 is D ≈ 0.017 and the 1e-4 floor is D ≈ 0.028. An offset of 0.0174 sits

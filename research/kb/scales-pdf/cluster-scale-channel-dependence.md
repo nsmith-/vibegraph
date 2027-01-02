@@ -128,11 +128,12 @@ vibegraph's three seeds against its 10 000 events:
 | banked | 2.9e-4, 1.6e-2, 2.6e-4 (0.019–0.027) | 3.0e-4, 1.3e-2, 4.2e-4 |
 | replay, as shipped | 1.4e-4, 7.7e-3, 1.6e-4 (0.021–0.027) | 1.7e-4, 1.0e-2, 1.5e-4 |
 | corrected, seed 21 | 0.77, 0.86, 0.46 (0.008–0.011) | 0.38, 0.46, 0.86 |
+| corrected, seed 22 | 0.50, 0.89, 0.17 (0.007–0.014) | 0.18, 0.67, 0.23 |
 
-σ is the same to every printed digit (7.142754e-7 pb). The corrected run keeps
-4619 of the replay's events, and on all 4619 it prints the scale vibegraph
-computes for that channel and those legs. So its seed 21 sample is not
-independent of the replay's.
+At seed 21, the replay's seed, σ is the same to every printed digit
+(7.142754e-7 pb). That run keeps 4619 of the replay's events, and on all 4619 it
+prints the scale vibegraph computes for that channel and those legs. So its
+sample is not independent of the replay's; seed 22's is.
 
 **What the two-sample KS can see.** With 10 000 reference events and an
 effective 17 000 of ours, the 1e-4 floor is crossed at D ≈ 0.028 and p = 0.05 at
