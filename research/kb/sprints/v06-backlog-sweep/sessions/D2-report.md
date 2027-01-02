@@ -219,4 +219,20 @@ when one is moved alone: it refuses two values).
 
 ## Gate
 
-Running on f5c63fa; to be filled in.
+On f5c63fa (integration branch b2ead9c merged); only files under `research/kb/` changed after it.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings`, and with both `extended-validation` features | clean, both |
+| `cargo test --workspace --no-fail-fast` | 2784 passed, 0 failed |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2784 passed, 0 failed |
+| `pixi run --skip-deps -e madgraph validate-couplings` | 50 passed |
+| … `validate-scales`, `validate-scale-couplings`, `validate-lhef`, `validate-mlm-samples` | 10, 1, 3, 1 passed |
+| `cargo test -p vibegraph --profile release-debug --features extended-validation --test cli_decay_chain_events --test cli_generate_proton` | 20 passed |
+| `pixi run --skip-deps -e pythia generate-pythia-samples`, `validate-pythia` | exit 0, both |
+| `python3 scripts/kb.py lint` | 0 errors, 12 warnings |
+
+**Not run:** the whole of `pixi run validate`; `validate-kt-cluster`, `validate-mlm-dumps`,
+`validate-mlm-sigma` and `validate-mlm-pythia` (`coupling/` is unchanged, and the matched record
+is covered by `validate-mlm-samples` only); any private card.
