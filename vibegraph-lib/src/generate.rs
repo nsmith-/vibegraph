@@ -1444,7 +1444,7 @@ fn generate_proton_sample(
     let beams = ProtonBeams::from_run_card(rc);
     let sqrt_s_had = beams.sqrt_s();
 
-    let MultiplicityGroups { groups, vetoes } = multiplicity_groups_of_with(
+    let MultiplicityGroups { groups, vetoes, .. } = multiplicity_groups_of_with(
         artifact.sets.clone(),
         precompiled,
         &forbidden_onshell(parsed, model)?,
@@ -1452,7 +1452,7 @@ fn generate_proton_sample(
         evaluated,
         rc,
     )
-    .map_err(err)?;
+    .map_err(|e| err(e.to_string()))?;
     refuse_rounding_on_mixed_multiplicity(options.strategy, groups.len())?;
     let mut parts_records = Vec::with_capacity(groups.len());
     // Under matching every record lists the resonances the clustering found on

@@ -10,7 +10,7 @@
 //! [`hadronic_totals`] and [`fixed_energy_totals`] read them off a finished
 //! integration, and say of a line without one why it has none.
 
-use crate::cuts::UnmetRankMinimum;
+use crate::cuts::UnmetMinimum;
 use crate::diagrams::{DiagramSet, SupportedCard};
 use crate::hadronic::{ChannelIntegration, ShareResult};
 use crate::multiplicity::MultiplicitySum;
@@ -187,6 +187,27 @@ impl SetLines {
         Ok(PartLines { slots, groups_of })
     }
 
+    /// The slots `part`, a phase space left out of the sum, holds lines of.
+    ///
+    /// # Errors
+    ///
+    /// Where a member of `part` is not a reordering of any of `sets`.
+    pub fn slots_of(
+        &self,
+        part: &FlavorGroups,
+        sets: &[DiagramSet],
+        model: &UFOModel,
+    ) -> Result<Vec<usize>, String> {
+        if self.slots.len() == 1 {
+            return Ok(vec![0]);
+        }
+        let members = self.of_members(part, sets, model)?;
+        let mut slots: Vec<usize> = members.into_iter().flatten().collect();
+        slots.sort_unstable();
+        slots.dedup();
+        Ok(slots)
+    }
+
     /// Whether every set of `slot` has a matrix element that vanishes at the
     /// card.
     fn vanishes(
@@ -235,8 +256,8 @@ pub enum ZeroCause {
 /// What is known of the cuts that rejected every point of a line.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CutCause {
-    /// A rank minimum the final state has too few legs for.
-    Rank(UnmetRankMinimum),
+    /// A transverse-momentum minimum the final state has too few legs for.
+    Minimum(UnmetMinimum),
     /// A transverse-momentum minimum on a single outgoing particle, which has
     /// none.
     OneBody,
@@ -247,7 +268,7 @@ pub enum CutCause {
 impl std::fmt::Display for ZeroCause {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ZeroCause::Cuts(CutCause::Rank(unmet)) => {
+            ZeroCause::Cuts(CutCause::Minimum(unmet)) => {
                 write!(f, "the cuts reject every point: {unmet}")
             }
             ZeroCause::Cuts(CutCause::OneBody) => write!(
@@ -280,6 +301,9 @@ pub struct SlotTotal {
 /// its shares of the phase spaces that hold it ([`PartLines`], one per part of
 /// `integ`), summed, with their errors in quadrature.
 ///
+/// `left_out` are the phase spaces the cuts took out of the sum before it was
+/// built
+/// ([`MultiplicityGroups::left_out`](crate::multiplicity::MultiplicityGroups::left_out)),
 /// `per_channel` and `shares` are the integration's, and `passed` says per part
 /// and flavour group whether the cuts accepted any point of it
 /// ([`MultiplicitySum::groups_passed_cuts`]).
@@ -288,6 +312,7 @@ pub fn hadronic_totals(
     lines: &SetLines,
     parts: &[PartLines],
     groups: &[FlavorGroups],
+    left_out: &[FlavorGroups],
     integ: &MultiplicitySum<'_>,
     per_channel: &[ChannelIntegration],
     shares: &[ShareResult],
@@ -300,7 +325,7 @@ pub fn hadronic_totals(
         .map(|slot| {
             let (mut integral, mut variance) = (0.0, 0.0);
             // Per flavour group holding a member of the slot and not vanishing
-            // at the card: its unmet rank minimum, and whether a point passed.
+            // at the card: its unmet minimum, and whether a point passed.
             let mut live: Vec<LiveGroup> = Vec::new();
             for (k, part) in parts.iter().enumerate() {
                 let Ok(at) = part.slots.binary_search(&slot) else {
@@ -323,8 +348,20 @@ pub fn hadronic_totals(
                 if lines.vanishes(slot, sets, model, evaluated) {
                     ZeroCause::VanishingMatrixElement
                 } else if live.is_empty() {
-                    // Left out of the sum when the card was decomposed.
-                    ZeroCause::Cuts(CutCause::OneBody)
+                    // Left out of the sum when the card was decomposed: with its
+                    // decomposition kept for a minimum, without for a single
+                    // outgoing particle.
+                    left_out
+                        .iter()
+                        .filter(|part| {
+                            lines
+                                .slots_of(part, sets, model)
+                                .is_ok_and(|held| held.contains(&slot))
+                        })
+                        .find_map(part_unmet_minimum)
+                        .map_or(ZeroCause::Cuts(CutCause::OneBody), |unmet| {
+                            ZeroCause::Cuts(CutCause::Minimum(unmet))
+                        })
                 } else {
                     cause_of(&live)
                 }
@@ -339,27 +376,36 @@ pub fn hadronic_totals(
         .collect()
 }
 
-/// A flavour group whose matrix element does not vanish at the card: the rank
+/// A flavour group whose matrix element does not vanish at the card: the
 /// minimum its final state cannot meet, if any, and whether the cuts accepted
 /// any point of it.
-type LiveGroup = (Option<UnmetRankMinimum>, bool);
+type LiveGroup = (Option<UnmetMinimum>, bool);
+
+/// The minimum that no point of `part` can pass, where every flavour group of it
+/// that does not vanish at the card has one; the first group's is named.
+pub fn part_unmet_minimum(part: &FlavorGroups) -> Option<UnmetMinimum> {
+    let mut live = part.groups().iter().filter(|g| !g.vanishes());
+    let first = live.next()?.cuts().unmet_minimum()?;
+    live.all(|g| g.cuts().unmet_minimum().is_some())
+        .then_some(first)
+}
 
 /// The [`LiveGroup`]s among the groups `of` numbers.
 fn live_groups(groups: &FlavorGroups, passed: &[bool], of: &[usize]) -> Vec<LiveGroup> {
     of.iter()
         .map(|&g| (&groups.groups()[g], passed[g]))
         .filter(|(g, _)| !g.vanishes())
-        .map(|(g, passed)| (g.cuts().unmet_rank_minimum(), passed))
+        .map(|(g, passed)| (g.cuts().unmet_minimum(), passed))
         .collect()
 }
 
 /// Why `live`, every group of a line or a phase space that does not vanish at
 /// the card, gave no cross section.
 fn cause_of(live: &[LiveGroup]) -> ZeroCause {
-    let unmet: Option<Vec<&UnmetRankMinimum>> = live.iter().map(|(u, _)| u.as_ref()).collect();
+    let unmet: Option<Vec<&UnmetMinimum>> = live.iter().map(|(u, _)| u.as_ref()).collect();
     match unmet.as_deref() {
         Some([]) => ZeroCause::VanishingMatrixElement,
-        Some([first, ..]) => ZeroCause::Cuts(CutCause::Rank((*first).clone())),
+        Some([first, ..]) => ZeroCause::Cuts(CutCause::Minimum((*first).clone())),
         None if live.iter().all(|&(_, passed)| !passed) => ZeroCause::Cuts(CutCause::Unnamed),
         None => ZeroCause::NoWeight,
     }

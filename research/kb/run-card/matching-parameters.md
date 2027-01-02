@@ -76,14 +76,14 @@ and per-pair `xqcut` thresholds, from which `set_peaks` (`myamp.f:207-594`;
 the leg floors at `:345-348`, the pair floor at `:395`, the ŝ lower limit at
 `:540-582`) builds phase-space hints: jet energy floors `max(ptj, √(xqcut² − m²))`,
 an extra floor of `xqcut` on the energy of an outgoing pair meeting in an
-s-channel of the given channel, and a lower limit on τ, `(Σ xe)²/s`. The τ
-limit acts as a hard cut. With the resolved `ptj = xqcut` (the default, the
+s-channel of the given channel, and a τ minimum, `(Σ xe)²/s`. That minimum is
+the scale of the τ map, not a limit: τ below it is integrated, by few points. With the resolved `ptj = xqcut` (the default, the
 only `ktscheme` accepted being 1) it is implied by the rewritten cuts — a leg's
 energy is at least its pT, and a pair holding a cut jet has at least `xqcut` —
-so it cuts nothing; `cuts::madevents_xqcut_tau_floor_is_implied_by_the_rewritten_cuts`
+so nothing passing the cuts lies below it; `cuts::madevents_xqcut_tau_floor_is_implied_by_the_rewritten_cuts`
 pins that on 200k sampled points. With a resolved `ptj < xqcut`
-(`auto_ptj_mjj = F`, or `ptj < 0`) it becomes a σ-changing cut that differs
-between integration channels, and rather than build a channel-dependent cut the
+(`auto_ptj_mjj = F`, or `ptj < 0`) points that pass do lie below it, where
+MadEvent's own sample is thin, channel by channel, and the
 card is refused (`XqcutAboveJetThreshold`)[^n41-m1]. MadGraph accepts that card,
 so this is a parity gap:
 [feature/mlm-ptj-below-xqcut-refused](../backlog/feature/mlm-ptj-below-xqcut-refused.md).

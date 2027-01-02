@@ -900,7 +900,7 @@ fn sigma_mixed_outgoing_masses_vs_mg() {
     );
 
     let parsed = parse_proc_card(MIXED_MASS_PROC, &ParsingOptions::default()).expect("proc card");
-    let MultiplicityGroups { groups, vetoes } =
+    let MultiplicityGroups { groups, vetoes, .. } =
         multiplicity_groups(&parsed, &model, &evaluated, &rc, EnumerationPool::Serial)
             .expect("a card of mixed outgoing masses decomposes");
     assert_eq!(groups.len(), 2, "one part per set of outgoing masses");

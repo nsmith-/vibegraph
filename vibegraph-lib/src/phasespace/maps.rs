@@ -137,6 +137,33 @@ pub struct ProcessShape {
     /// collider energy, on a final state of at least two jets
     /// ([`Cuts::upper_multijet_ht_bound`]).
     pub(crate) bounded_multijet_ht: bool,
+    /// Whether the cuts leave `ŝ` without a lower bound, so the `τ` range starts
+    /// at a floor of the sampling's own ([`ShatDraw::open`]).
+    pub(crate) open_shat: bool,
+}
+
+/// The `τ` range a hadronic integrand draws over, and where its lower end comes
+/// from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ShatDraw {
+    pub(crate) tau_min: f64,
+    pub(crate) tau_max: f64,
+    /// The cuts give no lower bound: `tau_min` is chosen by the sampling, below
+    /// what the cross section resolves.
+    pub(crate) open: bool,
+}
+
+impl ShatDraw {
+    /// The range `cuts` bound at hadronic invariant `s`, its lower end zero where
+    /// they give none.
+    pub(crate) fn of_cuts<B: ChannelBounds + ?Sized>(cuts: &B, s: f64) -> ShatDraw {
+        let (tau_min, tau_max) = cuts.tau_range(s);
+        ShatDraw {
+            tau_min,
+            tau_max,
+            open: false,
+        }
+    }
 }
 
 /// The share of the logarithmic `τ` map's unit interval below which a
@@ -299,10 +326,28 @@ impl ProcessShape {
         sqrt_s: f64,
         cuts: &B,
     ) -> Self {
+        let range = ShatDraw::of_cuts(cuts, sqrt_s * sqrt_s);
+        Self::over(diagrams, model, sqrt_s, cuts, range)
+    }
+
+    /// [`of`](Self::of), with the `τ` range drawn over given rather than read off
+    /// the cuts.
+    pub(crate) fn over<'d, B: ChannelBounds + ?Sized>(
+        diagrams: impl IntoIterator<Item = &'d Diagram>,
+        model: &EvaluatedModel,
+        sqrt_s: f64,
+        cuts: &B,
+        range: ShatDraw,
+    ) -> Self {
         let floor = cuts.spacelike_floor();
         let s = sqrt_s * sqrt_s;
-        let (tau_min, tau_max) = cuts.tau_range(s);
+        let ShatDraw {
+            tau_min,
+            tau_max,
+            open,
+        } = range;
         let mut shape = ProcessShape {
+            open_shat: open,
             bounded_multijet_ht: cuts.upper_multijet_ht_bound().is_some_and(|ht| ht < sqrt_s),
             ..ProcessShape::default()
         };
@@ -528,6 +573,11 @@ fn auto_tau(shape: &ProcessShape) -> (TauMap, &'static str) {
             "the run card bounds the jets' HT from above, below the collider energy, \
              on two jets or more, which forces high-ŝ events into forward jets",
         )
+    } else if shape.open_shat {
+        (
+            TauMap::Log,
+            "no cut bounds ŝ from below, and the 1/τ² map would draw every point at the floor",
+        )
     } else {
         (
             TauMap::InverseSquare,
@@ -617,6 +667,7 @@ mod tests {
             whole_state_resonance: false,
             narrow_whole_state_resonance: false,
             bounded_multijet_ht: false,
+            open_shat: false,
         };
         assert_eq!(auto.resolve(&with), flipped);
     }
@@ -893,6 +944,7 @@ mod tests {
             whole_state_resonance: false,
             narrow_whole_state_resonance: false,
             bounded_multijet_ht: false,
+            open_shat: false,
         };
         let asked = MapOptions {
             split_angle: Some(SplitAngle::Isotropic),
