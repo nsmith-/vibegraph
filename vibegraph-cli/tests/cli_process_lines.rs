@@ -194,6 +194,30 @@ fn a_line_the_cuts_reject_whole_is_named_with_its_cut() {
     session.assert_no_share_called_missing(&stream);
 }
 
+/// A line of one outgoing particle under a transverse-momentum minimum is left
+/// out of the sum when the card is decomposed: the record still holds it, at
+/// zero and for the cuts, and the run warns of it once.
+#[test]
+fn a_single_particle_line_its_pt_minimum_cuts_stays_in_the_record() {
+    let session = Session::new(
+        "import model sm\ngenerate p p > z\nadd process p p > z j\n",
+        &format!("{RUN_CARD}  {{23: 10.0}} = pt_min_pdg\n  False = use_syst\n"),
+    );
+    let stream = session.integrate("proc_card.dat", 1);
+    let result = result(&stream);
+    let zeroed = &lines(result)[0];
+    assert_eq!(zeroed["process"], "p p > z");
+    assert_eq!(zeroed["sigma"], 0.0);
+    assert_eq!(zeroed["zeroed_by"]["type"], "cuts");
+    assert_lines_sum_to_sigma(result);
+    assert_eq!(warnings(&stream, "contribute nothing").len(), 1);
+    assert_eq!(
+        warnings(&stream, "no cross section"),
+        Vec::<&str>::new(),
+        "the line is warned of twice"
+    );
+}
+
 /// A phase space the cuts reject whole is named where the line it belongs to
 /// has another that passes: a `b` floor above half the collision energy leaves
 /// the line its `d` quarks.
