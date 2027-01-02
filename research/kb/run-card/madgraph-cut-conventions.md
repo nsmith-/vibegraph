@@ -129,7 +129,7 @@ on a given process[^n18-h6][^n18-outcome].
 Implemented: the ŝ window; single-leg pT, E, rapidity min and max for classes
 j, b, a, l; pairwise ΔR and invariant mass (min and max) over the class-pair
 tags; `ptll`; `mmnl`; `htjmin`, `htjmax`, `ihtmin`, `ihtmax`; the pT-ranked
-jet and lepton cuts (below); the decay-chain Breit–Wigner windows (`cut_bw` in
+jet and lepton cuts, missing transverse momentum and photon isolation (below); the decay-chain Breit–Wigner windows (`cut_bw` in
 `myamp.f`: a forced line rejects the point unless `|√p² − M| < bwcutoff·Γ`,
 a positive Γ floored at `M·small_width_treatment`) and `cut_decays`. Under `xqcut > 0` the
 jet thresholds are rewritten first ([run-card/matching-parameters](matching-parameters.md)).
@@ -151,25 +151,78 @@ its `τ` floor `smin` (`setcuts.f:534-566`, `:639-670`, applied at
 the members' own pT minima). `smin` is the scale of MadEvent's `1/ŝ` map and
 removes no phase space
 ([phase-space/hadronic-tau-y-sampling](../phase-space/hadronic-tau-y-sampling.md)).
-In two cases it can exceed the cuts' own bound, so MadEvent samples the interval
-between the two with few points, and both are refused by name: `cutuse = 1` with
-a jet bound on (whose "all fail" rule is also not implemented), and a ranked class
-mixing cut and uncut members with a positive single-leg minimum (the per-leg
-terms can count the hardest member's bound twice).
+It can exceed the cuts' own bound: from a negative `misset`, whose square enters
+it (`setcuts.f:675`); from a ranked class that mixes cut and uncut members under a
+single-leg minimum, whose per-leg terms can count the hardest member's bound twice;
+and from three or more per-PDG codes, through the loop index of `setcuts.f:681`.
+MadEvent then draws the interval between the two with a probability of about
+`smin/s`. The cross section is the same integral, but a run of ordinary length can
+read low. The `smin_above_cuts` rows of `gen_refused_card_sigma.sh` are one card of
+each kind, at beam energies low enough for MadEvent to reach the interval:
 
+- a negative `misset` runs here, and MadEvent agrees;
+- the mixed ranked class and the three per-PDG codes are refused. MadEvent reads
+  0.6 % and 1.2 % below this crate there, and agrees with it once its `smin` is held
+  below what the cuts allow.
 
-`UNIMPLEMENTED_CUTS` lists `misset(max)`, `ptheavy`,
+`cutuse = 1` with a jet bound on is refused, since
+its "all fail" rule is not implemented.
+
+**Missing transverse momentum** (`misset`, `missetmax`; `cuts.f:346-383`). The
+vector sum of the momenta of the `is_a_nu` legs: PDG 12, 14 and 16, and nothing
+else in any version read from 2.6.0 to 3.8.2. Decay products count under
+`cut_decays = F` too. A final state with no such leg is not cut, so the card's cut
+does nothing there; the CLI warns when that holds of every subprocess. CMS's dark-matter
+gridpacks ship a `setcuts.f` with one more line, which also sets `is_a_nu` for the
+dark-matter particle. In this crate:
+
+- `pdgs_as_neutrinos = 52` (a comma-separated list of PDG codes, vibegraph's own
+  run-card entry) is that line. A listed code counts wherever `is_a_nu` is read:
+  `misset`, `missetmax`, `mmnl`, `ptllmin`, `ptllmax`. It changes no other cut on
+  the particle. Quarks, charged leptons, the gluon, the photon and the W cannot be
+  listed.
+- A missing-momentum cut on a final state with a neutral colourless particle that is
+  neither a neutrino, a Standard Model boson nor listed is refused, naming the particle
+  and the entry, where MadGraph silently leaves it out
+  ([P4](../sprints/v06-backlog-sweep/decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md)).
+- MadGraph 3.7.1 runs a card that carries the entry and cuts as if it did not: it
+  logs `Found unexpected entry in run_card`, writes the value into `run_card.inc` as a
+  variable nothing reads, and gives the same events.
+
+**Photon isolation** (`ptgmin`, `R0gamma`, `xn`, `epsgamma`, `isoEM`;
+`cuts.f:1104-1222`). On at any `ptgmin` but 0. Every photon needs
+`pT ≥ ptgmin`, and inside `R0gamma` the partners' summed `pT` out to a distance ΔR
+may reach `epsgamma·pT_γ·((1 − cos ΔR)/(1 − cos R0gamma))^|xn|`. The partners are the
+jet class (`maxjetflavor` decides the b) and, in a second sum at `isoEM = T`, the
+charged leptons and other photons. `do_cuts` is not read. Three points differ from
+the other cuts:
+
+- ΔR uses pseudorapidity (`iso_getdr`), in the partonic centre of mass. For a
+  massive partner that distance changes under a boost, so the frame matters.
+- `ptgmin > 0` zeroes `pta` and `draj` on the card (`banner.py:4516-4522`); a
+  negative `ptgmin` isolates and keeps both.
+- The second sum is compared with the limit at the wrong distance, so any charged
+  lepton or second photon inside the cone rejects the event. This crate does the same
+  ([P3](../sprints/v06-backlog-sweep/decisions/P3-reproduce-isoem-nearest-neighbour-rule.md)).
+
+Isolation closes a photon's collinear limit only towards the partners it covers, and
+only at `R0gamma > 0` with `xn ≠ 0` (or `epsgamma ≤ 0`). A massless b at
+`maxjetflavor = 4`, or a lepton at `isoEM = F`, still needs `drab` or `dral`, and the
+refusal of an uncut collinear photon says which.
+
+MadGraph's decisions on both cuts are banked point by point in
+`validation/madgraph/cut_decisions_reference.json` and read by
+`vibegraph-lib/tests/cut_decisions.rs`.
+
+`UNIMPLEMENTED_CUTS` lists `ptheavy`,
 `xpt{j,b,a,l}`, the
-partial sums `ht2min`..`ht4max`, `ptgmin` (Frixione isolation), `xetamin`/`deltaeta` (VBF),
+partial sums `ht2min`..`ht4max`, `xetamin`/`deltaeta` (VBF),
 `ktdurham`/`dparameter`/`ptlund` (CKKW-L merging) and the per-PDG dictionary
 cuts. `Cuts::compile` returns `CutError::UnimplementedCutActive` when any of
 them differs from its MadGraph default — or from the reset value MadGraph's
 `remove_all_cut` gives a decay card, which is equally inactive. An active but
 unimplemented cut is never silently ignored; the error marks exactly when a real
-process needs one implemented[^n18-design][^n18-outcome]. The isolation
-parameters (`r0gamma`, `xn`, `epsgamma`, `isoem`) qualify only refused cuts and
-are classified benign
-([run-card/field-classification](field-classification.md)).
+process needs one implemented[^n18-design][^n18-outcome].
 `mxx_only_part_antipart` is consumed: its keys join MadGraph's `pdg_cut` list
 beside `pt_min_pdg`'s (`banner.py:4708-4750`), so a listed leg's class cuts are
 replaced by the per-PDG defaults (`setcuts.f:318-334`), and a light code is

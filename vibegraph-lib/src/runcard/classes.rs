@@ -63,6 +63,10 @@ const R_BWCUTOFF: &str = "cuts::Cuts::compile_with, the half-width in widths of 
                           window (myamp.f:179) and of the channel maps' forced draws; and \
                           coupling::scales::ScaleChoice::from_run_card, whose clustering \
                           reads it for the on-shell test";
+const R_AS_NEUTRINOS: &str = "cuts::Cuts::compile, which counts the listed PDG codes beside the \
+                              neutrinos in misset, missetmax, mmnl, ptllmin and ptllmax. This \
+                              crate's own key: MadGraph fixes the list to the neutrinos, and a \
+                              dark-matter sample there adds its codes to setcuts.f by hand";
 const R_CUT_LITERAL: &str = "cuts::Cuts::compile, by literal name";
 const R_CUT_SINGLE: &str = "cuts::Cuts::compile's single-leg block; the name is built as \
                             pt{c} / e{c}max / eta{c}min and so on over the jet, b, photon and \
@@ -85,8 +89,12 @@ const R_MXX_PART_ANTIPART: &str = "cuts::Cuts::compile's per-PDG single-leg bloc
                                    its codes into pdg_cut as banner.py:4711 does, and \
                                    cuts::detect_unimplemented, which refuses the codes MadGraph \
                                    refuses";
-const R_PTGMIN: &str = "cuts::detect_unimplemented, and cuts::Cuts::compile, which raises the \
-                        photon pT threshold to it";
+const R_PTGMIN: &str =
+    "cuts::Cuts::compile, as the photon pT minimum and, at any value but 0, the \
+                        switch of photon isolation; and runcard::resolve_photon_isolation, \
+                        which zeroes pta and draj when it is positive (banner.py:4516)";
+const R_ISOLATION: &str = "cuts::isolation::Isolation::compile, which reads it when ptgmin is not \
+                           0, as cuts.f:1104 does";
 const R_SDE_STRATEGY: &str = "hadronic::configurations_weighted_by_amp2, which \
                               compile_configuration_weights and the scale source both call, \
                               and which reads it together with tmin_for_channel: matrix1.f weights \
@@ -151,8 +159,6 @@ const B_MLM: &str = "an MLM input MadEvent reads only on branches this crate nev
                      (unwgt.f:838), CKKW-L bookkeeping no weight, momentum or other record \
                      field depends on; pdgs_for_merging_cut qualifies only the ktdurham and \
                      ptlund merging cuts, which are hard errors as unimplemented cuts";
-const B_ISOLATION: &str = "Frixione photon isolation, read by cuts.f only inside its ptgmin \
-                           block; an active ptgmin is already a hard error";
 const B_ONIUM: &str = "a quarkonium cut MadGraph parses and never applies. banner.py:4318 and \
                        :4338 register ptonium and etaonium with legacy=True, which keeps them out \
                        of run_card.inc (include=False) and only warns when a card moves them; \
@@ -310,6 +316,7 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("bwcutoff",                Integrate, Consumed(R_BWCUTOFF)),
     ("cut_decays",              Integrate, Consumed(R_CUT_DECAYS)),
     ("identical_decay_pairing", Integrate, Consumed(R_DECAY_PAIRING)),
+    ("pdgs_as_neutrinos",       Integrate, Consumed(R_AS_NEUTRINOS)),
     ("dsqrt_shat",              Integrate, Consumed(R_CUT_LITERAL)),
     ("dsqrt_shatmax",           Integrate, Consumed(R_CUT_LITERAL)),
     ("nhel",                    Integrate, IgnoredPhysics { why: P_NHEL }),
@@ -318,14 +325,14 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("ptb",                     Integrate, Consumed(R_CUT_SINGLE)),
     ("pta",                     Integrate, Consumed(R_CUT_LITERAL)),
     ("ptl",                     Integrate, Consumed(R_CUT_SINGLE)),
-    ("misset",                  Integrate, Consumed(R_UNIMPL)),
+    ("misset",                  Integrate, Consumed(R_CUT_LITERAL)),
     ("ptheavy",                 Integrate, Consumed(R_UNIMPL)),
     ("ptonium",                 Integrate, IgnoredBenign(B_ONIUM)),
     ("ptjmax",                  Integrate, Consumed(R_CUT_SINGLE)),
     ("ptbmax",                  Integrate, Consumed(R_CUT_SINGLE)),
     ("ptamax",                  Integrate, Consumed(R_CUT_SINGLE)),
     ("ptlmax",                  Integrate, Consumed(R_CUT_SINGLE)),
-    ("missetmax",               Integrate, Consumed(R_UNIMPL)),
+    ("missetmax",               Integrate, Consumed(R_CUT_LITERAL)),
     ("ej",                      Integrate, Consumed(R_CUT_SINGLE)),
     ("eb",                      Integrate, Consumed(R_CUT_SINGLE)),
     ("ea",                      Integrate, Consumed(R_CUT_SINGLE)),
@@ -407,10 +414,10 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("ht3max",                  Integrate, Consumed(R_UNIMPL)),
     ("ht4max",                  Integrate, Consumed(R_UNIMPL)),
     ("ptgmin",                  Integrate, Consumed(R_PTGMIN)),
-    ("r0gamma",                 Integrate, IgnoredBenign(B_ISOLATION)),
-    ("xn",                      Integrate, IgnoredBenign(B_ISOLATION)),
-    ("epsgamma",                Integrate, IgnoredBenign(B_ISOLATION)),
-    ("isoem",                   Integrate, IgnoredBenign(B_ISOLATION)),
+    ("r0gamma",                 Integrate, Consumed(R_ISOLATION)),
+    ("xn",                      Integrate, Consumed(R_ISOLATION)),
+    ("epsgamma",                Integrate, Consumed(R_ISOLATION)),
+    ("isoem",                   Integrate, Consumed(R_ISOLATION)),
     ("xetamin",                 Integrate, Consumed(R_UNIMPL)),
     ("deltaeta",                Integrate, Consumed(R_UNIMPL)),
     ("ktdurham",                Integrate, Consumed(R_UNIMPL)),
@@ -686,7 +693,8 @@ mod tests {
         let mut mismatched: Vec<String> = Vec::new();
         for (name, _) in PARAM_DEFAULTS {
             let stored = param_default(name).expect("recognized");
-            if !matches!(stored, ParamValue::Opaque(_)) {
+            // `pdgs_as_neutrinos` is vibegraph's own key, which the dump cannot hold.
+            if !matches!(stored, ParamValue::Opaque(_)) || *name == "pdgs_as_neutrinos" {
                 continue;
             }
             opaque += 1;

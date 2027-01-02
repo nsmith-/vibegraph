@@ -1005,12 +1005,14 @@ pub fn process_external_legs(
         .iter()
         .enumerate()
         .map(|(i, &id)| {
-            let pdg = model.particle(id).pdg_code as i32;
+            let particle = model.particle(id);
+            let pdg = particle.pdg_code as i32;
             let mass = evaluated.mass(id);
             if i < eval.n_in() {
                 ExternalLeg::incoming(pdg, mass)
             } else {
-                ExternalLeg::outgoing(pdg, mass)
+                let neutral = particle.charge == 0.0 && particle.color.abs() == 1;
+                ExternalLeg::outgoing(pdg, mass).with_neutral_colourless(neutral)
             }
         })
         .collect()
@@ -4552,6 +4554,24 @@ mod tests {
         );
         assert!(!integ.has_constant_integrand());
         assert!(!ChannelIntegrand::is_constant(&integ));
+    }
+
+    /// Only an outgoing leg the model gives neither charge nor colour is marked so.
+    #[test]
+    fn the_legs_carry_which_are_neutral_and_colourless() {
+        let m = model();
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        for (process, marked) in [
+            ("u d~ > e+ ve g", [false, true, false]),
+            ("u u~ > z h g", [true, true, false]),
+        ] {
+            let eval = build_evaluator(process, &m, &evaluated);
+            let legs = process_external_legs(&eval, &m, &evaluated);
+            for (leg, &neutral) in legs[2..].iter().zip(&marked) {
+                let bare = ExternalLeg::outgoing(leg.pdg, leg.mass);
+                assert_eq!(*leg, bare.with_neutral_colourless(neutral), "{process}");
+            }
+        }
     }
 
     /// `Z → e+ e-` under a card with every threshold off satisfies every condition

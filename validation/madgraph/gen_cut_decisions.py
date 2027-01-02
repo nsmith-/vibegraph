@@ -20,6 +20,11 @@ table) a checked claim, and it says how far a point is from every threshold that
 decides it. A point closer than MARGIN is not used: cuts.f holds the isolation
 distances in single precision, and a comparison inside that rounding says nothing.
 
+`pdgs_as_neutrinos` is a run-card entry of this repository's own: PDG codes to count
+beside the neutrinos. MadGraph has no such key, so it is left off its card and becomes
+one line per code after setcuts.f's three neutrino lines, `is_a_nu(i)=.true.`, which is
+how a gridpack patches MadGraph to count a dark-matter particle.
+
 Usage: pixi run -e madgraph python validation/madgraph/gen_cut_decisions.py [CASE ...]
        (named cases replace their committed entries, the others are kept)
 """
@@ -60,7 +65,8 @@ SM, MSSM = "sm", "MSSM_SLHA2"
 # name: (family, model, process, overrides). The control family holds cards with
 # neither cut, on the processes and the point generators of the other two. The
 # met_dark_matter family records what MadGraph does where a neutral particle that
-# is no neutrino is in the final state, and is not meant to be reproduced.
+# is no neutrino is in the final state, and is not meant to be reproduced; the
+# met_listed family counts that particle through pdgs_as_neutrinos.
 CASES = {
     "control_evg": ("control", SM, "u d~ > e+ ve g", {"ptl": 25, "etal": 2.5, "ptj": 20}),
     "control_a_jj": ("control", SM, "u u~ > a g g", SEPARATION),
@@ -75,6 +81,11 @@ CASES = {
                          {"misset": 40, "cut_decays": False}),
     "met_dark_matter_only": ("met_dark_matter", MSSM, "u u~ > n1 n1 g", {"misset": 150, "ptj": 60}),
     "met_dark_matter_and_neutrinos": ("met_dark_matter", MSSM, "e+ e- > n1 n1 ve ve~", {"misset": 60}),
+    "met_listed": ("met_listed", MSSM, "u u~ > n1 n1 g",
+                   {"misset": 150, "ptj": 60, "pdgs_as_neutrinos": "1000022"}),
+    "met_listed_pair_and_mass": ("met_listed", MSSM, "u u~ > n1 n1 g", {
+        "missetmax": 200, "mmnl": 230, "mmnlmax": 600, "ptllmin": 40, "ptllmax": 250,
+        "pdgs_as_neutrinos": "1000022"}),
     "iso_a_j": ("iso", SM, "u u~ > a g", ISO),
     "iso_a_jj": ("iso", SM, "u u~ > a g g", ISO),
     "iso_a_jjj": ("iso", SM, "u u~ > a g g g", ISO),
@@ -118,6 +129,10 @@ def rapidity(p, m):
     return 0.5 * math.log((e + p[2]) / (e - p[2]))
 
 
+def listed(card):
+    return [int(c) for c in card.get("pdgs_as_neutrinos", "").split(",") if c]
+
+
 def classes(pdgs, card):
     """setcuts.f:217-237, the class of each leg."""
     out = []
@@ -131,7 +146,7 @@ def classes(pdgs, card):
             out.append("l")
         elif pdg == 22:
             out.append("a")
-        elif a in (12, 14, 16):
+        elif a in (12, 14, 16) or a in listed(card):
             out.append("n")
         else:
             out.append("-")
@@ -178,8 +193,26 @@ def expected(case, pdgs, masses, point, documented=False):
         if high >= 0:
             check(met <= high, met, high)
 
+    momenta = [[math.sqrt(m * m + sum(x * x for x in p))] + p for p, m in zip(point, masses)]
+    low, high = card.get("mmnl", 0), card.get("mmnlmax", -1)
+    group = [p for p, c in zip(momenta, cls) if c in "nl"]
+    if group and (low > 0 or high >= 0):
+        total = [sum(p[k] for p in group) for k in range(4)]
+        mass = math.sqrt(total[0] ** 2 - sum(x * x for x in total[1:]))
+        if low > 0:
+            check(mass >= low, mass, low)
+        if high >= 0:
+            check(mass <= high, mass, high)
+
     for i in range(len(point)):
         for j in range(i + 1, len(point)):
+            # setcuts.f:473-481; no case here holds a pair of charged leptons beside it.
+            if "n" in cls[i] + cls[j] and cls[i] in "nl" and cls[j] in "nl":
+                both = pt([a + b for a, b in zip(point[i], point[j])])
+                if card.get("ptllmin", 0) > 0:
+                    check(both >= card["ptllmin"], both, card["ptllmin"])
+                if card.get("ptllmax", -1) >= 0:
+                    check(both <= card["ptllmax"], both, card["ptllmax"])
             pair = "".join(sorted(cls[i] + cls[j]))
             r = {"jj": card["drjj"], "aj": card["draj"]}.get(pair, 0)
             if r > 0:
@@ -340,9 +373,25 @@ def process_directory(model, process):
     return directory
 
 
-def run_card(case):
+def run_card(case, own_keys=True):
     card = {**OFF, **CASES[case][3]}
+    if not own_keys:
+        card.pop("pdgs_as_neutrinos", None)
     return "".join("  %s = %s\n" % (value, key) for key, value in card.items())
+
+
+def count_as_neutrinos(directory, codes):
+    """MadGraph's setcuts.f with one more neutrino line per code of `codes`."""
+    path = os.path.join(directory, "SubProcesses", "setcuts.f")
+    original = path + ".orig"
+    if not os.path.exists(original):
+        shutil.copy(path, original)
+    lines = open(original).read().split("\n")
+    last, = [i for i, line in enumerate(lines) if "eq.16) is_a_nu(i)=.true." in line]
+    lines[last + 1:last + 1] = [
+        "         if (abs(idup(i,1,iproc)).eq.%d) is_a_nu(i)=.true." % c for c in codes]
+    with open(path, "w") as handle:
+        handle.write("\n".join(lines))
 
 
 def decide(case):
@@ -351,7 +400,8 @@ def decide(case):
     log = os.path.join(WORK, case + ".log")
     open(log, "w").close()
     with open(os.path.join(directory, "Cards", "run_card.dat"), "w") as handle:
-        handle.write(run_card(case))
+        handle.write(run_card(case, own_keys=False))
+    count_as_neutrinos(directory, listed(overrides))
     environment = dict(os.environ)
     environment["LDFLAGS"] = environment.get("LDFLAGS", "") + (
         " -lc++" if sys.platform == "darwin" else " -lstdc++")
