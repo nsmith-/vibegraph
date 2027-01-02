@@ -363,7 +363,9 @@ fn reweight_launches(
             format!(
                 "{}: {}",
                 path.display(),
-                vibegraph::reweight::ReweightError::ForbiddenSChannel { ids: forbidden }
+                vibegraph::reweight::ReweightError::ForbiddenSChannel {
+                    ids: forbidden.ids()
+                }
             ),
         ));
     }

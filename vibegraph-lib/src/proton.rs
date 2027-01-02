@@ -136,7 +136,7 @@ use crate::coupling::scales::{
 use crate::cuts::{cut_class, CutError, Cuts, ExternalLeg, ForcedResonances};
 use crate::diagrams::artifact::diagram_set_digest;
 use crate::diagrams::diagram::Diagram;
-use crate::diagrams::DiagramSet;
+use crate::diagrams::{DiagramSet, OnShellLists};
 use crate::hadronic::{
     bind_vetoes, enhancement_weights, mask_zeroed, share_offsets, vetoed_m2, vetoed_of,
     zeroed_diagonals, BoundVetoed, KeptClustering, ShareSplit, VetoedAmplitudes,
@@ -156,7 +156,7 @@ use crate::helas::repr::lanewise::{LaneBits, Lanewise, Mask};
 use crate::helas::repr::lorentz::LorentzVector;
 use crate::helas::repr::{debug_assert_log_domain_all, Real};
 use crate::lhef::resonance::SubprocessResonances;
-use crate::onshell::OnShellVeto;
+use crate::onshell::{set_marking, OnShellVeto, OnShellVetoError};
 use crate::pairing::{BoundPairings, PairingAmplitudes, PairingSplit};
 use crate::pdf::grid::AlphaSInfo;
 use crate::pdf::{flavor_slot, FlavorRow, PdfMember, FLAVOR_SLOTS};
@@ -854,6 +854,8 @@ pub enum ProtonError {
     Hadronic(#[from] HadronicError),
     #[error("cut compilation failed: {0}")]
     Cut(#[from] CutError),
+    #[error(transparent)]
+    OnShellVeto(#[from] OnShellVetoError),
     #[error("the enumeration produced no subprocess with diagrams")]
     NoSubprocess,
     #[error("subprocess {process} has {n_in} incoming legs; a beam decomposition needs 2")]
@@ -1317,6 +1319,7 @@ pub fn derive_flavor_groups(
 ) -> Result<FlavorGroups, ProtonError> {
     derive_flavor_groups_with(
         sets.into_iter().map(|s| (s, None)).collect(),
+        &OnShellLists::default(),
         model,
         evaluated,
         card,
@@ -1328,8 +1331,12 @@ pub fn derive_flavor_groups(
 /// `evaluated`. A set whose outgoing legs the decomposition reorders is
 /// compiled again in its new order; every other one is compiled only where it
 /// comes without an evaluator, the missing ones across the rayon pool.
+///
+/// Subprocesses on which the `$` lists of their process lines mark different
+/// propagators go into groups of their own.
 pub(crate) fn derive_flavor_groups_with(
     sets: Vec<(DiagramSet, Option<AmplitudeEvaluator>)>,
+    forbidden: &OnShellLists,
     model: &UFOModel,
     evaluated: &EvaluatedModel,
     card: &RunCard,
@@ -1443,6 +1450,11 @@ pub(crate) fn derive_flavor_groups_with(
         })
         .collect();
 
+    let markings = sets
+        .iter()
+        .map(|set| set_marking(set, forbidden, model))
+        .collect::<Result<Vec<_>, _>>()?;
+
     // Members of a group share the representative's initial-state average and
     // its per-leg helicity sums, so a polarized subprocess only ever joins one
     // polarized the same way, whatever its probe trace. They also share its
@@ -1464,6 +1476,15 @@ pub(crate) fn derive_flavor_groups_with(
                 tracing::debug!(
                     "{} shares the matrix element of {} but not its cut filter; grouped \
                      separately",
+                    labels[i],
+                    labels[head]
+                );
+                return None;
+            }
+            if markings[head] != markings[i] {
+                tracing::debug!(
+                    "{} shares the matrix element of {} but not the propagators its '$' \
+                     restriction marks; grouped separately",
                     labels[i],
                     labels[head]
                 );
@@ -7389,8 +7410,14 @@ mod tests {
                 (s.clone(), Some(evaluator))
             })
             .collect();
-        let with = derive_flavor_groups_with(precompiled, &m, &evaluated, &RunCard::default())
-            .expect("groups");
+        let with = derive_flavor_groups_with(
+            precompiled,
+            &OnShellLists::default(),
+            &m,
+            &evaluated,
+            &RunCard::default(),
+        )
+        .expect("groups");
         let without =
             derive_flavor_groups(sets, &m, &evaluated, &RunCard::default()).expect("groups");
         assert!(

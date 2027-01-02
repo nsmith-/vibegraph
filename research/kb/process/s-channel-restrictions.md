@@ -155,9 +155,24 @@ Scope of `$` here:
 - **`$` inside a decay** is refused (`Unsupported::DecayOnShellVeto`,
   [backlog](../backlog/feature/onshell-veto-on-decay-refused.md)). `z > e+ e- $ a` would be
   vacuous anyway: a two-body decay has no propagator, and a zero-width photon no window.
-- **Different `$` lists on different lines** of one card are refused
-  (`DiagramError::MixedOnShellVeto`,
-  [backlog](../backlog/feature/onshell-veto-lists-differing-per-line-refused.md)).
+- **Each process line has its own `$` list,** and it marks the subprocesses of that line
+  only (`OnShellLists`, found by the process number a diagram records). Subprocesses
+  marked differently never share a flavour group, even on one matrix element:
+  MadGraph keeps them apart too, since `IdentifyMETag` holds the process number and
+  each leg's `onshell` flag (`helas_objects.py:59`). Measured against MadGraph 3.7.1:
+  the amplitudes of `e+ e- > z mu+ mu- $ z` beside `e+ e- > z ta+ ta- $ h`, per diagram
+  (`chain_jamps/ee_to_llz_vetoes_per_line.json`), and the σ of
+  `u u~ > e+ e- $ z` beside `d d~ > e+ e- $ h`
+  (`onshell_veto_lists_sigma_reference.json`).
+- **Two lines that give the same subprocess**: in MadGraph neither wins. It generates and
+  keeps both, each marked by its own list, and sums them. This crate refuses such a card
+  (`DiagramError::DuplicateSubprocess`), with or without a `$`, because the sum counts the
+  subprocess twice. Two lines may still share a subprocess's particles with disjoint
+  polarizations or decay assignments, and then each keeps its own line's list.
+- **Two lines with one process number (`@N`) and different lists** are refused
+  (`DiagramError::MixedOnShellVeto`): a diagram records the number of its line and
+  nothing else of it. MadGraph accepts them. Different numbers, which is what
+  unnumbered lines get, avoid the refusal.
 - Reweighting refuses `$` processes
   ([backlog](../backlog/feature/reweight-forbidden-schannel-and-as-refused.md)).
 

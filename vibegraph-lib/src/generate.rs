@@ -28,7 +28,7 @@ use crate::amplitude_probe::{self, ProbeError, PROBE_REL_TOL};
 use crate::artifact::{channel_map_digest, IntegrateArtifact, StoredMaxima, StoredScanBudget};
 use crate::budget::StopSignal;
 use crate::cuts::{Cuts, ForcedResonances};
-use crate::diagrams::{forbidden_onshell_ids, DiagramSet, SupportedCard};
+use crate::diagrams::{forbidden_onshell_lists, DiagramSet, OnShellLists, SupportedCard};
 use crate::hadronic::{
     compile_classes, compile_subprocesses_with, initial_spin_color_average, process_external_legs,
     refuse_polarized_frame, subprocess_diagrams, FixedBeamIntegrand, HadronicError, InitialState,
@@ -700,7 +700,7 @@ fn generate_sample(
                 .collect();
             reweight_plan(
                 &filtered,
-                &forbidden_onshell(parsed, model)?,
+                &forbidden_onshell(parsed, model)?.ids(),
                 model,
                 evaluated,
                 l,
@@ -1531,7 +1531,7 @@ fn generate_proton_sample(
                 .collect();
             reweight_plan(
                 &members,
-                &forbidden_onshell(parsed, model)?,
+                &forbidden_onshell(parsed, model)?.ids(),
                 model,
                 evaluated,
                 l,
@@ -2065,10 +2065,13 @@ fn report(
     );
 }
 
-/// The card's forbidden on-shell s-channels (`$`) as PDG codes, empty for a card
-/// without them.
-fn forbidden_onshell(parsed: &SupportedCard, model: &UFOModel) -> Result<Vec<i64>, GenerateError> {
-    forbidden_onshell_ids(parsed, model).map_err(|e| err(e.to_string()))
+/// The card's forbidden on-shell s-channels (`$`) per process line, empty for a
+/// card without them.
+fn forbidden_onshell(
+    parsed: &SupportedCard,
+    model: &UFOModel,
+) -> Result<OnShellLists, GenerateError> {
+    forbidden_onshell_lists(parsed, model).map_err(|e| err(e.to_string()))
 }
 
 /// Whether any process line of the card carries decays, which is when an event

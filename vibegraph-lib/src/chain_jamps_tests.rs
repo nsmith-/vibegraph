@@ -35,7 +35,7 @@ use serde::Deserialize;
 use crate::diagrams::decay_pairing::{select_pairing, DecayPairing};
 use crate::diagrams::diagram::OnShell;
 use crate::diagrams::{
-    forbidden_onshell_ids, generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions,
+    forbidden_onshell_lists, generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions,
 };
 use crate::hadronic::compile_subprocesses;
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
@@ -66,8 +66,6 @@ enum Today {
 const FLOW: &str = "orienting a line across the stitched propagator is not validated";
 /// A `$` list on a decay.
 const DECAY_VETO: &str = "the veto marks the core process's propagators only";
-/// Process lines whose `$` lists differ.
-const MIXED_VETO: &str = "a card whose process lines differ in their '$' list";
 /// A core line that could be the decay's resonance with the decay's products.
 const AMBIGUOUS: &str = "which of them is on shell is ambiguous";
 
@@ -95,7 +93,7 @@ const ROWS: &[(&str, Today)] = &[
     ("ee_to_zh_h_eetata_vetoz", Today::Refused(DECAY_VETO)),
     ("ee_to_mumuh_h_eetata_vetoz", Today::Refused(DECAY_VETO)),
     ("ee_to_mumuh_vetoz_h_eetata", Today::Enforced),
-    ("ee_to_llz_vetoes_per_line", Today::Refused(MIXED_VETO)),
+    ("ee_to_llz_vetoes_per_line", Today::Enforced),
     ("mpvm_to_zepve_vetow_z_ee", Today::Enforced),
     ("ee_to_zmumu_vetoz_z_mumu", Today::Refused(AMBIGUOUS)),
     ("ee_to_ztata_vetoz_z_mumu", Today::Enforced),
@@ -244,19 +242,24 @@ fn build(
     let card =
         parse_proc_card(&text.join("\n"), &ParsingOptions::default()).map_err(|e| e.to_string())?;
     let sets = generate_from_proc_card(&card, model).map_err(|e| e.to_string())?;
-    let forbidden = forbidden_onshell_ids(&card, model).map_err(|e| e.to_string())?;
+    let forbidden = forbidden_onshell_lists(&card, model).map_err(|e| e.to_string())?;
     let run_card = RunCard::default();
     assert_eq!(run_card.float("bwcutoff"), table.bwcutoff);
+    // One set at a time: process lines of one card may differ in their final state.
     let vetoed = |sets: &[DiagramSet]| -> Result<Vec<Vetoed>, String> {
-        let evals = compile_subprocesses(sets, model, evaluated).map_err(|e| e.to_string())?;
-        let mut vetoes = subprocess_vetoes(sets, &evals, &forbidden, evaluated, &run_card)
-            .map_err(|e| e.to_string())?;
-        vetoes.resize_with(evals.len(), || None);
-        Ok(evals
-            .into_iter()
-            .zip(vetoes)
-            .map(|(eval, veto)| Vetoed { eval, veto })
-            .collect())
+        sets.iter()
+            .map(std::slice::from_ref)
+            .map(|set| {
+                let evals =
+                    compile_subprocesses(set, model, evaluated).map_err(|e| e.to_string())?;
+                let veto = subprocess_vetoes(set, &evals, &forbidden, evaluated, &run_card)
+                    .map_err(|e| e.to_string())?
+                    .pop()
+                    .flatten();
+                let eval = evals.into_iter().next().expect("a set with diagrams");
+                Ok(Vetoed { eval, veto })
+            })
+            .collect()
     };
     let sets: Vec<DiagramSet> = select_pairing(sets, pairing)
         .into_iter()

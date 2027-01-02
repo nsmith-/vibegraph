@@ -22,7 +22,7 @@
 use super::*;
 use crate::cuts::ForcedResonances;
 use crate::diagrams::{
-    forbidden_onshell_ids, generate_from_proc_card, parse_proc_card, ParsingOptions,
+    forbidden_onshell_lists, generate_from_proc_card, parse_proc_card, ParsingOptions,
 };
 use crate::lane_close::{assert_all_rel, assert_rel};
 use crate::onshell::subprocess_vetoes;
@@ -103,7 +103,7 @@ fn case(proc: &str, card: &str) -> Case {
         .map(|&id| evaluated.mass(id))
         .collect();
     let avg = initial_spin_color_average(rep, &m, &evaluated);
-    let forbidden = forbidden_onshell_ids(&proc_card, &m).expect("forbidden lines");
+    let forbidden = forbidden_onshell_lists(&proc_card, &m).expect("forbidden lines");
     let vetoes = subprocess_vetoes(&sets, &evals, &forbidden, &evaluated, &card).expect("vetoes");
     let pairings = subprocess_pairing_splits(&sets, &cuts, &m, &evaluated).expect("pairings");
     Case {

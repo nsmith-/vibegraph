@@ -44,8 +44,8 @@ use vibegraph::cuts::{detect_unimplemented, Cuts, ForcedResonances};
 use vibegraph::diagrams::artifact::{diagram_set_digest, DiagramArtifact, ENUMERATION_VERSION};
 use vibegraph::diagrams::decay_pairing::select_pairing;
 use vibegraph::diagrams::{
-    enumerate_lines_in, forbidden_onshell_ids, generate_from_proc_card_in, parse_proc_card,
-    DiagramSet, ParsingOptions, SupportedCard,
+    enumerate_lines_in, forbidden_onshell_lists, generate_from_proc_card_in, parse_proc_card,
+    DiagramSet, OnShellLists, ParsingOptions, SupportedCard,
 };
 use vibegraph::generate::{
     default_max_rule, refuse_single_particle_et, scan_maxima, GenerateAssets, GenerateError,
@@ -673,13 +673,13 @@ pub(crate) struct IntegrateArgs {
     pub(crate) grid: GridRuleArgs,
 }
 
-/// The card's forbidden on-shell s-channels (`$`) as PDG codes, empty for a card
-/// without them.
+/// The card's forbidden on-shell s-channels (`$`) per process line, empty for a
+/// card without them.
 pub(crate) fn forbidden_onshell(
     parsed: &SupportedCard,
     model: &UFOModel,
-) -> Result<Vec<i64>, CliError> {
-    forbidden_onshell_ids(parsed, model).map_err(|e| err(ErrorKind::Card, e.to_string()))
+) -> Result<OnShellLists, CliError> {
+    forbidden_onshell_lists(parsed, model).map_err(|e| err(ErrorKind::Card, e.to_string()))
 }
 
 impl IntegrateArgs {

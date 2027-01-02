@@ -421,13 +421,19 @@ mod tests {
         let model = sm_model(SMRestrict::Default);
         let evaluated = EvaluatedModel::from_model(model.clone());
         let rc = RunCard::parse("False = cut_decays\n0.4 = drjj\n").unwrap();
+        let card = parse_proc_card(
+            "generate g g > z u u~ $ h, z > u u~\n",
+            &ParsingOptions::default(),
+        )
+        .unwrap();
+        let h = crate::diagrams::forbidden_onshell_lists(&card, &model).unwrap();
         let check = |sets: Vec<DiagramSet>| {
             let set = &sets[0];
             let eval = compile_class(set, &model, &evaluated).unwrap();
             let legs = process_external_legs(&eval, &model, &evaluated);
             let forced = ForcedResonances::of(&set.diagrams, &evaluated);
             let cuts = Cuts::compile_with(&rc, &legs, &forced).unwrap();
-            let vetoes = subprocess_vetoes(&sets, &[eval], &[25], &evaluated, &rc).unwrap();
+            let vetoes = subprocess_vetoes(&sets, &[eval], &h, &evaluated, &rc).unwrap();
             assert_eq!(vetoes.len(), 1);
             refuse_vetoed_pairing_weights(&sets, &vetoes, &cuts)
         };

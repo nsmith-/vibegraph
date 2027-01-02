@@ -311,7 +311,7 @@ pub(crate) fn hadronic_from_pairs(
 mod tests {
     use super::*;
     use crate::artifact::IntegrateArtifact;
-    use crate::diagrams::{forbidden_onshell_ids, parse_proc_card, ParsingOptions};
+    use crate::diagrams::{forbidden_onshell_lists, parse_proc_card, ParsingOptions};
     use crate::hadronic::channel_diagrams;
     use crate::hadronic::ShareResult;
     use crate::multiplicity::{multiplicity_groups_of_with, MultiplicityGroups};
@@ -472,7 +472,7 @@ mod tests {
             &artifact.inputs.decays,
         )
         .unwrap();
-        let forbidden = forbidden_onshell_ids(&parsed, &model).unwrap();
+        let forbidden = forbidden_onshell_lists(&parsed, &model).unwrap();
         let MultiplicityGroups { groups, .. } = multiplicity_groups_of_with(
             artifact.sets.clone(),
             artifact.sets.iter().map(|_| None).collect(),
@@ -517,7 +517,7 @@ mod tests {
         let clock = Instant::now();
         let sets = generate_from_proc_card_in(&parsed, &model, EnumerationPool::Auto).unwrap();
         eprintln!("enumerated in {:.1} s", clock.elapsed().as_secs_f64());
-        let forbidden = forbidden_onshell_ids(&parsed, &model).unwrap();
+        let forbidden = forbidden_onshell_lists(&parsed, &model).unwrap();
         let clock = Instant::now();
         let MultiplicityGroups { groups, .. } =
             multiplicity_groups_of(sets.clone(), &forbidden, &model, &evaluated, &rc).unwrap();
