@@ -41,3 +41,11 @@ fn onshell_veto_chain_rows() {
         ("zev", "", Today::Deviates { target_rel: 3e-3 }),
     ]);
 }
+
+/// A decay of a particle its process does not have, which MadGraph drops. Applied to
+/// the top's W it would lower the cross section by the branching ratio, a ninth.
+#[test]
+fn dropped_decay_rows() {
+    let table = Table::load("dropped_decay_sigma_reference.json");
+    table.check(&[("ttx_dropped_w", "", Today::Agrees { target_rel: 1e-3 })]);
+}

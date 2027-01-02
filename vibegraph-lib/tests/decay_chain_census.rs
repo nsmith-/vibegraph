@@ -24,7 +24,10 @@
 //!   `g g > z j j, z > j j`, or from two lines whose resonances differ): each is two
 //!   entries on both sides, one per assignment;
 //! - where MadGraph refuses, stitching refuses too; where MadGraph drops a decay with a
-//!   warning (its particle is in no core subprocess), stitching refuses by design.
+//!   warning (the process one level up does not have its particle), the same decay is
+//!   dropped here;
+//! - where MadGraph's matrix elements hold one process twice, once per process line, the
+//!   card is refused for that.
 //!
 //! Each card is stitched under the model it imports, the built-in SM at its restriction;
 //! a card needing any other model cannot be banked here.
@@ -32,9 +35,10 @@
 //! What it cannot see: which diagram is which beyond the forced lines' final states, and
 //! anything past the diagram list. The stitched diagrams themselves are checked against
 //! the undecayed final state in the library's stitching tests. Nor *why* a card is
-//! refused: where MadGraph refuses or drops a decay, a refusal here for any reason
-//! passes, so a card refused for the wrong reason is indistinguishable from one refused
-//! for MadGraph's.
+//! refused: where MadGraph refuses, a refusal here for any reason passes, so a card
+//! refused for the wrong reason is indistinguishable from one refused for MadGraph's.
+//! Nor whether anything was said about a dropped decay or a repeated process; the
+//! messages are in `cli_dropped_decay` and `diagrams`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -92,8 +96,18 @@ fn expand(entry: &Value) -> (Vec<i64>, Vec<Block>) {
     (out, blocks)
 }
 
-/// Subprocess key: sorted initial ids and the in-place final ids.
-type Key = (Vec<i64>, Vec<i64>);
+/// Subprocess key: sorted initial ids, the in-place final ids, and which entry with
+/// those ids it is, counted from 0 (two process lines can give one process).
+type Key = (Vec<i64>, Vec<i64>, usize);
+
+/// Insert `value` under the next free entry number of its ids.
+fn insert_next<V>(map: &mut BTreeMap<Key, V>, initial: Vec<i64>, final_state: Vec<i64>, value: V) {
+    let taken = map
+        .keys()
+        .filter(|k| k.0 == initial && k.1 == final_state)
+        .count();
+    map.insert((initial, final_state, taken), value);
+}
 
 /// MadGraph's diagram count, decay blocks and identical-particle factor for one
 /// subprocess.
@@ -116,8 +130,7 @@ fn banked(case: &Value) -> BTreeMap<Key, Banked> {
             let (final_state, mut blocks) = expand(process);
             assert_eq!(final_state, ids(&process["with_decays"]["final"]));
             blocks.sort_unstable();
-            let previous = out.insert((initial, final_state), (diagrams, blocks, factor));
-            assert!(previous.is_none(), "a subprocess banked twice");
+            insert_next(&mut out, initial, final_state, (diagrams, blocks, factor));
         }
     }
     out
@@ -180,7 +193,8 @@ fn stitch(card: &str, model: &UFOModel) -> Outcome {
         Err(
             e @ (DiagramError::DecayChain { .. }
             | DiagramError::NotADecay { .. }
-            | DiagramError::NoDiagrams { .. }),
+            | DiagramError::NoDiagrams { .. }
+            | DiagramError::DuplicateSubprocess { .. }),
         ) => Outcome::Refused(e.to_string()),
         Err(e) => panic!("unexpected enumeration error: {e}"),
     }
@@ -190,10 +204,10 @@ fn stitch(card: &str, model: &UFOModel) -> Outcome {
 /// has.
 fn shared_contents<'a>(keys: impl Iterator<Item = &'a Key>) -> usize {
     let mut counts: BTreeMap<Key, usize> = BTreeMap::new();
-    for (initial, final_state) in keys {
+    for (initial, final_state, _) in keys {
         let mut sorted = final_state.clone();
         sorted.sort_unstable();
-        *counts.entry((initial.clone(), sorted)).or_default() += 1;
+        *counts.entry((initial.clone(), sorted, 0)).or_default() += 1;
     }
     counts.values().filter(|&&n| n > 1).count()
 }
@@ -214,6 +228,7 @@ fn decay_chain_census_matches_madgraph() {
     assert!(!cases.is_empty(), "the census banks no cards");
     let mut failures = Vec::new();
     let (mut matched, mut refused, mut subprocesses, mut shared) = (0, 0, 0, 0);
+    let mut with_a_drop = 0;
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let card = case["card"].as_str().unwrap();
@@ -223,12 +238,18 @@ fn decay_chain_census_matches_madgraph() {
             w.iter()
                 .any(|m| m.as_str().unwrap().starts_with("Decay without"))
         });
+        // MadGraph adds two lines' copies of one process; here the card is refused.
+        let repeated = case.get("error").is_none() && banked(case).keys().any(|k| k.2 > 0);
         match (case.get("error"), stitch(card, &model)) {
-            (Some(_), Outcome::Refused(_)) => refused += 1,
-            (None, Outcome::Refused(_)) if dropped => refused += 1,
-            (None, Outcome::Sets(_)) if dropped => failures.push(format!(
-                "{name}: MadGraph drops a decay with no core particle; here it must be refused"
+            (None, Outcome::Refused(e))
+                if repeated && e.contains("is produced by two process lines") =>
+            {
+                refused += 1
+            }
+            (None, Outcome::Sets(_)) if repeated => failures.push(format!(
+                "{name}: two lines give one process; here it must be refused"
             )),
+            (Some(_), Outcome::Refused(_)) => refused += 1,
             (Some(err), Outcome::Sets(_)) => failures.push(format!(
                 "{name}: MadGraph refuses ({err}), here it stitches"
             )),
@@ -242,7 +263,7 @@ fn decay_chain_census_matches_madgraph() {
                     let mut initial: Vec<i64> = set.particles_in.iter().map(|n| pdg(n)).collect();
                     initial.sort_unstable();
                     let final_state = set.particles_out.iter().map(|n| pdg(n)).collect();
-                    assert!(ours.insert((initial, final_state), set).is_none());
+                    insert_next(&mut ours, initial, final_state, set);
                 }
                 let mut ok = true;
                 if ours.keys().ne(theirs.keys()) {
@@ -298,6 +319,7 @@ fn decay_chain_census_matches_madgraph() {
                 }
                 if ok {
                     matched += 1;
+                    with_a_drop += usize::from(dropped);
                 }
                 shared += there;
                 eprintln!(
@@ -309,7 +331,8 @@ fn decay_chain_census_matches_madgraph() {
     }
     eprintln!(
         "{} cards: {matched} stitched and matched ({subprocesses} subprocesses, {shared} of \
-         them reached by two decay assignments), {refused} refused as MadGraph refuses or drops",
+         them reached by two decay assignments; {with_a_drop} cards with a decay dropped), \
+         {refused} refused, as MadGraph refuses or for a process two lines give",
         cases.len()
     );
     assert!(
@@ -347,17 +370,21 @@ fn single_pairing_matches_the_madgraph_census() {
             Ok(Ok(card)) => card,
             _ => continue,
         };
-        let Ok(sets) = generate_from_proc_card(&card, &model) else {
-            // Refused as MadGraph drops a decay; the census test above covers it.
-            continue;
+        let sets = match generate_from_proc_card(&card, &model) {
+            Ok(sets) => sets,
+            Err(DiagramError::DuplicateSubprocess { .. }) => continue,
+            Err(e) => panic!("{name}: MadGraph generates, here refused: {e}"),
         };
         let sets = select_pairing(sets, DecayPairing::Single);
         let theirs = banked(case);
+        let mut entries: BTreeMap<Key, &DiagramSet> = BTreeMap::new();
         for set in sets.iter().filter(|s| !s.diagrams.is_empty()) {
             let mut initial: Vec<i64> = set.particles_in.iter().map(|n| pdg(n)).collect();
             initial.sort_unstable();
             let final_state: Vec<i64> = set.particles_out.iter().map(|n| pdg(n)).collect();
-            let key = (initial, final_state);
+            insert_next(&mut entries, initial, final_state, set);
+        }
+        for (key, set) in entries {
             let Some((count, blocks, factor)) = theirs.get(&key) else {
                 failures.push(format!("{name} {key:?}: no MadGraph subprocess"));
                 continue;
@@ -372,7 +399,11 @@ fn single_pairing_matches_the_madgraph_census() {
                     on_blocks
                 ));
             }
-            let ours = set.madgraph_symmetry.map(|s| (1.0 / s).round() as u64);
+            // A set without decays, all of its line's dropped, keeps its final state's.
+            let ours = match set.madgraph_symmetry {
+                Some(s) => Some((1.0 / s).round() as u64),
+                None => blocks.is_empty().then(|| identical_factor(&key.1)),
+            };
             if ours != Some(*factor) {
                 failures.push(format!(
                     "{name} {key:?}: MadGraph's factor {factor}, single pairing {ours:?}"
