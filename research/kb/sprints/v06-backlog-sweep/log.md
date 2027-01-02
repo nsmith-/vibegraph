@@ -431,3 +431,8 @@
   [P20](decisions/P20-drop-three-refusals-that-rest-on-madevents-smin.md) recorded. Its two items stay open until cards 58, 199 and 351 have run at their full multiplicity. K1 dispatched.
 * **E1 handed back** (ba523e5f): card 703 enumerates in 1.3 GiB instead of 3.5, byte for byte the same files; the W + 4 jets walk does a twelfth of the work. **Not merged yet:** P18 is missing (the record is
   streamed, not smaller), and A1 merges first. Both asked for.
+* **I1 merged** (66380af8), [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) with it. 709 and 764 are a missed region at high ŝ, which `--map-tau log` cures. **Open: MadGraph reads 709's subprocess 4% below
+  `log`** (−182.6 ± 0.5 against −189.74 ± 0.24 ab); a folding of σ̂ with the PDFs gives −188.0 ± 0.7. I1 thinks MadGraph's own 1/τ² draw is low. The orchestrator asked for the same comparison in slices of ŝ, where the
+  draw cannot miss the top, and for the same test on card 195 (L2). Five items filed; the automatic rule is I1's next piece.
+* **Card 114, allowed by the user.** MadGraph 3.7.1 run by the orchestrator, stock and with the first-call patch. First seeds: 17.06(2) and 16.88(3) zb, against 16.78(4) here and 17.52(30) on record.
+  So the record was high, and 1% is the registered deviation.
