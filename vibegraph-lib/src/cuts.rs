@@ -6097,6 +6097,40 @@ mod tests {
         assert_eq!(rank.shat_min(), single.shat_min());
     }
 
+    /// The minimum a final state has too few legs for is named, and where one is,
+    /// no point passes: a ranked minimum beyond the class's legs, `htjmin` without
+    /// a jet (a `b` quark at `maxjetflavor = 4` is none), `ihtmin` without a jet or
+    /// a `b`. Each has a final state beside it that meets it, where some point does
+    /// pass.
+    #[test]
+    fn an_unmet_minimum_is_named_and_rejects_every_point() {
+        let cases: [(&str, &[i32], Option<&str>); 9] = [
+            ("50 = htjmin\n", &[12, -12], Some("htjmin")),
+            ("50 = htjmin\n", &[5, -5], Some("htjmin")),
+            ("50 = htjmin\n", &[12, -12, 21], None),
+            ("50 = ihtmin\n", &[12, -12], Some("ihtmin")),
+            ("50 = ihtmin\n", &[5, -5], None),
+            ("0 = htjmin\n", &[12, -12], None),
+            ("50 = htjmax\n", &[12, -12], None),
+            ("50 = ptj2min\n", &[12, -12, 21], Some("ptj2min")),
+            ("50 = ptj2min\n", &[12, -12, 21, 21], None),
+        ];
+        for (text, out, want) in cases {
+            let cuts = Cuts::compile(&rank_base(text), &legs([2, -2], out)).unwrap();
+            let unmet = cuts.unmet_minimum();
+            assert_eq!(unmet.as_ref().map(|u| u.cut), want, "[{text}] on {out:?}");
+            let pts = vec![200.0; out.len()];
+            let low = vec![10.0; out.len()];
+            let passes = [pts, low].iter().any(|pt| cuts.pass(&ranked_point(pt)));
+            assert_eq!(passes, want.is_none(), "[{text}] on {out:?}");
+        }
+        let both = Cuts::compile(&rank_base("50 = ihtmin\n"), &legs([2, -2], &[12, -12]));
+        assert_eq!(
+            both.unwrap().unmet_minimum().unwrap().to_string(),
+            "ihtmin = 50 needs 1 jet or b quark and the final state has 0"
+        );
+    }
+
     /// The ŝ floor gains the rank sum where it exceeds the single-leg sum, and
     /// stays below the ŝ of a configuration that passes. The DY1j bin card
     /// `ptj = 0.01`, `ptj1min = 100`, `ptj1max = 200` floors at `100²`, the
