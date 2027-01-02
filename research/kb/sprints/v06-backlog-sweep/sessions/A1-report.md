@@ -346,10 +346,10 @@ coefficients. Charged contacts: [above](#contacts-of-four-fermions).
 
 - the toy agrees per graph and helicity on neutral and charged vertices in every
   rooting: **met**;
-- a public model with such a vertex has one agreeing row: **not met**. The three models
-  that have one are downloads, and importing a downloaded model into MadGraph (it runs
-  the model's Python) was refused to this session. The orchestrator can bank a row on `SM_Composite_Top_Ops_UFO`, or
-  drop the clause.
+- a public model with such a vertex has one agreeing row: **met** by
+  `uux_to_ttx_composite`, `gg_to_ttx_composite` and `ga_to_ttx_composite` on
+  `SM_Composite_Top_Ops_UFO`, the first with the quark on shell, the others with it off shell
+  on either side of the vertex. So the item can be closed.
 
 `conjugate-vector-current-fallback-silent`: looks **met** by 75652a73 (such a vertex is
 refused by name). I did not claim it, so the orchestrator decides.
@@ -365,7 +365,9 @@ R1's two `ctWIm` rows are green.
 ## Downloaded models
 
 The owner allows MadGraph on models of the CMS store. This session's permission check
-refused the import, so the orchestrator runs MadGraph. This side only parses the models.
+refused the import, so the orchestrator ran MadGraph 3.7.1; this side only parses the models.
+**All nine rows agree, per flow and helicity**: eight to 3e-15 of the largest amplitude with
+`|G|` = 1, `tg_to_tg_composite` to 2.4e-12, which is over the limit of 1e-12.
 
 ```
 pixi run -e madgraph python validation/madgraph/gen_downloaded_model_jamps.py \
@@ -374,7 +376,7 @@ VG_DOWNLOADED_MODELS=<the --models dir> cargo test -p vibegraph-lib \
   --test standalone_jamps tables_on_downloaded_models -- --ignored --nocapture
 ```
 
-The script holds the URLs' hashes and every process, order and parameter. Expected from this
+The script holds the URLs' hashes and every process, order and parameter. What the fix changes on this
 side, σ of one seed (the W, top and scalar widths are not zeroed here, as they are in the tables):
 
 | rows | v0.5.1 | now |
@@ -387,6 +389,14 @@ side, σ of one seed (the W, top and scalar widths are not zeroed here, as they 
 | `tg_to_tg_composite` | 53.73(4) nb | 53.80(4) nb |
 | `ga_to_ttx_composite` | 2.2405(14) pb | 2.2375(14) pb |
 | `bbx_to_wphm_2hdm`, `bbx_to_wmhp_2hdm` | 40.84(3) pb | 1.359(1) pb |
+
+**The limit was not loosened for `tg_to_tg_composite`.** Its points 1 and 2 agree to 3e-15. Point 0
+does not conserve momentum by 5.7e-10 GeV, 6e-13 of the energy, the worst of the 589 points in
+the tables by a factor of 6: the generator's RAMBO boost lost digits. Moving the imbalance from
+one outgoing leg to the other changes our own flows by 2.6e-11 to 5.8e-11; the disagreement is 2.7e-11.
+It is not a cancellation: the largest graph is 7.6 and the largest flow 9.2, and a last-digit
+change of a momentum moves it by 4e-15. The generator now draws a point again above 2e-13,
+which changes this table only. The row has to be generated once more.
 
 The composite-top values have an oracle besides MadGraph. By the gluon's equation of motion
 the operator vanishes with external gluons only, and multiplies `u u~ > t t~` by
@@ -425,10 +435,11 @@ The fix applies to v0.5.1 as 6057ae74, 91754c66, 16d23720, 7901e1ff, e35f221b, d
 > pseudoscalar: models of the 2HDM, MSSM, NMSSM and 331 type are affected at their
 > default parameters, in processes where a pseudoscalar graph interferes with others.
 > The largest error we measured is `b b~ > w+ h-` in `MSSM_SLHA2` at 1500 GeV: 714 fb
-> instead of 17.4 (530 fb up to v0.2.2). `b b~ > x1+ x2-` was 37% high from v0.2.3.
+> instead of 17.4 (530 fb up to v0.2.2); in `2HDM_UFO` at its default parameters it is 40.8 pb
+> instead of 1.36 (v0.5.1). `b b~ > x1+ x2-` was 37% high from v0.2.3.
 > Three rarer forms were wrong too: a charged dipole written with a literal `Sigma` and
 > a chiral projector; a vertex that reads the momentum of a fermion, as in the Branon
-> models; and, from v0.2.3, the sign of a derivative pseudoscalar coupling
+> and composite-top models; and, from v0.2.3, the sign of a derivative pseudoscalar coupling
 > (`pslash gamma5`) on a neutral scalar. Results in the Standard Model do not change,
 > nor does any SMEFTsim result we compare with MadGraph. **You may be affected** if your process has a
 > charged Higgs boson, charginos, a flavour-changing scalar or squarks beside a
@@ -457,8 +468,11 @@ What each statement rests on:
 |---|---|
 | `cleQt3`, `cleQt1` with `cleQt3`, real and complex, in `topU3l` | MadGraph, amplitudes and (real) σ |
 | charged contacts of every structure with complex coefficients | MadGraph, on the toy |
-| `cleju3`, and the same operators in `top`, `U35`, `MFV` and `general` | the census of the models' vertices |
-| the phase of the CKM matrix | the census; a complex coupling on the toy |
+| `cleju3`, and the same operators in `top`, `U35`, `MFV` and `general`, beyond the next rows | the census of the models' vertices |
+| the phase of the CKM matrix | MadGraph, amplitudes, on `U35` (`clq3`, `clequ1`, `clequ3` with V_td) |
+| `clequ3` in `U35` | MadGraph, amplitudes |
+| `2HDM_UFO`, composite top | MadGraph, amplitudes; the σ are this crate's, before and after |
+| dim6top's tensors are refused | three operators, each alone, in v0.5.1 and now |
 | the releases | the published binaries, on one process, one seed |
 
 ## Found
@@ -493,10 +507,9 @@ What each statement rests on:
 
 ## Not done
 
-- The MadGraph side of [the downloaded models](#downloaded-models).
+- A second MadGraph run of `tg_to_tg_composite`, at the new point.
 - Contact structures other than SMEFTsim's tensor and scalar on old releases; the releases
   were tried on one process with one seed.
-- A row on a public model with a fermion-momentum vertex (above).
 - The private cards (the command is above).
 - A bisection of the v0.2.3 change.
 - The 42 archives above 12 MB.
