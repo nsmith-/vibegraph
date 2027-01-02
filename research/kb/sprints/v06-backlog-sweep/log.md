@@ -454,3 +454,5 @@
 * **D2 finds the cause one level up: our colour flows.** With two epsilon pairs, the colour reduction (`helas/color/factor.rs`) can pair an epsilon of one decay with an anti-epsilon of the other, so events carry colour lines that
   MadGraph's never have. |M|² does not see it. With the order corrected, Pythia reads 300 of 300 where 173 failed, with all intermediate lines but P21's. So the orchestrator's decision to leave out four lines is **withdrawn**, and D2
   makes the fix, with MadGraph's own flow set as the oracle.
+* **`sextet-to-four-body-event-scale-differs` closed.** On the toy the scale agrees with the patched MadEvent on 10 000 of 10 000 events (D2). On card 114 three more seeds at 0.2% were run before a time limit ended the job:
+  all eight give 16.82 ± 0.05 zb against 16.89 ± 0.02 for the patched MadGraph 3.7.1, 1.3 standard errors.
