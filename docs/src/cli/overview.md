@@ -661,8 +661,11 @@ kinds, bumps the version.
   the `artifact` and `summary_path` it wrote, with the `parameters_path` and
   `param_card_path` of the files described under
   [reporting a model's parameters](#reporting-a-models-parameters), the `svg_dir` (`null` when
-  nothing was drawn) and the number of `drawings`, and the whole of
-  `diagrams.json` under `summary`. `generate -o` writes `.gz` and `.zst`
+  nothing was drawn) and the number of `drawings`, the totals `subprocesses`
+  and `diagrams`, and under `summary` what `diagrams.json` holds without its
+  rows per diagram and per configuration: each entry of `sets` has the counts
+  `diagrams`, `configuration_count` and `contact_count` in place of the lists,
+  which are in the file at `summary_path`. `generate -o` writes `.gz` and `.zst`
   names compressed and any other name as plain text, and refuses another
   compression extension (`.xz`, `.bz2`, ...) by name.
 - `refusal`: in place of a result, `error_kind` and `message`. A refused

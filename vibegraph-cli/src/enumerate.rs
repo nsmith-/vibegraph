@@ -191,9 +191,10 @@ struct PropagatorSummary {
     forced_onshell: bool,
 }
 
-/// The `--output-ldjson` result object: where the outputs were written, and the
-/// summary itself. The summary is nested rather than flattened so that its own
-/// `schema_version` does not collide with the stream's.
+/// The `--output-ldjson` result object: where the outputs were written, the
+/// totals, and the summary with its lists of diagrams and configurations
+/// counted rather than given. The summary is nested rather than flattened so
+/// that its own `schema_version` does not collide with the stream's.
 #[derive(Debug, Serialize)]
 struct EnumerateResult<'a> {
     artifact: String,
@@ -204,7 +205,67 @@ struct EnumerateResult<'a> {
     /// `parameters.json` and the default `param_card.dat`, beside the summary.
     parameters_path: String,
     param_card_path: String,
-    summary: &'a Summary,
+    /// The card's totals, over every set.
+    subprocesses: usize,
+    diagrams: usize,
+    summary: SummaryCounts<'a>,
+}
+
+/// [`Summary`] without the rows that grow with the number of diagrams, which are
+/// in `diagrams.json`.
+#[derive(Debug, Serialize)]
+struct SummaryCounts<'a> {
+    schema_version: u32,
+    process: &'a str,
+    model: &'a ModelRef,
+    diagram_set_digest: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flavour_groups: Option<&'a FlavourPreview>,
+    sets: Vec<SetCounts<'a>>,
+}
+
+/// [`SetSummary`] with its configurations and its contact diagrams counted, and
+/// without its diagram list.
+#[derive(Debug, Serialize)]
+struct SetCounts<'a> {
+    id: &'a str,
+    label: &'a str,
+    particles_in: &'a [String],
+    particles_out: &'a [String],
+    polarizations: &'a [Option<Vec<i32>>],
+    mirrored: bool,
+    diagrams: usize,
+    coupling_orders: &'a [OrderCount],
+    configuration_count: usize,
+    contact_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flavour_group: Option<&'a Option<String>>,
+}
+
+impl<'a> SummaryCounts<'a> {
+    fn of(summary: &'a Summary) -> Self {
+        let sets = summary.sets.iter().map(|set| SetCounts {
+            id: &set.id,
+            label: &set.label,
+            particles_in: &set.particles_in,
+            particles_out: &set.particles_out,
+            polarizations: &set.polarizations,
+            mirrored: set.mirrored,
+            diagrams: set.diagrams,
+            coupling_orders: &set.coupling_orders,
+            configuration_count: set.configurations.len(),
+            contact_count: set.contact.len(),
+            flavour_group: set.flavour_group.as_ref(),
+        });
+        SummaryCounts {
+            schema_version: summary.schema_version,
+            process: &summary.process,
+            model: &summary.model,
+            diagram_set_digest: &summary.diagram_set_digest,
+            flavour_groups: summary.flavour_groups.as_ref(),
+            sets: sets.collect(),
+        }
+    }
 }
 
 /// The flavour groups `integrate` would form under the given cards.
@@ -489,8 +550,13 @@ fn flavour_preview(
 /// Write `summary` to `path` as it is serialized: the text of a large
 /// enumeration is several times the size of its diagrams.
 fn write_summary(summary: &Summary, path: &Path) -> std::io::Result<()> {
-    let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
-    serde_json::to_writer_pretty(&mut out, summary)?;
+    write_pretty(summary, std::fs::File::create(path)?)
+}
+
+/// `value` as indented JSON and a newline, flushed.
+fn write_pretty(value: &impl Serialize, out: impl Write) -> std::io::Result<()> {
+    let mut out = std::io::BufWriter::new(out);
+    serde_json::to_writer_pretty(&mut out, value)?;
     out.write_all(b"\n")?;
     out.flush()
 }
@@ -704,14 +770,16 @@ struct Written<'a> {
 /// them drawn.
 fn report_result(summary: &Summary, total: usize, drawings: usize, written: &Written) {
     if output::mode() == output::Mode::Ldjson {
-        output::stream_result(&EnumerateResult {
+        output::result(&EnumerateResult {
             artifact: written.artifact.display().to_string(),
             summary_path: written.summary.display().to_string(),
             svg_dir: (drawings > 0).then(|| written.svg_dir.display().to_string()),
             drawings,
             parameters_path: written.parameters.display().to_string(),
             param_card_path: written.param_card.display().to_string(),
-            summary,
+            subprocesses: summary.sets.len(),
+            diagrams: total,
+            summary: SummaryCounts::of(summary),
         });
         return;
     }
@@ -801,6 +869,130 @@ mod tests {
         });
         assert!(reported);
         assert!(!dropped.get(), "the state was torn down after the result");
+    }
+
+    /// The summary's text reaches the file while it is being serialized: each
+    /// element finds all but a buffer's worth of those before it already written.
+    /// Text held whole first would leave the writer empty until its end. It cannot
+    /// see the memory the serialized value itself takes.
+    #[test]
+    fn the_summary_text_is_never_held_whole() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        #[derive(Clone, Default)]
+        struct Sink(Rc<RefCell<Vec<u8>>>);
+        impl std::io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.borrow_mut().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        /// The number `index`, noting how much the sink held when it was asked for.
+        struct Element {
+            index: usize,
+            sink: Sink,
+            held: RefCell<usize>,
+        }
+        impl serde::Serialize for Element {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                *self.held.borrow_mut() = self.sink.0.borrow().len();
+                s.serialize_u64(1_000_000 + self.index as u64)
+            }
+        }
+        #[derive(serde::Serialize)]
+        struct Record {
+            path: &'static str,
+            elements: Vec<Element>,
+        }
+
+        let sink = Sink::default();
+        let record = Record {
+            path: "p",
+            elements: (0..10_000)
+                .map(|index| Element {
+                    index,
+                    sink: sink.clone(),
+                    held: RefCell::new(0),
+                })
+                .collect(),
+        };
+        write_pretty(&record, sink.clone()).unwrap();
+
+        let bytes = sink.0.borrow();
+        assert_eq!(bytes.last(), Some(&b'\n'));
+        let read: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(read["path"], "p");
+        assert_eq!(read["elements"].as_array().unwrap().len(), 10_000);
+        const ELEMENT: usize = "1000000,".len();
+        const BUFFER: usize = 16 << 10;
+        for e in &record.elements {
+            let held = *e.held.borrow();
+            assert!(held + BUFFER >= e.index * ELEMENT, "{}: {held}", e.index);
+        }
+    }
+
+    /// The `--output-ldjson` record has the same size whatever the number of
+    /// diagrams, configurations and contact diagrams behind each subprocess, up
+    /// to the digits of their counts. It cannot see a row that only a field
+    /// left empty here (the flavour-group preview) would bring.
+    #[test]
+    fn the_record_does_not_grow_with_the_diagrams() {
+        let record = |n: usize| {
+            let ids: Vec<String> = (0..n).map(|j| diagram_id(0, j)).collect();
+            let summary = Summary {
+                schema_version: SCHEMA_VERSION,
+                process: "a b > c d".into(),
+                model: ModelRef {
+                    label: "m".into(),
+                    digest: "d".into(),
+                },
+                diagram_set_digest: "s".into(),
+                flavour_groups: None,
+                sets: vec![SetSummary {
+                    id: set_id(0),
+                    label: "a b > c d".into(),
+                    particles_in: vec!["a".into(), "b".into()],
+                    particles_out: vec!["c".into(), "d".into()],
+                    polarizations: vec![None; 4],
+                    mirrored: false,
+                    diagrams: n,
+                    coupling_orders: vec![OrderCount {
+                        orders: BTreeMap::from([("QED".into(), 2)]),
+                        diagrams: n,
+                    }],
+                    configurations: (0..n)
+                        .map(|c| Configuration {
+                            id: configuration_id(c),
+                            diagrams: vec![ids[c].clone()],
+                        })
+                        .collect(),
+                    contact: ids.clone(),
+                    flavour_group: None,
+                    diagram_list: ids
+                        .iter()
+                        .map(|id| DiagramSummary {
+                            id: id.clone(),
+                            propagators: vec![],
+                            vertices: vec!["V_1".into()],
+                            coupling_orders: BTreeMap::new(),
+                            configuration: None,
+                            svg: None,
+                        })
+                        .collect(),
+                }],
+            };
+            serde_json::to_value(SummaryCounts::of(&summary)).unwrap()
+        };
+        let (one, many) = (record(1), record(5000));
+        assert_eq!(many["sets"][0]["configuration_count"], 5000);
+        assert_eq!(many["sets"][0]["contact_count"], 5000);
+        let size = |v: &serde_json::Value| v.to_string().len();
+        // Four counts of four digits in place of one.
+        assert_eq!(size(&many), size(&one) + 4 * 3);
     }
 
     /// `--force` removes only the file names this command writes.
