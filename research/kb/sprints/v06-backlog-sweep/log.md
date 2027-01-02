@@ -145,3 +145,5 @@
   5.0 roundings here and at most 11.4 there, so the reading as rounding stands. The
   mutations were not re-run. Closed: `ladder-draw-branches-on-rounding-residue`. Filed:
   `topology-ladder-constructors-accept-bare-massless-pole`.
+* **P5 corrected.** M3 found that counting a run's empty iterations makes its χ²/dof read 35–74 on a
+  card with a rare cut. They are left out of the run value again. M2 has the new sentence.
