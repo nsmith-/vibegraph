@@ -21,6 +21,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::diagrams::Diagram;
 use crate::ufo::expr::{BinOp, Expr, Func};
 use crate::ufo::parameters::ParamNature;
+use crate::ufo::particles::ParticleId;
+use crate::ufo::vertices::VertexId;
 use crate::ufo::UFOModel;
 
 /// Most monomials a support may hold before the analysis gives up on it.
@@ -124,6 +126,11 @@ pub(crate) struct PolyAnalysis<'m> {
     driven: HashSet<String>,
     internal: HashMap<&'m str, &'m Expr>,
     memo: HashMap<String, Option<Support>>,
+    /// Per interaction, [`vertex_support`](Self::vertex_support); per particle,
+    /// whether its mass or width moves. An enumeration meets a few hundred of
+    /// each in millions of places.
+    vertex_memo: HashMap<VertexId, Option<Support>>,
+    mass_memo: HashMap<ParticleId, bool>,
 }
 
 impl<'m> PolyAnalysis<'m> {
@@ -146,6 +153,8 @@ impl<'m> PolyAnalysis<'m> {
                 .collect(),
             internal,
             memo: HashMap::new(),
+            vertex_memo: HashMap::new(),
+            mass_memo: HashMap::new(),
         }
     }
 
@@ -238,35 +247,57 @@ impl<'m> PolyAnalysis<'m> {
         }
     }
 
+    /// The monomials the couplings of one interaction carry between them.
+    fn vertex_support(&mut self, interaction: VertexId) -> Option<&Support> {
+        if !self.vertex_memo.contains_key(&interaction) {
+            let model = self.model;
+            let mut couplings = model.bound_coupling_ids(interaction).into_iter();
+            let support = couplings.try_fold(Support::empty(self.arity()), |acc, coupling| {
+                let expr = &model.coupling_def(coupling).value;
+                Some(acc.union(&self.expr_support(expr)?))
+            });
+            self.vertex_memo.insert(interaction, support);
+        }
+        self.vertex_memo[&interaction].as_ref()
+    }
+
+    /// Whether the mass or the width of `particle` moves with the parameters.
+    fn mass_or_width_moves(&mut self, particle: ParticleId) -> bool {
+        if let Some(&moves) = self.mass_memo.get(&particle) {
+            return moves;
+        }
+        let p = self.model.particle(particle);
+        let moves = self.moves(&p.mass_param) || self.moves(&p.width_param);
+        self.mass_memo.insert(particle, moves);
+        moves
+    }
+
     /// The monomials a set of diagrams' amplitude carries, or `None` when it is not
     /// a polynomial in the parameters: a coupling that is not, or a mass or width
     /// of any particle in the diagrams that moves with them.
     pub(crate) fn amplitude_support(&mut self, diagrams: &[Diagram]) -> Option<Support> {
-        let model = self.model;
         let n = self.arity();
         let mut total = Support::empty(n);
         for diagram in diagrams {
-            let particles = diagram
+            let mut particles = diagram
                 .legs
                 .iter()
                 .map(|l| l.particle)
                 .chain(diagram.props.iter().map(|p| p.particle));
-            for pid in particles {
-                let particle = model.particle(pid);
-                if self.moves(&particle.mass_param) || self.moves(&particle.width_param) {
-                    return None;
-                }
+            if particles.any(|p| self.mass_or_width_moves(p)) {
+                return None;
             }
             let mut support = Support::constant(n);
             for vertex in &diagram.vertices {
-                let mut vertex_support = Support::empty(n);
-                for coupling in model.bound_coupling_ids(vertex.interaction) {
-                    let expr = &model.coupling_def(coupling).value;
-                    vertex_support = vertex_support.union(&self.expr_support(expr)?);
+                let factor = self.vertex_support(vertex.interaction)?;
+                // `{1}` is the product's unit.
+                if !factor.is_constant() {
+                    support = support.product(factor)?;
                 }
-                support = support.product(&vertex_support)?;
             }
-            total = total.union(&support);
+            if !support.terms.is_subset(&total.terms) {
+                total = total.union(&support);
+            }
         }
         Some(total)
     }
@@ -382,6 +413,11 @@ mod tests {
             PolyAnalysis::new(&model, &["MZ"]).amplitude_support(&mumu),
             None
         );
+        // `WZ` is in no coupling, so its only route to a refusal is the propagator.
+        let mut width = PolyAnalysis::new(&model, &["WZ"]);
+        assert_eq!(width.amplitude_support(&mumu), None);
+        let uu = diagrams("g g > u u~", &model);
+        assert!(width.amplitude_support(&uu).unwrap().is_constant());
     }
 
     #[test]

@@ -30,7 +30,8 @@
 //! - **`result`**: the command's final object, once, after its output is
 //!   written: [`IntegrateResult`] for `integrate` and `inspect`,
 //!   [`GenerateResult`] for `generate`, and for `enumerate` the paths it wrote
-//!   with the `diagrams.json` summary nested under `summary`.
+//!   and its totals, with the `diagrams.json` summary nested under `summary`, its
+//!   lists of diagrams and configurations counted rather than given.
 //! - **`refusal`**: in place of a result, once: [`Refusal`]. A refused run
 //!   writes no artifact, so this is the only record of why.
 //! - **`phase`**: a start and an end record for each phase of `integrate` and
@@ -71,8 +72,11 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// `configuration_count` and `channel_count`, whose rows are in the artifact
 /// and which `inspect --ranking` writes as JSON, and an iteration record loses
 /// its `channel_points`, `channel_accepted` and `channel_floors`, which
-/// `integrate` logs at the debug level, one event per iteration. It re-means
-/// `chi2_per_dof`. That of a run or a part averages each iteration's squared
+/// `integrate` logs at the debug level, one event per iteration. The `enumerate`
+/// result is bounded likewise by the card's subprocesses: a set's
+/// `configurations` and `contact` give way to `configuration_count` and
+/// `contact_count`, and its `diagram_list` is in `diagrams.json` alone. It
+/// re-means `chi2_per_dof`. That of a run or a part averages each iteration's squared
 /// residual over that residual's variance: the iteration's own, plus the
 /// mean's taken at the median iteration. It leaves out iterations that quote
 /// no variance, as version 3 did. A channel's is its iterations' scatter over
