@@ -3988,9 +3988,9 @@ mod tests {
             .iter()
             .filter_map(|c| c.result.chi2_per_dof)
             .fold(0.0_f64, f64::max);
-        assert!(worst < 1.0e3, "a channel's χ²/dof is {worst}");
+        assert!(worst < 10.0, "a channel's χ²/dof is {worst}");
         let run = total.chi2_per_dof.expect("kept iterations quote variances");
-        assert!(run.is_finite() && run < 1.0e2, "run χ²/dof {run}");
+        assert!(run.is_finite() && run < 10.0, "run χ²/dof {run}");
         assert_eq!(report.stop, StopReason::TargetMet);
         assert!(
             report.scaled_rel.is_finite() && report.scaled_rel <= target_rel,
