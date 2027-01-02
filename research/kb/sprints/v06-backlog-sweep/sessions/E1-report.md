@@ -39,10 +39,26 @@ conserved-number prune.
 | starting commit | 469.0 | 646.3 | 3620 |
 | now | 137.2 | 345.2 | 1333 |
 
+By phase, from a second pair of runs (the starting commit's enumeration shared the machine
+with a build, so its wall is high). "Now" includes the smaller record below.
+
+| phase, card 703 at `-j 4` | starting commit, wall / user s | now, wall / user s |
+|---|---|---|
+| enumeration | 114.7 / 288.7 | 70.5 / 272.8 |
+| the artifact, its digest and `diagrams.json` | 58.9 / 58.8 | 59.1 / 59.1 |
+| the parameter report | 295.3 / 295.2 | 3.8 / 3.8 |
+| the result record | 2.3 / 2.1 | below 0.1 |
+| peak RSS, MiB | 3648 | 1294 |
+
 The changes, by what they remove:
 
-- **The record** is serialized straight to stdout (`output::stream_result`), and
-  `diagrams.json`, the artifact and its digest are serialized straight into their file,
+- **The record is small** ([P18](../decisions/P18-enumerate-record-drops-per-diagram-rows.md)): the
+  totals, one row per subprocess with its counts, and `summary_path`. On card 703 it is
+  628 KB for 864 subprocesses, where it was 134 MB (`diagrams.json`, 327 MB, is indented).
+  It is a commit of its own, `enumerate: the result record counts diagrams…`. An earlier
+  commit streamed the full record; with a small one that path had no use, and it and its
+  test are gone.
+- **`diagrams.json`, the artifact and its digest** are serialized straight into their file,
   compressor and hash. None is held whole.
 - **The parameter report** looked up every particle and coupling of every diagram, per
   external parameter. Each interaction and particle is now analysed once.
@@ -119,15 +135,21 @@ for the build's own commit in `parameters.json` (`"version"`), which was replace
 the comparison. On the merge with L4, the integration head's binary `e110dc4` against the
 merged one's: 119 cards identical, 5 refused alike, none different.
 
-The record's fields now come in the order the program declares them, not
-alphabetically. Its content is equal, and JSON gives the order no meaning.
+These comparisons of the record were made before P18. With P18 the record differs by design:
+a set has `configuration_count` and `contact_count` in place of `configurations` and `contact`,
+and no `diagram_list`; `subprocesses` and `diagrams` are new totals. The four files are
+unchanged, card 703's included. Readers were searched for again: nothing in this repository
+reads the dropped rows, and the three survey scripts on `vibegraph-valdb` that do read
+`diagram_list` read it from the file.
 
 ## Tests
 
 | test | compares | cannot see |
 |---|---|---|
 | `the_result_is_reported_before_any_teardown` | the state is alive at the report and never dropped | whether `run` reports through it, or a file left unflushed |
-| `a_streamed_object_is_never_held_whole` | bytes out when each element is serialized | the memory `value` itself holds |
+| `the_record_does_not_grow_with_the_diagrams` | the record's size for 1 and 5000 diagrams | a list added to the flavour-group preview |
+| `the_ldjson_result_is_the_summary` (changed: the relation is new) | the record with the file, lists counted | a run with a card given |
+| `the_summary_text_is_never_held_whole` | bytes out when each element is serialized | the memory the value itself holds |
 | `deduplicating_each_side_is_deduplicating_the_product` | the sides' product with a naive walk of every candidate | the charge and conserved-number filters |
 | `a_refused_polarization_ends_the_expansion` | what is kept before a refusal | the walk |
 | `a_refused_polarization_refuses_the_line` | `{00T}` on `a`, `z` and both, on each side | which of two refusals comes first |
@@ -140,7 +162,8 @@ the binary's `output` and `enumerate` ones:
 | mutation | fails |
 |---|---|
 | state dropped after the report | `the_result_is_reported_before_any_teardown` |
-| record built as a JSON tree first | `a_streamed_object_is_never_held_whole` |
+| a set's contact diagrams listed in the record | `the_record_does_not_grow…`, `the_ldjson_result_is_the_summary` |
+| `diagrams.json` built as text first | `the_summary_text_is_never_held_whole` |
 | a side's content not sorted | `deduplicating_each_side…`, the byte-for-byte test, two more |
 | exchanged beams not marked | the same four |
 | identical beams marked exchanged | **none at first**; a line with a repeated particle was added: `deduplicating_each_side…` |
@@ -155,16 +178,18 @@ the binary's `output` and `enumerate` ones:
 ## Signatures
 
 - New, crate-private: `diagrams::candidates::{Side, Combination}`; in the binary
-  `output::stream_result`, `enumerate::report_last`.
+  `enumerate::{report_last, SummaryCounts}`.
 - Changed: `diagrams::flavour_balanced` takes two `Combination`s. Removed:
   `subprocess_key`, `is_exchanged_ordering`. No public signature, format number or
   schema moved.
 
 ## Deviations from the brief
 
-- **Three files outside the list**: `vibegraph-cli/src/output.rs` (the streamed record),
+- **Three files outside the list**: `vibegraph-cli/src/output.rs` (now its schema text alone),
   `vibegraph-lib/src/reweight/poly.rs` and `vibegraph-lib/src/ufo/report.rs` (the
   parameter report). Two thirds of card 703's wall time and its memory peak were there.
+- P18 names no spelling for the new keys, so the counts follow
+  `integrate`'s (`configuration_count`).
 - The brief expects the teardown to hold the memory; the record did.
 - Walk progress is reported once per incoming combination and per assigned subprocess,
   where it was also reported every 4096 pruned candidates.
@@ -204,16 +229,14 @@ has no allocation per candidate; W+0–4j was measured before and after, digest 
 
 - `process/subprocess-enumeration.md`: deduplication is per side and the product is
   not walked; the conserved-number filter is listed; the footnote names the current functions.
+- `pipeline/diagrams-json.md`, `pipeline/enumerate-and-diagram-ranking.md`, `tooling/cli-output-modes.md`:
+  what the record holds.
 
 ## Found
 
 - **The zstd-19 encode is one thread and about 40 % of card 703's wall** (about 58 of 137 s).
-  A lower level or a multi-threaded frame changes the artifact's bytes, so it is a
-  decision and not taken.
+  The orchestrator decided to leave the level and the thread, so that the bytes stay stable.
 - **feyngraph's assignment is 43 % of a W+3j line's instructions**, over half of that
   collecting `Vec<usize>` in `AssignWorkspace::assign`
   (`feyngraph-assign-counts-allocation` has it).
-- `output::result` still builds a JSON tree for the other commands. Their records are
-  small; `run_card`'s table needs it, because it carries a `schema_version` of its own that
-  the stamp replaces.
 - With a run card, `flavour_preview` clones every diagram set. Not measured.
