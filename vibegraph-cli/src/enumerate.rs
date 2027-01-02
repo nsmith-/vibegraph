@@ -5,6 +5,7 @@
 //! (`research/kb/pipeline/diagrams-json.md`); [`SCHEMA_VERSION`] is its version.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -485,6 +486,29 @@ fn flavour_preview(
     Ok((preview, group_of))
 }
 
+/// Write `summary` to `path` as it is serialized: the text of a large
+/// enumeration is several times the size of its diagrams.
+fn write_summary(summary: &Summary, path: &Path) -> std::io::Result<()> {
+    let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
+    serde_json::to_writer_pretty(&mut out, summary)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
+/// Report the run's result from `state`, then leave `state` to the end of the
+/// process instead of dropping it.
+///
+/// Everything a caller waits for is complete before this is called: each output
+/// file is written by a function that closes it before it returns, and the
+/// result is flushed by `report`. What is left is memory: a large enumeration is
+/// millions of small allocations, which take seconds to free one by one and which
+/// the operating system takes back at once when the process exits. So nothing
+/// that can fail, or be killed, comes between the result and the exit.
+fn report_last<S>(state: S, report: impl FnOnce(&S)) {
+    report(&state);
+    std::mem::forget(state);
+}
+
 /// Run `vibegraph enumerate`.
 pub(crate) fn run(args: &EnumerateArgs) -> Result<(), CliError> {
     args.parallel
@@ -616,8 +640,8 @@ pub(crate) fn run(args: &EnumerateArgs) -> Result<(), CliError> {
     std::fs::create_dir_all(&args.out).map_err(|e| io_error("create", &args.out, e))?;
     DiagramArtifact::write_encoded(&encoded, &artifact_path, args.force)
         .map_err(|e| err(ErrorKind::Io, e.to_string()))?;
-    let json = serde_json::to_string_pretty(&summary).expect("the summary serializes");
-    std::fs::write(&summary_path, json + "\n").map_err(|e| io_error("write", &summary_path, e))?;
+    drop(encoded);
+    write_summary(&summary, &summary_path).map_err(|e| io_error("write", &summary_path, e))?;
     let (parameters_json, param_card) = parameters::build(
         model,
         ModelRef {
@@ -650,17 +674,46 @@ pub(crate) fn run(args: &EnumerateArgs) -> Result<(), CliError> {
         artifact.sets.len(),
         drawings.len()
     );
+    report_last((artifact, summary, drawings), |(_, summary, drawings)| {
+        report_result(
+            summary,
+            total,
+            drawings.len(),
+            &Written {
+                artifact: &artifact_path,
+                summary: &summary_path,
+                svg_dir: &svg_dir,
+                parameters: &parameters_path,
+                param_card: &param_card_path,
+            },
+        );
+    });
+    Ok(())
+}
+
+/// Where a run wrote its outputs.
+struct Written<'a> {
+    artifact: &'a Path,
+    summary: &'a Path,
+    svg_dir: &'a Path,
+    parameters: &'a Path,
+    param_card: &'a Path,
+}
+
+/// The run's result, in the run's output mode: `total` diagrams, `drawings` of
+/// them drawn.
+fn report_result(summary: &Summary, total: usize, drawings: usize, written: &Written) {
     if output::mode() == output::Mode::Ldjson {
-        output::result(&EnumerateResult {
-            artifact: artifact_path.display().to_string(),
-            summary_path: summary_path.display().to_string(),
-            svg_dir: (!drawings.is_empty()).then(|| svg_dir.display().to_string()),
-            drawings: drawings.len(),
-            parameters_path: parameters_path.display().to_string(),
-            param_card_path: param_card_path.display().to_string(),
-            summary: &summary,
+        output::stream_result(&EnumerateResult {
+            artifact: written.artifact.display().to_string(),
+            summary_path: written.summary.display().to_string(),
+            svg_dir: (drawings > 0).then(|| written.svg_dir.display().to_string()),
+            drawings,
+            parameters_path: written.parameters.display().to_string(),
+            param_card_path: written.param_card.display().to_string(),
+            summary,
         });
-        return Ok(());
+        return;
     }
     let line = |text: String| output::text_line(format_args!("{text}"));
     line(format!("process:  {}", summary.process));
@@ -693,19 +746,21 @@ pub(crate) fn run(args: &EnumerateArgs) -> Result<(), CliError> {
         summary.sets.len(),
         if summary.sets.len() == 1 { "" } else { "es" }
     ));
-    line(format!("wrote {}", artifact_path.display()));
-    line(format!("wrote {}", summary_path.display()));
-    line(format!("wrote {}", parameters_path.display()));
-    line(format!("wrote {}", param_card_path.display()));
-    if !drawings.is_empty() {
+    for path in [
+        written.artifact,
+        written.summary,
+        written.parameters,
+        written.param_card,
+    ] {
+        line(format!("wrote {}", path.display()));
+    }
+    if drawings > 0 {
         line(format!(
-            "wrote {} drawing{} under {}",
-            drawings.len(),
-            if drawings.len() == 1 { "" } else { "s" },
-            svg_dir.display()
+            "wrote {drawings} drawing{} under {}",
+            if drawings == 1 { "" } else { "s" },
+            written.svg_dir.display()
         ));
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -724,6 +779,28 @@ mod tests {
         assert_eq!(SvgSelection::First(3).drawn(5), 3);
         assert_eq!(SvgSelection::None.drawn(5), 0);
         assert_eq!(SvgSelection::All.drawn(5), 5);
+    }
+
+    /// The result is reported while the run's state is alive, and the state is not
+    /// dropped after it: a run killed or refused memory once it has reported has
+    /// nothing left to do.
+    #[test]
+    fn the_result_is_reported_before_any_teardown() {
+        use std::cell::Cell;
+        struct State<'a>(&'a Cell<bool>);
+        impl Drop for State<'_> {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let dropped = Cell::new(false);
+        let mut reported = false;
+        report_last(State(&dropped), |state| {
+            assert!(!state.0.get(), "reported after the teardown");
+            reported = true;
+        });
+        assert!(reported);
+        assert!(!dropped.get(), "the state was torn down after the result");
     }
 
     /// `--force` removes only the file names this command writes.

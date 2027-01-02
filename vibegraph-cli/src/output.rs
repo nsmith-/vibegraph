@@ -148,6 +148,41 @@ pub(crate) fn result(value: &impl Serialize) {
     }
 }
 
+/// [`result`] for an object as large as the run's own data, such as one that
+/// nests a whole enumeration: the same line, serialized straight into `stdout`.
+/// [`result`] holds the object as a JSON tree first, which takes several times
+/// the memory of `value` itself. `value` has no `kind` or `schema_version` field
+/// of its own, and the fields come in its order.
+pub(crate) fn stream_result(value: &impl Serialize) {
+    if mode() == Mode::Ldjson {
+        // Held for the whole object, so no other thread's line lands inside it.
+        let out = std::io::stdout().lock();
+        // A reader that has gone away is not the run's failure.
+        let _ = write_stamped("result", value, out);
+    }
+}
+
+/// Write `fields` to `out` as one line of `kind`, stamped with the schema
+/// version, as it is serialized, and flush it.
+fn write_stamped(kind: &str, fields: &impl Serialize, out: impl Write) -> std::io::Result<()> {
+    #[derive(Serialize)]
+    struct Stamped<'a, T> {
+        kind: &'a str,
+        schema_version: u32,
+        #[serde(flatten)]
+        fields: &'a T,
+    }
+    let mut out = std::io::BufWriter::new(out);
+    let stamped = Stamped {
+        kind,
+        schema_version: SCHEMA_VERSION,
+        fields,
+    };
+    serde_json::to_writer(&mut out, &stamped)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
 /// A line of the command's text result: printed in the text modes, and
 /// dropped in ldjson mode, where the `result` object carries it instead.
 pub(crate) fn text_line(line: std::fmt::Arguments<'_>) {
@@ -651,6 +686,77 @@ mod tests {
 
     fn v(x: &impl serde::Serialize) -> Value {
         serde_json::to_value(x).unwrap()
+    }
+
+    /// A streamed object is the line [`super::emit_object`] would print, as JSON,
+    /// and reaches the writer while it is being serialized: each of its elements
+    /// finds all but a buffer's worth of those before it already written. An
+    /// object held whole first would leave the writer empty until its end.
+    ///
+    /// The first part cannot see the order of the fields, which JSON gives no
+    /// meaning.
+    #[test]
+    fn a_streamed_object_is_never_held_whole() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        #[derive(Clone, Default)]
+        struct Sink(Rc<RefCell<Vec<u8>>>);
+        impl std::io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.borrow_mut().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        /// The number `index`, noting how much the sink held when it was asked for.
+        struct Element {
+            index: usize,
+            sink: Sink,
+            held: RefCell<usize>,
+        }
+        impl serde::Serialize for Element {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                *self.held.borrow_mut() = self.sink.0.borrow().len();
+                s.serialize_u64(1_000_000 + self.index as u64)
+            }
+        }
+        #[derive(serde::Serialize)]
+        struct Record {
+            path: &'static str,
+            elements: Vec<Element>,
+        }
+
+        let sink = Sink::default();
+        let record = Record {
+            path: "p",
+            elements: (0..10_000)
+                .map(|index| Element {
+                    index,
+                    sink: sink.clone(),
+                    held: RefCell::new(0),
+                })
+                .collect(),
+        };
+        super::write_stamped("result", &record, sink.clone()).unwrap();
+
+        let bytes = sink.0.borrow();
+        assert_eq!(bytes.iter().filter(|&&b| b == b'\n').count(), 1);
+        assert_eq!(bytes.last(), Some(&b'\n'));
+        let numbers: Vec<u64> = (1_000_000..1_010_000).collect();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            json!({"kind": "result", "schema_version": super::SCHEMA_VERSION,
+                   "path": "p", "elements": numbers})
+        );
+        const ELEMENT: usize = "1000000,".len();
+        const BUFFER: usize = 16 << 10;
+        for e in &record.elements {
+            let held = *e.held.borrow();
+            assert!(held + BUFFER >= e.index * ELEMENT, "{}: {held}", e.index);
+        }
     }
 
     /// The tagged enums' wire shapes, which a consumer reads by name.
