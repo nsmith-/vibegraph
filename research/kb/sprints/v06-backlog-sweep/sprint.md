@@ -82,7 +82,7 @@ and E1 that name cards.
 
 | ID | Work |
 |---|---|
-| Y1 | One hygiene review over the whole diff (`hygiene-dev`), findings written before edits |
+| Y1, Y2 | One hygiene review over the whole diff in two halves (`hygiene-dev`), findings written before edits |
 | Z1 | The CI rehearsal on the exact commit the PR opens from |
 
 An intermediate rehearsal also runs after waves 1, 2 and 3.

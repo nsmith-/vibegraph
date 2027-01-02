@@ -552,3 +552,4 @@
   at 1500 GeV gives 1.3590(8) pb now, 1.357(1) in MadGraph and 40.845(25) before A1. The CKM phase is thereby measured. dim6top's tensor contacts turn out to be refused, not wrong: [new item](../../backlog/feature/dim6top-tensor-contacts-refused.md).
 * **A1 finished** (54ef7174 merged). The 2.4e-12 on `t g > t g` was no rounding, as the orchestrator had guessed: one point failed to conserve momentum by 6e-13 of the energy. The generator now draws such a point again. With the new point all nine rows agree within 4e-15, repeated by the orchestrator. Closed:
   `vertex-momentum-signs-wrong-on-neutral-fermion-vertices`.
+* **The hygiene review starts** while I1's gate runs, in two halves because the diff has 54 000 lines: [Y1](sessions/Y1.md) and [Y2](sessions/Y2.md).
