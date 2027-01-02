@@ -247,3 +247,13 @@
   slices, not independent runs. Gate, seeds and limits unchanged; a
   grid test added. *Manager-run* on the merged tip: fmt, both clippy
   lines.
+* **M3's last step merged** (`fb32adfc`): five flavours, top in the
+  loops, five seeds: LO 245.243 ± 0.064 against 245.234 ± 0.077, NLO
+  338.54 ± 0.27 against 338.52 ± 0.49, K 1.3804 ± 0.0011 against 1.3804
+  ± 0.0020 (*agent-run*; *manager-run* again at close with the same
+  seeds: the same numbers). Found and filed, high: a beam parton that
+  is not a jet prints 1180 ± 220 pb for about 340 without a word.
+* **Final gates, *manager-run* on `e11321f`**: fmt, both clippy lines;
+  hermetic 3262 passed, 0 failed, 68 ignored; `validate_nlo_amcatnlo`
+  with real densities, 7 passed in 1775 s (six rows of pulls in the
+  record). **Sprint closed**; record in `closeout.md`.

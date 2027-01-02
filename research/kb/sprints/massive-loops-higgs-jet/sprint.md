@@ -3,18 +3,21 @@ type: Sprint
 title: "massive-loops-higgs-jet: cards a survey can hand over, massive quark loops, H + jet through the top loop"
 description: "aMC@NLO run cards read and the NLO mode chosen from the cards; massive quark loops in the one-loop engine; loop-induced leading order; p p > h j at LO with the exact top loop against LHCHXSWG-2019-002."
 status: draft
-active: true
+active: false
 tags: [nlo, one-loop, massive-quarks, loop-induced, higgs, cards, gridpacks, feature, sprint-massive-loops-higgs-jet]
 generated: {by: claude-code/claude-fable-5-2, at: 2027-01-01}
 sources:
   - {id: fxfx, resource: "../fxfx-drell-yan/closeout.md", title: "fxfx-drell-yan record"}
   - {id: loop, resource: "../one-loop-engine/closeout.md", title: "one-loop-engine record"}
+  - {id: record, resource: "closeout.md", title: "The sprint record"}
   - {id: g1, resource: "decisions/G1-scope-and-targets.md", title: "G1: scope, targets and the choices made for the owner"}
   - {id: e1, resource: "../one-loop-engine/decisions/E1-in-tree-tensor-integrals.md", title: "E1: integrals in tree, COLLIER as oracle"}
   - {id: engine, resource: "../../pipeline/one-loop-engine-design.md", title: "The one-loop engine: design"}
   - {id: paper, resource: "https://arxiv.org/abs/2005.07762", title: "Precise predictions for boosted Higgs production (LHCHXSWG-2019-002)"}
   - {id: li, resource: "../../references/papers/loop-induced-madgraph5.md", title: "Loop-induced processes in MadGraph5_aMC@NLO"}
 ---
+**Closed 2027-01-02** on its seven exit criteria; the record is [closeout.md](closeout.md).
+
 ## Goal and exit criteria
 
 The owner's request of 2027-01-01, after the gridpack survey's session said what
