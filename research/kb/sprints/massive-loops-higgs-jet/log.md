@@ -106,3 +106,15 @@
   needs an accessor from the provider once massive loops are in: M2
   was told.
 * **Briefs H1 and M3 written.**
+* **RA merged** (`claude/fxfx-S3`; no Rust touched, *agent-run* only):
+  three banks in quadruple precision, each reproducing from an empty
+  directory: `madloop_gg_aa.json`, `madloop_higgs_top_loop.json`,
+  `madloop_heavy_loops.json` (seven processes, 20 points to 5 TeV, four
+  variants: b and t massive, four flavours, t massive, five flavours).
+  For the sessions that compare: test per helicity (in `g u > z u` one
+  helicity moves by 70% of the Born where the sum moves by 1%); masses
+  differ between banks (173 and 4.7 in the heavy-loop bank, 173.2 and
+  zero widths in the others); the five-flavour variant without the top
+  is anomalous for the `Z` and serves only as a subtraction. Found:
+  MadLoop's double-precision accuracy estimate was off by 4000 at one
+  `g g > a a` point.
