@@ -162,7 +162,7 @@ impl Command {
     fn on_stop(&self) -> Option<&'static str> {
         match self {
             Command::Integrate(_) => Some("the run is finishing the iteration in flight"),
-            Command::ScanMaxima(_) => Some("the maxima scan ends without writing an artifact"),
+            Command::ScanMaxima(_) => Some("a maxima scan that is not finished is not written"),
             _ => None,
         }
     }

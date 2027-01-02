@@ -641,13 +641,51 @@ fn a_stopped_scan_writes_nothing() {
         last["message"],
         "the maxima scan was stopped; stopped.bin.zst was not written"
     );
-    assert!(rest.contains("the maxima scan ends without writing an artifact"));
+    assert!(rest.contains("a maxima scan that is not finished is not written"));
     let left: Vec<String> = std::fs::read_dir(session.dir())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .filter(|name| name.contains("stopped.bin.zst"))
         .collect();
     assert_eq!(left, Vec::<String>::new());
+}
+
+/// A stop request that comes once the scan is complete keeps it: the artifact is
+/// written, the run says so and succeeds. The signal can also come after the run
+/// has written and looked, which shows nothing, so the run is tried again.
+#[cfg(unix)]
+#[test]
+fn a_stop_after_the_scan_keeps_the_artifact() {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::Stdio;
+
+    let session = one_part();
+    let answered = (0..50).any(|_| {
+        let mut child = common::Running::spawn(
+            session
+                .command(&format!(
+                    "scan-maxima {GRID} -o late.bin.zst --force --scan-points 100 -j 1"
+                ))
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null()),
+        );
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        while !(line.contains("\"end\"") && line.contains("\"maxima_scan\"")) {
+            line.clear();
+            assert!(stdout.read_line(&mut line).unwrap() > 0, "no scan ended");
+        }
+        common::send_signal(&child, "TERM");
+        let mut rest = String::new();
+        stdout.read_to_string(&mut rest).unwrap();
+        assert!(child.wait().unwrap().success(), "{rest}");
+        let last: Value = serde_json::from_str(rest.lines().last().unwrap()).unwrap();
+        assert_eq!(last["kind"], "result", "{last}");
+        assert!(session.artifact("late.bin.zst").maxima_scan.is_some());
+        rest.contains("stopping: a maxima scan that is not finished is not written")
+            && rest.contains("finished before the stop: late.bin.zst is written")
+    });
+    assert!(answered, "no run said what became of a stop after its scan");
 }
 
 /// The sorted keys of an object.

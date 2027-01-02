@@ -9,9 +9,9 @@
 //! The second takes the default action, so a run that will not stop in time can
 //! still be ended. `q`, `^C` and the signals share one request, so one of each
 //! counts as two. `scan-maxima` has nothing to keep of a scan cut short: its
-//! first signal ends it with a refusal that says no artifact was written. Once
-//! the scan is complete nothing reads the request: a first signal while the
-//! artifact is being written is logged, and the artifact is written all the same.
+//! first signal ends it with a refusal that says no artifact was written. A scan
+//! that is complete when the signal comes is kept: the artifact is written, a
+//! warning says so, and the exit status is a success.
 //!
 //! The request is only honoured once sampling has started, because the
 //! integration reads it at its iteration boundaries, and a scan between its

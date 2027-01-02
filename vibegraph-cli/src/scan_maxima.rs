@@ -214,6 +214,12 @@ pub(crate) fn run(args: &ScanMaximaArgs, network: NetworkPolicy) -> Result<(), C
             )
         })?;
     bank_phase.end();
+    if stop.requested() {
+        tracing::warn!(
+            "the maxima scan had finished before the stop: {} is written",
+            args.output.display()
+        );
+    }
 
     output::text_line(format_args!(
         "maxima:   {}, {}, scan seed {}",
