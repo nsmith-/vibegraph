@@ -97,7 +97,7 @@ fn smin_above_cuts_rows() {
             "dsqrt_shat=300",
             Today::Deviates { target_rel: 2e-3 },
         ),
-        ("hbb_pdg_three", "", Today::Refuses("it lists 3 codes")),
+        ("hbb_pdg_three", "", Today::Agrees { target_rel: 2e-3 }),
     ]);
 }
 
