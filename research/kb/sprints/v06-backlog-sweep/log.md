@@ -245,8 +245,9 @@
   deviates by +0.67%, as the registered deviation without the veto does (+0.82%). Its full gate has started.
 * **G2, second part, merged** (4cd48a13): `ORDER==v` spends its value vertex by vertex, and a negative value under
   `==` or `>` is refused ([P14](decisions/P14-refuse-negative-values-under-equals-and-above.md)). Both items are
-  closed. The counts 9, 3, 12 and 16 are the ones the orchestrator read from MadGraph before. Its tests are
-  being re-run with and without the change. Releases v0.2.2 to v0.5.1 are affected, only on a model with a negative
+  closed. The counts 9, 3, 12 and 16 are the ones the orchestrator read from MadGraph before. Re-run
+  by the orchestrator: both test files pass as merged, and without the change the three named tests fail, on the
+  eight rows of the report. Releases v0.2.2 to v0.5.1 are affected, only on a model with a negative
   order; no banked row has one.
 * **The orchestrator's mistake, found by G2:** merge 05a6c7e4 committed a MadGraph model cache,
   `py3_model.pkl`. It is removed and such files are now ignored. No other merge added a file that is in
