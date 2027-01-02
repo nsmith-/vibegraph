@@ -12,6 +12,7 @@
 //! is smooth in three variables and a few thousand points give a slice of `p_T` to `10⁻⁴`.
 //! Nothing of `loop_induced`'s integrand is used: its map, its cuts and its sampler are not
 //! here, and `validate_loop_induced` of the command has them and a statistical error.
+//! One test puts that integrand on a grid of its own, without the sampler, beside it.
 //!
 //! The same quadrature of the effective `g g h` vertex, `αs/(3πv)`, stands beside it from
 //! closed forms: it checks densities, scales and phase space without a loop.
@@ -33,6 +34,7 @@ use serde_json::Value;
 use vibegraph::coupling::alphas::AlphaSSource;
 use vibegraph::diagrams::{parse_proc_card, ParsingOptions};
 use vibegraph::helas::LorentzVector;
+use vibegraph::loop_induced::integrand::InducedIntegrand;
 use vibegraph::loop_induced::process::{InducedGroup, InducedProcess};
 use vibegraph::oneloop::LoopContent;
 use vibegraph::pdf::{PdfMember, PdfSet};
@@ -40,6 +42,7 @@ use vibegraph::runcard::RunCard;
 use vibegraph::ufo::loop_sm::loop_sm;
 use vibegraph::ufo::sm::SMRestrict;
 use vibegraph::ufo::EvaluatedModel;
+use vibegraph::unweight::ChannelIntegrand;
 
 const HIGGS: f64 = 125.0;
 const TOP: f64 = 173.2;
@@ -417,4 +420,61 @@ fn the_top_loop_has_the_cross_sections_of_madgraph() {
     assert!(beyond < TABLE_ERROR, "{beyond}");
     let pulls = against_madgraph("hj_top", &slices);
     assert!(pulls.iter().all(|p| p.abs() < 4.0), "{pulls:?}");
+}
+
+/// The integrand of the command, with its map, flux, cuts, scale and sum of subprocesses, on
+/// a grid in place of its sampler: in fb above `low`.
+fn by_the_map(setup: &Setup, low: f64, n: usize) -> f64 {
+    let card = std::fs::read_to_string(validation().join("nlo/hj_run_card.dat")).unwrap();
+    let card = card.replace("{25:400}", &format!("{{25:{low}}}"));
+    let card = RunCard::parse(&card).unwrap();
+    let integrand =
+        InducedIntegrand::new(&setup.process, &setup.pdf, &setup.alpha_s, &card).unwrap();
+    let nodes = gauss_legendre(n);
+    let next = AtomicUsize::new(0);
+    let sum = Mutex::new(0.0);
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
+            scope.spawn(|| loop {
+                let Some(&(v, weight_v)) = nodes.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                    break;
+                };
+                // The range of angles opens as the root of the distance from threshold.
+                let (tau, weight_tau) = (v * v, 2.0 * v * weight_v);
+                let mut part = 0.0;
+                for &(y, weight_y) in &nodes {
+                    for &(angle, weight_angle) in &nodes {
+                        for channel in 0..integrand.channel_count() {
+                            let value = integrand.value_in_channel(channel, &[tau, y, angle]);
+                            part += weight_tau * weight_y * weight_angle * value;
+                        }
+                    }
+                }
+                *sum.lock().unwrap() += part;
+            });
+        }
+    });
+    sum.into_inner().unwrap() * GEV2_TO_FB
+}
+
+/// The integrand of the command and the laboratory's variables have one cross section above
+/// thresholds low, middle and high.
+///
+/// Catches a wrong map, flux, cut, scale or sum at 5e-4, far below the error of a sampled
+/// run, and leaves the sampler alone to explain what such a run has beyond it.
+#[test]
+#[ignore = "long tier: minutes of one-loop amplitudes in an optimised build"]
+fn the_integrand_of_the_command_has_the_same_integral() {
+    let setup = Setup::load();
+    let above = cumulative(&setup.slices(&setup.top_loop(), 24));
+    for slice in [0, 6, 17] {
+        let low = TABLE[slice].0;
+        let exact = total(&above[slice]);
+        let mapped = by_the_map(&setup, low, 24);
+        println!(
+            "above {low}: {mapped:.6} fb by the map, {exact:.6} in the laboratory: {:+.1e}",
+            mapped / exact - 1.0
+        );
+        assert!((mapped / exact - 1.0).abs() < 5e-4);
+    }
 }
