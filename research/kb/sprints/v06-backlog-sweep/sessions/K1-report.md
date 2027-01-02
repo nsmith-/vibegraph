@@ -133,7 +133,7 @@ Their cards hold the same lines in another order. They generate an interference,
 **P3 cannot make a difference there:** there is no charged lepton, and `draa = 0.2` already keeps the two photons
 outside each other's cone of 0.1. Binaries before and after P3 write byte-identical grid artifacts for it at a fixed seed.
 
-**The card runs, but its σ is not tested to any useful accuracy.** MadGraph 3.7.1 is steady, and its four seeds are 0.985(6) of
+**The card runs, but its σ is not tested to any useful accuracy.** MadGraph 3.7.1 is steady, and its five seeds are 0.988(8) of
 the record. Five seeds here at 80 iterations of 250 000 points give, over MadGraph's mean, 1.12(4), 1.06(7), 1.01(8), 1.13(16)
 and 0.4(8). The unweighted mean is 0.95(13); four of the five read high, and weighting by the errors would give 1.09(3). The runs
 warn that they miss their target and that 2.6 % of the points were zeroed as degenerate.
@@ -178,15 +178,24 @@ Each mutation was applied alone, in a worktree of its own.
 Two more: a negative `ptgmin` that drops `draj` fails `photon_isolation_replaces_draj_and_pta` and the decisions; decay products
 exempted from isolation fail `a_photon_from_a_decay_is_isolated_and_held_above_ptgmin`. All twelve mutations were caught.
 
-### Gates, on `aa09c37`
+### Gates, on `e17d260`
 
 | Command | Result |
 |---|---|
 | `cargo fmt --all --check` | rc 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
+| `cargo test --workspace --no-fail-fast` | rc 0; 98 binaries, 2898 passed, 0 failed, 33 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0; 98 binaries, 2898 passed, 0 failed, 33 ignored |
+| `cargo test -p vibegraph --profile release-debug --features extended-validation --test cli_refused_card_sigma_proton` | rc 0; 4 passed; largest pull 1.68 |
+| `pixi run --skip-deps validate-sigma` | rc 0; 8 passed, 33 ignored; 35 processes asserted |
+| `cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_hadronic` | rc 0; 22 passed, 26 ignored |
+| `bash scripts/check-tracked-files.sh`, `python3 scripts/kb.py lint` | rc 0 each; 0 errors |
 
-The others are *still running*.
+On `aa09c37`, before the last merge: `cargo test -p vibegraph --test cli_refused_card_sigma`, 2 passed, and `scales_run_cards`, 5
+passed, both also part of the workspace suite; `pixi run --skip-deps -e madgraph dump-runcard-defaults`, no change to the tables.
+There a first run of the hermetic, `scales_run_cards` and two σ gates stopped on a full disk while compiling, and was repeated.
+`scripts/check-tracked-files.sh` is not executable in the checkout, so it needs `bash`.
 
 **Not run:** the whole banked layer (`validation/validate.sh`) and the ignored long-tier rows. The seven cards had one seed each
 except 154. σ of the capped-`smin` runs is not banked.
