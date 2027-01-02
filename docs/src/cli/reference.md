@@ -15,6 +15,7 @@ Usage: vibegraph [OPTIONS] <COMMAND>
 Commands:
   integrate     Integrate the cross section of a process, saving the adapted VEGAS grids
   generate      Generate an unweighted event sample from a saved grid, as a Les Houches file
+  scan-maxima   Scan a saved grid's unweighting maxima once and store them in the artifact
   check-events  Read a Les Houches file back and check that it is internally consistent
   inspect       Print the results a saved integration artifact records, or write its configuration ranking as JSON
   enumerate     Enumerate a process's Feynman diagrams: the diagram artifact, a summary JSON and one SVG drawing per diagram
@@ -563,6 +564,77 @@ Options:
 
       --systematics <ARGUMENTS>
           MadGraph systematics arguments, as one string, replacing the request the artifact recorded (`--mur=0.5,1,2 --pdf=errorset`, or CMS's `--start_id=1001 --pdf=... --together=muf,mur,dyn`): every event carries a weight per scale, PDF and αs variation, as MadGraph's systematics module writes them. Needs an artifact integrated with `use_syst = T`
+
+  -j, --parallel <N>
+          Worker threads (default: the smallest of the CPUs the process may run on, its cgroup CPU quota and `$OMP_NUM_THREADS`). Results do not depend on it: any thread count produces byte-identical output
+
+      --no-network
+          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
+
+  -y, --yes
+          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
+
+  -v, --verbose...
+          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
+
+  -q, --quiet
+          Report only warnings and errors
+
+      --log-level <LEVEL>
+          Report at this level, instead of counting `-v`s
+          
+          [possible values: off, error, warn, info, debug, trace]
+
+      --log-file <PATH>
+          Also record every event, at `trace`, to this file.
+          
+          The file is written whatever the terminal is showing, which is what makes a run reviewable afterwards at a level nobody chose to watch it at.
+
+      --tui
+          Draw the live status pane even where one would not be drawn by default
+
+      --no-tui
+          Never draw the live status pane; report in plain lines
+
+      --output-ldjson
+          Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## `vibegraph scan-maxima`
+
+```text
+Scan a saved grid's unweighting maxima once and store them in the artifact.
+
+Every `generate` job then reads the same maxima instead of scanning. Integrates nothing: the cross section and the grids are copied unchanged.
+
+Usage: vibegraph scan-maxima [OPTIONS] --output <FILE> <ARTIFACT>
+
+Arguments:
+  <ARTIFACT>
+          The artifact `vibegraph integrate` wrote
+
+Options:
+  -o, --output <FILE>
+          The artifact to write: ARTIFACT with its stored maxima replaced. May be ARTIFACT itself, with `--force`
+
+      --max-truncation <SHARE>
+          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw
+          
+          [default: 0]
+
+      --scan-points <N|share|share*K>
+          Points the scan spends on each channel: `N` on every one, `share` for the integration's own per-channel budget, `share*K` for `K` times that
+          
+          [default: share*16]
+
+      --seed <SEED>
+          Seed of the scan; defaults to the one `integrate` scans on
+
+      --force
+          Overwrite FILE if it exists
 
   -j, --parallel <N>
           Worker threads (default: the smallest of the CPUs the process may run on, its cgroup CPU quota and `$OMP_NUM_THREADS`). Results do not depend on it: any thread count produces byte-identical output

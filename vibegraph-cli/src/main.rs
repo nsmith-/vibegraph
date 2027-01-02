@@ -29,6 +29,7 @@ mod parameters;
 mod phase;
 mod ranking;
 mod run_card;
+mod scan_maxima;
 mod si;
 mod signals;
 mod tui;
@@ -133,6 +134,11 @@ enum Command {
     Integrate(integrate::IntegrateArgs),
     /// Generate an unweighted event sample from a saved grid, as a Les Houches file.
     Generate(generate::GenerateArgs),
+    /// Scan a saved grid's unweighting maxima once and store them in the artifact.
+    ///
+    /// Every `generate` job then reads the same maxima instead of scanning.
+    /// Integrates nothing: the cross section and the grids are copied unchanged.
+    ScanMaxima(scan_maxima::ScanMaximaArgs),
     /// Read a Les Houches file back and check that it is internally consistent.
     CheckEvents(check::CheckArgs),
     /// Print the results a saved integration artifact records, or write its
@@ -151,12 +157,22 @@ enum Command {
 }
 
 impl Command {
+    /// What this command does on a request to stop, as the log says it, or
+    /// `None` where it reads no such request.
+    fn on_stop(&self) -> Option<&'static str> {
+        match self {
+            Command::Integrate(_) => Some("the run is finishing the iteration in flight"),
+            Command::ScanMaxima(_) => Some("the maxima scan ends without writing an artifact"),
+            _ => None,
+        }
+    }
+
     /// Whether this command has a run to watch. `check-events` reads a file and
     /// prints a report; there is no progress to show and its report *is* the
     /// output, so it is left alone.
     fn is_watchable(&self) -> bool {
         match self {
-            Command::Integrate(_) | Command::Generate(_) => true,
+            Command::Integrate(_) | Command::Generate(_) | Command::ScanMaxima(_) => true,
             Command::Enumerate(_)
             | Command::CheckEvents(_)
             | Command::Inspect(_)
@@ -211,10 +227,7 @@ fn main() -> ExitCode {
         (None, None)
     };
     if cli.command.is_watchable() {
-        signals::install(
-            matches!(cli.command, Command::Integrate(_)),
-            display.is_some(),
-        );
+        signals::install(cli.command.on_stop(), display.is_some());
     }
     let mode = match &display {
         _ if cli.log.output_ldjson => Mode::Ldjson,
@@ -258,6 +271,7 @@ fn main() -> ExitCode {
         Command::Enumerate(args) => enumerate::run(&args),
         Command::Integrate(args) => integrate::run(&args, network),
         Command::Generate(args) => generate::run(&args, network),
+        Command::ScanMaxima(args) => scan_maxima::run(&args, network),
         Command::CheckEvents(args) => check::run(&args),
         Command::Inspect(args) => inspect::run(&args),
         Command::RunCard(args) => run_card::run(&args),
@@ -283,7 +297,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{Cli, LONG_VERSION};
-    use clap::Parser;
+    use clap::{CommandFactory, Parser};
 
     /// `generate` enumerates nothing, so the enumeration's pool flag is not one
     /// of its arguments, while the commands that enumerate take it and every one
@@ -305,6 +319,29 @@ mod tests {
             args.extend(["-j", "2", "--parallel-diagrams"]);
             assert!(parse(&args).is_ok(), "{command:?}");
         }
+    }
+
+    /// Every global argument says where it stands in `--help`, each in a place
+    /// of its own behind a command's own arguments. One left to clap is placed
+    /// by the count of arguments declared before it in the whole command tree,
+    /// and a new subcommand moves it in the help of every other.
+    #[test]
+    fn every_global_argument_pins_its_place_in_the_help() {
+        let command = Cli::command();
+        let mut places: Vec<usize> = command
+            .get_arguments()
+            .filter(|arg| arg.is_global_set())
+            .map(|arg| {
+                let place = arg.get_display_order();
+                assert!((900..999).contains(&place), "{} at {place}", arg.get_id());
+                place
+            })
+            .collect();
+        assert!(places.len() >= 9, "{places:?}");
+        places.sort_unstable();
+        places.dedup();
+        let globals = command.get_arguments().filter(|a| a.is_global_set());
+        assert_eq!(places.len(), globals.count(), "two share a place");
     }
 
     /// The bare-binary distribution carries its license notices nowhere but

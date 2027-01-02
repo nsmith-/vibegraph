@@ -976,21 +976,33 @@ impl std::fmt::Display for FactorizationScale {
     }
 }
 
+/// The factor from `observable`'s unit to the base unit an SI prefix is written
+/// against, and that unit's symbol.
+pub(crate) fn base_unit(observable: Observable) -> (f64, &'static str) {
+    match observable {
+        Observable::CrossSection => (PICOBARN, "b"),
+        Observable::PartialWidth => (GEV, "eV"),
+    }
+}
+
 /// `value ± error` of `observable` in its reported unit (pb, or GeV for a
 /// width), printed by [`fmt_si_measured`] under one SI-prefixed barn or
 /// electronvolt unit: a 9e-6 pb cross section is `8.6812 ± 0.0023 ab`, a
 /// 2e-7 GeV width `200.1 ± 1.2 eV`.
 pub(crate) fn measurement(observable: Observable, value: f64, error: f64) -> String {
-    let (base, unit) = match observable {
-        Observable::CrossSection => (PICOBARN, "b"),
-        Observable::PartialWidth => (GEV, "eV"),
-    };
+    let (base, unit) = base_unit(observable);
     fmt_si_measured(value * base, error * base, unit)
 }
 
 /// What the stored unweighting maxima's scan seed is derived from the
 /// integration seed by.
 const MAXIMA_SCAN_SEED_OFFSET: u64 = 0x5CA7_1A7E;
+
+/// The seed the maxima of an integration at `seed` are scanned on, unless
+/// `scan-maxima` is given one.
+pub(crate) fn maxima_scan_seed(seed: u64) -> u64 {
+    seed ^ MAXIMA_SCAN_SEED_OFFSET
+}
 
 /// The scan budget the stored maxima are scanned under: `generate`'s default
 /// `--scan-points`, so a default generation reads them.
@@ -1042,7 +1054,7 @@ fn scan_stored_maxima(
         &artifact.generate,
         STORED_SCAN_BUDGET,
         default_max_rule(SampleStrategy::Quota),
-        seed ^ MAXIMA_SCAN_SEED_OFFSET,
+        maxima_scan_seed(seed),
         Some(stop),
     ) {
         Ok(maxima) => maxima,
