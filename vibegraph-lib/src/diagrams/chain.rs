@@ -216,7 +216,7 @@ fn chain_sets(
     }
     if process.decays.is_empty() {
         // MadGraph's identity leaves the `$` list out: `Process.__eq__` compares the
-        // number and the legs (`base_objects.py:3793`).
+        // number and the legs (`base_objects.py:3795`).
         let vetoes = own_veto(process);
         let core_process = SupportedProcess {
             forbidden_onshell_s_channels: Vec::new(),

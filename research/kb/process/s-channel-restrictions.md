@@ -165,7 +165,7 @@ Scope of `$` here:
   graph with the other decay's lines marked, so the coherent sum over pairings has no one
   vetoed amplitude: `e+ e- > z z, z > e+ e- mu+ mu- $ z, z > e+ e- mu+ mu-`. So are two
   such decays combined over more legs than were written (`z z z` with two decays):
-  MadGraph's process identity leaves the list out (`base_objects.py:3793`), so it takes
+  MadGraph's process identity leaves the list out (`base_objects.py:3795`), so it takes
   them for one decay and drops one list without a word.
 - **A list on a decay does not set `sde_strategy`.** MadGraph looks at the line's own
   process only (`banner.py:5058`), so the default card of such a chain keeps the strategy
@@ -233,8 +233,13 @@ other and neither in the window. [^n38-s3]
 both pairings and their interference, reads 1.43096e-4 ± 1.6e-7, +0.67 %, the
 registered deviation of that mode: the card without its `$` is +0.82 % above.
 
-`e+ e- > z h, h > e+ e- mu+ mu- $ z` at 250 × 250 GeV (the same table), the list on the
-decay: ZHROW The card without its `$` is 2.1191e-6 pb.
+`e+ e- > z h, h > e+ e- mu+ mu- $ z` at 250 × 250 GeV and no cut (the same table), the
+list on the decay: MadEvent's 8.0509e-8 ± 6.2e-11 pb against 8.0572e-8 ± 7.2e-11 over
+twenty seeds (+0.08 %, pull +0.7); the five seeds the gate runs read 8.0812e-8 ± 1.1e-10
+(+0.38 %, pull +2.4). The decay has no photon diagram, so the share of the width the veto
+leaves is a quadrature over the two lepton-pair masses: 0.037956. This side's two rows
+give 0.03793 ± 0.00004 and MadEvent's 0.03799 ± 0.00006. The card without its `$` is
+2.1191e-6 pb.
 
 Known-wrong comparisons (the unrestricted runs): 2023.95 pb at the pole, 51.28 pb at
 100 GeV, 933.15 pb for Drell–Yan.
