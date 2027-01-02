@@ -534,3 +534,5 @@
 * **Card 351's three-jet line is high:** four seeds 2.576(21) nb against MadGraph's 2.439(9); MadGraph's iterations weighted by points give 2.492. By class, quark-quark to gluon and two quarks differs most, 478(11) against 417(3) pb. Two jets agree in every
   class. Single flavours are running; `u u~ > ve ve~ g d d~` agrees within 1%, 361 against 357.5 fb.
 * **Gate on 9477de89** (A1's contacts in), run by the orchestrator under load: 2912 passed, 1 failed, 34 ignored; the failure is the known signal race. The contact σ repeated: 111.86(3), 131.20(4), 120.91(4) pb against MadGraph's 111.90(3), 131.22(4), 120.96(3).
+* **The three-jet gap on one subprocess.** `u d > ve ve~ g u d` with card 351's cuts: 10.78(3) pb here (three seeds), 10.31(2) in MadGraph 3.7.1, 10.42 with its iterations weighted by points. With jets cut at a rapidity of 5: 9.776(50) against 9.477(14), 9.519 by points.
+  Three known MadGraph effects are being tested: the iteration weighting, [the default survey](../../validation/madevent-default-survey-bias.md), and, for grouped flavours only, [the unpermuted first call](../../validation/madgraph-permuted-first-call.md).
