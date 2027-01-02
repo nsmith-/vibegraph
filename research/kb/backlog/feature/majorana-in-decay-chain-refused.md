@@ -59,6 +59,7 @@ need a session or a person allowed to run that model in MadGraph. The 38 cards a
 are in the report.
 
 **Sprint P's D1 (2027-01-02):** the refusal is lifted for boson and fermion stitches, validated per graph, flow and helicity on toy models, with two MSSM chains gated in
-σ. All 38 cards pass `integrate --check`, six of them after changes to their inputs ([item](param-card-without-the-merged-parameter-refused.md)). One seed a card, against MadGraph 2.9.18
-surveys and partly on another PDF set: HNL 1.017(9), TypeIII 0.992(7), LQ 1.000(6) and 0.987(7), VLQ 1.040(14) and 1.048(7), **suu 0.872(17) and 0.935(11)**
-([item](../validation/sextet-to-four-body-event-scale-differs.md)). Open: the amplitude rows on the HNL model, and five seeds a family on the cards' own PDF sets.
+σ. All 38 cards pass `integrate --check`, six of them after changes to their inputs ([item](param-card-without-the-merged-parameter-refused.md)). One seed a card, on the card's own PDF set, against MadGraph 2.9.18 surveys: HNL 84 1.005(9),
+LQ 100 1.000(6) and 478 0.987(7), VLQ 498 1.013(15) and 503 1.005(7), suu 114 0.961(19) and 555 0.996(12). TypeIII 112 reads 0.992(7) on set 325300, where the card names 325500. Readings of the other
+families on 325300 were off by up to 13%; that was the PDF set. **The HNL amplitude rows agree** per graph to 1.6e-14, run by the orchestrator with the model that the validator supplied; the
+model stays out of the repository, so the rows stay `Unmeasured` there. Open: five seeds a family, and the run of the 38 cards through gpdb.

@@ -419,3 +419,6 @@
 * **Hermetic gate on 04a70365** (L3's row and L4 in), run by the orchestrator: fmt and both clippy forms clean, 2747 passed, 0 failed, 32 ignored. **L4 checked** with that build:
   the nested-parentheses warning on a public card, and the refusal of card 98, which
   names lines 1 and 2, the 56 shared subprocesses and both dropped decays. Card 98 ran from a scratch copy, because its `import model` is a path on its author's disk.
+* **D1 checked, and its main worry is gone.** The orchestrator ran five of its cards on their own PDF set, 325500, which D1 had replaced by 325300. The suu cards go from 0.872 and 0.935 to
+  **0.961(19) and 0.996(12)**, VLQ from 1.040 and 1.048 to 1.013(15) and 1.005(7), HNL from 1.017 to 1.005(9). The event scale item goes from high to medium, since only the toy shows it, and
+  D2 takes the resonance lines first. The HNL amplitude rows agree with MadGraph to 1.6e-14 with the privately supplied model. Five seeds a family are running.
