@@ -172,6 +172,7 @@ fn assert_too_few(seed: &str, nonzero: &str, extra: &[&str]) {
             "the cross section is carried by an effective",
             "below the 20 it is accepted on",
             &format!(": {nonzero} of the 8192 points it is averaged over have nonzero weight"),
+            "more points (a larger `--neval` or `--niter`) may carry it",
             "no artifact was written",
         ],
     );

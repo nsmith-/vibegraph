@@ -319,7 +319,7 @@ a coupling or width is zero at the parameters in force, or the restriction
 removes the process. If some points have weight but fewer than an effective 20
 carry it, measured as `(Σ|w|)²/Σw²` over the points the cross section averages,
 the estimate and its error are set by those few draws, and the error gives the
-counts. A process whose phase space the sampler reaches only by chance, such as
+counts and the option that allows more points, which may carry it. A process whose phase space the sampler reaches only by chance, such as
 a resonance far narrower than the window a decay chain holds it in, ends this
 way.
 

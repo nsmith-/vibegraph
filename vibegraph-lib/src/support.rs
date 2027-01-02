@@ -24,7 +24,7 @@ use std::cell::Cell;
 
 use itertools::Itertools;
 
-use crate::budget::ConvergenceReport;
+use crate::budget::{ConvergenceReport, StopReason};
 use crate::diagrams::DiagramSet;
 use crate::phasespace::maps::{MapChoices, TauMap};
 use crate::ufo::{EvaluatedModel, UFOModel};
@@ -197,9 +197,10 @@ pub enum SupportError {
          {minimum} it is accepted on: {nonzero} of the {kept} points it is averaged over \
          have nonzero weight, and a few of them carry nearly all of it ({passed} of the \
          {evaluated} points the integration evaluated passed the cuts), so the estimate and \
-         its error are set by those few draws",
+         its error are set by those few draws{more}",
         passed = census.passed_cuts,
-        evaluated = census.evaluated
+        evaluated = census.evaluated,
+        more = more_points(*stop)
     )]
     TooFewEffective {
         effective: f64,
@@ -207,6 +208,8 @@ pub enum SupportError {
         kept: u64,
         minimum: f64,
         census: PointCensus,
+        /// Why the run drew no more points.
+        stop: StopReason,
     },
     /// Enough points carry `Σ|w|`, and one iteration's draws set σ and its error.
     #[error(
@@ -224,6 +227,23 @@ pub enum SupportError {
         iterations: usize,
         minimum: f64,
     },
+}
+
+/// What gives a run that ended for `stop` more points, as the end of a refusal on
+/// too few of them. Empty for a run stopped by hand, and for a constant integrand.
+///
+/// They may not be enough, where the map seldom draws the region. A run whose error
+/// one iteration sets is not told this: a longer run does not cure that by itself.
+fn more_points(stop: StopReason) -> &'static str {
+    match stop {
+        StopReason::Budget => "; more points (a larger `--neval` or `--niter`) may carry it",
+        StopReason::MaxPoints => "; more points (a larger `--max-points`) may carry it",
+        StopReason::MaxIters => "; more points (a larger `--max-iters`) may carry it",
+        StopReason::TargetMet | StopReason::TargetForecast => {
+            "; more points (a larger `--neval`, or a smaller `--target-rel`) may carry it"
+        }
+        StopReason::Aborted | StopReason::Constant => "",
+    }
 }
 
 /// The subprocesses whose every diagram holds a vertex all of whose couplings evaluate to
@@ -389,6 +409,7 @@ pub fn check_support(
             kept: report.kept_points,
             minimum: MIN_EFFECTIVE_POINTS,
             census,
+            stop: report.stop,
         });
     }
     if report.effective_points >= MIN_EFFECTIVE_POINTS {
@@ -523,6 +544,28 @@ mod tests {
                 ),
                 "an effective {below} points passed"
             );
+        }
+    }
+
+    /// A run on too few points is told the option that bounded it, and nothing
+    /// where it was stopped by hand.
+    #[test]
+    fn too_few_points_names_what_bounded_the_run() {
+        let mut r = report();
+        r.support_points = 1.0;
+        for (stop, options) in [
+            (StopReason::Budget, &["--neval", "--niter"][..]),
+            (StopReason::MaxPoints, &["--max-points"]),
+            (StopReason::MaxIters, &["--max-iters"]),
+            (StopReason::TargetMet, &["--neval", "--target-rel"]),
+            (StopReason::TargetForecast, &["--neval", "--target-rel"]),
+            (StopReason::Aborted, &[]),
+        ] {
+            r.stop = stop;
+            let told = check_support(&r, SOME).unwrap_err().to_string();
+            let named: Vec<&str> = told.split('`').skip(1).step_by(2).collect();
+            assert_eq!(named, options, "{told}");
+            assert_eq!(told.contains("may carry it"), !options.is_empty(), "{told}");
         }
     }
 
