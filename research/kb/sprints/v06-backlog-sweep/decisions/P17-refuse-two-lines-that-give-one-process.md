@@ -20,6 +20,10 @@ is twice that of the process.
 
 **Options.** Refuse, and say what MadGraph does (chosen). Sum with a warning. Sum with an explicit consent.
 
+**Is it silent?** Yes (L4, 3.7.1, card 98). The log warns that the W decay is discarded, and nothing in it or in the run log says that
+two lines are then the same process. The four lines read 3.06e-7 pb each and are added. Only lines that carry the same `@N` and have equal
+amplitudes make MadGraph stop, with "Duplicate process … found".
+
 **Why.** A warning can be missed, and the error is then a factor of up to 2.
 
 **What users notice.** The card is refused, as before. The message names the two lines and the process, says that MadGraph
