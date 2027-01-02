@@ -19,10 +19,10 @@
 #   bash validation/madgraph/gen_loop_induced.sh generate ROW...
 #   bash validation/madgraph/gen_loop_induced.sh run ROW...
 #   bash validation/madgraph/gen_loop_induced.sh extract
-# ROW: hj_top, hj_eft, hj_eft_mt, aa. VG_LI_SEEDS, VG_LI_SLICES ("400:450 1250:-1")
+# ROW: hj_top, hj_eft, aa. VG_LI_SEEDS, VG_LI_SLICES ("400:450 1250:-1")
 # and VG_LI_ACCURACY narrow a run; VG_LI_PDF=SET:LHAID replaces the card's density
 # set and VG_LI_MT the top's mass and Yukawa mass, for a trial whose result
-# `extract` does not read. At a large VG_LI_MT, hj_top has to give hj_eft_mt.
+# `extract` does not read. At a large VG_LI_MT, hj_top has to give hj_eft.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,7 +41,7 @@ CORES="${VG_LI_CORES:-4}"
 row_script() {
   case "$1" in
     hj_top) echo li_pp_to_hj ;;
-    hj_eft | hj_eft_mt) echo hjet_pp_to_hj_heft ;;
+    hj_eft) echo hjet_pp_to_hj_heft ;;
     aa) echo li_gg_to_aa_not ;;
     *) echo "!!! unknown row $1" >&2; return 1 ;;
   esac
