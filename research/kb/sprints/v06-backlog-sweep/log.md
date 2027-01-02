@@ -424,3 +424,6 @@
   D2 takes the resonance lines first. The HNL amplitude rows agree with MadGraph to 1.6e-14 with the privately supplied model. Five seeds a family are running.
 * **Five seeds on the chain cards,** run by the orchestrator on their own PDF sets: HNL 84 1.008(8), LQ 100 1.000(5), VLQ 498 1.012(14), suu 555 0.998(6), suu 114 0.958(17). The last is 2.5 standard
   errors low. Its error is the survey's (1.7%), ours is 0.3%, so only a refined MadGraph run can settle it. TypeIII 112 follows, with a stand-in for the restriction file that the inputs lack.
+* **D2: the event scale of the sextet shape is not our error.** It replayed 10 000 MadEvent events in each of two setups. With `first-call-unpermuted-momenta.patch` applied to MadEvent, all 10 000 agree
+  in merge sequence and scale. Against stock MadEvent the rest is the registered deviation on permuted first calls (H1) and stale on-shell flags (P13). So `coupling/` stays as it is, and D2 adds a per-event
+  test and the size of the effect. D1's own pair of mean scales (0.550, 0.523) is not reproduced, because its setup is not on record.
