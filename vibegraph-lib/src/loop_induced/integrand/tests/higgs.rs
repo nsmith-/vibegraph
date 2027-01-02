@@ -66,11 +66,14 @@ fn a_higgs_and_a_jet_have_three_amplitudes() {
 }
 
 /// `|M̄|²` of the partons `a b > h c`, averaged, at the model's `αs`, in the limit of a heavy
-/// top, and zero for what is no process.
+/// top, and zero for what is no process. A gluon off its mass shell, with `q²`, sees the top
+/// from a distance: the square has a factor `1 + 11 q²/(60 m_t²)`, the coefficient being the
+/// one the loop shows over two decades of `q²`.
 fn averaged(a: i64, b: i64, [s, t, u]: [f64; 3]) -> f64 {
     let model = HEAVY.groups()[0].amplitude().model();
     let alpha_s = model.alpha_s().unwrap();
     let v2 = (2f64.sqrt() * model.param_values["Gf"].re).recip();
+    let off_shell = |q2: f64| 1.0 + 11.0 / 60.0 * q2 / (TOP * TOP);
     let common = 4.0 * PI * alpha_s * (alpha_s / (3.0 * PI)).powi(2) / v2;
     common
         * match (a, b) {
@@ -78,15 +81,29 @@ fn averaged(a: i64, b: i64, [s, t, u]: [f64; 3]) -> f64 {
                 let powers = [s, t, u, HIGGS * HIGGS].map(|x| x.powi(4));
                 24.0 * powers.iter().sum::<f64>() / (s * t * u) / 256.0
             }
-            (21, _) => -4.0 * (s * s + t * t) / u / 96.0,
-            (_, 21) => -4.0 * (s * s + u * u) / t / 96.0,
-            (a, b) if a == -b => 4.0 * (t * t + u * u) / s / 36.0,
+            (21, _) => -4.0 * (s * s + t * t) / u / 96.0 * off_shell(u),
+            (_, 21) => -4.0 * (s * s + u * u) / t / 96.0 * off_shell(t),
+            (a, b) if a == -b => 4.0 * (t * t + u * u) / s / 36.0 * off_shell(s),
             _ => 0.0,
         }
 }
 
+/// The partons of the tests' density, which has no bottom.
+const PARTONS: [i64; 9] = [21, 1, 2, 3, 4, -1, -2, -3, -4];
+
 /// `dσ/(dp_T dy_h dy_j)` of every initial state together, in GeV⁻³.
-fn density(pt: f64, [y_h, y_j]: [f64; 2], beams: [f64; 2]) -> f64 {
+fn density(pt: f64, y: [f64; 2], beams: [f64; 2]) -> f64 {
+    let pairs = (PARTONS.iter()).flat_map(|&a| PARTONS.iter().map(move |&b| (a, b)));
+    density_of(pairs, pt, y, beams)
+}
+
+/// [`density`] of the partons of beam 1 and beam 2 that `pairs` lists.
+fn density_of(
+    pairs: impl Iterator<Item = (i64, i64)>,
+    pt: f64,
+    [y_h, y_j]: [f64; 2],
+    beams: [f64; 2],
+) -> f64 {
     let m_t = HIGGS.hypot(pt);
     let x = [1.0, -1.0].map(|sign| m_t * f64::exp(sign * y_h) + pt * f64::exp(sign * y_j));
     let x = [x[0] / (2.0 * beams[0]), x[1] / (2.0 * beams[1])];
@@ -97,18 +114,51 @@ fn density(pt: f64, [y_h, y_j]: [f64; 2], beams: [f64; 2]) -> f64 {
     // Of the jet with the parton of beam 1 and with that of beam 2.
     let t = -2.0 * beams[0] * x[0] * pt * f64::exp(-y_j);
     let u = -2.0 * beams[1] * x[1] * pt * f64::exp(y_j);
-    // The density of the tests has no bottom.
-    let partons = [21, 1, 2, 3, 4, -1, -2, -3, -4];
-    let mut sum = 0.0;
-    for a in partons {
-        for b in partons {
-            let value = averaged(a, b, [s, t, u]);
-            sum += value * toy(GROWTH, a, x[0], m_t) * toy(GROWTH, b, x[1], m_t);
-        }
-    }
+    let sum: f64 = pairs
+        .map(|(a, b)| {
+            averaged(a, b, [s, t, u]) * toy(GROWTH, a, x[0], m_t) * toy(GROWTH, b, x[1], m_t)
+        })
+        .sum();
     let alpha_s = HEAVY.groups()[0].amplitude().model().alpha_s().unwrap();
     let coupling = (ALPHA_S.eval(m_t) / alpha_s).powi(3);
     sum * coupling / (16.0 * PI * s * s) * 2.0 * pt
+}
+
+/// The value at a point is the closed form of the channel's partons with the Higgs and the
+/// jet where they are, and with the beams exchanged where the event turned around is.
+///
+/// Catches a quark that meets the matrix element of a gluon from the other side. No cross
+/// section with cuts on transverse momenta alone does: at given momentum fractions the
+/// angles `θ` and `π - θ` have one transverse momentum and are summed.
+#[test]
+fn a_higgs_and_a_jet_know_which_beam_the_gluon_came_from() {
+    let beams = [6500.0; 2];
+    let integrand = InducedIntegrand::new(&HEAVY, &PDF, &ALPHA_S, &higgs_card(beams, "")).unwrap();
+    for (channel, group) in HEAVY.groups().iter().enumerate() {
+        let states = || {
+            (group.subprocesses().iter())
+                .map(|s| (s.pdg[0], s.pdg[1]))
+                .filter(|(a, b)| PARTONS.contains(a) && PARTONS.contains(b))
+        };
+        let (mut compared, mut largest) = (0, 0f64);
+        for u in even(12) {
+            let value = integrand.value_in_channel(channel, &u);
+            let [pt, y_h, y_j] = laboratory(&integrand, channel, &u);
+            let mirrored = states().filter(|(a, b)| a != b).map(|(a, b)| (b, a));
+            let here = density_of(states(), pt, [y_h, y_j], beams);
+            let there = density_of(mirrored, pt, [-y_h, -y_j], beams);
+            let expected = (here + there) * jacobian(&integrand, channel, u);
+            if value == 0.0 && expected == 0.0 {
+                continue;
+            }
+            compared += 1;
+            largest = largest.max((value / expected - 1.0).abs());
+        }
+        println!("channel {channel}: {compared} points, {largest:.1e}");
+        assert!(compared >= 8, "{compared}");
+        // Of the next order in q²/m_t², which is up to 0.05.
+        assert!(largest < 3e-4, "channel {channel}: {largest}");
+    }
 }
 
 /// The cross section in a slice of the Higgs's transverse momentum is the integral of the
@@ -116,7 +166,7 @@ fn density(pt: f64, [y_h, y_j]: [f64; 2], beams: [f64; 2]) -> f64 {
 ///
 /// Catches a wrong average, an initial state or a beam ordering that is missing, a Jacobian
 /// without the Higgs's mass, and scales other than `√(m_h² + p_T²)`. Blind to the mass of the
-/// top, to the bottom in the proton, to which of the two particles is cut, as they have one
+/// top, to the beam a parton came from, to the bottom in the proton, to which of the two particles is cut, as they have one
 /// transverse momentum, and to the normalisation of the densities, which are the test's own.
 #[test]
 fn a_higgs_and_a_jet_have_the_integral_of_the_closed_forms() {

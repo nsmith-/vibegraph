@@ -18,6 +18,9 @@
 //!
 //! # What this cannot see
 //!
+//! Which beam the gluon of `g q` came from: at given momentum fractions the angles `θ` and
+//! `π - θ` have one transverse momentum, so a cross section in slices of it sums them.
+//! `a_higgs_and_a_jet_know_which_beam_the_gluon_came_from` has single points instead.
 //! Whatever is in the amplitudes and in MadLoop's model file alike, and the reading of the
 //! density set, which the command shares with it.
 
