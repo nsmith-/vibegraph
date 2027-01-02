@@ -963,11 +963,11 @@ impl<'a> ProtonIntegrand<'a> {
                     for k in (0..live).filter(|&k| need.lane(k)) {
                         let f1_k = f1.map(|x| x.lane(k));
                         let f2_k = f2.map(|x| x.lane(k));
-                        let orderings = [direct, mirrored].map(|m| OrderingLuminosity {
-                            open: m.lane(k),
-                            weight: 1.0,
-                            rewgt: None,
-                        });
+                        let orderings = OrderingLuminosity::pair(
+                            [direct.lane(k), mirrored.lane(k)],
+                            None,
+                            [None, None],
+                        );
                         self.record_line_luminosity(sc, gi, g, [&f1_k, &f2_k], orderings);
                         ls.line_luminosity[gi * N + k]
                             .copy_from_slice(&sc.line_luminosity.borrow());

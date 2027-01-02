@@ -3279,7 +3279,9 @@ impl<'a> ProtonIntegrand<'a> {
     /// # Panics
     ///
     /// If `vetoes` is neither empty nor one entry per group, or a veto's
-    /// configuration count is not its group's.
+    /// configuration count is not its group's. On a pairing-weighted group, if its
+    /// veto was built without
+    /// [`with_pairing_vetoes`](crate::onshell::with_pairing_vetoes).
     pub fn use_onshell_veto(
         &mut self,
         vetoes: &'a [Option<OnShellVeto>],
@@ -4212,15 +4214,11 @@ impl<'a> ProtonIntegrand<'a> {
             };
         }
         if self.mixes_lines(gi) {
-            let orderings = [
-                (cut_direct, pairing[0], direct_rewgt.as_deref()),
-                (mirrored, pairing[1], mirrored_rewgt.as_deref()),
-            ]
-            .map(|(open, weight, rewgt)| OrderingLuminosity {
-                open,
-                weight,
-                rewgt,
-            });
+            let orderings = OrderingLuminosity::pair(
+                [cut_direct, mirrored],
+                Some(pairing),
+                [direct_rewgt.as_deref(), mirrored_rewgt.as_deref()],
+            );
             self.record_line_luminosity(sc, gi, g, [&f[0], &f[1]], orderings);
         }
         sc.group_scales.borrow_mut()[gi] = [
@@ -4605,16 +4603,11 @@ impl<'a> ProtonIntegrand<'a> {
                 self.apply_scale_to(sc, sub, scales.mu_r);
                 let weights = self.pairing_weights(sc, gi, sub, cm);
                 if self.mixes_lines(gi) {
-                    let w = weights.unwrap_or([1.0; 2]);
-                    let orderings = [
-                        (cut_direct, w[0], direct_rewgt.as_deref()),
-                        (mirrored, w[1], mirrored_rewgt.as_deref()),
-                    ]
-                    .map(|(open, weight, rewgt)| OrderingLuminosity {
-                        open,
-                        weight,
-                        rewgt,
-                    });
+                    let orderings = OrderingLuminosity::pair(
+                        [cut_direct, mirrored],
+                        weights,
+                        [direct_rewgt.as_deref(), mirrored_rewgt.as_deref()],
+                    );
                     self.record_line_luminosity(sc, gi, g, [&f[0], &f[1]], orderings);
                 }
                 let luminosity = match weights {
@@ -4791,12 +4784,7 @@ impl<'a> ProtonIntegrand<'a> {
         let cut = self.cut_luminosities(sc, gi, lumi);
         let weights = self.pairing_weights(sc, gi, sub, cm);
         if self.mixes_lines(gi) {
-            let (open, w) = (self.group_cut(sc, gi), weights.unwrap_or([1.0; 2]));
-            let orderings = [0, 1].map(|o| OrderingLuminosity {
-                open: open[o],
-                weight: w[o],
-                rewgt: None,
-            });
+            let orderings = OrderingLuminosity::pair(self.group_cut(sc, gi), weights, [None, None]);
             self.record_line_luminosity(sc, gi, g, [f1, f2], orderings);
         }
         group_term_value(g.spin_color_average(), cut, weights, || {

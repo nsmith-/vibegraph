@@ -43,6 +43,23 @@ pub(super) struct OrderingLuminosity<'f> {
     pub(super) rewgt: Option<&'f [f64]>,
 }
 
+impl<'f> OrderingLuminosity<'f> {
+    /// The direct ordering and the exchanged one, `weights` the pairing weights of a
+    /// pairing-weighted group.
+    pub(super) fn pair(
+        open: [bool; 2],
+        weights: Option<[f64; 2]>,
+        rewgt: [Option<&'f [f64]>; 2],
+    ) -> [Self; 2] {
+        let weights = weights.unwrap_or([1.0; 2]);
+        [0, 1].map(|o| OrderingLuminosity {
+            open: open[o],
+            weight: weights[o],
+            rewgt: rewgt[o],
+        })
+    }
+}
+
 impl<'a> ProtonIntegrand<'a> {
     /// Split every value over process lines as well as over configurations:
     /// `slot_of[g][m]` is the line slot, in `0..count`, of member `m` of
@@ -75,7 +92,7 @@ impl<'a> ProtonIntegrand<'a> {
 
     /// How many process line slots a value is split over: zero unless
     /// [`use_process_lines`](Self::use_process_lines) was called.
-    pub fn line_slot_count(&self) -> usize {
+    pub(crate) fn line_slot_count(&self) -> usize {
         self.lines.as_ref().map_or(0, |l| l.count)
     }
 
