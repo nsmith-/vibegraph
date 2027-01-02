@@ -34,7 +34,7 @@ and the code being read is described in
 | reference | source | read by |
 |---|---|---|
 | fixed-energy σ̂ (`lpp = 0`) | the run's `results.dat` / the banner's `Integrated weight`, extracted to `sigma_reference.json` | `validate_sigma` |
-| seeded MadEvent σ | per seed, `Events/run_<tag>/vg_seed_result.txt`, written by the generators that source `madevent_seeds.sh`, combined into committed JSON (`mlm_sigma_reference.json`, `grammar_sigma_reference.json`, the decay and on-shell-veto tables) | the σ gates, under [the seed policy](madevent-reference-seed-policy.md) |
+| seeded MadEvent σ | per seed, `Events/run_<tag>/vg_seed_result.txt`, written by the generators that source `madevent_seeds.sh`, with `sigma=` and `modulus=` by name: `results.dat` starts with the integral of the weight's modulus and has σ in its tenth column, and a run where they differ beyond a quarter of the error (negative weights) is refused, combined into committed JSON (`mlm_sigma_reference.json`, `grammar_sigma_reference.json`, the decay and on-shell-veto tables) | the σ gates, under [the seed policy](madevent-reference-seed-policy.md) |
 | amplitudes, couplings | MadGraph's standalone `MATRIX1`, compiled through f2py by `build_amplitude.sh`; tables by `gen_amplitude_tables.py`, couplings by `gen_couplings.py` | [amplitude-oracle](amplitude-oracle.md), [coupling-oracle](coupling-oracle.md) |
 | event samples, per-event fields | `Events/run_01/unweighted_events.lhe.gz` and its banner | samples, scale and `AQCDUP` replays, the LHE round trip |
 | per-event intermediates | instrumented MadEvent replays (kT and MLM dumps) | [kt-cluster-dump-oracle](kt-cluster-dump-oracle.md), [mlm-dump-oracle](mlm-dump-oracle.md) |
