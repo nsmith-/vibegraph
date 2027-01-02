@@ -7,9 +7,8 @@
 //! `missetmax` on Standard Model final states), `met_listed` (a neutral fermion
 //! listed in `pdgs_as_neutrinos`, `setcuts.f` counting its code beside the
 //! neutrinos'; the cases cut on `misset`, `missetmax`, `mmnl`, `ptllmin` and
-//! `ptllmax`) and `iso` (`ptgmin` and the parameters it reads). A family in [`ENFORCED`] must reproduce every decision. A
-//! case of any other must be refused, so the first build that compiles one fails
-//! here until the family is added to the list.
+//! `ptllmax`) and `iso` (`ptgmin` and the parameters it reads). A family in [`ENFORCED`]
+//! must reproduce every decision.
 //!
 //! [`RECORD_ONLY`] is the exception: what MadGraph does with a neutral particle
 //! that is no neutrino, which it leaves out of the missing momentum. Those cases
@@ -31,7 +30,7 @@ use vibegraph::helas::repr::lorentz::LorentzVector;
 use vibegraph::runcard::RunCard;
 
 /// The families whose every decision this crate reproduces.
-const ENFORCED: &[&str] = &["control", "met", "met_listed"];
+const ENFORCED: &[&str] = &["control", "iso", "met", "met_listed"];
 /// The family banked as a record of MadGraph's behaviour, not as a target.
 const RECORD_ONLY: &str = "met_dark_matter";
 
@@ -138,16 +137,8 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
                 eprintln!("[{name}] {}: {e}", case.process);
                 continue;
             }
-            (Err(CutError::UnimplementedCutActive { name: cut, .. }), false) => {
-                assert!(cut == "ptgmin");
-                eprintln!("[{name}] {}: refused for {cut}", case.process);
-                continue;
-            }
             (Err(e), _) => panic!("[{name}] {e}"),
-            (Ok(_), _) => panic!(
-                "[{name}] compiles now: add its family \"{}\" to ENFORCED",
-                case.family
-            ),
+            (Ok(_), _) => panic!("[{name}] add its family \"{}\" to ENFORCED", case.family),
         };
         let wrong: Vec<usize> = (0..case.points.len())
             .filter(|&i| {
@@ -161,7 +152,7 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
             wrong.len(),
             case.points.len()
         );
-        if !wrong.is_empty() && !record_only {
+        if wrong.len() != case.documented_formula_differs_at && !record_only {
             failures.push((name, wrong));
         }
     }
@@ -240,19 +231,55 @@ fn the_table_separates_the_two_readings_of_isoem() {
     }
 }
 
-/// MadGraph zeroes `draj` and `pta` in what it compiles when `ptgmin > 0`, and
-/// only then: every isolation card carries `draj = 0.4`.
+/// The `draj` and `pta` of the parsed card are the ones MadGraph compiles: zero at
+/// `ptgmin > 0`, and the card's own, `draj = 0.4`, at a negative one.
 #[test]
 fn photon_isolation_replaces_draj_and_pta() {
-    for (name, case) in table().cases.iter().filter(|(_, c)| c.family == "iso") {
+    let table = table();
+    let mut kept = BTreeSet::new();
+    for (name, case) in table.cases.iter().filter(|(_, c)| c.family == "iso") {
         let card = RunCard::parse(&case.run_card.join("\n")).unwrap();
-        assert_eq!(card.float("draj"), 0.4, "[{name}]");
-        let kept = if case.compiled("PTGMIN") > 0.0 {
-            0.0
-        } else {
-            0.4
-        };
-        assert_eq!(case.compiled("DRAJ"), kept, "[{name}]");
-        assert_eq!(case.compiled("PTA"), 0.0, "[{name}]");
+        assert!(case.run_card.iter().any(|l| l.trim() == "0.4 = draj"));
+        for (key, compiled) in [("draj", "DRAJ"), ("pta", "PTA")] {
+            assert_eq!(card.float(key), case.compiled(compiled), "[{name}] {key}");
+        }
+        kept.insert(card.float("draj").to_string());
+    }
+    assert_eq!(kept, BTreeSet::from(["0".to_string(), "0.4".to_string()]));
+}
+
+/// A boost along the beams changes no isolation decision. The pseudorapidity
+/// distance of a photon and a massive b is not boost invariant, so reading it
+/// from the momenta as given would. The one case with a rapidity maximum is left
+/// out: that cut is in the laboratory frame.
+#[test]
+fn isolation_is_decided_in_the_partonic_frame() {
+    let table = table();
+    for (name, case) in table.cases.iter().filter(|(_, c)| c.family == "iso") {
+        if name == "iso_a_jj_default_cuts" {
+            continue;
+        }
+        let cuts = case.compile().unwrap();
+        for y in [-2.0f64, 1.5] {
+            for (i, point) in case.points.iter().enumerate() {
+                let (_, momenta) = case.point(point);
+                let boosted: Vec<LorentzVector<f64>> = momenta
+                    .iter()
+                    .map(|p| {
+                        LorentzVector::new(
+                            p.e() * y.cosh() + p.pz() * y.sinh(),
+                            p.px(),
+                            p.py(),
+                            p.pz() * y.cosh() + p.e() * y.sinh(),
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    cuts.pass(&boosted),
+                    cuts.pass(&momenta),
+                    "[{name}] {i} y={y}"
+                );
+            }
+        }
     }
 }

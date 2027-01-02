@@ -85,8 +85,9 @@
 //!   ΔR or invariant-mass minimum on the pair, which transverse-momentum cuts
 //!   cannot replace, or for two jets split off a coloured line MLM's `xqcut`
 //!   clustering veto ([`CutError::UncutCollinearSplitting`], and
-//!   [`CutError::UncutPhotonSplitting`] for a photon and a parton, where photon
-//!   isolation, MadGraph's other regulator, is not implemented). A soft massless
+//!   [`CutError::UncutPhotonSplitting`] for a photon and a parton). Photon isolation
+//!   regulates the limits between a photon and the partners it is isolated from
+//!   ([`Isolation::regulates`]). A soft massless
 //!   vector boson needs its own `pT` or energy minimum, which a ΔR cut cannot
 //!   replace ([`CutError::UncutSoftEmission`]). An emission collinear with a
 //!   beam through a massless spacelike propagator needs the leg's `pT` minimum or
@@ -130,6 +131,9 @@
 //!   vector sum of the neutrinos' transverse momenta, and of the particles the
 //!   card lists in `pdgs_as_neutrinos`; see [`missing_et`].
 //!
+//! - **Photon isolation** (`ptgmin`, `R0gamma`, `xn`, `epsgamma`, `isoEM`,
+//!   `cuts.f:1104-1222`): Frixione's cone; see [`isolation`].
+//!
 //! - **MadEvent's `smin`** (`setcuts.f:525-708`) is the scale of its `τ` map and
 //!   removes no phase space: `genps.f:1659` draws `τ` from zero, `myamp.f:568-582`
 //!   passes `smin/s` to the `1/τ²` map as its width, and `transpole.f:99-101`
@@ -140,7 +144,7 @@
 //!
 //! Cut families implemented here: ŝ window, single-leg pT/E/η (classes
 //! j/b/a/l), the per-PDG pT minimum, pairwise ΔR and invariant mass, `ptll`,
-//! `mmnl`, `misset` and `missetmax`, `htj` and `iht`, the jet and lepton pT ranks,
+//! `mmnl`, `misset` and `missetmax`, photon isolation, `htj` and `iht`, the jet and lepton pT ranks,
 //! and the decay-chain Breit–Wigner windows. Every other
 //! `cut=`-tagged parameter is parse-and-detect: [`Cuts::compile`] hard-errors
 //! with [`CutError::UnimplementedCutActive`] if its value deviates from the MG
@@ -156,8 +160,10 @@ use crate::runcard::{decay_cut_reset, param_default, ParamValue, RunCard};
 use crate::ufo::particles::ParticleId;
 use crate::ufo::EvaluatedModel;
 
+mod isolation;
 mod missing_et;
 
+use isolation::Isolation;
 pub use missing_et::{missing_et_has_no_leg, missing_et_is_set};
 use missing_et::{CountedCodes, MissingEtCut};
 
@@ -422,7 +428,8 @@ pub enum MasslessLimit {
     /// become collinear whatever their transverse momenta, so only a cut on the
     /// pair itself (a ΔR or invariant-mass minimum) regulates it, or, for two
     /// jets split off a coloured propagator, MLM's `xqcut` clustering veto
-    /// ([`kt_veto_regulates`]). `coloured` says whether the propagator carries
+    /// ([`kt_veto_regulates`]), or for a photon its isolation
+    /// ([`Isolation::regulates`]). `coloured` says whether the propagator carries
     /// colour; a pair that one diagram splits off a coloured line and another
     /// off a colourless one is two limits.
     FinalCollinear { a: usize, b: usize, coloured: bool },
@@ -545,23 +552,34 @@ fn kt_veto_regulates(limit: MasslessLimit, infos: &[LegInfo]) -> bool {
     matches!(limit, MasslessLimit::FinalCollinear { a, b, coloured: true } if jet(a) && jet(b))
 }
 
+/// What can keep the accepted points away from a [`MasslessLimit`].
+struct Regulators<'a> {
+    /// The final-state legs in order.
+    infos: &'a [LegInfo],
+    single: &'a [SingleLegCut],
+    pairs: &'a [PairCut],
+    ranks: &'a [&'a RankCut],
+    isolation: Option<&'a Isolation>,
+    /// Every external leg.
+    legs: &'a [ExternalLeg],
+}
+
 /// Whether the compiled cuts keep every accepted point away from `limit`, or,
 /// with `kt_veto` set ([`kt_veto_applies`]), MLM's clustering veto does
 /// ([`kt_veto_regulates`]).
 ///
-/// `infos` are the final-state legs in order, `single` and `pairs` the compiled
-/// single-leg and pair cuts, `legs` every external leg. A leg the filter does
-/// not cut at all (an uncut decay product, a leg in no class) regulates
-/// nothing.
-fn limit_regulated(
-    limit: MasslessLimit,
-    infos: &[LegInfo],
-    single: &[SingleLegCut],
-    pairs: &[PairCut],
-    ranks: &[&RankCut],
-    legs: &[ExternalLeg],
-    kt_veto: bool,
-) -> bool {
+/// A leg the filter does not cut at all (an uncut decay product, a leg in no
+/// class) regulates nothing, except that photon isolation reads decay products
+/// too.
+fn limit_regulated(limit: MasslessLimit, by: &Regulators, kt_veto: bool) -> bool {
+    let &Regulators {
+        infos,
+        single,
+        pairs,
+        ranks,
+        isolation,
+        legs,
+    } = by;
     if kt_veto && kt_veto_regulates(limit, infos) {
         return true;
     }
@@ -579,8 +597,11 @@ fn limit_regulated(
             .find(move |pc| (pc.i, pc.j) == (i, j) || (pc.i, pc.j) == (j, i))
     };
     match limit {
-        MasslessLimit::FinalCollinear { a, b, .. } => pair_of(infos[a].idx, infos[b].idx)
-            .is_some_and(|pc| pc.dr2_min > 0.0 || pc.m2_min > 0.0),
+        MasslessLimit::FinalCollinear { a, b, .. } => {
+            let (a, b) = (infos[a].idx, infos[b].idx);
+            pair_of(a, b).is_some_and(|pc| pc.dr2_min > 0.0 || pc.m2_min > 0.0)
+                || isolation.is_some_and(|iso| iso.regulates(a, b))
+        }
         MasslessLimit::InitialCollinear { leg, .. } => {
             single_of(leg).is_some_and(|s| s.pt_min > 0.0 || s.eta_max >= 0.0) || rank_floor(leg)
         }
@@ -604,39 +625,68 @@ fn limit_regulated(
 ///
 /// The run would otherwise report a number set by how far its sampler happens
 /// to reach into the logarithm, growing with the budget. MadGraph returns such a
-/// number too, its own phase space's effective cutoff. Frixione photon
-/// isolation (`cuts.f:1104-1222`), which would regulate a photon's collinear
-/// limit with a parton, is refused before this check ([`detect_unimplemented`]),
-/// and so is `ptheavy`. MLM's `xqcut` regulates in two ways: through the `ptj`
-/// and `mmjj` it rewrites, which reach the compiled cuts, and through its
-/// per-event clustering veto, which `kt_veto` says applies
+/// number too, its own phase space's effective cutoff. `ptheavy`, which could
+/// regulate too, is refused before this check ([`detect_unimplemented`]). MLM's
+/// `xqcut` regulates in two ways: through the `ptj` and `mmjj` it rewrites, which
+/// reach the compiled cuts, and through its per-event clustering veto
 /// ([`kt_veto_applies`], [`kt_veto_regulates`]).
 fn refuse_unregulated_limits(
+    rc: &RunCard,
     forced: &ForcedResonances,
-    infos: &[LegInfo],
-    single: &[SingleLegCut],
-    pairs: &[PairCut],
-    ranks: &[&RankCut],
-    legs: &[ExternalLeg],
-    kt_veto: bool,
+    by: &Regulators,
 ) -> Result<(), CutError> {
+    let kt_veto = kt_veto_applies(rc);
     match forced
         .massless_limits
         .iter()
-        .find(|&&limit| !limit_regulated(limit, infos, single, pairs, ranks, legs, kt_veto))
+        .find(|&&limit| !limit_regulated(limit, by, kt_veto))
     {
-        Some(&limit) => Err(unregulated_limit_error(limit, infos, legs)),
+        Some(&limit) => Err(unregulated_limit_error(rc, limit, by)),
         None => Ok(()),
+    }
+}
+
+/// What the user can set to regulate the collinear limit of a photon with a leg of
+/// class `partner`, given the isolation settings of the card. A positive `ptgmin`
+/// drops `draj`, so that separation is no remedy beside it.
+fn photon_regulator(rc: &RunCard, partner: Letter) -> String {
+    let separation = format!(
+        "dr{}",
+        pair_tag(partner, Letter::Photon).unwrap_or_default()
+    );
+    let on = rc.float("ptgmin") != 0.0;
+    let covered = match partner {
+        Letter::Jet => true,
+        Letter::Lepton | Letter::Photon => rc.get("isoem") == Some(&ParamValue::Bool(true)),
+        Letter::B => false,
+    };
+    match (on, partner) {
+        (true, _) if covered => {
+            let isolation = "R0gamma > 0 and xn > 0, the isolation cone being empty or its limit \
+                             not vanishing at the photon";
+            if partner == Letter::Jet && rc.float("ptgmin") > 0.0 {
+                isolation.to_string()
+            } else {
+                format!("{separation} > 0, or {isolation}")
+            }
+        }
+        (true, Letter::B) => format!(
+            "{separation} > 0, or maxjetflavor = 5, since the isolation reads partons of the jet \
+             class alone"
+        ),
+        (true, _) => format!("{separation} > 0, or isoEM = T"),
+        (false, Letter::Jet) => format!("{separation} > 0, or photon isolation (ptgmin > 0)"),
+        (false, Letter::B) => format!("{separation} > 0"),
+        (false, _) => {
+            format!("{separation} > 0, or photon isolation (ptgmin > 0) with isoEM = T")
+        }
     }
 }
 
 /// The refusal of an uncut `limit`, naming its legs and the run-card cuts that
 /// would regulate it.
-fn unregulated_limit_error(
-    limit: MasslessLimit,
-    infos: &[LegInfo],
-    legs: &[ExternalLeg],
-) -> CutError {
+fn unregulated_limit_error(rc: &RunCard, limit: MasslessLimit, by: &Regulators) -> CutError {
+    let (infos, legs) = (by.infos, by.legs);
     let decay_note = |k: usize| {
         infos[k]
             .uncut_decay
@@ -669,6 +719,10 @@ fn unregulated_limit_error(
                     photon,
                     parton,
                     pdg: infos[parton].pdg,
+                    regulator: decay_note(a).or(decay_note(b)).map_or_else(
+                        || photon_regulator(rc, infos[parton].letter.expect("a parton")),
+                        str::to_string,
+                    ),
                 };
             }
             let regulator = match (decay_note(a).or(decay_note(b)), la.zip(lb)) {
@@ -679,6 +733,10 @@ fn unregulated_limit_error(
                         format!("dr{tag} > 0, mm{tag} > 0 or xqcut > 0")
                     } else if x == y {
                         format!("dr{tag} > 0 or mm{tag} > 0")
+                    } else if y == Letter::Photon {
+                        photon_regulator(rc, x)
+                    } else if x == Letter::Photon {
+                        photon_regulator(rc, y)
                     } else {
                         format!("dr{tag} > 0")
                     }
@@ -861,14 +919,15 @@ pub enum CutError {
     #[error(
         "final-state photon (outgoing leg {photon}) and massless coloured parton (outgoing leg \
          {parton}, PDG {pdg}) meet at a vertex of a kept diagram, and the run card leaves their \
-         collinear limit uncut: no ΔR minimum between them (draj, or drab for a b-class parton) \
-         and no photon isolation. The q → qγ splitting then diverges logarithmically and any \
-         cross section reported is set by how far the sampler reaches into it; set draj > 0"
+         collinear limit uncut: no ΔR minimum between them and no photon isolation that covers the \
+         parton. The q → qγ splitting then diverges logarithmically and any cross section reported \
+         is set by how far the sampler reaches into it; regulate it with {regulator}"
     )]
     UncutPhotonSplitting {
         photon: usize,
         parton: usize,
         pdg: i32,
+        regulator: String,
     },
     #[error(
         "final-state legs {a} (PDG {pdg_a}) and {b} (PDG {pdg_b}) split off one massless \
@@ -948,6 +1007,21 @@ struct SingleLegCut {
     e_max: f64,
     eta_min: f64,
     eta_max: f64,
+}
+
+impl SingleLegCut {
+    /// Every threshold at a value no momentum fails.
+    fn inactive(idx: usize) -> Self {
+        SingleLegCut {
+            idx,
+            pt_min: 0.0,
+            pt_max: -1.0,
+            e_min: 0.0,
+            e_max: -1.0,
+            eta_min: 0.0,
+            eta_max: -1.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1393,6 +1467,8 @@ pub struct Cuts {
     /// The missing-transverse-momentum cut, `None` when it is off or no outgoing
     /// leg counts.
     missing_et: Option<MissingEtCut>,
+    /// Photon isolation, `None` when it is off or no outgoing leg is a photon.
+    isolation: Option<Isolation>,
     /// The jets' pT-ranked cuts, `None` when none is active.
     jet_rank: Option<RankCut>,
     /// The charged leptons' pT-ranked cuts, `None` when none is active.
@@ -1437,7 +1513,6 @@ const UNIMPLEMENTED_CUTS: &[&str] = &[
     "ht2max",
     "ht3max",
     "ht4max",
-    "ptgmin",
     "xetamin",
     "deltaeta",
     "ktdurham",
@@ -1790,6 +1865,9 @@ fn decay_windows(
 /// not set at their inactive values. It reads `do_cuts` only through
 /// `cut_decays`: a leg above 20 GeV or a neutrino is cut, a decay product under
 /// `cut_decays = F` is not.
+///
+/// `ptgmin` is a minimum on every photon, a decay product too (`cuts.f:1121-1129`
+/// reads no `do_cuts`).
 fn single_leg_cuts(rc: &RunCard, infos: &[LegInfo], pdg: &PdgPtMin) -> Vec<SingleLegCut> {
     let mut single = Vec::new();
     for info in infos {
@@ -1800,21 +1878,23 @@ fn single_leg_cuts(rc: &RunCard, infos: &[LegInfo], pdg: &PdgPtMin) -> Vec<Singl
                     continue;
                 }
                 single.push(SingleLegCut {
-                    idx: info.idx,
                     pt_min,
-                    pt_max: -1.0,
-                    e_min: 0.0,
-                    e_max: -1.0,
-                    eta_min: 0.0,
-                    eta_max: -1.0,
+                    ..SingleLegCut::inactive(info.idx)
                 });
                 continue;
             }
         }
+        let Some(letter) = info.letter else { continue };
         if !info.do_cuts {
+            let pt_min = rc.float("ptgmin");
+            if letter == Letter::Photon && pt_min > 0.0 {
+                single.push(SingleLegCut {
+                    pt_min,
+                    ..SingleLegCut::inactive(info.idx)
+                });
+            }
             continue;
         }
-        let Some(letter) = info.letter else { continue };
         let c = letter_char(letter);
         let pt_min = if letter == Letter::Photon {
             rc.float("pta").max(rc.float("ptgmin"))
@@ -2037,16 +2117,17 @@ impl Cuts {
         for r in &ranks {
             refuse_rank_smin_overcount(rc, &infos, r)?;
         }
+        let isolation = Isolation::compile(rc, &incoming, &infos);
         if guard {
-            refuse_unregulated_limits(
-                forced,
-                &infos,
-                &single,
-                &pairs,
-                &ranks,
+            let by = Regulators {
+                infos: &infos,
+                single: &single,
+                pairs: &pairs,
+                ranks: &ranks,
+                isolation: isolation.as_ref(),
                 legs,
-                kt_veto_applies(rc),
-            )?;
+            };
+            refuse_unregulated_limits(rc, forced, &by)?;
         }
         let mmnl_cut = mmnl_cut(rc, &infos);
         let ht = ht_cut(rc, &infos);
@@ -2068,6 +2149,7 @@ impl Cuts {
             mmnl = mmnl_cut.is_some(),
             ht = ht.is_some(),
             missing_et = missing_et.is_some(),
+            isolation = isolation.is_some(),
             jet_rank = jet_rank.is_some(),
             lepton_rank = lepton_rank.is_some(),
             sqrt_shat_min = dsqrt_shat,
@@ -2093,6 +2175,7 @@ impl Cuts {
             mmnl: mmnl_cut,
             ht,
             missing_et,
+            isolation,
             jet_rank,
             lepton_rank,
             shat_min_hint,
@@ -2502,7 +2585,7 @@ impl Cuts {
 
     /// Whether the compiled filter admits every point of every phase space: no ŝ
     /// window, no decay-chain window, no lepton-plus-neutrino mass window, no HT
-    /// threshold, no missing-momentum bound, no pairwise threshold, and every single-leg threshold at a value no momentum
+    /// threshold, no missing-momentum bound, no photon isolation, no pairwise threshold, and every single-leg threshold at a value no momentum
     /// fails.
     ///
     /// A sufficient condition, read off the thresholds and not off any sample: a
@@ -2523,6 +2606,7 @@ impl Cuts {
             mmnl,
             ht,
             missing_et,
+            isolation,
             jet_rank,
             lepton_rank,
             // A sampling aid derived from the thresholds above; it rejects nothing.
@@ -2542,6 +2626,7 @@ impl Cuts {
             && mmnl.is_none()
             && ht.is_none()
             && missing_et.is_none()
+            && isolation.is_none()
             && jet_rank.is_none()
             && lepton_rank.is_none()
             && windows.is_empty()
@@ -2688,6 +2773,10 @@ impl Cuts {
         }
         if let Some(r) = &self.lepton_rank {
             reject!(!rank_ok(r, momenta));
+        }
+
+        if let Some(iso) = &self.isolation {
+            reject!(!iso.ok(momenta));
         }
         ok
     }
@@ -4863,7 +4952,7 @@ mod tests {
     }
 
     /// [`stitched_subprocess`] under the SM restriction `restrict`.
-    fn stitched_subprocess_in(
+    pub(super) fn stitched_subprocess_in(
         text: &str,
         restrict: crate::ufo::sm::SMRestrict,
     ) -> (ForcedResonances, Vec<ExternalLeg>) {
@@ -5114,8 +5203,7 @@ mod tests {
     /// `u d > a u d` radiates the photon off a final-state quark, so at
     /// `draj = 0` with isolation off (`ptgmin = 0`) its `q → q γ` collinear
     /// limit is uncut and the card is refused; the MadGraph default `draj = 0.4`
-    /// regulates it and compiles. A card that turns isolation on is refused
-    /// earlier, as an unimplemented cut, not as this.
+    /// regulates it and compiles, and so does isolation in place of it.
     ///
     /// A photon that meets no final-state quark at a vertex is not refused as
     /// this at `draj = 0`: with a gluon as the only parton (`u u~ > a g`), or
@@ -5151,20 +5239,20 @@ mod tests {
             photon,
             parton,
             pdg,
+            ref regulator,
         } = err
         else {
             panic!("refused for the wrong reason: {err}");
         };
+        assert_eq!(regulator, "draj > 0, or photon isolation (ptgmin > 0)");
         assert_eq!((photon, parton), (0, 1));
         assert_eq!(pdg, 2);
         eprintln!("u d > a u d at draj = 0: {err}");
         Cuts::compile_with(&card(""), &legs, &forced).expect("draj = 0.4 regulates it");
         Cuts::compile_with(&card("0.01 = draj\n"), &legs, &forced).expect("any draj > 0 does");
-        let isolated = Cuts::compile_with(&card("0 = draj\n20 = ptgmin\n"), &legs, &forced);
-        assert!(
-            matches!(&isolated, Err(CutError::UnimplementedCutActive { name, .. }) if name == "ptgmin"),
-            "{isolated:?}"
-        );
+        for on in ["20 = ptgmin\n", "-1 = ptgmin\n0 = draj\n"] {
+            Cuts::compile_with(&card(on), &legs, &forced).expect("isolation regulates it");
+        }
 
         for text in ["generate u u~ > a g", "generate u u~ > z a, z > d d~"] {
             let (forced, legs) = stitched_subprocess(text);
@@ -5320,7 +5408,8 @@ mod tests {
                 CutError::UncutPhotonSplitting {
                     photon: 0,
                     parton: 1,
-                    pdg: 2
+                    pdg: 2,
+                    ..
                 }
             ),
             "{err}"
@@ -5451,7 +5540,10 @@ mod tests {
             panic!("refused for the wrong reason: {err}");
         };
         assert_eq!((a, b, pdg_a, pdg_b), (0, 2, -13, 22), "{err}");
-        assert_eq!(regulator, "dral > 0");
+        assert_eq!(
+            regulator,
+            "dral > 0, or photon isolation (ptgmin > 0) with isoEM = T"
+        );
         eprintln!("e+ e- > mu+ mu- a at dral = 0: {err}");
         let err = Cuts::compile_with(&card("0 = pta\n"), &legs, &forced).unwrap_err();
         assert!(

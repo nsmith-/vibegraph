@@ -89,8 +89,12 @@ const R_MXX_PART_ANTIPART: &str = "cuts::Cuts::compile's per-PDG single-leg bloc
                                    its codes into pdg_cut as banner.py:4711 does, and \
                                    cuts::detect_unimplemented, which refuses the codes MadGraph \
                                    refuses";
-const R_PTGMIN: &str = "cuts::detect_unimplemented, and cuts::Cuts::compile, which raises the \
-                        photon pT threshold to it";
+const R_PTGMIN: &str =
+    "cuts::Cuts::compile, as the photon pT minimum and, at any value but 0, the \
+                        switch of photon isolation; and runcard::resolve_photon_isolation, \
+                        which zeroes pta and draj when it is positive (banner.py:4516)";
+const R_ISOLATION: &str = "cuts::isolation::Isolation::compile, which reads it when ptgmin is not \
+                           0, as cuts.f:1104 does";
 const R_SDE_STRATEGY: &str = "hadronic::configurations_weighted_by_amp2, which \
                               compile_configuration_weights and the scale source both call, \
                               and which reads it together with tmin_for_channel: matrix1.f weights \
@@ -155,8 +159,6 @@ const B_MLM: &str = "an MLM input MadEvent reads only on branches this crate nev
                      (unwgt.f:838), CKKW-L bookkeeping no weight, momentum or other record \
                      field depends on; pdgs_for_merging_cut qualifies only the ktdurham and \
                      ptlund merging cuts, which are hard errors as unimplemented cuts";
-const B_ISOLATION: &str = "Frixione photon isolation, read by cuts.f only inside its ptgmin \
-                           block; an active ptgmin is already a hard error";
 const B_ONIUM: &str = "a quarkonium cut MadGraph parses and never applies. banner.py:4318 and \
                        :4338 register ptonium and etaonium with legacy=True, which keeps them out \
                        of run_card.inc (include=False) and only warns when a card moves them; \
@@ -412,10 +414,10 @@ pub(crate) static FIELD_CLASSES: &[(&str, Stage, FieldClass)] = &[
     ("ht3max",                  Integrate, Consumed(R_UNIMPL)),
     ("ht4max",                  Integrate, Consumed(R_UNIMPL)),
     ("ptgmin",                  Integrate, Consumed(R_PTGMIN)),
-    ("r0gamma",                 Integrate, IgnoredBenign(B_ISOLATION)),
-    ("xn",                      Integrate, IgnoredBenign(B_ISOLATION)),
-    ("epsgamma",                Integrate, IgnoredBenign(B_ISOLATION)),
-    ("isoem",                   Integrate, IgnoredBenign(B_ISOLATION)),
+    ("r0gamma",                 Integrate, Consumed(R_ISOLATION)),
+    ("xn",                      Integrate, Consumed(R_ISOLATION)),
+    ("epsgamma",                Integrate, Consumed(R_ISOLATION)),
+    ("isoem",                   Integrate, Consumed(R_ISOLATION)),
     ("xetamin",                 Integrate, Consumed(R_UNIMPL)),
     ("deltaeta",                Integrate, Consumed(R_UNIMPL)),
     ("ktdurham",                Integrate, Consumed(R_UNIMPL)),

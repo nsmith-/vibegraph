@@ -73,7 +73,7 @@ fn met_and_isolation_rows() {
             "pdgs_as_neutrinos=52",
             Today::Refuses("(PDG 1000022), which the cut would leave out"),
         ),
-        ("ajj_iso", "", Today::Refuses("activates cut 'ptgmin'")),
+        ("ajj_iso", "", Today::Agrees { target_rel: 4e-3 }),
         ("ajj_draj", "", Today::Agrees { target_rel: 4e-3 }),
     ]);
 }
