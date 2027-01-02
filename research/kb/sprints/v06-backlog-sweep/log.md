@@ -214,3 +214,10 @@
   805 s on `p p > 5j --check`, and adds no memory.
 * **Hermetic gate on 4ff66068** (G2, X1, S2 and R2 added), run by the orchestrator without the submodule:
   `cargo fmt` and both `clippy` forms clean, 2690 passed, 0 failed, 32 ignored, script self-tests pass.
+* **S1 merged** (08bf1e6c): the scale offset of `uux_to_ccx_emmm_qcd0` is MadEvent's, and
+  `two-to-six-scale-spectrum-offset-vs-madevent` closes by its second branch. Checked by the orchestrator, in
+  MadGraph's source: `super_auto_dsig_group_v4.inc:805` builds `P1` and line 842 passes `PP`; and `checkbw`
+  clears only the flags of the current configuration, so those of another one survive. Not re-run: the
+  numbers, which need a dump that takes 35 minutes, and the corrected MadEvent. Filed:
+  `validation/event-record-scale-census-first-call`. S1 goes on with the defect register, its dump writer and a
+  comment.
