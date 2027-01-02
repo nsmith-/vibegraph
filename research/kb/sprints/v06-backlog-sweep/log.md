@@ -416,3 +416,5 @@
   since σ and the final state are right. `majorana-in-decay-chain-refused` stays open. The HNL amplitude rows and the readings with PDF 325500 are done by the orchestrator, from the private inputs.
 * **The user decided (2027-01-02): no v0.5.2.** The charged-coupling fix ships with v0.6. Its release notes name the defect near the top: the processes, the sizes and the releases
   affected. A1's trial showed that seven production commits apply to v0.5.1, should that change.
+* **Hermetic gate on 04a70365** (L3's row and L4 in), run by the orchestrator: fmt and both clippy forms clean, 2747 passed, 0 failed, 32 ignored. **L4 checked** with that build:
+  the nested-parentheses warning on a public card, and the refusal of card 98.
