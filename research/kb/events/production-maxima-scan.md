@@ -1,12 +1,12 @@
 ---
 type: Design
 title: "Production maxima scan: scan once at a chosen recipe, store it, read it in every job"
-description: "Design for vibegraph scan-maxima: the command, the format-31 record, how generate picks its recipe, the two new report numbers, and why no run is refused over its largest weight. With measured copy rates, acceptances and merged-sample shares."
+description: "Design, built in v0.6, for vibegraph scan-maxima: the command, the format-31 record, how generate picks its recipe, the two new report numbers, and why no run is refused over its largest weight. With measured copy rates, acceptances and merged-sample shares."
 status: draft
 tags: [unweighting, maxima, generate, artifact, production, gridpack, signed-weights, design]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 sources:
-  - {id: item, resource: "../backlog/feature/stored-maxima-scan-chosen-once.md", title: "Backlog: a strict maxima scan cannot be stored"}
+  - {id: built, resource: "../sprints/v06-backlog-sweep/sessions/M1-report.md", title: "M1 report: what was built, and the small deviations from this design"}
   - {id: unweight, resource: "../../../vibegraph-lib/src/unweight.rs", title: "ScanBudget, MaxRule, scan_channel, Unweighter::from_stored"}
   - {id: gen, resource: "../../../vibegraph-lib/src/generate.rs", title: "scan_maxima, stored_maxima_mismatch, maxima_for"}
   - {id: art, resource: "../../../vibegraph-lib/src/artifact.rs", title: "StoredMaxima, write_to_path"}
@@ -23,7 +23,7 @@ measured:
 channel, truncated at 0.003. Any other recipe is scanned again by every
 `generate` job. This design adds a command that scans an existing grid once at a
 chosen recipe and stores the result, so that every production job reads it. It
-answers the open questions of `stored-maxima-scan-chosen-once`. How maxima and
+was built by sprint P's M1, in grid format 31. How maxima and
 copies work is [unweighting](unweighting.md) and
 [LHEF weight strategy](lhef-weight-strategy.md).
 

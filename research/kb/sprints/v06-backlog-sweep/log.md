@@ -470,3 +470,8 @@
   (Σ|w|, one seed a slice on its side, five running). The orchestrator confirmed the weighting in 3.7.1's `dsample.f`. I1's runs used 3.5.7, the version of the pixi environment; one run with 3.7.1 is asked for. Its part on refinement is an
   inference. Next for I1: a proposal for the automatic τ rule.
 * All six TypeIII cards (112's siblings 113, 539–543) pass `integrate --check` as supplied, with stand-ins for their restriction files.
+* **Gate on 2b602d25** (A1 in), run by the orchestrator: 2858 passed, 0 failed, 33 ignored, the rest clean. Private cards 154 and 870 (`Pseudoscalar_2HDM`): 12 vertices between bosons change, no Yukawa one. Card 894 (`g2HDM`): 18 between
+  bosons and 6 Yukawa.
+* **M1 merged** (499accf3): `scan-maxima`, one stored scan, grid format 31 ([design](../../events/production-maxima-scan.md)). Authors, trailers and scope checked. Closed: `stored-maxima-scan-chosen-once`,
+  `new-subcommand-reorders-global-options`. Its `validate.sh` still runs on 38d055fe (green before on c1cb130e). Grid files hold nothing in the order of colour flows, so D2's coming fix needs no format change. For a revert of
+  P10 (59169c4) two checks in later tests go with it.
