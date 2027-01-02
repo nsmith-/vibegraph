@@ -1170,17 +1170,37 @@ fn report_scan(
     warn_on_empty_channels(scan, artifact);
 }
 
+/// `empty`, the channels a scan found no point of, as those the integration
+/// banked no cross section for and those it did.
+fn split_empty_channels(empty: &[usize], artifact: &IntegrateArtifact) -> (Vec<usize>, Vec<usize>) {
+    empty
+        .iter()
+        .partition(|&&j| artifact.channels[j].sigma_pb == 0.0)
+}
+
 /// A channel the frozen scan never reached is never drawn from, so its share of the
 /// banked cross section is simply missing from the sample. That is a property of the
-/// run worth saying out loud rather than a failure.
+/// run worth saying out loud rather than a failure. A channel with no cross section
+/// has no share to miss, and is reported apart.
 fn warn_on_empty_channels(scan: &Unweighter, artifact: &IntegrateArtifact) {
-    let empty = scan.empty_channels();
-    if !empty.is_empty() {
+    let (carrying_none, missed) = split_empty_channels(&scan.empty_channels(), artifact);
+    let total = artifact.channels.len();
+    if !carrying_none.is_empty() {
+        info!(
+            "{} of {total} channels carry no cross section in the integration (every point it \
+             drew there was cut away or had a zero matrix element) and are never drawn from; the \
+             sample misses nothing by them ({carrying_none:?})",
+            carrying_none.len(),
+        );
+    }
+    if !missed.is_empty() {
+        let share: f64 = missed.iter().map(|&j| artifact.channels[j].sigma_pb).sum();
         warn!(
-            "{} of {} channels produced no point in the weight scan and will never be drawn from \
-             ({empty:?}); their share of the banked cross section is missing from the sample",
-            empty.len(),
-            artifact.channels.len()
+            "{} of {total} channels produced no point in the weight scan and will never be drawn \
+             from ({missed:?}); their share of the banked cross section, {:.3e} of it, is missing \
+             from the sample",
+            missed.len(),
+            share / artifact.sigma_pb,
         );
     }
 }
@@ -2100,6 +2120,20 @@ mod tests {
     use super::audit::ReweightAudit;
     use super::*;
     use crate::reweight::engine::CardPoint;
+
+    /// A channel the scan found no point of is a share the sample lacks only
+    /// where the integration banked a cross section for it.
+    #[test]
+    fn an_empty_channel_misses_a_share_only_where_one_was_banked() {
+        let mut artifact = proton_artifact();
+        artifact.channels = [0.0, 2.0, 1e-9]
+            .map(|sigma_pb| ChannelGrid {
+                sigma_pb,
+                ..artifact.channels[0].clone()
+            })
+            .to_vec();
+        assert_eq!(split_empty_channels(&[0, 2], &artifact), (vec![0], vec![2]));
+    }
 
     /// A selection that keeps the QCD-electroweak interference alone has a
     /// signed |M|² and is refused by name; the pure-QCD square and a card with
