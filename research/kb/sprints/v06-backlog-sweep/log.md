@@ -328,3 +328,6 @@
 * **I1: the four CMS cards missed a region.** Their refusals were right. P15 is amended so that it does not accept such a run.
   The orchestrator unfolded the four tables itself and found the same single iterations.
 
+* **L1, interim:** MadGraph 3.7.1 repeats 0.3748(20) pb on card 408, as vibegraph reads; 3.5.7 reads low like the 2.9.18
+  reference. Suspected: a false Z pole in the older `get_channel_cut` (`genps.f`). One seed each so far. Allowed: the
+  upstream tag v2.9.18, in scratch.
