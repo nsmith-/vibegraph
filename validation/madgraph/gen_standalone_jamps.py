@@ -443,6 +443,14 @@ ROWS = {
         Row("tata_to_ttxa_tensor4f", "ta+ ta- > t t~ a NP<=1 SMHLOOP=0", (-15, 15),
             (6, -6, 22), 1000.0, 3, 5102, model=SMEFT, restrict="vg_cleQt3",
             model_row="tata_to_ttx_tensor4f", bank_amps=True),
+        # The same operator's charged contact `vt~ ta- b~ t`, beside a W exchange, in both
+        # charge states.
+        Row("bvt_to_tta_tensor4f", "b vt > t ta- NP<=1 SMHLOOP=0", (5, 16), (6, 15),
+            1000.0, 3, 5538, model=SMEFT, restrict="vg_cleQt3",
+            model_row="tata_to_ttx_tensor4f", zero_widths=True, bank_amps=True),
+        Row("tta_to_bvt_tensor4f", "t ta- > b vt NP<=1 SMHLOOP=0", (6, 15), (5, 16),
+            1000.0, 3, 5539, model=SMEFT, restrict="vg_cleQt3",
+            model_row="tata_to_ttx_tensor4f", zero_widths=True, bank_amps=True),
         # A negative Z mass, at the parameters MadEvent's Fortran reads: MadGraph's
         # `write_inc_file` negates WZ beside it, so the s-channel Z keeps a
         # positive M*Gamma. Just below the pole the width carries most of the Z

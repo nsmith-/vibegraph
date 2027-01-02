@@ -274,6 +274,8 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("uux_to_ddx_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
     ("ud_to_ud_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
     ("udx_to_hwp_toy_bilinear", &[0, 1, 2]),
+    ("bvt_to_tta_tensor4f", &[0, 1]),
+    ("tta_to_bvt_tensor4f", &[0, 1]),
     ("udx_to_exnz_toy_contact", CONTACT_GRAPHS),
     ("dux_to_enxz_toy_contact", CONTACT_GRAPHS),
     ("ue_to_dnz_toy_contact", CONTACT_GRAPHS),
@@ -2112,6 +2114,17 @@ fn ud_to_ud_toy_bilinear() {
 #[test]
 fn udx_to_hwp_toy_bilinear() {
     check("udx_to_hwp_toy_bilinear");
+}
+
+/// SMEFTsim's `O_lequ3` on its charged contact, beside a W exchange.
+#[test]
+fn bvt_to_tta_tensor4f() {
+    check("bvt_to_tta_tensor4f");
+}
+
+#[test]
+fn tta_to_bvt_tensor4f() {
+    check("tta_to_bvt_tensor4f");
 }
 
 // The `*_toy_contact` rows: a contact of four fermions per structure (vector, scalar,
