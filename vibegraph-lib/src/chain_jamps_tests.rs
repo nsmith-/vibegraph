@@ -62,8 +62,6 @@ enum Today {
     Refused(&'static str),
 }
 
-/// Why a chain with a Majorana fermion or a fermion-number-violating vertex is refused.
-const FLOW: &str = "orienting a line across the stitched propagator is not validated";
 /// A `$` list on a decay.
 const DECAY_VETO: &str = "the veto marks the core process's propagators only";
 /// Process lines whose `$` lists differ.
@@ -83,12 +81,18 @@ const ROWS: &[(&str, Today)] = &[
     ("uux_to_ww_w_ln_w_ln", Today::Enforced),
     ("uux_to_zz_z_nn", Today::Enforced),
     // Chains that stitch a fermion.
-    ("udx_to_lm_m_lw", Today::Refused(FLOW)),
-    ("udx_to_lm_m_lxw", Today::Refused(FLOW)),
-    ("udx_to_kn_k_lz", Today::Refused(FLOW)),
-    ("ud_to_ub_b_dz", Today::Refused(FLOW)),
-    ("udx_to_lmz_m_lw", Today::Refused(FLOW)),
-    ("udx_to_lmz_m_lxw", Today::Refused(FLOW)),
+    ("udx_to_lm_m_lw", Today::Enforced),
+    ("udx_to_lm_m_lxw", Today::Enforced),
+    ("udx_to_kn_k_lz", Today::Enforced),
+    ("ud_to_ub_b_dz", Today::Enforced),
+    ("udx_to_lmz_m_lw", Today::Enforced),
+    ("udx_to_lmz_m_lxw", Today::Enforced),
+    ("udx_to_klw_k_lz", Today::Enforced),
+    ("ud_to_ub_b_uxud", Today::Enforced),
+    ("udx_to_kmz_k_lz_m_lw", Today::Enforced),
+    ("udx_to_kmz_k_lz_m_lxw", Today::Enforced),
+    ("udx_to_lm_m_lw_w_ln", Today::Enforced),
+    ("uux_to_nn_n_lw", Today::Enforced),
     // `$` lists.
     ("ee_to_zh_h_eetata", Today::Enforced),
     ("ee_to_zh_h_eemumu_vetoz", Today::Refused(DECAY_VETO)),

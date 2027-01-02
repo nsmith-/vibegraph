@@ -687,37 +687,6 @@ impl Diagram {
                 .any(|v| fermion_number_violating_pair(model, v).is_some())
     }
 
-    /// The first propagator flagged [`OnShell::Forced`] that lies on a fermion line
-    /// without a fermion-number arrow: a Majorana fermion at an end or on a propagator
-    /// of the line, or a vertex of it pairing two particles or two antiparticles.
-    pub(super) fn forced_line_without_arrow(&self, model: &UFOModel) -> Option<PropIdx> {
-        let majorana = |pid: ParticleId| model.particle(pid).is_majorana();
-        self.fermion_lines(model).iter().find_map(|line| {
-            let props: Vec<PropIdx> = (0..self.props.len())
-                .map(PropIdx)
-                .filter(|&p| {
-                    let prop = self.prop(p);
-                    model.particle(prop.particle).spin.abs() == 2
-                        && prop
-                            .endpoints
-                            .iter()
-                            .all(|(v, _)| line.vertices.contains(v))
-                })
-                .collect();
-            let forced = props
-                .iter()
-                .copied()
-                .find(|&p| self.prop(p).onshell == OnShell::Forced)?;
-            let arrowless = line.legs.iter().any(|&l| majorana(self.leg(l).particle))
-                || props.iter().any(|&p| majorana(self.prop(p).particle))
-                || line
-                    .vertices
-                    .iter()
-                    .any(|&v| fermion_number_violating_pair(model, self.vertex(v)).is_some());
-            arrowless.then_some(forced)
-        })
-    }
-
     /// Refuse a diagram with a Majorana fermion or a fermion-number-violating pairing
     /// at a vertex of more than two fermion legs.
     ///

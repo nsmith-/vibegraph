@@ -36,9 +36,10 @@
 //! slots of one particle exchanged: in `h > z z, z > e+ e-, z > e+ e-`, moving both
 //! electrons and both positrons between the decays rebuilds the same diagram with the two
 //! `Z` lines swapped between the `h Z Z` vertex's two `Z` slots. That is one Feynman
-//! diagram — the vertex's rule is symmetric under exchanging its identical bosons — so
-//! each graph is kept once by a key that orders such lines ([`slot_symmetric_key`]); kept
-//! twice, it would double the amplitude and quadruple |M|².
+//! diagram — the vertex's rule is symmetric under exchanging its identical bosons, or the
+//! two ends of one Majorana bilinear — so each graph is kept once by a key that orders
+//! such lines ([`slot_symmetric_key`]); kept twice, it would double the amplitude and
+//! quadruple |M|².
 //!
 //! **One subprocess from two decay assignments** follows MadGraph.
 //! `g g > z j j, z > j j` reaches `g g > u u~ c c~` as Z → cc̄ on the uū core and as
@@ -507,16 +508,6 @@ fn stitch_set(
                 .map(|(&(pos, node, _), &d)| (n_in + pos, node, d))
                 .collect();
             let glued = glue(core_diagram, &parts);
-            if let Some(prop) = glued.forced_line_without_arrow(model) {
-                return Err(format!(
-                    "in {} > {}, the decaying '{}' is a fermion on a line that carries a \
-                     Majorana fermion or a fermion-number-violating vertex; orienting a \
-                     line across the stitched propagator is not validated against MadGraph",
-                    core.particles_in.join(" "),
-                    particles_out.join(" "),
-                    model.particle(glued.prop(prop).particle).name
-                ));
-            }
             for permutation in &permutations {
                 let d = relabelled(&glued, permutation, n_in, model);
                 let mut unsigned = d.clone();
@@ -762,15 +753,17 @@ fn glue(core: &Diagram, parts: &[(usize, ChainNode, &Diagram)]) -> Diagram {
 }
 
 /// The identity of a stitched graph: its [`Diagram::canonical`] form after the lines at
-/// every vertex's slots of one boson are put in a fixed order, the line whose far side
+/// every vertex's interchangeable slots are put in a fixed order, the line whose far side
 /// holds the lowest-numbered external leg in the first of those slots.
 ///
 /// Two lines on slots of the same particle, flowing the same way, can trade places
 /// without changing the Feynman diagram: the vertex's rule is symmetric under exchanging
 /// identical bosons. `canonical` keeps slot order as part of the identity, so without
 /// this ordering one diagram would be stitched once per arrangement. Only slots of one
-/// particle are ordered — slots of different particles are not interchangeable — and
-/// only bosons: exchanging two identical fermions moves them between the vertex's spinor
+/// particle are ordered: slots of different particles are not interchangeable. Of a
+/// fermion, only the two slots one fermion line joins are (`n n Z` for a Majorana `n`,
+/// whose two ends are one particle): exchanging them reads the same line from its other
+/// end, where exchanging fermions of two lines moves them between the vertex's spinor
 /// pairings, which is a different diagram. The far sides of a vertex's lines share no
 /// leg in a tree, so the order is fixed and the same for every arrangement.
 fn slot_symmetric_key(diagram: &Diagram, model: &UFOModel) -> CanonicalDiagram {
@@ -778,6 +771,14 @@ fn slot_symmetric_key(diagram: &Diagram, model: &UFOModel) -> CanonicalDiagram {
     for v in 0..d.vertices.len() {
         let def = model.vertex_def(d.vertices[v].interaction);
         let slot_particles = def.particles.clone();
+        let pairing = crate::ufo::topo::flow_groups(def, &model.lorentz)
+            .swap_remove(d.vertices[v].flow_group);
+        let fermion_pairs = slot_particles
+            .iter()
+            .enumerate()
+            .filter(|(_, &p)| model.particle(p).spin.abs() == 2)
+            .map(|(slot, _)| vec![slot, pairing.partner(slot)])
+            .filter(|pair| pair[0] < pair[1] && slot_particles[pair[0]] == slot_particles[pair[1]]);
         let groups: Vec<Vec<usize>> = slot_particles
             .iter()
             .enumerate()
@@ -786,6 +787,7 @@ fn slot_symmetric_key(diagram: &Diagram, model: &UFOModel) -> CanonicalDiagram {
             .into_values()
             .filter(|slots| slots.len() > 1)
             .map(|slots| slots.into_iter().map(|(slot, _)| slot).sorted().collect())
+            .chain(fermion_pairs)
             .collect();
         for slots in groups {
             let rays: Vec<Ray> = slots
