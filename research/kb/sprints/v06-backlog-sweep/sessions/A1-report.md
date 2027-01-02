@@ -217,6 +217,10 @@ the logs.
 | `pixi run --skip-deps validate` | 3395 passed, 11 failed in 127 targets (exit 101); all validation-report cells measured. Eleven tests in four files failed (`color_cf_oracle` 2, `color_flow_tags_oracle` 2, `validate_alphas` 1, `validate_scales` 6): all on `ee_to_ttx_np1` and `_np2`, two directories my failed `validate-amplitudes` run had generated and the reference bundle does not hold. With them removed, the same four binaries pass: 127, 272, 2 and 10, 0 failed |
 | `python3 scripts/kb.py lint` | 0 errors, 12 warnings, none on a file of this session |
 
+After merging the integration branch at dc667295 (0d2a33a7), only these were run again:
+`cargo fmt --all --check`, no output; clippy with `extended-validation`, no warning;
+`cargo test --workspace --no-fail-fast`, 2858 passed, 0 failed, 33 ignored.
+
 ## Items
 
 `charged-non-vector-vertices-bind-own-coupling`: **met** for its text, fermion–fermion–boson
