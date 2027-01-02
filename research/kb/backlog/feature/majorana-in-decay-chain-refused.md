@@ -66,5 +66,5 @@ model stays out of the repository, so the rows stay `Unmeasured` there.
 Five seeds at 0.5% against the same surveys (orchestrator): HNL 84 1.008(8), LQ 100 1.000(5), VLQ 498 1.012(14), suu 555 0.998(6), **suu 114 0.958(17)**, 2.5 standard errors low, nearly all of
 it the survey's own error. TypeIII 112 0.994(2), on 325500 and with a stand-in for its restriction file,
 2.2 standard errors low against a reference of the releases whose `sde_strategy = 2` weight was wrong. Card 114 against MadGraph 3.7.1 with its known clustering fault patched: 0.994(4)
-([item](../validation/sextet-to-four-body-event-scale-differs.md)). Open: the run of the 38 cards through gpdb, which needs
+(sprint P, D2 and its log). Open: the run of the 38 cards through gpdb, which needs
 [the merged parameter](param-card-without-the-merged-parameter-refused.md) for six of them.

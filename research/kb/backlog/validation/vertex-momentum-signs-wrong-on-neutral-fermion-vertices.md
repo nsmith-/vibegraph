@@ -27,7 +27,7 @@ interference with any other graph has the wrong sign. Nothing warns the user.
 Causes read in the code: `LorentzEvalTree::swap_legs` relabels `P`; the momentum stored with a ket runs out
 of the vertex; and no term carries the sign of a boson's momentum beside a single
 gamma on a neutral vertex. The charged case is
-[its own item](charged-non-vector-vertices-bind-own-coupling.md).
+[its own item](../../sprints/v06-backlog-sweep/decisions/P22-charged-vertices-follow-madgraphs-reading.md).
 
 **Reach, from A1's census** of 312 models of the CMS store and those of the MadGraph checkout. A neutral
 vertex that reads a fermion's momentum is in `Branon_UFO`, `SM_Composite_Top_Ops_UFO` and `VBFDM_D6a`. The

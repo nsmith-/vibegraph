@@ -376,7 +376,7 @@
 * **Hermetic gate on 219c146f** (V1's item 3 and D1's last part in), run by the orchestrator: fmt and both clippy forms clean, 2735 passed,
   0 failed, 32 ignored, script self-tests pass.
 * **A1, interim: `b b~ > w+ h-` in the MSSM is 41 times too high in every release up to v0.5.1**, and right on A1's branch
-  ([item](../../backlog/validation/charged-non-vector-vertices-bind-own-coupling.md)). The orchestrator repeats it. The user is asked about a patch release.
+  ([item](../../sprints/v06-backlog-sweep/decisions/P22-charged-vertices-follow-madgraphs-reading.md)). The orchestrator repeats it. The user is asked about a patch release.
 * **The orchestrator repeated A1's `b b~ > w+ h-`:** 713.3, 714.3 and 713.6(4) fb on three seeds of the sprint's code without A1's fix; MadGraph 3.7.1
   gives 17.43, 17.41 and 17.43(2) fb. The user was asked about a v0.5.2.
 * **L1 merged** (48343a93, the report only). The 9% and 7% on cards 408 and 410 come from MadGraph 2.9.18, whose channel weight at
@@ -451,3 +451,16 @@
   whether the two outer particles share a colour line. Decided: where they do not, the event leaves out all four of these lines, as the starting commit did, and is counted in the warning. D2 builds it.
 * **`shat-floor-ignores-mmnl` closed.** The orchestrator ran CMS card 58 whole, with all its multiplicities (W and up to four jets, MLM): **472.4 ± 6.1 pb against 472.7 on record.** Cards 57, 328 and 329 are the same process list
   in other `mmnl` slices, and T1 showed that they set up. Cards 199 and 351 follow; the job that held them ran into its two-hour limit.
+* **D2 finds the cause one level up: our colour flows.** With two epsilon pairs, the colour reduction (`helas/color/factor.rs`) can pair an epsilon of one decay with an anti-epsilon of the other, so events carry colour lines that
+  MadGraph's never have. |M|² does not see it. With the order corrected, Pythia reads 300 of 300 where 173 failed, with all intermediate lines but P21's. So the orchestrator's decision to leave out four lines is **withdrawn**, and D2
+  makes the fix, with MadGraph's own flow set as the oracle.
+* **`sextet-to-four-body-event-scale-differs` closed.** On the toy the scale agrees with the patched MadEvent on 10 000 of 10 000 events (D2). On card 114 three more seeds at 0.2% were run before a time limit ended the job:
+  all eight give 16.82 ± 0.05 zb against 16.89 ± 0.02 for the patched MadGraph 3.7.1, 1.3 standard errors.
+* **M1, interim:** `scan-maxima` and grid format 31 are built, with the full gate and the banked layer green on c1cb130e (3342 passed). It has resolved the conflicts with T1, I1 and D2 and repeats the gate. Merges into `integrate.rs`
+  and `generate.rs` wait for its hand-back.
+* **A1's first piece merged** (2403120f): charged vertices take the coupling and the structure MadGraph binds. [P22](decisions/P22-charged-vertices-follow-madgraphs-reading.md). Authors, trailers, scope and file sizes checked. Three items closed:
+  `charged-non-vector-vertices-bind-own-coupling`, `conjugate-vector-current-fallback-silent` (refused by name now), `fermion-vertex-momentum-parity-compensation-unexplained` (the counterexample was found and fixed).
+  `vertex-momentum-signs-wrong-on-neutral-fermion-vertices` lacks its row on a public model, which needs MadGraph to import a download. A1's full `validate` ended with 11 failures from two stray directories of its own; without
+  them the four binaries pass. The rehearsal repeats that layer.
+* **The contacts are larger than thought:** SMEFTsim's scalar and tensor operators together are off by 10% in σ since v0.2.3 ([item](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)).
+* E1 is told to merge and hand back.
