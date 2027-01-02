@@ -181,3 +181,5 @@
   events, as reported. Not re-run: the label comparison behind
   [P11](decisions/P11-fixed-beam-labels-at-the-weights-scale.md). Four commit hashes in the report were
   off in the last digit and are corrected. Closed: `fixed-beam-reweight-audit-names-wrong-cause`.
+* **M0's numbers re-run** with a release binary built here: of 10 000 events a job, 66, 59 and 100 are
+  copies at today's recipe and 12, 11 and 11 at truncation 0 and `share*16`, as its report says.
