@@ -2,6 +2,8 @@ pub mod amplitude_probe;
 pub mod artifact;
 pub mod budget;
 pub mod cache;
+#[cfg(test)]
+mod chain_jamps_tests;
 pub mod config;
 pub mod config_share;
 pub mod coupling;
