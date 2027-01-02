@@ -2006,3 +2006,9 @@
   squared weight of S's large points is this class, mostly negative. No
   sign of a fault; a tail made by the cut. Written into the item with
   my reading of why the variance diverges logarithmically there.
+* **Twenty merged integrations** (R8's seeds 16 to 20 merged): two jets
+  425.6 ± 4.1 against 417.4 ± 4.8 pb, +1.3σ. The thirteen seeds run
+  after the excess was seen read 419.1 ± 4.9 (+0.3σ); the first seven
+  437.7 ± 5.2; 2.6σ between them. R8 is rerunning my seed 1 on its
+  machine: the same seed must give the same numbers, or my seven were
+  not the same run. Record and item updated.
