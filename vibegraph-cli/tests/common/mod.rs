@@ -135,6 +135,42 @@ pub fn fixed_beams(ebeam1: impl Display, ebeam2: impl Display) -> String {
     format!("  0 = lpp1\n  0 = lpp2\n  {ebeam1} = ebeam1\n  {ebeam2} = ebeam2\n")
 }
 
+/// `card` with each `(key, value)` of `pairs` set as the generator scripts of the
+/// banked references set it: on the line that carries the key, or on a new one at
+/// the end. Panics on a key the card sets twice.
+#[allow(dead_code)]
+pub fn with_overrides<'a>(
+    card: &str,
+    pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> String {
+    let sets = |line: &str, key: &str| {
+        line.split(['!', '#'])
+            .next()
+            .and_then(|body| body.split_once('='))
+            .is_some_and(|(_, k)| k.trim().eq_ignore_ascii_case(key))
+    };
+    let mut lines: Vec<String> = card.lines().map(str::to_owned).collect();
+    for (key, value) in pairs {
+        let set = format!("  {value} = {key}");
+        let mut at = lines.iter_mut().filter(|l| sets(l, key));
+        match (at.next(), at.next()) {
+            (Some(line), None) => *line = set,
+            (None, _) => lines.push(set),
+            _ => panic!("the card sets {key} twice"),
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+/// The pairs of a reference row's `key=value;...`.
+#[allow(dead_code)]
+pub fn override_pairs(overrides: &str) -> impl Iterator<Item = (&str, &str)> {
+    overrides
+        .split(';')
+        .filter(|kv| !kv.is_empty())
+        .map(|kv| kv.split_once('=').expect("key=value"))
+}
+
 /// The directory holding MadGraph's cards and references for the Drell-Yan runs.
 #[allow(dead_code)]
 pub fn validation_dir() -> PathBuf {

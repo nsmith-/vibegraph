@@ -95,40 +95,15 @@ fn run_card(dir: &Path, name: &str, row: &Row) -> PathBuf {
         .run_card
         .as_deref()
         .unwrap_or_else(|| panic!("row {name} names no committed run card"));
-    let mut text = std::fs::read_to_string(madgraph_dir().join(base)).unwrap();
+    let text = std::fs::read_to_string(madgraph_dir().join(base)).unwrap();
     // The committed card writes `use_syst = True`, which this crate refuses on
     // the fixed-energy beams the rows override to (no density to vary);
     // MadEvent's cross section does not read it, so it is turned off here.
     let fixed_energy = row.overrides.contains("lpp1=0");
-    let overrides = if fixed_energy {
-        format!("{};use_syst=False", row.overrides)
-    } else {
-        row.overrides.clone()
-    };
-    for pair in overrides.split(';').filter(|kv| !kv.is_empty()) {
-        let (key, value) = pair.split_once('=').unwrap();
-        let mut hits = 0;
-        let lines: Vec<String> = text
-            .lines()
-            .map(|line| {
-                let body = line.split('!').next().unwrap_or("");
-                let named = body
-                    .split_once('=')
-                    .is_some_and(|(_, k)| k.trim().eq_ignore_ascii_case(key));
-                if named && !line.trim_start().starts_with('#') {
-                    hits += 1;
-                    format!("  {value} = {key}")
-                } else {
-                    line.to_owned()
-                }
-            })
-            .collect();
-        assert!(hits <= 1, "{key} set {hits} times in {base}");
-        text = lines.join("\n") + "\n";
-        if hits == 0 {
-            text.push_str(&format!("  {value} = {key}\n"));
-        }
-    }
+    let text = common::with_overrides(
+        &text,
+        common::override_pairs(&row.overrides).chain(fixed_energy.then_some(("use_syst", "False"))),
+    );
     let path = dir.join(format!("{name}_run_card.dat"));
     std::fs::write(&path, text).unwrap();
     path

@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use serde::Deserialize;
+use vibegraph::runcard::RunCard;
 
 use super::common::{self, PdfDataPath};
 use super::seeds;
@@ -64,9 +65,6 @@ pub struct Row {
     /// `block code value` entries set on the model's default parameter card.
     #[serde(default)]
     pub params: Vec<String>,
-    /// Each parameter as MadGraph wrote it for its Fortran.
-    #[allow(dead_code)]
-    pub compiled: BTreeMap<String, String>,
     pub runs: Vec<Run>,
 }
 
@@ -239,37 +237,13 @@ impl Row {
     /// density to vary and MadEvent's cross section does not read it.
     fn run_card_text(&self, extra: &str) -> String {
         let base = std::fs::read_to_string(common::validation_dir().join(&self.run_card)).unwrap();
-        let mut lines: Vec<String> = base.lines().map(str::to_owned).collect();
-        let key_of = |line: &str| {
-            let body = line.split(['!', '#']).next().unwrap_or("");
-            body.split_once('=')
-                .map(|(value, key)| (value.trim().to_owned(), key.trim().to_lowercase()))
-        };
-        let fixed = lines
-            .iter()
-            .filter_map(|l| key_of(l))
-            .any(|(value, key)| key == "lpp1" && value == "0");
-        let mut pairs: Vec<(&str, &str)> = self
-            .overrides
-            .split(';')
-            .chain(extra.split(';').filter(|kv| !kv.is_empty()))
-            .map(|kv| kv.split_once('=').unwrap())
-            .collect();
-        if fixed {
-            pairs.push(("use_syst", "False"));
-        }
-        for (key, value) in pairs {
-            let set = format!("  {value} = {key}");
-            let mut at = lines
-                .iter_mut()
-                .filter(|l| key_of(l).is_some_and(|(_, k)| k == key.to_lowercase()));
-            match (at.next(), at.next()) {
-                (Some(line), None) => *line = set,
-                (None, _) => lines.push(set),
-                _ => panic!("{key} is set twice in {}", self.run_card),
-            }
-        }
-        lines.join("\n") + "\n"
+        let fixed = RunCard::parse(&base).unwrap().int("lpp1") == 0;
+        common::with_overrides(
+            &base,
+            common::override_pairs(&self.overrides)
+                .chain(common::override_pairs(extra))
+                .chain(fixed.then_some(("use_syst", "False"))),
+        )
     }
 }
 

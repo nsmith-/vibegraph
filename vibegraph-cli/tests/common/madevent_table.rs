@@ -20,19 +20,11 @@ pub struct Run {
 /// The run card MadEvent read, as far as a fixed-beam run depends on it: the committed
 /// `base` with `overrides` (`key=value;...`).
 pub fn run_card(base: &str, overrides: &str) -> String {
-    let mut text = std::fs::read_to_string(common::validation_dir().join(base)).unwrap();
-    let overrides = overrides.split(';').chain(["use_syst=False"]);
-    for (key, value) in overrides.map(|kv| kv.split_once('=').unwrap()) {
-        let sets = |line: &str| {
-            line.split(['!', '#'])
-                .next()
-                .and_then(|l| l.split_once('='))
-                .is_some_and(|(_, k)| k.trim().eq_ignore_ascii_case(key))
-        };
-        let kept: Vec<&str> = text.lines().filter(|l| !sets(l)).collect();
-        text = format!("{}\n  {value} = {key}\n", kept.join("\n"));
-    }
-    text
+    let text = std::fs::read_to_string(common::validation_dir().join(base)).unwrap();
+    common::with_overrides(
+        &text,
+        common::override_pairs(overrides).chain([("use_syst", "False")]),
+    )
 }
 
 /// The cards of one row, and where its model is.
