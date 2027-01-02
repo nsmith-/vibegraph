@@ -466,3 +466,7 @@
 * E1 is told to merge and hand back.
 * **Gate on 861ebadd** (D2 in), run by the orchestrator: 2784 passed, 0 failed, 32 ignored, the rest clean. **`param-card-without-the-merged-parameter-refused` closed:** TypeIII cards 540, 541 and 543 pass `integrate --check` with
   their param cards as supplied, where the build before D2 refuses 541 for `mtrm`. Their restriction files are stand-ins, since the inputs lack them. The gate on A1's merge is running, then both MSSM cross sections.
+* **I1, the gap on card 709's operator is explained:** MadGraph reads low, because it weights iterations by (mean/error)². With fixed points and the survey combined by points it gives 299.2 ± 0.3 ab where we have 298.7 ± 0.4
+  (Σ|w|, one seed a slice on its side, five running). The orchestrator confirmed the weighting in 3.7.1's `dsample.f`. I1's runs used 3.5.7, the version of the pixi environment; one run with 3.7.1 is asked for. Its part on refinement is an
+  inference. Next for I1: a proposal for the automatic τ rule.
+* All six TypeIII cards (112's siblings 113, 539–543) pass `integrate --check` as supplied, with stand-ins for their restriction files.
