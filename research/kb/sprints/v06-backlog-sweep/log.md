@@ -559,3 +559,6 @@
   not the change that lets the card run. Card 199 cut to three jets is next, both programs.
 * **Gate on 98aa6be1** (A1 finished, the signal test mended), run by the orchestrator: 2913 passed 0 failed 35 ignored, the rest clean.
 * **The close-out is begun** as a [draft](closeout.md), with every decision in one list.
+* **I1's gate on 1618371b:** 2920 passed, 2 failed. Both compare lanes with the scalar path share by share at 1e-9, and the new map draws points where some shares cancel and differ by up to 1.07e-8, about what one to four rounding units on one input do. No point's whole value differs by more than 4.6e-10.
+  **Orchestrator's decision:** the two tests keep their limit and name the map they were written on, and a new test checks the default map's points against the point's whole value, which is what enters σ.
+* **Y1's findings are in.** Three questions answered. One is about behaviour: a stop signal that reaches `scan-maxima` after its scan, while it writes, warns that nothing will be written, and then writes. **Decision:** the finished scan is kept and the message is made true.
