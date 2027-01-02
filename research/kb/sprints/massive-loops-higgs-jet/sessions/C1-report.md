@@ -160,8 +160,8 @@ On `9329f9b9`:
 | `cargo fmt --all --check` | passed, exit 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | passed, exit 0 |
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | passed, exit 0 |
-| `cargo test --workspace --no-fail-fast` | passed: 91 binaries `ok`, 3199 passed, 0 failed, 59 ignored |
-| `cargo test --locked --workspace --no-fail-fast` in a checkout without the submodule | **pending** |
+| `cargo test --workspace --no-fail-fast` | passed: 94 binaries `ok`, 3199 passed, 0 failed, 59 ignored |
+| `cargo test --locked --workspace --no-fail-fast` in a checkout without the submodule | passed: 94 binaries `ok`, 3199 passed, 0 failed, 59 ignored |
 | `cargo test -p vibegraph --features vibegraph/extended-validation,vibegraph-lib/extended-validation --test validate_nlo_amcatnlo -- two_central` | passed: `ok. 2 passed; 0 failed` |
 
 No other test behind the feature was run.
