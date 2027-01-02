@@ -286,3 +286,5 @@
   without `orient_fermion_lines` three of them fail, as reported. Not re-run: the two MSSM cross sections.
 * **M3 checked** on dde9e44f by the orchestrator: both command-line tests, the 6 support refusals and 121 budget and VEGAS
   tests pass; with the give-up test disabled both command-line tests fail, as reported.
+* **I1 dispatched early.** It was planned after M1, but it owns `support.rs` and the report in `budget.rs`, which neither M2
+  nor M1 touches. The private cards are not in valdb, so it works on public signed cards.
