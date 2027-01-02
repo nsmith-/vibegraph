@@ -28,7 +28,7 @@ line, in card order: `line`, `process`, `process_id`, `sigma`, `sigma_err`,
 `sigma_missing`, `zeroed_by`. `zeroed_by` is `null` or tagged `cuts` (`cut`, `why`),
 `vanishing_matrix_element`, `no_weight`. `process_lines` is `null` from `inspect`:
 the artifact does not hold it, and its format stays 30. The keys M1 adds
-(`largest_weight_over_maximum`, `most_copies`, `acceptance`, `maxima_scan`) are not
+(`largest_weight_over_maximum`, `most_copies`, `acceptance`, `maxima_scan`, `max_scale`) are not
 used here, and no `generate` field carries the acceptance already.
 
 **Public library interface added.**
