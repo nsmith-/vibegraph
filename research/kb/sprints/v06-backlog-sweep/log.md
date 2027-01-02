@@ -400,3 +400,7 @@
 * **L2, interim: on card 195 the 2.6.5 reference looks low, not vibegraph high.** MadGraph 3.7.1 on the full card, one survey seed: 6.05(12) pb; vibegraph at head, one
   cheap seed: 6.37(16); the gridpack's 2.6.5: 4.454(82). Diagrams agree for all 255 subprocesses, and |M|² of 2.6.5, 3.7.1 and vibegraph agree on `uu` and `ud`.
   Not closed: seeds on both sides, and the reason in 2.6.5.
+* **L4 merged** (d66de91c): P16 and P17 as decided. Authors, trailers and scope checked; nothing private. Its gate: 2739 passed, 0 failed, with and without the
+  submodule. σ: the public card with a dropped decay 526.53(27) fb against MadEvent's 526.24(14). Closed: `decay-chain-without-nested-parentheses-refused`.
+  Its last clause, a run of an LQLQ card as shipped, is replaced by the user's decision that such a card is refused. L4's own find: a dropped decay's `$` list still
+  counted among the card's lists; fixed.
