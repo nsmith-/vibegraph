@@ -215,8 +215,8 @@ enum Daughter {
     Line(usize),
 }
 
-/// The `ICOLUP` pair of every line, or why it has none. `lines` are all the timelike lines of the configuration, each after every
-/// line below it.
+/// The `ICOLUP` pair of every line, or why it has none. `lines` are all the timelike
+/// lines of the configuration, each after every line below it.
 pub(super) fn line_colors(
     lines: &[ColorLine],
     legs: &[[i32; 2]],

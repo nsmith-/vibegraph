@@ -26,8 +26,9 @@
 /// The known-answer test `model_reader_output_matches_the_pinned_version` pins
 /// the restricted models of the repository's authored toy UFOs, an edited copy
 /// of `vibegraph_toy_UFO` that adds the reader's spelling variants, another that
-/// adds a particle with an undeclared antiparticle, and the vendored SMEFTsim under two restrict cards to this version. A reader change
-/// that moves none of them is not seen there.
+/// adds a particle with an undeclared antiparticle, and the vendored SMEFTsim under
+/// two restrict cards to this version. A reader change that moves none of them is
+/// not seen there.
 ///
 /// The interned SM is not read through this path at run time: it is a committed
 /// [`ParsedModel`](super::ParsedModel) blob, and the banked layer's

@@ -168,7 +168,8 @@ impl SubprocessResonances {
     /// flavours where they differ from the table's, and `listed` the lines the
     /// event writes.
     ///
-    /// An error for a line the event cannot list, saying why. The rules are [`resonance_color`](super::resonance_color)'s.
+    /// An error for a line the event cannot list, saying why. The rules are
+    /// [`resonance_color`](super::resonance_color)'s.
     pub(crate) fn line_colors(
         &self,
         config: usize,

@@ -7,9 +7,9 @@
 # card is read back rather than re-run. Each finished run leaves
 # `Events/run_<tag>/vg_seed_result.txt` holding its cross section, error, wall
 # time, the SHA-256 of the run card it ran with, and results.dat's two integrals
-# by name (`sigma=`, `modulus=`, of the weight and of its modulus); a later call with the
-# same tag reuses it only when the card it would install hashes the same, so
-# editing a committed run card re-runs every seed that read it. Only a run that
+# by name (`sigma=`, `modulus=`, of the weight and of its modulus); a later call
+# with the same tag reuses it only when the card it would install hashes the same,
+# so editing a committed run card re-runs every seed that read it. Only a run that
 # passes the checks leaves a record. VG_FORCE=1 re-runs every seed regardless.
 #
 # The caller sets HERE (validation/madgraph) before sourcing.
@@ -98,10 +98,10 @@ PY
 #
 # A results.dat starts with the integral of the weight's modulus and its error, and
 # has the cross section itself in its tenth column (sum_html.py's
-# write_results_dat). The value printed is the tenth. A run in which the two differ by more than a
-# quarter of the error is refused: its process has negative weights, and no caller
-# here reads a signed cross section. A smaller difference is MadGraph's rounding,
-# or a parton density that dips below zero. mes_integrals prints both.
+# write_results_dat). The value printed is the tenth. A run in which the two differ
+# by more than a quarter of the error is refused: its process has negative weights,
+# and no caller here reads a signed cross section. A smaller difference is MadGraph's
+# rounding, or a parton density that dips below zero. mes_integrals prints both.
 mes_check_sigma() {
   python3 - "$1" <<'PY'
 import math, sys

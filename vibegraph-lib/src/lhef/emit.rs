@@ -1647,8 +1647,8 @@ pub const SAMPLE_RECORD: &str = "vibegraph sample record";
 
 /// The sample's closing record: the strategy, the events drawn and the
 /// records written and copied with the most records of one event and the largest
-/// weight over its maximum, the sample's own estimate against the integration, and per part the same, as `key value` pairs, a line each.
-/// Written after the last event, so it needs no extra pass, and read back by
+/// weight over its maximum, the sample's own estimate against the integration, and
+/// per part the same, as `key value` pairs, a line each. Written after the last event, so it needs no extra pass, and read back by
 /// [`sample_records_in`].
 ///
 /// A file concatenated from several (each later file's header and `<init>`

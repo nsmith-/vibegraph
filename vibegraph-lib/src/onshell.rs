@@ -1176,7 +1176,6 @@ mod tests {
 
     /// Under a pairing-weighted `cut_decays = F` filter a group's veto holds one of
     /// its own per pairing, marking that pairing's diagrams: on
-    /// `g g > z u u~ $ h, z > u u~` no diagram carries an `h`, and on
     /// `u d~ > z e+ ve $ w+, z > e+ e-` each of the two pairings has the two `W+`
     /// lines its own core carries, so that neither alone has the four the group has.
     #[test]

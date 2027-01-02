@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# MadEvent cross sections for cards this crate refuses, each group with a card it
-# accepts and agrees on today. The reader
-# (vibegraph-cli/tests/cli_refused_card_sigma.rs and, for the proton
-# rows, cli_refused_card_sigma_proton.rs) says which rows gate.
+# MadEvent cross sections for cards at the edge of what this crate accepts: no cut on
+# s-hat, missing ET, photon isolation, `$` lists on chains and per line, a decay
+# without a parent. Each group has a control beside them. The reader
+# (vibegraph-cli/tests/cli_refused_card_sigma.rs and, for the proton rows,
+# cli_refused_card_sigma_proton.rs) says which rows agree with this crate, which
+# deviate and which it refuses.
 #
 # Groups (one committed table each; GROUPS_TO_RUN picks):
 #

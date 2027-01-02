@@ -89,19 +89,20 @@ EOF
     echo ">>> [$name] installing shared run card $card ..." >&2
     cp "$HERE/$card" "$procdir/Cards/run_card.dat"
 
+    # Dropped first, so that a run which writes neither is not read as the last one.
+    rm -rf "$results" "${lhe%/*}"
+
     echo ">>> [$name] running madevent ..." >&2
     # The conda activation exports its own LDFLAGS, which suppresses MadGraph's
     # make_opts `STDLIB=-lc++` (its `ifeq($(origin LDFLAGS),undefined)` guard sees
     # LDFLAGS as already-set), so the LHAPDF C++ runtime symbols (__cxa_throw,
     # __gxx_personality_v0) go unresolved when madevent links libpdf.a. Append
     # the platform C++ runtime (mes_ldflags) so the gensym/madevent link finds them.
-    # Dropped first, so that a run which writes neither is not read as the last one.
-    rm -rf "$results" "${lhe%/*}"
     LDFLAGS="$(mes_ldflags)" "$procdir/bin/generate_events" -f "run_$name" >"$log" 2>&1
   fi
 
-  # MadGraph writes the combined result to SubProcesses/results.dat: field 1 is
-  # the cross section (pb), field 2 its Monte-Carlo error (pb).
+  # MadGraph writes the combined result to SubProcesses/results.dat; mes_check_sigma
+  # says which of its fields are the cross section and its error (pb).
   local result
   if ! result="$(mes_check_sigma "$results")" || ! mes_check_events "$lhe" "$nev" >/dev/null; then
     echo "!!! [$name] the run is not usable; see $log" >&2

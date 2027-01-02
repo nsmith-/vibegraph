@@ -23,9 +23,10 @@
 //!
 //! The two sides' colour flows are matched by the legs their colour lines connect.
 //!
-//! What it cannot see: a coloured chain with a gluon, which no row has; the phase `G` shared by a whole subprocess; a relative sign in
-//! a subprocess of one diagram; an exchange of two diagrams that are proportional
-//! with unit ratio at every point; the symmetry factors, the cuts and the phase space.
+//! What it cannot see: a coloured chain with a gluon, which no row has; the phase `G`
+//! shared by a whole subprocess; a relative sign in a subprocess of one diagram; an
+//! exchange of two diagrams that are proportional with unit ratio at every point; the
+//! symmetry factors, the cuts and the phase space.
 //!
 //! [`ROWS`] says what each card does today. A row that is not [`Today::Enforced`] is
 //! informational, and fails as soon as its entry stops being true.
@@ -126,8 +127,7 @@ const ROWS: &[(&str, Today)] = &[
 ];
 
 /// Why the rows of [`EXTERNAL_ROWS`] have no state of their own yet.
-const MODEL_ABSENT: &str =
-    "the model is not in the repository, and the chains are no longer refused";
+const MODEL_ABSENT: &str = "the model is not in the repository";
 
 /// Rows on a model that carries no licence and so is not in the repository. Their
 /// tables are, and name the archive the model comes from.

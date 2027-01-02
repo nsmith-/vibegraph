@@ -806,9 +806,6 @@ impl UFOModel {
     /// as its two orders with a coupling each, the vertex evaluates the partners' terms
     /// themselves ([`partner_terms`](Self::partner_terms)).
     ///
-    /// A vertex of more than two fermions keeps its own couplings, which are its partner's
-    /// only if they are purely imaginary and the model Hermitian.
-    ///
     /// The error says why a vertex has no value here: the model writes no interaction on its
     /// antiparticles, or one that cannot be matched with it, or the vertex joins two
     /// particles or two antiparticles through a `γ` or `σ`. Such a chain read from its other
@@ -928,8 +925,8 @@ impl UFOModel {
         }
     }
 
-    /// For a vertex of two fermions or none, the coupling each of `vertex`'s terms binds
-    /// and the sign it enters with, by term key.
+    /// The coupling each of `vertex`'s terms binds and the sign it enters with, by term
+    /// key.
     ///
     /// A vertex whose particles are their own conjugate set (`t~ t g`) is one interaction
     /// in both readings, so each term keeps its own coupling, with sign `+1`.
@@ -959,9 +956,9 @@ impl UFOModel {
     /// a colour structure, Lorentz structure and coupling orders, the other set must hold
     /// as many, and they are paired in order, which the sum over the vertices cannot see.
     ///
-    /// `None` for a vertex of more fermions, or where any term of either set is
-    /// left without a partner: the pairing holds for the two sets whole or not at all, or
-    /// the sum over the vertices would count a term twice or not at all.
+    /// `None` where any term of either set is left without a partner: the pairing holds for
+    /// the two sets whole or not at all, or the sum over the vertices would count a term
+    /// twice or not at all.
     pub(crate) fn conjugate_couplings(
         &self,
         vertex: VertexId,
@@ -1037,9 +1034,8 @@ impl UFOModel {
             .collect()
     }
 
-    /// The terms of the Hermitian partners of `vertex`, a vertex of two fermions or none, as a diagram
-    /// vertex bound to it evaluates them: on its colour structures and slots, each with its
-    /// own coupling.
+    /// The terms of the Hermitian partners of `vertex` as a diagram vertex bound to it
+    /// evaluates them: on its colour structures and slots, each with its own coupling.
     ///
     /// A term of a partner goes to the vertices on `vertex`'s particles that carry its
     /// colour structure and coupling orders, `1/n` of it to each of the `n`. Diagrams that
@@ -1051,8 +1047,8 @@ impl UFOModel {
     /// counts the vertices of this model, after its restriction pruned the ones with no
     /// coupling left.
     ///
-    /// `None` for a vertex without partners, or where one of
-    /// the two sets carries a colour structure or coupling orders the other does not.
+    /// `None` for a vertex without partners, or where one of the two sets carries a colour
+    /// structure or coupling orders the other does not.
     fn partner_terms(&self, vertex: VertexId) -> Option<Vec<PartnerTerm>> {
         let v = self.vertex_def(vertex);
         let anti = self.antiparticles(v);

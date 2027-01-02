@@ -265,8 +265,8 @@ const MERGE_NPD: (&str, &str, &str) = ("couplings.py", "order={'NPD': 1}", "orde
 
 /// A copy of `vibegraph_toy_UFO` in a fresh scratch directory, with each
 /// `(file, from, to)` replacement applied and each `(file, text)` of `appends`
-/// appended to its file (created if the model has none), loaded under `restrict_all`. Every `from` must occur in its
-/// file.
+/// appended to its file (created if the model has none), loaded under `restrict_all`.
+/// Every `from` must occur in its file.
 fn try_edited_toy_model(
     edits: &[(&str, &str, &str)],
     appends: &[(&str, &str)],

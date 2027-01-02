@@ -769,7 +769,6 @@ fn is_squared(order: &CouplingConstraint) -> bool {
     order.squared || order.name == "aEW" || order.name == "aS"
 }
 
-/// A checked definition as the narrow type.
 /// Overall orders as upper bounds.
 fn overall_orders(overall: &[(String, i64)]) -> Vec<AmplitudeOrder> {
     overall
