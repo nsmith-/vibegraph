@@ -25,7 +25,12 @@
 //!   `param_card_rule.dat` holds every card to it.
 //! * Moving one parameter of a group the restriction merged
 //!   ([`ParameterSet::merged`](super::parameters::ParameterSet)) without the
-//!   others is refused: MadGraph evaluates the others as the group's first.
+//!   others is refused: MadGraph evaluates the others as the group's first. A
+//!   card that sets the first and leaves another out says nothing about that one,
+//!   and it follows the first. MadGraph writes a merged group into its own
+//!   `param_card.dat` that way, the first member alone. A card that sets a later
+//!   member and leaves out the first is refused, as MadGraph refuses it, unless the
+//!   value is the first's default.
 //! * A `MASS` or `DECAY` entry for a particle whose mass or width is not an
 //!   external parameter (MW in the SM, or a massless particle's `ZERO`) is
 //!   ignored, as MadGraph's Fortran ignores it; one that disagrees with the
@@ -375,6 +380,33 @@ fn merge_splits(params: &ParameterSet, card: &ParamCard) -> Vec<CardError> {
     errors
 }
 
+/// `card` with each member of a merged group it leaves out set to its factor times
+/// the group's first, where it sets the first.
+fn with_merged_members(params: &ParameterSet, mut card: ParamCard) -> ParamCard {
+    let entry = |name: &str| {
+        params.externals.iter().find_map(|p| match &p.nature {
+            ParamNature::External {
+                lha_block,
+                lha_code,
+                ..
+            } if p.name == name => Some((lha_block, lha_code)),
+            _ => None,
+        })
+    };
+    for group in &params.merged {
+        let first = entry(&group[0].0).and_then(|(block, code)| card.get(block, code));
+        let Some(first) = first else { continue };
+        for (member, factor) in &group[1..] {
+            if let Some((block, code)) = entry(member) {
+                if card.get(block, code).is_none() {
+                    card.insert(block, code.clone(), factor * first);
+                }
+            }
+        }
+    }
+    card
+}
+
 /// A card entry set aside for the evaluation: one the model computes, or one it
 /// has no parameter for.
 enum Aside {
@@ -468,7 +500,10 @@ fn bind_card_named(
             aside.push(Aside::Auto { pdg });
         }
     }
-    let card = &card.without_absent_decays(|pdg| !has_particle(&model, pdg));
+    let card = &with_merged_members(
+        &model.params,
+        card.without_absent_decays(|pdg| !has_particle(&model, pdg)),
+    );
     let auto_params = auto_width_params(&model, card, &mut errors);
 
     for (block, code, value) in card.entries() {
@@ -1371,6 +1406,54 @@ v = Parameter(name = 'v', nature = 'external', type = 'real', value = 0.8, texna
         ));
         let both = bind_card(model, &card("Block YUKAWA\n 6 250\nBlock MASS\n 6 250\n")).unwrap();
         assert_eq!(both.moved.len(), 2);
+    }
+
+    /// The SM with its `YUKAWA` entries 5 and 15 merged, `factor` between them.
+    fn merged_yukawas(factor: f64) -> Arc<UFOModel> {
+        let mut model = (*sm()).clone();
+        model.params.merged = vec![vec![
+            ("ymb".to_string(), 1.0),
+            ("ymtau".to_string(), factor),
+        ]];
+        for p in &mut model.params.externals {
+            if let ParamNature::External { default_value, .. } = &mut p.nature {
+                match p.name.as_str() {
+                    "ymb" => *default_value = 3.0,
+                    "ymtau" => *default_value = 3.0 * factor,
+                    _ => {}
+                }
+            }
+        }
+        Arc::new(model)
+    }
+
+    /// The cards MadGraph 3.7.1 was given for `b b~ > h > ta+ ta-` on the SM under a
+    /// restriction that merges the two Yukawas: with entry 15 left out it integrates
+    /// what it does with both entries at entry 5's value, and it refuses two values
+    /// and entry 15 alone.
+    #[test]
+    fn a_merged_member_the_card_leaves_out_follows_the_first() {
+        for factor in [1.0, -1.0] {
+            let model = merged_yukawas(factor);
+            let bind = |text: &str| bind_card(model.clone(), &card(text));
+            let first = bind("Block YUKAWA\n 5 6\n").unwrap();
+            let both = bind(&format!("Block YUKAWA\n 5 6\n 15 {}\n", 6.0 * factor)).unwrap();
+            assert_eq!(first.evaluated.param_values["ymtau"].re, 6.0 * factor);
+            assert_eq!(first.evaluated.param_values, both.evaluated.param_values);
+            // Both values go into the run's record of the card.
+            assert_eq!(first.moved, both.moved);
+            assert_eq!(first.moved.len(), 2);
+
+            for text in ["Block YUKAWA\n 5 6\n 15 4\n", "Block YUKAWA\n 15 6\n"] {
+                assert!(
+                    matches!(bind(text), Err(CardError::SplitsMerged { .. })),
+                    "{text}"
+                );
+            }
+            // A card that leaves the pair out keeps the restriction's values.
+            let neither = bind("Block YUKAWA\n 6 173\n").unwrap();
+            assert_eq!(neither.evaluated.param_values["ymtau"].re, 3.0 * factor);
+        }
     }
 
     /// The card the `dy13_mmll_60_120_mz95` row is banked on, MadGraph's own
