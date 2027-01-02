@@ -201,18 +201,23 @@ Not run: `pixi run validate`, `validate-hadronic`, the long tiers.
 | `onshell-veto-lists-differing-per-line-refused` | a card with a list per line runs, each subprocess vetoing its own | met |
 | | σ check against MadEvent on one such card | met, `dy_two_lists` |
 | `onshell-veto-with-pairing-weighted-cut-refused` | weights formed from the vetoed amplitudes | met |
-| | the two Wto2Q-3Jets HT cards integrate, or stay refused with the reason recorded | **open**, the cards are private |
+| | the two Wto2Q-3Jets HT cards integrate, or stay refused with the reason recorded | met, both integrate |
 | `onshell-veto-on-decay-refused` | a chain card with `$` on a decay runs | met |
 | | its σ matches MadEvent's under the seed policy | met, `zh_h4l_veto` |
 
-For the two private cards, HT-400to800 and HT-800to1500:
+The two private cards, each with its own run card, parameter card and PDF set (325300),
+through `vibegraph integrate ... --target-rel 0.03 --no-maxima-scan -j 2` on `90b3e176`.
+One seed each:
 
-```text
-vibegraph integrate <card>_proc_card.dat --run-card <card>_run_card.dat --out out --check
-```
+| card | `--check` | σ here / MadGraph − 1 | pull | wall |
+|---|---|---|---|---|
+| HT-400to800 | ok | −1.1 % ± 2.4 % | −0.5 | 418 s |
+| HT-800to1500 | ok, with a substitute PDF set | +0.3 % ± 2.7 % | +0.1 | 399 s |
 
-It should get past the message "carries a '$' veto, and its cut_decays = F exemption
-varies". They timed out before that refusal existed, so `--check` first.
+Both sides are the matrix-element cross section, with `xqcut` and the `ickkw = 1` scales
+applied and **before** the shower's MLM veto, so matching does not enter the comparison. It
+excludes a gross error in the veto or the pairing weights, not one of a few percent.
+MadGraph's numbers are from 2.9.18, and its survey step.
 
 ## Item 3: a veto on a decay
 
@@ -333,10 +338,28 @@ from the line's own process and never looks at its decays (`banner.py:5058`).
 
 ## Gate of item 3
 
-On `285ff713`, item 3 with the integration branch merged in, M2 included. The commit after
-it changes only this report and two concepts.
+On `285ff713`, item 3 with the integration branch merged in, M2 included. The commits
+after it change this report, one concept and a line number in a comment.
 
-**Still running.** No result is claimed here until the run ends.
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | ok |
+| `cargo clippy --workspace --all-targets -- -D warnings` | ok |
+| the same with both `extended-validation` features | ok |
+| `cargo test --workspace --no-fail-fast` | 2735 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2735 passed, 0 failed, 32 ignored |
+| `pixi run --skip-deps validate-diagrams` | 63 passed, 0 failed |
+| `pixi run --skip-deps validate-amplitudes` | 51 passed, 0 failed |
+| `pixi run --skip-deps validate-sigma` | 8 passed, 0 failed, 33 ignored (probes and the long tier) |
+| `cli_onshell_veto`, `cli_refused_card_sigma`, `cli_refused_card_sigma_proton` | 4, 1 and 3 passed |
+| `cli_decay_chain_events`, `a_forbidden_onshell_line_on_a_chain_core_matches_madevent` | 1 passed, pull +0.59 |
+| `scripts/check-tracked-files.sh`, `python3 scripts/kb.py lint` | ok |
+
+Not run: `pixi run validate`, `validate-hadronic`, the long tiers. The unchanged-card check,
+the twenty seeds and the event sample used `90b3e176`, before the merge.
+
+`zh_h4l_veto` also runs in the plain `cargo test`, where `onshell_veto_chain_rows` now takes
+210 s on four cores. The refused row cost nothing there before.
 
 ## Found
 
