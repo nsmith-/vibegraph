@@ -76,7 +76,9 @@ use vibegraph::progress;
 use vibegraph::proton::{FlavorGroups, ProtonBeams, ProtonIntegrand, SampledPointFault};
 use vibegraph::runcard::process_defaults::ProcessFacts;
 use vibegraph::runcard::{BeamMode, RunCard};
-use vibegraph::support::{check_support, zero_coupling_subprocesses, PointCensus, SupportError};
+use vibegraph::support::{
+    check_support, tau_map_suggestion, zero_coupling_subprocesses, PointCensus, SupportError,
+};
 use vibegraph::systematics::request::VariationRequest;
 use vibegraph::ufo::bind::{bind_card_under, IgnoredBecause};
 use vibegraph::ufo::loaded::LoadedModel;
@@ -1381,6 +1383,13 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             output.census.degenerate, output.census.evaluated,
         );
     }
+    // Only a proton-beam run draws τ.
+    let suggestion = output
+        .densities
+        .as_ref()
+        .and_then(|_| tau_map_suggestion(output.maps, &sets, &model))
+        .map(|s| format!("; {s}"))
+        .unwrap_or_default();
     // A cross section no point carries, or only a handful do, is not a result:
     // refused before it is printed or banked, so nothing downstream reads it.
     let cancelled = check_support(conv, output.census).map_err(|e| {
@@ -1392,7 +1401,15 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         };
         err(
             ErrorKind::Support,
-            format!("{e}{cause}; no artifact was written"),
+            format!(
+                "{e}{cause}{}; no artifact was written",
+                match e {
+                    SupportError::TooFewEffective { .. } | SupportError::OneIteration { .. } => {
+                        suggestion.as_str()
+                    }
+                    _ => "",
+                }
+            ),
         )
     })?;
 
@@ -1517,7 +1534,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         let (low, high) = cancelled.bounds();
         let scale = conv.sigma_abs * observable.per_natural_unit();
         warn!(
-            "{} lies between {:+.3e} and {:+.3e} {}: {cancelled}",
+            "{} lies between {:+.3e} and {:+.3e} {}: {cancelled}{suggestion}",
             observable.symbol(),
             low * scale,
             high * scale,

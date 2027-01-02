@@ -141,3 +141,50 @@ fn a_target_met_on_a_cancelling_cross_section_is_said_to_be_on_the_modulus() {
         "{stderr}"
     );
 }
+
+/// At proton beams, on a few points of an interference term with no resonance
+/// across its final state, the refusal names the τ map to try. Not on the log map,
+/// and not on the whole |M|², where every weight is positive.
+#[test]
+fn a_signed_run_on_the_inverse_square_map_is_pointed_at_the_log_map() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let sets = dir.join("pdf");
+    std::fs::create_dir(&sets).unwrap();
+    common::synthetic_pdf_set(&sets);
+    let run = |orders: &str, extra: &[&str]| {
+        std::fs::write(
+            dir.join("proc_card.dat"),
+            format!("import model sm\ngenerate u d > u d {orders}\n"),
+        )
+        .unwrap();
+        // Two jets this central are a few points in a thousand.
+        std::fs::write(
+            dir.join("run_card.dat"),
+            "  1 = lpp1\n  1 = lpp2\n  6500 = ebeam1\n  6500 = ebeam2\n  500 = ptj\n  0.05 = etaj\n",
+        )
+        .unwrap();
+        let output = common::vibegraph(dir, dir)
+            .env("LHAPDF_DATA_PATH", &sets)
+            .args(["integrate", "proc_card.dat", "--run-card", "run_card.dat"])
+            .arg("--out")
+            .arg(dir.join("out"))
+            .args(["--fixed-budget", "--neval", "40", "--niter", "3"])
+            .args(["--seed", "1", "-j", "2"])
+            .args(extra)
+            .output()
+            .expect("spawn vibegraph");
+        let stderr = common::stderr_of(&output);
+        assert!(!output.status.success(), "{stderr}");
+        assert!(stderr.contains("effective"), "{stderr}");
+        stderr
+    };
+    const HINT: &str = "`--map-tau log` is worth a try";
+    let signed = "QED<=2 QCD<=2 QCD^2==2";
+    let refused = run(signed, &[]);
+    assert!(refused.contains(HINT), "{refused}");
+    let on_log = run(signed, &["--map-tau", "log"]);
+    assert!(!on_log.contains(HINT), "{on_log}");
+    let positive = run("QED<=2 QCD<=2", &[]);
+    assert!(!positive.contains(HINT), "{positive}");
+}

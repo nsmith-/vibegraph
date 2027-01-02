@@ -26,6 +26,7 @@ use itertools::Itertools;
 
 use crate::budget::ConvergenceReport;
 use crate::diagrams::DiagramSet;
+use crate::phasespace::maps::{MapChoices, TauMap};
 use crate::ufo::{EvaluatedModel, UFOModel};
 
 /// Quoted errors on each side of σ in the interval [`CancelledSigma`] states.
@@ -403,6 +404,36 @@ pub fn check_support(
             minimum: MIN_EFFECTIVE_POINTS,
         }),
     }
+}
+
+/// What to try on a proton-beam run whose points carry its cross section poorly,
+/// or `None`: one that keeps interference terms and drew `τ = ŝ/s` on
+/// [`TauMap::InverseSquare`].
+///
+/// An operator's interference with the Standard Model can grow with energy, and a
+/// `1/τ²` draw seldom reaches the high `ŝ` it then lies at. A channel that lands
+/// too few accepted points never trains its grid, so it keeps drawing that way,
+/// and a point that does land there is a spike. On `u u > d d e+ mu+ ve vm` with one
+/// quartic operator's interference, 0.1% of the first iteration's points pass the
+/// cuts on this map and 22% on the log map, which shows no spike.
+///
+/// A suggestion and not a diagnosis: the run does not tell where the weight lies.
+pub fn tau_map_suggestion(
+    maps: MapChoices,
+    sets: &[DiagramSet],
+    model: &UFOModel,
+) -> Option<&'static str> {
+    let signed = || {
+        sets.iter().any(|set| {
+            set.squared_orders
+                .as_ref()
+                .is_some_and(|s| s.is_signed_on(&set.diagrams, model))
+        })
+    };
+    (maps.tau == TauMap::InverseSquare && signed()).then_some(
+        "this run drew τ = ŝ/s on the inverse-square map, which seldom reaches high ŝ, where an \
+         interference term that grows with energy can lie: `--map-tau log` is worth a try",
+    )
 }
 
 #[cfg(test)]

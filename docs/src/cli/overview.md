@@ -333,6 +333,11 @@ averages two or three. A few heavy draws then set the value and the error, as
 where the sampler reaches a region only by chance, and the interval would bound
 nothing. A longer run does not cure that by itself.
 
+At proton beams, `--map-tau log` is worth a try on such a run: an operator's
+interference can grow with energy, and the default map of a process with no
+resonance across its final state seldom reaches high ŝ. The warning and the
+refusal say so where the run drew on that map.
+
 A point the run cannot evaluate as MadGraph would (a scale prescription that
 does not apply to it, a matched reweighting that refuses its flavours) ends the
 run too: `integrate` stops at the iteration it is in, or in the survey, and
