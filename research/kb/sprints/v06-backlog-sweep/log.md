@@ -368,3 +368,5 @@
 * **V1 checked and archived.** E1 dispatched: enumeration of the large cards.
 * **The reduced 709, three seeds by the orchestrator** (PDF 247000, 300k × 8): −169.9(1.0), −169.6(0.9) and −171.3(1.1) ab with `--map-tau log`. The
   default is refused on all three, with 0.0, 9.5 and 6.4 effective points. Seeds agreeing do not show that the value is right: I1's MadGraph number does.
+* **V1 item 3, checked on the merge:** the two new toy rows with a veto inside a decay agree with MadGraph per graph and helicity to 5e-14, in every
+  pairing, and 4 tests pass.
