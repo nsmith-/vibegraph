@@ -578,3 +578,4 @@
 
   MadGraph's three-jet run hit the 2 h limit with 1 of 123 channels to go; that one was run alone (0.002 pb). Closed: `zero-tau-floor-refuses-finite-cross-sections`. Both kinds of card integrate and agree, and T1 re-read the eight scan cards. What is left of cards 199 and 351 is the
   four-jet part, which is [the sampler's item](../../backlog/performance/sampler-under-trains-thousand-channel-multiplicities.md).
+* **The owner approved a warning at the top of the v0.5.1 release page** (charged couplings and four-fermion contacts, with their sizes). This session may not edit releases (HTTP 403), so the page is unchanged and the owner has the text to paste.

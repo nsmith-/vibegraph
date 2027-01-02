@@ -57,6 +57,7 @@ Each has a file with the options, the precedent and the way back. "Confirmed by 
 ## For the owner
 
 - **Questions.** How much the public notes may say about CMS's private inputs. Which upstream reports to file: [the lepton isolation](../../../upstream/madgraph-isoem-nearest-neighbour/README.md) is ready.
+- **The warning on the v0.5.1 release page** is approved and not posted: a cloud session may not edit releases.
 - **The release notes** have to name, near the top: the charged-coupling error and its sizes; the four-fermion contacts; the new τ map and the grids it makes stale; that old event samples carry no mark.
 - **A known weakness that stays:** a run over several multiplicities can read its highest one low and still meet its target.
   [CMS card 351](../../backlog/performance/sampler-under-trains-thousand-channel-multiplicities.md) reads 2.4% low for this reason. The warning about a trained σ below its survey is the sign.
