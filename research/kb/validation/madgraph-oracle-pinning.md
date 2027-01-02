@@ -94,7 +94,7 @@ carry no PDF, and under 3.7.1 their `αs` is the model's own.
   the browser and desktop notifications the pinned checkout (which has no site
   configuration) defaults on. Those settings stay out of the generated
   `Cards/me5_configuration.txt`, so a caller that runs `generate_events` silences
-  that file separately (`silence_madgraph_ui` in `gen_hadronic_sigma.sh`).
+  that file separately (`mes_silence_ui` in `madevent_seeds.sh`).
   `VG_MG5_ROOT` runs a patched copy of the tree instead, which is how a reference
   that needs a MadGraph patch is made without touching the checkout the
   source-reading gates parse[^mg5-pinned].

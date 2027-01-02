@@ -94,7 +94,7 @@ not repeat them:
   `set notification_center False --no_save`. `--no_save` keeps them out of the
   submodule **and** out of the generated `Cards/me5_configuration.txt`, so a
   caller that later runs `bin/generate_events` must silence that file itself
-  (`silence_madgraph_ui` in `gen_hadronic_sigma.sh`).
+  (`mes_silence_ui` in `madevent_seeds.sh`).
 
 ## The C++ runtime link fix
 
