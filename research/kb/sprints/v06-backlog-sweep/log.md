@@ -333,3 +333,6 @@
   upstream tag v2.9.18, in scratch.
 * **The user reversed P17 (2027-01-02):** [two lines that give one process stay an error](decisions/P17-refuse-two-lines-that-give-one-process.md),
   which says that MadGraph counts the process twice. L4 was told before it built anything. The LQLQ cards stay refused, with this reason.
+* **Hermetic gate on 081e2a93** (all of wave 1, D1's first part, V1's first two), run by the orchestrator: fmt and both clippy
+  forms clean, 2732 passed, 0 failed, 32 ignored, script self-tests pass. **M2 checked** by hand: on `p p > z j` with `p p > z j j`
+  and `ptj2min = 30` the record gives line 1 as zero, "ptj2min = 30 needs 2 jets and the final state has 1". Z0 rehearses CI.
