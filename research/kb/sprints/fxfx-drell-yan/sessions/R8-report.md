@@ -275,7 +275,7 @@ Seeds 11 to 20 are integrations only, asked for to measure the spread of the two
 | integrate, s | 2793 | 2891 | 2371 | 2366 | 2450 |
 
 **The twenty seeds.** Seeds 1 to 7 are the manager's, run on their machine with the same build,
-cards and budget; I have only their two-jet parts, as sent (S, then H, pb): 504.67 ± 10.7, −67.25 ± 8.72;
+cards and budget; the numbers are their two-jet parts, as sent (S, then H, pb): 504.67 ± 10.7, −67.25 ± 8.72;
 503.01 ± 8.91, −66.81 ± 14.3; 494.22 ± 13.7, −44.82 ± 33.4; 509.81 ± 9.57, −57.21 ± 11.4; 504.68 ± 10.1,
 −94.46 ± 22.3; 499.08 ± 10.3, −55.72 ± 10.3; 499.16 ± 12.6, −64.48 ± 10.4.
 
@@ -297,7 +297,11 @@ Unweighted means, pb, with the error from the seeds' spread; the χ² is about t
 
 - **The two-jet part agrees with aMC@NLO within 1.3σ.** The difference is +2.0 ± 1.5 %.
 - **The excess of the first seven seeds does not come back** in the thirteen run after it was
-  seen: +0.3σ. The two groups differ by 2.6σ, which I cannot explain other than by chance.
+  seen: +0.3σ.
+- **The two groups differ by 2.6σ, and not because the runs differ.** I ran the manager's seeds 1 and 5
+  here with my binary, cards and options. Both give the manager's numbers to every digit sent: S 504.67 ± 10.7
+  and 504.68 ± 10.1, H −67.25 ± 8.72 and −94.46 ± 22.3. I did not repeat the other five.
+  What is left is chance. The repeats are not counted again in the means.
 - **The runs' own errors are right on average**: they match the spread for S, H and the sum. One
   run's error is not: where S is low its error is large (correlation −0.71), because the large weights
   are negative. So the error-weighted mean reads S 2.5 pb higher (498.6).
