@@ -352,3 +352,5 @@
   3.4%. Closed: `vlferm-4321-to-4b-reads-high`. Checked by the orchestrator: its public top chain reads 975.6, 976.8 and 975.5(1.1) µb on
   three seeds, MadGraph 977.1(5). Two follow-ups go to L3 after D1 is merged: the σ row, and four concepts that still describe the floor. For the
   close-out: cards with a very narrow forced line, last read before v0.4.1, are worth reading again.
+* **L2, interim:** on card 195 the diagrams (21456) and |M|² (four classes, 1e-12) equal MadGraph 3.7.1's. The current code still reads about 6.19 pb
+  (one short seed). 3.7.1 on the whole card is running. Allowed: MadGraph 2.6.5 and Python 2.7, in scratch.
