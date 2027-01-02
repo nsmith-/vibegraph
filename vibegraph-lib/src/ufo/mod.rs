@@ -813,6 +813,7 @@ impl UFOModel {
     /// own amplitude changes chirality with the order the process names the two in.
     pub(crate) fn vertex_binding(&self, vertex: VertexId) -> Result<VertexBinding, String> {
         let v = self.vertex_def(vertex);
+        self.check_leg_indices(v)?;
         if self.joins_particles_by_a_gamma(v) {
             return Err(
                 "it joins two particles, or two antiparticles, through a gamma matrix, and the \
@@ -847,6 +848,25 @@ impl UFOModel {
                 partners.join(", ")
             )
         })
+    }
+
+    /// Refuse `v` when one of its structures, or of its Hermitian partners' structures, has
+    /// an index that names none of its legs: matching the two reads every index as a slot.
+    fn check_leg_indices(&self, v: &Vertex) -> Result<(), String> {
+        let partners = self.vertices_of(&self.antiparticles(v));
+        for w in partners.into_iter().map(|(_, w)| w).chain([v]) {
+            for &(_, l) in w.couplings.keys() {
+                let structure = self.lorentz_struct(w.lorentz[l]);
+                for term in &structure.expr {
+                    term.reject_index_naming_no_leg(w.particles.len())
+                        .map_err(|why| {
+                            let (name, written) = (&structure.name, &structure.structure);
+                            format!("Lorentz structure {name} ({written}): {why}")
+                        })?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether `v` joins two particles or two antiparticles (by the signs of their PDG
@@ -1806,6 +1826,7 @@ fn split_vertices_by_coupling_order(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model_copy;
     use std::f64::consts::PI;
 
     /// The Hermitian partner of each W dipole vertex of SMEFTsim, term by term.
@@ -1826,7 +1847,6 @@ mod tests {
     /// CP-even ones imaginary, which is what makes the bound coupling, rather than the
     /// pair's, the one that differs from MadGraph's on the CP-odd terms.
     #[test]
-    use crate::model_copy;
     fn w_dipole_terms_bind_their_hermitian_partners() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let model = UFOModel::load(
@@ -2891,8 +2911,6 @@ mod tests {
     /// is its negative.
     #[test]
     fn a_charge_naming_a_parameter_reads_its_default_through_parse() {
-        let toy = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../validation/ufo/vibegraph_toy_UFO");
         let tmp = tempfile::tempdir().unwrap();
         model_copy::copy_model("vibegraph_toy_UFO", tmp.path());
         model_copy::replace_once(

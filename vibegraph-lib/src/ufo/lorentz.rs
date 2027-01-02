@@ -257,7 +257,43 @@ pub struct LorentzTerm {
     pub ops: Vec<LorentzOp>,
 }
 
+/// Every non-negative index of `op`: the leg slots it reads, 0-based.
+fn leg_indices(op: &LorentzOp) -> Vec<isize> {
+    let all = match *op {
+        LorentzOp::Gamma { mu, i, j } => vec![mu, i, j],
+        LorentzOp::Sigma { mu, nu, i, j } => vec![mu, nu, i, j],
+        LorentzOp::Identity { i, j }
+        | LorentzOp::ProjM { i, j }
+        | LorentzOp::ProjP { i, j }
+        | LorentzOp::C { i, j }
+        | LorentzOp::Gamma5 { i, j } => vec![i, j],
+        LorentzOp::Metric { mu, nu } => vec![mu, nu],
+        LorentzOp::P { mu, leg } => vec![mu, leg],
+        LorentzOp::Epsilon { mu, nu, rho, sigma } => vec![mu, nu, rho, sigma],
+    };
+    all.into_iter().filter(|&k| k >= 0).collect()
+}
+
 impl LorentzTerm {
+    /// Refuse a term whose operators carry a non-negative index at or above the
+    /// vertex's leg count. UFO writes a spin-2 leg `k`'s two tensor indices as
+    /// `1000+k` and `2000+k`; whatever reads a term takes every non-negative index for a
+    /// leg slot, so such an index would otherwise become an input-leg number past the
+    /// end of the vertex's inputs. The error quotes the index one-based, as the UFO
+    /// structure writes it.
+    pub(crate) fn reject_index_naming_no_leg(&self, n_legs: usize) -> Result<(), String> {
+        for op in &self.ops {
+            if let Some(k) = leg_indices(op).into_iter().find(|&k| k as usize >= n_legs) {
+                return Err(format!(
+                    "index {} of {op:?} names no leg of a {n_legs}-leg vertex \
+                     (spin-2 tensor indices are not supported)",
+                    k + 1
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// How many momenta the term carries.
     pub(crate) fn momenta(&self) -> usize {
         self.ops
@@ -366,6 +402,19 @@ fn find_connections(expr: &LorentzExpr, idx: isize) -> HashSet<isize> {
 /// Returns a vector of length `n_legs` where `spin_map[i]` (0-indexed) is the 0-indexed
 /// external leg that leg `i` contracts with.
 pub(crate) fn compute_spin_map(expr: &LorentzExpr, n_legs: usize) -> Result<Vec<isize>, String> {
+    let out_of_range = expr
+        .iter()
+        .flat_map(|term| &term.ops)
+        .filter_map(LorentzOp::spinor_pair)
+        .flat_map(|(i, j)| [i, j])
+        .find(|&i| i >= n_legs as isize);
+    if let Some(i) = out_of_range {
+        return Err(format!(
+            "spinor index {} names no leg of a {n_legs}-leg vertex",
+            i + 1
+        ));
+    }
+
     // Trace from each external leg to find its partner.
     // External legs are indices 0..n_legs
     // Follow the chain of dummies (negative indices) to the other external endpoint.

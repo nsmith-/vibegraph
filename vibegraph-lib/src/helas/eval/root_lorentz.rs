@@ -566,7 +566,8 @@ impl LorentzEvalTree {
         idx: Option<usize>,
         flows: &[Option<LegAdjoint>],
     ) -> Result<(Self, f64, i8), RootLorentzError> {
-        reject_indices_naming_no_leg(term, spins.len())?;
+        term.reject_index_naming_no_leg(spins.len())
+            .map_err(RootLorentzError::InvalidStructure)?;
         let out_adjoint = idx.and_then(|i| flows.get(i).copied().flatten().map(|lf| lf.adjoint));
         // A cyclic index graph is not rootable as a tree; the tensor path cuts the
         // cycle at one fermion line instead (its gammas never become a `GammaVout`,
@@ -1726,42 +1727,6 @@ fn cyclic_index_graph(term: &LorentzTerm) -> bool {
         }
     }
     false
-}
-
-/// Every non-negative index of `op`: the leg slots it reads, 0-based.
-fn leg_indices(op: &LorentzOp) -> Vec<isize> {
-    let all = match *op {
-        LorentzOp::Gamma { mu, i, j } => vec![mu, i, j],
-        LorentzOp::Sigma { mu, nu, i, j } => vec![mu, nu, i, j],
-        LorentzOp::Identity { i, j }
-        | LorentzOp::ProjM { i, j }
-        | LorentzOp::ProjP { i, j }
-        | LorentzOp::C { i, j }
-        | LorentzOp::Gamma5 { i, j } => vec![i, j],
-        LorentzOp::Metric { mu, nu } => vec![mu, nu],
-        LorentzOp::P { mu, leg } => vec![mu, leg],
-        LorentzOp::Epsilon { mu, nu, rho, sigma } => vec![mu, nu, rho, sigma],
-    };
-    all.into_iter().filter(|&k| k >= 0).collect()
-}
-
-/// Refuse a term whose operators carry a non-negative index at or above the
-/// vertex's leg count. UFO writes a spin-2 leg `k`'s two tensor indices as
-/// `1000+k` and `2000+k`; the tree builder reads every non-negative index as a
-/// leg slot, so such an index would otherwise become an input-leg number past the
-/// end of the vertex's inputs. The error quotes the index one-based, as the UFO
-/// structure writes it.
-fn reject_indices_naming_no_leg(term: &LorentzTerm, n_legs: usize) -> Result<(), RootLorentzError> {
-    for op in &term.ops {
-        if let Some(k) = leg_indices(op).into_iter().find(|&k| k as usize >= n_legs) {
-            return Err(RootLorentzError::InvalidStructure(format!(
-                "index {} of {op:?} names no leg of a {n_legs}-leg vertex \
-                 (spin-2 tensor indices are not supported)",
-                k + 1
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// [`cyclic_tensor_term`] over a whole structure, as the error the evaluator reports.

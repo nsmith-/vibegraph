@@ -271,9 +271,10 @@ fn slot_indices(diagram: &Diagram) -> (Vec<Vec<Idx>>, Idx) {
 /// crossing assumes: a `T(a…,i,j)` on a `3` and a `3̄` in that order, an
 /// `Epsilon` on three `3`s and an `EpsilonBar` on three `3̄`s, a `K6` on a `6`
 /// with two `3̄`s and a `K6Bar` on a `6̄` with two `3`s, and a sextet delta
-/// `T6(i,j)` on a `6`/`6̄` pair.
+/// `T6(i,j)` on a `6`/`6̄` pair. The adjoint indices of a `T`, an `f` and a `d` stand on
+/// octets or are summed.
 ///
-/// A summed index in any of those positions, or a slot whose rep is not the one
+/// A summed index in any other of those positions, or a slot whose rep is not the one
 /// the atom implies, means the vertex is written under a convention this engine
 /// does not read, so it is rejected rather than crossed into a wrong answer.
 fn check_slot_reps(model: &UFOModel, diagram: &Diagram) -> Result<(), ColorAlgebraError> {
@@ -301,9 +302,16 @@ fn check_slot_reps(model: &UFOModel, diagram: &Diagram) -> Result<(), ColorAlgeb
                         ))
                     })
             };
+            let on_octets = |slots: &[i32], what: &ColorAtom| {
+                let external: Vec<i32> = slots.iter().copied().filter(|&s| s >= 0).collect();
+                require(&external, ColorRep::Octet, &what.to_string())
+            };
             for atom in &expr.atoms {
                 match atom {
-                    ColorAtom::T(_, i, j) => {
+                    ColorAtom::F(a, b, c) | ColorAtom::D(a, b, c) => {
+                        on_octets(&[*a, *b, *c], atom)?
+                    }
+                    ColorAtom::T(adj, i, j) => {
                         if (*i > 0 && rep(*i) != Some(ColorRep::Triplet))
                             || (*j > 0 && rep(*j) != Some(ColorRep::AntiTriplet))
                         {
@@ -311,6 +319,7 @@ fn check_slot_reps(model: &UFOModel, diagram: &Diagram) -> Result<(), ColorAlgeb
                                 "T({i},{j}) in '{expr}' is not a 3/3̄ slot pair"
                             )));
                         }
+                        on_octets(adj, atom)?;
                     }
                     ColorAtom::Epsilon(a, b, c) => require(
                         &[*a, *b, *c],
@@ -351,7 +360,7 @@ fn check_slot_reps(model: &UFOModel, diagram: &Diagram) -> Result<(), ColorAlgeb
                             )));
                         }
                     }
-                    ColorAtom::Tr(_) | ColorAtom::F(..) | ColorAtom::D(..) | ColorAtom::T6(..) => {}
+                    ColorAtom::Tr(_) | ColorAtom::T6(..) => {}
                 }
             }
             check_generator_chains(expr)?;
