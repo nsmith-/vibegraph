@@ -233,11 +233,7 @@ fn evaluated_term(mut term: LorentzTerm, reading: &LineReading) -> Result<Lorent
     if sigmas > 0 && carriers.len() > 1 {
         return Err("a Sigma beside another gamma or Sigma on one fermion chain".to_string());
     }
-    let momenta = term
-        .ops
-        .iter()
-        .filter(|op| matches!(op, Op::P { .. }))
-        .count();
+    let momenta = term.momenta();
     let odd = |n: usize| n % 2 == 1;
     let charged = reading.own_conjugate.is_none();
 

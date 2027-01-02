@@ -33,7 +33,7 @@ use super::{enumerate_lines_in, DiagramError, DiagramSet, EnumerationPool, Suppo
 use crate::artifact::UNRECORDED_MODEL_READER_VERSION;
 use crate::config::{process_facts, ProcessFactsError};
 use crate::runcard::process_defaults::ProcessFacts;
-use crate::ufo::identity::{model_digest, ModelIdentity};
+use crate::ufo::identity::{hex, model_digest, ModelIdentity};
 use crate::ufo::loaded::{LoadedModel, ModelNaming};
 use crate::ufo::reader_version::MODEL_READER_VERSION;
 use crate::ufo::{ParsedModel, UfoError};
@@ -214,12 +214,7 @@ pub fn diagram_set_digest(sets: &[DiagramSet]) -> String {
     }
     let mut hashing = Hashing(Sha256::new());
     bincode::serialize_into(&mut hashing, sets).expect("serialize diagram sets");
-    hashing
-        .0
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex(&hashing.0.finalize())
 }
 
 /// A proc card's enumeration, with the model it was enumerated against.
@@ -445,12 +440,12 @@ impl DiagramArtifact {
 }
 
 #[cfg(test)]
-    use crate::model_copy;
 mod tests {
     use std::path::PathBuf;
 
     use super::*;
     use crate::diagrams::{parse_proc_card, ParsingOptions};
+    use crate::model_copy;
     use crate::ufo::identity::digest_bytes;
     use crate::ufo::parameters::ParamNature;
     use crate::ufo::sm::SMRestrict;

@@ -10,6 +10,8 @@
 //! [`hadronic_totals`] and [`fixed_energy_totals`] read them off a finished
 //! integration, and say of a line without one why it has none.
 
+use std::collections::BTreeSet;
+
 use crate::cuts::UnmetMinimum;
 use crate::diagrams::{DiagramSet, SupportedCard};
 use crate::hadronic::{ChannelIntegration, ShareResult};
@@ -161,9 +163,7 @@ impl SetLines {
             });
         }
         let members = self.of_members(part, sets, model)?;
-        let mut slots: Vec<usize> = members.iter().flatten().copied().collect();
-        slots.sort_unstable();
-        slots.dedup();
+        let slots = distinct_slots(&members);
         let groups_of = slots
             .iter()
             .map(|s| {
@@ -201,11 +201,7 @@ impl SetLines {
         if self.slots.len() == 1 {
             return Ok(vec![0]);
         }
-        let members = self.of_members(part, sets, model)?;
-        let mut slots: Vec<usize> = members.into_iter().flatten().collect();
-        slots.sort_unstable();
-        slots.dedup();
-        Ok(slots)
+        Ok(distinct_slots(&self.of_members(part, sets, model)?))
     }
 
     /// Whether every set of `slot` has a matrix element that vanishes at the
@@ -223,6 +219,12 @@ impl SetLines {
             .filter(|(&s, _)| s == slot)
             .all(|(_, set)| vanishes_at_card(set, model, evaluated))
     }
+}
+
+/// The slots in `members`, one list per flavour group, increasing and once each.
+fn distinct_slots(members: &[Vec<usize>]) -> Vec<usize> {
+    let slots: BTreeSet<usize> = members.iter().flatten().copied().collect();
+    slots.into_iter().collect()
 }
 
 /// The line slots one phase space holds ([`SetLines::split_part`]).
