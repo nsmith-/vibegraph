@@ -11,7 +11,8 @@ measured:
 sources:
   - {id: brief, resource: "G1.md", title: "G1 brief"}
 ---
-Starting commit `f543d963`. Gate commit: GATE_COMMIT. No amplitude, sampling or
+Starting commit `f543d963`. Gate commit: `f8756a82`, which merges the integration
+branch at `a7b34943`; later commits change only this report. No amplitude, sampling or
 reference number changes.
 
 ## What changed
@@ -180,14 +181,29 @@ Mutations, each applied to a copy and run against the named test. All fail it:
 | prereleases compete for the highest | `v0.4.0-rc1 -> true` |
 | the tag need not be in the list | `v0.3.0 -> false`, expected a refusal |
 | ignored files not refused; limit off by one; allow list as a prefix | one case each |
-| `release.yml` without the flag line; without `fetch-depth: 0` | YMLMUT |
+| `release.yml` without the flag line; without `fetch-depth: 0` | `must run flags+=("--latest=$latest")`; `a shallow checkout has no tags to compare` |
 
 The `all-pass` script was run with `SCRIPTS` set to `success`, `failure` and
 `skipped`: rc 0, 1, 1.
 
 ## Gate
 
-GATE_TABLE
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
+| the same with both `extended-validation` features | rc 0 |
+| `cargo test --workspace --no-fail-fast`, with the submodule | 2620 passed, 0 failed, 30 ignored, 83 binaries |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule, CI's `RUSTFLAGS` | 2620 passed, 0 failed, 30 ignored, 83 binaries |
+| `cargo doc -p vibegraph --no-deps --document-private-items` | rc 0, no warning |
+| `bash scripts/check-tracked-files.sh` | 2714 files, none ignored, none over the limit |
+| `test-check-tracked-files.sh`, `test-release-latest.sh`, `test-madevent-checks.sh` | `all … cases passed`, each |
+| `bash -n` on every `scripts/*.sh` and `validation/madgraph/*.sh` | no error |
+| `pixi run kb-lint` | 0 errors, 11 warnings (backlog item lengths, not this branch's) |
+
+Both test builds set `CARGO_INCREMENTAL=0`; the first also set debug information
+to 0. The banked `validate` layer was not run: no library code or reference
+changed. Two tests were added, both in `release_tooling.rs`.
 
 Each workflow file was parsed with PyYAML's `safe_load`. No workflow has run on
 GitHub.
