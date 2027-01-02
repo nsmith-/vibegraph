@@ -101,6 +101,43 @@ pub fn last_ldjson_object(output: &Output) -> Value {
         .expect("an object on stdout")
 }
 
+/// A child process that is killed when the test lets go of it, so that a test
+/// that fails leaves no long run behind.
+#[allow(dead_code)]
+pub struct Running(Child);
+
+#[allow(dead_code)]
+impl Running {
+    pub fn spawn(command: &mut Command) -> Running {
+        Running(command.spawn().expect("spawn vibegraph"))
+    }
+}
+
+impl std::ops::Deref for Running {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Running {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// How long a test waits for a run to get somewhere before it calls it stuck:
+/// far past what a loaded machine needs.
+#[allow(dead_code)]
+pub const STUCK: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// Sends `child` the signal of this name (`TERM`, `INT`).
 #[allow(dead_code)]
 pub fn send_signal(child: &Child, name: &str) {

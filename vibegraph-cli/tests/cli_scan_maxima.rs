@@ -616,14 +616,14 @@ fn a_stopped_scan_writes_nothing() {
     use std::process::Stdio;
 
     let session = one_part();
-    let mut child = session
-        .command(&format!(
-            "scan-maxima {GRID} -o stopped.bin.zst --scan-points 3000000 -j 1"
-        ))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn vibegraph");
+    let mut child = common::Running::spawn(
+        session
+            .command(&format!(
+                "scan-maxima {GRID} -o stopped.bin.zst --scan-points 30000000 -j 1"
+            ))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    );
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
     while !(line.contains("\"start\"") && line.contains("\"maxima_scan\"")) {

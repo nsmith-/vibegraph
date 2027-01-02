@@ -10,9 +10,9 @@ mod common;
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::Value;
 use vibegraph::artifact::IntegrateArtifact;
@@ -137,18 +137,14 @@ fn an_unmet_target_at_the_evaluation_cap_says_so() {
 
 /// A child with its stdout read on a thread, line by line.
 struct Run {
-    child: Child,
+    child: common::Running,
     lines: mpsc::Receiver<String>,
     seen: Vec<String>,
 }
 
 impl Run {
     fn start(mut cmd: Command) -> Run {
-        let mut child = cmd
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn vibegraph");
+        let mut child = common::Running::spawn(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()));
         let (tx, lines) = mpsc::channel();
         let stdout = child.stdout.take().unwrap();
         std::thread::spawn(move || {
@@ -165,9 +161,9 @@ impl Run {
         }
     }
 
-    /// Read lines until one satisfies `done`, within a minute.
+    /// Read lines until one satisfies `done`.
     fn until(&mut self, done: impl Fn(&Value) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + common::STUCK;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let line = self
@@ -209,15 +205,7 @@ impl Run {
     fn finish(mut self) -> (std::process::ExitStatus, Vec<String>) {
         let status = self.child.wait().expect("wait");
         self.seen.extend(self.lines.iter());
-        (status, std::mem::take(&mut self.seen))
-    }
-}
-
-/// A test that fails leaves no endless run behind.
-impl Drop for Run {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        (status, self.seen)
     }
 }
 
@@ -292,21 +280,21 @@ fn a_run_that_is_not_stopped_stores_its_maxima() {
 #[test]
 fn the_first_term_stops_a_plain_text_run_too() {
     let tmp = tempfile::tempdir().unwrap();
-    let mut child = integrate(
-        tmp.path(),
-        &[
-            "--fixed-budget",
-            "--neval",
-            "4000",
-            "--niter",
-            "1000000",
-            "--no-tui",
-        ],
-    )
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .spawn()
-    .expect("spawn vibegraph");
+    let mut child = common::Running::spawn(
+        integrate(
+            tmp.path(),
+            &[
+                "--fixed-budget",
+                "--neval",
+                "4000",
+                "--niter",
+                "1000000",
+                "--no-tui",
+            ],
+        )
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped()),
+    );
     let mut stderr = BufReader::new(child.stderr.take().unwrap());
     let mut seen = String::new();
     loop {
@@ -322,9 +310,10 @@ fn the_first_term_stops_a_plain_text_run_too() {
     common::send_signal(&child, "TERM");
     let mut rest = String::new();
     std::io::Read::read_to_string(&mut stderr, &mut rest).unwrap();
-    let output = child.wait_with_output().expect("wait");
-    assert!(output.status.success(), "{:?}\n{seen}{rest}", output.status);
-    let stdout = common::stdout_of(&output);
+    let mut stdout = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut stdout).unwrap();
+    let status = child.wait().expect("wait");
+    assert!(status.success(), "{status:?}\n{seen}{rest}");
     assert!(stdout.starts_with("σ = "), "{stdout}");
     assert!(stdout.contains("wrote "), "{stdout}");
     let artifact = artifact_of(tmp.path());

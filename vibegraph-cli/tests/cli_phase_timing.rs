@@ -256,32 +256,33 @@ fn a_refusal_ends_its_phase_as_failed() {
 fn a_run_killed_in_a_phase_leaves_its_start_record_on_disk() {
     let tmp = tempfile::tempdir().unwrap();
     let log = tmp.path().join("stream.ldjson");
-    let mut child = fixed_beam_integrate(
-        tmp.path(),
-        &["--fixed-budget", "--neval", "4000", "--niter", "1000000"],
-    )
-    .stdout(std::fs::File::create(&log).unwrap())
-    .stderr(Stdio::null())
-    .spawn()
-    .expect("spawn vibegraph");
+    let mut child = common::Running::spawn(
+        fixed_beam_integrate(
+            tmp.path(),
+            &["--fixed-budget", "--neval", "4000", "--niter", "1000000"],
+        )
+        .stdout(std::fs::File::create(&log).unwrap())
+        .stderr(Stdio::null()),
+    );
 
-    let entered = |text: &str| {
-        objects_so_far(text)
-            .iter()
-            .any(|o| o["kind"] == "phase" && o["phase"] == "vegas" && o["event"] == "start")
+    // Inside the phase: an iteration is complete and a further one under way.
+    let sampling = |text: &str| {
+        objects_so_far(text).iter().any(|o| {
+            o["kind"] == "progress"
+                && o["fields"]["stage"] == "vegas"
+                && o["fields"]["done"].as_u64() >= Some(1)
+        })
     };
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !entered(&std::fs::read_to_string(&log).unwrap()) {
+    let deadline = Instant::now() + common::STUCK;
+    while !sampling(&std::fs::read_to_string(&log).unwrap()) {
         assert!(
             Instant::now() < deadline,
-            "no vegas start within a minute:\n{}",
+            "no iteration completed:\n{}",
             std::fs::read_to_string(&log).unwrap()
         );
         assert!(child.try_wait().unwrap().is_none(), "the run ended early");
         std::thread::sleep(Duration::from_millis(20));
     }
-    // Inside the phase: a further iteration is under way.
-    std::thread::sleep(Duration::from_millis(200));
     child.kill().expect("SIGKILL");
     let status = child.wait().unwrap();
     use std::os::unix::process::ExitStatusExt;

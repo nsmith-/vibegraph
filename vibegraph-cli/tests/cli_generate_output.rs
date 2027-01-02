@@ -143,15 +143,15 @@ fn a_finished_run_leaves_only_the_named_file() {
 fn a_killed_run_leaves_nothing_under_the_final_name() {
     let grid = grid();
     let target = "killed.lhe";
-    let mut child = common::vibegraph(&grid.dir, &grid.dir)
-        .arg("generate")
-        .arg(&grid.artifact)
-        .args(["--seed", "7", "--nevents", "5000000"])
-        .args(["--strategy", "quota", "-j", "1", "-o", target])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn vibegraph");
+    let mut child = common::Running::spawn(
+        common::vibegraph(&grid.dir, &grid.dir)
+            .arg("generate")
+            .arg(&grid.artifact)
+            .args(["--seed", "7", "--nevents", "5000000"])
+            .args(["--strategy", "quota", "-j", "1", "-o", target])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
     let partial = wait_for_partial(&grid.dir, target);
     child.kill().expect("SIGKILL");
     let _ = child.wait();
@@ -165,7 +165,7 @@ fn a_killed_run_leaves_nothing_under_the_final_name() {
 
 /// The hidden temporary file for `target`, once it holds some output.
 fn wait_for_partial(dir: &Path, target: &str) -> PathBuf {
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + common::STUCK;
     loop {
         assert!(Instant::now() < deadline, "no partial file appeared");
         let found = std::fs::read_dir(dir)
