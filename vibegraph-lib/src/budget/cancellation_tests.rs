@@ -190,3 +190,103 @@ fn a_cancelling_run_that_misses_its_target_ends_at_its_cap() {
     assert_eq!(result, Ok(()));
     assert_eq!(warnings.len(), 1);
 }
+
+/// `Cancelling { net: 0 }` with a window of `u₁` holding `spike` of integral in
+/// the fraction `width`: a region a run reaches by chance.
+struct Spiked {
+    spike: f64,
+    width: f64,
+}
+
+impl ChannelIntegrand for Spiked {
+    fn channel_count(&self) -> usize {
+        1
+    }
+    fn channel_grid_ndim(&self, _channel: usize) -> usize {
+        2
+    }
+    fn value_in_channel(&self, _channel: usize, u: &[f64]) -> f64 {
+        if u[1] < self.width {
+            self.spike / self.width
+        } else if u[0] < 0.5 {
+            1.0
+        } else {
+            -1.0
+        }
+    }
+}
+
+/// A spike hit once or twice in a run makes the iteration it lands in, and the
+/// run is refused for that, though its points carry `Σ|w|` and its weights cancel.
+/// The same budget with no spike is accepted. Over the seeds both outcomes of the
+/// spiked card are met: a run that never hits it is accepted, which no reading of
+/// the points drawn can prevent.
+#[test]
+fn a_run_one_iteration_sets_is_refused_and_not_called_cancellation() {
+    let (mut refused, mut missed) = (0, 0);
+    for seed in 0..40 {
+        let (_, _, report) = integrate_channels(
+            &Spiked {
+                spike: 0.05,
+                width: 5.0e-5,
+            },
+            &[1.0],
+            &VegasConfig::new(0.0),
+            IterationCombination::Unweighted,
+            Budget::Fixed {
+                neval: 4_000,
+                niter: 8,
+            },
+            BlockAllocation::ByAlpha,
+            seed,
+            &StopSignal::default(),
+        );
+        assert!(report.support_points > 20.0, "seed {seed}");
+        if report.effective_points >= 20.0 {
+            continue;
+        }
+        let own: Vec<f64> = report
+            .per_iteration
+            .iter()
+            .filter(|i| i.kept)
+            .map(|i| i.std_dev.powi(2))
+            .collect();
+        let share = own.iter().copied().fold(0.0, f64::max) / own.iter().sum::<f64>();
+        let (result, warnings) = verdict(&report);
+        if share < 0.5 {
+            missed += 1;
+            assert_eq!((result, warnings.len()), (Ok(()), 1), "seed {seed}");
+            continue;
+        }
+        refused += 1;
+        assert!(warnings.is_empty());
+        let Err(e @ SupportError::OneIteration { .. }) = result else {
+            panic!("seed {seed}: {result:?}");
+        };
+        let said = format!(
+            "one of the 6 iterations it averages holds {:.0}%",
+            100.0 * share
+        );
+        assert!(e.to_string().contains(&said), "{said:?}: {e}");
+    }
+    assert!(
+        refused >= 5 && missed >= 5,
+        "{refused} refused, {missed} missed"
+    );
+}
+
+/// The pilot's iterations are not the reported estimate's: a share read over them
+/// would dilute a reported stage one iteration sets.
+#[test]
+fn the_variance_share_reads_the_reported_iterations_alone() {
+    let (_, mut report) = run(0.0, 1.0, FIXED, 1);
+    for (i, kept, std_dev) in [(0, false, 9.0), (1, false, 9.0), (2, true, 3.0)] {
+        report.per_iteration[i].kept = kept;
+        report.per_iteration[i].std_dev = std_dev;
+    }
+    for i in &mut report.per_iteration[3..] {
+        i.std_dev = 0.5;
+    }
+    // 9 of 9 + 4·¼.
+    assert_eq!(report.largest_variance_share(), 0.9);
+}

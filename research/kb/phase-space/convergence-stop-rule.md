@@ -112,8 +112,8 @@ scaled_rel = √( Σ_j  quoted_j · max(1, emp_j / quoted_j) ) / Σ|w|  ≤  tar
 (`scaled_rel`, `budget.rs:1209`; the factor is `pooled_scale`, `budget.rs:493`).
 `Σ|w|` is the integral of the weight's modulus, which is σ unless weights are
 negative. A signed run whose σ is lost in the cancellation can therefore meet its
-target: it stops as `target_met` and is accepted with a warning that the target was
-not on σ ([P15](../sprints/v06-backlog-sweep/decisions/P15-accept-cancelling-cross-sections-with-a-warning.md)).
+target: it stops as `target_met` and, unless one iteration sets its error, is accepted
+with a warning that the target was not on σ ([P15](../sprints/v06-backlog-sweep/decisions/P15-accept-cancelling-cross-sections-with-a-warning.md)).
 For channel `j`'s `k` kept iterations, about their plain mean `Ī`:
 
 ```

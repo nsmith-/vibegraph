@@ -545,6 +545,20 @@ pub struct PilotSummary {
 }
 
 impl ConvergenceReport {
+    /// The largest share any one kept iteration has of the kept iterations'
+    /// summed variance: `1/k` where `k` iterations quote one error, and near one
+    /// where a single iteration's draws set the error of the whole run. At least
+    /// a half for one or two iterations, and NaN where none quotes an error.
+    pub fn largest_variance_share(&self) -> f64 {
+        let variances = || {
+            self.per_iteration
+                .iter()
+                .filter(|i| i.kept)
+                .map(|i| i.std_dev * i.std_dev)
+        };
+        variances().fold(0.0, f64::max) / variances().sum::<f64>()
+    }
+
     /// The report of a two-stage run: this one, the reported stage's, with the
     /// pilot's spend and iterations folded in ahead of its own. The run stops
     /// for the pilot's reason unless the signal cut the reported stage short.

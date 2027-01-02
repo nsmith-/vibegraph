@@ -326,6 +326,12 @@ warning gives the interval of two quoted errors on each side as a fraction of
 `--target-rel` such a run met was met relative to `Σ|w|`. `generate` refuses
 these artifacts, as it does every selection whose |M|² can be negative.
 
+Such a run is refused instead when one of its iterations holds most of the
+variance: more than five times the mean of the others, or more than half of the
+whole past six iterations. A few heavy draws then set the value and the error, as
+where the sampler reaches a region only by chance, and the interval would bound
+nothing. A longer run does not cure that by itself.
+
 ## The artifact
 
 `grid.bin.zst` is a bincode + zstd snapshot of the adapted per-channel VEGAS
