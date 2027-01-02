@@ -28,6 +28,7 @@ use vibegraph::ufo::loop_model::LoopModel;
 use vibegraph::ufo::EvaluatedModel;
 use vibegraph::unweight::ChannelIntegrand;
 
+use super::choice::{ModeObject, Source};
 use super::nlo::{model_alpha_s, VirtualObject};
 use super::{measurement, IntegrateArgs};
 use crate::assets;
@@ -136,11 +137,14 @@ fn refused(e: MatchedRunError) -> CliError {
 
 /// What the run reads, resolved by the caller as for a leading-order run.
 pub(super) struct Setup<'a> {
+    pub(super) mode: ModeObject,
+    /// Where the one-loop amplitudes come from: the closed form without `loops`.
+    pub(super) source: Source,
     pub(super) process: String,
     pub(super) proc_card: String,
     pub(super) param_card: Option<String>,
     pub(super) loaded: &'a LoadedModel,
-    /// The counterterms over the same model, for `--virtual loops`.
+    /// The counterterms over the same model, for the loop diagrams.
     pub(super) loops: Option<LoopModel>,
     pub(super) sets: &'a [DiagramSet],
     pub(super) evaluated: &'a EvaluatedModel,
@@ -173,6 +177,7 @@ struct MatchedResult {
     perturbative_order: &'static str,
     /// The shower the events are for.
     matched: &'static str,
+    mode: ModeObject,
     process: String,
     model: ModelRef,
     observable: ObservableName,
@@ -204,6 +209,8 @@ pub(super) fn run(
     network: NetworkPolicy,
 ) -> Result<(), CliError> {
     let Setup {
+        mode,
+        source,
         process: name,
         proc_card,
         param_card,
@@ -218,9 +225,9 @@ pub(super) fn run(
     } = setup;
     let budget = args.budget()?;
     let mut compile = phase::start(PhaseName::Compile);
-    let (source, virtuals) = match loops {
-        None => ("analytic", Virtuals::Analytic),
-        Some(model) => ("loops", Virtuals::Loops(model.content().clone())),
+    let virtuals = match loops {
+        None => Virtuals::Analytic,
+        Some(model) => Virtuals::Loops(model.content().clone()),
     };
     let provider = virtuals
         .provider(&loaded.model)
@@ -319,6 +326,7 @@ pub(super) fn run(
     output::result(&MatchedResult {
         perturbative_order: "NLO QCD",
         matched: "pythia8",
+        mode,
         process: artifact.setup.process.clone(),
         model,
         observable: Observable::CrossSection.into(),

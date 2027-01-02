@@ -1,0 +1,150 @@
+{
+  "FO_LHE_postprocessing": [
+    "grouping",
+    "random"
+  ],
+  "FO_LHE_weight_ratio": 0.001,
+  "alphascheme": 0,
+  "bwcutoff": 15.0,
+  "custom_fcts": [],
+  "drll": 0.0,
+  "drll_sf": 0.0,
+  "dynamical_scale_choice": [
+    -1
+  ],
+  "ebeam1": 6500.0,
+  "ebeam2": 6500.0,
+  "epsgamma": 1.0,
+  "etagamma": -1.0,
+  "etaj": -1.0,
+  "etal": -1.0,
+  "etaphreco": -1.0,
+  "event_norm": "average",
+  "fixed_extra_scale": true,
+  "fixed_fac_scale": false,
+  "fixed_qes_scale": false,
+  "fixed_ren_scale": false,
+  "flavour_bias": [
+    5,
+    1
+  ],
+  "folding": [
+    1,
+    1,
+    1
+  ],
+  "gamma_is_j": true,
+  "has_bstrahl": false,
+  "ickkw": 0,
+  "iseed": 0,
+  "isoem": true,
+  "jetalgo": 1.0,
+  "jetradius": 0.7,
+  "lepphreco": true,
+  "lhaid": [
+    244600
+  ],
+  "lhapdfsetname": [
+    "internal_use_only"
+  ],
+  "lhe_version": 3,
+  "lpp1": 1,
+  "lpp2": 1,
+  "mass_ion1": -1.0,
+  "mass_ion2": -1.0,
+  "maxjetflavor": 4,
+  "mcatnlo_delta": false,
+  "mll": 0.0,
+  "mll_sf": 30.0,
+  "mue_over_ref": 1.0,
+  "mue_ref_fixed": 91.118,
+  "muf1_over_ref": -1.0,
+  "muf1_ref_fixed": -1.0,
+  "muf2_over_ref": -1.0,
+  "muf2_ref_fixed": -1.0,
+  "muf_over_ref": 1.0,
+  "muf_ref_fixed": 91.118,
+  "mur_over_ref": 1.0,
+  "mur_ref_fixed": 91.118,
+  "mxx_min_pdg": {},
+  "mxx_only_part_antipart": {
+    "default": false
+  },
+  "mxxmin4pdg": [
+    0.0
+  ],
+  "mxxpart_antipart": [
+    false
+  ],
+  "nb_neutron1": 0,
+  "nb_neutron2": 0,
+  "nb_proton1": 1,
+  "nb_proton2": 1,
+  "ndnq_run": -1,
+  "nevents": 10000,
+  "nevt_job": -1,
+  "niters_fo": 6,
+  "niters_fo_grid": 4,
+  "nlep_run": -1,
+  "npoints_fo": 10000,
+  "npoints_fo_grid": 5000,
+  "nupq_run": -1,
+  "parton_shower": "HERWIG6",
+  "pdf_set_max": 244700,
+  "pdf_set_min": 244601,
+  "pdfscheme": 0,
+  "pdg_cut": [
+    0
+  ],
+  "pdlabel": "nn23nlo",
+  "photons_from_lepton": true,
+  "pineappl": false,
+  "pt_max_pdg": {},
+  "pt_min_pdg": {},
+  "ptgmin": 20.0,
+  "ptj": 10.0,
+  "ptl": 0.0,
+  "ptmax4pdg": [
+    -1.0
+  ],
+  "ptmin4pdg": [
+    0.0
+  ],
+  "qes_over_ref": -1.0,
+  "qes_ref_fixed": -1.0,
+  "quarkphreco": true,
+  "r0gamma": 0.4,
+  "req_acc": -1.0,
+  "req_acc_fo": 0.01,
+  "reweight_pdf": [
+    false
+  ],
+  "reweight_scale": [
+    true
+  ],
+  "rphreco": 0.1,
+  "run_tag": "tag_1",
+  "rw_fscale": [
+    1.0,
+    2.0,
+    0.5
+  ],
+  "rw_fscale_down": -1.0,
+  "rw_fscale_up": -1.0,
+  "rw_rscale": [
+    1.0,
+    2.0,
+    0.5
+  ],
+  "rw_rscale_down": -1.0,
+  "rw_rscale_up": -1.0,
+  "shower_scale_factor": 1.0,
+  "store_rwgt_info": false,
+  "systematics_arguments": [
+    ""
+  ],
+  "systematics_program": "none",
+  "time_of_flight": -1.0,
+  "w_run": 1,
+  "xn": 1.0
+}

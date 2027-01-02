@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::{canonical_name, parse_value, split_line, ParamValue, RunCardError, PARAM_DEFAULTS};
+use super::{parse_value, split_line, Def, ParamValue, RunCardError, PARAM_DEFAULTS};
 
 /// Why a card line did not read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -52,8 +52,19 @@ pub(super) struct Scanned {
     pub(super) first_error: Option<RunCardError>,
 }
 
+/// The lines of a leading-order card.
 pub(super) fn scan(text: &str) -> Scanned {
-    let mut values: BTreeMap<String, ParamValue> = PARAM_DEFAULTS
+    scan_names(text, PARAM_DEFAULTS)
+}
+
+/// The lines of a card whose names and defaults are `table`. Names are matched
+/// case-insensitively.
+pub(super) fn scan_names(text: &str, table: &[(&'static str, Def)]) -> Scanned {
+    let canonical_name = |name: &str| {
+        let entry = table.iter().find(|(n, _)| n.eq_ignore_ascii_case(name));
+        entry.map(|(n, _)| *n)
+    };
+    let mut values: BTreeMap<String, ParamValue> = table
         .iter()
         .map(|(name, default)| (name.to_string(), default.to_value()))
         .collect();
