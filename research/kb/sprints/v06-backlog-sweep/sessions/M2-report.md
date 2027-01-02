@@ -103,6 +103,10 @@ that a mutation fails a test are not yet measured.
 - A cut is named only when a rank minimum (`ptj2min`, `ptl3min`, …) asks for more legs
   than the final state has. Every other cause says "the cuts".
 
+- The schema 4 notes of `SCHEMA_VERSION` describe the `chi2_per_dof` of decision P5, in
+  the orchestrator's words. The code is M3's: **until M3 merges, the note is ahead of
+  the code**, which still computes version 3's value.
+
 ## Concepts corrected
 
 - [CLI output modes](../../../tooling/cli-output-modes.md): what bounds the result's size.
@@ -119,5 +123,8 @@ that a mutation fails a test are not yet measured.
   move. If format 31 comes for another reason, one σ and error per line would fill it.
 - **A zeroed part prints its σ as some 140 decimal zeros** (`σ = 0.000…0 ± 0.000…082 zb`),
   since its error is about 1e-146. Cosmetic, in `integrate::measurement`.
+- **The maxima scan decomposes the card again**, so `integrate` prints the decomposition's
+  warnings twice (`… single-particle final states … contribute nothing`). `f543d96` does
+  the same.
 - **valdb's `gpdb/parse.py`** accepts schemas 1 to 3 and reads `len(result["channels"])`.
   It needs schema 4 and `channel_count` before a campaign uses this version.
