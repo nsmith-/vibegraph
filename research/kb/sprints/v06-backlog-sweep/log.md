@@ -305,3 +305,6 @@
   Decision [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md): count on |w|, accept with a warning,
   no early end. `effective_points` and `support_points` go into the result record after M2. `feat-nlo` has
   signed weights and inherits this: for the next NLO notice.
+* **The user answered (2027-01-02).** P3 is confirmed: reproduce, and write an upstream report. P4: a run-card flag may add
+  dark-matter codes if CMS patches MadGraph to count them. MadGraph has no such list for cuts; MadWeight has one.
+  **The validator request has been relayed by the user;** its answer comes on `steering/sprint-p-inputs` of valdb.

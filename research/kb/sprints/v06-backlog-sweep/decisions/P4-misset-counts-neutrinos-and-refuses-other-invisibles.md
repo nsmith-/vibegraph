@@ -12,7 +12,8 @@ sources:
   - {id: cuts, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/cuts.f#L370", title: "MadGraph cuts.f: the cut is skipped without a neutrino"}
   - {id: item, resource: "../../../backlog/feature/misset-cut-unimplemented.md", title: "The item"}
 ---
-Turns part of a refusal into a computed cut. **To be confirmed by the user.**
+Turns part of a refusal into a computed cut. **The user's answer, 2027-01-02:** if CMS patches
+MadGraph to count dark-matter particles, a run-card flag may allow it. See "The flag" below.
 
 **Question.** The item asks for the neutrinos "and the model's invisible particles … as MadGraph
 defines invisible". MadGraph 3.7.1 has no such definition: only neutrinos count, and a final
@@ -48,3 +49,22 @@ CMS's public card repository, and nobody looked for another way in.
 
 **To undo.** The refusal is one check in its own commit. Removing it gives MadGraph's rule
 everywhere.
+
+## The flag
+
+**Does MadGraph have a list of particles to treat like neutrinos?** Not for its cuts. The pinned 3.7.1 tests the three
+PDG codes line by line (`setcuts.f:235-237`), and no run-card entry adds to them. A list does exist in
+MadWeight, a separate tool (`madgraph/madweight/particle_class.py:2-3`, `invisible_list`, with sneutrinos and
+neutralinos). The cuts do not read it. Patching the cut is known practice: a user's note of 2019 on the
+[SPRACE wiki](https://www.sprace.org.br/twiki/bin/view/Main/Brenoorzari) adds
+`if (abs(idup(i,1,iproc)).eq.1000022) is_a_nu(i)=.true.` to `setcuts.f` after the neutrinos. Read from a search
+result only. Whether CMS's bbDM gridpacks do this is fact 9 of the validator request.
+
+**If they do,** K1 adds a run-card entry with the PDG codes to count beside the neutrinos:
+- Absent, nothing changes: MadGraph's rule, and the refusal for a dark-matter final state, whose message names
+  the entry.
+- Present, the listed codes count as `is_a_nu` does, and the refusal no longer applies to them.
+- The precedent is `identical_decay_pairing`: a run-card entry of our own, whose default is MadGraph's behaviour.
+- The reference is MadGraph with that one line patched in, run here on a public model.
+
+**If they do not,** there is no flag, and the 2.7–454 needs another explanation.
