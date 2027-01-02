@@ -410,7 +410,28 @@ pub(crate) struct FlowGroup {
     pub(crate) lorentz: Vec<usize>,
 }
 
+/// The pairs of legs `spin_map` joins on a fermion line, each leg renamed by `slot`, in
+/// ascending order.
+pub(crate) fn paired_legs(
+    spin_map: &[isize],
+    slot: impl Fn(usize) -> usize,
+) -> Vec<(usize, usize)> {
+    let mut pairs: Vec<(usize, usize)> = spin_map
+        .iter()
+        .enumerate()
+        .map(|(a, &b)| (slot(a), slot(b as usize)))
+        .filter(|(a, b)| a < b)
+        .collect();
+    pairs.sort_unstable();
+    pairs
+}
+
 impl FlowGroup {
+    /// The pairs of legs the group's structures join.
+    pub(crate) fn pairs(&self) -> Vec<(usize, usize)> {
+        paired_legs(&self.spin_map, |leg| leg)
+    }
+
     /// The leg this group pairs `leg` with, or `leg` itself for a non-fermion leg.
     pub(crate) fn partner(&self, leg: usize) -> usize {
         self.spin_map[leg] as usize

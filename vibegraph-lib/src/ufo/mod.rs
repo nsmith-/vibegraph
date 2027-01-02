@@ -1049,7 +1049,7 @@ impl UFOModel {
     /// counts the vertices of this model, after its restriction pruned the ones with no
     /// coupling left.
     ///
-    /// `None` for a vertex of more fermions or without partners, or where one of
+    /// `None` for a vertex without partners, or where one of
     /// the two sets carries a colour structure or coupling orders the other does not.
     fn partner_terms(&self, vertex: VertexId) -> Option<Vec<PartnerTerm>> {
         let v = self.vertex_def(vertex);
@@ -1058,11 +1058,6 @@ impl UFOModel {
         let (_, reference) = partners.first()?;
 
         let groups = topo::flow_groups(v, &self.lorentz);
-        let rows: BTreeSet<usize> = groups
-            .iter()
-            .flat_map(|g| g.flow.iter().map(|&(_, row)| row))
-            .collect();
-        let rows: Vec<usize> = rows.into_iter().collect();
 
         // The colour structures of the vertices on these particles, by class: the fermion
         // pairs beside them, and the coupling orders.
@@ -1093,6 +1088,14 @@ impl UFOModel {
                 let class = (form, pairs, self.orders_form(coupling));
                 let of_class = carriers.get(&class)?;
                 classes.insert(class);
+                let pairs = self.fermion_pairs(w.lorentz[lorentz], &to_vertex);
+                // The ends this vertex's own structures of that pairing start from; it has
+                // none where the term goes to another vertex on its particles.
+                let rows: Vec<usize> = groups
+                    .iter()
+                    .filter(|group| group.pairs() == pairs)
+                    .flat_map(|group| group.flow.iter().map(|&(_, row)| row))
+                    .collect();
                 for &(_, color_idx, own_sign) in of_class.iter().filter(|(n, ..)| *n == &v.name) {
                     let weight = f64::from(sign * own_sign) / of_class.len() as f64;
                     terms.push(PartnerTerm {
@@ -1113,15 +1116,7 @@ impl UFOModel {
 
     /// The pairs of slots a structure's fermion lines join, on the slots `slots` gives them.
     fn fermion_pairs(&self, lorentz: LorentzId, slots: &[usize]) -> Vec<(usize, usize)> {
-        let spin_map = &self.lorentz_struct(lorentz).spin_map;
-        let mut pairs: Vec<(usize, usize)> = spin_map
-            .iter()
-            .enumerate()
-            .map(|(a, &b)| (slots[a], slots[b as usize]))
-            .filter(|(a, b)| a < b)
-            .collect();
-        pairs.sort_unstable();
-        pairs
+        topo::paired_legs(&self.lorentz_struct(lorentz).spin_map, |leg| slots[leg])
     }
 
     fn orders_form(&self, coupling: CouplingId) -> String {

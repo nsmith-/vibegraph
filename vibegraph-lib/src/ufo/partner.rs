@@ -272,18 +272,24 @@ pub(super) fn image(
             op.spinor_pair()
                 .is_some_and(|(_, j)| usize::try_from(j).is_ok_and(|j| rows.contains(&j)))
         };
-        while let Some(last) = term.ops.iter().position(ends) {
-            let mut cursor = term.ops[last].spinor_pair()?.1;
-            while let Some(k) = term
-                .ops
-                .iter()
-                .position(|op| op.spinor_pair().is_some_and(|(_, j)| j == cursor))
-            {
+        let last: Vec<usize> = (0..term.ops.len())
+            .filter(|&k| ends(&term.ops[k]))
+            .collect();
+        for last in last {
+            // The whole chain is read before any of it is turned.
+            let mut chain = vec![last];
+            let mut cursor = term.ops[last].spinor_pair()?.0;
+            while let Some(k) = (0..term.ops.len()).find(|&k| {
+                !chain.contains(&k) && term.ops[k].spinor_pair().is_some_and(|(_, j)| j == cursor)
+            }) {
+                chain.push(k);
+                cursor = term.ops[k].spinor_pair()?.0;
+            }
+            for k in chain {
                 if matches!(term.ops[k], Op::Gamma { .. } | Op::Sigma { .. }) {
                     return None;
                 }
                 let (i, j) = term.ops[k].spinor_pair_mut()?;
-                cursor = *i;
                 std::mem::swap(i, j);
             }
         }
