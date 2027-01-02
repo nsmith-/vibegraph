@@ -401,13 +401,14 @@ fn leading_orders(
             return Ok(Leading::Orders(orders));
         }
         if loops.omitted.not_allowed > 0 {
-            return Ok(Leading::NotAllowed(
-                orders,
-                coloured_fermions(model)
-                    .filter(|&p| !content.allows(p) && !is_forbidden(line, model, p))
-                    .map(|p| model.particle(p).name.clone())
-                    .collect(),
-            ));
+            let quarks: Vec<String> = coloured_fermions(model)
+                .filter(|&p| !content.allows(p) && !is_forbidden(line, model, p))
+                .map(|p| model.particle(p).name.clone())
+                .collect();
+            // With none the loops are of what the line excludes, as it asks.
+            if !quarks.is_empty() {
+                return Ok(Leading::NotAllowed(orders, quarks));
+            }
         }
     }
     Ok(Leading::NoLoops)

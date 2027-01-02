@@ -66,8 +66,8 @@ impl Bench {
 /// `p p > a a [noborn=QCD]` runs, names what it leaves out, prints and saves one cross
 /// section of the gluons alone, and the record stops `generate` and `inspect`.
 ///
-/// Catches a card read as a tree-level or next-to-leading-order one, and a subprocess or a
-/// quark left out without a word.
+/// Catches a card read as a tree-level or next-to-leading-order one, and a subprocess left
+/// out without a word.
 #[test]
 fn two_photons_from_gluons_have_a_cross_section_and_a_record() {
     let bench = Bench::new();
@@ -81,7 +81,6 @@ fn two_photons_from_gluons_have_a_cross_section_and_a_record() {
     assert!(output.status.success(), "{stderr}");
     assert!(stdout.contains("(loop-induced)"), "{stdout}");
     assert!(stderr.to_lowercase().contains("u u~ > a a"), "{stderr}");
-    assert!(stderr.contains("those of t are left out"), "{stderr}");
 
     let text = std::fs::read_to_string(bench.out().join("loop_induced.json")).unwrap();
     let record: Value = serde_json::from_str(&text).unwrap();
@@ -90,7 +89,7 @@ fn two_photons_from_gluons_have_a_cross_section_and_a_record() {
     assert_eq!(result["alpha_s_powers"], json!([2]));
     assert_eq!(result["dynamical_scale_choice"], 3);
     assert_eq!(result["mu_r"], Value::Null);
-    assert_eq!(result["amplitudes"]["quarks_left_out"], json!(["t"]));
+    assert_eq!(result["amplitudes"]["quarks_left_out"], json!([]));
     assert_eq!(result["amplitudes"]["points_without_value"], 0);
     let parts = result["subprocesses"].as_array().unwrap();
     assert_eq!(parts.len(), 1);
@@ -139,9 +138,9 @@ fn what_a_loop_induced_run_does_not_cover_is_refused() {
         ),
         (
             "integrate",
-            "g g > h g [noborn=QCD]",
+            "g g > h g / t [noborn=QCD]",
             Some(RUN_CARD.to_owned()),
-            "only massless quarks are in the loops",
+            "no one-loop diagram in QCD",
         ),
         (
             "enumerate",

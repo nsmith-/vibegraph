@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
+use crate::coupling::scales::{FIRST_TRANSVERSE_MASS, FIRST_TRANSVERSE_MASS_WORD};
+
 use super::{parse_value, split_line, Def, ParamValue, RunCardError, PARAM_DEFAULTS};
 
 /// Why a card line did not read.
@@ -102,7 +104,15 @@ pub(super) fn scan_names(text: &str, table: &[(&'static str, Def)]) -> Scanned {
             continue;
         };
         let kind = values[canonical].kind();
-        let Some(parsed) = parse_value(value_tok, kind) else {
+        let parsed = match canonical {
+            "dynamical_scale_choice"
+                if value_tok.eq_ignore_ascii_case(FIRST_TRANSVERSE_MASS_WORD) =>
+            {
+                Some(ParamValue::Int(FIRST_TRANSVERSE_MASS))
+            }
+            _ => parse_value(value_tok, kind),
+        };
+        let Some(parsed) = parsed else {
             first_error.get_or_insert(RunCardError::BadValue {
                 name: name.to_string(),
                 value: value_tok.to_string(),

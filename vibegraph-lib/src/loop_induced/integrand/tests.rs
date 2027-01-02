@@ -279,3 +279,5 @@ fn a_run_card_that_leaves_something_open_is_refused() {
     let soft = refused(&parton, &format!("{HALF_HT}0 = pta\n0 = ptj\n100 = mmaa\n"));
     assert!(soft.contains("diverges"), "{soft}");
 }
+
+mod higgs;

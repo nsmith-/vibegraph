@@ -129,6 +129,8 @@ pub struct InducedAmplitude {
     counterterms: Counterterms,
     /// Per counterterm diagram.
     colours: Vec<BoundColorProjection<f64>>,
+    #[cfg(test)]
+    basis: Vec<ImmutableString>,
     /// The inverse of the Gram matrix of the colour structures, row-major.
     inverse_gram: Vec<f64>,
     n_flows: usize,
@@ -219,7 +221,7 @@ impl InducedAmplitude {
             .map_err(in_counterterms)?;
         let (basis, inverse_gram) = independent(&subprocess, met.structures())?;
 
-        let mut flows = BornColor::new(basis);
+        let mut flows = BornColor::new(basis.clone());
         let external = diagrams[0]
             .legs()
             .iter()
@@ -276,6 +278,8 @@ impl InducedAmplitude {
                 .map(|d| d.projection.bind())
                 .collect(),
             n_flows: flows.n_flows(),
+            #[cfg(test)]
+            basis,
             subprocess,
             external,
             n_in,
