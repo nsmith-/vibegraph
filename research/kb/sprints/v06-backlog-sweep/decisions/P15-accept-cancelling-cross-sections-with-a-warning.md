@@ -14,7 +14,7 @@ Changes an outcome users see: an exit code 2 without an artifact becomes a resul
 by the user.** Being built by I1.
 
 **Question.** A run is refused when `(Σw)²/Σw²` is below 20. With signed weights that number also falls when the
-weights cancel. Four CMS cards were refused this way after 10 to 71 hours each.
+weights cancel. Four CMS cards were refused by this rule after 10 to 71 hours each, for another reason (below).
 
 **Options.** Count the sample on |w|, and accept with a warning (chosen). Keep the refusal and name
 cancellation in its message. Lower the floor.
@@ -26,13 +26,24 @@ leave few points reads the same in both. On one cancelling card the seeds scatte
 runs quote 0.111, so the refused runs were honest measurements. An interference term consistent with zero
 is a result, and a fit can use it.
 
+**The stop rule already reads Σ|w|.** A run with `--target-rel` stops when its error is that fraction of Σ|w|, so today a
+cancelling card can meet its target and then be refused. That rule does not change. Where it applies, the warning says
+that the target was on Σ|w|, and how large the error is relative to σ.
+
 **What it cannot see.** A region missed altogether. Neither number sees that
 ([item](../../../backlog/validation/quoted-error-too-small-when-a-spike-is-missed.md)).
 
 **Also decided: no early end.** A linear projection of today's number would wrongly stop 36 of 60 acceptable runs of
 one card, and the safe rule catches 5 of 36 refused ones. The cost is accepted.
 
+**Amended the same day: not when one iteration sets the error.** The validator's tables of the four refused CMS cards (709, 764,
+136, 726) show something else than cancellation. One iteration holds most of the variance (I1: 85 to 93%; the orchestrator's
+cruder count: 67 to 86%), and its value equals its error, which is what a single point gives. So a region was missed and
+then hit once. The first form of this decision would have accepted 709. A cancelling run is therefore
+accepted only if it kept at least 3 iterations and none carries more than half of the variance. **The four cards stay
+refused,** with a message that gives this reason.
+
 **Precedent.** None on signed weights. The guard's own reason is a number "set by those few draws"
 (`support.rs`), which is not the case here.
 
-**To undo.** Revert I1's commit for the guard. The two keys of the result record can stay.
+**To undo.** Revert I1's two commits for the guard together. The two keys of the result record can stay.

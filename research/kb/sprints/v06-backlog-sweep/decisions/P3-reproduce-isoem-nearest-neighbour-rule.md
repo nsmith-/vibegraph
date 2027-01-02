@@ -4,7 +4,7 @@ title: "P3: photon isolation from leptons reproduces MadGraph's off-by-one"
 description: "With isoEM = T, MadGraph rejects an event as soon as a charged lepton or another photon is inside R0gamma, whatever its pT. K1 reproduces that, in one named place, instead of applying the Frixione formula the run card describes."
 decided: 2027-01-02
 decided_by: claude-code/claude-opus-5-6 (vg-sprint-P, orchestrator)
-status: draft
+status: stable
 tags: [sprint-p, cuts, photon, isolation, madgraph, defects]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 sources:
@@ -12,7 +12,7 @@ sources:
   - {id: policy, resource: "../../../validation/madgraph-defect-policy.md", title: "Policy for MadGraph defects"}
 ---
 Sets the meaning of a cut that is refused today, so no present number moves.
-**To be confirmed by the user.**
+**Confirmed by the user, 2027-01-02:** reproduce it, and write a defect report for upstream.
 
 **Question.** `cuts.f` sorts the photons and leptons by distance from the photon under
 test. The photon itself comes first, at distance 0. The sum of pT skips it (`do i=2,nem`),
@@ -50,7 +50,7 @@ charged lepton. The cards were not available here to check that. R2's table sepa
 103 points with a lepton and 20 with a second photon.
 
 **K1 also** adds the defect to [MadGraph defects](../../../validation/madgraph-defects.md) and
-writes an upstream report draft. Filing it is the user's.
+writes the upstream report with a reproducer that runs without vibegraph. Filing it is the user's.
 
 **To undo.** K1 puts the rule in one function and one commit. Reverting that commit gives the
 documented formula. R2's rows with a lepton or photon inside the cone then become a registered

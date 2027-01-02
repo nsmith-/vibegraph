@@ -305,3 +305,29 @@
   Decision [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md): count on |w|, accept with a warning,
   no early end. `effective_points` and `support_points` go into the result record after M2. `feat-nlo` has
   signed weights and inherits this: for the next NLO notice.
+* **The user answered (2027-01-02).** P3 is confirmed: reproduce, and write an upstream report. P4: a run-card flag may add
+  dark-matter codes if CMS patches MadGraph to count them. MadGraph has no such list for cuts; MadWeight has one.
+  **The validator request has been relayed by the user;** its answer comes on `steering/sprint-p-inputs` of valdb.
+* **V1 checked** on 2a57b2a8 by the orchestrator: 22 veto and pairing tests pass, and every required row of
+  `cli_onshell_veto` agrees with MadEvent, as do the four rows of `onshell_veto_list_rows` (`dy_two_lists` 481.93(24) against
+  481.89(34) pb). Not re-run: `zev_veto`. The orchestrator's first try failed on a full disk, and then on a PDF set
+  missing from its checkout.
+* **The validator has answered,** through `vg-planner`: 79 cards, 11 models and the facts
+  ([summary](validator-inputs.md#the-answer)). The orchestrator read the `setcuts.f` diff, the per-subprocess σ and three cards. One line of
+  the message was wrong: stock MadGraph does not reject every bbDM event, it skips the cut. **P4's flag will be built:** CMS does
+  patch MadGraph. Wave 3 starts: L1–L4 dispatched.
+* **M2 merged** (81334f8f as 081e2a93): **wave 1 is complete.** Its gate on 86b77650: 2710 passed, 0 failed, 32 ignored; its banked
+  layer (`validation/validate.sh`) is still running. One conflict, the import list of `integrate.rs`, resolved by the
+  orchestrator. Closed: its four items. Filed: `hygiene/second-signal-test-races-under-load`,
+  `feature/diagram-artifact-lacks-a-sets-process-line`, `hygiene/zeroed-part-prints-140-decimal-zeros`. For the owner:
+  valdb's `gpdb/parse.py` has to read schema 4 before the next campaign. T1 and M1 dispatched.
+
+* **L4, interim.** MadGraph's rule for a decay without nested parentheses, from its source and 23 cards. Decisions
+  [P16](decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md) (drop with a warning) and
+  [P17](decisions/P17-sum-two-lines-that-give-one-process.md) (sum equal lines with a warning). L4 commits after D1 and V1.
+* **I1: the four CMS cards missed a region.** Their refusals were right. P15 is amended so that it does not accept such a run.
+  The orchestrator unfolded the four tables itself and found the same single iterations.
+
+* **L1, interim:** MadGraph 3.7.1 repeats 0.3748(20) pb on card 408, as vibegraph reads; 3.5.7 reads low like the 2.9.18
+  reference. Suspected: a false Z pole in the older `get_channel_cut` (`genps.f`). One seed each so far. Allowed: the
+  upstream tag v2.9.18, in scratch.
