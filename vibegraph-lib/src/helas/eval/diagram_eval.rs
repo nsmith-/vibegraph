@@ -14,7 +14,7 @@ use super::root_lorentz::{Adjoint, LegAdjoint, RootLorentzError, RootedTerm};
 use crate::helas::repr::numbers::Charge;
 use crate::ufo::bilinear::{evaluated_terms, LineReading};
 use crate::ufo::couplings::CouplingId;
-use crate::ufo::lorentz::{LorentzId, LorentzTerm};
+use crate::ufo::lorentz::{LorentzId, LorentzOp, LorentzTerm};
 use crate::ufo::particles::ParticleId;
 use crate::ufo::topo::{flow_groups, FlowGroup};
 use crate::ufo::vertices::VertexId;
@@ -113,7 +113,6 @@ enum TermReading<'a> {
 /// `γ^μ P_χ` that is the structure itself, and for a bare projector the other chirality,
 /// `γ⁰ P_L† γ⁰ = P_R`. A vertex of two fermions is read by [`evaluated_terms`] instead.
 fn conjugate_standalone_projectors(term: &LorentzTerm) -> LorentzTerm {
-    use crate::ufo::lorentz::LorentzOp;
     let chained = term
         .ops
         .iter()
@@ -148,7 +147,6 @@ fn conjugate_standalone_projectors(term: &LorentzTerm) -> LorentzTerm {
 /// rooting performs. Chains of two gammas keep their `Gamma5`: their chirality is
 /// restored by the chain reordering instead.
 fn split_chained_gamma5(term: &LorentzTerm) -> Vec<LorentzTerm> {
-    use crate::ufo::lorentz::LorentzOp;
     let gammas = term
         .ops
         .iter()
@@ -242,6 +240,19 @@ impl VertexTerm {
 
         let written: Vec<LorentzTerm> =
             lorentz.expr.iter().flat_map(split_chained_gamma5).collect();
+        // No row against MadGraph has a momentum in a contact of four or more fermions.
+        let reads_momentum = lorentz
+            .expr
+            .iter()
+            .flat_map(|t| &t.ops)
+            .any(|op| matches!(op, LorentzOp::P { .. }));
+        if reads_momentum && lorentz.spins.iter().filter(|&&s| s == 2).count() > 2 {
+            return Err(RootLorentzError::UnsupportedVertex(format!(
+                "the structure {} = {} reads a momentum in a contact of more than two \
+                 fermions, whose sign against MadGraph is not measured",
+                lorentz.name, lorentz.structure
+            )));
+        }
         let read = match reading {
             TermReading::AsWritten => written,
             TermReading::ConjugateChirality => written
