@@ -89,3 +89,11 @@ beyond their quoted errors keeps its σ cell `info` (D1 on PR #25). It is a cand
 
 The machine-confirmed check covers the commit and the oracle's and
 `hard_survey = 2` seeds, recomputed by the manager from the raw lines.
+
+## On a 2 → 2 process
+
+`e+ e- > w+ w-` at 500 GeV has a neutrino pole just outside the physical range, at cos θ = 1.0015. Its
+exact cross section is 7.1960 pb. At the default survey, 3 of 40 MadEvent seeds of 10 000 events missed
+part of the forward peak and reported σ 0.4 to 7% low with an error quoted below 0.2%. One of 8 seeds of
+100 000 events did too. With `hard_survey = 2` none of 40 did (S2, 2027-01-02; seeds 1008, 1011 and 1030
+reproduce it). It is the smallest reproducer known for an upstream report.

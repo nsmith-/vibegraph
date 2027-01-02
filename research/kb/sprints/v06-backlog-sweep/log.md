@@ -187,3 +187,12 @@
   (`session_01Cw9VetUwnRo6PVumKAgsjL`) and A1 (`session_01Cw9Ves3ssgCTf6o6yp9FsY`).
   The `cut_decisions` re-run on R2's head 3f1556c6 passes, with 0 of 240 decisions different on both
   controls. R2 is merged when its own gate result is in.
+* **S2 merged.** vibegraph is right, and the banked MadGraph sample is an unlucky draw
+  ([P12](decisions/P12-exact-angle-reference-for-two-samples-rows.md)). Checked by the orchestrator with an
+  amplitude of its own and the events of refdata-15: σ 7.196023 against 7.196024 pb, the bank at p 3.0e-3,
+  and exact samples failing against it on 15.8 of 20 seeds. Not re-run: the census of vibegraph's own
+  seeds. Conflict with X1 in `validate_samples.rs`: the deleted census stays deleted. Closed:
+  `ee-to-wpwm-angular-shape-disagrees-with-madgraph-sample`. Filed: `banked-samples-share-one-random-stream`,
+  `exact-references-for-two-body-rows`; the MadEvent reproducer is in `madevent-default-survey-bias.md`.
+* **`smeftsim-charged-cp-odd-contacts-have-no-row` closed** by R1's two rows. Re-run by the orchestrator:
+  `bg_to_twma_ctwim` and `bxg_to_txwpa_ctwim` agree with MadGraph, 2016 graph entries each, worst 6.9e-16.
