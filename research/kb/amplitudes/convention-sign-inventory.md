@@ -226,11 +226,23 @@ Two consequences explain what looked like exceptions:
   those vertices were wrong.
 
 Pinned per graph and helicity by the `*_toy_bilinear`, `*_toy_charged*`,
-`*_toy_split`, `*_toy_fnchiral` and `*_toy_boson` rows of
+`*_toy_split`, `*_toy_fnchiral`, `*_toy_boson` and `*_toy_contact` rows of
 `vibegraph-lib/tests/standalone_jamps.rs`, and in σ by the three MSSM rows of
-`vibegraph-cli/tests/cli_mssm_sigma.rs`. Contacts of four fermions follow the same
-rule in MadGraph and not yet here: a charged one keeps its own coupling
-([A1 report](../sprints/v06-backlog-sweep/sessions/A1-report.md), Found).
+`vibegraph-cli/tests/cli_mssm_sigma.rs` and the three SMEFTsim ones of
+`cli_smeft_contact_sigma.rs`.
+
+Contacts of four fermions follow the same rule, chain by chain. Three things are theirs
+alone:
+
+- On a neutral vertex the exchange of slots can move a chain to another fermion line,
+  where the structure joins one pair's fermion to the other's.
+- Two chains of two gammas contracted with each other are evaluated as a tensor, which keeps
+  a projector's chirality where a dipole's chain exchanges it. A chain of two gammas
+  contracted with anything else is refused.
+- On a neutral vertex the product of two such chains is **minus** the one with the
+  other relative order of the gammas. A tensor operator, which is a commutator, changes sign
+  under that exchange too, so nothing of it shows. That is why SMEFTsim's neutral
+  `O_lequ3` was right while its charged one was not.
 
 ## Open
 
