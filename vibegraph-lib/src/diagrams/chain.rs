@@ -22,6 +22,10 @@
 //!   over its legs, an unordered combination once (`z z, z > l+ l-` gives `ee ee`,
 //!   `ee μμ`, `μμ μμ`).
 //!
+//! **A decay whose particle the process one level up does not have** is dropped first, with
+//! its own decays and a warning, as MadGraph drops it ([`drop_absent`]): in
+//! `p p > t t~, t > w+ b, w+ > e+ ve` the W stays undecayed.
+//!
 //! **Identical particles from different decays** are where this differs from MadGraph by
 //! design. MadGraph keeps each decay's products on the legs it put them on and divides by
 //! a factor for identical decay chains (`identical_decay_chain_factor`,
@@ -65,7 +69,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use itertools::Itertools;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use super::check::{AmplitudeOrder, SupportedProcess};
 use super::diagram::{
@@ -215,25 +219,7 @@ fn chain_sets(
         return Ok(Vec::new());
     }
     if process.decays.is_empty() {
-        // MadGraph's identity leaves the `$` list out: `Process.__eq__` compares the
-        // number and the legs (`base_objects.py:3795`).
-        let vetoes = own_veto(process);
-        let core_process = SupportedProcess {
-            forbidden_onshell_s_channels: Vec::new(),
-            ..core_process
-        };
-        return Ok(core_sets
-            .into_iter()
-            .map(|set| ChainSet {
-                key: format!(
-                    "{} > {} [{core_process}]",
-                    set.particles_in.join(" "),
-                    set.particles_out.join(" ")
-                ),
-                vetoes: vetoes.clone(),
-                set,
-            })
-            .collect());
+        return Ok(undecayed(core_sets, core_process));
     }
 
     // Each decay, with the chain node it is: numbered in the order written, a decay's own
@@ -257,29 +243,19 @@ fn chain_sets(
         next += node_count(decay);
     }
     let lists = LineLists::rooted_at(process, node, model)?;
+    drop_absent(process, &core_sets, &mut elements);
     let initial_of = |c: &ChainSet| c.set.particles_in[0].clone();
     let is_ids: Vec<Vec<String>> = elements
         .iter()
         .map(|(_, sets)| sets.iter().map(initial_of).collect())
         .collect();
     let decaying: HashSet<&String> = is_ids.iter().flatten().collect();
-
-    // MadGraph discards a decay whose particle is in no core subprocess, with a warning
-    // (`diagram_generation.py:1405`): that is almost always a missing parenthesis, so here
-    // it is an error.
-    let core_final: HashSet<&String> = core_sets.iter().flat_map(|s| &s.particles_out).collect();
-    let unused: Vec<&String> = decaying
+    if !core_sets
         .iter()
-        .copied()
-        .filter(|p| !core_final.contains(p))
-        .sorted()
-        .collect();
-    if !unused.is_empty() {
-        return Err(refuse(format!(
-            "no final state of the core has {} to decay; MadGraph would drop the decay (did a \
-             nested decay lose its parentheses?)",
-            unused.iter().join(", ")
-        )));
+        .flat_map(|s| &s.particles_out)
+        .any(|p| decaying.contains(p))
+    {
+        return Ok(undecayed(core_sets, core_process));
     }
 
     let mut out = Vec::new();
@@ -372,6 +348,147 @@ fn vetoed_lines(
             (legs, p.particle)
         })
         .collect()
+}
+
+/// The subprocesses of a process none of whose final-state particles decays.
+fn undecayed(core_sets: Vec<DiagramSet>, process: SupportedProcess) -> Vec<ChainSet> {
+    // MadGraph's identity leaves the `$` list out: `Process.__eq__` compares the number
+    // and the legs (`base_objects.py:3795`).
+    let vetoes = own_veto(&process);
+    let process = SupportedProcess {
+        forbidden_onshell_s_channels: Vec::new(),
+        ..process
+    };
+    core_sets
+        .into_iter()
+        .map(|set| ChainSet {
+            key: format!(
+                "{} > {} [{process}]",
+                set.particles_in.join(" "),
+                set.particles_out.join(" ")
+            ),
+            vetoes: vetoes.clone(),
+            set,
+        })
+        .collect()
+}
+
+/// Drop from `elements`, the concrete decays of each of `process`'s decays, those whose
+/// particle is an external leg of no core subprocess, with a warning, as MadGraph does
+/// (`diagram_generation.py:1396`–`1431`): one particle of a label at a time, a decay with
+/// its own decays, and before the decays are assigned to legs.
+///
+/// MadGraph counts the incoming legs too. A decay of a particle only they hold is kept,
+/// decays nothing, and still counts in [`assignments`]; MadGraph says nothing about it,
+/// this warns.
+fn drop_absent(
+    process: &SupportedProcess,
+    core_sets: &[DiagramSet],
+    elements: &mut Vec<(ChainNode, Vec<ChainSet>)>,
+) {
+    let outgoing: HashSet<&String> = core_sets.iter().flat_map(|s| &s.particles_out).collect();
+    let incoming: HashSet<&String> = core_sets.iter().flat_map(|s| &s.particles_in).collect();
+    // Per decay: the particles of it that decay nothing, and what it decays into.
+    let unused: Vec<Vec<String>> = elements
+        .iter()
+        .map(|(_, sets)| {
+            sets.iter()
+                .map(|s| &s.set.particles_in[0])
+                .filter(|p| !outgoing.contains(p))
+                .unique()
+                .cloned()
+                .collect()
+        })
+        .collect();
+    let products: Vec<HashSet<String>> = elements
+        .iter()
+        .map(|(_, sets)| {
+            sets.iter()
+                .flat_map(|s| &s.set.particles_out)
+                .cloned()
+                .collect()
+        })
+        .collect();
+    for (k, particles) in unused.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
+        let parent = (0..products.len())
+            .find(|&j| j != k && particles.iter().any(|p| products[j].contains(p)));
+        let fix = parent.map_or_else(String::new, |j| {
+            format!(
+                "; to decay the {} of '{}', nest the decay in its parentheses: ({}, {})",
+                particles.iter().join(", "),
+                process.decays[j],
+                process.decays[j],
+                parenthesised(&process.decays[k]),
+            )
+        });
+        warn!(
+            "the decay '{}' in '{process}' is dropped for {}: no final state of '{}' has {}. \
+             MadGraph {}, and the cross section is the one without it{fix}",
+            process.decays[k],
+            particles.iter().join(", "),
+            SupportedProcess {
+                decays: Vec::new(),
+                chain_orders: Vec::new(),
+                ..process.clone()
+            },
+            if particles.len() == 1 { "it" } else { "them" },
+            if particles.iter().all(|p| incoming.contains(p)) {
+                "ignores it too, without saying so"
+            } else {
+                "drops it too"
+            },
+        );
+    }
+    elements.retain_mut(|(_, sets)| {
+        sets.retain(|s| {
+            let p = &s.set.particles_in[0];
+            outgoing.contains(p) || incoming.contains(p)
+        });
+        !sets.is_empty()
+    });
+}
+
+/// The decays of `process` that no diagram of `sets`, its enumeration, holds, each with
+/// its own decays: the ones [`drop_absent`] found nothing to decay for, whole.
+pub(super) fn dropped_decays<'a>(
+    process: &'a SupportedProcess,
+    sets: &[DiagramSet],
+) -> Vec<&'a SupportedProcess> {
+    fn walk<'a>(
+        process: &'a SupportedProcess,
+        node: usize,
+        used: &HashSet<usize>,
+        out: &mut Vec<&'a SupportedProcess>,
+    ) {
+        let mut next = node + 1;
+        for decay in &process.decays {
+            if used.contains(&next) {
+                walk(decay, next, used, out);
+            } else {
+                out.push(decay);
+            }
+            next += node_count(decay);
+        }
+    }
+    let used: HashSet<usize> = sets
+        .iter()
+        .flat_map(|s| &s.diagrams)
+        .flat_map(|d| &d.provenance.decays)
+        .map(|o| o.node.0)
+        .collect();
+    let mut out = Vec::new();
+    walk(process, 0, &used, &mut out);
+    out
+}
+
+/// A decay as it is written inside a decay chain: in parentheses when it has decays of
+/// its own.
+fn parenthesised(decay: &SupportedProcess) -> String {
+    if decay.decays.is_empty() {
+        decay.to_string()
+    } else {
+        format!("({decay})")
+    }
 }
 
 /// Whether a stitched diagram's coupling orders — the sum over its vertices, and

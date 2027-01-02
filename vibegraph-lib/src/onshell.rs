@@ -1344,5 +1344,23 @@ mod tests {
             ));
         }
         assert_eq!(read("$ z @1", "$ h @2").unwrap().ids(), [23, 25]);
+        // A dropped decay takes its list with it, and its own decays'; the decay written
+        // after it keeps the number it has on the card.
+        let tops = |decays: &str| {
+            let card = format!(
+                "generate e+ e- > t t~, t > w+ b, {decays}, t~ > w- b~ $ h @1\n\
+                 add process e+ e- > t t~ z, t > w+ b, w+ > e+ ve, t~ > w- b~ $ h @1\n"
+            );
+            let card = parse_proc_card(&card, &ParsingOptions::default()).unwrap();
+            forbidden_onshell_lists(&card, &model)
+        };
+        assert_eq!(tops("w+ > e+ ve $ z").unwrap().ids(), [25]);
+        assert!(matches!(
+            tops("(w+ > ta+ vt, ta+ > vt~ e+ ve $ w+)"),
+            Err(DiagramError::MixedOnShellVeto { .. })
+        ));
+        let nested = "generate e+ e- > t t~, t > w+ b, (w+ > ta+ vt, ta+ > vt~ e+ ve $ w+)";
+        let card = parse_proc_card(nested, &ParsingOptions::default()).unwrap();
+        assert!(forbidden_onshell_lists(&card, &model).unwrap().is_empty());
     }
 }
