@@ -203,3 +203,6 @@
 * **A1 found that neutral vertices are wrong too,** at real coefficients. Filed and added to A1:
   `vertex-momentum-signs-wrong-on-neutral-fermion-vertices` (high). Not re-run by the orchestrator yet.
   V1 is running (`session_01Cw9Vet6AaWVCSvWZWZdXek`), and the briefs of T1, K1 and M1 are written.
+* **Hermetic gate on 13f33c92** (G1, C1, U1, M0 and R1 merged), run by the orchestrator without the
+  submodule: `cargo fmt` and both `clippy` forms clean, 2648 passed, 0 failed, 32 ignored, and the four
+  script self-tests pass.
