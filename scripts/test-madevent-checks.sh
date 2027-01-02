@@ -248,6 +248,34 @@ if listed != expected:
 PY
 echo "ok: build.sh"
 
+# ── extract_sigma.py ─────────────────────────────────────────────────────────
+
+# A directory an earlier build left, which build.sh skips.
+for defect in good rounded $SIGMA_DEFECTS; do
+  rm -rf "$mg/output" "$mg/sigma_reference.json"
+  : > "$mg/scripts/row.mg5"
+  bash "$STUB_DIR" "$mg/output/row"
+  printf '  0 = lpp1\n  0 = lpp2\n' >> "$mg/output/row/Cards/run_card.dat"
+  echo 'generate e+ e- > mu+ mu-' > "$mg/output/row/Cards/proc_card_mg5.dat"
+  STUB_RUN="$defect" bash "$STUB" "$mg/output/row" run_01
+  python3 "$mg/extract_sigma.py" > "$work/out" 2>&1 && got=banked || got=refused
+  case "$defect" in
+    good | rounded) want=banked ;;
+    *) want=refused ;;
+  esac
+  [ "$got" = "$want" ] || fail "extract_sigma.py $got a $defect run: $(cat "$work/out")"
+  if [ "$got" = refused ]; then
+    grep -qE 'cross section on the first line|not a positive finite' "$work/out" ||
+      fail "extract_sigma.py stopped for another reason on $defect: $(cat "$work/out")"
+    [ ! -e "$mg/sigma_reference.json" ] || fail "extract_sigma.py wrote a reference from a $defect run"
+  fi
+  if [ "$defect" = rounded ] && ! grep -q '"sigma_pb": 3.5845' "$mg/sigma_reference.json"; then
+    fail "extract_sigma.py did not bank the cross section column"
+  fi
+done
+rm -rf "$mg/output" "$mg"/scripts/*
+echo "ok: extract_sigma.py"
+
 # ── the generators ───────────────────────────────────────────────────────────
 
 SIGMA_REFUSAL='cross section on the first line|not a positive finite'

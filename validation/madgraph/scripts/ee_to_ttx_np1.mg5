@@ -9,16 +9,13 @@
 #   (madgraph_interface.py:4994-4999). Every other choice -- model, restrict card,
 #   beams -- is the capstone's, so the two rows differ only in the selection.
 #
+# No launch: the integral is negative, which the run check of build.sh refuses, and no
+# gate reads a cross section or events of this row. Its amplitudes are banked in
+# squared_orders/ee_to_ttx_np1.json by gen_squared_order_jamps.py.
+#
 # The model path is repo-relative to the vendored UFO; build.sh rewrites it to
 # the work-area copy it stages under output/models/.
 import model validation/ufo/SMEFTsim_topU3l_MwScheme_UFO-massless
 display interactions
 generate e+ e- > t t~ NP^2==1
 output ee_to_ttx_np1 -nojpeg
-launch
-set lpp1 0
-set lpp2 0
-set ebeam1 250
-set ebeam2 250
-set use_syst False
-done

@@ -8,9 +8,9 @@ a partonic sigma-hat directly comparable to a vibegraph integral with no PDF
 convolution. Proton-beam (lpp = 1) runs are skipped — their sigma is PDF-folded
 and is covered separately by the hadronic reference.
 
-Source of sigma +- err: SubProcesses/results.dat, whose first line's first two
-whitespace-separated columns are the cross section and its Monte-Carlo error, in
-picobarns (the same numbers MadGraph prints as "Cross-section : X +- Y pb").
+Source of sigma +- err: SubProcesses/results.dat, in picobarns, read by results_dat.py
+(the numbers MadGraph prints as "Cross-section : X +- Y pb"). A run it refuses, one of a
+process with negative weights, stops the extraction: nothing is written.
 
 The process string ("generate ...") and beam configuration come from the run's
 own cards, so the banked entry records exactly what was integrated.
@@ -32,23 +32,9 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
 
-
-def read_results_dat(path: Path) -> Optional[Tuple[float, float]]:
-    """First line's (sigma, err) in pb, or None if the file is absent/empty."""
-    try:
-        with open(path) as f:
-            first = f.readline()
-    except OSError:
-        return None
-    cols = first.split()
-    if len(cols) < 2:
-        return None
-    try:
-        return float(cols[0]), float(cols[1])
-    except ValueError:
-        return None
+from results_dat import NoResult, Refused, read_sigma
 
 
 def read_generate(proc_card: Path) -> Optional[str]:
@@ -100,10 +86,13 @@ def extract(output_base: Path, validated: set) -> Dict[str, Dict]:
         params = read_run_card_scalars(run_dir / "Cards" / "run_card.dat")
         if params.get("lpp1") != "0" or params.get("lpp2") != "0":
             continue  # only fixed-energy partonic runs are directly comparable
-        sigma = read_results_dat(run_dir / "SubProcesses" / "results.dat")
-        if sigma is None:
-            print(f"  ! {run_dir.name}: no usable results.dat", file=sys.stderr)
+        try:
+            sigma = read_sigma(run_dir / "SubProcesses" / "results.dat")
+        except NoResult as e:
+            print(f"  ! {run_dir.name}: {e}", file=sys.stderr)
             continue
+        except Refused as e:
+            sys.exit(f"!!! {run_dir.name}: {e}")
         process = read_generate(run_dir / "Cards" / "proc_card_mg5.dat")
         if process is None:
             print(f"  ! {run_dir.name}: no generate line", file=sys.stderr)

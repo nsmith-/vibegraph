@@ -107,32 +107,11 @@ PY
 
 # mes_check_sigma RESULTS — the first line of RESULTS holds a positive finite
 # cross section and a finite error, which are printed as `<value> <err>`. RESULTS
-# is a results.dat, or a seed record, whose line starts the same way.
-#
-# A results.dat starts with the integral of the weight's modulus and its error, and
-# has the cross section itself in its tenth column (sum_html.py's
-# write_results_dat). The value printed is the tenth. A run in which the two differ
-# by more than a quarter of the error is refused: its process has negative weights,
-# and no caller here reads a signed cross section. A smaller difference is MadGraph's
-# rounding, or a parton density that dips below zero. mes_integrals prints both.
+# is a results.dat, or a seed record, whose line starts the same way. results_dat.py
+# says which columns are read and when a run is refused; mes_integrals prints both of a
+# signed run's integrals.
 mes_check_sigma() {
-  python3 - "$1" <<'PY'
-import math, sys
-results = sys.argv[1]
-try:
-    with open(results) as f:
-        fields = f.readline().split()
-    modulus, err = (float(f.replace("D", "E")) for f in fields[:2])
-    value = float(fields[9].replace("D", "E")) if len(fields) >= 10 else modulus
-except (OSError, ValueError) as e:
-    sys.exit("!!! no cross section on the first line of %s: %s" % (results, e))
-if abs(modulus - value) > max(0.25 * err, 2.5e-5 * modulus):
-    sys.exit("!!! not one cross section on the first line of %s: sigma = %r, the integral of the "
-             "modulus = %r, +- %r; the process has negative weights" % (results, value, modulus, err))
-if not (math.isfinite(value) and value > 0 and math.isfinite(err)):
-    sys.exit("!!! %s reports %r +- %r, not a positive finite cross section" % (results, value, err))
-print("%.10g %.10g" % (value, err))
-PY
+  python3 "$(dirname "${BASH_SOURCE[0]}")/results_dat.py" "$1"
 }
 
 # mes_integrals RESULTS — `sigma=<value> modulus=<value>` of a results.dat.
