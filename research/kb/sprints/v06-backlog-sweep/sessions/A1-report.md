@@ -305,6 +305,25 @@ After merging the integration branch at dc667295 (0d2a33a7), only these were run
 `cargo fmt --all --check`, no output; clippy with `extended-validation`, no warning;
 `cargo test --workspace --no-fail-fast`, 2858 passed, 0 failed, 33 ignored.
 
+## Gate of the contacts
+
+On 0f49d0a5, before the three tests of the survivors and before D2 and E1 were merged:
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | no output |
+| `cargo clippy --workspace --all-targets -- -D warnings`, and with `extended-validation` | finished, no warning |
+| `cargo test --workspace --no-fail-fast` | 2886 passed, **5 failed**, all in `validation-report`: they looked for `validation/manifest.toml` in `/home/user/hermetic`, a deleted worktree that had shared this target directory. All 5 pass in the next row and after the merge |
+| `cargo test --locked --workspace --no-fail-fast`, clean worktree without the submodule | 2891 passed, 0 failed, 34 ignored |
+| `pixi run -e helas-validation validate-helas` | 1 passed; the regenerated reference differs by at most 1e-14 and was not committed |
+| `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed |
+| `pixi run validate-reweight` | 1 and 3 passed |
+| `pixi run --skip-deps validate` | still running when this was written |
+
+On 56f6c4a0, with the three tests, D2 and E1 merged: `cargo fmt --all --check`, no output;
+clippy with `extended-validation`, no warning; `cargo test --workspace --no-fail-fast`, 2901 passed,
+0 failed, 34 ignored. The extended gates were not run again there.
+
 ## Items
 
 `charged-non-vector-vertices-bind-own-coupling`: **met** for its text, fermion–fermion–boson
