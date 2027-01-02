@@ -535,8 +535,10 @@ W__minus__ = W__plus__.anti()
     #[test]
     fn test_anti_resolved() {
         let ps = parse_particles(SAMPLE).unwrap();
-        // W__minus__ = W__plus__.anti() should now be included as an anti-particle entry.
-        assert_eq!(ps.len(), 4);
+        // `W__minus__ = W__plus__.anti()` is an entry of its own, and so is the
+        // positron, which the sample names only as the electron's antiname.
+        let names: Vec<&str> = ps.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["e-", "Z", "W+", "W-", "e+"]);
         let wm = ps.iter().find(|p| p.python_name == "W__minus__").unwrap();
         assert_eq!(wm.name, "W-");
         assert_eq!(wm.antiname, "W+");
@@ -598,9 +600,10 @@ b.loop_particles = [[['t']]]
     #[test]
     fn test_loop_sm_attributes_skipped() {
         let ps = parse_particles(LOOP_SM_FRAGMENT).unwrap();
-        // Only the Particle(...) assignment should be included
-        assert_eq!(ps.len(), 1);
-        assert_eq!(ps[0].python_name, "b");
+        // The Particle(...) assignment and the antiparticle it names, nothing from
+        // the attribute assignments.
+        let names: Vec<&str> = ps.iter().map(|p| p.python_name.as_str()).collect();
+        assert_eq!(names, ["b", "b.anti()"]);
     }
 
     #[test]
@@ -653,7 +656,9 @@ heco_bar = heco.anti()
                 ("HECO", 39.0),
                 ("OTH", -2.0),
                 ("THD", 39.0),
-                ("HECO~", -39.0)
+                ("HECO~", -39.0),
+                ("OTH~", 2.0),
+                ("THD~", -39.0)
             ]
         );
     }
