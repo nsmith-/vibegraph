@@ -304,6 +304,31 @@ The TypeIII refusals are about the parameter card, not the chain:
   `mtrm` line added the card passes. A card MadGraph wrote should be read as MadGraph
   reads it: **found, in `ufo/bind.rs`, not changed.**
 
+### Gate of the last part
+
+All on 75737434, which has the integration branch at 44b2c02 merged; later commits touch
+only this report.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check`, both `clippy` lines of the first part | clean |
+| `cargo test --workspace --no-fail-fast` | 2735 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule, its own target directory | 2734 passed, **1 failed**, 32 ignored |
+| `cargo test -p vibegraph --profile release-debug --features extended-validation --test cli_decay_chain -- --nocapture` | 2 passed, 0 failed, 1637 s on a loaded machine |
+| `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed |
+| `pixi run --skip-deps -e madgraph validate-diagrams` | 63 passed, 0 failed |
+| `cargo test -p vibegraph-lib --features extended-validation --no-fail-fast --test standalone_jamps --test decay_chain_amplitudes` | 124 passed, 0 failed, 1 ignored |
+| `python3 scripts/kb.py lint` | 0 errors, 11 warnings, none in this session's files |
+
+The failure is `a_second_signal_takes_the_default_action` in `cli_batch_stop.rs`: the
+run ended before the second signal. It is the race of the item
+`hygiene/second-signal-test-races-under-load`; a TypeIII card was being integrated on the
+same four cores. The same binary passed 20 of 20 on an idle machine and the main checkout
+passed it in the full run. The suite was not repeated whole.
+
+**Not run:** MadGraph on any private card (refused); five seeds on those cards; the HNL
+amplitude rows; the other extended cross-section gates.
+
 ## Gate of the first part
 
 All on 020a86b, which has the integration branch at 8b87ceb merged; later commits touch
