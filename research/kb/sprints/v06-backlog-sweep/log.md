@@ -397,3 +397,33 @@
   reverted; five concepts corrected. Test code, references and bundle only. Authors and trailers checked; the process is the one the orchestrator ran
   for L3's first part. The banked run in the next rehearsal covers the row. L3 archived.
 * **Hermetic gate on 1fc82623** (P1 and L1 in), run by the orchestrator: fmt and both clippy forms clean, 2743 passed, 0 failed, 32 ignored.
+* **L2, interim: on card 195 the 2.6.5 reference looks low, not vibegraph high.** MadGraph 3.7.1 on the full card, one survey seed: 6.05(12) pb; vibegraph at head, one
+  cheap seed: 6.37(16); the gridpack's 2.6.5: 4.454(82). Diagrams agree for all 255 subprocesses, and |M|² of 2.6.5, 3.7.1 and vibegraph agree on `uu` and `ud`.
+  Not closed: seeds on both sides, and the reason in 2.6.5.
+* **L4 merged** (d66de91c): P16 and P17 as decided. Authors, trailers and scope checked; nothing private. Its gate: 2739 passed, 0 failed, with and without the
+  submodule. σ: the public card with a dropped decay 526.53(27) fb against MadEvent's 526.24(14). Closed: `decay-chain-without-nested-parentheses-refused`.
+  Its last clause, a run of an LQLQ card as shipped, is replaced by the user's decision that such a card is refused. L4's own find: a dropped decay's `$` list still
+  counted among the card's lists; fixed.
+* **Z0's first rehearsal is green,** on 48f38d29 (all of wave 1). Every `ci.yml` and `docs.yml` command that a cloud machine can run passes: fmt, kb-lint, the scripts
+  job, both clippy forms, `cargo test --locked` without the submodule (2732 passed, 0 failed), the `banked` job (3305 passed, 0 failed, 120 ignored; 215
+  of 220 measured cells pass and 5 are informational), and the docs build. The PR will trigger `banked`, which took about 100 minutes here. Not run: `release.yml`, which the
+  sprint changed (G1), apart from its self-test.
+* **From Z0's audit of the diff:** authors right on all 228 commits; three merge commits without the trailer, as known; no file of valdb. **For the user before the
+  PR opens:** the bundle describes what the private inputs say (card numbers, σ values, the one line that CMS adds to `setcuts.f`, the branch and its layout). `main`
+  already names cards, σ values and the repository, but not the patch.
+* **D1 finished** (370c67cb, the report only). All 38 private chain cards set up, and ten readings are on record. **The suu cards read 13% and 6.5% low.** Filed, and given to a new session **D2**:
+  the event scale of that shape (high), lost resonance lines with a diquark (high), and the merged parameter (medium). Decided meanwhile: such events are still written, with today's warning,
+  since σ and the final state are right. `majorana-in-decay-chain-refused` stays open. The HNL amplitude rows and the readings with PDF 325500 are done by the orchestrator, from the private inputs.
+* **The user decided (2027-01-02): no v0.5.2.** The charged-coupling fix ships with v0.6. Its release notes name the defect near the top: the processes, the sizes and the releases
+  affected. A1's trial showed that seven production commits apply to v0.5.1, should that change.
+* **Hermetic gate on 04a70365** (L3's row and L4 in), run by the orchestrator: fmt and both clippy forms clean, 2747 passed, 0 failed, 32 ignored. **L4 checked** with that build:
+  the nested-parentheses warning on a public card, and the refusal of card 98, which
+  names lines 1 and 2, the 56 shared subprocesses and both dropped decays. Card 98 ran from a scratch copy, because its `import model` is a path on its author's disk.
+* **D1 checked, and its main worry is gone.** The orchestrator ran five of its cards on their own PDF set, 325500, which D1 had replaced by 325300. The suu cards go from 0.872 and 0.935 to
+  **0.961(19) and 0.996(12)**, VLQ from 1.040 and 1.048 to 1.013(15) and 1.005(7), HNL from 1.017 to 1.005(9). The event scale item goes from high to medium, since only the toy shows it, and
+  D2 takes the resonance lines first. The HNL amplitude rows agree with MadGraph to 1.6e-14 with the privately supplied model. Five seeds a family are running.
+* **Five seeds on the chain cards,** run by the orchestrator on their own PDF sets: HNL 84 1.008(8), LQ 100 1.000(5), VLQ 498 1.012(14), suu 555 0.998(6), suu 114 0.958(17). The last is 2.5 standard
+  errors low. Its error is the survey's (1.7%), ours is 0.3%, so only a refined MadGraph run can settle it. TypeIII 112 follows, with a stand-in for the restriction file that the inputs lack.
+* **D2: the event scale of the sextet shape is not our error.** It replayed 10 000 MadEvent events in each of two setups. With `first-call-unpermuted-momenta.patch` applied to MadEvent, all 10 000 agree
+  in merge sequence and scale. Against stock MadEvent the rest is the registered deviation on permuted first calls (H1) and stale on-shell flags (P13). So `coupling/` stays as it is, and D2 adds a per-event
+  test and the size of the effect. D1's own pair of mean scales (0.550, 0.523) is not reproduced, because its setup is not on record.

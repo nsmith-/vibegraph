@@ -40,7 +40,7 @@ Items marked *Sprint H branch* are on `sprinth-kb` and not yet on `main`.
 | 6 | coupling order as a Python expression (dim6top) | 2 | ufo-coupling-order-expressions-refused (closed: [L-U1 report](../sprints/v023-orders-majorana-timeouts/sessions/L-U1-report.md)) | medium |
 | 7 | particle charge referencing a parameter | 2 | `ufo-particle-attribute-parameter-references-refused` (closed) | medium |
 | 8 | subprocesses with different outgoing masses | 2 | `mixed-outgoing-mass-subprocesses-not-split`, closed ([K-X1 report](../sprints/v022-smeft-and-refusals/sessions/K-X1-report.md)) | medium |
-| 9 | decay chain without nested parentheses | 2 | [decay-chain-without-nested-parentheses-refused](../backlog/feature/decay-chain-without-nested-parentheses-refused.md) | medium |
+| 9 | decay chain without nested parentheses | 2 | decided in sprint P: [the decay is dropped](../sprints/v06-backlog-sweep/decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md), and [equal lines are refused](../sprints/v06-backlog-sweep/decisions/P17-refuse-two-lines-that-give-one-process.md) | medium |
 | 10 | squared-order constraint | 4 | [squared-order-constraints-refused](../sprints/v023-orders-majorana-timeouts/sessions/L-Q1-report.md) | medium |
 | 11 | polarised leg in a non-default `me_frame` | 2 | [me-frame-other-than-partonic-cm-refused](../backlog/feature/me-frame-other-than-partonic-cm-refused.md) | medium |
 | 12 | polarisation on a decayed leg | 1 | [polarized-intermediate-resonances-refused](../backlog/feature/polarized-intermediate-resonances-refused.md) | medium |

@@ -183,7 +183,9 @@ Scope of `$` here:
   keeps both, each marked by its own list, and sums them. Run on 3.7.1:
   `e+ e- > mu+ mu- $ z` beside the same with `$ h` writes one directory with the vetoed
   `Z` and one without, or, both `@1`, two matrix elements in one directory
-  (`output standalone` keeps only the last line's). This crate refuses such a card
+  (`output standalone` keeps only the last line's). Two lines that are equal, list
+  included, MadGraph refuses under one number (`Duplicate process … found`) and sums under
+  two. This crate refuses such a card
   (`DiagramError::DuplicateSubprocess`), with or without a `$`, because the sum counts the
   subprocess twice. Two lines may still share a subprocess's particles with disjoint
   polarizations or decay assignments, and then each keeps its own line's list.
