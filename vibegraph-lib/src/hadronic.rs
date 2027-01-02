@@ -2803,7 +2803,9 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// # Panics
     ///
     /// If `vetoes` is neither empty nor one entry per subprocess, or a veto's
-    /// configuration count is not its subprocess's.
+    /// configuration count is not its subprocess's. Under pairing weights
+    /// ([`use_pairing_weights`](Self::use_pairing_weights)), if a veto was built
+    /// without [`with_pairing_vetoes`](crate::onshell::with_pairing_vetoes).
     pub fn use_onshell_veto(
         &mut self,
         vetoes: &'a [Option<OnShellVeto>],
@@ -2849,7 +2851,9 @@ impl<'a> FixedBeamIntegrand<'a> {
     ///
     /// # Panics
     ///
-    /// If `splits` is neither empty nor one entry per subprocess.
+    /// If `splits` is neither empty nor one entry per subprocess, or a veto in
+    /// force ([`use_onshell_veto`](Self::use_onshell_veto)) was built without
+    /// [`with_pairing_vetoes`](crate::onshell::with_pairing_vetoes).
     pub fn use_pairing_weights(
         &mut self,
         splits: &'a [Option<PairingSplit>],
