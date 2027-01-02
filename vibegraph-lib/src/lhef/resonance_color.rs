@@ -19,13 +19,14 @@
 //!   can reach without crossing an `ε` vertex (its [`ColorPiece`]) is the part
 //!   where it can go on as another line. Within the step of the event the record
 //!   shows it in (the decay of the innermost listed resonance above it, or the
-//!   hard process), it goes on as the line an external leg of its piece leaves
-//!   open, or else as the new line of the opposite kind of a second resonance of
-//!   the piece. A line that already joins two legs of the step is not open: a
-//!   third end on it is a colour flow Pythia refuses.
+//!   hard process), it goes on as the new line of the opposite kind of a second
+//!   resonance of the piece, or else as the line an external leg of the piece
+//!   leaves open. A line that already joins two legs of the step is not open.
 //!
-//! Where the legs of a piece leave nothing open MadEvent reuses one of their
-//! closed lines for the pair of diquarks; here the pair gets a line of its own.
+//! A pair of diquarks in one piece (`g g > d3 d3~`) is where this departs from
+//! MadEvent, which gives the two the lines of the gluons beside them, open or
+//! closed. Such a label has an end too many, and Pythia 8.3 rejects or crashes on
+//! about half to three quarters of those events; it reads the pair's own line.
 //!
 //! `ε` vertices are found by counting: of the couplings of SU(3) particles only
 //! they join a different number of colour and anticolour indices, a triplet
@@ -366,34 +367,31 @@ impl Resolver<'_> {
         piece
     }
 
-    /// Give each made line the label of the line it goes on as.
+    /// Give each made line the label of the line it goes on as: the opposite made
+    /// line of its piece and step, or else a line the legs there leave open.
     fn join_made_lines(&mut self) {
+        let mut single: Vec<(i32, usize, bool)> = Vec::new();
+        for (label, i, is_color) in self.made.clone() {
+            let partner = single.iter().position(|&(_, j, other)| {
+                other != is_color
+                    && self.lines[j].piece.id == self.lines[i].piece.id
+                    && self.listed_above(j) == self.listed_above(i)
+            });
+            match partner {
+                Some(at) => self.relabel(label, single.remove(at).0),
+                None => single.push((label, i, is_color)),
+            }
+        }
         // Each line ends once: the labels already taken, by kind.
         let mut taken: Vec<(i32, bool)> = Vec::new();
-        let mut waiting: Vec<(i32, usize, bool)> = Vec::new();
-        for (label, i, is_color) in self.made.clone() {
+        for (label, i, is_color) in single {
             let Ends { color, anti } = self.open_in_step(i);
             let open = if is_color { anti } else { color }
                 .into_iter()
                 .find(|&open| !taken.contains(&(open, is_color)));
-            let other_end = |&(_, j, other): &(i32, usize, bool)| {
-                other != is_color
-                    && self.lines[j].piece.id == self.lines[i].piece.id
-                    && self.listed_above(j) == self.listed_above(i)
-            };
-            let onward = match open {
-                Some(open) => {
-                    taken.push((open, is_color));
-                    Some(open)
-                }
-                None => waiting
-                    .iter()
-                    .position(other_end)
-                    .map(|at| waiting.remove(at).0),
-            };
-            match onward {
-                Some(onward) => self.relabel(label, onward),
-                None => waiting.push((label, i, is_color)),
+            if let Some(open) = open {
+                taken.push((open, is_color));
+                self.relabel(label, open);
             }
         }
     }
@@ -527,11 +525,10 @@ mod tests {
     }
 
     /// `g g > d3 d3~` with both decaying at `ε` vertices. The two gluons and the
-    /// two diquarks are one piece, so each diquark goes on as the line a gluon
-    /// leaves open, which is what MadEvent writes; where the gluons leave none the
-    /// diquarks are the two ends of one line.
+    /// two diquarks are one piece, and the diquarks are the two ends of one line,
+    /// whether the gluons leave a line open or not.
     #[test]
-    fn a_new_line_goes_on_as_the_open_line_of_its_piece() {
+    fn two_diquarks_of_one_piece_share_a_line() {
         let pair = [
             within(0b0011, 3, 0, 0b000011),
             within(0b1100, -3, 0, 0b000011),
@@ -547,7 +544,7 @@ mod tests {
         ];
         assert_eq!(
             line_colors(&pair, &legs, 2),
-            [Some([501, 0]), Some([0, 504])]
+            [Some([505, 0]), Some([0, 505])]
         );
         // The gluon they came from is over the legs, which colour it.
         let with_gluon = [pair[0], pair[1], within(0b1111, 8, 0, 0b000011)];
