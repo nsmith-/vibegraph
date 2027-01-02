@@ -316,4 +316,15 @@
   ([summary](validator-inputs.md#the-answer)). The orchestrator read the `setcuts.f` diff, the per-subprocess σ and three cards. One line of
   the message was wrong: stock MadGraph does not reject every bbDM event, it skips the cut. **P4's flag will be built:** CMS does
   patch MadGraph. Wave 3 starts: L1–L4 dispatched.
+* **M2 merged** (81334f8f as 081e2a93): **wave 1 is complete.** Its gate on 86b77650: 2710 passed, 0 failed, 32 ignored; its banked
+  layer (`validation/validate.sh`) is still running. One conflict, the import list of `integrate.rs`, resolved by the
+  orchestrator. Closed: its four items. Filed: `hygiene/second-signal-test-races-under-load`,
+  `feature/diagram-artifact-lacks-a-sets-process-line`, `hygiene/zeroed-part-prints-140-decimal-zeros`. For the owner:
+  valdb's `gpdb/parse.py` has to read schema 4 before the next campaign. T1 and M1 dispatched.
+
+* **L4, interim.** MadGraph's rule for a decay without nested parentheses, from its source and 23 cards. Decisions
+  [P16](decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md) (drop with a warning) and
+  [P17](decisions/P17-sum-two-lines-that-give-one-process.md) (sum equal lines with a warning). L4 commits after D1 and V1.
+* **I1: the four CMS cards missed a region.** Their refusals were right. P15 is amended so that it does not accept such a run.
+  The orchestrator unfolded the four tables itself and found the same single iterations.
 
