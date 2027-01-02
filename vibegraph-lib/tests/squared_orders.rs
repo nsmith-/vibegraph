@@ -46,7 +46,12 @@ use vibegraph::ufo::{EvaluatedModel, UFOModel};
 const REL_TOL: f64 = 1e-12;
 
 /// Every banked table.
-const TABLES: &[&str] = &["ee_to_ttx_np1", "ee_to_ttx_np2", "uux_to_uux_qcd2"];
+const TABLES: &[&str] = &[
+    "ee_to_ttx_np1",
+    "ee_to_ttx_np2",
+    "uux_to_uux_qcd2",
+    "ee_to_mumu_np1",
+];
 
 fn table(key: &str) -> serde_json::Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

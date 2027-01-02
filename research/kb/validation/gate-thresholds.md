@@ -111,8 +111,9 @@ its diagnosis — never a wider bound[^n36a-thin]:
   buys the denominator of a pull on a seed mean.
 
 Class-(b) readings under 2× are recorded, not acted on. `validate_samples`'
-`P_FLOOR = 1e-4` reads 1.57× (`ee_to_wpwm` `pt(w+)`, `1.573e-4`) at three and
-at five seeds alike; its doc comment carries the standing prescription — a
+`P_FLOOR = 1e-4` once read 1.57× (`ee_to_wpwm` `pt(w+)`) at three and at five
+seeds alike, which was the banked sample's own fluctuation and not this side's
+([samples gate](samples-gate.md), "When the reference is one draw"); its doc comment carries the standing prescription — a
 column below the floor is recorded, the row marked informational, the
 disagreement filed, the floor not moved.
 

@@ -26,7 +26,7 @@ Isolation from jets has no such slip.
 - **Apply the documented formula.** It accepts events that MadGraph rejects, so σ
   would be higher than MadGraph's on these cards.
 - **Refuse `isoEM = T`.** It would refuse cards that set `ptgmin` and leave `isoEM` at its
-  default. Cards 425 and 427 have two photons, and the slip acts between them.
+  default, cards 425 and 427 among them.
 
 **Precedent.** The [defect policy](../../../validation/madgraph-defect-policy.md), which the user
 verified: a failure in MadGraph's code is reproduced by default, with a comment that names it
@@ -41,6 +41,13 @@ re-checked).
 
 **What users notice.** Cards with `ptgmin > 0` run and agree with MadGraph. With `isoEM = T` the
 isolation from leptons and photons is stricter than the run card's comments describe.
+
+**Where the two rules differ.** With a charged lepton inside the cone, or with a second photon there
+and `epsgamma` above 1. Below that, two photons cannot both pass the documented formula either: each
+pT would have to be at most `epsgamma·f` times the other, with f < 1 inside the cone. So on cards 425
+and 427, which have two photons, the slip changes nothing if they keep `epsgamma = 1` and have no
+charged lepton. The cards were not available here to check that. R2's table separates the rules at
+103 points with a lepton and 20 with a second photon.
 
 **K1 also** adds the defect to [MadGraph defects](../../../validation/madgraph-defects.md) and
 writes an upstream report draft. Filing it is the user's.

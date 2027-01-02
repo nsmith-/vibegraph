@@ -2862,7 +2862,9 @@ fn probe_2to6_sample_cost() {
                 let prepare = |point: &AcceptedPoint, u| {
                     let mut momenta = Vec::new();
                     integ.event_in_channel(point.channel, &point.u, &mut momenta);
-                    integ.select_event(&momenta, point.channel, u).is_some()
+                    integ
+                        .select_event(&momenta, point.channel, &point.u, u)
+                        .is_some()
                 };
                 let gen = Stopwatch::start();
                 let mut pass = BlockedPass::new(
@@ -3196,7 +3198,7 @@ fn probe_event_readout_cost() {
             for (ch, u) in &kept {
                 acc += (integ.event_in_channel(*ch, u, momenta) != 0.0) as usize;
                 acc += integ
-                    .select_event(momenta, *ch, [0.1, 0.3, 0.5, 0.7])
+                    .select_event(momenta, *ch, u, [0.1, 0.3, 0.5, 0.7])
                     .map_or(0, |s| s.subprocess + 1);
             }
             std::hint::black_box(acc);

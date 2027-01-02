@@ -115,7 +115,7 @@ impl EventSource for SampleSource<'_, '_> {
         let prepare = |point: &AcceptedPoint, u| {
             let mut momenta = Vec::new();
             integrand.event_in_channel(point.channel, &point.u, &mut momenta);
-            let selection = integrand.select_event(&momenta, point.channel, u)?;
+            let selection = integrand.select_event(&momenta, point.channel, &point.u, u)?;
             // A point the scale prescription rejects has no scale to report, so
             // the source stops rather than inventing one, and the strategy
             // reports a sample it could not fill.
