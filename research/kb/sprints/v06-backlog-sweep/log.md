@@ -235,3 +235,7 @@
 * **H1's item closed.** The orchestrator's own run of `integrate --check` on `g g > g g g g g`, release build of
   72caaf3c at `-j 4`, ends with rc 0 after the channels phase at a peak RSS of 1 070 224 kB, against 1 037 736 kB in
   H1's report and the limit of 2 GB. The heap test reads 21.7 MB over 18.3 MB, as reported.
+* **V1, interim.** Item 1 is pushed (528f71a2) and not merged: each process line vetoes its own `$` list, where
+  such cards were refused. Its numbers, not re-run yet: `dy_two_lists` 481.93(24) against MadEvent's 481.89(34)
+  pb over 5 seeds a side; 96 other cards enumerate to identical artifacts. Read by the orchestrator: the flat
+  list that the reweighting still takes only feeds its refusal of every `$` card.
