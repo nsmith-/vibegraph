@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "R2 report: cross sections and cut decisions for floors, missing ET, isolation and vetoes"
-description: "Five MadEvent 3.7.1 tables and their readers: σ for cards without a lower bound on ŝ, for misset, for photon isolation and for three `$` forms, and 6000 accept/reject decisions of cuts.f. misset counts PDG 12, 14 and 16 alone; isoEM rejects any lepton or photon inside the cone; MadGraph's pairing is our `single` mode."
+description: "Five MadEvent 3.7.1 tables and their readers: σ for cards without a lower bound on ŝ, for misset, for photon isolation and for three `$` forms, and 6240 accept/reject decisions of cuts.f. misset counts PDG 12, 14 and 16 alone; isoEM rejects any lepton or photon inside the cone; MadGraph's pairing is our `single` mode."
 status: draft
 tags: [sprint-p, oracle, madgraph, cuts, tau, isolation, misset, onshell-veto, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
@@ -96,7 +96,7 @@ against 123.5 ab for `single` (three seeds each, not banked).
 5. **No cut, no resonance** (`ee_photon_nocut`): `xo = 1 GeV²/s` (`myamp.f:544`), or
    4 GeV²/s with the default dynamical scale (`:546-551`). The lowest event is at
    exactly 1.0 GeV in all five seeds: σ is that edge, and the run exits cleanly with
-   a small error. Keep refusing this case.
+   a small error. Keep refusing this case. The row's `note` field says it is no reference.
 
 ## The missing-ET rule
 
@@ -140,14 +140,31 @@ isolation card was written with `draj = 0.4`, and all but the last with `pta = 5
 
 ## The decision table
 
-25 cases of 240 points: 2 `control`, 9 `met`, 14 `iso`. About a fifth of the points
+26 cases of 240 points: 2 `control`, 7 `met`, 2 `met_dark_matter`, 15 `iso`. About a fifth of the points
 lie within 1e-3 of a threshold and none within 2e-6. Momenta are rounded to nine
 digits before the Fortran reads them. The generator states the rule a second time,
 in Python, and stops if `cuts.f` disagrees on any point: that is how the isolation
 defect was found (103 of 240 points of `iso_a_ll_j`). A second run reproduced the
-table exactly. Two cases reject few points by design (`iso_a_bb_j_four_flavours` 8,
+table exactly. The `met_dark_matter` cases are a record of MadGraph and the reader never
+enforces them (decision P4). Two cases reject few points by design (`iso_a_bb_j_four_flavours` 8,
 `iso_a_ll_j_no_em` 11): what they test is what the sums must ignore, and their
 five-flavour and `isoEM` twins reject 101 and 195.
+
+**Points that separate the two readings of `isoEM`**, which the documented formula
+accepts and `cuts.f` rejects (`documented_formula_differs_at`, asserted by
+`the_table_separates_the_two_readings_of_isoem`):
+
+| case | points |
+|---|---|
+| `iso_a_ll_j`, a lepton inside the cone | 103 |
+| `iso_aa_j_epsgamma4`, a second photon inside the cone | 20 |
+| every other case | 0 |
+
+Two photons separate them only at `epsgamma > 1`. Below it the formula would need each
+photon's pT to be at most `epsgamma·χ ≤ 1` times the other's, so it rejects every pair
+inside the cone as well. At the default `epsgamma = 1` the off-by-one therefore changes
+nothing between photons, CMS cards 425 and 427 included if they keep that default and
+hold no charged lepton.
 
 ## Turning rows on
 
@@ -180,8 +197,8 @@ Mutations, each run and reverted:
 
 ## Gate
 
-On the merge `8df6c12c` of the integration branch; the commit after it changes
-documentation and one word of a manifest rationale.
+The results below are from the earlier merge `8df6c12c`. The gate is being run again on
+`b13f185`, which merges a later integration branch; its results are not in yet.
 
 | command | result |
 |---|---|
@@ -196,6 +213,14 @@ documentation and one word of a manifest rationale.
 
 Not run: `pixi run validate`. No amplitude, sampler or existing reference changes.
 
+## Run, and only read
+
+- **Run**: every σ and decision above; the two `smin` values of point 2; `transpole`
+  below its scale; the lowest event energies; `draj` and `pta` in `run_card.inc`.
+- **Read in source**: `is_a_nu` set nowhere else; the misset and isolation code of the
+  2.x versions and of the NLO template; the 4 GeV² edge with the dynamical scale.
+- **Not known**: whether CMS patches the cut, and the final states of the bbDM cards.
+
 ## Items
 
 None is closed here; this session supplies what T1, K1 and V1 are checked against.
@@ -203,13 +228,12 @@ None is closed here; this session supplies what T1, K1 and V1 are checked agains
 which 3.7.1 does not. The brief's item 9 is met by `zev` rather than by
 `e+ e- > z u u~, z > u u~`, which is refused even without `$` as ambiguous.
 
-## Decisions wanted
+## Decisions
 
-1. `isoEM`: reproduce MadGraph's any-partner rejection, or the documented formula.
-   Recommended: reproduce it, since it is what the samples were cut with.
-2. `misset` on a dark-matter model: follow 3.7.1 and apply nothing, or wait for the
-   CMS check. Recommended: implement the neutrino rule, and settle the gridpacks
-   before claiming them.
+Both questions this session raised are decided: `isoEM` is reproduced
+([P3](../decisions/P3-reproduce-isoem-nearest-neighbour-rule.md)), and `misset` counts
+neutrinos and refuses other invisible candidates
+([P4](../decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md)).
 
 ## Found
 
