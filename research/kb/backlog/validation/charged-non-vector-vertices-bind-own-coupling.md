@@ -51,4 +51,14 @@ MadGraph's 6.8162(28), 37.3% high.
 **Boson-only vertices have it too (A1, 2027-01-02).** At the default card of `MSSM_SLHA2` the A0 graph of `b b~ > w+ h-`, and of its conjugate,
 has the wrong sign against the h, H and top graphs. `A0 W H` has a real coupling beside an imaginary `h W H`, so the error does not
 cancel. By A1's census every model of 2HDM, MSSM, NMSSM or Zp2HDM type has it. Fixed on its branch; the size in σ is
-being measured.
+below.
+
+**Sizes and releases (A1, 2027-01-02; `MSSM_SLHA2` default card, 1500 GeV, 5 seeds a side).**
+
+| process | before | after | MadGraph 3.7.1 | wrong in |
+|---|---|---|---|---|
+| `b b~ > w+ h-` | 713.64(10) fb | 17.422(5) | 17.434(5) | every release; 530 fb up to v0.2.2, 714 fb from v0.2.3 |
+| `b b~ > x1+ x2-` | 9.363(3) fb | 6.817(2) | 6.814(2) | v0.2.3 to v0.5.1 |
+
+The first is **41 times too high**: the graphs nearly cancel, and the wrong sign of `W H+ A` removes the cancellation. Toy models show the other
+forms, up to a factor of 2.8, in v0.2.0 to v0.5.1.
