@@ -178,6 +178,26 @@ Mutations, before the merge with D1 and V1, each run against the census, `diagra
 with MadGraph, and requires a refusal where MadGraph holds one process twice.
 `a_subprocess_reached_from_two_lines_is_refused` checks the new message on seven cards.
 
+## With D1 and V1 merged
+
+- **A dropped decay's `$` list is dropped too.** It marked no line, but it still counted among the card's
+  lists. That refused the card for reweighting (`ForbiddenSChannel`), and refused two lines of one `@N` whose
+  lists differed only there (`MixedOnShellVeto`). `LineLists::of_process` now leaves it out, and the lists
+  of the decays nested in it. It reads the process's labels, not its subprocesses: where a label names the
+  particle and no subprocess has it, the list stays and marks nothing.
+- **Each card gets one refusal.** V1's two are about two decays on **one** line and come up while that line is
+  enumerated. The equal-lines message is about **two** lines and comes after. Run through `enumerate` and
+  `integrate`:
+
+| card | refused by |
+|---|---|
+| `z z, z > e+ e- $ h, z > e+ e-, z > mu+ mu-`, written twice | V1's, two decays with different lists |
+| `z h, h > b b~ $ z` and the same with `$ h`, one `@N` or two | the equal-lines message, not `MixedOnShellVeto`, whose advice (other numbers) would lead to it |
+| `t t~, t > w+ b, w+ > e+ ve $ z, w+ > e+ ve $ h` | nothing: both are dropped before V1's check |
+
+`onshell::tests::lines_sharing_a_process_number_must_share_the_list` holds the first point; `cli_dropped_decay`
+holds that such a card is accepted.
+
 ## Signatures changed
 
 - `DiagramError::DuplicateSubprocess` holds a `Box<DuplicateSubprocess>` instead of three strings.

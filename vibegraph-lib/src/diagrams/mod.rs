@@ -537,7 +537,11 @@ pub struct OnShellLists {
 pub(crate) struct LineLists(Vec<Vec<i64>>);
 
 impl LineLists {
-    /// The lists of `process` and its decays.
+    /// The lists of `process` and its decays. A decay of a particle that no outgoing leg
+    /// of the process it is written under can be is dropped from the chain
+    /// (`chain::drop_absent`), so it and its own decays have none. The legs are read off
+    /// the labels: a label's particle that no subprocess has keeps its decay's list,
+    /// which then marks no line.
     fn of_process(process: &SupportedProcess, model: &UFOModel) -> Result<Self, DiagramError> {
         fn collect(
             process: &SupportedProcess,
@@ -550,10 +554,22 @@ impl LineLists {
             ids.sort_unstable();
             ids.dedup();
             out.push(ids);
-            process
-                .decays
-                .iter()
-                .try_for_each(|decay| collect(decay, model, out))
+            let names = |legs: &[SupportedLeg]| -> Result<Vec<String>, ResolveError> {
+                let names = legs
+                    .iter()
+                    .map(|l| leg_names(model, &l.particle, &l.token, &aliases))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(names.concat())
+            };
+            let outgoing = names(&process.final_state)?;
+            for decay in &process.decays {
+                let first = out.len();
+                collect(decay, model, out)?;
+                if !names(&decay.initial)?.iter().any(|p| outgoing.contains(p)) {
+                    out[first..].fill(Vec::new());
+                }
+            }
+            Ok(())
         }
         let mut lists = Vec::new();
         collect(process, model, &mut lists)?;

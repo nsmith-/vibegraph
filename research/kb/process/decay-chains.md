@@ -60,7 +60,8 @@ the census below:
 vibegraph does the same, and its warning names the decay, the process it was written under,
 and the parentheses that would keep it. It warns in the last case as well. Integrated,
 `e+ e- > t t~, t > w+ b, w+ > e+ ve, t~ > w- b~` agrees with MadEvent
-(`dropped_decay_sigma_reference.json`).
+(`dropped_decay_sigma_reference.json`). A dropped decay's `$` list goes with it
+(`LineLists::of_process`).
 
 ## Stitching (`diagrams/chain.rs`)
 

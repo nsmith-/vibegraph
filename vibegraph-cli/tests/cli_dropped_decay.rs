@@ -24,7 +24,7 @@ fn warnings_in(stderr: &str) -> Vec<&str> {
 
 #[test]
 fn a_dropped_decay_is_named_with_the_parentheses_that_keep_it() {
-    let cases: [(&str, &[&str]); 5] = [
+    let cases: [(&str, &[&str]); 6] = [
         (
             "generate e+ e- > t t~, t > w+ b, w+ > e+ ve, t~ > w- b~",
             &[
@@ -65,6 +65,11 @@ fn a_dropped_decay_is_named_with_the_parentheses_that_keep_it() {
                 "is dropped for t",
                 "MadGraph ignores it too, without saying so",
             ],
+        ),
+        // With a `$` list, which goes with it.
+        (
+            "generate e+ e- > t t~, t > w+ b, w+ > e+ ve $ z",
+            &["is dropped for W+", "MadGraph drops it too"],
         ),
     ];
     for (card, phrases) in cases {
