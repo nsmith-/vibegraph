@@ -391,7 +391,7 @@
 * **P1 checked on the merge:** `p p > j j j` with the per-event scale, built before and after: the same `grid.bin.zst` digest (538105fe…) at `-j 1` and
   `-j 4`, and the channels phase goes from 0.27 s to 0.15 and 0.10 s. With fixed scales the phase does not run, so a check there shows nothing.
 * **A1, interim:** its seven production commits apply to v0.5.1 without a conflict in production code, and the library compiles there; nothing was tested there.
-  New and high: [some four-fermion contacts are silently wrong](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md), neutral tensor
+  New and high: [some four-fermion contacts are silently wrong](sessions/A1-report.md#contacts-of-four-fermions), neutral tensor
   contacts included. A second piece for A1, after its hand-back.
 * **L3's second part merged** (703d593e): the σ row `ttx_wb_narrow`, which reads +0.014(52)% of MadEvent at head and +3.5% (pull 66, failed) with #321's line
   reverted; five concepts corrected. Test code, references and bundle only. Authors and trailers checked; the process is the one the orchestrator ran
@@ -462,7 +462,7 @@
   `charged-non-vector-vertices-bind-own-coupling`, `conjugate-vector-current-fallback-silent` (refused by name now), `fermion-vertex-momentum-parity-compensation-unexplained` (the counterexample was found and fixed).
   `vertex-momentum-signs-wrong-on-neutral-fermion-vertices` lacks its row on a public model, which needs MadGraph to import a download. A1's full `validate` ended with 11 failures from two stray directories of its own; without
   them the four binaries pass. The rehearsal repeats that layer.
-* **The contacts are larger than thought:** SMEFTsim's scalar and tensor operators together are off by 10% in σ since v0.2.3 ([item](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)).
+* **The contacts are larger than thought:** SMEFTsim's scalar and tensor operators together are off by 10% in σ since v0.2.3 ([item](sessions/A1-report.md#contacts-of-four-fermions)).
 * E1 is told to merge and hand back.
 * **Gate on 861ebadd** (D2 in), run by the orchestrator: 2784 passed, 0 failed, 32 ignored, the rest clean. **`param-card-without-the-merged-parameter-refused` closed:** TypeIII cards 540, 541 and 543 pass `integrate --check` with
   their param cards as supplied, where the build before D2 refuses 541 for `mtrm`. Their restriction files are stand-ins, since the inputs lack them. The gate on A1's merge is running, then both MSSM cross sections.
@@ -479,7 +479,7 @@
   17.428 (±0.011) fb against 17.42 ± 0.02.
 * **The private two-Higgs-doublet cards do not move with A1's fix**, on the processes tried: card 154 (one seed, its missing-energy cut left out because K1's work is not in) and the zero- and one-jet lines of 894 for h+ give the same σ to
   every printed digit before and after. Cards 155 and 870–874 have 154's process. Not tried: 894's two-jet line and its h- lines. So no CMS card in hand is known to change; the vertices that change need a pseudoscalar beside a charged Higgs boson.
-* **A1, contacts, interim:** the fix agrees with MadGraph 3.7.1 in σ where v0.5.1 is 8.4% high and 7.6% low ([numbers](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)). Told to hand back without the two rows
+* **A1, contacts, interim:** the fix agrees with MadGraph 3.7.1 in σ where v0.5.1 is 8.4% high and 7.6% low ([numbers](sessions/A1-report.md#contacts-of-four-fermions)). Told to hand back without the two rows
   on downloaded models, which wait for the user.
 * **Gate on f4c04b45** (A1 and M1 in), run by the orchestrator: 2879 passed, 0 failed, 33 ignored, the rest clean.
 * **Correction.** The orchestrator had said, here and to A1 and the user, that format 31 makes every older grid unusable. It does not: grids back to format 24 are read. What protects users is the stored |M|² of each grid. Two MSSM grids from
@@ -529,3 +529,7 @@
 * **L2 so far:** in five-seed surveys by slices in ŝ, 2.6.5 reads 0.87 and 0.86 of ours on ud and uu, 3.7.1 0.98 and 0.97, against 0.6 and 0.8 over the full range: most of card 195's gap is MadGraph's survey. A remainder of 2–4% in refined runs is open. L2 is asked for a
   point-by-point comparison, which tells ours from theirs without trusting a sampler.
 * Card 351 by single lines: one jet 6.494(34) nb here, 6.424(27) in 3.7.1; three jets 2.553(45), 2.534(36) against 2.439(9); four jets 1.546(93), stopped. With the merged run's zero-jet part the sum is 25.12(11) nb against 25.19(6) on record.
+* **A1's contacts merged** (2dfeb706). Authors, trailers and scope checked. The item on four-fermion contacts is closed: every toy structure agrees with MadGraph or is refused, the operators are listed, the release paragraph is in the report. Filed:
+  [two rows that wait for the owner](../../backlog/validation/smeft-contact-phases-lack-a-madgraph-row.md).
+* **Card 351's three-jet line is high:** four seeds 2.576(21) nb against MadGraph's 2.439(9); MadGraph's iterations weighted by points give 2.492. By class, quark-quark to gluon and two quarks differs most, 478(11) against 417(3) pb. Two jets agree in every
+  class. Single flavours are running; `u u~ > ve ve~ g d d~` agrees within 1%, 361 against 357.5 fb.
