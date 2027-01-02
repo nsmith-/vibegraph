@@ -558,3 +558,4 @@
 * **Card 351 whole, second seed:** 24.59(26) nb, target met, against 25.19(6). Every part agrees with its line run alone except the four-jet one, 1.03(12) against 1.546(93): [the known weakness of parts with a thousand channels](../../backlog/performance/sampler-under-trains-thousand-channel-multiplicities.md),
   not the change that lets the card run. Card 199 cut to three jets is next, both programs.
 * **Gate on 98aa6be1** (A1 finished, the signal test mended), run by the orchestrator: 2913 passed 0 failed 35 ignored, the rest clean.
+* **The close-out is begun** as a [draft](closeout.md), with every decision in one list.
