@@ -16,6 +16,7 @@ use std::process::Output;
 
 use common::{synthetic_pdf_set, PdfDataPath};
 use serde_json::Value;
+use vibegraph::artifact::IntegrateArtifact;
 
 const RUN_CARD: &str = "  1 = lpp1
   1 = lpp2
@@ -53,7 +54,8 @@ impl Session {
     }
 
     /// The ldjson stream of an integration of `input`, whose process lines
-    /// `inspect` is checked to read back from the artifact.
+    /// `inspect` is checked to read back from the artifact, and whose
+    /// configurations there are checked to add up to its cross section.
     fn integrate(&self, input: &str, seed: u32) -> Vec<Value> {
         self.integrate_with(input, seed, &[])
     }
@@ -84,6 +86,14 @@ impl Session {
             lines(result(&inspected)),
             lines(result(&stream)),
             "inspect reads back other process lines than integrate reported"
+        );
+        let artifact =
+            IntegrateArtifact::read_from_path(&self.dir().join("run/grid.bin.zst")).unwrap();
+        let sum: f64 = artifact.configurations.iter().map(|c| c.sigma).sum();
+        assert!(
+            (sum / artifact.sigma_pb - 1.0).abs() < 1e-9,
+            "the configurations add up to {sum} of {} pb",
+            artifact.sigma_pb
         );
         stream
     }
@@ -387,6 +397,25 @@ fn a_line_zeroed_by_no_provable_cut_names_the_cuts() {
     let told = warnings(&stream, "the cuts rejected every point");
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("`p p > z j`"), "{told:?}");
+}
+
+/// The same where the line shares its phase space with one the cuts accept: a
+/// lepton window `ptlmax` closes below `ptl` leaves the neutrinos beside it alone.
+#[test]
+fn a_line_the_cuts_reject_beside_one_they_accept_names_the_cuts() {
+    let session = Session::new(
+        "import model sm\ngenerate u u~ > e+ e-\nadd process u u~ > ve ve~\n",
+        &format!("{RUN_CARD}  30.0 = ptl\n  10.0 = ptlmax\n  20.0 = dsqrt_shat\n"),
+    );
+    let stream = session.integrate("proc_card.dat", 1);
+    let result = result(&stream);
+    let [zeroed, kept] = &lines(result)[..] else {
+        panic!("{result}");
+    };
+    assert_eq!(zeroed["sigma"], 0.0, "{zeroed}");
+    assert_eq!(zeroed["zeroed_by"]["type"], "cuts", "{zeroed}");
+    assert!(kept["zeroed_by"].is_null(), "{kept}");
+    assert_lines_sum_to_sigma(result);
 }
 
 /// Lines that share a phase space and its flavour groups are told apart, under

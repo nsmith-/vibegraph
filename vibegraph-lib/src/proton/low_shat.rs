@@ -366,7 +366,13 @@ mod tests {
         assert_eq!(verdict("u u~ > e+ e- / a", &default), finite(MZ));
         assert_eq!(verdict("g g > b b~", &no_b), diverges("g"));
         assert_eq!(verdict("u u~ > ve ve~ g", &default), unproven("u"));
-        // The strong coupling's rise is counted against a diagram that carries it.
+        // The strong coupling's rise is counted against a diagram that carries it:
+        // two powers of √ŝ suffice without it, and not beside three of α_s.
+        let tops = &sets("g g > t t~ g / g", &default)[0].diagrams;
+        let count = tops.iter().map(|d| power_of_root_shat(d, &default));
+        assert_eq!(count.min(), Some((2, 3)));
+        let too_low = LowShat::Unproven { massless: None };
+        assert_eq!(LowShat::of(tops, &default), too_low);
         let eft = higgs_gluon();
         let h = eft.mass(eft.model().particle_id("H").unwrap());
         let mz = eft.mass(eft.model().particle_id("Z").unwrap());
