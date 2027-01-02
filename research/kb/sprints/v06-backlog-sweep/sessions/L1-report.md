@@ -11,7 +11,10 @@ sources:
   - {id: mg-286feb8, resource: "https://github.com/mg5amcnlo/mg5amcnlo/commit/286feb8e606a4e55951f6ea10ea0e3d145213b13", title: "upstream fix, shipped in 3.6.2"}
 ---
 Branch `sprint-p/L1`, off 55a0c862. vibegraph was built from that commit. No
-Rust, script or topic concept changed: this report is the only file.
+Rust or script changed. Topic concepts corrected, at the orchestrator's request after the
+hand-back: `validation/madgraph-defects.md` (the channel-weight entry, the leading-jet
+pT-window entry, which said the cause was not located, and the VBS entry) and
+`validation/madgraph-reference-runs.md` (the `sde_strategy` caution).
 
 ## Answer
 
@@ -165,7 +168,7 @@ large when the cuts also exclude the real pole, as here. Of the sprint's card in
 
 | command | result |
 |---|---|
-| `pixi run kb-lint` | `0 errors` (11 warnings, all in files of others) |
+| `pixi run kb-lint` | `0 errors` (12 warnings, none in a file this session wrote) |
 | cargo fmt, clippy, tests, hermetic, `validate` | not run: no Rust changed |
 
 ## `closes_when` of `dy1j-low-mass-reads-high`
@@ -178,9 +181,10 @@ large when the cuts also exclude the real pole, as here. Of the sprint's card in
 
 ## Wanted from the orchestrator
 
-- **Register the defect.** `validation/madgraph-defects.md` has the 3.5.x weight and calls it[^register] the *candidate* cause of the 2.9.18 VBS
-  deficit, "no 2.9.18 was patched". It is now proven on 408 and 410, with a patched 2.9.18. The VBS cards are still unproven.
-- **A test:** I propose none. vibegraph has no defect to guard here. If a low-mass row is wanted, the reduced `p p` card above,
+Both were answered on 2027-01-02.
+
+- **Register the defect:** done[^register]. Proven on 408 and 410. The VBS cards stay a candidate.
+- **A test:** none, agreed. vibegraph has no defect to guard here. If a low-mass row is wanted, the reduced `p p` card above,
   banked from 3.7.1, is the one.
 
 ## Found
@@ -192,4 +196,4 @@ large when the cuts also exclude the real pole, as here. Of the sprint's card in
 3. **vibegraph reads +0.20(9)% on 408**, the size of `llj-family-reads-high-vs-seed-records`. At 2.2σ it is not established here, and 410 reads +0.10(14)%.
 4. **The `madgraph` environment's 3.5.7 does not run a process directory as shipped:** `gensym` aborts on the print formats above.
 
-[^register]: The entries "The 3.5.x channel weight at narrow resonances" and "CMS VBS gridpacks' MadGraph 2.9.18 σ".
+[^register]: The entries on the `sde_strategy = 2` channel weight, "CMS gridpacks' MadGraph 2.9.18 σ under a leading-jet pT window" and "CMS VBS gridpacks' MadGraph 2.9.18 σ".
