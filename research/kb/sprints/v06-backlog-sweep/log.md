@@ -228,3 +228,7 @@
   with MadGraph, the worst graph of each by 0.3 to 2.1 in relative terms, and `u d~ > s+ z`'s |M|² by 35%. The toy
   turns on many structures at random couplings, so this is the size of the error class and not of a
   published result. The fix, uncommitted there, is reported to bring all of them into agreement.
+* **P1, interim.** The channels phase is the group draw's calibration: |M|² of every flavour group at 2000 fixed
+  points, one at a time on one thread. Nothing is computed twice. It may evaluate them in lanes and on all
+  threads, in `calibrate_group_draw_in_scope` only, with artifacts byte-identical. Fewer points would cut more
+  but move every fixed-seed number, so that is not done.
