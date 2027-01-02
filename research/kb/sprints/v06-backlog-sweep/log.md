@@ -515,3 +515,6 @@
   day it was filed. `extract_sigma.py` still reads the modulus column; `build.sh` refuses a signed row before it.
 * **The pair-mass floor joins the sprint** (orchestrator, on I1's request): dijets with `mmjj ≥ 1000` are refused on today's default, so inverse-square for two legs is safe only with it. One commit, before the new rule. The rule stands on the
   weak-boson cards: there the bound alone leaves inverse-square 20% low or refused. Seven banked rows change map, all with a lepton pair and a jet or a matched top pair.
+* **Gate on 0b5413ab** (K1's first part in), run by the orchestrator: 2898 passed, 0 failed, 33 ignored, the rest clean.
+* **Card 351 whole** (Z to neutrinos with up to four jets, MLM), one seed stopped at one hour: 23.92 ± 0.43 nb against 25.19(6) on record, 2.9 standard errors low. By jet count 10.464(36), 6.24(11), 3.72(19), 2.41(25), 1.08(27) nb. The
+  two-jet line alone gives 4.073(16) nb, so the merged run seems to undersample the high multiplicities. Under study, with MadGraph 3.7.1 on single lines.
