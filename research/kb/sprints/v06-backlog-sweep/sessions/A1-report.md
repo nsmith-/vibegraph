@@ -318,11 +318,17 @@ On 0f49d0a5, before the three tests of the survivors and before D2 and E1 were m
 | `pixi run -e helas-validation validate-helas` | 1 passed; the regenerated reference differs by at most 1e-14 and was not committed |
 | `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed |
 | `pixi run validate-reweight` | 1 and 3 passed |
-| `pixi run --skip-deps validate` | still running when this was written |
+| `pixi run --skip-deps validate` | 3473 passed, 0 failed (exit 0); the measured cells are the declared ones |
 
 On 56f6c4a0, with the three tests, D2 and E1 merged: `cargo fmt --all --check`, no output;
 clippy with `extended-validation`, no warning; `cargo test --workspace --no-fail-fast`, 2901 passed,
-0 failed, 34 ignored. The extended gates were not run again there.
+0 failed, 34 ignored.
+
+On 31473ce8, with K1's second part merged too: format and clippy the same;
+`validate-amplitudes`, 51 passed; `validate-reweight`, 1 and 3 passed; `cli_smeft_contact_sigma`
+and `cli_mssm_sigma`, 1 passed each; the workspace, 2908 passed and the same 5 of `validation-report`
+failed on the same stale binary. After `cargo clean -p vibegraph-validation-report` that
+crate passes, 100 tests, 0 failed. `validate` was not run again on a merge.
 
 ## Items
 
