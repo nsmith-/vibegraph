@@ -68,8 +68,6 @@ enum Today {
     Unmeasured(&'static str),
 }
 
-/// A `$` list on a decay.
-const DECAY_VETO: &str = "the veto marks the core process's propagators only";
 /// A core line that could be the decay's resonance with the decay's products.
 const AMBIGUOUS: &str = "which of them is on shell is ambiguous";
 
@@ -109,9 +107,11 @@ const ROWS: &[(&str, Today)] = &[
     ("uux_to_bbx_b_lld_bx_dxz_color", Today::Enforced),
     // `$` lists.
     ("ee_to_zh_h_eetata", Today::Enforced),
-    ("ee_to_zh_h_eemumu_vetoz", Today::Refused(DECAY_VETO)),
-    ("ee_to_zh_h_eetata_vetoz", Today::Refused(DECAY_VETO)),
-    ("ee_to_mumuh_h_eetata_vetoz", Today::Refused(DECAY_VETO)),
+    ("ee_to_zh_h_eemumu_vetoz", Today::Enforced),
+    ("ee_to_zh_h_eetata_vetoz", Today::Enforced),
+    ("ee_to_mumuh_h_eetata_vetoz", Today::Enforced),
+    ("udx_to_lm_m_lln_vetow", Today::Enforced),
+    ("udx_to_w_w_lm_m_lln_vetow", Today::Enforced),
     ("ee_to_mumuh_vetoz_h_eetata", Today::Enforced),
     ("ee_to_llz_vetoes_per_line", Today::Enforced),
     ("mpvm_to_zepve_vetow_z_ee", Today::Enforced),
