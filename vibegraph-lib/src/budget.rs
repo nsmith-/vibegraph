@@ -111,6 +111,8 @@
 
 pub(crate) mod adapt;
 #[cfg(test)]
+mod cancellation_tests;
+#[cfg(test)]
 mod no_support_tests;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -478,7 +480,19 @@ pub struct ConvergenceReport {
     /// [`nonzero_points`](Self::nonzero_points) where every nonzero weight is
     /// equal and falls towards one as a single weight comes to dominate; zero
     /// with no nonzero point.
+    ///
+    /// Up to the spread of the channels' means it is `(σ/Δσ)²`, so with weights
+    /// of both signs it falls as they cancel, whatever their number:
+    /// [`support_points`](Self::support_points) is the size that does not.
     pub effective_points: f64,
+    /// The kept points' effective sample size for `Σ|w|`, `(Σ|cᵢ|)²/Σcᵢ²` with
+    /// the `cᵢ` of [`effective_points`](Self::effective_points): how many
+    /// points carry the weight, whatever its sign. Equal to `effective_points`,
+    /// to the bit, where no weight was negative.
+    pub support_points: f64,
+    /// The reported estimate and its quoted error, in the integrand's units.
+    pub integral: f64,
+    pub std_dev: f64,
     /// Every iteration the run drew, warm-up included, in order.
     pub per_iteration: Vec<IterationRecord>,
     /// For a convergence target, the least wall time (s) the run could have
@@ -531,6 +545,20 @@ pub struct PilotSummary {
 }
 
 impl ConvergenceReport {
+    /// The largest share any one kept iteration has of the kept iterations'
+    /// summed variance: `1/k` where `k` iterations quote one error, and near one
+    /// where a single iteration's draws set the error of the whole run. At least
+    /// a half for one or two iterations, and NaN where none quotes an error.
+    pub fn largest_variance_share(&self) -> f64 {
+        let variances = || {
+            self.per_iteration
+                .iter()
+                .filter(|i| i.kept)
+                .map(|i| i.std_dev * i.std_dev)
+        };
+        variances().fold(0.0, f64::max) / variances().sum::<f64>()
+    }
+
     /// The report of a two-stage run: this one, the reported stage's, with the
     /// pilot's spend and iterations folded in ahead of its own. The run stops
     /// for the pilot's reason unless the signal cut the reported stage short.
@@ -808,11 +836,12 @@ struct ChannelHistory {
     /// on one such allocation is noise.
     accepted: u64,
     /// What the kept iterations' points come to, pooled over them: the points,
-    /// those of nonzero weight, `Σw` and `Σw²`. The record the run's support is
+    /// those of nonzero weight, `Σw`, `Σ|w|` and `Σw²`. The record the run's support is
     /// read from ([`ConvergenceReport::nonzero_points`]).
     kept_points: u64,
     kept_nonzero: u64,
     kept_sum: f64,
+    kept_sum_abs: f64,
     kept_sum_sq: f64,
     /// The rule the kept iterations are combined by.
     combination: IterationCombination,
@@ -835,6 +864,7 @@ impl ChannelHistory {
             kept_points: 0,
             kept_nonzero: 0,
             kept_sum: 0.0,
+            kept_sum_abs: 0.0,
             kept_sum_sq: 0.0,
             combination,
         }
@@ -855,6 +885,7 @@ impl ChannelHistory {
             self.kept_points += neval as u64;
             self.kept_nonzero += out.accepted as u64;
             self.kept_sum += out.integral * neval as f64;
+            self.kept_sum_abs += out.integral_abs * neval as f64;
             self.kept_sum_sq += out.sum_sq;
         }
     }
@@ -1837,7 +1868,10 @@ where
             .sum(),
         kept_points: channels.iter().map(|c| c.kept_points).sum(),
         nonzero_points: channels.iter().map(|c| c.kept_nonzero).sum(),
-        effective_points: effective_points(&channels),
+        effective_points: effective_points(&channels, |c| c.kept_sum),
+        support_points: effective_points(&channels, |c| c.kept_sum_abs),
+        integral: total.integral,
+        std_dev: total.std_dev,
         per_iteration: records,
         min_wall_s_lower_bound,
         first_iteration_below_target,
@@ -1850,15 +1884,18 @@ where
     (per_channel, total, report, measured)
 }
 
-/// [`ConvergenceReport::effective_points`] over the channels' kept points.
-fn effective_points(channels: &[ChannelHistory]) -> f64 {
+/// The effective sample size `sum²/Σw²` over the channels' kept points, each
+/// channel's sums scaled to its part of the total:
+/// [`ConvergenceReport::effective_points`] for the channels' `Σw` and
+/// [`ConvergenceReport::support_points`] for their `Σ|w|`.
+fn effective_points(channels: &[ChannelHistory], sum_of: fn(&ChannelHistory) -> f64) -> f64 {
     let (sum, sum_sq) =
         channels
             .iter()
             .filter(|c| c.kept_points > 0)
             .fold((0.0_f64, 0.0_f64), |(s, s2), c| {
                 let n = c.kept_points as f64;
-                (s + c.kept_sum / n, s2 + c.kept_sum_sq / (n * n))
+                (s + sum_of(c) / n, s2 + c.kept_sum_sq / (n * n))
             });
     if sum_sq > 0.0 {
         sum * sum / sum_sq
@@ -2894,9 +2931,16 @@ mod tests {
         a.record(&block(&[9.0, 9.0, 9.0, 9.0]), 4, false);
         a.record(&block(&[1.0, 1.0, 0.0, 0.0]), 4, true);
         b.record(&block(&[4.0, 0.0]), 2, true);
-        let ess = effective_points(&[a, b]);
+        let channels = [a, b];
+        let ess = effective_points(&channels, |c| c.kept_sum);
         let want = 2.5 * 2.5 / 4.125;
         assert!((ess - want).abs() < 1e-12, "{ess} against {want}");
+        let support = effective_points(&channels, |c| c.kept_sum_abs);
+        assert_eq!(
+            support.to_bits(),
+            ess.to_bits(),
+            "no weight here is negative"
+        );
     }
 
     /// The run's share fold, fed kept blocks of several channels over windows
