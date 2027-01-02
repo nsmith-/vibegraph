@@ -1,4 +1,5 @@
-use rustpython_parser::ast;
+use rustpython_ast::Visitor;
+use rustpython_parser::ast::{self, Ranged};
 use rustpython_parser::{parse, Mode, ParseError};
 use std::collections::HashSet;
 use thiserror::Error;
@@ -85,6 +86,108 @@ pub(crate) fn conditional_definitions(stmts: &[ast::Stmt], ctor: &str) -> Option
             .collect::<Vec<_>>()
             .join(", ")
     })
+}
+
+/// A `Ctor(...)` call the readers of a UFO file do not see.
+pub(crate) struct UnreadCall {
+    /// The call's `name` field where it is a string literal, otherwise the
+    /// variable a statement directly assigns it to.
+    pub(crate) name: Option<String>,
+    /// The byte offset of the call in the source.
+    pub(crate) offset: usize,
+}
+
+/// Every `ctor(...)` call (bare or `module.ctor`) in `stmts` other than the value
+/// of a module-level `NAME = ctor(...)`, which is the one form
+/// [`named_assignments`] yields: under any compound statement, in a function or
+/// class body, in a comprehension, as an argument, or assigned to an attribute.
+pub(crate) fn unread_constructor_calls(stmts: &[ast::Stmt], ctor: &str) -> Vec<UnreadCall> {
+    let mut finder = CallFinder {
+        ctor,
+        variable: None,
+        calls: Vec::new(),
+    };
+    for stmt in stmts {
+        match named_assignments(std::slice::from_ref(stmt)).next() {
+            Some((_, ast::Expr::Call(call))) if call_func_name(&call.func) == Some(ctor) => {
+                finder.generic_visit_expr_call(call.clone());
+            }
+            _ => finder.visit_stmt(stmt.clone()),
+        }
+    }
+    finder.calls
+}
+
+/// Collects the `ctor(...)` calls of the nodes it visits. The generated visitor
+/// does not descend into arguments' defaults, keywords, comprehensions, `with`
+/// items or `match` cases, so those are walked here.
+struct CallFinder<'a> {
+    ctor: &'a str,
+    /// The variable the statement being visited assigns its value to.
+    variable: Option<String>,
+    calls: Vec<UnreadCall>,
+}
+
+impl Visitor for CallFinder<'_> {
+    fn visit_stmt_assign(&mut self, node: ast::StmtAssign) {
+        self.variable = node
+            .targets
+            .first()
+            .and_then(extract_name)
+            .map(str::to_owned);
+        self.generic_visit_stmt_assign(node);
+        self.variable = None;
+    }
+
+    fn visit_expr_call(&mut self, node: ast::ExprCall) {
+        let variable = self.variable.take();
+        if call_func_name(&node.func) == Some(self.ctor) {
+            self.calls.push(UnreadCall {
+                name: get_kwarg(&node.keywords, "name")
+                    .and_then(extract_string)
+                    .or(variable),
+                offset: node.range().start().to_usize(),
+            });
+        }
+        self.generic_visit_expr_call(node);
+    }
+
+    fn visit_arguments(&mut self, node: ast::Arguments) {
+        for arg in node
+            .posonlyargs
+            .into_iter()
+            .chain(node.args)
+            .chain(node.kwonlyargs)
+        {
+            if let Some(default) = arg.default {
+                self.visit_expr(*default);
+            }
+        }
+    }
+
+    fn visit_keyword(&mut self, node: ast::Keyword) {
+        self.visit_expr(node.value);
+    }
+
+    fn visit_comprehension(&mut self, node: ast::Comprehension) {
+        self.visit_expr(node.iter);
+        for condition in node.ifs {
+            self.visit_expr(condition);
+        }
+    }
+
+    fn visit_withitem(&mut self, node: ast::WithItem) {
+        self.visit_expr(node.context_expr);
+    }
+
+    fn visit_match_case(&mut self, node: ast::MatchCase) {
+        if let Some(guard) = node.guard {
+            self.visit_expr(*guard);
+        }
+        for stmt in node.body {
+            self.visit_stmt(stmt);
+        }
+    }
 }
 
 /// Extract a string constant from an expression.

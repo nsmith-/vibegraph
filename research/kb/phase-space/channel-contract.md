@@ -58,6 +58,16 @@ the worst measured gap is 7.1e-9 over every diagram-derived channel and 1.2e-8
 on a floored llj spine (near-threshold points, where Källén functions cancel
 hardest), and an unfloored three-body spine reaches 4e4.[^n24-p2]
 
+That bound is for two to four outgoing legs at `√ŝ = 500 GeV`. The density
+rebuilds each invariant from momenta that carry an error of order `ε·ŝ`, so the
+gap grows with `ŝ/m²` and where an invariant sits close to the edge of its
+window. On `u d > u d g g g` up to 13 TeV it passes 1e-6 at 3e-5 of the points
+under the default cuts (worst 1.2e-3) and at 3e-4 with no cuts (worst 2.5e-2),
+always within 12 times what one rounding of the momenta does to the density. A
+map that draws and prices different shapes reads 1e13 on that ratio. The census
+is `production_ladders_never_draw_on_a_rounding_residue`
+(`phasespace/diagram_channel/reciprocity_tests.rs`).
+
 **Blind spot, and why it matters.** A reciprocity check is only as good as the
 independence of its two sides. If `sample` takes its weight as
 `1/density(momenta)`, reciprocity holds by construction and the check cannot see

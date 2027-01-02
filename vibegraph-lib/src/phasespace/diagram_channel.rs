@@ -6141,6 +6141,9 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod reciprocity_tests;
+
 /// The draw and the Jacobians on lane packs whose lanes take different paths,
 /// against each lane's `f64` call, to the vector routines' error ([`MAP_REL`],
 /// [`COS_ABS`]).

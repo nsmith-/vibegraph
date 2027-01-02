@@ -130,3 +130,33 @@
   the condition set for it (it drops the warning on all 13 flagged runs of a heavy-tailed
   card), so it is used for channels only. Runs and parts get a form with the residual's own
   variance. M2 writes the sentence into schema 4's notes.
+* **Gate after G1's merge**, on b7274491 in a checkout without the submodule: format and both clippy
+  lines clean, 2620 passed, 0 failed, 30 ignored, and the four scripts pass.
+* **C1, U1 and R1 handed back.** Authors, trailers and scope checked; one claim of each is being
+  re-run before its merge. R1's and U1's branches carry one merge commit each without an
+  `Assisted-by` line (77af018f, bdc93194), and H1's has one too (146454b8). They hold no
+  content of their own and were already pushed, so nothing was rewritten.
+* **Decisions [P6](decisions/P6-undeclared-antiparticles-without-a-reader-bump.md) and
+  [P7](decisions/P7-refuse-models-with-running-py.md)**, both from U1's work. U1 also adds the
+  variable `VIBEGRAPH_CVMFS_SETS`, which its brief asked for; the default is unchanged.
+* **C1 merged** (a3bc6f37). Re-run by the orchestrator: the whole census, 4.1e7 points, with 0 flat
+  rungs and 0 lost points in all 14 rows, and the two tests. The worst gap of the uncut
+  five-body row reads 8.0e-2 here and 2.5e-2 in the report, with `target-cpu=x86-64-v3`. It is
+  5.0 roundings here and at most 11.4 there, so the reading as rounding stands. The
+  mutations were not re-run. Closed: `ladder-draw-branches-on-rounding-residue`. Filed:
+  `topology-ladder-constructors-accept-bare-massless-pole`.
+* **P5 corrected.** M3 found that counting a run's empty iterations makes its χ²/dof read 35–74 on a
+  card with a rare cut. They are left out of the run value again. M2 has the new sentence.
+* **U1 merged** (6487c899). Re-run by the orchestrator: its 26 loader tests pass, and on the starting
+  commit's sources 21 pass and the 5 named ones fail (one `match` on a new error variant had to be
+  loosened for the old sources to compile). Not re-run: the CLI suite with a set at `/cvmfs`.
+  Closed: its six items. Filed: `ufo-other-constructors-outside-read-statements`,
+  `ufo-particle-with-only-a-negative-pdg-code`. Corrected here: the function names in
+  `tooling/asset-resolution.md`. Open in P7: whether SMEFTatNLO 1.0.3 ships `running.py`.
+* **M0 handed back its design.** All four recommendations accepted:
+  [P8](decisions/P8-scan-maxima-command-and-one-stored-scan.md) the command and its defaults,
+  [P9](decisions/P9-no-refusal-above-a-weight-threshold.md) no refusal,
+  [P10](decisions/P10-two-numbers-in-the-event-file-comments.md) the event file's comments.
+  The item's premise, that merged jobs under-count rare large weights, does not hold: M0 measured it on
+  three grids, and a toy by the orchestrator agrees. To ask through the user: what `vg-simshop` saw, and
+  whether something downstream drops repeated events.

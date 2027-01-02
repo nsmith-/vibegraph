@@ -72,6 +72,13 @@ pub(crate) const OPTIONAL_SOURCE_FILES: [&str; 4] = [
     "function_library.py",
 ];
 
+/// The UFO source file whose presence [`ParsedModel::parse`] refuses. Its
+/// `Running(...)` elements evolve parameters to the renormalization scale event by
+/// event, which MadGraph applies through its RunningCoupling library
+/// (`import_ufo.py`, `all_running_elements`; `export_v4.py`, `running_elements`)
+/// and nothing here does.
+const RUNNING_SOURCE_FILE: &str = "running.py";
+
 /// Refuse a `ctor(...)` object that `src` defines only inside an `if` branch,
 /// naming it. The branch depends on Python the loader does not run, and the
 /// readers of each file see top-level definitions only. A file that does not
@@ -195,6 +202,20 @@ pub enum UfoError {
          Python evaluated at import time, which the loader does not run"
     )]
     ConditionalDefinition { file: &'static str, names: String },
+    #[error(
+        "the model ships {path}, which makes MadGraph evolve the parameters it lists to the \
+         renormalization scale of each event; vibegraph does not run any coupling but alpha_s. \
+         To generate with those parameters fixed at their param-card values, remove or rename \
+         the file"
+    )]
+    RunningParameters { path: String },
+    #[error(
+        "particle '{particle}' has the antiname '{antiname}', and the model has no such \
+         antiparticle: an earlier vibegraph wrote this model from a UFO that names the \
+         antiparticle only there, which this build reads as a model with the antiparticle in it; \
+         run `vibegraph enumerate` or `vibegraph integrate` again from the proc card"
+    )]
+    NoAntiparticle { particle: String, antiname: String },
     #[error("Parameter parse error: {0}")]
     Parameters(#[from] ParameterError),
     #[error(transparent)]
@@ -349,6 +370,13 @@ impl ParsedModel {
         };
         let [coupling_orders_file, propagators_file, configuration_file, library_file] =
             OPTIONAL_SOURCE_FILES;
+
+        let running = path.join(RUNNING_SOURCE_FILE);
+        if running.symlink_metadata().is_ok() {
+            return Err(UfoError::RunningParameters {
+                path: running.display().to_string(),
+            });
+        }
 
         refuse_conditional_definitions("particles.py", &particles_src, "Particle")?;
         refuse_conditional_definitions("lorentz.py", &lorentz_src, "Lorentz")?;

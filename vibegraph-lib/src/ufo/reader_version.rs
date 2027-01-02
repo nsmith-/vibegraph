@@ -14,10 +14,19 @@
 /// fix, must bump it: an artifact embeds the model its writer read, and only
 /// this version tells a reader that the same directory now reads differently.
 ///
+/// The exception is a change that leaves every affected embedded model
+/// recognisable from its own fields, and a check where artifacts rebuild their
+/// model that refuses those by name. The artifacts of every other model then stay
+/// readable, and none of an affected one is read silently. There is one: the reader
+/// adds the antiparticle a UFO names only through its particle's `antiname`, and
+/// [`UfoError::NoAntiparticle`](super::UfoError::NoAntiparticle) refuses a model
+/// without it. A change that turns a model from read to refused moves no reading and
+/// needs no bump, but an artifact of such a model written before it still loads.
+///
 /// The known-answer test `model_reader_output_matches_the_pinned_version` pins
 /// the restricted models of the repository's authored toy UFOs, an edited copy
-/// of `vibegraph_toy_UFO` that adds the reader's spelling variants, and the
-/// vendored SMEFTsim under two restrict cards to this version. A reader change
+/// of `vibegraph_toy_UFO` that adds the reader's spelling variants, another that
+/// adds a particle with an undeclared antiparticle, and the vendored SMEFTsim under two restrict cards to this version. A reader change
 /// that moves none of them is not seen there.
 ///
 /// The interned SM is not read through this path at run time: it is a committed
@@ -60,6 +69,13 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
                goldstone=False)
 ";
 
+    /// A complex scalar whose antiparticle only its `antiname` names.
+    const UNDECLARED_ANTIPARTICLE: &str = "
+uscl = Particle(pdg_code=9000255, name='uscl', antiname='uscl~', spin=1, color=1,
+                mass=Param.ZERO, width=Param.ZERO, texname='uscl', antitexname='uscl~',
+                charge=0, GhostNumber=0)
+";
+
     /// The models the known answers are read from.
     #[derive(Clone, Copy, Debug)]
     enum Source {
@@ -68,9 +84,8 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
         /// named restrict card in its directory.
         Toy(&'static str, Option<&'static str>),
         /// `vibegraph_toy_UFO` copied to a scratch directory with
-        /// [`EDITED_PARTICLES`] appended to its `particles.py`, under
-        /// `restrict_all.dat`.
-        EditedToy,
+        /// this text appended to its `particles.py`, under `restrict_all.dat`.
+        EditedToy(&'static str),
         /// The vendored SMEFTsim under a restrict card, given relative to the
         /// repository root.
         Smeft(&'static str),
@@ -116,8 +131,12 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
             "fe8fe5609c045e0b191479c0f830f59d2ccf25b3e1377378850015b2ca94e734",
         ),
         (
-            Source::EditedToy,
+            Source::EditedToy(EDITED_PARTICLES),
             "8c7dc0856b41a6c499fde5e08cd0e9cc55925178a7d14e2a2d9b98f3536d4283",
+        ),
+        (
+            Source::EditedToy(UNDECLARED_ANTIPARTICLE),
+            "8443fb6e97dcf5cb2161990bd4d597c98eb326cc9ea9209773f79a5ba2c31b89",
         ),
         (
             Source::Smeft("validation/madgraph/cards/smeft/restrict_vg_c4l.dat"),
@@ -139,9 +158,9 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
     }
 
-    /// `vibegraph_toy_UFO` copied into `dir` with [`EDITED_PARTICLES`]
-    /// appended to its `particles.py`.
-    fn edited_toy(dir: &Path) -> PathBuf {
+    /// `vibegraph_toy_UFO` copied into `dir` with `appended` at the end of its
+    /// `particles.py`.
+    fn edited_toy(dir: &Path, appended: &str) -> PathBuf {
         let source = repo_root().join("validation/ufo/vibegraph_toy_UFO");
         let model = dir.join("vibegraph_toy_edited_UFO");
         std::fs::create_dir_all(&model).unwrap();
@@ -153,7 +172,7 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
         }
         let particles = model.join("particles.py");
         let mut text = std::fs::read_to_string(&particles).unwrap();
-        text.push_str(EDITED_PARTICLES);
+        text.push_str(appended);
         std::fs::write(&particles, text).unwrap();
         model
     }
@@ -166,8 +185,8 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
                 let card = card.map(|c| dir.join(c));
                 ParsedModel::load_restricted(&dir, card.as_deref())
             }
-            Source::EditedToy => {
-                let dir = edited_toy(scratch);
+            Source::EditedToy(appended) => {
+                let dir = edited_toy(scratch, appended);
                 ParsedModel::load_restricted(&dir, Some(&dir.join("restrict_all.dat")))
             }
             Source::Smeft(card) => ParsedModel::load_restricted(
@@ -196,7 +215,7 @@ gs4 = Particle(pdg_code=9000254, name='gs4', antiname='gs4', spin=1, color=1,
             if digest != pinned {
                 mismatches.push(format!("{source:?}: {digest} (pinned {pinned:?})"));
             }
-            if let Source::EditedToy = source {
+            if let Source::EditedToy(EDITED_PARTICLES) = source {
                 edited_goldstones = Some(["gs1", "gs2", "gs3", "gs4"].map(|name| {
                     model
                         .particles
