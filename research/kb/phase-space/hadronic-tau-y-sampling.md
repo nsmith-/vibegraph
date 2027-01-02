@@ -69,21 +69,38 @@ it.
 ## τ_min: the cut-implied ŝ floor
 
 `τ_min = Cuts::shat_min() / s` (`proton.rs:1614`). `shat_min` is a provable lower
-bound on the `ŝ` of any point that survives the cuts (`shat_min_hint`,
-`cuts.rs:1142`):
+bound on the `ŝ` of any point that survives the cuts (`cuts.rs`), and never above
+the collision's own energy:
 
 ```
-ŝ_min = max( dsqrt_shat²,  mmll²  (if a same-flavour opposite-sign lepton pair exists),
+ŝ_min = max( dsqrt_shat²,  (the pair-mass bound below)²,
              mmnl²  (if a charged lepton or neutrino exists),
              max(htjmin, ihtmin)²  (over the legs each sums),
              (Σ_i pT_i^min)²,  (Σ_i m_i)² )
 ```
 
+**The pair-mass bound** (`pair_mass_shat_floor`). The squared mass of `k` momenta is
+`M² = Σ_{i<j} m_ij² − (k − 2) Σ m_i²`. Legs joined by minima on their pairs (`mmjj`,
+`mmbb`, `mmaa`, `mmll`) therefore have at least the `M` with each pair at its minimum,
+or at `(m_i + m_j)²` where no cut reads it. Such a set has an energy of at least
+`M`, every other leg one of at least `√(m² + pT²)`, and the sum bounds `√ŝ`: 245 GeV
+for four jets with `mmjj = 100`, 70 GeV for `l+ l- j` with `mmll = 50` and `ptj = 20`.
+An inverted window (a veto) and the pairs of a decay that `cut_decays = F`
+exempts set no minimum. MadEvent adds the squares of its classes' masses
+(`setcuts.f:569`, `:598`, `:630`, `:673`), which is looser with two classes.
+
+Without this bound `1/τ²` crowds its draws where nothing passes. At
+`--neval 20000 --niter 8`, five seeds each, `p p > j j` with `mmjj` at 1000 and 2000 GeV
+is refused on every seed with a floor that reads only the transverse momenta. With
+the bound its error is 0.22% and 0.28%, against 0.25% and 0.31% under `log`. A grid
+trained over a range that the bound moved has another channel-map digest, so
+`generate` refuses it.
+
 On a decay-chain card it is further raised by `forced_shat_floor`
 (`cuts.rs:916`): each forced line at least `M − bwcutoff·Γ`, the other legs at
 their pole masses, least over the forced sets.
 
-The last two terms come from the partonic centre of mass, where `√ŝ = Σ E_i`: a boost
+The last two terms of the formula come from the partonic centre of mass, where `√ŝ = Σ E_i`: a boost
 along the beam leaves each leg's `pT` unchanged, and `E_i ≥ max(m_i, pT_i)`. Both
 hold for any multiplicity, without a back-to-back argument. They are the bounds
 MadGraph's `setcuts.f` derives (`smin_p²` per letter class, `:527-690`, and

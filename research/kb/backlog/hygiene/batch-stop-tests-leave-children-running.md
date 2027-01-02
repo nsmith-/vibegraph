@@ -13,4 +13,3 @@ generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 sources:
   - {id: src, resource: "../../sprints/v06-backlog-sweep/sessions/I1-report.md", title: "I1 report, sprint P, Found 5"}
 ---
-Related: [second-signal-test-races-under-load](second-signal-test-races-under-load.md).

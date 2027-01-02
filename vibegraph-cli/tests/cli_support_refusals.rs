@@ -106,6 +106,47 @@ fn cuts_that_reject_every_point_are_refused() {
     );
 }
 
+/// A jet-pair mass above the collision's energy leaves the `τ` draw no range: each
+/// map draws `τ = 1`, which the cut rejects, and the run is refused as any whose
+/// points all fail is. Just under that energy the same card has points that pass.
+#[test]
+fn a_pair_mass_above_the_collision_energy_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let sets = dir.join("pdf");
+    std::fs::create_dir(&sets).unwrap();
+    common::synthetic_pdf_set(&sets);
+    std::fs::write(
+        dir.join("proc_card.dat"),
+        "import model sm\ngenerate u d > u d QED=0\n",
+    )
+    .unwrap();
+    let run = |mmjj: f64, map: &str| {
+        std::fs::write(
+            dir.join("run_card.dat"),
+            format!("  1 = lpp1\n  1 = lpp2\n  500 = ebeam1\n  500 = ebeam2\n  {mmjj} = mmjj\n"),
+        )
+        .unwrap();
+        let output = common::vibegraph(dir, dir)
+            .env("LHAPDF_DATA_PATH", &sets)
+            .args(["integrate", "proc_card.dat", "--run-card", "run_card.dat"])
+            .arg("--out")
+            .arg(dir.join(format!("{map}{mmjj}")))
+            .args(["--fixed-budget", "--neval", "500", "--niter", "3"])
+            .args(["--seed", "1", "-j", "2", "--map-tau", map])
+            .output()
+            .expect("spawn vibegraph");
+        (output.status.success(), common::stderr_of(&output))
+    };
+    for map in ["log", "inverse-square"] {
+        let (ok, stderr) = run(1001.0, map);
+        assert!(!ok, "{stderr}");
+        assert!(stderr.contains("none passed the cuts"), "{stderr}");
+        let (ok, stderr) = run(900.0, map);
+        assert!(ok, "{stderr}");
+    }
+}
+
 #[test]
 fn a_coupling_zero_at_the_parameters_in_force_is_refused() {
     let tmp = tempfile::tempdir().unwrap();

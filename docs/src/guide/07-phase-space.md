@@ -353,11 +353,14 @@ event sample is always drawn from the maps its grids were trained on.
   isotropic map.
 - **The $\tau = \hat s/s$ draw** of a proton-beam run (`--map-tau`): the
   logarithmic map of the [hadronic chapter](10-hadronic.md), or MadEvent's
-  $1/\tau^2$ (`inverse-square`). `auto` follows MadEvent: $1/\tau^2$
-  unless a finite-width resonance spans the whole final state, whose peak
-  then sits in $\tau$, and the logarithm where one does. Here that measures
-  a quarter fewer evaluations on dijets, and on Drell–Yan, where the
-  logarithm is kept, $1/\tau^2$ would take slightly more.
+  $1/\tau^2$ (`inverse-square`). `auto` takes $1/\tau^2$ on a process with two
+  final-state particles that no finite-width resonance spans, where it
+  measures a quarter fewer evaluations on dijets, and the logarithm
+  elsewhere. A resonance that spans the final state has its peak in $\tau$,
+  as on Drell–Yan. With three particles or more, $1/\tau^2$ crowds its draws
+  below the energy the cuts let through and seldom reaches high $\hat s$,
+  where electroweak boson scattering has much of its cross section. MadEvent
+  takes $1/\tau^2$ there too.
   A resonance too narrow for the logarithm to find — its peak under a
   thousandth of the map's unit interval, as a 1 MeV state at 3.5 TeV is —
   takes `breit-wigner` instead: each channel whose diagram carries such a

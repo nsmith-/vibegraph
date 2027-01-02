@@ -37,3 +37,13 @@ The two related items are general to heavy-tailed rows:
 fixed-budget error may close this one. Otherwise the lever is coverage of the
 high-√ŝ, wide-η-span 4-jet corner by the maps (the coverage screen in the
 guard concept).
+
+**A merged run can report a 4-jet part a third low** (sprint P, 2027-01-02). CMS card 351, Z → νν̄ with 0–4 jets, no cuts but `xqcut = 10`, 4-jet part over 945 channels, nb:
+
+| reading | 0 | 1 | 2 | 3 | 4 jets | sum |
+|---|---|---|---|---|---|---|
+| merged, seed 1, stopped at an hour | 10.464(36) | 6.24(11) | 3.72(19) | 2.41(25) | 1.08(27) | 23.92(43) |
+| merged, seed 2, its 1% target met | 10.424(15) | 6.457(58) | 4.11(13) | 2.57(18) | **1.03(12)** | 24.59(26) |
+| each line alone | | 6.494(34) | 4.073(16) | 2.576(21), four seeds | **1.546(93)**, one seed | 25.15(11), with seed 1's 0 jets |
+
+The record is 25.19(6). Both merged runs warned that the trained 4-jet σ lies below its survey (1.38(17) in seed 2). So a run that meets its target can still miss part of the 4-jet phase space, and the warning is the only sign. The line alone needs more seeds.

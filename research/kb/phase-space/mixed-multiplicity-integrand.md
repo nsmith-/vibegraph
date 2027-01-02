@@ -110,8 +110,8 @@ An artifact banks one set of map choices. For several parts they are settled
 once over `union_shape` of the parts' shapes. The split angle is `soft-all`
 whatever the shape. The only shape-dependent choice is the τ map: a
 whole-state resonance in any part keeps `Log` for every part, so a Drell–Yan
-part's τ map is shared by the multiplicities beside it, and a mixed card with no
-such part draws `1/τ²` throughout
+part's τ map is shared by the multiplicities beside it. A mixed card with no
+such part goes by its highest multiplicity, and so draws `Log` from three legs on
 ([phase-space/map-choices](map-choices.md)).
 
 ## Where it applies, and what it refuses

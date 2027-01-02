@@ -124,7 +124,7 @@ defect. `pp_to_llj_dyn`'s five-seed scatter guard read χ²/dof 4.17 (limit 4.0)
 under one map; forty seeds of the gate's own configuration read 0.91 under both
 maps, with spread ÷ quoted error 0.91–0.95, and one of eight disjoint quintets
 above 4.0 — the gate's five had drawn a one-in-eight quintet
-(`probe_llj_dyn_scatter_guard_calibration`, which ran the then-default maps: since the flip that name is the shipped `soft-all` + `1/τ²` and the arm measured here is `…_legacy`)[^n37-cells]. A
+(`probe_llj_dyn_scatter_guard_calibration`, which ran the then-default maps; the arm measured here is now `…_legacy`)[^n37-cells]. A
 [seed sweep](seed-sweeps-and-budget-ladders.md) separates that from a real miss;
 the current per-statistic readings are
 [the seed headroom census](seed-headroom-census-2026-10.md). A failing samples

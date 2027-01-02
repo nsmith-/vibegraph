@@ -539,9 +539,10 @@ pub fn refuse_exchanged_beam_orderings(sets: &[DiagramSet]) -> Result<(), String
 /// rule reads off the shape is the `τ` map, which keeps the log map wherever any
 /// part carries a resonance spanning its whole final state, and takes the
 /// Breit–Wigner mixture wherever such a resonance is narrow in some part: a
-/// Drell–Yan part keeps the map its peak needs, and the parts above it, which
-/// would take `1/τ²` alone, take that map with it. Under the mixture, a part
-/// with no whole-state pole in its range draws on the log map.
+/// Drell–Yan part keeps the map its peak needs, and the parts above it take that
+/// map with it. Without one, the part with the most final-state legs decides.
+/// Under the mixture, a part with no whole-state pole in its range draws on the
+/// log map.
 pub fn union_shape(shapes: impl IntoIterator<Item = ProcessShape>) -> ProcessShape {
     shapes
         .into_iter()
@@ -554,6 +555,7 @@ pub fn union_shape(shapes: impl IntoIterator<Item = ProcessShape>) -> ProcessSha
                 || s.narrow_whole_state_resonance,
             bounded_multijet_ht: acc.bounded_multijet_ht || s.bounded_multijet_ht,
             open_shat: acc.open_shat || s.open_shat,
+            core_legs: acc.core_legs.max(s.core_legs),
         })
 }
 
@@ -1471,19 +1473,36 @@ mod tests {
         );
     }
 
+    /// The card takes the `τ` map of its highest multiplicity: two legs beside
+    /// three read as three, in either order.
+    #[test]
+    fn the_union_of_shapes_keeps_the_highest_leg_count() {
+        let legs = |core_legs| ProcessShape {
+            core_legs,
+            ..ProcessShape::default()
+        };
+        let tau =
+            |shapes: [ProcessShape; 2]| MapOptions::default().resolve(&union_shape(shapes)).tau;
+        assert_eq!(tau([legs(2), legs(2)]), TauMap::InverseSquare);
+        assert_eq!(tau([legs(2), legs(3)]), TauMap::Log);
+        assert_eq!(tau([legs(3), legs(2)]), TauMap::Log);
+    }
+
     /// Drell–Yan with no jet and with one: two multiplicities whose channels are
     /// over `2 + 2` and `2 + 5` coordinates.
     const TWO_MULTIPLICITIES: &str = "generate p p > e+ e- j @1\nadd process p p > e+ e- @0\n";
 
     fn card() -> RunCard {
-        RunCard::parse(
-            "  1 = lpp1\n  1 = lpp2\n  6500.0 = ebeam1\n  6500.0 = ebeam2\n\
+        card_with("")
+    }
+
+    fn card_with(cuts: &str) -> RunCard {
+        let text = "  1 = lpp1\n  1 = lpp2\n  6500.0 = ebeam1\n  6500.0 = ebeam2\n\
              \x20 True = fixed_ren_scale\n  True = fixed_fac_scale1\n  True = fixed_fac_scale2\n\
              \x20 91.188 = scale\n  91.188 = dsqrt_q2fact1\n  91.188 = dsqrt_q2fact2\n\
              \x20 20.0 = ptj\n  10.0 = ptl\n  5.0 = etaj\n  2.5 = etal\n\
-             \x20 0.4 = drll\n  0.4 = drjl\n  50.0 = mmll\n  4 = maxjetflavor\n",
-        )
-        .expect("run card")
+             \x20 0.4 = drll\n  0.4 = drjl\n  50.0 = mmll\n  4 = maxjetflavor\n";
+        RunCard::parse(&format!("{text}{cuts}")).expect("run card")
     }
 
     /// A synthetic parton distribution with a different `x·f` per flavour, flat
@@ -2084,6 +2103,33 @@ mod tests {
             for m in g.members() {
                 assert_eq!(m.incoming.map(i32::abs), [5, 5], "{:?}", m.incoming);
             }
+        }
+    }
+
+    /// Each part draws `ŝ` from its own floor: a jet-pair minimum bounds the two-jet
+    /// part (`50 + 200` GeV) and leaves the parts with one jet (`50 + 20`) and none
+    /// (`50`) where their own cuts put them.
+    #[test]
+    fn a_jet_pair_minimum_bounds_the_two_jet_part_alone() {
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(model.clone());
+        let pdf = pdf();
+        let run = card_with("200.0 = mmjj\n");
+        let lines = "generate u u~ > e+ e- @0\nadd process u u~ > e+ e- g @1\n\
+                     add process u u~ > e+ e- g g @2\n";
+        let groups: Vec<FlavorGroups> = split_by_multiplicity(enumerate(lines, &model), &run)
+            .into_iter()
+            .map(|sets| derive_flavor_groups(sets, &model, &evaluated, &run).expect("groups"))
+            .collect();
+        let amps: Vec<_> = groups.iter().map(|g| bind_all(g, &evaluated)).collect();
+        let floors: Vec<f64> = groups
+            .iter()
+            .zip(&amps)
+            .map(|(g, a)| part(g, a, &evaluated, &pdf).tau_min().sqrt() * SQRT_S_HAD)
+            .collect();
+        assert_eq!(floors.len(), 3);
+        for (floor, expected) in floors.iter().zip([50.0, 70.0, 250.0]) {
+            assert!((floor - expected).abs() < 1e-9 * expected, "{floors:?}");
         }
     }
 

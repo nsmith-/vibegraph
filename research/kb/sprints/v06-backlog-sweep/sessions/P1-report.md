@@ -145,7 +145,7 @@ All on 8e3059bd, which contains the integration branch at 8d895a91.
 
 **The failure is not from this change.** It is `a_second_signal_takes_the_default_action` (`cli_batch_stop.rs:342`, exit code 1 instead of
 death by signal 15), the flake already filed as
-[`second-signal-test-races-under-load`](../../../backlog/hygiene/second-signal-test-races-under-load.md), with three suites running at once.
+`second-signal-test-races-under-load`, with three suites running at once.
 Alone it then passed 15 of 15. See Found 5 for a reproduction on the parent commit.
 
 **Against the later integration head** 72ab3947 the branch merges without conflict, and `cargo test -p vibegraph-lib --lib calibration` on that
