@@ -8,35 +8,12 @@
 //! of the same model. It evaluates a one-direction vertex in the one direction it has, and
 //! this crate enumerates the other.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+mod common;
 
+use common::toy_with;
 use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use vibegraph::helas::eval::AmplitudeEvaluator;
 use vibegraph::ufo::UFOModel;
-
-/// The committed toy model `name`, loaded from a scratch copy with each `(file, tail)`
-/// appended to its file.
-fn toy_with(name: &str, appends: &[(&str, &str)]) -> Arc<UFOModel> {
-    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../validation/ufo")
-        .join(name);
-    let scratch = tempfile::tempdir().expect("create a scratch directory");
-    for entry in std::fs::read_dir(&src).expect("read the toy model directory") {
-        let path = entry.expect("read a toy model entry").path();
-        if path.is_file() {
-            let name = path.file_name().unwrap();
-            let mut text = std::fs::read_to_string(&path).unwrap();
-            for (file, tail) in appends {
-                if name == *file {
-                    text += &format!("\n{tail}\n");
-                }
-            }
-            std::fs::write(scratch.path().join(name), text).unwrap();
-        }
-    }
-    UFOModel::load(scratch.path(), None).expect("the edited toy model loads")
-}
 
 /// The error compiling `process` in `model`, or `None` where it compiles.
 fn compile_error(process: &str, model: &UFOModel) -> Option<String> {

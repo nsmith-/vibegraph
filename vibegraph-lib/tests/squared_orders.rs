@@ -31,15 +31,11 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::Arc;
 
-use common::{generate_with, sm_model};
-use vibegraph::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
+use common::squared_orders::Table;
+use vibegraph::helas::eval::BoundAmplitude;
 use vibegraph::helas::repr::C;
 use vibegraph::helas::LorentzVector;
-use vibegraph::ufo::slha::ParamCard;
-use vibegraph::ufo::{EvaluatedModel, UFOModel};
 
 /// Relative deviation allowed per entry, against the table's largest entry of the
 /// same kind. Both sides sum the same few dozen diagrams in double precision.
@@ -53,14 +49,6 @@ const TABLES: &[&str] = &[
     "ee_to_mumu_np1",
 ];
 
-fn table(key: &str) -> serde_json::Value {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../validation/madgraph/squared_orders")
-        .join(format!("{key}.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    serde_json::from_str(&text).unwrap()
-}
-
 fn complex(v: &serde_json::Value) -> C<f64> {
     C::new(v[0].as_f64().unwrap(), v[1].as_f64().unwrap())
 }
@@ -71,18 +59,6 @@ fn ints(v: &serde_json::Value) -> Vec<i64> {
         .iter()
         .map(|x| x.as_i64().unwrap())
         .collect()
-}
-
-fn model(key: &str, t: &serde_json::Value) -> Arc<UFOModel> {
-    match t["model"].as_str().unwrap() {
-        "sm" => sm_model(),
-        _ => {
-            let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-            let dir = repo.join(t["ufo"]["dir"].as_str().unwrap());
-            let card = repo.join(t["ufo"]["restrict_card"].as_str().unwrap());
-            UFOModel::load(&dir, Some(&card)).unwrap_or_else(|e| panic!("{key}: {e}"))
-        }
-    }
 }
 
 /// The worst deviations of one table, each relative to the table's largest entry
@@ -102,26 +78,17 @@ fn measure(key: &str) -> Measured {
 /// `rotate` is set: the comparison's own control, a class assignment that is
 /// wrong while every flow's sum over the classes is unchanged.
 fn measure_with(key: &str, rotate: bool) -> Measured {
-    let t = table(key);
-    let model = model(key, &t);
-    let card: ParamCard = t["param_card"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| l.as_str().unwrap())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .parse()
-        .unwrap();
-    let evaluated = EvaluatedModel::from_model_card(model.clone(), &card).unwrap();
-    let process = t["process"].as_str().unwrap();
-    let set = generate_with(process, model.as_ref()).remove(0);
+    let Table {
+        json: t,
+        set,
+        evaluator,
+        evaluated,
+    } = Table::load(key);
     assert_eq!(
         set.diagrams.len() as u64,
         t["n_graphs"].as_u64().unwrap(),
         "{key}: diagrams against MadGraph's NGRAPHS"
     );
-    let evaluator = AmplitudeEvaluator::compile(&set, model.as_ref()).unwrap();
     let n_flows = t["n_flows"].as_u64().unwrap() as usize;
     assert_eq!(evaluator.n_flows(), n_flows, "{key}: NCOLOR");
 

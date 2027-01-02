@@ -1826,6 +1826,7 @@ mod tests {
     /// CP-even ones imaginary, which is what makes the bound coupling, rather than the
     /// pair's, the one that differs from MadGraph's on the CP-odd terms.
     #[test]
+    use crate::model_copy;
     fn w_dipole_terms_bind_their_hermitian_partners() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let model = UFOModel::load(
@@ -2893,20 +2894,13 @@ mod tests {
         let toy = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../validation/ufo/vibegraph_toy_UFO");
         let tmp = tempfile::tempdir().unwrap();
-        for entry in std::fs::read_dir(&toy).unwrap() {
-            let entry = entry.unwrap();
-            if entry.file_type().unwrap().is_file() {
-                std::fs::copy(entry.path(), tmp.path().join(entry.file_name())).unwrap();
-            }
-        }
-        let path = tmp.path().join("particles.py");
-        let particles = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(particles.matches("charge=-1,").count(), 1);
-        std::fs::write(
-            &path,
-            particles.replacen("charge=-1,", "charge=Param.MLT.value,", 1),
-        )
-        .unwrap();
+        model_copy::copy_model("vibegraph_toy_UFO", tmp.path());
+        model_copy::replace_once(
+            tmp.path(),
+            "particles.py",
+            "charge=-1,",
+            "charge=Param.MLT.value,",
+        );
 
         let parsed = ParsedModel::parse(tmp.path()).unwrap();
         let charge = |pdg: i64| {

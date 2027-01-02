@@ -271,15 +271,9 @@ fn try_edited_toy_model(
     edits: &[(&str, &str, &str)],
     appends: &[(&str, &str)],
 ) -> Result<Arc<UFOModel>, UfoError> {
-    let src = toy_ufo_dir();
     let scratch = tempfile::tempdir().expect("create a scratch directory");
     let dst = scratch.path();
-    for entry in std::fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            std::fs::copy(&path, dst.join(path.file_name().unwrap())).unwrap();
-        }
-    }
+    common::model_copy::copy_model("vibegraph_toy_UFO", dst);
     for (file, from, to) in edits {
         let text = std::fs::read_to_string(dst.join(file)).unwrap();
         assert!(

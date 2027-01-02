@@ -424,6 +424,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+    use crate::model_copy;
     use crate::runcard::ParamValue;
     use crate::ufo::sm::sm_model;
 
@@ -540,12 +541,7 @@ mod tests {
         for dir in ["toy", "toy-x"] {
             let to = tmp.path().join(dir);
             std::fs::create_dir(&to).unwrap();
-            for entry in std::fs::read_dir(&toy).unwrap() {
-                let entry = entry.unwrap();
-                if entry.file_type().unwrap().is_file() {
-                    std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
-                }
-            }
+            model_copy::copy_model("vibegraph_toy_UFO", &to);
             std::fs::copy(
                 toy.join("restrict_dipole.dat"),
                 to.join("restrict_default.dat"),

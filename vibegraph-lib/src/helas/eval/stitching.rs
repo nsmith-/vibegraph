@@ -28,6 +28,7 @@ use crate::diagrams::diagram::{CanonicalDiagram, Diagram, OnShell};
 use crate::diagrams::parse::parse_proc_card_ast;
 use crate::diagrams::schannel::{match_resonances, Resonance};
 use crate::diagrams::DiagramSet;
+use crate::model_copy;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::{EvaluatedModel, UFOModel};
 
@@ -483,20 +484,9 @@ fn stitched_arrowless_lines_are_the_filtered_final_state() {
 /// is given a diquark of one.
 #[test]
 fn identical_dirac_fermions_on_one_line_are_stitched_once() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../validation/ufo/vibegraph_toy_chain_UFO");
     let scratch = tempfile::tempdir().unwrap();
-    for entry in std::fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "py") {
-            std::fs::copy(&path, scratch.path().join(path.file_name().unwrap())).unwrap();
-        }
-    }
-    let append = |file: &str, tail: &str| {
-        let path = scratch.path().join(file);
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, format!("{text}\n{tail}\n")).unwrap();
-    };
+    model_copy::copy_model("vibegraph_toy_chain_UFO", scratch.path());
+    let append = |file: &str, tail: &str| model_copy::append(scratch.path(), file, tail);
     append(
         "particles.py",
         "uu = Particle(pdg_code=9000007, name='uu', antiname='uu~', spin=1, color=1, \

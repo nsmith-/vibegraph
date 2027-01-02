@@ -4,9 +4,11 @@
 //! The per-diagram agreement with MadGraph is `standalone_jamps`'s. This file holds
 //! the refusals that have no MadGraph counterpart to compare against.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+mod common;
 
+use std::path::PathBuf;
+
+use common::toy_with;
 use vibegraph::diagrams::{
     generate_from_proc_card, parse_proc_card, DiagramError, DiagramSet, ParsingOptions,
 };
@@ -48,27 +50,6 @@ fn a_majorana_pair_vertex_odd_under_conjugation_is_refused() {
     ] {
         assert!(message.contains(needle), "{needle:?} not in: {message}");
     }
-}
-
-/// The committed toy model `name`, loaded from a scratch copy with each `(file, tail)`
-/// appended to its file.
-fn toy_with(name: &str, appends: &[(&str, &str)]) -> Arc<UFOModel> {
-    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../validation/ufo")
-        .join(name);
-    let scratch = tempfile::tempdir().expect("create a scratch directory");
-    for entry in std::fs::read_dir(&src).expect("read the toy model directory") {
-        let path = entry.expect("read a toy model entry").path();
-        if path.is_file() {
-            std::fs::copy(&path, scratch.path().join(path.file_name().unwrap())).unwrap();
-        }
-    }
-    for (file, tail) in appends {
-        let path = scratch.path().join(file);
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, format!("{text}\n{tail}\n")).unwrap();
-    }
-    UFOModel::load(scratch.path(), None).expect("the edited toy model loads")
 }
 
 fn generate(process: &str, model: &UFOModel) -> Result<Vec<DiagramSet>, DiagramError> {

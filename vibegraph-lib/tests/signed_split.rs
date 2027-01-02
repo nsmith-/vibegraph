@@ -23,59 +23,17 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
-use common::{generate_with, sm_model};
-use vibegraph::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
+use common::squared_orders::Table;
+use vibegraph::helas::eval::BoundAmplitude;
 use vibegraph::helas::LorentzVector;
-use vibegraph::ufo::slha::ParamCard;
-use vibegraph::ufo::{EvaluatedModel, UFOModel};
 
 const REL_TOL: f64 = 1e-12;
 
 /// MadGraph's `LIMHEL`.
 const LIMHEL: f64 = 1e-8;
 
-struct Table {
-    json: serde_json::Value,
-    evaluator: AmplitudeEvaluator,
-    evaluated: EvaluatedModel,
-}
-
 impl Table {
-    fn load(key: &str) -> Self {
-        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-        let path = repo.join(format!("validation/madgraph/squared_orders/{key}.json"));
-        let text =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let model = match json["model"].as_str().unwrap() {
-            "sm" => sm_model(),
-            _ => UFOModel::load(
-                &repo.join(json["ufo"]["dir"].as_str().unwrap()),
-                Some(&repo.join(json["ufo"]["restrict_card"].as_str().unwrap())),
-            )
-            .unwrap_or_else(|e| panic!("{key}: {e}")),
-        };
-        let card: ParamCard = json["param_card"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|l| l.as_str().unwrap())
-            .collect::<Vec<_>>()
-            .join("\n")
-            .parse()
-            .unwrap();
-        let evaluated = EvaluatedModel::from_model_card(model.clone(), &card).unwrap();
-        let set = generate_with(json["process"].as_str().unwrap(), model.as_ref()).remove(0);
-        let evaluator = AmplitudeEvaluator::compile(&set, model.as_ref()).unwrap();
-        Table {
-            json,
-            evaluator,
-            evaluated,
-        }
-    }
-
     fn points(&self) -> &[serde_json::Value] {
         self.json["points"].as_array().unwrap()
     }

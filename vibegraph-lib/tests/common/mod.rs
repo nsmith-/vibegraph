@@ -4,10 +4,12 @@ pub mod banked_lhe;
 pub mod leshouche;
 pub mod manifest;
 pub mod mg_graphs;
+pub mod model_copy;
 pub mod pdfset;
 pub mod report;
 pub mod seed_record;
 pub mod seeds;
+pub mod squared_orders;
 
 // Here rather than beside either item: `report.rs` and `seeds.rs` are each
 // included by path into test targets that do not carry the other.
@@ -110,6 +112,17 @@ pub fn ufo_path(model: &str) -> std::path::PathBuf {
 
 pub fn sm_model() -> Arc<UFOModel> {
     interned_sm(SMRestrict::Default)
+}
+
+/// The committed toy model `name`, loaded from a scratch copy with each `(file, tail)`
+/// appended to its file.
+pub fn toy_with(name: &str, appends: &[(&str, &str)]) -> Arc<UFOModel> {
+    let scratch = tempfile::tempdir().expect("create a scratch directory");
+    model_copy::copy_model(name, scratch.path());
+    for (file, tail) in appends {
+        model_copy::append(scratch.path(), file, tail);
+    }
+    UFOModel::load(scratch.path(), None).expect("the edited toy model loads")
 }
 
 /// SM loaded with the `lepton_masses` restriction (`import model sm-lepton_masses`),

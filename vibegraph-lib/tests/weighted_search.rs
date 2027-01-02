@@ -24,6 +24,7 @@ mod common;
 
 use std::path::PathBuf;
 
+use common::model_copy;
 use vibegraph::diagrams::{
     generate_from_proc_card, parse_proc_card, DiagramError, DiagramSet, ParsingOptions,
 };
@@ -186,20 +187,10 @@ fn a_final_state_gluon_pair_without_a_qcd_vertex_is_refused() {
 /// search trials `fw~ fw > g g` without its gluons.
 #[test]
 fn a_gluon_trial_on_a_model_without_a_qcd_hierarchy_is_refused_by_name() {
-    let toy = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../validation/ufo/vibegraph_toy_weighted_UFO");
     let tmp = tempfile::tempdir().unwrap();
-    for entry in std::fs::read_dir(&toy).unwrap() {
-        let entry = entry.unwrap();
-        if entry.file_type().unwrap().is_file() {
-            std::fs::copy(entry.path(), tmp.path().join(entry.file_name())).unwrap();
-        }
-    }
+    model_copy::copy_model("vibegraph_toy_weighted_UFO", tmp.path());
     let edit = |file: &str, from: &str, to: &str| {
-        let path = tmp.path().join(file);
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text.matches(from).count(), 1, "{file}: `{from}`");
-        std::fs::write(&path, text.replacen(from, to, 1)).unwrap();
+        model_copy::replace_once(tmp.path(), file, from, to);
     };
     edit("particles.py", "pdg_code=9000122", "pdg_code=21");
     edit(

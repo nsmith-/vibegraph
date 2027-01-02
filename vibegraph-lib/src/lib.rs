@@ -16,6 +16,9 @@ pub mod helas;
 #[cfg(test)]
 mod lane_close;
 pub mod lhef;
+#[cfg(test)]
+#[path = "../tests/common/model_copy.rs"]
+mod model_copy;
 pub mod multiplicity;
 pub mod onshell;
 pub mod pairing;

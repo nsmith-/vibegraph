@@ -45,6 +45,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
+    use crate::model_copy;
     use crate::ufo::identity::model_digest;
     use crate::ufo::ParsedModel;
 
@@ -162,15 +163,9 @@ uscl = Particle(pdg_code=9000255, name='uscl', antiname='uscl~', spin=1, color=1
     /// `vibegraph_toy_UFO` copied into `dir` with `appended` at the end of its
     /// `particles.py`.
     fn edited_toy(dir: &Path, appended: &str) -> PathBuf {
-        let source = repo_root().join("validation/ufo/vibegraph_toy_UFO");
         let model = dir.join("vibegraph_toy_edited_UFO");
         std::fs::create_dir_all(&model).unwrap();
-        for entry in std::fs::read_dir(&source).unwrap() {
-            let entry = entry.unwrap();
-            if entry.file_type().unwrap().is_file() {
-                std::fs::copy(entry.path(), model.join(entry.file_name())).unwrap();
-            }
-        }
+        model_copy::copy_model("vibegraph_toy_UFO", &model);
         let particles = model.join("particles.py");
         let mut text = std::fs::read_to_string(&particles).unwrap();
         text.push_str(appended);

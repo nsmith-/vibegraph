@@ -445,6 +445,7 @@ impl DiagramArtifact {
 }
 
 #[cfg(test)]
+    use crate::model_copy;
 mod tests {
     use std::path::PathBuf;
 
@@ -885,22 +886,10 @@ mod tests {
     /// `vibegraph_toy_UFO` copied into `dir`, its scalar `st` given `flag`
     /// (empty for none), loaded under `restrict_all`.
     fn toy_model_with_scalar_flag(dir: &Path, flag: &str) -> LoadedModel {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/ufo/vibegraph_toy_UFO");
-        for entry in std::fs::read_dir(&src).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_file() {
-                std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
-            }
-        }
-        let particles = std::fs::read_to_string(dir.join("particles.py")).unwrap();
+        model_copy::copy_model("vibegraph_toy_UFO", dir);
         let anchor = "antitexname='S',";
-        assert_eq!(
-            particles.matches(anchor).count(),
-            1,
-            "the toy scalar's anchor"
-        );
-        let flagged = particles.replace(anchor, &format!("{anchor}\n              {flag}"));
-        std::fs::write(dir.join("particles.py"), flagged).unwrap();
+        let flagged = format!("{anchor}\n              {flag}");
+        model_copy::replace_once(dir, "particles.py", anchor, &flagged);
         LoadedModel::from_dir(
             dir,
             Some(&dir.join("restrict_all.dat")),
