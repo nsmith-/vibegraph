@@ -30,18 +30,22 @@
 //! configurations that carry a zeroed line removed.
 //!
 //! `$` is a property of the process line and MadGraph marks each subprocess's
-//! own diagrams, so each subprocess gets its own veto; flavour groups sharing one
-//! matrix element are required to share the marking too ([`check_group_members`]).
+//! own diagrams, so each subprocess gets its own veto from its own line's list
+//! ([`OnShellLists`]). Subprocesses marked differently never share a flavour
+//! group, as MadGraph's `IdentifyMETag` keeps apart matrix elements of different
+//! process numbers or `onshell` flags (`helas_objects.py:59`);
+//! [`check_group_members`] holds a group to it.
 
 use thiserror::Error;
 
 use crate::cuts::Cuts;
 use crate::diagrams::diagram::{Diagram, OnShell, Prop};
 use crate::diagrams::schannel::oriented_s_channel_id;
-use crate::diagrams::DiagramSet;
+use crate::diagrams::{DiagramSet, OnShellLists};
 use crate::hadronic::{compile_class, HadronicError};
 use crate::helas::eval::AmplitudeEvaluator;
 use crate::helas::repr::lorentz::LorentzVector;
+use crate::pairing::{pairing_sets, PairingSplit};
 use crate::proton::{FlavorGroup, FlavorGroups};
 use crate::runcard::RunCard;
 use crate::ufo::{EvaluatedModel, UFOModel};
@@ -76,17 +80,10 @@ pub enum OnShellVetoError {
          restriction marks"
     )]
     GroupMarkingDiffers { a: String, b: String },
-    /// A `$` restriction on a subprocess whose `cut_decays = F` filter is
-    /// pairing-weighted: the pairing weights would be formed from the pairings'
-    /// unvetoed amplitudes while the term they multiply is vetoed. Refused
-    /// whether or not the subprocess's diagrams carry a line the `$` marks.
-    #[error(
-        "'{process}' carries a '$' veto, and its cut_decays = F exemption varies across \
-         pairings or subprocesses, so each carries its own weight formed from amplitudes the \
-         veto does not reach; that combination is not implemented. Integrate with \
-         cut_decays = T, or without the '$' restriction"
-    )]
-    PairingWeighted { process: String },
+    /// A subprocess whose process number no line of the card has, so its `$`
+    /// list is unknown.
+    #[error("no process line of the card has the process number of '{process}'")]
+    UnknownLine { process: String },
 }
 
 /// The run card's window for the marked propagators.
@@ -195,6 +192,10 @@ pub struct OnShellVeto {
     /// where no diagram is left, with its colour flows' indices in the whole
     /// amplitude's basis.
     patterns: Vec<Option<(AmplitudeEvaluator, Vec<usize>)>>,
+    /// Per pairing amplitude of a subprocess under a pairing-weighted filter
+    /// ([`PairingSplit`]), the veto on that pairing's own diagrams, `None` where
+    /// they carry no marked line; empty for every other subprocess.
+    pairings: Vec<Option<OnShellVeto>>,
 }
 
 impl std::fmt::Debug for OnShellVeto {
@@ -307,7 +308,42 @@ impl OnShellVeto {
             lines,
             config_lines,
             patterns,
+            pairings: Vec::new(),
         }))
+    }
+
+    /// This veto with one of its own on each pairing of `split`, the pairings of
+    /// `set` under `cuts`, so that the pairing weights are formed from the
+    /// amplitudes the veto leaves ([`crate::pairing`]).
+    ///
+    /// # Panics
+    ///
+    /// If `split` is not the split of `set` under `cuts`.
+    fn with_pairings(
+        mut self,
+        set: &DiagramSet,
+        split: &PairingSplit,
+        cuts: &Cuts,
+        forbidden: &[i64],
+        evaluated: &EvaluatedModel,
+    ) -> Result<Self, OnShellVetoError> {
+        let subsets = pairing_sets(set, cuts, evaluated)
+            .expect("a split is of a pairing-weighted filter")
+            .expect("the filter a split was formed under has every exemption")
+            .sets;
+        assert_eq!(subsets.len(), split.amplitudes().len());
+        self.pairings = subsets
+            .iter()
+            .zip(split.amplitudes())
+            .map(|(subset, eval)| OnShellVeto::new(subset, eval, forbidden, evaluated, self.window))
+            .collect::<Result<_, _>>()?;
+        Ok(self)
+    }
+
+    /// Per pairing amplitude, its veto; empty for a subprocess without pairing
+    /// amplitudes.
+    pub(crate) fn pairings(&self) -> &[Option<OnShellVeto>] {
+        &self.pairings
     }
 
     /// The number of configurations of the whole amplitude.
@@ -375,31 +411,55 @@ impl OnShellVeto {
     }
 }
 
+/// The `$` list of `set`'s own process line.
+fn list_of<'l>(set: &DiagramSet, lists: &'l OnShellLists) -> Result<&'l [i64], OnShellVetoError> {
+    lists
+        .of(&set.diagrams)
+        .ok_or_else(|| OnShellVetoError::UnknownLine {
+            process: set.label(),
+        })
+}
+
 /// One veto per subprocess, pairing each non-empty set of `sets` with the
-/// evaluator compiled from it (in order, as `compile_subprocesses` pairs them).
-/// Empty when `forbidden` is: an unrestricted card compiles nothing here.
+/// evaluator compiled from it (in order, as `compile_subprocesses` pairs them),
+/// each from its own process line's list. Empty when no line has one: an
+/// unrestricted card compiles nothing here.
 pub fn subprocess_vetoes(
     sets: &[DiagramSet],
     evals: &[AmplitudeEvaluator],
-    forbidden: &[i64],
+    lists: &OnShellLists,
     evaluated: &EvaluatedModel,
     card: &RunCard,
 ) -> Result<Vec<Option<OnShellVeto>>, OnShellVetoError> {
-    if forbidden.is_empty() {
+    if lists.is_empty() {
         return Ok(Vec::new());
     }
     let window = BwWindow::from_run_card(card);
     sets.iter()
         .filter(|s| !s.diagrams.is_empty())
         .zip(evals)
-        .map(|(set, eval)| OnShellVeto::new(set, eval, forbidden, evaluated, window))
+        .map(|(set, eval)| OnShellVeto::new(set, eval, list_of(set, lists)?, evaluated, window))
         .collect()
 }
 
 /// What `$` marks on one subprocess, independent of diagram order: per diagram,
 /// its marked lines as (outgoing legs, mass parameter, width parameter), and
 /// the diagrams as a sorted multiset.
-type Marking = Vec<Vec<(Vec<usize>, String, String)>>;
+pub(crate) type Marking = Vec<Vec<(Vec<usize>, String, String)>>;
+
+/// What `lists` marks on `set`, its legs in the order the set holds them: what
+/// two subprocesses have to share to share a flavour group. `None` where no line
+/// has a `$` list.
+pub(crate) fn set_marking(
+    set: &DiagramSet,
+    lists: &OnShellLists,
+    model: &UFOModel,
+) -> Result<Option<Marking>, OnShellVetoError> {
+    if lists.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(marking(&set.diagrams, list_of(set, lists)?, model)))
+}
 
 fn marking(diagrams: &[Diagram], forbidden: &[i64], model: &UFOModel) -> Marking {
     let mut out: Marking = diagrams
@@ -425,23 +485,24 @@ fn marking(diagrams: &[Diagram], forbidden: &[i64], model: &UFOModel) -> Marking
 
 /// Refuse a flavour group whose members `$` marks differently from its
 /// representative. The group's members share one evaluator, one set of
-/// diagrams and so one set of amplitudes with marked lines removed; MadEvent marks each subprocess's own diagrams, and
-/// only a group whose members agree on the marking is described by one veto.
-/// That fails only where the `$` list is not closed under the relabelling the
-/// group makes — a member whose propagator is the antiparticle of the
-/// representative's, say, under `$ w+` alone.
+/// diagrams and so one set of amplitudes with marked lines removed, so only a
+/// group whose members agree on the marking is described by one veto. A
+/// decomposition that was given the card's lists puts subprocesses marked
+/// differently into groups of their own
+/// ([`derive_flavor_groups_with`](crate::proton::derive_flavor_groups_with));
+/// one that was not may join them.
 ///
-/// Each member's marking is read off its own diagrams, legs in the
-/// representative's positions, never looked up by flavour: one decay chain can
-/// give two subprocesses of the same particles (two decay assignments), and
-/// they are marked differently.
+/// Each member's marking is read off its own diagrams and its own line's list,
+/// legs in the representative's positions, never looked up by flavour: one decay
+/// chain can give two subprocesses of the same particles (two decay
+/// assignments), and they are marked differently.
 pub(crate) fn check_group_members(
     groups: &FlavorGroups,
-    forbidden: &[i64],
+    lists: &OnShellLists,
     model: &UFOModel,
 ) -> Result<(), OnShellVetoError> {
     for g in groups.groups() {
-        let (rep, members) = group_markings(g, forbidden, model);
+        let (rep, members) = group_markings(g, lists, model)?;
         first_differing_member(&g.diagram_set().label(), &rep, &members)?;
     }
     Ok(())
@@ -450,17 +511,25 @@ pub(crate) fn check_group_members(
 /// A group's representative marking, and each member's label and marking.
 fn group_markings(
     group: &FlavorGroup,
-    forbidden: &[i64],
+    lists: &OnShellLists,
     model: &UFOModel,
-) -> (Marking, Vec<(String, Marking)>) {
-    let rep = marking(group.diagrams(), forbidden, model);
+) -> Result<(Marking, Vec<(String, Marking)>), OnShellVetoError> {
+    let representative = group.diagram_set();
+    let rep = marking(
+        &representative.diagrams,
+        list_of(representative, lists)?,
+        model,
+    );
     let members = (0..group.members().len())
         .map(|i| {
             let set = group.member_diagram_set(i);
-            (set.label(), marking(&set.diagrams, forbidden, model))
+            Ok((
+                set.label(),
+                marking(&set.diagrams, list_of(set, lists)?, model),
+            ))
         })
-        .collect();
-    (rep, members)
+        .collect::<Result<_, OnShellVetoError>>()?;
+    Ok((rep, members))
 }
 
 fn first_differing_member(
@@ -478,55 +547,71 @@ fn first_differing_member(
 }
 
 /// One veto per flavour group, in group order, each built on the group's
-/// representative. Empty when `forbidden` is.
+/// representative and its process line's list. Empty when no line has one.
 pub fn group_vetoes(
     groups: &FlavorGroups,
-    forbidden: &[i64],
+    lists: &OnShellLists,
     evaluated: &EvaluatedModel,
     card: &RunCard,
 ) -> Result<Vec<Option<OnShellVeto>>, OnShellVetoError> {
-    if forbidden.is_empty() {
+    if lists.is_empty() {
         return Ok(Vec::new());
     }
     let window = BwWindow::from_run_card(card);
-    check_group_members(groups, forbidden, evaluated.model())?;
+    check_group_members(groups, lists, evaluated.model())?;
     groups
         .groups()
         .iter()
         .map(|g| {
-            if g.cuts().is_pairing_weighted() {
-                return Err(OnShellVetoError::PairingWeighted {
-                    process: g.diagram_set().label(),
-                });
+            let set = g.diagram_set();
+            let list = list_of(set, lists)?;
+            let veto = OnShellVeto::new(set, g.evaluator(), list, evaluated, window)?;
+            match (veto, g.pairing_split()) {
+                (Some(veto), Some(split)) => veto
+                    .with_pairings(set, split, g.cuts(), list, evaluated)
+                    .map(Some),
+                (veto, _) => Ok(veto),
             }
-            OnShellVeto::new(g.diagram_set(), g.evaluator(), forbidden, evaluated, window)
         })
         .collect()
 }
 
-/// Refuse a fixed-beam process with a `$` restriction, whose `vetoes` are one
-/// per non-empty set of `sets` as [`subprocess_vetoes`] builds them (empty
-/// without one), when `cuts`, the process's one filter, is pairing-weighted
-/// ([`OnShellVetoError::PairingWeighted`]).
-pub fn refuse_vetoed_pairing_weights(
+/// Give each of `vetoes`, a fixed-beam process's as [`subprocess_vetoes`] builds
+/// them, the vetoes of its subprocess's pairings, where `cuts`, the process's one
+/// filter, is pairing-weighted. `splits` are
+/// [`subprocess_pairing_splits`](crate::pairing::subprocess_pairing_splits) of the
+/// same `sets` and `cuts`: with none the vetoes come back as they are.
+pub fn with_pairing_vetoes(
+    vetoes: Vec<Option<OnShellVeto>>,
     sets: &[DiagramSet],
-    vetoes: &[Option<OnShellVeto>],
+    splits: &[Option<PairingSplit>],
     cuts: &Cuts,
-) -> Result<(), OnShellVetoError> {
-    if vetoes.is_empty() || !cuts.is_pairing_weighted() {
-        return Ok(());
+    lists: &OnShellLists,
+    evaluated: &EvaluatedModel,
+) -> Result<Vec<Option<OnShellVeto>>, OnShellVetoError> {
+    if splits.is_empty() {
+        return Ok(vetoes);
     }
-    let process = sets
-        .iter()
-        .find(|s| !s.diagrams.is_empty())
-        .map_or_else(String::new, DiagramSet::label);
-    Err(OnShellVetoError::PairingWeighted { process })
+    vetoes
+        .into_iter()
+        .zip(sets.iter().filter(|s| !s.diagrams.is_empty()))
+        .zip(splits)
+        .map(|((veto, set), split)| match (veto, split) {
+            (Some(veto), Some(split)) => veto
+                .with_pairings(set, split, cuts, list_of(set, lists)?, evaluated)
+                .map(Some),
+            (veto, _) => Ok(veto),
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+    use crate::diagrams::{
+        forbidden_onshell_lists, generate_from_proc_card, parse_proc_card, DiagramError,
+        EnumerationPool, ParsingOptions,
+    };
     use crate::helas::eval::BoundAmplitude;
     use crate::proton::derive_flavor_groups;
     use crate::ufo::particles::{Particle, ParticleId};
@@ -547,6 +632,12 @@ mod tests {
             .into_iter()
             .filter(|s| !s.diagrams.is_empty())
             .collect()
+    }
+
+    /// The `$` lists of a card's process lines.
+    fn lists(card: &str, model: &UFOModel) -> OnShellLists {
+        let card = parse_proc_card(card, &ParsingOptions::default()).unwrap();
+        forbidden_onshell_lists(&card, model).unwrap()
     }
 
     fn compiled(process: &str, evaluated: &EvaluatedModel) -> (DiagramSet, AmplitudeEvaluator) {
@@ -901,38 +992,55 @@ mod tests {
         assert_eq!(veto.pattern(&at(40.0)), 0);
     }
 
-    /// A `$` restriction on a group whose `cut_decays = F` filter is
-    /// pairing-weighted is refused by name before integration: the pairing
-    /// weights are formed from the pairings' unvetoed amplitudes while the term
-    /// they multiply is vetoed. `u u~ > z u u~ $ a, z > u u~` has identical quarks
-    /// in the core and in the decay.
+    /// Under a pairing-weighted `cut_decays = F` filter a group's veto holds one of
+    /// its own per pairing, marking that pairing's diagrams: on
+    /// `g g > z u u~ $ h, z > u u~` no diagram carries an `h`, and on
+    /// `u d~ > z e+ ve $ w+, z > e+ e-` each of the two pairings has the two `W+`
+    /// lines its own core carries, so that neither alone has the four the group has.
     #[test]
-    fn a_veto_on_a_pairing_weighted_group_is_refused() {
+    fn a_pairing_weighted_group_has_a_veto_per_pairing() {
         let model = sm_model(SMRestrict::Default);
         let evaluated = EvaluatedModel::from_model(Arc::clone(&model));
-        let a = [particle(&model, "a").pdg_code];
-        let card = RunCard::parse(
-            "  1 = lpp1\n  1 = lpp2\n  F = cut_decays\n  20.0 = ptj\n  5.0 = etaj\n  0.4 = drjj\n",
-        )
-        .unwrap();
-        let all = sets("u u~ > z u u~, z > u u~", &model);
-        let groups = derive_flavor_groups(all, &model, &evaluated, &card).unwrap();
-        assert!(groups.groups()[0].cuts().is_pairing_weighted());
-        let message = match group_vetoes(&groups, &a, &evaluated, &card) {
-            Ok(_) => panic!("a veto on a pairing-weighted group compiled"),
-            Err(e) => e.to_string(),
+        let card = |cut_decays: &str| {
+            RunCard::parse(&format!(
+                "  1 = lpp1\n  1 = lpp2\n  {cut_decays} = cut_decays\n  10.0 = ptl\n  2.5 = etal\n"
+            ))
+            .unwrap()
         };
-        assert!(
-            message.contains("u u~") && message.contains('$') && message.contains("cut_decays = T"),
-            "{message}"
-        );
-
-        // The same card at cut_decays = T is not pairing-weighted, and its `$`
-        // restriction compiles.
-        let t = RunCard::parse("  1 = lpp1\n  1 = lpp2\n  T = cut_decays\n  20.0 = ptj\n").unwrap();
-        let all = sets("u u~ > z u u~, z > u u~", &model);
-        let groups = derive_flavor_groups(all, &model, &evaluated, &t).unwrap();
-        group_vetoes(&groups, &a, &evaluated, &t).unwrap();
+        let text = "u d~ > z e+ ve $ w+, z > e+ e-";
+        let lists = lists(&format!("generate {text}"), &model);
+        let veto_at = |rc: &RunCard| {
+            let groups = derive_flavor_groups(sets(text, &model), &model, &evaluated, rc).unwrap();
+            let weighted = groups.groups()[0].cuts().is_pairing_weighted();
+            let veto = group_vetoes(&groups, &lists, &evaluated, rc)
+                .unwrap()
+                .remove(0);
+            (weighted, veto.expect("a W+ line"))
+        };
+        let (weighted, veto) = veto_at(&card("F"));
+        assert!(weighted);
+        let own: Vec<&OnShellVeto> = veto
+            .pairings()
+            .iter()
+            .map(|v| v.as_ref().unwrap())
+            .collect();
+        assert_eq!(own.len(), 2);
+        for v in &own {
+            assert!(v.lines.iter().all(|l| veto.lines.contains(l)));
+            assert!(
+                v.n_lines() < veto.n_lines(),
+                "{:?} of {:?}",
+                v.lines,
+                veto.lines
+            );
+        }
+        assert!(veto
+            .lines
+            .iter()
+            .all(|l| own.iter().any(|v| v.lines.contains(l))));
+        let (weighted, veto) = veto_at(&card("T"));
+        assert!(!weighted);
+        assert!(veto.pairings().is_empty());
     }
 
     /// A flavour group's members share the representative's marking on
@@ -941,7 +1049,7 @@ mod tests {
     fn group_members_must_share_the_marking() {
         let model = sm_model(SMRestrict::Default);
         let evaluated = EvaluatedModel::from_model(Arc::clone(&model));
-        let z = [particle(&model, "z").pdg_code];
+        let z = lists("generate p p > e+ e- $ z", &model);
         let all = sets("p p > e+ e-", &model);
         let groups = derive_flavor_groups(all, &model, &evaluated, &RunCard::default()).unwrap();
         assert!(groups.groups().iter().any(|g| g.members().len() > 1));
@@ -954,12 +1062,89 @@ mod tests {
             .iter()
             .find(|g| g.members().len() > 1)
             .unwrap();
-        let (rep, mut members) = group_markings(group, &z, &model);
+        let (rep, mut members) = group_markings(group, &z, &model).unwrap();
         assert!(members.iter().all(|(_, own)| *own == rep));
         members[1].1.clear();
         assert!(matches!(
             first_differing_member(&group.diagram_set().label(), &rep, &members),
             Err(OnShellVetoError::GroupMarkingDiffers { .. })
         ));
+    }
+
+    /// Two process lines, each with its own `$` list, on `u u~` and `c c~`: one
+    /// matrix element, marked on the first line only. The decomposition gives each
+    /// its own group, and only the first has a veto. The same card with one list on
+    /// both lines keeps them in one group.
+    #[test]
+    fn lines_with_different_lists_are_marked_apart() {
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(Arc::clone(&model));
+        let decompose = |first: &str, second: &str| {
+            let card = parse_proc_card(
+                &format!("generate u u~ > e+ e- $ {first}\nadd process c c~ > e+ e- $ {second}\n"),
+                &ParsingOptions::default(),
+            )
+            .unwrap();
+            let mut all = crate::multiplicity::multiplicity_groups(
+                &card,
+                &model,
+                &evaluated,
+                &RunCard::default(),
+                EnumerationPool::Serial,
+            )
+            .unwrap();
+            assert_eq!(all.groups.len(), 1);
+            let vetoes: Vec<bool> = all.vetoes.remove(0).iter().map(Option::is_some).collect();
+            let members: Vec<Vec<String>> = all.groups[0]
+                .groups()
+                .iter()
+                .map(|g| {
+                    (0..g.members().len())
+                        .map(|i| g.member_diagram_set(i).label())
+                        .collect()
+                })
+                .collect();
+            (members, vetoes)
+        };
+        let (u, c) = ("u u~ > e+ e-", "c c~ > e+ e-");
+        assert_eq!(
+            decompose("z", "h"),
+            (vec![vec![u.into()], vec![c.into()]], vec![true, false])
+        );
+        assert_eq!(
+            decompose("h", "z"),
+            (vec![vec![u.into()], vec![c.into()]], vec![false, true])
+        );
+        assert_eq!(
+            decompose("z", "z"),
+            (vec![vec![u.into(), c.into()]], vec![true])
+        );
+    }
+
+    /// A subprocess's list is found by its process number, so two lines sharing one
+    /// have to agree on it, in any order of writing.
+    #[test]
+    fn lines_sharing_a_process_number_must_share_the_list() {
+        let model = sm_model(SMRestrict::Default);
+        let read = |first: &str, second: &str| {
+            let card = parse_proc_card(
+                &format!(
+                    "generate u u > e+ e- u u {first}\nadd process d d > e+ e- d d {second}\n"
+                ),
+                &ParsingOptions::default(),
+            )
+            .unwrap();
+            forbidden_onshell_lists(&card, &model)
+        };
+        assert!(matches!(
+            read("$ z @1", "$ h @1"),
+            Err(DiagramError::MixedOnShellVeto { .. })
+        ));
+        assert!(matches!(
+            read("$ z @1", "@1"),
+            Err(DiagramError::MixedOnShellVeto { .. })
+        ));
+        assert_eq!(read("$ z h @1", "$ h z @1").unwrap().ids(), [23, 25]);
+        assert_eq!(read("$ z @1", "$ h @2").unwrap().ids(), [23, 25]);
     }
 }

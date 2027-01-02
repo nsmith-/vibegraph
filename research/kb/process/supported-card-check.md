@@ -83,8 +83,8 @@ The module table in `check.rs` still marks `SquaredOrder`, `WeightedOrder`, `Cha
 and `PropagatorPolarization` "not planned". Squared-order constraints were put in scope by
 the user on 2026-10-09, and the other two have open backlog items (linked above); the
 backlog, not that column, is current. Card-level refusals that need the
-model live in `DiagramError` (for example `MixedOnShellVeto`,
-[backlog](../backlog/feature/onshell-veto-lists-differing-per-line-refused.md)).
+model live in `DiagramError` (for example `MixedOnShellVeto`, two lines of one process
+number with different `$` lists: [s-channel restrictions](s-channel-restrictions.md)).
 
 ## Squared-order constraints are refused, never dropped
 

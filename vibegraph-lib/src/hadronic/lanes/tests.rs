@@ -22,10 +22,10 @@
 use super::*;
 use crate::cuts::ForcedResonances;
 use crate::diagrams::{
-    forbidden_onshell_ids, generate_from_proc_card, parse_proc_card, ParsingOptions,
+    forbidden_onshell_lists, generate_from_proc_card, parse_proc_card, ParsingOptions,
 };
 use crate::lane_close::{assert_all_rel, assert_rel};
-use crate::onshell::subprocess_vetoes;
+use crate::onshell::{subprocess_vetoes, with_pairing_vetoes};
 use crate::pairing::subprocess_pairing_splits;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::unweight::lane_values_by_point;
@@ -103,9 +103,11 @@ fn case(proc: &str, card: &str) -> Case {
         .map(|&id| evaluated.mass(id))
         .collect();
     let avg = initial_spin_color_average(rep, &m, &evaluated);
-    let forbidden = forbidden_onshell_ids(&proc_card, &m).expect("forbidden lines");
+    let forbidden = forbidden_onshell_lists(&proc_card, &m).expect("forbidden lines");
     let vetoes = subprocess_vetoes(&sets, &evals, &forbidden, &evaluated, &card).expect("vetoes");
     let pairings = subprocess_pairing_splits(&sets, &cuts, &m, &evaluated).expect("pairings");
+    let vetoes = with_pairing_vetoes(vetoes, &sets, &pairings, &cuts, &forbidden, &evaluated)
+        .expect("pairing vetoes");
     Case {
         m,
         evaluated,
@@ -485,6 +487,230 @@ fn an_onshell_vetoed_matrix_element_is_the_scalar_value_lane_by_lane() {
         seen.zero_passing > 20,
         "too few vetoed passing points: {seen:?}"
     );
+}
+
+const ZEV_VETO: &str = "generate u d~ > z e+ ve $ w+, z > e+ e-";
+
+/// The scalar flat-map value of `c` at each of `points`.
+fn flat_values(c: &Case, points: &[Vec<f64>]) -> Vec<f64> {
+    let amps = bounds(c);
+    let setup = Setup {
+        running: false,
+        multichannel: false,
+    };
+    let integ = integrand(c, &amps, LaneWidth::One, setup);
+    points.iter().map(|u| integ.value(u)).collect()
+}
+
+fn flat_points(c: &Case, n: usize, seed: u64) -> Vec<Vec<f64>> {
+    let amps = bounds(c);
+    let setup = Setup {
+        running: false,
+        multichannel: false,
+    };
+    let ndim = integrand(c, &amps, LaneWidth::One, setup).point_ndim();
+    let mut stream = SubStream::from_stream(seed, 11);
+    (0..n).map(|_| stream.uniforms::<f64>(ndim)).collect()
+}
+
+/// A pairing-weighted chain with marked lines: each point's weight and matrix
+/// element, both vetoed, through the scalar copies.
+#[test]
+fn a_vetoed_pairing_weighted_matrix_element_is_the_scalar_value_lane_by_lane() {
+    let c = case(
+        ZEV_VETO,
+        "  F = cut_decays\n  20.0 = ptl\n  1.5 = etal\n  0.4 = drll\n",
+    );
+    assert!(c.cuts.is_pairing_weighted());
+    let veto = c.vetoes[0].as_ref().expect("a marked line");
+    assert_eq!(veto.pairings().len(), 2);
+    let setup = Setup {
+        running: false,
+        multichannel: true,
+    };
+    assert!(!route(&c, setup).2);
+    assert_exercised(&check_case::<4>(&c, setup, 2), "vetoed, pairing-weighted");
+}
+
+/// A vetoed card's `cut_decays = F` value is a share of its unfiltered one, all
+/// of it wherever `cut_decays = T`, which no decay product is exempt from and
+/// which weighs nothing, accepts the point.
+#[test]
+fn a_vetoed_pairing_weighted_value_is_a_share_of_the_unweighted_one() {
+    let cuts = |f: &str| format!("  {f} = cut_decays\n  20.0 = ptl\n  1.5 = etal\n");
+    let exempt = case(ZEV_VETO, &cuts("F"));
+    let strict = case(ZEV_VETO, &cuts("T"));
+    let open = case(
+        ZEV_VETO,
+        "  T = cut_decays\n  0.0 = ptl\n  -1.0 = etal\n  0.0 = drll\n",
+    );
+    assert!(exempt.cuts.is_pairing_weighted());
+    assert!(!strict.cuts.is_pairing_weighted() && strict.pairings.is_empty());
+    let points = flat_points(&exempt, 6_000, 0xC105_ED);
+    let values = [&exempt, &strict, &open].map(|c| flat_values(c, &points));
+    let (mut accepted, mut shared) = (0, 0);
+    for i in 0..points.len() {
+        let [f, t, whole] = [values[0][i], values[1][i], values[2][i]];
+        if t != 0.0 {
+            accepted += 1;
+            assert_rel(f, t, 1e-12, format_args!("point {i}"));
+        }
+        if f != 0.0 {
+            assert!((0.0..=whole * (1.0 + 1e-12)).contains(&f), "{f} of {whole}");
+            shared += usize::from(f < whole * (1.0 - 1e-6));
+        }
+    }
+    eprintln!("{accepted} accepted by every filter, {shared} by some");
+    assert!(accepted > 200 && shared > 200, "{accepted}, {shared}");
+}
+
+/// That share is `Σ_p Θ_p |M'_p|² / Σ_q |M'_q|²`, each `|M'_p|²` read here from a
+/// veto built on pairing `p`'s diagrams alone: in the value, in the record
+/// [`FixedBeamIntegrand::select_event`] draws, and whichever of the veto and the
+/// pairings the integrand is given first.
+#[test]
+fn a_vetoed_pairing_weighted_share_is_the_vetoed_pairing_amplitudes() {
+    use crate::onshell::{BwWindow, OnShellVeto};
+    use crate::pairing::pairing_sets;
+    let exempt = case(
+        ZEV_VETO,
+        "  F = cut_decays\n  20.0 = ptl\n  1.5 = etal\n  0.0 = drll\n",
+    );
+    let open = case(
+        ZEV_VETO,
+        "  T = cut_decays\n  0.0 = ptl\n  -1.0 = etal\n  0.0 = drll\n",
+    );
+    let c = &exempt;
+    let split = pairing_sets(&c.sets[0], &c.cuts, &c.evaluated)
+        .expect("pairing-weighted")
+        .expect("every exemption has a filter");
+    let parts: Vec<(u64, AmplitudeEvaluator, OnShellVeto)> = split
+        .bits
+        .iter()
+        .zip(&split.sets)
+        .map(|(&bit, set)| {
+            let eval = compile_class(set, &c.m, &c.evaluated).unwrap();
+            let window = BwWindow::from_run_card(&c.card);
+            let veto = OnShellVeto::new(set, &eval, &[24], &c.evaluated, window).unwrap();
+            (bit, eval, veto.expect("a W+ line"))
+        })
+        .collect();
+    let m2 = |eval: &AmplitudeEvaluator, ext: &[V]| {
+        let bound = BoundAmplitude::<f64>::bind(eval, &c.evaluated);
+        bound.eval_m2(ext, &mut bound.scratch_space())
+    };
+    let amps = bounds(c);
+    let setup = Setup {
+        running: false,
+        multichannel: false,
+    };
+    let veto_first = integrand(c, &amps, LaneWidth::One, setup);
+    let mut pairings_first = FixedBeamIntegrand::new(
+        amps.iter().collect(),
+        &c.cuts,
+        c.initial,
+        c.masses.clone(),
+        c.avg,
+    );
+    pairings_first.use_pairing_weights(&c.pairings, &c.evaluated);
+    pairings_first.use_onshell_veto(&c.vetoes, &c.evaluated);
+
+    let points = flat_points(c, 6_000, 0x5_4A6E);
+    let whole = flat_values(&open, &points);
+    let (mut worst, mut moved, mut momenta) = (0.0f64, 0usize, Vec::new());
+    for (i, u) in points.iter().enumerate() {
+        let value = veto_first.event_in_channel(0, u, &mut momenta);
+        assert_eq!(value, pairings_first.value(u), "point {i}");
+        if value == 0.0 {
+            continue;
+        }
+        let ext = veto_first.externals(&momenta);
+        let passed = c.cuts.pass_pairings(&ext);
+        // `[vetoed, unvetoed]` share of the pairings that pass.
+        let share = [true, false].map(|vetoed| {
+            let squares = parts
+                .iter()
+                .map(|(_, eval, veto)| match veto.pattern(&ext) {
+                    pattern if vetoed && pattern != 0 => veto
+                        .amplitude(pattern)
+                        .map_or(0.0, |(part, _)| m2(part, &ext)),
+                    _ => m2(eval, &ext),
+                });
+            crate::pairing::kept_share(&squares.collect::<Vec<_>>(), &split.bits, passed)
+        });
+        let record = veto_first
+            .select_event(&momenta, 0, u, [0.5; SELECT_EVENT_DRAWS])
+            .expect("a record");
+        worst = worst.max((value / whole[i] - share[0]).abs());
+        worst = worst.max((record.pairing_weight - share[0]).abs());
+        moved += usize::from((share[0] - share[1]).abs() > 1e-3);
+    }
+    eprintln!("worst {worst:.2e}; {moved} shares moved by the veto");
+    assert!(worst < 1e-10, "{worst:.2e}");
+    assert!(moved > 100, "{moved}");
+}
+
+/// A vetoed card's `cut_decays = F` cross section tends to the card's without its
+/// `$` as the veto's window closes, in proportion to the window: over one set of
+/// points, `σ(0) − σ(c)` for a window of `c` widths, and each point's value is
+/// the unvetoed one from some window on.
+///
+/// The window here is the veto's alone. A card's `bwcutoff` also sets which
+/// phase space a decay's own line is taken over.
+#[test]
+fn a_vetoed_pairing_weighted_cross_section_tends_to_the_unvetoed_one() {
+    let cuts = "  F = cut_decays\n  20.0 = ptl\n  1.5 = etal\n  0.4 = drll\n";
+    let mut c = case(ZEV_VETO, cuts);
+    let proc_card = parse_proc_card(ZEV_VETO, &ParsingOptions::default()).unwrap();
+    let lists = forbidden_onshell_lists(&proc_card, &c.m).unwrap();
+    let setup = Setup {
+        running: false,
+        multichannel: true,
+    };
+    let points: Vec<(usize, Vec<f64>)> = {
+        let amps = bounds(&c);
+        let integ = integrand(&c, &amps, LaneWidth::One, setup);
+        let mut stream = SubStream::from_stream(0x0FF_5E1, 3);
+        (0..integ.channel_count())
+            .flat_map(|k| (0..3_000).map(move |_| k))
+            .map(|k| (k, stream.uniforms::<f64>(integ.point_ndim())))
+            .collect()
+    };
+    // Every window on the unvetoed card's map, whose channel weights its own
+    // survey chose.
+    c.vetoes.clear();
+    let values = |vetoes: &[Option<OnShellVeto>]| -> Vec<f64> {
+        let amps = bounds(&c);
+        let mut integ = integrand(&c, &amps, LaneWidth::One, setup);
+        integ.use_onshell_veto(vetoes, &c.evaluated);
+        points
+            .iter()
+            .map(|(k, u)| integ.value_in_channel(*k, u))
+            .collect()
+    };
+    let unvetoed = values(&[]);
+    let sigma0: f64 = unvetoed.iter().sum();
+    let (mut lost, mut moved) = (Vec::new(), Vec::new());
+    for bwcutoff in [15.0, 0.4, 0.2, 0.1, 0.05] {
+        let window = RunCard::parse(&format!("  {bwcutoff} = bwcutoff\n")).unwrap();
+        let vetoes = subprocess_vetoes(&c.sets, &c.evals, &lists, &c.evaluated, &window).unwrap();
+        let vetoes =
+            with_pairing_vetoes(vetoes, &c.sets, &c.pairings, &c.cuts, &lists, &c.evaluated)
+                .unwrap();
+        let vetoed = values(&vetoes);
+        let n = vetoed.iter().zip(&unvetoed).filter(|(a, b)| a != b).count();
+        let share = 1.0 - vetoed.iter().sum::<f64>() / sigma0;
+        eprintln!("window {bwcutoff} widths: 1 - sigma/sigma0 = {share:.5}, {n} points moved");
+        lost.push(share);
+        moved.push(n);
+    }
+    assert!(moved.is_sorted_by(|a, b| a > b), "{moved:?}");
+    assert!(lost[0] > 0.9, "{lost:?}");
+    for (pair, c) in lost[1..].windows(2).zip([0.4f64, 0.2, 0.1]) {
+        let line = (2.0 * c).atan() / c.atan();
+        assert!((pair[0] / pair[1] / line - 1.0).abs() < 0.15, "{lost:?}");
+    }
+    assert!(lost[4] < 0.08, "{lost:?}");
 }
 
 /// Every lane of every rotation of a pack is the same point's value

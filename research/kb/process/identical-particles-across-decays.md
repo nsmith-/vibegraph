@@ -208,10 +208,9 @@ that the grid artifact records the mode and never mixes them.
   window. The limit guards run on the one pairing's diagrams; on
   `g g > z u u~, z > u u~` the core quarks are cut and the exemption is IR-safe, as it
   is on MadGraph's own single-pairing \|M\|².
-- **Interactions.** With one pairing no set is pairing-weighted, so the `$` veto's
-  refusal on pairing-weighted cards
-  ([backlog](../backlog/feature/onshell-veto-with-pairing-weighted-cut-refused.md)) does
-  not arise. A reweight's pairing share is 1 on every event, so its ratio is the plain
+- **Interactions.** With one pairing no set is pairing-weighted, so a `$` veto acts on
+  the one amplitude, as in MadGraph; in `all` each pairing's weight is formed from its
+  [vetoed amplitude](s-channel-restrictions.md). A reweight's pairing share is 1 on every event, so its ratio is the plain
   \|M\|² ratio; and the per-event-helicity audit accepts an event listing identical
   particles under different mothers in a single-pairing subprocess, since its
   amplitude is built on the one assignment the record gives: the ratio read in it is

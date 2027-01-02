@@ -81,11 +81,7 @@ fn onshell_veto_list_rows() {
     assert!(pull(both, sum(uu, dd)).abs() < 3.0);
     assert!(pull(both, sum(uu, dd_noz)).abs() > 100.0);
     table.check(&[
-        (
-            "dy_two_lists",
-            "",
-            Today::Refuses("forbid different on-shell s-channels"),
-        ),
+        ("dy_two_lists", "", Today::Agrees { target_rel: 1e-3 }),
         ("dy_uu_noz", "", Today::Agrees { target_rel: 1e-3 }),
         ("dy_dd_noh", "", Today::Agrees { target_rel: 1e-3 }),
         ("dy_dd_noz", "", Today::Agrees { target_rel: 1e-3 }),
