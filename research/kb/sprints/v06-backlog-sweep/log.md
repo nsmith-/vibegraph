@@ -525,3 +525,7 @@
 * Card 351's three-jet line in MadGraph 3.7.1: 2.439(9) nb, one seed; here 2.553(45), one seed, 2.5 standard errors high. More seeds are running, and the one-jet line on both sides.
 * **Gate on 6934c8a2** (K1's second part in), run by the orchestrator under load: 2897 passed, **1 failed**, 33 ignored, the rest clean. The failure is `a_second_signal_takes_the_default_action`, a known race between two signals
   ([item](../../backlog/hygiene/second-signal-test-races-under-load.md)); alone it passes 2 of 2. To be fixed in this sprint by Y1. K1 archived.
+* **I1: the pair-mass floor is done** as its own commit, not yet gated. With the rule on top 8 banked rows draw new points. Old grids are refused where the floor moved, by the map digest. mmjj 1000 and 2000 dijets run on the default on five seeds; `u u > d d e+ mu+ ve vm` still needs the rule.
+* **L2 so far:** in five-seed surveys by slices in ŝ, 2.6.5 reads 0.87 and 0.86 of ours on ud and uu, 3.7.1 0.98 and 0.97, against 0.6 and 0.8 over the full range: most of card 195's gap is MadGraph's survey. A remainder of 2–4% in refined runs is open. L2 is asked for a
+  point-by-point comparison, which tells ours from theirs without trusting a sampler.
+* Card 351 by single lines: one jet 6.494(34) nb here, 6.424(27) in 3.7.1; three jets 2.553(45), 2.534(36) against 2.439(9); four jets 1.546(93), stopped. With the merged run's zero-jet part the sum is 25.12(11) nb against 25.19(6) on record.
