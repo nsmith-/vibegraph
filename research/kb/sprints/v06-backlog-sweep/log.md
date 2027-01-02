@@ -365,3 +365,4 @@
   although its test takes 210 s: it is the item's oracle. Its five seeds sit at +2.4 and twenty others at +0.7.
 * **D1's last part merged** (75737434): test rows, references and a toy model only, no library code. Its own gate is still running, so the
   orchestrator gates the merge. D1's MadGraph runs on the private chain cards were refused by its permission check and left. L4 and L3 may now finish.
+* **V1 checked and archived.** E1 dispatched: enumeration of the large cards.
