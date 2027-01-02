@@ -340,9 +340,10 @@ fn the_provider_refuses_with_the_reason() {
     let refused = (engine_b.amplitude(&trees("u u~ > z g", model.model()), &model)).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "no one-loop amplitude for 'u u~ > Z G': 'u u~ > Z G' has closed loops of the \
+        "no one-loop amplitude for 'u u~ > Z G': 'u u~ > Z G' has closed loops of the massless \
          quarks d, u, s, c, b with a 'Z' attached, whose axial couplings to it do not cancel: \
-         the partner of a quark is left out of the loops, and without it the result is anomalous"
+         the missing partner of a quark is massive, its loops are left out, and without them \
+         the result is anomalous"
     );
     let set = trees("e+ e- > u u~", model.model());
     engine_b.amplitude(&set, &model).unwrap();

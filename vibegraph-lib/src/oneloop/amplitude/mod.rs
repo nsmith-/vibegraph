@@ -133,9 +133,9 @@ pub enum LoopAmplitudeRefusal {
     },
     /// See [`anomaly`].
     #[error(
-        "'{subprocess}' has closed loops of the quarks {quarks} with a '{boson}' attached, whose \
-         axial couplings to it do not cancel: the partner of a quark is left out of the loops, \
-         and without it the result is anomalous"
+        "'{subprocess}' has closed loops of the massless quarks {quarks} with a '{boson}' \
+         attached, whose axial couplings to it do not cancel: the missing partner of a quark is \
+         massive, its loops are left out, and without them the result is anomalous"
     )]
     AxialAnomaly {
         subprocess: String,
