@@ -28,6 +28,8 @@ use crate::diagrams::schannel::oriented_s_channel_id;
 use crate::helas::eval::AmplitudeEvaluator;
 use crate::ufo::{EvaluatedModel, UFOModel};
 
+pub(crate) use super::resonance_color::Unwritten;
+use super::resonance_color::{color_pieces, line_colors, ColorLine, ColorPiece};
 use super::LhefError;
 
 /// `cut_bw`'s bound on `Γ/M` for a line a decay chain does not force.
@@ -93,6 +95,8 @@ pub struct SubprocessResonances {
     /// Per configuration, its representative diagram's timelike lines, each
     /// line after every line below it.
     configs: Vec<Vec<ResonanceLine>>,
+    /// The colour piece of its diagram each of `configs`' lines is in.
+    pieces: Vec<Vec<ColorPiece>>,
     /// The outgoing legs' PDG codes, for the flavour-daughter rule.
     outgoing: Vec<i32>,
     bwcutoff: f64,
@@ -122,16 +126,25 @@ impl SubprocessResonances {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut configs = Vec::with_capacity(eval.n_configs());
+        let mut pieces = Vec::with_capacity(eval.n_configs());
         for config in 0..eval.n_configs() {
-            let lines = match eval.config_diagram(config).and_then(|d| diagrams.get(d)) {
-                Some(diagram) => timelike_lines(diagram, model, evaluated)?,
-                None => Vec::new(),
+            let (piece, lines) = match eval.config_diagram(config).and_then(|d| diagrams.get(d)) {
+                Some(diagram) => {
+                    let (props, lines): (Vec<_>, Vec<_>) =
+                        timelike_props(diagram, model, evaluated)?
+                            .into_iter()
+                            .unzip();
+                    (color_pieces(diagram, model, &props), lines)
+                }
+                None => Default::default(),
             };
             configs.push(lines);
+            pieces.push(piece);
         }
         let forced = configs.iter().flatten().any(|l| l.forced);
         Ok(SubprocessResonances {
             configs,
+            pieces,
             outgoing,
             bwcutoff,
             forced,
@@ -147,6 +160,38 @@ impl SubprocessResonances {
     /// Configuration `config`'s timelike lines, children first.
     pub fn lines(&self, config: usize) -> &[ResonanceLine] {
         self.configs.get(config).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The `ICOLUP` pair each of `config`'s [`lines`](Self::lines) carries in an
+    /// event whose external legs carry `legs`, in the subprocess's own order with
+    /// the incoming legs first. `codes` are the lines' codes in the event's
+    /// flavours where they differ from the table's, and `listed` the lines the
+    /// event writes.
+    ///
+    /// An error for a line the event cannot list, saying why. The rules are [`resonance_color`](super::resonance_color)'s.
+    pub(crate) fn line_colors(
+        &self,
+        config: usize,
+        codes: Option<&[LineCode]>,
+        listed: &[usize],
+        legs: &[[i32; 2]],
+    ) -> Vec<Result<[i32; 2], Unwritten>> {
+        let pieces = self.pieces.get(config).map_or(&[][..], Vec::as_slice);
+        let lines: Vec<ColorLine> = self
+            .lines(config)
+            .iter()
+            .zip(pieces)
+            .enumerate()
+            .map(|(i, (line, &piece))| ColorLine {
+                slots: line.slots,
+                rep: codes
+                    .and_then(|codes| codes.get(i))
+                    .map_or(line.color, |code| code.color),
+                piece,
+                listed: listed.contains(&i),
+            })
+            .collect();
+        line_colors(&lines, legs, legs.len() - self.outgoing.len())
     }
 
     /// Whether every forced line of `config` is inside its window at these
@@ -211,6 +256,16 @@ impl SubprocessResonances {
             })
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// These tables with line `i` of `config` listed twice, as a diagram with a
+    /// two-point vertex would have it.
+    #[cfg(test)]
+    pub(crate) fn with_line_twice(mut self, config: usize, i: usize) -> Self {
+        let (line, piece) = (self.configs[config][i], self.pieces[config][i]);
+        self.configs[config].insert(i, line);
+        self.pieces[config].insert(i, piece);
+        self
     }
 
     /// The outgoing legs' PDG codes, in the subprocess's own order.
@@ -303,6 +358,16 @@ fn timelike_lines(
     model: &UFOModel,
     evaluated: &EvaluatedModel,
 ) -> Result<Vec<ResonanceLine>, LhefError> {
+    let lines = timelike_props(diagram, model, evaluated)?;
+    Ok(lines.into_iter().map(|(_, line)| line).collect())
+}
+
+/// [`timelike_lines`], each with the propagator it is.
+fn timelike_props(
+    diagram: &Diagram,
+    model: &UFOModel,
+    evaluated: &EvaluatedModel,
+) -> Result<Vec<(PropIdx, ResonanceLine)>, LhefError> {
     let n_in = diagram.n_in;
     let mut lines = Vec::new();
     for (i, prop) in diagram.props.iter().enumerate() {
@@ -331,7 +396,7 @@ fn timelike_lines(
         };
         let mass = evaluated.mass(prop.particle);
         let width = evaluated.width(prop.particle);
-        lines.push(ResonanceLine {
+        let line = ResonanceLine {
             slots,
             pdg,
             color,
@@ -342,9 +407,10 @@ fn timelike_lines(
                 0.0
             },
             forced: prop.onshell == OnShell::Forced,
-        });
+        };
+        lines.push((PropIdx(i), line));
     }
-    lines.sort_by_key(|l| l.slots.count_ones());
+    lines.sort_by_key(|(_, l)| l.slots.count_ones());
     Ok(lines)
 }
 
@@ -795,6 +861,7 @@ pub(crate) mod tests {
                 line(0b011, 23, 2.44, inner_forced),
                 line(0b111, 23, 2.44, outer_forced),
             ]],
+            pieces: Vec::new(),
             outgoing: vec![-11, 11, 22],
             bwcutoff: 15.0,
             forced: inner_forced || outer_forced,
@@ -806,6 +873,7 @@ pub(crate) mod tests {
         assert_eq!(flagged(&table(true, false)), [0]);
         let own_leg = SubprocessResonances {
             configs: vec![vec![line(0b011, 22, 2.44, false)]],
+            pieces: Vec::new(),
             outgoing: vec![22, 11, 22],
             bwcutoff: 15.0,
             forced: false,
@@ -813,6 +881,7 @@ pub(crate) mod tests {
         assert!(own_leg.on_shell(0, &outgoing).is_empty());
         let broad = |forced| SubprocessResonances {
             configs: vec![vec![line(0b011, 23, 12.0, forced)]],
+            pieces: Vec::new(),
             outgoing: vec![-11, 11, 22],
             bwcutoff: 15.0,
             forced,
@@ -832,6 +901,7 @@ pub(crate) mod tests {
                 line(0b011, 23, 2.44, false),
                 line(0b111, 23, 2.44, false),
             ]],
+            pieces: Vec::new(),
             outgoing: vec![-11, 11, 22],
             bwcutoff: 15.0,
             forced: false,

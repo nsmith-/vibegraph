@@ -57,3 +57,14 @@ that stitch a boson, a Dirac fermion or a Majorana run, and agree with MadGraph 
 toy rows and with MadEvent's cross section on two MSSM chains. Two clauses are open. The heavy-neutral-lepton rows
 need a session or a person allowed to run that model in MadGraph. The 38 cards are private. Commands for both
 are in the report.
+
+**Sprint P's D1 (2027-01-02):** the refusal is lifted for boson and fermion stitches, validated per graph, flow and helicity on toy models, with two MSSM chains gated in
+σ. All 38 cards pass `integrate --check`, six of them after changes to their inputs ([item](param-card-without-the-merged-parameter-refused.md)). One seed a card, on the card's own PDF set, against MadGraph 2.9.18 surveys: HNL 84 1.005(9),
+LQ 100 1.000(6) and 478 0.987(7), VLQ 498 1.013(15) and 503 1.005(7), suu 114 0.961(19) and 555 0.996(12). TypeIII 112 reads 0.992(7) on set 325300, where the card names 325500. Readings of the other
+families on 325300 were off by up to 13%; that was the PDF set. **The HNL amplitude rows agree** per graph to 1.6e-14, run by the orchestrator with the model that the validator supplied; the
+model stays out of the repository, so the rows stay `Unmeasured` there. 
+Five seeds at 0.5% against the same surveys (orchestrator): HNL 84 1.008(8), LQ 100 1.000(5), VLQ 498 1.012(14), suu 555 0.998(6), **suu 114 0.958(17)**, 2.5 standard errors low, nearly all of
+it the survey's own error. TypeIII 112 0.994(2), on 325500 and with a stand-in for its restriction file,
+2.2 standard errors low against a reference of the releases whose `sde_strategy = 2` weight was wrong. Card 114 against MadGraph 3.7.1 with its known clustering fault patched: 0.994(4)
+([item](../validation/sextet-to-four-body-event-scale-differs.md)). Open: the run of the 38 cards through gpdb, which needs
+[the merged parameter](param-card-without-the-merged-parameter-refused.md) for six of them.

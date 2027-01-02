@@ -1,0 +1,293 @@
+---
+type: Session Report
+title: "I1 report: a σ lost in cancellation is reported as a bound, and the refused VBS cards were a τ map that misses high ŝ"
+description: "The support floor counts |w|. A signed run it passes but cannot measure is accepted as an interval, or refused where one iteration sets the error. 709 and 764 are a missed region: the inverse-square τ map, which `--map-tau log` replaces."
+status: draft
+tags: [sprint-p, vegas, interference, support, refusal, tau-map, report]
+generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
+measured:
+  host: "cloud container, 4 vCPU, linux-64, 2027-01-01 and 2027-01-02"
+  command: "see each section"
+sources:
+  - {id: brief, resource: "I1.md", title: "I1 brief"}
+---
+Starting commit `fd9b238f`. Gate commit: `6cc8728f`.
+
+## What changed
+
+- **The floor of 20 effective points is on `Σ|w|`.** It was on `Σw`. The two are one
+  number, to the bit, where no weight is negative.
+- **A σ lost in the cancellation is a bound.** Where the points carry `Σ|w|` and the
+  signed size is below 20 (an error above about 22% of σ), `integrate` writes the
+  artifact and warns with the interval of two quoted errors, in pb or GeV and as a share
+  of `Σ|w|`.
+- **Not where one iteration sets the error.** With the heaviest of `k` kept iterations at
+  `max(1/2, 3/(k + 2))` of the variance or more, the run stays refused (`OneIteration`).
+- **The result record** has `effective_points` and `support_points`. Schema 4 stays.
+- **A hint.** A signed proton-beam run on the inverse-square τ map that is refused or
+  warned of is told that `--map-tau log` is worth a try.
+
+Signatures, `vibegraph-lib`:
+`check_support(&ConvergenceReport, PointCensus) -> Result<Option<CancelledSigma>, SupportError>`
+(was `Result<(), _>`), `CancelledSigma::{of, bounds}`, `tau_map_suggestion`,
+`ConvergenceReport::{support_points, integral, std_dev, largest_variance_share}`,
+`SupportError::OneIteration`. One call site, in `integrate.rs`.
+
+The stop rule, the sampler, the automatic τ map and `generate` are unchanged.
+
+## 1. The defect
+
+`e+ e- > w+ w- NP<=1 NP^2==1` with the CP-odd `cWtil` alone, √s 500 GeV, 20000 × 8,
+seed 1, on the starting commit: refused at 0.7 effective points, with 119925 of 119994
+kept points nonzero and 69457 effective points for `Σ|w|`.
+
+With `S` the size on `|w|` and `C = σ/Σ|w|`, the signed size is `S·C²`. So the old
+floor was a limit of 22% on `Δσ/σ`, whatever the number of points.
+
+20 seeds a row, `--fixed-budget --niter 8`, medians. "Refused" is by the old rule:
+
+| card | `--neval` | refused | signed size | `S` | `C` | error/σ | seed scatter / quoted |
+|---|---|---|---|---|---|---|---|
+| `w+ w-`, `cW` interference | 2000 | 0 | 6180 | 11300 | −0.74 | 0.7% | 0.85 |
+| | 20000 | 0 | 59500 | 109000 | −0.74 | 0.2% | 0.73 |
+| `mu+ vm u~ d`, `cW` interference | 2000 | 16 | 9.0 | 4650 | −0.045 | 33% | 0.94 |
+| | 20000 | 0 | 113 | 48100 | −0.049 | 9% | 0.94 |
+| the same, `ptl` 40 | 2000 | 19 | 2.9 | 4330 | −0.026 | 59% | 1.15 |
+| | 20000 | 1 | 36.7 | 41000 | −0.030 | 17% | 1.02 |
+| the same, `ptj` 116 | 2000 | 20 | 1.7 | 3080 | −0.020 | 79% | 0.76 |
+| | 20000 | 17 | 7.8 | 22200 | −0.020 | 36% | 0.94 |
+| `w+ w-`, `cWtil` (σ = 0) | 2000 | 20 | 0.4 | 7150 | 0 | | 0.85 |
+| | 20000 | 20 | 0.7 | 69300 | 0 | | 0.97 |
+| `u u~ u u~`, `QCD^2==2` | 2000 | 0 | 260 | 11900 | 0.15 | 6% | 0.88 |
+| | 20000 | 0 | 269 | 12800 | 0.15 | 6% | 0.97 |
+| signed four-lepton, spiking | 2000 | 2 | 104 | 2050 | 0.22 | 10% | 0.83 |
+| | 20000 | 1 | 341 | 6340 | 0.22 | 5% | 1.04 |
+| signed, and a rare cut | 2000 | 20 | 0.6 | 39 | −0.07 | 130% | 0.97 |
+| | 20000 | 20 | 0.2 | 90 | −0.04 | 205% | 1.38 |
+| positive, a rare cut | 2000 | 18 | 16.5 | 16.5 | 1 | 25% | 0.83 |
+| | 20000 | 0 | 79 | 79 | 1 | 11% | 1.18 |
+
+No row whose outcome changes has a scatter above 1.5 quoted errors (the orchestrator's
+limit); the largest is 1.38.
+
+## 2. Against MadGraph, five seeds a side
+
+fb, unweighted means, `√s` 500 GeV. MadGraph 3.7.1 with its own refinement.
+
+| card | MadGraph | vibegraph | χ²/dof (vibegraph) | pull |
+|---|---|---|---|---|
+| `w+ w-`, `cW` | −22.672 ± 0.071 | −22.681 ± 0.014 | 0.98 | −0.1 |
+| `mu+ vm u~ d` | −0.786 ± 0.017 | −0.8151 ± 0.0035 | 0.69 | −1.7 |
+| the same, `ptl` 40 | −0.3674 ± 0.0062 | −0.3771 ± 0.0030 | 0.63 | −1.4 |
+| the same, `ptj` 116 | −0.00500 ± 0.00013 | −0.00478 ± 0.00008 | 0.81 | +1.5 |
+
+These vibegraph budgets measure σ. At `--neval` 2000, where the run is now accepted as a
+bound: `mu+ vm u~ d` −0.737 ± 0.067 and `ptl` 40 −0.382 ± 0.074 (χ²/dof 1.78).
+
+## 3. The refused campaign cards
+
+Private inputs, in summary numbers. Unfolding the cumulative iteration tables:
+
+| card | kept | heaviest iteration's share of the variance | its \|value\|/error | the other iterations against MadGraph |
+|---|---|---|---|---|
+| 709 | 48 | 87% | 1.01 | 4.5 errors low in size |
+| 764 | 213 | 85% | 1.00 | 12 errors low |
+| 136 | 74 | 91% | 1.02 | 12 errors low |
+| 726 | 76 | 93% | 1.00 | agree |
+
+A value equal to its error is one point. "The other iterations" are those with an error
+below five times the median: a cut on the data, which biases their mean low. So these
+runs missed a region and were hit by it by chance. They are not honest cancellations, and
+my first proposal (the floor on `|w|` alone) would have accepted 709 as one. The
+one-iteration rule came from this. All four stay refused.
+
+### The cause for 709: the τ map
+
+One subprocess of 709, `u u > d d e+ mu+ ve vm` with the operator's interference, 124
+channels, 1M × 10. Only `--map-tau` differs:
+
+| map | seed | σ (ab) | effective points | outcome |
+|---|---|---|---|---|
+| automatic, `1/τ²` | 1 | −125 ± 37 | 12 | refused by the floor on `Σw`; accepted as a bound now |
+| | 2 | −162 ± 44 | 13 | refused now: one iteration holds 89% |
+| | 3 | about −6500 ± 6500 | 1.0 | refused |
+| | 4 | −161 ± 23 | 50 | accepted |
+| `log` | 1 | −189.64 ± 0.60 | 93105 | accepted |
+| | 2 | −189.65 ± 0.43 | 184964 | accepted |
+| | 3 | −189.99 ± 0.52 | 116163 | accepted |
+| | 4 | −190.23 ± 0.52 | 127815 | accepted |
+| | 5 | −189.18 ± 0.56 | 110630 | accepted |
+
+The outcomes of the automatic runs under the present rule follow from their recorded iterations; those runs were
+made before the one-iteration rule. `log`: −189.74 ± 0.24 ab, χ²/dof 0.55.
+
+**Is `log` right, or only smoother?** Three references:
+
+| | σ (ab) | `Σ\|w\|` (ab) |
+|---|---|---|
+| `log`, five seeds | −189.74 ± 0.24 | 299.6 |
+| σ̂(ŝ) at 16 fixed energies folded with `u(x₁)u(x₂)`, no τ map | −188.0 ± 0.7 | 298.0 |
+| MadGraph, five seeds, 2000 events asked for | -182.6 ± 0.5 | 288.3 ± 0.7 |
+
+**MadGraph is 4% low, and I did not close this with a MadGraph run.** What I checked:
+
+- At a fixed 4 TeV, without densities or a τ draw, the two agree: vibegraph −716.8 ± 2.4 and MadGraph
+  −711.3 ± 1.1 ab (three seeds, by their spread; each quotes about 1%), `Σ|w|` 1136 and 1134. The amplitude is not
+  the cause.
+- MadGraph's `u(x)` equals vibegraph's grid at 28 knots from x = 0.013 to 0.98, to 5 digits.
+- That leaves the sampling in `ŝ`, which MadGraph also draws as `1/τ²` on this process, with more training
+  per channel. So its shortfall is likely the same defect, milder. A run asking for 40000
+  events would show it; I stopped one that was heading for several hours.
+- The folding has one seed an energy and a spline between them, so 1% is what it can say.
+
+- On the automatic map, 1032 of 1.04M points of iteration 1 pass the cuts; on `log`, 227931
+  of 1.03M.
+- 121 of 124 channels then never collect the 64 accepted points a grid is refined on, and
+  keep drawing `1/τ²`. The heavy points dumped lie at `√ŝ` from 1.3 to 6.5 TeV, where such a draw
+  seldom goes.
+- In seeds 1, 2 and 4 the heaviest iteration is made by one point in a floor channel, a
+  different one each time (67, 38, 107). In seed 3 it is one point in channel 34. No one channel
+  carries the spike: the variable is `τ`.
+- **764**, the same subprocess with its operator and param card, 100000 × 7, seeds 1 to 3: refused on the
+  automatic map at 6.7, 5.7 and 2.8 effective points; on `log` 25.0 ± 0.9, 24.3 ± 0.9 and
+  23.9 ± 0.7 ab.
+- Half of 709's σ lies above `√ŝ` = 3.5 TeV, and 80% between 1.8 and 5.8 TeV (from the folding).
+- **136 and 726 have another cause, not found.** They are WZ: an s-channel W spans the
+  state and the automatic map is already `log` (seen on a subprocess of 136).
+- No full campaign card was run, on either map.
+
+## 4. The one-iteration limit
+
+Runs of six kept iterations cut into groups of 2 to 6; share of groups refused. "Honest" is the
+five cancelling cards above, "spiking" the three signed cards that spike.
+
+| limit | | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| `max(1/2, 3/(k+2))`, used | honest | 2.7% | 3.5% | 4.5% | 4.5% | 3.0% |
+| | spiking | 18% | 23% | 20% | 17% | 13% |
+| `max(1/2, 5/(k+4))` | honest | 1.3% | 1.5% | 2.0% | 3.0% | 3.0% |
+| | spiking | 8% | 9% | 8% | 11% | 13% |
+| 1/2 | honest | 100% | 6.8% | 4.5% | 4.5% | 3.0% |
+
+The limit was chosen on the groups it is quoted on. It misses most spiking groups: those hold no spike.
+
+## 5. `generate`, and ending early
+
+- **`generate` already refuses every signed selection before it samples**
+  (`refuse_signed_matrix_elements`). Pinned by the library test in `generate.rs`, by
+  `a_signed_interference_card_integrates_and_stores_no_maxima` and by
+  `cli_cancelling_sigma`. Nothing was needed.
+- **No early end.** A linear projection of the effective size stops 36 of 60 runs of a rare-cut card
+  that go on to be accepted. A Poisson bound as M3's stops none of 264 accepted ones, and 5
+  of 36 refused ones, at 57 to 75% of the budget. **The cost is accepted**: a run that will be refused
+  for its support still spends its budget, 30 hours on such a card.
+
+## 6. Cards without negative weights
+
+`5a42a798` (before this change, and before later sessions' merges) against the gate commit: `e+ e- > u u~ g`, M3's spiking
+four-lepton card, `p p > l+ l- j` and `u d > u d`, seeds 1 and 2 at a fixed budget and seed 3 with `--target-rel 0.03`. 12 pairs, 72
+iterations: σ, error, `sigma_abs`, χ²/dof, points, stop reason and every iteration's own σ, error and counts are
+equal to the bit. Only wall times and the fields schema 4 added or dropped differ.
+
+## Tests
+
+| test | compares against | cannot see |
+|---|---|---|
+| `a_cross_section_that_cancels_is_accepted_and_warned_of` | closed forms, the interval from the run's own σ and error, 20 seeds | a region no point reaches |
+| `a_cancelling_cross_section_few_points_carry_is_refused` | the count of nonzero points | the value of the floor |
+| `a_measured_cross_section_is_not_warned_of` | equality to the bit for positive weights | |
+| `a_target_met_on_the_modulus…`, `a_cancelling_run_that_misses_its_target…` | the stop reason | whether the target is a good one |
+| `a_run_one_iteration_sets_is_refused…` | the share recomputed from the iterations, 40 seeds | a spike no point hit: those runs are accepted |
+| `the_variance_share_reads_the_reported_iterations_alone` | the value by hand | |
+| `the_variance_share_limit_follows_the_iteration_count` | the limit by hand | whether it is the right one |
+| `cli_cancelling_sigma`, 4 tests | the log, the record and `generate`'s refusal on real cards | whether `--map-tau log` helps: the card of the hint is the built-in SM's |
+
+Mutations, `cancellation support::` library tests (11 pass without one; the last eight were also run on the first commit):
+
+| mutation | fail |
+|---|---|
+| no share condition | 1 |
+| limit 1/2 at every count | 2 |
+| limit without the 1/2 floor | 1 |
+| ratio 6 for 3 | 2 |
+| share over warm-up and pilot too | 2 |
+| share of errors, not variances | 2 |
+| refusal states a fixed share | 1 |
+| the bound dropped after the check | 4 |
+| floor on the signed size | 4 |
+| `Σ\|w\|` fed the signed integral | 6 |
+| warn of measured runs | 1 |
+| no floor | 2 |
+| one quoted error, not two | 1 |
+| no word on the target | 1 |
+| sign said known | 1 |
+| `Σ\|w\|` scaled by 1.0000001 | 2 |
+
+The hint was not mutated; its test checks the map, the sign and the positive card.
+
+## Gates
+
+All at `6cc8728f`; the commit after it is this report.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
+| `cargo test --workspace --no-fail-fast` | 92 binaries: 2747 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 92 binaries: 2747 passed, 0 failed, 32 ignored |
+| `pixi run --skip-deps validate-sigma` | 8 passed, 0 failed, 33 ignored |
+| `pixi run --skip-deps validate-hadronic` | 22 passed, 0 failed, 26 ignored |
+| `python3 scripts/kb.py lint` | 0 errors |
+
+The first `cargo test` in the checkout died on a full disk while compiling and was run again.
+
+Two tests of `cli_batch_stop` failed once: an unoptimised build, beside two other runs, overran their
+60 s limit. Under the project's profile all 10 pass.
+
+## closes_when
+
+- "The refusals of 709 and 764 are diagnosed as either … or a missed region with its channel or map
+  recorded": **met for both**, a missed region: high `ŝ`, which the inverse-square τ map seldom reaches. Shown on one
+  subprocess of each, not on the full cards.
+- "a run that will be refused stops before spending the full budget, or the cost is recorded as
+  accepted": **met**, recorded in section 5.
+
+## Errors in the brief, and corrections to my own work
+
+- The brief asks whether 709 and 764 are cancellation or missing support. My proposal took them as the
+  first; the tables say the second.
+- My first share limit, 1/2, refused every target run that reports two iterations. My second, ratio 5,
+  let through about twice as many spiking groups as the one used.
+
+## Decisions
+
+P15 (the floor on `|w|`, the interval, the one-iteration limit); no early end; the automatic τ map is
+left as it is, for a separate item.
+
+## Concepts corrected
+
+[Release scope](../../../pipeline/release-scope.md), the guard's row;
+[convergence stop rule](../../../phase-space/convergence-stop-rule.md), which gave the target's
+denominator as `Σⱼ Iⱼ` where the code uses `Σ|w|`, and a note on signed runs. Also the user page
+`docs/src/cli/overview.md`.
+
+## Found
+
+1. **The automatic τ map is wrong for a growing interference.** Section 3. It takes inverse-square wherever no
+   resonance spans the state. Changing it moves the default numbers of every such card. What a rule should read is open:
+   `==` alone also catches Standard Model interference, which need not grow; a model's operators of
+   dimension 6 or 8 are closer to the cause, and a positive `^2==2` term grows faster still, so it is at the
+   same risk. Neither that term nor the Standard Model card was run.
+2. **136 and 726 are undiagnosed.** They already draw `log`.
+3. **The share rule does not serve `quoted-error-too-small-when-a-spike-is-missed`.** On seeds 1 to 20 of M3's card it
+   flags 0 of the 7 runs more than 3 errors low at `--neval` 2000, 0 of 8 at 20000, and 11 of the 25
+   good ones. It sees the runs that hit the spike. `S` is no help either: the low runs reach down to about 170.
+4. **VEGAS's smoothing widens the edge bins of a flat integrand.** It averages with zero past either
+   end at every refinement, also at the default damping: `S/N` is 0.74 after 12 iterations where 1 is ideal. Related:
+   `refine-grid-damping-order`.
+5. **`cli_batch_stop` leaves its child running when it fails.** Two endless `integrate` runs held two
+   cores for 26 minutes. `Run` needs a `Drop` that kills the child.
+6. **The `S` of an older signed run** is `(sigma_abs/sigma_err)²` near enough, from its result record.
+7. **MadGraph's own reference may be low on such cards** (section 3), by 4% here. The campaign's comparisons with it
+   inherit that.

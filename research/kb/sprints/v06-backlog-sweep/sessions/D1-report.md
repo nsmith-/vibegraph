@@ -1,13 +1,13 @@
 ---
 type: Session Report
 title: "D1 report: decay chains with Majorana fermions and fermion-number-violating vertices"
-description: "The refusal is lifted for boson and fermion stitches: a glued diagram's fermion lines are oriented from the whole graph, checked per diagram and helicity against MadGraph, and one proton cross section per stitch kind agrees with MadEvent over five seeds and is gated. Chains through epsilon and sextet vertices agree per colour flow. The HNL model and the 38 CMS cards were not run."
+description: "The refusal is lifted for boson and fermion stitches: a glued diagram's fermion lines are oriented from the whole graph, checked per diagram and helicity against MadGraph, and one proton cross section per stitch kind agrees with MadEvent over five seeds and is gated. Chains through epsilon and sextet vertices agree per colour flow. The 38 CMS cards enumerate; none has a like-for-like MadGraph cross section, and the HNL amplitude rows were not run."
 status: draft
 tags: [decay-chain, majorana, fnv, madgraph-oracle, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 ---
-Branch `sprint-p/D1` off 8dbd601, integration branch 322e047, 8b87ceb, fd0bc32
-and 94380a9 merged. The sections down to "Found" are the first part, merged at cbbf99f;
+Branch `sprint-p/D1` off 8dbd601, integration branch 322e047, 8b87ceb, fd0bc32,
+94380a9 and 44b2c02 merged. The sections down to "Found" are the first part, merged at cbbf99f;
 where the last part changed what they say, they point to
 "Last part: colour, and a committed σ gate".
 
@@ -126,7 +126,7 @@ refused before (8 boson, 6 fermion).
 | a chain that stitches bosons enumerates with a Majorana in core or decays | met |
 | checked per diagram and helicity against MadGraph on one **HNL** chain card | **open**: met on toy rows of the same shape (`udx_to_wz_w_ln`); the HNL rows need the model |
 | chains that stitch a fermion stay refused unless validated | validated, so lifted |
-| the 38 cards run through gpdb, with a 5-seed σ on one card per family | **open**: private cards, for the validator |
+| the 38 cards run through gpdb, with a 5-seed σ on one card per family | **open**: all 38 enumerate; one card per family read against the survey on record with one seed, not five against MadGraph; suu reads low (last part) |
 
 For the HNL clause, with `SM_HeavyN_Gen3Mass_NLO` staged as `HNL_SOURCE` in
 `gen_chain_jamps.py` describes (without the archive's `.pkl` files):
@@ -199,7 +199,7 @@ at least one.
 still meet is an older refusal by name: an octet Majorana in a chain, an external sextet,
 an epsilon or sextet tensor surviving in the colour basis, a sextet generator with
 adjoint indices. No row has a gluon beside an epsilon or a sextet, because the toy has
-none. I have not matched these against the 38 cards, which are private.
+none. None of the 38 cards meets one of these (below).
 
 ### The committed σ gate
 
@@ -244,12 +244,90 @@ reason is the wide window (45 GeV either side of 350 GeV), which I did not test.
   `lhef/resonance.rs` finds that the daughters' lines do not fit, writes the event with
   **no** intermediate at all, and warns with the count. On the toy that is all 2000 `d3`
   and `d6` events, and 243 of 2000 suu events, in which the two `xt` lines are lost with
-  the sextet's (MadEvent writes a sextet in 1303 of 10 000). On a CMS suu card the
-  diquark is the resonance under study, so most events would reach the shower without
-  their decay chain. The cross section and the final state are not affected.
+  the sextet's (MadEvent writes a sextet in 1303 of 10 000). On CMS suu card 555, 1237 of
+  2000 events have no intermediate line, so both `W`s are lost with the diquark. The cross section and the final state are not affected.
+- **The event scale of `p p > s6 > f V f V` with free heavy fermions differs from
+  MadEvent's** (`coupling/cluster`), and the two CMS suu cards tried read low. A replay
+  of MadEvent's own events would show which clusterings differ. Not pursued.
 - With identical particles across the decays the default differs from MadGraph by 0.45 %
   on the suu shape (above). A comparison of the CMS suu cards at the default would read
   that as a disagreement.
+
+### The 38 CMS cards
+
+Inputs from `nsmith-/vibegraph-valdb`, `steering/sprint-p-inputs` at 030510f, read
+only; nothing of them is committed. Binary built from 0f94167, before V1's item 3 was
+merged. Run with PDF 325300. That is
+the LQ cards' own set; the others name 325500, its four-flavour variant.
+
+| family | cards | `integrate --check` | σ of one seed at 1e-2, against the survey on record |
+|---|---|---|---|
+| HNL | 84, 85, 438–442 | 7 of 7 pass | 84: 1.017 ± 0.009 |
+| TypeIII | 112, 113, 539–543 | 1 of 7 as supplied, 7 of 7 with the inputs below | 112: 0.992 ± 0.007, 37 process lines, target 3e-2, 1764 s |
+| LQ S3 | 100, 101, 478–482 | 7 of 7 pass | 100: 1.000 ± 0.006; 478: 0.987 ± 0.007 |
+| suu | 114, 115, 551–555 | 7 of 7 pass | **114: 0.872 ± 0.017; 555: 0.935 ± 0.011** |
+| VLQ | 498–507 | 10 of 10 pass | 498: 1.040 ± 0.014; 503: 1.048 ± 0.007 |
+
+The surveys are MadGraph 2.9.18 without refine. A MadGraph 3.7.1 run of these models was
+refused by the session's permission check and not attempted another way, so what separates
+the generator version, the PDF variant and this code is not measured. The excess of the
+HNL and VLQ cards is of the size a PDF variant could give; I did not test that.
+
+**The suu cards read low, by 13 % and 6.5 %, and it is not the chain.** Their heavy
+fermions are not stitched: the cards are `p p > suu > H t H t, (t > ...)`, the shape
+`p p > s6 > u zt u zt` of the toy, and not the chain that was compared above. Two facts
+point to the event scale:
+
+- card 114 moves by +24 % when the scale is halved, since x is near 0.66;
+- the toy on protons, in a scratch copy whose `ut` is the up quark and whose `s6` is at
+  6.5 TeV, both generators with PDF 247000:
+
+| process | σ here (ab) | MadEvent 3.7.1, 2 seeds | mean scale / √ŝ here | MadEvent |
+|---|---|---|---|---|
+| `p p > s6 > xt xt` | 433.5 ± 0.4 | 433.3 ± 0.4 | 0.386 | 0.387 |
+| `p p > s6 > xt xt, xt > u zt` | 162.69 ± 0.21 | 162.39 ± 0.30 | 0.387 | 0.386 |
+| `p p > s6 > u zt u zt` | 969.9 ± 2.9 | 977.0 ± 2.5 | **0.550** | **0.523** |
+
+With the decays stitched, σ and the scale agree. Without, the scale chosen by the
+clustering is 5 % higher on average. That it explains the whole 6.5 % and 13 % on the
+cards is not shown: the toy's σ moves by 0.7 % only.
+
+The TypeIII refusals are about the parameter card, not the chain:
+
+- 113, 539 and 542 name a muon restriction that the inputs do not hold. The stand-in, a copy
+  of `restrict_default.dat`, keeps `Ve` and drops `Vm`. With the two exchanged in the
+  copy, that refusal goes.
+- All six set `mtr`, which the restriction merges with `mtrm`. MadGraph writes only the
+  first of a merged pair into its `param_card.dat`. Here the missing `mtrm` keeps the
+  restriction's 300 GeV and the card is refused as splitting the pair
+  (`CardError::SplitsMerged`), with a message that says the card sets `mtrm`. With the
+  `mtrm` line added the card passes. A card MadGraph wrote should be read as MadGraph
+  reads it: **found, in `ufo/bind.rs`, not changed.**
+
+### Gate of the last part
+
+All on 75737434, which has the integration branch at 44b2c02 merged; later commits touch
+only this report.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check`, both `clippy` lines of the first part | clean |
+| `cargo test --workspace --no-fail-fast` | 2735 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule, its own target directory | 2734 passed, **1 failed**, 32 ignored |
+| `cargo test -p vibegraph --profile release-debug --features extended-validation --test cli_decay_chain -- --nocapture` | 2 passed, 0 failed, 1637 s on a loaded machine |
+| `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed |
+| `pixi run --skip-deps -e madgraph validate-diagrams` | 63 passed, 0 failed |
+| `cargo test -p vibegraph-lib --features extended-validation --no-fail-fast --test standalone_jamps --test decay_chain_amplitudes` | 124 passed, 0 failed, 1 ignored |
+| `python3 scripts/kb.py lint` | 0 errors, 11 warnings, none in this session's files |
+
+The failure is `a_second_signal_takes_the_default_action` in `cli_batch_stop.rs`: the
+run ended before the second signal. It is the race of the item
+`hygiene/second-signal-test-races-under-load`; a TypeIII card was being integrated on the
+same four cores. The same binary passed 20 of 20 on an idle machine and the main checkout
+passed it in the full run. The suite was not repeated whole.
+
+**Not run:** MadGraph on any private card (refused); five seeds on those cards; the HNL
+amplitude rows; the other extended cross-section gates.
 
 ## Gate of the first part
 

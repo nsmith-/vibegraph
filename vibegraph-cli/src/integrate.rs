@@ -59,9 +59,9 @@ use vibegraph::hadronic::{
 use vibegraph::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use vibegraph::lhef::write::InputsRead;
 use vibegraph::multiplicity::{
-    multiplicity_groups_of_with, multiplicity_maps, refuse_exchanged_beam_orderings,
-    refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
-    MultiplicitySum,
+    multiplicity_groups_of_with, multiplicity_maps, part_name, refuse_exchanged_beam_orderings,
+    refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, DecompositionError,
+    MultiplicityGroups, MultiplicitySum,
 };
 use vibegraph::onshell::{subprocess_vetoes, with_pairing_vetoes};
 use vibegraph::pairing::subprocess_pairing_splits;
@@ -76,7 +76,9 @@ use vibegraph::progress;
 use vibegraph::proton::{FlavorGroups, ProtonBeams, ProtonIntegrand, SampledPointFault};
 use vibegraph::runcard::process_defaults::ProcessFacts;
 use vibegraph::runcard::{BeamMode, RunCard};
-use vibegraph::support::{check_support, zero_coupling_subprocesses, PointCensus, SupportError};
+use vibegraph::support::{
+    check_support, tau_map_suggestion, zero_coupling_subprocesses, PointCensus, SupportError,
+};
 use vibegraph::systematics::request::VariationRequest;
 use vibegraph::ufo::bind::{bind_card_under, IgnoredBecause};
 use vibegraph::ufo::loaded::LoadedModel;
@@ -271,7 +273,9 @@ pub(crate) struct MapArgs {
     /// takes `log` where the run card bounds the jets' HT from above below the
     /// collider energy (`0 < htjmax < √s`) on a part with two or more jets: such
     /// a bound forces high-`ŝ` events into forward jets, a tail `inverse-square`
-    /// reaches only through rare heavy weights.
+    /// reaches only through rare heavy weights. It takes `log` too where the cuts
+    /// give `ŝ` no minimum and the diagrams show the cross section finite without
+    /// one.
     #[arg(long = "map-tau", value_enum, default_value_t = TauMapArg::Auto)]
     pub(crate) tau: TauMapArg,
 
@@ -1381,9 +1385,16 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             output.census.degenerate, output.census.evaluated,
         );
     }
+    // Only a proton-beam run draws τ.
+    let suggestion = output
+        .densities
+        .as_ref()
+        .and_then(|_| tau_map_suggestion(output.maps, &sets, &model))
+        .map(|s| format!("; {s}"))
+        .unwrap_or_default();
     // A cross section no point carries, or only a handful do, is not a result:
     // refused before it is printed or banked, so nothing downstream reads it.
-    check_support(conv, output.census).map_err(|e| {
+    let cancelled = check_support(conv, output.census).map_err(|e| {
         let zero = zero_coupling_subprocesses(&sets, &model, &evaluated);
         let cause = if matches!(e, SupportError::MatrixElementZero { .. }) && !zero.is_empty() {
             format!(" ({})", zero.join("; "))
@@ -1392,7 +1403,15 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         };
         err(
             ErrorKind::Support,
-            format!("{e}{cause}; no artifact was written"),
+            format!(
+                "{e}{cause}{}; no artifact was written",
+                match e {
+                    SupportError::TooFewEffective { .. } | SupportError::OneIteration { .. } => {
+                        suggestion.as_str()
+                    }
+                    _ => "",
+                }
+            ),
         )
     })?;
 
@@ -1512,6 +1531,18 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         observable.symbol(),
         measurement(observable, sigma_pb, sigma_err_pb)
     ));
+
+    if let Some(cancelled) = cancelled {
+        let (low, high) = cancelled.bounds();
+        let scale = conv.sigma_abs * observable.per_natural_unit();
+        warn!(
+            "{} lies between {:+.3e} and {:+.3e} {}: {cancelled}{suggestion}",
+            observable.symbol(),
+            low * scale,
+            high * scale,
+            observable.unit(),
+        );
+    }
 
     report_configurations(&output.configurations, sigma_pb, observable);
 
@@ -1641,6 +1672,8 @@ pub(crate) fn result_object(
         sigma: artifact.sigma_pb,
         sigma_err: artifact.sigma_err_pb,
         sigma_abs: artifact.sigma_abs_pb,
+        effective_points: run.map(|r| r.effective_points),
+        support_points: run.map(|r| r.support_points),
         chi2_per_dof: artifact.chi2_per_dof,
         mu_f: FactorizationScale::recorded_in(artifact)?.object(),
         seed: artifact.seed,
@@ -1965,7 +1998,11 @@ fn integrate_hadronic(
     let sqrt_s_had = beams.sqrt_s();
 
     let mut compile = phase::start(PhaseName::Compile);
-    let MultiplicityGroups { groups, vetoes } = multiplicity_groups_of_with(
+    let MultiplicityGroups {
+        groups,
+        vetoes,
+        left_out,
+    } = multiplicity_groups_of_with(
         sets.to_vec(),
         precompiled,
         &forbidden_onshell(parsed, model)?,
@@ -1973,7 +2010,7 @@ fn integrate_hadronic(
         evaluated,
         rc,
     )
-    .map_err(|e| err(ErrorKind::Process, e))?;
+    .map_err(|e| err(decomposition_kind(&e), e.to_string()))?;
     if let Some(request) = systematics {
         refuse_single_particle_et(request, &groups).map_err(|e| {
             err(
@@ -2089,6 +2126,7 @@ fn integrate_hadronic(
         lines,
         &part_lines,
         &groups,
+        &left_out,
         &integ,
         &per_channel,
         &convergence.shares,
@@ -2102,6 +2140,19 @@ fn integrate_hadronic(
         let told = held.slots().iter().all(|&s| slots[s].zero.is_some());
         if let (Some(cause @ ZeroCause::Cuts(_)), false) = (cause, told) {
             warn!("{} have no cross section: {cause}", part_label(part));
+        }
+    }
+    for part in &left_out {
+        let held = lines
+            .slots_of(part, sets, model)
+            .map_err(|e| err(ErrorKind::Process, e))?;
+        let told = held.iter().all(|&s| slots[s].zero.is_some());
+        if let (Some(unmet), false) = (process_lines::part_unmet_minimum(part), told) {
+            warn!(
+                "{} left out of the sum: {}",
+                part_name(part),
+                ZeroCause::Cuts(CutCause::Minimum(unmet))
+            );
         }
     }
     let (configurations, members) = config_share::hadronic(
@@ -2288,7 +2339,7 @@ fn line_results(parsed: &SupportedCard, slots: &[SlotTotal], unit: f64) -> Vec<P
                 zeroed_by: slot.zero.as_ref().map(|cause| match cause {
                     ZeroCause::Cuts(cuts) => ZeroedBy::Cuts {
                         cut: match cuts {
-                            CutCause::Rank(unmet) => Some(unmet.cut.to_string()),
+                            CutCause::Minimum(unmet) => Some(unmet.cut.to_string()),
                             CutCause::OneBody | CutCause::Unnamed => None,
                         },
                         why: cause.to_string(),
@@ -2301,6 +2352,16 @@ fn line_results(parsed: &SupportedCard, slots: &[SlotTotal], unit: f64) -> Vec<P
         .collect();
     out.sort_by_key(|entry| entry.line);
     out
+}
+
+/// The kind of a card that has no decomposition to integrate: cuts that remove
+/// every phase space leave a run without support, as they do when the sampling
+/// finds it.
+pub(crate) fn decomposition_kind(error: &DecompositionError) -> ErrorKind {
+    match error {
+        DecompositionError::CutsRejectAll(_) => ErrorKind::Support,
+        DecompositionError::Refused(_) => ErrorKind::Process,
+    }
 }
 
 /// Warn of every process line that contributes nothing to the run, with why.

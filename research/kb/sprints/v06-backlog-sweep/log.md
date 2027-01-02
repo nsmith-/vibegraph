@@ -404,3 +404,50 @@
   submodule. σ: the public card with a dropped decay 526.53(27) fb against MadEvent's 526.24(14). Closed: `decay-chain-without-nested-parentheses-refused`.
   Its last clause, a run of an LQLQ card as shipped, is replaced by the user's decision that such a card is refused. L4's own find: a dropped decay's `$` list still
   counted among the card's lists; fixed.
+* **Z0's first rehearsal is green,** on 48f38d29 (all of wave 1). Every `ci.yml` and `docs.yml` command that a cloud machine can run passes: fmt, kb-lint, the scripts
+  job, both clippy forms, `cargo test --locked` without the submodule (2732 passed, 0 failed), the `banked` job (3305 passed, 0 failed, 120 ignored; 215
+  of 220 measured cells pass and 5 are informational), and the docs build. The PR will trigger `banked`, which took about 100 minutes here. Not run: `release.yml`, which the
+  sprint changed (G1), apart from its self-test.
+* **From Z0's audit of the diff:** authors right on all 228 commits; three merge commits without the trailer, as known; no file of valdb. **For the user before the
+  PR opens:** the bundle describes what the private inputs say (card numbers, σ values, the one line that CMS adds to `setcuts.f`, the branch and its layout). `main`
+  already names cards, σ values and the repository, but not the patch.
+* **D1 finished** (370c67cb, the report only). All 38 private chain cards set up, and ten readings are on record. **The suu cards read 13% and 6.5% low.** Filed, and given to a new session **D2**:
+  the event scale of that shape (high), lost resonance lines with a diquark (high), and the merged parameter (medium). Decided meanwhile: such events are still written, with today's warning,
+  since σ and the final state are right. `majorana-in-decay-chain-refused` stays open. The HNL amplitude rows and the readings with PDF 325500 are done by the orchestrator, from the private inputs.
+* **The user decided (2027-01-02): no v0.5.2.** The charged-coupling fix ships with v0.6. Its release notes name the defect near the top: the processes, the sizes and the releases
+  affected. A1's trial showed that seven production commits apply to v0.5.1, should that change.
+* **Hermetic gate on 04a70365** (L3's row and L4 in), run by the orchestrator: fmt and both clippy forms clean, 2747 passed, 0 failed, 32 ignored. **L4 checked** with that build:
+  the nested-parentheses warning on a public card, and the refusal of card 98, which
+  names lines 1 and 2, the 56 shared subprocesses and both dropped decays. Card 98 ran from a scratch copy, because its `import model` is a path on its author's disk.
+* **D1 checked, and its main worry is gone.** The orchestrator ran five of its cards on their own PDF set, 325500, which D1 had replaced by 325300. The suu cards go from 0.872 and 0.935 to
+  **0.961(19) and 0.996(12)**, VLQ from 1.040 and 1.048 to 1.013(15) and 1.005(7), HNL from 1.017 to 1.005(9). The event scale item goes from high to medium, since only the toy shows it, and
+  D2 takes the resonance lines first. The HNL amplitude rows agree with MadGraph to 1.6e-14 with the privately supplied model. Five seeds a family are running.
+* **Five seeds on the chain cards,** run by the orchestrator on their own PDF sets: HNL 84 1.008(8), LQ 100 1.000(5), VLQ 498 1.012(14), suu 555 0.998(6), suu 114 0.958(17). The last is 2.5 standard
+  errors low. Its error is the survey's (1.7%), ours is 0.3%, so only a refined MadGraph run can settle it. TypeIII 112 follows, with a stand-in for the restriction file that the inputs lack.
+* **D2: the event scale of the sextet shape is not our error.** It replayed 10 000 MadEvent events in each of two setups. With `first-call-unpermuted-momenta.patch` applied to MadEvent, all 10 000 agree
+  in merge sequence and scale. Against stock MadEvent the rest is the registered deviation on permuted first calls (H1) and stale on-shell flags (P13). So `coupling/` stays as it is, and D2 adds a per-event
+  test and the size of the effect. D1's own pair of mean scales (0.550, 0.523) is not reproduced, because its setup is not on record.
+* **T1 merged** (a85809c6). Authors and trailers checked; its report's claim about MadEvent's `smin` read in the source by the orchestrator, and true for proton beams. [P19](decisions/P19-integrate-a-card-without-an-energy-floor.md),
+  [P20](decisions/P20-drop-three-refusals-that-rest-on-madevents-smin.md) recorded. Its two items stay open until cards 58, 199 and 351 have run at their full multiplicity. K1 dispatched.
+* **E1 handed back** (ba523e5f): card 703 enumerates in 1.3 GiB instead of 3.5, byte for byte the same files; the W + 4 jets walk does a twelfth of the work. **Not merged yet:** P18 is missing (the record is
+  streamed, not smaller), and A1 merges first. Both asked for.
+* **I1 merged** (66380af8), [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) with it. 709 and 764 are a missed region at high ŝ, which `--map-tau log` cures. **Open: MadGraph reads 709's subprocess 4% below
+  `log`** (−182.6 ± 0.5 against −189.74 ± 0.24 ab); a folding of σ̂ with the PDFs gives −188.0 ± 0.7. I1 thinks MadGraph's own 1/τ² draw is low. The orchestrator asked for the same comparison in slices of ŝ, where the
+  draw cannot miss the top, and for the same test on card 195 (L2). Five items filed; the automatic rule is I1's next piece.
+* **Card 114, allowed by the user.** MadGraph 3.7.1 run by the orchestrator, stock and with the first-call patch. First seeds: 17.06(2) and 16.88(3) zb, against 16.78(4) here and 17.52(30) on record.
+  So the record was high, and 1% is the registered deviation.
+* **E1 built P18** (81fc84bb, not merged): card 703's record is 628 KB instead of 134 MB, its peak 1.3 GiB instead of 3.6. The merge with A1 is rehearsed, with a test. It waits for A1.
+* **D2, interim:** 180 MadEvent events replay with the same intermediate lines, mothers and colours, and the joint distributions agree over five seeds. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md):
+  one line is left out where Pythia 8 rejects MadEvent's own file.
+* **TypeIII 112, five seeds:** 489.9 ± 1.2 fb against 492.6 ± 0.2 on record, 0.994(2). Every chain family now has five seeds. What is left of `majorana-in-decay-chain-refused` is the campaign run.
+* **A1, interim: the four-fermion contacts matter for a real model.** SMEFTsim's charged `O_lequ3` fills helicities that should be zero. So the fix is required for v0.6. A1's first piece waits for one gate line.
+* **I1's slices disagree, and its explanation of the 4% is withdrawn.** In four slices of ŝ, `log` agrees with the folding of σ̂ to 0.6%, and MadGraph (2 seeds so far) is 1 to 4% lower in every slice. Slicing recovers a third to a
+  half of the gap. Ruled out by I1: PDF knots and interpolation, the scales, the η cut, and the matrix element at a fixed 4 TeV. Open: MadEvent's 1/σ² weights, its statistics, or a real difference with proton beams.
+* **Gate on 1761d9b1** (T1 and I1 in), run by the orchestrator: 2771 passed, 0 failed, 32 ignored; fmt, both clippy forms and the script tests clean. T1's claims rerun with a release build: Z to neutrinos without cuts integrates at 8.53 nb on
+  three seeds (default scale), and `p p > e+ e-` without cuts is refused with the photon named.
+* **D2 merged** (d846465d). Authors, trailers and scope checked. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md) extended to what was built. Its items stay open for: card 114's
+  tighter seeds, a TypeIII card as supplied, and the gluon pair nested on both sides, where 13 of 100 events still fail in Pythia.
+* **D2 corrects itself** (590b5ed7, merged): a pair of heavy quarks with nested diquark decays on both sides fails in Pythia on the public toy too, 173 of 300 events, and listing neither inner diquark makes it worse. What decides it is
+  whether the two outer particles share a colour line. Decided: where they do not, the event leaves out all four of these lines, as the starting commit did, and is counted in the warning. D2 builds it.
+* **`shat-floor-ignores-mmnl` closed.** The orchestrator ran CMS card 58 whole, with all its multiplicities (W and up to four jets, MLM): **472.4 ± 6.1 pb against 472.7 on record.** Cards 57, 328 and 329 are the same process list
+  in other `mmnl` slices, and T1 showed that they set up. Cards 199 and 351 follow; the job that held them ran into its two-hour limit.

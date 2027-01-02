@@ -15,6 +15,8 @@
 //! itself, drawn under the model's own parameters, is unchanged by it.
 
 mod audit;
+#[cfg(test)]
+mod resonance_replay;
 mod source;
 
 use std::path::PathBuf;
@@ -1442,7 +1444,7 @@ fn generate_proton_sample(
     let beams = ProtonBeams::from_run_card(rc);
     let sqrt_s_had = beams.sqrt_s();
 
-    let MultiplicityGroups { groups, vetoes } = multiplicity_groups_of_with(
+    let MultiplicityGroups { groups, vetoes, .. } = multiplicity_groups_of_with(
         artifact.sets.clone(),
         precompiled,
         &forbidden_onshell(parsed, model)?,
@@ -1450,7 +1452,7 @@ fn generate_proton_sample(
         evaluated,
         rc,
     )
-    .map_err(err)?;
+    .map_err(|e| err(e.to_string()))?;
     refuse_rounding_on_mixed_multiplicity(options.strategy, groups.len())?;
     let mut parts_records = Vec::with_capacity(groups.len());
     // Under matching every record lists the resonances the clustering found on
@@ -1877,7 +1879,7 @@ fn part_sigmas(artifact: &IntegrateArtifact, offsets: &[usize]) -> Vec<PartSigma
 /// line's legs with its mass and width does not have that line's pole in its
 /// matrix element; it holds [`LineCode::NONE`] for the line, as MadGraph's
 /// `sprop` does for a matrix element without it, and an event that would list
-/// the line is written without intermediates. A line with a width whose
+/// the line is written without it. A line with a width whose
 /// member's diagrams carry it under several codes, none of which its legs name,
 /// refuses the run: it can be written on its Breit–Wigner, and no one code for it
 /// is right. A group whose matrix element vanishes at the card is never drawn, so
@@ -2632,12 +2634,13 @@ mod tests {
     /// A member that does not carry a line with a width the representative
     /// carries (here the top: a member whose diagrams have every line of
     /// `e+ e- > t t~, t > b e+ ve, …` but that one) holds no code for it, and
-    /// an event of it inside the top's window is written without intermediates,
+    /// an event of it inside the top's window is written without that line,
     /// neither with the representative's top nor with any other code there, and
-    /// counted in the warning. The representative itself, at the same point,
-    /// lists the top: the line would be written.
+    /// counted in the warning. The other lines are written, the `W` below the
+    /// absent top descending from the initial state. The representative itself, at
+    /// the same point, lists the top: the line would be written.
     #[test]
-    fn a_member_without_a_widthful_line_writes_no_intermediate_and_counts_it() {
+    fn a_member_without_a_widthful_line_leaves_it_out_and_counts_it() {
         let (model, record, table, own, externals) = top_pair_chain();
         let label = "e+ e- > b e+ ve b~ mu- vm~";
         let outgoing = table.outgoing().to_vec();
@@ -2670,9 +2673,11 @@ mod tests {
         let (event, warnings) = top_pair_record(&record, &table, &[codes], &externals);
         assert_eq!(
             intermediates(&event),
-            Vec::<i32>::new(),
-            "no intermediate, and no substitute for the top"
+            [-24, -6, 24],
+            "every line but the top, and no substitute for it"
         );
+        let w = event.particles.iter().find(|p| p.pdg == 24).expect("a W+");
+        assert_eq!(w.mothers, [1, 2]);
         assert_eq!(
             event
                 .particles
@@ -2684,10 +2689,61 @@ mod tests {
         assert_eq!(
             warnings,
             [
-                "resonances: 1 of 1 events list no intermediate record because their subprocess \
-              names no code for a resonance of its configuration"
+                "resonances: 1 of 1 events leave out the intermediate record of a resonance their \
+                 subprocess names no code for"
             ]
         );
+    }
+
+    /// A line whose daughters' colours do not fit it is left out alone: here the
+    /// `t~` listed as an octet, which a `b~` and two leptons cannot make. The `t`,
+    /// its `W+` and the `W-` are written as they are when every line fits, the
+    /// `W-` descending from the initial state in the `t~`'s place.
+    #[test]
+    fn a_resonance_that_does_not_fit_does_not_remove_the_others() {
+        let (model, record, table, own, externals) = top_pair_chain();
+        let outgoing = table.outgoing().to_vec();
+        let label = "e+ e- > b e+ ve b~ mu- vm~";
+        let mut codes = member_line_codes(&own, &table, 0, &outgoing, &model, label).unwrap();
+        let (whole, _) = top_pair_record(&record, &table, &[codes.clone()], &externals);
+        let antitop = codes.iter().position(|c| c.pdg == -6).expect("a t~ line");
+        codes[antitop].color = 8;
+        let (event, warnings) = top_pair_record(&record, &table, &[codes], &externals);
+        let listed = |event: &crate::lhef::record::LheEvent| -> Vec<(i32, [i32; 2], [f64; 4])> {
+            event
+                .particles
+                .iter()
+                .filter(|p| p.status == crate::lhef::record::STATUS_INTERMEDIATE && p.pdg != -6)
+                .map(|p| (p.pdg, p.color, p.momentum))
+                .collect()
+        };
+        assert_eq!(intermediates(&event), [-24, 6, 24]);
+        assert_eq!(listed(&event), listed(&whole));
+        let w = event.particles.iter().find(|p| p.pdg == -24).expect("a W-");
+        assert_eq!(w.mothers, [1, 2]);
+        assert_eq!(
+            warnings,
+            [
+                "resonances: 1 of 1 events leave out the intermediate record of a resonance whose \
+                 daughters leave colour lines that do not fit it"
+            ]
+        );
+    }
+
+    /// Two lines over the same legs, neither of which is the other's mother, are
+    /// both left out, and the event keeps the others.
+    #[test]
+    fn two_resonances_on_the_same_legs_do_not_remove_the_others() {
+        let (model, record, table, own, externals) = top_pair_chain();
+        let outgoing = table.outgoing().to_vec();
+        let label = "e+ e- > b e+ ve b~ mu- vm~";
+        let mut codes = member_line_codes(&own, &table, 0, &outgoing, &model, label).unwrap();
+        let w = codes.iter().position(|c| c.pdg == 24).expect("a W+ line");
+        codes.insert(w, codes[w]);
+        let table = table.with_line_twice(0, w);
+        let (event, warnings) = top_pair_record(&record, &table, &[codes], &externals);
+        assert_eq!(intermediates(&event), [-24, -6, 6]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 
     /// A member whose diagrams carry a line with a width under several codes,
