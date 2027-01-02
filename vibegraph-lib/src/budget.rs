@@ -883,7 +883,7 @@ impl ChannelHistory {
     /// any such weight a channel could be given (its α share, say) is one
     /// number for all of its iterations and the weighted mean is the plain one.
     fn combine(&self) -> VegasResult {
-        Self::combine_kept(&self.kept, self.combination)
+        combine_iterations(&self.kept, self.combination)
     }
 
     /// This channel's `∫|f|`: its kept iterations' `∫|f|` estimates combined
@@ -898,25 +898,7 @@ impl ChannelHistory {
             .zip(&self.kept)
             .map(|(&a, &(_, v))| (a, v))
             .collect();
-        Self::combine_kept(&pairs, self.combination).integral
-    }
-
-    /// [`ChannelHistory::combine`] over an arbitrary set of this channel's
-    /// iterations. Every quoted variance is floored at [`f64::MIN_POSITIVE`]
-    /// before the estimate is combined, so an inverse-variance weight stays
-    /// finite. The χ²/dof is not formed over the floored values: it is
-    /// [`chi2_per_dof_about`] the combined estimate, which leaves the
-    /// zero-variance iterations out with their degrees of freedom.
-    fn combine_kept(kept: &[(f64, f64)], rule: IterationCombination) -> VegasResult {
-        let pairs: Vec<(f64, f64)> = kept
-            .iter()
-            .map(|&(i, v)| (i, v.max(f64::MIN_POSITIVE)))
-            .collect();
-        let combined = combine_iterations(&pairs, rule);
-        VegasResult {
-            chi2_per_dof: chi2_per_dof_about(kept, combined.integral),
-            ..combined
-        }
+        combine_iterations(&pairs, self.combination).integral
     }
 
     /// The iteration-consistency scale factor the stopping test widens this
@@ -928,10 +910,10 @@ impl ChannelHistory {
 }
 
 /// `max(1, emp/quoted)` for the plain mean of `kept`'s `(integral, variance)`
-/// iterations, the estimate [`ChannelHistory::combine_kept`] reports.
+/// iterations, the estimate [`ChannelHistory::combine`] reports.
 ///
 /// `quoted = Σσᵢ²/k²` is the variance the mean claims, with every σᵢ² floored
-/// at [`f64::MIN_POSITIVE`] as [`ChannelHistory::combine_kept`] floors it, and
+/// at [`f64::MIN_POSITIVE`] as [`combine_iterations`] floors it, and
 /// `emp = Σ(Iᵢ − Ī)²/k² · k/(k − 1)` the variance its `k` iterations scatter
 /// with. At `k = 2` the factor is `(I₁ − I₂)²/(σ₁² + σ₂²)`, the
 /// one-degree-of-freedom χ². Fewer than two iterations have no scatter to
@@ -3072,12 +3054,24 @@ mod tests {
         );
     }
 
+    /// Each residual over its own iteration's variance, summed over `k − 1`:
+    /// the statistic the reported one is not, kept as the comparison that shows
+    /// a construction really holds the pathology.
+    fn own_variance_chi2(kept: &[(f64, f64)]) -> f64 {
+        let k = kept.len() as f64;
+        let mean = kept.iter().map(|&(i, _)| i).sum::<f64>() / k;
+        kept.iter()
+            .map(|&(i, v)| (i - mean).powi(2) / v)
+            .sum::<f64>()
+            / (k - 1.0)
+    }
+
     /// An iteration whose points all came back equal measured no error bar, and
-    /// a residual divided by it is what puts the reported χ²/dof at ~1e250 on a
-    /// wide split — a number the report is welcome to carry and a control
-    /// decision cannot be made on. The pooled factor never divides by a single
+    /// a residual divided by it is arbitrarily large, whatever small number
+    /// stands in for it. The pooled factor never divides by a single
     /// iteration's variance: the widened variance is the scatter the empty
     /// iterations leave in the channel's mean, which is of the size of the term.
+    /// The reported χ²/dof is the same ratio, so the two are equal here.
     #[test]
     fn a_zero_variance_iteration_cannot_blow_up_the_stop_scale() {
         let empty = [(0.0, 0.0); 6];
@@ -3085,31 +3079,23 @@ mod tests {
         let mixed: Vec<(f64, f64)> = empty.iter().chain(&fired).copied().collect();
         let h = history(&mixed);
 
-        // Every quoted variance floored, as the combination floors them for the
-        // estimate: the statistic over those is the pathology.
         let floored: Vec<(f64, f64)> = mixed
             .iter()
             .map(|&(i, v)| (i, v.max(f64::MIN_POSITIVE)))
             .collect();
-        let pathological = combine_iterations(&floored, IterationCombination::Unweighted)
-            .chi2_per_dof
-            .expect("eight kept iterations");
+        let pathological = own_variance_chi2(&floored);
         assert!(
             pathological > 1.0e200,
             "the pathology this guards against did not reproduce: χ²/dof {pathological}"
         );
-        // The reported statistic leaves the six empty iterations out with their
-        // degrees of freedom: the two that fired, about the reported mean, over
-        // one degree of freedom.
         let reported = h
             .combine()
             .chi2_per_dof
             .expect("two iterations quote a variance");
-        let center: f64 = 2.3e-9 / 8.0;
-        let expected = ((1.0e-9 - center).powi(2) + (1.3e-9 - center).powi(2)) / 1.0e-21;
         assert!(
-            (reported / expected - 1.0).abs() < 1e-12,
-            "χ²/dof {reported} vs {expected}"
+            (reported / h.stop_scale() - 1.0).abs() < 1e-12,
+            "χ²/dof {reported} vs the stop's {}",
+            h.stop_scale()
         );
 
         let mean = 2.3e-9 / 8.0;
@@ -3123,18 +3109,16 @@ mod tests {
         );
     }
 
-    /// A channel with one zero-variance iteration among three that measured
-    /// one: the χ²/dof is formed over those three, about the reported mean of
-    /// all four, with two degrees of freedom.
+    /// A zero-variance iteration counts in the channel's χ²/dof with its
+    /// residual and adds nothing to the error the iterations quote between them;
+    /// a channel none of whose iterations quotes an error has no χ²/dof.
     #[test]
-    fn a_zero_variance_iteration_drops_out_of_the_channel_chi2() {
+    fn a_zero_variance_iteration_enters_the_channel_chi2_by_its_residual() {
         let h = history(&[(1.0, 0.01), (1.2, 0.01), (0.0, 0.0), (0.9, 0.01)]);
         let term = h.combine();
         assert!((term.integral - 0.775).abs() < 1e-15);
-        let expected =
-            ((1.0_f64 - 0.775).powi(2) + (1.2_f64 - 0.775).powi(2) + (0.9_f64 - 0.775).powi(2))
-                / 0.01
-                / 2.0;
+        let residuals = [0.225_f64, 0.425, -0.775, 0.125];
+        let expected = (residuals.iter().map(|r| r * r).sum::<f64>() / 3.0) / (0.03 / 4.0);
         let chi2 = term
             .chi2_per_dof
             .expect("three iterations quote a variance");
@@ -3143,35 +3127,73 @@ mod tests {
             "{chi2} vs {expected}"
         );
 
-        let one_left = history(&[(1.0, 0.01), (0.0, 0.0), (0.0, 0.0)]);
-        assert_eq!(one_left.combine().chi2_per_dof, None);
+        let silent = history(&[(0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]);
+        assert_eq!(silent.combine().chi2_per_dof, None);
     }
 
-    /// Two channels' kept iterations: the run-level χ²/dof is each iteration's
-    /// own total (integrals and variances summed over the channels) against
-    /// the summed estimate, whatever single channel's iteration measured no
-    /// variance; an iteration whose total quotes none is left out.
+    /// A near-zero variance, positive and so not an empty iteration, in a
+    /// channel and in a whole iteration.
+    ///
+    /// The channel's numbers are one channel's kept iterations of
+    /// `e+ e- > mu+ mu- e+ e-` at `√s = 500 GeV` with `mmll` in `[86, 96]` and
+    /// `ptl > 40`: a channel that lands one or two points in 2048, whose last
+    /// iteration drew a point a thousand times heavier than the others'. Every
+    /// iteration is one or two points and quotes an error as large as itself,
+    /// so they do not disagree; over its own variance each light one sits
+    /// hundreds of its own errors from the mean the heavy one set.
+    ///
+    /// The run beside it has one iteration that quotes an error `10⁻⁸` of the
+    /// others' and lies where they do.
+    #[test]
+    fn a_near_zero_variance_iteration_cannot_set_the_chi2() {
+        let channel: Vec<(f64, f64)> = [
+            (0.0, 0.0),
+            (4.704496e-20, 3.328483e-20),
+            (5.458937e-20, 3.969359e-20),
+            (3.522553e-20, 3.522553e-20),
+            (2.322426e-20, 2.322426e-20),
+            (4.352685e-17, 4.346673e-17_f64),
+        ]
+        .map(|(i, sd)| (i, sd * sd))
+        .to_vec();
+        let quoting: Vec<(f64, f64)> = channel.iter().copied().filter(|p| p.1 > 0.0).collect();
+        assert!(own_variance_chi2(&quoting) > 1.0e4);
+        let chi2 = history(&channel).combine().chi2_per_dof.expect("errors");
+        assert!((0.5..2.0).contains(&chi2), "channel χ²/dof {chi2}");
+
+        let run: Vec<(f64, f64)> = vec![(1.00, 1e-4), (1.01, 1e-4), (0.99, 1e-20), (1.01, 1e-4)];
+        assert!(own_variance_chi2(&run) > 1.0e14);
+        let chi2 = running_estimate(&[history(&run)])
+            .chi2_per_dof
+            .expect("errors");
+        assert!((0.5..2.0).contains(&chi2), "run χ²/dof {chi2}");
+    }
+
+    /// The statistic still reads a real disagreement: an iteration that missed a
+    /// tenth of the integral and quotes a tenth of the others' error.
+    #[test]
+    fn a_confidently_low_iteration_still_raises_the_chi2() {
+        let run = [(1.0, 1e-4), (1.005, 1e-4), (0.9, 1e-6), (0.995, 1e-4)];
+        let chi2 = history(&run).combine().chi2_per_dof.expect("errors");
+        assert!(chi2 > 20.0, "χ²/dof {chi2}");
+    }
+
+    /// Two channels' kept iterations: the run-level χ²/dof is formed over each
+    /// iteration's own total (integrals and variances summed over the channels)
+    /// about the summed estimate.
     #[test]
     fn the_run_chi2_tests_each_iterations_own_total() {
-        let a = history(&[(1.0, 0.04), (1.1, 0.04), (0.9, 0.04), (0.0, 0.0)]);
-        let b = history(&[(0.5, 0.0), (0.6, 0.01), (0.4, 0.01), (0.0, 0.0)]);
-        let channels = [a, b];
-        let run = running_estimate(&channels);
-        assert!((run.integral - 1.125).abs() < 1e-15, "{}", run.integral);
-        let totals = [(1.5, 0.04), (1.7, 0.05), (1.3, 0.05)];
-        let expected = totals
-            .iter()
-            .map(|&(i, v)| (i - 1.125_f64).powi(2) / v)
-            .sum::<f64>()
-            / 2.0;
+        let a = history(&[(1.0, 0.04), (1.1, 0.04), (0.9, 0.04), (1.0, 0.0)]);
+        let b = history(&[(0.5, 0.0), (0.6, 0.01), (0.4, 0.01), (0.1, 0.0)]);
+        let run = running_estimate(&[a, b]);
+        assert!((run.integral - 1.4).abs() < 1e-15, "{}", run.integral);
+        // Totals 1.5, 1.7, 1.3, 1.1 quoting 0.04, 0.05, 0.05, 0.
+        let expected = ((0.01 + 0.09 + 0.01 + 0.09) / 3.0) / (0.14 / 4.0);
         let chi2 = run.chi2_per_dof.expect("three totals quote a variance");
         assert!(
             (chi2 / expected - 1.0).abs() < 1e-12,
             "{chi2} vs {expected}"
         );
-        // The mean of the channels' own values, which channel b's zero-variance
-        // iteration would have set at ~1e300, is not what is reported.
-        assert!(chi2 < 100.0, "{chi2}");
     }
 
     /// Under the inverse-variance combination the reported estimate is not the
@@ -3196,11 +3218,12 @@ mod tests {
             (reported - mean_of_totals).abs() > 0.1,
             "the construction does not separate the two centres"
         );
-        let expected = totals
+        let scatter = totals
             .iter()
-            .map(|&(i, v)| (i - reported).powi(2) / v)
+            .map(|&(i, _)| (i - reported).powi(2))
             .sum::<f64>()
             / 2.0;
+        let expected = scatter / (0.077 / 3.0);
         let chi2 = run.chi2_per_dof.expect("three totals");
         assert!(
             (chi2 / expected - 1.0).abs() < 1e-12,
@@ -3386,10 +3409,7 @@ mod tests {
         if informative.len() < 2 {
             return 1.0;
         }
-        ChannelHistory::combine_kept(&informative, IterationCombination::Unweighted)
-            .chi2_per_dof
-            .expect("two informative iterations or more")
-            .max(1.0)
+        own_variance_chi2(&informative).max(1.0)
     }
 
     /// The relative error the stop reads, with `scale` as the per-channel factor.
