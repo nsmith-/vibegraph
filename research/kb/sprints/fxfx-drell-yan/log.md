@@ -1999,3 +1999,10 @@
   three; 3178 passed, 0 failed, 64 ignored. *Manager-run* on the tip:
   fmt, both clippy lines, the sector-draw test passes (the five long
   ones are ignored in the suite and were not rerun here).
+* **Seed 15 traced by R8** (*agent-run*): one point, −135.9 pb, a soft
+  counterterm in S whose Born passes the merging cut (jet at 10.05 GeV)
+  while the real event misses it by 0.008 GeV in its clustering scale.
+  The cancellation returns in the soft and collinear limits. 95% of the
+  squared weight of S's large points is this class, mostly negative. No
+  sign of a fault; a tail made by the cut. Written into the item with
+  my reading of why the variance diverges logarithmically there.
