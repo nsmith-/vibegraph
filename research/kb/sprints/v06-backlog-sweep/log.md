@@ -443,3 +443,7 @@
 * **A1, interim: the four-fermion contacts matter for a real model.** SMEFTsim's charged `O_lequ3` fills helicities that should be zero. So the fix is required for v0.6. A1's first piece waits for one gate line.
 * **I1's slices disagree, and its explanation of the 4% is withdrawn.** In four slices of ŝ, `log` agrees with the folding of σ̂ to 0.6%, and MadGraph (2 seeds so far) is 1 to 4% lower in every slice. Slicing recovers a third to a
   half of the gap. Ruled out by I1: PDF knots and interpolation, the scales, the η cut, and the matrix element at a fixed 4 TeV. Open: MadEvent's 1/σ² weights, its statistics, or a real difference with proton beams.
+* **Gate on 1761d9b1** (T1 and I1 in), run by the orchestrator: 2771 passed, 0 failed, 32 ignored; fmt, both clippy forms and the script tests clean. T1's claims rerun with a release build: Z to neutrinos without cuts integrates at 8.53 nb on
+  three seeds (default scale), and `p p > e+ e-` without cuts is refused with the photon named.
+* **D2 merged** (d846465d). Authors, trailers and scope checked. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md) extended to what was built. Its items stay open for: card 114's
+  tighter seeds, a TypeIII card as supplied, and the gluon pair nested on both sides, where 13 of 100 events still fail in Pythia.
