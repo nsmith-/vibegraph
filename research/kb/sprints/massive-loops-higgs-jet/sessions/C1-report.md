@@ -160,9 +160,11 @@ On `9329f9b9`:
 | `cargo fmt --all --check` | passed, exit 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | passed, exit 0 |
 | the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | passed, exit 0 |
-| `cargo test --workspace --no-fail-fast` | **pending**, still running |
+| `cargo test --workspace --no-fail-fast` | passed: 91 binaries `ok`, 3199 passed, 0 failed, 59 ignored |
 | `cargo test --locked --workspace --no-fail-fast` in a checkout without the submodule | **pending** |
-| `validate_nlo_amcatnlo`, `two_central`, with the feature | **pending** on this commit; passed on the tree before it was committed |
+| `cargo test -p vibegraph --features vibegraph/extended-validation,vibegraph-lib/extended-validation --test validate_nlo_amcatnlo -- two_central` | passed: `ok. 2 passed; 0 failed` |
+
+No other test behind the feature was run.
 
 `pixi run kb-lint` was not run: there is no `pixi` in this container.
 
