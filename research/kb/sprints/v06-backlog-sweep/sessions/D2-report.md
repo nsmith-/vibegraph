@@ -267,3 +267,21 @@ Every flow's amplitude agrees per graph and per helicity to 1e-11.
 - **Stored grids** hold nothing indexed by flow, and need no new format for this. A grid trained with the
   old order and read by the new binary gives the same momenta as the old binary (300 of 300 events of the
   nested pair) and the same colours as a new grid (300 of 300).
+
+Gate on b9dac81e, the merge with A1 and M1; only this report changed after it:
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check`; `cargo clippy --workspace --all-targets -- -D warnings`, without and with `vibegraph-lib/extended-validation` | clean |
+| `pixi run --skip-deps -e madgraph validate-color-cf`, `validate-color-flow-tags` | 127, 272 passed |
+| `cargo test -p vibegraph-lib --features extended-validation --test standalone_jamps` | 190 passed |
+| `cargo test -p vibegraph-lib --lib` (the chain rows, the replay, the record and generation tests) | 1788 passed |
+| `pixi run --skip-deps validate-lhef` | 3 passed |
+
+**Not run** for this part: the whole workspace test, `pixi run validate`, and `validate-pythia`.
+The Pythia counts, the census, the mutations and the stored-grid check were made before that merge.
+
+For the release notes: events of processes with two or more pairs of baryonic (epsilon) colour
+vertices, such as a pair of heavy quarks that both decay through a diquark, could carry colour lines
+between the two decays that MadGraph's events never have; cross sections were not affected. The code is
+the same in every release from v0.2.0 to v0.5.1; no release binary was run.
