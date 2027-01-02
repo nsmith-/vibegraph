@@ -153,3 +153,10 @@
   Closed: its six items. Filed: `ufo-other-constructors-outside-read-statements`,
   `ufo-particle-with-only-a-negative-pdg-code`. Corrected here: the function names in
   `tooling/asset-resolution.md`. Open in P7: whether SMEFTatNLO 1.0.3 ships `running.py`.
+* **M0 handed back its design.** All four recommendations accepted:
+  [P8](decisions/P8-scan-maxima-command-and-one-stored-scan.md) the command and its defaults,
+  [P9](decisions/P9-no-refusal-above-a-weight-threshold.md) no refusal,
+  [P10](decisions/P10-two-numbers-in-the-event-file-comments.md) the event file's comments.
+  The item's premise, that merged jobs under-count rare large weights, does not hold: M0 measured it on
+  three grids, and a toy by the orchestrator agrees. To ask through the user: what `vg-simshop` saw, and
+  whether something downstream drops repeated events.
