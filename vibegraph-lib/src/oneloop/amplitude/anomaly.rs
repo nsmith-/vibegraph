@@ -1,7 +1,7 @@
 //! Whether the quarks of a loop content cancel the axial anomaly among themselves.
 //!
-//! A closed loop of massless quarks with a colourless vector boson attached is a sum over
-//! flavours of their couplings to the boson. Its axial part, in the triangle with two gluons
+//! A closed loop of quarks with a colourless vector boson attached is a sum over flavours of
+//! their couplings to the boson. Its axial part, in the triangle with two gluons
 //! and in what gauge invariance ties to it, violates the Ward identity of the boson's current
 //! by the sum of the axial couplings. In the Standard Model that sum vanishes over a doublet,
 //! so a content of whole doublets is consistent, and one with a `b` and no `t` is not.

@@ -38,7 +38,9 @@ pub enum PointError {
 /// It is the sum of a [`LoopAmplitude`] and the [`Counterterms`] of the same loop content:
 /// the rational terms of the 't Hooft–Veltman scheme, the coupling in MS-bar with the quark
 /// flavours of the content, and the external legs' wavefunction constants. Quarks that are
-/// not in the content are in none of the three; `αs` is that of the theory without them.
+/// not in the content are in none of the three; `αs` is that of the theory without them. A
+/// massive quark of the content is subtracted at zero momentum, so `αs` is that of the
+/// massless flavours either way.
 ///
 /// The tables follow the conventions of [`LoopAmplitude`], whose methods
 /// [`interfere`](LoopAmplitude::interfere) and
@@ -48,7 +50,7 @@ pub struct RenormalisedAmplitude {
     counterterms: Counterterms,
     /// Per counterterm diagram.
     colours: Vec<BoundColorProjection<f64>>,
-    /// Quark flavours in the loops.
+    /// Massless quark flavours in the loops.
     n_f: u32,
     /// `⟨C_f|C_g⟩`, row-major.
     overlaps: Vec<f64>,
@@ -117,7 +119,7 @@ impl RenormalisedAmplitude {
                 .collect(),
             loops,
             counterterms,
-            n_f: content.quark_flavours(model.model()),
+            n_f: content.massless_flavours(model),
         })
     }
 

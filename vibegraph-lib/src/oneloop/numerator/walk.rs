@@ -13,22 +13,30 @@ use crate::helas::wavefn::{DiracWf, ScalarWf, VectorWf};
 use crate::ufo::EvaluatedModel;
 
 /// What runs along a loop propagator, and the index it carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::oneloop) enum Line {
     /// A gluon: a contravariant vector.
     Gluon,
     /// A ghost: no index.
     Ghost,
-    /// A massless quark, walked as the ket or the bra its line carries here.
-    Quark(Adjoint),
+    /// A quark of this mass, walked as the ket or the bra its line carries here.
+    Quark { adjoint: Adjoint, mass: f64 },
 }
 
 impl Line {
+    /// The mass in the line's propagator.
+    pub(super) fn mass(self) -> f64 {
+        match self {
+            Line::Gluon | Line::Ghost => 0.0,
+            Line::Quark { mass, .. } => mass,
+        }
+    }
+
     /// How many values the line's index takes.
     pub(super) fn dimension(self) -> usize {
         match self {
             Line::Ghost => 1,
-            Line::Gluon | Line::Quark(_) => 4,
+            Line::Gluon | Line::Quark { .. } => 4,
         }
     }
 
@@ -38,7 +46,10 @@ impl Line {
     /// enters: `−k`.
     pub(super) fn stored(self, k: LorentzVector<f64>) -> LorentzVector<f64> {
         match self {
-            Line::Quark(Adjoint::Ket) => k,
+            Line::Quark {
+                adjoint: Adjoint::Ket,
+                ..
+            } => k,
             _ => -k,
         }
     }
@@ -59,24 +70,31 @@ impl Line {
                 value: value[0],
                 momentum,
             }),
-            Line::Quark(Adjoint::Ket) => WaveformSlot::FermionIn(DiracWf::from_spinor(
-                Bispinor::from_components(value),
-                momentum,
-            )),
-            Line::Quark(Adjoint::Bra) => WaveformSlot::FermionOut(DiracWf::from_spinor(
-                Bispinor::from_components(value),
-                momentum,
-            )),
+            Line::Quark { adjoint, .. } => match adjoint {
+                Adjoint::Ket => WaveformSlot::FermionIn(DiracWf::from_spinor(
+                    Bispinor::from_components(value),
+                    momentum,
+                )),
+                Adjoint::Bra => WaveformSlot::FermionOut(DiracWf::from_spinor(
+                    Bispinor::from_components(value),
+                    momentum,
+                )),
+            },
         }
     }
 
-    /// The numerator of the line's propagator, `−i q̸` or `−i`, at line momentum `k`.
+    /// The numerator of the line's propagator, `−i (q̸ + m)` or `−i`, at line momentum `k`.
     fn numerator(self, value: [Complex64; 4], k: LorentzVector<f64>) -> [Complex64; 4] {
         let q = ComplexVector::from(self.stored(k));
         let value = match self {
             Line::Gluon | Line::Ghost => value,
-            Line::Quark(Adjoint::Ket) => slash::<Ket>(value, &q),
-            Line::Quark(Adjoint::Bra) => slash::<Bra>(value, &q),
+            Line::Quark { adjoint, mass } => {
+                let slashed = match adjoint {
+                    Adjoint::Ket => slash::<Ket>(value, &q),
+                    Adjoint::Bra => slash::<Bra>(value, &q),
+                };
+                std::array::from_fn(|i| slashed[i] + value[i] * mass)
+            }
         };
         value.map(|c| -Complex64::i() * c)
     }
@@ -158,7 +176,7 @@ impl Passage<'_> {
 
 /// The numerator of `line`'s propagator, as an operator, with `q + offset` on it.
 pub(super) fn propagator_operator(line: Line, offset: LorentzVector<f64>, unit: f64) -> Affine {
-    Affine::sampled(unit, matches!(line, Line::Quark(_)), |[e, x, y, z]| {
+    Affine::sampled(unit, matches!(line, Line::Quark { .. }), |[e, x, y, z]| {
         let k = LorentzVector::new(e, x, y, z) + offset;
         columns(line, |value| line.numerator(value, k))
     })

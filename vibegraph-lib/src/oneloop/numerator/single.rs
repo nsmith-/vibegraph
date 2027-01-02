@@ -19,7 +19,7 @@ use crate::ufo::EvaluatedModel;
 /// The integrand of one diagram at one phase-space point and helicity assignment.
 #[derive(Clone, Debug)]
 pub struct LoopIntegrand {
-    /// The loop propagators, all massless, with the invariants `(p_j − p_k)²`. One that
+    /// The loop propagators, with the invariants `(p_j − p_k)²`. One that
     /// is the squared momentum of a single external leg is that leg's squared mass
     /// exactly, so it is `0.0` for a massless leg.
     pub propagators: Propagators,

@@ -31,11 +31,16 @@ impl Kind {
     fn of(current: &WaveformSlot<f64>) -> Option<Kind> {
         match current {
             WaveformSlot::Vector(_) => Some(Kind::Indexed(Line::Gluon)),
-            WaveformSlot::FermionIn(_) => Some(Kind::Indexed(Line::Quark(Adjoint::Ket))),
-            WaveformSlot::FermionOut(_) => Some(Kind::Indexed(Line::Quark(Adjoint::Bra))),
+            WaveformSlot::FermionIn(_) => Some(Kind::spinor(Adjoint::Ket)),
+            WaveformSlot::FermionOut(_) => Some(Kind::spinor(Adjoint::Bra)),
             WaveformSlot::Scalar(_) => Some(Kind::Scalar),
             _ => None,
         }
+    }
+
+    /// A spinor current; a mass would be that of a propagator, and it has none left.
+    fn spinor(adjoint: Adjoint) -> Kind {
+        Kind::Indexed(Line::Quark { adjoint, mass: 0.0 })
     }
 
     fn dimension(self) -> usize {
@@ -109,7 +114,7 @@ impl StepTable {
             .map(Kind::of)
             .collect::<Option<Vec<Kind>>>()?;
         let every_input: Vec<usize> = (0..=kinds.len()).collect();
-        let slashed = matches!(line_out, Line::Quark(_));
+        let slashed = matches!(line_out, Line::Quark { .. });
         let powers = vertex.momentum_power(&every_input, true);
         if kinds.len() > MAX_ATTACHED || powers + usize::from(slashed) > 1 {
             return None;
@@ -163,13 +168,14 @@ impl StepTable {
                     }
                 };
                 let at_rest = vertex_with(None);
+                // All of the propagator of a boson or a ghost, and the mass term of a quark's.
+                push(None, product(&propagator.constant, &at_rest));
                 if let Some(slopes) = &propagator.linear {
                     for (mu, slope) in slopes.iter().enumerate() {
                         push(Some((Source::Leaving, mu)), product(slope, &at_rest));
                     }
                     continue;
                 }
-                push(None, product(&propagator.constant, &at_rest));
                 let attached = (0..kinds.len()).map(Source::Attached);
                 for source in std::iter::once(Source::Entering).chain(attached) {
                     for mu in 0..4 {
