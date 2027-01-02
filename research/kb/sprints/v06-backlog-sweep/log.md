@@ -104,3 +104,9 @@
 * **Decision [P4](decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md)**: `misset`
   counts neutrinos, and dark-matter final states stay refused. The validator request
   gained fact 9 about the seven bbDM cards.
+* **R1's D1 and V1 oracles (progress message; gate not run, not re-checked).** With the
+  decay-chain refusal lifted in a scratch edit, every boson-stitched row and the HNL chains
+  agree with MadGraph per diagram. Of the fermion-stitched rows, three agree, and the three in
+  which the line must reverse across the stitch panic in `helas/eval/layout.rs:767`. So D1
+  must fix the orientation before it lifts the refusal for fermion stitches. For V1, a `$` on
+  a core beside identical particles already agrees in both pairings.
