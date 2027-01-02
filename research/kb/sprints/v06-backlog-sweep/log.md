@@ -456,3 +456,5 @@
   makes the fix, with MadGraph's own flow set as the oracle.
 * **`sextet-to-four-body-event-scale-differs` closed.** On the toy the scale agrees with the patched MadEvent on 10 000 of 10 000 events (D2). On card 114 three more seeds at 0.2% were run before a time limit ended the job:
   all eight give 16.82 ± 0.05 zb against 16.89 ± 0.02 for the patched MadGraph 3.7.1, 1.3 standard errors.
+* **M1, interim:** `scan-maxima` and grid format 31 are built, with the full gate and the banked layer green on c1cb130e (3342 passed). It has resolved the conflicts with T1, I1 and D2 and repeats the gate. Merges into `integrate.rs`
+  and `generate.rs` wait for its hand-back.
