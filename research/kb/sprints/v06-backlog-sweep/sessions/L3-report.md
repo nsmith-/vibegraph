@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "L3 report: the vector-like-lepton excess was the decay-window floor, and it is already fixed"
-description: "Cards 787 and 142 agree with MadGraph 3.7.1 at 1.0022 and 1.0017 on the sprint's head. The 4% on record is v0.3.0's floored decay-chain window, removed by #321 in v0.4.1; restoring that one line brings it back. No code changed."
+description: "Cards 787 and 142 agree with MadGraph 3.7.1 at 1.0022 and 1.0017 on the sprint's head. The 4% on record is v0.3.0's floored decay-chain window, removed by #321 in v0.4.1; restoring that one line brings it back. A new σ row, ttx_wb_narrow, guards it; no production code changed."
 status: draft
 tags: [sprint-p, report, decay-chains, small-width, breit-wigner, validation]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
@@ -104,14 +104,16 @@ Two hermetic unit tests in `cuts.rs` guard #321. With the line reverted,
 - `the_window_is_measured_in_the_propagators_width`
 - `a_whole_state_forced_line_bounds_shat_from_above`
 
-**No committed σ row sees it.** The decay-chain references are Z, W and t at their
-physical widths, where the floor is inactive.
+**A σ row now sees it too:** `ttx_wb_narrow` in `decay_chain_sigma_reference.json`, added after the
+orchestrator's approval. It is the top chain above, and the generator and `cli_decay_chain.rs` now take
+`widths` per row.
 
-**Proposed row** (not added): `ttx_wb_narrow`, the top chain above, in
-`decay_chain_sigma_reference.json`. MadGraph takes 5–6 s a seed and the defect would move it by 3.5%, about
-50 standard errors here. It compares the whole integral with MadGraph, and cannot see the lineshape, which
-differs by design. It touches `gen_decay_chain_sigma.sh`, the JSON and
-`cli_decay_chain.rs`, whose rows take no param card yet.
+- **Against:** five MadEvent 3.7.1 seeds (20260926–30), ten vibegraph seeds at 2e-3.
+- **At the head:** +1.4e-4 ± 5.2e-4, pull +0.26.
+- **Mutation:** with the line reverted, +3.51e-2 ± 5.3e-4, pull **+65.9**, and the test fails with
+  `rows outside the gate: ["ttx_wb_narrow (all)"]`. `ttx_wb`, the same chain at the physical width, reads
+  the same digits either way. This run was in a scratch copy with the other rows removed.
+- **Cannot see:** the lineshape, which differs from MadEvent's by design, or anything that moves no weight.
 
 ## The item
 
@@ -121,19 +123,31 @@ subprocess above; cause named, predicted and reproduced; fixed by #321 in v0.4.1
 
 ## Gate
 
-No Rust changed, so the cargo gate was not run. `pixi run kb-lint`: 0 errors, 11 warnings, none on this file.
+Measured on `8215be36`, which holds the integration branch with D1. Later commits change only the bundle.
+
+- `cargo test -p vibegraph --profile release-debug --features extended-validation --test cli_decay_chain -- --nocapture`:
+  exit 0, `test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2541.67s`.
+  The time is inflated: an earlier, stopped run was still using the CPU and wrote to the same log. Only
+  the second run counts; both read the same σ on every row they both list.
+- `cargo clippy --workspace --all-targets -- -D warnings`: exit 0; the same with
+  `--features vibegraph/extended-validation,vibegraph-lib/extended-validation`: exit 0.
+- `cargo fmt --all --check`: exit 0.
+- `bash scripts/test-madevent-checks.sh` (the generators' result checks): "all MadEvent results cases passed".
+- `pixi run kb-lint`: 0 errors, 11 warnings, none on a file changed here.
+
+The orchestrator runs the full suite on the merge.
+
+## Concepts corrected
+
+Five said that the decay window is floored, or quoted the σ difference that followed:
+[small-width treatment](../../../process/madevent-small-width-treatment.md),
+[resonance and pole maps](../../../phase-space/resonance-and-pole-maps.md),
+[defect policy](../../../validation/madgraph-defect-policy.md),
+[MadGraph defects](../../../validation/madgraph-defects.md) and
+[release scope](../../../pipeline/release-scope.md).
 
 ## Found
 
-1. **Two concepts still describe the floored window.**
-   [The small-width decision](../../../process/madevent-small-width-treatment.md) says
-   `Cuts::compile_with` floors the window "exactly as MadEvent's `cut_bw` does", and gates
-   a floored-width chain at the 1.5% ratio.
-   [Resonance and pole maps](../../../phase-space/resonance-and-pole-maps.md) says the width is floored at
-   `1e-6·M`. Since #321 the window uses the true width and the ratio is 1. The rows on
-   small widths in [the defect policy](../../../validation/madgraph-defect-policy.md) and
-   [the defect list](../../../validation/madgraph-defects.md) quote the same −1.4%. Not
-   corrected here: the brief limits this session to its report.
-2. **Other campaign cards may carry the same stale excess.** Any decay chain with
+1. **Other campaign cards may carry the same stale excess.** Any decay chain with
    a forced line below Γ/M = 1e-6, last read before v0.4.1, reads high by up to 2.2% per line.
    Re-reading them on a current release closes this.

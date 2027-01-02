@@ -13,3 +13,7 @@ generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 ---
 `vibegraph-cli/tests/cli_batch_stop.rs`. Found by sprint P's M2 under two suites at once, and reproduced on the sprint's
 starting commit by pausing the process while both signals arrive. Not a defect of the program.
+
+**A second race (sprint P's P1, 2027-01-02).** The first signal can also land between the progress event and the run's check for a stop. With a sleep of
+60 ms put there, the test fails 3 of 3 with the same message. The first way in `closes_when` does not cure this one. The test failed once in a
+hermetic run of P1's, and passed twice when run alone.

@@ -1,7 +1,7 @@
 ---
 type: Design Decision
 title: Keep the model's own width below MadEvent's small-width floor
-description: "MadEvent evaluates every propagator whose width is below M·1e-6 at the floored width and corrects its Jacobian by fk_W/Γ, so its σ is the narrow-width σ at the true width and its lineshape the floored one's; vibegraph keeps the model's width in both. A registered deviation: 1.5% on a decay chain's bwcutoff window, under 1e-3 without one."
+description: "MadEvent evaluates every propagator whose width is below M·1e-6 at the floored width and corrects its Jacobian by fk_W/Γ, so its σ is the narrow-width σ at the true width and its lineshape the floored one's; vibegraph keeps the model's width in both, and in a decay chain's window. A registered deviation: the lineshape differs, σ agrees on a chain and to about 1e-3 without a window."
 status: draft
 tags: [small-width, madgraph-deviation, sigma, decay-chains, breit-wigner]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-11-04}
@@ -15,7 +15,8 @@ sources:
   - {id: mg-fk, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/iolibs/export_v4.py#L4816-L4820", title: "MadGraph export_v4.py: fk_W = sign(max(|W|, |M|·small_width_treatment), W) in matrix*.f"}
   - {id: mg-banner, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/various/banner.py#L4452", title: "MadGraph banner.py: small_width_treatment, hidden, default 1e-6"}
 measured:
-  - {command: "card 048 (p p > vz, (vz > h z), MVz = 3500, WVz = 1 MeV) at nn23lo1 / lhaid 247000, 5 seeds at 100000 × 8 against MadEvent 3.7.1", result: "185426 ± 62 against 182800 ± 123 pb, ratio 1.0144 ± 0.0008, predicted 1.0155"}
+  - {command: "cli_decay_chain.rs row ttx_wb_narrow: e+ e- > t t~, t > w+ b, t~ > w- b~ at 500 GeV, WT = 3.46e-5 (2e-7 of MT), 10 seeds at 2e-3 against 5 MadEvent 3.7.1 seeds", result: "ratio 1.0001 ± 0.0005; 1.0351 ± 0.0005 with the window floored at 1e-6·M, predicted 1.0350"}
+  - {command: "with the window still floored: card 048 (p p > vz, (vz > h z), MVz = 3500, WVz = 1 MeV) at nn23lo1 / lhaid 247000, 5 seeds at 100000 × 8 against MadEvent 3.7.1", result: "185426 ± 62 against 182800 ± 123 pb, ratio 1.0144 ± 0.0008, predicted 1.0155"}
   - {command: "p p > h z at the same card and PDF, 25 seeds at 100000 × 8 under the Breit–Wigner τ map, against 5 MadEvent 3.7.1 seeds", result: "185698 ± 23 against 185757 ± 9 pb (MadEvent's seed spread), ratio 0.99968 ± 0.00013; bound from the floor 0 to 1.2e-3"}
 ---
 
@@ -41,9 +42,10 @@ standing deviation for
   integral. So its σ is the narrow-width σ at the **true** width, while its
   events carry the **floored** width's lineshape.
 - **Here** the propagator and the map both use the model's Γ, so σ and the
-  lineshape are those of the width the model states. The decay-chain windows
-  (`Cuts::compile_with`) floor the window's width exactly as MadEvent's
-  `cut_bw` does, so both sides cut at the same `M ± bwcutoff · max(Γ, M·1e-6)`.
+  lineshape are those of the width the model states. A decay-chain window
+  (`ForcedLine::window_width`) is measured in that same width, `M ± bwcutoff·Γ`,
+  while MadEvent's `cut_bw` measures it in the floored one it propagates. Each
+  side then keeps the same share `(2/π) atan(2·bwcutoff)` of its own line.
 - **The standalone output** (`output standalone`) passes the raw `MDL_W*`, so
   the amplitude oracle and every standalone-|M|² comparison are blind to the
   floor. Only a MadEvent σ or event sample sees it.
@@ -53,13 +55,16 @@ standing deviation for
 The cancellation is exact only over the whole line with a constant
 coefficient, so the difference is what breaks it:
 
-- **A window cuts the line.** A decay chain's `bwcutoff` window holds
-  `(2/π) atan(2δ/W)` of a Breit–Wigner of width `W`, with δ the window's
-  half-width. MadEvent's σ carries the floored width's share, vibegraph's the
-  true width's. On card 048 (`MVz = 3500`, `WVz = 1 MeV`, δ = 15 × 3.5 MeV) that
-  is 0.99394 against 0.97879, a ratio of **1.0155 predicted**; measured
-  **1.0144 ± 0.0008** (vibegraph 185426 ± 62 pb against MadEvent 182800 ± 123
-  at `nn23lo1`) [^g-v1].
+- **A window cuts the line, but by the same share on both sides.** A `bwcutoff`
+  window of half-width δ holds `(2/π) atan(2δ/W)` of a Breit–Wigner of width
+  `W`. With δ proportional to the width each side propagates, both hold 0.97879 at
+  `bwcutoff = 15`, and a decay chain's σ agrees: 1.0001 ± 0.0005 on
+  `ttx_wb_narrow`, whose two lines sit at 2e-7 of their mass.
+- **A window floored over an unfloored propagator does not agree.** It holds up
+  to 2.2% more **per line**. vibegraph did this up to v0.4.0, until #321. Card 048
+  (one line, `MVz = 3500`, `WVz = 1 MeV`) then read 1.0144 ± 0.0008 against
+  1.0155 predicted [^g-v1], and the vector-like-lepton cards, with two lines each,
+  about 1.04 ([L3 report](../sprints/v06-backlog-sweep/sessions/L3-report.md)).
 - **Without a window** (`p p > h z` through the same `Vz`) only the off-peak
   part is mis-weighted: MadEvent's factor `fk_W/Γ` multiplies the whole
   channel, so the width-independent part `K` of the channel's σ (the
@@ -81,13 +86,13 @@ measured offset sits below the bound.
 
 ## How it is gated
 
-- A σ row with a floored width is compared with MadEvent through this
-  deviation: on a decay chain at the predicted window ratio, without one within
-  the `K` bound.
+- A decay chain with a floored width is gated on MadEvent's own σ
+  (`ttx_wb_narrow` in `cli_decay_chain.rs`); a process without a window is compared
+  within the `K` bound.
 - Event-level comparisons of the floored line's invariant mass are
   informational: the lineshapes differ by design.
 - With the MadGraph-compatibility flag on, the floor would be reproduced: the
-  propagator at `fk_W` and the Breit–Wigner map's Jacobian scaled by `fk_W/Γ`.
+  propagator and the window at `fk_W` and the Breit–Wigner map's Jacobian scaled by `fk_W/Γ`.
 
 [^g9]: Sprint G decision G9, 2026-11-04 (user).
 [^g-v1]: G-V1 report, hypothesis 3 and the lineshape table.

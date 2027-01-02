@@ -28,6 +28,7 @@ sources:
   - {id: mg-export, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/iolibs/export_v4.py#L7076", title: "MadGraph export_v4.py, aS injection"}
   - {id: mg-genps, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/genps.f#L1878-L1960", title: "MadGraph genps.f, get_channel_cut"}
   - {id: mg-286feb8, resource: "https://github.com/mg5amcnlo/mg5amcnlo/commit/286feb8e606a4e55951f6ea10ea0e3d145213b13", title: "mg5amcnlo commit 286feb8e, change sde_strategy2 to avoid negative weights"}
+  - {id: l1, resource: "../sprints/v06-backlog-sweep/sessions/L1-report.md", title: "L1 report, sprint P: the channel weight exchanged in 2.9.18 and 3.7.1"}
   - {id: mg-rambo, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/various/rambo.py#L218", title: "MadGraph rambo.py overflow check"}
   - {id: mg-dsample-cuts, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/Source/dsample.f#L181-L222", title: "MadGraph dsample.f, passcuts once per point before select_grouping"}
   - {id: mg-dsig-mirror, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/iolibs/template_files/super_auto_dsig_group_v4.inc#L815-L835", title: "MadGraph super_auto_dsig_group_v4.inc, the mirror's CM_RAP flip and the commented-out PASSCUTS"}
@@ -85,7 +86,7 @@ kind is treated.
 | `aS` injected into a model with none, inconsistent with `G` | `export_v4.py:7076` | `AQCDUP` on six toy rows | measured, not enforced |
 | **approximation**: UFO literal printed at seven digits in Fortran | Fortran model writer | `GC_303` by 1.2e-8, `GC_299` by 2.8e-8 | registered deviation: Python `model_reader` is the arbiter, and the graphs carrying them are exempted by name |
 | `t` read unassigned in `get_channel_cut` at `sde_strat = 1`, `tmin_for_channel ≠ -1` | `genps.f:1878-1960`, read at `:1937-1938` | unreachable here | such a card refused (run-card parser, `hadronic::configurations_weighted_by_amp2`) |
-| 3.5.x `get_channel_cut` dimensionally wrong (fixed in 3.5.17) | 3.5.16 and earlier `genps.f` | yes, at narrow poles | references come from 3.7.1 |
+| `get_channel_cut` dimensionally wrong at `sde_strategy = 2` (fixed in 3.5.17 and 3.6.2) | `genps.f` of 2.9.10–2.9.27, 3.4.1–3.5.16, 3.6.0 and 3.6.1 | yes, at narrow poles, and where `√M` of a massive s-channel line is inside the cuts: 2–5 % low on average on two low-mass Drell–Yan cards, up to 11 % on one seed | references come from 3.7.1; a σ from an exposed gridpack is not a reference |
 | 3.5.7 applied a PDF set's `αs(M_Z)` at `lpp = 0` | 3.5.7 parameter card | partonic σ by `0.920ⁿ` | cuts across it not comparable |
 | six MLM-path defects | note 41 §1.5 | at most one, refused | table below |
 | reweight module keeps one hypothesis per card | `reweight_interface.py` | the reweight oracle | one hypothesis per work area |
@@ -93,7 +94,7 @@ kind is treated.
 | VEGAS iterations combined with weight mean²/variance | `dsample.f:1995-1997` | σ low by 0.1–0.2 % on a fixed-beam 2 → 4, shrinking with budget | measured, [own concept](madevent-iteration-weighting-bias.md); references are read with it in mind, never reproduced |
 | **approximation**: identical particles across decays, one pairing kept and the interference between pairings dropped | `helas_objects.py:4581` `identical_decay_chain_factor` | σ by about −0.2 % (+0.26 % ± 0.08 % here on `e+ e- > z z, z > e+ e-`) | registered deviation, [own concept](../process/identical-particles-across-decays.md); MadGraph's pairing is selectable with the run card's `identical_decay_pairing = single` |
 | **approximation (vibegraph's cut)**: `cut_decays = F` with an identical particle both in a decay and in the core. `cut_decays = F` is the default in both programs (`banner.py:4306`, `runcard.rs:1126`; 10 of the 11 CMS decay-chain cards use it). MadGraph keeps one pairing and exempts configuration 1's decay products on its single-pairing \|M\|². vibegraph keeps every pairing coherently and applies the pairing-weighted cut Σ_p w_p Θ_p \|M\|², w_p = \|M_p\|²/Σ_q \|M_q\|², with Θ_p exempting pairing p's decay products: per event, MadGraph's exemption on each pairing's own \|M_p\|² with the interference shared out | vibegraph `Cuts::compile_with`, `pairing.rs`; MadGraph `check_decay`, `setcuts.f:961–1004`, called at `setcuts.f:192–193` | yes: σ +0.60 % on `g g > z u u~, z > u u~` (vibegraph 7.249 ± 0.009 pb, MadGraph 7.206 ± 0.013 pb, five seeds a side), the sum of −0.46 % from the interference between pairings and +0.84 % from vibegraph's window union against MadGraph's own pairing's window; the exemption contributes zero by construction; +0.10 % at `cut_decays = T` (5.293 against 5.288). MadGraph's rule read per event on vibegraph's events predicts its σ to +0.20 % (`F`) and −0.03 % (`T`). On the whole `g g > z j j, z > j j` card: +0.05 % (150.16 ± 0.17 against 150.09 ± 0.23 pb), −0.14 % interference and +0.19 % window, predicted per event to −0.01 %. | **registered deviation, an attributed difference (sprint J, J-W1; the user's option A, 2026-11-11)**: the weighted cut is the default behaviour; MadGraph's single pairing, with its configuration-1 exemption, is selected by the run card's `identical_decay_pairing = single` ([own concept](../process/identical-particles-across-decays.md#madgraphs-single-pairing-on-request)). Until v0.2.1 every leg that was not a decay product in every pairing was cut (−26 % on the card above; sprint H D5, sprint I D2). No exemption on the full every-pairing \|M\|² is IR-safe (H-C2, I-C1); the weighted one is, by \|M\|² ≤ N Σ_q \|M_q\|², and the limit guards run per exemption, so a pairing whose own decay is collinear-singular among exempt legs is refused. [own concept](../process/identical-particles-across-decays.md#what-each-side-computes) |
-| **approximation**: small-width treatment, a width below `M·1e-6` floored at `fk_W` in the matrix element with the Breit–Wigner Jacobian scaled by `fk_W/Γ` | `transpole.f:44-47`; `export_v4.py:4816-4820` | σ by −1.44 % ± 0.08 % on card 048's decay chain (window share, predicted −1.53 %), +3.2e-4 ± 1.3e-4 on `p p > h z` (bound 1.2e-3); the lineshape is the floored width's | registered deviation (user, 2026-11-04), [own concept](../process/madevent-small-width-treatment.md) |
+| **approximation**: small-width treatment, a width below `M·1e-6` floored at `fk_W` in the matrix element with the Breit–Wigner Jacobian scaled by `fk_W/Γ` | `transpole.f:44-47`; `export_v4.py:4816-4820` | none on a decay chain's σ, both sides measuring the window in the width they propagate (`ttx_wb_narrow`), +3.2e-4 ± 1.3e-4 on `p p > h z` (bound 1.2e-3); the lineshape is the floored width's | registered deviation (user, 2026-11-04), [own concept](../process/madevent-small-width-treatment.md) |
 | written fixed-beam frame decided by one ulp: the lab boost is computed, then `numerical_accuracy` (`pb(0,i).gt.ebeam(i)`) falls back to an identity boost when a boosted beam energy rounds one ulp over (250.00000000000006 > 250 on the banked `p3r3` toy rows) | `unwgt.f:633-717` | no: vibegraph writes the CM frame, as MadGraph does at every pair measured | candidate. MadGraph 3.7.1 runs at masses 50/80 and 30/90 (ebeam 250/250, 1000 events each, 2026-10-22) also wrote the CM frame with Σpz = 0 on every event, as did the banked 60/70 rows. That makes a lab record at another pair unlikely, but the fallback reading is unconfirmed. `tests/fixed_beam_frame.rs` pins vibegraph to the measured records. Not reported upstream |
 | mirrored beam ordering cut on the configuration MadEvent sampled, not the one it writes: grouped MadEvent runs `passcuts` once per point at the sampled `cm_rap`, before `select_grouping` picks `IMIRROR`, and the mirror flips `CM_RAP` only afterwards; at `ebeam1 ≠ ebeam2` the mirrored ordering's lab-rapidity window sits `ln(E₁/E₂)` off | `dsample.f:181`, `:222`; `super_auto_dsig_group_v4.inc:815-829`, its `PASSCUTS` at `:835` commented out; 3.5.17 cuts the mirrored momenta at `−CM_RAP` (`:467`, `:472`), the same window; 3.8.1 cuts each orientation in its own frame (`cuts.f` `CUTS_ORIENT`) | yes, at unequal beams with a rapidity-type cut: σ of `pp_to_ll_beams_6500_4000` +5.26 % here against MadGraph (754.96 ± 0.35 against 717.25 ± 0.145 pb); none at equal beams | **registered deviation (user, 2026-10-22)**: this crate cuts each ordering on its own lab frame; the σ gate emulates MadEvent test-side and reports this crate's own σ, and the samples cell reports the columns it can move; see below |
 | `pt_min_pdg` light-code refusal never fires: the keys are strings, the guard compares them with integers, so `{21: 50}` or `{22: 50}` is accepted and MadEvent replaces those legs' class cuts | `banner.py:4722` | yes, on a card listing a light code | refused (`CutError::PdgCutRefused`), the guard's intent; found by sprint H session H-C1 (report `sprints/cms-gridpack-coverage/sessions/H-C1-report.md`); not reported upstream |
@@ -240,7 +241,7 @@ would have no defined reference behaviour: the run-card parser
 (`IgnoredPhysics`) and `hadronic::configurations_weighted_by_amp2`, which also
 covers a deserialised card that has not been through the parser[^n36-b3].
 
-**The 3.5.x channel weight at narrow resonances.** 3.5.7's `sde_strategy = 2`
+**The `sde_strategy = 2` channel weight before 3.5.17 and 3.6.2.** 3.5.7's `sde_strategy = 2`
 weight computes `tmp = (t-Mass)*(t+Mass)` with `t` already `p²`, so it never
 peaks on a pole: it handed 99.8% of a Higgs pole to continuum channels, and the
 unwindowed σ came out 2.3% low with a quoted 0.2% error that three fresh seeds
@@ -252,6 +253,35 @@ reached the 3.5.x LTS line only in 3.5.17 (2026-10-09), as `186052bbb`
 is why references come from 3.7.1
 ([madgraph-oracle-pinning](madgraph-oracle-pinning.md); MadEvent's channel weight
 is [phase-space/madevent-single-diagram-enhancement](../phase-space/madevent-single-diagram-enhancement.md)).
+
+- **Releases.** Of the upstream tags from 2.9.10 to 3.8.2, the old lines are in
+  2.9.10–2.9.27, 3.4.1–3.5.16, 3.6.0 and 3.6.1. The 2.9 line was never fixed.
+  Tags before 2.9.10 were not read; the lines date from 2020.
+- **Exposure.** A run is exposed if its release is one of these, it has
+  `sde_strategy = 2`, and `√M` (M in GeV) of a massive s-channel line is inside the
+  cuts: m = 9.55 GeV for a Z, 8.97 for a W, 11.2 for an H.
+- **The second failure, away from the pole.** `(t-Mass)*(t+Mass)` is `p⁴ − M²`,
+  zero at `p² = M` in GeV². The massive line's channel is given that region and
+  maps the real pole, so few of its points pass. `dsample.f` drops a channel
+  with at most 5 nonzero points in 5 000 000 tries, and one that survives can be
+  badly trained. Where no channel is lost the weight is a valid partition:
+  fixed-beam `g u > e+ e- u` gives the right σ.
+- **Proven by exchange.** On CMS cards 408 and 410 (`p p > l+ l- j`,
+  `1 < m_ll < 10 GeV`), exchanging only those three lines moves the
+  value both ways. σ in pb, 5 seeds, the cards' own survey settings[^l1]:
+
+  | release, weight | 408 | χ²/dof | 410 | χ²/dof |
+  |---|---|---|---|---|
+  | 2.9.18, old | 0.3672(58) | 37 | 0.01609(31) | 99 |
+  | 2.9.18, 3.7.1's | 0.37548(62) | 0.47 | 0.016914(35) | 0.74 |
+  | 3.7.1, its own | 0.3763(11) | 1.6 | 0.016910(19) | 0.25 |
+  | 3.7.1, old | 0.3687(35) | 16 | 0.01599(33) | 58 |
+
+- **A refine does not repair it.** 3.5.7 at 10 000 events reads 0.3656(45) and
+  0.01600(29), χ²/dof 79 and 219. The quoted error of one run is far below the
+  seed spread of 3.5–4.3 %.
+- **2.9.18 and 3.5.7 are one measurement.** They share the random sequence and
+  give the same digits on all ten seeds, so their agreement confirms nothing.
 
 **3.5.7's `αs(M_Z)` at fixed-energy beams.** 3.5.7 wrote the `nn23lo1` set's
 `αs(M_Z) = 0.130` into the parameter card of `lpp = 0` runs, which carry no PDF;
@@ -288,8 +318,9 @@ CMS `DY1jToLL_M-1to10` gridpacks bin `p p > l+ l- j` (5-flavour `j`,
 `sm-ckm_no_b_mass`) by `ptj1min`/`ptj1max`. Their banked MadGraph 2.9.18 σ
 reads 3–8% below MadGraph 3.7.1 in the 100–600 GeV bins, and 1.4% above it in
 the bin above 600 GeV. vibegraph agrees with 3.7.1, so it is registered here as
-a deviation from 2.9.18, not as a vibegraph defect. The cause inside 2.9.18 is
-not located.
+a deviation from 2.9.18, not as a vibegraph defect. On cards 408 and 410 the
+cause is the `sde_strategy = 2` channel weight (the entry above), proven by
+exchanging its lines in both releases[^l1]. Cards 409 and 411 were not rerun.
 
 | card | ptj1 window (GeV) | MG 3.7.1 (pb) | vibegraph v0.2.2, 5 seeds (pb) | vg/3.7.1 | pull | gridpack MG 2.9.18 (pb) |
 |---|---|---|---|---|---|---|
@@ -355,7 +386,7 @@ What the 2.9.18 deficit is, and what it is not:
   sides). The polarised helicity tables have the same rows on both sides.
 - **It is in 2.9.18's sampling, not its integrand.** MadGraph 3.5.7, whose
   `sde_strategy = 2` channel weight is 2.9.18's (`get_channel_cut` divides by
-  `((t-M)(t+M))²` with `t` already `p²`; the 3.5.x entry above), sides with
+  `((t-M)(t+M))²` with `t` already `p²`; the channel-weight entry above), sides with
   2.9.18: on card 700 at 2000 events it gives 0.4277 ± 0.0021 pb, and a local
   2.9.18 at the same budget gives 0.4288 ± 0.0023 pb (one seed each, quoted
   errors, which the 3.7.1 seeds above show can be too small), 2.9% below the
@@ -364,7 +395,9 @@ What the 2.9.18 deficit is, and what it is not:
   that moves with the budget by more than its quoted error comes from a
   sampler that misses part of the integrand; re-combining each channel's
   iterations with equal weights lifts these runs by 1.7–2.8%. The channel
-  weight is the candidate cause, not a proven one: no 2.9.18 was patched. The
+  weight is the candidate cause, not a proven one: it is proven on cards 408 and
+  410 only (the entry above). Running cards 134 and 700 on 2.9.18 with the three
+  `get_channel_cut` lines exchanged for 3.7.1's would settle it. The
   `p p > w+ z b b~` part of card 700 shows it most: 3.5.7 gives 0.01284 pb
   inside the full card and 0.01670 ± 0.000095 pb run alone at 5000 events,
   against vibegraph's 0.01828 pb (3 seeds).
@@ -423,6 +456,7 @@ gridpacks carry. The measurements are in the
 [^mg-genps]: `genps.f:1817` (`get_channel_cut`) at `b7687064`.
 [^n36-b3]: Note 36 B3.
 [^n27-b1]: Note 27 B1 outcome and its upstream provenance.
+[^l1]: The L1 report of sprint P, [the decisive pair](../sprints/v06-backlog-sweep/sessions/L1-report.md#the-decisive-pair).
 [^mg-286feb8]: Upstream commit `286feb8e`, 2025-01-27.
 [^n41-15]: Note 41 §1.5 with the M0 census and M1 records that measured each effect.
 [^rw-results]: `validation/madgraph/gen_reweight_oracle.py` docstring and the reweight-cost results note.

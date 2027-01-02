@@ -4393,58 +4393,12 @@ impl<'a> ProtonIntegrand<'a> {
     }
 
     fn calibrate_group_draw_in_scope(&self) -> Vec<f64> {
-        use rand::Rng;
-        let n = self.groups.groups().len();
-        let ndim = self.channel_grid_ndim();
-        let n_channels = self.channel_ids.len();
-        if n < 2 || n_channels == 0 {
+        if self.groups.groups().len() < 2 || self.channel_ids.is_empty() {
             return Vec::new();
         }
         let fallbacks = self.scale_draw_fallbacks.load(Ordering::Relaxed);
-        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(GROUP_CALIBRATION_SEED);
-        // Per calibration point, every group's (term, prior), kept to form each
-        // factor's sampling error.
-        let mut pairs: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
-        let mut prior = Vec::with_capacity(n);
-        let mut accepted = 0_usize;
-        for draw in 0..GROUP_CALIBRATION_DRAWS {
-            if accepted == GROUP_CALIBRATION_POINTS {
-                break;
-            }
-            let channel = draw % n_channels;
-            let u: Vec<f64> = (0..ndim).map(|_| rng.random::<f64>()).collect();
-            let v: f64 = rng.random();
-            let m = self.map_point(&u);
-            if self.inverse_flux(m.sqrt_shat).is_none() {
-                continue;
-            }
-            let pt = self
-                .combiner
-                .draw_in_channel_at(channel, m.sqrt_shat, &u[OUTER_NDIM..]);
-            if !pt.momenta.iter().all(physical_outgoing) {
-                continue;
-            }
-            let sc = self.scratch();
-            self.build_frames(sc, &m, &pt.momenta);
-            let cm = sc.cm_buf.borrow().clone();
-            if !self.cut_point(sc, &m, &cm) {
-                continue;
-            }
-            if self.group_prior(sc, &m, &cm, &mut prior) == 0 {
-                continue;
-            }
-            reset_slots(&mut sc.group_scales.borrow_mut(), n);
-            reset_slots(&mut sc.group_records.borrow_mut(), n);
-            reset_slots(&mut sc.group_histories.borrow_mut(), n);
-            reset_slots(&mut sc.group_rewgt.borrow_mut(), n);
-            for (gi, pair) in pairs.iter_mut().enumerate() {
-                pair.push((
-                    self.drawn_group_term(sc, &m, &cm, channel, gi, v, None),
-                    prior[gi],
-                ));
-            }
-            accepted += 1;
-        }
+        let pairs = self.calibration_pairs();
+        let accepted = pairs[0].len();
         self.scale_draw_fallbacks
             .store(fallbacks, Ordering::Relaxed);
         if accepted == 0 {
@@ -5861,6 +5815,7 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
     }
 }
 
+mod calibration;
 #[cfg(test)]
 mod edge_probe;
 mod lanes;
@@ -13332,6 +13287,7 @@ mod tests {
         );
     }
 
+    mod calibration_terms;
     mod lane_values;
 }
 
