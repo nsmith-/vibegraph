@@ -63,6 +63,9 @@ harness instructs otherwise. Never open a pull request, and never post to GitHub
 - Never skip, loosen or quarantine a test. A failure that is not yours is
   reported with its output on the starting commit.
 
+- `VIBEGRAPH_FETCH_CONSENT=1` is allowed, set per command, on `pixi run fetch-refdata`,
+  `fetch-pdf` and `fetch-pdf-multigrid`: the three fetches CI makes. Ask for any other.
+
 ## Decisions
 
 If you meet a choice that changes a default, a number users see, a file format
