@@ -39,7 +39,7 @@ with `u d s c` in the loops it is zero, with a massless `b` and no `t` it is
 not and is not physical. Four flavours make both programs compute the same
 well-defined thing. It is a setup for comparing codes, not a recommendation for
 physics: a five-flavour run with the `(t, b)` loops needs
-[massive loops](../../../backlog/feature/one-loop-massive-quark-loops-missing.md).
+massive loops (closed by the sprint `massive-loops-higgs-jet`).
 
 **What R0 must confirm.** That aMC@NLO runs this setup in fixed-order and in
 event mode with `ickkw = 3`; what it costs; and that excluding the loops leaves
