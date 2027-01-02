@@ -375,3 +375,5 @@
   [P18, the record drops the rows per diagram](decisions/P18-enumerate-record-drops-per-diagram-rows.md). E1 may edit `reweight/poly.rs` after A1.
 * **Hermetic gate on 219c146f** (V1's item 3 and D1's last part in), run by the orchestrator: fmt and both clippy forms clean, 2735 passed,
   0 failed, 32 ignored, script self-tests pass.
+* **A1, interim: `b b~ > w+ h-` in the MSSM is 41 times too high in every release up to v0.5.1**, and right on A1's branch
+  ([item](../../backlog/validation/charged-non-vector-vertices-bind-own-coupling.md)). The orchestrator repeats it. The user is asked about a patch release.
