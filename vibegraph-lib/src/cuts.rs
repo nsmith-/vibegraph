@@ -1061,6 +1061,32 @@ fn rank_cut(rc: &RunCard, infos: &[LegInfo], class: Letter) -> Option<RankCut> {
     )
 }
 
+/// A rank minimum no point of a final state can pass
+/// ([`Cuts::unmet_rank_minimum`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnmetRankMinimum {
+    /// The run-card parameter, `ptj2min`.
+    pub cut: &'static str,
+    /// Its value (GeV).
+    pub value: f64,
+    /// How many legs of its class it asks for.
+    pub needed: usize,
+    /// How many the final state has.
+    pub members: usize,
+    /// The class, `jet` or `charged lepton`.
+    pub class: &'static str,
+}
+
+impl std::fmt::Display for UnmetRankMinimum {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} = {} needs {} {}s and the final state has {}",
+            self.cut, self.value, self.needed, self.class, self.members
+        )
+    }
+}
+
 /// The name of the `n`-th rank minimum of class `c` (`'j'` or `'l'`).
 fn rank_min_name(c: char, n: usize) -> &'static str {
     const JET: [&str; 4] = ["ptj1min", "ptj2min", "ptj3min", "ptj4min"];
@@ -2333,6 +2359,39 @@ impl Cuts {
                 .iter()
                 .chain(&self.lepton_rank)
                 .any(RankCut::has_min)
+    }
+
+    /// The transverse-momentum rank minimum no point of this final state can
+    /// pass: a positive `pt{N}min` whose class has fewer than `N` legs
+    /// ([`RankCut`]). `None` where there is none, which does not mean some point
+    /// passes. Under a pairing-weighted filter every pairing's own filter has to
+    /// hold one, and the first's is named.
+    pub fn unmet_rank_minimum(&self) -> Option<UnmetRankMinimum> {
+        if let Some((first, rest)) = self.pairings.split_first() {
+            let unmet = first.cuts.unmet_rank_minimum()?;
+            return rest
+                .iter()
+                .all(|p| p.cuts.unmet_rank_minimum().is_some())
+                .then_some(unmet);
+        }
+        [('j', &self.jet_rank), ('l', &self.lepton_rank)]
+            .into_iter()
+            .find_map(|(class, rank)| {
+                let rank = rank.as_ref()?;
+                let members = rank.members.len();
+                let n = (members + 1..=4).find(|&n| rank.min[n - 1] > 0.0)?;
+                Some(UnmetRankMinimum {
+                    cut: rank_min_name(class, n),
+                    value: rank.min[n - 1],
+                    needed: n,
+                    members,
+                    class: if class == 'j' {
+                        "jet"
+                    } else {
+                        "charged lepton"
+                    },
+                })
+            })
     }
 
     /// Whether the compiled filter admits every point of every phase space: no ŝ
