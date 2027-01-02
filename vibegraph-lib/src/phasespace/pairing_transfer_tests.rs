@@ -19,9 +19,11 @@ use crate::runcard::RunCard;
 use crate::ufo::sm::{sm_model, SMRestrict};
 use crate::ufo::EvaluatedModel;
 
-/// `cuts`, except that a single leg's transfer bound is `bound(slots)`.
+/// `cuts`, except that a single leg's transfer bound is `bound(slots)`, and that the
+/// channel must ask for it with its own diagram's decay `products`.
 struct Stated<'a> {
     cuts: &'a Cuts,
+    products: u64,
     bound: &'a dyn Fn(u64) -> Option<f64>,
 }
 
@@ -35,7 +37,8 @@ impl ChannelBounds for Stated<'_> {
     fn energy_floor(&self, slots: u64) -> f64 {
         self.cuts.energy_floor(slots)
     }
-    fn single_leg_transfer_bound(&self, slots: u64, _products: u64) -> Option<f64> {
+    fn single_leg_transfer_bound(&self, slots: u64, products: u64) -> Option<f64> {
+        assert_eq!(products, self.products, "the products the channel names");
         (self.bound)(slots)
     }
     fn bwcutoff(&self) -> f64 {
@@ -111,7 +114,13 @@ fn a_channel_reads_its_own_pairings_transfer_bounds() {
                 .channel(diagram, &evaluated, 500.0, bounds)
                 .map_key()
         };
-        let stated = |bound: &dyn Fn(u64) -> Option<f64>| built(&Stated { cuts: &cuts, bound });
+        let stated = |bound: &dyn Fn(u64) -> Option<f64>| {
+            built(&Stated {
+                cuts: &cuts,
+                products,
+                bound,
+            })
+        };
 
         let own = stated(&|slots| match slots {
             GLUON => Some(400.0),
