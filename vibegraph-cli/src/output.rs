@@ -72,9 +72,10 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// `integrate` logs at the debug level, one event per iteration. It re-means
 /// `chi2_per_dof`. That of a run or a part averages each iteration's squared
 /// residual over that residual's variance: the iteration's own, plus the
-/// mean's taken at the median iteration. A channel's is its iterations'
-/// scatter over their mean quoted variance. Both count an iteration that
-/// quotes no variance, which version 3 left out.
+/// mean's taken at the median iteration. It leaves out iterations that quote
+/// no variance, as version 3 did. A channel's is its iterations' scatter over
+/// their mean quoted variance, over all of them; version 3 left out those that
+/// quote none.
 ///
 /// Version 3 adds the stop reason `target_forecast` and narrows `target_met`:
 /// a convergence target runs in two stages, and a run whose pilot met the
