@@ -124,10 +124,11 @@ running factor per line. A Python transcription of the pre-3.7 form reproduces
 MadGraph's `AMP2` with a worst relative difference of 2.9e-6, over 12 000 points
 × 5 configurations.
 
-**What this does not explain.**
-[two-to-six-scale-spectrum-offset-vs-madevent](../backlog/validation/two-to-six-scale-spectrum-offset-vs-madevent.md)
-is measured against MadGraph 3.7.1 banks (`validation/manifest.toml`), which
-carry the corrected form, so its offset has another cause.
+**What this does not explain.** `uux_to_ccx_emmm_qcd0`'s scale spectrum sits off
+MadGraph's too, but its bank is from 3.7.1 (`validation/manifest.toml`), which
+carries the corrected form. That offset is MadEvent's unpermuted first call and
+its stale on-shell flags
+([the 2 → 6 row](cluster-scale-channel-dependence.md#the-printed-scales-of-the-2--6-row)).
 
 ## Consequences
 

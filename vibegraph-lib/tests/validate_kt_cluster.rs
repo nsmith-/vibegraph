@@ -140,6 +140,27 @@ impl RunConstants {
             bwcutoff: rec.f(15),
         }
     }
+
+    /// The engine's two settings groups under these constants.
+    fn settings(&self) -> (ClusterSettings, ScaleSettings) {
+        let cluster_settings = ClusterSettings {
+            hadronic: self.lpp[0] != 0 || self.lpp[1] != 0,
+            d_parameter: self.d_parameter,
+            bwcutoff: self.bwcutoff,
+            small_width_treatment: 1e-6,
+        };
+        let scale_settings = ScaleSettings {
+            scalefact: self.scalefact,
+            fixed_ren: self.fixed_ren,
+            fixed_fac: self.fixed_fac,
+            beam_has_pdf: [self.lpp[0] != 0, self.lpp[1] != 0],
+            ickkw: self.ickkw,
+            xqcut: self.xqcut,
+            xmtc: self.xmtc,
+            pdfwgt: self.pdfwgt,
+        };
+        (cluster_settings, scale_settings)
+    }
 }
 
 /// One process directory's forests, keyed by how many subprocesses it groups —
@@ -621,20 +642,16 @@ fn the_clustering_engine_reproduces_madgraphs_own() {
     assert_eq!(scales, total, "scales do not all reproduce");
 }
 
-fn compare_run(_name: &str, path: &Path, model: &Model) -> Tally {
-    let (header, events) = read_dump(path);
-    let directory = &header["directory"];
-    let constants = {
-        let rows = directory["CONST"].as_array().expect("CONST rows");
-        let mut row = vec![Value::from("CONST")];
-        row.extend(rows[0].as_array().expect("CONST row").iter().cloned());
-        RunConstants::read(&Rec(row.as_slice()))
-    };
-    let colors = ColorTable::new(
-        model.colors.iter().map(|(&pdg, &color)| (pdg, color)),
-        constants.maxjetflavor,
-    );
+/// The run-card constants a dump's header carries.
+fn read_constants(directory: &Value) -> RunConstants {
+    let rows = directory["CONST"].as_array().expect("CONST rows");
+    let mut row = vec![Value::from("CONST")];
+    row.extend(rows[0].as_array().expect("CONST row").iter().cloned());
+    RunConstants::read(&Rec(row.as_slice()))
+}
 
+/// The channel forests a dump's header carries, by subprocess count.
+fn read_directories(directory: &Value) -> BTreeMap<usize, DirectoryForests> {
     // The dump's per-directory tables carry no directory name, so a run with
     // several of them arrives as several forest sets; the number of subprocess
     // columns on each `IFOR` row is what separates them.
@@ -673,6 +690,19 @@ fn compare_run(_name: &str, path: &Path, model: &Model) -> Tally {
                 .collect(),
         });
     }
+    directories
+}
+
+fn compare_run(_name: &str, path: &Path, model: &Model) -> Tally {
+    let (header, events) = read_dump(path);
+    let directory = &header["directory"];
+    let constants = read_constants(directory);
+    let colors = ColorTable::new(
+        model.colors.iter().map(|(&pdg, &color)| (pdg, color)),
+        constants.maxjetflavor,
+    );
+
+    let directories = read_directories(directory);
     // The dumped merge tables are what the derivation is checked against, keyed
     // the way the dump keys them.
     let mut dumped_map: BTreeMap<(usize, usize, u32), BTreeSet<Vec<usize>>> = BTreeMap::new();
@@ -690,22 +720,7 @@ fn compare_run(_name: &str, path: &Path, model: &Model) -> Tally {
         dumped_map.entry(key).or_default().insert(graphs);
     }
 
-    let cluster_settings = ClusterSettings {
-        hadronic: constants.lpp[0] != 0 || constants.lpp[1] != 0,
-        d_parameter: constants.d_parameter,
-        bwcutoff: constants.bwcutoff,
-        small_width_treatment: 1e-6,
-    };
-    let scale_settings = ScaleSettings {
-        scalefact: constants.scalefact,
-        fixed_ren: constants.fixed_ren,
-        fixed_fac: constants.fixed_fac,
-        beam_has_pdf: [constants.lpp[0] != 0, constants.lpp[1] != 0],
-        ickkw: constants.ickkw,
-        xqcut: constants.xqcut,
-        xmtc: constants.xmtc,
-        pdfwgt: constants.pdfwgt,
-    };
+    let (cluster_settings, scale_settings) = constants.settings();
 
     let mut sets: HashMap<(usize, usize, Vec<i64>), (ChannelSet, usize)> = HashMap::new();
     let mut directory_of: HashMap<Vec<i64>, usize> = HashMap::new();
@@ -1591,5 +1606,309 @@ fn derived_channel_forests_match_the_generated_ones() {
     println!(
         "channel forests: {checked} processes, {lines_checked} lines derived from our own \
          diagrams and equal to MadGraph's generated configs.inc"
+    );
+}
+
+// ── the configuration each scale reads ───────────────────────────────────────
+
+/// The replayed run whose printed scales sit off the configuration draw.
+const DRAW_RUN: &str = "uux_to_ccx_emmm_qcd0";
+/// [`DRAW_RUN`]'s legs in the record's order.
+const DRAW_EXTERNAL: [i64; 8] = [2, -2, 4, -4, -11, 11, -13, 13];
+/// A configuration below this share of the draw is not clustered. The shares
+/// dropped this way sum to under 1e-4 of the draw on every event.
+const DRAW_SHARE_FLOOR: f64 = 1e-6;
+/// `SCALUP` is printed to seven significant digits; two scales closer than this are
+/// the same number.
+const SAME_SCALE: f64 = 2e-7;
+
+/// One event of [`DRAW_RUN`] scored against the configuration draw.
+struct DrawnScale {
+    /// The integration channel, one-based.
+    channel: usize,
+    /// Whether the record's legs are a non-trivial permutation of the momenta
+    /// `cluster()` was handed.
+    permuted: bool,
+    /// Whether the clustering used on-shell flags that are not this event's own.
+    carried: bool,
+    /// The scale MadEvent wrote.
+    printed: f64,
+    /// The scale of MadEvent's channel on the record's own momenta.
+    own: f64,
+    /// Each configuration's probability under the draw.
+    shares: Vec<f64>,
+    /// The draw's conditional mean and variance of the scale at this point.
+    mean: f64,
+    variance: f64,
+}
+
+/// Each record leg's index among the clustered momenta.
+///
+/// The two agree to the event file's ten printed digits, so the match is by
+/// nearest momentum, and it has to be one-to-one.
+fn leg_permutation(clustered: &[[f64; 4]], record: &[[f64; 4]], event: usize) -> Vec<usize> {
+    let distance =
+        |a: &[f64; 4], b: &[f64; 4]| (0..4).map(|k| (a[k] - b[k]).abs()).fold(0.0f64, f64::max);
+    let legs: Vec<usize> = record
+        .iter()
+        .map(|leg| {
+            (0..clustered.len())
+                .min_by(|&a, &b| {
+                    distance(&clustered[a], leg).total_cmp(&distance(&clustered[b], leg))
+                })
+                .expect("a clustered leg")
+        })
+        .collect();
+    let distinct: BTreeSet<usize> = legs.iter().copied().collect();
+    assert_eq!(distinct.len(), record.len(), "event {event}: legs {legs:?}");
+    for (leg, &from) in record.iter().zip(&legs) {
+        let off = distance(&clustered[from], leg);
+        assert!(
+            off < 1e-6,
+            "event {event}: a record leg is {off:e} GeV away"
+        );
+    }
+    legs
+}
+
+/// The final-state and beam momenta of every event of the replay's own event
+/// file, which the dump's events are in the order of.
+fn replayed_record_momenta() -> Vec<Vec<[f64; 4]>> {
+    use std::io::Read;
+    let path = dumps_dir()
+        .join("..")
+        .join(DRAW_RUN)
+        .join("Events/run_01/unweighted_events.lhe.gz");
+    let file = std::fs::File::open(&path)
+        .unwrap_or_else(|e| panic!("the replay's event file {}: {e}", path.display()));
+    let mut text = String::new();
+    flate2::read::MultiGzDecoder::new(file)
+        .read_to_string(&mut text)
+        .expect("a gzipped event file");
+    vibegraph::lhef::parse::LheFile::parse(&text)
+        .expect("an event file that parses")
+        .events
+        .iter()
+        .map(|e| {
+            e.particles
+                .iter()
+                .filter(|p| p.status != 2)
+                .map(|p| p.momentum)
+                .collect()
+        })
+        .collect()
+}
+
+/// `uux_to_ccx_emmm_qcd0`'s printed `SCALUP` against the configuration draw, on
+/// MadEvent's own events.
+///
+/// The draw says: at a point, the scale is configuration `c`'s with probability
+/// `CC_c / Σ CC`, the single-diagram enhancement weight this card integrates
+/// under. That is a distribution per event, so MadEvent's sample tests it
+/// without any sampling on this side, and the event-to-event spread of the
+/// kinematics, which limits a comparison of two spectra, drops out.
+///
+/// Three statements:
+///
+/// * **MadEvent's channels follow the draw**: each channel's event count
+///   against its summed share.
+/// * **MadEvent's channel, clustered on the record's momenta, gives scales that
+///   follow the draw**: the mean of `scale − E[scale]` in units of the draw's
+///   own conditional spread.
+/// * **The printed scales do not**, and every event where they differ from the
+///   ones above is one of two MadEvent states: the momenta clustered are a
+///   symmetry permutation of the record's legs, or the on-shell flags are a
+///   previous event's. Neither is a property of the event the record holds.
+///
+/// What this cannot see: a draw that keeps every channel's total and the mean
+/// scale at each point while changing the scale's higher moments, and any error
+/// common to the clustering of all 579 configurations, which
+/// [`the_clustering_engine_reproduces_madgraphs_own`] judges.
+#[test]
+#[ignore = "oracle layer: the 75 MB kT dumps are outside the reference bundle; `pixi run -e madgraph validate-kt-cluster` builds and runs them"]
+fn madevents_printed_scales_miss_the_draw_its_channels_follow() {
+    let model = Model::new(common::sm_model().as_ref());
+    let (header, events) = read_dump(&dumps_dir().join(format!("{DRAW_RUN}.jsonl.gz")));
+    let directory = &header["directory"];
+    let constants = read_constants(directory);
+    let directories = read_directories(directory);
+    assert_eq!(directories.len(), 1, "one process directory");
+    let forests = directories.values().next().expect("a directory");
+    let colors = ColorTable::new(
+        model.colors.iter().map(|(&pdg, &color)| (pdg, color)),
+        constants.maxjetflavor,
+    );
+    let (cluster_settings, scale_settings) = constants.settings();
+    let set = build_channel_set(forests, &DRAW_EXTERNAL, 1, &colors);
+    let n_channels = set.configs.len();
+    let tables: BTreeMap<i64, _> = (1..=n_channels)
+        .map(|c| (set.configs[c - 1].nqcd, c))
+        .collect::<BTreeMap<_, _>>()
+        .into_iter()
+        .map(|(nqcd, c)| (nqcd, set.merge_tables(c)))
+        .collect();
+
+    let events: Vec<Event> = events.collect();
+    let record = replayed_record_momenta();
+    assert_eq!(events.len(), record.len(), "the dump and its event file");
+
+    let score = |event: &Event| -> DrawnScale {
+        let evt = event.first("EVT");
+        let channel = evt.u(3);
+        let mut clustered = vec![[0.0; 4]; DRAW_EXTERNAL.len()];
+        for mom in event.iter("MOM").filter(|m| m.i(1) == evt.i(1)) {
+            clustered[mom.u(2) - 1] = [mom.f(3), mom.f(4), mom.f(5), mom.f(6)];
+        }
+        let legs = leg_permutation(&clustered, &record[event.index], event.index);
+        let momenta: Vec<[f64; 4]> = legs.iter().map(|&i| clustered[i]).collect();
+
+        let scl = event.first("SCL");
+        let incoming = (scl.f(7), [scl.f(8), scl.f(9)]);
+        let scale_of = |c: usize| -> f64 {
+            let channel = Channel {
+                set: &set,
+                table: &tables[&set.configs[c - 1].nqcd][0],
+                colors: &colors,
+                this_config: c,
+                iproc: 1,
+            };
+            let scales = setclscales(
+                &channel,
+                &cluster_settings,
+                &scale_settings,
+                &momenta,
+                &mut JetMemo(None),
+                constants.chcluster,
+                &[],
+                incoming,
+                false,
+            )
+            .expect("a point MadEvent kept");
+            scales.q2fact[0].max(scales.q2fact[1]).sqrt()
+        };
+
+        let own_lines: HashSet<u32> = event
+            .first("BW")
+            .0
+            .iter()
+            .skip(3)
+            .step_by(2)
+            .map(|v| v.as_u64().expect("a leg set") as u32)
+            .collect();
+        let carried = event
+            .iter("CAND")
+            .filter(|r| r.s(11) == "FS_SUMDOT_BW")
+            .any(|r| !own_lines.contains(&(r.u(9) as u32)));
+
+        let s_tot = (momenta[0][0] + momenta[1][0]).powi(2);
+        let mut shares = vec![0.0; n_channels];
+        set.channel_cuts(&momenta, s_tot, &mut shares);
+        let total: f64 = shares.iter().sum();
+        shares.iter_mut().for_each(|w| *w /= total);
+        let live: Vec<(f64, f64)> = (1..=n_channels)
+            .filter(|&c| shares[c - 1] > DRAW_SHARE_FLOOR)
+            .map(|c| (shares[c - 1], scale_of(c)))
+            .collect();
+        let kept: f64 = live.iter().map(|(w, _)| w).sum();
+        assert!(kept > 1.0 - 1e-4, "event {}: kept {kept}", event.index);
+        let mean = live.iter().map(|(w, s)| w * s).sum::<f64>() / kept;
+        let variance = live
+            .iter()
+            .map(|(w, s)| w * (s - mean).powi(2))
+            .sum::<f64>()
+            / kept;
+
+        DrawnScale {
+            channel,
+            permuted: legs.iter().enumerate().any(|(i, &from)| i != from),
+            carried,
+            printed: event.first("OUT").f(4),
+            own: scale_of(channel),
+            shares,
+            mean,
+            variance,
+        }
+    };
+
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let scored: Vec<DrawnScale> = std::thread::scope(|scope| {
+        let workers: Vec<_> = events
+            .chunks(events.len().div_ceil(threads))
+            .map(|chunk| scope.spawn(|| chunk.iter().map(&score).collect::<Vec<_>>()))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("a scoring thread"))
+            .collect()
+    });
+
+    let differs = |a: f64, b: f64| (a / b - 1.0).abs() > SAME_SCALE;
+    let moved: Vec<&DrawnScale> = scored
+        .iter()
+        .filter(|e| differs(e.printed, e.own))
+        .collect();
+    let permuted = scored.iter().filter(|e| e.permuted).count();
+    let carried = scored.iter().filter(|e| e.carried).count();
+    let unexplained = moved.iter().filter(|e| !e.permuted && !e.carried).count();
+
+    let pull = |scale: fn(&DrawnScale) -> f64| -> f64 {
+        let shift: f64 = scored.iter().map(|e| scale(e) - e.mean).sum();
+        shift / scored.iter().map(|e| e.variance).sum::<f64>().sqrt()
+    };
+    let own_pull = pull(|e| e.own);
+    let printed_pull = pull(|e| e.printed);
+
+    // Channels expecting few events are pooled: a pull is only a normal variate
+    // where the expectation is not small.
+    let mut channels: Vec<(f64, f64, f64)> = (0..n_channels)
+        .map(|c| {
+            let count = scored.iter().filter(|e| e.channel == c + 1).count() as f64;
+            let expected: f64 = scored.iter().map(|e| e.shares[c]).sum();
+            let variance: f64 = scored
+                .iter()
+                .map(|e| e.shares[c] * (1.0 - e.shares[c]))
+                .sum();
+            (count, expected, variance)
+        })
+        .collect();
+    let rare = channels
+        .iter()
+        .filter(|c| c.1 <= 20.0)
+        .fold((0.0, 0.0, 0.0), |a, c| (a.0 + c.0, a.1 + c.1, a.2 + c.2));
+    channels.retain(|c| c.1 > 20.0);
+    channels.push(rare);
+    let worst_channel = channels
+        .iter()
+        .map(|(count, expected, variance)| ((count - expected) / variance.sqrt()).abs())
+        .fold(0.0f64, f64::max);
+
+    println!(
+        "{DRAW_RUN}: {} events, {permuted} permuted, {carried} with carried flags; printed scale \
+         differs from its channel's on the record's momenta on {} ({unexplained} unexplained)",
+        scored.len(),
+        moved.len(),
+    );
+    println!(
+        "mean scale against the draw: MadEvent's channel on the record's momenta {own_pull:+.2} \
+         sigma, printed {printed_pull:+.2} sigma; worst of {} channel counts {worst_channel:.2} \
+         sigma",
+        channels.len()
+    );
+
+    assert_eq!(unexplained, 0, "a printed scale neither state explains");
+    assert!(channels.len() > 20, "too few channels to judge the draw on");
+    assert!(
+        worst_channel < 5.0,
+        "MadEvent's channels do not follow the draw: {worst_channel:.2} sigma"
+    );
+    assert!(
+        own_pull.abs() < 4.0,
+        "the draw's scales are not MadEvent's channels': {own_pull:+.2} sigma"
+    );
+    // The control: the same statistic on the scales that do carry the two states.
+    // It is what shows the statement above could have failed.
+    assert!(
+        printed_pull < -10.0,
+        "the printed scales no longer sit below the draw: {printed_pull:+.2} sigma"
     );
 }
