@@ -170,17 +170,16 @@ for row in "${ALL_ROWS[@]}"; do
   card="$HERE/${row}_run_card.dat"
   seeds="${USER_SEEDS:-$DEFAULT_SEEDS}"
   first="${seeds%% *}"
+  nev="$(mes_card_nevents "$card")"
   rest="${seeds#"$first"}"
 
   # The samples-grade seed, as the first run of a fresh output/<row>.
   procdir="$OUT/$row"
-  record="$procdir/Events/run_01/vg_seed_result.txt"
   cached=0
-  if [ -f "$procdir/bin/generate_events" ] && [ -s "$record" ] && [ "${VG_FORCE:-0}" != 1 ]; then
+  if [ -f "$procdir/bin/generate_events" ]; then
     tmpcard="$(mktemp)"
     mes_install_card "$card" "$tmpcard" "" "$first"
-    read -r _ _ _ sha < "$record"
-    [ "$sha" = "$(mes_sha256 "$tmpcard")" ] && cached=1
+    if mes_seed_kept "$procdir" 01 "$tmpcard" "$nev"; then cached=1; fi
     rm -f "$tmpcard"
   fi
   if [ "$cached" != 1 ]; then
@@ -188,7 +187,7 @@ for row in "${ALL_ROWS[@]}"; do
     generate_dir "$row" "$procdir"
   fi
   mes_install_card "$card" "$procdir/Cards/run_card.dat" "" "$first"
-  result="$(mes_run_seed "$procdir" 01 "$WORK/${row}_run_01.log")"
+  result="$(mes_run_seed "$procdir" 01 "$WORK/${row}_run_01.log" "$nev")"
   check_banner "$row" "$procdir/Events/run_01"
   read -r sigma err wall <<< "$result"
   printf '%s|%s|%s|%s|%s|samples|%s\n' "$row" "$first" "$sigma" "$err" "$wall" "$procdir/Events/run_01" | tee -a "$RESULTS" >&2
@@ -199,7 +198,7 @@ for row in "${ALL_ROWS[@]}"; do
   mes_configure_dir "$sdir" "$NB_CORE"
   for seed in $rest; do
     mes_install_card "$card" "$sdir/Cards/run_card.dat" "" "$seed"
-    result="$(mes_run_seed "$sdir" "s$seed" "$WORK/${row}_$seed.log")"
+    result="$(mes_run_seed "$sdir" "s$seed" "$WORK/${row}_$seed.log" "$nev")"
     check_banner "$row" "$sdir/Events/run_s$seed"
     read -r sigma err wall <<< "$result"
     printf '%s|%s|%s|%s|%s|sigma|%s\n' "$row" "$seed" "$sigma" "$err" "$wall" "$sdir/Events/run_s$seed" | tee -a "$RESULTS" >&2
@@ -213,13 +212,10 @@ for row in "${ALL_ROWS[@]}"; do
     banked="$procdir/Events/run_s$seed"
     tmpcard="$(mktemp)"
     mes_install_card "$card" "$tmpcard" "" "$seed"
-    want_sha="$(mes_sha256 "$tmpcard")"
+    kept=0
+    if mes_seed_kept "$procdir" "s$seed" "$tmpcard" "$nev"; then kept=1; fi
     rm -f "$tmpcard"
-    have_sha=""
-    if [ -s "$banked/vg_seed_result.txt" ] && [ "${VG_FORCE:-0}" != 1 ]; then
-      read -r _ _ _ have_sha < "$banked/vg_seed_result.txt"
-    fi
-    if [ "$have_sha" = "$want_sha" ]; then
+    if [ "$kept" = 1 ]; then
       read -r sigma err wall _ < "$banked/vg_seed_result.txt"
       echo ">>> [$row s$seed] cached: $sigma +- $err" >&2
     else
@@ -227,7 +223,7 @@ for row in "${ALL_ROWS[@]}"; do
       rm -rf "$fdir" "$banked"
       generate_dir "$row" "$fdir"
       mes_install_card "$card" "$fdir/Cards/run_card.dat" "" "$seed"
-      result="$(mes_run_seed "$fdir" "s$seed" "$WORK/${row}_fresh_$seed.log")"
+      result="$(mes_run_seed "$fdir" "s$seed" "$WORK/${row}_fresh_$seed.log" "$nev")"
       check_banner "$row" "$fdir/Events/run_s$seed"
       mkdir -p "$banked"
       cp "$fdir/Events/run_s$seed/unweighted_events.lhe.gz" \

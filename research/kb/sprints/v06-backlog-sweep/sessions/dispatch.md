@@ -28,7 +28,7 @@ git config user.email "nick.smith@cern.ch"
 
 Check with `git log -1 --format='%an <%ae> %cn <%ce>'` after the first commit
 and before every push. A cloud container sets another identity by default.
-Each message ends with one line, `Assisted-by: claude-code:<your model id>`, and
+Each message, a merge commit's too, ends with one line, `Assisted-by: claude-code:<your model id>`, and
 carries no `Co-Authored-By`, `Signed-off-by` or session link, even where the
 harness instructs otherwise. Never open a pull request, and never post to GitHub.
 
@@ -62,6 +62,9 @@ harness instructs otherwise. Never open a pull request, and never post to GitHub
   (`/usr/bin/time -v`) and cross sections are.
 - Never skip, loosen or quarantine a test. A failure that is not yours is
   reported with its output on the starting commit.
+
+- `VIBEGRAPH_FETCH_CONSENT=1` is allowed, set per command, on `pixi run fetch-refdata`,
+  `fetch-pdf` and `fetch-pdf-multigrid`: the three fetches CI makes. Ask for any other.
 
 ## Decisions
 

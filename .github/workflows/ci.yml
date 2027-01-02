@@ -98,6 +98,19 @@ jobs:
 
       - run: pixi run kb-lint
 
+  # What git tracks (no build output, no oversized file) and the scripts that
+  # build references and cut releases, run against stubs. Compiles nothing and
+  # needs no submodule or data.
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: bash scripts/check-tracked-files.sh
+      - run: bash scripts/test-check-tracked-files.sh
+      - run: bash scripts/test-release-latest.sh
+      - run: bash scripts/test-madevent-checks.sh
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -131,6 +144,17 @@ jobs:
       # dev-dependencies and test binaries; a separate build step adds a
       # second compile wave without adding coverage.
       - run: cargo test --locked --workspace
+
+      # The banked layer's targets and the library tests it gates are absent from
+      # the two steps above, so a signature or field change can break them and
+      # leave both green. Building them needs no reference data, which is read at
+      # run time. This runs here, and not only in `banked`, so that it takes
+      # minutes and is never skipped with that layer.
+      - name: clippy, extended-validation targets
+        run: >-
+          cargo clippy --workspace --all-targets --locked
+          --features vibegraph/extended-validation,vibegraph-lib/extended-validation
+          -- -D warnings
 
   # Whether `banked` has anything to check. Outputs `run=false` only on a pull
   # request or merge-queue group whose every changed file is on the skip list;
@@ -253,20 +277,21 @@ jobs:
   # above succeeded, except that `banked` may be skipped when `changes` said
   # it had nothing to check; any other skip, failure or cancellation fails it.
   all-pass:
-    needs: [fmt, kb, test, changes, banked]
+    needs: [fmt, kb, scripts, test, changes, banked]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - env:
           FMT: ${{ needs.fmt.result }}
           KB: ${{ needs.kb.result }}
+          SCRIPTS: ${{ needs.scripts.result }}
           TEST: ${{ needs.test.result }}
           CHANGES: ${{ needs.changes.result }}
           BANKED: ${{ needs.banked.result }}
           BANKED_RUN: ${{ needs.changes.outputs.run }}
         run: |
-          echo "fmt=$FMT kb=$KB test=$TEST changes=$CHANGES banked=$BANKED (changes run=$BANKED_RUN)"
-          for r in "$FMT" "$KB" "$TEST" "$CHANGES"; do
+          echo "fmt=$FMT kb=$KB scripts=$SCRIPTS test=$TEST changes=$CHANGES banked=$BANKED (changes run=$BANKED_RUN)"
+          for r in "$FMT" "$KB" "$SCRIPTS" "$TEST" "$CHANGES"; do
             [ "$r" = success ] || exit 1
           done
           [ "$BANKED" = success ] && exit 0
