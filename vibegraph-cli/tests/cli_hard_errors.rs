@@ -693,52 +693,45 @@ fn cli_generate_refuses_a_grid_whose_scan_finds_no_weight() {
 }
 
 /// A `$` restriction on a card whose `cut_decays = F` exemption is
-/// pairing-weighted is refused by name before integration, at fixed beams: the
-/// pairing weights are formed from the pairings' unvetoed amplitudes while the
-/// term they multiply is vetoed.
+/// pairing-weighted integrates at fixed beams, below the same card without its
+/// `$`: the weights are formed from the vetoed amplitudes.
 #[test]
-fn cli_a_veto_on_a_pairing_weighted_card_is_refused_at_fixed_beams() {
+fn cli_a_veto_on_a_pairing_weighted_card_integrates_at_fixed_beams() {
     let home = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
-    let out = tempfile::tempdir().unwrap();
-
-    let proc_card = cwd.path().join("proc_card.dat");
-    std::fs::write(
-        &proc_card,
-        "import model sm\ngenerate u u~ > z u u~ $ a, z > u u~\n",
-    )
-    .unwrap();
     let run_card = cwd.path().join("run_card.dat");
     std::fs::write(
         &run_card,
         format!(
-            "{}  F = cut_decays\n  20.0 = ptj\n  5.0 = etaj\n  0.4 = drjj\n",
+            "{}  F = cut_decays\n  10.0 = ptl\n  2.5 = etal\n  0.4 = drll\n",
             fixed_beams(250.0, 250.0)
         ),
     )
     .unwrap();
-    let output = vibegraph(cwd.path(), home.path())
-        .arg("--no-network")
-        .arg("integrate")
-        .arg(&proc_card)
-        .arg("--run-card")
-        .arg(&run_card)
-        .arg("--out")
-        .arg(out.path())
-        .args(["--fixed-budget", "--neval", "2000", "--niter", "2"])
-        .output()
-        .expect("spawn vibegraph");
-    let stderr = stderr_of(&output);
-    assert!(
-        !output.status.success(),
-        "a veto on a pairing-weighted card must be refused:\n{stderr}"
-    );
-    assert!(
-        stderr.contains('$') && stderr.contains("cut_decays = T"),
-        "got:\n{stderr}"
-    );
-    assert!(
-        !out.path().join("grid.bin.zst").exists(),
-        "no artifact is written"
-    );
+    let sigma = |name: &str, veto: &str| -> f64 {
+        let proc_card = cwd.path().join(format!("{name}.dat"));
+        std::fs::write(
+            &proc_card,
+            format!("import model sm\ngenerate u d~ > z e+ ve {veto}, z > e+ e-\n"),
+        )
+        .unwrap();
+        let out = cwd.path().join(name);
+        let output = vibegraph(cwd.path(), home.path())
+            .arg("--no-network")
+            .arg("integrate")
+            .arg(&proc_card)
+            .arg("--run-card")
+            .arg(&run_card)
+            .arg("--out")
+            .arg(&out)
+            .args(["--fixed-budget", "--neval", "2000", "--niter", "2"])
+            .output()
+            .expect("spawn vibegraph");
+        assert!(output.status.success(), "{name}:\n{}", stderr_of(&output));
+        IntegrateArtifact::read_from_path(&out.join("grid.bin.zst"))
+            .expect("an artifact")
+            .sigma_pb
+    };
+    let (vetoed, whole) = (sigma("vetoed", "$ w+"), sigma("whole", ""));
+    assert!(vetoed > 0.0 && vetoed < 0.05 * whole, "{vetoed} of {whole}");
 }

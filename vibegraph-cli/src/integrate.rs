@@ -63,7 +63,7 @@ use vibegraph::multiplicity::{
     refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
     MultiplicitySum,
 };
-use vibegraph::onshell::{refuse_vetoed_pairing_weights, subprocess_vetoes};
+use vibegraph::onshell::{subprocess_vetoes, with_pairing_vetoes};
 use vibegraph::pairing::subprocess_pairing_splits;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
 use vibegraph::pdf::{PdfMember, PdfSet};
@@ -2297,14 +2297,9 @@ fn integrate_fixed_energy(
             format!("failed to compile subprocesses: {e}"),
         )
     })?;
-    let vetoes = subprocess_vetoes(
-        sets,
-        &evals,
-        &forbidden_onshell(parsed, model)?,
-        evaluated,
-        rc,
-    )
-    .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
+    let forbidden = forbidden_onshell(parsed, model)?;
+    let vetoes = subprocess_vetoes(sets, &evals, &forbidden, evaluated, rc)
+        .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
     refuse_polarized_frame(rc, &evals, model)
         .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
     let bounds: Vec<_> = evals
@@ -2323,8 +2318,6 @@ fn integrate_fixed_energy(
         .collect();
     let cuts = Cuts::compile_with(rc, &legs, &ForcedResonances::of(&diagrams, evaluated))
         .map_err(|e| err(ErrorKind::Card, format!("failed to compile cuts: {e}")))?;
-    refuse_vetoed_pairing_weights(sets, &vetoes, &cuts)
-        .map_err(|e| err(ErrorKind::Card, e.to_string()))?;
     let final_masses: Vec<f64> = rep.external_particles()[rep.n_in()..]
         .iter()
         .map(|&id| evaluated.mass(id))
@@ -2337,6 +2330,8 @@ fn integrate_fixed_energy(
             format!("failed to compile the pairing amplitudes: {e}"),
         )
     })?;
+    let vetoes = with_pairing_vetoes(vetoes, sets, &pairing_splits, &cuts, &forbidden, evaluated)
+        .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
     compile.size("subprocesses", evals.len());
     size_evaluators(&mut compile, evals.iter());
     compile.end();

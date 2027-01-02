@@ -2794,7 +2794,18 @@ impl<'a> FixedBeamIntegrand<'a> {
                     .map(|v| VetoedAmplitudes::new(v, sub, evaluated))
             })
             .collect();
+        self.veto_pairings(evaluated);
         self.reset_scratch();
+    }
+
+    /// Form the pairing weights from the vetoed amplitudes, once both the
+    /// pairing amplitudes and the vetoes are installed, in either order.
+    fn veto_pairings(&mut self, evaluated: &EvaluatedModel) {
+        for (pairings, veto) in self.pairings.iter_mut().zip(&self.vetoes) {
+            if let (Some(pairings), Some(veto)) = (pairings, veto) {
+                pairings.use_onshell_veto(veto.veto, evaluated);
+            }
+        }
     }
 
     /// Weight each subprocess's term by the share of its `|M|²` carried by the
@@ -2825,6 +2836,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             .iter()
             .map(|s| s.as_ref().map(|s| PairingAmplitudes::new(s, evaluated)))
             .collect();
+        self.veto_pairings(evaluated);
         self.reset_scratch();
     }
 

@@ -173,6 +173,20 @@ Scope of `$` here:
   (`DiagramError::MixedOnShellVeto`): a diagram records the number of its line and
   nothing else of it. MadGraph accepts them. Different numbers, which is what
   unnumbered lines get, avoid the refusal.
+- **With a pairing-weighted `cut_decays = F` filter**
+  ([identical particles across decays](identical-particles-across-decays.md)) each
+  pairing's weight is formed from the amplitude the veto leaves it,
+  `w_p = |M'_p|² / Σ_q |M'_q|²`, the amplitude the integrand uses. Each pairing
+  amplitude therefore has a veto of its own, on its own diagrams
+  (`OnShellVeto::pairings`). The choice is forced, given that the weights of the
+  unvetoed card are `|M_p|²` shares: `M' = Σ_p M'_p`, so these weights sum to one
+  wherever some `M'_p` survives, and shares of the unvetoed `|M_p|²` would give part
+  of `|M'|²` to a pairing whose diagrams are all zeroed there.
+  **Where every `M'_p` vanishes, `M'` does too**, and the integrand is zero whatever
+  the weights are, which then read zero. On `u d~ > z e+ ve $ w+, z > e+ e-` that
+  happens where √s and both positron–neutrino masses are on the W window.
+  MadGraph has no reference for this: it keeps one pairing, and that is
+  `identical_decay_pairing = single`.
 - Reweighting refuses `$` processes
   ([backlog](../backlog/feature/reweight-forbidden-schannel-and-as-refused.md)).
 
@@ -193,6 +207,13 @@ other and neither in the window. [^n38-s3]
 | `t > b e+ ve $ w+` | 1.43508e-3 ± 7.4e-7 GeV | 1.43423e-3 ± 4.8e-7 | −0.97 |
 | `p p > e+ e- $ z`, dy13 card | 303.83 ± 0.27 | 303.84 ± 0.14 | +0.05 |
 | `e+ e- > mu+ mu- z $ z, z > e+ e-` | 2.97134e-4 ± 3.6e-7 | 2.97573e-4 ± 2.2e-7 (+0.15%) | +1.05 |
+
+`u d~ > z e+ ve $ w+, z > e+ e-` at 250 × 250 GeV and `cut_decays = F`
+(`onshell_veto_chain_sigma_reference.json`), against MadEvent's
+1.42138e-4 ± 1.2e-7 pb: `identical_decay_pairing = single` reads
+1.42058e-4 ± 2.2e-7 (−0.06 %, pull −0.3) and gates. The default `all`, which keeps
+both pairings and their interference, reads 1.43096e-4 ± 1.6e-7, +0.67 %, the
+registered deviation of that mode: the card without its `$` is +0.82 % above.
 
 Known-wrong comparisons (the unrestricted runs): 2023.95 pb at the pole, 51.28 pb at
 100 GeV, 933.15 pb for Drell–Yan.

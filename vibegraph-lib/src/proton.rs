@@ -3241,6 +3241,11 @@ impl<'a> ProtonIntegrand<'a> {
                     .map(|v| VetoedAmplitudes::new(v, sub, evaluated))
             })
             .collect();
+        for (pairings, veto) in self.pairings.iter_mut().zip(vetoes) {
+            if let (Some(pairings), Some(veto)) = (pairings, veto) {
+                pairings.use_onshell_veto(veto, evaluated);
+            }
+        }
         self.reset_scratch();
     }
 
@@ -3840,8 +3845,8 @@ impl<'a> ProtonIntegrand<'a> {
     /// Group `gi`'s pairing weights `[direct, mirrored]` at the point last cut,
     /// at the partonic-CM momenta `cm` and the coupling `sub` is at: the share of
     /// its `|M|²` carried by the pairings whose filters accept each ordering's
-    /// event ([`crate::pairing`]). `None` for a group whose filter is not
-    /// pairing-weighted.
+    /// event ([`crate::pairing`]), formed from the amplitudes a `$` veto leaves.
+    /// `None` for a group whose filter is not pairing-weighted.
     ///
     /// Both orderings read the sampled point's pairing amplitudes, as they read
     /// its `|M|²`: the exchanged event is that configuration rotated.
@@ -7193,6 +7198,142 @@ mod tests {
             differ > 10,
             "only {differ} points pass different pairings per ordering"
         );
+    }
+
+    /// Under a `$` list the weight of each ordering's event is formed from the
+    /// amplitudes the veto leaves each pairing, `|M'_p|² / Σ_q |M'_q|²`, read here
+    /// from a veto built on each pairing's diagrams in each ordering's own process
+    /// line. Without the veto the weight is another number at most points.
+    ///
+    /// What it cannot see: which lines a veto marks and zeroes, which
+    /// [`OnShellVeto`] decides on both sides.
+    #[test]
+    fn each_ordering_s_pairing_weight_is_the_vetoed_amplitudes() {
+        use crate::cuts::{diagram_forced_lines, ForcedResonances};
+        use crate::diagrams::forbidden_onshell_lists;
+        use crate::onshell::{group_vetoes, BwWindow};
+        let m = model();
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        let card = RunCard::parse(
+            "  1 = lpp1\n  1 = lpp2\n  F = cut_decays\n  10.0 = ptl\n  1.5 = etal\n",
+        )
+        .expect("run card");
+        let parsed = |text: &str| parse_proc_card(text, &ParsingOptions::default()).expect("card");
+        let proc_card = parsed("define q = u d~\ngenerate q q > z e+ ve $ w+, z > e+ e-");
+        let lists = forbidden_onshell_lists(&proc_card, &m).expect("lists");
+        let sets = generate_from_proc_card(&proc_card, &m).expect("enumeration");
+        let groups = derive_flavor_groups(sets, &m, &evaluated, &card).expect("flavour groups");
+        assert_eq!(groups.groups().len(), 1);
+        let g = &groups.groups()[0];
+        assert!(g.has_mirror() && g.cuts().is_pairing_weighted());
+        let vetoes = group_vetoes(&groups, &lists, &evaluated, &card).expect("vetoes");
+        let pdf = beam_asymmetric_pdf();
+        let amps = bind_all(&groups, &evaluated);
+        let beams = ProtonBeams::new(6500.0, 4000.0);
+        let mut integ =
+            ProtonIntegrand::new(&groups, &amps, &evaluated, &pdf, beams, MU_F).expect("integrand");
+        integ.use_onshell_veto(&vetoes, &evaluated);
+
+        struct Part {
+            bit: u64,
+            eval: AmplitudeEvaluator,
+            veto: OnShellVeto,
+        }
+        let parts = |set: &DiagramSet| -> Vec<Part> {
+            ForcedResonances::of(&set.diagrams, &evaluated)
+                .pairings()
+                .iter()
+                .map(|p| {
+                    let subset = DiagramSet {
+                        diagrams: set
+                            .diagrams
+                            .iter()
+                            .filter(|d| diagram_forced_lines(d, &evaluated) == p.lines())
+                            .cloned()
+                            .collect(),
+                        ..set.clone()
+                    };
+                    let eval = compile_class(&subset, &m, &evaluated).expect("pairing compiles");
+                    let window = BwWindow::from_run_card(&card);
+                    let veto = OnShellVeto::new(&subset, &eval, &[24], &evaluated, window)
+                        .expect("a veto")
+                        .expect("a W+ line");
+                    Part {
+                        bit: g.cuts().pairing_bit(p.products()).unwrap(),
+                        eval,
+                        veto,
+                    }
+                })
+                .collect()
+        };
+        let set = g.diagram_set();
+        let direct_parts = parts(set);
+        let swapped = parsed(&format!(
+            "generate {} {} > z e+ ve, z > e+ e-",
+            set.particles_in[1], set.particles_in[0]
+        ));
+        let mirror_set = generate_from_proc_card(&swapped, &m)
+            .expect("enumeration")
+            .remove(0);
+        let mirror_parts = parts(&mirror_set);
+        let m2 = |eval: &AmplitudeEvaluator, ext: &[V]| {
+            let bound = BoundAmplitude::<f64>::bind(eval, &evaluated);
+            bound.eval_m2(ext, &mut bound.scratch_space())
+        };
+        // `[vetoed, unvetoed]`.
+        let weight = |parts: &[Part], ext: &[V], passed: u64| -> [f64; 2] {
+            let squares: Vec<[f64; 2]> = parts
+                .iter()
+                .map(|p| {
+                    let whole = m2(&p.eval, ext);
+                    match p.veto.pattern(ext) {
+                        0 => [whole, whole],
+                        pattern => [
+                            p.veto.amplitude(pattern).map_or(0.0, |(e, _)| m2(e, ext)),
+                            whole,
+                        ],
+                    }
+                })
+                .collect();
+            [0, 1].map(|k| {
+                let total: f64 = squares.iter().map(|s| s[k]).sum();
+                let kept: f64 = squares
+                    .iter()
+                    .zip(parts)
+                    .filter(|(_, p)| p.bit & passed != 0)
+                    .map(|(s, _)| s[k])
+                    .sum();
+                kept / total
+            })
+        };
+
+        let events = find_events(&integ, 0x9A1_12E5, |_| true, 300);
+        let (mut worst, mut moved) = (0.0f64, [0usize; 2]);
+        let mut exchanged = Vec::new();
+        for event in &events {
+            exchange_into(&event.cm, &mut exchanged);
+            for (o, (ordering, parts, ext)) in [
+                (BeamOrdering::Direct, &direct_parts, &event.cm),
+                (BeamOrdering::Exchanged, &mirror_parts, &exchanged),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let passed = g
+                    .cuts()
+                    .pass_pairings(&integ.record_momenta(event, ordering));
+                if passed == 0 {
+                    continue;
+                }
+                let [want, unvetoed] = weight(parts, ext, passed);
+                let got = event.group_pairing_weights[0][o];
+                worst = worst.max((got - want).abs());
+                moved[o] += usize::from((want - unvetoed).abs() > 1e-3);
+            }
+        }
+        eprintln!("worst {worst:.2e}; {moved:?} weights moved by the veto");
+        assert!(worst < 1e-10, "{worst:.2e}");
+        assert!(moved.iter().all(|&n| n > 20), "{moved:?}");
     }
 
     /// Every group paired with the compiled matrix element of its mirrored beam
