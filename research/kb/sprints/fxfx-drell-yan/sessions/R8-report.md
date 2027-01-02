@@ -29,8 +29,8 @@ member 0 sha256 `4f1b505e…b964d`.
   The signed one, which normalises the bank, is right within its error (third section).
 - **The Born entry of the S-events equals vibegraph's within 0.4 % at every multiplicity**:
   421.5 ± 1.0 pb against 420.4 ± 1.0 with two jets (fifth section).
-- Eight vibegraph integrations give 419.4 ± 7.2 pb with two jets, no excess over aMC@NLO's
-  417.4 ± 4.8; seeds 8, 9 and 10 are banked in `runs/fxfx012/` (sixth section).
+- Twenty vibegraph integrations (seven of them the manager's) give 425.6 ± 4.1 pb with two jets,
+  +1.3σ from aMC@NLO's 417.4 ± 4.8; seeds 8, 9 and 10 are banked in `runs/fxfx012/`.
 - The limit is the integral of the two-jet multiplicity, 414.6 ± 5.8 pb (1.4 %). More
   events would help little; more integration would.
 - The patches pass the 0+1 control. Two jets needed one more repair, described below.
@@ -242,7 +242,7 @@ Integrals in pb:
 | largest draw, records | 38 | 46 | 86 |
 | integrate / events, s | 3068 / 3031 | 2690 / 3358 | 3000 / 3545 |
 
-Seeds 11 to 15 are integrations only, asked for to measure the spread of the two-jet part:
+Seeds 11 to 20 are integrations only, asked for to measure the spread of the two-jet part:
 
 | seed | 11 | 12 | 13 | 14 | 15 |
 |---|---|---|---|---|---|
@@ -259,26 +259,53 @@ Seeds 11 to 15 are integrations only, asked for to measure the spread of the two
 | one-loop points without two digits, share of LO | 611 of 141 434, 8.5e-05 | 463 of 139 166, 2.1e-05 | 549 of 140 034, 1.6e-05 | 474 of 140 417, 2.3e-04 | 596 of 144 880, 3.1e-05 |
 | integrate, s | 2864 | 2687 | 2460 | 3027 | 2419 |
 
-The eight seeds together, unweighted means, pb. "Spread" is the seeds' standard deviation
-over √8, "own" the error from the runs' own errors; the χ² has 7 degrees of freedom:
+| seed | 16 | 17 | 18 | 19 | 20 |
+|---|---|---|---|---|---|
+| S, 0 jets | 1353.5 ± 2.0 | 1353.3 ± 2.0 | 1353.9 ± 2.0 | 1355.2 ± 1.9 | 1353.6 ± 1.9 |
+| H, 0 jets | 439.0 ± 1.3 | 440.8 ± 1.3 | 440.5 ± 1.3 | 440.2 ± 1.2 | 440.6 ± 1.3 |
+| S, 1 jet | 854.1 ± 6.1 | 860.1 ± 4.2 | 857.1 ± 3.6 | 860.9 ± 3.7 | 865.8 ± 3.2 |
+| H, 1 jet | 59.1 ± 3.1 | 52.2 ± 2.9 | 45.0 ± 3.1 | 54.4 ± 2.9 | 55.4 ± 2.7 |
+| S, 2 jets | 495.9 ± 10.2 | 492.1 ± 10.0 | 492.5 ± 12.6 | 491.7 ± 9.8 | 481.4 ± 9.5 |
+| H, 2 jets | −80.4 ± 10.1 | −76.6 ± 10.5 | −68.7 ± 12.7 | −53.4 ± 20.9 | −81.5 ± 12.0 |
+| total | 3121.2 ± 16.0 | 3122.0 ± 15.6 | 3120.3 ± 18.7 | 3149.0 ± 23.7 | 3115.4 ± 16.1 |
+| absolute | 6793.7 | 6827.3 | 6805.9 | 6799.3 | 6779.4 |
+| χ²/dof of the iterations | 0.15 | 2.51 | 0.09 | 2.06 | 0.12 |
+| negative events, expected | 27.03 % | 27.14 % | 27.08 % | 26.84 % | 27.02 % |
+| one-loop points without two digits, share of LO | 548 of 141 137, 3.0e-04 | 511 of 138 310, 5.2e-05 | 526 of 142 961, 1.2e-04 | 463 of 141 332, 1.0e-04 | 484 of 138 720, 2.1e-05 |
+| integrate, s | 2793 | 2891 | 2371 | 2366 | 2450 |
 
-| | mean | spread | own | χ² | without seed 15 (spread) | aMC@NLO, event step |
+**The twenty seeds.** Seeds 1 to 7 are the manager's, run on their machine with the same build,
+cards and budget; I have only their two-jet parts, as sent (S, then H, pb): 504.67 ± 10.7, −67.25 ± 8.72;
+503.01 ± 8.91, −66.81 ± 14.3; 494.22 ± 13.7, −44.82 ± 33.4; 509.81 ± 9.57, −57.21 ± 11.4; 504.68 ± 10.1,
+−94.46 ± 22.3; 499.08 ± 10.3, −55.72 ± 10.3; 499.16 ± 12.6, −64.48 ± 10.4.
+
+Unweighted means, pb, with the error from the seeds' spread; the χ² is about the error-weighted mean:
+
+| two jets | mean, 20 seeds | spread of one seed | rms of the runs' errors | χ²/dof | aMC@NLO | difference |
 |---|---|---|---|---|---|---|
-| np = 0 | 1793.0 | 1.0 | 0.8 | 9.9 | 1792.9 ± 1.1 | 1796.3 ± 2.7 |
-| np = 1 | 910.3 | 1.9 | 2.3 | 7.2 | 910.4 ± 2.2 | 916.6 ± 3.0 |
-| np = 2 | 419.4 | 7.2 | 6.5 | 8.9 | 424.7 ± 5.7 | 417.4 ± 4.8 |
-| S, 2 jets | 494.2 | 7.0 | 5.6 | 14.7 | 499.5 ± 5.2 | 493.2 ± 3.6 (events) |
-| H, 2 jets | −74.8 | 3.2 | 3.4 | 5.0 | −74.8 ± 3.7 | −75.4 ± 3.1 (events) |
+| S | 496.1 ± 3.0 | 13.4 | 13.0 | 21.8/19 | 493.2 ± 3.6 | +0.6σ |
+| H | −70.5 ± 2.8 | 12.5 | 14.0 | 14.8/19 | −75.4 ± 3.1 | +1.2σ |
+| S + H | **425.6 ± 4.1** | 18.4 | 19.1 | 20.2/19 | **417.4 ± 4.8** | **+1.3σ** |
 
-- **These eight seeds show no excess of the two-jet part over aMC@NLO.** The number to use is
-  the one with all eight; the column without seed 15 only shows how much one seed does.
-- **Seed 15 fell on large weights**: its sixth iteration gives a total of 2951 ± 139 pb
-  where iterations 3 to 5 give 3075 to 3169, and its S part with two jets has an error of 36 pb, three
-  to five times the others'. One point is behind it (next section).
-- S with two jets scatters more than the runs' errors say (χ² 14.7 for 7, p = 0.04). Seed 14
-  shows the same kind of tail in S with one jet (error 11.9 pb against 3.3 to 6.2).
-- Eight seeds are fewer than the twenty the repository asks for before a heavy-tailed
-  spread is believed.
+| | seeds 1 to 7 | seeds 8 to 20 | aMC@NLO |
+|---|---|---|---|
+| S, 2 jets | 502.1 ± 1.9 | 492.9 ± 4.3 | 493.2 ± 3.6 |
+| H, 2 jets | −64.4 ± 5.8 | −73.8 ± 2.7 | −75.4 ± 3.1 |
+| np = 2 | 437.7 ± 5.2 | 419.1 ± 4.9 | 417.4 ± 4.8 |
+| np = 1 | | 911.3 ± 1.7 | 916.6 ± 3.0 |
+| np = 0 | | 1793.4 ± 0.6 | 1796.3 ± 2.7 |
+
+- **The two-jet part agrees with aMC@NLO within 1.3σ.** The difference is +2.0 ± 1.5 %.
+- **The excess of the first seven seeds does not come back** in the thirteen run after it was
+  seen: +0.3σ. The two groups differ by 2.6σ, which I cannot explain other than by chance.
+- **The runs' own errors are right on average**: they match the spread for S, H and the sum. One
+  run's error is not: where S is low its error is large (correlation −0.71), because the large weights
+  are negative. So the error-weighted mean reads S 2.5 pb higher (498.6).
+- **Seed 15 stays in.** Without it S is 498.1 ± 2.3 and np = 2 427.9 ± 3.6, +1.7σ.
+- H with one jet scatters more than its errors over seeds 8 to 20 (χ² 24.5 for 12, p = 0.02); it
+  is one of ten such numbers, and I did not follow it up.
+- aMC@NLO's np = 2 and its errors are from two integrations, so its own spread is not measured
+  the way vibegraph's now is.
 
 # The point behind seed 15
 
