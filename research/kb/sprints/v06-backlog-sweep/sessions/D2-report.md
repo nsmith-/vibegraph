@@ -277,6 +277,7 @@ Gate on b9dac81e, the merge with A1 and M1; only this report changed after it:
 | `cargo test -p vibegraph-lib --features extended-validation --test standalone_jamps` | 190 passed |
 | `cargo test -p vibegraph-lib --lib` (the chain rows, the replay, the record and generation tests) | 1788 passed |
 | `pixi run --skip-deps validate-lhef` | 3 passed |
+| `cargo test -p vibegraph --profile release-debug --features extended-validation --test cli_decay_chain_events --test cli_generate_proton` | 20 passed |
 
 **Not run** for this part: the whole workspace test, `pixi run validate`, and `validate-pythia`.
 The Pythia counts, the census, the mutations and the stored-grid check were made before that merge.
