@@ -6,7 +6,7 @@ area: feature
 state: open
 priority: medium
 closes_when: "ptgmin ≠ 0 compiles to MadGraph's isolation (cuts.f:1104-1222: R0gamma, xn, epsgamma, isoEM), with draj dropped as banner.py:4520 drops it. A per-event cut-decision comparison against MadEvent on one isolated-photon card agrees. Cards 425 and 427 run through gpdb with a 5-seed σ against MG."
-blocked_by: []
+blocked_by: [two-photon-two-jet-interference-samples-badly]
 opened: 2026-11-25
 tags: [cuts, photon, isolation, run-card, cms, refusal]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-11-25}
@@ -32,3 +32,7 @@ on `ptgmin = 15`. PR 1 does not touch this.
 The isolation sum runs over the final-state partons of each event. So it is a
 cut on the full event, not a per-leg or pair minimum like the existing compiled
 cuts.
+
+**Sprint P's K1 (2027-01-02): implemented.** The isolation agrees with `cuts.f` on 15 families of 240 points, with `isoEM`'s defect reproduced ([P3](../../sprints/v06-backlog-sweep/decisions/P3-reproduce-isoem-nearest-neighbour-rule.md)), and `p p > a j j` agrees in σ at 0.3%.
+Cards 425 and 427 run. Open is the last clause: their five-seed σ is too noisy to test, for a reason other than the isolation
+([item](../performance/two-photon-two-jet-interference-samples-badly.md)), and gpdb is the validator's.
