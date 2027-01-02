@@ -76,6 +76,50 @@ is a diagnosis, not a tolerance. In production the generator owns its state and
 the pure-function reading is correct; only a replay of those two runs needs the
 flags.[^n28-k32]
 
+## The printed scales of the 2 → 6 row
+
+`uux_to_ccx_emmm_qcd0`'s `SCALUP` and `AQCDUP` spectra sit off vibegraph's
+(two-sample D 0.019–0.027 on three seeds) while its kinematics agree. The
+cause is on MadEvent's side: the scale it prints on 4 % of the events is not a
+function of the event it prints.
+
+Measured on 10 000 MadEvent events of an instrumented replay, clustered with
+vibegraph's engine. Each configuration's scale and its share of
+[the draw](clustering-configuration-draw.md) (`CC_c / Σ CC`, as the card has
+`sde_strategy = 2`) are computed at the record's own momenta, so vibegraph's
+sampler takes no part:
+
+| scale on MadEvent's events | D against the draw | mean against the draw |
+|---|---|---|
+| MadEvent's channel, the record's momenta | 0.0006 | −0.24σ |
+| the same, drawn from the shares (200 trials) | median 0.0008, largest 0.0019 | |
+| printed `SCALUP` | 0.0174 | −27.0σ (−3.9 GeV) |
+
+- **The draw rule holds.** The 27 channels expecting more than 20 events have
+  count pulls of rms 1.01, the worst +3.2σ; the other 552 hold 351 events
+  against 362 expected.
+- **The unpermuted first call** moves 323 events, all in channels folded onto a
+  symmetry partner. MadEvent clusters the sampled momenta under the partner's
+  configuration, then writes the permuted legs
+  ([grouped MadEvent's first call](../validation/madgraph-permuted-first-call.md)).
+  Alone: D 0.0107.
+- **Stale `isbw`** moves 86 of the 142 events that carry flags. Alone:
+  D 0.0070.
+- **On-shell tagging of the drawn configuration** is not a third cause. Given
+  the channel, the momenta and the flags, all 10 000 scales reproduce. The
+  tagging matters (without it the draw's spectrum moves by D 0.44), which is
+  why the other two do.
+
+**Seven channels carry it.** Configuration 115 (`Z → μ⁺μ⁻` with
+`h → (c c̄)(e⁺e⁻)`, folded onto its e ↔ μ partner 114) has 221 events and moves
+the mean by −5.5 GeV per event of the whole sample; every other channel together
+moves it by +1.6. With 115 and 440–445 put right, D falls to 0.0010.
+
+The test is `madevents_printed_scales_miss_the_draw_its_channels_follow`
+(`tests/validate_kt_cluster.rs`). vibegraph does not reproduce either defect,
+so the two columns stay informational on this row.
+
+@@PATCHED@@
 ## Consequence for replaying banked events
 
 Because the record carries no channel, the replay in
