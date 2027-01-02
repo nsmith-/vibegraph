@@ -288,3 +288,7 @@
   tests pass; with the give-up test disabled both command-line tests fail, as reported.
 * **I1 dispatched early.** It was planned after M1, but it owns `support.rs` and the report in `budget.rs`, which neither M2
   nor M1 touches. The private cards are not in valdb, so it works on public signed cards.
+* **A1, interim: the charged-coupling defect is worth 37%** on `b b~ > x1+ x2-` with the MSSM of MadGraph's own tree at its
+  default card (9.365 against 6.816 fb; 6.818 after the fix). Split partners now bind, on 12 rows of a new toy.
+  Filed: `validation/one-directional-vertex-loses-diagrams` (high). The compile refusal covers what remains, and a
+  warning names models whose vertex has no conjugate. The orchestrator re-runs the cross section itself.
