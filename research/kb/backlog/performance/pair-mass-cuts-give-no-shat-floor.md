@@ -20,3 +20,6 @@ lines for the transverse sum and the masses only.
 
 **Measured by I1** on `u u > u u g g`, 13.6 TeV, default cuts with `mmjj = 100`, `--neval 20000 --niter 8`: in the first iteration 0.9% of the points pass with inverse-square and 29% with `log`. Inverse-square was refused on 1 of 5 seeds,
 and read 14.4(27) to 19.7(32) nb on the others where `log` gives 20.8. The logarithmic map becomes the default from three legs on in v0.6, which takes most of the harm away.
+
+**I1, 2027-01-02:** `p p > j j` with `mmjj` of 1000 or 2000 is refused on 5 of 5 seeds at a small budget on today's default, and at 500 its error is ten times that of `log`. With the bound in a scratch build both maps accept all three cards. Taken into
+sprint P for that reason, as a commit of its own before the new rule for the map. On six-leg weak-boson scattering the bound alone does not help.

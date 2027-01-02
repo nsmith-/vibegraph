@@ -513,3 +513,5 @@
 * **K1's second part merged** (1849b9c7): the two refusals of [P23](decisions/P23-two-smin-rows-compare-with-madevent-capped.md) are gone, with references from the capped runs (pulls +0.4 and 0.0), each removal a commit of its own. The seed
   records name σ and the modulus and refuse a run where they differ. All 602 results files of the reference bundle pass, so no committed reference is affected, and `madevent-seeds-records-the-modulus-for-signed-processes` is closed on the
   day it was filed. `extract_sigma.py` still reads the modulus column; `build.sh` refuses a signed row before it.
+* **The pair-mass floor joins the sprint** (orchestrator, on I1's request): dijets with `mmjj ≥ 1000` are refused on today's default, so inverse-square for two legs is safe only with it. One commit, before the new rule. The rule stands on the
+  weak-boson cards: there the bound alone leaves inverse-square 20% low or refused. Seven banked rows change map, all with a lepton pair and a jet or a matched top pair.
