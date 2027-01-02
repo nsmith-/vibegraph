@@ -96,8 +96,22 @@
 //! minority of its iterations is charged the scatter that leaves in its mean,
 //! which is of the size of its own term and enters the stopping sum in
 //! quadrature, weighted by how small the channel is.
+//!
+//! # Giving up
+//!
+//! An integrand none of whose points has weight (the cuts reject every one, or
+//! `|M|²` vanishes) has no error to converge, and without a rule of its own
+//! would spend its whole budget before [`crate::support::check_support`] refuses
+//! it. Either mode therefore ends at the first kept iteration by which no point
+//! of any channel has had weight and [`Budget::no_support_points`] have been
+//! drawn. That count is a share of the budget and not a fixed number, because
+//! what an empty start means depends on what is left to spend: a cut passing one
+//! point in 10⁶ leaves three iterations of 120 000 points empty 70% of the time,
+//! and a run of 10⁸ points integrates it.
 
 pub(crate) mod adapt;
+#[cfg(test)]
+mod no_support_tests;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -114,6 +128,7 @@ use crate::progress;
 use crate::sampler::AdaptiveSampler;
 #[cfg(test)]
 use crate::sampler::Refine;
+use crate::support::MIN_EFFECTIVE_POINTS;
 use crate::unweight::ChannelIntegrand;
 use crate::vegas::{
     adapt_blocks_iteration, chi2_per_dof_about, combine_iterations, pooled_chi2_per_dof,
@@ -361,9 +376,18 @@ impl StopSignal {
     }
 }
 
+/// The probability with which a run that expects just the
+/// [`MIN_EFFECTIVE_POINTS`] points of weight a cross section is accepted on is
+/// given up on for having drawn none (see [`Budget::no_support_points`]).
+const NO_SUPPORT_MISS: f64 = 1e-3;
+
 /// What a completed integration spent and why it stopped.
 #[derive(Debug, Clone)]
 pub struct ConvergenceReport {
+    /// Why the run stopped. One given up on because no point had weight (the
+    /// module's "Giving up") reports the limit it was heading for, having
+    /// drawn less than it: it holds no estimate, and
+    /// [`crate::support::check_support`] refuses it.
     pub stop: StopReason,
     /// Iterations run, warm-up included.
     pub iterations: usize,
@@ -1133,7 +1157,8 @@ pub const MIN_REFINE_ACCEPTED: usize = VEGAS_NBINS;
 /// iterations; `max_points` bounds the two together, the pilot taking half.
 ///
 /// A pilot stopped by the [`StopSignal`] or by a constant integrand is the
-/// result: neither stop read the iterations' values. A second stage stopped by
+/// result: neither stop read the iterations' values. So is a pilot none of whose
+/// points had weight, which holds no estimate to report. A second stage stopped by
 /// the signal reports the iterations it completed, which the signal, not their
 /// values, cut short.
 #[allow(clippy::too_many_arguments)]
@@ -1200,7 +1225,11 @@ where
         return (pilot, pilot_total, pilot_report);
     };
     let k = pilot_report.kept_iterations;
+    // A pilot no point of which has weight leaves nothing to size a reported
+    // stage from, and drew what the budget needs to say so.
+    let no_support = pilot_report.channel_accepted.iter().all(|&n| n == 0);
     if k == 0
+        || no_support
         || matches!(
             pilot_report.stop,
             StopReason::Aborted | StopReason::Constant
@@ -1722,6 +1751,16 @@ where
             info!("the stage stops before an iteration that would breach --max-points");
             break StopReason::MaxPoints;
         }
+        if keep
+            && channels.iter().all(|c| c.measured().accepted == 0)
+            && points >= budget.no_support_points(warmup, iteration_points)
+        {
+            warn!(
+                "giving up after iteration {shown}: none of the {points} points drawn has \
+                 weight, and a run this budget could integrate would have shown one"
+            );
+            break budget.spent_reason(iteration_points);
+        }
         if stop.requested() {
             report_abort(shown, warmup, points);
             break StopReason::Aborted;
@@ -2069,6 +2108,55 @@ impl Budget {
         match *self {
             Budget::Fixed { .. } => None,
             Budget::Target { target_rel, .. } => Some(target_rel),
+        }
+    }
+
+    /// The points a run draws before it may give up on an integrand none of
+    /// whose points has had weight, its iterations costing `iteration_points`.
+    ///
+    /// A run is accepted on [`MIN_EFFECTIVE_POINTS`] effective points, which
+    /// take at least as many points of weight among those the estimate averages.
+    /// Of `K` such points at most, a run expecting that minimum has weight on a
+    /// fraction `p = MIN_EFFECTIVE_POINTS/K` of its draws, and draws `N` points
+    /// without one with probability `e^(−pN)`. `N = K · ln(1/p₀) /
+    /// MIN_EFFECTIVE_POINTS` holds that at `p₀ =` [`NO_SUPPORT_MISS`], and a run
+    /// expecting `m` times the minimum is given up on with probability `p₀ᵐ`.
+    ///
+    /// The fraction is the one the split drawn so far sees. No grid refines
+    /// while nothing is accepted, so it holds from iteration to iteration, but a
+    /// Neyman split would move points onto a channel once it had one of weight:
+    /// where such a channel holds a small part of the split, the run could have
+    /// accepted more than `p` says.
+    fn no_support_points(&self, warmup: usize, iteration_points: usize) -> u64 {
+        let iteration = iteration_points as u64;
+        let most_kept = match *self {
+            Budget::Fixed { niter, .. } => iteration * niter.saturating_sub(warmup) as u64,
+            Budget::Target {
+                max_iters,
+                max_points,
+                ..
+            } => max_points.min(iteration.saturating_mul(max_iters as u64)),
+        };
+        (most_kept as f64 * (1.0 / NO_SUPPORT_MISS).ln() / MIN_EFFECTIVE_POINTS).ceil() as u64
+    }
+
+    /// The reason the run would have ended for had it gone on without ever
+    /// meeting a target, its iterations costing `iteration_points`: what a run
+    /// given up on for want of a point of weight reports.
+    fn spent_reason(&self, iteration_points: usize) -> StopReason {
+        match *self {
+            Budget::Fixed { .. } => StopReason::Budget,
+            Budget::Target {
+                max_iters,
+                max_points,
+                ..
+            } => {
+                if (iteration_points as u64).saturating_mul(max_iters as u64) > max_points {
+                    StopReason::MaxPoints
+                } else {
+                    StopReason::MaxIters
+                }
+            }
         }
     }
 
@@ -5394,7 +5482,8 @@ mod tests {
 
     /// An integrand that vanishes everywhere has no relative error to confirm a
     /// declaration with: its `0/0` withdraws it, as a vanishing channel withdraws
-    /// the stopping test's reading elsewhere.
+    /// the stopping test's reading elsewhere. The run then draws as an ordinary
+    /// one, until it gives up for want of a point of weight.
     #[test]
     fn a_declared_integrand_that_vanishes_is_withdrawn() {
         let integ = Declared {
@@ -5410,7 +5499,7 @@ mod tests {
             },
         );
         assert_eq!(report.stop, StopReason::Budget);
-        assert_eq!(report.iterations, 6);
+        assert_eq!(report.iterations, 3);
         assert_eq!(total.integral, 0.0);
     }
 
