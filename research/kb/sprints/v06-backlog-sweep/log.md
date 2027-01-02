@@ -28,3 +28,85 @@
   `feature-gated-test-code-not-compiled-in-ci`). The sprint opens one PR, which should be
   green, so G1 shows the failing step locally, and the close-out asks the user
   whether that meets the clause.
+* **Wave 1 dispatched** from f543d963, thirteen sessions, each on its own machine:
+
+  | ID | session |
+  |---|---|
+  | G1 | `session_01Cw9Vet9uoa8ycKDt7cKQXS` |
+  | G2 | `session_01Cw9VewRHMUvuJug8zFuNZt` |
+  | R1 | `session_01Cw9VewsCKYPMd1rwfE4BQF` |
+  | R2 | `session_01Cw9Vet8h8HreoHvg5QWMKY` |
+  | M0 | `session_01Cw9VeuHVUjWuYbETEmKg4z` |
+  | M2 | `session_01Cw9Vet1kAtSs71x7Nmj9vZ` |
+  | M3 | `session_01Cw9Vesx2gAE6dG4UaodGCH` |
+  | U1 | `session_01Cw9Vevv3CQq9DnGFPggXLb` |
+  | C1 | `session_01Cw9VeuhPfo3NMa4AiFmS9S` |
+  | S1 | `session_01Cw9Vet8t2nxJn9Tr1N7BBy` |
+  | S2 | `session_01Cw9VeuRNW1TTMxDVjUa6kM` |
+  | X1 | `session_01Cw9VevFQ1TyGE3isGEUoEC` |
+  | H1 | `session_01Cw9Vev7aDAmySFujyRAav5` |
+* **Validator request.** The message from the orchestrator to `vg-planner` was refused
+  (the target needs a trusted device). Nothing was sent. The user was given the text
+  to relay, as [validator inputs](validator-inputs.md) at f543d963.
+* **Notice 1 to the NLO manager** given to the user to relay: M2, M3, M0, U1, G1 and
+  H1, the two format numbers, and the two items annotated on `feat-nlo`.
+* **Format layout agreed early (M0, M2).** The grid artifact goes 30 to 31 in M1, by one
+  trailing field, so that `feat-nlo`'s `MatchedArtifact`, which embeds `StoredMaxima`, keeps
+  its layout (checked on `origin/feat-nlo`). M1's ldjson fields are additions inside M2's
+  version 4, and M2 keeps their names free. Working basis only: the decision waits for
+  M0's measurements.
+* **G1 may fetch the refdata bundle** through `pixi run fetch-refdata`, to run the new results
+  check over every banked row.
+* **Decision [P1](decisions/P1-result-record-drops-channel-rows.md)**: ldjson schema 4 drops the
+  per-configuration and the per-channel rows.
+* **M2's files widened** to `proton.rs`, `hadronic.rs`, their lane code, `config_share.rs` and
+  `cuts.rs`. A flavour group can hold subprocesses of several process lines, so σ per
+  line cannot be read from anything a run reports today. No other wave 1 session
+  owns them.
+* **X1 located its cause** outside its files: `FixedBeamIntegrand::select_event`
+  (`hadronic.rs`) draws an event's labels at the sampling channel's clustered scale, while
+  the weight and the record use the drawn configuration's. The orchestrator read the
+  code and agrees; the per-event check is X1's to finish. X1 may change `select_event`,
+  its callers and the audit message. M2 and S2 were told. Labels of unchanged
+  mixed-order cards may move, so a decision record follows the measurement.
+* **R2's early reading of MadGraph 3.7.1, not re-checked:** `cuts.f` counts only neutrinos
+  (|PDG| 12, 14, 16) as missing ET, and skips `misset` when the final state has none. So
+  `misset-cut-unimplemented` describes a rule ("the model's invisible particles") that 3.7.1 does
+  not have, and its cards' measured 2.7–454× needs another explanation. R2 checks older
+  versions and CMS's own patches. R2 may add one CLI test file as the σ reader.
+* **Decision [P2](decisions/P2-refuse-empty-integrand-after-enough-points.md)**: a looser rule than the
+  item's for refusing an integrand without a passing point.
+* **M3's χ² finding.** On the starting commit the run value already reads 0.55–1.70 on the item's cut
+  cell. What still blows up is the per-channel value (55 090 on a cut `e+ e- > mu+ mu- e+ e-`
+  card). M3 may redefine `chi2_per_dof` as the stop rule's pooled factor, if a table shows that
+  it still flags the runs the old value flags for a good reason.
+* **Fetch consent** is allowed to every session for the three fetches CI makes.
+* **U1's model-reader version** stays at 1 only if U1 shows that no artifact written before reads
+  differently now. Otherwise the affected artifacts alone are refused by name. A bump would
+  refuse every existing artifact. U1 also adds `rustpython-ast`'s `visitor` feature (already
+  in the lock file) and refuses a model that ships `running.py`. Decision records follow
+  its evidence.
+
+## 2027-01-02
+
+* **R2 pushed T1's references** (31ffb1d, not merged yet). Five MadEvent seeds a row:
+  `p p > e+ ve` with `mmnl = 120` gives 20.459(9) pb at `ptl = 0` and at `ptl = 1`;
+  `p p > vl vl~` without cuts 8586.5(2.1) pb; the MLM Z → νν̄ sum 111.40(15) pb, with
+  exactly 0 on the 0-jet line. The orchestrator recomputed the means, spreads and χ²/dof
+  (0.34–1.32) from the table, and the author and trailer are right.
+* **How MadEvent bounds τ (R2's reading, not re-checked):** the cuts only set the scale
+  of the 1/s map, and there is no hard lower limit. Without a cut, a resonance gives a
+  Breit–Wigner map over the whole range. Without a resonance either, the edge is 1 GeV, so
+  the 9.5e6 pb of `p p > e+ e- / z` measures that edge and is not a reference. T1 keeps
+  refusing that last case, as today.
+* **Decision [P3](decisions/P3-reproduce-isoem-nearest-neighbour-rule.md)**: photon isolation
+  from leptons reproduces MadGraph's off-by-one.
+* **Decision [P4](decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md)**: `misset`
+  counts neutrinos, and dark-matter final states stay refused. The validator request
+  gained fact 9 about the seven bbDM cards.
+* **R1's D1 and V1 oracles (progress message; gate not run, not re-checked).** With the
+  decay-chain refusal lifted in a scratch edit, every boson-stitched row and the HNL chains
+  agree with MadGraph per diagram. Of the fermion-stitched rows, three agree, and the three in
+  which the line must reverse across the stitch panic in `helas/eval/layout.rs:767`. So D1
+  must fix the orientation before it lifts the refusal for fermion stitches. For V1, a `$` on
+  a core beside identical particles already agrees in both pairings.
