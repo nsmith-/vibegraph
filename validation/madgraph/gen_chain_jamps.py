@@ -23,7 +23,7 @@ points come in groups: a point, then its twin under each permutation. The amplit
 of the full final state at the first point of a group, at helicities `h`, is the sum
 over the group of sign times the banked amplitude at the twin, at `h` so permuted.
 
-The toy models are read from where `build.sh` stages it, `output/models`, or from
+The toy models are read from where `build.sh` stages them, `output/models`, or from
 `VG_MODELS_DIR`. `all` leaves out the rows of a model the repository cannot carry while
 that model is not staged there; naming such a row runs it.
 

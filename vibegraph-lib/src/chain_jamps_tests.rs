@@ -3,16 +3,17 @@
 //!
 //! Each table under `validation/madgraph/chain_jamps/` (written by
 //! `validation/madgraph/gen_chain_jamps.py`) holds the process lines of a card, and
-//! per subprocess MadGraph's `AMP()`, `JAMP(1)` and |M|² at points that put a
+//! per subprocess MadGraph's `AMP()`, `JAMP()` and |M|² at points that put a
 //! stitched line on and off its pole and a vetoed one in and out of its window, with
 //! the propagators of every `AMP()` and which of them MadGraph stitched and vetoed.
 //! This side enumerates the same card through the production path, keeps MadGraph's
 //! one pairing of identical particles ([`DecayPairing::Single`]), applies the card's
 //! `$` list as `subprocess_vetoes` builds it, and compares:
 //!
-//! * each diagram, compiled alone with its own veto, with `G · c_k · AMP_k`, one
-//!   complex constant `G` of modulus one per subprocess;
-//! * the whole vetoed amplitude with `G · JAMP(1)`, and its square with |M|²;
+//! * each diagram, compiled alone with its own veto, with `G · c_kf · AMP_k` in every
+//!   colour flow `f`, one complex constant `G` of modulus one per subprocess;
+//! * the whole vetoed amplitude with `G · JAMP(f)`, and its square, through the colour
+//!   matrix, with |M|²;
 //! * with identical particles across the decays, the amplitude over every pairing
 //!   ([`DecayPairing::All`]) with the signed sum of MadGraph's at the permuted points;
 //! * each diagram's forced lines with MadGraph's stitched ones.
@@ -20,7 +21,9 @@
 //! A diagram is paired with the graph it overlaps best, so nothing about the pairing
 //! is assumed, and one with a wrong sign or phase still finds its graph and fails.
 //!
-//! What it cannot see: the phase `G` shared by a whole subprocess; a relative sign in
+//! The two sides' colour flows are matched by the legs their colour lines connect.
+//!
+//! What it cannot see: a coloured chain with a gluon, which no row has; the phase `G` shared by a whole subprocess; a relative sign in
 //! a subprocess of one diagram; an exchange of two diagrams that are proportional
 //! with unit ratio at every point; the symmetry factors, the cuts and the phase space.
 //!
