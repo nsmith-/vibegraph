@@ -441,3 +441,5 @@
   one line is left out where Pythia 8 rejects MadEvent's own file.
 * **TypeIII 112, five seeds:** 489.9 ± 1.2 fb against 492.6 ± 0.2 on record, 0.994(2). Every chain family now has five seeds. What is left of `majorana-in-decay-chain-refused` is the campaign run.
 * **A1, interim: the four-fermion contacts matter for a real model.** SMEFTsim's charged `O_lequ3` fills helicities that should be zero. So the fix is required for v0.6. A1's first piece waits for one gate line.
+* **I1's slices disagree, and its explanation of the 4% is withdrawn.** In four slices of ŝ, `log` agrees with the folding of σ̂ to 0.6%, and MadGraph (2 seeds so far) is 1 to 4% lower in every slice. Slicing recovers a third to a
+  half of the gap. Ruled out by I1: PDF knots and interpolation, the scales, the η cut, and the matrix element at a fixed 4 TeV. Open: MadEvent's 1/σ² weights, its statistics, or a real difference with proton beams.
