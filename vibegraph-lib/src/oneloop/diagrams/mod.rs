@@ -71,6 +71,7 @@ use crate::ufo::particles::{Particle, ParticleId};
 use crate::ufo::topo::{build_loop_feyngraph_model, flow_groups, TopoError};
 use crate::ufo::{EvaluatedModel, UFOModel};
 
+pub(crate) mod induced;
 #[cfg(test)]
 mod tests;
 
@@ -297,6 +298,11 @@ impl LoopContent {
 }
 
 impl LoopContent {
+    /// Whether a closed loop of `particle` is among them, as far as the species goes.
+    pub(crate) fn allows(&self, particle: ParticleId) -> bool {
+        self.allowed.contains(&particle) && !self.forbidden.contains(&particle)
+    }
+
     /// The number of massless quarks a loop may consist of: the `n_f` of the infrared poles
     /// and of the running of `αs`, to which a massive quark's loops add nothing.
     pub(crate) fn massless_flavours(&self, model: &EvaluatedModel) -> u32 {

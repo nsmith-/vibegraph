@@ -1009,7 +1009,7 @@ pub(super) fn root_amplitudes(
 /// The helicity states each external leg sums over. A polarized leg sums over its
 /// listed helicities only, in the order the card listed them; every other leg over
 /// all of its states.
-fn helicity_states(
+pub(crate) fn helicity_states(
     model: &UFOModel,
     ext_particle_ids: &[ParticleId],
     polarizations: &[Option<Vec<i32>>],
@@ -1379,7 +1379,7 @@ pub(crate) fn config_tag(diagram: &Diagram, model: &UFOModel) -> ConfigTag {
 /// [`AmplitudeEvaluator::prune_zero_helicities`]).
 const HEL_PRUNE_REL: f64 = 1e-24;
 
-fn cartesian_helicity_product(states: &[Vec<i32>]) -> Vec<Vec<i32>> {
+pub(crate) fn cartesian_helicity_product(states: &[Vec<i32>]) -> Vec<Vec<i32>> {
     let mut out = vec![Vec::new()];
     for leg_states in states {
         let mut next = Vec::with_capacity(out.len() * leg_states.len());

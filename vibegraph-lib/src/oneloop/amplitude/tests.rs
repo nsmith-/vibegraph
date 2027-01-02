@@ -544,7 +544,7 @@ fn a_quark_line_has_the_form_factor_at_each_helicity() {
 
 /// Replaces the polarisation vector of the external gluon `leg` by its momentum, over the
 /// energy.
-fn longitudinal(external: &mut [WaveformSlot<f64>], leg: usize, momenta: &[Momentum]) {
+pub(super) fn longitudinal(external: &mut [WaveformSlot<f64>], leg: usize, momenta: &[Momentum]) {
     use crate::helas::repr::lorentz::ComplexVector;
     let WaveformSlot::Vector(gluon) = &mut external[leg] else {
         panic!("leg {leg} is a vector");

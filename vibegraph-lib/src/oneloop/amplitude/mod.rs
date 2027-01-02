@@ -88,6 +88,7 @@ use crate::nlo::insertion::LaurentCoefficients;
 use crate::ufo::EvaluatedModel;
 
 mod anomaly;
+pub mod induced;
 pub mod provider;
 pub mod renormalised;
 #[cfg(test)]

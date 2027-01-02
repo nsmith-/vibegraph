@@ -114,6 +114,7 @@ pub(crate) fn run(args: &InspectArgs) -> Result<(), CliError> {
         }
     }
     crate::integrate::nlo::refuse_inspection(path)?;
+    crate::integrate::loop_induced::refuse_inspection(path)?;
     if MatchedArtifact::is_at(path) {
         return inspect_matched(args);
     }
