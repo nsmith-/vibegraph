@@ -243,3 +243,11 @@
   the cut weights are shares of the vetoed amplitudes. Its numbers, not re-run yet: `cut_decays = T` gives
   124.46 ab over 5 seeds, where R2 measured 124.4; `zev_veto` in single mode pulls by -0.32, and in the default mode it
   deviates by +0.67%, as the registered deviation without the veto does (+0.82%). Its full gate has started.
+* **G2, second part, merged** (4cd48a13): `ORDER==v` spends its value vertex by vertex, and a negative value under
+  `==` or `>` is refused ([P14](decisions/P14-refuse-negative-values-under-equals-and-above.md)). Both items are
+  closed. The counts 9, 3, 12 and 16 are the ones the orchestrator read from MadGraph before. Its tests are
+  being re-run with and without the change. Releases v0.2.2 to v0.5.1 are affected, only on a model with a negative
+  order; no banked row has one.
+* **The orchestrator's mistake, found by G2:** merge 05a6c7e4 committed a MadGraph model cache,
+  `py3_model.pkl`. It is removed and such files are now ignored. No other merge added a file that is in
+  neither parent.
