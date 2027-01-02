@@ -21,6 +21,13 @@
 //! choice of how to share the interference between pairings; it is the only
 //! part of the integrand it moves.
 //!
+//! Under a `$` veto ([`crate::onshell`]) every amplitude above is the vetoed one:
+//! `|M'|²` for the subprocess and `|M'_p|²` for each pairing, the pairing's own
+//! diagrams less those carrying a marked line on its window. The diagrams still
+//! partition into the pairings, so `M' = Σ_p M'_p`, and the weights still sum to
+//! one wherever one of the `M'_p` survives. Where none does, `M'` is zero too, and
+//! so is the integrand whatever the weights: they are read as zero.
+//!
 //! IR safety: `|M|² ≤ N Σ_q |M_q|²` for `N` pairings (Cauchy–Schwarz), so
 //! `w_p Θ_p |M|² ≤ N Θ_p |M_p|²`, finite wherever pairing `p`'s own `|M_p|²` is
 //! integrable over `Θ_p`'s region. [`Cuts::compile_with`] checks that per
@@ -32,9 +39,13 @@ use std::cell::RefCell;
 
 use crate::cuts::{diagram_forced_lines, Cuts, ForcedResonances};
 use crate::diagrams::DiagramSet;
-use crate::hadronic::{compile_class, BoundSubprocess, HadronicError, SubprocessProto};
+use crate::hadronic::{
+    bind_vetoes, compile_class, vetoed_m2, vetoed_of, BoundSubprocess, BoundVetoed, HadronicError,
+    SubprocessProto, VetoedAmplitudes,
+};
 use crate::helas::eval::AmplitudeEvaluator;
 use crate::helas::repr::lorentz::LorentzVector;
+use crate::onshell::OnShellVeto;
 use crate::ufo::{EvaluatedModel, UFOModel};
 
 type V = LorentzVector<f64>;
@@ -83,6 +94,12 @@ impl PairingSplit {
             .map(|subset| compile_class(subset, model, evaluated))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(PairingSplit { bits, amplitudes }))
+    }
+
+    /// Per pairing, the amplitude over its diagrams; empty for a subprocess with
+    /// one pairing.
+    pub(crate) fn amplitudes(&self) -> &[AmplitudeEvaluator] {
+        &self.amplitudes
     }
 
     /// The number of pairings.
@@ -189,6 +206,9 @@ pub(crate) fn kept_share(m2: &[f64], bits: &[u64], mask: u64) -> f64 {
 pub(crate) struct PairingAmplitudes<'a> {
     bits: &'a [u64],
     protos: Vec<SubprocessProto<'a>>,
+    /// Parallel to `protos`, each pairing's `$` veto, or empty for a subprocess
+    /// without one.
+    vetoes: Vec<Option<VetoedAmplitudes<'a>>>,
 }
 
 impl<'a> PairingAmplitudes<'a> {
@@ -202,13 +222,40 @@ impl<'a> PairingAmplitudes<'a> {
                 .iter()
                 .map(|eval| SubprocessProto::running(eval, evaluated))
                 .collect(),
+            vetoes: Vec::new(),
         }
+    }
+
+    /// Form the weights from the amplitudes `veto`, the subprocess's `$` veto,
+    /// leaves each pairing.
+    ///
+    /// # Panics
+    ///
+    /// If `veto` does not hold one entry per pairing amplitude: it was built
+    /// without the subprocess's [`PairingSplit`], and the weights would be those
+    /// of the unvetoed amplitudes.
+    pub(crate) fn use_onshell_veto(&mut self, veto: &'a OnShellVeto, evaluated: &EvaluatedModel) {
+        assert_eq!(
+            veto.pairings().len(),
+            self.protos.len(),
+            "a veto on a pairing-weighted subprocess holds one entry per pairing amplitude"
+        );
+        self.vetoes = veto
+            .pairings()
+            .iter()
+            .zip(&self.protos)
+            .map(|(veto, proto)| {
+                veto.as_ref()
+                    .map(|v| VetoedAmplitudes::new(v, proto, evaluated))
+            })
+            .collect();
     }
 
     pub(crate) fn bind(&self) -> BoundPairings<'a> {
         BoundPairings {
             bits: self.bits,
             subs: self.protos.iter().map(SubprocessProto::bind).collect(),
+            vetoed: bind_vetoes(&self.vetoes),
             m2: RefCell::new(vec![0.0; self.protos.len()]),
         }
     }
@@ -218,6 +265,7 @@ impl<'a> PairingAmplitudes<'a> {
 pub(crate) struct BoundPairings<'a> {
     bits: &'a [u64],
     subs: Vec<BoundSubprocess<'a>>,
+    vetoed: Vec<Option<BoundVetoed<'a>>>,
     m2: RefCell<Vec<f64>>,
 }
 
@@ -226,8 +274,9 @@ impl BoundPairings<'_> {
     /// mask per event, at the external momenta `ext` and `main`'s coupling.
     ///
     /// One where the mask holds every pairing's bit and zero where it holds none;
-    /// otherwise the pairing amplitudes are evaluated once for all the masks. Zero
-    /// where every `|M_p|²` vanishes, where `|M|²` does too.
+    /// otherwise the pairing amplitudes, a `$` veto's zeroed lines left out, are
+    /// evaluated once for all the masks. Zero where every `|M_p|²` vanishes, where
+    /// `|M|²` does too.
     pub(crate) fn weights<const N: usize>(
         &self,
         passed: [u64; N],
@@ -246,11 +295,11 @@ impl BoundPairings<'_> {
             }
             if !evaluated {
                 let alpha_s = main.alpha_s();
-                for (out, sub) in m2.iter_mut().zip(&self.subs) {
+                for (p, (out, sub)) in m2.iter_mut().zip(&self.subs).enumerate() {
                     if let Some(alpha_s) = alpha_s {
                         sub.set_alpha_s(alpha_s);
                     }
-                    *out = sub.eval_m2(ext);
+                    *out = vetoed_m2(vetoed_of(&self.vetoed, p), sub, ext);
                 }
                 evaluated = true;
             }
@@ -465,6 +514,7 @@ mod tests {
             );
         }
     }
+
     /// The weighted integrand is MadGraph's per-pairing exemption on the
     /// incoherent sum, with the interference shared out in proportion:
     /// `Σ_p w_p Θ_p |M|² = Σ_p Θ_p |M_p|² · |M|² / Σ_q |M_q|²`, the left side from
@@ -545,5 +595,170 @@ mod tests {
             "only {mixed} points accepted by some pairings and not others"
         );
         assert!(worst < 1e-12, "the two sides differ by {worst:.2e}");
+    }
+
+    /// Under `$ w+` on `u d~ > z e+ ve, z > e+ e-`, the weight of each pairing is
+    /// `|M'_p|² / Σ_q |M'_q|²` with `M'_p` compiled here from the pairing's
+    /// diagrams less those carrying a `W+` line on its window, found by hand: the
+    /// positron outside pairing `p`'s decay with the neutrino, and all four legs.
+    ///
+    /// At `√s = 500 GeV` a point with a positron and the neutrino on the `W+`
+    /// window takes that line's diagrams out of one pairing and not the other, and
+    /// the weights of the two single pairings sum to one. At `√s = 105 GeV` the
+    /// four-leg `W+` is on its window everywhere, so that every diagram of a
+    /// pairing goes where its two-leg one is too: one pairing gone leaves the other
+    /// the whole weight, both gone leave `M' = 0` and no weight.
+    #[test]
+    fn a_vetoed_card_s_weights_are_those_of_the_vetoed_pairing_amplitudes() {
+        use crate::diagrams::forbidden_onshell_lists;
+        use crate::onshell::{subprocess_vetoes, with_pairing_vetoes};
+        use crate::phasespace::channel::PhaseSpaceMap;
+        use crate::phasespace::rng::SubStream;
+        use crate::phasespace::RamboChannel;
+
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(model.clone());
+        let rc = RunCard::parse("F = cut_decays\n10 = ptl\n2.5 = etal\n").unwrap();
+        let text = "generate u d~ > z e+ ve $ w+, z > e+ e-";
+        let card = parse_proc_card(text, &ParsingOptions::default()).unwrap();
+        let sets = generate_from_proc_card(&card, &model).unwrap();
+        assert_eq!(sets.len(), 1);
+        let set = &sets[0];
+        let eval = compile_class(set, &model, &evaluated).unwrap();
+        let legs = crate::hadronic::process_external_legs(&eval, &model, &evaluated);
+        let forced = ForcedResonances::of(&set.diagrams, &evaluated);
+        let cuts = Cuts::compile_with(&rc, &legs, &forced).unwrap();
+        let splits = subprocess_pairing_splits(&sets, &cuts, &model, &evaluated).unwrap();
+        let lists = forbidden_onshell_lists(&card, &model).unwrap();
+        let evals = [eval];
+        let vetoes = subprocess_vetoes(&sets, &evals, &lists, &evaluated, &rc).unwrap();
+        let vetoes =
+            with_pairing_vetoes(vetoes, &sets, &splits, &cuts, &lists, &evaluated).unwrap();
+        let veto = vetoes[0].as_ref().expect("a W+ line");
+
+        let main = SubprocessProto::running(&evals[0], &evaluated);
+        let whole = VetoedAmplitudes::new(veto, &main, &evaluated);
+        let main = main.bind();
+        let whole = bind_vetoes(&[Some(whole)]);
+        let mut amplitudes = PairingAmplitudes::new(splits[0].as_ref().unwrap(), &evaluated);
+        amplitudes.use_onshell_veto(veto, &evaluated);
+        let weights = amplitudes.bind();
+
+        let w = model.particles.values().find(|p| p.pdg_code == 24).unwrap();
+        let (mw, gw) = {
+            let id = model.particles.values().position(|p| std::ptr::eq(p, w));
+            let id = crate::ufo::particles::ParticleId::from(id.unwrap());
+            (evaluated.mass(id), evaluated.width(id))
+        };
+        let on_window = |p: V| (p.m2().max(0.0).sqrt() - mw).abs() < 15.0 * gw;
+        let sum = |ext: &[V], mask: usize| {
+            (0..4)
+                .filter(|k| mask & (1 << k) != 0)
+                .map(|k| ext[2 + k])
+                .reduce(|a, b| a + b)
+                .unwrap()
+        };
+        // Per pairing: its filter's bit, the legs of its own two-leg `W+`, and its
+        // amplitude without the diagrams of [that line, the four-leg line].
+        struct Part {
+            bit: u64,
+            lepton_w: usize,
+            without: [[Option<AmplitudeEvaluator>; 2]; 2],
+        }
+        let all = 0b1111usize;
+        let parts: Vec<Part> = forced
+            .pairings()
+            .iter()
+            .map(|pairing| {
+                let lepton_w = all & !(pairing.products() as usize);
+                let carries = |d: &crate::diagrams::Diagram, out: usize| {
+                    let (out, external) = (out << d.n_in, all << d.n_in | 0b11);
+                    d.props.iter().any(|prop| {
+                        let legs = (0..d.n_in + 4)
+                            .filter(|&i| prop.momentum[i] != 0)
+                            .fold(0usize, |m, i| m | 1 << i);
+                        model.particle(prop.particle).pdg_code.abs() == 24
+                            && (legs == out || legs == external & !out)
+                    })
+                };
+                let part = |lepton: bool, four: bool| {
+                    let diagrams: Vec<_> = set
+                        .diagrams
+                        .iter()
+                        .filter(|d| diagram_forced_lines(d, &evaluated) == pairing.lines())
+                        .filter(|d| !(lepton && carries(d, lepton_w)))
+                        .filter(|d| !(four && carries(d, all)))
+                        .cloned()
+                        .collect();
+                    (!diagrams.is_empty()).then(|| {
+                        let subset = DiagramSet {
+                            diagrams,
+                            ..set.clone()
+                        };
+                        compile_class(&subset, &model, &evaluated).unwrap()
+                    })
+                };
+                Part {
+                    bit: cuts.pairing_bit(pairing.products()).unwrap(),
+                    lepton_w,
+                    without: [
+                        [part(false, false), part(false, true)],
+                        [part(true, false), part(true, true)],
+                    ],
+                }
+            })
+            .collect();
+        assert_eq!(parts.len(), 2);
+
+        let mut worst = 0.0f64;
+        let (mut moved, mut one_left, mut none_left) = (0usize, 0usize, 0usize);
+        for (sqrt_s, stream) in [(500.0, 1), (105.0, 2)] {
+            let rambo = RamboChannel::<f64>::new(sqrt_s, vec![0.0; 4]);
+            let mut stream = SubStream::from_stream(0x07E7_0ED5, stream);
+            for _ in 0..1000 {
+                let e = 0.5 * sqrt_s;
+                let mut ext = vec![V::new(e, 0.0, 0.0, e), V::new(e, 0.0, 0.0, -e)];
+                ext.extend(rambo.sample(&stream.uniforms::<f64>(rambo.ndim())).momenta);
+                let square = |eval: &Option<AmplitudeEvaluator>| {
+                    eval.as_ref().map_or(0.0, |eval| {
+                        SubprocessProto::running(eval, &evaluated)
+                            .bind()
+                            .eval_m2(&ext)
+                    })
+                };
+                let four = usize::from(on_window(sum(&ext, all)));
+                let own: Vec<f64> = parts
+                    .iter()
+                    .map(|p| {
+                        let lepton = usize::from(on_window(sum(&ext, p.lepton_w)));
+                        square(&p.without[lepton][four])
+                    })
+                    .collect();
+                let unvetoed: Vec<f64> = parts.iter().map(|p| square(&p.without[0][0])).collect();
+                let total: f64 = own.iter().sum();
+                let [a, b, both] =
+                    weights.weights([parts[0].bit, parts[1].bit, u64::MAX], &main, &ext);
+                assert_eq!(both, 1.0);
+                if total == 0.0 {
+                    assert_eq!([a, b], [0.0, 0.0]);
+                    assert_eq!(vetoed_m2(vetoed_of(&whole, 0), &main, &ext), 0.0);
+                    none_left += 1;
+                    continue;
+                }
+                assert!((a + b - 1.0).abs() < 1e-14, "{a} + {b}");
+                for (got, own) in [a, b].into_iter().zip(&own) {
+                    worst = worst.max((got - own / total).abs());
+                }
+                let unvetoed_a = unvetoed[0] / unvetoed.iter().sum::<f64>();
+                moved += usize::from((a - unvetoed_a).abs() > 1e-3);
+                one_left += usize::from(own.contains(&0.0));
+            }
+        }
+        eprintln!(
+            "worst |w - w_hand| {worst:.2e}; {moved} points moved from the unvetoed weight, \
+             {one_left} with one pairing gone, {none_left} with both"
+        );
+        assert!(worst < 1e-10, "{worst:.2e}");
+        assert!(moved > 200 && one_left > 50 && none_left > 20);
     }
 }

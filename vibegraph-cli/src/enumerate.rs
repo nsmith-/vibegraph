@@ -15,7 +15,7 @@ use vibegraph::config::GlobalConfig;
 use vibegraph::diagrams::artifact::DiagramArtifact;
 use vibegraph::diagrams::diagram::OnShell;
 use vibegraph::diagrams::draw::DiagramDrawer;
-use vibegraph::diagrams::{forbidden_onshell_ids, DiagramSet, ParsingOptions};
+use vibegraph::diagrams::{forbidden_onshell_lists, DiagramSet, ParsingOptions};
 use vibegraph::helas::eval::config_groups;
 use vibegraph::multiplicity::multiplicity_groups_of;
 use vibegraph::runcard::process_defaults::ProcessFacts;
@@ -449,8 +449,8 @@ fn flavour_preview(
         return Ok((preview, group_of));
     }
     // The sets just enumerated, which are what enumerating the card again gives.
-    let forbidden =
-        forbidden_onshell_ids(parsed, model).map_err(|e| err(ErrorKind::Process, e.to_string()))?;
+    let forbidden = forbidden_onshell_lists(parsed, model)
+        .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
     let groups = multiplicity_groups_of(sets.to_vec(), &forbidden, model, evaluated, &rc)
         .map_err(|e| err(ErrorKind::Process, e))?;
     for (part, part_groups) in groups.groups.iter().enumerate() {

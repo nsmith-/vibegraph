@@ -219,7 +219,7 @@ impl ReweightPlan {
     /// parameters the events were generated under.
     ///
     /// `forbidden_onshell` is the process's `$` veto, the PDG codes
-    /// [`forbidden_onshell_ids`](crate::diagrams::forbidden_onshell_ids) reads
+    /// [`forbidden_onshell_lists`](crate::diagrams::forbidden_onshell_lists) reads
     /// off its card. The sets do not record it, and a vetoed process is
     /// refused: its weight depends on where each event sits relative to the
     /// veto windows.
@@ -2269,7 +2269,9 @@ launch --rwgt_name=aew
         let base = EvaluatedModel::from_model(model.clone());
         let card =
             parse_proc_card("generate e+ e- > mu+ mu- $ z", &ParsingOptions::default()).unwrap();
-        let forbidden = crate::diagrams::forbidden_onshell_ids(&card, &model).unwrap();
+        let forbidden = crate::diagrams::forbidden_onshell_lists(&card, &model)
+            .unwrap()
+            .ids();
         assert_eq!(forbidden, [23]);
         let sets: Vec<DiagramSet> = generate_from_proc_card(&card, &model)
             .unwrap()

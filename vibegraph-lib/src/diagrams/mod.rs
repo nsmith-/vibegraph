@@ -102,12 +102,12 @@ pub enum DiagramError {
     /// subprocesses has a diagram is an error, not an empty contribution.
     #[error("no diagrams for '{process}': no subprocess it describes has a diagram")]
     NoDiagrams { process: String },
-    /// Two process lines of one card name different `$` lists. The generated
-    /// subprocesses do not record which line produced them, so one veto has to
-    /// serve the whole card.
+    /// Two process lines share a process number and name different `$` lists.
+    /// The diagrams record only the number of the line they came from, which is
+    /// what a subprocess's list is found by.
     #[error(
-        "'{a}' and '{b}' forbid different on-shell s-channels ('$'); a card whose process \
-         lines differ in their '$' list is not supported"
+        "'{a}' and '{b}' share a process number and differ in their '$' lists; give them \
+         different process numbers (@N)"
     )]
     MixedOnShellVeto { a: String, b: String },
     /// MadGraph's automatic WEIGHTED search lowers a trial's bound by the QCD
@@ -445,33 +445,79 @@ pub fn enumerate_lines_in(
     }
 }
 
-/// The card's forbidden on-shell s-channels (`$ A`) as PDG codes, read as the
-/// `$$` list is: the particle as written, compared against a propagator's
-/// oriented s-channel id, so `$ t` leaves an s-channel `t~` alone. Every
-/// process line has to name the same set (empty included), since the veto is
-/// installed on the integrand the card's subprocesses share.
-pub fn forbidden_onshell_ids(
+/// A card's forbidden on-shell s-channels (`$ A`), one list per process line.
+///
+/// Each line's list marks the propagators of its own subprocesses only, as
+/// MadGraph marks a process's diagrams with that process's list while it
+/// generates them (`Amplitude.generate_diagrams`, `diagram_generation.py:781`).
+/// A subprocess's line is found by the process number its diagrams carry
+/// ([`Provenance::process`]).
+///
+/// [`Provenance::process`]: diagram::Provenance
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OnShellLists {
+    /// Per process number, its line's list as sorted PDG codes, empty for a line
+    /// without one.
+    by_process: std::collections::BTreeMap<u32, Vec<i64>>,
+}
+
+impl OnShellLists {
+    /// Whether no process line has a `$` list.
+    pub fn is_empty(&self) -> bool {
+        self.by_process.values().all(Vec::is_empty)
+    }
+
+    /// Every PDG code some line's list names, sorted, each once: for a message
+    /// that names a card's restrictions. Never what a subprocess is vetoed by,
+    /// since it marks lines another process line forbids.
+    pub fn ids(&self) -> Vec<i64> {
+        let mut ids: Vec<i64> = self.by_process.values().flatten().copied().collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// The list of the line `diagrams` were enumerated from, or `None` when the
+    /// card these lists were read from has no such line.
+    pub(crate) fn of(&self, diagrams: &[Diagram]) -> Option<&[i64]> {
+        let process = diagrams.first()?.provenance.process;
+        self.by_process.get(&process).map(Vec::as_slice)
+    }
+}
+
+/// The card's forbidden on-shell s-channels (`$ A`) per process line, each list
+/// read as the `$$` list is: the particle as written, compared against a
+/// propagator's oriented s-channel id, so `$ t` leaves an s-channel `t~` alone.
+///
+/// Two lines sharing a process number have to name the same particles
+/// ([`DiagramError::MixedOnShellVeto`]), since the number is all a diagram
+/// records of its line.
+pub fn forbidden_onshell_lists(
     proc_card: &SupportedCard,
     model: &UFOModel,
-) -> Result<Vec<i64>, DiagramError> {
-    let mut common: Option<(&SupportedProcess, Vec<i64>)> = None;
-    for process in &proc_card.processes {
+) -> Result<OnShellLists, DiagramError> {
+    let mut lists = OnShellLists::default();
+    for (i, process) in proc_card.processes.iter().enumerate() {
         let aliases = model_aliases(&process.aliases, model);
         let mut ids =
             forbidden_s_channel_ids(&process.forbidden_onshell_s_channels, &aliases, model)?;
         ids.sort_unstable();
-        match &common {
-            None => common = Some((process, ids)),
-            Some((first, seen)) if *seen != ids => {
+        ids.dedup();
+        if let Some(seen) = lists.by_process.get(&process.id) {
+            if *seen != ids {
+                let first = proc_card.processes[..i]
+                    .iter()
+                    .find(|p| p.id == process.id)
+                    .expect("the list was read off an earlier line of this number");
                 return Err(DiagramError::MixedOnShellVeto {
                     a: first.to_string(),
                     b: process.to_string(),
-                })
+                });
             }
-            Some(_) => {}
         }
+        lists.by_process.insert(process.id, ids);
     }
-    Ok(common.map(|(_, ids)| ids).unwrap_or_default())
+    Ok(lists)
 }
 
 /// A leg as a subprocess's identity sees it: the particle and, for a

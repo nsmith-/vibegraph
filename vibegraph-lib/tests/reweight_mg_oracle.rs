@@ -56,7 +56,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use vibegraph::diagrams::{
-    forbidden_onshell_ids, generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions,
+    forbidden_onshell_lists, generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions,
 };
 use vibegraph::helas::repr::lorentz::LorentzVector;
 use vibegraph::reweight::card::ReweightCard;
@@ -330,7 +330,7 @@ fn reweighting_matches_madgraphs_reweight_module_event_by_event() {
             .filter(|s| !s.diagrams.is_empty())
             .collect();
         let refs: Vec<&DiagramSet> = sets.iter().collect();
-        let forbidden = forbidden_onshell_ids(&card, &model).unwrap();
+        let forbidden = forbidden_onshell_lists(&card, &model).unwrap().ids();
 
         let mut rw_card = String::new();
         let ids: Vec<String> = row["hypotheses"]

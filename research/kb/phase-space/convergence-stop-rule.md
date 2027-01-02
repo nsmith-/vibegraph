@@ -52,6 +52,39 @@ target and whose reported stage quotes an error above it: that stage meets the
 target in expectation, not in every run. The run is a hard
 split, one grid per channel, so the rule is written per channel.
 
+## Giving up on an integrand with no weight
+
+An integrand none of whose points has weight (the cuts reject every one, or
+`|M|²` vanishes) has no error to converge. Either mode ends at the first kept
+iteration by which no point of any channel has had weight and
+
+```
+N ≥ K · ln(1000) / 20
+```
+
+points have been drawn, 20 being `MIN_EFFECTIVE_POINTS`, the effective points a
+cross section is accepted on, and `K` the most points the reported estimate could
+average (`Budget::no_support_points`). The refusal is then the one a completed
+run gets, which tells the cuts from the matrix element by the census.
+
+- **`K`** is `(niter − warm-up)` iterations for a fixed budget. For a target it
+  is the smaller of `--max-iters` iterations and **half** of `--max-points`: the
+  pilot takes up to half, its points are not in the reported estimate, and the
+  reported stage draws what is left.
+- **The bound.** A run expecting just 20 points of weight is given up on with
+  probability 1e-3, one expecting `20m` with `1e-3ᵐ`. It holds for the split the
+  run draws while empty. A Neyman split would move points onto a channel once it
+  had a point of weight, so a run whose only live channel holds a small part of
+  the split could have accepted more than the bound assumes.
+- **Why not at the first kept iteration.** A cut passing one point in 10⁶ leaves
+  three iterations of 120 000 points empty 70% of the time.
+- **What it saves.** `e+ e- > mu+ mu-` at 91.2 GeV with `ptl = 50`, defaults: 173
+  iterations and 20.8M points, where the full run took 998 and 119.8M. At
+  2.21M points an iteration, the size of GJ-4Jets HT-40to100: 32 and 70.7M
+  against 178 and 393.4M.
+- **A sum with some empty parts** is not given up on: the rule reads every
+  channel of every part together.
+
 ## Preconditions
 
 Each exists because a stop is a claim about an error bar, and error bars here
@@ -180,26 +213,41 @@ projection and the log line ("consistency-scaled") changed.
   and the 115 s of the earliest-stop bound. The run itself predates the
   projection; this is the arithmetic on its record, not a projection it
   logged.
-- **The reported χ²/dof leaves zero-variance iterations out.** `combine_kept`
-  floors each iteration variance at `f64::MIN_POSITIVE` for the estimate, and
-  until sprint M the χ²/dof was formed over those floored values, so on hundreds
-  of channels the per-channel value reached ~1e250 and the run's reported value,
-  the mean of the channels', overflowed with it. The stop never consumed it:
-  when it did, a 579-channel target was unsatisfiable and always burned its
-  cap.[^n32-s7][^n32-s54] The reported statistic is now formed by
-  `chi2_per_dof_about` over the iterations that quote a positive variance, with
-  the degrees of freedom reduced to match. The run's value (log line, progress
-  records, result, artifact, each multiplicity) is the run-level χ² of each
-  kept iteration's own total `Σⱼ Iⱼₖ ± (Σⱼ σ²ⱼₖ)^½` about the reported σ̂,
-  whatever the combination rule. It is no longer a mean of per-channel values.
-  The `integrate` result carries those per-iteration totals in its
-  `iterations` array, with each iteration's per-channel points, accepted
-  points and floors. `a_wide_split_with_empty_iterations_still_converges` pins
-  three things: zero-variance kept iterations occur, every reported χ²/dof is
-  finite, and the run meets its target.
+- **No single iteration's variance can set the reported χ²/dof.** The stop never
+  reads it.[^n32-s7][^n32-s54] Two forms, one for each level
+  ([sprint P M3](../sprints/v06-backlog-sweep/sessions/M3-report.md)):
+  - **A run, and each multiplicity** (log line, progress records, result,
+    artifact): over each kept iteration's own total `Iₖ ± σₖ` summed over the
+    channels, `(1/k) Σ (Iₖ − σ̂)² / [σₖ²(1 − 2/k) + m/k]`, `m` the median
+    `σₖ²`. The denominator is the variance of the residual, the iteration's own
+    error and the mean's, the latter at the median iteration. Iterations that
+    quote no variance are left out, of `k` too. Counted by their residual, they
+    set the value on a rare cut: `e+ e- > mu+ mu-` with a `ptl` that passes 3
+    points in 10⁶ read 35–74 over five seeds so, and 0.4–0.7 without them.
+  - **A channel**: the pooled ratio of the stop rule without its floor at 1,
+    `[Σ(Iₖ − Ī)²/(k − 1)] / [Σσₖ²/k]`.
+    An iteration without variance counts by its residual.
+  - Both are the textbook χ²/dof where the quoted errors are equal.
+  - **Why the run does not use the pooled ratio.** One spike quotes an error as
+    large as its shift and hides the disagreement. On `e+ e- > mu+ mu- e+ e-` with
+    `mmll` in [86, 96] and `ptl > 40` (34 channels, 24 seeds each at `--neval`
+    20000 and 1000, `--niter 8`), whose seeds scatter by 1.7 and 2.2 times the
+    quoted error, residuals over `σₖ²` alone read above 3 on 13 of 48 runs, this
+    form on 11, the pooled ratio on none.
+  - **Why a channel does.** A floor-bound channel lands a point or two an
+    iteration, and most of its iterations quote next to no error. Over `σₖ²`
+    alone one channel of the same card read 55090; pooled it reads 1.0.
+  - **What neither sees.** The runs of that card more than 3 quoted errors from
+    the converged σ, 18 of 48, all read below 3 under every form: their
+    iterations agree on a value that misses the tail.
+  - Until sprint M the run's value was the mean of the channels' values over
+    variances floored at `f64::MIN_POSITIVE`, which read 1e250 and more.
+  - The `integrate` result carries the per-iteration totals in its `iterations`
+    array, with each iteration's per-channel points, accepted points and floors.
 - **The run-level statistic is calibrated on light-tailed cards.** Calibration
   sweeps (sprint M S1, 2026-11-30, release build at 2ded31f) ran
-  `--fixed-budget --neval 20000`:
+  `--fixed-budget --neval 20000`, and read the form then in force, residuals over
+  `σₖ²` alone, from which the present one differs by a few percent on such cards:
   - e+e- → uūg (4 channels), 100 seeds at K = 4 and 100 at K = 10, read mean
     0.974 and 1.007, medians 0.716 and 0.921 against χ²_{K−1}/(K−1)'s 0.786
     and 0.928;
