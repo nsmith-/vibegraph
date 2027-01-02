@@ -46,8 +46,7 @@ signature. The texts of `LoopRefusal::MassiveLoopLine`, `NumeratorError::Massive
 
 ## The size of the b and t loops in `p p > e+ e- j`
 
-Number for
-[nlo-run-does-not-say-heavy-loops-are-left-out](../../../backlog/validation/nlo-run-does-not-say-heavy-loops-are-left-out.md).
+The size of what the notice of a run ([C1](C1-report.md)) says is left out.
 `V` is the finite part of the renormalised virtual at `μR = m_ll` in the repository's
 convention, integrated over the lepton directions, jet at 90° in the partonic frame, `αs(MZ)`
 of the card throughout. `ΔV` is with b and t less without.
