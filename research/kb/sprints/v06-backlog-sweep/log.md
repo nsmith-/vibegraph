@@ -176,3 +176,8 @@
   `helicity-filter-keeps-vanishing-interferences`.
 * **Added to the sprint:** the first two of those, given to G2, which already has the fix measured. D1 and
   V1 start from its branch, since they share `diagrams/`.
+* **X1 merged.** Re-run by the orchestrator: `cli_reweight_fixed_beams` passes 3 of 3, and with
+  `select_event` back on the sampling channel's scale all 3 fail, on 73 of 200, 98 of 198 and 95 of 199
+  events, as reported. Not re-run: the label comparison behind
+  [P11](decisions/P11-fixed-beam-labels-at-the-weights-scale.md). Four commit hashes in the report were
+  off in the last digit and are corrected. Closed: `fixed-beam-reweight-audit-names-wrong-cause`.

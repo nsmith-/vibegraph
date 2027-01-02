@@ -9,8 +9,8 @@ sources:
   - {id: brief, resource: "X1.md", title: "X1 brief"}
   - {id: jw1, resource: "../../v021-fixes/sessions/J-W1-report.md", title: "J-W1 report, Found 6"}
 ---
-Branch `sprint-p/X1`, off f543d963. Code commits: 94f48e50 (the coupling) and
-a1c52605 (the message).
+Branch `sprint-p/X1`, off f543d963. Code commits: 94f48e51 (the coupling) and
+a1c52607 (the message).
 
 ## 1. The cause
 
@@ -144,7 +144,7 @@ defect.
 | `audit::tests::another_subprocess_is_refused_by_name` | real amplitudes: `u u~` reweighted as `d d~` (other `\|M\|²`) and as `c c~` (same `\|M\|²`) | an index error in the event source itself | M2 |
 | `audit::tests::another_coupling_is_not_called_another_subprocess` | both ratios, αs 0.108 against 0.118 | which of the causes listed in the message it was | M3, M4 |
 
-Mutations, each applied alone to a1c52605:
+Mutations, each applied alone to a1c52607:
 - **M1**, `select_event` applies the sampling channel's scale: the library test fails
   ("the selection's |M|^2: 4.0365e-3 against 4.5545e-3"), and the three CLI tests fail
   with 73 of 200, 98 of 198 and 95 of 199 events beyond 1e-9.
@@ -155,7 +155,7 @@ Mutations, each applied alone to a1c52605:
 
 ## 7. Gate
 
-On 14b9af80, with the integration branch at 73993bf0 merged:
+On 14b9af8d, with the integration branch at 73993bfb merged:
 
 | command | result |
 |---|---|

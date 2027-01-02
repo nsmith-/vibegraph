@@ -161,7 +161,7 @@ Filed by this record:
 - [onshell-veto-with-pairing-weighted-cut-refused](../../backlog/feature/onshell-veto-with-pairing-weighted-cut-refused.md) (the campaign).
 - [zz-ee-sigma-excess-not-attributed](../../backlog/validation/zz-ee-sigma-excess-not-attributed.md) (above).
 - [fixed-beam-pairing-union-sigma-unmeasured](../../backlog/validation/fixed-beam-pairing-union-sigma-unmeasured.md) (J-W1 Found 3).
-- [fixed-beam-reweight-audit-names-wrong-cause](../../backlog/validation/fixed-beam-reweight-audit-names-wrong-cause.md) (J-W1 Found 6).
+- fixed-beam-reweight-audit-names-wrong-cause (`fixed-beam-reweight-audit-names-wrong-cause`) (J-W1 Found 6).
 
 Recorded, not filed (each report gives the closing step):
 - **J-W1 Found 4.** Flavour-group members share the representative's pairing
