@@ -878,6 +878,29 @@ impl UFOModel {
             })
     }
 
+    /// The vertices of physical particles whose Hermitian conjugate the model does not
+    /// write. MadGraph has diagrams through such a vertex in the one direction it is
+    /// written in; enumeration here reads a vertex's particles all-incoming and finds them
+    /// in the other.
+    pub(crate) fn vertices_without_conjugate(&self) -> Vec<(&String, &Vertex)> {
+        let sorted = |ids: &[ParticleId]| {
+            let mut ids: Vec<usize> = ids.iter().map(|p| p.index()).collect();
+            ids.sort_unstable();
+            ids
+        };
+        let written: std::collections::HashSet<_> = self
+            .vertices
+            .values()
+            .map(|v| sorted(&v.particles))
+            .collect();
+        let physical = |p: &ParticleId| !self.particle(*p).is_unphysical();
+        self.vertices
+            .iter()
+            .filter(|(_, v)| v.particles.iter().all(physical))
+            .filter(|(_, v)| !written.contains(&sorted(&self.antiparticles(v))))
+            .collect()
+    }
+
     /// The antiparticle of each of `v`'s particles, in its order.
     fn antiparticles(&self, v: &Vertex) -> Vec<ParticleId> {
         v.particles
@@ -1020,15 +1043,15 @@ impl UFOModel {
 
     /// The vertices whose particles are `particles`, in any order.
     fn vertices_of(&self, particles: &[ParticleId]) -> Vec<(&String, &Vertex)> {
-        let sorted = |ids: &[ParticleId]| {
-            let mut ids: Vec<usize> = ids.iter().map(|p| p.index()).collect();
-            ids.sort_unstable();
-            ids
-        };
-        let wanted = sorted(particles);
+        let count = |ids: &[ParticleId], p: ParticleId| ids.iter().filter(|&&q| q == p).count();
         self.vertices
             .iter()
-            .filter(|(_, w)| w.particles.len() == wanted.len() && sorted(&w.particles) == wanted)
+            .filter(|(_, w)| {
+                w.particles.len() == particles.len()
+                    && particles
+                        .iter()
+                        .all(|&p| count(&w.particles, p) == count(particles, p))
+            })
             .collect()
     }
 
