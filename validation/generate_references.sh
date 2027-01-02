@@ -101,6 +101,7 @@ stage_seeds() {
 
   vg_say ">>> grammar_sigma_reference.json — > A, \$\$ A and polarized cross sections"
   bash "$MG/gen_grammar_sigma.sh"
+  bash "$MG/gen_mssm_sigma.sh"
 }
 
 # ── mlm ──────────────────────────────────────────────────────────────────────
