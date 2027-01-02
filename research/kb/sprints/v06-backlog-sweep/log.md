@@ -212,3 +212,5 @@
   heap test and no production change. The item is closed after the orchestrator's own run of
   `g g > g g g g g`. Not re-run here: card 986 (9.0 GB) and the mutation. For P1: the channels phase took 616 of
   805 s on `p p > 5j --check`, and adds no memory.
+* **Hermetic gate on 4ff66068** (G2, X1, S2 and R2 added), run by the orchestrator without the submodule:
+  `cargo fmt` and both `clippy` forms clean, 2690 passed, 0 failed, 32 ignored, script self-tests pass.
