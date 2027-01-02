@@ -787,8 +787,8 @@ impl UFOModel {
         &self.vertices[id.0]
     }
 
-    /// The coupling a diagram vertex bound to `vertex` carries on its `key` term, and
-    /// the sign it enters with.
+    /// What a diagram vertex bound to `vertex` evaluates: its terms, and the couplings they
+    /// carry.
     ///
     /// Diagram enumeration binds a vertex by its particles read all-incoming; a UFO
     /// interaction lists them all-outgoing, which is how MadGraph binds it. The two
@@ -798,17 +798,52 @@ impl UFOModel {
     /// `∝ CKM1x3`). The structure that goes with it is the evaluator's side of the
     /// exchange ([`bilinear`]).
     ///
-    /// The exchange is made term by term ([`conjugate_couplings`](Self::conjugate_couplings)).
-    /// Where that finds no partner, the vertex keeps its own coupling with sign `+1`,
-    /// which is the partner's only if the coupling is purely imaginary and the model
-    /// Hermitian.
+    /// Where every term of the two sets of vertices pairs up, each of the vertex's own
+    /// terms takes its partner's coupling ([`conjugate_couplings`](Self::conjugate_couplings)).
+    /// Where one does not, because the model writes one side as `[γ^μ, p̸]` and the other
+    /// as its two orders with a coupling each, the vertex evaluates the partners' terms
+    /// themselves ([`partner_terms`](Self::partner_terms)).
+    ///
+    /// A vertex of other than two fermions keeps its own, as does one whose interaction
+    /// the model does not write on the antiparticles; that is the partner's only if the
+    /// coupling is purely imaginary and the model Hermitian.
+    pub(crate) fn vertex_binding(&self, vertex: VertexId) -> VertexBinding {
+        #[cfg(test)]
+        if PREFER_PARTNER_TERMS.get() {
+            let v = self.vertex_def(vertex);
+            let charged = self.antiparticle_slots(v, v).is_none();
+            if let Some(terms) = charged.then(|| self.partner_terms(vertex)).flatten() {
+                return VertexBinding::Partners(terms);
+            }
+        }
+        if let Some(couplings) = self.conjugate_couplings(vertex) {
+            return VertexBinding::Own(couplings);
+        }
+        if let Some(terms) = self.partner_terms(vertex) {
+            return VertexBinding::Partners(terms);
+        }
+        let own = &self.vertex_def(vertex).couplings;
+        VertexBinding::Own(
+            own.iter()
+                .map(|(&key, &id)| (key, BoundCoupling { id, sign: 1 }))
+                .collect(),
+        )
+    }
+
+    /// Every coupling a diagram vertex bound to `vertex` reads ([`vertex_binding`](Self::vertex_binding)).
+    pub(crate) fn bound_coupling_ids(&self, vertex: VertexId) -> Vec<CouplingId> {
+        match self.vertex_binding(vertex) {
+            VertexBinding::Own(couplings) => couplings.values().map(|c| c.id).collect(),
+            VertexBinding::Partners(terms) => terms.iter().map(|t| t.coupling).collect(),
+        }
+    }
+
+    /// The coupling the `key` term of a vertex that keeps its own terms binds.
+    #[cfg(test)]
     pub(crate) fn bound_coupling(&self, vertex: VertexId, key: (usize, usize)) -> BoundCoupling {
-        match self.conjugate_couplings(vertex) {
-            Some(couplings) => couplings[&key],
-            None => BoundCoupling {
-                id: self.vertex_def(vertex).couplings[&key],
-                sign: 1,
-            },
+        match self.vertex_binding(vertex) {
+            VertexBinding::Own(couplings) => couplings[&key],
+            VertexBinding::Partners(_) => panic!("vertex {vertex:?} evaluates its partners' terms"),
         }
     }
 
@@ -842,7 +877,9 @@ impl UFOModel {
     /// a colour structure, Lorentz structure and coupling orders, the other set must hold
     /// as many, and they are paired in order, which the sum over the vertices cannot see.
     ///
-    /// `None` for a vertex without two fermion slots, or with a term that has no partner.
+    /// `None` for a vertex without two fermion slots, or where any term of either set is
+    /// left without a partner: the pairing holds for the two sets whole or not at all, or
+    /// the sum over the vertices would count a term twice or not at all.
     pub(crate) fn conjugate_couplings(
         &self,
         vertex: VertexId,
@@ -876,62 +913,141 @@ impl UFOModel {
                     .collect(),
             );
         }
-        // Every term of the vertices with these particles, on the slots of the first
-        // vertex with their antiparticles, and every term of the vertices with those.
-        let of = |particles: &[ParticleId]| {
-            self.vertices
-                .iter()
-                .filter(|(_, w)| {
-                    w.particles.len() == particles.len() && sorted(w.particles.clone()) == particles
-                })
-                .collect::<Vec<_>>()
-        };
-        let partners = of(&anti);
+        let partners = self.vertices_of(&anti);
         let (_, reference) = partners.first()?;
         let mut theirs: BTreeMap<TermClass, Vec<(CouplingId, i8)>> = BTreeMap::new();
         for (_, w) in &partners {
             let slots = self.same_particle_slots(w, reference)?;
             for (&key, &g) in &w.couplings {
-                if let Some((class, sign)) = self.term_class(w, key, g, &slots, false) {
-                    theirs.entry(class).or_default().push((g, sign));
+                let (class, sign) = self.term_class(w, key, g, &slots, false)?;
+                theirs.entry(class).or_default().push((g, sign));
+            }
+        }
+        let mut counts: BTreeMap<TermClass, usize> = BTreeMap::new();
+        let mut bound = Vec::new();
+        for (name, w) in &self.vertices_of(&own) {
+            let slots = self.antiparticle_slots(w, reference)?;
+            // Slots of one boson are interchangeable, so each order of them is tried.
+            let is_fermion = |p: ParticleId| self.particle(p).spin == 2;
+            let classes = identical_slot_orders(&w.particles, is_fermion).find_map(|order| {
+                let slots: Vec<usize> = order.iter().map(|&s| slots[s]).collect();
+                w.couplings
+                    .iter()
+                    .map(|(&key, &g)| {
+                        let (class, sign) = self.term_class(w, key, g, &slots, true)?;
+                        theirs.contains_key(&class).then_some((key, class, sign))
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })?;
+            for (key, class, sign) in classes {
+                let nth = counts.entry(class.clone()).or_default();
+                let (id, other) = *theirs[&class].get(*nth)?;
+                *nth += 1;
+                if *name == &v.name {
+                    let sign = sign * other;
+                    bound.push((key, BoundCoupling { id, sign }));
                 }
             }
         }
-        // Slots of one particle are interchangeable, so each order of them is tried.
-        let ours = of(&own);
-        identical_slot_orders(&v.particles).find_map(|order| {
-            let mut counts: BTreeMap<TermClass, usize> = BTreeMap::new();
-            let mut bound = Vec::new();
-            for (name, w) in &ours {
-                let slots = self.antiparticle_slots(w, reference)?;
-                let slots: Vec<usize> = if *name == &v.name {
-                    order.iter().map(|&s| slots[s]).collect()
-                } else {
-                    slots
-                };
-                for (&key, &g) in &w.couplings {
-                    if let Some((class, sign)) = self.term_class(w, key, g, &slots, true) {
-                        let nth = counts.entry(class.clone()).or_default();
-                        if *name == &v.name {
-                            bound.push((key, class, *nth, sign));
-                        }
-                        *nth += 1;
-                    }
+        let all_paired = theirs
+            .iter()
+            .all(|(class, terms)| counts.get(class) == Some(&terms.len()));
+        all_paired.then(|| bound.into_iter().collect())
+    }
+
+    /// The vertices whose particles are `particles`, in any order.
+    fn vertices_of(&self, particles: &[ParticleId]) -> Vec<(&String, &Vertex)> {
+        let sorted = |ids: &[ParticleId]| {
+            let mut ids: Vec<usize> = ids.iter().map(|p| p.index()).collect();
+            ids.sort_unstable();
+            ids
+        };
+        let wanted = sorted(particles);
+        self.vertices
+            .iter()
+            .filter(|(_, w)| w.particles.len() == wanted.len() && sorted(&w.particles) == wanted)
+            .collect()
+    }
+
+    /// The terms of the Hermitian partners of the two-fermion vertex `vertex`, as a diagram
+    /// vertex bound to it evaluates them: on its colour structures and slots, each with its
+    /// own coupling.
+    ///
+    /// A term of a partner goes to the vertices on `vertex`'s particles that carry its
+    /// colour structure and coupling orders, `1/n` of it to each of the `n`. Diagrams that
+    /// differ in which of those vertices they pass share every particle and coupling order,
+    /// so a process, a filter or an order bound keeps all of them or none, and their sum is
+    /// the partners' interaction. One of them alone is not a MadGraph graph when `n > 1`:
+    /// what is read per diagram there (a channel's weight, the drawn configuration) is this
+    /// crate's own split, while every colour flow and helicity amplitude is the sum. `n`
+    /// counts the vertices of this model, after its restriction pruned the ones with no
+    /// coupling left.
+    ///
+    /// `None` for a vertex without two fermion slots or without partners, or where one of
+    /// the two sets carries a colour structure or coupling orders the other does not.
+    fn partner_terms(&self, vertex: VertexId) -> Option<Vec<PartnerTerm>> {
+        let v = self.vertex_def(vertex);
+        if v.particles
+            .iter()
+            .filter(|&&p| self.particle(p).spin == 2)
+            .count()
+            != 2
+        {
+            return None;
+        }
+        let anti: Vec<ParticleId> = v
+            .particles
+            .iter()
+            .map(|&p| self.particle_id(&self.particle(p).antiname))
+            .collect::<Option<_>>()?;
+        let partners = self.vertices_of(&anti);
+        let (_, reference) = partners.first()?;
+
+        let (_, row) = *topo::flow_groups(v, &self.lorentz).first()?.flow.first()?;
+
+        // The colour structures of the vertices on these particles, by class.
+        type Carrier<'a> = (&'a String, usize, i8);
+        let mut carriers: BTreeMap<(String, String), Vec<Carrier>> = BTreeMap::new();
+        for (name, w) in self.vertices_of(&v.particles) {
+            let slots = self.antiparticle_slots(w, reference)?;
+            for (&(colour, _), &g) in &w.couplings {
+                let (form, sign) = partner::colour_form(&w.color[colour], &slots, true);
+                let of_class = carriers.entry((form, self.orders_form(g))).or_default();
+                if !of_class.contains(&(name, colour, sign)) {
+                    of_class.push((name, colour, sign));
                 }
             }
-            if bound.len() != v.couplings.len() {
-                return None;
+        }
+        let mut terms = Vec::new();
+        let mut classes = BTreeSet::new();
+        for (_, w) in &partners {
+            let to_reference = self.same_particle_slots(w, reference)?;
+            let to_vertex = self.antiparticle_slots(w, v)?;
+            for (&(colour, lorentz), &coupling) in &w.couplings {
+                let (form, sign) = partner::colour_form(&w.color[colour], &to_reference, false);
+                let class = (form, self.orders_form(coupling));
+                let of_class = carriers.get(&class)?;
+                classes.insert(class);
+                for &(_, color_idx, own_sign) in of_class.iter().filter(|(n, ..)| *n == &v.name) {
+                    let weight = f64::from(sign * own_sign) / of_class.len() as f64;
+                    terms.push(PartnerTerm {
+                        color_idx,
+                        structure: partner::image(
+                            self.lorentz_struct(w.lorentz[lorentz]),
+                            &to_vertex,
+                            row,
+                            weight,
+                        )?,
+                        coupling,
+                    });
+                }
             }
-            bound
-                .into_iter()
-                .map(|(key, class, nth, sign)| {
-                    let hits = theirs.get(&class)?;
-                    let (id, other) = *hits.get(nth).filter(|_| hits.len() == counts[&class])?;
-                    let sign = sign * other;
-                    Some((key, BoundCoupling { id, sign }))
-                })
-                .collect()
-        })
+        }
+        (classes.len() == carriers.len()).then_some(terms)
+    }
+
+    fn orders_form(&self, coupling: CouplingId) -> String {
+        format!("{:?}", self.coupling_def(coupling).orders)
     }
 
     /// What identifies the term `key` of `v`, with its coupling `g`, among the terms of
@@ -949,8 +1065,7 @@ impl UFOModel {
         let (colour, colour_sign) = partner::colour_form(&v.color[key.0], slots, image);
         let structure = self.lorentz_struct(v.lorentz[key.1]);
         let (form, form_sign) = partner::chain_form(structure, slots, image)?;
-        let orders = format!("{:?}", self.coupling_def(g).orders);
-        Some(((colour, form, orders), colour_sign * form_sign))
+        Some(((colour, form, self.orders_form(g)), colour_sign * form_sign))
     }
 
     /// For each slot of `v`, the slot of `w` that holds the same particle, the `n`-th slot
@@ -991,23 +1106,59 @@ fn paired_slots(
         .collect()
 }
 
-/// The orders of a vertex's slots that exchange only slots of one particle, the order as
+/// The orders of a vertex's slots that exchange only slots of one boson, the order as
 /// written first.
-fn identical_slot_orders(particles: &[ParticleId]) -> impl Iterator<Item = Vec<usize>> + '_ {
+fn identical_slot_orders(
+    particles: &[ParticleId],
+    is_fermion: impl Fn(ParticleId) -> bool,
+) -> impl Iterator<Item = Vec<usize>> {
     use itertools::Itertools;
     let n = particles.len();
-    let repeats = (0..n).any(|s| particles[..s].contains(&particles[s]));
+    let may_hold = |slot: usize, from: usize| {
+        slot == from || (particles[slot] == particles[from] && !is_fermion(particles[slot]))
+    };
+    let allowed: Vec<Vec<usize>> = (0..n)
+        .map(|slot| (0..n).filter(|&from| may_hold(slot, from)).collect())
+        .collect();
+    let repeats = allowed.iter().any(|from| from.len() > 1);
     (0..n)
         .permutations(n)
         .take(if repeats { usize::MAX } else { 1 })
-        .filter(move |order| (0..n).all(|s| particles[order[s]] == particles[s]))
+        .filter(move |order| (0..n).all(|s| allowed[s].contains(&order[s])))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Makes every charged two-fermion vertex that has partners evaluate their terms, in
+    /// place of its own, on this thread.
+    pub(crate) static PREFER_PARTNER_TERMS: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+/// What a diagram vertex evaluates (see [`UFOModel::vertex_binding`]).
+#[derive(Clone, Debug)]
+pub(crate) enum VertexBinding {
+    /// The vertex's own terms, each with the coupling and sign it binds, by term key.
+    Own(BTreeMap<(usize, usize), BoundCoupling>),
+    /// Its Hermitian partners' terms.
+    Partners(Vec<PartnerTerm>),
+}
+
+/// A term of a vertex's Hermitian partner, as the vertex evaluates it.
+#[derive(Clone, Debug)]
+pub(crate) struct PartnerTerm {
+    /// The vertex's colour structure the term goes with.
+    pub(crate) color_idx: usize,
+    /// The Hermitian image of the term's structure, on the vertex's slots, weighted.
+    pub(crate) structure: LorentzStructure,
+    pub(crate) coupling: CouplingId,
 }
 
 /// A coupling as a diagram vertex binds it: the model coupling `id`, entering the
 /// amplitude multiplied by `sign` (`±1`).
 ///
 /// The sign is the one relating the structure this crate evaluates to the
-/// structure the coupling belongs to (see [`UFOModel::bound_coupling`]); it is part
+/// structure the coupling belongs to (see [`UFOModel::vertex_binding`]); it is part
 /// of the vertex's value, not of the coupling's, so the coupling's parameter
 /// dependence and its zeros are those of `id`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1905,6 +2056,140 @@ mod tests {
                 "{bound}: the card is CP-even"
             );
         }
+    }
+
+    /// The two bindings of a charged two-fermion vertex are one interaction: wherever its
+    /// own terms all pair with its partners', the partners' terms it would evaluate instead
+    /// are the same structures, each with the same coupling and sign. Every charged vertex
+    /// of four toy models and of SMEFTsim is compared, a structure by its normal form.
+    #[test]
+    fn a_vertexs_own_terms_and_its_partners_are_one_interaction() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/ufo");
+        let mut compared = 0;
+        for dir in [
+            "vibegraph_toy_bilinear_UFO",
+            "vibegraph_toy_charged_UFO",
+            "vibegraph_toy_cpodd_UFO",
+            "vibegraph_toy_color_UFO",
+            "SMEFTsim_topU3l_MwScheme_UFO",
+        ] {
+            let model = UFOModel::load(&root.join(dir), None).unwrap();
+            for (i, v) in model.vertices.values().enumerate() {
+                let id = VertexId(i);
+                if model.antiparticle_slots(v, v).is_some() {
+                    continue;
+                }
+                let Some(own) = model.conjugate_couplings(id) else {
+                    continue;
+                };
+                let slots: Vec<usize> = (0..v.particles.len()).collect();
+                let form = |structure: &LorentzStructure, sign: i8| {
+                    let (form, own_sign) = partner::chain_form(structure, &slots, false).unwrap();
+                    (format!("{form:?}"), sign * own_sign)
+                };
+                let mut ours: Vec<_> = own
+                    .iter()
+                    .map(|(&(colour, l), b)| {
+                        let (form, sign) = form(model.lorentz_struct(v.lorentz[l]), b.sign);
+                        (colour, b.id.index(), form, sign)
+                    })
+                    .collect();
+                let mut theirs: Vec<_> = model
+                    .partner_terms(id)
+                    .unwrap_or_else(|| panic!("{dir} {} has no partner terms", v.name))
+                    .iter()
+                    .map(|t| {
+                        let (form, sign) = form(&t.structure, 1);
+                        (t.color_idx, t.coupling.index(), form, sign)
+                    })
+                    .collect();
+                ours.sort();
+                theirs.sort();
+                // Several vertices on the same particles, colour and orders share the
+                // partners' terms instead of taking one each.
+                let sharing = model
+                    .vertices_of(&v.particles)
+                    .iter()
+                    .filter(|(_, w)| {
+                        let orders = |w: &Vertex| {
+                            let g = *w.couplings.values().next().unwrap();
+                            model.orders_form(g)
+                        };
+                        orders(w) == orders(v)
+                    })
+                    .count();
+                if sharing == 1 {
+                    assert_eq!(ours, theirs, "{dir} {}", v.name);
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 100, "{compared} vertices compared");
+    }
+
+    /// Two vertices on `ut~ dt st+` against one on `dt~ ut st-`, of the split toy model:
+    /// each of the two takes half of the one's coupling, all of it once a restriction has
+    /// pruned the other, and the one takes both of theirs. The `1/n` share is right for a
+    /// process because its diagrams pass all of the vertices or none: an order bound or a
+    /// `/` filter leaves as many diagrams through the one as through the other.
+    #[test]
+    fn a_partners_term_is_shared_among_the_vertices_left() {
+        use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/ufo/vibegraph_toy_split_UFO");
+        let shares = |model: &UFOModel, name: &str| -> Vec<(String, f64)> {
+            let VertexBinding::Partners(terms) =
+                model.vertex_binding(model.vertex_id(name).unwrap())
+            else {
+                panic!("{name} keeps its own terms");
+            };
+            terms
+                .iter()
+                .map(|t| {
+                    let name = model.coupling_def(t.coupling).name.clone();
+                    (name, t.structure.expr[0].coeff)
+                })
+                .collect()
+        };
+        let whole = UFOModel::load(&dir, None).unwrap();
+        for v in ["V_utdtspa", "V_utdtspb"] {
+            assert_eq!(shares(&whole, v), [("GC_SC".to_string(), 0.5)]);
+        }
+        let both = [("GC_SA".to_string(), 1.0), ("GC_SB".to_string(), 1.0)];
+        assert_eq!(shares(&whole, "V_dtutsm"), both);
+        for (card, left, pruned) in [
+            ("restrict_zeroya.dat", "V_utdtspb", "V_utdtspa"),
+            ("restrict_zeroyb.dat", "V_utdtspa", "V_utdtspb"),
+        ] {
+            let model = UFOModel::load(&dir, Some(&dir.join(card))).unwrap();
+            assert!(model.vertex_id(pruned).is_none(), "{card} keeps {pruned}");
+            let binding = model.vertex_binding(model.vertex_id(left).unwrap());
+            let VertexBinding::Own(couplings) = binding else {
+                panic!("{left} and its partner are written alike under {card}");
+            };
+            assert_eq!(
+                model.coupling_def(couplings[&(0, 0)].id).name,
+                "GC_SC",
+                "{card}"
+            );
+        }
+
+        let mut passed = Vec::new();
+        for filter in ["NPS<=1", "NPS<=0", "NPS<=1 / dt", "NPS<=1 / ut"] {
+            let card = format!("generate dt ut~ > st- zt QED<=2 {filter}");
+            let card = parse_proc_card(&card, &ParsingOptions::default()).unwrap();
+            let sets = generate_from_proc_card(&card, &whole).unwrap();
+            let through = |name: &str| {
+                let id = whole.vertex_id(name).unwrap();
+                sets.iter()
+                    .flat_map(|s| &s.diagrams)
+                    .filter(|d| d.vertices.iter().any(|v| v.interaction == id))
+                    .count()
+            };
+            assert_eq!(through("V_utdtspa"), through("V_utdtspb"), "{filter}");
+            passed.push(through("V_utdtspa"));
+        }
+        assert_eq!(passed, [2, 0, 1, 1]);
     }
 
     /// Every term of a self-conjugate vertex, the CP-odd `[γ^μ, p̸](P_L − P_R)` among

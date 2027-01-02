@@ -225,6 +225,31 @@ makes MadGraph bank one `AMP()` per structure, so each is compared alone, and ev
 process also has a graph of plain vector couplings that fixes the row's phase. No
 restrict card.
 
+## `vibegraph_toy_split_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Charged interactions whose two charge states are written with different numbers of terms: a dipole with one coupling on the commutator `[gamma^mu, pslash]` against one on each of its orders, and a Yukawa split over two vertices against one vertex |
+
+Dirac fermions `ut` and `dt`, charged `wt+` and `st+`, a neutral vector `zt`. The
+couplings are complex and tied by the Lagrangian's hermiticity. `restrict_zeroya.dat` and
+`restrict_zeroyb.dat` zero the coupling of one of the two Yukawa vertices, which prunes it
+and leaves its partner with the other's.
+
+## `vibegraph_toy_fnchiral_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | A charged scalar on two particles, or two antiparticles, of one fermion line, with an independent complex coupling for each chirality and charge state |
+
+The Dirac fermions `at` and `bt` and the neutral vector `vt` of `vibegraph_toy_fnv_UFO`, and
+a charged scalar `dq` on `at bt` and on `at at`. The model is not Hermitian: with all four
+couplings independent, one read in place of another shows.
+
 ## `vibegraph_toy_charged_UFO`
 
 | | |

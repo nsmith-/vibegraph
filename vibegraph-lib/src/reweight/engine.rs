@@ -1899,6 +1899,60 @@ launch --rwgt_name=y4
         assert!(spread.1 / spread.0 > 1.2, "{spread:?}");
     }
 
+    /// A vertex that evaluates its Hermitian partner's terms moves with the partner's
+    /// parameters, not its own: on `ut~ dt st+` the split toy model has two vertices, one
+    /// coupling carrying `ya` and the other `yb`, and the conjugate vertex's one coupling
+    /// carries both. Each charge state is reweighted to other complex values of either
+    /// and of both, on the polynomial path and on the exact one, against direct
+    /// evaluation. Reading the vertices' own couplings in `poly.rs` gives the first
+    /// vertex's graphs no dependence on `yb` and fails.
+    #[test]
+    fn a_vertex_evaluating_its_partners_terms_moves_with_them() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../validation/ufo/vibegraph_toy_split_UFO");
+        let model = UFOModel::load(&dir, None).unwrap();
+        let base = EvaluatedModel::from_model(model.clone());
+        let card: String = [
+            (0.23, 0.41, -0.8, 0.3),
+            (0.5, -0.6, 0.37, -0.19),
+            (0.1, 0.9, 0.7, 0.2),
+            (-0.4, 0.2, 0.0, 0.6),
+            (0.0, 0.0, 0.37, -0.19),
+            (0.3, 0.3, 0.3, -0.5),
+        ]
+        .iter()
+        .map(|(ya, ya_i, yb, yb_i)| {
+            format!("launch\n set ya {ya}\n set yaI {ya_i}\n set yb {yb}\n set ybI {yb_i}\n")
+        })
+        .collect();
+        let names = ["ya", "yaI", "yb", "ybI"].map(String::from);
+        let launches = resolve(&card.parse().unwrap(), &model).unwrap();
+        for process in [
+            "ut dt~ > st+ zt QED<=2 NPS<=1",
+            "dt ut~ > st- zt QED<=2 NPS<=1",
+        ] {
+            let sets = sets(process, &model);
+            let refs: Vec<&DiagramSet> = sets.iter().collect();
+            for exact in [false, true] {
+                let options = ReweightOptions {
+                    exact,
+                    couplings: Some(resolve_couplings(&model, &names).unwrap()),
+                    ..ReweightOptions::default()
+                };
+                let plan = ReweightPlan::new(&refs, &[], &model, &base, launches.clone(), options)
+                    .unwrap();
+                let in_groups: usize = plan.summary()[0]
+                    .polynomial
+                    .iter()
+                    .map(|g| g.hypotheses)
+                    .sum();
+                assert_eq!(in_groups, if exact { 0 } else { 6 }, "{process}");
+                let spread = check_against_direct(process, 600.0, &base, &plan, None, 1e-9);
+                assert!(spread.1 / spread.0 > 1.2, "{process}: {spread:?}");
+            }
+        }
+    }
+
     /// The node count is load-bearing: the ymt scan's `|M|²` has a quadratic
     /// term a straight line through the ends misses by far more than rounding.
     #[test]

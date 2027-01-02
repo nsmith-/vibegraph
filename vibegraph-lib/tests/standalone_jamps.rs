@@ -159,6 +159,17 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("dux_to_wmh_toy_cpodd", &[0, 1, 2]),
     ("ab_to_dqvt_toy_fnv", &[0, 1]),
     ("dqxvt_to_abx_toy_fnv", &[0, 1]),
+    ("ab_to_ab_toy_fnchiral", &[3, 2, 1, 0, 4]),
+    ("ab_to_dqvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("ba_to_dqvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("axbx_to_dqxvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("bxax_to_dqxvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("dqxvt_to_axbx_toy_fnchiral", &[1, 0, 3, 2]),
+    ("dqvt_to_ba_toy_fnchiral", &[1, 0, 3, 2]),
+    ("adqx_to_bxvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("axdq_to_bvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("aa_to_dqvt_toy_fnchiral", &[1, 0, 3, 2]),
+    ("axax_to_dqxvt_toy_fnchiral", &[1, 0, 3, 2]),
     ("ee_to_n1n2_mssm", &[0, 1, 2, 3, 4]),
     ("uux_to_n1n1_mssm", &[0, 1, 2, 3, 4]),
     ("udx_to_x1pn1_mssm", &[0, 1, 2]),
@@ -1630,6 +1641,73 @@ fn dqxvt_to_abx_toy_fnv() {
     check("dqxvt_to_abx_toy_fnv");
 }
 
+/// Two particles meeting at each end of a charged scalar whose chiral couplings are four
+/// independent complex numbers, beside the vector exchange between their lines.
+#[test]
+fn ab_to_ab_toy_fnchiral() {
+    check("ab_to_ab_toy_fnchiral");
+}
+
+/// Two particles on one line, each chirality with a complex coupling of its own.
+#[test]
+fn ab_to_dqvt_toy_fnchiral() {
+    check("ab_to_dqvt_toy_fnchiral");
+}
+
+/// `ab_to_dqvt_toy_fnchiral` with the two fermions named the other way round.
+#[test]
+fn ba_to_dqvt_toy_fnchiral() {
+    check("ba_to_dqvt_toy_fnchiral");
+}
+
+/// Two antiparticles on one line, the other charge state of `ab_to_dqvt_toy_fnchiral`.
+#[test]
+fn axbx_to_dqxvt_toy_fnchiral() {
+    check("axbx_to_dqxvt_toy_fnchiral");
+}
+
+/// `axbx_to_dqxvt_toy_fnchiral` with the two fermions named the other way round.
+#[test]
+fn bxax_to_dqxvt_toy_fnchiral() {
+    check("bxax_to_dqxvt_toy_fnchiral");
+}
+
+/// Two antiparticles in the final state.
+#[test]
+fn dqxvt_to_axbx_toy_fnchiral() {
+    check("dqxvt_to_axbx_toy_fnchiral");
+}
+
+/// Two particles in the final state.
+#[test]
+fn dqvt_to_ba_toy_fnchiral() {
+    check("dqvt_to_ba_toy_fnchiral");
+}
+
+/// The line from an initial particle to a final antiparticle.
+#[test]
+fn adqx_to_bxvt_toy_fnchiral() {
+    check("adqx_to_bxvt_toy_fnchiral");
+}
+
+/// The line from an initial antiparticle to a final particle.
+#[test]
+fn axdq_to_bvt_toy_fnchiral() {
+    check("axdq_to_bvt_toy_fnchiral");
+}
+
+/// Two particles alike on one line.
+#[test]
+fn aa_to_dqvt_toy_fnchiral() {
+    check("aa_to_dqvt_toy_fnchiral");
+}
+
+/// Two antiparticles alike on one line.
+#[test]
+fn axax_to_dqxvt_toy_fnchiral() {
+    check("axax_to_dqxvt_toy_fnchiral");
+}
+
 /// A charged two-fermion contact with a complex coupling, `[γ^μ, γ^ν] P_L` on
 /// `[dt~ ut zt wt-]`, whose Hermitian partner `[ut~ dt zt wt+]` carries the conjugate
 /// coupling on `[γ^μ, γ^ν] P_R`; beside the self-conjugate `ut` dipole, whose CP-odd
@@ -1975,6 +2053,95 @@ fn ee_to_n1n3_mssm() {
 #[test]
 fn x1px1m_to_wpwm_mssm() {
     check("x1px1m_to_wpwm_mssm");
+}
+
+/// A charged dipole with one coupling on its commutator, whose Hermitian partner is
+/// written as the commutator's two orders with a coupling each: the vertex evaluates
+/// the partner's two terms.
+#[test]
+fn udx_to_wpz_toy_split() {
+    check("udx_to_wpz_toy_split");
+}
+
+/// The other charge state: two terms whose partner is one commutator with one coupling.
+#[test]
+fn dux_to_wmz_toy_split() {
+    check("dux_to_wmz_toy_split");
+}
+
+/// `udx_to_wpz_toy_split` with the line running from the initial to the final state.
+#[test]
+fn zu_to_wpd_toy_split() {
+    check("zu_to_wpd_toy_split");
+}
+
+/// `dux_to_wmz_toy_split` with the line running from the initial to the final state.
+#[test]
+fn zd_to_wmu_toy_split() {
+    check("zd_to_wmu_toy_split");
+}
+
+/// Two Yukawa vertices on the same particles, whose Hermitian partner is one vertex with
+/// one coupling: each takes half of it.
+#[test]
+fn udx_to_spz_toy_split() {
+    check("udx_to_spz_toy_split");
+}
+
+/// The other charge state: one vertex whose partner is two, and which evaluates both.
+#[test]
+fn dux_to_smz_toy_split() {
+    check("dux_to_smz_toy_split");
+}
+
+/// `udx_to_spz_toy_split` with the line running from the initial to the final state.
+#[test]
+fn zu_to_spd_toy_split() {
+    check("zu_to_spd_toy_split");
+}
+
+/// `dux_to_smz_toy_split` with the line running from the initial to the final state.
+#[test]
+fn zd_to_smu_toy_split() {
+    check("zd_to_smu_toy_split");
+}
+
+/// The first of the two Yukawa vertices pruned by a zero coupling: the one left carries
+/// the whole of its partner.
+#[test]
+fn udx_to_spz_toy_split_zeroya() {
+    check("udx_to_spz_toy_split_zeroya");
+}
+
+/// The other charge state of `udx_to_spz_toy_split_zeroya`.
+#[test]
+fn dux_to_smz_toy_split_zeroya() {
+    check("dux_to_smz_toy_split_zeroya");
+}
+
+/// The second of the two Yukawa vertices pruned by a zero coupling: the one left carries
+/// the whole of its partner.
+#[test]
+fn udx_to_spz_toy_split_zeroyb() {
+    check("udx_to_spz_toy_split_zeroyb");
+}
+
+/// The other charge state of `udx_to_spz_toy_split_zeroyb`.
+#[test]
+fn dux_to_smz_toy_split_zeroyb() {
+    check("dux_to_smz_toy_split_zeroyb");
+}
+
+/// `udx_to_spz_toy_split` with the exchange of a `dt` forbidden.
+#[test]
+fn udx_to_spz_toy_split_nodt() {
+    check("udx_to_spz_toy_split_nodt");
+}
+
+/// `dux_to_smz_toy_split` with the exchange of a `dt` forbidden.
+#[test]
+fn dux_to_smz_toy_split_nodt() {
+    check("dux_to_smz_toy_split_nodt");
 }
 
 /// A Dirac control for the chiral scalar vertex `t~ b H+`, whose two chiralities carry

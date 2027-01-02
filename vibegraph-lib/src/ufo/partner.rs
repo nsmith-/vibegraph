@@ -22,6 +22,9 @@ pub(super) type ChainForm = Vec<((Option<isize>, Vec<String>, Vec<String>, bool)
 /// placements have equal normal forms, and so do a structure and its negative. `None` for
 /// a structure with other than two fermion slots, a `C`, or a spinor operator off the
 /// chain.
+///
+/// A tensor index of a spin-2 leg (see [`on_slot`]) is carried like any other, so that
+/// such a vertex pairs with its partner and the evaluator is what refuses it, for its spin.
 pub(super) fn chain_form(
     structure: &LorentzStructure,
     slots: &[usize],
@@ -35,7 +38,7 @@ pub(super) fn chain_form(
         return None;
     };
     let conjugate = image;
-    let slot = |s: isize| slots[s as usize] as isize;
+    let slot = |s: isize| on_slot(slots, s);
     let mut form = BTreeMap::new();
     for term in &structure.expr {
         let ops = metrics_contracted(&term.ops);
@@ -167,6 +170,93 @@ pub(super) fn chain_form(
         form.values_mut().for_each(|v| *v = -*v);
     }
     Some((form.into_iter().collect(), if negative { -1 } else { 1 }))
+}
+
+/// The image `γ⁰L†γ⁰` of a two-fermion structure with every momentum reversed, on the
+/// slots `slots` gives its own, times `weight`: each chain reversed, `P_L` and `P_R`
+/// exchanged, `γ⁵` negated, and `−1` per momentum. It is its own inverse.
+///
+/// Where two particles or two antiparticles meet, reversing the chain leaves it ending on
+/// the slot `row` it should start from. A chain of chiral factors reads the same from
+/// either end (`CΓᵀC⁻¹ = Γ`). One with a `γ` or `σ` does not, and `None` is returned for it:
+/// the order such a vertex's two fermions are read in is not fixed by the UFO file, and
+/// MadGraph's own amplitude changes chirality with the order the process names them in. Also
+/// `None` for a structure with a `C`.
+pub(super) fn image(
+    structure: &LorentzStructure,
+    slots: &[usize],
+    row: usize,
+    weight: f64,
+) -> Option<LorentzStructure> {
+    let to = |k: isize| if k >= 0 { on_slot(slots, k) } else { k };
+    let mut out = structure.clone();
+    for (s, &spin) in structure.spins.iter().enumerate() {
+        out.spins[slots[s]] = spin;
+    }
+    for term in &mut out.expr {
+        term.coeff *= weight;
+        for op in &mut term.ops {
+            *op = match *op {
+                Op::Gamma { mu, i, j } => Op::Gamma {
+                    mu: to(mu),
+                    i: to(j),
+                    j: to(i),
+                },
+                Op::Sigma { mu, nu, i, j } => Op::Sigma {
+                    mu: to(mu),
+                    nu: to(nu),
+                    i: to(j),
+                    j: to(i),
+                },
+                Op::Identity { i, j } => Op::Identity { i: to(j), j: to(i) },
+                Op::ProjM { i, j } => Op::ProjP { i: to(j), j: to(i) },
+                Op::ProjP { i, j } => Op::ProjM { i: to(j), j: to(i) },
+                Op::Gamma5 { i, j } => {
+                    term.coeff = -term.coeff;
+                    Op::Gamma5 { i: to(j), j: to(i) }
+                }
+                Op::P { mu, leg } => {
+                    term.coeff = -term.coeff;
+                    Op::P {
+                        mu: to(mu),
+                        leg: to(leg),
+                    }
+                }
+                Op::Metric { mu, nu } => Op::Metric {
+                    mu: to(mu),
+                    nu: to(nu),
+                },
+                Op::Epsilon { mu, nu, rho, sigma } => Op::Epsilon {
+                    mu: to(mu),
+                    nu: to(nu),
+                    rho: to(rho),
+                    sigma: to(sigma),
+                },
+                Op::C { .. } => return None,
+            };
+        }
+        let ends_on_row = |op: &Op| op.spinor_pair().is_some_and(|(_, j)| j == row as isize);
+        if term.ops.iter().any(ends_on_row) {
+            for op in &mut term.ops {
+                match op {
+                    Op::Gamma { .. } | Op::Sigma { .. } => return None,
+                    Op::Identity { i, j }
+                    | Op::ProjM { i, j }
+                    | Op::ProjP { i, j }
+                    | Op::Gamma5 { i, j } => std::mem::swap(i, j),
+                    _ => {}
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The external index `index` on the slot `slots` gives its own. UFO writes the two tensor
+/// indices of a spin-2 leg as `1000` and `2000` more than its slot.
+fn on_slot(slots: &[usize], index: isize) -> isize {
+    let index = index as usize;
+    (index / 1000 * 1000 + slots[index % 1000]) as isize
 }
 
 /// `ops` with every `Metric` that holds a summed index contracted into the operator at
@@ -324,5 +414,51 @@ fn colour_atom_form(
         ),
         ColorAtom::K6(m, i, j) => sextet(if image { "K6Bar" } else { "K6" }, m, i, j),
         ColorAtom::K6Bar(m, i, j) => sextet(if image { "K6" } else { "K6Bar" }, m, i, j),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ufo::lorentz::LorentzTerm;
+
+    /// A spin-2 leg's two tensor indices are read as belonging to its slot, in a structure
+    /// and in its image alike: a graviton contact `h^{μν} V_μ ψ̄ γ_ν P_L χ` is paired with
+    /// its partner like any other vertex, and it is the evaluator that refuses it.
+    #[test]
+    fn a_spin_two_legs_tensor_indices_follow_its_slot() {
+        let contact = |row, col, vector, graviton: isize| LorentzStructure {
+            name: "FFVT".into(),
+            python_name: "FFVT".into(),
+            structure: String::new(),
+            spin_map: Vec::new(),
+            spins: vec![2, 2, 3, 5],
+            expr: vec![LorentzTerm {
+                coeff: 1.0,
+                ops: vec![
+                    Op::Metric {
+                        mu: vector,
+                        nu: 1000 + graviton,
+                    },
+                    Op::Gamma {
+                        mu: 2000 + graviton,
+                        i: row,
+                        j: -1,
+                    },
+                    Op::ProjM { i: -1, j: col },
+                ],
+            }],
+        };
+        let own = contact(1, 0, 2, 3);
+        let slots = [1, 0, 2, 3];
+        let form = |s: &LorentzStructure, slots: &[usize], image| chain_form(s, slots, image);
+        assert!(form(&own, &[0, 1, 2, 3], false).is_some());
+        assert_eq!(
+            form(&own, &slots, true),
+            form(&image(&own, &slots, 1, 1.0).unwrap(), &[0, 1, 2, 3], false)
+        );
+        let moved = form(&own, &[0, 1, 3, 2], false);
+        assert_eq!(moved, form(&contact(1, 0, 3, 2), &[0, 1, 2, 3], false));
+        assert_ne!(moved, form(&own, &[0, 1, 2, 3], false));
     }
 }

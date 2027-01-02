@@ -14,11 +14,13 @@ use super::root_lorentz::{Adjoint, LegAdjoint, RootLorentzError, RootedTerm};
 use crate::helas::repr::numbers::Charge;
 use crate::ufo::bilinear::{evaluated_terms, LineReading};
 use crate::ufo::couplings::CouplingId;
-use crate::ufo::lorentz::{LorentzId, LorentzOp, LorentzTerm};
+#[cfg(test)]
+use crate::ufo::lorentz::LorentzId;
+use crate::ufo::lorentz::{LorentzOp, LorentzStructure, LorentzTerm};
 use crate::ufo::particles::ParticleId;
 use crate::ufo::topo::{flow_groups, FlowGroup};
 use crate::ufo::vertices::VertexId;
-use crate::ufo::{BoundCoupling, UFOModel};
+use crate::ufo::{BoundCoupling, UFOModel, VertexBinding};
 
 /// Description of an external leg baked in at compile time.
 #[derive(Clone, Debug)]
@@ -202,8 +204,7 @@ impl VertexTerm {
         flows: &[Option<LegAdjoint>],
     ) -> Result<Self, RootLorentzError> {
         Self::from_ufo_read(
-            model,
-            lorentz_id,
+            model.lorentz_struct(lorentz_id),
             color,
             BoundCoupling {
                 id: coupling_id,
@@ -216,13 +217,12 @@ impl VertexTerm {
         )
     }
 
-    /// Generate a VertexTerm from a UFO vertex definition, given the model and the
+    /// Generate a VertexTerm from a Lorentz structure on the vertex's slots, given the
     /// desired index of the result leg (0-indexed) and how the structure is read there.
     /// The coupling's sign multiplies every Lorentz term's coefficient.
     #[allow(clippy::too_many_arguments)]
     fn from_ufo_read(
-        model: &UFOModel,
-        lorentz_id: LorentzId,
+        lorentz: &LorentzStructure,
         _color: &crate::ufo::color::ColorExpr, // TODO: handle color structures if needed
         coupling: BoundCoupling,
         flow: &[(usize, usize)],
@@ -230,7 +230,6 @@ impl VertexTerm {
         flows: &[Option<LegAdjoint>],
         reading: TermReading,
     ) -> Result<Self, RootLorentzError> {
-        let lorentz = model.lorentz_struct(lorentz_id);
         super::root_lorentz::reject_cyclic_structure(
             &lorentz.name,
             &lorentz.structure,
@@ -261,7 +260,7 @@ impl VertexTerm {
                 .collect(),
             TermReading::Line(line) => evaluated_terms(&written, line).map_err(|why| {
                 RootLorentzError::UnsupportedVertex(format!(
-                    "the two-fermion structure {} = {} has {why}",
+                    "the two-fermion structure {} = {} is not supported: {why}",
                     lorentz.name, lorentz.structure
                 ))
             })?,
@@ -458,23 +457,32 @@ impl VertexInfo {
             None if own_conjugate.is_some() => TermReading::AsWritten,
             None => TermReading::ConjugateChirality,
         };
-        let terms = vertex
-            .couplings
-            .keys()
-            .filter(|&&(c, l)| c == color_idx && group.lorentz.contains(&l))
-            .map(|&key| {
-                VertexTerm::from_ufo_read(
-                    model,
-                    vertex.lorentz[key.1],
-                    &vertex.color[color_idx],
-                    model.bound_coupling(id, key),
-                    &group.flow,
-                    result_leg_idx,
-                    flows,
-                    reading,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let term = |structure: &LorentzStructure, coupling: BoundCoupling| {
+            VertexTerm::from_ufo_read(
+                structure,
+                &vertex.color[color_idx],
+                coupling,
+                &group.flow,
+                result_leg_idx,
+                flows,
+                reading,
+            )
+        };
+        let terms = match model.vertex_binding(id) {
+            VertexBinding::Own(couplings) => couplings
+                .iter()
+                .filter(|(&(c, l), _)| c == color_idx && group.lorentz.contains(&l))
+                .map(|(&(_, l), &coupling)| term(model.lorentz_struct(vertex.lorentz[l]), coupling))
+                .collect::<Result<Vec<_>, _>>()?,
+            VertexBinding::Partners(partners) => partners
+                .iter()
+                .filter(|t| t.color_idx == color_idx)
+                .map(|t| {
+                    let id = t.coupling;
+                    term(&t.structure, BoundCoupling { id, sign: 1 })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        };
         // An occurrence with no coupling would lower to an empty sum, which has no
         // momentum or value to route; the color walk only pairs a vertex with color
         // structures its flow group couples, so reaching this is a caller defect.
@@ -670,5 +678,89 @@ mod tests {
                 .unwrap_or_else(|e| panic!("color {color_idx}, group {flow_group}: {e:?}"));
             assert!(!info.terms.is_empty());
         }
+    }
+
+    /// Every row of `validation/madgraph/standalone/` on a committed model, compiled once
+    /// as it is and once with each charged two-fermion vertex evaluating its partners'
+    /// terms in place of its own: the same complex flow amplitudes at every helicity. The
+    /// rows themselves hold the first against MadGraph (`tests/standalone_jamps.rs`), so
+    /// this holds the second to it on structures no model in reach writes differently in
+    /// its two charge states.
+    #[test]
+    fn partner_terms_evaluate_to_the_vertexs_own_reading() {
+        use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+        use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
+        use crate::helas::LorentzVector;
+        use crate::ufo::{EvaluatedModel, PREFER_PARTNER_TERMS};
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let tables = std::fs::read_dir(repo.join("validation/madgraph/standalone")).unwrap();
+        let mut tables: Vec<_> = tables.map(|f| f.unwrap().path()).collect();
+        tables.sort();
+        let mut switched = 0;
+        for path in tables {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let table: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let Some(dir) = table["ufo"]["dir"]
+                .as_str()
+                .filter(|d| d.starts_with("validation/ufo/"))
+            else {
+                continue;
+            };
+            let card = table["ufo"]["restrict_card"].as_str();
+            let card = card.map(|c| repo.join(c));
+            let model = UFOModel::load(&repo.join(dir), card.as_deref()).unwrap();
+            let evaluated = EvaluatedModel::from_model(model.clone());
+            let key = table["key"].as_str().unwrap();
+            let process = format!("generate {}", table["process"].as_str().unwrap());
+            let proc_card = parse_proc_card(&process, &ParsingOptions::default()).unwrap();
+            let set = generate_from_proc_card(&proc_card, &model)
+                .unwrap()
+                .remove(0);
+            let charged = |id: VertexId| {
+                let v = model.vertex_def(id);
+                let fermions = v.particles.iter().filter(|&&p| model.particle(p).spin == 2);
+                fermions.count() == 2 && model.antiparticle_slots(v, v).is_none()
+            };
+            let mut vertices = set.diagrams.iter().flat_map(|d| &d.vertices);
+            if !vertices.any(|v| charged(v.interaction)) {
+                continue;
+            }
+            let own = AmplitudeEvaluator::compile(&set, &model).unwrap();
+            PREFER_PARTNER_TERMS.set(true);
+            let partners = AmplitudeEvaluator::compile(&set, &model).unwrap();
+            PREFER_PARTNER_TERMS.set(false);
+            switched += 1;
+
+            let momenta: Vec<LorentzVector<f64>> = table["points"][0]["momenta"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| {
+                    let c = |i: usize| k[i].as_f64().unwrap();
+                    LorentzVector::new(c(0), c(1), c(2), c(3))
+                })
+                .collect();
+            let flows = |evaluator: &AmplitudeEvaluator| {
+                let bound = BoundAmplitude::<f64>::bind(evaluator, &evaluated);
+                let mut scratch = bound.scratch_space();
+                own.helicities()
+                    .iter()
+                    .flat_map(|h| {
+                        if evaluator.n_flows() == 1 {
+                            vec![bound.eval_amplitude(&momenta, h, &mut scratch)]
+                        } else {
+                            bound.run_flows(&momenta, h, &mut scratch)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let (a, b) = (flows(&own), flows(&partners));
+            let scale = a.iter().map(|x| x.norm()).fold(0.0, f64::max);
+            assert!(scale > 0.0, "{key}: every amplitude vanishes");
+            for (x, y) in a.iter().zip(&b) {
+                assert!((x - y).norm() <= 1e-12 * scale, "{key}: {x} against {y}");
+            }
+        }
+        assert!(switched >= 50, "{switched} rows with a charged vertex");
     }
 }
