@@ -48,11 +48,6 @@ its assignment statements are walked (`ufo/ast_util.rs`: `parse_stmts`,
 escaped quotes, multi-line calls and attribute assignments without grammar maintenance.
 `particles.py` handles both `Particle(...)` constructors and the `u__tilde__ = u.anti()`
 shorthand; attribute assignments such as `loop_sm`'s `.counterterm = …` are skipped.
-An antiparticle named only by its particle's `antiname`, with no `.anti()` line, gets
-an entry at parse, since MadGraph finds a particle by either name
-(`ParticleList.find_name`); an `antiname` that is the name of an unrelated particle is
-refused. A `Parameter(...)` anywhere but the value of an assignment, at module level or
-under an evaluated `if`, is refused with its name and line.
 
 **Required fields have no defaults.** A field in a class's `require_args` in UFO's
 `object_library.py` is a positional constructor parameter without a default, so a
@@ -73,6 +68,12 @@ model), the optional `GhostNumber`, `line` and `propagator`, a missing
 reads as the standard denominator), and a missing
 `expansion_order`, which MadGraph's import tolerates by leaving the model
 uncapped when any order lacks one.
+
+**What is read in `particles.py` and `parameters.py`.** An antiparticle named only by its particle's `antiname`, with no `.anti()` line, gets
+an entry at parse, since MadGraph finds a particle by either name
+(`ParticleList.find_name`); an `antiname` that is the name of an unrelated particle is
+refused. A `Parameter(...)` anywhere but the value of an assignment, at module level or
+under an evaluated `if`, is refused with its name and line.
 
 **A parameter is known by its UFO `name`**, not its Python variable, as in
 MadGraph: a value string names it so (`model_reader.py` binds `param.name`), and
