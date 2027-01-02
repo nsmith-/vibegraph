@@ -575,6 +575,19 @@ fn an_informational_cell_names_its_discrepancy() {
         .contains("- `alpha` · diagrams — manifest: background\n"));
 }
 
+/// A failed gate cell with no note anywhere is one problem, the failure: it is not
+/// informational, so it owes no named discrepancy.
+#[test]
+fn a_failed_gate_without_a_note_is_reported_once() {
+    let report = measured(
+        Category::Diagrams,
+        GATE,
+        &with(Category::Diagrams, json!({"status": "fail"})),
+    );
+    report.one_problem(&["the gate failed"]);
+    assert_eq!(report.cell("alpha", Category::Diagrams).note, None);
+}
+
 #[test]
 fn a_factorization_claim_is_checked_against_the_measurement() {
     for (claimed, observed) in [(true, false), (false, true), (true, true)] {

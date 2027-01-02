@@ -11,7 +11,7 @@ measured:
     command: "/usr/bin/time -v vibegraph --no-network --output-ldjson integrate <card> -j 4 --seed 1 (section 1)"
 ---
 Brief: [H1](H1.md). Item:
-[`helicity-expansion-exceeds-memory-on-seven-gluon-sets`](../../../backlog/performance/helicity-expansion-exceeds-memory-on-seven-gluon-sets.md).
+`helicity-expansion-exceeds-memory-on-seven-gluon-sets`.
 
 **Outcome.** #306 (helicity filters one combination at a time) and #324, #341 to
 #343 (VEGAS sums) already met the item. Every limit holds on the starting commit
