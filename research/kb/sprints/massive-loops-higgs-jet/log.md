@@ -88,3 +88,21 @@
   is fetched and its checksum pinned; MadGraph keeps `q q~ > a a` under
   `[noborn=QCD]`, so the row is `g g > a a / t`; the pinned MadGraph
   needs a patch to compile loop-induced event directories.
+* **C1 merged** (`claude/mlh-C1` at `4e4c29b`): aMC@NLO's run card read
+  for a `[QCD]` process; shower, merging and virtual chosen from the
+  cards; a notice and a record field for quark loops left out.
+  *Agent-run* on `9329f9b`: fmt, both clippy lines, workspace and
+  hermetic 3199 passed, 0 failed, 59 ignored; the fixed-order row from
+  aMC@NLO's own card, five seeds, pulls +0.18, −0.74, −0.94.
+  *Manager-run* on the merged tip `28b8013` (M1 and C1 together): fmt,
+  both clippy lines, hermetic **3206 passed, 0 failed, 59 ignored**.
+  Exit criteria 1 to 3 are met as far as an edited card shows; the
+  committed FxFx card with real densities was not run, and cards with
+  `custom_fcts` are refused by name. Behaviour that changed, told to
+  the owner: an aMC@NLO card means a matched run and fixed order needs
+  `--matched none`; `ickkw = 3` in a tree-level card is a matched run;
+  `--virtual` has no analytic default. Three items deleted; two filed
+  (card messages; the reference codes' defects M1 found). C1's notice
+  needs an accessor from the provider once massive loops are in: M2
+  was told.
+* **Briefs H1 and M3 written.**

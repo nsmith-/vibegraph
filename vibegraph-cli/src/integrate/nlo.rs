@@ -48,6 +48,7 @@ mod sectors;
 
 use sectors::SectorRun;
 
+use super::choice::{ModeObject, Source};
 use super::{
     end_vegas, measurement, Allocation, FactorizationScale, IntegrateArgs, PairOrderArg,
     RungOrderArg, SplitAngleArg, TauMapArg, DEFAULT_LANES,
@@ -128,6 +129,9 @@ pub(super) fn refuse_lo_options(args: &IntegrateArgs) -> Result<(), CliError> {
 
 /// What the run reads, resolved by the caller as for a leading-order run.
 pub(super) struct NloInputs<'a> {
+    pub(super) mode: ModeObject,
+    /// Where the one-loop amplitudes come from: the closed form without `loops`.
+    pub(super) source: Source,
     pub(super) process: String,
     pub(super) proc_card: String,
     /// The param card's text, with computed widths written in.
@@ -281,8 +285,8 @@ impl PdfObject {
 /// Where the one-loop amplitudes came from, and how often there was none.
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct VirtualObject {
-    /// `analytic` or `loops`, as `--virtual` names them.
-    provider: &'static str,
+    #[serde(flatten)]
+    source: Source,
     /// The points an amplitude was asked for at, over every iteration of the run, those
     /// not kept included.
     points: u64,
@@ -294,9 +298,9 @@ pub(super) struct VirtualObject {
 }
 
 impl VirtualObject {
-    pub(super) fn new(provider: &'static str, points: VirtualPoints) -> Self {
+    pub(super) fn new(source: Source, points: VirtualPoints) -> Self {
         VirtualObject {
-            provider,
+            source,
             points: points.evaluated,
             points_without_value: points.without_value,
             fraction_without_value: points.lost(),
@@ -310,6 +314,7 @@ impl VirtualObject {
 struct NloResult {
     /// Always `NLO QCD`. A leading-order result has no such field.
     perturbative_order: &'static str,
+    mode: ModeObject,
     process: String,
     model: ModelRef,
     observable: ObservableName,
@@ -378,6 +383,8 @@ pub(super) fn run(
     network: NetworkPolicy,
 ) -> Result<(), CliError> {
     let NloInputs {
+        mode,
+        source,
         process,
         proc_card,
         param_card,
@@ -392,9 +399,9 @@ pub(super) fn run(
     let budget = args.budget()?;
 
     let mut compile = phase::start(PhaseName::Compile);
-    let (provider, amplitudes): (&'static str, Box<dyn VirtualProvider>) = match loops {
-        None => ("analytic", Box::new(QuarkLineProvider)),
-        Some(model) => ("loops", Box::new(OneLoopProvider::new(model))),
+    let amplitudes: Box<dyn VirtualProvider> = match loops {
+        None => Box::new(QuarkLineProvider),
+        Some(model) => Box::new(OneLoopProvider::new(model)),
     };
     let nlo = if sectors::takes(rc, sets, ufo) {
         Calculation::Sectors(SectorRun::new(sets, evaluated, amplitudes.as_ref())?)
@@ -552,7 +559,10 @@ pub(super) fn run(
         renormalisation.alpha_s(),
         nlo.n_f()
     );
-    info!("virtual:  {provider}, at {} points", points.evaluated);
+    info!(
+        "virtual:  {}, at {} points",
+        source.provider, points.evaluated
+    );
     info!(
         "VEGAS:    {} evals over {} iters, seed {seed}",
         report.points, report.iterations
@@ -584,6 +594,7 @@ pub(super) fn run(
     let path = args.out.join(RECORD_FILENAME);
     let result = NloResult {
         perturbative_order: "NLO QCD",
+        mode,
         process,
         model,
         observable: Observable::CrossSection.into(),
@@ -598,7 +609,7 @@ pub(super) fn run(
         parts: sigma.parts.iter().map(|p| p.object.clone()).collect(),
         by_born: sigma.borns,
         virtuals: VirtualObject {
-            provider,
+            source,
             points: points.evaluated,
             points_without_value: points.without_value,
             fraction_without_value: sigma.lost,

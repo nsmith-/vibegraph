@@ -110,6 +110,7 @@ struct Row {
     name: String,
     process: String,
     vibegraph_run_card: String,
+    amcatnlo_run_card: String,
     alpha_s: f64,
     gate_reads: Reading,
     /// aMC@NLO's own totals.
@@ -176,6 +177,26 @@ impl Totals {
 
 /// `σ_LO`, `σ_NLO` and `K` of one run, each with its error.
 fn integrate(row: &Row, proc_card: &str, settings: Settings, seed: u64) -> [(f64, f64); 3] {
+    let source = ["--virtual", settings.virtuals];
+    integrate_card(
+        row,
+        &row.vibegraph_run_card,
+        proc_card,
+        settings,
+        &source,
+        seed,
+    )
+}
+
+/// The same from another run card, with more options.
+fn integrate_card(
+    row: &Row,
+    run_card: &str,
+    proc_card: &str,
+    settings: Settings,
+    more: &[&str],
+    seed: u64,
+) -> [(f64, f64); 3] {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let output = vibegraph_ambient()
@@ -184,10 +205,11 @@ fn integrate(row: &Row, proc_card: &str, settings: Settings, seed: u64) -> [(f64
         .args(["--no-network", "integrate"])
         .arg(root().join("validation/nlo").join(proc_card))
         .arg("--run-card")
-        .arg(root().join(&row.vibegraph_run_card))
+        .arg(root().join(run_card))
         .arg("--out")
         .arg(out.path())
-        .args(["--virtual", settings.virtuals, "--fixed-budget"])
+        .args(more)
+        .arg("--fixed-budget")
         .args(["--neval", &settings.neval.to_string()])
         .args(["--niter", &settings.niter.to_string()])
         .args(["--seed", &seed.to_string()])
@@ -343,6 +365,43 @@ fn two_jets_at_500_gev() {
 #[test]
 fn two_central_jets_at_500_gev() {
     gate("ee500_jj_ptj100_etaj15", "ee_jj_nlo_proc_card.dat");
+}
+
+/// The same row from the run card that aMC@NLO's own runs read, with nothing said of the
+/// one-loop amplitudes: three readings against the cross sections that card gave there.
+///
+/// Its seeds are others than those of the row, whose runs it would otherwise repeat point by
+/// point. Blind to what the card leaves at a default or at a value without effect.
+#[test]
+fn two_central_jets_from_the_card_of_the_reference() {
+    let row = row("ee500_jj_ptj100_etaj15");
+    let runs: Vec<[(f64, f64); 3]> = (21..26)
+        .map(|seed| {
+            let (card, process) = (&row.amcatnlo_run_card, "ee_jj_nlo_proc_card.dat");
+            integrate_card(
+                &row,
+                card,
+                process,
+                BY_DIPOLES,
+                &["--matched", "none"],
+                seed,
+            )
+        })
+        .collect();
+    let totals = row.reference();
+    let sigma = |order| {
+        let reference = totals.order(order);
+        (reference.mean, reference.err)
+    };
+    let k = (totals.k_factor, totals.k_factor_error);
+    let readings = [("LO", sigma("LO")), ("NLO", sigma("NLO")), ("K", k)];
+    let failures: Vec<String> = (readings.iter().enumerate())
+        .flat_map(|(n, &(what, reference))| {
+            let ours = combine(&runs.iter().map(|r| r[n]).collect::<Vec<_>>());
+            judge(what, &ours, reference, BY_DIPOLES)
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// The neutral current in the `Z` window.

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use thiserror::Error;
 use tracing::{debug, info, info_span, trace, warn};
 
-use crate::diagrams::check::SupportedProcess;
+use crate::diagrams::check::{PerturbativeOrder, SupportedProcess};
 use crate::diagrams::resolve::ResolveError;
 use crate::diagrams::squared::SquaredRequest;
 use crate::diagrams::CouplingOp;
@@ -26,6 +26,7 @@ use crate::diagrams::{
 use crate::helas::color::colorize::colorize_process;
 use crate::helas::color::tensor::ColorAlgebraError;
 use crate::progress;
+use crate::runcard::amcatnlo::NloRunCard;
 use crate::runcard::process_defaults::ProcessFacts;
 use crate::runcard::{RunCard, RunCardError};
 use crate::ufo::identity::ModelIdentity;
@@ -324,10 +325,54 @@ impl GlobalConfig {
     /// For a `1 → n` decay that is [`RunCard::decay_default`] (every cut
     /// removed). For a scattering process it is [`RunCard::scattering_default`]
     /// over what MadGraph reads off its matrix elements, which `facts` supplies
-    /// ([`process_facts`]). `facts` is called only for that last card, so a run
+    /// ([`process_facts`]). `facts` is called only for that last card and for
+    /// aMC@NLO's ([`load_any_run_card`](Self::load_any_run_card)), so any other run
     /// card or a decay costs nothing to supply facts for, and a card that is
     /// refused is refused before they are computed.
     pub fn load_run_card<E: From<LoadRunCardError>>(
+        &self,
+        parsed: &SupportedCard,
+        model: &UFOModel,
+        facts: impl FnOnce() -> Result<ProcessFacts, E>,
+    ) -> Result<RunCard, E> {
+        self.load_any_run_card(parsed, model, facts)
+            .map(|read| read.card)
+    }
+
+    /// [`load_run_card`](Self::load_run_card), with what the card of a
+    /// next-to-leading-order process says beside its settings. Of such a process a given
+    /// card may be aMC@NLO's ([`NloRunCard::parse`]), and `facts` are then called for.
+    pub fn load_any_run_card<E: From<LoadRunCardError>>(
+        &self,
+        parsed: &SupportedCard,
+        model: &UFOModel,
+        facts: impl FnOnce() -> Result<ProcessFacts, E>,
+    ) -> Result<NloRunCard, E> {
+        /// A failure of the card, or one of `facts`.
+        enum Failure<E> {
+            Card(RunCardError),
+            Facts(E),
+        }
+        impl<E> From<RunCardError> for Failure<E> {
+            fn from(e: RunCardError) -> Self {
+                Failure::Card(e)
+            }
+        }
+        let next_to_leading =
+            parsed.perturbative_order() == PerturbativeOrder::NloQcd && !parsed.is_decay();
+        if let (Some(path), true) = (&self.run_card_path, next_to_leading) {
+            return NloRunCard::parse_file(path, || facts().map_err(Failure::Facts)).map_err(|e| {
+                match e {
+                    Failure::Card(e) => LoadRunCardError::from(e).into(),
+                    Failure::Facts(e) => e,
+                }
+            });
+        }
+        self.load_leading_order_run_card(parsed, model, facts)
+            .map(NloRunCard::of_leading_order)
+    }
+
+    fn load_leading_order_run_card<E: From<LoadRunCardError>>(
         &self,
         parsed: &SupportedCard,
         model: &UFOModel,

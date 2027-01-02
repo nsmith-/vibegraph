@@ -277,8 +277,9 @@ echo 'generate e+ e- > j j [QCD]' > proc_card.dat
 vibegraph integrate proc_card.dat --run-card run_card.dat --out ee_to_jets/
 ```
 
-The run card has to fix its scales and switch off its cuts on partons; `ptj`
-and `etaj` stay, as cuts on the jets of `jetalgo` and `jetradius`. The run
+The run card may be aMC@NLO's own or a leading-order one
+([below](#the-run-card-of-a-qcd-process)). It has to fix its scales, and a
+leading-order card has to switch off its cuts on partons; `ptj` and `etaj` stay, as cuts on the jets of `jetalgo` and `jetradius`. The run
 prints `σ_LO`, `σ_NLO`, their ratio `K` and each part of `σ_NLO`, and writes
 them with the text of the cards to `ee_to_jets/nlo.json`. That file has no
 grids and no events: `generate` and `inspect` refuse it. The options that steer
@@ -288,8 +289,10 @@ is always split by variance; the budget options, `--seed`, `--param-card` and
 `--check` mean what they do at leading order. `--target-rel` is the error
 relative to the integral of the weight's modulus, summed over the parts.
 
-`--virtual` chooses where the one-loop amplitudes come from. `analytic`, the
-default, is the closed form for one massless quark line. `loops` generates the
+`--virtual` chooses where the one-loop amplitudes come from. Without it the run
+takes `analytic` where that covers every subprocess, and `loops` elsewhere; the
+log and the result say which and why. `analytic`
+is the closed form for one massless quark line. `loops` generates the
 loop diagrams and reduces them numerically; it is slower, and gives the same
 cross sections where both apply. It needs a model with one-loop counterterms:
 `sm` then stands for `loop_sm` under the same restriction, as in MadGraph, and
@@ -303,7 +306,13 @@ cut on jets (`ptj` above zero).
 
 `--matched pythia8` integrates a `[QCD]` process at proton beams for events
 instead: as the S and the H events of MC@NLO, with the counterterm of
-Pythia 8's shower, as aMC@NLO matches to it.
+Pythia 8's shower, as aMC@NLO matches to it. Without the option the run card
+decides. A card with a `parton_shower` line, as every card that aMC@NLO writes
+has, asks for events matched to that shower; `PYTHIA8` is the only one there
+is, and another is refused by name. So does a card with `ickkw = 3`, for an
+FxFx-merged run. A card with neither gives a fixed-order cross section, and so
+does `--matched none`, whatever the card asks for: aMC@NLO itself chooses a
+fixed-order run when it is launched, not in the card.
 
 ```bash
 echo 'generate p p > e+ e- [QCD]' > proc_card.dat
@@ -319,7 +328,7 @@ aMC@NLO asks for (`TimeShower:globalRecoil = on` and what belongs to it): any
 other setting counts emissions twice or not at all. The run card is that of a
 fixed-order run, with one factorisation scale. `--no-maxima-scan` is refused.
 
-A process with a jet, such as `p p > e+ e- j [QCD]`, needs `--virtual loops`
+A process with a jet, such as `p p > e+ e- j [QCD]`, needs the loops
 and a jet cut. The artifact holds the model and its counterterms, so `generate`
 needs neither option nor model. The integral evaluates the one-loop amplitude
 at a small share of its points and uses a fitted approximation at the others;
@@ -371,24 +380,59 @@ cat > proc_card.dat <<'EOF'
 generate p p > e+ e- [QCD] @0
 add process p p > e+ e- j [QCD] @1
 EOF
-vibegraph integrate proc_card.dat --run-card run_card.dat --matched pythia8 --virtual loops --out ll01/
+vibegraph integrate proc_card.dat --run-card run_card.dat --out ll01/
 vibegraph generate ll01/matched.bin.zst --nevents 10000 --out ll01/events.lhe
 ```
 
 `ptj` is then the merging cut and has to be above zero. The scales come from
 the clustering of each event, so `fixed_ren_scale` and `fixed_fac_scale` have
-to be `False`, and `jetalgo` and `jetradius` have to be 1; a card that says
-otherwise is refused with the fields named. The cross sections of the numbers
+to be `False`, and `jetalgo` and `jetradius` have to be 1. A leading-order card
+that says otherwise is refused with the fields named; aMC@NLO's is changed with
+a warning for each, as MadGraph changes it. The cross sections of the numbers
 of jets are printed apart (`S 0j`, `H 1j`). Their sum is no physical cross
 section before the shower's veto: the events carry `npNLO` and a scale per
 outgoing leg for Pythia 8's FxFx matching, which rejects a part of them.
 
-Massive quarks are left out of the loops. With no restriction named the `b` and
+Massive quarks are left out of the loops. Where a process has closed loops of
+them, a warning names the quarks and the result lists them
+(`quarks_left_out`). With no restriction named the `b` and
 the `t` are massive, so four flavours run in the loops: MadGraph's
 `import model loop_sm` with `/ b t` on the process line. Here the `/ b t` is
 left off, and a `[QCD]` line with one is refused. With a massless `b`
 (`sm-no_b_mass`) a process whose closed quark loops couple to a `Z` is refused,
 because without the `t` its result would have an axial anomaly.
+
+### The run card of a `[QCD]` process
+
+MadGraph writes another run card for a `[QCD]` process than for a leading-order
+one, with the same file name. A `[QCD]` run reads either. A card is aMC@NLO's if
+it sets at least one name that only aMC@NLO's has, such as `req_acc_FO`,
+`muR_ref_fixed` or `parton_shower`, and is a leading-order card otherwise. What
+aMC@NLO's card leaves out takes aMC@NLO's default: no cut on the separation of
+partons, and a mass of at least 30 GeV for a lepton pair of one flavour
+(`mll_sf`). A card with names of both is refused, and so is a name that is in
+neither.
+
+Of aMC@NLO's fields:
+
+* the scales are `muR_ref_fixed` times `muR_over_ref`, and `muF_ref_fixed` times
+  `muF_over_ref` or, for one beam, the `muF1_*` and `muF2_*` fields;
+* `mll`, `mll_sf`, `drll` and `drll_sf` act on the pairs they act on in aMC@NLO,
+  and are refused for a final state in which that is not possible;
+* `req_acc`, `npoints_FO` and the like say how long aMC@NLO integrates, and are
+  not read: `--target-rel`, `--neval` and `--niter` do that here;
+* `reweight_scale`, `reweight_PDF`, `store_rwgt_info` and `pineappl` ask for
+  more output beside the same cross section. It is not written, which a warning
+  says;
+* the fields of the photon isolation and recombination are read for a process
+  with a photon in its final state only, and refused there unless they are off
+  (`ptgmin = 0`, `Rphreco = 0`, `gamma_is_j = False`);
+* `custom_fcts`, `pdfscheme` other than 0, `event_norm = bias` and `ickkw` of
+  -1 or 4 are refused; `shower_scale_factor`, `MCatNLO_DELTA` and `flavour_bias`
+  off their defaults for a matched run only, as they change no fixed-order
+  cross section.
+
+`vibegraph run-card` reports on leading-order cards only.
 
 A third card is optional: **`--param-card`** takes an SLHA `param_card.dat`
 and evaluates the model at its values instead of the restriction's defaults.
@@ -733,13 +777,18 @@ kinds, bumps the version.
   its name; `null` by dipoles),
   `mu_r`,
   `alpha_s` at it, `n_f`, `sqrt_s`, `pdf` (`lhaid`, `set`, `member`, or `null`),
-  `virtual` (`provider`, `analytic` or `loops`; `points`, those a one-loop
+  `mode` (`run`, `fixed_order` or `matched`; `shower`, `pythia8` or `null`;
+  `merging`, `fxfx` or `null`; `because`, the option or the run-card line that
+  decided it),
+  `virtual` (`provider`, `analytic` or `loops`; `because`, the option or what of
+  the process decided it; `quarks_left_out`, the massive quarks whose closed
+  loops the amplitudes lack, by name; `points`, those a one-loop
   amplitude was asked for at; `points_without_value`, how many of them had none;
   `fraction_without_value`, what those are of all the points asked by dipoles, and
   of `σ_LO` over sectors),
   `iterations` and `points`. It has no channels, no format versions and no
   digests; `artifact` is the path of `nlo.json`, whose `result` is this object.
-  With `--matched` it has `matched` (`pythia8`), `sigma_abs`,
+  A matched run has `matched` (`pythia8`), `mode` as above, `sigma_abs`,
   `negative_fraction` (of the events `generate` writes),
   `leading_order_without_virtual` (the share of the leading-order cross section
   at points without a one-loop amplitude), `parts` (each with
