@@ -144,7 +144,7 @@ the first row; the second row reuses one directory.
 
 ## Unchanged cards
 
-The starting commit's binary against this one: the 104 cards of the decay-chain and s-channel
+The starting commit's binary against this change before the merge: the 104 cards of the decay-chain and s-channel
 censuses, enumerated. 77 give equal SHA-256 of `diagrams.bin.zst` and of `diagrams.json`, 15 are
 refused by both, and 12 were refused and are now accepted, all for a dropped decay. No
 format number moves.
@@ -173,6 +173,7 @@ Mutations, before the merge with D1 and V1, each run against the census, `diagra
 | the dropped decays left out of the message | `lines_equal_only_after_a_drop…`, the CLI one |
 | one number's text on every pair | `a_subprocess_reached…`, the CLI one |
 | the shared subprocesses not counted | `a_subprocess_reached…` |
+| after the merge: a dropped decay's `$` list kept | `lines_sharing_a_process_number_must_share_the_list` |
 
 **Tests changed.** The census required a card with a dropped decay to be refused; it now compares it
 with MadGraph, and requires a refusal where MadGraph holds one process twice.
@@ -206,7 +207,23 @@ holds that such a card is accepted.
 
 ## Gate
 
-The full gate runs once D1 and V1 are merged.
+On `a6064cbc`, with the integration branch at `54061a41` (D1 and V1 in) merged. The commit after it changes
+only this report.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | ok |
+| `cargo clippy --workspace --all-targets -- -D warnings` | ok |
+| the same with both `extended-validation` features | ok |
+| `cargo test --workspace --no-fail-fast` | 2739 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2739 passed, 0 failed, 32 ignored |
+| `pixi run --skip-deps validate-diagrams` | 63 passed, 0 failed |
+| `cli_decay_chain`, `cli_decay_chain_events`, `cli_onshell_veto`, `cli_refused_card_sigma`, `cli_refused_card_sigma_proton`, `cli_dropped_decay`, with `--profile release-debug --features extended-validation` | 2, 7, 4, 2, 3 and 2 passed, 0 failed |
+| `python3 scripts/kb.py lint` | 0 errors |
+| `bash scripts/check-tracked-files.sh` | ok |
+
+Not run: `validate-amplitudes`, `validate-sigma`, `pixi run validate` and the long tiers. The stitched diagrams of every
+card accepted before are unchanged (above), so no amplitude moves.
 
 ## The item
 
