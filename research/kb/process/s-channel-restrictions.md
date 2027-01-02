@@ -147,14 +147,29 @@ Flavour-group members must share the representative's marking (checked).
 
 Scope of `$` here:
 
-- **On a decay chain**, the veto marks **core** lines only (not forced lines, not lines
-  inside a decay), as MadGraph marks the core amplitude before attaching decays. Marking the
-  forced lines too would zero the chain's own resonance: `e+ e- > mu+ mu- z $ z, z > e+ e-`
+- **On a decay chain, the core and each decay have a list of their own**, and each list
+  marks the propagators of its own part: not another part's, and no forced line.
+  MadGraph marks each amplitude of the chain with that amplitude's own process before
+  attaching the decays. Here a line belongs to the innermost decay whose products include
+  all of the line's, and the diagram records which decay of the card that is
+  (`DecayOrigin::node`), through the gluing and every exchange of identical particles.
+  The last is measured: in `ut dt~ > lt+ mt, mt > lt- lt+ nt $ wt+` of the toy chain
+  model the core's lepton is identical to one of the Majorana fermion's, and both
+  pairings equal MadGraph's vetoed amplitudes
+  (`chain_jamps/udx_to_lm_m_lln_vetow.json`). Marking the forced lines too would zero the chain's own resonance: `e+ e- > mu+ mu- z $ z, z > e+ e-`
   would read σ = 0.
   [^n38-e1]
-- **`$` inside a decay** is refused (`Unsupported::DecayOnShellVeto`,
-  [backlog](../backlog/feature/onshell-veto-on-decay-refused.md)). `z > e+ e- $ a` would be
-  vacuous anyway: a two-body decay has no propagator, and a zero-width photon no window.
+- **On a two-body decay a `$` is vacuous**: `z > e+ e- $ a` has no propagator to mark.
+- **Two decays of one particle to the same products, with different lists**, are refused
+  (`DiagramError::DecayChain`). Exchanging all of their products gives back the same
+  graph with the other decay's lines marked, so the coherent sum over pairings has no one
+  vetoed amplitude: `e+ e- > z z, z > e+ e- mu+ mu- $ z, z > e+ e- mu+ mu-`. So are two
+  such decays combined over more legs than were written (`z z z` with two decays):
+  MadGraph's process identity leaves the list out (`base_objects.py:3793`), so it takes
+  them for one decay and drops one list without a word.
+- **A list on a decay does not set `sde_strategy`.** MadGraph looks at the line's own
+  process only (`banner.py:5058`), so the default card of such a chain keeps the strategy
+  the other rules give it.
 - **Each process line has its own `$` list,** and it marks the subprocesses of that line
   only (`OnShellLists`, found by the process number a diagram records). Subprocesses
   marked differently never share a flavour group, even on one matrix element:
@@ -217,6 +232,9 @@ other and neither in the window. [^n38-s3]
 1.42058e-4 ± 2.2e-7 (−0.06 %, pull −0.3) and gates. The default `all`, which keeps
 both pairings and their interference, reads 1.43096e-4 ± 1.6e-7, +0.67 %, the
 registered deviation of that mode: the card without its `$` is +0.82 % above.
+
+`e+ e- > z h, h > e+ e- mu+ mu- $ z` at 250 × 250 GeV (the same table), the list on the
+decay: ZHROW The card without its `$` is 2.1191e-6 pb.
 
 Known-wrong comparisons (the unrestricted runs): 2023.95 pb at the pole, 51.28 pb at
 100 GeV, 933.15 pb for Drell–Yan.
