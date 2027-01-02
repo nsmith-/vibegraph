@@ -1,21 +1,35 @@
 ---
 type: Session Report
 title: "I1 report: loop-induced leading order, from the card to a cross section"
-description: "g g > a a and p p > a a [noborn=QCD] run; every helicity agrees with closed forms and MadLoop; σ agrees with a quadrature, and waits for a MadGraph run."
+description: "g g > a a and p p > a a [noborn=QCD] run; every helicity agrees with closed forms and MadLoop; σ agrees with a quadrature; against MadGraph it is open."
 status: draft
 tags: [loop-induced, one-loop, cli, photons, report]
-generated: {by: claude-code/claude-opus-5-6, at: 2027-01-01}
-sources: [d009253f, 7e6dee1a, f7eac41c, cf59b393, f032203d, 5685d705]
+generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
+sources: [d009253f, 7e6dee1a, f7eac41c, f032203d, 5685d705, 5fd38f9b]
 ---
 Branch `claude/mlh-I1`. `d009253f` is the amplitude, `7e6dee1a` the card, the integrand and
 the command, `f032203d` the comparison with MadLoop. `f7eac41c` merges RA's points
-(`8c1d8391` of `claude/fxfx-S3`) and `cf59b393` merges `feat-nlo`. `5685d705` is
-the rounding bound's derivation and a note in the docs; the gate runs on it.
+(`8c1d8391` of `claude/fxfx-S3`). `5685d705` is the derivation of the rounding bound and a note in
+the docs. `5fd38f9b` merges `feat-nlo` with M1 and C1 in it; the gate ran on that commit.
 
-Parts 1 to 3 of [the brief](I1.md) are done. **Open: oracle 3.** There is no MadGraph cross
-section to compare with. RB had not pushed it when I last fetched `claude/fxfx-R6`, and its
-PDF set is not on this machine, where I had no consent to fetch it. What stands in for it is a
+Parts 1 to 3 of [the brief](I1.md) are done. **Open: oracle 3, our side of it.** RB has banked
+MadGraph's cross section (`fcfb48a0` on `claude/fxfx-R6`): 2.7944 ± 0.0057 pb for
+`g g > a a / t [noborn=QCD]`. It needs `NNPDF30_nlo_as_0118_nf_4`, which is not on this machine and
+which I had no consent to fetch, so I have no number to set against it. What stands in is a
 quadrature of the closed form, which shares the PDF and the run card with the code under test.
+
+With RB's cards the command passes the process, the run card and the parameter card, and stops at
+the missing set. One line of the run card has to change: MadGraph writes `nhel = 1` for a
+loop-induced process, which is refused here; `nhel = 0` is the same cross section. Where the set is
+installed, for five seeds:
+
+```bash
+printf 'import model loop_sm-no_b_mass\ngenerate g g > a a / t [noborn=QCD]\n' > proc_card.dat
+sed 's/^\( *\)1\( *= nhel\)/\10\2/' validation/nlo/loop_induced/aa_run_card.dat > run_card.dat
+vibegraph integrate proc_card.dat --run-card run_card.dat \
+  --param-card validation/nlo/loop_induced/aa_param_card.dat \
+  --target-rel 0.003 --seed 1 --out aa_1
+```
 
 ## What was built
 
@@ -69,7 +83,7 @@ parton luminosity, the rapidity and the scattering angle, and it uses no tree di
 | `αs` power | the square goes as `αs²` and `αs³`; the cross section at a point with `μ = H_T/2` follows `αs(μ)²` | | |
 | one point of σ against the closed form and the Jacobian by finite differences | 1e-6 | 1e-6 | the range of the map |
 | σ(p p > a a), 13 TeV, toy PDF, `p_T > 40`, `abs(η) < 2.5`, five seeds, against a quadrature | 0.09356 ± 0.00076 pb against 0.09384, −0.36σ | 4σ and 2% | the PDF reading and the cuts, which both sides share |
-| the same against MadGraph, five seeds | **open** | | |
+| `g g > a a / t`, NNPDF30, five seeds, against MadGraph's 2.7944 ± 0.0057 pb | **open**: no PDF set here | | anything both take from the same cards |
 
 The five seeds have χ²/dof 0.75, 0.49, 0.57, 1.42 and 2.12. Their variance is 0.23 of the quoted
 one: on the low side, but five seeds cannot calibrate it. No point was lost.
@@ -114,13 +128,21 @@ mutation's own code, which picks the direction, does not handle that process.
 
 ## Gate
 
-On `5685d705`. **The two test runs have not finished; their results are not in yet.**
+On `5fd38f9b`, pushed, with `feat-nlo` merged:
 
-- `cargo fmt --all --check`: passed.
-- `cargo clippy --workspace --all-targets -- -D warnings`, and with both `extended-validation`
-  features: passed.
-- `cargo test --workspace --no-fail-fast`: running.
-- `cargo test --locked --workspace --no-fail-fast` without the submodule: running.
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | passed |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | passed |
+| `cargo test --workspace --no-fail-fast` | 3234 passed, 0 failed, 65 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 3234 passed, 0 failed, 65 ignored |
+
+`feat-nlo` has moved since, by RA's banks and notes alone (`75b81744`); it merges without conflict
+and I did not gate that merge.
+
+None of my tests is behind `extended-validation`. The five-seed integral, the closed forms and the
+MadLoop points run in the plain suite; only the timing print is ignored.
 
 `pixi` is absent, so `pixi run kb-lint` did not run.
 
@@ -151,11 +173,8 @@ InducedAmplitude::compile(&DiagramSet, &BTreeMap<String, i64>, &LoopModel, &Eval
   the content as an argument. `√(m_H² + p_T²)` is no run-card scale: give it to `with_scales`.
   `g g > h g` has a soft and a collinear limit, so it needs the `p_T` floor.
 - **H1**: RA's bank also has `g g > a a` with the top loop, at the same 30 points.
-- **Merging**, tried against `f032203d`: M1 (`8f72ea38`) merges cleanly. M2 (`69472d6b`; it has moved since) conflicts
-  in `oneloop/diagrams/mod.rs`, where my `LoopContent::allows` stands beside the function it
-  renamed: keep both. C1 (`7879825e`) conflicts in `vibegraph-cli/src/integrate.rs` (module list,
-  the type of `args.virtuals`, the model loading, the output path) and in
-  `docs/src/cli/overview.md`. I built none of these merges.
+- **Merging M2** (`fb4b022c`) conflicts in `oneloop/diagrams/mod.rs`, where my `LoopContent::allows`
+  stands beside the function it renamed: keep both. I did not build that merge.
 - **Shared files edited**, all additive unless said: `oneloop/{amplitude,color,diagrams,tensor}/mod.rs`,
   `amplitude/provider.rs` (one visibility), `tensor/contraction.rs`, `helas/eval/{compile,mod}.rs`,
   `coupling/scales.rs`, test helpers of `nlo/integrand/proton.rs`; not additive:
@@ -180,4 +199,6 @@ InducedAmplitude::compile(&DiagramSet, &BTreeMap<String, i64>, &LoopModel, &Eval
 - The squared amplitude has no value below `p_T²/ŝ` ≈ 10⁻³, where MadLoop goes to quadruple
   precision. This matters for a process without a rapidity cut.
 - With massive quarks an s-channel resonance needs a mapped channel.
+- MadGraph's own run card for a loop-induced process has `nhel = 1`, which the run card reader
+  refuses, so such a card does not run unchanged.
 - No run-card setting gives the scale `√(m_H² + p_T²)`.
