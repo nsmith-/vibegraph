@@ -112,11 +112,15 @@ Pythia reads the sextet and the single-triplet records through the hadron level.
 event, in MadEvent's file as in ours, so it is left as MadEvent writes it. Nothing in the
 test suite checks what Pythia accepts here.
 
-One case is open: a `b b~` pair with both sides decaying as in the second row. Where `b` and
-`b~` share one new line Pythia reads every event. Where they carry different lines it fails on
-most of them (173 of 300 events of `dt dt~ > bt bt~` on the public toy), with one inner
-diquark left out or with both listed. Leaving both out fails on every one; an event with no
-resonance line at all is read.
+Where both sides of a `b b~` pair decay as in the second row, both inner lines are left out
+and Pythia reads 300 of 300 events of `dt dt~ > bt bt~` on the public toy, and 300 of 300 of
+the gluon process on a scratch model. MadEvent's own file of the first is rejected on 300 of 300
+events and read on 300 of 300 without the inner lines. This needs colour flows that
+keep each decay's lines among its own legs
+([the order of the epsilon pairs](../amplitudes/colour-crossing-epsilon-and-sextets.md#two-or-more-epsilon-pairs)).
+In the few events where the beams share a colour line, MadEvent also writes a label of its own on
+one external leg, and its `b` carries a label that no decay product has; the replay compares
+those events without their colours.
 
 ## When vibegraph writes them
 

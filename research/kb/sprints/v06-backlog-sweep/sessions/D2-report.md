@@ -195,21 +195,9 @@ when one is moved alone: it refuses two values).
 
 ## Found
 
-- **A nested cascade on both sides of a `bt bt~` pair is not read, on the public toy too.**
-  `bt > ut~ d3~`, `bt~ > ut d3`, both diquarks decaying through `ε`, 8 legs, 1.5 TeV a beam. What
-  decides it is whether `bt` and `bt~` carry the same new line:
-
-  | record written here | `dt dt~ > bt bt~` (toy) | `g g > bt bt~` (scratch gluon model) |
-  |---|---|---|
-  | `bt` and `bt~` share a line | 51 of 51 read | 230 of 230 read |
-  | different lines, both inner diquarks listed | 42 of 130 read | none in the sample |
-  | different lines, one inner diquark listed | 34 of 119 read | 13 of 100 events of a separate sample fail, all of this kind |
-  | different lines, both inner diquarks left out (tried, not kept) | 0 of 119 read | 0 of 70 read |
-  | no resonance line at all | 300 of 300 read | 300 of 300 read |
-
-  So 173 of 300 toy events fail as the code stands, where the starting commit's file, which lists
-  no resonance, is read. Extending the rule to leave out the second inner diquark makes it worse
-  (207 of 300), so it was not made. MadEvent's own file was run for the gluon process only: 100 of 100 rejected.
+- **A nested cascade on both sides of a `bt bt~` pair was not read**: 173 of 300 toy events failed.
+  The cause was the colour flows, not the record; fixed, see
+  [the last part](#colour-flows-with-several-epsilon-pairs).
 - **What an upstream report on the nested record would need.** The failing line is made in
   `addmothers.f` by `fix_s_color_indices`/`fix_tchannel_color`. A public reproducer needs a
   model with a diquark coupled twice through `ε` in a cascade; the committed toy does, and an
@@ -243,3 +231,39 @@ On f5c63fa (integration branch b2ead9c merged); only files under `research/kb/` 
 **Not run:** the whole of `pixi run validate`; `validate-kt-cluster`, `validate-mlm-dumps`,
 `validate-mlm-sigma` and `validate-mlm-pythia` (`coupling/` is unchanged, and the matched record
 is covered by `validate-mlm-samples` only); any private card.
+
+## Colour flows with several epsilon pairs
+
+After the gate above. The colour reduction contracted the first `ε` and `ε̄` it met, so with two or
+more pairs it could take one from each of two decays. It now pairs neighbours, ends first
+([the rule](../../../amplitudes/colour-crossing-epsilon-and-sextets.md#two-or-more-epsilon-pairs)).
+
+A first version only put pairs with no common index last. It passed `dt dt~ > bt bt~` and every
+row there was, and gave 24 flows against MadGraph's 8 on `ut ut~ > bt bt~`. That row found it.
+
+| process, all on the public toy | flows before | now | MadGraph |
+|---|---|---|---|
+| `dt dt~ > bt bt~`, both sides nested | 20 | 8 | 8 |
+| `ut ut~ > bt bt~`, both sides nested | 20 | 8 | 8 |
+| `dt dt~ > bt dt~`, `bt` nested | 4 | 4 | 4 |
+| `dt dt~ > bt bt~`, `bt` nested, `bt~ > dt~ zt` | 4 | 4 | 4 |
+| `ut ut~ > d3 d3~`, both decaying | 4 | 4 | 4 |
+
+Every flow's amplitude agrees per graph and per helicity to 1e-11.
+
+- **The last row's inputs were changed after it disagreed.** With the card's widths its graphs were
+  off by up to 1.5e-3. Standalone MadGraph keeps the width of a t-channel line, which
+  MadEvent and this crate drop; the row now gives the exchanged fermions no width, as other rows do.
+- **Census**, before and after, over every colour basis compiled by the library tests and the
+  amplitude and colour gates (1213 processes): only the two six-body final states above change. Their
+  sets without a decay chain go from 24 to 20 flows, with no MadGraph table to compare to. No
+  manifest row changes. An R-parity-violating card was not run: no such model is public here.
+- **Mutations:** the old order fails the two rows nested on both sides; "any pair with a common index"
+  fails `ut ut~` only. The three other rows see neither.
+- **The replay** has a tenth row, `nested_pair`; the nine others regenerate identically. MadEvent leaves
+  an external line open in 4 of its 8 patterns (1 of 2000 events), so those are compared without colours.
+- **The generator of that reference** runs MadEvent on one core: with two, linking twice failed on an
+  archive without an index. One core worked the first time; the cause was not looked into further.
+- **Stored grids** hold nothing indexed by flow, and need no new format for this. A grid trained with the
+  old order and read by the new binary gives the same momenta as the old binary (300 of 300 events of the
+  nested pair) and the same colours as a new grid (300 of 300).
