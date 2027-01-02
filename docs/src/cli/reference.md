@@ -532,15 +532,13 @@ Options:
           - unity:   Every weight is one (`IDWTUP = -3`)
 
       --scan-points <N|share|share*K>
-          Points the frozen `w_max` scan spends on *each* channel, or `share` to give every channel the integration's own per-channel budget instead, or `share*K` for `K` times that budget (never stored by `integrate`, so it always scans). What the budget buys depends on `--max-truncation`: at zero a larger budget raises the maxima, trading acceptance for fewer events above them; under a truncation it sharpens the quantile the maxima converge to
-          
-          [default: share]
+          Points the frozen `w_max` scan spends on *each* channel, or `share` to give every channel the integration's own per-channel budget instead, or `share*K` for `K` times that budget. What the budget buys depends on `--max-truncation`: at zero a larger budget raises the maxima, trading acceptance for fewer events above them; under a truncation it sharpens the quantile the maxima converge to. Defaults to `share`, or to what `scan-maxima` stored
 
       --max-truncation <SHARE>
-          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw instead; a larger share lowers the maxima, accepting more trials and giving more of the accepted events a weight above one. Defaults to 0.003 under `--strategy quota` and `unit`, which write those events as copies, and to MadGraph's 0.01 under `buffer`; `integrate` stores maxima at 0.003, so a `buffer` run rescans unless this names 0.003
+          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw instead; a larger share lowers the maxima, accepting more trials and giving more of the accepted events a weight above one. Defaults to what `scan-maxima` stored; on an artifact it was not run on, to 0.003 under `--strategy quota` and `unit`, which write those events as copies, and to MadGraph's 0.01 under `buffer`. `integrate` stores maxima at 0.003, so a `buffer` run on its artifact scans again unless this names 0.003
 
       --rescan
-          Scan for the maxima even where the artifact stores some `integrate` scanned under the same `--scan-points` and `--max-truncation`. Without it those stored maxima are read and no scan runs; a different budget or truncation scans anyway, and the log says which
+          Scan for the maxima even where the artifact stores some scanned under the same `--scan-points` and `--max-truncation`. Without it those stored maxima are read and no scan runs; a different budget or truncation scans anyway, and the log says which
 
       --max-scale <S>
           Multiply every channel's maximum, stored or scanned, by this safety factor. A factor `s` divides the acceptance by `s` and leaves fewer events above the maxima, the alternative to writing them as copies

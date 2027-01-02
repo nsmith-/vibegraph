@@ -186,16 +186,17 @@ pub struct GenerateOptions<'a> {
     pub seed: u64,
     /// How the accepted points become the file's events.
     pub strategy: Strategy,
-    /// Points the frozen `w_max` scan spends on each channel.
-    pub scan_points: ScanBudget,
-    /// The rule each channel's maximum is read off its scan with.
-    pub max_rule: MaxRule,
+    /// Points the frozen `w_max` scan spends on each channel; `None` takes the
+    /// budget of a scan somebody chose for the artifact
+    /// ([`ScanOrigin::Command`]), and [`ScanBudget::IntegrationShare`] where
+    /// there is none.
+    pub scan_points: Option<ScanBudget>,
+    /// The rule each channel's maximum is read off its scan with; `None` takes
+    /// the chosen scan's likewise, and [`default_max_rule`] where there is none.
+    pub max_rule: Option<MaxRule>,
     /// Scan for the maxima even where the artifact stores some under the same
     /// budget and rule ([`IntegrateArtifact::stored_maxima`]).
     pub rescan: bool,
-    /// Whether the caller named [`max_rule`](Self::max_rule), rather than taking
-    /// [`default_max_rule`] for the strategy; only the log reads it.
-    pub max_rule_named: bool,
     /// A safety factor `≥ 1` every channel's maximum is multiplied by, stored
     /// or scanned ([`Unweighter::scale_maxima`]); `1` leaves them as they are.
     pub max_scale: f64,
@@ -429,8 +430,8 @@ pub fn generate(
 /// exactly as [`generate`] scans them: the same integrand built from the
 /// artifact, the same budget and rule, on `seed` itself.
 ///
-/// What `integrate` stores ([`IntegrateArtifact::stored_maxima`]). A
-/// generation whose scan seed is `seed`, under the same budget and rule,
+/// What `integrate` and `scan-maxima` store
+/// ([`IntegrateArtifact::stored_maxima`]). A generation whose scan seed is `seed`, under the same budget and rule,
 /// reproduces these maxima bit for bit, whatever its thread count: each
 /// channel's scan is a function of its own streams alone.
 ///
@@ -453,10 +454,9 @@ pub fn scan_maxima(
     let options = GenerateOptions {
         seed,
         strategy: Strategy::Buffer,
-        scan_points: budget,
-        max_rule: rule,
+        scan_points: Some(budget),
+        max_rule: Some(rule),
         rescan: true,
-        max_rule_named: true,
         // Stored maxima are the scan's own; a safety factor is generate's.
         max_scale: 1.0,
         reweight: None,
@@ -868,10 +868,7 @@ fn generate_sample(
     refuse_sampled_fault(integ.fault())?;
     let maxima = scanned?;
     if stage == Stage::ScanOnly {
-        return Ok(Generated::Maxima(stored_maxima(
-            &maxima.unweighter,
-            options,
-        )));
+        return Ok(Generated::Maxima(stored_maxima(&maxima)));
     }
 
     let alpha_qed = evaluated
@@ -1027,19 +1024,18 @@ fn declared_reweights(plan: Option<&ReweightPlan>) -> Vec<(String, String)> {
     .unwrap_or_default()
 }
 
-/// A scan's maxima with the recipe `options` ran it under, on the options'
-/// seed itself ([`Stage::ScanOnly`]).
-fn stored_maxima(scan: &Unweighter, options: &GenerateOptions<'_>) -> StoredMaxima {
+/// A scan's maxima with the recipe it ran under, as an artifact stores them.
+fn stored_maxima(maxima: &RunMaxima) -> StoredMaxima {
     StoredMaxima {
-        budget: options.scan_points.into(),
-        excess_share: options.max_rule.excess_share(),
-        seed: options.seed,
-        channels: scan.stored_channels(),
+        budget: maxima.scan.budget.into(),
+        excess_share: maxima.scan.excess_share,
+        seed: maxima.scan.seed,
+        channels: maxima.unweighter.stored_channels(),
     }
 }
 
 /// How a scan budget reads in the log.
-fn describe_scan_budget(budget: ScanBudget) -> String {
+pub fn describe_scan_budget(budget: ScanBudget) -> String {
     match budget {
         ScanBudget::PerChannel(n) => format!("{n} scan points per channel"),
         ScanBudget::IntegrationShare => {
@@ -1051,45 +1047,127 @@ fn describe_scan_budget(budget: ScanBudget) -> String {
     }
 }
 
-/// Why the artifact's stored maxima cannot stand in for this run's scan, or
-/// `None` where they can: the budget and the rule must be the ones asked for,
-/// and the maxima must cover the artifact's channels.
+/// The budget and rule a run scans or reads its maxima under. Each is the one
+/// the options name; else the stored scan's, where somebody chose that scan
+/// ([`ScanOrigin::Command`]); else the strategy's default. `stored` is `None`
+/// where the artifact stores no scan, or none with a record of its origin.
+fn recipe(
+    options: &GenerateOptions<'_>,
+    stored: Option<(&StoredMaxima, &MaximaScanRecord)>,
+) -> (ScanBudget, MaxRule) {
+    let chosen = stored
+        .filter(|(_, record)| is_chosen(record))
+        .map(|(stored, _)| stored);
+    let budget = options
+        .scan_points
+        .or_else(|| chosen.map(|stored| stored.budget.into()))
+        .unwrap_or(ScanBudget::IntegrationShare);
+    let rule = options
+        .max_rule
+        .or_else(|| {
+            chosen.map(|stored| {
+                MaxRule::truncated(stored.excess_share)
+                    .expect("a scan is stored under a truncation below one")
+            })
+        })
+        .unwrap_or_else(|| default_max_rule(options.strategy));
+    (budget, rule)
+}
+
+/// Whether somebody chose the recipe of the scan `record` describes.
+fn is_chosen(record: &MaximaScanRecord) -> bool {
+    matches!(record.origin, ScanOrigin::Command { .. })
+}
+
+/// Why stored maxima cannot stand in for a run's own scan.
+#[derive(Debug, PartialEq)]
+enum MaximaMismatch {
+    Budget {
+        asked: ScanBudget,
+        stored: ScanBudget,
+    },
+    Truncation {
+        asked: f64,
+        stored: f64,
+    },
+    Channels {
+        stored: usize,
+        artifact: usize,
+    },
+}
+
+/// Why `stored` cannot stand in for a scan of `channels` channels under
+/// `(budget, rule)`, or `None` where it can: the recipe must be the run's own
+/// ([`recipe`]), and the maxima must cover the channels.
 fn stored_maxima_mismatch(
     stored: &StoredMaxima,
-    artifact: &IntegrateArtifact,
-    options: &GenerateOptions<'_>,
-) -> Option<String> {
-    if options.scan_points != ScanBudget::from(stored.budget) {
-        return Some(format!(
-            "--scan-points asks for {}, the stored maxima were scanned on {}",
-            describe_scan_budget(options.scan_points),
-            describe_scan_budget(stored.budget.into())
-        ));
+    channels: usize,
+    (budget, rule): (ScanBudget, MaxRule),
+) -> Option<MaximaMismatch> {
+    if budget != stored.budget.into() {
+        return Some(MaximaMismatch::Budget {
+            asked: budget,
+            stored: stored.budget.into(),
+        });
     }
-    let share = options.max_rule.excess_share();
-    if stored.excess_share != share {
-        if !options.max_rule_named {
+    let asked = rule.excess_share();
+    if stored.excess_share != asked {
+        return Some(MaximaMismatch::Truncation {
+            asked,
+            stored: stored.excess_share,
+        });
+    }
+    (stored.channels.len() != channels).then_some(MaximaMismatch::Channels {
+        stored: stored.channels.len(),
+        artifact: channels,
+    })
+}
+
+/// Say why this run scans although the artifact stores maxima: a warning where
+/// somebody chose them, whose one purpose is that every job reads the same ones.
+fn log_mismatch(mismatch: &MaximaMismatch, options: &GenerateOptions<'_>, chosen: bool) {
+    let channels = |stored, artifact| {
+        format!("the stored maxima cover {stored} channels, the artifact has {artifact}")
+    };
+    if chosen {
+        let why = match *mismatch {
+            MaximaMismatch::Budget { asked, stored } => format!(
+                "--scan-points asks for {}, they were scanned on {}",
+                describe_scan_budget(asked),
+                describe_scan_budget(stored)
+            ),
+            MaximaMismatch::Truncation { asked, stored } => {
+                format!("--max-truncation asks for {asked}, they were scanned at {stored}")
+            }
+            MaximaMismatch::Channels { stored, artifact } => channels(stored, artifact),
+        };
+        warn!(
+            "maxima:   not reading the maxima stored by scan-maxima: {why}. This job scans its \
+             own; to give every job the same ones, store them with `vibegraph scan-maxima`."
+        );
+        return;
+    }
+    let why = match *mismatch {
+        MaximaMismatch::Budget { asked, stored } => format!(
+            "--scan-points asks for {}, the stored maxima were scanned on {}",
+            describe_scan_budget(asked),
+            describe_scan_budget(stored)
+        ),
+        MaximaMismatch::Truncation { asked, .. } if options.max_rule.is_none() => {
             let name = match options.strategy {
                 Strategy::Buffer => "buffer",
                 Strategy::StochasticRounding => "stochastic-rounding",
                 Strategy::Unit => "unit",
                 Strategy::Quota => "quota",
             };
-            return Some(format!("{name} strategy truncates at {share}"));
+            format!("{name} strategy truncates at {asked}")
         }
-        return Some(format!(
-            "--max-truncation asks for {share}, the stored maxima were truncated at {}",
-            stored.excess_share
-        ));
-    }
-    if stored.channels.len() != artifact.channels.len() {
-        return Some(format!(
-            "the stored maxima cover {} channels, the artifact has {}",
-            stored.channels.len(),
-            artifact.channels.len()
-        ));
-    }
-    None
+        MaximaMismatch::Truncation { asked, stored } => format!(
+            "--max-truncation asks for {asked}, the stored maxima were truncated at {stored}"
+        ),
+        MaximaMismatch::Channels { stored, artifact } => channels(stored, artifact),
+    };
+    info!("scan:     not reading stored maxima: {why}");
 }
 
 /// The unweighter of a run, and the scan its maxima are.
@@ -1100,8 +1178,8 @@ struct RunMaxima {
 }
 
 /// The run's unweighter: the artifact's stored maxima where they were scanned
-/// under the budget and rule this run asks for and no rescan is asked for,
-/// a scan of the frozen grids otherwise. Either way the log says which, and
+/// under the run's own [`recipe`] and no rescan is asked for, a scan of the
+/// frozen grids under that recipe otherwise. Either way the log says which, and
 /// on a scan why the stored maxima were not used.
 ///
 /// A [`Stage::ScanOnly`] run always scans, on the options' seed itself; a
@@ -1115,45 +1193,33 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
     stage: Stage,
     observable: Observable,
 ) -> Result<RunMaxima, GenerateError> {
-    let rule = options.max_rule;
+    let record = artifact.maxima_scan.as_ref();
+    let (budget, rule) = recipe(options, artifact.stored_maxima.as_ref().zip(record));
+    let chosen = record.is_some_and(is_chosen);
     let seed = match stage {
         Stage::ScanOnly => options.seed,
         Stage::Sample => scan_seed(options.seed),
     };
     if stage == Stage::Sample {
-        let why = match &artifact.stored_maxima {
-            None => Some(format!(
-                "the artifact stores no maxima (format version {})",
+        match &artifact.stored_maxima {
+            None => info!(
+                "scan:     not reading stored maxima: the artifact stores no maxima (format \
+                 version {})",
                 artifact.format_version
-            )),
-            Some(_) if options.rescan => Some("--rescan asks for a scan".to_string()),
-            Some(stored) => stored_maxima_mismatch(stored, artifact, options),
-        };
-        match (&artifact.stored_maxima, why) {
-            (Some(stored), None) => {
-                let scan = Unweighter::from_stored(
-                    integ,
-                    artifact.channels.iter().map(|c| &c.grid),
-                    &stored.channels,
-                    seed,
-                )?;
-                info!(
-                    "maxima:   stored by integrate: {}, {}, scan seed {}; not scanned",
-                    describe_scan_budget(stored.budget.into()),
-                    describe_rule(rule),
-                    stored.seed
-                );
-                let scan = scaled(scan, options.max_scale);
-                report_efficiency(&scan, artifact, rule, observable, options.on_scan);
-                return Ok(RunMaxima {
-                    unweighter: scan,
-                    source: MaximaSource::Stored,
-                    scan: ScanSummary::stored(artifact, observable)
-                        .expect("the maxima just read are stored"),
-                });
+            ),
+            Some(_) if options.rescan => {
+                info!("scan:     not reading stored maxima: --rescan asks for a scan")
             }
-            (_, Some(why)) => info!("scan:     not reading stored maxima: {why}"),
-            (None, None) => unreachable!("no stored maxima always gives a reason"),
+            Some(stored) => {
+                match stored_maxima_mismatch(stored, artifact.channels.len(), (budget, rule)) {
+                    Some(mismatch) => log_mismatch(&mismatch, options, chosen),
+                    None => {
+                        return read_maxima(
+                            integ, artifact, stored, options, rule, chosen, seed, observable,
+                        )
+                    }
+                }
+            }
         }
     }
     let scan = Unweighter::try_scan_stoppable(
@@ -1161,7 +1227,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
         artifact
             .channels
             .iter()
-            .map(|c| (&c.grid, options.scan_points.draws_for(c.neval))),
+            .map(|c| (&c.grid, budget.draws_for(c.neval))),
         seed,
         rule,
         Some(stop),
@@ -1169,7 +1235,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
     .ok_or(GenerateError::ScanStopped)?;
     let summed_maximum = scan.total_w_max() * observable.per_natural_unit();
     let summary = ScanSummary {
-        budget: options.scan_points,
+        budget,
         excess_share: rule.excess_share(),
         seed,
         source: ScanSource::Generate,
@@ -1177,18 +1243,61 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
         expected_acceptance: expected_acceptance(artifact, summed_maximum),
     };
     let scan = scaled(scan, options.max_scale);
-    report_scan(
-        &scan,
-        artifact,
-        options.scan_points,
-        rule,
-        observable,
-        options.on_scan,
-    );
+    report_scan(&scan, artifact, budget, rule, observable, options.on_scan);
     Ok(RunMaxima {
         unweighter: scan,
         source: MaximaSource::Scanned,
         scan: summary,
+    })
+}
+
+/// The run's unweighter over the artifact's `stored` maxima, which were scanned
+/// under `rule`; `seed` is what the streams a scan would draw on are seeded
+/// with.
+#[allow(clippy::too_many_arguments)]
+fn read_maxima<I: ChannelIntegrand + Sync>(
+    integ: &I,
+    artifact: &IntegrateArtifact,
+    stored: &StoredMaxima,
+    options: &GenerateOptions<'_>,
+    rule: MaxRule,
+    chosen: bool,
+    seed: u64,
+    observable: Observable,
+) -> Result<RunMaxima, GenerateError> {
+    let scan = Unweighter::from_stored(
+        integ,
+        artifact.channels.iter().map(|c| &c.grid),
+        &stored.channels,
+        seed,
+    )?;
+    info!(
+        "maxima:   stored by {}: {}, {}, scan seed {}; not scanned",
+        if chosen { "scan-maxima" } else { "integrate" },
+        describe_scan_budget(stored.budget.into()),
+        describe_rule(rule),
+        stored.seed
+    );
+    let default = default_max_rule(Strategy::Buffer);
+    if chosen && options.strategy == Strategy::Buffer && rule != default {
+        let share = default.excess_share();
+        info!(
+            "maxima:   --strategy buffer truncates at {share} by default; this run reads maxima \
+             truncated at {}{}, as scan-maxima stored them. Name --max-truncation {share} to \
+             scan at the default",
+            rule.excess_share(),
+            match rule {
+                MaxRule::Extremum => " (the largest weight seen)",
+                MaxRule::Truncated { .. } => "",
+            }
+        );
+    }
+    let scan = scaled(scan, options.max_scale);
+    report_efficiency(&scan, artifact, rule, observable, options.on_scan);
+    Ok(RunMaxima {
+        unweighter: scan,
+        source: MaximaSource::Stored,
+        scan: ScanSummary::stored(artifact, observable).expect("the maxima just read are stored"),
     })
 }
 
@@ -1202,7 +1311,7 @@ fn scaled(mut scan: Unweighter, factor: f64) -> Unweighter {
 }
 
 /// How a maximum rule reads in the log.
-fn describe_rule(rule: MaxRule) -> String {
+pub fn describe_rule(rule: MaxRule) -> String {
     match rule {
         MaxRule::Extremum => "the largest weight seen".to_string(),
         MaxRule::Truncated { excess_share } => format!("truncated at {excess_share}"),
@@ -1682,10 +1791,7 @@ fn generate_proton_sample(
     refuse_sampled_fault(integ.fault())?;
     let maxima = scanned?;
     if stage == Stage::ScanOnly {
-        return Ok(Generated::Maxima(stored_maxima(
-            &maxima.unweighter,
-            options,
-        )));
+        return Ok(Generated::Maxima(stored_maxima(&maxima)));
     }
 
     let alpha_qed = evaluated
@@ -3245,10 +3351,9 @@ mod tests {
         let options = GenerateOptions {
             seed: 1,
             strategy: Strategy::Buffer,
-            scan_points: ScanBudget::PerChannel(10),
-            max_rule: MaxRule::Extremum,
+            scan_points: Some(ScanBudget::PerChannel(10)),
+            max_rule: Some(MaxRule::Extremum),
             rescan: false,
-            max_rule_named: true,
             max_scale: 1.0,
             reweight: None,
             out: out.clone(),

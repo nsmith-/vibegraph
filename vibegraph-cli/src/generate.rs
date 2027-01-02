@@ -34,8 +34,8 @@ use clap::{Args, ValueEnum};
 use vibegraph::artifact::IntegrateArtifact;
 use vibegraph::diagrams::{parse_proc_card, ParsingOptions, SupportedCard};
 use vibegraph::generate::{
-    check_collider_energy, check_process, default_max_rule, generate, reads_parton_densities,
-    sample_pull, GenerateAssets, GenerateError, GenerateOptions, MaximaSource, OutputEncoding,
+    check_collider_energy, check_process, generate, reads_parton_densities, sample_pull,
+    GenerateAssets, GenerateError, GenerateOptions, MaximaSource, OutputEncoding,
     Strategy as SampleStrategy,
 };
 use vibegraph::lhef::write::InputsRead;
@@ -61,13 +61,6 @@ use crate::tui;
 
 /// Default output file.
 const DEFAULT_OUTPUT: &str = "events.lhe";
-
-/// Default `--scan-points`. Measured on the 24-channel `p p > l+ l- j` grids, a
-/// flat per-channel budget and the integration's own allocation sit on the same
-/// trade-off curve between the summed maximum (which sets acceptance) and the
-/// cross-section share above the maxima, so the allocation that costs nothing to
-/// compute is the default. [`ScanBudget`] carries what the curve is.
-const DEFAULT_SCAN_POINTS: &str = "share";
 
 /// How the accept/reject weights become the file's events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -197,33 +190,33 @@ pub(crate) struct GenerateArgs {
 
     /// Points the frozen `w_max` scan spends on *each* channel, or `share` to give
     /// every channel the integration's own per-channel budget instead, or
-    /// `share*K` for `K` times that budget (never stored by `integrate`, so it
-    /// always scans). What the
-    /// budget buys depends on `--max-truncation`: at zero a larger budget raises
-    /// the maxima, trading acceptance for fewer events above them; under a
-    /// truncation it sharpens the quantile the maxima converge to.
+    /// `share*K` for `K` times that budget. What the budget buys depends on
+    /// `--max-truncation`: at zero a larger budget raises the maxima, trading
+    /// acceptance for fewer events above them; under a truncation it sharpens the
+    /// quantile the maxima converge to. Defaults to `share`, or to what
+    /// `scan-maxima` stored.
     #[arg(
         long,
         value_name = "N|share|share*K",
-        default_value = DEFAULT_SCAN_POINTS,
         value_parser = parse_scan_budget
     )]
-    pub(crate) scan_points: ScanBudget,
+    pub(crate) scan_points: Option<ScanBudget>,
 
     /// Share of each channel's scanned cross section its maximum may leave above
     /// itself. `0` takes the largest weight the scan saw instead; a larger share
     /// lowers the maxima, accepting more trials and giving more of the accepted
-    /// events a weight above one. Defaults to 0.003 under `--strategy quota` and
-    /// `unit`, which write those events as copies, and to MadGraph's 0.01 under
-    /// `buffer`; `integrate` stores maxima at 0.003, so a `buffer` run rescans
-    /// unless this names 0.003.
+    /// events a weight above one. Defaults to what `scan-maxima` stored; on an
+    /// artifact it was not run on, to 0.003 under `--strategy quota` and `unit`,
+    /// which write those events as copies, and to MadGraph's 0.01 under `buffer`.
+    /// `integrate` stores maxima at 0.003, so a `buffer` run on its artifact scans
+    /// again unless this names 0.003.
     #[arg(long, value_name = "SHARE", value_parser = parse_excess_share)]
     pub(crate) max_truncation: Option<f64>,
 
-    /// Scan for the maxima even where the artifact stores some `integrate`
-    /// scanned under the same `--scan-points` and `--max-truncation`. Without it
-    /// those stored maxima are read and no scan runs; a different budget or
-    /// truncation scans anyway, and the log says which.
+    /// Scan for the maxima even where the artifact stores some scanned under the
+    /// same `--scan-points` and `--max-truncation`. Without it those stored maxima
+    /// are read and no scan runs; a different budget or truncation scans anyway,
+    /// and the log says which.
     #[arg(long)]
     pub(crate) rescan: bool,
 
@@ -327,13 +320,9 @@ fn parse_excess_share(raw: &str) -> Result<f64, String> {
     }
 }
 
-/// The rule the run reads its maxima off. The share is validated by the parser,
-/// so a run that reached here has one.
-fn max_rule(args: &GenerateArgs) -> MaxRule {
-    match args.max_truncation {
-        Some(share) => MaxRule::truncated(share).expect("--max-truncation is a share below one"),
-        None => default_max_rule(args.strategy.into()),
-    }
+/// The rule a `--max-truncation` names, a share [`parse_excess_share`] took.
+pub(crate) fn truncation(share: f64) -> MaxRule {
+    MaxRule::truncated(share).expect("--max-truncation is a share below one")
 }
 
 /// The reweight card's hypotheses and how to evaluate them, resolved against the
@@ -667,9 +656,8 @@ pub(crate) fn run(args: &GenerateArgs, network: NetworkPolicy) -> Result<(), Cli
         seed,
         strategy: args.strategy.into(),
         scan_points: args.scan_points,
-        max_rule: max_rule(args),
+        max_rule: args.max_truncation.map(truncation),
         rescan: args.rescan,
-        max_rule_named: args.max_truncation.is_some(),
         max_scale: args.max_scale,
         reweight,
         out: args.out.clone(),
