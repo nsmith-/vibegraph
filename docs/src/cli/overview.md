@@ -295,7 +295,8 @@ below the `Auto` line that lists a mode no tree-level vertex gives.
 `integrate` refuses a card it cannot honour: a
 non-zero value for a parameter the restriction zeroes, a value other than one
 for a parameter the restriction fixes to one, and a value that splits two
-parameters the restriction merged. A value for a mass or width the model
+parameters the restriction merged (a card that sets the first of them and
+leaves the other out gives both the first's value, as MadGraph does). A value for a mass or width the model
 computes, such as the W mass in the Standard Model, is ignored, as MadGraph
 ignores it, with a warning when it disagrees with the computed one. An entry
 the model has no parameter for is ignored with a warning naming its block,
