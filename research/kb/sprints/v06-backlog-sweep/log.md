@@ -301,3 +301,7 @@
   pairings are weighted by their vetoed amplitudes. Its gate: 2698 passed, 0 failed. Closed:
   `onshell-veto-lists-differing-per-line-refused`. `onshell-veto-with-pairing-weighted-cut-refused` waits only for two private
   cards. Filed: `feature/same-process-number-with-different-veto-lists-refused`. Part 3, a veto on a decay, is running.
+* **I1, interim.** The effective sample is the relative error in disguise, so it refuses cancelling cards whose errors are honest.
+  Decision [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md): count on |w|, accept with a warning,
+  no early end. `effective_points` and `support_points` go into the result record after M2. `feat-nlo` has
+  signed weights and inherits this: for the next NLO notice.
