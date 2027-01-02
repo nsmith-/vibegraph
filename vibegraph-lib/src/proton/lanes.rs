@@ -220,12 +220,21 @@ fn gather_vectors<const N: usize>(
 where
     Lanes<N>: SupportedLanes<N>,
 {
+    lane_vectors(ext, |k, e| &store[at(k) * ext + e])
+}
+
+/// Momenta `0..ext` of a pack whose lane `k` holds `at(k, e)` for momentum `e`.
+pub(super) fn lane_vectors<'v, const N: usize>(
+    ext: usize,
+    at: impl Fn(usize, usize) -> &'v V,
+) -> Vec<LorentzVector<LaneField<N>>>
+where
+    Lanes<N>: SupportedLanes<N>,
+{
     (0..ext)
         .map(|e| {
             let lane = |c: fn(&V) -> f64| {
-                LaneField::from_lanes(&std::array::from_fn::<f64, N, _>(|k| {
-                    c(&store[at(k) * ext + e])
-                }))
+                LaneField::from_lanes(&std::array::from_fn::<f64, N, _>(|k| c(at(k, e))))
             };
             LorentzVector::new(
                 lane(|p| p.e()),

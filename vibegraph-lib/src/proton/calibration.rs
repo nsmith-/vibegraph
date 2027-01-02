@@ -15,6 +15,7 @@
 
 use super::*;
 
+use super::lanes::lane_vectors;
 use crate::hadronic::LaneSubprocess;
 use crate::helas::eval::LaneField;
 
@@ -74,19 +75,7 @@ impl GroupTerms {
 /// The points `pack` of `block` as lanes, a short pack padded with its first.
 fn gather(block: &[CalibrationPoint], pack: &[usize]) -> Vec<LorentzVector<LaneField<PACK>>> {
     let at = |k: usize| &block[pack[if k < pack.len() { k } else { 0 }]].cm;
-    (0..block[pack[0]].cm.len())
-        .map(|e| {
-            let lane = |c: fn(&V) -> f64| {
-                LaneField::from_lanes(&std::array::from_fn::<f64, PACK, _>(|k| c(&at(k)[e])))
-            };
-            LorentzVector::new(
-                lane(|p| p.e()),
-                lane(|p| p.px()),
-                lane(|p| p.py()),
-                lane(|p| p.pz()),
-            )
-        })
-        .collect()
+    lane_vectors(at(0).len(), |k, e| &at(k)[e])
 }
 
 impl<'a> ProtonIntegrand<'a> {
