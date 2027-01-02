@@ -20,8 +20,8 @@ const SINGLE: &str = "identical_decay_pairing=single";
 /// `cut_decays = F`.
 ///
 /// MadEvent keeps one pairing, which is this crate's `single` mode. Its default
-/// keeps both and their interference, 0.8% above on the unvetoed card, so a
-/// vetoed card integrated in the default mode is not expected to agree.
+/// keeps both and their interference, 0.8% above on the card with and without its
+/// `$`, so in the default mode the two must stay apart.
 #[test]
 fn onshell_veto_chain_rows() {
     let table = Table::load("onshell_veto_chain_sigma_reference.json");
@@ -35,11 +35,7 @@ fn onshell_veto_chain_rows() {
             Today::Refuses("is on the decay 'h > e+ e- mu+ mu-', which is not supported"),
         ),
         ("zh_h4l", "", Today::Agrees { target_rel: 2e-3 }),
-        (
-            "zev_veto",
-            "",
-            Today::Refuses("its cut_decays = F exemption varies across pairings"),
-        ),
+        ("zev_veto", "", Today::Deviates { target_rel: 2e-3 }),
         ("zev_veto", SINGLE, Today::Agrees { target_rel: 3e-3 }),
         ("zev", SINGLE, Today::Agrees { target_rel: 3e-3 }),
         ("zev", "", Today::Deviates { target_rel: 3e-3 }),

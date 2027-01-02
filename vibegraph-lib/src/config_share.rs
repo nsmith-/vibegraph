@@ -230,11 +230,35 @@ pub fn hadronic(
         &channel_members,
         model,
         n_channels,
-        totals,
+        &configuration_totals(integ, totals),
         unit,
     )?;
-    assert_eq!(shares.len(), integ.share_count(), "one entry per share");
+    let counted: usize = integ
+        .parts()
+        .iter()
+        .map(|part| part.configuration_share_count())
+        .sum();
+    assert_eq!(shares.len(), counted, "one entry per configuration share");
     Ok((shares, members))
+}
+
+/// The shares of `totals` that are configurations', part after part: each
+/// part's own, without its process lines' that follow them.
+fn configuration_totals(integ: &MultiplicitySum<'_>, totals: &[ShareResult]) -> Vec<ShareResult> {
+    if totals.is_empty() {
+        return Vec::new();
+    }
+    integ
+        .parts()
+        .iter()
+        .enumerate()
+        .flat_map(|(k, part)| {
+            let at = integ.share_offset(k);
+            totals[at..at + part.configuration_share_count()]
+                .iter()
+                .copied()
+        })
+        .collect()
 }
 
 /// [`hadronic`] over each part's channels given as the `(group, channel)` pairs
@@ -311,7 +335,7 @@ pub(crate) fn hadronic_from_pairs(
 mod tests {
     use super::*;
     use crate::artifact::IntegrateArtifact;
-    use crate::diagrams::{forbidden_onshell_ids, parse_proc_card, ParsingOptions};
+    use crate::diagrams::{forbidden_onshell_lists, parse_proc_card, ParsingOptions};
     use crate::hadronic::channel_diagrams;
     use crate::hadronic::ShareResult;
     use crate::multiplicity::{multiplicity_groups_of_with, MultiplicityGroups};
@@ -472,7 +496,7 @@ mod tests {
             &artifact.inputs.decays,
         )
         .unwrap();
-        let forbidden = forbidden_onshell_ids(&parsed, &model).unwrap();
+        let forbidden = forbidden_onshell_lists(&parsed, &model).unwrap();
         let MultiplicityGroups { groups, .. } = multiplicity_groups_of_with(
             artifact.sets.clone(),
             artifact.sets.iter().map(|_| None).collect(),
@@ -517,7 +541,7 @@ mod tests {
         let clock = Instant::now();
         let sets = generate_from_proc_card_in(&parsed, &model, EnumerationPool::Auto).unwrap();
         eprintln!("enumerated in {:.1} s", clock.elapsed().as_secs_f64());
-        let forbidden = forbidden_onshell_ids(&parsed, &model).unwrap();
+        let forbidden = forbidden_onshell_lists(&parsed, &model).unwrap();
         let clock = Instant::now();
         let MultiplicityGroups { groups, .. } =
             multiplicity_groups_of(sets.clone(), &forbidden, &model, &evaluated, &rc).unwrap();

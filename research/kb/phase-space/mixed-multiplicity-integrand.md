@@ -80,6 +80,23 @@ understated than not, so the warning is a prompt to look, not a gate.
 `a_survey_flags_trained_grids_that_miss_a_region_it_sampled` pins it on a
 constructed integrand.
 
+## Per process line
+
+A part can hold several of the card's lines, and a flavour group can hold members
+of several, since the partition reads only the matrix element. `integrate`
+reports each line's own σ (`process_lines`). Where a part holds one line, its σ
+is the part's. Where it holds several, each point's value is split over the
+lines as it is over the configurations, by extra shares that end the part's own
+(`ProtonIntegrand::use_process_lines`): a group of one line gives it the whole
+term, and a mixed group divides the term by the members' luminosities, each
+under its ordering's cut, pairing weight and matched reweighting. The shares
+are summed over the channels as the points are drawn, so they cost one pair of
+sums per line and nothing per channel. A part of one line lays out no such share.
+
+`process_lines::SetLines` maps diagram sets to lines: by the enumeration's own
+counts from a proc card, and from a diagram artifact by the sets' `@N`, which
+cannot tell neighbouring lines of one number apart.
+
 ## Channels
 
 Each part builds its channels as a single-multiplicity proton run does,

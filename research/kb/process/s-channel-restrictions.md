@@ -155,9 +155,41 @@ Scope of `$` here:
 - **`$` inside a decay** is refused (`Unsupported::DecayOnShellVeto`,
   [backlog](../backlog/feature/onshell-veto-on-decay-refused.md)). `z > e+ e- $ a` would be
   vacuous anyway: a two-body decay has no propagator, and a zero-width photon no window.
-- **Different `$` lists on different lines** of one card are refused
-  (`DiagramError::MixedOnShellVeto`,
-  [backlog](../backlog/feature/onshell-veto-lists-differing-per-line-refused.md)).
+- **Each process line has its own `$` list,** and it marks the subprocesses of that line
+  only (`OnShellLists`, found by the process number a diagram records). Subprocesses
+  marked differently never share a flavour group, even on one matrix element:
+  MadGraph keeps them apart too, since `IdentifyMETag` holds the process number and
+  each leg's `onshell` flag (`helas_objects.py:59`). Measured against MadGraph 3.7.1:
+  the amplitudes of `e+ e- > z mu+ mu- $ z` beside `e+ e- > z ta+ ta- $ h`, per diagram
+  (`chain_jamps/ee_to_llz_vetoes_per_line.json`), and the σ of
+  `u u~ > e+ e- $ z` beside `d d~ > e+ e- $ h`
+  (`onshell_veto_lists_sigma_reference.json`).
+- **Two lines that give the same subprocess**: in MadGraph neither wins. It generates and
+  keeps both, each marked by its own list, and sums them. Run on 3.7.1:
+  `e+ e- > mu+ mu- $ z` beside the same with `$ h` writes one directory with the vetoed
+  `Z` and one without, or, both `@1`, two matrix elements in one directory
+  (`output standalone` keeps only the last line's). This crate refuses such a card
+  (`DiagramError::DuplicateSubprocess`), with or without a `$`, because the sum counts the
+  subprocess twice. Two lines may still share a subprocess's particles with disjoint
+  polarizations or decay assignments, and then each keeps its own line's list.
+- **Two lines with one process number (`@N`) and different lists** are refused
+  (`DiagramError::MixedOnShellVeto`): a diagram records the number of its line and
+  nothing else of it. MadGraph accepts them. Different numbers, which is what
+  unnumbered lines get, avoid the refusal.
+- **With a pairing-weighted `cut_decays = F` filter**
+  ([identical particles across decays](identical-particles-across-decays.md)) each
+  pairing's weight is formed from the amplitude the veto leaves it,
+  `w_p = |M'_p|² / Σ_q |M'_q|²`, the amplitude the integrand uses. Each pairing
+  amplitude therefore has a veto of its own, on its own diagrams
+  (`OnShellVeto::pairings`). The choice is forced, given that the weights of the
+  unvetoed card are `|M_p|²` shares: `M' = Σ_p M'_p`, so these weights sum to one
+  wherever some `M'_p` survives, and shares of the unvetoed `|M_p|²` would give part
+  of `|M'|²` to a pairing whose diagrams are all zeroed there.
+  **Where every `M'_p` vanishes, `M'` does too**, and the integrand is zero whatever
+  the weights are, which then read zero. On `u d~ > z e+ ve $ w+, z > e+ e-` that
+  happens where √s and both positron–neutrino masses are on the W window.
+  MadGraph has no reference for this: it keeps one pairing, and that is
+  `identical_decay_pairing = single`.
 - Reweighting refuses `$` processes
   ([backlog](../backlog/feature/reweight-forbidden-schannel-and-as-refused.md)).
 
@@ -178,6 +210,13 @@ other and neither in the window. [^n38-s3]
 | `t > b e+ ve $ w+` | 1.43508e-3 ± 7.4e-7 GeV | 1.43423e-3 ± 4.8e-7 | −0.97 |
 | `p p > e+ e- $ z`, dy13 card | 303.83 ± 0.27 | 303.84 ± 0.14 | +0.05 |
 | `e+ e- > mu+ mu- z $ z, z > e+ e-` | 2.97134e-4 ± 3.6e-7 | 2.97573e-4 ± 2.2e-7 (+0.15%) | +1.05 |
+
+`u d~ > z e+ ve $ w+, z > e+ e-` at 250 × 250 GeV and `cut_decays = F`
+(`onshell_veto_chain_sigma_reference.json`), against MadEvent's
+1.42138e-4 ± 1.2e-7 pb: `identical_decay_pairing = single` reads
+1.42058e-4 ± 2.2e-7 (−0.06 %, pull −0.3) and gates. The default `all`, which keeps
+both pairings and their interference, reads 1.43096e-4 ± 1.6e-7, +0.67 %, the
+registered deviation of that mode: the card without its `$` is +0.82 % above.
 
 Known-wrong comparisons (the unrestricted runs): 2023.95 pb at the pole, 51.28 pb at
 100 GeV, 933.15 pb for Drell–Yan.

@@ -14,8 +14,10 @@ sources:
   - {id: p1, resource: "../../sprints/two-to-six-gate/sessions/P1-report.md", title: "two-to-six-gate P1 report, Found 1"}
   - {id: b1, resource: "../../sprints/two-to-six-gate/sessions/B1-report.md", title: "two-to-six-gate B1 report, Found 4"}
 ---
-- **Per iteration:** `combine_channels` averages each channel's
-  `combine_kept` χ²/dof, which is formed against each iteration's own σᵢ.
+- **Per iteration:** since sprint P a channel's χ²/dof is its iterations' scatter over their mean
+  quoted variance, and a run's divides each residual by that residual's own variance
+  ([the two forms](../../phase-space/convergence-stop-rule.md)). Neither overflows, and neither flags a run
+  that missed a tail: [18 of 48 runs](quoted-error-too-small-when-a-spike-is-missed.md) of one card.
   `budget.rs`'s module doc explains why that statistic is meaningless under
   Pareto-tail weights. Related:
   `vegas-chi2-per-dof-overflows-on-wide-splits` (fixed by sprint M S1).

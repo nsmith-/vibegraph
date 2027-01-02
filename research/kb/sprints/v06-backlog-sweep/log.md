@@ -265,3 +265,69 @@
   their outcome is [P13](decisions/P13-do-not-reproduce-stale-on-shell-flags.md). Filing upstream is the owner's, and the
   reproducer must first run on MadGraph's latest release. The dump writer is about 17 times faster on one
   channel, with an identical dump. Read by the orchestrator, not re-run.
+* **D1 merged** (a3ab9487): decay chains that stitch a boson, a Dirac fermion or a Majorana run, where they were
+  refused. The refusal had hidden a double-counted diagram (`n n Z` with both decaying: 4 where MadGraph has 3),
+  also fixed. The item stays open for the heavy-neutral-lepton rows and the 38 private cards. Filed:
+  `validation/c-odd-structure-on-identical-dirac-pair-accepted`. D1 goes on with colour flows through epsilon and
+  sextet vertices, which run now without a check and are refused if that fails, and a committed σ gate. V1 may start
+  its third item. The orchestrator is re-running the rows, with and without the re-orientation.
+* **A1, interim.** The fix is committed (7901e1ff): 137 standalone rows agree with the list of known disagreements
+  empty, by its report. A vertex whose partner is split over two couplings will take the partner's own terms, which
+  needs no change in `helas/eval/run.rs`. The orchestrator asked for tests with one of the couplings switched off.
+* **A1 corrects its census:** `MSSM_SLHA2` has the defect at its default card, on the pseudoscalar Higgs coupling to
+  two different charginos, where the sign is wrong. Its first message said none, and the orchestrator had passed
+  that on. It measures `b b~ > x1+ x2-` against MadGraph, before and after, on the model's own card.
+* **M3 merged** (dde9e44f): an integrand that no point passes is refused early (P2), and one iteration can no longer set
+  χ²/dof (P5). `vegas-printed-chi2-overflows` is closed; `zero-weight-integrand-runs-to-point-cap` waits for the user's
+  wording. Filed: `validation/quoted-error-too-small-when-a-spike-is-missed` (high) and
+  `performance/reported-stage-sized-from-empty-pilot-iterations`. The orchestrator re-runs the command-line tests with and
+  without the rule.
+* **D1 checked** on a3ab9487 by the orchestrator: 9 chain tests pass, with the worst graph of every printed row below 1e-13;
+  without `orient_fermion_lines` three of them fail, as reported. Not re-run: the two MSSM cross sections.
+* **M3 checked** on dde9e44f by the orchestrator: both command-line tests, the 6 support refusals and 121 budget and VEGAS
+  tests pass; with the give-up test disabled both command-line tests fail, as reported.
+* **I1 dispatched early.** It was planned after M1, but it owns `support.rs` and the report in `budget.rs`, which neither M2
+  nor M1 touches. The private cards are not in valdb, so it works on public signed cards.
+* **A1, interim: the charged-coupling defect is worth 37%** on `b b~ > x1+ x2-` with the MSSM of MadGraph's own tree at its
+  default card (9.365 against 6.816 fb; 6.818 after the fix). Split partners now bind, on 12 rows of a new toy.
+  Filed: `validation/one-directional-vertex-loses-diagrams` (high). The compile refusal covers what remains, and a
+  warning names models whose vertex has no conjugate. The orchestrator re-runs the cross section itself.
+* **The 37% is confirmed** by the orchestrator, from its own MadGraph directory and cards: `b b~ > x1+ x2-`, 1500 GeV, 5 seeds
+  a side, 9.3609(20) fb here before the fix and 6.8162(28) in MadGraph 3.7.1. Which releases have the error is for A1 to say. For the
+  release notes, and for the owner to judge whether it needs a patch release before v0.6.
+* **Hermetic gate on 9ad76251** (H1, S1, G2's second part, D1 and M3 added), run by the orchestrator without the submodule:
+  `cargo fmt` and both `clippy` forms clean, 2710 passed, 0 failed, 32 ignored, script self-tests pass.
+* **V1's first two parts merged** (7e0a80eb as 2a57b2a8): each process line vetoes its own `$` list, and a vetoed card's
+  pairings are weighted by their vetoed amplitudes. Its gate: 2698 passed, 0 failed. Closed:
+  `onshell-veto-lists-differing-per-line-refused`. `onshell-veto-with-pairing-weighted-cut-refused` waits only for two private
+  cards. Filed: `feature/same-process-number-with-different-veto-lists-refused`. Part 3, a veto on a decay, is running.
+* **I1, interim.** The effective sample is the relative error in disguise, so it refuses cancelling cards whose errors are honest.
+  Decision [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md): count on |w|, accept with a warning,
+  no early end. `effective_points` and `support_points` go into the result record after M2. `feat-nlo` has
+  signed weights and inherits this: for the next NLO notice.
+* **The user answered (2027-01-02).** P3 is confirmed: reproduce, and write an upstream report. P4: a run-card flag may add
+  dark-matter codes if CMS patches MadGraph to count them. MadGraph has no such list for cuts; MadWeight has one.
+  **The validator request has been relayed by the user;** its answer comes on `steering/sprint-p-inputs` of valdb.
+* **V1 checked** on 2a57b2a8 by the orchestrator: 22 veto and pairing tests pass, and every required row of
+  `cli_onshell_veto` agrees with MadEvent, as do the four rows of `onshell_veto_list_rows` (`dy_two_lists` 481.93(24) against
+  481.89(34) pb). Not re-run: `zev_veto`. The orchestrator's first try failed on a full disk, and then on a PDF set
+  missing from its checkout.
+* **The validator has answered,** through `vg-planner`: 79 cards, 11 models and the facts
+  ([summary](validator-inputs.md#the-answer)). The orchestrator read the `setcuts.f` diff, the per-subprocess σ and three cards. One line of
+  the message was wrong: stock MadGraph does not reject every bbDM event, it skips the cut. **P4's flag will be built:** CMS does
+  patch MadGraph. Wave 3 starts: L1–L4 dispatched.
+* **M2 merged** (81334f8f as 081e2a93): **wave 1 is complete.** Its gate on 86b77650: 2710 passed, 0 failed, 32 ignored; its banked
+  layer (`validation/validate.sh`) is still running. One conflict, the import list of `integrate.rs`, resolved by the
+  orchestrator. Closed: its four items. Filed: `hygiene/second-signal-test-races-under-load`,
+  `feature/diagram-artifact-lacks-a-sets-process-line`, `hygiene/zeroed-part-prints-140-decimal-zeros`. For the owner:
+  valdb's `gpdb/parse.py` has to read schema 4 before the next campaign. T1 and M1 dispatched.
+
+* **L4, interim.** MadGraph's rule for a decay without nested parentheses, from its source and 23 cards. Decisions
+  [P16](decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md) (drop with a warning) and
+  [P17](decisions/P17-sum-two-lines-that-give-one-process.md) (sum equal lines with a warning). L4 commits after D1 and V1.
+* **I1: the four CMS cards missed a region.** Their refusals were right. P15 is amended so that it does not accept such a run.
+  The orchestrator unfolded the four tables itself and found the same single iterations.
+
+* **L1, interim:** MadGraph 3.7.1 repeats 0.3748(20) pb on card 408, as vibegraph reads; 3.5.7 reads low like the 2.9.18
+  reference. Suspected: a false Z pole in the older `get_channel_cut` (`genps.f`). One seed each so far. Allowed: the
+  upstream tag v2.9.18, in scratch.

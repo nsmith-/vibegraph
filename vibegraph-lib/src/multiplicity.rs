@@ -41,7 +41,8 @@
 use crate::artifact::{ChannelKey, ChannelSampler};
 use crate::budget::{integrate_channels, BlockAllocation, Budget, ConvergenceReport, StopSignal};
 use crate::diagrams::{
-    forbidden_onshell_ids, generate_from_proc_card_in, DiagramSet, EnumerationPool, SupportedCard,
+    forbidden_onshell_lists, generate_from_proc_card_in, DiagramSet, EnumerationPool, OnShellLists,
+    SupportedCard,
 };
 use crate::hadronic::{combine_channels, ChannelIntegration};
 use crate::helas::eval::{AmplitudeEvaluator, Lanes, SupportedLanes};
@@ -204,14 +205,14 @@ pub fn multiplicity_groups(
 ) -> Result<MultiplicityGroups, String> {
     let sets = generate_from_proc_card_in(parsed, model, enumeration)
         .map_err(|e| format!("failed to enumerate process: {e}"))?;
-    let forbidden = forbidden_onshell_ids(parsed, model).map_err(|e| e.to_string())?;
+    let forbidden = forbidden_onshell_lists(parsed, model).map_err(|e| e.to_string())?;
     multiplicity_groups_of(sets, &forbidden, model, evaluated, rc)
 }
 
 /// Decompose each phase space of a card's enumerated `sets` — a final-state
 /// multiplicity and a set of outgoing masses — into flavour groups, with the
-/// on-shell vetoes of the card's `forbidden` s-channels (PDG codes,
-/// [`forbidden_onshell_ids`]).
+/// on-shell vetoes of the card's `forbidden` s-channels, each process line's list
+/// on its own subprocesses ([`forbidden_onshell_lists`]).
 ///
 /// A phase space of single-particle final states (`p p > z`) whose cuts zero
 /// every one of its subprocesses outright ([`ProtonError::OneBodyCutToZero`])
@@ -219,7 +220,7 @@ pub fn multiplicity_groups(
 /// warning. A card left with no phase space at all is refused.
 pub fn multiplicity_groups_of(
     sets: Vec<DiagramSet>,
-    forbidden: &[i64],
+    forbidden: &OnShellLists,
     model: &UFOModel,
     evaluated: &EvaluatedModel,
     rc: &RunCard,
@@ -236,7 +237,7 @@ pub fn multiplicity_groups_of(
 pub fn multiplicity_groups_of_with(
     sets: Vec<DiagramSet>,
     precompiled: Vec<Option<AmplitudeEvaluator>>,
-    forbidden: &[i64],
+    forbidden: &OnShellLists,
     model: &UFOModel,
     evaluated: &EvaluatedModel,
     rc: &RunCard,
@@ -278,7 +279,7 @@ pub fn multiplicity_groups_of_with(
     );
     for (part, group) in all_parts.into_iter().zip(numbered) {
         let _group = progress::enter_group(group);
-        let groups = match derive_flavor_groups_with(part, model, evaluated, rc) {
+        let groups = match derive_flavor_groups_with(part, forbidden, model, evaluated, rc) {
             Ok(groups) => groups,
             Err(ProtonError::OneBodyCutToZero { process }) => {
                 tracing::warn!(
@@ -877,6 +878,7 @@ impl<'a> MultiplicitySum<'a> {
                 .map(|p| (p.groups().process_ids(), final_state_count(p)))
                 .collect::<Vec<_>>(),
         );
+        let mut faulted = false;
         let adaptations: Vec<AlphaAdaptation<f64>> = self
             .parts
             .iter_mut()
@@ -886,9 +888,17 @@ impl<'a> MultiplicitySum<'a> {
                     channels: Some(p.channel_count() as u64),
                     ..group
                 });
-                p.adapt_alphas(seed, n_survey, n_iter, damping)
+                // A part after one that ran into a fault keeps its starting
+                // weights: the run is refused.
+                let n_iter = if faulted { 0 } else { n_iter };
+                let adaptation = p.adapt_alphas(seed, n_survey, n_iter, damping);
+                faulted |= p.fault().is_some();
+                adaptation
             })
             .collect();
+        if faulted {
+            return adaptations;
+        }
         if self.parts.len() > 1 {
             let means: Vec<f64> = self.parts.iter().map(|p| p.survey_mean()).collect();
             let sd: Vec<f64> = adaptations
@@ -962,6 +972,32 @@ impl<'a> MultiplicitySum<'a> {
     /// sampled point ran into, which voids the run.
     pub fn fault(&self) -> Option<&SampledPointFault> {
         self.parts.iter().find_map(ProtonIntegrand::fault)
+    }
+
+    /// Per part and flavour group, whether the group's cuts accepted any point
+    /// evaluated so far ([`ProtonIntegrand::groups_passed_cuts`]). A part whose
+    /// values are not split over process lines keeps no count per group, and
+    /// every group of it takes the part's [`census`](Self::census), which
+    /// [`clear_census`](Self::clear_census) restarts.
+    pub fn groups_passed_cuts(&mut self) -> Vec<Vec<bool>> {
+        self.parts
+            .iter_mut()
+            .map(|p| {
+                if p.line_slot_count() > 0 {
+                    p.groups_passed_cuts()
+                } else {
+                    vec![p.census().passed_cuts > 0; p.groups().groups().len()]
+                }
+            })
+            .collect()
+    }
+
+    /// Raise `stop` at the first fault a point of any part runs into
+    /// ([`ProtonIntegrand::stop_at_fault`]).
+    pub fn stop_at_fault(&mut self, stop: &StopSignal) {
+        for p in &mut self.parts {
+            p.stop_at_fault(stop.clone());
+        }
     }
 
     /// Start every part's census over from zero.

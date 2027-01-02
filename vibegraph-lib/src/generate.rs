@@ -28,7 +28,7 @@ use crate::amplitude_probe::{self, ProbeError, PROBE_REL_TOL};
 use crate::artifact::{channel_map_digest, IntegrateArtifact, StoredMaxima, StoredScanBudget};
 use crate::budget::StopSignal;
 use crate::cuts::{Cuts, ForcedResonances};
-use crate::diagrams::{forbidden_onshell_ids, DiagramSet, SupportedCard};
+use crate::diagrams::{forbidden_onshell_lists, DiagramSet, OnShellLists, SupportedCard};
 use crate::hadronic::{
     compile_classes, compile_subprocesses_with, initial_spin_color_average, process_external_legs,
     refuse_polarized_frame, subprocess_diagrams, FixedBeamIntegrand, HadronicError, InitialState,
@@ -46,7 +46,7 @@ use crate::multiplicity::{
     multiplicity_groups_of_with, multiplicity_maps, refuse_exchanged_beam_orderings,
     refuse_mixed_multiplicity, refuse_one_body_final_state, MultiplicityGroups, MultiplicitySum,
 };
-use crate::onshell::{refuse_vetoed_pairing_weights, subprocess_vetoes};
+use crate::onshell::{subprocess_vetoes, with_pairing_vetoes};
 use crate::pairing::subprocess_pairing_splits;
 use crate::pdf::{PdfMember, PdfSet};
 use crate::phasespace::maps::MapOptions;
@@ -327,20 +327,6 @@ fn refuse_sampled_fault(fault: Option<&SampledPointFault>) -> Result<(), Generat
         Some(fault) => Err(err(format!("{fault}; the run is refused"))),
         None => Ok(()),
     }
-}
-
-/// [`refuse_sampled_fault`] for a run whose event file `out` is already in
-/// place: its events were drawn from points the fault weighted zero, so the
-/// file is removed with the refusal.
-fn refuse_emitted_fault(
-    out: &std::path::Path,
-    fault: Option<&SampledPointFault>,
-) -> Result<(), GenerateError> {
-    let refused = refuse_sampled_fault(fault);
-    if refused.is_err() {
-        let _ = std::fs::remove_file(out);
-    }
-    refused
 }
 
 /// Refuse an artifact whose recorded proc card no longer parses, in this build,
@@ -656,14 +642,9 @@ fn generate_sample(
         compile_subprocesses_with(sets, precompiled, model, evaluated)
     }
     .map_err(|e| err(format!("failed to compile subprocesses: {e}")))?;
-    let vetoes = subprocess_vetoes(
-        sets,
-        &evals,
-        &forbidden_onshell(parsed, model)?,
-        evaluated,
-        rc,
-    )
-    .map_err(|e| err(e.to_string()))?;
+    let forbidden = forbidden_onshell(parsed, model)?;
+    let vetoes = subprocess_vetoes(sets, &evals, &forbidden, evaluated, rc)
+        .map_err(|e| err(e.to_string()))?;
     refuse_polarized_frame(rc, &evals, model).map_err(|e| err(e.to_string()))?;
     let bounds: Vec<_> = evals
         .iter()
@@ -679,7 +660,6 @@ fn generate_sample(
         .collect();
     let cuts = Cuts::compile_with(rc, &legs, &ForcedResonances::of(&diagrams, evaluated))
         .map_err(|e| err(format!("failed to compile cuts: {e}")))?;
-    refuse_vetoed_pairing_weights(sets, &vetoes, &cuts).map_err(|e| err(e.to_string()))?;
     let final_masses: Vec<f64> = rep.external_particles()[rep.n_in()..]
         .iter()
         .map(|&id| evaluated.mass(id))
@@ -698,13 +678,7 @@ fn generate_sample(
                 .iter()
                 .map(|&set| (set, Some(&cuts)))
                 .collect();
-            reweight_plan(
-                &filtered,
-                &forbidden_onshell(parsed, model)?,
-                model,
-                evaluated,
-                l,
-            )
+            reweight_plan(&filtered, &forbidden.ids(), model, evaluated, l)
         })
         .transpose()?;
     let resonances: Vec<SubprocessResonances> = if has_decay_chains(parsed) {
@@ -728,6 +702,8 @@ fn generate_sample(
 
     let pairing_splits = subprocess_pairing_splits(sets, &cuts, model, evaluated)
         .map_err(|e| err(format!("failed to compile the pairing amplitudes: {e}")))?;
+    let vetoes = with_pairing_vetoes(vetoes, sets, &pairing_splits, &cuts, &forbidden, evaluated)
+        .map_err(|e| err(e.to_string()))?;
     let amps: Vec<&BoundAmplitude<f64>> = bounds.iter().collect();
     let mut integ = FixedBeamIntegrand::new(amps, &cuts, initial, final_masses, spin_color_avg);
     integ.use_onshell_veto(&vetoes, evaluated);
@@ -783,8 +759,12 @@ fn generate_sample(
     };
     let observable = initial.observable();
 
-    let (scan, maxima) = maxima_for(&integ, artifact, options, stage, observable)?;
+    let stop = options.stop.cloned().unwrap_or_default();
+    integ.stop_at_fault(stop.clone());
+    let scanned = maxima_for(&integ, artifact, options, &stop, stage, observable);
+    // A fault stops the scan, whose own error would only say that it stopped.
     refuse_sampled_fault(integ.fault())?;
+    let (scan, maxima) = scanned?;
     if stage == Stage::ScanOnly {
         return Ok(Generated::Maxima(stored_maxima(&scan, options)));
     }
@@ -839,8 +819,9 @@ fn generate_sample(
         systematics: None,
     };
 
-    let summary = emit_to(options, &mut source, &plan, strategy.as_ref())?;
-    refuse_emitted_fault(&options.out, integ.fault())?;
+    let summary = emit_to(options, &mut source, &plan, strategy.as_ref(), &|| {
+        refuse_sampled_fault(integ.fault())
+    })?;
     report_resonances(source.tally, summary.drawn);
     if reweight_plan.is_some() {
         source.audit.finish(&options.out)?;
@@ -1036,11 +1017,13 @@ fn stored_maxima_mismatch(
 /// on a scan why the stored maxima were not used.
 ///
 /// A [`Stage::ScanOnly`] run always scans, on the options' seed itself; a
-/// sampling run scans on a seed derived from the generation seed.
+/// sampling run scans on a seed derived from the generation seed. A raised
+/// `stop` abandons the scan.
 fn maxima_for<I: ChannelIntegrand + Sync>(
     integ: &I,
     artifact: &IntegrateArtifact,
     options: &GenerateOptions<'_>,
+    stop: &StopSignal,
     stage: Stage,
     observable: Observable,
 ) -> Result<(Unweighter, MaximaSource), GenerateError> {
@@ -1088,7 +1071,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
             .map(|c| (&c.grid, options.scan_points.draws_for(c.neval))),
         seed,
         rule,
-        options.stop,
+        Some(stop),
     )?
     .ok_or(GenerateError::ScanStopped)?;
     let scan = scaled(scan, options.max_scale);
@@ -1177,17 +1160,37 @@ fn report_scan(
     warn_on_empty_channels(scan, artifact);
 }
 
+/// `empty`, the channels a scan found no point of, as those the integration
+/// banked no cross section for and those it did.
+fn split_empty_channels(empty: &[usize], artifact: &IntegrateArtifact) -> (Vec<usize>, Vec<usize>) {
+    empty
+        .iter()
+        .partition(|&&j| artifact.channels[j].sigma_pb == 0.0)
+}
+
 /// A channel the frozen scan never reached is never drawn from, so its share of the
 /// banked cross section is simply missing from the sample. That is a property of the
-/// run worth saying out loud rather than a failure.
+/// run worth saying out loud rather than a failure. A channel with no cross section
+/// has no share to miss, and is reported apart.
 fn warn_on_empty_channels(scan: &Unweighter, artifact: &IntegrateArtifact) {
-    let empty = scan.empty_channels();
-    if !empty.is_empty() {
+    let (carrying_none, missed) = split_empty_channels(&scan.empty_channels(), artifact);
+    let total = artifact.channels.len();
+    if !carrying_none.is_empty() {
+        info!(
+            "{} of {total} channels carry no cross section in the integration (every point it \
+             drew there was cut away or had a zero matrix element) and are never drawn from; the \
+             sample misses nothing by them ({carrying_none:?})",
+            carrying_none.len(),
+        );
+    }
+    if !missed.is_empty() {
+        let share: f64 = missed.iter().map(|&j| artifact.channels[j].sigma_pb).sum();
         warn!(
-            "{} of {} channels produced no point in the weight scan and will never be drawn from \
-             ({empty:?}); their share of the banked cross section is missing from the sample",
-            empty.len(),
-            artifact.channels.len()
+            "{} of {total} channels produced no point in the weight scan and will never be drawn \
+             from ({missed:?}); their share of the banked cross section, {:.3e} of it, is missing \
+             from the sample",
+            missed.len(),
+            share / artifact.sigma_pb,
         );
     }
 }
@@ -1233,9 +1236,13 @@ fn emit_to(
     source: &mut dyn EventSource,
     plan: &EmitPlan,
     strategy: &dyn UnweightStrategy,
+    refusal: &dyn Fn() -> Result<(), GenerateError>,
 ) -> Result<EmitSummary, GenerateError> {
     let partial = partial_path(&options.out);
     let written = write_events(options, &partial, source, plan, strategy);
+    // Before the strategy's own error, which for a source that ended at the
+    // refusal would only say the sample could not be filled.
+    let written = refusal().and(written);
     match written {
         Ok(summary) => {
             std::fs::rename(&partial, &options.out).map_err(|e| {
@@ -1531,7 +1538,7 @@ fn generate_proton_sample(
                 .collect();
             reweight_plan(
                 &members,
-                &forbidden_onshell(parsed, model)?,
+                &forbidden_onshell(parsed, model)?.ids(),
                 model,
                 evaluated,
                 l,
@@ -1551,8 +1558,19 @@ fn generate_proton_sample(
         .enabled
         .then(|| RecordFill::new(&groups, model, pdf));
 
-    let (scan, maxima) = maxima_for(&integ, artifact, options, stage, Observable::CrossSection)?;
+    let stop = options.stop.cloned().unwrap_or_default();
+    integ.stop_at_fault(&stop);
+    let scanned = maxima_for(
+        &integ,
+        artifact,
+        options,
+        &stop,
+        stage,
+        Observable::CrossSection,
+    );
+    // A fault stops the scan, whose own error would only say that it stopped.
     refuse_sampled_fault(integ.fault())?;
+    let (scan, maxima) = scanned?;
     if stage == Stage::ScanOnly {
         return Ok(Generated::Maxima(stored_maxima(&scan, options)));
     }
@@ -1615,8 +1633,9 @@ fn generate_proton_sample(
         systematics,
     };
 
-    let summary = emit_to(options, &mut source, &plan, strategy.as_ref())?;
-    refuse_emitted_fault(&options.out, integ.fault())?;
+    let summary = emit_to(options, &mut source, &plan, strategy.as_ref(), &|| {
+        refuse_sampled_fault(integ.fault())
+    })?;
     report_resonances(source.tally, summary.drawn);
     if reweight_plan.is_some() {
         source.audit.finish(&options.out)?;
@@ -2065,10 +2084,13 @@ fn report(
     );
 }
 
-/// The card's forbidden on-shell s-channels (`$`) as PDG codes, empty for a card
-/// without them.
-fn forbidden_onshell(parsed: &SupportedCard, model: &UFOModel) -> Result<Vec<i64>, GenerateError> {
-    forbidden_onshell_ids(parsed, model).map_err(|e| err(e.to_string()))
+/// The card's forbidden on-shell s-channels (`$`) per process line, empty for a
+/// card without them.
+fn forbidden_onshell(
+    parsed: &SupportedCard,
+    model: &UFOModel,
+) -> Result<OnShellLists, GenerateError> {
+    forbidden_onshell_lists(parsed, model).map_err(|e| err(e.to_string()))
 }
 
 /// Whether any process line of the card carries decays, which is when an event
@@ -2091,6 +2113,20 @@ mod tests {
     use super::audit::ReweightAudit;
     use super::*;
     use crate::reweight::engine::CardPoint;
+
+    /// A channel the scan found no point of is a share the sample lacks only
+    /// where the integration banked a cross section for it.
+    #[test]
+    fn an_empty_channel_misses_a_share_only_where_one_was_banked() {
+        let mut artifact = proton_artifact();
+        artifact.channels = [0.0, 2.0, 1e-9]
+            .map(|sigma_pb| ChannelGrid {
+                sigma_pb,
+                ..artifact.channels[0].clone()
+            })
+            .to_vec();
+        assert_eq!(split_empty_channels(&[0, 2], &artifact), (vec![0], vec![2]));
+    }
 
     /// A selection that keeps the QCD-electroweak interference alone has a
     /// signed |M|² and is refused by name; the pure-QCD square and a card with
@@ -2118,29 +2154,6 @@ mod tests {
         }
     }
 
-    /// A sampled-point fault read after the event file is in place refuses the
-    /// run and takes the file with it; with no fault the file stays.
-    #[test]
-    fn a_fault_after_the_file_is_in_place_removes_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let out = dir.path().join("ev.lhe");
-        std::fs::write(&out, "events").unwrap();
-        refuse_emitted_fault(&out, None).unwrap();
-        assert!(out.exists());
-        let fault =
-            SampledPointFault::Scale(crate::coupling::scales::ScaleError::UnsupportedChoice {
-                choice: 0,
-            });
-        let message = refuse_emitted_fault(&out, Some(&fault))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            message.contains("per-event scale on a sampled point")
-                && message.contains("the run is refused"),
-            "{message}"
-        );
-        assert!(!out.exists(), "the refused run's file is left in place");
-    }
     use crate::artifact::{ChannelGrid, ChannelKey, FORMAT_VERSION};
     use crate::hadronic::FixedBeams;
     use crate::phasespace::maps::MapChoices;

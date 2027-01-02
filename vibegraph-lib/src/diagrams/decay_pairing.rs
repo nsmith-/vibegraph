@@ -412,27 +412,4 @@ mod tests {
             "{err:?}"
         );
     }
-
-    /// The `$` veto refusal on a pairing-weighted card lifts in single mode: one
-    /// pairing, no pairing weight formed from unvetoed amplitudes.
-    #[test]
-    fn the_onshell_veto_refusal_lifts_in_single_mode() {
-        use crate::onshell::{refuse_vetoed_pairing_weights, subprocess_vetoes};
-        let model = sm_model(SMRestrict::Default);
-        let evaluated = EvaluatedModel::from_model(model.clone());
-        let rc = RunCard::parse("False = cut_decays\n0.4 = drjj\n").unwrap();
-        let check = |sets: Vec<DiagramSet>| {
-            let set = &sets[0];
-            let eval = compile_class(set, &model, &evaluated).unwrap();
-            let legs = process_external_legs(&eval, &model, &evaluated);
-            let forced = ForcedResonances::of(&set.diagrams, &evaluated);
-            let cuts = Cuts::compile_with(&rc, &legs, &forced).unwrap();
-            let vetoes = subprocess_vetoes(&sets, &[eval], &[25], &evaluated, &rc).unwrap();
-            assert_eq!(vetoes.len(), 1);
-            refuse_vetoed_pairing_weights(&sets, &vetoes, &cuts)
-        };
-        let all = enumerate("generate g g > z u u~, z > u u~\n");
-        assert!(check(all).is_err());
-        check(single("generate g g > z u u~, z > u u~\n")).unwrap();
-    }
 }
