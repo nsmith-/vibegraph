@@ -30,6 +30,7 @@ use crate::diagrams::decay_pairing::DecayPairing;
 use crate::generate::{GenerateSettings, Systematics};
 use crate::systematics::request::{RequestError, VariationRequest};
 
+pub mod amcatnlo;
 pub(crate) mod classes;
 mod matching;
 pub mod process_defaults;
@@ -302,6 +303,16 @@ pub enum RunCardError {
         default: String,
         why: &'static str,
     },
+    #[error(
+        "the run card is aMC@NLO's, and sets names that only MadGraph's leading-order card has: \
+         {}; write one card or the other", .0.join("; ")
+    )]
+    LeadingOrderNames(Vec<String>),
+    #[error(
+        "aMC@NLO's run card asks for what is not implemented:{}",
+        .0.iter().map(|field| format!("\n  - {field}")).collect::<String>()
+    )]
+    NloFields(Vec<amcatnlo::NloFieldRefusal>),
 }
 
 /// The run card's `event_norm`: how the written event weights `XWGTUP` are

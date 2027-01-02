@@ -43,3 +43,30 @@ skewed estimators give; a difference of 1% is excluded by neither. Closing this 
 means the seeds on our side and, for the reference, about 40 CPU-hours more on the
 `q g` directories and a by-points reading of the merged bank's integrals.
 
+At fifteen integrations (2027-01-02) the two-jet part is 427.9 ± 5.0 pb against
+417.4 ± 4.8, +1.5σ: seeds 1 to 7 average 437.7 ± 5.3, seeds 8 to 15 419.4 ± 7.2, and
+they differ in H, not in S. Seed 15 reads 382.8 ± 37.4 on large weights, which also
+reached the one-jet S part of seed 14. Five more seeds and a trace of seed 15's
+points are running in R8's session.
+
+**Seed 15 traced** (R8, a print-only build that reproduces every iteration): one
+point of four million, −135.9 pb in S with two jets (`u u > e+ e- u u`), moved the
+seed by about −34 pb. Born jets at 10.05 and 12.17 GeV against the cut at 10; a
+soft gluon (ξ = 0.0066) whose real event has its lowest clustering scale at 9.992
+GeV, so the cut drops the event and keeps its soft and collinear counterterms
+(−136, −118, +118 pb). With ξ halved, or towards the collinear limit, the event
+passes and the weight is about 1 pb: the cancellation is there in both limits. Of
+the 877 two-jet points above 0.5 pb, the class "Born passes, event fails" holds 95%
+of the squared weight in S, 93 of its 108 points negative; H's large points are of
+another kind (shower counterterm with both passing) and mostly positive.
+
+What follows (manager's reading, not checked): the rare large weights of S are
+negative, so a run that misses them reads S high with a small error, which is the
+shape of the first seven seeds against the later eight. And the tail is the cut's,
+not a defect's: a Born a distance δ above the cut has counterterms of order 1/ξ
+unmatched for ξ above about δ, so the variance goes as ∫dδ/δ and diverges
+logarithmically. A denser draw of ξ does not cure that; what would is sampling the
+Born's distance to the cut and the emission together, or a cut smoothed over a
+small width in the counterterms and the event alike. aMC@NLO has the same
+boundary, which may be part of why its own directories have rare large weights.
+

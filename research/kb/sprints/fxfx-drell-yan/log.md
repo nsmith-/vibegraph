@@ -1973,3 +1973,36 @@
   owner's request for the four items the survey needs and `p p > h j`
   through the top loop, compared at leading order with
   LHCHXSWG-2019-002. Its log continues there.
+
+## 2027-01-02
+* **Fifteen merged integrations** (R8's seeds 11 to 15 merged): two jets
+  427.9 ± 5.0 against 417.4 ± 4.8 pb, +1.5σ. R8's eight alone 419.4 ±
+  7.2; mine 437.7 ± 5.3; 2.0σ apart, in H (−64 against −75), not in S.
+  Seed 15: 382.8 ± 37.4, χ²/dof 5.67, kept. R8 traces its points and
+  runs seeds 16 to 20.
+* **K4, finished numbers** (*agent-run*; tests and report to follow): for
+  `u g > e+ e- u g` without the virtual the sum is independent of the
+  subtraction parameters at the same points to 0.2 to 0.4% of the
+  leading order (five settings; one that read +1.6σ was rerun at ten
+  seeds and twice the points: −0.009 ± 0.041 pb); the parts move by up
+  to 4.7 pb. Three-jet events from two-jet sectors: 21.291 ± 0.048
+  against the tree's 21.246 ± 0.076. Not excluded: a fault below 0.4%,
+  one in the virtual, one that only real densities show. The record's
+  two-jet section carries these in place of the interim value.
+* **K4's last work taken** as one commit (`claude/fxfx-K4` at
+  `668e2b75`, squashed so that no commit authored as the model enters):
+  the tests of the measure of the radiation off two jets and the report's
+  addendum. *Agent-run*: both long tests at full size pass (differences
+  wide −0.017 ± 0.041, narrow +0.016 ± 0.071 pb; three-jet 21.30 ± 0.18
+  for 21.246 ± 0.076); `g u` wide −0.038 ± 0.056; one mutation (a wrong
+  draw probability with the emission Jacobian times 1.1) fails all
+  three; 3178 passed, 0 failed, 64 ignored. *Manager-run* on the tip:
+  fmt, both clippy lines, the sector-draw test passes (the five long
+  ones are ignored in the suite and were not rerun here).
+* **Seed 15 traced by R8** (*agent-run*): one point, −135.9 pb, a soft
+  counterterm in S whose Born passes the merging cut (jet at 10.05 GeV)
+  while the real event misses it by 0.008 GeV in its clustering scale.
+  The cancellation returns in the soft and collinear limits. 95% of the
+  squared weight of S's large points is this class, mostly negative. No
+  sign of a fault; a tail made by the cut. Written into the item with
+  my reading of why the variance diverges logarithmically there.

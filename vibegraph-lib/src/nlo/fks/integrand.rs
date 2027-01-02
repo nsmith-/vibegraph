@@ -317,7 +317,7 @@ pub struct FksIntegrand<'a> {
     /// Of every Born of the process.
     draws: Vec<Draw>,
     /// Of every Born: the probabilities of its sectors under [`SectorChoice::Draw`].
-    sector_shares: Vec<Vec<f64>>,
+    pub(super) sector_shares: Vec<Vec<f64>>,
     /// Of every Born: the `ratio` of [`VirtualSample::Near`].
     one_loop_ratios: Vec<OneLoopRatio>,
     channels: Vec<FksChannel>,

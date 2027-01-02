@@ -308,21 +308,20 @@ Options:
       --virtual <SOURCE>
           Source of the one-loop amplitudes, for a `[QCD]` process card.
           
-          Where both cover a process the cross sections agree. A subprocess the chosen one does not cover is refused by name. The result object and `nlo.json` record which was used, at how many points it was asked, and at how many it had no value, with a warning.
+          Without the option it is `analytic` where that covers every subprocess, and `loops` elsewhere. Where both cover a process the cross sections agree. A subprocess the chosen one does not cover is refused by name. The result object and `nlo.json` record which was used and why, which massive quarks its loops leave out, at how many points it was asked, and at how many it had no value, with a warning.
 
           Possible values:
           - analytic: The closed form of the one vertex correction on a massless quark line, for a process whose coloured legs are one quark and one antiquark
           - loops:    The loop diagrams, generated and reduced numerically, over a model with one-loop counterterms. `sm` stands for `loop_sm`, as in MadGraph, and `loop_sm` is built in. Slower. Massive quarks are left out of the loops
-          
-          [default: analytic]
 
       --matched <SHOWER>
           Match a next-to-leading-order cross section to this shower, for events.
           
-          For a process card with `[QCD]` at proton beams. The cross section is integrated as MC@NLO's S and H events, which `generate` then draws from the artifact, `matched.bin.zst`. Without the option the run is a fixed-order one, which has no events.
+          For a process card with `[QCD]` at proton beams. The cross section is integrated as MC@NLO's S and H events, which `generate` then draws from the artifact, `matched.bin.zst`. Without the option the run card decides: a `parton_shower` line, as aMC@NLO's card has, asks for that shower, of which only PYTHIA8 is implemented, and `ickkw = 3` for an FxFx-merged run. A card with neither, and `none`, give a fixed-order cross section, which has no events.
 
           Possible values:
           - pythia8: Pythia 8, with the shower settings aMC@NLO asks for
+          - none:    No shower: the fixed-order cross section, whatever the run card asks for
 
   -y, --yes
           Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
