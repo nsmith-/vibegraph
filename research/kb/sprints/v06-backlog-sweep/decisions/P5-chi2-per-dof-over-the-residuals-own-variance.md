@@ -30,7 +30,7 @@ iterations agreed. What should be printed?
 
 **Why C.** With equal errors it is the textbook value, and at k = 2 it is exact. An
 iteration that quotes almost no error contributes at most k·r²/m, with r its residual, so
-nothing is clamped. It keeps the warning on 11 of the 13 runs. The other two go from 3.0 to 1.4 and
+nothing is clamped. One that quotes none at all is not in a run's value. It keeps the warning on 11 of the 13 runs. The other two go from 3.0 to 1.4 and
 from 5.3 to 2.8.
 
 **Precedent.** The item forbids a clamp, and the stop rule already judges channels by the
