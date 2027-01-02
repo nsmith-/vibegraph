@@ -507,3 +507,14 @@
 * **The automatic τ rule is decided** (P24, I1 writes it with the code): `log`, with inverse-square kept for exactly two final-state legs without a whole-state resonance. I1's second table withdrew the line at four legs: a dominating
   operator makes `log` 1.8 to 4 times better at three legs already, and no two-leg process loses on inverse-square, a contact included. Rejected: `log` everywhere, which takes about 1.5 times as long on `b b~` for no gain; and an even blend of the two maps, which
   falls to 0.31 of the better one on card 709's operator.
+* **`u u > u u g g` is settled:** I1's card has `mmjj = 100`, and on the orchestrator's card I1 gets the orchestrator's numbers. With the pair-mass cut, inverse-square at a small budget is refused on some seeds and reads low by up to 4 to 5 of
+  its own errors on the worst. The code does not use such a cut for the floor of ŝ ([item](../../backlog/performance/pair-mass-cuts-give-no-shat-floor.md)).
+* M1's `validate.sh` on 38d055fe (with T1, I1 and D2's first part): 3379 passed, 0 failed, 120 ignored; 215 of 220 cells pass, 5 are warnings not enforced. M1 archived.
+* **K1's second part merged** (1849b9c7): the two refusals of [P23](decisions/P23-two-smin-rows-compare-with-madevent-capped.md) are gone, with references from the capped runs (pulls +0.4 and 0.0), each removal a commit of its own. The seed
+  records name σ and the modulus and refuse a run where they differ. All 602 results files of the reference bundle pass, so no committed reference is affected, and `madevent-seeds-records-the-modulus-for-signed-processes` is closed on the
+  day it was filed. `extract_sigma.py` still reads the modulus column; `build.sh` refuses a signed row before it.
+* **The pair-mass floor joins the sprint** (orchestrator, on I1's request): dijets with `mmjj ≥ 1000` are refused on today's default, so inverse-square for two legs is safe only with it. One commit, before the new rule. The rule stands on the
+  weak-boson cards: there the bound alone leaves inverse-square 20% low or refused. Seven banked rows change map, all with a lepton pair and a jet or a matched top pair.
+* **Gate on 0b5413ab** (K1's first part in), run by the orchestrator: 2898 passed, 0 failed, 33 ignored, the rest clean.
+* **Card 351 whole** (Z to neutrinos with up to four jets, MLM), one seed stopped at one hour: 23.92 ± 0.43 nb against 25.19(6) on record, 2.9 standard errors low. By jet count 10.464(36), 6.24(11), 3.72(19), 2.41(25), 1.08(27) nb. The
+  two-jet line alone gives 4.073(16) nb, so the merged run seems to undersample the high multiplicities. Under study, with MadGraph 3.7.1 on single lines.

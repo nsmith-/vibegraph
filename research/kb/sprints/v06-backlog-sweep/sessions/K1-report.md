@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "K1 report: the missing-ET cut and photon isolation"
-description: "misset, missetmax and ptgmin's isolation are applied and agree with every banked decision of cuts.f and with MadEvent's σ; pdgs_as_neutrinos counts further particles; isoEM's off-by-one is reproduced; of the three smin refusals one goes and two stay, because their rows disagree."
+description: "misset, missetmax and ptgmin's isolation are applied and agree with every banked decision of cuts.f and with MadEvent's σ; pdgs_as_neutrinos counts further particles; isoEM's off-by-one is reproduced; of the three smin refusals one goes here and two after P23, whose rows compare with MadEvent runs at a capped smin."
 status: draft
 tags: [sprint-p, report, cuts, misset, isolation, refusal, dark-matter]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
@@ -246,3 +246,39 @@ Taken: the entry refuses codes with cuts of their own (quarks, charged leptons, 
   unless it is listed, which counts it as missing. The refusal names it; there is no entry that says "visible".
 - **`madevent_seeds.sh` records the first column of `results.dat`.** For a signed process that is the integral of |σ|, not σ.
 - **`misset-cut-unimplemented` says this cut does not explain the 2.7–454×** unless CMS patches `setcuts.f`. It does patch it.
+
+## After the hand-back: P23 and the seed records
+
+The sections above describe the branch at the hand-back. [P23](../decisions/P23-two-smin-rows-compare-with-madevent-capped.md) then decided
+for removing the two refusals.
+
+| Commit | Change |
+|---|---|
+| `3702d85` | `madevent_seeds.sh` names σ and the modulus, and refuses a run where they differ |
+| `0d838a6` | The capped runs banked as the two rows' references, the stock runs kept beside them under `stock` |
+| `e8de422` | The per-PDG refusal removed |
+| `1248f18` | The ranked-class refusal removed; the deviation registered for both |
+
+| Row | here | MadEvent, `smin` capped | pull | stock MadEvent |
+|---|---|---|---|---|
+| `wj_rank_mixed` | 0.23345(20) pb | 0.23331(29) | +0.4 | 0.23198(36) |
+| `hbb_pdg_three` | 4.8359(49) ab | 4.8358(73) | 0.0 | 4.777(18) |
+
+`gen_refused_card_sigma.sh` makes both sets; the JSON holds the added line as `setcuts_line`. The capped runs were made by it, the stock
+runs read from its cache, and they equal the committed ones. `wj_rank_mixed` cut at `dsqrt_shat = 300` comes out 66 % low, so the
+row sees a cut at MadEvent's `smin`. `hbb_pdg_three` has no such control.
+
+**Seed records** (`madevent-seeds-records-the-modulus-for-signed-processes`).
+- "records σ and the modulus by name": met, `sigma=` and `modulus=` in `vg_seed_result.txt`; the value returned is now σ.
+- "refuses or reports a difference": met, refused beyond a quarter of the error. `scripts/test-madevent-checks.sh` has a signed and a
+  cancelling run, refused by every generator it covers, and a last-digit difference, accepted. Card 425's file is refused.
+- "every committed reference made with it is checked": met. No process line of a committed σ or width table has an exact squared order,
+  and the 602 `results.dat` kept in the reference bundle all pass. Nine, all `pp_to_epemjj_qcd0`, differ by one
+  unit in the fifth digit. Tables whose `results.dat` were not kept were checked by their process lines only. The two scripts with
+  `NP^2==` are used for amplitudes.
+
+Gate on `1248f18`: `cargo fmt --all --check` rc 0; both clippy runs rc 0; `cargo test --workspace --no-fail-fast` rc 0, 98 binaries, 2898 passed,
+0 failed, 33 ignored; `cli_refused_card_sigma_proton` rc 0, 4 passed; `bash scripts/test-madevent-checks.sh`, all cases passed;
+`bash scripts/check-tracked-files.sh` and `python3 scripts/kb.py lint` rc 0. The hermetic checkout, `validate-sigma` and `validate_hadronic` were not repeated.
+
+Found: `extract_sigma.py` still reads the first column of `results.dat`. `build.sh` now refuses a signed row before it gets there.
