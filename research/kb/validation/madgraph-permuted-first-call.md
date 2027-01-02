@@ -107,9 +107,15 @@ On the dumps regenerated for `refdata-9`[^n41-z2]:
   informational weight factor, MadEvent's over vibegraph's, spans 0.67–1.60, mean
   0.996 (`validation/manifest.toml`, the row's `integrals` note).
 
-The event record is unaffected: `<scales>`, the resonances and colour come from
-the second call, which clusters `P1` on both sides, and every record field agrees
-on the permuted events too[^n41-m4].
+**The event record depends on `ickkw`.** With matching on, `<scales>`, the
+resonances and colour come from the second call, which clusters `P1` on both
+sides, and every record field agrees on the permuted events too[^n41-m4]. At
+`ickkw = 0` there is no second call, so `SCALUP` and `AQCDUP` are the
+unpermuted first call's while the record's legs are `P1`'s. Measured on
+`uux_to_ccx_emmm_qcd0`: 4877 of 10 000 events are permuted and 323 of them
+carry a scale that is not their own legs'. The spectrum's offset from
+vibegraph's comes from there and from MadEvent's stale on-shell flags
+([cluster-scale channel dependence](../scales-pdf/cluster-scale-channel-dependence.md#the-printed-scales-of-the-2--6-row)).
 
 ## Decision and handling
 
@@ -158,6 +164,11 @@ The R1 grouped reproducer moves +2.1 % under the same screen. Every banked
 run took the scalar path (`vector_size = 1`), so the one-line patch covers
 all of them. The census script is
 `validation/madgraph/census_permuted_first_call.py`.
+
+**The census is about σ, not about the record.** A fixed-beam row with no
+α_s in its amplitude cannot move its σ, so it is absent from the table, and its
+`SCALUP` can still be wrong: `uux_to_ccx_emmm_qcd0` is the measured case.
+`bbx_to_ccx_emmm_qcd0` has the same final state and is unmeasured.
 
 ## Open
 

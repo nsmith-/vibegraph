@@ -24,7 +24,12 @@ the same row (the orchestrator has not re-run them yet):
 The third row leaves |M|² right where every graph has the same number of such vertices. Its
 interference with any other graph has the wrong sign. Nothing warns the user.
 
-Causes read in the code: `LorentzEvalTree::swap_legs` relabels `P`; the kernel's momentum on a bra leg runs
-along the line and not into the vertex; and no term carries the sign of a boson's momentum beside a single
+Causes read in the code: `LorentzEvalTree::swap_legs` relabels `P`; the momentum stored with a ket runs out
+of the vertex; and no term carries the sign of a boson's momentum beside a single
 gamma on a neutral vertex. The charged case is
 [its own item](charged-non-vector-vertices-bind-own-coupling.md).
+
+**Reach, from A1's census** of 312 models of the CMS store and those of the MadGraph checkout. A neutral
+vertex that reads a fermion's momentum is in `Branon_UFO`, `SM_Composite_Top_Ops_UFO` and `VBFDM_D6a`. The
+derivative scalar coupling is only in `SMEFTatNLO`, on vertices with a Goldstone leg, which unitary gauge
+does not reach. The SM, SMEFTsim and dim6top have neither. 42 archives above 12 MB were not scanned.
