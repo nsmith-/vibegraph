@@ -907,6 +907,10 @@ mod tests {
         assert_eq!(read("g g > t t~ g, (t > w+ b, w+ > e+ ve)"), three);
         assert_eq!(read("g u > z u, z > e+ e-"), two);
         assert_eq!(read("g u > e+ e- u"), three);
+        // Diagrams of both counts over one phase space: the higher, in either order.
+        let (chain, full) = ("g u > z u, z > e+ e-", "g c > e+ e- c");
+        assert_eq!(read(&format!("{chain}\nadd process {full}")), three);
+        assert_eq!(read(&format!("{full}\nadd process {chain}")), three);
     }
 
     /// Three legs take the log map, whatever the log line's other reasons say, and

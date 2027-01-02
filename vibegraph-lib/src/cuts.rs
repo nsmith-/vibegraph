@@ -4769,6 +4769,22 @@ mod tests {
         assert_eq!(veto.shat_min(), 0.0);
     }
 
+    /// The reading by `mmll` alone leaves a jet pair's minimum out, so the floor that
+    /// one sets is told apart from it.
+    #[test]
+    fn a_jet_pair_minimum_is_not_in_the_mmll_reading() {
+        let legs = [
+            ExternalLeg::incoming(21, 0.0),
+            ExternalLeg::incoming(21, 0.0),
+            ExternalLeg::outgoing(21, 0.0),
+            ExternalLeg::outgoing(21, 0.0),
+        ];
+        let text = "0 = ptj\n-1 = etaj\n0 = drjj\n100 = mmjj\n50 = mmll\n";
+        let cuts = Cuts::compile(&card(text), &legs).unwrap();
+        assert!((cuts.shat_min() / 1e4 - 1.0).abs() < 1e-12);
+        assert_eq!(cuts.shat_min_by_mmll(), 0.0);
+    }
+
     /// Each outermost forced line holds its system above `M − bwcutoff·Γ`, so their
     /// sum bounds `√ŝ` from below, as the pole masses of the undecayed legs do.
     #[test]
