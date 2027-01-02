@@ -295,14 +295,25 @@ For the contacts of four fermions, once the second piece is merged:
 > **Wrong cross sections with effective operators of four fermions, in v0.2.3 to
 > v0.5.1.** On a charged contact (one that joins, say, `b`, `t`, `tau` and its neutrino) the tensor
 > operator was put on the wrong chirality, so its interference with the scalar
-> operator was lost. With SMEFTsim's `cleQt1` and `cleQt3` both at 1/TeV², `b vt > t ta-`
-> at 1 TeV came out 8% too high, and 8% too low with the sign of one reversed. The
+> operator was lost. With SMEFTsim's scalar and tensor operators (`cleQt1`, `cleQt3`) both of strength
+> 1/TeV², `b vt > t ta-` at 1 TeV came out at 121.3 pb instead of 111.9, and with the sign of
+> one reversed at 121.3 instead of 131.2. The
 > affected operators at real coefficients are `cleQt3` and `cleju3` in SMEFTsim's `top`
 > and `topU3l` models, `clequ3` in `U35` and `MFV`, and `ctlT`, `cQtqd1T`, `cQtqd8T`,
 > `cQbqu1T` and `cQbqu8T` in dim6top. An **imaginary** coefficient of any charged scalar or
 > vector contact entered with the wrong sign, and so did the complex phase of the CKM
 > matrix in such a contact (the `U35`, `MFV` and `general` models). In SMEFTsim 3's `top`
 > and `topU3l` models, scalar and vector operators with real coefficients were right.
+
+What each statement rests on:
+
+| statement | evidence |
+|---|---|
+| `cleQt3`, `cleQt1` with `cleQt3`, real and complex, in `topU3l` | MadGraph, amplitudes and (real) σ |
+| charged contacts of every structure with complex coefficients | MadGraph, on the toy |
+| `cleju3`, and the same operators in `top`, `U35`, `MFV`, `general` and dim6top | the census of the models' vertices |
+| the phase of the CKM matrix | the census; a complex coupling on the toy |
+| the releases | the published binaries, on one process, one seed |
 
 ## Found
 
