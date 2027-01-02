@@ -111,18 +111,28 @@
 //!   exempts a decay product. Its `smin` term (`setcuts.f:678-690`) is not
 //!   reproduced: the ŝ floor here is derived from the thresholds, see
 //!   [`Cuts::shat_min`]. That term reads the wrong loop index and can raise
-//!   MadEvent's `τ` floor past the cuts on some cards, which are refused. The
+//!   the scale of MadEvent's `τ` map past the cuts on some cards, which are
+//!   refused. The
 //!   codes `mxx_only_part_antipart` lists join the same list at `pT ≥ 0`
 //!   (`banner.py:4711`), so they too replace a listed leg's class cuts.
 //!
 //! - **pT-ranked cuts** (`ptj1min`–`ptj4max`, `ptl1min`–`ptl4max`,
 //!   `cuts.f:816-871`, `:916-972`): the `n`-th hardest jet-class leg or charged
 //!   lepton between its bounds, `do_cuts` not read, with `cutuse = 0` ([`RankCut`]).
-//!   MadEvent's `τ` floor folds the minima in (`setcuts.f:534-566`, `:639-670`);
-//!   the floor here derives its own bound from them ([`Cuts::shat_min`]), and the
-//!   two cases where MadEvent's floor cuts on its own are refused: `cutuse = 1`
-//!   with a jet bound on, and a ranked class that mixes cut and uncut members
-//!   under a single-leg minimum.
+//!   MadEvent folds the minima into the scale of its `τ` map (`setcuts.f:534-566`,
+//!   `:639-670`); the floor here derives its own bound from them
+//!   ([`Cuts::shat_min`]). Two cases are refused: `cutuse = 1` with a jet bound
+//!   on, a rule not applied here, and a ranked class that mixes cut and uncut
+//!   members under a single-leg minimum, where MadEvent's scale can exceed what
+//!   the cuts imply.
+//!
+//! - **MadEvent's `smin`** (`setcuts.f:525-708`) is the scale of its `τ` map and
+//!   removes no phase space: `genps.f:1659` draws `τ` from zero, `myamp.f:568-582`
+//!   passes `smin/s` to the `1/τ²` map as its width, and `transpole.f:99-101`
+//!   leaves a draw below the width where it is, with unit Jacobian. An `smin` above
+//!   what the cuts imply leaves the cross section the same integral; the region
+//!   between the two is drawn with probability about `smin/s`, so a run of finite
+//!   length has few events there or none.
 //!
 //! Cut families implemented here: ŝ window, single-leg pT/E/η (classes
 //! j/b/a/l), the per-PDG pT minimum, pairwise ΔR and invariant mass, `ptll`,
@@ -964,6 +974,27 @@ struct HtCut {
     iht_max: f64,
 }
 
+impl HtCut {
+    /// The minimum no point can pass: a sum over no leg is zero.
+    fn unmet(&self) -> Option<UnmetMinimum> {
+        let (no_jet, no_b) = (self.jets.is_empty(), self.bjets.is_empty());
+        let (cut, value, class) = if self.htj_min > 0.0 && no_jet {
+            ("htjmin", self.htj_min, "jet")
+        } else if self.iht_min > 0.0 && no_jet && no_b {
+            ("ihtmin", self.iht_min, "jet or b quark")
+        } else {
+            return None;
+        };
+        Some(UnmetMinimum {
+            cut,
+            value,
+            needed: 1,
+            members: 0,
+            class,
+        })
+    }
+}
+
 /// The transverse-momentum cuts on the pT-ranked members of one class: the
 /// jets (`ptj1min`–`ptj4min`, `ptj1max`–`ptj4max`, `cuts.f:816-871`) or the
 /// charged leptons (`ptl1min`–`ptl4min`, `ptl1max`–`ptl4max`, `cuts.f:916-972`),
@@ -1061,11 +1092,11 @@ fn rank_cut(rc: &RunCard, infos: &[LegInfo], class: Letter) -> Option<RankCut> {
     )
 }
 
-/// A rank minimum no point of a final state can pass
-/// ([`Cuts::unmet_rank_minimum`]).
+/// A transverse-momentum minimum, of one ranked leg or of a scalar sum, that no
+/// point of a final state can pass for want of legs ([`Cuts::unmet_minimum`]).
 #[derive(Clone, Debug, PartialEq)]
-pub struct UnmetRankMinimum {
-    /// The run-card parameter, `ptj2min`.
+pub struct UnmetMinimum {
+    /// The run-card parameter, `ptj2min` or `htjmin`.
     pub cut: &'static str,
     /// Its value (GeV).
     pub value: f64,
@@ -1073,16 +1104,21 @@ pub struct UnmetRankMinimum {
     pub needed: usize,
     /// How many the final state has.
     pub members: usize,
-    /// The class, `jet` or `charged lepton`.
+    /// The class, `jet`, `charged lepton` or `jet or b quark`.
     pub class: &'static str,
 }
 
-impl std::fmt::Display for UnmetRankMinimum {
+impl std::fmt::Display for UnmetMinimum {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} = {} needs {} {}s and the final state has {}",
-            self.cut, self.value, self.needed, self.class, self.members
+            "{} = {} needs {} {}{} and the final state has {}",
+            self.cut,
+            self.value,
+            self.needed,
+            self.class,
+            if self.needed == 1 { "" } else { "s" },
+            self.members
         )
     }
 }
@@ -1098,7 +1134,7 @@ fn rank_min_name(c: char, n: usize) -> &'static str {
     }
 }
 
-/// The lepton term of MadEvent's lower limit on ŝ (`setcuts.f:632-675`) without
+/// The lepton term of MadEvent's `smin` (`setcuts.f:632-675`) without
 /// its `misset²` argument, `max(smin_p², smin_m, mmnl², ptllmin²)`, or `None`
 /// when the subprocess has no charged lepton among the legs that loop reads (every
 /// final-state leg but the last).
@@ -1156,20 +1192,20 @@ fn lepton_floor_term(rc: &RunCard, legs: &[ExternalLeg], infos: &[LegInfo]) -> O
 }
 
 /// Refuse a negative `misset` on a subprocess where `setcuts.f:675` makes
-/// `misset²` the lepton term of MadEvent's lower limit on ŝ.
+/// `misset²` the lepton term of MadEvent's `smin`.
 ///
 /// `smin = max(smin_p², smin_m, mmnl², ptllmin², misset²)` is added, with the
-/// other classes' terms, to the limit `myamp.f:569-570` makes the lower edge of
-/// the `τ` draw, so at `misset = -1` (the older template's off value) a process
-/// whose lepton cuts all sit below 1 GeV has its limit raised by up to 1 GeV²
-/// over what the cuts allow. The raise removes whatever phase space the other
-/// cuts leave in that interval, and where they leave some (a two-jet cut whose
-/// `(Σ pT)²` is the limit, a lepton-only process with no cut at all) the cross
-/// section differs from the reference's by that sliver. The limit this crate
-/// floors `τ` at is the largest bound the cuts imply, never above the cuts'
-/// support, and reproducing MadEvent's would mean its whole class-by-class sum
-/// rather than one more argument of a max, so the card is refused where the
-/// term is the maximum.
+/// other classes' terms, to the scale of MadEvent's `τ` map, so at `misset = -1`
+/// (the older template's off value) a process whose lepton cuts all sit below
+/// 1 GeV has that scale raised by up to 1 GeV² over what the cuts allow. The
+/// scale removes no phase space (module notes, "MadEvent's `smin`"): as a cut a
+/// negative `misset` is off, and the cross section is the one of the other cuts.
+/// What changes is MadEvent's sampling of the interval between the cuts' own
+/// floor and the raised scale, which a run of ordinary length draws next to
+/// nothing in. The card is refused because the two programs then sample that
+/// interval differently and no reference run has measured by how much a quoted
+/// cross section or an event sample moves; it is not refused for want of a
+/// definite cross section.
 ///
 /// Where a lepton cut puts any other argument above `misset²` the term drops out
 /// of the max and the negative value is inert. The default `ptl = 10` is one.
@@ -1187,11 +1223,11 @@ fn refuse_misset_floor(
             field: "misset",
             value: misset.to_string(),
             reason: format!(
-                "setcuts.f:675 squares it into the lepton term of MadEvent's lower limit on \
-                 ŝ, and on this process the lepton cuts leave that term at {term} GeV², below \
-                 misset² = {} GeV², so the limit is raised above what the cuts imply and can \
-                 remove phase space they allow, which is not reproduced; set misset = 0, or \
-                 raise a lepton cut so that its term exceeds misset²",
+                "setcuts.f:675 squares it into the scale MadEvent's τ map starts from, and on \
+                 this process the lepton cuts leave that term at {term} GeV², below misset² = \
+                 {} GeV², so MadEvent samples the ŝ between the two with almost no points, \
+                 which is not reproduced; set misset = 0, which cuts the same, or raise a \
+                 lepton cut so that its term exceeds misset²",
                 misset * misset
             ),
         }),
@@ -1199,20 +1235,21 @@ fn refuse_misset_floor(
     }
 }
 
-/// Refuse the card on which MadEvent's `τ` floor from a ranked class can rise
-/// above the cuts.
+/// Refuse the card on which the scale of MadEvent's `τ` map from a ranked class
+/// can rise above the cuts.
 ///
 /// `setcuts.f:534-566` (jets) and `:639-670` (leptons) add one term per member,
 /// in leg order, to the class's transverse sum: a cut member (`do_cuts`) takes
 /// `max(e{c}, pt{c}, …, pt{k}min, …)` and an uncut one only the rank minima.
 /// With every member cut, or none, that sum is a lower bound on the members'
-/// summed transverse momentum, which `√ŝ` bounds, and the floor cuts nothing.
+/// summed transverse momentum, which `√ŝ` bounds.
 /// Where a class mixes the two (decay products under `cut_decays = F`, or a jet
 /// above 20 GeV, beside cut members) with a positive rank minimum and a
 /// positive single-leg minimum, the rank minimum can land on an uncut member's
 /// term while the hardest member is a cut one, counting the hardest member's
-/// bound twice: MadEvent's floor (`myamp.f:569-570`) then removes points that
-/// pass every cut, which is not reproduced.
+/// bound twice: MadEvent then draws almost no point between what the cuts allow
+/// and that scale, though its cross section includes the interval (module notes,
+/// "MadEvent's `smin`").
 fn refuse_rank_smin_overcount(
     rc: &RunCard,
     infos: &[LegInfo],
@@ -1244,8 +1281,8 @@ fn refuse_rank_smin_overcount(
         reason: format!(
             "this subprocess ranks {cut} cut and {} uncut {} (decay products under \
              cut_decays = F, or legs above 20 GeV) together, and with pt{c} or e{c} positive \
-             MadGraph's tau floor (setcuts.f smin) can count the hardest one's bound twice and \
-             cut points that pass every cut, which is not reproduced",
+             the scale of MadGraph's tau map (setcuts.f smin) can count the hardest one's bound \
+             twice and leave points that pass every cut almost unsampled, which is not reproduced",
             members.len() - cut,
             if c == 'j' { "jets" } else { "charged leptons" }
         ),
@@ -1393,8 +1430,8 @@ const UNIMPLEMENTED_CUTS: &[&str] = &[
 /// event when `pT(miss) < misset`, never true at a value at or below zero, and
 /// `setcuts.f:776` reports it only when `> 0`. `ptheavy` is guarded `> 0` at
 /// `cuts.f:390` and `setcuts.f:781`. The one other read of `misset`,
-/// `setcuts.f:675`, squares it into the lepton term of MadEvent's lower limit
-/// on ŝ, which is not inert at a negative value: [`refuse_misset_floor`] names
+/// `setcuts.f:675`, squares it into the scale of MadEvent's `τ` map, which a
+/// negative value can raise: [`refuse_misset_floor`] names
 /// the cards where `misset²` is that term's maximum and refuses them.
 const NONPOSITIVE_IS_OFF: &[&str] = &["xptj", "xptb", "xpta", "xptl", "misset", "ptheavy"];
 
@@ -1523,15 +1560,15 @@ impl PdgPtMin {
     }
 
     /// Refuse the cards on which MadEvent's `smin` from the per-PDG cuts can
-    /// exceed what the cuts allow and so remove phase space.
+    /// exceed what the cuts allow, and so leave phase space almost unsampled.
     ///
     /// `setcuts.f:678-690` counts the legs of the `i`-th listed code with
     /// `abs(idup(i,1,iproc)).eq.pdg_cut(i)` and `do_cuts(i)`, the list index
     /// where the leg index `j` is meant. The test then does not depend on `j`:
     /// it fails on every iteration, adding nothing, or passes on all
     /// `nexternal − nincoming + 1` of them, adding that many times
-    /// `pmass(nexternal)² + ptmin²` to `smin`, which `myamp.f:569-570` makes the
-    /// lower edge of the `τ` draw. Legs 1 and 2 are incoming partons, whose
+    /// `pmass(nexternal)² + ptmin²` to `smin`, the scale of its
+    /// `τ` map. Legs 1 and 2 are incoming partons, whose
     /// codes are refused here, so the overcount needs at least three listed
     /// codes and a listed outgoing leg with `do_cuts` set: at most 20 GeV, not
     /// a neutrino, not an uncut decay product. Which code is `i`-th is the
@@ -1555,7 +1592,8 @@ impl PdgPtMin {
                 "it lists {} codes and the outgoing PDG {} at or below 20 GeV, which \
                  setcuts.f:681 counts once per leg of the process when the code's place in \
                  MadGraph's hash-ordered pdg_cut list matches the leg's: its smin then \
-                 exceeds what the cut allows and removes phase space, in a run-dependent way",
+                 exceeds what the cut allows and leaves phase space almost unsampled, in a \
+                 run-dependent way",
                 self.entries.len(),
                 leg.pdg
             ),
@@ -1986,6 +2024,7 @@ impl Cuts {
         let two_incoming = incoming.len() == 2;
         let shat_min_hint = shat_min_hint(rc, legs, &infos, &single, &ranks)
             .max(ht_shat_floor(ht.as_ref()))
+            .max(mmnl_shat_floor(mmnl_cut.as_ref()))
             .max(forced_shat_floor(legs, forced, bwcutoff));
         let shat_max_hint = forced_shat_ceiling(finals.len(), forced, bwcutoff);
 
@@ -2060,6 +2099,31 @@ impl Cuts {
     /// true ŝ of a surviving point.
     pub(crate) fn shat_max(&self) -> f64 {
         self.union_bound(|c| c.shat_max_hint, f64::max)
+    }
+
+    /// The lowest energy or mass (GeV) some active cut holds the event, a pair of
+    /// its legs or one leg under, infinite without one: the smallest scale an
+    /// upper cut can put into the distribution of `√ŝ`. A scale, not a bound on ŝ.
+    pub(crate) fn lowest_upper_bound(&self) -> f64 {
+        self.union_bound(
+            |c| {
+                let ht = c.ht.iter().flat_map(|h| [h.htj_max, h.iht_max]);
+                let ranks = c.jet_rank.iter().chain(&c.lepton_rank).flat_map(|r| r.max);
+                let single = c.single.iter().flat_map(|s| [s.pt_max, s.e_max]);
+                let pairs = c.pairs.iter().flat_map(|p| [p.m2_max, p.ptll2_max]);
+                pairs
+                    .chain([c.shat_max_sq])
+                    .filter(|&m2| m2 > 0.0)
+                    .map(f64::sqrt)
+                    .chain(c.mmnl.iter().map(|m| m.max))
+                    .chain(ht)
+                    .chain(ranks)
+                    .chain(single)
+                    .filter(|&m| m > 0.0)
+                    .fold(c.shat_max_hint.sqrt(), f64::min)
+            },
+            f64::min,
+        )
     }
 
     /// `bound` of this filter, or under the pairing-weighted exemption the
@@ -2361,17 +2425,18 @@ impl Cuts {
                 .any(RankCut::has_min)
     }
 
-    /// The transverse-momentum rank minimum no point of this final state can
-    /// pass: a positive `pt{N}min` whose class has fewer than `N` legs
-    /// ([`RankCut`]). `None` where there is none, which does not mean some point
-    /// passes. Under a pairing-weighted filter every pairing's own filter has to
-    /// hold one, and the first's is named.
-    pub fn unmet_rank_minimum(&self) -> Option<UnmetRankMinimum> {
+    /// The transverse-momentum minimum no point of this final state can pass: a
+    /// positive `pt{N}min` whose class has fewer than `N` legs ([`RankCut`]), or a
+    /// positive `htjmin` or `ihtmin` with no leg in its sum ([`HtCut`]). `None`
+    /// where there is none, which does not mean some point passes. Under a
+    /// pairing-weighted filter every pairing's own filter has to hold one, and the
+    /// first's is named.
+    pub fn unmet_minimum(&self) -> Option<UnmetMinimum> {
         if let Some((first, rest)) = self.pairings.split_first() {
-            let unmet = first.cuts.unmet_rank_minimum()?;
+            let unmet = first.cuts.unmet_minimum()?;
             return rest
                 .iter()
-                .all(|p| p.cuts.unmet_rank_minimum().is_some())
+                .all(|p| p.cuts.unmet_minimum().is_some())
                 .then_some(unmet);
         }
         [('j', &self.jet_rank), ('l', &self.lepton_rank)]
@@ -2380,7 +2445,7 @@ impl Cuts {
                 let rank = rank.as_ref()?;
                 let members = rank.members.len();
                 let n = (members + 1..=4).find(|&n| rank.min[n - 1] > 0.0)?;
-                Some(UnmetRankMinimum {
+                Some(UnmetMinimum {
                     cut: rank_min_name(class, n),
                     value: rank.min[n - 1],
                     needed: n,
@@ -2392,6 +2457,7 @@ impl Cuts {
                     },
                 })
             })
+            .or_else(|| self.ht.as_ref()?.unmet())
     }
 
     /// Whether the compiled filter admits every point of every phase space: no ŝ
@@ -2625,6 +2691,14 @@ fn ht_shat_floor(ht: Option<&HtCut>) -> f64 {
     floor * floor
 }
 
+/// A lower bound on ŝ from the `mmnl` minimum: the cut holds the invariant mass
+/// of every charged lepton and neutrino of the final state together above it,
+/// decay products under `cut_decays = F` included, and adding the other outgoing
+/// legs cannot lower that mass ([`Cuts::timelike_floor`]). Zero without one.
+fn mmnl_shat_floor(mmnl: Option<&MmnlCut>) -> f64 {
+    mmnl.map_or(0.0, |m| m.min.max(0.0).powi(2))
+}
+
 /// Whether every forced line of one set sits inside its window,
 /// `|√(p²) − M| < bwcutoff·Γ` (`myamp.f:179`).
 fn inside_windows<F: Real>(windows: &[WindowCut], momenta: &[LorentzVector<F>]) -> F::Mask {
@@ -2738,10 +2812,10 @@ const SINGLE_PT_MAXIMA: &[&str] = &["missetmax"];
 /// `cutuse = 1` sets `jetor` false (`setcuts.f:509`), and `cuts.f:858-861` then
 /// rejects a point only when every ranked jet fails its bound. With every bound
 /// off no ranked jet fails, so no point is rejected and the value is inert. With
-/// one on, `setcuts.f:539-562` still folds `ptj1min`–`ptj4min` into MadEvent's
-/// `τ` floor (`smin`, applied at `myamp.f:569-570`) as though each had to hold,
-/// so the floor itself cuts points the "all fail" rule keeps: the run's σ is
-/// that floor's, which is not reproduced here. A bound is on when its minimum
+/// one on, the "all fail" rule decides, which is not applied here; and
+/// `setcuts.f:539-562` still folds `ptj1min`–`ptj4min` into the scale of MadEvent's
+/// `τ` map (`smin`) as though each had to hold, so MadEvent leaves points the rule
+/// keeps almost unsampled. A bound is on when its minimum
 /// is positive or its maximum lies in `[0, (ebeam1 + ebeam2) / 2)`
 /// ([`SINGLE_PT_MAXIMA`] argues the ceiling).
 pub(crate) fn cutuse_refusal(rc: &RunCard) -> Option<CutError> {
@@ -2766,9 +2840,8 @@ pub(crate) fn cutuse_refusal(rc: &RunCard) -> Option<CutError> {
         value: describe(cutuse),
         reason: format!(
             "with the jet rank cuts on ({}), MadGraph rejects a point only when every ranked \
-             jet fails its bound, but folds ptj1min-ptj4min into its tau floor as though each \
-             had to hold, and that floor cuts on its own, which is not reproduced; set \
-             cutuse = 0 or turn the jet rank cuts off",
+             jet fails its bound, a rule not applied here, and samples with almost no points \
+             where not each of them holds; set cutuse = 0 or turn the jet rank cuts off",
             active.join(", ")
         ),
     })
@@ -3034,6 +3107,10 @@ fn pair_ptll(rc: &RunCard, li: LegInfo, lj: LegInfo) -> (f64, f64) {
 ///
 /// A run whose final state is massless and uncut still gets `0` here, which is
 /// what `dsqrt_shat` is for: no cut implies no threshold.
+///
+/// The cuts compiled on their own, `HT` ([`ht_shat_floor`]) and `mmnl`
+/// ([`mmnl_shat_floor`]), and the forced lines ([`forced_shat_floor`]) bound ŝ
+/// separately; the caller takes the largest.
 fn shat_min_hint(
     rc: &RunCard,
     legs: &[ExternalLeg],
@@ -4393,6 +4470,81 @@ mod tests {
                 cuts.timelike_floor(0b011).sqrt(),
             );
         }
+    }
+
+    /// `mmnl` floors ŝ at its square, and no accepted configuration lies below: on
+    /// one lepton–neutrino pair, where the floor is the cut's own edge; on two
+    /// pairs, whose four legs the cut sums as one system, so the floor is `mmnl²`
+    /// and not one `mmnl²` a pair; beside a jet, which the cut does not sum; on
+    /// decay products exempt under `cut_decays = F`, which it still reads; and
+    /// beside a `pT` floor above and below it. RAMBO at energies on both sides of
+    /// the floor draws the configurations.
+    #[test]
+    fn no_accepted_configuration_sits_below_the_mmnl_shat_floor() {
+        use crate::phasespace::channel::PhaseSpaceMap;
+        use crate::phasespace::rng::SubStream;
+        use crate::phasespace::RamboChannel;
+
+        let w = |slots| ForcedLine {
+            slots,
+            mass: 80.4,
+            width: 2.1,
+        };
+        let free = || forced(vec![vec![]]);
+        let off = "-1 = etal\n0 = drll\n-1 = etaj\n0 = drjl\n500 = bwcutoff\n120 = mmnl\n";
+        let cases: [(&str, &[i32], ForcedResonances, f64); 6] = [
+            ("0 = ptl\n", &[-11, 12], free(), 120.0),
+            (
+                "0 = ptl\n200 = mmnlmax\n",
+                &[-11, 12, 13, -14],
+                free(),
+                120.0,
+            ),
+            ("0 = ptl\n20 = ptj\n", &[-11, 12, 21], free(), 120.0),
+            (
+                "10 = ptl\nF = cut_decays\n",
+                &[-11, 12, 13, -14],
+                forced(vec![vec![w(0b0011), w(0b1100)]]),
+                120.0,
+            ),
+            ("30 = ptl\n", &[-11, 12], free(), 120.0),
+            ("0 = ptl\n150 = ptj\n", &[-11, 12, 21], free(), 150.0),
+        ];
+        let mut stream = SubStream::from_stream(0x7F_1006, 3);
+        for (text, out, forced, root) in cases {
+            // A 150 GeV jet recoiling from a 120 GeV pair needs 342 GeV.
+            let span = if root > 120.0 { 6.0 } else { 2.0 };
+            let text = format!("{off}{text}");
+            let set = legs([2, -1], out);
+            let cuts = Cuts::compile_with(&card(&text), &set, &forced).unwrap();
+            assert_eq!(cuts.shat_min(), root * root, "[{text}] on {out:?}");
+            let (mut accepted, mut lowest) = (0usize, f64::INFINITY);
+            for k in 0..20_000 {
+                let sqrt_s = root * (0.5 + span * f64::from(k) / 20_000.0);
+                let rambo = RamboChannel::<f64>::new(sqrt_s, vec![0.0; out.len()]);
+                let u = stream.uniforms::<f64>(rambo.ndim());
+                let (b1, b2) = beams(0.5 * sqrt_s);
+                let mut momenta = vec![b1, b2];
+                momenta.extend(rambo.sample(&u).momenta.iter().cloned());
+                if cuts.pass(&momenta) {
+                    accepted += 1;
+                    lowest = lowest.min(sqrt_s);
+                }
+            }
+            assert!(accepted > 500, "[{text}] only {accepted} accepted points");
+            assert!(
+                lowest >= root * (1.0 - 1e-12),
+                "[{text}] accepted at {lowest} GeV"
+            );
+            // Where the cut reads the whole final state the floor is its edge.
+            if out.len() == 2 {
+                assert!(lowest < 1.01 * root, "[{text}] the lowest is {lowest} GeV");
+            }
+        }
+
+        // No lepton and no neutrino: the cut reads nothing, and neither does the floor.
+        let jets = Cuts::compile(&card("20 = ptj\n120 = mmnl\n"), &legs([21, 21], &[21, 21]));
+        assert_eq!(jets.unwrap().shat_min(), 1600.0);
     }
 
     // ── decay-chain windows and cut_decays ────────────────────────────────
@@ -5845,9 +5997,9 @@ mod tests {
     }
 
     /// A rank minimum on a class whose members the exemption splits, with a
-    /// single-leg minimum on the cut ones, is refused: MadEvent's τ floor can
-    /// exceed the cuts there. Without the single-leg minimum the floor is a
-    /// bound and the card compiles.
+    /// single-leg minimum on the cut ones, is refused: the scale of
+    /// MadEvent's τ map can exceed the cuts there. Without the single-leg minimum
+    /// it is a bound and the card compiles.
     #[test]
     fn a_rank_minimum_over_a_split_exemption_is_refused() {
         let set = legs([21, 21], &[21, 21]);
@@ -5943,6 +6095,40 @@ mod tests {
         assert!(rank.pass(&ranked_point(&[1.0, 1.0, 70.0])));
         assert!(rank.pass(&ranked_point(&[1.0, 1.0, 100.0])));
         assert_eq!(rank.shat_min(), single.shat_min());
+    }
+
+    /// The minimum a final state has too few legs for is named, and where one is,
+    /// no point passes: a ranked minimum beyond the class's legs, `htjmin` without
+    /// a jet (a `b` quark at `maxjetflavor = 4` is none), `ihtmin` without a jet or
+    /// a `b`. Each has a final state beside it that meets it, where some point does
+    /// pass.
+    #[test]
+    fn an_unmet_minimum_is_named_and_rejects_every_point() {
+        let cases: [(&str, &[i32], Option<&str>); 9] = [
+            ("50 = htjmin\n", &[12, -12], Some("htjmin")),
+            ("50 = htjmin\n", &[5, -5], Some("htjmin")),
+            ("50 = htjmin\n", &[12, -12, 21], None),
+            ("50 = ihtmin\n", &[12, -12], Some("ihtmin")),
+            ("50 = ihtmin\n", &[5, -5], None),
+            ("0 = htjmin\n", &[12, -12], None),
+            ("50 = htjmax\n", &[12, -12], None),
+            ("50 = ptj2min\n", &[12, -12, 21], Some("ptj2min")),
+            ("50 = ptj2min\n", &[12, -12, 21, 21], None),
+        ];
+        for (text, out, want) in cases {
+            let cuts = Cuts::compile(&rank_base(text), &legs([2, -2], out)).unwrap();
+            let unmet = cuts.unmet_minimum();
+            assert_eq!(unmet.as_ref().map(|u| u.cut), want, "[{text}] on {out:?}");
+            let pts = vec![200.0; out.len()];
+            let low = vec![10.0; out.len()];
+            let passes = [pts, low].iter().any(|pt| cuts.pass(&ranked_point(pt)));
+            assert_eq!(passes, want.is_none(), "[{text}] on {out:?}");
+        }
+        let both = Cuts::compile(&rank_base("50 = ihtmin\n"), &legs([2, -2], &[12, -12]));
+        assert_eq!(
+            both.unwrap().unmet_minimum().unwrap().to_string(),
+            "ihtmin = 50 needs 1 jet or b quark and the final state has 0"
+        );
     }
 
     /// The ŝ floor gains the rank sum where it exceeds the single-leg sum, and

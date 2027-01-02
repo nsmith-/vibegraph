@@ -245,6 +245,14 @@ pub struct LorentzTerm {
 }
 
 impl LorentzTerm {
+    /// How many momenta the term carries.
+    pub(crate) fn momenta(&self) -> usize {
+        self.ops
+            .iter()
+            .filter(|op| matches!(op, LorentzOp::P { .. }))
+            .count()
+    }
+
     /// The term's spinor operators in order from the `bra` slot (row) to the `ket` slot
     /// (column), legs 0-indexed; `None` when no chain runs from one to the other or when
     /// it leaves a spinor operator of the term off it (a `C`, a second chain).

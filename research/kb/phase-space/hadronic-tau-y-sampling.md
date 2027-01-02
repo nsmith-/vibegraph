@@ -74,6 +74,8 @@ bound on the `ŝ` of any point that survives the cuts (`shat_min_hint`,
 
 ```
 ŝ_min = max( dsqrt_shat²,  mmll²  (if a same-flavour opposite-sign lepton pair exists),
+             mmnl²  (if a charged lepton or neutrino exists),
+             max(htjmin, ihtmin)²  (over the legs each sums),
              (Σ_i pT_i^min)²,  (Σ_i m_i)² )
 ```
 
@@ -86,10 +88,11 @@ along the beam leaves each leg's `pT` unchanged, and `E_i ≥ max(m_i, pT_i)`. B
 hold for any multiplicity, without a back-to-back argument. They are the bounds
 MadGraph's `setcuts.f` derives (`smin_p²` per letter class, `:527-690`, and
 `max(smin, (Σ pmass)², dsqrt_shat²)`, `:702-707`). On a proton run MadEvent
-applies it in `set_peaks` as the lower limit of the `1/ŝ` map, raising its
-`xo` to at least `smin/stot` (`myamp.f:540-582`, `:570`, `:576`); where a
-Breit–Wigner on ŝ is kept instead, `smin` does not bound the map, and `GENCMS`
-itself starts τ at 0 (`genps.f:1659`).[^mg-setcuts] Two deliberate departures, both in the
+applies it in `set_peaks` as the scale of the `1/ŝ` map, raising its
+`xo` to at least `smin/stot` (`myamp.f:540-582`, `:570`, `:576`). That is not a
+limit of phase space: `GENCMS` starts τ at 0 (`genps.f:1659`), and the map
+returns a draw below `xo` unchanged with unit Jacobian (`transpole.f:99-101`),
+so what lies below is integrated, by few points.[^mg-setcuts] Two deliberate departures, both in the
 direction of the derivation:[^n27-b2]
 
 - MadGraph sums the transverse term per letter class and *adds* the classes;
@@ -99,12 +102,56 @@ direction of the derivation:[^n27-b2]
   is used here, since an energy cut is a lab-frame quantity and the sum is
   taken in the partonic CM.
 
-A massless, uncut final state gets `ŝ_min = 0` and therefore `ln(1/τ_min) = ∞`;
-`dsqrt_shat` exists for that case. Before these general bounds, `p p > b b~`
+A massless, uncut final state gets `ŝ_min = 0` and therefore `ln(1/τ_min) = ∞`:
+the next section. Before these general bounds, `p p > b b~`
 reached an infinite `ln(1/τ_min)` and a `NaN` PDF call; for its banked card
 (`ptb = 20`) the floor is `(2·20)² = 1600 GeV²`, MadGraph's value, and σ agrees at
 −0.011%. Tighter, xqcut-implied floors on τ are discussed (and the dropped
 one explained) in [phase-space/cut-implied-timelike-floors](cut-implied-timelike-floors.md).
+
+## When the cuts give no floor
+
+With `ŝ_min = 0` the diagrams decide (`proton/low_shat.rs`). Each is given the
+power of `√ŝ` its partonic cross section, `σ̂ ∝ (√ŝ)^e`, carries far below every
+mass in its propagators:
+
+```
+e = F + 2P + 2n − 6
+```
+
+`F` external fermions, `P` momenta in the vertex structures, `n` final legs; a
+massive propagator is a constant, and a massless one is not counted but
+disqualifies the diagram. The hadronic cross section is
+`∫ dτ/τ · (τ dL/dτ) · σ̂(τs)`, whose luminosity factor grows more slowly than `1/τ`, so
+`e ≥ 2` makes the lower end converge. The card is
+
+- **finite** if every diagram of every group has only massive propagators and
+  `e ≥ 2`, after two powers off for each power of α_s the scale choice can make
+  grow (`p p > vl vl~`: `e = 2`);
+- **divergent** if a massless particle carries all of ŝ (`p p > e+ e- / z`:
+  the photon);
+- **not shown finite** otherwise, and refused as such.
+
+Only the first integrates. Its draw starts at
+`√ŝ₀ = 10⁻⁴ · min(lightest propagator mass, √s, lowest upper cut on ŝ)`, and the run
+says so. What lies below is left out: at most of order 10⁻⁴ of the cross section,
+for densities rising as `x^(−0.5)`. On `p p > vl vl~` at 13 TeV
+(`√ŝ₀ = 9.1 MeV`) the omitted part was measured by integrating it: 2.2 fb of
+8.59 nb, 2.5 × 10⁻⁷. `auto` takes the `Log` map, since `1/τ²` would crowd the
+draws at a lower end that carries nothing.
+
+The densities are read below their tables on the way down. An `x` below the grid
+takes LHAPDF's continuation, a power of `x`; for a grid from `10⁻⁹` that is
+`√ŝ` below about 0.4 GeV, under 2 × 10⁻⁴ of this cross section. A fixed
+factorisation scale keeps `Q` on the grid. At the clustered scale
+(`dynamical_scale_choice = −1`) a point with `μ_F < 2 GeV` has no weight, as in
+MadEvent; at a transverse one (choice 3) a `Q` below the grid takes LHAPDF's
+continuation.
+
+A flavour group whose minimum no point can meet (`htjmin` with no jet) sets no
+floor and needs none. A whole phase space of such groups leaves the sum, its
+process line stays in the record at zero with the cut named, and a card with
+nothing else is refused.
 
 ## Channels rebuilt at each event's energy
 

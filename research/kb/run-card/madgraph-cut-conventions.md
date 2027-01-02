@@ -148,11 +148,14 @@ point fails when any ranked member fails (`cutuse = 0`, `jetor`,
 its `τ` floor `smin` (`setcuts.f:534-566`, `:639-670`, applied at
 `myamp.f:569-570`); vibegraph derives its own provable floor from them
 (the k-th hardest member is above the k-th rank minimum and the k-th largest of
-the members' own pT minima). Two cases where MadEvent's floor cuts on its own are
-refused by name: `cutuse = 1` with a jet bound on (the "all fail" rule keeps
-points the floor removes), and a ranked class mixing cut and uncut members with
-a positive single-leg minimum (the per-leg terms can count the hardest member's
-bound twice).
+the members' own pT minima). `smin` is the scale of MadEvent's `1/ŝ` map and
+removes no phase space
+([phase-space/hadronic-tau-y-sampling](../phase-space/hadronic-tau-y-sampling.md)).
+In two cases it can exceed the cuts' own bound, so MadEvent samples the interval
+between the two with few points, and both are refused by name: `cutuse = 1` with
+a jet bound on (whose "all fail" rule is also not implemented), and a ranked class
+mixing cut and uncut members with a positive single-leg minimum (the per-leg
+terms can count the hardest member's bound twice).
 
 
 `UNIMPLEMENTED_CUTS` lists `misset(max)`, `ptheavy`,
@@ -186,8 +189,8 @@ The cuts feed the phase-space maps, as bounds that must hold at every accepted
 point:
 
 - `shat_min()`: a lower bound on ŝ (`dsqrt_shat²`, `mmll²` when an
-  `l⁺l⁻` pair is present, `(2·ptl)²` with exactly two final leptons,
-  `max(htjmin, ihtmin)²`), used by the
+  `l⁺l⁻` pair is present, `mmnl²` when a lepton or neutrino is, the squared sums
+  of the legs' pT minima and of their masses, `max(htjmin, ihtmin)²`), used by the
   hadronic `(τ, y)` map ([phase-space/hadronic-tau-y-sampling](../phase-space/hadronic-tau-y-sampling.md));
 - `spacelike_floor()` and `timelike_floor(slots)`: regulator scales and
   invariant-mass floors implied by the cuts
