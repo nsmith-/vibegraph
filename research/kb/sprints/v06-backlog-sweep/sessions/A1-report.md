@@ -109,10 +109,14 @@ vanish at the card, `REFUSED` one a process cannot use now.
 | a fermion's momentum, charged or neutral | **yes**, real coefficients too |
 | `pslash gamma5`, neutral scalar | only through interference with a graph that has a different number of such vertices |
 | charged vertices that join two particles through a gamma; vertices with no partner | refused now, where they gave a number |
-| contacts of four fermions | no change in this piece |
+| contacts of four fermions | change with the second piece: see [Found](#found) |
 
-A grid written by v0.5.1 or earlier for an affected card keeps the old numbers. Nothing
-refuses to reuse it: its identity is the card's and the model's, which did not change.
+A grid written by v0.5.1 or earlier for an affected process is refused. Grids hold |M|² at
+probe points from v0.2.1 on, and `generate` recomputes them to 1e-10; the formats of
+v0.2.0 and before are not read at all. Tried with two v0.5.1 grids of
+`b vt > t ta-`, with both contact operators (0.34 off at the first probe) and with the tensor alone
+(2.9e-3): "this build computes a different matrix element". An old event sample
+carries no such mark.
 No artifact's format or schema moved (grid 30, ldjson 3), and for unaffected cards no
 byte of a grid hash depends on this change. `ufo/report.rs` lists the parameters of the
 couplings a vertex binds, so for an affected charged vertex the list can name the
@@ -286,8 +290,8 @@ The fix applies to v0.5.1 as 6057ae74, 91754c66, 16d23720, 7901e1ff, e35f221b, d
 > nor does any SMEFTsim result we compare with MadGraph. **You may be affected** if your process has a
 > charged Higgs boson, charginos, a flavour-changing scalar or squarks beside a
 > pseudoscalar, or another vertex above. Run the card again with this release
-> and compare. Integrate again from the start: a grid of an older release is refused, an old
-> event sample is not and keeps the old numbers. Some vertices that gave a number are now
+> and compare. Integrate again from the start: a saved grid of an affected
+> process is refused, an old event sample carries no mark and keeps the old numbers. Some vertices that gave a number are now
 > refused by name.
 
 For the contacts of four fermions, once the second piece is merged:
