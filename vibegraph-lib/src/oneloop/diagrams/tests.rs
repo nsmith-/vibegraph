@@ -458,7 +458,13 @@ fn check_census(process: &str) {
             Some("external self-energy") => omitted.external_self_energies += 1,
             Some("colour") => omitted.colour_forbidden += 1,
             Some("electroweak") => omitted.electroweak += 1,
-            Some(_) => omitted.not_allowed += 1,
+            Some(_) => {
+                omitted.not_allowed += 1;
+                let quark = |p: &ParticleId| model.particle(*p).pdg_code > 0;
+                let [one, other] = [ring[0].entering, antiparticle(model, ring[0].entering)];
+                let named = [one, other].into_iter().find(quark);
+                omitted.particles_not_allowed.insert(named.unwrap());
+            }
         }
     }
     let found: Vec<(String, usize)> = set
@@ -963,7 +969,7 @@ fn the_top_and_bottom_loops_are_the_ones_not_allowed() {
         .filter(|d| {
             matches!(
                 classify(d, model, &content),
-                Verdict::Kept | Verdict::NotAllowed
+                Verdict::Kept | Verdict::NotAllowed(_)
             )
         })
         .partition(|d| heavy(d));

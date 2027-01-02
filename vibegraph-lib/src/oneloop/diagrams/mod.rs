@@ -334,7 +334,7 @@ pub struct LoopDiagramSet {
 
 /// How many diagrams of the right coupling orders were left out, by reason. A diagram
 /// with several is counted under the first.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Omitted {
     /// Self-energies on an external leg: a scaleless integral on a massless leg, and part
     /// of the wavefunction renormalisation in general.
@@ -347,6 +347,16 @@ pub struct Omitted {
     pub electroweak: usize,
     /// Closed fermion loops with a particle that [`LoopContent`] does not allow.
     pub not_allowed: usize,
+    /// The particles of those loops, never an antiparticle: a closed fermion loop is walked
+    /// along the particle.
+    pub particles_not_allowed: BTreeSet<ParticleId>,
+}
+
+impl Omitted {
+    fn count_not_allowed(&mut self, particle: ParticleId) {
+        self.not_allowed += 1;
+        self.particles_not_allowed.insert(particle);
+    }
 }
 
 /// Why a Born subprocess has no usable set of one-loop diagrams.
@@ -441,7 +451,7 @@ pub fn enumerate_loops(
             Verdict::ExternalSelfEnergy => set.omitted.external_self_energies += 1,
             Verdict::ColourForbidden => set.omitted.colour_forbidden += 1,
             Verdict::Electroweak => set.omitted.electroweak += 1,
-            Verdict::NotAllowed => set.omitted.not_allowed += 1,
+            Verdict::NotAllowed(p) => set.omitted.count_not_allowed(p),
             Verdict::OpenLineNotAllowed(p) if model.mass(p) == 0.0 => {
                 return Err(LoopRefusal::OpenLineNotAllowed {
                     subprocess,
@@ -849,7 +859,7 @@ enum Verdict {
     ExternalSelfEnergy,
     ColourForbidden,
     Electroweak,
-    NotAllowed,
+    NotAllowed(ParticleId),
     OpenLineNotAllowed(ParticleId),
 }
 
@@ -893,7 +903,7 @@ fn classify(diagram: &LoopDiagram, model: &UFOModel, content: &LoopContent) -> V
         .find(|p| !content.allowed.contains(&p.particle));
     match (excluded, diagram.closed_line) {
         (None, _) => Verdict::Kept,
-        (Some(_), Some(_)) => Verdict::NotAllowed,
+        (Some(p), Some(_)) => Verdict::NotAllowed(p.particle),
         (Some(p), None) => Verdict::OpenLineNotAllowed(p.particle),
     }
 }

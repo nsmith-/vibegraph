@@ -33,7 +33,7 @@ pub(crate) fn enumerate_induced(
             Verdict::ExternalSelfEnergy => set.omitted.external_self_energies += 1,
             Verdict::ColourForbidden => set.omitted.colour_forbidden += 1,
             Verdict::Electroweak => set.omitted.electroweak += 1,
-            Verdict::NotAllowed => set.omitted.not_allowed += 1,
+            Verdict::NotAllowed(p) => set.omitted.count_not_allowed(p),
             Verdict::OpenLineNotAllowed(p) => {
                 return Err(LoopRefusal::OpenLineNotAllowed {
                     subprocess: process.label(),

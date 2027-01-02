@@ -70,3 +70,10 @@ Born's distance to the cut and the emission together, or a cut smoothed over a
 small width in the counterterms and the event alike. aMC@NLO has the same
 boundary, which may be part of why its own directories have rare large weights.
 
+**Twenty integrations** (2027-01-02): 425.6 ± 4.1 pb against 417.4 ± 4.8, +1.3σ;
+S 496.1 ± 3.0, H −70.5 ± 2.8, seed scatter χ² 20.2 for 19. Seeds 1 to 7 average
+437.7 ± 5.2, seeds 8 to 20 419.1 ± 4.9; 2.6σ apart on one build, cards and budget.
+The runs' errors are right on average but not run by run: a low S comes with a
+large error (correlation −0.71), so an error-weighted mean is biased high by 2.5 pb.
+H with one jet also scatters beyond its errors (χ² 24.5 for 12), not followed up.
+

@@ -287,17 +287,22 @@ section had been made.
   Runs that miss the rare large positive weights of that class read 0.4 pb low with a
   small quoted error (*agent-run*, R6; the class total recomputed by the manager from
   the committed iterations).
-- **Our own estimator is skewed too, and more runs bring it down**: fifteen merged
-  integrations (seven *manager-run*, eight *agent-run* by R8, one build, cards and
-  budget) give a two-jet part of **427.9 ± 5.0 pb against 417.4 ± 4.8, +1.5σ**. The
-  first seven average 437.7 ± 5.3 and the last eight 419.4 ± 7.2, 2.0σ apart, and
-  differ in H (−64 against −75 pb; aMC@NLO −75.4 ± 3.1) rather than in S. One run of
-  fifteen drew large weights and reads 382.8 ± 37.4; it is kept. S with two jets
-  scatters beyond its quoted errors (χ² 14.7 for 7).
+- **Our own estimator is skewed too, and twenty runs bring it down**: twenty merged
+  integrations (seven *manager-run*, thirteen *agent-run* by R8; one build, cards and
+  budget) give a two-jet part of **425.6 ± 4.1 pb against 417.4 ± 4.8, +1.3σ**
+  (S 496.1 ± 3.0 against 493.2 ± 3.6; H −70.5 ± 2.8 against −75.4 ± 3.1; seed
+  scatter χ² 20.2 for 19). The first seven average 437.7 ± 5.2 and the thirteen run
+  after the excess was seen 419.1 ± 4.9 (+0.3σ from aMC@NLO); the two groups are
+  2.6σ apart, and whether the same seed gives the same numbers on both machines is
+  being checked. One run drew a single point of −136 pb and reads 382.8 ± 37.4; it
+  is kept. That point was traced: a soft counterterm whose Born passes the merging
+  cut while the real event misses it by 0.008 GeV; this class holds 95% of the
+  squared weight of S's large points and is mostly negative, so a run that misses
+  them reads high with a small error (low S goes with a large error, correlation
+  −0.71), and an error-weighted mean would read 2.5 pb high.
 
 What this amounts to: two heavy-tailed estimators, the reference's shown to read low
-when short, ours at fifteen of the twenty seeds the repository's rule asks
-for (five more are running). A difference of 1% at fixed order and of a few per cent in the merged two-jet part
+when short, ours now measured over the twenty seeds the repository's rule asks for. A difference of 1% at fixed order and of a few per cent in the merged two-jet part
 is excluded by neither side. It is filed with the measurements that would close it
 ([item](../../backlog/validation/merged-two-jet-part-is-a-skewed-estimator.md)), and
 it is the first thing a reader should doubt.
