@@ -567,3 +567,14 @@
   **Repeated by the orchestrator**, 13.6 TeV, 20000 × 8, seeds 1 and 2: `p p > j j` with `mmjj = 1000` 1.2820(13), 1.2788(12) µb on the default. The older build gives 1.2797(12), 1.2787(14) on `log`, and on its default a refusal and 1.24(12). `u u > d d e+ mu+ ve vm` with lepton cuts 2.314(29), 2.341(22) fb, against 2.26(19), 2.82(60) before.
 * **Card 199 to three jets:** one jet 56.3(5) fb against MadGraph's 56.35(10), two jets 1.763(36) pb against 1.764(2); three jets is running in MadGraph.
 * **Waves 2 and 3 are complete.** The orchestrator's gate on 32695731: 2923 passed, 0 failed, 35 ignored; fmt, both clippy forms and the script checks clean. The second rehearsal by Z0 runs on that commit. Open until they end: I1's `validate.sh` and `validate-mlm-sigma` on 1618371b.
+* **Card 199 cut to one to three jets agrees with MadGraph,** per line, two merged seeds here against a fixed-point survey there:
+
+  | jets | vibegraph | MadGraph 3.7.1 |
+  |---|---|---|
+  | 1 | 56.3(5) fb | 56.35(10) fb |
+  | 2 | 1.763(36) pb | 1.764(2) pb |
+  | 3 | 8.01(13) pb | 8.134(7) pb |
+  | sum | 9.83(13) pb | 9.954(7) pb |
+
+  MadGraph's three-jet run hit the 2 h limit with 1 of 123 channels to go; that one was run alone (0.002 pb). Closed: `zero-tau-floor-refuses-finite-cross-sections`. Both kinds of card integrate and agree, and T1 re-read the eight scan cards. What is left of cards 199 and 351 is the
+  four-jet part, which is [the sampler's item](../../backlog/performance/sampler-under-trains-thousand-channel-multiplicities.md).
