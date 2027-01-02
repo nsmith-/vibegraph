@@ -439,3 +439,4 @@
 * **E1 built P18** (81fc84bb, not merged): card 703's record is 628 KB instead of 134 MB, its peak 1.3 GiB instead of 3.6. The merge with A1 is rehearsed, with a test. It waits for A1.
 * **D2, interim:** 180 MadEvent events replay with the same intermediate lines, mothers and colours, and the joint distributions agree over five seeds. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md):
   one line is left out where Pythia 8 rejects MadEvent's own file.
+* **TypeIII 112, five seeds:** 489.9 ± 1.2 fb against 492.6 ± 0.2 on record, 0.994(2). Every chain family now has five seeds. What is left of `majorana-in-decay-chain-refused` is the campaign run.
