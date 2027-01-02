@@ -317,7 +317,9 @@ where an outgoing parton could otherwise be soft. Only massless quarks are in
 the loops: a process with others too runs without them and says so, unless the
 line excludes them (`/ t`), and one whose loops are all massive is refused. Of
 a line with several subprocesses, such as `p p > a a [noborn=QCD]`, those with
-a tree diagram (`u u~ > a a`) are left out with a warning. The run prints `σ`
+a tree diagram (`u u~ > a a`) are left out with a warning that names them;
+MadGraph keeps them, so its cross section of that line is of more processes.
+The run prints `σ`
 and writes it with the text of the cards to `loop_induced.json`, with no grids
 and no events: `generate` and `inspect` refuse it. The same options are refused
 as on a `[QCD]` line, and a run that loses more than 1% of its points to

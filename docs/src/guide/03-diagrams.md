@@ -461,7 +461,9 @@ checked at each point, where the poles of the diagrams have to cancel.
 
 A subprocess with a tree diagram at these orders is not loop-induced. Of
 `p p > a a [noborn=QCD]` only `g g > a a` is computed, and a warning names the
-quark channels, whose leading order is the one of `p p > a a`.
+quark channels, whose leading order is the one of `p p > a a`. MadGraph generates
+them for this line too, with their squared one-loop amplitude: to compare, write
+`g g > a a [noborn=QCD]` in both.
 
 `/ X` excludes a particle from the loops as well. Only massless quarks are in
 them; see the [command line](../cli/overview.md) for what a run asks of its run

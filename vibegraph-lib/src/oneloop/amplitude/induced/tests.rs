@@ -150,8 +150,13 @@ fn worst_against_the_closed_form(amplitude: &InducedAmplitude, momenta: &[Moment
     )
 }
 
-/// What rounding may leave at a `2 → 2` point: a tensor box of rank four divides four times by
-/// a Gram determinant that goes as `p_T²/ŝ`.
+/// What rounding may leave of a squared amplitude at a massless `2 → 2` point, relative to it.
+///
+/// The Gram determinant of the three offset momenta of a box is `2ŝt̂û`, which relative to the
+/// size `ŝ³` of its terms is `2x`, with `x = t̂û/ŝ² = p_T²/ŝ`. The reduction divides by it once
+/// for each rank, and each time the rounding error left by the cancellation may grow by `1/x`.
+/// A quark box has rank four, so `ε` becomes `ε x⁻⁴`. The factor 10 is for the number of terms,
+/// and `10⁻¹⁰` for what does not cancel in `x`.
 fn rounding(momenta: &[Momentum]) -> f64 {
     1e-10 + 10.0 * f64::EPSILON * transverse(momenta).powi(-4)
 }
