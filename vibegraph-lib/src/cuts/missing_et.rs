@@ -312,7 +312,7 @@ mod tests {
             leg(15.0, -40.0, 0.0, 5.0),
             leg(-30.0, 0.0, 0.0, 0.0),
         ]);
-        let mass = (4.0 * (25.0 + 1600.0) as f64).sqrt();
+        let mass = (4.0_f64 * (25.0 + 1600.0)).sqrt();
         for (name, value) in [("misset", 30.0), ("ptllmin", 30.0), ("mmnl", mass)] {
             let at = |x: f64| listed(&format!("{x} = {name}\n")).pass(&p);
             assert!(at(value * 0.999) && !at(value * 1.001), "{name}");

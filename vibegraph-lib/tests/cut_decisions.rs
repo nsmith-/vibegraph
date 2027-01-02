@@ -173,7 +173,7 @@ fn a_lane_pack_decides_as_its_points_do() {
         let momenta: Vec<Vec<LorentzVector<f64>>> =
             case.points.iter().map(|p| case.point(p).1).collect();
         let mut mixed = 0;
-        for four in momenta.chunks_exact(4) {
+        for four in momenta.as_chunks::<4>().0 {
             let packed: Vec<LorentzVector<Pack>> = (0..four[0].len())
                 .map(|i| {
                     let of = |f: fn(LorentzVector<f64>) -> f64| {
