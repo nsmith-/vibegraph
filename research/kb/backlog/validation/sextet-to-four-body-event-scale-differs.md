@@ -19,3 +19,7 @@ unstitched shape is wrong. σ on the toy differs by 0.7% only (969.9 ± 2.9 agai
 **The two CMS cards that first read 13% and 6.5% low did so because of the PDF set.** Those runs used 325300 in place of the cards' 325500. On 325500, five seeds each against the 2.9.18 surveys,
 card 114 reads 0.958 ± 0.017 and card 555 reads 0.998 ± 0.006 (orchestrator, 2027-01-02). So the scale difference on the toy is real, and what it does to σ on these cards is at most a few per cent.
 Place: `coupling/cluster`.
+
+**MadGraph 3.7.1 on card 114** (orchestrator, allowed by the user, five seeds of 20 000 events each, 2027-01-02): 17.074 ± 0.019 zb stock, 16.890 ± 0.019 with `first-call-unpermuted-momenta.patch`, against
+16.784 ± 0.043 here (the seeds spread by ± 0.07). So the survey on record, 17.52 ± 0.30, was high, the registered deviation is 1.1% on this card, and −0.6% is left, between 1.5 and 2.2 standard errors.
+

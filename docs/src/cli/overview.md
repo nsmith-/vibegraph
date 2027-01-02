@@ -300,7 +300,8 @@ below the `Auto` line that lists a mode no tree-level vertex gives.
 `integrate` refuses a card it cannot honour: a
 non-zero value for a parameter the restriction zeroes, a value other than one
 for a parameter the restriction fixes to one, and a value that splits two
-parameters the restriction merged. A value for a mass or width the model
+parameters the restriction merged (a card that sets the first of them and
+leaves the other out gives both the first's value, as MadGraph does). A value for a mass or width the model
 computes, such as the W mass in the Standard Model, is ignored, as MadGraph
 ignores it, with a warning when it disagrees with the computed one. An entry
 the model has no parameter for is ignored with a warning naming its block,
@@ -316,11 +317,32 @@ reaches (the run card's, or the `bwcutoff` window a decay chain holds its
 resonances in); some means the matrix element is zero wherever they passed, so
 a coupling or width is zero at the parameters in force, or the restriction
 removes the process. If some points have weight but fewer than an effective 20
-carry it, measured as `(Σw)²/Σw²` over the points the cross section averages,
+carry it, measured as `(Σ|w|)²/Σw²` over the points the cross section averages,
 the estimate and its error are set by those few draws, and the error gives the
 counts. A process whose phase space the sampler reaches only by chance, such as
 a resonance far narrower than the window a decay chain holds it in, ends this
 way.
+
+A cross section whose weights change sign, such as an interference term selected
+with `NP^2==1`, can cancel to far less than `Σ|w|`. When enough points carry the
+weight but the error is more than about 22% of what is left, `integrate` still
+writes the result and warns that the run bounds σ and does not measure it. The
+warning gives the interval of two quoted errors on each side, in the result's
+unit and as a fraction of `Σ|w|` (`sigma_abs` in the result): quote that, not the
+central value. A
+`--target-rel` such a run met was met relative to `Σ|w|`. `generate` refuses
+these artifacts, as it does every selection whose |M|² can be negative.
+
+Such a run is refused instead when one of its iterations holds most of the
+variance: half of the whole, or three times the mean of the others where it
+averages two or three. A few heavy draws then set the value and the error, as
+where the sampler reaches a region only by chance, and the interval would bound
+nothing. A longer run does not cure that by itself.
+
+At proton beams, `--map-tau log` is worth a try on such a run: an operator's
+interference can grow with energy, and the default map of a process with no
+resonance across its final state seldom reaches high ŝ. The warning and the
+refusal say so where the run drew on that map.
 
 A point the run cannot evaluate as MadGraph would (a scale prescription that
 does not apply to it, a matched reweighting that refuses its flavours) ends the
@@ -660,7 +682,10 @@ kinds, bumps the version.
   decay's width), `sigma`, `sigma_err`, `sigma_abs` (`Σ|w|`, the integral of
   the weight's modulus: `sigma` where no weight is negative, larger where an
   interference term cancels; `null` from `inspect` on an artifact older than
-  format 30), `chi2_per_dof` (`null` over fewer than
+  format 30), `effective_points` (how many points of even weight would quote this
+  error on `sigma`; below 20 the run bounds `sigma` and does not measure it) and
+  `support_points` (the same for `sigma_abs`; the two are equal where no weight
+  is negative), `chi2_per_dof` (`null` over fewer than
   two iterations), `mu_f` (tagged by `type`: `no_densities`, `constant` with
   `gev`, `per_beam` with two, `per_event` with the `dynamical_scale_choice`),
   `seed`, `stop_reason` (`fixed_budget`, `target_met`, `target_forecast`,
@@ -700,7 +725,7 @@ kinds, bumps the version.
   the `diagram_set_digest` of the diagrams it integrated, and
   `param_card` (whether a param card's text is banked).
   `inspect --output-ldjson` prints the same
-  object for a saved artifact, with `stop_reason`, `target_rel`,
+  object for a saved artifact, with `effective_points`, `support_points`, `stop_reason`, `target_rel`,
   `rel_err_quoted`, `rel_err_scaled` and `stop_denominator` `null`, since the
   artifact does not record how its run ended, and `process_lines` `null` for an
   artifact older than format 31; with `--ranking <file>` its result carries

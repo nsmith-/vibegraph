@@ -522,6 +522,15 @@ pub(crate) struct IntegrateResult {
     /// no weight was negative, larger where an interference term cancels.
     /// `null` from `inspect` on an artifact of format 29 or older.
     pub(crate) sigma_abs: Option<f64>,
+    /// How many points of even weight would quote this `sigma_err` on `sigma`:
+    /// about `(sigma/sigma_err)²`, and small where weights of the two signs
+    /// cancel. Below 20 the run bounds `sigma` and does not measure it. `null`
+    /// from `inspect`: the artifact does not record it.
+    pub(crate) effective_points: Option<f64>,
+    /// The same for `sigma_abs`, the count of points that carry the weight
+    /// whatever its sign: `effective_points` where no weight was negative.
+    /// `null` from `inspect`.
+    pub(crate) support_points: Option<f64>,
     /// The iteration χ²/dof; `null` where fewer than two iterations entered.
     pub(crate) chi2_per_dof: Option<f64>,
     pub(crate) mu_f: MuF,
