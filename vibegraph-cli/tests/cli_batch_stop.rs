@@ -202,23 +202,32 @@ impl Run {
     }
 
     fn signal(&self, name: &str) {
-        let status = Command::new("kill")
-            .arg(format!("-{name}"))
-            .arg(self.child.id().to_string())
-            .status()
-            .expect("kill");
-        assert!(status.success());
+        signal(&self.child, name);
     }
 
-    /// Everything the child wrote after what was read so far, and its status.
+    /// Everything the child wrote, up to the end of its stdout, and its status.
     fn finish(mut self) -> (std::process::ExitStatus, Vec<String>) {
         let status = self.child.wait().expect("wait");
-        self.seen.extend(self.lines.try_iter());
-        while let Ok(line) = self.lines.recv_timeout(Duration::from_millis(200)) {
-            self.seen.push(line);
-        }
-        (status, self.seen)
+        self.seen.extend(self.lines.iter());
+        (status, std::mem::take(&mut self.seen))
     }
+}
+
+/// A test that fails leaves no endless run behind.
+impl Drop for Run {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn signal(child: &Child, name: &str) {
+    let status = Command::new("kill")
+        .arg(format!("-{name}"))
+        .arg(child.id().to_string())
+        .status()
+        .expect("kill");
+    assert!(status.success());
 }
 
 /// A run that would take far longer than the test, by iterations.
@@ -314,19 +323,12 @@ fn the_first_term_stops_a_plain_text_run_too() {
         let n = stderr.read_line(&mut line).expect("read stderr");
         assert!(n > 0, "the run ended before sampling:\n{seen}");
         seen.push_str(&line);
-        if line.contains("points per iteration") {
+        // The line of an iteration past the warm-up gives the combination's χ².
+        if line.contains("iteration ") && line.contains("χ²/dof") {
             break;
         }
     }
-    // Iterations of this size take milliseconds, so a second is far past the
-    // warm-up.
-    std::thread::sleep(Duration::from_secs(1));
-    let status = Command::new("kill")
-        .arg("-TERM")
-        .arg(child.id().to_string())
-        .status()
-        .unwrap();
-    assert!(status.success());
+    signal(&child, "TERM");
     let mut rest = String::new();
     std::io::Read::read_to_string(&mut stderr, &mut rest).unwrap();
     let output = child.wait_with_output().expect("wait");
