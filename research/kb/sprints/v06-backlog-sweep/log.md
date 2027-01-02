@@ -520,3 +520,5 @@
   two-jet line alone gives 4.073(16) nb, so the merged run seems to undersample the high multiplicities. Under study, with MadGraph 3.7.1 on single lines.
 * Card 425 does not gain from the τ map: automatic is `log` already ([item](../../backlog/performance/two-photon-two-jet-interference-samples-badly.md)). Card 351's three-jet line alone gives 2.553(45) nb, in agreement with the merged run's
   2.41(25).
+* **Card 351, the two-jet line alone:** 4.073(16) nb here, 4.072(15) nb in MadGraph 3.7.1 with the card's own run card and parameters. The matrix elements and cuts are right; the merged run's low two-jet part is sampling. MadGraph's three-jet
+  line follows.
