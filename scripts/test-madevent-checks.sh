@@ -82,6 +82,8 @@ printf 'DATA (IDUP(I,1,1),I=1,5)/ -11, 11, -13, 13, 22/\nDATA (IDUP(I,1,1),I=1,6
   > "$d/SubProcesses/P1/leshouche.inc"
 : > "$d/SubProcesses/P1/configs.inc"
 : > "$d/SubProcesses/P1/matrix1_orig.f"
+: > "$d/SubProcesses/P1/symfact.dat"
+echo '  127 1.0 # cleQt1Re' > "$d/Cards/param_card.dat"
 : > "$d/SubProcesses/proc_characteristics"
 : > "$d/Source/run_card.inc"
 cat > "$d/bin/generate_events" <<'G'
@@ -172,6 +174,36 @@ echo '  x = nevents' > "$work/card"
 mes_card_nevents "$work/card" >/dev/null 2>&1 && fail "mes_card_nevents accepted a non-number"
 echo "ok: mes_check_run, mes_card_nevents"
 
+# ── mes_run_fresh_seed ───────────────────────────────────────────────────────
+
+fresh="$work/fresh" # its template, card, and results
+mkdir -p "$fresh"
+bash "$STUB_DIR" "$fresh/template"
+echo '  25 = nevents' > "$fresh/card"
+fresh_seed() { # stub-run — prints what the call says, and leaves whether it ran in $fresh/ran
+  rm -f "$fresh/ran"
+  sed "s|^bash |touch '$fresh/ran'; bash |" "$work/generate_events" > "$fresh/template/bin/generate_events"
+  STUB_RUN="$1" mes_run_fresh_seed "$fresh/template" "$fresh/run" "$fresh/card" 7 "$work/log" 25 \
+    "$fresh/seed" 2>"$work/err"
+}
+cp "$fresh/template/bin/generate_events" "$work/generate_events"
+fresh_seed good || fail "mes_run_fresh_seed refused a good run: $(cat "$work/err")"
+[[ "$(cat "$fresh/seed.txt")" =~ ^1\.5\ 0\.02\  ]] || fail "mes_run_fresh_seed left '$(cat "$fresh/seed.txt")'"
+[ ! -e "$fresh/run" ] || fail "mes_run_fresh_seed kept its copy of the process directory"
+fresh_seed good
+[ ! -e "$fresh/ran" ] || fail "mes_run_fresh_seed re-ran a kept seed"
+echo '  127 2.0 # cleQt1Re' > "$fresh/template/Cards/param_card.dat"
+fresh_seed good
+[ -e "$fresh/ran" ] || fail "mes_run_fresh_seed read a seed back under another param card"
+echo '  26 = nevents' > "$fresh/card"
+fresh_seed none && fail "mes_run_fresh_seed accepted a run without a result"
+[ -e "$fresh/ran" ] || fail "mes_run_fresh_seed read a seed back under another run card"
+fresh_seed good || fail "a good run after a failed one was refused: $(cat "$work/err")"
+[ -e "$fresh/ran" ] || fail "mes_run_fresh_seed kept a failed seed"
+[ "$(mes_seed_key "$fresh/card" "$fresh/template" a '')" != "$(mes_seed_key "$fresh/card" "$fresh/template" '' a)" ] ||
+  fail "mes_seed_key does not tell its inputs apart"
+echo "ok: mes_run_fresh_seed"
+
 # ── build.sh ─────────────────────────────────────────────────────────────────
 
 printf 'generate e+ e- > mu+ mu-\noutput row -nojpeg\nlaunch\n  set ebeam1 45\n  done\n' > "$mg/scripts/row.mg5"
@@ -230,6 +262,10 @@ banked_ee_to_mumua() {
   echo ' 7 = iseed ' > "$1/output/ee_to_mumua/Events/run_01/run_01_tag_1_banner.txt"
 }
 banked_higgs() { banked_ee_to_mumua "$1"; mv "$1/output/ee_to_mumua" "$1/output/ee_to_mumu_tata_qcd0"; }
+smeft_model() {
+  mkdir -p "$1/../ufo/SMEFTsim_topU3l_MwScheme_UFO" "$1/cards/smeft"
+  : > "$1/cards/smeft/restrict_vg_cleQt13.dat"
+}
 mlm_script() { cp "$work/pp_to_llj_mlm.mg5" "$1/scripts/"; }
 
 # one_case NAME DEFECT SETUP GENERATOR [VAR=VALUE...] — run GENERATOR in a tree
@@ -251,12 +287,13 @@ one_case() {
   case " $SIGMA_DEFECTS " in *" $defect "*) want="$SIGMA_REFUSAL" ;; *) want="$EVENT_REFUSAL" ;; esac
   if [ "$defect" = good ]; then
     grep -qE "$SIGMA_REFUSAL|$EVENT_REFUSAL" "$out" && echo "FAIL: $name refused a good run: $(tail -5 "$out")"
-    find "$tree" -name launches | grep -q . || echo "FAIL: $name launched nothing: $(tail -5 "$out")"
+    # A generator that deletes its process directories shows the run by its reference.
+    find "$tree" -name launches -o -name '*_sigma_reference.json' | grep -q . || echo "FAIL: $name launched nothing: $(tail -5 "$out")"
   elif [ "$rc" = 0 ]; then
     echo "FAIL: $name accepted a run with $defect"
   elif ! grep -qE "$want" "$out"; then
     echo "FAIL: $name stopped for another reason on $defect: $(tail -5 "$out")"
-  elif [ -e "$tree/ref.json" ]; then
+  elif [ -e "$tree/ref.json" ] || compgen -G "$here/*_sigma_reference.json" > /dev/null; then
     echo "FAIL: $name wrote a reference from a run with $defect"
   fi
   rm -rf "$tree"
@@ -290,6 +327,10 @@ generator mlm_references "$ALL_DEFECTS" mlm_script gen_mlm_references.sh ROWS=pp
 generator higgs_window "$SIGMA_DEFECTS" banked_higgs gen_higgs_window.sh STUB_VERSION=3.5.7
 generator kt_cluster_dumps "$SIGMA_DEFECTS" banked_ee_to_mumua "gen_kt_cluster_dumps.sh ee_to_mumua" VG_KT_STAGE=run
 generator pta_windows "$SIGMA_DEFECTS" banked_ee_to_mumua "gen_pta_windows.sh --stage control-371"
+# One seed at a time: the tree is deleted once the generator has stopped.
+generator mssm_sigma "$ALL_DEFECTS" - gen_mssm_sigma.sh JOBS=1
+generator smeft_contact_sigma "$ALL_DEFECTS" smeft_model gen_smeft_contact_sigma.sh JOBS=1
+generator refused_card_sigma "$ALL_DEFECTS" - gen_refused_card_sigma.sh ROWS=wj_met40 JOBS=1
 wait
 for name in "${names[@]}"; do
   if cat "$work/results/$name".* | grep .; then

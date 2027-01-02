@@ -12,7 +12,7 @@
 #
 # Every seed is the first run of its own copy of a process directory that never ran. The
 # run card is the committed base card with the overrides below and `iseed`; the reader
-# applies the same overrides to the same file. A seed finished under the same card is kept;
+# applies the same overrides to the same file. A seed finished under the same cards is kept;
 # VG_FORCE=1 re-runs it.
 #
 # Usage: pixi run -e madgraph bash validation/madgraph/gen_smeft_contact_sigma.sh
@@ -55,24 +55,10 @@ PY
 }
 
 run_seed() {
-  local name="$1" seed="$2" dir="$WORK/run_$1_$2" out="$WORK/results/$1.$2"
-  mes_install_card "$HERE/$BASE" "$out.new" "$OVERRIDES" "$seed"
-  if [ "${VG_FORCE:-0}" != 1 ] && cmp -s "$out.card" "$out.new"; then
-    echo ">>> [$name $seed] cached" >&2
-    return 0
-  fi
-  rm -rf "$dir" "$out.card"
-  cp -a "$WORK/template_$name" "$dir"
-  cp "$out.new" "$dir/Cards/run_card.dat"
-  mes_run_seed "$dir" "$seed" "$WORK/logs/$name.$seed.log" 10000 > "$out.txt"
-  mv "$out.new" "$out.card"
-  rm -rf "$dir"
-}
-
-wait_below() {
-  while [ "$(jobs -rp | wc -l)" -ge "$1" ]; do
-    wait -n || { echo "!!! a seed failed; see $WORK/logs" >&2; exit 1; }
-  done
+  local name="$1" seed="$2" out="$WORK/results/$1.$2"
+  mes_install_card "$HERE/$BASE" "$out.card" "$OVERRIDES" "$seed"
+  mes_run_fresh_seed "$WORK/template_$name" "$WORK/run_${name}_$seed" "$out.card" "$seed" \
+    "$WORK/logs/$name.$seed.log" 10000 "$out"
 }
 
 for row in "${ROWS[@]}"; do
@@ -82,11 +68,11 @@ for row in "${ROWS[@]}"; do
     > "$WORK/logs/$name.generate.log" 2>&1 || { tail -30 "$WORK/logs/$name.generate.log" >&2; exit 1; }
   set_scalar "$WORK/template_$name" "$scalar"
   for seed in $SEEDS; do
-    wait_below "$JOBS"
+    mes_wait_below "$JOBS" "$WORK/logs"
     run_seed "$name" "$seed" &
   done
 done
-wait_below 1
+mes_wait_below 1 "$WORK/logs"
 
 printf '%s\n' "${ROWS[@]}" | python3 -c '
 import json, re, sys

@@ -252,6 +252,47 @@ mes_run_seed() {
   echo "$result $wall"
 }
 
+# mes_seed_key CARD TEMPLATE [INPUT...] — what a seed's value depends on beside the
+# process directory's own code: the run card CARD, the param card of the directory
+# TEMPLATE it is copied from, and each INPUT, a setting the caller applies to the copy.
+mes_seed_key() {
+  local card="$1" template="$2"
+  shift 2
+  cat "$card"
+  echo "param_card $(mes_sha256 "$template/Cards/param_card.dat")"
+  printf 'input %s\n' "$@"
+}
+
+# mes_run_fresh_seed TEMPLATE RUN CARD SEED LOG NEVENTS OUT — run SEED under the run card
+# CARD as the first run of RUN, a copy of the process directory TEMPLATE that is deleted
+# after it, and leave "<value> <err> <wall_s>" in OUT.txt. A seed whose OUT.key is the
+# mes_seed_key of this call is kept; VG_FORCE=1 re-runs it.
+mes_run_fresh_seed() {
+  local template="$1" run="$2" card="$3" seed="$4" log="$5" nev="$6" out="$7"
+  mes_seed_key "$card" "$template" > "$out.key.new"
+  if [ "${VG_FORCE:-0}" != 1 ] && [ -s "$out.txt" ] && cmp -s "$out.key" "$out.key.new"; then
+    echo ">>> [$(basename "$out")] cached" >&2
+    return 0
+  fi
+  rm -rf "$run" "$out.key" "$out.txt"
+  cp -a "$template" "$run"
+  cp "$card" "$run/Cards/run_card.dat"
+  mes_run_seed "$run" "$seed" "$log" "$nev" > "$out.txt" || return 1
+  mv "$out.key.new" "$out.key"
+  rm -rf "$run"
+}
+
+# mes_wait_below N LOGS — wait until fewer than N of the shell's background seeds run.
+# Exits when one failed, naming the directory LOGS.
+mes_wait_below() {
+  while [ "$(jobs -rp | wc -l)" -ge "$1" ]; do
+    wait -n || {
+      echo "!!! a seed failed; see $2" >&2
+      exit 1
+    }
+  done
+}
+
 # The `set` lines of a .mg5 script's launch block, comments dropped, one per
 # line as the words after `set`. MadGraph reads `set KEY VALUE` and
 # `set run_card KEY VALUE` as run-card settings, and `set BLOCK CODE... VALUE`

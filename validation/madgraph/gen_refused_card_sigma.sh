@@ -202,20 +202,22 @@ run_seed() {
       overrides="${overrides/;pdgs_as_neutrinos=$counted/}" ;;
   esac
   local out="$WORK/results/$name.$seed.json" dir="$WORK/run_${name}_$seed" card="$WORK/results/$name.$seed.card"
+  local key="$WORK/results/$name.$seed.key"
   mkdir -p "$WORK/results"
-  mes_install_card "$HERE/$base" "$card.new" "$overrides;hard_survey=$HARD_SURVEY" "$seed"
-  if [ "${VG_FORCE:-0}" != 1 ] && [ -s "$out" ] && cmp -s "$card" "$card.new"; then
+  mes_install_card "$HERE/$base" "$card" "$overrides;hard_survey=$HARD_SURVEY" "$seed"
+  mes_seed_key "$card" "$tmpl" "$params" "$counted" "$cap" > "$key.new"
+  if [ "${VG_FORCE:-0}" != 1 ] && [ -s "$out" ] && cmp -s "$key" "$key.new"; then
     echo ">>> [$name $seed] cached" >&2
     return 0
   fi
   rm -rf "$dir" "$out"
   cp -a "$tmpl" "$dir"
-  cp "$card.new" "$dir/Cards/run_card.dat"
+  cp "$card" "$dir/Cards/run_card.dat"
   [ -z "$params" ] || set_params "$dir/Cards/param_card.dat" "$params"
   [ -z "$counted" ] || count_as_neutrinos "$dir/SubProcesses/setcuts.f" "$counted"
   [ -z "$cap" ] || cap_smin "$dir/SubProcesses/setcuts.f" "$cap"
   local nev
-  nev="$(sed -n 's/^ *\([0-9]*\) *= *nevents.*/\1/p' "$card.new")"
+  nev="$(mes_card_nevents "$card")" || return 1
   mes_run_seed "$dir" "$seed" "$WORK/logs/$name.$seed.log" > "$WORK/results/$name.$seed.txt" || return 1
   mes_check_run "$dir" "$seed" "$nev" || return 1
   python3 - "$dir" "$seed" "$WORK/results/$name.$seed.txt" "$out" <<'PY'
@@ -262,13 +264,9 @@ json.dump({"iseed": int(seed), "value": value, "err": err, "lines": lines,
                          "BWCUTOFF", "SDE_STRAT", "CUT_DECAYS")},
            "smin": sorted(smin)}, open(out, "w"), indent=1)
 PY
-  mv "$card.new" "$card"
+  mv "$key.new" "$key"
   rm -rf "$dir"
   echo ">>> [$name $seed] $(cat "$WORK/results/$name.$seed.txt")" >&2
-}
-
-wait_for_slot() {
-  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n || { echo "!!! a seed failed; see $WORK/logs" >&2; exit 1; }; done
 }
 
 selected=()
@@ -281,14 +279,14 @@ for row in "${ALL_ROWS[@]}"; do
   mes_generate_dir "$tmpl" "$proc" "$NB_CORE" > "$WORK/logs/$name.generate.log" 2>&1 ||
     { tail -30 "$WORK/logs/$name.generate.log" >&2; exit 1; }
   for seed in $SEEDS; do
-    wait_for_slot
+    mes_wait_below "$JOBS" "$WORK/logs"
     run_seed "$name" "$base" "$overrides" "$tmpl" "$seed" "$params" "$cap" &
     [ -n "$cap" ] || continue
-    wait_for_slot
+    mes_wait_below "$JOBS" "$WORK/logs"
     run_seed "$name.stock" "$base" "$overrides" "$tmpl" "$seed" "$params" &
   done
 done
-while [ -n "$(jobs -rp)" ]; do wait -n || { echo "!!! a seed failed; see $WORK/logs" >&2; exit 1; }; done
+mes_wait_below 1 "$WORK/logs"
 
 [ "${#selected[@]}" -gt 0 ] || { echo "!!! no row selected" >&2; exit 1; }
 printf '%s\n' "${selected[@]}" | python3 -c '
