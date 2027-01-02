@@ -208,3 +208,7 @@
   script self-tests pass.
 * **R2 is complete.** Its gate on b13f1859 passes in both checkouts, 2637 passed and 0 failed, and the three
   proton σ readers pass. Only its report changed since the merge.
+* **H1 merged** (72caaf3c): the memory limits already held on the starting commit, and the session adds one
+  heap test and no production change. The item is closed after the orchestrator's own run of
+  `g g > g g g g g`. Not re-run here: card 986 (9.0 GB) and the mutation. For P1: the channels phase took 616 of
+  805 s on `p p > 5j --check`, and adds no memory.
