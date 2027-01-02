@@ -22,6 +22,7 @@ reverted alone.
 | `5fc6f6a` | A sampled-point fault raises the run's `StopSignal`; no event file is renamed into place after one |
 | `473fe73` | The scan warning counts only channels whose banked σ is not zero, and says what share they carry |
 | `610f7c1` | `process_lines` in the result, the warnings that name a zeroed line or phase space |
+| `87ab7fa`, `7b01fe5`, `9144d49` and two more | tests, and the schema notes |
 
 **Record, schema 4.** `process_lines` holds one entry per `generate`/`add process`
 line, in card order: `line`, `process`, `process_id`, `sigma`, `sigma_err`,
@@ -69,8 +70,97 @@ mutations `no_stop_*` and `emit_check` below put its behaviour back one part at 
 
 ## Evidence
 
-Pending: the gate and mutation runs on `e3dba0a` have not finished. The claims below
-that a mutation fails a test are not yet measured.
+### Gates, on `86b7765`
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | rc 0 |
+| `cargo test --workspace --no-fail-fast` | rc 0; 91 binaries, 2710 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | rc 0; 91 binaries, 2710 passed, 0 failed, 32 ignored |
+| `bash validation/validate.sh` (what `pixi run --skip-deps validate` runs; holds `validate_unweighting` and `cli_generate_proton`) | **running; no result yet** |
+
+`pixi` is not installed in this container, so the scripts behind its tasks were run
+directly. The three allowed fetches were made with `VIBEGRAPH_FETCH_CONSENT=1`; `zstd` was
+installed from apt to unpack the reference bundle.
+
+### An unchanged card keeps its numbers
+
+Grid artifact and event file (`.lhe`, its header line with the artifact path removed)
+of eight cards at a fixed seed, `release-debug` binary of `f543d96` against this
+branch's before any other session's work was merged (`610f7c1`): `e+ e-`, one-line and
+two-line `z j`, an HT scale, MLM, a decay, the zeroed-line card, and two lines under an
+HT scale. All identical, at `--lanes 1` and at `--lanes 4`.
+
+### Cost of the line slots
+
+Instructions retired (`valgrind --tool=callgrind`, `-j 1`), from the difference of two
+budgets so that setup cancels; and peak RSS of a run at `-j 4`.
+
+| Card | lanes | base, instr./point | branch | change |
+|---|---|---|---|---|
+| one line | 1 | 99 023 | 99 125 | +0.10% |
+| one line | 4 | 93 879 | 93 759 | −0.13% |
+| two lines | 1 | 84 902 | 85 875 | +1.15% |
+| two lines | 4 | 82 243 | 82 987 | +0.90% |
+
+The one-line card's ±0.1% has both signs, so it bounds the difference and does not show
+it to be zero. Peak RSS grows by 0.9 to 1.0 MB for 1, 2 and 24 lines alike (97.6 → 98.5 MB;
+103.1 → 104.1 MB with 24 lines, 138 configurations, 26 channels): the shares are folded
+over channels, so a line costs one sum and no per-channel table. Card 66 itself was not run.
+
+Result line on those cards: 36 630 → 6 535 bytes (24 lines), 5 233 → 2 431 (one line).
+
+### A line's σ against the line integrated alone
+
+`g u > z u` + `g c > z c`, both `@3`, one phase space; 8 seeds, unweighted mean, 20 000 × 6:
+
+| Line | alone (pb) | χ²/dof | as a line (pb) | χ²/dof | pull |
+|---|---|---|---|---|---|
+| `g u > z u` | 204.38 ± 0.10 | 0.42 | 204.40 ± 0.12 | 0.53 | +0.12 |
+| `g c > z c` | 22.02 ± 0.01 | 0.48 | 22.01 ± 0.01 | 0.32 | −0.68 |
+
+### Tests, what each cannot see, and the mutation that fails it
+
+All 26 mutations were applied one at a time; each fails at least one test. On the first
+pass **three survived**: dropping an ordering's cut, its pairing weight, or the members'
+reweighting factors from the split of a mixed flavour group. The code was right and the
+test weak: an exchanged ordering carries the direct one's luminosity, so the factors
+cancelled. The test now also compares lines of one beam ordering against two, under a
+density whose evolution depends on the flavour.
+
+| Test | Compares | Cannot see | Mutation → output |
+|---|---|---|---|
+| `the_result_does_not_grow_with_the_artifacts_rows` | the record of a many-row artifact with 8 KiB | growth with lines or iterations, which is allowed | channel rows back → `96007 bytes`; configuration rows back → `684353 bytes` |
+| `the_run_record_does_not_grow_with_the_channels` | records of a small card and one with ≥10× the channels | a constant overhead | channel rows back → `1942 bytes and 2875` |
+| `the_debug_log_carries_each_iterations_points_per_channel` | the logged vectors with the run's | the vectors' own correctness | `channel_accepted` logs the points → `assertion failed: channel_accepted` |
+| `the_ranking_carries_every_row_the_artifact_banks` | each `inspect --ranking` channel row with the artifact | a wrong value already banked | σ for its error → fails |
+| `a_line_the_cuts_reject_whole_is_named_with_its_cut` | the item's card: σ, reason, both warnings | whether another cut would reject the line too | search for the unmet minimum one rank too high → fails |
+| `a_phase_space_the_cuts_reject_whole_is_named_within_its_line` | the warning for a part of a passing line | – | warning off → `[]` |
+| `a_single_particle_line_its_pt_minimum_cuts_stays_in_the_record` | a line the decomposition dropped | the decomposition's own text | slots reordered → fails |
+| `a_vanishing_line_has_no_share_to_miss` | the scan's INFO and WARN on a vanishing group | a channel with a tiny nonzero σ | every empty channel warned of → fails; vanishing reason off → fails |
+| `a_line_zeroed_by_no_provable_cut_names_the_cuts` | the generic reason | – | slots reordered → fails |
+| `lines_sharing_a_phase_space_each_carry_their_own_cross_section` | each line with its own run | a bias both share | lines swapped → `22.19 together, 205.32 alone` |
+| `a_diagram_artifact_tells_lines_apart_by_their_process_number` | the ambiguous case's reason and joint σ | – | ambiguity ignored → fails; number match off → fails |
+| `fixed_energy_lines_each_carry_their_own_cross_section` | two polarizations with their own runs | – | lines swapped → `15.17 against 4.38 alone` |
+| `a_line_s_share_of_a_mixed_group_is_the_value_of_the_line_alone` | point by point to 1e-9, and lanes 1 with 4 | a fault the one-line integrand shares | even split, no cut, no pairing weight, no reweighting: each fails |
+| `a_fault_in_the_survey_ends_the_run_before_the_integration` | proton and fixed energy | – | either survey check deleted → `the integration was entered` |
+| `a_fault_in_the_integration_ends_it_at_that_iteration` | iterations run, and the refusal's text | how soon within the iteration | either check after VEGAS deleted → wrong refusal; either stop request deleted → `40 iterations were run` |
+| `a_fault_in_a_generation_leaves_no_event_file` | the output folder and the refusal | a crash of the machine itself | scan check or emission refusal deleted → wrong refusal |
+| `an_empty_channel_misses_a_share_only_where_one_was_banked` | the split of empty channels | – | every channel called empty of σ → fails |
+
+The injection is `VIBEGRAPH_FAULT_SAMPLED_POINT=N`, compiled only under
+`debug_assertions`; a release build holds neither the variable nor the check.
+
+### A failure seen once, and not from this change
+
+`cli_batch_stop::a_second_signal_takes_the_default_action` failed in one workspace run
+(on `620efaa`, two suites at once): exit 1 in place of death by SIGTERM. It then passed
+80 of 80, on `f543d96` and the branch, idle and with 8 busy loops. Cause, shown on
+`f543d96`: with the process paused while both signals arrive 100 ms apart, they merge into
+one, the run stops gracefully and refuses with exit 1. The test assumes that the signal
+thread is scheduled within its 100 ms.
 
 ## The backlog items, clause by clause
 
@@ -126,5 +216,7 @@ that a mutation fails a test are not yet measured.
 - **The maxima scan decomposes the card again**, so `integrate` prints the decomposition's
   warnings twice (`… single-particle final states … contribute nothing`). `f543d96` does
   the same.
+- **`a_second_signal_takes_the_default_action` can fail on a loaded machine**, before this
+  change too (see Evidence).
 - **valdb's `gpdb/parse.py`** accepts schemas 1 to 3 and reads `len(result["channels"])`.
   It needs schema 4 and `channel_count` before a campaign uses this version.
