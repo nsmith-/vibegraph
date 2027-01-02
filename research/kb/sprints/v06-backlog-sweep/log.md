@@ -239,3 +239,7 @@
   such cards were refused. Its numbers, not re-run yet: `dy_two_lists` 481.93(24) against MadEvent's 481.89(34)
   pb over 5 seeds a side; 96 other cards enumerate to identical artifacts. Read by the orchestrator: the flat
   list that the reweighting still takes only feeds its refusal of every `$` card.
+* **V1, interim.** Item 2 is pushed (712cae98): each pairing amplitude of identical decay products has its own veto, and
+  the cut weights are shares of the vetoed amplitudes. Its numbers, not re-run yet: `cut_decays = T` gives
+  124.46 ab over 5 seeds, where R2 measured 124.4; `zev_veto` in single mode pulls by -0.32, and in the default mode it
+  deviates by +0.67%, as the registered deviation without the veto does (+0.82%). Its full gate has started.
