@@ -104,6 +104,9 @@ stage_seeds() {
 
   vg_say ">>> mssm_sigma_reference.json — MSSM cross sections with a pseudoscalar's interference"
   bash "$MG/gen_mssm_sigma.sh"
+
+  vg_say ">>> smeft_contact_sigma_reference.json — a charged scalar and tensor contact"
+  bash "$MG/gen_smeft_contact_sigma.sh"
 }
 
 # ── mlm ──────────────────────────────────────────────────────────────────────

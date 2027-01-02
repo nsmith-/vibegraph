@@ -110,9 +110,22 @@ impl LorentzOp {
         }
     }
 
+    /// [`spinor_pair`](Self::spinor_pair), to rename.
+    pub(crate) fn spinor_pair_mut(&mut self) -> Option<(&mut isize, &mut isize)> {
+        match self {
+            LorentzOp::Gamma { i, j, .. }
+            | LorentzOp::Sigma { i, j, .. }
+            | LorentzOp::Identity { i, j }
+            | LorentzOp::ProjM { i, j }
+            | LorentzOp::ProjP { i, j }
+            | LorentzOp::Gamma5 { i, j } => Some((i, j)),
+            _ => None,
+        }
+    }
+
     /// Whether the operator acts in spinor space: one with a [`spinor_pair`](Self::spinor_pair),
     /// or `C`.
-    fn on_spinor_chain(&self) -> bool {
+    pub(crate) fn on_spinor_chain(&self) -> bool {
         self.spinor_pair().is_some() || matches!(self, LorentzOp::C { .. })
     }
 

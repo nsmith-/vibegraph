@@ -105,6 +105,10 @@ name = "cli_mssm_sigma"
 required-features = ["extended-validation"]
 
 [[test]]
+name = "cli_smeft_contact_sigma"
+required-features = ["extended-validation"]
+
+[[test]]
 name = "cli_reweight_proton"
 required-features = ["extended-validation"]
 

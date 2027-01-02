@@ -35,6 +35,7 @@ More toy models are read by per-diagram rows only, not by this page's gates:
 |---|---|---|
 | `vibegraph_toy_chain_UFO` | Majorana fermions and particle-pairing vertices in decay chains | `vibegraph-lib/src/chain_jamps_tests.rs` |
 | `vibegraph_toy_diquark_UFO` | colour-triplet fermions meeting in pairs at epsilon and sextet vertices | the same |
+| `vibegraph_toy_contact_UFO` | charged and neutral contacts of four fermions with complex coefficients | `*_toy_contact` of `vibegraph-lib/tests/standalone_jamps.rs` |
 | `vibegraph_toy_charged_UFO` | charged scalar, tensor and momentum couplings with complex coefficients | `*_toy_charged*` of `vibegraph-lib/tests/standalone_jamps.rs` |
 | `vibegraph_toy_bilinear_UFO` | fifteen bilinears on a neutral and on a charged vertex | `*_toy_bilinear` |
 | `vibegraph_toy_split_UFO` | a charge state written as one term, its conjugate as two terms or two vertices | `*_toy_split*` |

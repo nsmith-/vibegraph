@@ -29,6 +29,7 @@ The first is wrong in every release, the second since v0.2.3. 27 public models h
 - **An old grid with a wrong coupling is refused, by a check that existed.** Each grid stores |M|² at probe points, and `generate` and `scan-maxima` compare them at 1e-10. Tried on two MSSM grids from before the fix: both commands
   refuse them by name and ask to integrate again. Grids of unaffected processes stay usable, format 24 and later. Old event samples carry no mark, so the release notes say it.
 
-**Not in it:** contacts of four fermions, where SMEFTsim's charged tensor operators are wrong ([item](../../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)). Required for v0.6, as A1's second piece.
+**Contacts of four fermions** came second, by the same rule: [what changed](../sessions/A1-report.md#contacts-of-four-fermions). SMEFTsim's charged scalar and tensor
+operators together were off by −7.6% or +8.4% in σ from v0.2.3 to v0.5.1. Two classes of model still [lack a MadGraph row](../../../backlog/validation/smeft-contact-phases-lack-a-madgraph-row.md).
 
 **To undo.** The fix is not meant to be undone. The refusal (75652a73) and the warning (1d0286b9) are commits of their own.

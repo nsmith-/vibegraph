@@ -278,6 +278,19 @@ Dirac fermions `ut` and `dt`, charged `wt+` and `hp+`, neutral `zt` and `st`. Th
 of the two charge states are independent complex numbers, so the model is not Hermitian and
 one read in place of another shows; one partner lists its particles in another order.
 
+## `vibegraph_toy_contact_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Contacts of four fermions, charged and neutral, ten Lorentz structures each with a complex coefficient and a coupling order of its own: two products of chiral currents, two of chiral scalars, `1 ⊗ gamma5`, products of two-gamma chains in both relative orders, a product of two `Sigma`s, and a scalar and a current product that join one pair's fermions to the other's |
+
+Dirac fermions `ut`, `dt`, `nt` and `et`, a neutral vector `zt` that couples to each, and a
+charged one `wt+` on the two charged currents, whose exchange a contact's phase is seen
+against. `ut dt~ > et~ nt zt` and its crossings radiate off every leg. Each charged contact sits
+beside its Hermitian partner. No restrict card.
+
 ## `vibegraph_toy_charged_UFO`
 
 | | |
