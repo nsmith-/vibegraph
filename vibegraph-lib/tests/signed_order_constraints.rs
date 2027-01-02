@@ -126,30 +126,22 @@ fn an_equality_that_leaves_no_diagram_is_refused() {
     }
 }
 
-/// Where this side keeps more diagrams than MadGraph, pinned as
-/// `(process, here, MadGraph)`.
-///
-/// `QED>v` with `v < 0`: MadGraph also squares the constraint, `QED^2>2v`, and reads
-/// a negative squared value as counted from the lowest order present
-/// (`apply_negative_sq_order`), which drops diagrams whose own power is above `v`.
-/// Here `>` is the total's comparison alone.
-///
-/// A row that starts to agree belongs in
-/// [`signed_order_comparisons_keep_madgraphs_counts`].
+/// `==` and `>` with a negative value are refused by name. MadGraph refuses the first
+/// too. It reads the second relative to the lowest order present: `fw~ fw > xw xw xw`
+/// has 28 diagrams above `QED=-1`, and MadGraph keeps 16.
 #[test]
-fn signed_order_comparisons_known_to_differ_from_madgraph() {
-    let model = toy();
-    let cases: &[(&str, Option<usize>, Option<usize>)] = &[
-        ("fw~ fw > xw xw QED>-1", Some(4), Some(3)),
-        ("fw~ fw > xw xw xw QED>-1", Some(28), Some(16)),
-        ("fw~ fw > xw xw xw QED>-2", Some(31), Some(16)),
-    ];
-    for &(process, here, madgraph) in cases {
-        assert_ne!(here, madgraph, "{process}: not a difference");
-        assert_eq!(
-            count(process, &model),
-            here,
-            "{process}: MadGraph {madgraph:?}"
+fn a_negative_value_under_a_strict_comparison_is_refused() {
+    for constraint in ["QED==-1", "QED>-1", "QED>-2"] {
+        let error = parse_proc_card(
+            &format!("generate fw~ fw > xw xw xw {constraint}"),
+            &ParsingOptions::default(),
+        )
+        .map(|_| ())
+        .expect_err(constraint)
+        .to_string();
+        assert!(
+            error.contains(&format!("'{constraint}' has a negative value")),
+            "{error}"
         );
     }
 }
