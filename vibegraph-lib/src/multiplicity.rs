@@ -878,6 +878,7 @@ impl<'a> MultiplicitySum<'a> {
                 .map(|p| (p.groups().process_ids(), final_state_count(p)))
                 .collect::<Vec<_>>(),
         );
+        let mut faulted = false;
         let adaptations: Vec<AlphaAdaptation<f64>> = self
             .parts
             .iter_mut()
@@ -887,9 +888,17 @@ impl<'a> MultiplicitySum<'a> {
                     channels: Some(p.channel_count() as u64),
                     ..group
                 });
-                p.adapt_alphas(seed, n_survey, n_iter, damping)
+                // A part after one that ran into a fault keeps its starting
+                // weights: the run is refused.
+                let n_iter = if faulted { 0 } else { n_iter };
+                let adaptation = p.adapt_alphas(seed, n_survey, n_iter, damping);
+                faulted |= p.fault().is_some();
+                adaptation
             })
             .collect();
+        if faulted {
+            return adaptations;
+        }
         if self.parts.len() > 1 {
             let means: Vec<f64> = self.parts.iter().map(|p| p.survey_mean()).collect();
             let sd: Vec<f64> = adaptations
@@ -963,6 +972,32 @@ impl<'a> MultiplicitySum<'a> {
     /// sampled point ran into, which voids the run.
     pub fn fault(&self) -> Option<&SampledPointFault> {
         self.parts.iter().find_map(ProtonIntegrand::fault)
+    }
+
+    /// Per part and flavour group, whether the group's cuts accepted any point
+    /// evaluated so far ([`ProtonIntegrand::groups_passed_cuts`]). A part whose
+    /// values are not split over process lines keeps no count per group, and
+    /// every group of it takes the part's [`census`](Self::census), which
+    /// [`clear_census`](Self::clear_census) restarts.
+    pub fn groups_passed_cuts(&mut self) -> Vec<Vec<bool>> {
+        self.parts
+            .iter_mut()
+            .map(|p| {
+                if p.line_slot_count() > 0 {
+                    p.groups_passed_cuts()
+                } else {
+                    vec![p.census().passed_cuts > 0; p.groups().groups().len()]
+                }
+            })
+            .collect()
+    }
+
+    /// Raise `stop` at the first fault a point of any part runs into
+    /// ([`ProtonIntegrand::stop_at_fault`]).
+    pub fn stop_at_fault(&mut self, stop: &StopSignal) {
+        for p in &mut self.parts {
+            p.stop_at_fault(stop.clone());
+        }
     }
 
     /// Start every part's census over from zero.

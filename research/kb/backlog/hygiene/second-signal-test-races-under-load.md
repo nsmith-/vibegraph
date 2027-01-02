@@ -1,0 +1,15 @@
+---
+type: Backlog Item
+title: "The second-signal test can fail on a loaded machine"
+description: "a_second_signal_takes_the_default_action sends two signals 100 ms apart. If the process is not scheduled between them they merge, and the run exits with 1. Seen once in 81 runs."
+area: hygiene
+state: open
+priority: low
+closes_when: "The test waits for the first signal to be seen before it sends the second, or shows by another means that both arrived; and it passes with the process paused in between."
+blocked_by: []
+opened: 2027-01-02
+tags: [tests, signals, flaky]
+generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
+---
+`vibegraph-cli/tests/cli_batch_stop.rs`. Found by sprint P's M2 under two suites at once, and reproduced on the sprint's
+starting commit by pausing the process while both signals arrive. Not a defect of the program.

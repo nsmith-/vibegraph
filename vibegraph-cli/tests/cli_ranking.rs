@@ -8,7 +8,7 @@
 //!   unattributed weight sum to one, and every id the ranking names is one
 //!   `diagrams.json` names, with the same configuration membership and the
 //!   same drawings, each of which exists on disk;
-//! * the numbers are the ones `inspect --output-ldjson` reports;
+//! * the numbers are the artifact's, row for row;
 //! * a `diagrams.json` of another card is refused, naming both digests, and
 //!   the ranking file is left as it was; an existing ranking is not
 //!   overwritten without `--force`;
@@ -31,6 +31,7 @@ use std::process::Output;
 
 use common::{fixed_beams, stderr_of, PdfDataPath};
 use serde_json::Value;
+use vibegraph::artifact::{ChannelKey, IntegrateArtifact};
 
 /// Five-gluon scattering: 25 diagrams in several configurations, with
 /// four-gluon contact diagrams that carry none.
@@ -354,14 +355,15 @@ fn the_ranking_pairs_with_the_enumerate_run_it_came_from() {
     assert_eq!(unpaired["configurations"], ranking["configurations"]);
 }
 
-/// The ranking's numbers are the ones `inspect --output-ldjson` reports: each
-/// configuration's σ, error and share, the unattributed weight, and each
-/// channel's.
+/// The ranking's numbers are the artifact's: each configuration's σ, error and
+/// share, the unattributed weight, and every field of each channel. It is where
+/// those rows can be read as JSON, the `result` object holding their counts.
 #[test]
-fn the_ranking_carries_the_shares_inspect_reports() {
+fn the_ranking_carries_every_row_the_artifact_banks() {
     let run = Run::new();
     run.enumerate(GLUON_CARD, "enum", &["--svg", "none"]);
     let grid = run.integrate("enum", &run.fixed_run_card(), "int");
+    let artifact = IntegrateArtifact::read_from_path(&grid).unwrap();
     let ranked = run.inspect(&grid, &["--ranking", "-"]);
     assert_ok(&ranked, "inspect --ranking -");
     let ranking: Value = serde_json::from_slice(&ranked.stdout).unwrap();
@@ -376,16 +378,14 @@ fn the_ranking_carries_the_shares_inspect_reports() {
     for key in ["sigma", "sigma_err", "chi2_per_dof", "seed", "unit"] {
         assert_eq!(ranking[key], result[key], "{key}");
     }
-    let mut matched = 0;
-    for c in result["configurations"].as_array().unwrap() {
-        let set = format!("s{}", c["set"]);
-        let diagrams: Vec<String> = c["diagrams"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| format!("{set}.d{d}"))
-            .collect();
-        let entry = if c["configuration"].is_null() {
+    assert_eq!(
+        result["configuration_count"].as_u64(),
+        Some(artifact.configurations.len() as u64)
+    );
+    for c in &artifact.configurations {
+        let set = format!("s{}", c.set);
+        let diagrams: Vec<String> = c.diagrams.iter().map(|d| format!("{set}.d{d}")).collect();
+        let entry = if c.configuration.is_none() {
             ranking["unranked"]
                 .as_array()
                 .unwrap()
@@ -398,31 +398,36 @@ fn the_ranking_carries_the_shares_inspect_reports() {
                 .iter()
                 .find(|r| r["set"] == set.as_str() && strings(&r["diagrams"]) == diagrams)
         }
-        .unwrap_or_else(|| panic!("{c} is not in the ranking"));
-        for key in ["sigma", "sigma_err", "share"] {
-            assert_eq!(entry[key], c[key], "{key} of {c}");
-        }
-        matched += 1;
+        .unwrap_or_else(|| panic!("{c:?} is not in the ranking"));
+        assert_eq!(entry["sigma"].as_f64(), Some(c.sigma), "{c:?}");
+        assert_eq!(entry["sigma_err"].as_f64(), Some(c.sigma_err), "{c:?}");
+        assert_eq!(
+            entry["share"].as_f64(),
+            Some(c.sigma / artifact.sigma_pb),
+            "{c:?}"
+        );
     }
     assert_eq!(
-        matched,
+        artifact.configurations.len(),
         ranking["configurations"].as_array().unwrap().len() + 1,
         "one evaluator: every ranked configuration and its unattributed entry"
     );
     let channels = ranking["channels"].as_array().unwrap();
-    let reported = result["channels"].as_array().unwrap();
-    assert_eq!(channels.len(), reported.len());
-    for (ours, theirs) in channels.iter().zip(reported) {
-        for key in [
-            "key",
-            "alpha",
-            "neval",
-            "sigma",
-            "sigma_err",
-            "chi2_per_dof",
-        ] {
-            assert_eq!(ours[key], theirs[key], "{key}");
-        }
+    assert!(channels.len() > 1, "a multichannel run");
+    assert_eq!(channels.len(), artifact.channels.len());
+    for (row, banked) in channels.iter().zip(&artifact.channels) {
+        let ChannelKey::Channel { channel } = banked.key else {
+            panic!("a fixed-energy channel is keyed by its index: {banked:?}");
+        };
+        assert_eq!(
+            row["key"],
+            serde_json::json!({"type": "channel", "channel": channel})
+        );
+        assert_eq!(row["alpha"].as_f64(), Some(banked.alpha));
+        assert_eq!(row["neval"].as_u64(), Some(banked.neval as u64));
+        assert_eq!(row["sigma"].as_f64(), Some(banked.sigma_pb));
+        assert_eq!(row["sigma_err"].as_f64(), Some(banked.sigma_err_pb));
+        assert_eq!(row["chi2_per_dof"].as_f64(), banked.chi2_per_dof);
     }
 }
 
