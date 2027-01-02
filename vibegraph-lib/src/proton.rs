@@ -8211,6 +8211,25 @@ mod tests {
         .expect("matched run card")
     }
 
+    /// [`probe_pdf`] with a `Q²` slope that differs per flavour too, so
+    /// that the density ratios a matched card reweights by do.
+    fn flavour_evolving_pdf() -> PdfMember {
+        let flavors = vec![-4, -3, -2, -1, 1, 2, 3, 4, 21];
+        let x = vec![1e-7, 1e-4, 1e-2, 1.0];
+        let q2 = vec![1.0, 1e8];
+        let mut xf = Vec::new();
+        for ix in 0..x.len() {
+            for iq in 0..q2.len() {
+                for ifl in 0..flavors.len() {
+                    let shape = 1.0 + 0.1 * (ix * (ifl + 1)) as f64;
+                    let evolution = 1.0 + 0.3 * (iq * (ifl + 1)) as f64;
+                    xf.push(0.01 * (ifl + 1) as f64 * shape * evolution);
+                }
+            }
+        }
+        PdfMember::from_subgrids(vec![SubGrid { x, q2, flavors, xf }])
+    }
+
     /// Two process lines whose subprocesses share every flavour group, and the
     /// run card they are integrated under.
     struct MixedLines {
@@ -8220,8 +8239,11 @@ mod tests {
     }
 
     /// The lines `qa qa > … u` and `qb qb > … c`, and two lines whose decays put a
-    /// pairing-weighted filter on the group: each pair differs only in which
-    /// generation's quarks the beams bring.
+    /// pairing-weighted filter on the group: each pair differs in which
+    /// generation's quarks the beams bring. Two pairs also give their first line
+    /// one beam ordering and their second both: an exchanged ordering carries the
+    /// luminosity of the direct one, so only there does an ordering's cut or
+    /// pairing weight move the lines' proportion.
     fn mixed_lines() -> Vec<MixedLines> {
         let llj = [
             "define qa = g u\ngenerate qa qa > e+ e- u",
@@ -8241,6 +8263,14 @@ mod tests {
                 ),
             },
             MixedLines {
+                name: "one beam ordering against two",
+                lines: ["generate g u > e+ e- u", llj[1]],
+                card: card(
+                    "  True = fixed_ren_scale\n  True = fixed_fac_scale1\n  \
+                     True = fixed_fac_scale2\n",
+                ),
+            },
+            MixedLines {
                 name: "clustered scales",
                 lines: llj,
                 card: card("  -1 = dynamical_scale_choice\n"),
@@ -8253,7 +8283,7 @@ mod tests {
             MixedLines {
                 name: "pairing weights",
                 lines: [
-                    "define qa = d d~\ngenerate qa qa > z u u~, z > u u~",
+                    "generate d d~ > z u u~, z > u u~",
                     "define qb = s s~\ngenerate qb qb > z u u~, z > u u~",
                 ],
                 card: card(
@@ -8279,7 +8309,7 @@ mod tests {
     fn a_line_s_share_of_a_mixed_group_is_the_value_of_the_line_alone() {
         let m = model();
         let evaluated = EvaluatedModel::from_model(m.clone());
-        let pdf = probe_pdf();
+        let pdf = flavour_evolving_pdf();
         let info = probe_alpha_s();
         for MixedLines { name, lines, card } in mixed_lines() {
             let derive = |text: &str| {
