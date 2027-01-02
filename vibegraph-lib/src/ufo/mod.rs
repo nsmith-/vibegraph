@@ -209,6 +209,13 @@ pub enum UfoError {
          the file"
     )]
     RunningParameters { path: String },
+    #[error(
+        "particle '{particle}' has the antiname '{antiname}', and the model has no such \
+         antiparticle: an earlier vibegraph wrote this model from a UFO that names the \
+         antiparticle only there, which this build reads as a model with the antiparticle in it; \
+         run `vibegraph enumerate` or `vibegraph integrate` again from the proc card"
+    )]
+    NoAntiparticle { particle: String, antiname: String },
     #[error("Parameter parse error: {0}")]
     Parameters(#[from] ParameterError),
     #[error(transparent)]
