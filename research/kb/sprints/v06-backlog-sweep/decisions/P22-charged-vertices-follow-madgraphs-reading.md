@@ -26,7 +26,8 @@ The first is wrong in every release, the second since v0.2.3. 27 public models h
 - **A charged vertex without a partner is refused by name when a process uses it.** It gave a number before. Options were to keep the number, or to guess the partner. Public models concerned: X53, `MonoTops_UFO`, `RPVMSSM_UFO` and
   `Vector_Triplet_free_Width`.
 - **A model that writes a vertex in one direction only gets a warning.** MadGraph has its graphs in the other direction. A refusal would stop models whose processes do not meet it.
-- **An old result is not detected.** Grids of v0.5.1 and earlier are refused anyway, because the artifact format rises to 31 ([P8](P8-scan-maxima-command-and-one-stored-scan.md)). Old event samples carry no mark, so the release notes say it.
+- **An old grid with a wrong coupling is refused, by a check that existed.** Each grid stores |M|² at probe points, and `generate` and `scan-maxima` compare them at 1e-10. Tried on two MSSM grids from before the fix: both commands
+  refuse them by name and ask to integrate again. Grids of unaffected processes stay usable, format 24 and later. Old event samples carry no mark, so the release notes say it.
 
 **Not in it:** contacts of four fermions, where SMEFTsim's charged tensor operators are wrong ([item](../../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)). Required for v0.6, as A1's second piece.
 

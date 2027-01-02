@@ -481,3 +481,8 @@
   every printed digit before and after. Cards 155 and 870–874 have 154's process. Not tried: 894's two-jet line and its h- lines. So no CMS card in hand is known to change; the vertices that change need a pseudoscalar beside a charged Higgs boson.
 * **A1, contacts, interim:** the fix agrees with MadGraph 3.7.1 in σ where v0.5.1 is 8.4% high and 7.6% low ([numbers](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)). Told to hand back without the two rows
   on downloaded models, which wait for the user.
+* **Gate on f4c04b45** (A1 and M1 in), run by the orchestrator: 2879 passed, 0 failed, 33 ignored, the rest clean.
+* **Correction.** The orchestrator had said, here and to A1 and the user, that format 31 makes every older grid unusable. It does not: grids back to format 24 are read. What protects users is the stored |M|² of each grid. Two MSSM grids from
+  before A1's fix are refused by `generate` and `scan-maxima` with "this build computes a different matrix element"; a format 30 grid of an unaffected process is accepted.
+* **`scan-maxima` tried by the orchestrator** on `b b~ > x1+ x2-`, 20 000 events: with integrate's scan the largest weight is 2.377 times its maximum and 85 records repeat an event; after `--max-truncation 0 --scan-points share*16`, which took
+  3 s, 0.997 times and no repeat, at 19.6% acceptance instead of 45.8%.
