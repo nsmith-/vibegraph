@@ -11,7 +11,9 @@
 //! The condition is read against two sets separately: the jet-class legs (gluons
 //! and the quarks up to `maxjetflavor`, so a b quark at 4 is in neither) and, at
 //! `isoEM = T`, the charged leptons and the other photons. `do_cuts` is not read:
-//! a decay product takes part on either side under `cut_decays = F` too.
+//! a decay product takes part on either side under `cut_decays = F` too. Against the
+//! second set `cuts.f` reads the limit at the wrong distance, and so does this module:
+//! see [`Isolation::electromagnetic_ok`].
 //!
 //! **Distance.** `ΔR² = Δφ² + Δη²` in pseudorapidity (`iso_getdr`), where every
 //! other separation here is in rapidity. `cuts.f` reads the momenta of the
@@ -165,9 +167,18 @@ impl Isolation {
         self.sums_within(near, |dr| self.limit(pt, dr))
     }
 
-    /// The electromagnetic partners: the same condition.
+    /// The electromagnetic partners, as `cuts.f` decides them and not as the run
+    /// card documents it.
+    ///
+    /// MadGraph defect, reproduced (`cuts.f:1203-1207`): the partners are sorted by
+    /// distance with the photon itself first, at zero, and the loop that compares the
+    /// partial sums starts one entry early. The sum out to the nearest partner is so
+    /// held to the limit at distance zero, which is zero unless `xn = 0`. Any partner
+    /// inside the cone rejects the point, however soft, and no later comparison can
+    /// undo that; at `xn = 0` the limit is the same at every distance and the sums
+    /// decide. Both are the limit at zero for every partner.
     fn electromagnetic_ok<F: Real>(&self, pt: F, near: &[(F, F)]) -> F::Mask {
-        self.sums_within(near, |dr| self.limit(pt, dr))
+        self.sums_within(near, |_| self.limit(pt, F::zero()))
     }
 
     fn sums_within<F: Real>(&self, near: &[(F, F)], limit: impl Fn(F) -> F) -> F::Mask {

@@ -152,7 +152,7 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
             wrong.len(),
             case.points.len()
         );
-        if wrong.len() != case.documented_formula_differs_at && !record_only {
+        if !wrong.is_empty() && !record_only {
             failures.push((name, wrong));
         }
     }
