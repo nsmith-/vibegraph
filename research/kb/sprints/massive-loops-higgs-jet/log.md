@@ -66,3 +66,25 @@
   subprocesses MadGraph keeps for `p p > a a [noborn=QCD]` (those with a
   tree are infrared divergent at one loop squared; I1 leaves them out
   with a warning), went to RB to be answered by a run.
+
+## 2027-01-02
+* **M1 merged** (`claude/mlh-M1` at `f14c15e`). `C_0` and `D_0` with all
+  propagators massive, closed forms with an error bound; the bank grew
+  by 499 points (868 compared, 77 refused by name: mixed massless and
+  massive lines, four off-shell legs on a massless box). *Agent-run*:
+  fmt, both clippy lines, workspace and hermetic tests 3184 passed, 0
+  failed, 59 ignored, on `09025163`; 12 mutations killed. *Manager-run*
+  on the merged tip: fmt, clippy, the scalar and tensor reference tests
+  (1 and 9 passed). M1 corrected its brief: the "64 boxes with four
+  masses" are massless boxes with four off-shell legs. Found by M1:
+  OneLOop 3.7.2 returns wrong finite parts for some orderings of
+  four-mass boxes, and COLLIER's DD branch loses all digits in forward
+  massive boxes (COLI is right); to file.
+* **References banked by RA** (`claude/fxfx-S3`, not merged yet):
+  `madloop_gg_aa.json` (`8c1d839`) and `madloop_higgs_top_loop.json`
+  (`9002041`: `g g > h`, `h g`, `h h`, `h g g`, `g u > h u`,
+  `u u~ > h g`, 30 points each, per helicity and colour trace, widths
+  zero). RB: the owner confirmed the download in RB's session; the set
+  is fetched and its checksum pinned; MadGraph keeps `q q~ > a a` under
+  `[noborn=QCD]`, so the row is `g g > a a / t`; the pinned MadGraph
+  needs a patch to compile loop-induced event directories.
