@@ -93,6 +93,42 @@ fn a_cancelling_cross_section_is_reported_as_a_bound() {
     assert!(!tmp.path().join("events.lhe").exists());
 }
 
+/// The interval in the result's own unit, and the two sizes that tell a
+/// cancellation from missing points, are in the record a batch job reads.
+#[test]
+fn the_result_record_carries_both_sizes_and_the_log_the_interval() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = integrate(
+        tmp.path(),
+        &["--fixed-budget", "--niter", "6", "--output-ldjson"],
+    );
+    let stdout = common::stdout_of(&run);
+    assert!(run.status.success(), "{stdout}");
+    let objects: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("a JSON line"))
+        .collect();
+    let result = objects.last().unwrap();
+    assert_eq!(result["kind"], "result", "{result}");
+    let number = |field: &str| result[field].as_f64().unwrap_or_else(|| panic!("{field}"));
+    assert!(number("support_points") > 1000.0, "{result}");
+    assert!(number("effective_points") < 20.0, "{result}");
+
+    let (sigma, err) = (number("sigma"), number("sigma_err"));
+    let said = format!(
+        "σ lies between {:+.3e} and {:+.3e} pb",
+        sigma - 2.0 * err,
+        sigma + 2.0 * err
+    );
+    let warned = objects.iter().any(|o| {
+        o["level"] == "WARN"
+            && o["fields"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains(&said))
+    });
+    assert!(warned, "{said:?} is not in:\n{stdout}");
+}
+
 /// The target is on `Σ|w|`: met there, and said not to be one on σ.
 #[test]
 fn a_target_met_on_a_cancelling_cross_section_is_said_to_be_on_the_modulus() {

@@ -321,8 +321,9 @@ A cross section whose weights change sign, such as an interference term selected
 with `NP^2==1`, can cancel to far less than `Σ|w|`. When enough points carry the
 weight but the error is more than about 22% of what is left, `integrate` still
 writes the result and warns that the run bounds σ and does not measure it. The
-warning gives the interval of two quoted errors on each side as a fraction of
-`Σ|w|` (`sigma_abs` in the result): quote that, not the central value. A
+warning gives the interval of two quoted errors on each side, in the result's
+unit and as a fraction of `Σ|w|` (`sigma_abs` in the result): quote that, not the
+central value. A
 `--target-rel` such a run met was met relative to `Σ|w|`. `generate` refuses
 these artifacts, as it does every selection whose |M|² can be negative.
 
@@ -620,7 +621,10 @@ kinds, bumps the version.
   decay's width), `sigma`, `sigma_err`, `sigma_abs` (`Σ|w|`, the integral of
   the weight's modulus: `sigma` where no weight is negative, larger where an
   interference term cancels; `null` from `inspect` on an artifact older than
-  format 30), `chi2_per_dof` (`null` over fewer than
+  format 30), `effective_points` (how many points of even weight would quote this
+  error on `sigma`; below 20 the run bounds `sigma` and does not measure it) and
+  `support_points` (the same for `sigma_abs`; the two are equal where no weight
+  is negative), `chi2_per_dof` (`null` over fewer than
   two iterations), `mu_f` (tagged by `type`: `no_densities`, `constant` with
   `gev`, `per_beam` with two, `per_event` with the `dynamical_scale_choice`),
   `seed`, `stop_reason` (`fixed_budget`, `target_met`, `target_forecast`,
@@ -658,7 +662,7 @@ kinds, bumps the version.
   the `diagram_set_digest` of the diagrams it integrated, and
   `param_card` (whether a param card's text is banked).
   `inspect --output-ldjson` prints the same
-  object for a saved artifact, with `stop_reason`, `target_rel`,
+  object for a saved artifact, with `effective_points`, `support_points`, `stop_reason`, `target_rel`,
   `rel_err_quoted`, `rel_err_scaled`, `stop_denominator` and `process_lines` `null`, since the
   artifact does not record how its run ended or what each line gave; with `--ranking <file>` its result carries
   `ranking_path` and the document under `ranking` instead. `generate`'s carries `events_written`,

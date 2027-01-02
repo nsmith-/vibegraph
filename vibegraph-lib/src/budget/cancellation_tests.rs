@@ -10,7 +10,6 @@
 
 use super::*;
 use crate::support::{check_support, CancelledSigma, PointCensus, SupportError};
-use crate::test_capture::capture;
 
 /// `+1` on `u₀ < (1 + net)/2` and `−1` beyond, so `∫f = net` and `∫|f| = 1`; on
 /// the fraction `width` of `u₁` alone, where the modulus is `1/width`.
@@ -67,15 +66,12 @@ fn census(report: &ConvergenceReport) -> PointCensus {
     }
 }
 
-/// The verdict on a run, and the warnings `check_support` gave with it.
-fn verdict(report: &ConvergenceReport) -> (Result<(), SupportError>, Vec<String>) {
-    let (result, events) = capture(|| check_support(report, census(report)));
-    let warnings = events
-        .iter()
-        .filter(|e| e.level == tracing::Level::WARN)
-        .filter_map(|e| e.field("message").map(str::to_string))
-        .collect();
-    (result, warnings)
+/// The verdict on a run, and the warning it is accepted with, if any.
+fn verdict(report: &ConvergenceReport) -> (Result<(), SupportError>, Option<String>) {
+    match check_support(report, census(report)) {
+        Ok(cancelled) => (Ok(()), cancelled.map(|c| c.to_string())),
+        Err(e) => (Err(e), None),
+    }
 }
 
 /// Every point carries the weight, and σ is zero: the support is near the point
@@ -93,19 +89,19 @@ fn a_cross_section_that_cancels_is_accepted_and_warned_of() {
         assert_eq!(report.integral.to_bits(), total.integral.to_bits());
         assert_eq!(report.std_dev.to_bits(), total.std_dev.to_bits());
 
-        let (result, warnings) = verdict(&report);
+        let (result, warning) = verdict(&report);
         assert_eq!(result, Ok(()), "seed {seed}");
-        assert_eq!(warnings.len(), 1, "seed {seed}: {warnings:?}");
+        let warning = warning.expect("accepted with a warning");
         let low = 100.0 * (total.integral - 2.0 * total.std_dev) / report.sigma_abs;
         let high = 100.0 * (total.integral + 2.0 * total.std_dev) / report.sigma_abs;
         for said in [
             "bounds the cross section and does not measure it",
             &format!("between {low:+.3}% and {high:+.3}% of Σ|w|"),
         ] {
-            assert!(warnings[0].contains(said), "{said:?}: {}", warnings[0]);
+            assert!(warning.contains(said), "{said:?}: {warning}");
         }
         assert_eq!(
-            warnings[0].contains("not even its sign is known"),
+            warning.contains("not even its sign is known"),
             low <= 0.0 && high >= 0.0
         );
     }
@@ -117,12 +113,12 @@ fn a_cross_section_that_cancels_is_accepted_and_warned_of() {
 fn a_cancelling_cross_section_few_points_carry_is_refused() {
     let (_, report) = run(0.0, 2.0e-4, FIXED, 1);
     assert!(report.nonzero_points > 0 && report.nonzero_points < 20);
-    let (result, warnings) = verdict(&report);
+    let (result, warning) = verdict(&report);
     let Err(SupportError::TooFewEffective { effective, .. }) = result else {
         panic!("{result:?}");
     };
     assert!((effective - report.nonzero_points as f64).abs() < 1e-9);
-    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(warning, None);
 }
 
 /// A signed cross section the run does measure draws no warning, and neither does
@@ -132,7 +128,7 @@ fn a_cancelling_cross_section_few_points_carry_is_refused() {
 fn a_measured_cross_section_is_not_warned_of() {
     let (_, report) = run(0.5, 1.0, FIXED, 1);
     assert!(report.support_points > 3.0 * report.effective_points);
-    assert_eq!(verdict(&report), (Ok(()), vec![]));
+    assert_eq!(verdict(&report), (Ok(()), None));
     for (width, accepted) in [(1.0, true), (0.3, true), (2.0e-4, false)] {
         let (_, report) = run(1.0, width, FIXED, 1);
         assert_eq!(
@@ -140,9 +136,9 @@ fn a_measured_cross_section_is_not_warned_of() {
             report.effective_points.to_bits()
         );
         assert_eq!(CancelledSigma::of(&report), None);
-        let (result, warnings) = verdict(&report);
+        let (result, warning) = verdict(&report);
         assert_eq!(result.is_ok(), accepted, "width {width}");
-        assert!(warnings.is_empty());
+        assert_eq!(warning, None);
     }
 }
 
@@ -164,11 +160,12 @@ fn a_target_met_on_the_modulus_is_not_read_as_one_on_sigma() {
     ));
     assert!(total.std_dev / report.sigma_abs < 2.5e-2);
     assert!(report.achieved_rel > 0.2, "{}", report.achieved_rel);
-    let (result, warnings) = verdict(&report);
+    let (result, warning) = verdict(&report);
     assert_eq!(result, Ok(()));
+    let warning = warning.expect("accepted with a warning");
     assert!(
-        warnings[0].contains("The target of 2.0000% is relative to Σ|w|, not to σ"),
-        "{warnings:?}"
+        warning.contains("The target of 2.0000% is relative to Σ|w|, not to σ"),
+        "{warning}"
     );
 }
 
@@ -186,9 +183,9 @@ fn a_cancelling_run_that_misses_its_target_ends_at_its_cap() {
     let (_, report) = run(0.0, 1.0, target, 3);
     assert_eq!(report.stop, StopReason::MaxIters);
     assert!(report.scaled_rel > 1.0e-4);
-    let (result, warnings) = verdict(&report);
+    let (result, warning) = verdict(&report);
     assert_eq!(result, Ok(()));
-    assert_eq!(warnings.len(), 1);
+    assert!(warning.is_some());
 }
 
 /// `Cancelling { net: 0 }` with a window of `u₁` holding `spike` of integral in
@@ -252,14 +249,14 @@ fn a_run_one_iteration_sets_is_refused_and_not_called_cancellation() {
             .map(|i| i.std_dev.powi(2))
             .collect();
         let share = own.iter().copied().fold(0.0, f64::max) / own.iter().sum::<f64>();
-        let (result, warnings) = verdict(&report);
+        let (result, warning) = verdict(&report);
         if share < 0.5 {
             missed += 1;
-            assert_eq!((result, warnings.len()), (Ok(()), 1), "seed {seed}");
+            assert_eq!((result, warning.is_some()), (Ok(()), true), "seed {seed}");
             continue;
         }
         refused += 1;
-        assert!(warnings.is_empty());
+        assert_eq!(warning, None);
         let Err(e @ SupportError::OneIteration { .. }) = result else {
             panic!("seed {seed}: {result:?}");
         };

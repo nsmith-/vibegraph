@@ -360,11 +360,15 @@ impl std::fmt::Display for CancelledSigma {
 /// passed the cuts, or an effective sample size of `|w|` below
 /// [`MIN_EFFECTIVE_POINTS`] among the points the reported estimate averages. One
 /// whose points do and whose σ they do not measure is refused where a single
-/// iteration sets its error, and otherwise warned of as [`CancelledSigma`].
+/// iteration sets its error, and otherwise returned as [`CancelledSigma`], which the
+/// caller reports with the cross section.
 ///
 /// `census` is the integrand's own count over the integration's points, warm-up
 /// included; `report` is that integration's.
-pub fn check_support(report: &ConvergenceReport, census: PointCensus) -> Result<(), SupportError> {
+pub fn check_support(
+    report: &ConvergenceReport,
+    census: PointCensus,
+) -> Result<Option<CancelledSigma>, SupportError> {
     if census.nonzero == 0 {
         return Err(if census.passed_cuts == 0 {
             SupportError::CutsRejectAll { census }
@@ -382,13 +386,10 @@ pub fn check_support(report: &ConvergenceReport, census: PointCensus) -> Result<
         });
     }
     if report.effective_points >= MIN_EFFECTIVE_POINTS {
-        return Ok(());
+        return Ok(None);
     }
     match CancelledSigma::of(report) {
-        Some(cancelled) => {
-            tracing::warn!("{cancelled}");
-            Ok(())
-        }
+        Some(cancelled) => Ok(Some(cancelled)),
         None => Err(SupportError::OneIteration {
             effective: report.effective_points,
             support: report.support_points,

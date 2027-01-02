@@ -1383,7 +1383,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     }
     // A cross section no point carries, or only a handful do, is not a result:
     // refused before it is printed or banked, so nothing downstream reads it.
-    check_support(conv, output.census).map_err(|e| {
+    let cancelled = check_support(conv, output.census).map_err(|e| {
         let zero = zero_coupling_subprocesses(&sets, &model, &evaluated);
         let cause = if matches!(e, SupportError::MatrixElementZero { .. }) && !zero.is_empty() {
             format!(" ({})", zero.join("; "))
@@ -1513,6 +1513,18 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         measurement(observable, sigma_pb, sigma_err_pb)
     ));
 
+    if let Some(cancelled) = cancelled {
+        let (low, high) = cancelled.bounds();
+        let scale = conv.sigma_abs * observable.per_natural_unit();
+        warn!(
+            "{} lies between {:+.3e} and {:+.3e} {}: {cancelled}",
+            observable.symbol(),
+            low * scale,
+            high * scale,
+            observable.unit(),
+        );
+    }
+
     report_configurations(&output.configurations, sigma_pb, observable);
 
     let bank = phase::start(PhaseName::Bank);
@@ -1641,6 +1653,8 @@ pub(crate) fn result_object(
         sigma: artifact.sigma_pb,
         sigma_err: artifact.sigma_err_pb,
         sigma_abs: artifact.sigma_abs_pb,
+        effective_points: run.map(|r| r.effective_points),
+        support_points: run.map(|r| r.support_points),
         chi2_per_dof: artifact.chi2_per_dof,
         mu_f: FactorizationScale::recorded_in(artifact)?.object(),
         seed: artifact.seed,
