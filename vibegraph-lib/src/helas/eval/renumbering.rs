@@ -131,7 +131,8 @@ pub(super) fn load(
 
 /// Every manifest row's process (and its amplitude-table process where that differs),
 /// with the model the row declares, followed by [`MODEL_EXTRAS`] and by [`SM_EXTRAS`] on
-/// the interned SM.
+/// the interned SM. A loop-induced process (`[noborn=...]`) has no tree diagram and is left
+/// out.
 fn census_processes() -> Vec<(String, Arc<UFOModel>, String)> {
     let text = std::fs::read_to_string(repo().join("validation/manifest.toml")).unwrap();
     let manifest: toml::Value = toml::from_str(&text).unwrap();
@@ -161,6 +162,7 @@ fn census_processes() -> Vec<(String, Arc<UFOModel>, String)> {
                 .map(str::to_owned),
         );
         processes.dedup();
+        processes.retain(|p| !p.contains("[noborn="));
         for p in processes {
             out.push((key.clone(), model.clone(), p));
         }

@@ -340,14 +340,12 @@ fn against_the_table(
 }
 
 /// The pulls of MadGraph's slices, and of its initial states above the first threshold.
-fn against_madgraph(name: &str, slices: &[[f64; 3]]) -> Option<Vec<f64>> {
+fn against_madgraph(name: &str, slices: &[[f64; 3]]) -> Vec<f64> {
     let path = validation().join("nlo/loop_induced_sigma_reference.json");
     let bank: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let row = (bank["rows"].as_array().unwrap().iter()).find(|r| r["name"] == name);
-    if row.is_none() {
-        println!("{name}: not compared with MadGraph, whose file has no such row");
-    }
-    let row = row?;
+    let row = (bank["rows"].as_array().unwrap().iter())
+        .find(|r| r["name"] == name)
+        .unwrap_or_else(|| panic!("no row {name}"));
     let pull = |what: String, ours: f64, entry: &Value| {
         let number = |key: &str| 1e3 * entry[key].as_f64().unwrap();
         let error = number("error_pb").max(number("seed_spread_error_pb"));
@@ -358,13 +356,13 @@ fn against_madgraph(name: &str, slices: &[[f64; 3]]) -> Option<Vec<f64>> {
         );
         pull
     };
-    for (line, (ours, entry)) in
-        (TABLE.iter()).zip((cumulative(slices).iter()).zip(row["above_pt_higgs"].as_array()?))
+    for (line, (ours, entry)) in (TABLE.iter())
+        .zip((cumulative(slices).iter()).zip(row["above_pt_higgs"].as_array().unwrap()))
     {
         pull(format!("above {}", line.0), total(ours), entry);
     }
     let mut pulls: Vec<f64> = (TABLE.iter())
-        .zip(slices.iter().zip(row["slices"].as_array()?))
+        .zip(slices.iter().zip(row["slices"].as_array().unwrap()))
         .map(|(line, (ours, entry))| {
             assert_eq!(entry["pt_min_gev"].as_f64(), Some(line.0));
             pull(format!("slice from {}", line.0), total(ours), entry)
@@ -378,13 +376,14 @@ fn against_madgraph(name: &str, slices: &[[f64; 3]]) -> Option<Vec<f64>> {
         pulls.iter().map(|p| p * p).sum::<f64>()
     );
     let first = cumulative(slices)[0];
-    for (group, entry) in row["above_pt_higgs"][0]["by_group"].as_object()? {
+    for (group, entry) in row["above_pt_higgs"][0]["by_group"].as_object().unwrap() {
         let index = ["gg", "gq", "qq"]
             .iter()
-            .position(|g| group.starts_with(g))?;
+            .position(|g| group.starts_with(g))
+            .unwrap();
         pulls.push(pull(format!("{group} above 400"), first[index], entry));
     }
-    Some(pulls)
+    pulls
 }
 
 /// The effective vertex: the published heavy-top column at every threshold, and MadGraph's
@@ -400,9 +399,8 @@ fn the_effective_vertex_has_the_published_cross_sections() {
         assert!(off.abs() < 3e-4, "{coarse:?} {fine:?}: {off:.1e}");
     }
     assert_eq!(against_the_table(&cumulative(&slices), |line| line.2), 0.0);
-    if let Some(pulls) = against_madgraph("hj_eft", &slices) {
-        assert!(pulls.iter().all(|p| p.abs() < 4.0), "{pulls:?}");
-    }
+    let pulls = against_madgraph("hj_eft", &slices);
+    assert!(pulls.iter().all(|p| p.abs() < 4.0), "{pulls:?}");
 }
 
 /// The top loop, with 24 points in each rapidity, which the effective vertex shows to be
@@ -414,6 +412,6 @@ fn the_top_loop_has_the_cross_sections_of_madgraph() {
     let slices = setup.slices(&setup.top_loop(), 24);
     let beyond = against_the_table(&cumulative(&slices), |line| line.1);
     assert!(beyond < TABLE_ERROR, "{beyond}");
-    let pulls = against_madgraph("hj_top", &slices).expect("MadGraph's row");
+    let pulls = against_madgraph("hj_top", &slices);
     assert!(pulls.iter().all(|p| p.abs() < 4.0), "{pulls:?}");
 }
