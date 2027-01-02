@@ -15,7 +15,7 @@ sources:
   - {id: mg-fk, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/iolibs/export_v4.py#L4816-L4820", title: "MadGraph export_v4.py: fk_W = sign(max(|W|, |M|·small_width_treatment), W) in matrix*.f"}
   - {id: mg-banner, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/madgraph/various/banner.py#L4452", title: "MadGraph banner.py: small_width_treatment, hidden, default 1e-6"}
 measured:
-  - {command: "cli_decay_chain.rs row ttx_wb_narrow: e+ e- > t t~, t > w+ b, t~ > w- b~ at 500 GeV, WT = 3.46e-5 (2e-7 of MT), 5 seeds at 1e-3 against 5 MadEvent 3.7.1 seeds", result: "ratio 0.9989 ± 0.0007; 1.0339 ± 0.0007 with the window floored at 1e-6·M, predicted 1.0350 times the unfloored"}
+  - {command: "cli_decay_chain.rs row ttx_wb_narrow: e+ e- > t t~, t > w+ b, t~ > w- b~ at 500 GeV, WT = 3.46e-5 (2e-7 of MT), 10 seeds at 2e-3 against 5 MadEvent 3.7.1 seeds", result: "ratio 1.0001 ± 0.0005; 1.0351 ± 0.0005 with the window floored at 1e-6·M, predicted 1.0350"}
   - {command: "with the window still floored: card 048 (p p > vz, (vz > h z), MVz = 3500, WVz = 1 MeV) at nn23lo1 / lhaid 247000, 5 seeds at 100000 × 8 against MadEvent 3.7.1", result: "185426 ± 62 against 182800 ± 123 pb, ratio 1.0144 ± 0.0008, predicted 1.0155"}
   - {command: "p p > h z at the same card and PDF, 25 seeds at 100000 × 8 under the Breit–Wigner τ map, against 5 MadEvent 3.7.1 seeds", result: "185698 ± 23 against 185757 ± 9 pb (MadEvent's seed spread), ratio 0.99968 ± 0.00013; bound from the floor 0 to 1.2e-3"}
 ---
@@ -58,7 +58,7 @@ coefficient, so the difference is what breaks it:
 - **A window cuts the line, but by the same share on both sides.** A `bwcutoff`
   window of half-width δ holds `(2/π) atan(2δ/W)` of a Breit–Wigner of width
   `W`. With δ proportional to the width each side propagates, both hold 0.97879 at
-  `bwcutoff = 15`, and a decay chain's σ agrees: 0.9989 ± 0.0007 on
+  `bwcutoff = 15`, and a decay chain's σ agrees: 1.0001 ± 0.0005 on
   `ttx_wb_narrow`, whose two lines sit at 2e-7 of their mass.
 - **A window floored over an unfloored propagator does not agree.** It holds up
   to 2.2% more **per line**. vibegraph did this up to v0.4.0, until #321. Card 048
