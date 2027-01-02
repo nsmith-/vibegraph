@@ -249,7 +249,7 @@ Filed:
 - **Features:**
   the loop model is not bundled (closed by the fxfx-drell-yan sprint),
   no command uses the engine (closed by the fxfx-drell-yan sprint),
-  [massive quark loops](../../backlog/feature/one-loop-massive-quark-loops-missing.md),
+  massive quark loops (closed by the sprint `massive-loops-higgs-jet`),
   five propagators (closed since by the
   [fxfx-drell-yan](../fxfx-drell-yan/sprint.md) sprint).
 - **Validation:**

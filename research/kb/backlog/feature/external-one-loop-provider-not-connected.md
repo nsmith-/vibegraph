@@ -25,5 +25,5 @@ the [design](../../pipeline/nlo-subtraction-design.md): conventional dimensional
 2026-12-31: an in-tree provider exists in the library, `OneLoopProvider`
 ([design](../../pipeline/one-loop-engine-design.md)), for massless QCD loops of up to five
 propagators. The case for an external one is now what that refuses:
-[massive loops](one-loop-massive-quark-loops-missing.md), six propagators,
+massive loops (closed by the sprint `massive-loops-higgs-jet`), six propagators,
 electroweak loops.

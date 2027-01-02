@@ -8,7 +8,7 @@ generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 sources: [69472d6b, 6e7a0a42, fca0d6f2, 1a215de7, 2a1322b5, b35ef07e, fb4b022c, 3e73b29a, c9f41e3e]
 ---
 Answers the brief [M2](M2.md), item
-[one-loop-massive-quark-loops-missing](../../../backlog/feature/one-loop-massive-quark-loops-missing.md).
+one-loop-massive-quark-loops-missing (closed by the sprint `massive-loops-higgs-jet`).
 Branch `claude/mlh-M2`, started at `754c0907`. The engine is commit `69472d6b`; the later
 ones are tests, the merges of [M1](M1-report.md) and of RA's bank of MadLoop points
 (`claude/fxfx-S3` at `c3c6d6b6`), and the wording of one refusal (`2a1322b5`).

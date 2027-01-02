@@ -135,3 +135,20 @@
   Two items filed (no value at small `pT`; MadGraph's cards need an
   edit). For H1: the command hard-wires massless loops; the Higgs
   scale goes through `with_scales`; two outgoing particles only.
+* **M2 merged** (`claude/mlh-M2` at `91794c06`): closed loops of b and t
+  in the engine; `OneLoopProvider::new` stays the decoupled theory and
+  `with_quark_loops(model, QuarkLoops::Every)` is the full content.
+  *Agent-run* on `c9f41e3e`: fmt, both clippy lines, workspace and
+  hermetic 3244 passed, 0 failed, 67 ignored; poles 1.7e-13 against
+  MadLoop; finite parts on RA's bank per helicity, seven processes, 20
+  points, three variants, worst 1e-10 of the point's Born. **A
+  tolerance was loosened after a reading**: per row from 5e-9 to 1e-7,
+  for one row at 2e-8 of its own small Born; to read in the report.
+  Size in `p p > e+ e- j` up to 1.8% of the Born, opposite in sign for
+  up- and down-type quarks; no hadronic cross section yet. *Manager-
+  run* on the merged tip `15c6d03`: fmt, clippy; hermetic running.
+  The item on missing massive loops deleted; one filed (anomaly check
+  and flavour-changing vertices).
+* **H1 and M3 dispatched** (02:50 UTC, Opus):
+  `session_01Cw9Vevx4jbmAB1j35P38B8` on `claude/mlh-H1`,
+  `session_01Cw9Veuz2n11e1B7BiPMagD` on `claude/mlh-M3`.
