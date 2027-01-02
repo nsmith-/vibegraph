@@ -2101,6 +2101,58 @@ mod tests {
         }
     }
 
+    /// A contact split over two vertices by which fermions its chains join, at one colour
+    /// structure and coupling order, against one vertex that holds both: each of the two
+    /// takes the whole of the partner's term on its own pairs and nothing of the other, which
+    /// its diagrams could not evaluate.
+    #[test]
+    fn a_contact_takes_its_partners_terms_on_its_own_fermion_pairs() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../validation/ufo/vibegraph_toy_contact_UFO");
+        let mut model = (*UFOModel::load(&dir, None).unwrap()).clone();
+        let lorentz = |name: &str| LorentzId::from(model.lorentz.get_index_of(name).unwrap());
+        // `FFFFC` joins each pair's own fermions, `FFFFG` one pair's to the other's.
+        let [along, across] = ["FFFFC", "FFFFG"].map(lorentz);
+        let [along_image, across_image] = ["FFFFCc", "FFFFGc"].map(lorentz);
+        let [own, partner] = ["GC_C", "GC_Cc"].map(|name| model.coupling_id(name).unwrap());
+        let template = |prefix: &str| {
+            let mut vertices = model.vertices.iter();
+            vertices
+                .find(|(name, _)| name.starts_with(prefix))
+                .unwrap()
+                .1
+                .clone()
+        };
+        let contact = |name: &str, mut v: Vertex, lorentz: Vec<LorentzId>, g| {
+            v.name = name.into();
+            v.couplings = (0..lorentz.len()).map(|l| ((0, l), g)).collect();
+            v.lorentz = lorentz;
+            v
+        };
+        let (v, c) = (template("V_quln#"), template("V_qulnc#"));
+        let contacts = [
+            contact("along", v.clone(), vec![along], own),
+            contact("across", v, vec![across], own),
+            contact("both", c, vec![along_image, across_image], partner),
+        ];
+        model.vertices.retain(|name, _| !name.starts_with("V_quln"));
+        for v in contacts {
+            model.vertices.insert(v.name.clone(), v);
+        }
+
+        for (name, lorentz) in [("along", along), ("across", across)] {
+            let terms = model.partner_terms(model.vertex_id(name).unwrap()).unwrap();
+            assert_eq!(terms.len(), 1, "{name}");
+            let structure = &terms[0].structure;
+            assert_eq!(
+                structure.spin_map,
+                model.lorentz_struct(lorentz).spin_map,
+                "{name}"
+            );
+            assert_eq!(structure.expr[0].coeff.abs(), 1.0, "{name}");
+        }
+    }
+
     /// The charged contact with a scalar binds its Hermitian partner's coupling with
     /// sign `+1`: `[γ^μ, p̸]P_R` on `[ut~ dt wt+ ht]` conjugates into `[γ^μ, p̸]P_L`,
     /// the structure `[dt~ ut wt- ht]` carries, as the W dipoles do. The bound value

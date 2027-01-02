@@ -511,4 +511,29 @@ mod tests {
         assert_eq!(moved, form(&contact(1, 0, 3, 2), &[0, 1, 2, 3], false));
         assert_ne!(moved, form(&own, &[0, 1, 2, 3], false));
     }
+
+    /// A chain without a gamma is the same written from either end, one with a gamma is not:
+    /// `P_R(2,1)` is `P_R(1,2)`, and `γ^μ(2,1)` is not `γ^μ(1,2)`.
+    #[test]
+    fn only_a_gamma_free_chain_has_no_direction() {
+        let form = |op: Op| {
+            let structure = LorentzStructure {
+                name: "FF".into(),
+                python_name: "FF".into(),
+                structure: String::new(),
+                spin_map: Vec::new(),
+                spins: vec![2, 2, 3],
+                expr: vec![LorentzTerm {
+                    coeff: 1.0,
+                    ops: vec![op],
+                }],
+            };
+            chain_form(&structure, &[0, 1, 2], false).unwrap()
+        };
+        let [down, up] = [(1, 0), (0, 1)];
+        let projector = |(i, j)| form(Op::ProjP { i, j });
+        assert_eq!(projector(down), projector(up));
+        let gamma = |(i, j)| form(Op::Gamma { mu: 2, i, j });
+        assert_ne!(gamma(down), gamma(up));
+    }
 }

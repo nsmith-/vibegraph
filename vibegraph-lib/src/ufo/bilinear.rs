@@ -490,3 +490,40 @@ fn with_chirality_at_the_column(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `[γ^μ γ_μ]_{21} 1_{43}` and `[γ^μ γ^ν]_{21} [γ_μ γ_ν]_{43}`: the first chain is no
+    /// tensor, whose reading no row against MadGraph holds, and is refused by name.
+    #[test]
+    fn a_contact_chain_of_two_gammas_is_read_only_against_another_chain() {
+        let gamma = |mu, i, j| Op::Gamma { mu, i, j };
+        let line = |row, col| ContactLine {
+            row,
+            col,
+            against_arrow: false,
+        };
+        let read = |ops: Vec<Op>| {
+            let term = LorentzTerm { coeff: 1.0, ops };
+            evaluated_contact_terms(&[term], &[line(1, 0), line(3, 2)], None)
+        };
+        let alone = read(vec![
+            gamma(-1, 1, -3),
+            gamma(-1, -3, 0),
+            Op::Identity { i: 3, j: 2 },
+        ]);
+        assert!(
+            alone.as_ref().is_err_and(|why| why.contains("two gammas")),
+            "{alone:?}"
+        );
+        let tensor = read(vec![
+            gamma(-1, 1, -3),
+            gamma(-2, -3, 0),
+            gamma(-1, 3, -4),
+            gamma(-2, -4, 2),
+        ]);
+        assert_eq!(tensor.unwrap().len(), 1);
+    }
+}
