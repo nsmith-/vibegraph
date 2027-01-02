@@ -164,3 +164,19 @@ visible. MadGraph's vetoed-fermion defect is outside every row.
   gated by no MadGraph row; `standalone_jamps.rs` has compared them since PR 2.
 - `gen_chain_jamps.py` is not in `validation/generate_references.sh` or `pixi.toml`,
   which are outside this session's files.
+
+## Gate
+
+| command | commit | result |
+|---|---|---|
+| `cargo fmt --all --check` | 77af018 | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 77af018 | clean |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | 77af018 | clean |
+| `cargo test --workspace --no-fail-fast` | 77af018 | 2634 passed, 0 failed, 31 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 05ef801 | 2634 passed, 0 failed, 31 ignored |
+| `cargo test -p vibegraph-lib --features extended-validation --no-fail-fast --test standalone_jamps --test decay_chain_amplitudes` | 05ef801 | 121 passed, 0 failed, 1 ignored |
+| `python3 scripts/kb.py lint` | 05ef801 | 0 errors |
+
+05ef801 adds only this report to 77af018, which has the integration branch at
+0e4fc9b merged. The ignored HNL test was run separately, with the model staged, and
+passed. No other extended gate was run: no production code changed.
