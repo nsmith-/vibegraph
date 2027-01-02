@@ -274,6 +274,16 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("uux_to_ddx_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
     ("ud_to_ud_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
     ("udx_to_hwp_toy_bilinear", &[0, 1, 2]),
+    ("bvt_to_tta_tensor4f", &[0, 1]),
+    ("tta_to_bvt_tensor4f", &[0, 1]),
+    ("udx_to_exnz_toy_contact", CONTACT_GRAPHS),
+    ("dux_to_enxz_toy_contact", CONTACT_GRAPHS),
+    ("ue_to_dnz_toy_contact", CONTACT_GRAPHS),
+    ("dn_to_uez_toy_contact", CONTACT_GRAPHS),
+    ("unx_to_dexz_toy_contact", CONTACT_GRAPHS),
+    ("uux_to_exez_toy_contact", CONTACT_GRAPHS),
+    ("ue_to_uez_toy_contact", CONTACT_GRAPHS),
+    ("uex_to_uexz_toy_contact", CONTACT_GRAPHS),
     (
         "bg_to_twma_ctwim",
         &[
@@ -372,6 +382,13 @@ const fn identity<const N: usize>() -> [usize; N] {
     }
     out
 }
+
+/// The `*_toy_contact` rows: the ten structures on each leg that can radiate, then the
+/// four graphs of an exchanged vector.
+const CONTACT_GRAPHS: &[usize] = &[
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+    29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 1, 0, 2, 13,
+];
 
 /// The `*_toy_bilinear` rows: both sides enumerate the structures in one order.
 const BILINEAR_VECTOR_GRAPHS: &[usize] = &identity::<24>();
@@ -2097,6 +2114,63 @@ fn ud_to_ud_toy_bilinear() {
 #[test]
 fn udx_to_hwp_toy_bilinear() {
     check("udx_to_hwp_toy_bilinear");
+}
+
+/// SMEFTsim's `O_lequ3` on its charged contact, beside a W exchange.
+#[test]
+fn bvt_to_tta_tensor4f() {
+    check("bvt_to_tta_tensor4f");
+}
+
+#[test]
+fn tta_to_bvt_tensor4f() {
+    check("tta_to_bvt_tensor4f");
+}
+
+// The `*_toy_contact` rows: a contact of four fermions per structure (vector, scalar,
+// pseudoscalar and tensor bilinears, and two that join one pair's fermion to the other's),
+// charged and neutral, with a coupling of its own per structure and charge state, each leg off
+// shell in turn. Every contact is also evaluated as the product of two lines that both run
+// along, both against or one along and one against the vertex's arrow.
+
+#[test]
+fn udx_to_exnz_toy_contact() {
+    check("udx_to_exnz_toy_contact");
+}
+
+#[test]
+fn dux_to_enxz_toy_contact() {
+    check("dux_to_enxz_toy_contact");
+}
+
+#[test]
+fn ue_to_dnz_toy_contact() {
+    check("ue_to_dnz_toy_contact");
+}
+
+#[test]
+fn dn_to_uez_toy_contact() {
+    check("dn_to_uez_toy_contact");
+}
+
+#[test]
+fn unx_to_dexz_toy_contact() {
+    check("unx_to_dexz_toy_contact");
+}
+
+#[test]
+fn uux_to_exez_toy_contact() {
+    check("uux_to_exez_toy_contact");
+}
+
+#[test]
+fn ue_to_uez_toy_contact() {
+    check("ue_to_uez_toy_contact");
+}
+
+#[test]
+fn uex_to_uexz_toy_contact() {
+    check("uex_to_uexz_toy_contact");
 }
 
 /// SMEFTsim's CP-odd W dipole alone in `t W a` production: the charged contact `t b W a`

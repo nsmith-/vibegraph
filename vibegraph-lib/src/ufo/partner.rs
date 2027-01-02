@@ -4,23 +4,31 @@
 use std::collections::BTreeMap;
 
 use super::color::{ColorAtom, ColorExpr};
-use super::lorentz::{LorentzOp as Op, LorentzStructure};
+use super::lorentz::{compute_spin_map, LorentzOp as Op, LorentzStructure};
 
-/// A two-fermion structure's terms summed by what they are made of: the slot of the
-/// chain's row end, the chain's `Gamma`s and `Sigma`s in order, the factors off the chain,
-/// and whether a `γ⁵` closes it; each with its coefficient in units of `1e-9`.
-pub(super) type ChainForm = Vec<((Option<isize>, Vec<String>, Vec<String>, bool), i64)>;
+/// A structure's terms summed by what they are made of, each with its coefficient in units
+/// of `1e-9`.
+pub(super) type ChainForm = Vec<(TermForm, i64)>;
 
-/// The normal form of a Lorentz structure of two fermions or none on the slots `slots` gives its own,
-/// or, with `image` set, of its image `γ⁰L†γ⁰` with every momentum reversed (see
+/// What a term is made of: its chains, by their row slots, and the factors off them.
+type TermForm = (Vec<Chain>, Vec<String>);
+
+/// A fermion chain: its ends, row first, or in slot order where it carries no gamma and
+/// reads the same from either (`CΓᵀC⁻¹ = Γ`); its `Gamma`s and `Sigma`s in order; and
+/// whether a `γ⁵` closes it.
+type Chain = ((isize, isize), Vec<String>, bool);
+
+/// The normal form of a Lorentz structure on the slots `slots` gives its own, or, with
+/// `image` set, of its image `γ⁰L†γ⁰` with every momentum reversed (see
 /// [`UFOModel::conjugate_couplings`](super::UFOModel::conjugate_couplings)), and the sign
 /// taken out of it.
 ///
 /// Every Lorentz index is named by what it meets, a metric is contracted away, and the
-/// chiral factors (`P_L`, `P_R`, `γ⁵`) are commuted to the column end and expanded on `1`
-/// and `γ⁵`. Equal structures written in different term orders, dummy names or projector
-/// placements have equal normal forms, and so do a structure and its negative. `None` for
-/// a structure of more fermions, one with a `C`, or with a spinor operator off the chain.
+/// chiral factors (`P_L`, `P_R`, `γ⁵`) of each chain are commuted to its column end and
+/// expanded on `1` and `γ⁵`. Equal structures written in different term orders, dummy names
+/// or projector placements have equal normal forms, and so do a structure and its negative.
+/// `None` for a structure with a `C`, or with a spinor operator off the chains that join its
+/// fermions.
 ///
 /// A tensor index of a spin-2 leg (see [`on_slot`]) is carried like any other, so that
 /// such a vertex pairs with its partner and the evaluator is what refuses it, for its spin.
@@ -29,52 +37,54 @@ pub(super) fn chain_form(
     slots: &[usize],
     image: bool,
 ) -> Option<(ChainForm, i8)> {
-    let fermions: Vec<isize> = (0..structure.spins.len())
-        .filter(|&s| structure.spins[s] == 2)
-        .map(|s| s as isize)
-        .collect();
-    let ends = match fermions.as_slice() {
-        &[a, b] => Some([a, b]),
-        [] => None,
-        _ => return None,
+    let is_fermion = |s: isize| {
+        usize::try_from(s).is_ok_and(|s| structure.spins.get(s).is_some_and(|&spin| spin == 2))
     };
-    let conjugate = image;
+    let fermions = structure.spins.iter().filter(|&&spin| spin == 2).count();
     let slot = |s: isize| on_slot(slots, s);
     let mut form = BTreeMap::new();
     for term in &structure.expr {
         let ops = metrics_contracted(&term.ops);
-        let (start, end) = match ends {
-            Some(ends) => {
-                // The row slot is the fermion slot an operator holds as its first index;
-                // the image reads the chain from the column.
-                let row = ops
+        // Each chain from the row slot, which an operator holds as its first index, to its
+        // column; the image reads it from the column.
+        let mut chains: Vec<(isize, isize, Vec<usize>)> = Vec::new();
+        let rows = ops
+            .iter()
+            .filter_map(Op::spinor_pair)
+            .filter_map(|(i, _)| is_fermion(i).then_some(i));
+        for row in rows {
+            let mut walked: Vec<usize> = Vec::new();
+            let mut cursor = row;
+            while walked.is_empty() || !is_fermion(cursor) {
+                let (k, (i, j)) = ops
                     .iter()
-                    .filter_map(Op::spinor_pair)
-                    .find_map(|(i, _)| ends.contains(&i).then_some(i))?;
-                let col = if row == ends[0] { ends[1] } else { ends[0] };
-                if conjugate {
-                    (col, row)
-                } else {
-                    (row, col)
-                }
+                    .enumerate()
+                    .filter(|(k, _)| !walked.contains(k))
+                    .find_map(|(k, op)| {
+                        op.spinor_pair()
+                            .filter(|&(i, j)| i == cursor || j == cursor)
+                            .map(|e| (k, e))
+                    })?;
+                walked.push(k);
+                cursor = if i == cursor { j } else { i };
             }
-            // No chain to walk.
-            None => (0, 0),
-        };
-        let mut walked: Vec<usize> = Vec::new();
-        let mut cursor = start;
-        while cursor != end {
-            let (k, (i, j)) = ops
-                .iter()
-                .enumerate()
-                .filter(|(k, _)| !walked.contains(k))
-                .find_map(|(k, op)| {
-                    op.spinor_pair()
-                        .filter(|&(i, j)| i == cursor || j == cursor)
-                        .map(|e| (k, e))
-                })?;
-            walked.push(k);
-            cursor = if i == cursor { j } else { i };
+            let (start, end) = if image {
+                walked.reverse();
+                (cursor, row)
+            } else {
+                (row, cursor)
+            };
+            chains.push((slot(start), slot(end), walked));
+        }
+        chains.sort();
+        let on_chains = chains
+            .iter()
+            .map(|(.., walked)| walked.len())
+            .sum::<usize>();
+        if 2 * chains.len() != fermions
+            || on_chains != ops.iter().filter(|op| op.on_spinor_chain()).count()
+        {
+            return None;
         }
         // What the index `mu` of operator `k` meets: an external slot, a momentum, or
         // another operator's index, numbered in the order the names are asked for.
@@ -96,47 +106,67 @@ pub(super) fn chain_form(
             });
             format!("D{n}")
         };
-        // Chiral factor `(x + y γ⁵) / scale`, moved to the column end: through a gamma
-        // `γ⁵` changes sign, through a `Sigma` not.
-        let (mut x, mut y) = (1i64, 0i64);
-        let mut scale = 1i64;
         let mut negative = false;
-        let mut carriers: Vec<String> = Vec::new();
-        for (pos, &k) in walked.iter().enumerate() {
-            let gammas_after = walked[pos + 1..]
-                .iter()
-                .filter(|&&q| matches!(ops[q], Op::Gamma { .. }))
-                .count() as i64;
-            let flip = if gammas_after % 2 == 0 { 1 } else { -1 };
-            let factor = match ops[k] {
-                Op::Gamma { mu, .. } => {
-                    carriers.push(format!("G{}", name(k, mu)));
-                    None
+        // The products of one part, on `1` or on `γ⁵`, of every chain read so far.
+        let mut parts: Vec<(Vec<Chain>, f64)> = vec![(Vec::new(), term.coeff)];
+        for (start, end, walked) in &chains {
+            // Chiral factor `(x + y γ⁵) / scale`, moved to the column end: through a gamma
+            // `γ⁵` changes sign, through a `Sigma` not.
+            let (mut x, mut y) = (1i64, 0i64);
+            let mut scale = 1i64;
+            let mut carriers: Vec<String> = Vec::new();
+            for (pos, &k) in walked.iter().enumerate() {
+                let gammas_after = walked[pos + 1..]
+                    .iter()
+                    .filter(|&&q| matches!(ops[q], Op::Gamma { .. }))
+                    .count() as i64;
+                let flip = if gammas_after % 2 == 0 { 1 } else { -1 };
+                let factor = match ops[k] {
+                    Op::Gamma { mu, .. } => {
+                        carriers.push(format!("G{}", name(k, mu)));
+                        None
+                    }
+                    Op::Sigma { mu, nu, .. } => {
+                        let mut pair = [name(k, mu), name(k, nu)];
+                        negative ^= sort_parity(&mut pair);
+                        carriers.push(format!("S{}", pair.join(",")));
+                        None
+                    }
+                    Op::Identity { .. } => None,
+                    // γ⁰P_L†γ⁰ = P_R and γ⁰γ⁵†γ⁰ = −γ⁵ under conjugation.
+                    Op::ProjM { .. } => Some((if image { (1, 1) } else { (1, -1) }, 2)),
+                    Op::ProjP { .. } => Some((if image { (1, -1) } else { (1, 1) }, 2)),
+                    Op::Gamma5 { .. } => Some((if image { (0, -1) } else { (0, 1) }, 1)),
+                    _ => return None,
+                };
+                if let Some(((p, q), halves)) = factor {
+                    let q = q * flip;
+                    (x, y) = (x * p + y * q, x * q + y * p);
+                    scale *= halves;
                 }
-                Op::Sigma { mu, nu, .. } => {
-                    let mut pair = [name(k, mu), name(k, nu)];
-                    negative ^= sort_parity(&mut pair);
-                    carriers.push(format!("S{}", pair.join(",")));
-                    None
-                }
-                Op::Identity { .. } => None,
-                // γ⁰P_L†γ⁰ = P_R and γ⁰γ⁵†γ⁰ = −γ⁵ under conjugation.
-                Op::ProjM { .. } => Some((if conjugate { (1, 1) } else { (1, -1) }, 2)),
-                Op::ProjP { .. } => Some((if conjugate { (1, -1) } else { (1, 1) }, 2)),
-                Op::Gamma5 { .. } => Some((if conjugate { (0, -1) } else { (0, 1) }, 1)),
-                _ => return None,
-            };
-            if let Some(((p, q), halves)) = factor {
-                let q = q * flip;
-                (x, y) = (x * p + y * q, x * q + y * p);
-                scale *= halves;
             }
+            let ends = if carriers.is_empty() {
+                (*start.min(end), *start.max(end))
+            } else {
+                (*start, *end)
+            };
+            parts = parts
+                .iter()
+                .flat_map(|(read, coeff)| {
+                    [(false, x), (true, y)].map(|(g5, part)| {
+                        let mut read = read.clone();
+                        read.push((ends, carriers.clone(), g5));
+                        (read, coeff * part as f64 / scale as f64)
+                    })
+                })
+                .filter(|(_, coeff)| *coeff != 0.0)
+                .collect();
         }
         let mut factors: Vec<String> = Vec::new();
         for (k, op) in ops.iter().enumerate() {
             match *op {
                 Op::P { mu, leg } => {
-                    negative ^= conjugate;
+                    negative ^= image;
                     let met = name(k, mu);
                     if met.starts_with('E') {
                         factors.push(format!("{met}:P{}", slot(leg)));
@@ -157,22 +187,14 @@ pub(super) fn chain_form(
                     negative ^= sort_parity(&mut args);
                     factors.push(format!("e{}", args.join(",")));
                 }
-                Op::C { .. } => return None,
-                _ if !walked.contains(&k) => return None,
                 _ => {}
             }
         }
         factors.sort();
-        let coeff = if negative { -term.coeff } else { term.coeff };
-        for (g5, part) in [(false, x), (true, y)] {
-            if part == 0 {
-                continue;
-            }
-            let value = coeff * part as f64 / scale as f64;
-            // `CΓᵀC⁻¹ = Γ` for a chain of chiral factors alone, so either end is its row.
-            let row = (!carriers.is_empty()).then_some(slot(start));
-            let key = (row, carriers.clone(), factors.clone(), g5);
-            *form.entry(key).or_insert(0i64) += (value * 1e9).round() as i64;
+        for (mut read, coeff) in parts {
+            read.sort();
+            let value = if negative { -coeff } else { coeff };
+            *form.entry((read, factors.clone())).or_insert(0i64) += (value * 1e9).round() as i64;
         }
     }
     form.retain(|_, v| *v != 0);
@@ -183,12 +205,12 @@ pub(super) fn chain_form(
     Some((form.into_iter().collect(), if negative { -1 } else { 1 }))
 }
 
-/// The image `γ⁰L†γ⁰` of a structure of two fermions or none, with every momentum reversed, on the
-/// slots `slots` gives its own, times `weight`: each chain reversed, `P_L` and `P_R`
+/// The image `γ⁰L†γ⁰` of a structure, with every momentum reversed, on the slots `slots`
+/// gives its own, times `weight`: each chain reversed, `P_L` and `P_R`
 /// exchanged, `γ⁵` negated, and `−1` per momentum. It is its own inverse.
 ///
 /// Where two particles or two antiparticles meet, reversing the chain leaves it ending on
-/// the slot `row` it should start from. A chain of chiral factors reads the same from
+/// one of the slots `rows` it should start from. A chain of chiral factors reads the same from
 /// either end (`CΓᵀC⁻¹ = Γ`). One with a `γ` or `σ` does not, and `None` is returned for it:
 /// the order such a vertex's two fermions are read in is not fixed by the UFO file, and
 /// MadGraph's own amplitude changes chirality with the order the process names them in. Also
@@ -196,7 +218,7 @@ pub(super) fn chain_form(
 pub(super) fn image(
     structure: &LorentzStructure,
     slots: &[usize],
-    row: Option<usize>,
+    rows: &[usize],
     weight: f64,
 ) -> Option<LorentzStructure> {
     let to = |k: isize| if k >= 0 { on_slot(slots, k) } else { k };
@@ -246,23 +268,33 @@ pub(super) fn image(
                 Op::C { .. } => return None,
             };
         }
-        let ends_on_row = |op: &Op| {
+        let ends = |op: &Op| {
             op.spinor_pair()
-                .is_some_and(|(_, j)| Some(j as usize) == row)
+                .is_some_and(|(_, j)| usize::try_from(j).is_ok_and(|j| rows.contains(&j)))
         };
-        if term.ops.iter().any(ends_on_row) {
-            for op in &mut term.ops {
-                match op {
-                    Op::Gamma { .. } | Op::Sigma { .. } => return None,
-                    Op::Identity { i, j }
-                    | Op::ProjM { i, j }
-                    | Op::ProjP { i, j }
-                    | Op::Gamma5 { i, j } => std::mem::swap(i, j),
-                    _ => {}
+        let last: Vec<usize> = (0..term.ops.len())
+            .filter(|&k| ends(&term.ops[k]))
+            .collect();
+        for last in last {
+            // The whole chain is read before any of it is turned.
+            let mut chain = vec![last];
+            let mut cursor = term.ops[last].spinor_pair()?.0;
+            while let Some(k) = (0..term.ops.len()).find(|&k| {
+                !chain.contains(&k) && term.ops[k].spinor_pair().is_some_and(|(_, j)| j == cursor)
+            }) {
+                chain.push(k);
+                cursor = term.ops[k].spinor_pair()?.0;
+            }
+            for k in chain {
+                if matches!(term.ops[k], Op::Gamma { .. } | Op::Sigma { .. }) {
+                    return None;
                 }
+                let (i, j) = term.ops[k].spinor_pair_mut()?;
+                std::mem::swap(i, j);
             }
         }
     }
+    out.spin_map = compute_spin_map(&out.expr, out.spins.len()).ok()?;
     Some(out)
 }
 
@@ -470,7 +502,7 @@ mod tests {
         assert_eq!(
             form(&own, &slots, true),
             form(
-                &image(&own, &slots, Some(1), 1.0).unwrap(),
+                &image(&own, &slots, &[1], 1.0).unwrap(),
                 &[0, 1, 2, 3],
                 false
             )
