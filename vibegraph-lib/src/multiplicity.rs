@@ -495,6 +495,7 @@ pub fn union_shape(shapes: impl IntoIterator<Item = ProcessShape>) -> ProcessSha
             narrow_whole_state_resonance: acc.narrow_whole_state_resonance
                 || s.narrow_whole_state_resonance,
             bounded_multijet_ht: acc.bounded_multijet_ht || s.bounded_multijet_ht,
+            open_shat: acc.open_shat || s.open_shat,
         })
 }
 

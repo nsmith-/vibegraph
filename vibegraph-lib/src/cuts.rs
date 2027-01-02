@@ -2063,6 +2063,31 @@ impl Cuts {
         self.union_bound(|c| c.shat_max_hint, f64::max)
     }
 
+    /// The lowest energy or mass (GeV) some active cut holds the event, a pair of
+    /// its legs or one leg under, infinite without one: the smallest scale an
+    /// upper cut can put into the distribution of `√ŝ`. A scale, not a bound on ŝ.
+    pub(crate) fn lowest_upper_bound(&self) -> f64 {
+        self.union_bound(
+            |c| {
+                let ht = c.ht.iter().flat_map(|h| [h.htj_max, h.iht_max]);
+                let ranks = c.jet_rank.iter().chain(&c.lepton_rank).flat_map(|r| r.max);
+                let single = c.single.iter().flat_map(|s| [s.pt_max, s.e_max]);
+                let pairs = c.pairs.iter().flat_map(|p| [p.m2_max, p.ptll2_max]);
+                pairs
+                    .chain([c.shat_max_sq])
+                    .filter(|&m2| m2 > 0.0)
+                    .map(f64::sqrt)
+                    .chain(c.mmnl.iter().map(|m| m.max))
+                    .chain(ht)
+                    .chain(ranks)
+                    .chain(single)
+                    .filter(|&m| m > 0.0)
+                    .fold(c.shat_max_hint.sqrt(), f64::min)
+            },
+            f64::min,
+        )
+    }
+
     /// `bound` of this filter, or under the pairing-weighted exemption the
     /// `combine` of the pairing filters' bounds: the one that holds over the
     /// union of their accepted regions.
