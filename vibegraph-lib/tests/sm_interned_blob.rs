@@ -204,10 +204,11 @@ fn interned_loop_sm_matches_submodule_exactly() {
     for variant in SMRestrict::ALL {
         let card = format!("restrict_{}.dat", variant.suffix());
         let path = dir.join(&card);
-        let Some(interned) = loop_sm::restrict_card_text(variant) else {
+        if !variant.ships_with_madgraph() {
             assert!(!path.exists(), "loop_sm now comes with {card}");
             continue;
-        };
+        }
+        let interned = loop_sm::restrict_card_text(variant).unwrap();
         let on_disk = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
             interned, on_disk,

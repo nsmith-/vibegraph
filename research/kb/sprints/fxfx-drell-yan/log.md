@@ -2012,3 +2012,7 @@
   437.7 ± 5.2; 2.6σ between them. R8 is rerunning my seed 1 on its
   machine: the same seed must give the same numbers, or my seven were
   not the same run. Record and item updated.
+* **The two groups of seeds are one run**: my seeds 1 and 5 repeated by
+  R8 on its machine give the same S and H with two jets to every
+  printed digit. The 2.6σ between seeds 1 to 7 and 8 to 20 is chance.
+  R8 has nothing running; its work is merged.

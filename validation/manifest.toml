@@ -1552,7 +1552,7 @@ samples = { tier = "uncovered", note = "a fixed-order cross section has no event
 
 [[process]]
 key = "nlo_dy13_4f_j_ptj30"
-process = "p p > e+ e- j [QCD]"
+process = "p p > e+ e- j / b t [QCD]"
 script = "validation/madgraph/scripts/nlo_pp_to_llj_nobt.mg5"
 class = "multi-channel"
 n_final = 3
@@ -1561,12 +1561,12 @@ artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#dy13_4f_j_ptj30", "va
 [process.categories]
 diagrams = { tier = "uncovered", note = "the Born diagrams are not banked for this process line without b and t" }
 amplitudes = { tier = "covered-by", rows = ["uux_to_epemg"], note = "the Born; Born, real emission, counter-events and one-loop amplitude are compared with aMC@NLO's at 381 points by the library's nlo::fks::point_tests" }
-integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 2000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). aMC@NLO's side is / b t, whose loops have no heavy quark, as the engine's here. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. Measured 2027-01-01 on five seeds, the reference read by points: LO 224.884 +- 0.058 against 224.926 +- 0.094 (pull -0.38, chi2/dof 0.53); NLO 308.61 +- 0.27 against 308.13 +- 0.39 (pull +1.01, chi2/dof 0.89); K 1.3723 +- 0.0012 against 1.3699 +- 0.0018 (pull +1.09)." }
+integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 2000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). Both sides say / b t, which leaves no heavy quark in the loops. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. Measured 2027-01-01 on five seeds, the reference read by points: LO 224.884 +- 0.058 against 224.926 +- 0.094 (pull -0.38, chi2/dof 0.53); NLO 308.61 +- 0.27 against 308.13 +- 0.39 (pull +1.01, chi2/dof 0.89); K 1.3723 +- 0.0012 against 1.3699 +- 0.0018 (pull +1.09)." }
 samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
 
 [[process]]
 key = "nlo_dy13_4f_jj_ptj30"
-process = "p p > e+ e- j j [QCD]"
+process = "p p > e+ e- j j / b t [QCD]"
 script = "validation/madgraph/scripts/nlo_pp_to_lljj_nobt.mg5"
 class = "multi-channel"
 n_final = 4
@@ -1575,7 +1575,7 @@ artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#dy13_4f_jj_ptj30", "v
 [process.categories]
 diagrams = { tier = "uncovered", note = "the Born diagrams are not banked for this process line without b and t" }
 amplitudes = { tier = "uncovered", note = "no amplitude table with a lepton pair and two partons is banked; validation/nlo/fxfx/points_two_partons.json has aMC@NLO's weights of whole points of five Borns" }
-integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 6000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.03, an error below 0.01 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). aMC@NLO's side is / b t. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. Measured 2027-01-01 on five seeds, the reference read by points: LO 78.050 +- 0.032 against 77.963 +- 0.027 (pull +2.06, chi2/dof 0.48); NLO 84.53 +- 0.22 against 83.97 +- 0.37 (pull +1.30, chi2/dof 0.24); K 1.0830 +- 0.0028 against 1.0770 +- 0.0048 (pull +1.08). Against aMC@NLO's own combination of iterations the leading order would fail (+5.1): that combination is biased low." }
+integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 6000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.03, an error below 0.01 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). Both sides say / b t. Both sides: NNPDF30_nlo_as_0118_nf_4 with its alpha_s (0.112273486), mu_R = mu_F = M_Z. Measured 2027-01-01 on five seeds, the reference read by points: LO 78.050 +- 0.032 against 77.963 +- 0.027 (pull +2.06, chi2/dof 0.48); NLO 84.53 +- 0.22 against 83.97 +- 0.37 (pull +1.30, chi2/dof 0.24); K 1.0830 +- 0.0028 against 1.0770 +- 0.0048 (pull +1.08). Against aMC@NLO's own combination of iterations the leading order would fail (+5.1): that combination is biased low." }
 samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
 
 [[process]]
@@ -1812,6 +1812,14 @@ targets = ["vibegraph-lib/tests/madloop_poles.rs"]
 inputs = ["validation/nlo/madloop_poles.json", "validation/oneloop/madloop_reference.json"]
 rationale = "The poles of -I x B and the one-loop provider against MadLoop, at two kinematic points and two mu_R of seven processes, per coefficient: the Born, 1/eps^2 and 1/eps everywhere, the finite part on the three processes in the provider's class. The Born and the two poles also at every point without heavy-quark loops, among them a lepton pair with one and with two partons. The four-parton processes are the independent test of the colour-correlated Borns inside I: exchanging B_i2 with B_i3 fails there and nowhere else. Blind to a finite error of I outside the provider's class, to K, P and the dipoles, and to an exchange of gamma_i between legs."
 note = "No conversion: MadLoop's coefficients have the prefactor (alpha_s/2pi) (4pi)^eps/Gamma(1-eps), mu_R inside and CDR, and are ratios to the Born; UV-renormalised with four massless flavours, which is what -I x B's poles are. Largest measured difference 3e-13 of the terms' size, bound 1e-10; MadLoop's own accuracy estimate is 3e-11 at its worst point. It writes no row file, so the report lists it without its numbers."
+
+[[standalone]]
+key = "nlo-madloop-massive-loops"
+layer = "hermetic"
+mode = "gate"
+targets = ["vibegraph-lib/src/oneloop/amplitude/tests/renormalised/massive.rs"]
+inputs = ["validation/nlo/madloop_poles.json", "validation/oneloop/madloop_heavy_loops.json", "validation/oneloop/madloop_top_loops.json"]
+rationale = "The one-loop engine with every quark in the closed loops against MadLoop, per helicity: a massive b and t, and a massive t beside five massless flavours, at 20 points up to 5 TeV of seven processes with a Z or a lepton pair; and with five flavours at two mu_R the scattering of two quarks and of two gluons, where the top's counterterms do not cancel, and a b outside. Blind to an imaginary part and to the configurations without a Born."
 
 [[standalone]]
 key = "cli-nlo-proton"

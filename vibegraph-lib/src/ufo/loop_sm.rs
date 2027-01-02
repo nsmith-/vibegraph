@@ -50,8 +50,12 @@ pub fn parsed_content() -> &'static ParsedLoopContent {
 }
 
 /// The raw SLHA text of the restriction card `restrict_<variant>.dat`, or `None` for a
-/// variant `loop_sm` does not come with: [`SMRestrict::CkmNoBMass`], which only CMS's copy of
-/// the tree-level model has.
+/// variant `loop_sm` has no card for; every variant there is now has one.
+///
+/// MadGraph has no `restrict_ckm_no_b_mass.dat`. CMS's gridpacks import `loop_sm` with it, and
+/// the card here is the tree-level model's of that name with the `loop` block that each of
+/// MadGraph's `loop_sm` cards adds to its tree-level counterpart. It is not a copy of a CMS
+/// file.
 pub fn restrict_card_text(restrict: SMRestrict) -> Option<&'static str> {
     Some(match restrict {
         SMRestrict::Default => include_str!("loop_sm_assets/restrict_default.dat"),
@@ -63,7 +67,7 @@ pub fn restrict_card_text(restrict: SMRestrict) -> Option<&'static str> {
         SMRestrict::NoTauMass => include_str!("loop_sm_assets/restrict_no_tau_mass.dat"),
         SMRestrict::NoWidths => include_str!("loop_sm_assets/restrict_no_widths.dat"),
         SMRestrict::ZeromassCkm => include_str!("loop_sm_assets/restrict_zeromass_ckm.dat"),
-        SMRestrict::CkmNoBMass => return None,
+        SMRestrict::CkmNoBMass => include_str!("loop_sm_assets/restrict_ckm_no_b_mass.dat"),
     })
 }
 
@@ -81,13 +85,13 @@ pub(crate) fn over(tree: &LoadedModel) -> LoopModel {
 }
 
 /// Regenerate the interned assets from a UFO `loop_sm` directory into `out_dir` (the
-/// committed `src/ufo/loop_sm_assets/`).
+/// committed `src/ufo/loop_sm_assets/`). A card MadGraph does not ship is left as it is.
 pub fn regenerate(dir: &Path, out_dir: &Path) -> Result<(), LoopModelError> {
     let interned = Interned {
         tree: ParsedModel::parse(dir)?,
         loops: ParsedLoopContent::parse(dir)?,
     };
-    let cards = (SMRestrict::ALL.into_iter()).filter(|&v| restrict_card_text(v).is_some());
+    let cards = (SMRestrict::ALL.into_iter()).filter(|v| v.ships_with_madgraph());
     write_assets(
         dir,
         out_dir,

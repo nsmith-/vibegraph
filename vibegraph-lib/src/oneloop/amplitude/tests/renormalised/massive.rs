@@ -520,6 +520,180 @@ fn with_massive_loops_every_helicity_is_madloops() {
     assert!(worst[0] < 1e-7 && worst[1] < 1e-9, "{worst:?}");
 }
 
+#[derive(Deserialize)]
+struct TopTable {
+    alpha_s: f64,
+    processes: Vec<TopProcess>,
+}
+
+#[derive(Deserialize)]
+struct TopProcess {
+    process: String,
+    points: Vec<TopPoint>,
+}
+
+#[derive(Deserialize)]
+struct TopPoint {
+    mu_r: f64,
+    momenta: Vec<[f64; 4]>,
+    born_summed: f64,
+    helicities: Vec<HeavyRow>,
+}
+
+/// `loop_sm` with a massless bottom, every quark in the loops: the counterterms, the model
+/// and the provider.
+fn five_flavours() -> (EvaluatedModel, OneLoopProvider) {
+    let loops = without_b_mass();
+    let model = EvaluatedModel::from_model(loops.model().clone());
+    (
+        model,
+        OneLoopProvider::with_quark_loops(loops, QuarkLoops::Every),
+    )
+}
+
+/// With five massless flavours and the top, each helicity configuration is MadLoop's at two
+/// scales: in `u u~ > d d~` and `g g > g g`, whose finite parts hold the logarithms and the
+/// constants of the top's counterterms and the flavours the coupling runs with, which cancel
+/// in every process of [`with_massive_loops_every_helicity_is_madloops`]; and with a massless
+/// bottom outside, where the bottom and the top are on the closed loop too.
+///
+/// `b b~ > e+ e-` has no closed loop, and is there for the bottom as an external leg. Blind to
+/// an imaginary part and to the configurations without a Born.
+#[test]
+fn with_five_flavours_and_the_top_every_helicity_is_madloops() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/oneloop/madloop_top_loops.json");
+    let table: TopTable = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let (mut model, engine) = five_flavours();
+    model.set_alpha_s(table.alpha_s).unwrap();
+    assert_eq!(table.processes.len(), 5);
+    let mut worst = 0.0_f64;
+    for p in &table.processes {
+        let whole = engine
+            .admit(&trees(&p.process, model.model()), &model)
+            .unwrap();
+        assert_eq!(p.points.len(), 8, "{}", p.process);
+        let mut of_process = 0.0_f64;
+        for point in &p.points {
+            let momenta: Vec<Momentum> = (point.momenta.iter())
+                .map(|p| Momentum::new(p[0], p[1], p[2], p[3]))
+                .collect();
+            let flows = whole.loops().born_flows(&momenta);
+            assert!((whole.born_squared(&flows) / point.born_summed - 1.0).abs() < 1e-10);
+            let found = whole
+                .interference_by_helicity(&momenta, point.mu_r.powi(2))
+                .unwrap();
+            assert_eq!(point.helicities.len(), interfering(&flows).len());
+            for row in &point.helicities {
+                let configuration = whole.loops().helicities().iter().position(|h| *h == row.h);
+                let value = found[configuration.unwrap()].value;
+                let want = [row.double_pole, row.single_pole, row.finite];
+                let size = want.iter().fold(1.0_f64, |m, c| m.max(c.abs()));
+                let found = [value.double_pole, value.single_pole, value.finite];
+                for (found, want) in found.iter().zip(want) {
+                    of_process = worst_of([of_process, (found / row.born - want).abs() / size]);
+                }
+            }
+        }
+        println!("{:15}: {of_process:.1e}", p.process);
+        worst = worst_of([worst, of_process]);
+    }
+    assert!(worst < MADLOOP_HEAVY_TOLERANCE, "{worst:.1e}");
+}
+
+/// The coupling runs with the five massless flavours and not with the top: between two
+/// scales at a fixed `αs` the finite part moves by
+///
+/// ```text
+/// L (c₁ + n (11/2 − n_l/3)) + L²/2 c₂,   L = ln(μ₂²/μ₁²),
+/// ```
+///
+/// for a squared Born of order `αs^n`, the poles `c₂` and `c₁` at `μ₁`, and `n_l = 5`. That is
+/// the scheme of an `αs` from a five-flavour density set above the bottom threshold.
+///
+/// A sixth flavour would move it by `n L/3` more. Blind to what does not depend on the scale.
+#[test]
+fn the_coupling_runs_with_five_flavours_beside_the_top() {
+    let (model, engine) = five_flavours();
+    let mut rng = ChaCha8Rng::seed_from_u64(0x9209);
+    for (name, n) in [
+        ("u u~ > d d~", 2.0),
+        ("g g > g g", 2.0),
+        ("g b > e+ e- b", 1.0),
+    ] {
+        let whole = engine.admit(&trees(name, model.model()), &model).unwrap();
+        let momenta =
+            Subprocess::over(&model, name, &LoopContent::massless_coloured(&model)).point(&mut rng);
+        let born = whole.born_squared(&whole.loops().born_flows(&momenta));
+        let at = |mu: f64| whole.interference(&momenta, mu * mu).unwrap().value;
+        let (low, high) = (at(91.188), at(350.0));
+        let log = 2.0 * (350.0_f64 / 91.188).ln();
+        let shift = |flavours: f64| {
+            let running = n * (11.0 / 2.0 - flavours / 3.0);
+            let poles = [low.single_pole / born, low.double_pole / born];
+            log * (poles[0] + running) + 0.5 * log * log * poles[1]
+        };
+        let moved = (high.finite - low.finite) / born;
+        println!("{name}: {moved}, {} with five", shift(5.0));
+        assert!(
+            (moved - shift(5.0)).abs() < 1e-8 * moved.abs().max(1.0),
+            "{name}"
+        );
+        assert!((moved - shift(6.0)).abs() > 0.1, "{name}");
+    }
+}
+
+/// With a CKM matrix, under `loop_sm-ckm_no_b_mass`, the loops do not know which flavours the
+/// `W` joins: `V/B` is that of a unit matrix, helicity by helicity, for the pairs within a
+/// generation and across two, and the Born goes as `|V_ij|²`. Without a `W` nothing changes.
+///
+/// Sees a vertex or a counterterm the restriction drops, or couples with an element of the
+/// matrix it should not. Blind to the values of the matrix.
+#[test]
+fn a_ckm_matrix_is_a_factor_of_the_born() {
+    let (unit, engine) = five_flavours();
+    let loops = loop_sm(SMRestrict::CkmNoBMass).unwrap();
+    let mixed = EvaluatedModel::from_model(loops.model().clone());
+    let engine_mixed = OneLoopProvider::with_quark_loops(loops, QuarkLoops::Every);
+    let mut rng = ChaCha8Rng::seed_from_u64(0x920a);
+    let momenta = Subprocess::over(
+        &unit,
+        "u d~ > e+ ve g",
+        &LoopContent::massless_coloured(&unit),
+    )
+    .point(&mut rng);
+    let at = |name: &str, model: &EvaluatedModel, engine: &OneLoopProvider| {
+        let whole = engine.admit(&trees(name, model.model()), model).unwrap();
+        let born = whole.born_squared(&whole.loops().born_flows(&momenta));
+        let found = whole.interference_by_helicity(&momenta, 8100.0).unwrap();
+        let ratios: Vec<f64> = found.iter().map(|v| v.value.finite / born).collect();
+        (born, ratios)
+    };
+    let element = |name: &str| mixed.param_values[name].norm_sqr();
+    for (name, like, factor) in [
+        ("u d~ > e+ ve g", "u d~ > e+ ve g", element("CKM1x1")),
+        ("u s~ > e+ ve g", "u d~ > e+ ve g", element("CKM1x2")),
+        ("c d~ > e+ ve g", "u d~ > e+ ve g", element("CKM2x1")),
+        ("c b~ > e+ ve g", "u d~ > e+ ve g", element("CKM2x3")),
+        ("u u~ > e+ e- g", "u u~ > e+ e- g", 1.0),
+        ("b b~ > e+ e- g", "b b~ > e+ e- g", 1.0),
+    ] {
+        let (born, found) = at(name, &mixed, &engine_mixed);
+        let (born_unit, want) = at(like, &unit, &engine);
+        println!(
+            "{name}: Born {:e} of a unit matrix's, |V|^2 {factor:e}",
+            born / born_unit
+        );
+        assert!(
+            factor > 1e-6 && (born / born_unit / factor - 1.0).abs() < 1e-10,
+            "{name}"
+        );
+        let off = worst_of(found.iter().zip(&want).map(|(a, b)| (a - b).abs()));
+        assert!(off < 1e-8, "{name}: {off:.1e}");
+        assert!(want.iter().any(|v| v.abs() > 1.0));
+    }
+}
+
 /// The provider has the massive loops when asked for them and not else, and with them a
 /// massless bottom has its partner, so that a `Z` on a closed loop is not refused.
 #[test]

@@ -177,3 +177,29 @@
   `d d~ > z g` at one point. `/ t` with a massless b is refused as
   anomalous where aMC@NLO computes it: the refusal stays, and RB's
   `/ t` row has no counterpart.
+* **M2's follow-up and M3 merged** (`claude/mlh-M2` at `07a2c74a`,
+  `claude/mlh-M3` at `6c35292c`): the notice of loops left out follows
+  the provider; a `[QCD]` run has every quark loop, the decoupled
+  theory is `/ b t` on the card (the banked four-flavour cards now say
+  so); `loop_sm-ckm_no_b_mass`; a five-flavour FxFx card set (0 and 1
+  jets, written to the format) runs unedited; matched artifacts are
+  format version 6. *Agent-run* on `65c0c780`: fmt, both clippy lines,
+  workspace and hermetic 3251 passed, 0 failed, 67 ignored; virtuals
+  with the top against a new MadLoop bank at two scales, 1.3e-12 to
+  2.9e-10; five running flavours pinned; eleven row configurations
+  equal to 12 digits before and after with made-up densities.
+  *Manager-run* on the merged tip `08e1a30`, with the real sets:
+  fmt, both clippy lines; `validate_nlo_amcatnlo` 7 passed; its one-jet
+  row `dy13_4f_j_ptj30`, five seeds: LO 224.88 ± 0.06 against 224.93 ±
+  0.09 (−0.38), NLO 308.61 ± 0.27 against 308.13 ± 0.39 (+1.01), K
+  +1.09; `validate_fxfx_sigma`: 0 jets 1793.56 ± 0.62 against 1793.37 ±
+  1.70 (+0.11), 1 jet 914.39 ± 1.29 against 911.55 ± 4.36 (+0.62).
+  Exit criterion 7 holds on the rows run; the two-jet fixed-order row
+  (hours) was not rerun. Open: M3's five-flavour cross section, for
+  want of RB's row 4.
+* **RB, row 1 banked** (`c2e7ba0d` on `claude/fxfx-R6`, *agent-run*):
+  `p p > h j` through the top loop, five seeds, 18 thresholds, 11.939 ±
+  0.011 fb above 400 GeV to 0.00708 ± 0.00001 above 1250; 9 of 18
+  within the table's rounding, the other 9 higher by 0.1 to 0.9% past
+  the rounding edge; suspected, not proven, the top mass or the
+  table's own integration error. Sent to H1: gate on these.

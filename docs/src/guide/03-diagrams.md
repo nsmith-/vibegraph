@@ -65,7 +65,8 @@ The refusals are the feature backlog against MadGraph's process language:
 | `[noborn=QCD]` with `> z >`, `$ z`, `$$ z`, `g{+}`, `QCD==2`, `QCD^2<=4` | refused: not read for loop diagrams; `/ t` and bounds `QCD<=n` are |
 | `[noborn=QCD]` on some lines of a card and not on others | refused: run the two separately |
 | `t > w+ b [QCD]` | refused: a width is computed at leading order only |
-| `[QCD]` with `> z >`, `/ a`, `$ z` or `$$ z` | refused: the selection has no counterpart in the loop and the real emission |
+| `[QCD]` with `/ b t`, or `/ t` under a massless `b` | supported: the massive quarks, all of them, are taken out of the closed loops |
+| `[QCD]` with `> z >`, another `/ a`, `$ z` or `$$ z` | refused: the selection has no counterpart in the loop and the real emission |
 | `[QCD]` on some lines of a card and not on others | refused: a card has one order |
 | `!a!` | refused: a tagged photon is for electroweak corrections |
 | `add process` with another final-state multiplicity | supported at proton beams: each multiplicity integrated on its own phase space and the events unweighted together (see below); refused at fixed-energy beams and for a decay |

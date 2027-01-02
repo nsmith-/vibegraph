@@ -22,7 +22,7 @@ use crate::generate::GenerateSettings;
 use crate::nlo::mcatnlo::integrand::TrainedEvents;
 use crate::nlo::mcatnlo::scale::EventKind;
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
-use crate::oneloop::amplitude::provider::OneLoopProvider;
+use crate::oneloop::amplitude::provider::{OneLoopProvider, QuarkLoops};
 use crate::runcard::RunCard;
 use crate::ufo::identity::{digest_bytes, model_digest, ModelIdentity};
 use crate::ufo::loaded::LoadedModel;
@@ -36,7 +36,7 @@ const MAGIC: [u8; 8] = *b"VGMATCHD";
 
 /// The layout this build writes, and the only one it reads. The counterterms of
 /// [`Virtuals::Loops`] are part of it.
-pub const MATCHED_FORMAT_VERSION: u32 = 5;
+pub const MATCHED_FORMAT_VERSION: u32 = 6;
 
 const ZSTD_LEVEL: i32 = 19;
 
@@ -145,8 +145,13 @@ pub struct ProbePoint {
 pub enum Virtuals {
     /// [`QuarkLineProvider`].
     Analytic,
-    /// [`OneLoopProvider`], with the counterterms that go with the embedded model.
-    Loops(ParsedLoopContent),
+    /// [`OneLoopProvider`].
+    Loops {
+        /// The counterterms that go with the embedded model.
+        content: ParsedLoopContent,
+        /// The quarks in its closed loops: part of the theory the grids were trained on.
+        quarks: QuarkLoops,
+    },
 }
 
 impl Virtuals {
@@ -157,10 +162,10 @@ impl Virtuals {
     ) -> Result<Box<dyn VirtualProvider>, LoopModelError> {
         Ok(match self {
             Virtuals::Analytic => Box::new(QuarkLineProvider),
-            Virtuals::Loops(content) => Box::new(OneLoopProvider::new(LoopModel::over(
-                model.clone(),
-                content,
-            )?)),
+            Virtuals::Loops { content, quarks } => {
+                let loops = LoopModel::over(model.clone(), content)?;
+                Box::new(OneLoopProvider::with_quark_loops(loops, *quarks))
+            }
         })
     }
 }

@@ -111,8 +111,8 @@ pub(super) struct Source {
     pub(super) provider: &'static str,
     /// The option, or what of the process decided it.
     because: String,
-    /// The massive quarks whose closed loops the amplitudes leave out, by name. Empty where
-    /// nothing is left out.
+    /// The massive quarks whose closed loops the amplitudes leave out because the process card
+    /// excludes them, by name. Empty where nothing is left out.
     quarks_left_out: Vec<String>,
 }
 
@@ -158,7 +158,8 @@ impl Source {
         self.quarks_left_out = quarks;
         if !self.quarks_left_out.is_empty() {
             warn!(
-                "the one-loop amplitudes leave out the closed loops of the massive quarks {}",
+                "the one-loop amplitudes leave out the closed loops of the massive quarks {}, as \
+                 the process card asks",
                 self.quarks_left_out.join(", ")
             );
         }

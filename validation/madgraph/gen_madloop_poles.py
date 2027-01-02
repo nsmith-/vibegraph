@@ -97,9 +97,12 @@ PROCESSES = {
     "g u > z u": (["g", "q", None, "q"], (MZ, 0.0), 1, 96, 1),
     "d d~ > z g": (["q", "q", None, "g"], (MZ, 0.0), 1, 36, 1),
     "g u > e+ e- u": (["g", "q", None, None, "q"], (0.0,) * 3, 1, 96, 1),
+    "b b~ > e+ e-": (["q", "q", None, None], (0.0, 0.0), 0, 36, 1),
+    "b b~ > e+ e- g": (["q", "q", None, None, "g"], (0.0,) * 3, 1, 36, 1),
+    "g b > e+ e- b": (["g", "q", None, None, "q"], (0.0,) * 3, 1, 96, 1),
 }
-# Evaluated by gen_madloop_heavy_loops.py alone.
-ELSEWHERE = ("g u > z u", "d d~ > z g", "g u > e+ e- u")
+# Evaluated by gen_madloop_heavy_loops.py or gen_madloop_top_loops.py alone.
+ELSEWHERE = ("g u > z u", "d d~ > z g", "g u > e+ e- u", "b b~ > e+ e-", "b b~ > e+ e- g", "g b > e+ e- b")
 SPIN_AVERAGE = 4
 
 
