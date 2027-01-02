@@ -311,11 +311,20 @@ reaches (the run card's, or the `bwcutoff` window a decay chain holds its
 resonances in); some means the matrix element is zero wherever they passed, so
 a coupling or width is zero at the parameters in force, or the restriction
 removes the process. If some points have weight but fewer than an effective 20
-carry it, measured as `(Σw)²/Σw²` over the points the cross section averages,
+carry it, measured as `(Σ|w|)²/Σw²` over the points the cross section averages,
 the estimate and its error are set by those few draws, and the error gives the
 counts. A process whose phase space the sampler reaches only by chance, such as
 a resonance far narrower than the window a decay chain holds it in, ends this
 way.
+
+A cross section whose weights change sign, such as an interference term selected
+with `NP^2==1`, can cancel to far less than `Σ|w|`. When enough points carry the
+weight but the error is more than about 22% of what is left, `integrate` still
+writes the result and warns that the run bounds σ and does not measure it. The
+warning gives the interval of two quoted errors on each side as a fraction of
+`Σ|w|` (`sigma_abs` in the result): quote that, not the central value. A
+`--target-rel` such a run met was met relative to `Σ|w|`. `generate` refuses
+these artifacts, as it does every selection whose |M|² can be negative.
 
 ## The artifact
 

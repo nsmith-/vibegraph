@@ -1,0 +1,107 @@
+//! `integrate` reports a cross section whose weights cancel, with a warning that
+//! it is a bound, and `generate` refuses its artifact.
+//!
+//! The card is `e+ e- > w+ w-` keeping only the interference of the CP-odd
+//! operator `O_Wtil` with the Standard Model. CP makes its cross section exactly
+//! zero, while every point carries weight: no budget measures it, and a count of
+//! effective points on the signed weight stays of order one.
+//!
+//! Hermetic: the vendored SMEFTsim model at fixed-energy beams.
+//!
+//! # What these tests cannot see
+//!
+//! Whether a run that reports such a σ missed a region: the process has one
+//! diagram topology and no cut, and the sampler covers it.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use common::fixed_beams;
+
+const MODEL: &str = "SMEFTsim_topU3l_MwScheme_UFO";
+
+/// A copy of the vendored model with a restrict card `cwtil` that keeps `cWtil`
+/// alone: the committed `vg_cW` card with its CP-even partner zeroed.
+fn stage_model(dir: &Path) {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../validation");
+    let to = dir.join(MODEL);
+    std::fs::create_dir(&to).unwrap();
+    for entry in std::fs::read_dir(root.join("ufo").join(MODEL)).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            std::fs::copy(&path, to.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let card = std::fs::read_to_string(root.join("madgraph/cards/smeft/restrict_vg_cW.dat"))
+        .expect("the committed vg_cW restrict card");
+    let (from, zeroed) = ("    2 3.0000000e-01  # cW ", "    2 0.0  # cW ");
+    assert_eq!(card.matches(from).count(), 1, "the card's cW line moved");
+    std::fs::write(to.join("restrict_cwtil.dat"), card.replace(from, zeroed)).unwrap();
+}
+
+fn integrate(dir: &Path, budget: &[&str]) -> Output {
+    stage_model(dir);
+    std::fs::write(
+        dir.join("proc_card.dat"),
+        format!("import model {MODEL}-cwtil\ngenerate e+ e- > w+ w- NP<=1 NP^2==1\n"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("run_card.dat"), fixed_beams(250.0, 250.0)).unwrap();
+    common::vibegraph(dir, dir)
+        .args(["integrate", "proc_card.dat", "--run-card", "run_card.dat"])
+        .arg("--ufo-dir")
+        .arg(dir)
+        .arg("--out")
+        .arg(dir.join("out"))
+        .args(["--neval", "4000", "--seed", "1", "-j", "2"])
+        .args(budget)
+        .output()
+        .expect("spawn vibegraph")
+}
+
+#[test]
+fn a_cancelling_cross_section_is_reported_as_a_bound() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = integrate(tmp.path(), &["--fixed-budget", "--niter", "6"]);
+    let stderr = common::stderr_of(&run);
+    assert!(run.status.success(), "{stderr}");
+    for said in [
+        "bounds the cross section and does not measure it",
+        "of Σ|w|",
+        "not even its sign is known",
+    ] {
+        assert!(stderr.contains(said), "{said:?} is not in:\n{stderr}");
+    }
+    assert!(common::stdout_of(&run).contains("σ ="));
+
+    let refused = common::vibegraph(tmp.path(), tmp.path())
+        .arg("generate")
+        .arg(tmp.path().join("out/grid.bin.zst"))
+        .arg("-o")
+        .arg(tmp.path().join("events.lhe"))
+        .args(["--seed", "1", "--nevents", "10"])
+        .output()
+        .expect("spawn vibegraph");
+    assert!(!refused.status.success());
+    let stderr = common::stderr_of(&refused);
+    assert!(
+        stderr.contains("keep interference terms whose sign follows the kinematics"),
+        "{stderr}"
+    );
+    assert!(!tmp.path().join("events.lhe").exists());
+}
+
+/// The target is on `Σ|w|`: met there, and said not to be one on σ.
+#[test]
+fn a_target_met_on_a_cancelling_cross_section_is_said_to_be_on_the_modulus() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = integrate(tmp.path(), &["--target-rel", "0.02"]);
+    let stderr = common::stderr_of(&run);
+    assert!(run.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("The target of 2.0000% is relative to Σ|w|, not to σ"),
+        "{stderr}"
+    );
+}
