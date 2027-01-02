@@ -124,7 +124,31 @@ say which events moved.
 
 ## Gate
 
-Pending.
+On `9b193b1b`. The hermetic checkout was `f0eded03`, which adds only this report.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | rc 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | rc 0 |
+| the same with both `extended-validation` features | rc 0 |
+| `cargo test --workspace --no-fail-fast`, with the submodule | 2620 passed, 0 failed, 30 ignored, 83 binaries |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2620 passed, 0 failed, 30 ignored, 83 binaries |
+| `pixi run --skip-deps -e madgraph validate-alphas` | 2 passed, 0 failed |
+| `pixi run --skip-deps -e madgraph validate-scales` | 10 passed, 0 failed, 1 ignored |
+| `pixi run --skip-deps -e madgraph validate-scale-couplings` | 1 passed, 0 failed |
+| `validate_kt_cluster`, this row's dump and its own counts | **2 passed, 1 failed** |
+| `pixi run kb-lint` | 0 errors, 11 warnings (backlog item lengths) |
+
+- **The kT failure is missing data.** `derived_channel_forests_match_the_generated_ones`
+  needs six runs' dumps and the brief allows one (`left: 1, right: 6`). The full
+  `validate-kt-cluster` has not run on this branch, so the other seven rows are untested
+  here. No clustering code changed.
+- `validate-alphas` and `validate-scales` each failed before they passed: first for want
+  of the NNPDF23 set, which I then fetched, and `validate-scales` once more because
+  it read my temporary manifest.
+- The 2 → 6 samples gate ran once, before the merge (the table above).
+- The integration branch has moved on since `73993bfb`. This branch merges into
+  `153f8187` without conflict, and that merge is not tested.
 
 ## Item
 
