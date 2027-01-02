@@ -325,7 +325,8 @@ impl TensorCoefficients {
 /// to scalar integrals.
 ///
 /// `scalar_precision` is the relative accuracy of `scalars`' values; it seeds
-/// the error bounds of the result.
+/// the error bounds of the result, except for the integrals that `scalars`
+/// gives a bound of their own.
 ///
 /// Integrals whose masses and invariants all vanish are zero in dimensional
 /// regularisation and are never asked of `scalars`.
@@ -467,18 +468,26 @@ impl Subintegral<'_> {
         (0..self.count).all(|i| self.mass(i) == 0.0 && (0..i).all(|j| self.invariant(i, j) == 0.0))
     }
 
-    fn scalar(&self, scalars: &dyn ScalarIntegrals) -> Result<Laurent, ScalarIntegralError> {
+    fn scalar(
+        &self,
+        scalars: &dyn ScalarIntegrals,
+        scalar_precision: f64,
+    ) -> Result<Estimate, ScalarIntegralError> {
         let m = |i| self.mass(i);
         let p = |i, j| self.invariant(i, j);
-        match self.count {
-            1 => scalars.a0(m(0)),
-            2 => scalars.b0(p(1, 0), m(0), m(1)),
-            3 => scalars.c0([p(1, 0), p(2, 1), p(2, 0)], [m(0), m(1), m(2)]),
-            _ => scalars.d0(
+        let (value, precision) = match self.count {
+            1 => (scalars.a0(m(0))?, None),
+            2 => (scalars.b0(p(1, 0), m(0), m(1))?, None),
+            3 => scalars.c0_with_precision([p(1, 0), p(2, 1), p(2, 0)], [m(0), m(1), m(2)])?,
+            _ => scalars.d0_with_precision(
                 [p(1, 0), p(2, 1), p(3, 2), p(3, 0), p(2, 0), p(3, 1)],
                 [m(0), m(1), m(2), m(3)],
-            ),
-        }
+            )?,
+        };
+        Ok(Estimate::with_precision(
+            value,
+            precision.unwrap_or(scalar_precision),
+        ))
     }
 
     /// Every coefficient up to `rank`, and those with a metric tensor up to
@@ -497,11 +506,7 @@ impl Subintegral<'_> {
         if self.is_scaleless() {
             return Ok(table);
         }
-        table.set(
-            0,
-            [0; MAX_MOMENTA],
-            Estimate::with_precision(self.scalar(scalars)?, scalar_precision),
-        );
+        table.set(0, [0; MAX_MOMENTA], self.scalar(scalars, scalar_precision)?);
         if rank == 0 {
             return Ok(table);
         }

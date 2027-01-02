@@ -51,7 +51,9 @@
 //!
 //! Diagrams that vanish in dimensional regularisation or by colour, and those that are
 //! not QCD corrections, are dropped and counted ([`Omitted`]). Loops with one propagator
-//! are never generated: over massless lines they are scaleless. A diagram the integrals
+//! are never generated: over massless lines they are scaleless, and a massive quark's has
+//! one tree attached, which is a colourless one without a `QCD` vertex or a coloured one
+//! that the trace over colours sets to zero. A diagram the integrals
 //! or the subtraction cannot treat is a [`LoopRefusal`] of the whole subprocess.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,6 +71,7 @@ use crate::ufo::particles::{Particle, ParticleId};
 use crate::ufo::topo::{build_loop_feyngraph_model, flow_groups, TopoError};
 use crate::ufo::{EvaluatedModel, UFOModel};
 
+pub(crate) mod induced;
 #[cfg(test)]
 mod tests;
 
@@ -254,7 +257,16 @@ impl LoopContent {
         }
     }
 
-    /// Loops of every coloured particle that is massless in `model`, ghosts included.
+    /// Loops of every coloured particle of `model`, ghosts included, whatever its mass.
+    pub fn every_coloured(model: &UFOModel) -> Self {
+        let coloured = (0..model.particles.len())
+            .map(ParticleId::from)
+            .filter(|&p| is_coloured(model.particle(p)));
+        LoopContent::new(model, coloured)
+    }
+
+    /// Loops of every coloured particle that is massless in `model`, ghosts included: the
+    /// theory with the heavy quarks decoupled.
     pub fn massless_coloured(model: &EvaluatedModel) -> Self {
         let ufo = model.model();
         let allowed = (0..ufo.particles.len())
@@ -286,12 +298,18 @@ impl LoopContent {
 }
 
 impl LoopContent {
-    /// The number of quarks a loop may consist of.
-    pub(crate) fn quark_flavours(&self, model: &UFOModel) -> u32 {
+    /// Whether a closed loop of `particle` is among them, as far as the species goes.
+    pub(crate) fn allows(&self, particle: ParticleId) -> bool {
+        self.allowed.contains(&particle) && !self.forbidden.contains(&particle)
+    }
+
+    /// The number of massless quarks a loop may consist of: the `n_f` of the infrared poles
+    /// and of the running of `αs`, to which a massive quark's loops add nothing.
+    pub(crate) fn massless_flavours(&self, model: &EvaluatedModel) -> u32 {
         let allowed = self.allowed.difference(&self.forbidden);
         let quarks = allowed.filter(|&&p| {
-            let particle = model.particle(p);
-            particle.color.abs() == 3 && particle.pdg_code > 0
+            let particle = model.model().particle(p);
+            particle.color.abs() == 3 && particle.pdg_code > 0 && model.mass(p) == 0.0
         });
         quarks.count() as u32
     }
@@ -316,7 +334,7 @@ pub struct LoopDiagramSet {
 
 /// How many diagrams of the right coupling orders were left out, by reason. A diagram
 /// with several is counted under the first.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Omitted {
     /// Self-energies on an external leg: a scaleless integral on a massless leg, and part
     /// of the wavefunction renormalisation in general.
@@ -329,6 +347,16 @@ pub struct Omitted {
     pub electroweak: usize,
     /// Closed fermion loops with a particle that [`LoopContent`] does not allow.
     pub not_allowed: usize,
+    /// The particles of those loops, never an antiparticle: a closed fermion loop is walked
+    /// along the particle.
+    pub particles_not_allowed: BTreeSet<ParticleId>,
+}
+
+impl Omitted {
+    fn count_not_allowed(&mut self, particle: ParticleId) {
+        self.not_allowed += 1;
+        self.particles_not_allowed.insert(particle);
+    }
 }
 
 /// Why a Born subprocess has no usable set of one-loop diagrams.
@@ -357,7 +385,8 @@ pub enum LoopRefusal {
     },
     #[error(
         "'{subprocess}' has a one-loop diagram with '{particle}' in the loop, which is \
-         massive; one-loop amplitudes are implemented for massless loop lines"
+         massive; one-loop amplitudes are implemented for massive lines only in closed loops \
+         of quarks"
     )]
     MassiveLoopLine {
         subprocess: String,
@@ -422,7 +451,7 @@ pub fn enumerate_loops(
             Verdict::ExternalSelfEnergy => set.omitted.external_self_energies += 1,
             Verdict::ColourForbidden => set.omitted.colour_forbidden += 1,
             Verdict::Electroweak => set.omitted.electroweak += 1,
-            Verdict::NotAllowed => set.omitted.not_allowed += 1,
+            Verdict::NotAllowed(p) => set.omitted.count_not_allowed(p),
             Verdict::OpenLineNotAllowed(p) if model.mass(p) == 0.0 => {
                 return Err(LoopRefusal::OpenLineNotAllowed {
                     subprocess,
@@ -436,7 +465,8 @@ pub fn enumerate_loops(
                 });
             }
             Verdict::Kept => {
-                let massive = |p: &&Prop| model.mass(p.particle) != 0.0;
+                let closed = diagram.closed_line == Some(ClosedLine::Fermion);
+                let massive = |p: &&Prop| !closed && model.mass(p.particle) != 0.0;
                 if let Some(p) = diagram.loop_props().iter().find(massive) {
                     return Err(LoopRefusal::MassiveLoopLine {
                         subprocess,
@@ -829,7 +859,7 @@ enum Verdict {
     ExternalSelfEnergy,
     ColourForbidden,
     Electroweak,
-    NotAllowed,
+    NotAllowed(ParticleId),
     OpenLineNotAllowed(ParticleId),
 }
 
@@ -873,7 +903,7 @@ fn classify(diagram: &LoopDiagram, model: &UFOModel, content: &LoopContent) -> V
         .find(|p| !content.allowed.contains(&p.particle));
     match (excluded, diagram.closed_line) {
         (None, _) => Verdict::Kept,
-        (Some(_), Some(_)) => Verdict::NotAllowed,
+        (Some(p), Some(_)) => Verdict::NotAllowed(p.particle),
         (Some(p), None) => Verdict::OpenLineNotAllowed(p.particle),
     }
 }

@@ -277,19 +277,32 @@ section had been made.
 - **The measure is cleared**: S + H is the fixed-order weight at every point with two
   partons (1e-16, including a Born with identical partons); the drawn sector equals the
   full sum (1e-10 at 1473 points); three-jet events made from two-jet sectors agree
-  with the tree-level three-jet cross section (21.22 ± 0.07 against 21.41 ± 0.21,
-  *agent-run*, K4, an interim value of runs still going when this was written).
+  with the tree-level three-jet cross section (21.291 ± 0.048 against 21.246 ± 0.076,
+  0.2 ± 0.4%); and the sum without the virtual for `u g > e+ e- u g` does not move
+  with the subtraction parameters, compared at the same points, to 0.2 to 0.4% of the
+  leading order, while its parts move by up to 4.7 pb (*agent-run*, K4, toy
+  densities).
 - **The reference moved**: 95.6 million further points on aMC@NLO's `q g` directories
   read 62.79 ± 0.30, and ours is **+0.7σ** from that (+1.7σ from old and new together).
   Runs that miss the rare large positive weights of that class read 0.4 pb low with a
   small quoted error (*agent-run*, R6; the class total recomputed by the manager from
   the committed iterations).
-- **Our own estimator is skewed too**: the ten merged two-jet integrations are three
-  at 410 and seven between 434 and 453; an eleventh is 434.
+- **Our own estimator is skewed too, and twenty runs bring it down**: twenty merged
+  integrations (seven *manager-run*, thirteen *agent-run* by R8; one build, cards and
+  budget) give a two-jet part of **425.6 ± 4.1 pb against 417.4 ± 4.8, +1.3σ**
+  (S 496.1 ± 3.0 against 493.2 ± 3.6; H −70.5 ± 2.8 against −75.4 ± 3.1; seed
+  scatter χ² 20.2 for 19). The first seven average 437.7 ± 5.2 and the thirteen run
+  after the excess was seen 419.1 ± 4.9 (+0.3σ from aMC@NLO); the two groups are
+  2.6σ apart, and whether the same seed gives the same numbers on both machines is
+  being checked. One run drew a single point of −136 pb and reads 382.8 ± 37.4; it
+  is kept. That point was traced: a soft counterterm whose Born passes the merging
+  cut while the real event misses it by 0.008 GeV; this class holds 95% of the
+  squared weight of S's large points and is mostly negative, so a run that misses
+  them reads high with a small error (low S goes with a large error, correlation
+  −0.71), and an error-weighted mean would read 2.5 pb high.
 
 What this amounts to: two heavy-tailed estimators, the reference's shown to read low
-when short, ours not yet measured over the twenty seeds the repository's rule asks
-for. A difference of 1% at fixed order and of a few per cent in the merged two-jet part
+when short, ours now measured over the twenty seeds the repository's rule asks for. A difference of 1% at fixed order and of a few per cent in the merged two-jet part
 is excluded by neither side. It is filed with the measurements that would close it
 ([item](../../backlog/validation/merged-two-jet-part-is-a-skewed-estimator.md)), and
 it is the first thing a reader should doubt.

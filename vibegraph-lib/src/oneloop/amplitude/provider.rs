@@ -1,5 +1,7 @@
 //! The one-loop amplitudes as a [`VirtualProvider`].
 
+use serde::{Deserialize, Serialize};
+
 use super::anomaly::refuse_uncancelled;
 use super::renormalised::RenormalisedAmplitude;
 use super::{Interference, LoopAmplitudeRefusal};
@@ -9,6 +11,7 @@ use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::virtuals::{OutsideClass, VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use crate::oneloop::diagrams::LoopContent;
 use crate::ufo::loop_model::LoopModel;
+use crate::ufo::particles::ParticleId;
 use crate::ufo::EvaluatedModel;
 
 /// A value whose error is above this fraction of its largest coefficient is not returned.
@@ -26,7 +29,7 @@ const FLOOR: f64 = 1e-6;
 /// axis, so that every component of every momentum is rounded anew.
 const TURN: [f64; 2] = [1.1, 0.7];
 
-fn turned(momenta: &[LorentzVector<f64>]) -> Vec<LorentzVector<f64>> {
+pub(super) fn turned(momenta: &[LorentzVector<f64>]) -> Vec<LorentzVector<f64>> {
     let [(s1, c1), (s2, c2)] = TURN.map(f64::sin_cos);
     momenta
         .iter()
@@ -38,18 +41,34 @@ fn turned(momenta: &[LorentzVector<f64>]) -> Vec<LorentzVector<f64>> {
         .collect()
 }
 
-/// One-loop QCD amplitudes from their diagrams, with every massless coloured particle of
-/// the model in the loops.
+/// Which quarks run in closed loops.
 ///
-/// Massive quarks are left out of the loops, of the counterterms and of the running of
-/// `αs`, so that the `n_f` of the result is the number of massless flavours.
+/// Both choices are the same theory of the massless flavours with the same `αs`: the massive
+/// quarks are decoupled from its running either way ([`crate::ufo::loop_model`]). They differ
+/// by what the massive loops leave, which falls with the squared mass at energies far below
+/// it, apart from the axial part of a doublet left incomplete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QuarkLoops {
+    /// Every quark of the model, a massive one with its mass.
+    Every,
+    /// The massless quarks alone: the theory with the heavy quarks decoupled, MadGraph's
+    /// `/ b t`. Massive quarks are left out of the loops and of the counterterms.
+    MasslessOnly,
+}
+
+/// One-loop QCD amplitudes from their diagrams, with every gluon, ghost and massless-quark
+/// loop, and the loops of massive quarks where [`QuarkLoops`] has them.
+///
+/// The `n_f` of the result's poles is the number of massless flavours. A massive quark runs
+/// in closed loops only: a process with one on an external leg, or on an open line through
+/// the loop, is refused.
 ///
 /// Leaving a quark out breaks its doublet. If the partner stays (a massless `b` without the
 /// `t`), a closed loop with a `Z` attached keeps an axial anomaly in the current of the `Z`,
 /// which in the Standard Model the partner cancels: a finite part such as that of
 /// `u u~ > z g` would then lack the partner's share. A subprocess with such loops is refused
 /// ([`LoopAmplitudeRefusal::AxialAnomaly`]); one without them, such as `e+ e- > u u~`, is
-/// not.
+/// not. With [`QuarkLoops::Every`] the doublets are whole.
 ///
 /// It answers only for evaluations of [`LoopModel::model`] itself: a UFO model without
 /// counterterms, another load of the same directory included, is refused.
@@ -62,11 +81,19 @@ fn turned(momenta: &[LorentzVector<f64>]) -> Vec<LorentzVector<f64>> {
 #[derive(Clone)]
 pub struct OneLoopProvider {
     model: LoopModel,
+    quarks: QuarkLoops,
 }
 
 impl OneLoopProvider {
+    /// The amplitudes with the massless quarks alone in closed loops,
+    /// [`QuarkLoops::MasslessOnly`].
     pub fn new(model: LoopModel) -> Self {
-        OneLoopProvider { model }
+        OneLoopProvider::with_quark_loops(model, QuarkLoops::MasslessOnly)
+    }
+
+    /// The amplitudes with the closed loops of `quarks`.
+    pub fn with_quark_loops(model: LoopModel, quarks: QuarkLoops) -> Self {
+        OneLoopProvider { model, quarks }
     }
 
     /// The amplitude, or the typed reason why there is none.
@@ -75,7 +102,10 @@ impl OneLoopProvider {
         born: &DiagramSet,
         model: &EvaluatedModel,
     ) -> Result<RenormalisedAmplitude, LoopAmplitudeRefusal> {
-        let content = LoopContent::massless_coloured(model);
+        let content = match self.quarks {
+            QuarkLoops::Every => LoopContent::every_coloured(model.model()),
+            QuarkLoops::MasslessOnly => LoopContent::massless_coloured(model),
+        };
         let diagrams = RenormalisedAmplitude::diagrams(born, &self.model, model, &content)?;
         refuse_uncancelled(born, model, &diagrams.diagrams)?;
         RenormalisedAmplitude::of_diagrams(born, &self.model, model, &content, diagrams)
@@ -176,6 +206,11 @@ impl VirtualAmplitude for RenormalisedAmplitude {
             Some((i, own)) => (born / own * i.error).abs(),
             None => f64::INFINITY,
         }
+    }
+
+    fn quarks_left_out(&self) -> Vec<ParticleId> {
+        let particles = &self.loops().omitted.particles_not_allowed;
+        particles.iter().copied().collect()
     }
 }
 

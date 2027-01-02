@@ -29,6 +29,9 @@
 //!
 //! Equation labels are those of the LaTeX source of hep-ph/9605323.
 
+pub mod left_out;
+pub mod quark_loops;
+
 use std::f64::consts::PI;
 use std::fmt::{self, Debug};
 
@@ -41,6 +44,7 @@ use crate::nlo::dipole::kernels::C_F;
 use crate::nlo::dipole::kinematics::massless_dot;
 use crate::nlo::insertion::LaurentCoefficients;
 use crate::ufo::lorentz::{LorentzOp, LorentzStructure, LorentzTerm};
+use crate::ufo::particles::ParticleId;
 use crate::ufo::{EvaluatedModel, UFOModel};
 
 /// UFO spin codes, `2s + 1`.
@@ -82,6 +86,13 @@ pub trait VirtualAmplitude: Debug + Send + Sync {
     fn rounding_bound(&self, momenta: &[LorentzVector<f64>], born: f64, mu_r2: f64) -> f64 {
         let _ = (momenta, born, mu_r2);
         0.0
+    }
+
+    /// The quarks whose closed loops belong to the amplitude at this order and are left out
+    /// of it, as particles of the model it was asked for with. None, the default, where it
+    /// has every loop there is.
+    fn quarks_left_out(&self) -> Vec<ParticleId> {
+        Vec::new()
     }
 }
 

@@ -11,6 +11,10 @@ parameter as ``remove_all_cut`` leaves it, which is what ``banner.py`` does to
 the default card of a process with one initial particle. The Rust
 ``RunCard::decay_default`` is compared against that one.
 
+``validation/madgraph/runcard_nlo_defaults.json`` is the same for aMC@NLO's
+card, ``RunCardNLO``, which the Rust ``runcard::amcatnlo`` table is compared
+against.
+
 Reads the pinned ``research/refs/mg5amcnlo`` submodule, whose run-card parameter
 set this transcription tracks; ``MG5AMCNLO_PATH`` overrides the checkout root.
 """
@@ -22,6 +26,7 @@ import sys
 _here = os.path.dirname(os.path.abspath(__file__))
 _out = os.path.join(_here, "runcard_defaults.json")
 _out_decay = os.path.join(_here, "runcard_decay_defaults.json")
+_out_nlo = os.path.join(_here, "runcard_nlo_defaults.json")
 
 
 def _candidate_roots():
@@ -40,8 +45,8 @@ def _candidate_roots():
     yield os.path.join(_here, "..", "..", "research", "refs", "mg5amcnlo")
 
 
-def _import_run_card_lo():
-    """The pinned checkout's ``RunCardLO``, in preference to any on the path.
+def _import_run_cards():
+    """The pinned checkout's ``RunCardLO`` and ``RunCardNLO``, in preference to any on the path.
 
     The submodule is tried first so that which release this oracle tracks is a
     property of the code rather than of whether the ambient environment happens
@@ -52,13 +57,13 @@ def _import_run_card_lo():
         if not os.path.isdir(os.path.join(root, "madgraph")):
             continue
         sys.path.insert(0, os.path.abspath(root))
-        from madgraph.various.banner import RunCardLO  # noqa: E402
+        from madgraph.various.banner import RunCardLO, RunCardNLO  # noqa: E402
 
-        return RunCardLO
+        return RunCardLO, RunCardNLO
     try:
-        from madgraph.various.banner import RunCardLO  # noqa: E402
+        from madgraph.various.banner import RunCardLO, RunCardNLO  # noqa: E402
 
-        return RunCardLO
+        return RunCardLO, RunCardNLO
     except Exception:
         pass
     raise SystemExit(
@@ -81,7 +86,7 @@ def _jsonable(value):
 
 
 def main():
-    RunCardLO = _import_run_card_lo()
+    RunCardLO, RunCardNLO = _import_run_cards()
     card = RunCardLO()
     defaults = {name: _jsonable(card[name]) for name in card}
     with open(_out, "w") as fh:
@@ -93,6 +98,12 @@ def main():
     with open(_out_decay, "w") as fh:
         json.dump(decay, fh, indent=2, sort_keys=True)
     print(f"wrote {len(decay)} decay-default cut parameters to {_out_decay}")
+
+    card = RunCardNLO()
+    nlo = {name: _jsonable(card[name]) for name in card}
+    with open(_out_nlo, "w") as fh:
+        json.dump(nlo, fh, indent=2, sort_keys=True)
+    print(f"wrote {len(nlo)} aMC@NLO run-card defaults to {_out_nlo}")
 
 
 if __name__ == "__main__":

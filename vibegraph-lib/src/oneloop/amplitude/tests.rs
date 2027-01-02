@@ -67,8 +67,8 @@ impl LoopAmplitude {
     }
 
     /// The loop diagrams that were left out.
-    fn omitted(&self) -> Omitted {
-        self.omitted
+    fn omitted(&self) -> &Omitted {
+        &self.omitted
     }
 }
 
@@ -311,9 +311,20 @@ fn the_poles_follow_the_flavours_in_the_loops() {
 /// The MS-bar counterterm of the coupling as the table of overlaps
 /// [`LoopAmplitude::interfere`] takes: `n δg/g = −n (αs/2π) γ_g/(2ε)` times the Born.
 fn coupling_counterterm(s: &Subprocess, born: &BornFlows) -> FlowAmplitudes {
+    let factor = -s.n * s.amplitude.unit * Parton::Gluon.gamma(N_F) / 2.0;
+    let series = overlaps_with_flows(s, born).into_iter().map(|overlap| {
+        Estimate::from(Laurent {
+            single_pole: overlap * factor,
+            ..Laurent::ZERO
+        })
+    });
+    FlowTable::new(born.n_flows(), series.collect())
+}
+
+/// `⟨C_f|M_0(λ)⟩` for every configuration and flow, in the order of a [`FlowTable`].
+fn overlaps_with_flows(s: &Subprocess, born: &BornFlows) -> Vec<Complex64> {
     let cf = s.amplitude.born.cf_matrix();
     let n = born.n_flows();
-    let factor = -s.n * s.amplitude.unit * Parton::Gluon.gamma(N_F) / 2.0;
     let overlap = |h: usize, f: usize| -> Complex64 {
         (0..n)
             .map(|g| {
@@ -321,14 +332,8 @@ fn coupling_counterterm(s: &Subprocess, born: &BornFlows) -> FlowAmplitudes {
             })
             .sum()
     };
-    let values = (0..born.n_helicities()).flat_map(|h| (0..n).map(move |f| (h, f)));
-    let series = values.map(|(h, f)| {
-        Estimate::from(Laurent {
-            single_pole: overlap(h, f) * factor,
-            ..Laurent::ZERO
-        })
-    });
-    FlowTable::new(n, series.collect())
+    let places = (0..born.n_helicities()).flat_map(|h| (0..n).map(move |f| (h, f)));
+    places.map(|(h, f)| overlap(h, f)).collect()
 }
 
 /// `2 Re⟨M_0|M_1⟩` of the bare loops has the poles `−⟨I⟩ + n γ_g/ε B`, and with the
@@ -539,7 +544,7 @@ fn a_quark_line_has_the_form_factor_at_each_helicity() {
 
 /// Replaces the polarisation vector of the external gluon `leg` by its momentum, over the
 /// energy.
-fn longitudinal(external: &mut [WaveformSlot<f64>], leg: usize, momenta: &[Momentum]) {
+pub(super) fn longitudinal(external: &mut [WaveformSlot<f64>], leg: usize, momenta: &[Momentum]) {
     use crate::helas::repr::lorentz::ComplexVector;
     let WaveformSlot::Vector(gluon) = &mut external[leg] else {
         panic!("leg {leg} is a vector");

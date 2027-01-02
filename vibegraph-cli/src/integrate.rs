@@ -27,6 +27,8 @@
 //! default that has every cut removed — and so does this command
 //! ([`RunCard::decay_default`], [`RunCard::for_decay`]).
 
+mod choice;
+pub(crate) mod loop_induced;
 pub(crate) mod matched;
 pub(crate) mod nlo;
 
@@ -67,6 +69,7 @@ use vibegraph::multiplicity::{
     refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
     MultiplicitySum,
 };
+use vibegraph::nlo::virtuals::quark_loops::quark_loops;
 use vibegraph::onshell::{refuse_vetoed_pairing_weights, subprocess_vetoes};
 use vibegraph::pairing::subprocess_pairing_splits;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
@@ -77,6 +80,7 @@ use vibegraph::phasespace::maps::{
 use vibegraph::phasespace::{parse_alpha_floor, DEFAULT_ALPHA_FLOOR};
 use vibegraph::progress;
 use vibegraph::proton::{FlavorGroups, ProtonBeams, ProtonIntegrand, SampledPointFault};
+use vibegraph::runcard::amcatnlo::NloRunCard;
 use vibegraph::runcard::process_defaults::ProcessFacts;
 use vibegraph::runcard::{BeamMode, RunCard};
 use vibegraph::support::{check_support, zero_coupling_subprocesses, PointCensus, SupportError};
@@ -106,6 +110,9 @@ use crate::phase::{self, Phase, PhaseName};
 use crate::si::{fmt_si_measured, GEV, PICOBARN};
 use crate::signals;
 use crate::tui;
+
+use choice::{ModeObject, Source};
+
 /// Artifact filename written inside the output directory.
 const GRID_FILENAME: &str = "grid.bin.zst";
 
@@ -555,19 +562,23 @@ pub(crate) struct IntegrateArgs {
 
     /// Source of the one-loop amplitudes, for a `[QCD]` process card.
     ///
-    /// Where both cover a process the cross sections agree. A subprocess the
-    /// chosen one does not cover is refused by name. The result object and
-    /// `nlo.json` record which was used, at how many points it was asked, and at
-    /// how many it had no value, with a warning.
-    #[arg(long = "virtual", value_enum, value_name = "SOURCE", default_value_t = VirtualArg::Analytic)]
-    pub(crate) virtuals: VirtualArg,
+    /// Without the option it is `analytic` where that covers every subprocess, and
+    /// `loops` elsewhere. Where both cover a process the cross sections agree. A
+    /// subprocess the chosen one does not cover is refused by name. The result object
+    /// and `nlo.json` record which was used and why, which massive quarks its loops
+    /// leave out, at how many points it was asked, and at how many it had no value,
+    /// with a warning.
+    #[arg(long = "virtual", value_enum, value_name = "SOURCE")]
+    pub(crate) virtuals: Option<VirtualArg>,
 
     /// Match a next-to-leading-order cross section to this shower, for events.
     ///
     /// For a process card with `[QCD]` at proton beams. The cross section is
     /// integrated as MC@NLO's S and H events, which `generate` then draws from the
-    /// artifact, `matched.bin.zst`. Without the option the run is a fixed-order one,
-    /// which has no events.
+    /// artifact, `matched.bin.zst`. Without the option the run card decides: a
+    /// `parton_shower` line, as aMC@NLO's card has, asks for that shower, of which only
+    /// PYTHIA8 is implemented, and `ickkw = 3` for an FxFx-merged run. A card with
+    /// neither, and `none`, give a fixed-order cross section, which has no events.
     #[arg(long, value_enum, value_name = "SHOWER")]
     pub(crate) matched: Option<ShowerArg>,
 
@@ -697,11 +708,13 @@ pub(crate) struct IntegrateArgs {
     pub(crate) grid: GridRuleArgs,
 }
 
-/// The shower whose emissions a matched cross section leaves out.
+/// The shower whose emissions a matched cross section leaves out, or none.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum ShowerArg {
     /// Pythia 8, with the shower settings aMC@NLO asks for.
     Pythia8,
+    /// No shower: the fixed-order cross section, whatever the run card asks for.
+    None,
 }
 
 /// Where the one-loop amplitudes of a next-to-leading-order run come from.
@@ -712,7 +725,8 @@ pub(crate) enum VirtualArg {
     Analytic,
     /// The loop diagrams, generated and reduced numerically, over a model with one-loop
     /// counterterms. `sm` stands for `loop_sm`, as in MadGraph, and `loop_sm` is built in.
-    /// Slower. Massive quarks are left out of the loops.
+    /// Slower. Every quark of the model runs in the closed loops, a massive one with its
+    /// mass, unless the process line excludes the massive ones (`/ b t`).
     Loops,
 }
 
@@ -776,6 +790,17 @@ pub(crate) fn load_run_card(
     model: &UFOModel,
     facts: impl FnOnce() -> Result<ProcessFacts, CliError>,
 ) -> Result<RunCard, CliError> {
+    load_any_run_card(config, parsed, model, facts).map(|read| read.card)
+}
+
+/// [`load_run_card`], with what aMC@NLO's card of a `[QCD]` process says beside its
+/// settings, and a warning for each thing it asks for that is not done.
+fn load_any_run_card(
+    config: &GlobalConfig,
+    parsed: &SupportedCard,
+    model: &UFOModel,
+    facts: impl FnOnce() -> Result<ProcessFacts, CliError>,
+) -> Result<NloRunCard, CliError> {
     /// A failure of the card itself, or one `facts` reported in its own terms.
     enum Failure {
         Load(LoadRunCardError),
@@ -786,8 +811,8 @@ pub(crate) fn load_run_card(
             Failure::Load(e)
         }
     }
-    let loaded = config.load_run_card(parsed, model, || facts().map_err(Failure::Facts));
-    let rc = loaded.map_err(|failure| match (failure, &config.run_card_path) {
+    let loaded = config.load_any_run_card(parsed, model, || facts().map_err(Failure::Facts));
+    let read = loaded.map_err(|failure| match (failure, &config.run_card_path) {
         (Failure::Facts(e), _) => e,
         (Failure::Load(e), Some(path)) => err(
             ErrorKind::Card,
@@ -795,8 +820,11 @@ pub(crate) fn load_run_card(
         ),
         (Failure::Load(e), None) => default_card_error(e),
     })?;
-    detect_unimplemented(&rc).map_err(|e| err(ErrorKind::Card, e.to_string()))?;
-    Ok(rc)
+    detect_unimplemented(&read.card).map_err(|e| err(ErrorKind::Card, e.to_string()))?;
+    for warning in &read.warnings {
+        warn!("run card: {warning}");
+    }
+    Ok(read)
 }
 
 fn default_card_error(e: impl std::fmt::Display) -> CliError {
@@ -832,7 +860,7 @@ struct Input {
     /// The proc card's text, as given or as the diagram artifact records it.
     proc_card: String,
     loaded: LoadedModel,
-    /// The one-loop counterterms over the same model, for `--virtual loops`.
+    /// The one-loop counterterms over the same model, with `--virtual loops`.
     loops: Option<LoopModel>,
     /// The diagram artifact's sets; `None` from a proc card, which is enumerated
     /// once, either for the default run card's facts or after a given run card
@@ -853,8 +881,8 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
     let path = &args.input;
     if !is_diagram_artifact(path) {
         let (parsed, proc_card) = crate::read_proc_card_text(path, &ParsingOptions::default())?;
-        if args.virtuals == VirtualArg::Loops
-            && parsed.perturbative_order() != PerturbativeOrder::NloQcd
+        if args.virtuals == Some(VirtualArg::Loops)
+            && parsed.perturbative_order() == PerturbativeOrder::Lo
         {
             return Err(err(
                 ErrorKind::Usage,
@@ -873,17 +901,15 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
         };
         let failed =
             |e: &dyn std::fmt::Display| err(ErrorKind::Model, format!("failed to load model: {e}"));
-        let (loaded, loops) = match args.virtuals {
-            VirtualArg::Analytic => {
-                let loaded = config.load_model(&parsed.model).map_err(|e| failed(&e))?;
-                (loaded, None)
-            }
-            VirtualArg::Loops => {
-                let (loaded, loops) = config
-                    .load_loop_model(&parsed.model)
-                    .map_err(|e| failed(&e))?;
-                (loaded, Some(loops))
-            }
+        let loop_induced = parsed.perturbative_order() == PerturbativeOrder::LoopInduced;
+        let (loaded, loops) = if loop_induced || args.virtuals == Some(VirtualArg::Loops) {
+            let (loaded, loops) = config
+                .load_loop_model(&parsed.model)
+                .map_err(|e| failed(&e))?;
+            (loaded, Some(loops))
+        } else {
+            let loaded = config.load_model(&parsed.model).map_err(|e| failed(&e))?;
+            (loaded, None)
         };
         return Ok(Input {
             parsed,
@@ -907,7 +933,7 @@ fn read_input(args: &IntegrateArgs) -> Result<Input, CliError> {
             ),
         ));
     }
-    if args.virtuals == VirtualArg::Loops {
+    if args.virtuals == Some(VirtualArg::Loops) {
         return Err(err(
             ErrorKind::Usage,
             format!(
@@ -1241,6 +1267,163 @@ fn enumeration_error(e: impl std::fmt::Display) -> CliError {
     )
 }
 
+/// What a run of a `[QCD]` process card starts from, its run card read.
+struct NextToLeading {
+    mode: ModeObject,
+    read: NloRunCard,
+    parsed: SupportedCard,
+    process: String,
+    proc_card: String,
+    loaded: LoadedModel,
+    /// With `--virtual loops`.
+    loops: Option<LoopModel>,
+    /// Whether the input is a diagram artifact, whose model has no counterterms.
+    from_artifact: bool,
+    /// The Born diagrams, where they are enumerated already.
+    sets: Option<Vec<DiagramSet>>,
+    config: GlobalConfig,
+}
+
+/// The fixed-order or the matched run of a `[QCD]` process card.
+///
+/// Without `--virtual` the one-loop amplitudes are the closed form where it covers every
+/// subprocess. Elsewhere the model is loaded again with its counterterms, and the Born
+/// diagrams are enumerated again over that load, which is the one the loops answer for.
+fn run_next_to_leading(
+    args: &IntegrateArgs,
+    inputs: NextToLeading,
+    out_path: &Path,
+    network: NetworkPolicy,
+) -> Result<(), CliError> {
+    let NextToLeading {
+        mode,
+        read,
+        parsed,
+        process,
+        proc_card,
+        mut loaded,
+        mut loops,
+        from_artifact,
+        sets,
+        config,
+    } = inputs;
+    mode.log();
+    let spelling = read.spelling();
+    let (rc, generate_settings) =
+        (read.card.split()).map_err(|e| err(ErrorKind::Card, e.to_string()))?;
+    let seed = rc.integration_seed(args.seed);
+    let proton = rc.beam_mode() == BeamMode::Proton;
+    phase::plan(&phase::nlo_phases(!from_artifact, proton, args.check));
+    tui::state::describe_process(&process, observable_of(&parsed));
+
+    let bind = |loaded: &LoadedModel| {
+        let (model, model_id) = (&loaded.model, &loaded.identity);
+        tui::state::describe_model(
+            &model_id.label(),
+            &model_id.digest,
+            model.particles.len(),
+            model.vertices.len(),
+            model.couplings.len(),
+        );
+        bind_param_card(args.param_card.as_deref(), model, &model_id.restrict)
+    };
+    let enumerate = |model: &UFOModel| {
+        generate_from_proc_card_in(&parsed, model, args.parallel.enumeration())
+            .map_err(enumeration_error)
+    };
+    let mut bound = bind(&loaded)?;
+    let mut sets = match sets {
+        Some(sets) => sets,
+        None => {
+            let mut enumeration = phase::start(PhaseName::Enumerate);
+            let sets = enumerate(&loaded.model)?;
+            size_sets(&mut enumeration, &sets);
+            enumeration.end();
+            sets
+        }
+    };
+    let source = match args.virtuals {
+        Some(option) => Source::of_option(option),
+        None => match Source::closed_form(&sets, &bound.evaluated) {
+            Ok(source) => source,
+            Err(closed_form) => {
+                let none = |why: &str| {
+                    err(
+                        ErrorKind::Process,
+                        format!("no next-to-leading-order cross section: {closed_form}, and {why}"),
+                    )
+                };
+                if from_artifact {
+                    return Err(none(
+                        "the model that the diagram artifact embeds has no one-loop counterterms \
+                         to compute the loop diagrams with; integrate the proc card itself",
+                    ));
+                }
+                let (reloaded, counterterms) = config
+                    .load_loop_model(&parsed.model)
+                    .map_err(|e| none(&format!("the loop diagrams need a model with them: {e}")))?;
+                loaded = reloaded;
+                loops = Some(counterterms);
+                bound = bind(&loaded)?;
+                sets = enumerate(&loaded.model)?;
+                Source::loops_for_want_of(&closed_form)
+            }
+        },
+    };
+    source.log();
+    let quarks = quark_loops(&parsed, &sets, &bound.evaluated)
+        .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
+
+    let BoundParamCard {
+        evaluated,
+        moved,
+        text: param_card,
+        ..
+    } = bound;
+    let spelled = |e: CliError| match spelling {
+        Some(spelling) => e.noting(ErrorKind::Card, spelling),
+        None => e,
+    };
+    if mode.is_matched() {
+        let setup = matched::Setup {
+            mode,
+            source,
+            process,
+            proc_card,
+            param_card,
+            loaded: &loaded,
+            loops,
+            quarks,
+            sets: &sets,
+            evaluated: &evaluated,
+            moved,
+            run_card: rc,
+            generate: generate_settings,
+            seed,
+        };
+        return matched::run(args, setup, out_path, network).map_err(spelled);
+    }
+    let inputs = nlo::NloInputs {
+        mode,
+        source,
+        process,
+        proc_card,
+        param_card,
+        model: ModelRef {
+            label: loaded.identity.label(),
+            digest: loaded.identity.digest.clone(),
+        },
+        ufo: &loaded.model,
+        sets: &sets,
+        evaluated: &evaluated,
+        loops,
+        quarks,
+        rc: &rc,
+        seed,
+    };
+    nlo::run(args, inputs, network).map_err(spelled)
+}
+
 pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), CliError> {
     args.parallel
         .install()
@@ -1262,36 +1445,47 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
     } = read_input(args)?;
     input_phase.end();
     let next_to_leading = parsed.perturbative_order() == PerturbativeOrder::NloQcd;
+    let loop_induced = parsed.perturbative_order() == PerturbativeOrder::LoopInduced;
     // Refuse to clobber an existing artifact before spending the integration.
-    if args.matched.is_some() {
+    let refuse_existing = |file: &str| {
+        let out_path = args.out.join(file);
+        if !args.force && out_path.exists() {
+            return Err(err(
+                ErrorKind::Io,
+                format!(
+                    "{} already exists (pass --force to overwrite)",
+                    out_path.display()
+                ),
+            ));
+        }
+        Ok(out_path)
+    };
+    if args.matched == Some(ShowerArg::Pythia8) {
         matched::refuse_options(args, next_to_leading)?;
     }
-    let out_path = args.out.join(if args.matched.is_some() {
-        matched::ARTIFACT_FILENAME
-    } else if next_to_leading {
-        nlo::RECORD_FILENAME
-    } else {
-        GRID_FILENAME
-    });
-    if !args.force && out_path.exists() {
-        return Err(err(
-            ErrorKind::Io,
-            format!(
-                "{} already exists (pass --force to overwrite)",
-                out_path.display()
-            ),
-        ));
-    }
     if next_to_leading {
-        nlo::refuse_lo_options(args)?;
+        nlo::refuse_lo_options(args, "[QCD]")?;
+    }
+    if loop_induced {
+        nlo::refuse_lo_options(args, "[noborn=QCD]")?;
+        loop_induced::require_run_card(args)?;
     }
     let process = process_string(&parsed)?;
     let (model, model_id) = (loaded.model.clone(), loaded.identity.clone());
     let pool = args.parallel.enumeration();
+    let leading_order_path = (!next_to_leading)
+        .then(|| {
+            refuse_existing(if loop_induced {
+                loop_induced::RECORD_FILENAME
+            } else {
+                GRID_FILENAME
+            })
+        })
+        .transpose()?;
     // From a proc card, the default run card's facts are read off the card's
     // own enumeration, which the run then integrates.
     let mut enumerated = None;
-    let card = load_run_card(&config, &parsed, &model, || {
+    let read = load_any_run_card(&config, &parsed, &model, || {
         if sets.is_some() {
             return facts.clone().ok_or_else(|| {
                 err(
@@ -1312,20 +1506,48 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         enumerated = Some(lines.sets);
         Ok(facts)
     })?;
+    let out_path = match leading_order_path {
+        Some(path) => path,
+        None => {
+            let mode = ModeObject::of(args.matched, &read)?;
+            if mode.is_matched() {
+                matched::refuse_options(args, next_to_leading)?;
+                read.refuse_for_events()
+                    .map_err(|e| err(ErrorKind::Card, e.to_string()))?;
+            }
+            let out_path = refuse_existing(if mode.is_matched() {
+                matched::ARTIFACT_FILENAME
+            } else {
+                nlo::RECORD_FILENAME
+            })?;
+            let inputs = NextToLeading {
+                mode,
+                read,
+                parsed,
+                process,
+                proc_card,
+                loaded,
+                loops,
+                from_artifact: sets.is_some(),
+                sets: sets.or(enumerated),
+                config,
+            };
+            return run_next_to_leading(args, inputs, &out_path, network);
+        }
+    };
+    let card = read.card;
     let split = if parsed.is_decay() {
         card.split_decay()
     } else {
         card.split()
     };
     let (rc, generate_settings) = split.map_err(|e| err(ErrorKind::Card, e.to_string()))?;
-    if !next_to_leading {
-        rc.refuse_next_to_leading_settings()
-            .map_err(|e| err(ErrorKind::Card, e.to_string()))?;
-    }
+    rc.refuse_next_to_leading_settings()
+        .map_err(|e| err(ErrorKind::Card, e.to_string()))?;
     let seed = rc.integration_seed(args.seed);
     let proton = !parsed.is_decay() && rc.beam_mode() == BeamMode::Proton;
-    phase::plan(&if next_to_leading {
-        phase::nlo_phases(sets.is_none(), proton, args.check)
+    phase::plan(&if loop_induced {
+        phase::loop_induced_phases(args.check)
     } else {
         phase::integrate_phases(sets.is_none(), proton, args.check)
     });
@@ -1344,6 +1566,23 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         text: param_card,
         ..
     } = bind_param_card(args.param_card.as_deref(), &model, &model_id.restrict)?;
+    if loop_induced {
+        let inputs = loop_induced::Inputs {
+            process,
+            card: &parsed,
+            proc_card,
+            param_card,
+            model: ModelRef {
+                label: model_id.label(),
+                digest: model_id.digest,
+            },
+            evaluated: &evaluated,
+            loops: &loops.expect("a loop-induced card loads its model with counterterms"),
+            rc: &rc,
+            seed,
+        };
+        return loop_induced::run(args, inputs, network);
+    }
     let sets = match sets.or(enumerated) {
         Some(sets) => sets,
         None => {
@@ -1355,40 +1594,6 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             sets
         }
     };
-    if next_to_leading {
-        if args.matched.is_some() {
-            let setup = matched::Setup {
-                process,
-                proc_card,
-                param_card,
-                loaded: &loaded,
-                loops,
-                sets: &sets,
-                evaluated: &evaluated,
-                moved,
-                run_card: rc,
-                generate: generate_settings,
-                seed,
-            };
-            return matched::run(args, setup, &out_path, network);
-        }
-        let inputs = nlo::NloInputs {
-            process,
-            proc_card,
-            param_card,
-            model: ModelRef {
-                label: model_id.label(),
-                digest: model_id.digest,
-            },
-            ufo: &model,
-            sets: &sets,
-            evaluated: &evaluated,
-            loops,
-            rc: &rc,
-            seed,
-        };
-        return nlo::run(args, inputs, network);
-    }
     // `identical_decay_pairing = single` reduces each decay-chain set to MadGraph's
     // one pairing before anything reads it, so the cuts, windows, integrand and
     // artifact all see the same diagrams.

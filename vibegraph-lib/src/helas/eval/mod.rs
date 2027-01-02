@@ -150,7 +150,7 @@ pub mod op_census {
     pub use super::op::Op;
 }
 
-pub(crate) use compile::config_tag;
+pub(crate) use compile::{cartesian_helicity_product, config_tag, helicity_states};
 pub use compile::{config_groups, AmplitudeEvaluator};
 pub use error::EvalError;
 pub use lane_field::{LaneField, LaneSlots, Lanes, SupportedLanes};

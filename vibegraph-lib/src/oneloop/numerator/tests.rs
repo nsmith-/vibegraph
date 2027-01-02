@@ -41,6 +41,43 @@ pub(in crate::oneloop) fn loops(process: &str, model: &EvaluatedModel) -> Vec<Lo
         .diagrams
 }
 
+/// The Standard Model with a massive bottom and top, neither of which decays: the loop's
+/// propagators have no width, and the trees compared with them must not.
+fn stable_heavy_quarks() -> EvaluatedModel {
+    let mut model = model();
+    for width in ["WT", "WH", "WZ", "WW"] {
+        assert!(model
+            .param_values
+            .insert(width.into(), Complex64::ZERO)
+            .is_some());
+    }
+    model
+}
+
+/// The loops of `process` with a massive line, all of them closed.
+fn massive_loops(process: &str, model: &EvaluatedModel) -> Vec<LoopDiagram> {
+    let ufo = model.model();
+    let born = trees(process, ufo);
+    let all = enumerate_loops(&born, model, &LoopContent::every_coloured(ufo)).unwrap();
+    let massive = |d: &LoopDiagram| d.loop_props().iter().any(|p| model.mass(p.particle) != 0.0);
+    let massive: Vec<_> = all.diagrams.into_iter().filter(massive).collect();
+    assert!(massive
+        .iter()
+        .all(|d| d.closed_line() == Some(ClosedLine::Fermion)));
+    massive
+}
+
+/// Processes whose massive loops have every kind of current attached: gluons, a photon or a
+/// `Z`, a Higgs boson, which flips the chirality, and a `W`, where the mass changes.
+const WITH_MASSIVE_LOOPS: [&str; 6] = [
+    "u u~ > d d~",
+    "u u~ > z g",
+    "u u~ > g g",
+    "g g > g g",
+    "u u~ > z h g",
+    "u u~ > w+ w- g",
+];
+
 /// The loop's lines, the closed kind first, as the census names them.
 pub(in crate::oneloop) fn content(
     diagram: &LoopDiagram,
@@ -66,8 +103,8 @@ pub(in crate::oneloop) fn point(
     model: &EvaluatedModel,
     rng: &mut ChaCha8Rng,
 ) -> Vec<LorentzVector<f64>> {
-    let e = 250.0;
     let masses: Vec<f64> = legs[2..].iter().map(|l| model.mass(l.particle)).collect();
+    let e = f64::max(250.0, 0.75 * masses.iter().sum::<f64>());
     let (s, c) = (0.6, 0.8);
     let mut momenta = vec![
         LorentzVector::new(e, e * s, 0.0, e * c),
@@ -220,6 +257,7 @@ fn process_of(tree: &Diagram, model: &UFOModel) -> String {
 /// A wavefunction of the cut line: a final-state leg of momentum `k` and helicity `h`,
 /// standing where the walk begins or, for the other end, contracted with where it ends.
 fn cut_wavefunction(line: Line, at_start: bool, k: LorentzVector<f64>, h: i32) -> [Complex64; 4] {
+    let mass = line.mass();
     let helicity = if h > 0 {
         SpinorHelicity::Up
     } else {
@@ -227,12 +265,17 @@ fn cut_wavefunction(line: Line, at_start: bool, k: LorentzVector<f64>, h: i32) -
     };
     components(&match line {
         Line::Gluon => WaveformSlot::Vector(VectorWf::vxxxxx(k, 0.0, h, 1)),
-        Line::Quark(adjoint) if (adjoint == Adjoint::Ket) == at_start => WaveformSlot::FermionIn(
-            InDiracWf::from_momentum(k, 0.0, helicity, Charge::Antiparticle),
-        ),
-        Line::Quark(_) => WaveformSlot::FermionOut(OutDiracWf::from_momentum(
+        Line::Quark { adjoint, .. } if (adjoint == Adjoint::Ket) == at_start => {
+            WaveformSlot::FermionIn(InDiracWf::from_momentum(
+                k,
+                mass,
+                helicity,
+                Charge::Antiparticle,
+            ))
+        }
+        Line::Quark { .. } => WaveformSlot::FermionOut(OutDiracWf::from_momentum(
             k,
-            0.0,
+            mass,
             helicity,
             Charge::Particle,
         )),
@@ -248,9 +291,9 @@ fn cut_wavefunction(line: Line, at_start: bool, k: LorentzVector<f64>, h: i32) -
 ///
 /// The relative sign is derived, not fitted. With `k_1` leaving at the start of the walk
 /// the line enters `V_cut` with `−k_1`. The numerator of `D_cut` is `−i g_{μν}` for a
-/// gluon, which is `i Σ ε ε*` up to gauge terms, and `i q̸` for a quark, with `q` the
+/// gluon, which is `i Σ ε ε*` up to gauge terms, and `i (q̸ + m)` for a quark, with `q` the
 /// momentum along the line: `−k_1` for a line walked as a ket and `+k_1` for one walked
-/// as a bra, so `q̸` is `−Σ v v̄` and `+Σ u ū`. The integrand's residue at the cut is `i` times the
+/// as a bra, so `q̸ + m` is `−Σ v v̄` and `+Σ u ū`. The integrand's residue at the cut is `i` times the
 /// sum over states of the tree amplitude, whatever runs in the loop, so the walk between
 /// wavefunctions is `−1` times the tree for a ket and `+1` for a bra or a gluon. The
 /// loop's own signs, `closed_line_sign`, the pairing parity and the sign of an open
@@ -263,14 +306,51 @@ fn cut_wavefunction(line: Line, at_start: bool, k: LorentzVector<f64>, h: i32) -
 #[test]
 fn the_opened_loop_is_the_tree_evaluators_amplitude() {
     let model = model();
+    let covered = compare_opened_loops(&model, &PROCESSES, loops);
+    for n in 2..=4 {
+        for (kind, tag) in [
+            ("gluon", "gluon"),
+            ("quark", "ket"),
+            ("mixed", "gluon"),
+            ("mixed", "ket"),
+            ("mixed", "bra"),
+        ] {
+            assert!(
+                covered.contains_key(&(kind, n, tag)),
+                "no {tag} cut of a {kind} loop of {n} propagators"
+            );
+        }
+    }
+}
+
+/// The same for the closed loops of the bottom and the top, with a massive line cut: the
+/// mass terms of the propagators, in a loop with a mass that changes at a `W` too.
+///
+/// Blind, as for massless lines, to the numerator of `D_cut`, whose mass term another cut of
+/// the same loop has in it, and to the trace.
+#[test]
+fn the_opened_massive_loop_is_the_tree_evaluators_amplitude() {
+    let model = stable_heavy_quarks();
+    let covered = compare_opened_loops(&model, &WITH_MASSIVE_LOOPS, massive_loops);
+    let counted: Vec<_> = covered.keys().copied().collect();
+    assert_eq!(counted, [2, 3, 4].map(|n| ("quark", n, "ket")));
+}
+
+/// Compare every cut of the loops `of` gives for `processes`; how many were compared, by the
+/// loop's kind, its propagators and the line cut.
+fn compare_opened_loops(
+    model: &EvaluatedModel,
+    processes: &[&str],
+    of: fn(&str, &EvaluatedModel) -> Vec<LoopDiagram>,
+) -> BTreeMap<(&'static str, usize, &'static str), usize> {
     let ufo = model.model().as_ref();
     let mut rng = ChaCha8Rng::seed_from_u64(0x0be4);
     let mut covered: BTreeMap<(&str, usize, &str), usize> = BTreeMap::new();
     let mut worst = 0.0f64;
-    for process in PROCESSES {
+    for &process in processes {
         let mut enumerated: BTreeMap<String, BTreeMap<_, i8>> = BTreeMap::new();
-        for (d, diagram) in loops(process, &model).iter().enumerate() {
-            let walk = LoopWalk::compile(diagram, &model).unwrap();
+        for (d, diagram) in of(process, model).iter().enumerate() {
+            let walk = LoopWalk::compile(diagram, model).unwrap();
             let (kind, n) = content(diagram, ufo);
             for cut in 0..n {
                 let line = walk.lines[cut];
@@ -296,13 +376,19 @@ fn the_opened_loop_is_the_tree_evaluators_amplitude() {
                     "{process} diagram {d} cut at {cut} among the diagrams of {name}"
                 );
                 let (rule, tag) = match line {
-                    Line::Quark(Adjoint::Ket) => (-1.0, "ket"),
-                    Line::Quark(Adjoint::Bra) => (1.0, "bra"),
+                    Line::Quark {
+                        adjoint: Adjoint::Ket,
+                        ..
+                    } => (-1.0, "ket"),
+                    Line::Quark {
+                        adjoint: Adjoint::Bra,
+                        ..
+                    } => (1.0, "bra"),
                     _ => (1.0, "gluon"),
                 };
                 // The sign of `D_cut`, which the tree does not have.
                 let removed = if tag == "gluon" { 1.0 } else { -1.0 };
-                let momenta = point(&tree.legs, &model, &mut rng);
+                let momenta = point(&tree.legs, model, &mut rng);
                 let n_ext = diagram.legs().len();
                 let compiled: Vec<_> = walk
                     .chains
@@ -312,19 +398,16 @@ fn the_opened_loop_is_the_tree_evaluators_amplitude() {
                 let mut largest = 0.0f64;
                 let mut difference = 0.0f64;
                 let (mut compared, mut nonzero) = (0, 0);
-                for helicities in shuffled_helicities(&tree.legs, &model, &mut rng) {
+                for helicities in shuffled_helicities(&tree.legs, model, &mut rng) {
                     if compared >= 12 && nonzero >= 3 {
                         break;
                     }
                     compared += 1;
                     let before = largest;
-                    let external = walk.external_wavefunctions(
-                        &model,
-                        &momenta[..n_ext],
-                        &helicities[..n_ext],
-                    );
+                    let external =
+                        walk.external_wavefunctions(model, &momenta[..n_ext], &helicities[..n_ext]);
                     for (chain, tree) in walk.chains.iter().zip(&compiled) {
-                        let attached = walk.attached_currents(&model, &external, chain);
+                        let attached = walk.attached_currents(model, &external, chain);
                         let mut offsets = vec![LorentzVector::new(0.0, 0.0, 0.0, 0.0); n];
                         offsets[cut] = -momenta[n_ext];
                         for j in 1..n {
@@ -333,7 +416,7 @@ fn the_opened_loop_is_the_tree_evaluators_amplitude() {
                                 .iter()
                                 .fold(offsets[from], |sum, a| sum + entering(a));
                         }
-                        let operators = walk.operators(&model, chain, &attached, &offsets);
+                        let operators = walk.operators(model, chain, &attached, &offsets);
                         let mut value =
                             cut_wavefunction(line, true, momenta[n_ext], helicities[n_ext]);
                         for j in 0..n {
@@ -341,8 +424,10 @@ fn the_opened_loop_is_the_tree_evaluators_amplitude() {
                             value = image(&operators[2 * k].constant, value);
                             if j + 1 < n {
                                 let next = (k + 1) % n;
-                                value = image(&operators[2 * k + 1].constant, value)
-                                    .map(|c| c / offsets[next].m2());
+                                value = image(&operators[2 * k + 1].constant, value).map(|c| {
+                                    let m2 = walk.lines[next].mass().powi(2);
+                                    c / (offsets[next].m2() - m2)
+                                });
                             }
                         }
                         let end = cut_wavefunction(
@@ -356,7 +441,7 @@ fn the_opened_loop_is_the_tree_evaluators_amplitude() {
                             + (value[1] * end[1] + value[2] * end[2] + value[3] * end[3]) * metric;
                         let constant =
                             walk.constant(chain) * diagram.symmetry_factor() as f64 * removed;
-                        let expected = eval_single_diagram(tree, &momenta, &helicities, &model);
+                        let expected = eval_single_diagram(tree, &momenta, &helicities, model);
                         largest = worst_of([largest, expected.norm()]);
                         difference =
                             worst_of([difference, (closed * constant * rule - expected).norm()]);
@@ -374,20 +459,7 @@ fn the_opened_loop_is_the_tree_evaluators_amplitude() {
     }
     println!("{covered:?}\nworst {worst:.1e}");
     assert!(worst < 1e-11);
-    for n in 2..=4 {
-        for (kind, tag) in [
-            ("gluon", "gluon"),
-            ("quark", "ket"),
-            ("mixed", "gluon"),
-            ("mixed", "ket"),
-            ("mixed", "bra"),
-        ] {
-            assert!(
-                covered.contains_key(&(kind, n, tag)),
-                "no {tag} cut of a {kind} loop of {n} propagators"
-            );
-        }
-    }
+    covered
 }
 
 fn image(m: &affine::Matrix, value: [Complex64; 4]) -> [Complex64; 4] {
@@ -431,8 +503,10 @@ fn the_polynomial_is_the_walk_at_numerical_loop_momenta() {
     let mut rng = ChaCha8Rng::seed_from_u64(0x9017);
     let mut covered: BTreeMap<(&str, usize, usize), usize> = BTreeMap::new();
     let mut worst = 0.0f64;
-    for process in PROCESSES {
-        for (d, diagram) in loops(process, &model).iter().enumerate() {
+    let massive = massive_loops("u u~ > g g", &model);
+    let cases = PROCESSES.iter().map(|&p| (p, loops(p, &model)));
+    for (process, diagrams) in cases.chain([("u u~ > g g", massive)]) {
+        for (d, diagram) in diagrams.iter().enumerate() {
             let walk = LoopWalk::compile(diagram, &model).unwrap();
             let momenta = point(diagram.legs(), &model, &mut rng);
             let offsets = walk.offsets(&momenta);
@@ -941,7 +1015,7 @@ fn the_quark_self_energy_pole_is_a_multiple_of_the_kinetic_term() {
                 continue;
             }
             let walk = LoopWalk::compile(&diagram, &model).unwrap();
-            let [Line::Gluon, Line::Quark(adjoint)] = walk.lines[..] else {
+            let [Line::Gluon, Line::Quark { adjoint, mass }] = walk.lines[..] else {
                 continue;
             };
             seen += 1;
@@ -953,13 +1027,17 @@ fn the_quark_self_energy_pole_is_a_multiple_of_the_kinetic_term() {
             };
             let (first, second) = (random_vector(&mut rng), random_vector(&mut rng));
             let attached = [
-                vec![Line::Quark(adjoint).wavefunction(first, k)],
-                vec![Line::Quark(other).wavefunction(second, -k)],
+                vec![Line::Quark { adjoint, mass }.wavefunction(first, k)],
+                vec![Line::Quark {
+                    adjoint: other,
+                    mass,
+                }
+                .wavefunction(second, -k)],
             ];
             let value = loop_alone(&diagram, &model, &attached, |_| C_F.into(), &integrals);
             // The kinetic term `ψ̄ p̸ ψ`; the operator's numerator carries a `−i`.
             let slashed = image(
-                &propagator_operator(Line::Quark(adjoint), k, 1.0).constant,
+                &propagator_operator(Line::Quark { adjoint, mass }, k, 1.0).constant,
                 first,
             );
             let kinetic: Complex64 =
@@ -1104,7 +1182,8 @@ fn a_single_legs_invariant_is_its_mass_squared() {
 // ── Refusals ────────────────────────────────────────────────────────────────────
 
 /// A loop line the walk does not cover is refused by its name and with its reason: a top
-/// quark, which is a quark of the right colour but massive, and an electroweak boson.
+/// quark on an open line, which is a quark of the right colour but massive, and a lepton or
+/// an electroweak boson.
 /// The enumeration never returns such a diagram, so the particle is put into one.
 #[test]
 fn other_loop_lines_are_refused() {
@@ -1115,9 +1194,14 @@ fn other_loop_lines_are_refused() {
         .find(|d| d.closed_line() == Some(ClosedLine::Fermion))
         .unwrap();
     assert!(LoopWalk::compile(&diagram, &model).is_ok());
+    let open = loops("u u~ > e+ e-", &model)
+        .into_iter()
+        .find(|d| model.model().particle(d.loop_props()[0].particle).spin == 2)
+        .unwrap();
     for (name, massive) in [("t", true), ("e-", false), ("a", false), ("W+", false)] {
         let particle = ufo.particle_id(name).unwrap();
-        let replaced = diagram.with_loop_particle(particle);
+        let of = if massive { &open } else { &diagram };
+        let replaced = of.with_loop_particle(particle);
         let error = LoopWalk::compile(&replaced, &model).unwrap_err();
         match error {
             NumeratorError::MassiveLine { particle } => assert!(massive && particle == name),

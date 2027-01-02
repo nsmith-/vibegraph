@@ -28,16 +28,19 @@
 //! and `D`-dimensional integrals, so neither the rational terms of the numerators' other
 //! dimensions nor any counterterm. The self-energies on the external legs, which the
 //! enumeration leaves out, vanish in dimensional regularisation on massless legs: their
-//! ultraviolet and infrared poles cancel. With both kinds of pole in the one `ε`, and in the normalisation of
-//! [`crate::nlo::virtuals`],
+//! ultraviolet and infrared poles cancel. Those of a massive quark's loop on a gluon do not,
+//! and are in the gluon's wavefunction constant. With both kinds of pole in the one `ε`, and
+//! in the normalisation of [`crate::nlo::virtuals`],
 //!
 //! ```text
 //! 2 Re⟨M_0|M_1^bare⟩ = −⟨I⟩ + n γ_g/ε · B + O(ε⁰),   γ_g = 11/6 C_A − 2/3 T_R n_f,
 //! ```
 //!
 //! where `⟨I⟩` is [`i_operator`](crate::nlo::insertion::BornPoint::i_operator), the Born
-//! squared is of order `αs^n`, and `n_f` counts the quark flavours of the loops. The
-//! second term is what the MS-bar renormalisation of the coupling subtracts: the Born
+//! squared is of order `αs^n`, and `n_f` counts the massless quark flavours of the loops. A
+//! massive flavour adds `(n_g − n) 2/3 T_R/ε · B` for `n_g` external gluons: what the
+//! coupling's counterterm and the gluons' wavefunction constants take away. The second term
+//! is what the MS-bar renormalisation of the coupling subtracts: the Born
 //! amplitude is of order `g^n` and `δg/g = −(αs/2π) γ_g/(2ε)`.
 //!
 //! [`RenormalisedAmplitude`](renormalised::RenormalisedAmplitude) adds the rational terms and
@@ -51,8 +54,8 @@
 //! The integral is linear in the numerator and the reduction depends on the propagators
 //! alone, so numerators are added before they are integrated: over the chains always,
 //! over the helicities for [`interference`](LoopAmplitude::interference), and over the
-//! diagrams with the same trees round the loop in the same order, which have the same
-//! propagators. The first two sums are done [inside the walk](super::numerator::sum), and
+//! diagrams with the same trees and the same masses round the loop in the same order, which
+//! have the same propagators. The first two sums are done [inside the walk](super::numerator::sum), and
 //! the third there too for diagrams with the same lines round the loop, so that a point
 //! costs one trace per kind of loop and not one per diagram, chain and configuration.
 //!
@@ -85,6 +88,7 @@ use crate::nlo::insertion::LaurentCoefficients;
 use crate::ufo::EvaluatedModel;
 
 mod anomaly;
+pub mod induced;
 pub mod provider;
 pub mod renormalised;
 #[cfg(test)]
@@ -132,7 +136,7 @@ pub enum LoopAmplitudeRefusal {
     #[error(
         "'{subprocess}' has closed loops of the massless quarks {quarks} with a '{boson}' \
          attached, whose axial couplings to it do not cancel: the missing partner of a quark is \
-         massive, its loops are not implemented, and without them the result is anomalous"
+         massive, its loops are left out, and without them the result is anomalous"
     )]
     AxialAnomaly {
         subprocess: String,
@@ -316,7 +320,7 @@ impl LoopAmplitude {
 
         let mut flows = BornColor::new(evaluator.flow_structures().to_vec());
         let mut terms = Vec::with_capacity(diagrams.len());
-        let mut topologies: BTreeMap<Vec<Vec<usize>>, Vec<usize>> = BTreeMap::new();
+        let mut topologies: BTreeMap<_, Vec<usize>> = BTreeMap::new();
         for (d, diagram) in diagrams.iter().enumerate() {
             let walk = LoopWalk::compile(diagram, model).map_err(|source| {
                 LoopAmplitudeRefusal::Numerator {
@@ -337,7 +341,9 @@ impl LoopAmplitude {
                     .choice(chain)
                     .expect("the colour walk visits the structures the vertices have couplings for")
             });
-            let topology = topologies.entry(legs_by_vertex(diagram)).or_default();
+            let masses: Vec<u64> = walk.masses().map(f64::to_bits).collect();
+            let shape = (legs_by_vertex(diagram), masses);
+            let topology = topologies.entry(shape).or_default();
             topology.push(d);
             terms.push(Term {
                 choices: choices.collect(),
@@ -598,7 +604,7 @@ impl LoopAmplitude {
 type Denominators = (Propagators, Vec<LorentzVector<f64>>);
 
 /// The external legs that enter at each loop vertex, in the order of the cycle: what
-/// fixes the loop's propagators and offsets.
+/// fixes the loop's propagators, but for their masses, and the offsets.
 fn legs_by_vertex(diagram: &LoopDiagram) -> Vec<Vec<usize>> {
     let legs = diagram.cycle().iter().map(|vertex| {
         let mut legs: Vec<usize> = vertex

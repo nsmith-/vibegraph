@@ -7,7 +7,9 @@ use std::path::Path;
 
 use ::vibegraph::lhef::parse::LheFile;
 use ::vibegraph::lhef::record::LheEvent;
-use common::{stderr_of, stdout_of, synthetic_pdf_set, vibegraph, PdfDataPath};
+use common::{
+    stderr_of, stdout_of, synthetic_pdf_set, synthetic_pdf_set_named, vibegraph, PdfDataPath,
+};
 use serde_json::Value;
 
 const RUN_CARD: &str = "\
@@ -414,7 +416,7 @@ fn a_matched_run_with_a_jet_has_its_virtuals_from_the_loops() {
     // their digits and the run is refused.
     let card = "20 = ptj\n0.7 = jetradius\n-1 = jetalgo\n1000 = ebeam1\n1000 = ebeam2\n";
     let work = Work::new(process, card);
-    let analytic = work.integrate(&["--matched", "pythia8"]);
+    let analytic = work.integrate(&["--matched", "pythia8", "--virtual", "analytic"]);
     assert!(!analytic.status.success(), "no closed form covers a jet");
 
     let loops = ["--matched", "pythia8", "--virtual", "loops"];
@@ -509,6 +511,195 @@ fn a_merged_run_of_two_multiplicities_is_one_file() {
             assert_eq!(marks.sum::<usize>(), outgoing);
         }
     }
+}
+
+/// The four-flavour FxFx card set of aMC@NLO's reference sample, under the command line of a
+/// survey over many processes: no option names the shower, the merging or the source of the
+/// one-loop amplitudes. The run is the merged one, with the loops, and its result and its log
+/// say why and which quarks the process card takes out of the loops.
+///
+/// The cards are the committed ones but for what needs a file this test does not have, the
+/// densities and the upper edge of the mass window, and for the beams and the cut, at which
+/// the made-up densities leave the loops their digits.
+///
+/// Blind to the numbers, which are those of other tests here.
+#[test]
+fn a_surveys_command_line_runs_a_merged_card_set() {
+    let process = "define p = g u u~\ndefine j = g u u~\ngenerate p p > e+ e- / b t [QCD] @0\n\
+                   add process p p > e+ e- j / b t [QCD] @1";
+    let work = Work::new(process, "");
+    let cards = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo");
+    let mut card = std::fs::read_to_string(cards.join("fxfx/dy4f_fxfx_run_card.dat")).unwrap();
+    for (from, to) in [
+        ("260400 = lhaid", "247000 = lhaid"),
+        ("Cards/custom_cuts.f= custom_fcts", "= custom_fcts"),
+        ("6500.0   = ebeam1", "1000.0 = ebeam1"),
+        ("6500.0   = ebeam2", "1000.0 = ebeam2"),
+        ("10.0 = ptj", "20.0 = ptj"),
+    ] {
+        assert!(card.contains(from), "{from}");
+        card = card.replace(from, to);
+    }
+    std::fs::write(work.path().join("run_card.dat"), card).unwrap();
+    std::fs::copy(
+        cards.join("amcatnlo/param_card.dat"),
+        work.path().join("param_card.dat"),
+    )
+    .unwrap();
+    let line = "integrate proc_card.dat --run-card run_card.dat --param-card param_card.dat \
+                --neval 8000 --niter 4 --fixed-budget --seed 7 -j 4 --parallel-diagrams \
+                --output-ldjson --out out --log-file run.log --no-network";
+    let output = vibegraph(work.path(), &work.path().join("home"))
+        .pdf_data_path(work.path().join("pdf"))
+        .args(line.split_whitespace())
+        .output()
+        .expect("spawn vibegraph");
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    let result = result_of(&output);
+    println!("{result:#}");
+    assert_eq!(result["matched"], "pythia8");
+    let mode = &result["mode"];
+    assert_eq!(mode["run"], "matched");
+    assert_eq!(mode["shower"], "pythia8");
+    assert_eq!(mode["merging"], "fxfx");
+    assert_eq!(mode["because"], "the run card's parton_shower = PYTHIA8");
+    let of_loops = &result["virtual"];
+    assert_eq!(of_loops["provider"], "loops");
+    let because = of_loops["because"].as_str().unwrap();
+    assert!(because.contains("coloured external legs"), "{because}");
+    assert_eq!(of_loops["quarks_left_out"], serde_json::json!(["b", "t"]));
+    assert!(of_loops["points"].as_u64().unwrap() > 0);
+    assert!(work.path().join("out/matched.bin.zst").exists());
+    let log = std::fs::read_to_string(work.path().join("run.log")).unwrap();
+    let notices: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("massive quarks"))
+        .collect();
+    assert_eq!(notices.len(), 1, "{log}");
+    assert!(
+        notices[0].contains("WARN") && notices[0].contains("b, t"),
+        "{notices:?}"
+    );
+}
+
+/// A five-flavour FxFx card set of the kind CMS's gridpacks have is taken as it is, with no
+/// option beside the two cards: `loop_sm-no_b_mass`, the five flavours and the three leptons
+/// as multiparticles, and aMC@NLO's run card; and under `loop_sm-ckm_no_b_mass`, CMS's other
+/// restriction. Every quark is in the loops, which the result says with an empty list and the
+/// log with no warning. What is integrated is the part with a `b` in the protons and one
+/// lepton, as the whole has 312 channels.
+///
+/// The cards are written to the format, not taken from a gridpack, and the densities are made
+/// up, under the name and the id of the set the run card names. Blind to the numbers.
+#[test]
+fn a_five_flavour_card_set_runs_as_it_is() {
+    let work = Work::new("generate p p > e+ e-", "");
+    synthetic_pdf_set_named(&work.path().join("pdf"), "PDF4LHC15_nnlo_mc", 91_500);
+    let cards = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo");
+    let card = std::fs::read_to_string(cards.join("dy13_5f_fxfx01_proc_card.dat")).unwrap();
+    std::fs::copy(
+        cards.join("dy13_5f_fxfx01_run_card.dat"),
+        work.path().join("run_card.dat"),
+    )
+    .unwrap();
+    let run = |changes: &[(&str, &str)], more: &[&str]| {
+        let mut card = card.clone();
+        for (from, to) in changes {
+            assert!(card.contains(from), "{from}");
+            card = card.replace(from, to);
+        }
+        std::fs::write(work.path().join("proc_card.dat"), card).unwrap();
+        let base = ["integrate", "proc_card.dat", "--run-card", "run_card.dat"];
+        let output = work.run(&[&base, more].concat());
+        let log = stderr_of(&output);
+        assert!(output.status.success(), "{log}");
+        assert!(!log.contains("massive quarks"), "{log}");
+        output
+    };
+    run(&[], &["--check"]);
+    run(&[("-no_b_mass", "-ckm_no_b_mass")], &["--check"]);
+
+    let part = [
+        (
+            "define p = 21 2 4 1 3 5 -2 -4 -1 -3 -5",
+            "define p = 21 5 -5",
+        ),
+        ("e+ mu+ ta+", "e+"),
+        ("e- mu- ta-", "e-"),
+    ];
+    let small = ["--fixed-budget", "--neval", "1000", "--niter", "1"];
+    let result = result_of(&run(&part, &[&small[..], &["--output-ldjson"]].concat()));
+    println!("{result:#}");
+    let mode = &result["mode"];
+    assert_eq!(mode["run"], "matched");
+    assert_eq!(mode["merging"], "fxfx");
+    assert_eq!(result["virtual"]["provider"], "loops");
+    assert_eq!(result["virtual"]["quarks_left_out"], serde_json::json!([]));
+    assert!(result["virtual"]["points"].as_u64().unwrap() > 0);
+}
+
+/// A run card decides what the run is where no option does, and the option wins where there
+/// is one: aMC@NLO's card for Pythia 8 makes matched events, for another shower none at all,
+/// and `--matched none` the fixed-order record from either. What only events would show is
+/// refused for the matched run alone.
+#[test]
+fn the_run_card_decides_where_no_option_does() {
+    let work = Work::new("generate p p > e+ e- [QCD]", "");
+    let amcatnlo = |lines: &str| {
+        let card = format!(
+            "6500 = ebeam1\n6500 = ebeam2\nlhapdf = pdlabel\n247000 = lhaid\n\
+             True = fixed_ren_scale\nTrue = fixed_fac_scale\n91.188 = muR_ref_fixed\n\
+             91.188 = muF_ref_fixed\n60 = mll_sf\n0 = ptj\n{lines}"
+        );
+        std::fs::write(work.path().join("run_card.dat"), card).unwrap();
+    };
+    let run = |more: &[&str]| {
+        let output = work.integrate(&[&["--output-ldjson", "--force"], more].concat());
+        assert!(output.status.success(), "{}", stderr_of(&output));
+        result_of(&output)
+    };
+    amcatnlo("PYTHIA8 = parton_shower\n");
+    let matched = run(&[]);
+    assert_eq!(matched["mode"]["run"], "matched");
+    assert_eq!(matched["mode"]["merging"], Value::Null);
+    let source = &matched["virtual"];
+    assert_eq!(source["provider"], "analytic");
+    assert_eq!(source["because"], "the closed form covers every subprocess");
+    assert_eq!(source["quarks_left_out"], serde_json::json!([]));
+    let fixed = run(&["--matched", "none"]);
+    assert_eq!(fixed["mode"]["run"], "fixed_order");
+    assert_eq!(fixed["mode"]["because"], "--matched none");
+    let record = std::fs::read_to_string(work.path().join("out/nlo.json")).unwrap();
+    let record: Value = serde_json::from_str(&record).unwrap();
+    assert_eq!(record["result"]["mode"], fixed["mode"]);
+    assert_eq!(record["result"]["virtual"], fixed["virtual"]);
+    // σ_NLO is one number whichever way it is split.
+    let sigma = |v: &Value| ["sigma", "sigma_err"].map(|k| v[k].as_f64().unwrap());
+    let ([a, da], [b, db]) = (sigma(&matched), sigma(&fixed));
+    assert!((a - b).abs() < 4.0 * da.hypot(db), "{a} ± {da}, {b} ± {db}");
+
+    let refusal = |more: &[&str]| {
+        let output = work.integrate(&[&["--check", "--force"], more].concat());
+        assert!(!output.status.success());
+        stderr_of(&output)
+    };
+    amcatnlo("HERWIG6 = parton_shower\n");
+    assert!(refusal(&[]).contains("parton_shower = HERWIG6"));
+    amcatnlo("PYTHIA8 = parton_shower\n2 = shower_scale_factor\n");
+    assert!(refusal(&[]).contains("shower_scale_factor = 2.0"));
+    run(&["--matched", "none", "--check"]);
+    amcatnlo("3 = ickkw\n");
+    let said = refusal(&["--matched", "none"]);
+    assert!(
+        said.contains("ickkw = 3 merges samples of events"),
+        "{said}"
+    );
+    amcatnlo("False = fixed_ren_scale\n");
+    let said = refusal(&[]);
+    assert!(
+        said.contains("fixed_ren_scale = False") && said.contains("muR_ref_fixed"),
+        "{said}"
+    );
 }
 
 /// What the option cannot do is refused before anything is integrated, naming the input

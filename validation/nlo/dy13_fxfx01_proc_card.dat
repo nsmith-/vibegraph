@@ -1,8 +1,8 @@
 #*********************************************************************
 #  p p > e+ e- + 0, 1 jets at next-to-leading order in QCD, for
-#  dy13_4f_fxfx_run_card.dat. The one-loop amplitudes have no massive quark
-#  in a loop, as the reference process of fxfx/dy4f_fxfx01.mg5.
+#  dy13_4f_fxfx_run_card.dat. / b t takes the massive quarks out of the closed
+#  loops, as in the reference process of fxfx/dy4f_fxfx01.mg5.
 #*********************************************************************
 import model sm
-generate p p > e+ e- [QCD] @0
-add process p p > e+ e- j [QCD] @1
+generate p p > e+ e- / b t [QCD] @0
+add process p p > e+ e- j / b t [QCD] @1

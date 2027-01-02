@@ -29,7 +29,8 @@ member 0 sha256 `4f1b505e…b964d`.
   The signed one, which normalises the bank, is right within its error (third section).
 - **The Born entry of the S-events equals vibegraph's within 0.4 % at every multiplicity**:
   421.5 ± 1.0 pb against 420.4 ± 1.0 with two jets (fifth section).
-- vibegraph runs with seeds 8, 9 and 10 are banked in `runs/fxfx012/` (sixth section).
+- Twenty vibegraph integrations (seven of them the manager's) give 425.6 ± 4.1 pb with two jets,
+  +1.3σ from aMC@NLO's 417.4 ± 4.8; seeds 8, 9 and 10 are banked in `runs/fxfx012/`.
 - The limit is the integral of the two-jet multiplicity, 414.6 ± 5.8 pb (1.4 %). More
   events would help little; more integration would.
 - The patches pass the 0+1 control. Two jets needed one more repair, described below.
@@ -241,8 +242,117 @@ Integrals in pb:
 | largest draw, records | 38 | 46 | 86 |
 | integrate / events, s | 3068 / 3031 | 2690 / 3358 | 3000 / 3545 |
 
-Seeds 11 to 15, integration only, asked for to measure the spread of the two-jet part, are
-running; their rows follow here.
+Seeds 11 to 20 are integrations only, asked for to measure the spread of the two-jet part:
+
+| seed | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|
+| S, 0 jets | 1356.6 ± 1.9 | 1352.1 ± 1.9 | 1351.6 ± 1.9 | 1351.9 ± 2.0 | 1353.8 ± 2.1 |
+| H, 0 jets | 441.1 ± 1.2 | 439.1 ± 1.2 | 439.7 ± 1.2 | 441.4 ± 1.3 | 440.1 ± 1.3 |
+| S, 1 jet | 853.9 ± 5.1 | 856.6 ± 3.3 | 862.5 ± 3.3 | 849.3 ± 11.9 | 855.3 ± 3.8 |
+| H, 1 jet | 60.2 ± 3.4 | 56.0 ± 3.0 | 57.0 ± 3.0 | 52.9 ± 3.0 | 54.0 ± 3.1 |
+| S, 2 jets | 513.1 ± 7.6 | 502.6 ± 8.8 | 484.4 ± 7.6 | 497.2 ± 12.1 | 457.1 ± 36.2 |
+| H, 2 jets | −78.8 ± 8.5 | −68.8 ± 8.5 | −79.7 ± 8.6 | −58.6 ± 11.6 | −74.3 ± 9.3 |
+| total | 3146.2 ± 13.1 | 3137.5 ± 13.2 | 3115.4 ± 12.5 | 3134.1 ± 21.0 | 3085.9 ± 37.8 |
+| absolute | 6775.0 | 6769.3 | 6769.1 | 6809.2 | 6832.6 |
+| χ²/dof of the iterations | 1.67 | 0.90 | 0.59 | 1.53 | 5.67 |
+| negative events, expected | 26.78 % | 26.83 % | 26.99 % | 26.99 % | 27.42 % |
+| one-loop points without two digits, share of LO | 611 of 141 434, 8.5e-05 | 463 of 139 166, 2.1e-05 | 549 of 140 034, 1.6e-05 | 474 of 140 417, 2.3e-04 | 596 of 144 880, 3.1e-05 |
+| integrate, s | 2864 | 2687 | 2460 | 3027 | 2419 |
+
+| seed | 16 | 17 | 18 | 19 | 20 |
+|---|---|---|---|---|---|
+| S, 0 jets | 1353.5 ± 2.0 | 1353.3 ± 2.0 | 1353.9 ± 2.0 | 1355.2 ± 1.9 | 1353.6 ± 1.9 |
+| H, 0 jets | 439.0 ± 1.3 | 440.8 ± 1.3 | 440.5 ± 1.3 | 440.2 ± 1.2 | 440.6 ± 1.3 |
+| S, 1 jet | 854.1 ± 6.1 | 860.1 ± 4.2 | 857.1 ± 3.6 | 860.9 ± 3.7 | 865.8 ± 3.2 |
+| H, 1 jet | 59.1 ± 3.1 | 52.2 ± 2.9 | 45.0 ± 3.1 | 54.4 ± 2.9 | 55.4 ± 2.7 |
+| S, 2 jets | 495.9 ± 10.2 | 492.1 ± 10.0 | 492.5 ± 12.6 | 491.7 ± 9.8 | 481.4 ± 9.5 |
+| H, 2 jets | −80.4 ± 10.1 | −76.6 ± 10.5 | −68.7 ± 12.7 | −53.4 ± 20.9 | −81.5 ± 12.0 |
+| total | 3121.2 ± 16.0 | 3122.0 ± 15.6 | 3120.3 ± 18.7 | 3149.0 ± 23.7 | 3115.4 ± 16.1 |
+| absolute | 6793.7 | 6827.3 | 6805.9 | 6799.3 | 6779.4 |
+| χ²/dof of the iterations | 0.15 | 2.51 | 0.09 | 2.06 | 0.12 |
+| negative events, expected | 27.03 % | 27.14 % | 27.08 % | 26.84 % | 27.02 % |
+| one-loop points without two digits, share of LO | 548 of 141 137, 3.0e-04 | 511 of 138 310, 5.2e-05 | 526 of 142 961, 1.2e-04 | 463 of 141 332, 1.0e-04 | 484 of 138 720, 2.1e-05 |
+| integrate, s | 2793 | 2891 | 2371 | 2366 | 2450 |
+
+**The twenty seeds.** Seeds 1 to 7 are the manager's, run on their machine with the same build,
+cards and budget; I have only their two-jet parts, as sent (S, then H, pb): 504.67 ± 10.7, −67.25 ± 8.72;
+503.01 ± 8.91, −66.81 ± 14.3; 494.22 ± 13.7, −44.82 ± 33.4; 509.81 ± 9.57, −57.21 ± 11.4; 504.68 ± 10.1,
+−94.46 ± 22.3; 499.08 ± 10.3, −55.72 ± 10.3; 499.16 ± 12.6, −64.48 ± 10.4.
+
+Unweighted means, pb, with the error from the seeds' spread; the χ² is about the error-weighted mean:
+
+| two jets | mean, 20 seeds | spread of one seed | rms of the runs' errors | χ²/dof | aMC@NLO | difference |
+|---|---|---|---|---|---|---|
+| S | 496.1 ± 3.0 | 13.4 | 13.0 | 21.8/19 | 493.2 ± 3.6 | +0.6σ |
+| H | −70.5 ± 2.8 | 12.5 | 14.0 | 14.8/19 | −75.4 ± 3.1 | +1.2σ |
+| S + H | **425.6 ± 4.1** | 18.4 | 19.1 | 20.2/19 | **417.4 ± 4.8** | **+1.3σ** |
+
+| | seeds 1 to 7 | seeds 8 to 20 | aMC@NLO |
+|---|---|---|---|
+| S, 2 jets | 502.1 ± 1.9 | 492.9 ± 4.3 | 493.2 ± 3.6 |
+| H, 2 jets | −64.4 ± 5.8 | −73.8 ± 2.7 | −75.4 ± 3.1 |
+| np = 2 | 437.7 ± 5.2 | 419.1 ± 4.9 | 417.4 ± 4.8 |
+| np = 1 | | 911.3 ± 1.7 | 916.6 ± 3.0 |
+| np = 0 | | 1793.4 ± 0.6 | 1796.3 ± 2.7 |
+
+- **The two-jet part agrees with aMC@NLO within 1.3σ.** The difference is +2.0 ± 1.5 %.
+- **The excess of the first seven seeds does not come back** in the thirteen run after it was
+  seen: +0.3σ. The two groups differ by 2.6σ, which I cannot explain other than by chance.
+- **The runs' own errors are right on average**: they match the spread for S, H and the sum. One
+  run's error is not: where S is low its error is large (correlation −0.71), because the large weights
+  are negative. So the error-weighted mean reads S 2.5 pb higher (498.6).
+- **Seed 15 stays in.** Without it S is 498.1 ± 2.3 and np = 2 427.9 ± 3.6, +1.7σ.
+- H with one jet scatters more than its errors over seeds 8 to 20 (χ² 24.5 for 12, p = 0.02); it
+  is one of ten such numbers, and I did not follow it up.
+- aMC@NLO's np = 2 and its errors are from two integrations, so its own spread is not measured
+  the way vibegraph's now is.
+
+# The point behind seed 15
+
+I ran seed 15 again with a build of `a6ef691` that only prints: every point of the kept iterations
+3 to 6 worth more than 0.5 pb in its iteration. Iterations and parts are the original's. Each of the
+970 points, evaluated again alone, gives its weight back.
+
+**One point of the sixth iteration is worth −135.9 pb**, 2.0 % of the run's modulus. Without it the
+iteration gives 3087 pb. If the four iterations count equally it moved the seed by −34 pb
+(an estimate; I did not integrate without it).
+
+- S with two jets, Born u u → e+ e− u u (or its charm copy), jets at 10.05 and 12.17 GeV, cut at 10.
+- A gluon of pT 0.30 GeV near beam 0: ξ = 0.0066, 1 − y = 0.0012.
+- Terms: soft −136.4, collinear −117.5, soft-collinear +118.3, Born 0.0008, virtual (its stand-in) 0.003 pb.
+- The event's jets pass (10.11 and 12.17 GeV), but its lowest clustering scale is 9.992 GeV:
+  the merging cut drops the event by 0.008 GeV. At this hardness Π = 0, so the event would be in S
+  and cancel the counterterms.
+
+The same point with another emission:
+
+| | event | weight, pb |
+|---|---|---|
+| ξ 0.0066 → 0.0032 | passes | −1.3 |
+| ξ down to 1.7e-5 (six more steps) | passes | −0.4 to +0.14 |
+| 1 − y down to 1.0e-6 (five steps) | passes | −1.0 to −0.02 |
+| 24 azimuths | fails at 18 | −111 to −143; else −1.3 to −6.6 |
+
+**The cancellation returns in both limits, so this is a sampling tail, not a fault in the
+subtraction.** That is one point; it does not show that every such point behaves.
+
+All 883 points of the two-jet parts above 0.5 pb (iterations 3 to 6):
+
+| | points | sum, pb | share of Σw² | negative |
+|---|---|---|---|---|
+| S: Born passes, event fails | 108 | −251 | 95 % (about half without the one point) | 93 |
+| S: shower vetoed (radiation hardest) | 115 | +52 | 2.5 % | 37 |
+| S: both pass | 267 | −18 | 2.6 % | 133 |
+| H: both pass | 228 | −189 | 69 % | 183 |
+| H: Born fails, event passes | 122 | +158 | 27 % | 0 |
+| H: event fails | 27 | −24 | 2 % | 27 |
+| H: vetoed | 16 | +14 | 1 % | 0 |
+
+- In S the largest weights are mostly negative. A seed without one should then read S a little
+  high, with a small error. This is inferred from one traced run.
+- In H most of the large weights are the shower's counterterm.
+- Not done: `from_a_beam` draws y denser towards a beam because of this mismatch; nothing of the
+  kind protects small ξ. Whether that would help is not tested.
 
 # The patches
 

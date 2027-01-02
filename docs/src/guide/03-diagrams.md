@@ -60,9 +60,13 @@ The refusals are the feature backlog against MadGraph's process language:
 | `WEIGHTED==n`, `WEIGHTED>n` | supported: the diagrams' weighted order filtered as MadGraph filters it |
 | `[QCD]`, `[all=QCD]` | supported for a class of processes (see [below](#next-to-leading-order)): a cross section, without events |
 | `[QED]`, `[QCD QED]` | refused: the only correction computed is the one in QCD |
-| `[real=QCD]`, `[virt=QCD]`, `[LOonly=QCD]`, `[sqrvirt=QCD]`, `[noborn=QCD]`, `[tree=QCD]`, `[only=QCD]` | refused: only the complete correction is computed |
+| `[real=QCD]`, `[virt=QCD]`, `[LOonly=QCD]`, `[sqrvirt=QCD]`, `[tree=QCD]`, `[only=QCD]` | refused: only the complete correction is computed |
+| `[noborn=QCD]` | supported for two outgoing particles at proton beams and massless quarks in the loops (see [below](#loop-induced-processes)): a cross section, without events |
+| `[noborn=QCD]` with `> z >`, `$ z`, `$$ z`, `g{+}`, `QCD==2`, `QCD^2<=4` | refused: not read for loop diagrams; `/ t` and bounds `QCD<=n` are |
+| `[noborn=QCD]` on some lines of a card and not on others | refused: run the two separately |
 | `t > w+ b [QCD]` | refused: a width is computed at leading order only |
-| `[QCD]` with `> z >`, `/ a`, `$ z` or `$$ z` | refused: the selection has no counterpart in the loop and the real emission |
+| `[QCD]` with `/ b t`, or `/ t` under a massless `b` | supported: the massive quarks, all of them, are taken out of the closed loops |
+| `[QCD]` with `> z >`, another `/ a`, `$ z` or `$$ z` | refused: the selection has no counterpart in the loop and the real emission |
 | `[QCD]` on some lines of a card and not on others | refused: a card has one order |
 | `!a!` | refused: a tagged photon is for electroweak corrections |
 | `add process` with another final-state multiplicity | supported at proton beams: each multiplicity integrated on its own phase space and the events unweighted together (see below); refused at fixed-energy beams and for a decay |
@@ -360,20 +364,18 @@ depends on the subtraction and only their sum is physical. Both cross sections
 use the same couplings and the same parton densities, those of the run card, so
 `K` is the effect of the matrix elements alone.
 
-**Processes.** The one-loop amplitude is that of one massless quark line
+**Processes.** The closed form is that of one massless quark line
 coupled once to a photon, a Z or a W. This covers `e+ e- > j j` and, at proton
 beams, a lepton pair or any other colourless final state made through such a
-boson: `p p > e+ e-`, `p p > e+ ve`. Everything else is refused, naming the leg
-or the diagram that keeps it out: more coloured legs (`p p > e+ e- j`), a
-massive one (`p p > t t~`), a Born with a power of $\alpha_s$, Born diagrams of
-more than one coupling order. At fixed-energy beams the beams must be
+boson: `p p > e+ e-`, `p p > e+ ve`. A massive coloured leg (`p p > t t~`) and Born
+diagrams of more than one coupling order are refused. At fixed-energy beams the beams must be
 colourless.
 
-With [`--virtual loops`](../cli/overview.md) the amplitude is computed from its
-loop diagrams instead. Where both apply the cross section is the same. The
-loops also have more coloured legs and powers of $\alpha_s$ in the Born, so
+Where the closed form does not reach, the amplitude is computed from its loop
+diagrams. They have more coloured legs and powers of $\alpha_s$ in the Born, so
 `e+ e- > j j j` at fixed-energy beams and `p p > e+ e- j` run too, if the run
-card cuts on jets.
+card cuts on jets. [`--virtual`](../cli/overview.md) chooses one of the two for
+the whole run; where both apply the cross section is the same.
 
 **Partons in the final state at proton beams.** Such a process is integrated
 over the sectors of Frixione, Kunszt and Signer instead of with dipoles: each
@@ -438,6 +440,33 @@ file. With `--matched pythia8` a process at proton beams is integrated as the
 S and H events of MC@NLO, on FKS sectors whatever its Born and with a
 counterterm for Pythia 8, and `generate` writes events of either sign for that
 shower ([command line](../cli/overview.md)).
+
+## Loop-induced processes
+
+`[noborn=QCD]` at the end of a process line asks for the leading-order cross
+section of a process that has no tree diagram, from its one-loop amplitude
+squared:
+
+```text
+import model loop_sm-no_b_mass
+generate g g > a a / t [noborn=QCD]
+```
+
+The coupling orders are the leading ones that have a loop of coloured lines,
+here `αs²α²`, and `αs` is taken at each event's renormalisation scale. A bound
+such as `QED<=2` holds for the amplitude, and one on `QCD` for the tree that the
+loop would correct, two powers fewer. The amplitude has no divergence: that is
+checked at each point, where the poles of the diagrams have to cancel.
+
+A subprocess with a tree diagram at these orders is not loop-induced. Of
+`p p > a a [noborn=QCD]` only `g g > a a` is computed, and a warning names the
+quark channels, whose leading order is the one of `p p > a a`. MadGraph generates
+them for this line too, with their squared one-loop amplitude: to compare, write
+`g g > a a [noborn=QCD]` in both.
+
+`/ X` excludes a particle from the loops as well. Only massless quarks are in
+them; see the [command line](../cli/overview.md) for what a run asks of its run
+card and what it saves.
 
 ## What is validated
 

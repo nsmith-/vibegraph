@@ -163,6 +163,12 @@ pub(crate) fn nlo_phases(enumerates: bool, proton: bool, check: bool) -> Vec<Pha
     phases
 }
 
+/// The phases `integrate` executes on a `[noborn=QCD]` card, in order. It enumerates the
+/// loops as it compiles them, and has proton beams only.
+pub(crate) fn loop_induced_phases(check: bool) -> Vec<PhaseName> {
+    nlo_phases(false, true, check)
+}
+
 /// The phases `generate` executes, in order. It enters the density phase
 /// whether or not the artifact reads any.
 pub(crate) fn generate_phases() -> Vec<PhaseName> {
