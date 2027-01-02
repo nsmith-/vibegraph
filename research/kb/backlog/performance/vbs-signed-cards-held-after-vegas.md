@@ -38,7 +38,7 @@ For a survey, `--no-maxima-scan` (#303) removes the scan from the run.
 709 on v0.4.1 (`v041-1009-s1f`, job 30d8fb5a, 16000 MB) never reached the
 phases after VEGAS: RSS stayed flat (9.8 GB peak, 9.3 GB cgroup at iteration
 49 of 50), then the effective-sample guard refused it after 35 412 s
-([refusal](../validation/interference-only-vbs-card-refused-on-effective-sample.md)).
+(refusal).
 It answers neither clause, so the σ clause now rests on 136, which at about
 1 h per iteration projects past the pool's 72 h wall.
 
@@ -51,4 +51,4 @@ clause needs 136 (or 709) at a budget that ends inside the wall.
 Both in fact finished at about 71 h, inside the wall, and were refused on the
 effective sample (16.5 and 0.3 points), so neither wrote σ: the σ clause
 cannot be met by 136 or 709 until that refusal is resolved
-([refusal](../validation/interference-only-vbs-card-refused-on-effective-sample.md)).
+(refusal).

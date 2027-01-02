@@ -1,10 +1,10 @@
 ---
 type: Backlog Item
-title: "The automatic τ map misses the high energies of a term that grows with ŝ"
-description: "Without a resonance, auto takes 1/τ², which seldom reaches high ŝ. On interference with a dimension-8 operator σ comes out far low or the run is refused; --map-tau log reads it to 0.1%."
+title: "The logarithmic τ map costs some multi-leg QCD processes up to 1.5 times the time"
+description: "auto draws τ logarithmically from three legs on, which cures the operator terms. g g > t t~ g g pays 1.5 times the time, and three operators were only compared with the other map."
 area: performance
 state: open
-priority: high
+priority: low
 closes_when: "auto takes a map that reaches the top on dimension-6 and dimension-8 interference and on a positive squared term, five seeds each against a reference that does not share the map, and no Standard Model card's error at equal cost gets worse."
 blocked_by: []
 opened: 2027-01-02
@@ -13,5 +13,11 @@ generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 sources:
   - {id: src, resource: "../../sprints/v06-backlog-sweep/sessions/I1-report.md", title: "I1 report, sprint P, section 3"}
 ---
-On one subprocess of card 709, automatic gives -125 ± 37, -162 ± 44 and -161 ± 23 ab or a refusal; `log` gives -189.74 ± 0.24 over five seeds. A folding of σ̂ at 16 energies with the PDFs gives -188.0 ± 0.7.
-Changing the rule moves the default numbers of every card it catches, so it needs a decision of its own. Candidates: read the operator's dimension from the model, or let a short pilot choose.
+**The defect is fixed** ([P24](../../sprints/v06-backlog-sweep/decisions/P24-log-tau-from-three-legs-on.md), sprint P): `auto` takes the logarithmic map from three final-state legs on, and the cards that were refused run.
+
+Two parts of `closes_when` are not met:
+
+- **Equal cost.** To one error, `g g > t t~ g g` takes about 1.5 times as long as on `1/τ²`, and `g g > t t~ g` and `u u~ > w+ w- g` about 1.25 (read before the pair-mass bound). A map that mixes both draws was measured and is not better.
+- **References.** Only the quartic operator `T1` has one that does not share the map (σ̂ folded with the PDFs, −188.0(7) ab, and MadGraph's survey). `M7`, `cW` and the positive term were compared with the other map alone.
+
+If P24 is confirmed with its price, the first part falls away.

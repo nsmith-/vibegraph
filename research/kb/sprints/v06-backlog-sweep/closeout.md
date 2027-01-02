@@ -19,7 +19,7 @@ Each has a file with the options, the precedent and the way back. "Confirmed by 
 
 | | Decision | What users notice | To undo |
 |---|---|---|---|
-| P24 | The automatic τ map is logarithmic from three final-state legs on. ŝ is bounded from below by every pair-mass minimum. | Points and errors change on most hadronic cards; σ changes only where it read low. Some cards with pair-mass cuts need a new integration. | `--map-tau inverse-square` for one run; one commit each |
+| [P24](decisions/P24-log-tau-from-three-legs-on.md) | The automatic τ map is logarithmic from three final-state legs on. ŝ is bounded from below by every pair-mass minimum. | Points and errors change on most hadronic cards; σ changes only where it read low. Some cards with pair-mass cuts need a new integration. | `--map-tau inverse-square` for one run; one commit each |
 | [P22](decisions/P22-charged-vertices-follow-madgraphs-reading.md) | Charged vertices take the coupling and structure MadGraph binds. | σ of 2HDM, MSSM, NMSSM and similar models changes, by a factor of 30 on one row. Affected grids are refused. | Not meant to be undone |
 | [P8](decisions/P8-scan-maxima-command-and-one-stored-scan.md) | `scan-maxima` stores one scan in the grid, and `generate` reads it. | Grid format 31. Older versions refuse such files; formats 24 to 30 are still read. | Revert M1's command; the field stays, absent |
 | [P1](decisions/P1-result-record-drops-channel-rows.md) | The integrate record drops its per-channel rows. | ldjson schema 4. | Revert M2's commit |
