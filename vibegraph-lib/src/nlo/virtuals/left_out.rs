@@ -1,61 +1,94 @@
 //! What the loop diagrams of a run lack.
 
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
+use super::{VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use crate::diagrams::DiagramSet;
-use crate::oneloop::diagrams::{enumerate_loops, LoopContent};
 use crate::ufo::EvaluatedModel;
 
-/// The massive quarks of `model` by name, if a subprocess of `borns` has closed loops of
-/// them that [`OneLoopProvider::new`] leaves out of its amplitude; none if no subprocess has
-/// any. A provider with [`QuarkLoops::Every`] leaves out none of them.
+/// The amplitudes of another provider, with a record of the quarks whose closed loops they
+/// leave out ([`VirtualAmplitude::quarks_left_out`]).
 ///
-/// The loops of `OneLoopProvider::new` are of [`LoopContent::massless_coloured`], and its
-/// amplitudes do not say what that left out, so the diagrams are enumerated here over the same
-/// content and counted again. The count is of all massive quarks together.
-///
-/// A subprocess whose loop diagrams are refused counts as having none: the provider refuses
-/// it too, with the reason.
-///
-/// [`OneLoopProvider::new`]: crate::oneloop::amplitude::provider::OneLoopProvider::new
-/// [`QuarkLoops::Every`]: crate::oneloop::amplitude::provider::QuarkLoops::Every
-pub fn quarks_left_out(borns: &[DiagramSet], model: &EvaluatedModel) -> Vec<String> {
-    let content = LoopContent::massless_coloured(model);
-    let lacks = |born: &DiagramSet| {
-        !born.diagrams.is_empty()
-            && enumerate_loops(born, model, &content)
-                .is_ok_and(|loops| loops.omitted.not_allowed > 0)
-    };
-    if !borns.iter().any(lacks) {
-        return Vec::new();
+/// The record is of the amplitudes that were asked for and given, so it is complete once the
+/// process that uses them is set up.
+pub struct Recorded<'a> {
+    provider: &'a dyn VirtualProvider,
+    /// The names of the quarks by their PDG codes.
+    left_out: Mutex<BTreeMap<i64, String>>,
+}
+
+impl<'a> Recorded<'a> {
+    pub fn new(provider: &'a dyn VirtualProvider) -> Self {
+        Recorded {
+            provider,
+            left_out: Mutex::default(),
+        }
     }
-    let ufo = model.model();
-    let mut quarks: Vec<_> = (0..ufo.particles.len())
-        .filter(|&id| {
-            let particle = ufo.particle(id.into());
-            particle.color == 3 && particle.spin == super::SPIN_HALF && model.mass(id.into()) != 0.0
-        })
-        .map(|id| ufo.particle(id.into()))
-        .filter(|particle| particle.pdg_code > 0)
-        .collect();
-    quarks.sort_by_key(|particle| particle.pdg_code);
-    quarks.iter().map(|q| q.name.clone()).collect()
+
+    /// The quarks that at least one amplitude given so far leaves out, by name and in the
+    /// order of their PDG codes.
+    pub fn quarks_left_out(&self) -> Vec<String> {
+        let left_out = self.left_out.lock();
+        let left_out = left_out.unwrap_or_else(PoisonError::into_inner);
+        left_out.values().cloned().collect()
+    }
+}
+
+impl VirtualProvider for Recorded<'_> {
+    fn amplitude(
+        &self,
+        born: &DiagramSet,
+        model: &EvaluatedModel,
+    ) -> Result<Box<dyn VirtualAmplitude>, VirtualRefusal> {
+        let amplitude = self.provider.amplitude(born, model)?;
+        let quarks = amplitude.quarks_left_out().into_iter().map(|id| {
+            let quark = model.model().particle(id);
+            (quark.pdg_code, quark.name.clone())
+        });
+        let left_out = self.left_out.lock();
+        left_out
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(quarks);
+        Ok(amplitude)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
+    use crate::nlo::virtuals::QuarkLineProvider;
     use crate::oneloop::amplitude::provider::{OneLoopProvider, QuarkLoops};
     use crate::ufo::loop_sm::loop_sm;
-    use crate::ufo::sm::{sm_model, SMRestrict};
+    use crate::ufo::sm::SMRestrict;
 
-    fn model(restrict: SMRestrict) -> EvaluatedModel {
-        EvaluatedModel::from_model(sm_model(restrict))
+    /// The names recorded for the amplitudes of `processes`, and the number of diagrams.
+    fn recorded(
+        processes: &[&str],
+        restrict: SMRestrict,
+        quarks: QuarkLoops,
+    ) -> (Vec<String>, usize) {
+        let loops = loop_sm(restrict).unwrap();
+        let model = EvaluatedModel::from_model(loops.model().clone());
+        let provider = OneLoopProvider::with_quark_loops(loops, quarks);
+        let recorded = Recorded::new(&provider);
+        let mut diagrams = 0;
+        for process in processes {
+            let born = born(process, &model);
+            recorded.amplitude(&born, &model).unwrap();
+            let amplitude = provider.admit(&born, &model).unwrap();
+            diagrams += amplitude.loops().n_diagrams();
+        }
+        (recorded.quarks_left_out(), diagrams)
     }
 
-    fn borns(process: &str, model: &EvaluatedModel) -> Vec<DiagramSet> {
+    fn born(process: &str, model: &EvaluatedModel) -> DiagramSet {
         let card = format!("generate {process}\n");
         let parsed = parse_proc_card(&card, &ParsingOptions::default()).unwrap();
-        generate_from_proc_card(&parsed, model.model()).unwrap()
+        let mut sets = generate_from_proc_card(&parsed, model.model()).unwrap();
+        assert_eq!(sets.len(), 1);
+        sets.remove(0)
     }
 
     /// A lepton pair and a parton have triangles of both massive quarks on a `Z`; a pair of
@@ -64,35 +97,38 @@ mod tests {
     ///
     /// Blind to how much the loops would add.
     #[test]
-    fn the_massive_quarks_are_named_where_they_have_loops() {
-        let four = model(SMRestrict::Default);
-        let named = |process: &str, model| quarks_left_out(&borns(process, model), model);
-        assert_eq!(named("u u~ > e+ e- g", &four), ["b", "t"]);
-        assert_eq!(named("e+ e- > u u~", &four), [""; 0]);
-        let both = [borns("e+ e- > u u~", &four), borns("u u~ > e+ e- g", &four)].concat();
-        assert_eq!(quarks_left_out(&both, &four), ["b", "t"]);
-        let five = model(SMRestrict::NoBMass);
-        assert_eq!(named("g g > g g", &five), ["t"]);
+    fn the_massive_quarks_are_named_where_their_loops_are_left_out() {
+        let named = |processes: &[&str], restrict| {
+            let (names, _) = recorded(processes, restrict, QuarkLoops::MasslessOnly);
+            names
+        };
+        let four = SMRestrict::Default;
+        assert_eq!(named(&["u u~ > e+ e- g"], four), ["b", "t"]);
+        assert_eq!(named(&["e+ e- > u u~"], four), [""; 0]);
+        let both = ["u u~ > e+ e- g", "e+ e- > u u~"];
+        assert_eq!(named(&both, four), ["b", "t"]);
+        assert_eq!(named(&["g g > g g"], SMRestrict::NoBMass), ["t"]);
     }
 
-    /// `OneLoopProvider::new` does leave out the loops that are counted here: its amplitude has
-    /// fewer diagrams than that of the provider with every quark, by the two directions of the
-    /// triangle of each quark named. Where this fails [`quarks_left_out`] has to ask the
-    /// provider instead of assuming its content.
+    /// With every quark in the loops nothing is named, and the amplitude has the diagrams
+    /// that were missing: the two directions of a triangle on a photon and on a `Z` for each
+    /// quark that was named.
     #[test]
-    fn the_providers_default_lacks_the_loops_of_the_quarks_named() {
-        let loops = loop_sm(SMRestrict::Default).unwrap();
-        let model = EvaluatedModel::from_model(loops.model().clone());
-        let born = &borns("u u~ > e+ e- g", &model)[0];
-        let count = |provider: OneLoopProvider| {
-            let amplitude = provider.admit(born, &model).unwrap();
-            amplitude.loops().n_diagrams()
-        };
-        let default = count(OneLoopProvider::new(loops.clone()));
-        let every = count(OneLoopProvider::with_quark_loops(loops, QuarkLoops::Every));
-        let named = quarks_left_out(std::slice::from_ref(born), &model);
-        // Both a photon and a `Z` are attached to the loop.
-        assert_eq!(every - default, 2 * 2 * named.len());
-        assert_eq!(named, ["b", "t"]);
+    fn no_quark_is_named_where_every_one_is_in_the_loops() {
+        let of = |quarks| recorded(&["u u~ > e+ e- g"], SMRestrict::Default, quarks);
+        let (names, every) = of(QuarkLoops::Every);
+        assert_eq!(names, [""; 0]);
+        let (names, massless) = of(QuarkLoops::MasslessOnly);
+        assert_eq!(every - massless, 2 * 2 * names.len());
+    }
+
+    /// The closed form has no closed loop to leave out.
+    #[test]
+    fn nothing_is_left_out_of_the_closed_form() {
+        let model = EvaluatedModel::from_model(crate::ufo::sm::sm_model(SMRestrict::Default));
+        let recorded = Recorded::new(&QuarkLineProvider);
+        let born = born("u u~ > e+ e-", &model);
+        recorded.amplitude(&born, &model).unwrap();
+        assert_eq!(recorded.quarks_left_out(), [""; 0]);
     }
 }
