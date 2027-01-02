@@ -204,6 +204,7 @@ A per-PR agent therefore keeps new debt out, and the whole-codebase pass stays a
 - No function the diff adds or grows is over about 100 lines without a named reason.
 - No second copy of logic that exists elsewhere. Grep the name and a body line workspace-wide.
 - No hand-written standard primitive: gcd or rational arithmetic, temp directories, permutation checks, `gzip` shell-outs (AGENTS.md).
+- No build output or oversized file in the diff. Run `bash scripts/check-tracked-files.sh`, which CI's `scripts` job also runs: it refuses a tracked file that matches `.gitignore`, and one over 1 MiB that its allow list does not name. Read a new allow-list line as part of the change: the file has to belong in the repository.
 
 **2. Non-vacuity**, for each new or changed test:
 - Name the mutation it must catch. Run it, and report the pre-fix and post-fix results.

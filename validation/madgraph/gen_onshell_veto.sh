@@ -111,7 +111,8 @@ for row in "${ALL_ROWS[@]}"; do
   sde="$(awk '/= *sde_strategy/{print $1}' "$procdir/Cards/run_card_default.dat")"
   for seed in $SEEDS; do
     mes_install_card "$base_path" "$procdir/Cards/run_card.dat" "$overrides" "$seed"
-    result="$(mes_run_seed "$procdir" "${name}_$seed" "$OUT/${name}_$seed.log")"
+    nev="$(mes_card_nevents "$procdir/Cards/run_card.dat")"
+    result="$(mes_run_seed "$procdir" "${name}_$seed" "$OUT/${name}_$seed.log" "$nev")"
     read -r sigma err _ <<< "$result"
     printf '%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$name" "$proc" "$base" "$overrides" "$sde" "$seed" "$sigma" "$err" "$tree_label" >> "$RESULTS"
     echo "    $name $seed: $sigma +- $err" >&2

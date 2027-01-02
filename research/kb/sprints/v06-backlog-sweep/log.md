@@ -86,3 +86,56 @@
   refuse every existing artifact. U1 also adds `rustpython-ast`'s `visitor` feature (already
   in the lock file) and refuses a model that ships `running.py`. Decision records follow
   its evidence.
+
+## 2027-01-02
+
+* **R2 pushed T1's references** (31ffb1d, not merged yet). Five MadEvent seeds a row:
+  `p p > e+ ve` with `mmnl = 120` gives 20.459(9) pb at `ptl = 0` and at `ptl = 1`;
+  `p p > vl vl~` without cuts 8586.5(2.1) pb; the MLM Z → νν̄ sum 111.40(15) pb, with
+  exactly 0 on the 0-jet line. The orchestrator recomputed the means, spreads and χ²/dof
+  (0.34–1.32) from the table, and the author and trailer are right.
+* **How MadEvent bounds τ (R2's reading, not re-checked):** the cuts only set the scale
+  of the 1/s map, and there is no hard lower limit. Without a cut, a resonance gives a
+  Breit–Wigner map over the whole range. Without a resonance either, the edge is 1 GeV, so
+  the 9.5e6 pb of `p p > e+ e- / z` measures that edge and is not a reference. T1 keeps
+  refusing that last case, as today.
+* **Decision [P3](decisions/P3-reproduce-isoem-nearest-neighbour-rule.md)**: photon isolation
+  from leptons reproduces MadGraph's off-by-one.
+* **Decision [P4](decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md)**: `misset`
+  counts neutrinos, and dark-matter final states stay refused. The validator request
+  gained fact 9 about the seven bbDM cards.
+* **R1's D1 and V1 oracles (progress message; gate not run, not re-checked).** With the
+  decay-chain refusal lifted in a scratch edit, every boson-stitched row and the HNL chains
+  agree with MadGraph per diagram. Of the fermion-stitched rows, three agree, and the three in
+  which the line must reverse across the stitch panic in `helas/eval/layout.rs:767`. So D1
+  must fix the orientation before it lifts the refusal for fermion stitches. For V1, a `$` on
+  a core beside identical particles already agrees in both pairings.
+* **G1 merged** (b8be4c8c, as b0e4cc31). Authors, trailers and scope checked. Re-run by the
+  orchestrator: the four scripts; the mutation that keeps the previous seed's `results.dat`
+  (caught); a commit that tracks `target/junk` (refused); and a broken call at
+  `validate_hadronic.rs:5832`, which the old clippy step passes and the new one fails. Not
+  re-run: the 36 fresh MadGraph values and the census of the banked rows.
+  - Closed: `ci-does-not-refuse-tracked-ignored-files`, `release-latest-flag-unset-across-lines`,
+    `build-sh-reports-success-without-results`, `madevent-generators-accept-empty-results`.
+  - Kept, `needs-user`: the two items that ask for a pull request that goes red.
+  - Readings accepted: "the highest semver tag" is the highest *final* version; the size
+    limit of 1 MiB covers every tracked file, with a list of exceptions by exact path. A
+    new table over 1 MiB needs a line in `scripts/check-tracked-files.sh`.
+  - Filed from Found: `release-v02-branch-lacks-latest-rule`,
+    `hadronic-sigma-reference-lacks-unequal-beam-entry`; the `libgammaUPC` finding went into
+    `madevent-seed-drivers-drop-failed-compiles`. `gen_pta_windows.sh` on the bundle was
+    already filed (`pta-windows-need-full-mg-work-area`). The three copies of
+    `silence_madgraph_ui` go to Y1.
+* **Decision [P5](decisions/P5-chi2-per-dof-over-the-residuals-own-variance.md)**: the pooled χ²/dof fails
+  the condition set for it (it drops the warning on all 13 flagged runs of a heavy-tailed
+  card), so it is used for channels only. Runs and parts get a form with the residual's own
+  variance. M2 writes the sentence into schema 4's notes.
+* **Gate after G1's merge**, on b7274491 in a checkout without the submodule: format and both clippy
+  lines clean, 2620 passed, 0 failed, 30 ignored, and the four scripts pass.
+* **C1, U1 and R1 handed back.** Authors, trailers and scope checked; one claim of each is being
+  re-run before its merge. R1's and U1's branches carry one merge commit each without an
+  `Assisted-by` line (77af018f, bdc93194), and H1's has one too (146454b8). They hold no
+  content of their own and were already pushed, so nothing was rewritten.
+* **Decisions [P6](decisions/P6-undeclared-antiparticles-without-a-reader-bump.md) and
+  [P7](decisions/P7-refuse-models-with-running-py.md)**, both from U1's work. U1 also adds the
+  variable `VIBEGRAPH_CVMFS_SETS`, which its brief asked for; the default is unchanged.
