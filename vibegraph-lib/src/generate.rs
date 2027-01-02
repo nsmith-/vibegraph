@@ -25,7 +25,9 @@ use thiserror::Error;
 use tracing::{info, warn};
 
 use crate::amplitude_probe::{self, ProbeError, PROBE_REL_TOL};
-use crate::artifact::{channel_map_digest, IntegrateArtifact, StoredMaxima, StoredScanBudget};
+use crate::artifact::{
+    channel_map_digest, partial_path, IntegrateArtifact, StoredMaxima, StoredScanBudget,
+};
 use crate::budget::StopSignal;
 use crate::cuts::{Cuts, ForcedResonances};
 use crate::diagrams::{forbidden_onshell_lists, DiagramSet, OnShellLists, SupportedCard};
@@ -1348,16 +1350,6 @@ fn emit_to(
             Err(e)
         }
     }
-}
-
-/// The temporary name an event file is written under: a hidden sibling of
-/// `out`, so the rename that completes it stays on one filesystem and is atomic.
-fn partial_path(out: &std::path::Path) -> PathBuf {
-    let name = out
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    out.with_file_name(format!(".{name}.{}.partial", std::process::id()))
 }
 
 fn write_events(

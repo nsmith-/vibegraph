@@ -8,8 +8,8 @@
 //! Encoding is bincode, zstd-compressed — the same pairing already used for
 //! the interned SM model blob ([`crate::ufo::sm`]).
 
-use std::io;
-use std::path::Path;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -848,6 +848,16 @@ pub fn channel_map_digest<S: AsRef<str>>(keys: &[S]) -> String {
     crate::ufo::identity::digest_bytes(&bytes)
 }
 
+/// The temporary name `out` is written under: a hidden sibling, so the rename
+/// that completes it stays on one filesystem and is atomic.
+pub(crate) fn partial_path(out: &Path) -> PathBuf {
+    let name = out
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    out.with_file_name(format!(".{name}.{}.partial", std::process::id()))
+}
+
 /// Prefix of the encoded artifact, decoded on its own so a file written by a
 /// different schema version is refused before its body is interpreted.
 #[derive(Debug, Deserialize)]
@@ -869,6 +879,10 @@ impl IntegrateArtifact {
     /// unless `force` is set, and refusing any
     /// [`format_version`](Self::format_version) but [`FORMAT_VERSION`], the only
     /// layout this struct serializes.
+    ///
+    /// The file is written under a hidden name beside `path` and renamed once
+    /// complete, so `path` holds what it held or the whole new artifact, and a
+    /// reader that has the old one open goes on reading it.
     pub fn write_to_path(&self, path: &Path, force: bool) -> Result<(), ArtifactError> {
         // Only the current layout is written: an older version's bytes lack the
         // trailing writer field this struct serializes.
@@ -887,9 +901,25 @@ impl IntegrateArtifact {
         let raw = bincode::serialize(self).map_err(ArtifactError::Encode)?;
         let compressed =
             zstd::encode_all(raw.as_slice(), ZSTD_LEVEL).map_err(ArtifactError::Zstd)?;
-        std::fs::write(path, compressed).map_err(|source| ArtifactError::Io {
-            path: path.display().to_string(),
-            source,
+        let partial = partial_path(path);
+        let failed = |at: &Path| {
+            let path = at.display().to_string();
+            move |source| ArtifactError::Io { path, source }
+        };
+        // `create_new`, so another writer's partial file is never written into,
+        // nor removed below.
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&partial)
+            .map_err(failed(&partial))?;
+        let written = file
+            .write_all(&compressed)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| std::fs::rename(&partial, path));
+        written.map_err(|e| {
+            let _ = std::fs::remove_file(&partial);
+            failed(path)(e)
         })
     }
 
@@ -1032,8 +1062,6 @@ impl IntegrateArtifact {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
     use crate::budget::adapt::Adapt;
     use crate::ufo::sm::SMRestrict;
@@ -1731,6 +1759,44 @@ mod tests {
 
         std::fs::remove_file(&path).ok();
         std::fs::remove_dir(&dir).ok();
+    }
+
+    /// A write that cannot complete leaves the file that was there as it was: one
+    /// whose temporary name another writer holds, whose partial file it does not
+    /// touch either, and one that fails at the rename, which takes its own
+    /// partial file away. A completed write leaves no partial file.
+    #[test]
+    fn a_failed_write_leaves_the_old_file() {
+        let dir = scratch_dir("atomic");
+        let a = sample_artifact();
+        let path = dir.join("grid.bin.zst");
+        std::fs::write(&path, b"the old grid").unwrap();
+        let partial = partial_path(&path);
+        std::fs::write(&partial, b"another writer's").unwrap();
+        let err = a.write_to_path(&path, true).expect_err("the name is taken");
+        assert!(
+            err.to_string().contains(&partial.display().to_string()),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"the old grid");
+        assert_eq!(std::fs::read(&partial).unwrap(), b"another writer's");
+        std::fs::remove_file(&partial).unwrap();
+
+        a.write_to_path(&path, true).unwrap();
+        assert!(IntegrateArtifact::read_from_path(&path).is_ok());
+
+        // A directory in the way of the rename.
+        let blocked = dir.join("blocked");
+        std::fs::create_dir(&blocked).unwrap();
+        a.write_to_path(&blocked, true)
+            .expect_err("a file cannot replace a directory");
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["blocked", "grid.bin.zst"]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// The grid survives the bincode+zstd round trip bit-for-bit, so a frozen
