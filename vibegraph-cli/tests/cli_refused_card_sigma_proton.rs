@@ -78,6 +78,24 @@ fn met_and_isolation_rows() {
     ]);
 }
 
+/// Cards on which the `smin` MadEvent prints exceeds what the cuts admit. It is the
+/// scale of MadEvent's `τ` map and no cut, so the two integrate alike. Cut at that
+/// scale the first card comes out far lower.
+#[test]
+fn smin_above_cuts_rows() {
+    let table = Table::load("smin_above_cuts_sigma_reference.json");
+    table.check(&[
+        ("ee_misset_neg", "", Today::Agrees { target_rel: 2e-3 }),
+        (
+            "ee_misset_neg",
+            "dsqrt_shat=40",
+            Today::Deviates { target_rel: 2e-3 },
+        ),
+        ("wj_rank_mixed", "", Today::Refuses("ptj1min")),
+        ("hbb_pdg_three", "", Today::Refuses("it lists 3 codes")),
+    ]);
+}
+
 /// Two process lines with a `$` list each. The second line has no diagram its own
 /// list marks, so it keeps the Z the first one loses: the first list applied to
 /// both lines lowers σ by more than a hundred standard errors.
