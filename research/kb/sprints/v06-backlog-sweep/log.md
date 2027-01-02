@@ -490,5 +490,5 @@
   not change; events of such processes since v0.2.0 could carry colour lines between the two decays. Of 1213 processes compiled by the tests only the two in question change. `events-with-a-diquark-lose-their-resonance-lines` closed.
   Authors, trailers, scope and the code of the rule read by the orchestrator. Two hashes in its message have a wrong last digit: the commits are 13f2eafa and e4c1b474.
 * **E1 merged** (dd02023c): `enumerate` deduplicates each side of a process line before it walks the product, writes its files as they are serialized, and its record counts diagrams where it listed them
-  ([P18](decisions/P18-enumerate-record-counts-instead-of-lists.md)). 141 cards: 136 identical files, 5 refused alike. Closed: `ssww-enumerate-oom-in-teardown`, `four-jet-enumeration-walk-serial`. Filed: the single-thread encode. Authors,
+  ([P18](decisions/P18-enumerate-record-drops-per-diagram-rows.md)). 141 cards: 136 identical files, 5 refused alike. Closed: `ssww-enumerate-oom-in-teardown`, `four-jet-enumeration-walk-serial`. Filed: the single-thread encode. Authors,
   trailers and scope checked. The orchestrator's gate runs on D2 and E1 together.
