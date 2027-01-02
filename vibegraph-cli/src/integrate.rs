@@ -271,7 +271,9 @@ pub(crate) struct MapArgs {
     /// takes `log` where the run card bounds the jets' HT from above below the
     /// collider energy (`0 < htjmax < √s`) on a part with two or more jets: such
     /// a bound forces high-`ŝ` events into forward jets, a tail `inverse-square`
-    /// reaches only through rare heavy weights.
+    /// reaches only through rare heavy weights. It takes `log` too where the cuts
+    /// give `ŝ` no minimum and the diagrams show the cross section finite without
+    /// one.
     #[arg(long = "map-tau", value_enum, default_value_t = TauMapArg::Auto)]
     pub(crate) tau: TauMapArg,
 
