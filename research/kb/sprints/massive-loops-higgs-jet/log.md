@@ -235,3 +235,15 @@
   in a row of one sign is not chance: the sampler's error, a bias at
   the threshold, or the references. H1 asked for 20 seeds above 700
   against the quadrature; the gate is not to be loosened.
+* **The excess from 700 to 900 GeV was a fluctuation** (H1, *agent-run*,
+  merged at `9655afce`): against 0.496001 fb from the quadrature above
+  700 GeV, the gate's five seeds read +3.1σ; 20 fresh seeds in one open
+  run 0.495722 ± 0.000243 (−1.15σ, spread over quoted error 1.00); 20
+  fresh seeds of every slice sum to 0.496028 ± 0.000276 (+0.10σ); the
+  command's own integrand on a grid without the sampler 0.495999. Over
+  all slices χ²/dof 0.99 on 361; mean slice pull 0.00 ± 0.24, so an
+  offset of the gate's size is excluded at 6σ and one below 0.1% is
+  not. My premise was wrong: the thresholds are sums of the same
+  slices, not independent runs. Gate, seeds and limits unchanged; a
+  grid test added. *Manager-run* on the merged tip: fmt, both clippy
+  lines.
