@@ -52,7 +52,8 @@ impl Session {
             .expect("spawn vibegraph")
     }
 
-    /// The ldjson stream of an integration of `input`.
+    /// The ldjson stream of an integration of `input`, whose process lines
+    /// `inspect` is checked to read back from the artifact.
     fn integrate(&self, input: &str, seed: u32) -> Vec<Value> {
         self.integrate_with(input, seed, &[])
     }
@@ -77,7 +78,14 @@ impl Session {
             "3",
             "--output-ldjson",
         ];
-        objects(&self.run(&[&args, extra].concat()))
+        let stream = objects(&self.run(&[&args, extra].concat()));
+        let inspected = objects(&self.run(&["inspect", "run/grid.bin.zst", "--output-ldjson"]));
+        assert_eq!(
+            lines(result(&inspected)),
+            lines(result(&stream)),
+            "inspect reads back other process lines than integrate reported"
+        );
+        stream
     }
 
     /// Neither the scan of `stream`, the integration's, nor a generation's own

@@ -190,6 +190,7 @@ fn an_artifact_banked_without_the_scan_generates_by_scanning() {
     assert!(without.stored_maxima.is_none());
     // Written again without the maxima, the two artifacts are the same file.
     with.stored_maxima = None;
+    with.maxima_scan = None;
     let (a, b) = (dir.join("with.bin.zst"), dir.join("without.bin.zst"));
     with.write_to_path(&a, false).unwrap();
     without.write_to_path(&b, false).unwrap();

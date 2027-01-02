@@ -26,7 +26,8 @@ use tracing::{info, warn};
 
 use crate::amplitude_probe::{self, ProbeError, PROBE_REL_TOL};
 use crate::artifact::{
-    channel_map_digest, partial_path, IntegrateArtifact, StoredMaxima, StoredScanBudget,
+    channel_map_digest, partial_path, IntegrateArtifact, MaximaScanRecord, ScanOrigin,
+    StoredMaxima, WRITER_VERSION,
 };
 use crate::budget::StopSignal;
 use crate::cuts::{Cuts, ForcedResonances};
@@ -514,6 +515,8 @@ pub enum MaximaSource {
 pub enum ScanSource {
     /// `integrate`'s own, under its default recipe.
     Integrate,
+    /// `scan-maxima`'s, at a recipe somebody chose.
+    ScanMaxima,
     /// The generation's own.
     Generate,
 }
@@ -543,15 +546,22 @@ impl ScanSummary {
     /// unit, or `None` where it stores none.
     pub fn stored(artifact: &IntegrateArtifact, observable: Observable) -> Option<Self> {
         let stored = artifact.stored_maxima.as_ref()?;
+        let record = artifact.maxima_scan.as_ref();
         let summed: f64 = stored.channels.iter().map(|c| c.w_max).sum();
         let summed_maximum = summed * observable.per_natural_unit();
         Some(ScanSummary {
             budget: stored.budget.into(),
             excess_share: stored.excess_share,
             seed: stored.seed,
-            source: ScanSource::Integrate,
+            source: match record.map(|r| &r.origin) {
+                None | Some(ScanOrigin::Integration) => ScanSource::Integrate,
+                Some(ScanOrigin::Command { .. }) => ScanSource::ScanMaxima,
+            },
             summed_maximum,
-            expected_acceptance: expected_acceptance(artifact, summed_maximum),
+            expected_acceptance: record.map_or_else(
+                || expected_acceptance(artifact, summed_maximum),
+                |r| r.expected_acceptance,
+            ),
         })
     }
 }
@@ -562,6 +572,27 @@ impl ScanSummary {
 /// negative.
 pub fn expected_acceptance(artifact: &IntegrateArtifact, summed_maximum: f64) -> f64 {
     artifact.sigma_abs_pb.unwrap_or(artifact.sigma_pb) / summed_maximum
+}
+
+impl MaximaScanRecord {
+    /// The record of `maxima`, which `origin` scanned with this build on
+    /// `artifact`, whose cross section is in `observable`'s unit.
+    pub fn of(
+        artifact: &IntegrateArtifact,
+        maxima: &StoredMaxima,
+        observable: Observable,
+        origin: ScanOrigin,
+    ) -> Self {
+        let summed: f64 = maxima.channels.iter().map(|c| c.w_max).sum();
+        MaximaScanRecord {
+            origin,
+            writer_version: WRITER_VERSION.to_string(),
+            expected_acceptance: expected_acceptance(
+                artifact,
+                summed * observable.per_natural_unit(),
+            ),
+        }
+    }
 }
 
 /// How far a run goes.
@@ -987,22 +1018,11 @@ fn declared_reweights(plan: Option<&ReweightPlan>) -> Vec<(String, String)> {
     .unwrap_or_default()
 }
 
-/// `budget` as an artifact records it, or `None` for a budget no artifact
-/// stores (a scaled share: `integrate` scans on the share itself).
-fn stored_budget(budget: ScanBudget) -> Option<StoredScanBudget> {
-    match budget {
-        ScanBudget::PerChannel(n) => Some(StoredScanBudget::PerChannel(n as u64)),
-        ScanBudget::IntegrationShare => Some(StoredScanBudget::IntegrationShare),
-        ScanBudget::ScaledShare(_) => None,
-    }
-}
-
 /// A scan's maxima with the recipe `options` ran it under, on the options'
 /// seed itself ([`Stage::ScanOnly`]).
 fn stored_maxima(scan: &Unweighter, options: &GenerateOptions<'_>) -> StoredMaxima {
     StoredMaxima {
-        budget: stored_budget(options.scan_points)
-            .expect("integrate stores maxima scanned on a budget an artifact records"),
+        budget: options.scan_points.into(),
         excess_share: options.max_rule.excess_share(),
         seed: options.seed,
         channels: scan.stored_channels(),
@@ -1030,8 +1050,7 @@ fn stored_maxima_mismatch(
     artifact: &IntegrateArtifact,
     options: &GenerateOptions<'_>,
 ) -> Option<String> {
-    let asked = stored_budget(options.scan_points);
-    if asked != Some(stored.budget) {
+    if options.scan_points != ScanBudget::from(stored.budget) {
         return Some(format!(
             "--scan-points asks for {}, the stored maxima were scanned on {}",
             describe_scan_budget(options.scan_points),
@@ -3021,6 +3040,8 @@ mod tests {
             min_refine_accepted: None,
             lanes: None,
             sigma_abs_pb: None,
+            maxima_scan: None,
+            process_lines: None,
             process: "u u~ > e+ e-".to_string(),
             proc_card: text.to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),

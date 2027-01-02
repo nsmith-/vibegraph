@@ -142,6 +142,17 @@ impl From<StoredScanBudget> for ScanBudget {
         match budget {
             StoredScanBudget::PerChannel(n) => ScanBudget::PerChannel(n as usize),
             StoredScanBudget::IntegrationShare => ScanBudget::IntegrationShare,
+            StoredScanBudget::ScaledShare(k) => ScanBudget::ScaledShare(k as usize),
+        }
+    }
+}
+
+impl From<ScanBudget> for StoredScanBudget {
+    fn from(budget: ScanBudget) -> Self {
+        match budget {
+            ScanBudget::PerChannel(n) => StoredScanBudget::PerChannel(n as u64),
+            ScanBudget::IntegrationShare => StoredScanBudget::IntegrationShare,
+            ScanBudget::ScaledShare(k) => StoredScanBudget::ScaledShare(k as u64),
         }
     }
 }

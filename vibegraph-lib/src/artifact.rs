@@ -162,7 +162,15 @@ use crate::vegas::{GridRule, VegasGrid};
 /// its relative error against. The only change is that one trailing field: a
 /// file of version 29 or older is read with none recorded. A version-29 reader
 /// refuses a version-30 file by its version.
-pub const FORMAT_VERSION: u32 = 30;
+///
+/// `31` appends how the stored maxima came to be
+/// ([`IntegrateArtifact::maxima_scan`]) and each process line's own cross
+/// section ([`IntegrateArtifact::process_lines`]), and adds a stored scan
+/// budget, [`StoredScanBudget::ScaledShare`], after the two there were. A file
+/// of version 30 or older is read with neither field recorded: its maxima, if
+/// any, are `integrate`'s own. A version-30 reader refuses a version-31 file by
+/// its version.
+pub const FORMAT_VERSION: u32 = 31;
 
 /// The release recorded as the writer of an artifact this build writes.
 pub const WRITER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -187,6 +195,10 @@ const LANELESS_VERSION: u32 = 28;
 
 /// The last format version that records no `Σ|w|`.
 const ABSLESS_VERSION: u32 = 29;
+
+/// The last format version that records neither how its maxima were scanned nor
+/// a cross section per process line.
+const SCAN_RECORDLESS_VERSION: u32 = 30;
 
 /// The [`MODEL_READER_VERSION`] a file of format [`READERLESS_VERSION`] or
 /// older is read as: the reader of every build that wrote such a file and
@@ -779,10 +791,75 @@ pub struct IntegrateArtifact {
     /// Last, so an older payload decodes by appending the absent value. `None`
     /// for a file of version 29 or older.
     pub sigma_abs_pb: Option<f64>,
+    /// How [`stored_maxima`](Self::stored_maxima) came to be. `None` where the
+    /// file stores none, and for a file of version 30 or older, whose stored
+    /// maxima are `integrate`'s own.
+    pub maxima_scan: Option<MaximaScanRecord>,
+    /// Each process line's own cross section, in card order. Last, so an older
+    /// payload decodes by appending the absent values. `None` for a file of
+    /// version 30 or older.
+    pub process_lines: Option<Vec<ProcessLineTotal>>,
 }
 
-/// The unweighting maxima `integrate` scanned on its own frozen grids, the scan
-/// `generate` would otherwise repeat in every job.
+/// Who chose the recipe the stored maxima were scanned under, and what the scan
+/// predicts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MaximaScanRecord {
+    pub origin: ScanOrigin,
+    /// The vibegraph version that ran the scan, which for a `scan-maxima` need
+    /// not be the one that ran the integration.
+    pub writer_version: String,
+    /// Accepted events per trial the maxima predict
+    /// ([`expected_acceptance`](crate::generate::expected_acceptance)), before
+    /// any `--max-scale`.
+    pub expected_acceptance: f64,
+}
+
+/// Which command scanned the stored maxima.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ScanOrigin {
+    /// `integrate`'s own scan, under its default recipe. A generation reads it
+    /// only where its own recipe is the same.
+    Integration,
+    /// `vibegraph scan-maxima`, at a recipe somebody chose: a generation that
+    /// names no recipe takes this one.
+    Command {
+        /// SHA-256 of the artifact file the scan read.
+        scanned_sha256: String,
+    },
+}
+
+/// One process line's cross section, or that of the neighbouring lines a run
+/// could not tell apart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProcessLineTotal {
+    /// The lines, counted from 0 among the card's `generate` and `add process`
+    /// lines. Several only for a run started from a diagram artifact, where
+    /// neighbouring lines carry one process number.
+    pub lines: Vec<usize>,
+    /// Their cross section together, in the run's observable unit (pb, or GeV
+    /// for a decay).
+    pub sigma: f64,
+    pub sigma_err: f64,
+    /// Why the cross section is zero, where it is.
+    pub zeroed_by: Option<LineZero>,
+}
+
+/// Why a process line's cross section is zero.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LineZero {
+    /// The cuts rejected every point: `cut` is the run-card parameter that alone
+    /// does so, where one was found, and `why` says it in words.
+    Cuts { cut: Option<String>, why: String },
+    /// Every subprocess passes through a coupling that is zero at the card.
+    VanishingMatrixElement,
+    /// Points passed the cuts and none carried weight.
+    NoWeight,
+}
+
+/// The unweighting maxima `integrate` or `scan-maxima` scanned on the
+/// artifact's frozen grids, the scan `generate` would otherwise repeat in every
+/// job. [`IntegrateArtifact::maxima_scan`] says which.
 ///
 /// The scan is `generate`'s own ([`crate::generate::scan_maxima`]): the same
 /// integrand built from the artifact, the same [`Unweighter`](crate::unweight::Unweighter)
@@ -817,6 +894,9 @@ pub enum StoredScanBudget {
     /// Each channel scanned on the points the integration spent on it per
     /// iteration.
     IntegrationShare,
+    /// Each channel scanned on this many times the points the integration spent
+    /// on it per iteration. Last, so the encodings of the other two stand.
+    ScaledShare(u64),
 }
 
 /// What one channel's stored scan found.
@@ -988,6 +1068,11 @@ impl IntegrateArtifact {
                     // The trailing `Option` tag of an absent `Σ|w|`.
                     raw.push(0);
                 }
+                if version <= SCAN_RECORDLESS_VERSION {
+                    // The trailing `Option` tags of an absent scan record and
+                    // absent process-line totals.
+                    raw.extend([0, 0]);
+                }
                 bincode::deserialize(&raw).map_err(ArtifactError::Decode)?
             }
             found => {
@@ -1098,6 +1183,8 @@ mod tests {
             min_refine_accepted: None,
             lanes: None,
             sigma_abs_pb: None,
+            maxima_scan: None,
+            process_lines: None,
             process: "p p > e+ e-".to_string(),
             proc_card: "import model sm\ngenerate p p > e+ e-\n".to_string(),
             model: ModelIdentity::interned_sm(SMRestrict::Default),
@@ -1489,13 +1576,13 @@ mod tests {
         assert!(a.stored_maxima.is_none());
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[current.len() - 4..],
-            [0, 0, 0, 0],
-            "the absent maxima's, refinement guard's, lane width's and Σ|w|'s tags are last"
+            current[current.len() - 6..],
+            [0; 6],
+            "the absent maxima's, refinement guard's, lane width's and Σ|w|'s tags, then the scan record's and the process lines', are last"
         );
         let mut raw = READERLESS_VERSION.to_le_bytes().to_vec();
         raw.extend_from_slice(&current[4..8]);
-        raw.extend_from_slice(&current[12..current.len() - 4]);
+        raw.extend_from_slice(&current[12..current.len() - 6]);
 
         let dir = scratch_dir("v25");
         let path = dir.join("v25.bin.zst");
@@ -1519,12 +1606,12 @@ mod tests {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[current.len() - 4..],
-            [0, 0, 0, 0],
-            "the absent maxima's, refinement guard's, lane width's and Σ|w|'s tags are last"
+            current[current.len() - 6..],
+            [0; 6],
+            "the absent maxima's, refinement guard's, lane width's and Σ|w|'s tags, then the scan record's and the process lines', are last"
         );
         let mut raw = MAXIMALESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 4]);
+        raw.extend_from_slice(&current[4..current.len() - 6]);
 
         let dir = scratch_dir("v26");
         let path = dir.join("v26.bin.zst");
@@ -1548,12 +1635,12 @@ mod tests {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[current.len() - 3..],
-            [0, 0, 0],
-            "the absent guard's, lane width's and Σ|w|'s tags are last"
+            current[current.len() - 5..],
+            [0; 5],
+            "the absent guard's, lane width's and Σ|w|'s tags, then the scan record's and the process lines', are last"
         );
         let mut raw = GUARDLESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 3]);
+        raw.extend_from_slice(&current[4..current.len() - 5]);
 
         let dir = scratch_dir("v27");
         let path = dir.join("v27.bin.zst");
@@ -1583,12 +1670,12 @@ mod tests {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
         assert_eq!(
-            current[current.len() - 2..],
-            [0, 0],
-            "the absent lane width's and Σ|w|'s tags are last"
+            current[current.len() - 4..],
+            [0; 4],
+            "the absent lane width's and Σ|w|'s tags, then the scan record's and the process lines', are last"
         );
         let mut raw = LANELESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 2]);
+        raw.extend_from_slice(&current[4..current.len() - 4]);
 
         let dir = scratch_dir("v28");
         let path = dir.join("v28.bin.zst");
@@ -1617,9 +1704,13 @@ mod tests {
     fn a_version_29_artifact_is_read_with_no_sigma_abs() {
         let a = sample_artifact();
         let current = bincode::serialize(&a).unwrap();
-        assert_eq!(current.last(), Some(&0), "the absent Σ|w|'s tag is last");
+        assert_eq!(
+            current[current.len() - 3..],
+            [0; 3],
+            "the absent Σ|w|'s tag, then the scan record's and the process lines', are last"
+        );
         let mut raw = ABSLESS_VERSION.to_le_bytes().to_vec();
-        raw.extend_from_slice(&current[4..current.len() - 1]);
+        raw.extend_from_slice(&current[4..current.len() - 3]);
 
         let dir = scratch_dir("v29");
         let path = dir.join("v29.bin.zst");
@@ -1641,6 +1732,89 @@ mod tests {
             Some((0.1_f64 + 0.2).to_bits())
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A version-30 file is read with no scan record and no process-line totals,
+    /// its stored maxima as they were: the payload is this build's encoding of
+    /// such an artifact less the two trailing tags, and it reads back to the same
+    /// bytes but for the version. Both records survive the round trip.
+    #[test]
+    fn a_version_30_artifact_is_read_with_no_scan_record() {
+        let mut a = sample_artifact();
+        a.stored_maxima = Some(StoredMaxima {
+            budget: StoredScanBudget::IntegrationShare,
+            excess_share: 0.003,
+            seed: 9,
+            channels: vec![StoredChannelMaximum {
+                w_max: 2.0,
+                w_peak: 3.0,
+                nonzero: 900,
+                tail_index: Some(1.9),
+            }],
+        });
+        a.sigma_abs_pb = Some(a.sigma_pb);
+        let current = bincode::serialize(&a).unwrap();
+        assert_eq!(current[current.len() - 2..], [0; 2]);
+        let mut raw = SCAN_RECORDLESS_VERSION.to_le_bytes().to_vec();
+        raw.extend_from_slice(&current[4..current.len() - 2]);
+
+        let dir = scratch_dir("v30");
+        let path = dir.join("v30.bin.zst");
+        std::fs::write(&path, zstd::encode_all(raw.as_slice(), ZSTD_LEVEL).unwrap()).unwrap();
+        let b = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(b.format_version, SCAN_RECORDLESS_VERSION);
+        assert_eq!(b.stored_maxima, a.stored_maxima);
+        assert_eq!(b.maxima_scan, None);
+        assert_eq!(b.process_lines, None);
+        let mut restamped = b.clone();
+        restamped.format_version = FORMAT_VERSION;
+        assert_eq!(bincode::serialize(&restamped).unwrap(), current);
+
+        a.maxima_scan = Some(MaximaScanRecord {
+            origin: ScanOrigin::Command {
+                scanned_sha256: "ab12".to_string(),
+            },
+            writer_version: "0.6.0".to_string(),
+            expected_acceptance: 0.1 + 0.2,
+        });
+        a.process_lines = Some(vec![
+            ProcessLineTotal {
+                lines: vec![0],
+                sigma: 0.0,
+                sigma_err: 0.0,
+                zeroed_by: Some(LineZero::Cuts {
+                    cut: Some("ptj2min".to_string()),
+                    why: "too few jets".to_string(),
+                }),
+            },
+            ProcessLineTotal {
+                lines: vec![1, 2],
+                sigma: 934.42,
+                sigma_err: 0.87,
+                zeroed_by: None,
+            },
+        ]);
+        a.write_to_path(&path, true).unwrap();
+        let back = IntegrateArtifact::read_from_path(&path).unwrap();
+        assert_eq!(back.maxima_scan, a.maxima_scan);
+        assert_eq!(back.process_lines, a.process_lines);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The scan budgets' encodings: the two older ones keep the tags every
+    /// written file holds, and the scaled share round-trips under the next.
+    #[test]
+    fn the_stored_budgets_keep_their_tags() {
+        for (budget, tag) in [
+            (StoredScanBudget::PerChannel(5), 0u32),
+            (StoredScanBudget::IntegrationShare, 1),
+            (StoredScanBudget::ScaledShare(7), 2),
+        ] {
+            let bytes = bincode::serialize(&budget).unwrap();
+            assert_eq!(bytes[..4], tag.to_le_bytes(), "{budget:?}");
+            let back: StoredScanBudget = bincode::deserialize(&bytes).unwrap();
+            assert_eq!(back, budget);
+        }
     }
 
     /// Stored maxima survive the round trip bit for bit, recipe included.

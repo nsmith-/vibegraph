@@ -52,6 +52,7 @@ use std::sync::OnceLock;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use vibegraph::artifact::LineZero;
 use vibegraph::budget::StopReason;
 use vibegraph::generate::{ScanSource, ScanSummary};
 use vibegraph::hadronic::Observable;
@@ -355,6 +356,19 @@ pub(crate) enum ZeroedBy {
     NoWeight,
 }
 
+impl From<&LineZero> for ZeroedBy {
+    fn from(zero: &LineZero) -> Self {
+        match zero {
+            LineZero::Cuts { cut, why } => ZeroedBy::Cuts {
+                cut: cut.clone(),
+                why: why.clone(),
+            },
+            LineZero::VanishingMatrixElement => ZeroedBy::VanishingMatrixElement,
+            LineZero::NoWeight => ZeroedBy::NoWeight,
+        }
+    }
+}
+
 /// One iteration of a run ([`vibegraph::budget::IterationRecord`]), its
 /// total in the result's unit.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -477,6 +491,7 @@ impl From<&ScanSummary> for MaximaScan {
             seed: scan.seed,
             origin: match scan.source {
                 ScanSource::Integrate => "integrate",
+                ScanSource::ScanMaxima => "scan-maxima",
                 ScanSource::Generate => "generate",
             },
             summed_maximum: scan.summed_maximum,
@@ -563,8 +578,8 @@ pub(crate) struct IntegrateResult {
     /// empty for fixed-energy beams and decays.
     pub(crate) multiplicities: Vec<MultiplicityResult>,
     /// Each process line's own cross section, in card order, whatever process
-    /// number the lines carry. `null` from `inspect`: the artifact does not
-    /// record it.
+    /// number the lines carry. `null` from `inspect` on an artifact of format 30
+    /// or older, which does not record it.
     pub(crate) process_lines: Option<Vec<ProcessLineResult>>,
     /// The scan of the unweighting maxima the artifact stores, `null` where it
     /// stores none.
