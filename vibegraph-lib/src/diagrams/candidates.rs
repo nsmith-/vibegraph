@@ -269,6 +269,10 @@ mod tests {
                 &[("u Z", None), ("u~ Z", None)],
                 &[("g Z", Some(&[0])), ("W+ Z g", None), ("Z g", Some(&[0]))],
             ),
+            (
+                &[("u u d", None), ("u d u", None)],
+                &[("g", None), ("g g", None)],
+            ),
             (&[("t", None)], &[("b b", None), ("W+", Some(&[0, 1]))]),
         ];
         let mut mirrored = 0;
@@ -313,5 +317,24 @@ mod tests {
         assert!(why.contains('t'), "{why}");
         let dropped_first = side(&[("g", Some(&[0])), ("t", Some(&[0]))], &model);
         assert!(dropped_first.refused.is_none() && dropped_first.dropped == 1);
+    }
+
+    /// A refused polarization refuses the process line, whichever side it is on
+    /// and whatever the line holds before it: `{00T}` on a photon is its two
+    /// helicities, since a massless boson has no helicity 0, and on a `Z` it
+    /// lists helicity 0 twice.
+    #[test]
+    fn a_refused_polarization_refuses_the_line() {
+        let model = sm_model(SMRestrict::Default);
+        for line in ["u u~ > v{00T} g", "v{00T} g > u u~"] {
+            for (bosons, refused) in [("a", false), ("a z", true), ("z a", true)] {
+                let text = format!("define v = {bosons}\ngenerate {line}");
+                let card = crate::diagrams::parse_proc_card(&text, &Default::default()).unwrap();
+                let sets = crate::diagrams::generate_from_proc_card(&card, &model);
+                let why = sets.err().map(|e| e.to_string());
+                let polarization = why.as_ref().map(|w| w.contains("listed twice"));
+                assert_eq!(polarization, refused.then_some(true), "{text}: {why:?}");
+            }
+        }
     }
 }

@@ -500,10 +500,10 @@ fn write_summary(summary: &Summary, path: &Path) -> std::io::Result<()> {
 ///
 /// Everything a caller waits for is complete before this is called: each output
 /// file is written by a function that closes it before it returns, and the
-/// result is flushed by `report`. What is left is memory: a large enumeration is
-/// millions of small allocations, which take seconds to free one by one and which
-/// the operating system takes back at once when the process exits. So nothing
-/// that can fail, or be killed, comes between the result and the exit.
+/// result is flushed by `report`. What is left is memory, which the operating
+/// system takes back at once when the process exits; a large enumeration is
+/// millions of small allocations, and freeing them one by one only delays that.
+/// So nothing that can fail, or be killed, comes between the result and the exit.
 fn report_last<S>(state: S, report: impl FnOnce(&S)) {
     report(&state);
     std::mem::forget(state);

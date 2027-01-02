@@ -775,6 +775,13 @@ mod tests {
             .as_ref()
             .unwrap()
             .contains(&"couplings")));
+        // A leg's mass and an exchanged boson's width are read without a coupling
+        // that holds them; the W is nowhere in the process.
+        let kinematic = |n: &str| {
+            let enters = record(&report, n).enters.as_ref().unwrap();
+            enters.contains(&"masses_widths")
+        };
+        assert!(kinematic("MT") && kinematic("WZ") && !kinematic("WW"));
     }
 
     /// The entering list against a direct evaluation: moving each non-zero

@@ -414,6 +414,11 @@ mod tests {
             PolyAnalysis::new(&model, &["MZ"]).amplitude_support(&mumu),
             None
         );
+        // `WZ` is in no coupling, so its only route to a refusal is the propagator.
+        let mut width = PolyAnalysis::new(&model, &["WZ"]);
+        assert_eq!(width.amplitude_support(&mumu), None);
+        let uu = diagrams("g g > u u~", &model);
+        assert!(width.amplitude_support(&uu).unwrap().is_constant());
     }
 
     #[test]
