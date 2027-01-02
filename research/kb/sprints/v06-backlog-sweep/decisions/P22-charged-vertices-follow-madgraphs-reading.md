@@ -30,6 +30,9 @@ The first is wrong in every release, the second since v0.2.3. 27 public models h
   refuse them by name and ask to integrate again. Grids of unaffected processes stay usable, format 24 and later. Old event samples carry no mark, so the release notes say it.
 
 **Contacts of four fermions** came second, by the same rule: [what changed](../sessions/A1-report.md#contacts-of-four-fermions). SMEFTsim's charged scalar and tensor
-operators together were off by −7.6% or +8.4% in σ from v0.2.3 to v0.5.1. Two classes of model still [lack a MadGraph row](../../../backlog/validation/smeft-contact-phases-lack-a-madgraph-row.md).
+operators together were off by −7.6% or +8.4% in σ from v0.2.3 to v0.5.1. dim6top's tensor contacts are refused, before and after ([item](../../../backlog/feature/dim6top-tensor-contacts-refused.md)).
+
+**On models of the CMS store** (MadGraph 3.7.1, 2027-01-02), nine processes agree per helicity and colour flow: SMEFTsim U35 with a complex CKM element, `SM_Composite_Top_Ops_UFO`, whose neutral vertices read the top's momentum, and
+`2HDM_UFO`. On the last one `b b~ > w+ h-` at 1500 GeV and the model's default card read 40.845(25) pb before; it reads 1.3590(8) now, and MadGraph gives 1.357(1).
 
 **To undo.** The fix is not meant to be undone. The refusal (75652a73) and the warning (1d0286b9) are commits of their own.

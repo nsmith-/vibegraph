@@ -530,7 +530,7 @@
   point-by-point comparison, which tells ours from theirs without trusting a sampler.
 * Card 351 by single lines: one jet 6.494(34) nb here, 6.424(27) in 3.7.1; three jets 2.553(45), 2.534(36) against 2.439(9); four jets 1.546(93), stopped. With the merged run's zero-jet part the sum is 25.12(11) nb against 25.19(6) on record.
 * **A1's contacts merged** (2dfeb706). Authors, trailers and scope checked. The item on four-fermion contacts is closed: every toy structure agrees with MadGraph or is refused, the operators are listed, the release paragraph is in the report. Filed:
-  [two rows that wait for the owner](../../backlog/validation/smeft-contact-phases-lack-a-madgraph-row.md).
+  two rows that wait for the owner (answered below).
 * **Card 351's three-jet line is high:** four seeds 2.576(21) nb against MadGraph's 2.439(9); MadGraph's iterations weighted by points give 2.492. By class, quark-quark to gluon and two quarks differs most, 478(11) against 417(3) pb. Two jets agree in every
   class. Single flavours are running; `u u~ > ve ve~ g d d~` agrees within 1%, 361 against 357.5 fb.
 * **Gate on 9477de89** (A1's contacts in), run by the orchestrator under load: 2912 passed, 1 failed, 34 ignored; the failure is the known signal race. The contact σ repeated: 111.86(3), 131.20(4), 120.91(4) pb against MadGraph's 111.90(3), 131.22(4), 120.96(3).
@@ -548,3 +548,5 @@
 * **The three-jet gap is closed on the card's own cuts.** `u d > ve ve~ g u d`, MadGraph 3.7.1 with fixed points: 10.817(14) pb, against 10.78(3) here and 10.31(2) from its normal run. Without matching and at fixed scales 8.099(13) against 8.116(32) and 7.819(14). MadEvent's normal
   run reads this process 3–5% low.
 * A1's permission check refused to import the CMS store's models. The owner gave the permission to the orchestrator, who runs the MadGraph part; A1 prepares the rows.
+* **MadGraph on the CMS store's models,** run by the orchestrator with A1's generator: nine rows on SMEFTsim U35, `SM_Composite_Top_Ops_UFO` and `2HDM_UFO`, all in agreement per helicity and flow, eight at 3e-15 and `t g > t g` at 2.4e-12. The amplitudes are committed (11727405), the models are not. A σ beside them: `2HDM_UFO`, `b b~ > w+ h-`
+  at 1500 GeV gives 1.3590(8) pb now, 1.357(1) in MadGraph and 40.845(25) before A1. The CKM phase is thereby measured. dim6top's tensor contacts turn out to be refused, not wrong: [new item](../../backlog/feature/dim6top-tensor-contacts-refused.md).
