@@ -435,7 +435,10 @@ struct HeavyRow {
 ///
 /// With a lepton pair it sees the axial triangle and box off the `Z` peak and their
 /// interference with the photon. Blind to an imaginary part, to a phase the amplitude shares
-/// with its Born, and to the configurations without a Born.
+/// with its Born, and to the configurations without a Born. Each of these processes has as
+/// many external gluons as powers of `αs`, so the logarithms of the scale and the finite parts
+/// of the massive counterterms cancel in the sum: [`with_massive_loops_the_interference_is_madloops`]
+/// has `g g > g g` for them.
 ///
 /// A row is held to `1e-9` of the whole Born of its point and to `1e-7` of its own. The worst
 /// are `1e-10` and `2e-8`, both in `g g > e+ e- u u~` at one point and the second in a row with
