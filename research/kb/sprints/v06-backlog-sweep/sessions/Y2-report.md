@@ -27,8 +27,8 @@ orchestrator's word), **leave**, **Found** (not hygiene, or not mine).
 | F9 | `gen_refused_card_sigma.sh`, `cli_refused_card_sigma*.rs`, two manifest rows | Named and described as "cards this crate refuses": of its 24 rows only `ee_photon_nocut` is refused as written | Correct the script's header now; renaming the files is a wider change | header none | header **fixed**, d9592719; names left |
 | F10 | `ufo/mod.rs` `vertex_binding`, `conjugate_couplings`, `partner_terms` | The docs say that a vertex of more than two fermions keeps its own couplings. It takes its partner's: no code there counts fermions, and the contact rows of `standalone_jamps` hold it to that | Correct three docs | none | **fixed**, d9592719 |
 | F11 | `ufo/partner_census.rs` | 278 lines under `#[cfg(test)]`: two `#[ignore]` listings that assert nothing. `list_contact_operators_the_partner_changes` models what the code did before the contact change, to compare with it | Delete the contact listing and its helpers (about 160 lines); keep or delete `list_vertices_read_through_their_partners`, a tool for reading a model's exposure | none to the product | **fixed**, 28769e16 |
-| F12 | `helas/eval/diagram_eval.rs` `split_chained_gamma5`, `ufo/bilinear.rs` `odd_chain_gamma5_split` | The same rewrite `γ⁵ → P_R − P_L` written by two sessions. Read again: the first runs before the line reading, and `as_written_if_same` can return its halves to the rooting, which never conjugates a `Gamma5` | See whether the first is still reached by a term with something to split; if not, delete it | touches amplitudes; identity oracle needed | **left**: not redundant, and the two differ on chains of three gammas |
-| F13 | `helas/eval/root_lorentz.rs` `conjugate_rerooted_chain` | The `Gamma5` arm: to be settled by a panic in it over the whole suite | Delete if nothing reaches it, or a unit test of it | amplitudes | **kept**, with a unit test, 21676432: a two-gamma chain with a `Gamma5` in a user model reaches it |
+| F12 | `helas/eval/diagram_eval.rs` `split_chained_gamma5`, `ufo/bilinear.rs` `odd_chain_gamma5_split` | The same rewrite `γ⁵ → P_R − P_L` written by two sessions. Read again: the first runs before the line reading, and `as_written_if_same` can return its halves to the rooting, which never conjugates a `Gamma5` | See whether the first is still reached by a term with something to split; if not, delete it | touches amplitudes; identity oracle needed | **left** (from reading, not from a probe): not redundant, and the two differ on chains of three gammas |
+| F13 | `helas/eval/root_lorentz.rs` `conjugate_rerooted_chain` | The `Gamma5` arm: to be settled by a panic in it over the whole suite | Delete if nothing reaches it, or a unit test of it | amplitudes | **kept**, with a unit test, 21676432: a panic in it fires in two unit tests and in at least twelve banked amplitude rows (`ttx_to_gg_ctg`, the two `ctwim` rows, nine of `toy_bilinear`) |
 | F14 | `ufo/bilinear.rs` `spinor_chain`, `chain_between` and `ufo/lorentz.rs` `LorentzTerm::spinor_chain`; gammas and momenta counted inline beside `LorentzTerm::momenta` | One walk written twice, one count four times | `LorentzTerm::momenta()` and a `gammas()` beside it; the two walks differ in what they refuse, so they stay | none | momenta **fixed**, 6fa85f2f; gammas and walks left |
 | F15 | `ufo/partner.rs` `on_slot`, `colour_form`, `image` | Index a slot list by an index read from the model's text | To be settled by a probe with malformed models | a refusal in place of a panic | **fixed**, fe1c892f, see below |
 | F16 | nine test modules | The loop that copies a committed toy model into a scratch directory is written nine times more or less alike, three of them this sprint | One helper, `tests/common/model_copy.rs`, included by path where the library's own tests need it | none | **fixed**, a63fdb57 |
@@ -107,9 +107,12 @@ now starts with the vertex's name.
 | `vertex_binding`, `check_leg_indices` | deleted | `a_lorentz_index_naming_no_leg_of_a_charged_vertex_is_refused` (panic, `partner.rs:305`) |
 | `compute_spin_map`, index check | moved out of reach | `a_spinor_index_naming_no_leg_is_refused_at_load` (panic) |
 | `check_slot_reps`, `f` and `d` on octets | deleted | `an_adjoint_index_off_an_octet_is_refused` (panic, `colorize.rs`) |
+| `partner_terms`, the rows given to `partner::image` | none given | `partner_terms_evaluate_to_the_vertexs_own_reading`, refused there as unreadable: that test is not vacuous |
+| `identity::hex` | no leading zeros | the two pinned-version tests and two known digests |
+| `conjugate_rerooted_chain`, `Gamma5` arm | does nothing | running when this was written |
 
-Still running when this was written: the rows passed to `partner::image`, the hexadecimal
-spelling, the order of `distinct_slots`, and a panic in the `Gamma5` arm of F13.
+Not caught: `distinct_slots` in decreasing order. No library test depends on the order, which
+the function's own doc states; the change kept it.
 
 ## Gate
 
