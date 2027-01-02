@@ -36,3 +36,14 @@ vertices, as known-wrong comparisons. The chiral scalars are wrong at complex co
 charged `Sigma` dipole with a projector, and a charged vertex that reads a fermion's momentum, are
 wrong at **real** coefficients too, by 14% and 48% on their rows. Without a fix, such a vertex should be
 refused.
+
+**Wrong at default parameters in public models (A1's census, 2027-01-02).** It compares the bound values of 296
+models. `2HDM_UFO` and `2HDM_NLO` have 108 such terms each, flavour-changing neutral Yukawas among them;
+the 331 model has 108, `TopFCNC_model_ATLAS` 24, `ALP_chiral_UFO` 16, five NMSSM models 8 each, and the Zp2HDM,
+SeesawTypeIII and RPVMSSM archives 3 to 6 each. `MSSM_SLHA2` of the MadGraph
+checkout has 4, on `x2- x1+ A0` and its conjugate: the sign is wrong, 6.5093e-4 against -6.5093e-4.
+
+**Size (A1, 2027-01-02, one seed).** `b b~ > x1+ x2-` at 1500 GeV on `MSSM_SLHA2`'s own default card: 9.365(6) fb,
+where MadGraph 3.7.1 gives 6.816(5). That is 37% high. With A1's fix it is 6.818(4).
+The orchestrator's own runs of that card, before the fix (72caaf3c) and 5 seeds a side: 9.3609(20) fb against
+MadGraph's 6.8162(28), 37.3% high.

@@ -219,14 +219,19 @@ const EXACT_ANGLE_ROWS: &[(&str, i32)] = &[("ee_to_wpwm", 24), ("ee_to_wpwm_cw",
 const ANGLE_EVENTS: usize = 2_000_000;
 
 /// Rows whose reported scale columns (`SCALUP`, `AQCDUP`) are informational
-/// while every other column gates: the record's scale spectrum disagrees with
-/// MadGraph's banked sample under any accept/reject pass. A census on the
-/// gate's own grids and maxima, seeds `0x5a4d0001`–`3`, puts `D` at
-/// `0.025`–`0.031` (KS `p` down to `1.2e-5`) for both the trial-by-trial
-/// generator and the blocked parallel one, which agree with each other (two-sample
-/// `p` 0.62–1.0) while the kinematic columns of both pass. The disagreement is in
-/// the scale the record reports, not in the sampling. The columns are still
-/// computed and reported on every run, so a fix shows as a change in them.
+/// while every other column gates, because MadEvent's printed scale is not a
+/// function of the event it prints. On 404 of 10000 events of
+/// `uux_to_ccx_emmm_qcd0` it differs from the scale of MadEvent's own channel on
+/// the record's own momenta: grouped MadEvent clusters the point before its
+/// symmetry permutation, and `checkbw` keeps on-shell flags an earlier event set.
+/// `madevents_printed_scales_miss_the_draw_its_channels_follow`
+/// (`tests/validate_kt_cluster.rs`) measures both.
+///
+/// Against the banked sample, seeds `0x5a4d0001`–`3` read `D` 0.019–0.027 (KS `p`
+/// 2.6e-4 to 1.6e-2); against a MadEvent with both corrected, `p` 0.17–0.89 at two
+/// seeds of its own. [`P_FLOOR`] is reached at `D` about 0.028 here, so which
+/// seeds meet it is sampling noise and a pass says nothing. The columns are
+/// computed and reported on every run.
 const SCALE_INFO_ROWS: &[&str] = &["uux_to_ccx_emmm_qcd0"];
 
 /// Every fixed-beam row whose `samples` cell the manifest puts in the banked

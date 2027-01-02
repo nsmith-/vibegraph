@@ -76,6 +76,21 @@ is a diagnosis, not a tolerance. In production the generator owns its state and
 the pure-function reading is correct; only a replay of those two runs needs the
 flags.[^n28-k32]
 
+**Size where a weight would read it.** On a 10 000-event replay of
+`uux_to_ccx_emmm_qcd0`, 142 events carry flags and 86 change scale, `μR` and
+`SCALUP` together: 75 down, by a factor of three at the median, and 11 up, by at
+most two. `α_s(μR)` then moves by a factor 0.92–1.16, so
+
+| weight ∝ | factor on the 86 events | mean over them | mean over all 10 000 |
+|---|---|---|---|
+| α_s | 0.92–1.16 | 1.12 | +0.10 % |
+| α_s² | 0.84–1.34 | 1.26 | +0.22 % |
+| α_s⁴ | 0.71–1.80 | 1.60 | +0.52 % |
+
+This row has no α_s, so these are its kinematics reweighted, not a measured
+effect on any cross section. MadEvent's handling is listed in
+[madgraph-defects](../validation/madgraph-defects.md).
+
 ## The printed scales of the 2 → 6 row
 
 `uux_to_ccx_emmm_qcd0`'s `SCALUP` and `AQCDUP` spectra sit off vibegraph's

@@ -1,7 +1,7 @@
 ---
 type: Design
 title: The toy UFO models as validation instruments
-description: "vibegraph_toy_UFO and vibegraph_toy_color_UFO put one Lorentz or colour structure in one vertex, so conventions no SM or SMEFT process isolates are gated against MadGraph; vibegraph_toy_majorana_UFO and vibegraph_toy_fnv_UFO are refusal fixtures for the fermion flow the evaluator does not implement."
+description: "vibegraph_toy_UFO and vibegraph_toy_color_UFO put one Lorentz or colour structure in one vertex, so conventions no SM or SMEFT process isolates are gated against MadGraph; vibegraph_toy_majorana_UFO and vibegraph_toy_fnv_UFO hold the fermion flows no SM process has, compared with MadGraph per diagram."
 status: draft
 tags: [validation, ufo, toy-model, colour, lorentz]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-09}
@@ -19,12 +19,13 @@ sources:
 
 Four small UFO models live under `validation/ufo/` (MIT, written here):
 `vibegraph_toy_UFO` and `vibegraph_toy_color_UFO`, the MadGraph-gated
-instruments this page is mostly about, and the two refusal fixtures
-`vibegraph_toy_majorana_UFO` and `vibegraph_toy_fnv_UFO` ([below](#the-refusal-fixtures)).
+instruments this page is mostly about, and the two fermion-flow models
+`vibegraph_toy_majorana_UFO` and `vibegraph_toy_fnv_UFO` ([below](#the-fermion-flow-models)).
 None is physics anyone
 would simulate. Each vertex holds one structure that no model in reach isolates,
-with couplings chosen so the structure is visible in `|M|²`, and every row is
-gated against MadGraph at every level. MadGraph imports any UFO directory, so
+with couplings chosen so the structure is visible in `|M|²`. The rows of the first
+two are gated against MadGraph at every level, those of the fermion-flow models per
+diagram. MadGraph imports any UFO directory, so
 they use the same oracle machinery as the SM and
 [SMEFTsim rows](non-sm-rows.md).[^n35-t1][^toy-rs]
 
@@ -53,8 +54,8 @@ not from reading it.[^n35-gated]
 | `vibegraph_toy_color_UFO` | all scalars: two distinct colour triplets `p3`, `r3` (distinct because `Epsilon(1,2,3)` is antisymmetric), a triplet and a sextet diquark | `Epsilon`/`EpsilonBar`; `K6`/`K6Bar` (sextet leg first, per `color_algebra.py`); every Lorentz structure the scalar `1` |
 
 The colour model is all-scalar because two fermions reach a diquark only
-through a fermion-number-violating vertex, i.e. charge conjugation, which is
-out of scope.[^n35-t1] Restrict cards select one structure family at a time
+through a fermion-number-violating vertex, i.e. charge conjugation, which would
+test two things at once.[^n35-t1] Restrict cards select one structure family at a time
 (`restrict_{dipole,tensor,yukawa,dcolor,all}`, `restrict_{eps,k6,all}`).
 
 The six rows, all gated in `diagrams`, `amplitudes`, `integrals` and
@@ -134,27 +135,20 @@ process carrying the same structure before believing a convention it fixes. This
 is the general point of
 [oracle blind spots](oracle-blind-spots-and-non-vacuity.md).
 
-## The refusal fixtures
+## The fermion-flow models
 
-`vibegraph_toy_majorana_UFO` and `vibegraph_toy_fnv_UFO` are gated by no
-MadGraph row. Each puts one fermion flow the evaluator cannot build in a
-model beside a Dirac process that it can, so a test shows the refusal is
-per process rather than per model. Neither has restrict cards: every parameter
-runs at its default. Both are used only by
-`vibegraph-cli/tests/cli_fermion_flow.rs`, which runs `vibegraph integrate
---ufo-dir` on them and asserts which refusal
-(`ConvertError::MajoranaFermion` or `ConvertError::FermionNumberViolation`,
-from `Diagram::check_fermion_flow`) fires.
+`vibegraph_toy_majorana_UFO` and `vibegraph_toy_fnv_UFO` each put one fermion
+flow no Standard Model process has beside a Dirac process. Neither has restrict
+cards: every parameter runs at its default. Their rows are not in the manifest.
+`validation/madgraph/gen_standalone_jamps.py` banks MadGraph's `AMP()` per
+diagram and helicity, and `vibegraph-lib/tests/standalone_jamps.rs` compares
+them. `vibegraph-cli/tests/cli_fermion_flow.rs` runs `vibegraph integrate
+--ufo-dir` on both models and asserts that each process integrates.
 
-| model | fields | what it holds | processes |
+| model | fields | what it holds | rows |
 |---|---|---|---|
-| `vibegraph_toy_majorana_UFO` | Dirac lepton `lt`, Majorana fermion `nt` (`name == antiname`), neutral vector `vt`, charged scalar `sc` (4 fields, 4 vertices) | `V_ltltvt` and `V_ntntvt` (`FFV1`) and the pair `V_ltntsc`/`V_ntltsc` (`FFS1`) that puts `nt` on a line with `lt` | `lt~ lt > nt nt`: `nt` on external legs, refused; `lt~ lt > sc sc~`: `nt` as a t-channel propagator only, refused; `lt~ lt > lt~ lt`: integrates |
-| `vibegraph_toy_fnv_UFO` | Dirac fermions `at` and `bt`, neutral vector `vt`, diquark-like scalar `dq` (4 fields, 4 vertices) | `V_atbtdq` = [`at`, `bt`, `dq~`] and its conjugate `V_atbtdqc`: two particles (or two antiparticles) on one fermion line, with no `C` in the `FFS1` structure | `at bt > at bt`: reaches the diquark vertex, refused; `at~ at > at~ at`: integrates |
-
-The Majorana `lt~ lt > sc sc~` refusal is stricter than the evaluator needs:
-the line has a particle end and an antiparticle end, so a Dirac evaluation
-could be right, but nothing validates it (see
-[Majorana fermions](../sprints/v023-orders-majorana-timeouts/sessions/L-M1-report.md)).
+| `vibegraph_toy_majorana_UFO` | Dirac lepton `lt`, Majorana fermion `nt` (`name == antiname`), neutral vector `vt`, charged scalar `sc` (4 fields, 4 vertices) | `V_ltltvt` and `V_ntntvt` (`FFV1`) and the pair `V_ltntsc`/`V_ntltsc` (`FFS1`) that puts `nt` on a line with `lt` | `lt~ lt > nt nt`, `lt~ lt > sc sc~`, `sc sc~ > nt nt`, `nt lt > nt lt`, `nt nt > lt lt~`, `lt~ lt > nt nt vt` |
+| `vibegraph_toy_fnv_UFO` | Dirac fermions `at` and `bt`, neutral vector `vt`, diquark-like scalar `dq` (4 fields, 4 vertices) | `V_atbtdq` = [`at`, `bt`, `dq~`] and its conjugate `V_atbtdqc`: two particles (or two antiparticles) on one fermion line, with no `C` in the `FFS1` structure | `at bt > at bt`, `at bt > dq vt`, `dq~ vt > at~ bt~` |
 
 ## Blind spots of the colour oracles
 

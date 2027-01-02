@@ -239,3 +239,61 @@
   such cards were refused. Its numbers, not re-run yet: `dy_two_lists` 481.93(24) against MadEvent's 481.89(34)
   pb over 5 seeds a side; 96 other cards enumerate to identical artifacts. Read by the orchestrator: the flat
   list that the reweighting still takes only feeds its refusal of every `$` card.
+* **V1, interim.** Item 2 is pushed (712cae98): each pairing amplitude of identical decay products has its own veto, and
+  the cut weights are shares of the vetoed amplitudes. Its numbers, not re-run yet: `cut_decays = T` gives
+  124.46 ab over 5 seeds, where R2 measured 124.4; `zev_veto` in single mode pulls by -0.32, and in the default mode it
+  deviates by +0.67%, as the registered deviation without the veto does (+0.82%). Its full gate has started.
+* **G2, second part, merged** (4cd48a13): `ORDER==v` spends its value vertex by vertex, and a negative value under
+  `==` or `>` is refused ([P14](decisions/P14-refuse-negative-values-under-equals-and-above.md)). Both items are
+  closed. The counts 9, 3, 12 and 16 are the ones the orchestrator read from MadGraph before. Re-run
+  by the orchestrator: both test files pass as merged, and without the change the three named tests fail, on the
+  eight rows of the report. Releases v0.2.2 to v0.5.1 are affected, only on a model with a negative
+  order; no banked row has one.
+* **The orchestrator's mistake, found by G2:** merge 05a6c7e4 committed a MadGraph model cache,
+  `py3_model.pkl`. It is removed and such files are now ignored. No other merge added a file that is in
+  neither parent.
+* **A1, interim.** Its matching of charged vertices to their conjugates now leaves 11 model families unmatched, from 73
+  models before. A refusal by name for the rest is declined: `d~ s a` alone would stop every new-physics Drell–Yan
+  card of SMEFTsim's general model, which is right today at real coefficients. Vertices whose partner is
+  split over two couplings get the sum; those with no partner in the model are refused. One public model that is
+  wrong at its default card, 2HDM, is to be compared with MadGraph before and after.
+* **For the owner's list.** MadGraph runs a UFO's Python when it imports it, so the sessions' permission checks refuse
+  to run downloaded models. Not measured for that reason: 2HDM_UFO, Vector_Triplet and X53 (A1), and the
+  heavy-neutral-lepton model (D1). Nobody worked around it. A1 uses its own toys, and the MSSM of the pinned
+  MadGraph with complex mixing matrices.
+* **S1's follow-ups merged.** The stale on-shell flags are in the defect register with a MadGraph-only reproducer, and
+  their outcome is [P13](decisions/P13-do-not-reproduce-stale-on-shell-flags.md). Filing upstream is the owner's, and the
+  reproducer must first run on MadGraph's latest release. The dump writer is about 17 times faster on one
+  channel, with an identical dump. Read by the orchestrator, not re-run.
+* **D1 merged** (a3ab9487): decay chains that stitch a boson, a Dirac fermion or a Majorana run, where they were
+  refused. The refusal had hidden a double-counted diagram (`n n Z` with both decaying: 4 where MadGraph has 3),
+  also fixed. The item stays open for the heavy-neutral-lepton rows and the 38 private cards. Filed:
+  `validation/c-odd-structure-on-identical-dirac-pair-accepted`. D1 goes on with colour flows through epsilon and
+  sextet vertices, which run now without a check and are refused if that fails, and a committed σ gate. V1 may start
+  its third item. The orchestrator is re-running the rows, with and without the re-orientation.
+* **A1, interim.** The fix is committed (7901e1ff): 137 standalone rows agree with the list of known disagreements
+  empty, by its report. A vertex whose partner is split over two couplings will take the partner's own terms, which
+  needs no change in `helas/eval/run.rs`. The orchestrator asked for tests with one of the couplings switched off.
+* **A1 corrects its census:** `MSSM_SLHA2` has the defect at its default card, on the pseudoscalar Higgs coupling to
+  two different charginos, where the sign is wrong. Its first message said none, and the orchestrator had passed
+  that on. It measures `b b~ > x1+ x2-` against MadGraph, before and after, on the model's own card.
+* **M3 merged** (dde9e44f): an integrand that no point passes is refused early (P2), and one iteration can no longer set
+  χ²/dof (P5). `vegas-printed-chi2-overflows` is closed; `zero-weight-integrand-runs-to-point-cap` waits for the user's
+  wording. Filed: `validation/quoted-error-too-small-when-a-spike-is-missed` (high) and
+  `performance/reported-stage-sized-from-empty-pilot-iterations`. The orchestrator re-runs the command-line tests with and
+  without the rule.
+* **D1 checked** on a3ab9487 by the orchestrator: 9 chain tests pass, with the worst graph of every printed row below 1e-13;
+  without `orient_fermion_lines` three of them fail, as reported. Not re-run: the two MSSM cross sections.
+* **M3 checked** on dde9e44f by the orchestrator: both command-line tests, the 6 support refusals and 121 budget and VEGAS
+  tests pass; with the give-up test disabled both command-line tests fail, as reported.
+* **I1 dispatched early.** It was planned after M1, but it owns `support.rs` and the report in `budget.rs`, which neither M2
+  nor M1 touches. The private cards are not in valdb, so it works on public signed cards.
+* **A1, interim: the charged-coupling defect is worth 37%** on `b b~ > x1+ x2-` with the MSSM of MadGraph's own tree at its
+  default card (9.365 against 6.816 fb; 6.818 after the fix). Split partners now bind, on 12 rows of a new toy.
+  Filed: `validation/one-directional-vertex-loses-diagrams` (high). The compile refusal covers what remains, and a
+  warning names models whose vertex has no conjugate. The orchestrator re-runs the cross section itself.
+* **The 37% is confirmed** by the orchestrator, from its own MadGraph directory and cards: `b b~ > x1+ x2-`, 1500 GeV, 5 seeds
+  a side, 9.3609(20) fb here before the fix and 6.8162(28) in MadGraph 3.7.1. Which releases have the error is for A1 to say. For the
+  release notes, and for the owner to judge whether it needs a patch release before v0.6.
+* **Hermetic gate on 9ad76251** (H1, S1, G2's second part, D1 and M3 added), run by the orchestrator without the submodule:
+  `cargo fmt` and both `clippy` forms clean, 2710 passed, 0 failed, 32 ignored, script self-tests pass.

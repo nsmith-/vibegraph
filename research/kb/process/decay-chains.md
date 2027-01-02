@@ -68,10 +68,12 @@ A decay whose particle appears in no core final state is **discarded with a warn
    decay's products replace the leg in place, in the decay's order, as
    `Process.get_legs_with_decays` does (`base_objects.py:3667`) [^mg-legs-with-decays].
 4. **Rebuild from the graph.** The stitched diagram's propagator momenta
-   (`Diagram::tree_momentum`) and its sign (`Diagram::fermion_pairing_sign` × the line
-   sign) are recomputed from the whole graph, not combined from the parts: the momentum
-   representative drops the last external leg, and the pairing parity reads the global leg
-   order. The symmetry factor is the parts' product, 1 on every tree.
+   (`Diagram::tree_momentum`), the direction each fermion line is read in
+   (`Diagram::orient_fermion_lines`) and its sign (`Diagram::fermion_pairing_sign` × the
+   line sign) are recomputed from the whole graph, not combined from the parts: the momentum
+   representative drops the last external leg, and the orientation of a line without a
+   fermion-number arrow and the pairing parity read the global leg order. The symmetry
+   factor is the parts' product, 1 on every tree.
 5. **Permute between blocks.** Every permutation of identical final-state particles
    *between* blocks (the core's legs and each decay's products) is applied and each graph
    kept once. This is a deliberate departure from MadGraph, which keeps one pairing and
@@ -85,6 +87,22 @@ where block insertion leaves the pairing parity alone and crossed lines keep the
 It fails on `g b > w- t, t > w+ b`, where the initial `b` line gains the `t` propagator.
 That is a global sign, visible only to container equality and per-diagram amplitudes,
 never to |M|². [^n38-d2]
+
+**Lines without a fermion-number arrow** (a Majorana fermion on the line, or a vertex
+pairing two particles). The core and a decay each give such a line a direction by reading
+one end conjugated, and where the stitched particle is itself on the line the two
+directions can clash: `u d~ > l+ N, N > l+ w-` has two same-sense ends. So the charges
+are reset to the PDG signs and the line is oriented once, after gluing and permuting, by
+the rule of an undecayed diagram. Orienting after the permutation also keeps two routes
+to one graph equal as containers. A chain whose lines all keep fermion number is not
+touched: the serialized diagrams of the 33 census cards are byte-identical.
+
+**One diagram, two arrangements.** Exchanging whole decays can swap the lines between
+two slots of one vertex without changing the diagram. `slot_symmetric_key` orders the
+slots of identical bosons, and the two slots one fermion line joins when they hold the
+same particle (`n n Z`, both `n` decaying). Without the second rule
+`u u~ > n n, n > l- w+` kept its s-channel diagram twice per pairing, 8 diagrams against
+the 6 of the undecayed final state.
 
 ### Representation
 
@@ -149,6 +167,16 @@ an overall order is removed (`helas_objects.py:3986`). [^n38-d3]
    refused here by design). Five overall-order cards (`pp_ttx_qed2`, `pp_ttx_qed4`,
    `pp_ttx_qcd0`, `ee_ttx_qed4`, and `ee_zz_qed3`, refused by both) pin the order rules.
    [^n38-d2] [^n38-d3]
+
+4. **MadGraph per diagram and per helicity** (`validation/madgraph/chain_jamps/`,
+   written by `gen_chain_jamps.py`, compared by `chain_jamps_tests.rs`): chains of
+   `vibegraph_toy_chain_UFO` with a Majorana fermion or a particle-pairing vertex, nine
+   that stitch bosons (one a control without either) and twelve that stitch a fermion, all
+   at 1e-11 of the largest entry. Five of the fermion rows have several diagrams, and the
+   pairings of identical fermions across decays are compared through the signed sum of
+   MadGraph's amplitude at exchanged momenta. The same shapes are container-equal to the
+   filtered undecayed final state (`stitched_arrowless_lines_are_the_filtered_final_state`).
+   Every row is colourless.
 
 These oracles are blind to the forced-window phase space, which the σ gates cover.
 

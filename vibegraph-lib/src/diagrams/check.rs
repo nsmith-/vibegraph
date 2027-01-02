@@ -20,6 +20,7 @@
 //! | [`DecayedPolarization`](Unsupported::DecayedPolarization) | `p p > w+{0} w-, w+ > e+ ve` | a helicity-projected propagator at the resonance |
 //! | [`DecayOnShellVeto`](Unsupported::DecayOnShellVeto) | `e+ e- > z h, h > e+ e- mu+ mu- $ z` | marking a decay's own propagators, per decay |
 //! | [`PropagatorPolarization`](Unsupported::PropagatorPolarization) | `{A}`, `{G}`, `{H}`, `{Q}`, `{W}`, `{S}` | helicity-projected propagators |
+//! | [`NegativeAmplitudeOrder`](Unsupported::NegativeAmplitudeOrder) | `QED>-1`; `QED==-1`, a MadGraph error | for `>`, the same recorded target and MadGraph's implied squared order |
 //! | [`NegativeSquaredOrder`](Unsupported::NegativeSquaredOrder) | `QCD^2==-1`, `QCD^2>-1` | the resolved target recorded in the artifacts |
 //! | [`LoopSpec`](Unsupported::LoopSpec) | `[QCD]`, `[real=QCD]` | NLO |
 //! | [`PhotonTag`](Unsupported::PhotonTag) | `!a!` | NLO |
@@ -330,6 +331,20 @@ pub enum Unsupported {
          '==' or '>', which is not supported; a negative value is supported under '<='"
     )]
     NegativeSquaredOrder { process: String, constraint: String },
+    /// A negative amplitude-order value under `==` or `>`. MadGraph derives a
+    /// squared-order constraint of twice the value from either
+    /// (`madgraph_interface.py`, `extract_process`). For `==` it then counts two
+    /// negative constraints and refuses the line. For `>` it resolves the squared
+    /// one against the lowest order present, which drops diagrams the written
+    /// comparison keeps and selects among the interference terms: the
+    /// [`NegativeSquaredOrder`](Self::NegativeSquaredOrder) this crate does not
+    /// support.
+    #[error(
+        "'{process}': the coupling-order constraint '{constraint}' has a negative value under \
+         '==' or '>', which is not supported; MadGraph refuses it under '==', and under '>' \
+         selects relative to the lowest order present instead of comparing with the value"
+    )]
+    NegativeAmplitudeOrder { process: String, constraint: String },
     /// A loop / perturbation specification, `[QCD]`, `[real=QCD]`.
     #[error(
         "'{process}': '[...]' asks for NLO (or split-order) output, which this LO generator \
@@ -734,11 +749,19 @@ fn check_definition(
             }
         }
     }
-    for order in def.orders.iter().filter(|o| is_squared(o)) {
+    for order in &def.orders {
         if order.value < 0 && matches!(order.op, CouplingOp::ExactEq | CouplingOp::Gt) {
-            refused.push(Unsupported::NegativeSquaredOrder {
-                process: process(),
-                constraint: order.to_string(),
+            let (process, constraint) = (process(), order.to_string());
+            refused.push(if is_squared(order) {
+                Unsupported::NegativeSquaredOrder {
+                    process,
+                    constraint,
+                }
+            } else {
+                Unsupported::NegativeAmplitudeOrder {
+                    process,
+                    constraint,
+                }
             });
         }
     }
@@ -1190,6 +1213,37 @@ mod tests {
                 matches!(
                     refused(card)[..],
                     [Unsupported::NegativeSquaredOrder { .. }]
+                ),
+                "{card}"
+            );
+        }
+    }
+
+    /// A negative amplitude-order value is supported under `<=` and refused by name
+    /// under `==` and `>`, on a plain line, in a chain's core and in its decay. Zero
+    /// is not negative.
+    #[test]
+    fn a_negative_amplitude_order_is_supported_under_le_only() {
+        for card in [
+            "generate u u~ > u u~ QED<=-1",
+            "generate u u~ > u u~ QED=-1",
+            "generate u u~ > u u~ QED==0",
+            "generate u u~ > u u~ QED>0",
+        ] {
+            assert!(check(card).is_ok(), "{card}");
+        }
+        for (card, written) in [
+            ("generate u u~ > u u~ QED==-1", "QED==-1"),
+            ("generate u u~ > u u~ QED>-1", "QED>-1"),
+            ("generate u u~ > u u~ WEIGHTED>-2", "WEIGHTED>-2"),
+            ("generate e+ e- > t t~ QED>-1, t > w+ b", "QED>-1"),
+            ("generate e+ e- > t t~, t > w+ b QED==-1", "QED==-1"),
+        ] {
+            assert!(
+                matches!(
+                    &refused(card)[..],
+                    [Unsupported::NegativeAmplitudeOrder { constraint, .. }]
+                        if constraint == written
                 ),
                 "{card}"
             );
