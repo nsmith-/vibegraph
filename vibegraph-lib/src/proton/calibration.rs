@@ -37,7 +37,6 @@ struct CalibrationPoint {
     v: f64,
     outer: OuterPoint,
     cm: Vec<V>,
-    lab: Vec<V>,
     filter_passes: Vec<[u64; 2]>,
     prior: Vec<f64>,
     /// The clustering the prior made, for the term that clusters alike.
@@ -154,7 +153,6 @@ impl<'a> ProtonIntegrand<'a> {
             v,
             outer,
             cm,
-            lab: sc.lab_buf.borrow().clone(),
             filter_passes: sc.filter_passes.borrow().clone(),
             prior,
             kept: sc.kept_clustering.take(),
@@ -244,8 +242,8 @@ impl<'a> ProtonIntegrand<'a> {
     ) {
         let sc = self.scratch();
         for mut point in block {
-            // A term reads the lab momenta and the cut words off the scratch.
-            sc.lab_buf.borrow_mut().clone_from(&point.lab);
+            // A term reads the cut words off the scratch. The lab momenta beside
+            // them serve the closed-form scales alone, which draw no group.
             sc.filter_passes
                 .borrow_mut()
                 .copy_from_slice(&point.filter_passes);
