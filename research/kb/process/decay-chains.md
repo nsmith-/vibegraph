@@ -178,7 +178,13 @@ an overall order is removed (`helas_objects.py:3986`). [^n38-d3]
    pairings of identical fermions across decays are compared through the signed sum of
    MadGraph's amplitude at exchanged momenta. The same shapes are container-equal to the
    filtered undecayed final state (`stitched_arrowless_lines_are_the_filtered_final_state`).
-   Every row is colourless.
+   Nine more rows, on `vibegraph_toy_diquark_UFO`, have several colour flows and are
+   compared per flow, MadGraph's `JAMP`s placed by the colour lines they connect, and in
+   |M|² through the colour matrix: a diquark stitched at an epsilon vertex (both charges)
+   and at a sextet vertex, two identical fermions made through a sextet and both decaying,
+   and fermions decaying through an epsilon, a sextet or a leptoquark vertex. None carries
+   a gluon, so an epsilon or a sextet next to a generator is not covered on a chain; an
+   octet Majorana fermion on a chain is refused.
 
 These oracles are blind to the forced-window phase space, which the σ gates cover.
 
