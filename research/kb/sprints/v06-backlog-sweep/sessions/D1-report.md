@@ -6,7 +6,7 @@ status: draft
 tags: [decay-chain, majorana, fnv, madgraph-oracle, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 ---
-Branch `sprint-p/D1` off 8dbd601, integration branch 322e047 merged.
+Branch `sprint-p/D1` off 8dbd601, integration branch 322e047 and 8b87ceb merged.
 
 ## What changed
 
@@ -45,19 +45,25 @@ re-orientation, three of R1's rows and three of the new ones panic in
 
 `chains_and_vetoes_against_madgraph_per_diagram`, tolerance 1e-11 of the largest entry:
 
-| rows | graphs | worst graph |
-|---|---|---|
-| 9 boson (one a control) | | 5.1e-14 |
-| 12 fermion | five rows have several | 1.7e-14, `ud_to_ub_b_uxud` |
-| fermion rows with identical fermions, over every pairing | | 7.4e-15 |
-| `uux_to_nn_n_lw`: a Majorana exchanged between two identical Majoranas, both decaying | 3 | 9.1e-16 |
+| class | rows enforced | worst graph | over every pairing | mutation that fails it |
+|---|---|---|---|---|
+| boson stitched | 9, one of them the control | 5.1e-14, `uux_to_nnz_z_ll` | 4.1e-15 | M5, momenta not rebuilt, fails all 9; M4, sign not rebuilt, 6 |
+| Dirac fermion stitched | 4 | 1.7e-14, `ud_to_ub_b_uxud` | 4.8e-15 | M1, lines not re-oriented |
+| Majorana stitched | 8 | 8.0e-15, `udx_to_lm_m_lw` | 7.4e-15 | M1, lines not re-oriented |
+
+The Majorana class is on the committed toy `vibegraph_toy_chain_UFO`, so it needs no
+model from outside. It includes `uux_to_nn_n_lw`, a Majorana exchanged between two
+identical Majoranas that both decay (3 graphs, 9.1e-16).
 
 **The two HNL rows were not run.** The orchestrator allowed the model's download, but
 this session's permission mode blocked it, and it was not fetched another way. R1
 measured both rows as agreeing with the refusal lifted, before this code existed.
-They are marked `Today::Enforced` in `EXTERNAL_ROWS` because `Today::Refused` would be
-false: the refusal's message no longer exists. The test stays `#[ignore]`, so nothing
-in CI asserts them. **Expected, not measured**, until someone runs it.
+They have a state of their own, `Today::Unmeasured`, which prints its reason and
+never passes: with the model absent the test fails saying so, and with the model
+staged it prints the measurement and fails until the row is given another state. The
+test stays `#[ignore]`. Only R1's scratch run covers these rows, on branch
+`sprint-p/R1` off f543d96, reported at 77af018. Running the command under the clauses
+below, with the model staged, closes them.
 
 ## Cross sections against MadEvent
 
@@ -89,6 +95,8 @@ target precision (1e-3) was used. These runs are a measurement, not a committed 
 |---|---|---|
 | chain rows; `stitched_arrowless_lines_are_the_filtered_final_state`; `majorana_flow` | M1: no `orient_fermion_lines` in `relabelled` | 3 tests fail; `ud_to_ub_b_dz`, `ud_to_ub_b_uxud`, `udx_to_kmz_k_lz_m_lxw`, `udx_to_lm_m_lxw`, `udx_to_lmz_m_lxw`, `uux_to_nn_n_lw` panic |
 | the same, and `identical_dirac_fermions_on_one_line_are_stitched_once` | M2: no fermion pairs in `slot_symmetric_key` | 4 tests fail: 8 diagrams against 6, 4 against 3 |
+| chain rows, `stitched_chains_are_the_filtered_final_state`, `stitched_arrowless_lines_are_the_filtered_final_state` | M4: the sign kept from the glued parts | 3 tests fail, boson and fermion rows alike (`udx_to_wz_w_ln`: graphs off by 1.6 to 3.5) |
+| the same three | M5: momenta kept from the glued parts | 3 tests fail, all 21 chain rows |
 | `stitched_arrowless_lines_are_the_filtered_final_state` | M3: charges not reset before orienting | fails alone: 5 of 40 and 2 of 4 stitched diagrams differ from the enumerated ones |
 
 **M3 is not seen by the MadGraph rows.** Reading a line from its other end leaves the
@@ -100,7 +108,13 @@ factor, cuts or phase space, and the seven fermion rows with one graph cannot se
 relative sign. The container test compares vibegraph with itself, so it inherits any
 error of the undecayed enumeration.
 
-Digest of unchanged cards on the final code: **pending**, still running.
+## Unchanged cards
+
+A digest of the serialized diagram sets, on 8dbd601 and on the final `chain.rs` and
+`diagram.rs`, over 61 cards: the 33 of the decay-chain census, the 24 of R1's rows
+that need no external model, and 4 undecayed processes with Majorana or FNV vertices.
+47 are identical, 7 of them refused on both sides. The other 14 are exactly the chains
+refused before (8 boson, 6 fermion).
 
 ## `majorana-in-decay-chain-refused`, clause by clause
 
@@ -138,8 +152,7 @@ arrow, and which slots are interchangeable.
 ## Decisions wanted
 
 - Who runs the HNL test. It needs a session, or a person, permitted to download the
-  model. If the rows should not read `Enforced` until then, they would have to be
-  taken out of `EXTERNAL_ROWS`, since neither state of `Today` says "not measured".
+  model.
 
 ## Found
 
@@ -154,4 +167,4 @@ arrow, and which slots are interchangeable.
 
 ## Gate
 
-**Pending**: the gate is still running on 77ff9c7; no result is claimed here yet.
+**Pending**: the gate is still running on 020a86b; no result is claimed here yet.
