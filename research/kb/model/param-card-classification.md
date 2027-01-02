@@ -65,7 +65,8 @@ fixes).
 | negative mass on a Majorana fermion | the same | binds; the evaluation negates the width the same way (no amplitude reads it: Majorana fermions are refused at diagram generation) |
 | value at a parameter the restriction fixed to zero | pruned | refused (`RevivesZeroed`) |
 | value off one at a parameter fixed to one | `param_card_rule` | refused (`MovesFixedOne`) |
-| one member of a merged group moved alone | the others follow the first | refused (`SplitsMerged`) |
+| one member of a merged group moved alone | two values: refused (`InvalidParamCard`); a later member alone: refused (`KeyError`) | refused (`SplitsMerged`) |
+| the first of a merged group, a later member left out | the later one follows the first; in `MASS`, for a particle with a free width, `generate_events` aborts (`KeyError`) | follows the first in every block (`with_merged_members`) |
 
 The code is the authority; recount from `PARAM_CARD` rather than this page.
 

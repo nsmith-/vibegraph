@@ -792,6 +792,9 @@ fn enumerate(
 ) -> Result<LineSets, DiagramError> {
     let _span = info_span!("enumerate").entered();
     let started = Instant::now();
+    if let Some(warning) = one_direction_warning(model) {
+        warn!("{warning}");
+    }
     let mut sets: Vec<DiagramSet> = Vec::new();
     let mut per_line = Vec::with_capacity(proc_card.processes.len());
     // Where each line's sets start in `sets`, and where the last one's end.
@@ -893,6 +896,37 @@ fn enumerate(
         started.elapsed().as_secs_f64()
     );
     Ok(LineSets { sets, per_line })
+}
+
+/// The caution for a model with vertices it writes in one direction only, naming them.
+/// Diagrams through such a vertex are missing from this crate's enumeration without any
+/// other sign ([`UFOModel::vertices_without_conjugate`]).
+fn one_direction_warning(model: &UFOModel) -> Option<String> {
+    const NAMED: usize = 5;
+    let vertices = model.vertices_without_conjugate();
+    if vertices.is_empty() {
+        return None;
+    }
+    let mut named: Vec<String> = vertices
+        .iter()
+        .take(NAMED)
+        .map(|(name, v)| {
+            let particles = v.particles.iter().map(|&p| &*model.particle(p).name);
+            format!("'{name}' ({})", particles.collect::<Vec<_>>().join(" "))
+        })
+        .collect();
+    if vertices.len() > NAMED {
+        named.push(format!("{} more", vertices.len() - NAMED));
+    }
+    let (noun, its) = match vertices.len() {
+        1 => ("vertex", "its conjugate"),
+        _ => ("vertices", "their conjugates"),
+    };
+    Some(format!(
+        "the model has the {noun} {} but not {its}; processes that need the conjugate \
+         direction may lack diagrams that MadGraph has",
+        named.join(", ")
+    ))
 }
 
 /// A process with its names resolved against the model: the model particles
@@ -2190,5 +2224,25 @@ generate p p > e+ e- j j";
             let render = |d: &[Diagram]| d.iter().map(|d| format!("{d:?}")).collect::<Vec<_>>();
             assert_eq!(render(&s.diagrams), render(&a.diagrams));
         }
+    }
+
+    /// The models this repository carries write every vertex of physical particles in both
+    /// directions, so none of them is warned about; the SM's Goldstones and ghosts, left out
+    /// of every diagram, do not count.
+    #[test]
+    fn the_committed_models_write_both_directions() {
+        use crate::ufo::sm::{sm_model, SMRestrict};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/ufo");
+        let mut read = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.join("vertices.py").is_file() {
+                let model = UFOModel::load(&path, None).unwrap();
+                assert_eq!(one_direction_warning(&model), None, "{}", path.display());
+                read += 1;
+            }
+        }
+        assert!(read >= 10, "{read} models");
+        assert_eq!(one_direction_warning(&sm_model(SMRestrict::Default)), None);
     }
 }

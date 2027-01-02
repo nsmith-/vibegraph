@@ -823,7 +823,8 @@ impl LorentzEvalTree {
         self.compact_legs(output)
     }
 
-    /// Exchange every reference to legs `a` and `b`, leg and momentum alike.
+    /// Exchange the spinors of legs `a` and `b`. A momentum keeps its leg: re-rooting
+    /// moves an end of the chain to the other slot, not what the vertex reads there.
     fn swap_legs(&mut self, a: usize, b: usize) {
         let swap = |i: &mut usize| {
             if *i == a {
@@ -833,10 +834,8 @@ impl LorentzEvalTree {
             }
         };
         for node in &mut self.nodes {
-            match node {
-                LorentzEvalNode::Leg(i) => swap(i),
-                LorentzEvalNode::P { leg } => swap(leg),
-                _ => {}
+            if let LorentzEvalNode::Leg(i) = node {
+                swap(i);
             }
         }
     }

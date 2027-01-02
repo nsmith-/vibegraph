@@ -431,3 +431,30 @@
   [P20](decisions/P20-drop-three-refusals-that-rest-on-madevents-smin.md) recorded. Its two items stay open until cards 58, 199 and 351 have run at their full multiplicity. K1 dispatched.
 * **E1 handed back** (ba523e5f): card 703 enumerates in 1.3 GiB instead of 3.5, byte for byte the same files; the W + 4 jets walk does a twelfth of the work. **Not merged yet:** P18 is missing (the record is
   streamed, not smaller), and A1 merges first. Both asked for.
+* **I1 merged** (66380af8), [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) with it. 709 and 764 are a missed region at high ŝ, which `--map-tau log` cures. **Open: MadGraph reads 709's subprocess 4% below
+  `log`** (−182.6 ± 0.5 against −189.74 ± 0.24 ab); a folding of σ̂ with the PDFs gives −188.0 ± 0.7. I1 thinks MadGraph's own 1/τ² draw is low. The orchestrator asked for the same comparison in slices of ŝ, where the
+  draw cannot miss the top, and for the same test on card 195 (L2). Five items filed; the automatic rule is I1's next piece.
+* **Card 114, allowed by the user.** MadGraph 3.7.1 run by the orchestrator, stock and with the first-call patch. First seeds: 17.06(2) and 16.88(3) zb, against 16.78(4) here and 17.52(30) on record.
+  So the record was high, and 1% is the registered deviation.
+* **E1 built P18** (81fc84bb, not merged): card 703's record is 628 KB instead of 134 MB, its peak 1.3 GiB instead of 3.6. The merge with A1 is rehearsed, with a test. It waits for A1.
+* **D2, interim:** 180 MadEvent events replay with the same intermediate lines, mothers and colours, and the joint distributions agree over five seeds. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md):
+  one line is left out where Pythia 8 rejects MadEvent's own file.
+* **TypeIII 112, five seeds:** 489.9 ± 1.2 fb against 492.6 ± 0.2 on record, 0.994(2). Every chain family now has five seeds. What is left of `majorana-in-decay-chain-refused` is the campaign run.
+* **A1, interim: the four-fermion contacts matter for a real model.** SMEFTsim's charged `O_lequ3` fills helicities that should be zero. So the fix is required for v0.6. A1's first piece waits for one gate line.
+* **I1's slices disagree, and its explanation of the 4% is withdrawn.** In four slices of ŝ, `log` agrees with the folding of σ̂ to 0.6%, and MadGraph (2 seeds so far) is 1 to 4% lower in every slice. Slicing recovers a third to a
+  half of the gap. Ruled out by I1: PDF knots and interpolation, the scales, the η cut, and the matrix element at a fixed 4 TeV. Open: MadEvent's 1/σ² weights, its statistics, or a real difference with proton beams.
+* **Gate on 1761d9b1** (T1 and I1 in), run by the orchestrator: 2771 passed, 0 failed, 32 ignored; fmt, both clippy forms and the script tests clean. T1's claims rerun with a release build: Z to neutrinos without cuts integrates at 8.53 nb on
+  three seeds (default scale), and `p p > e+ e-` without cuts is refused with the photon named.
+* **D2 merged** (d846465d). Authors, trailers and scope checked. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md) extended to what was built. Its items stay open for: card 114's
+  tighter seeds, a TypeIII card as supplied, and the gluon pair nested on both sides, where 13 of 100 events still fail in Pythia.
+* **D2 corrects itself** (590b5ed7, merged): a pair of heavy quarks with nested diquark decays on both sides fails in Pythia on the public toy too, 173 of 300 events, and listing neither inner diquark makes it worse. What decides it is
+  whether the two outer particles share a colour line. Decided: where they do not, the event leaves out all four of these lines, as the starting commit did, and is counted in the warning. D2 builds it.
+* **`shat-floor-ignores-mmnl` closed.** The orchestrator ran CMS card 58 whole, with all its multiplicities (W and up to four jets, MLM): **472.4 ± 6.1 pb against 472.7 on record.** Cards 57, 328 and 329 are the same process list
+  in other `mmnl` slices, and T1 showed that they set up. Cards 199 and 351 follow; the job that held them ran into its two-hour limit.
+* **D2 finds the cause one level up: our colour flows.** With two epsilon pairs, the colour reduction (`helas/color/factor.rs`) can pair an epsilon of one decay with an anti-epsilon of the other, so events carry colour lines that
+  MadGraph's never have. |M|² does not see it. With the order corrected, Pythia reads 300 of 300 where 173 failed, with all intermediate lines but P21's. So the orchestrator's decision to leave out four lines is **withdrawn**, and D2
+  makes the fix, with MadGraph's own flow set as the oracle.
+* **`sextet-to-four-body-event-scale-differs` closed.** On the toy the scale agrees with the patched MadEvent on 10 000 of 10 000 events (D2). On card 114 three more seeds at 0.2% were run before a time limit ended the job:
+  all eight give 16.82 ± 0.05 zb against 16.89 ± 0.02 for the patched MadGraph 3.7.1, 1.3 standard errors.
+* **M1, interim:** `scan-maxima` and grid format 31 are built, with the full gate and the banked layer green on c1cb130e (3342 passed). It has resolved the conflicts with T1, I1 and D2 and repeats the gate. Merges into `integrate.rs`
+  and `generate.rs` wait for its hand-back.

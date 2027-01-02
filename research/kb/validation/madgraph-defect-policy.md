@@ -93,6 +93,7 @@ Either kind, where it is cheap to reproduce, becomes a site of the planned
 | `rewgt` reads the final-state `ipdgcl` left by the previous event | only if jet-ness differs between flavour combinations of one `IPROC` | not reached: a census found no such `IPROC` on any banked MLM row |
 | `setcuts.f:939-942` duplicate `iforest(2)` test; `banner.py:1706` `setWeightName` | no | catalogued |
 | `cuts.f:565` `ktdurham` precedence | CKKW-L only | out of scope (CKKW-L is refused) |
+| `addmothers.f`: the colour lines of a diquark between two `ε` vertices, and of a pair of diquarks made by gluons | record only; Pythia 8.312 rejects, hangs or crashes on the events | **registered deviation**: the record is MadEvent's except where Pythia rejects it. See [resonance records](../events/resonance-records.md#where-the-record-departs-from-madevents) |
 | `addmothers.f:115` compares `igraphs(1)` to a stale loop index | record only, and unreachable on the banked MLM rows: `vec_igraph` is never 0 on a written event (M0 census) | catalogued |
 
 The permuted-first-call case also shows the outcome's discipline: before the

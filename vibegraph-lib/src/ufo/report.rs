@@ -236,8 +236,7 @@ fn reads(model: &UFOModel, sets: &[DiagramSet]) -> Reads {
         .map(|&pid| model.particle(pid).pdg_code.abs())
         .collect();
     for interaction in interactions {
-        for &key in model.vertex_def(interaction).couplings.keys() {
-            let coupling = model.bound_coupling(interaction, key).id;
+        for coupling in model.bound_coupling_ids(interaction) {
             r.couplings
                 .extend(model.coupling_def(coupling).deps.iter().cloned());
         }
@@ -784,6 +783,41 @@ mod tests {
         assert!(kinematic("MT") && kinematic("WZ") && !kinematic("WW"));
     }
 
+    /// A charged vertex reads the couplings it binds, which are its partner's: in
+    /// the split toy model `V_utdtspa` is written with `GC_SA`, of `ya` alone, and
+    /// binds `GC_SC`, of `ya` and `yb`; its partner `V_dtutsm` is written with
+    /// `GC_SC` and binds `GC_SA` and `GC_SB`. Each direction is reported from the
+    /// diagrams through that one vertex, where no other vertex reads `ya` or `yb`.
+    /// Both the entering list and the polynomial degree follow the binding. A
+    /// vertex that read its own couplings would lose `yb` in the first direction;
+    /// in the second both readings give the same parameters.
+    #[test]
+    fn a_charged_vertex_reads_the_couplings_it_binds() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../validation/ufo/vibegraph_toy_split_UFO");
+        let model = UFOModel::load(&dir, None).unwrap();
+        for (process, vertex) in [
+            ("dt ut~ > st- zt QED<=2 NPS<=1", "V_utdtspa"),
+            ("ut dt~ > st+ zt QED<=2 NPS<=1", "V_dtutsm"),
+        ] {
+            let mut process_sets = sets(process, &model);
+            let through = |d: &crate::diagrams::Diagram| {
+                let names = d.vertices.iter().map(|v| v.interaction_name(&model));
+                names.filter(|n| *n == vertex).count()
+            };
+            for set in &mut process_sets {
+                set.diagrams.retain(|d| through(d) == 1);
+            }
+            let report = describe_parameters(&model, Some(&process_sets));
+            for name in ["ya", "yb", "yaI", "ybI"] {
+                let r = record(&report, name);
+                assert_eq!(r.enters.as_deref(), Some(&["couplings"][..]), "{name}");
+                assert_eq!(r.reweight.polynomial.max_degree, Some(1), "{name}");
+            }
+            assert!(!process_sets.iter().all(|s| s.diagrams.is_empty()));
+        }
+    }
+
     /// The entering list against a direct evaluation: moving each non-zero
     /// external alone and re-evaluating every parameter from scratch moves some
     /// coupling of the process's vertices exactly for the listed parameters. The
@@ -807,9 +841,8 @@ mod tests {
         for set in &process {
             for d in &set.diagrams {
                 for v in &d.vertices {
-                    for &key in model.vertex_def(v.interaction).couplings.keys() {
-                        used.insert(model.bound_coupling(v.interaction, key).id.index());
-                    }
+                    let bound = model.bound_coupling_ids(v.interaction);
+                    used.extend(bound.iter().map(|c| c.index()));
                 }
             }
         }

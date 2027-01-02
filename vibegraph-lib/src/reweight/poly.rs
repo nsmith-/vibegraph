@@ -251,9 +251,8 @@ impl<'m> PolyAnalysis<'m> {
     fn vertex_support(&mut self, interaction: VertexId) -> Option<&Support> {
         if !self.vertex_memo.contains_key(&interaction) {
             let model = self.model;
-            let mut couplings = model.vertex_def(interaction).couplings.keys();
-            let support = couplings.try_fold(Support::empty(self.arity()), |acc, &key| {
-                let coupling = model.bound_coupling(interaction, key).id;
+            let mut couplings = model.bound_coupling_ids(interaction).into_iter();
+            let support = couplings.try_fold(Support::empty(self.arity()), |acc, coupling| {
                 let expr = &model.coupling_def(coupling).value;
                 Some(acc.union(&self.expr_support(expr)?))
             });

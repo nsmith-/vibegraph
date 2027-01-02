@@ -57,7 +57,6 @@ and `convention_sign` is that product[^b-report].
 | vertex reading | `vertex_root_signs`, from `VertexInfo::reversed_sign` | each vertex's reversed-bilinear parity, read with the vertex as the amplitude root: `−1` per `γ^μ` or `σ^{μν}` bilinear whose row slot is bound to a ket | 17 standalone rows fail without it, and 13 amplitude-oracle rows per diagram or per flow (15 more only on the `CONFIG_AMP_SIGNS` tripwire) |
 | tensor-path sign | `vertex_root_signs`, from `VertexInfo::build_sign` on a cyclic four-fermion term | the sign the tensor path gives its amplitude root: `−1` per crossed line of the cyclic structure | `tata_to_ttxa_tensor4f`, `ll_to_qqx_toy_tensor`, `tata_to_ttx_tensor4f` |
 | all-boson momentum sign | `boson_momentum_sign`, from `momentum_parity_sign` | `−1` per all-boson vertex whose legs are all self-conjugate and whose Lorentz terms carry an odd number of momenta (the triple-gluon vertex; the Higgs–three-gluon contacts; `O_G`'s five-gluon contact); a vertex mixing parities is refused | `uux_to_ggg`, `ug_to_ug`, `gg_to_uux`, `ttx_to_gg_chg`, the five `t t~ + jet` rows, `uux_to_ttxg_4f`, `gg_to_hg_chg`, `gg_to_hg_chgtil`, `gg_to_hgg_chg`, `gg_to_ggg_cg`; oracle `gg_to_ttx` and its two SM-limit rows; which factor carries the triple-gluon sign, by `helas::eval::triple_gluon`; the rule per vertex class, by `root_diagram::tests` |
-| fermion structure-constant sign | `fermion_structure_constant_sign` | `−1` per vertex of two fermion and two vector legs (any number of scalars) whose selected colour structure carries an odd number of `f` (the quark–gluon-pair contacts of the chromo-dipoles, `t~ t g g` and `t~ t g g H`); every other fermion vertex with an odd number of `f` (a colour-octet fermion's gauge vertex) is refused. Measured, not derived: the colourless `t~ t W- W+` contact with the same Lorentz structures needs none | `ttx_to_gg_ctg`, `gg_to_ttx_ctg`, `gg_to_ttxh_ctg` |
 | live reversed parity | `DiagramEvalTree::live_reversed_parity` | the runtime parity of the live tree, applied again so that it cancels | `rooting_soundness` (`literal_sigma_currents_are_rooting_invariant`, 3 of the sweep's 270 re-rootings), and 6 standalone and 7 amplitude-oracle rows |
 
 The "pinned by" column is the per-factor mutation of the B′ session, re-measured
@@ -191,6 +190,48 @@ not the thing being fixed. The method in general is
 per-diagram × per-helicity complex dumps against `AMP()`, then a GF(2) solve for
 the sign pattern over graph features, as above.
 
+## Which structure a vertex evaluates
+
+MadGraph binds a vertex `V` by its legs read outgoing, this crate by the same
+legs read incoming. So at a diagram vertex where this crate has matched `V`,
+MadGraph evaluates:
+
+- `V` itself with each leg in its antiparticle's slot, where `V`'s particles are
+  their own conjugate set;
+- otherwise the vertex of the antiparticles, `V`'s Hermitian partner, with the
+  partner's coupling. Its structure is `γ⁰L†γ⁰` of `V`'s with every momentum
+  reversed: the chain reversed, `P_L ↔ P_R`, `γ⁵ → −γ⁵`, and `−1` per momentum.
+  The colour structure is conjugated: each `T` chain reversed, `ε ↔ ε̄`,
+  `K6 ↔ K̄6`.
+
+The direction of the fermion line and the choice of root change only how that
+structure is written. Everything follows from that one statement, with no sign
+fitted per structure: `ufo::bilinear` holds the two-fermion reading,
+`ufo::partner` the matching of a vertex with its partner, and
+`UFOModel::vertex_binding` what a diagram vertex evaluates. Where the two sets of
+vertices pair term by term, each term binds its partner's coupling (`Own`). Where
+the model writes the two sides differently, the vertex evaluates the partners'
+terms (`Partners`), shared equally among the vertices that carry them. A vertex
+with no partner, with one that cannot be compared, or joining two particles
+through a gamma matrix is refused by name when the process is compiled.
+
+Two consequences explain what looked like exceptions:
+
+- An imaginary coupling hides the error. `conj(ig) = −ig`, and the image's `−1`
+  per momentum leaves a sign common to every graph. A real or complex coupling
+  beside imaginary ones shows it: `W⁻ A⁰ H⁺` in the MSSM.
+- A one-momentum fermion dipole needed no sign on the rows that existed. The
+  outgoing momentum gives `−1`, and the two-gamma chain read along its arrow gives
+  another. With one gamma, or with a fermion's momentum, they do not cancel, and
+  those vertices were wrong.
+
+Pinned per graph and helicity by the `*_toy_bilinear`, `*_toy_charged*`,
+`*_toy_split`, `*_toy_fnchiral` and `*_toy_boson` rows of
+`vibegraph-lib/tests/standalone_jamps.rs`, and in σ by the three MSSM rows of
+`vibegraph-cli/tests/cli_mssm_sigma.rs`. Contacts of four fermions follow the same
+rule in MadGraph and not yet here: a charged one keeps its own coupling
+([A1 report](../sprints/v06-backlog-sweep/sessions/A1-report.md), Found).
+
 ## Open
 
 - **The colourless odd-`n_P` case is derived, not measured.** The rule counts
@@ -200,24 +241,14 @@ the sign pattern over graph features, as above.
   coloured count only on a colourless vertex of self-conjugate bosons with odd
   `n_P` (a 2HDM `A Z h`), which no model in reach has
   ([colourless-self-conjugate-vvv-sign-unoracled](../backlog/validation/colourless-self-conjugate-vvv-sign-unoracled.md)).
-- **The fermion dipole (resolved).** A one-momentum fermion vertex (the
-  `σ^{μν}q_ν` dipole, SMEFTsim's `P(-1,3)·γγ` FFV structures) carries no
-  `(−1)^{n_P}` in `convention_sign`, and needs none. Its two failures against
-  MadGraph were elsewhere. On a quark line read against the vertex's arrow, a
-  chain closed at a vector sink is applied in reverse order, which negates a
-  two-gamma commutator; `reorder_reversed_sink_chains` reads it in written order.
-  On a charged vertex the momentum sign enters the Hermitian-conjugate map
-  `UFOModel::conjugate_couplings`: a bound term takes the coupling its partner
-  carries on `γ⁰L†γ⁰` read with each momentum reversed, which for
-  `[γ^μ, p̸]P_R` is `[γ^μ, p̸]P_L` (SMEFTsim's `FFV10 ↔ FFV4`), and the UFO's
-  couplings satisfy `bound = −conj(partner)` on that map. Pinned by the standalone
-  dipole rows (`bbx_to_epem_cbb`, `ttx_to_epem_ctb`, `bbx_to_epemg_cbb`,
-  `bbx_to_ttx_tbdipole`, `tbx_to_vlep_tbdipole`, `vlep_to_tbx_ctwim`,
-  `vlep_to_tbx_cbwim`), `reversed_dipole_chain_is_rooting_invariant` and
-  `ufo::tests::w_dipole_terms_bind_their_hermitian_partners`.
-- **`ε_slot = (−1)^{n_P}` on conjugate-pair vertices is assumed, not computed.**
-  It holds on every W-pair structure a gated row reaches; a structure that broke
-  it would come out wrong with no refusal.
+- **Fermion bilinears that read a momentum (resolved).** They carry no factor in
+  `convention_sign`: the sign is in the terms the vertex is rooted from, by the
+  rule of [which structure a vertex evaluates](#which-structure-a-vertex-evaluates).
+- **`ε_slot = (−1)^{n_P}` on conjugate-pair boson vertices is no longer assumed
+  for a charged one.** A charged vertex without fermions takes its Hermitian
+  partner's coupling with `−1` per momentum, matched on the partner's own
+  structure and slots. On a neutral vertex with a conjugate pair (γW⁺W⁻) the
+  exchange is still inside the kernel, as above.
 - **Unmeasured classes.** No committed row reaches a scalar⊗scalar four-fermion
   contact rooted in a tree (`O_ledq`-type: the convention gives it no vertex
   sign), a cyclic tensor structure on two mixed lines (the tensor-path sign is

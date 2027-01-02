@@ -8,6 +8,17 @@
 //! bar are both set by those few draws. Either is refused here with the counts
 //! that tell the causes apart, before anything downstream can read it as a
 //! result.
+//!
+//! An interference term has weights of both signs, and its cross section can be
+//! far smaller than the integral `Σ|w|` of their modulus. A run whose points
+//! carry `Σ|w|` but whose σ is lost in the cancellation has sampled what it
+//! reached: its σ and error are an honest bound on a small number, and it is
+//! accepted with a warning that says so ([`CancelledSigma`]). Not where one
+//! iteration holds most of the variance: a few heavy draws then set the error, and
+//! it bounds nothing.
+//!
+//! Neither reading sees a region no point reached: a run that misses one is
+//! carried by the points it did draw.
 
 use std::cell::Cell;
 
@@ -15,16 +26,28 @@ use itertools::Itertools;
 
 use crate::budget::ConvergenceReport;
 use crate::diagrams::DiagramSet;
+use crate::phasespace::maps::{MapChoices, TauMap};
 use crate::ufo::{EvaluatedModel, UFOModel};
 
-/// Fewest effective points ([`ConvergenceReport::effective_points`]) a cross
+/// Quoted errors on each side of σ in the interval [`CancelledSigma`] states.
+const BOUND_ERRORS: f64 = 2.0;
+
+/// Fewest effective points ([`ConvergenceReport::support_points`]) a cross
 /// section is accepted on.
+///
+/// Counted on `|w|`. Counted on the signed weight
+/// ([`ConvergenceReport::effective_points`]) the number is `(σ/Δσ)²` near
+/// enough, which a cancellation takes below any floor however many points carry
+/// the weight: `e+ e- > w+ w-` with a CP-odd operator's interference alone, whose
+/// σ is zero, reads 0.4 on it and 7000 on `|w|`. The same floor on the signed
+/// number, 22% on `Δσ/σ`, is where σ stops being measured and the warning of
+/// [`CancelledSigma`] starts. With no negative weight the two are one number.
 ///
 /// An effective sample size rather than a count of nonzero points, because the
 /// failure it exists for comes in both shapes. A run that almost never reaches
 /// the region carrying σ keeps one or two nonzero points; a run whose grid
 /// found the region late keeps hundreds of nonzero points of which a handful
-/// carry nearly all the weight. `(Σw)²/Σw²` is at most the nonzero count, so it
+/// carry nearly all the weight. `(Σ|w|)²/Σw²` is at most the nonzero count, so it
 /// refuses the first shape whenever a count would, and it sees the second,
 /// which a count cannot.
 ///
@@ -40,6 +63,35 @@ use crate::ufo::{EvaluatedModel, UFOModel};
 /// each of three `ptl`). The floor is ten times the resonance's worst and four
 /// and a half times below the lowest legitimate run measured.
 pub const MIN_EFFECTIVE_POINTS: f64 = 20.0;
+
+/// How many times the mean variance of the other kept iterations the heaviest may
+/// have in a run accepted as [`CancelledSigma`]; from four kept iterations on the
+/// limit is instead half of the whole (see [`max_variance_share`]).
+///
+/// Cancellation leaves the iterations' errors alike. Where the sampler misses a
+/// region, the rare point that lands in it makes one iteration, its value and its
+/// error both, and the rest agree on a number without the region.
+///
+/// The ratio and the half are set to refuse under 5% of honest runs at any count.
+/// Runs of six kept iterations, 20 seeds and two budgets each, were cut into groups
+/// of two to six. On five cards whose interference cancels, the limit is passed by
+/// 2.7%, 3.5%, 4.5%, 4.5% and 3.0% of the groups of 2, 3, 4, 5 and 6; on three signed
+/// cards that spike, by 18%, 23%, 20%, 17% and 13%. A half at every count would
+/// refuse 6.8% of the honest groups of three and every group of two, which is what a
+/// convergence target can report. Four vector-boson scattering cards with anomalous
+/// quartic couplings, 48 to 213 kept iterations each, hold 85% to 93% of the variance
+/// in one.
+const MAX_VARIANCE_RATIO: f64 = 3.0;
+
+/// The share of `kept` iterations' summed variance
+/// ([`ConvergenceReport::largest_variance_share`]) at which one iteration sets the
+/// error: [`MAX_VARIANCE_RATIO`] times the others' mean, which is a share of
+/// `r/(r + kept − 1)`, and a half at the least. It is the whole for a single
+/// iteration, which nothing confirms.
+fn max_variance_share(kept: usize) -> f64 {
+    let others = kept.saturating_sub(1) as f64;
+    (MAX_VARIANCE_RATIO / (MAX_VARIANCE_RATIO + others)).max(0.5)
+}
 
 /// What an integrand's evaluations came to, point by point: how many it
 /// evaluated, how many of those passed the cuts, and how many of those carried
@@ -156,6 +208,22 @@ pub enum SupportError {
         minimum: f64,
         census: PointCensus,
     },
+    /// Enough points carry `Σ|w|`, and one iteration's draws set σ and its error.
+    #[error(
+        "the cross section is carried by an effective {effective:.1} points, below the \
+         {minimum} it is accepted on, and cancelling weights do not account for it: one of \
+         the {iterations} iterations it averages holds {share:.0}% of the variance, so the \
+         estimate and its error are set by a few heavy draws, as where the sampler reaches a \
+         region only by chance ({support:.0} effective points carry Σ|w|)",
+        share = 100.0 * share
+    )]
+    OneIteration {
+        effective: f64,
+        support: f64,
+        share: f64,
+        iterations: usize,
+        minimum: f64,
+    },
 }
 
 /// The subprocesses whose every diagram holds a vertex all of whose couplings evaluate to
@@ -220,14 +288,93 @@ pub fn zero_coupling_subprocesses(
         .collect()
 }
 
+/// A cross section its run bounds and does not measure: enough points carry
+/// `Σ|w|`, no one iteration sets the error, and weights of the two signs cancel
+/// until the error is a large part of what is left.
+///
+/// Every number is relative to `Σ|w|`, which the run does measure and its result
+/// records.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CancelledSigma {
+    /// `σ/Σ|w|`, with σ's sign.
+    pub ratio: f64,
+    /// `Δσ/Σ|w|`, `Δσ` the quoted error.
+    pub error: f64,
+    /// The points carrying `Σ|w|` ([`ConvergenceReport::support_points`]).
+    pub support: f64,
+    /// The `--target-rel` the run was given, if any: it too is on `Σ|w|`.
+    pub target_rel: Option<f64>,
+}
+
+impl CancelledSigma {
+    /// The reading of `report`, or `None` where σ is measured, and where too few
+    /// points carry the weight or one iteration holds [`max_variance_share`]
+    /// of the variance, for its error is then no bound either.
+    pub fn of(report: &ConvergenceReport) -> Option<Self> {
+        let carried = report.support_points >= MIN_EFFECTIVE_POINTS;
+        let measured = report.effective_points >= MIN_EFFECTIVE_POINTS;
+        let spread = report.largest_variance_share() < max_variance_share(report.kept_iterations);
+        (carried && !measured && spread).then(|| CancelledSigma {
+            ratio: report.integral / report.sigma_abs,
+            error: report.std_dev / report.sigma_abs,
+            support: report.support_points,
+            target_rel: report.target_rel,
+        })
+    }
+
+    /// The interval of [`BOUND_ERRORS`] quoted errors about σ, over `Σ|w|`.
+    pub fn bounds(&self) -> (f64, f64) {
+        let half = BOUND_ERRORS * self.error;
+        (self.ratio - half, self.ratio + half)
+    }
+}
+
+impl std::fmt::Display for CancelledSigma {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (low, high) = self.bounds();
+        write!(
+            f,
+            "this run bounds the cross section and does not measure it: positive and negative \
+             weights cancel, and σ lies between {:+.3}% and {:+.3}% of Σ|w|, the integral of the \
+             weight's modulus ({BOUND_ERRORS} quoted errors on each side)",
+            100.0 * low,
+            100.0 * high,
+        )?;
+        if low <= 0.0 && high >= 0.0 {
+            write!(f, ", so not even its sign is known")?;
+        }
+        write!(
+            f,
+            ". Quote that interval and not the central value, whose error is {:.0}% of it. An \
+             effective {:.0} points carry Σ|w|; more points narrow the interval",
+            100.0 * self.error / self.ratio.abs(),
+            self.support,
+        )?;
+        if let Some(target) = self.target_rel {
+            write!(
+                f,
+                ". The target of {:.4}% is relative to Σ|w|, not to σ",
+                100.0 * target
+            )?;
+        }
+        Ok(())
+    }
+}
+
 /// Refuse a completed integration whose points do not carry its cross section:
 /// no point of nonzero weight anywhere in it, told apart by whether any point
-/// passed the cuts, or an effective sample size below [`MIN_EFFECTIVE_POINTS`]
-/// among the points the reported estimate averages.
+/// passed the cuts, or an effective sample size of `|w|` below
+/// [`MIN_EFFECTIVE_POINTS`] among the points the reported estimate averages. One
+/// whose points do and whose σ they do not measure is refused where a single
+/// iteration sets its error, and otherwise returned as [`CancelledSigma`], which the
+/// caller reports with the cross section.
 ///
 /// `census` is the integrand's own count over the integration's points, warm-up
 /// included; `report` is that integration's.
-pub fn check_support(report: &ConvergenceReport, census: PointCensus) -> Result<(), SupportError> {
+pub fn check_support(
+    report: &ConvergenceReport,
+    census: PointCensus,
+) -> Result<Option<CancelledSigma>, SupportError> {
     if census.nonzero == 0 {
         return Err(if census.passed_cuts == 0 {
             SupportError::CutsRejectAll { census }
@@ -235,16 +382,58 @@ pub fn check_support(report: &ConvergenceReport, census: PointCensus) -> Result<
             SupportError::MatrixElementZero { census }
         });
     }
-    if !(report.effective_points >= MIN_EFFECTIVE_POINTS) {
+    if !(report.support_points >= MIN_EFFECTIVE_POINTS) {
         return Err(SupportError::TooFewEffective {
-            effective: report.effective_points,
+            effective: report.support_points,
             nonzero: report.nonzero_points,
             kept: report.kept_points,
             minimum: MIN_EFFECTIVE_POINTS,
             census,
         });
     }
-    Ok(())
+    if report.effective_points >= MIN_EFFECTIVE_POINTS {
+        return Ok(None);
+    }
+    match CancelledSigma::of(report) {
+        Some(cancelled) => Ok(Some(cancelled)),
+        None => Err(SupportError::OneIteration {
+            effective: report.effective_points,
+            support: report.support_points,
+            share: report.largest_variance_share(),
+            iterations: report.kept_iterations,
+            minimum: MIN_EFFECTIVE_POINTS,
+        }),
+    }
+}
+
+/// What to try on a proton-beam run whose points carry its cross section poorly,
+/// or `None`: one that keeps interference terms and drew `τ = ŝ/s` on
+/// [`TauMap::InverseSquare`].
+///
+/// An operator's interference with the Standard Model can grow with energy, and a
+/// `1/τ²` draw seldom reaches the high `ŝ` it then lies at. A channel that lands
+/// too few accepted points never trains its grid, so it keeps drawing that way,
+/// and a point that does land there is a spike. On `u u > d d e+ mu+ ve vm` with one
+/// quartic operator's interference, 0.1% of the first iteration's points pass the
+/// cuts on this map and 22% on the log map, which shows no spike.
+///
+/// A suggestion and not a diagnosis: the run does not tell where the weight lies.
+pub fn tau_map_suggestion(
+    maps: MapChoices,
+    sets: &[DiagramSet],
+    model: &UFOModel,
+) -> Option<&'static str> {
+    let signed = || {
+        sets.iter().any(|set| {
+            set.squared_orders
+                .as_ref()
+                .is_some_and(|s| s.is_signed_on(&set.diagrams, model))
+        })
+    };
+    (maps.tau == TauMap::InverseSquare && signed()).then_some(
+        "this run drew τ = ŝ/s on the inverse-square map, which seldom reaches high ŝ, where an \
+         interference term that grows with energy can lie: `--map-tau log` is worth a try",
+    )
 }
 
 #[cfg(test)]
@@ -321,9 +510,11 @@ mod tests {
     fn the_floor_is_on_the_effective_sample_size() {
         let mut r = report();
         assert!(check_support(&r, SOME).is_ok());
+        r.support_points = MIN_EFFECTIVE_POINTS;
         r.effective_points = MIN_EFFECTIVE_POINTS;
         assert!(check_support(&r, SOME).is_ok());
         for below in [MIN_EFFECTIVE_POINTS - 1e-9, 1.0, f64::NAN] {
+            r.support_points = below;
             r.effective_points = below;
             assert!(
                 matches!(
@@ -332,6 +523,15 @@ mod tests {
                 ),
                 "an effective {below} points passed"
             );
+        }
+    }
+
+    /// Three times the others' mean variance up to four iterations, half of the
+    /// whole beyond, and no single iteration under its limit.
+    #[test]
+    fn the_variance_share_limit_follows_the_iteration_count() {
+        for (kept, limit) in [(1, 1.0), (2, 0.75), (3, 0.6), (4, 0.5), (6, 0.5), (48, 0.5)] {
+            assert_eq!(max_variance_share(kept), limit, "{kept} iterations");
         }
     }
 }
