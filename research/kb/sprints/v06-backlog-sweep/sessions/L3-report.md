@@ -126,7 +126,9 @@ subprocess above; cause named, predicted and reproduced; fixed by #321 in v0.4.1
 Measured on `8215be36`, which holds the integration branch with D1. Later commits change only the bundle.
 
 - `cargo test -p vibegraph --profile release-debug --features extended-validation --test cli_decay_chain -- --nocapture`:
-  `test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2305.13s`.
+  exit 0, `test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2541.67s`.
+  The time is inflated: an earlier, stopped run was still using the CPU and wrote to the same log. Only
+  the second run counts; both read the same σ on every row they both list.
 - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0; the same with
   `--features vibegraph/extended-validation,vibegraph-lib/extended-validation`: exit 0.
 - `cargo fmt --all --check`: exit 0.
