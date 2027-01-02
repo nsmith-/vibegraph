@@ -29,15 +29,19 @@ fn onshell_veto_chain_rows() {
         assert!(table.madevent(vetoed).0 < 0.05 * table.madevent(full).0);
     }
     table.check(&[
-        (
-            "zh_h4l_veto",
-            "",
-            Today::Refuses("is on the decay 'h > e+ e- mu+ mu-', which is not supported"),
-        ),
+        ("zh_h4l_veto", "", Today::Agrees { target_rel: 2e-3 }),
         ("zh_h4l", "", Today::Agrees { target_rel: 2e-3 }),
         ("zev_veto", "", Today::Deviates { target_rel: 2e-3 }),
         ("zev_veto", SINGLE, Today::Agrees { target_rel: 3e-3 }),
         ("zev", SINGLE, Today::Agrees { target_rel: 3e-3 }),
         ("zev", "", Today::Deviates { target_rel: 3e-3 }),
     ]);
+}
+
+/// A decay of a particle its process does not have, which MadGraph drops. Applied to
+/// the top's W it would lower the cross section by the branching ratio, a ninth.
+#[test]
+fn dropped_decay_rows() {
+    let table = Table::load("dropped_decay_sigma_reference.json");
+    table.check(&[("ttx_dropped_w", "", Today::Agrees { target_rel: 1e-3 })]);
 }

@@ -49,7 +49,11 @@ mechanism, not the scope.
 What the check cannot decide without a model is refused where the model is, during
 resolution and enumeration: names that resolve to no particle (`ResolveError`), order
 names the model does not define, and the same subprocess reached from two process lines
-(`DiagramError::DuplicateSubprocess`).
+(`DiagramError::DuplicateSubprocess`), which MadGraph adds without saying so unless the lines
+are equal and share one `@N` ([duplicates](proc-card-grammar.md)).
+
+One thing is dropped with a warning instead of refused: a decay of a particle its process does
+not have, as [MadGraph drops it](decay-chains.md).
 
 The run card has had the same pattern longer
 ([field classification](../run-card/field-classification.md)): every recognised
@@ -71,7 +75,6 @@ restrict and reweight cards have the same classification
 | `ChainOrders` | an overall chain order that a part also bounds with `==` or `>` | [backlog](../backlog/feature/chain-orders-exact-lower-bound-refused.md) |
 | `DecayedPolarization` | `p p > w+{0} w-, w+ > e+ ve`; `t{L} > w+ b` | [backlog](../backlog/feature/polarized-intermediate-resonances-refused.md) |
 | `PropagatorPolarization` | `{A}`, `{G}`, `{H}`, `{Q}`, `{W}`, `{S}` | same item |
-| `DecayOnShellVeto` | `$` inside a decay | [backlog](../backlog/feature/onshell-veto-on-decay-refused.md) |
 | `LoopSpec`, `PhotonTag` | `[QCD]`, `[real=QCD]`, `!a!` | NLO ([backlog](../backlog/feature/nlo-generation-missing.md)) |
 | `ProcessOption` | `--diagram_filter`, `--optimize`, … (not `--no_warning=duplicate`) | not planned |
 | `SetOption` | a physics-bearing `set` off its default | per option |
@@ -84,7 +87,8 @@ and `PropagatorPolarization` "not planned". Squared-order constraints were put i
 the user on 2026-10-09, and the other two have open backlog items (linked above); the
 backlog, not that column, is current. Card-level refusals that need the
 model live in `DiagramError` (for example `MixedOnShellVeto`, two lines of one process
-number with different `$` lists: [s-channel restrictions](s-channel-restrictions.md)).
+number with different `$` lists, and `DecayChain`, two decays that differ only in theirs:
+[s-channel restrictions](s-channel-restrictions.md)).
 
 ## Squared-order constraints are refused, never dropped
 
