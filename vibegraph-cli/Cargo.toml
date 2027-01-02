@@ -97,6 +97,10 @@ name = "cli_pdf_cache_fetched"
 required-features = ["extended-validation"]
 
 [[test]]
+name = "cli_refused_card_sigma_proton"
+required-features = ["extended-validation"]
+
+[[test]]
 name = "cli_reweight_proton"
 required-features = ["extended-validation"]
 
