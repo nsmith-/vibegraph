@@ -373,3 +373,5 @@
 * **E1, interim:** card 703 now enumerates in 95 s (65 minutes when the item was filed). What follows is slow and large: the reweight verdicts per
   parameter, and a result record that repeats the 327 MB summary. Decided:
   [P18, the record drops the rows per diagram](decisions/P18-enumerate-record-drops-per-diagram-rows.md). E1 may edit `reweight/poly.rs` after A1.
+* **Hermetic gate on 219c146f** (V1's item 3 and D1's last part in), run by the orchestrator: fmt and both clippy forms clean, 2735 passed,
+  0 failed, 32 ignored, script self-tests pass.
