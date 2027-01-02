@@ -707,6 +707,13 @@ fn refuse_rounding_off_average(strategy: Strategy, norm: EventNorm) -> Result<()
     Err(GenerateError::RoundingOffAverage { norm })
 }
 
+/// Drops what this thread logs until the guard drops, where progress is
+/// [muted](crate::progress::mute): a command that muted it has decomposed the
+/// same card itself, and the warnings of a second decomposition repeat its own.
+fn quiet_rebuild() -> Option<tracing::dispatcher::DefaultGuard> {
+    crate::progress::muted().then(|| tracing::dispatcher::set_default(&tracing::Dispatch::none()))
+}
+
 /// Build the fixed-beam or decay integrand the artifact describes, unweight
 /// against its grids, and write the file.
 fn generate_sample(
@@ -726,6 +733,7 @@ fn generate_sample(
     let rc = &artifact.run_card;
     let nevents = settings.nevents as usize;
     let launches = options.reweight.clone();
+    let quiet = quiet_rebuild();
     let sets = &artifact.sets;
     refuse_mixed_multiplicity(sets).map_err(err)?;
     refuse_one_body_final_state(sets).map_err(err)?;
@@ -854,6 +862,7 @@ fn generate_sample(
 
     let stop = options.stop.cloned().unwrap_or_default();
     integ.stop_at_fault(stop.clone());
+    drop(quiet);
     let scanned = maxima_for(&integ, artifact, options, &stop, stage, observable);
     // A fault stops the scan, whose own error would only say that it stopped.
     refuse_sampled_fault(integ.fault())?;
@@ -1541,6 +1550,7 @@ fn generate_proton_sample(
     let beams = ProtonBeams::from_run_card(rc);
     let sqrt_s_had = beams.sqrt_s();
 
+    let quiet = quiet_rebuild();
     let MultiplicityGroups { groups, vetoes } = multiplicity_groups_of_with(
         artifact.sets.clone(),
         precompiled,
@@ -1659,6 +1669,7 @@ fn generate_proton_sample(
 
     let stop = options.stop.cloned().unwrap_or_default();
     integ.stop_at_fault(&stop);
+    drop(quiet);
     let scanned = maxima_for(
         &integ,
         artifact,

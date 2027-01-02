@@ -151,7 +151,7 @@ impl Drop for GroupScope {
 static MUTED: AtomicBool = AtomicBool::new(false);
 
 /// Whether progress reports are being dropped ([`mute`]).
-fn muted() -> bool {
+pub(crate) fn muted() -> bool {
     MUTED.load(Ordering::Relaxed)
 }
 
@@ -159,6 +159,10 @@ fn muted() -> bool {
 /// drops: for work a command runs on another command's behalf, such as
 /// `integrate` scanning the unweighting maxima through `generate`'s path, whose
 /// own stages would otherwise restart the stream's positions and group counts.
+///
+/// A generation run under it also keeps to itself what rebuilding the integrand
+/// from the artifact logs: the command that muted it has built the same
+/// integrand and said it already.
 pub fn mute() -> MuteGuard {
     MuteGuard {
         previous: MUTED.swap(true, Ordering::Relaxed),

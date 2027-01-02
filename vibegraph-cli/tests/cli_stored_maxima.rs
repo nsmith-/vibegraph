@@ -16,6 +16,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use common::PdfDataPath;
 use serde_json::Value;
 use vibegraph::artifact::{IntegrateArtifact, StoredMaxima, StoredScanBudget};
 use vibegraph::generate::scan_seed;
@@ -228,6 +229,66 @@ fn a_scan_on_the_stored_seed_reproduces_the_stored_maxima() {
     let scanned = std::fs::read_to_string(scanned["output"].as_str().unwrap()).unwrap();
     assert!(read.matches("<event>").count() >= 300);
     assert_eq!(read, scanned, "the two event files differ");
+}
+
+/// The scan `integrate` stores rebuilds the integrand from the artifact, and
+/// repeats nothing that building it the first time warned of: on lines of two
+/// multiplicities without matching, the run warns of the overlap once.
+/// `generate`, which builds it for itself, warns of it too.
+#[test]
+fn the_stored_scan_repeats_no_warning_of_the_integration() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    common::synthetic_pdf_set(&dir.join("pdf"));
+    std::fs::write(
+        dir.join("proc_card.dat"),
+        "import model sm\ngenerate p p > e+ e-\nadd process p p > e+ e- j\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("run_card.dat"),
+        "  lhapdf = pdlabel\n  247000 = lhaid\n  40.0 = ptj\n  40.0 = mmll\n",
+    )
+    .unwrap();
+    let warnings = |args: &[&str]| {
+        let run = common::vibegraph(dir, dir)
+            .env("VIBEGRAPH_NO_NETWORK", "1")
+            .pdf_data_path(dir.join("pdf"))
+            .args(args)
+            .arg("--output-ldjson")
+            .output()
+            .expect("spawn vibegraph");
+        let log = common::stdout_of(&run);
+        assert!(run.status.success(), "{log}");
+        log.matches("2 different final-state multiplicities")
+            .count()
+    };
+    assert_eq!(
+        warnings(&[
+            "integrate",
+            "proc_card.dat",
+            "--run-card",
+            "run_card.dat",
+            "--out",
+            "run",
+            "--fixed-budget",
+            "--neval",
+            "4000",
+            "--niter",
+            "3",
+        ]),
+        1
+    );
+    assert!(stored(&dir.join("run/grid.bin.zst")).channels.len() > 1);
+    let generated = warnings(&[
+        "generate",
+        "run/grid.bin.zst",
+        "--seed",
+        "2",
+        "--nevents",
+        "20",
+    ]);
+    assert_eq!(generated, 1);
 }
 
 /// The stored maxima depend on the integration seed and not on the thread
