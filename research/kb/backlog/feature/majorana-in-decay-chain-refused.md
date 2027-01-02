@@ -51,3 +51,9 @@ undecayed processes (L-M1), so none of its campaign targets runs yet. With the
 HNL cards that makes 38 cards. Each family's stitched lines must be checked: a
 family that stitches only bosons is covered by the narrower step above, and one
 that stitches a fermion needs the full orientation check.
+
+**State after sprint P's [D1](../../sprints/v06-backlog-sweep/sessions/D1-report.md) (2027-01-02).** Chains
+that stitch a boson, a Dirac fermion or a Majorana run, and agree with MadGraph per graph and helicity on 21
+toy rows and with MadEvent's cross section on two MSSM chains. Two clauses are open. The heavy-neutral-lepton rows
+need a session or a person allowed to run that model in MadGraph. The 38 cards are private. Commands for both
+are in the report.

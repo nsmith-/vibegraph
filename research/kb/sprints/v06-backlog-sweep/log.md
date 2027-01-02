@@ -265,3 +265,12 @@
   their outcome is [P13](decisions/P13-do-not-reproduce-stale-on-shell-flags.md). Filing upstream is the owner's, and the
   reproducer must first run on MadGraph's latest release. The dump writer is about 17 times faster on one
   channel, with an identical dump. Read by the orchestrator, not re-run.
+* **D1 merged** (a3ab9487): decay chains that stitch a boson, a Dirac fermion or a Majorana run, where they were
+  refused. The refusal had hidden a double-counted diagram (`n n Z` with both decaying: 4 where MadGraph has 3),
+  also fixed. The item stays open for the heavy-neutral-lepton rows and the 38 private cards. Filed:
+  `validation/c-odd-structure-on-identical-dirac-pair-accepted`. D1 goes on with colour flows through epsilon and
+  sextet vertices, which run now without a check and are refused if that fails, and a committed σ gate. V1 may start
+  its third item. The orchestrator is re-running the rows, with and without the re-orientation.
+* **A1, interim.** The fix is committed (7901e1ff): 137 standalone rows agree with the list of known disagreements
+  empty, by its report. A vertex whose partner is split over two couplings will take the partner's own terms, which
+  needs no change in `helas/eval/run.rs`. The orchestrator asked for tests with one of the couplings switched off.
