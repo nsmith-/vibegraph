@@ -550,3 +550,5 @@
 * A1's permission check refused to import the CMS store's models. The owner gave the permission to the orchestrator, who runs the MadGraph part; A1 prepares the rows.
 * **MadGraph on the CMS store's models,** run by the orchestrator with A1's generator: nine rows on SMEFTsim U35, `SM_Composite_Top_Ops_UFO` and `2HDM_UFO`, all in agreement per helicity and flow, eight at 3e-15 and `t g > t g` at 2.4e-12. The amplitudes are committed (11727405), the models are not. A σ beside them: `2HDM_UFO`, `b b~ > w+ h-`
   at 1500 GeV gives 1.3590(8) pb now, 1.357(1) in MadGraph and 40.845(25) before A1. The CKM phase is thereby measured. dim6top's tensor contacts turn out to be refused, not wrong: [new item](../../backlog/feature/dim6top-tensor-contacts-refused.md).
+* **A1 finished** (54ef7174 merged). The 2.4e-12 on `t g > t g` was no rounding, as the orchestrator had guessed: one point failed to conserve momentum by 6e-13 of the energy. The generator now draws such a point again. With the new point all nine rows agree within 4e-15, repeated by the orchestrator. Closed:
+  `vertex-momentum-signs-wrong-on-neutral-fermion-vertices`.
