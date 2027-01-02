@@ -59,6 +59,7 @@ fetch-pdf-multigrid = "bash validation/pdf/fetch.sh NNPDF31_lo_as_0130"
 # The four-flavour set of the dy13_4f_* rows of gen_nlo_sigma.sh. The gates that
 # read it are in the long tier (validate-nlo-jets), so `validate` does not fetch it.
 fetch-pdf-4f = "bash validation/pdf/fetch.sh NNPDF30_nlo_as_0118_nf_4"
+# The five-flavour set of the dy13_5f_* rows, read by the same gates.
 fetch-pdf-5f = "bash validation/pdf/fetch.sh PDF4LHC15_nnlo_mc"
 # The 880 members of CMS's runcmsgrid.sh systematics request (43 sets), from the
 # list and archive checksums of the banked `Events/run_01_cms/pdfsets.json`, into
@@ -115,10 +116,10 @@ validate-reweight = { cmd = "cargo test -p vibegraph-lib --test reweight_mg_orac
 validate-sigma-2to6 = "cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_sigma -- --ignored --nocapture the_long_tier_sigma_rows_match_madgraph"
 # A lepton pair with jets at next-to-leading order against aMC@NLO's five seeds:
 # integrate over the FKS sectors with the one-loop engine, five seeds a row, under the
-# rules of the banked NLO rows. In the long tier for its cost and for the density set.
+# rules of the banked NLO rows. In the long tier for its cost and for the density sets.
 # Writes the rows' `integrals` cells, so run it between `validate` and
 # `validation-report` for a report that carries them.
-validate-nlo-jets = { cmd = "cargo test -p vibegraph --profile release-debug --features extended-validation --test validate_nlo_amcatnlo -- --ignored --nocapture --test-threads 1", depends-on = ["fetch-pdf-4f"] }
+validate-nlo-jets = { cmd = "cargo test -p vibegraph --profile release-debug --features extended-validation --test validate_nlo_amcatnlo -- --ignored --nocapture --test-threads 1", depends-on = ["fetch-pdf-4f", "fetch-pdf-5f"] }
 # Lane-batched against scalar evaluation: integrate --lanes 4 and --lanes 1 over
 # the same five seeds on six collider rows (Drell-Yan, Z+j, dijets, l+l-j on a
 # clustered scale, MLM, a top decay chain), each side read under the seed
