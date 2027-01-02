@@ -28,7 +28,7 @@ use crate::amplitude_probe::{self, ProbeError, PROBE_REL_TOL};
 use crate::artifact::{channel_map_digest, IntegrateArtifact, StoredMaxima, StoredScanBudget};
 use crate::budget::StopSignal;
 use crate::cuts::{Cuts, ForcedResonances};
-use crate::diagrams::{forbidden_onshell_ids, DiagramSet, SupportedCard};
+use crate::diagrams::{forbidden_onshell_lists, DiagramSet, OnShellLists, SupportedCard};
 use crate::hadronic::{
     compile_classes, compile_subprocesses_with, initial_spin_color_average, process_external_legs,
     refuse_polarized_frame, subprocess_diagrams, FixedBeamIntegrand, HadronicError, InitialState,
@@ -46,7 +46,7 @@ use crate::multiplicity::{
     multiplicity_groups_of_with, multiplicity_maps, refuse_exchanged_beam_orderings,
     refuse_mixed_multiplicity, refuse_one_body_final_state, MultiplicityGroups, MultiplicitySum,
 };
-use crate::onshell::{refuse_vetoed_pairing_weights, subprocess_vetoes};
+use crate::onshell::{subprocess_vetoes, with_pairing_vetoes};
 use crate::pairing::subprocess_pairing_splits;
 use crate::pdf::{PdfMember, PdfSet};
 use crate::phasespace::maps::MapOptions;
@@ -656,14 +656,9 @@ fn generate_sample(
         compile_subprocesses_with(sets, precompiled, model, evaluated)
     }
     .map_err(|e| err(format!("failed to compile subprocesses: {e}")))?;
-    let vetoes = subprocess_vetoes(
-        sets,
-        &evals,
-        &forbidden_onshell(parsed, model)?,
-        evaluated,
-        rc,
-    )
-    .map_err(|e| err(e.to_string()))?;
+    let forbidden = forbidden_onshell(parsed, model)?;
+    let vetoes = subprocess_vetoes(sets, &evals, &forbidden, evaluated, rc)
+        .map_err(|e| err(e.to_string()))?;
     refuse_polarized_frame(rc, &evals, model).map_err(|e| err(e.to_string()))?;
     let bounds: Vec<_> = evals
         .iter()
@@ -679,7 +674,6 @@ fn generate_sample(
         .collect();
     let cuts = Cuts::compile_with(rc, &legs, &ForcedResonances::of(&diagrams, evaluated))
         .map_err(|e| err(format!("failed to compile cuts: {e}")))?;
-    refuse_vetoed_pairing_weights(sets, &vetoes, &cuts).map_err(|e| err(e.to_string()))?;
     let final_masses: Vec<f64> = rep.external_particles()[rep.n_in()..]
         .iter()
         .map(|&id| evaluated.mass(id))
@@ -698,13 +692,7 @@ fn generate_sample(
                 .iter()
                 .map(|&set| (set, Some(&cuts)))
                 .collect();
-            reweight_plan(
-                &filtered,
-                &forbidden_onshell(parsed, model)?,
-                model,
-                evaluated,
-                l,
-            )
+            reweight_plan(&filtered, &forbidden.ids(), model, evaluated, l)
         })
         .transpose()?;
     let resonances: Vec<SubprocessResonances> = if has_decay_chains(parsed) {
@@ -728,6 +716,8 @@ fn generate_sample(
 
     let pairing_splits = subprocess_pairing_splits(sets, &cuts, model, evaluated)
         .map_err(|e| err(format!("failed to compile the pairing amplitudes: {e}")))?;
+    let vetoes = with_pairing_vetoes(vetoes, sets, &pairing_splits, &cuts, &forbidden, evaluated)
+        .map_err(|e| err(e.to_string()))?;
     let amps: Vec<&BoundAmplitude<f64>> = bounds.iter().collect();
     let mut integ = FixedBeamIntegrand::new(amps, &cuts, initial, final_masses, spin_color_avg);
     integ.use_onshell_veto(&vetoes, evaluated);
@@ -1531,7 +1521,7 @@ fn generate_proton_sample(
                 .collect();
             reweight_plan(
                 &members,
-                &forbidden_onshell(parsed, model)?,
+                &forbidden_onshell(parsed, model)?.ids(),
                 model,
                 evaluated,
                 l,
@@ -2065,10 +2055,13 @@ fn report(
     );
 }
 
-/// The card's forbidden on-shell s-channels (`$`) as PDG codes, empty for a card
-/// without them.
-fn forbidden_onshell(parsed: &SupportedCard, model: &UFOModel) -> Result<Vec<i64>, GenerateError> {
-    forbidden_onshell_ids(parsed, model).map_err(|e| err(e.to_string()))
+/// The card's forbidden on-shell s-channels (`$`) per process line, empty for a
+/// card without them.
+fn forbidden_onshell(
+    parsed: &SupportedCard,
+    model: &UFOModel,
+) -> Result<OnShellLists, GenerateError> {
+    forbidden_onshell_lists(parsed, model).map_err(|e| err(e.to_string()))
 }
 
 /// Whether any process line of the card carries decays, which is when an event

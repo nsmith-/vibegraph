@@ -5,6 +5,7 @@ c     Records are pipe-separated and tagged: a caller opens one with VG_BEG,
 c     appends fields with VG_I / VG_D / VG_L / VG_S, and closes it with VG_REC
 c     (into the per-event buffer) or VG_NOW (straight to the shard, for the
 c     tables that belong to a process directory rather than to an event).
+c     A record is buffered with its reals raw and formatted when it is written.
 c     Reals carry 18 significant digits because the measures the clustering
 c     compares are differences of nearly equal numbers — the event file's 11
 c     digits cannot replay a (E-pz)(E+pz) cancellation.
@@ -120,11 +121,22 @@ c     Append one already-formatted field.
       include 'ktdump.inc'
       integer k
       character*13 t
+      integer m, n
       logical vg_active
       external vg_active
       if (.not.vg_active()) return
-      write(t, '(i13)') k
-      call vg_app(adjustl(t))
+      m = abs(k)
+      n = 14
+ 10   continue
+      n = n-1
+      t(n:n) = char(48+mod(m,10))
+      m = m/10
+      if (m.gt.0) goto 10
+      if (k.lt.0) then
+         n = n-1
+         t(n:n) = '-'
+      endif
+      call vg_app(t(n:13))
       return
       end
 
@@ -132,14 +144,59 @@ c     Append one already-formatted field.
       implicit none
       include 'ktdump.inc'
       double precision x
-      character*26 t
+      character*8 raw
       logical vg_active
       external vg_active
       if (.not.vg_active()) return
+      if (vg_curlen+11 .gt. vg_curmax) then
+         vg_trunc = vg_trunc+1
+         return
+      endif
+c     Kept as its eight bytes between CHAR(1) and CHAR(2); VG_PUT formats it
+c     if the record is written. Nearly every record belongs to a phase-space
+c     point that no event claims. The closing byte also keeps LEN_TRIM off a
+c     real whose last byte is a blank.
+      raw = transfer(x, raw)
+      vg_cur(vg_curlen+1:vg_curlen+1) = '|'
+      vg_cur(vg_curlen+2:vg_curlen+2) = char(1)
+      vg_cur(vg_curlen+3:vg_curlen+10) = raw
+      vg_cur(vg_curlen+11:vg_curlen+11) = char(2)
+      vg_curlen = vg_curlen+11
+      return
+      end
+
+      subroutine vg_put(src, n)
+c     Write a record to the shard, formatting the reals it holds raw.
 c     A three-digit exponent field: the default drops the E on a denormal, and
 c     a record that cannot be parsed is worse than one that is wide.
-      write(t, '(1pe26.17e3)') x
-      call vg_app(adjustl(t))
+      implicit none
+      include 'ktdump.inc'
+      integer n, i, m
+      character*(*) src
+      character*200000 o
+      character*26 t
+      character*8 raw
+      double precision x
+      i = 1
+      m = 0
+ 10   continue
+      if (i.gt.n) goto 20
+      if (src(i:i).eq.char(1)) then
+         raw = src(i+1:i+8)
+         x = transfer(raw, x)
+         write(t, '(1pe26.17e3)') x
+         t = adjustl(t)
+         o(m+1:m+len_trim(t)) = t(1:len_trim(t))
+         m = m+len_trim(t)
+         i = i+10
+      else
+         m = m+1
+         o(m:m) = src(i:i)
+         i = i+1
+      endif
+      goto 10
+ 20   continue
+      write(vg_unit, '(a)') o(1:m)
       return
       end
 
@@ -192,7 +249,7 @@ c     Close the open record straight to the shard.
       logical vg_active
       external vg_active
       if (.not.vg_active()) return
-      write(vg_unit, '(a)') vg_cur(1:vg_curlen)
+      call vg_put(vg_cur, vg_curlen)
       return
       end
 
@@ -210,7 +267,7 @@ c     shard a later process appended to is still unambiguous.
       vg_settrunc = 0
       write(vg_unit, '(a)') 'BEG'
       do i = 1, vg_nline
-         write(vg_unit, '(a)') vg_line(i)(1:len_trim(vg_line(i)))
+         call vg_put(vg_line(i), len_trim(vg_line(i)))
       enddo
       write(vg_unit, '(a,i0)') 'END|', vg_trunc
       flush(vg_unit)

@@ -619,7 +619,14 @@ impl Diagram {
     ///
     /// A line whose ends already carry opposite charges keeps them, so every line of a
     /// fermion-number-conserving diagram is left as diagram enumeration bound it.
-    fn orient_fermion_lines(&mut self, model: &UFOModel) {
+    ///
+    /// The ends are read from their particles' PDG signs, not from the charges they
+    /// carry, so orienting twice, or after legs were joined or relabelled, gives what
+    /// orienting the finished diagram once does.
+    pub(super) fn orient_fermion_lines(&mut self, model: &UFOModel) {
+        for leg in self.legs.iter_mut() {
+            leg.charge = pdg_charge(model, leg.particle);
+        }
         for line in self.fermion_lines(model) {
             let [a, b] = line.legs;
             if self.leg(a).charge != self.leg(b).charge {
@@ -1021,6 +1028,15 @@ fn fermion_number_violating_pair(
     None
 }
 
+/// The charge a leg is read with before its fermion line is oriented: its PDG sign.
+fn pdg_charge(model: &UFOModel, particle: ParticleId) -> Charge {
+    if model.particle(particle).pdg_code < 0 {
+        Charge::Antiparticle
+    } else {
+        Charge::Particle
+    }
+}
+
 /// The antiparticle of `particle` (itself when self-conjugate).
 pub(crate) fn antiparticle(model: &UFOModel, particle: ParticleId) -> ParticleId {
     let p = model.particle(particle);
@@ -1055,11 +1071,7 @@ fn make_leg(model: &UFOModel, leg: &LegView, li: usize, n_in: usize) -> Result<L
     }
     Ok(Leg {
         particle: pid,
-        charge: if particle.is_anti() {
-            Charge::Antiparticle
-        } else {
-            Charge::Particle
-        },
+        charge: pdg_charge(model, pid),
         spin: mp.spin,
         leg_idx: LegIdx(li),
         incoming: li < n_in,

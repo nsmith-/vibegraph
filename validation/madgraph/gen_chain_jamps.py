@@ -18,12 +18,17 @@ fixes `bwcutoff = 15`, which the table records.
 
 MadGraph keeps one pairing of identical particles across a chain's decays. Where a
 row has such particles, `exchanges` lists the permutations of outgoing positions
-that make the other pairings, each with the sign of the fermion exchange, and the
+that make the other pairings, each with the sign of its fermion exchanges, and the
 points come in groups: a point, then its twin under each permutation. The amplitude
 of the full final state at the first point of a group, at helicities `h`, is the sum
 over the group of sign times the banked amplitude at the twin, at `h` so permuted.
 
+The toy model is read from where `build.sh` stages it, `output/models`, or from
+`VG_MODELS_DIR`. `all` leaves out the rows of a model the repository cannot carry while
+that model is not staged there; naming such a row runs it.
+
 Usage: pixi run -e madgraph python validation/madgraph/gen_chain_jamps.py KEY|all
+       pixi run -e madgraph generate-chain-jamps
 """
 
 import argparse
@@ -116,6 +121,8 @@ def near(nodes: dict, offsets: list) -> list:
 
 UT, DT, BT, LT, KT, NT, MT, WT, ZT, DQ = (
     9000002, 9000001, 9000005, 9000011, 9000013, 9000012, 9000014, 9000024, 9000023, 9000006)
+# The bosons a row exchanges between decays; every other exchanged particle is a fermion.
+BOSONS = (ZT,)
 W_POLE, Z_POLE, DQ_POLE = (200.0, 6.0), (90.0, 2.5), (600.0, 8.0)
 M_POLE, K_POLE, B_POLE = (350.0, 3.0), (400.0, 5.0), (300.0, 4.0)
 EM, NE, MU, NM, TA, Z = 11, 12, 13, 14, 15, 23
@@ -221,6 +228,58 @@ ROWS = {
                  for m, x in ((350.3, 500.0), (347.9, 650.0), (362.0, 420.0), (320.0, 600.0))],
                 exchanges=(((0, 1),),))],
             stitched=((1, 2),)),
+        # A Dirac fermion stitched at one end of a line that exchanges the Majorana `nt`
+        # with the core's own `lt+`, identical to the decay's: two diagrams that read
+        # the `nt` in opposite senses, and the Fermi exchange over both.
+        Row("udx_to_klw_k_lz", ["ut dt~ > kt+ lt+ wt-, kt+ > lt+ zt"], 1000.0, 18, [
+            Sub((UT, -DT), (-LT, ZT, -LT, -WT), (((0, 1), 2), 3),
+                [{(0, 1): m, (0, 1, 2): x}
+                 for m, x in ((400.5, 600.0), (396.5, 700.0), (420.0, 480.0), (350.0, 650.0))],
+                exchanges=(((0, 2),),))],
+            stitched=((0, 1),)),
+        # A Dirac fermion between two vertices that each pair two particles, beside the
+        # vector exchange that keeps fermion number, in the core and in the decay. The
+        # exchanged `zt` is given no width, which MadGraph's standalone output and this
+        # side would treat differently in a t-channel.
+        Row("ud_to_ub_b_uxud", ["ut dt > ut bt, bt > ut~ ut dt"], 800.0, 19, [
+            Sub((UT, DT), (UT, -UT, UT, DT), (0, ((1, 2), 3)),
+                [{(1, 2, 3): m, (1, 2): x}
+                 for m, x in ((300.4, 150.0), (297.2, 60.0), (316.0, 200.0), (260.0, 120.0))],
+                exchanges=(((0, 2),),))],
+            stitched=((1, 2, 3),), card_edits=(("decay", ZT, 0.0),)),
+        # Both ends of one line decay, a Dirac and a Majorana fermion, the second to
+        # either charge. The decay's `zt` is identical to the core's, and in the second
+        # row so are the leptons of the two decays.
+        Row("udx_to_kmz_k_lz_m_lw", ["ut dt~ > kt+ mt zt, kt+ > lt+ zt, mt > lt- wt+"],
+            1500.0, 20, [
+            Sub((UT, -DT), (-LT, ZT, LT, WT, ZT), (((0, 1), (2, 3)), 4),
+                [{(0, 1): k, (2, 3): m, (0, 1, 2, 3): x}
+                 for k, m, x in ((400.5, 350.3, 1100.0), (420.0, 340.0, 900.0))],
+                exchanges=(((1, 4),),))],
+            stitched=((0, 1), (2, 3))),
+        Row("udx_to_kmz_k_lz_m_lxw", ["ut dt~ > kt+ mt zt, kt+ > lt+ zt, mt > lt+ wt-"],
+            1500.0, 30, [
+            Sub((UT, -DT), (-LT, ZT, -LT, -WT, ZT), (((0, 1), (2, 3)), 4),
+                [{(0, 1): k, (2, 3): m, (0, 1, 2, 3): x}
+                 for k, m, x in ((400.5, 350.3, 1100.0),)],
+                exchanges=(((0, 2),), ((1, 4),), ((0, 2), (1, 4))))],
+            stitched=((0, 1), (2, 3))),
+        # A stitched boson below a stitched Majorana fermion, whose own decay starts a
+        # second line with a Majorana end and a third identical lepton.
+        Row("udx_to_lm_m_lw_w_ln", ["ut dt~ > lt+ mt, (mt > lt- wt+, wt+ > lt+ nt)"],
+            700.0, 31, [
+            Sub((UT, -DT), (-LT, LT, -LT, NT), (0, (1, (2, 3))),
+                [{(1, 2, 3): m, (2, 3): w}
+                 for m, w in ((350.3, 200.6), (347.9, 196.0), (362.0, 224.0), (320.0, 150.0))],
+                exchanges=(((0, 2),),))],
+            stitched=((1, 2, 3), (2, 3))),
+        # Two identical Majorana fermions stitched, off one vertex and off the two ends
+        # of a scalar exchange. Each is far above its pole, where it has no width.
+        Row("uux_to_nn_n_lw", ["ut ut~ > nt nt, nt > lt- wt+"], 900.0, 32, [
+            Sub((UT, -UT), (LT, WT, LT, WT), ((0, 1), (2, 3)),
+                [{(0, 1): a, (2, 3): b} for a, b in ((250.0, 300.0), (400.0, 230.0))],
+                exchanges=(((0, 2),),))],
+            stitched=((0, 1), (2, 3))),
         # ── `$` lists ─────────────────────────────────────────────────────────────
         # The control: the same chain with no `$`.
         Row("ee_to_zh_h_eetata", ["e+ e- > z h, h > e+ e- ta+ ta-"], 300.0, 21, [
@@ -353,8 +412,8 @@ def sub_points(row: Row, sub: Sub, card_masses: dict, rng):
         perm = list(range(len(m_out)))
         for i, j in swaps:
             perm[i], perm[j] = perm[j], perm[i]
-        # Every exchanged particle of these rows is a fermion.
-        exchanges.append({"permutation": perm, "sign": (-1) ** len(swaps)})
+        fermions = sum(abs(sub.pdgs_out[i]) not in BOSONS for i, _ in swaps)
+        exchanges.append({"permutation": perm, "sign": (-1) ** fermions})
     for masses in sub.masses:
         out = draw(sub.tree, masses, row.sqrt_s, m_out, rng)
         pts.append(beams + out)
@@ -477,7 +536,7 @@ def bank(row: Row, args) -> None:
         "key": row.key,
         "lines": row.lines,
         "ufo": None if row.model in (None, HNL) else f"validation/ufo/{row.model}",
-        "external_ufo": {"name": HNL, **HNL_SOURCE} if row.model == HNL else None,
+        **({"external_ufo": {"name": HNL, **HNL_SOURCE}} if row.model == HNL else {}),
         "bwcutoff": 15.0,
         "param_card": card_lines,
         "subprocesses": subs,
@@ -502,7 +561,13 @@ def main():
     ap.add_argument("--work", default=DEFAULT_WORK)
     ap.add_argument("--out", help="write the one table here instead of the committed location")
     args = ap.parse_args()
-    keys = sorted(ROWS) if args.key == ["all"] else args.key
+    keys = args.key
+    if keys == ["all"]:
+        keys = sorted(ROWS)
+        if not os.path.isdir(os.path.join(MODELS_DIR, HNL)):
+            print(f"{HNL} is not staged under {MODELS_DIR}: its rows keep their committed "
+                  "tables", file=sys.stderr)
+            keys = [k for k in keys if ROWS[k].model != HNL]
     unknown = [k for k in keys if k not in ROWS]
     if unknown:
         ap.error(f"no row {unknown}")

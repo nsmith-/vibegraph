@@ -181,7 +181,7 @@ fn assert_too_few(seed: &str, nonzero: &str, extra: &[&str]) {
 /// it, the shape of a σ quoted as `x ± x`.
 #[test]
 fn a_cross_section_carried_by_one_point_is_refused() {
-    assert_too_few("20261104", "1", &[]);
+    assert_too_few("20261111", "1", &[]);
 }
 
 /// The grid finds the window late: hundreds of kept points have weight, and a

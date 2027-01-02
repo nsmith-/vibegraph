@@ -326,7 +326,7 @@ impl ChannelSet {
     /// # Panics
     ///
     /// If `out` is not one entry per channel.
-    pub(crate) fn channel_cuts<F: Real>(&self, momenta: &[[F; 4]], s_tot: f64, out: &mut [F]) {
+    pub fn channel_cuts<F: Real>(&self, momenta: &[[F; 4]], s_tot: f64, out: &mut [F]) {
         assert_eq!(
             out.len(),
             self.configs.len(),

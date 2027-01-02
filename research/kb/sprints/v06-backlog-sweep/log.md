@@ -183,3 +183,137 @@
   off in the last digit and are corrected. Closed: `fixed-beam-reweight-audit-names-wrong-cause`.
 * **M0's numbers re-run** with a release binary built here: of 10 000 events a job, 66, 59 and 100 are
   copies at today's recipe and 12, 11 and 11 at truncation 0 and `share*16`, as its report says.
+* **Wave 2 started early for two sessions** whose inputs are merged: D1
+  (`session_01Cw9VetUwnRo6PVumKAgsjL`) and A1 (`session_01Cw9Ves3ssgCTf6o6yp9FsY`).
+  The `cut_decisions` re-run on R2's head 3f1556c6 passes, with 0 of 240 decisions different on both
+  controls. R2 is merged when its own gate result is in.
+* **S2 merged.** vibegraph is right, and the banked MadGraph sample is an unlucky draw
+  ([P12](decisions/P12-exact-angle-reference-for-two-samples-rows.md)). Checked by the orchestrator with an
+  amplitude of its own and the events of refdata-15: σ 7.196023 against 7.196024 pb, the bank at p 3.0e-3,
+  and exact samples failing against it on 15.8 of 20 seeds. Not re-run: the census of vibegraph's own
+  seeds. Conflict with X1 in `validate_samples.rs`: the deleted census stays deleted. Closed:
+  `ee-to-wpwm-angular-shape-disagrees-with-madgraph-sample`. Filed: `banked-samples-share-one-random-stream`,
+  `exact-references-for-two-body-rows`; the MadEvent reproducer is in `madevent-default-survey-bias.md`.
+* **`smeftsim-charged-cp-odd-contacts-have-no-row` closed** by R1's two rows. Re-run by the orchestrator:
+  `bg_to_twma_ctwim` and `bxg_to_txwpa_ctwim` agree with MadGraph, 2016 graph entries each, worst 6.9e-16.
+* **R2 merged** at 3f1556c6, before its last gate result was in: it adds tests, tables and generators and
+  changes no source file. Re-run by the orchestrator: `cut_decisions`. Not re-run: the MadEvent cross
+  sections and R2's own σ readers. For T1: the comments on `refuse_misset_floor` call MadEvent's τ minimum a
+  limit, and it is only a scale of the map. V1's brief is written.
+* **A1 found that neutral vertices are wrong too,** at real coefficients. Filed and added to A1:
+  `vertex-momentum-signs-wrong-on-neutral-fermion-vertices` (high). Not re-run by the orchestrator yet.
+  V1 is running (`session_01Cw9Vet6AaWVCSvWZWZdXek`), and the briefs of T1, K1 and M1 are written.
+* **Hermetic gate on 13f33c92** (G1, C1, U1, M0 and R1 merged), run by the orchestrator without the
+  submodule: `cargo fmt` and both `clippy` forms clean, 2648 passed, 0 failed, 32 ignored, and the four
+  script self-tests pass.
+* **R2 is complete.** Its gate on b13f1859 passes in both checkouts, 2637 passed and 0 failed, and the three
+  proton σ readers pass. Only its report changed since the merge.
+* **H1 merged** (72caaf3c): the memory limits already held on the starting commit, and the session adds one
+  heap test and no production change. The item is closed after the orchestrator's own run of
+  `g g > g g g g g`. Not re-run here: card 986 (9.0 GB) and the mutation. For P1: the channels phase took 616 of
+  805 s on `p p > 5j --check`, and adds no memory.
+* **Hermetic gate on 4ff66068** (G2, X1, S2 and R2 added), run by the orchestrator without the submodule:
+  `cargo fmt` and both `clippy` forms clean, 2690 passed, 0 failed, 32 ignored, script self-tests pass.
+* **S1 merged** (08bf1e6c): the scale offset of `uux_to_ccx_emmm_qcd0` is MadEvent's, and
+  `two-to-six-scale-spectrum-offset-vs-madevent` closes by its second branch. Checked by the orchestrator, in
+  MadGraph's source: `super_auto_dsig_group_v4.inc:805` builds `P1` and line 842 passes `PP`; and `checkbw`
+  clears only the flags of the current configuration, so those of another one survive. Not re-run: the
+  numbers, which need a dump that takes 35 minutes, and the corrected MadEvent. Filed:
+  `validation/event-record-scale-census-first-call`. S1 goes on with the defect register, its dump writer and a
+  comment.
+* **D1, interim.** Fermion stitches are in (85e2255) and being gated. The heavy-neutral-lepton model could not
+  be downloaded there: the session's permission check refused it, and nobody worked around that. Its two rows
+  become "unmeasured" and go on the close-out's list for the owner.
+* **A1, interim, before its fix** (8bf79330). Re-run by the orchestrator: all 26 rows of the bilinear toy model disagree
+  with MadGraph, the worst graph of each by 0.3 to 2.1 in relative terms, and `u d~ > s+ z`'s |M|² by 35%. The toy
+  turns on many structures at random couplings, so this is the size of the error class and not of a
+  published result. The fix, uncommitted there, is reported to bring all of them into agreement.
+* **P1, interim.** The channels phase is the group draw's calibration: |M|² of every flavour group at 2000 fixed
+  points, one at a time on one thread. Nothing is computed twice. It may evaluate them in lanes and on all
+  threads, in `calibrate_group_draw_in_scope` only, with artifacts byte-identical. Fewer points would cut more
+  but move every fixed-seed number, so that is not done.
+* **H1's item closed.** The orchestrator's own run of `integrate --check` on `g g > g g g g g`, release build of
+  72caaf3c at `-j 4`, ends with rc 0 after the channels phase at a peak RSS of 1 070 224 kB, against 1 037 736 kB in
+  H1's report and the limit of 2 GB. The heap test reads 21.7 MB over 18.3 MB, as reported.
+* **V1, interim.** Item 1 is pushed (528f71a2) and not merged: each process line vetoes its own `$` list, where
+  such cards were refused. Its numbers, not re-run yet: `dy_two_lists` 481.93(24) against MadEvent's 481.89(34)
+  pb over 5 seeds a side; 96 other cards enumerate to identical artifacts. Read by the orchestrator: the flat
+  list that the reweighting still takes only feeds its refusal of every `$` card.
+* **V1, interim.** Item 2 is pushed (712cae98): each pairing amplitude of identical decay products has its own veto, and
+  the cut weights are shares of the vetoed amplitudes. Its numbers, not re-run yet: `cut_decays = T` gives
+  124.46 ab over 5 seeds, where R2 measured 124.4; `zev_veto` in single mode pulls by -0.32, and in the default mode it
+  deviates by +0.67%, as the registered deviation without the veto does (+0.82%). Its full gate has started.
+* **G2, second part, merged** (4cd48a13): `ORDER==v` spends its value vertex by vertex, and a negative value under
+  `==` or `>` is refused ([P14](decisions/P14-refuse-negative-values-under-equals-and-above.md)). Both items are
+  closed. The counts 9, 3, 12 and 16 are the ones the orchestrator read from MadGraph before. Re-run
+  by the orchestrator: both test files pass as merged, and without the change the three named tests fail, on the
+  eight rows of the report. Releases v0.2.2 to v0.5.1 are affected, only on a model with a negative
+  order; no banked row has one.
+* **The orchestrator's mistake, found by G2:** merge 05a6c7e4 committed a MadGraph model cache,
+  `py3_model.pkl`. It is removed and such files are now ignored. No other merge added a file that is in
+  neither parent.
+* **A1, interim.** Its matching of charged vertices to their conjugates now leaves 11 model families unmatched, from 73
+  models before. A refusal by name for the rest is declined: `d~ s a` alone would stop every new-physics Drell–Yan
+  card of SMEFTsim's general model, which is right today at real coefficients. Vertices whose partner is
+  split over two couplings get the sum; those with no partner in the model are refused. One public model that is
+  wrong at its default card, 2HDM, is to be compared with MadGraph before and after.
+* **For the owner's list.** MadGraph runs a UFO's Python when it imports it, so the sessions' permission checks refuse
+  to run downloaded models. Not measured for that reason: 2HDM_UFO, Vector_Triplet and X53 (A1), and the
+  heavy-neutral-lepton model (D1). Nobody worked around it. A1 uses its own toys, and the MSSM of the pinned
+  MadGraph with complex mixing matrices.
+* **S1's follow-ups merged.** The stale on-shell flags are in the defect register with a MadGraph-only reproducer, and
+  their outcome is [P13](decisions/P13-do-not-reproduce-stale-on-shell-flags.md). Filing upstream is the owner's, and the
+  reproducer must first run on MadGraph's latest release. The dump writer is about 17 times faster on one
+  channel, with an identical dump. Read by the orchestrator, not re-run.
+* **D1 merged** (a3ab9487): decay chains that stitch a boson, a Dirac fermion or a Majorana run, where they were
+  refused. The refusal had hidden a double-counted diagram (`n n Z` with both decaying: 4 where MadGraph has 3),
+  also fixed. The item stays open for the heavy-neutral-lepton rows and the 38 private cards. Filed:
+  `validation/c-odd-structure-on-identical-dirac-pair-accepted`. D1 goes on with colour flows through epsilon and
+  sextet vertices, which run now without a check and are refused if that fails, and a committed σ gate. V1 may start
+  its third item. The orchestrator is re-running the rows, with and without the re-orientation.
+* **A1, interim.** The fix is committed (7901e1ff): 137 standalone rows agree with the list of known disagreements
+  empty, by its report. A vertex whose partner is split over two couplings will take the partner's own terms, which
+  needs no change in `helas/eval/run.rs`. The orchestrator asked for tests with one of the couplings switched off.
+* **A1 corrects its census:** `MSSM_SLHA2` has the defect at its default card, on the pseudoscalar Higgs coupling to
+  two different charginos, where the sign is wrong. Its first message said none, and the orchestrator had passed
+  that on. It measures `b b~ > x1+ x2-` against MadGraph, before and after, on the model's own card.
+* **M3 merged** (dde9e44f): an integrand that no point passes is refused early (P2), and one iteration can no longer set
+  χ²/dof (P5). `vegas-printed-chi2-overflows` is closed; `zero-weight-integrand-runs-to-point-cap` waits for the user's
+  wording. Filed: `validation/quoted-error-too-small-when-a-spike-is-missed` (high) and
+  `performance/reported-stage-sized-from-empty-pilot-iterations`. The orchestrator re-runs the command-line tests with and
+  without the rule.
+* **D1 checked** on a3ab9487 by the orchestrator: 9 chain tests pass, with the worst graph of every printed row below 1e-13;
+  without `orient_fermion_lines` three of them fail, as reported. Not re-run: the two MSSM cross sections.
+* **M3 checked** on dde9e44f by the orchestrator: both command-line tests, the 6 support refusals and 121 budget and VEGAS
+  tests pass; with the give-up test disabled both command-line tests fail, as reported.
+* **I1 dispatched early.** It was planned after M1, but it owns `support.rs` and the report in `budget.rs`, which neither M2
+  nor M1 touches. The private cards are not in valdb, so it works on public signed cards.
+* **A1, interim: the charged-coupling defect is worth 37%** on `b b~ > x1+ x2-` with the MSSM of MadGraph's own tree at its
+  default card (9.365 against 6.816 fb; 6.818 after the fix). Split partners now bind, on 12 rows of a new toy.
+  Filed: `validation/one-directional-vertex-loses-diagrams` (high). The compile refusal covers what remains, and a
+  warning names models whose vertex has no conjugate. The orchestrator re-runs the cross section itself.
+* **The 37% is confirmed** by the orchestrator, from its own MadGraph directory and cards: `b b~ > x1+ x2-`, 1500 GeV, 5 seeds
+  a side, 9.3609(20) fb here before the fix and 6.8162(28) in MadGraph 3.7.1. Which releases have the error is for A1 to say. For the
+  release notes, and for the owner to judge whether it needs a patch release before v0.6.
+* **Hermetic gate on 9ad76251** (H1, S1, G2's second part, D1 and M3 added), run by the orchestrator without the submodule:
+  `cargo fmt` and both `clippy` forms clean, 2710 passed, 0 failed, 32 ignored, script self-tests pass.
+* **V1's first two parts merged** (7e0a80eb as 2a57b2a8): each process line vetoes its own `$` list, and a vetoed card's
+  pairings are weighted by their vetoed amplitudes. Its gate: 2698 passed, 0 failed. Closed:
+  `onshell-veto-lists-differing-per-line-refused`. `onshell-veto-with-pairing-weighted-cut-refused` waits only for two private
+  cards. Filed: `feature/same-process-number-with-different-veto-lists-refused`. Part 3, a veto on a decay, is running.
+* **I1, interim.** The effective sample is the relative error in disguise, so it refuses cancelling cards whose errors are honest.
+  Decision [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md): count on |w|, accept with a warning,
+  no early end. `effective_points` and `support_points` go into the result record after M2. `feat-nlo` has
+  signed weights and inherits this: for the next NLO notice.
+* **The user answered (2027-01-02).** P3 is confirmed: reproduce, and write an upstream report. P4: a run-card flag may add
+  dark-matter codes if CMS patches MadGraph to count them. MadGraph has no such list for cuts; MadWeight has one.
+  **The validator request has been relayed by the user;** its answer comes on `steering/sprint-p-inputs` of valdb.
+* **V1 checked** on 2a57b2a8 by the orchestrator: 22 veto and pairing tests pass, and every required row of
+  `cli_onshell_veto` agrees with MadEvent, as do the four rows of `onshell_veto_list_rows` (`dy_two_lists` 481.93(24) against
+  481.89(34) pb). Not re-run: `zev_veto`. The orchestrator's first try failed on a full disk, and then on a PDF set
+  missing from its checkout.
+* **The validator has answered,** through `vg-planner`: 79 cards, 11 models and the facts
+  ([summary](validator-inputs.md#the-answer)). The orchestrator read the `setcuts.f` diff, the per-subprocess σ and three cards. One line of
+  the message was wrong: stock MadGraph does not reject every bbDM event, it skips the cut. **P4's flag will be built:** CMS does
+  patch MadGraph. Wave 3 starts: L1–L4 dispatched.
+

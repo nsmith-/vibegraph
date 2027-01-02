@@ -80,3 +80,18 @@ Card 986's inputs are already there (`steering/card-986-inputs`).
 
 If an entry is not on the host or takes more than a lookup, it is skipped and
 the answer says so.
+
+## The answer
+
+It arrived on 2027-01-02, relayed by `vg-planner`: branch `steering/sprint-p-inputs` of `nsmith-/vibegraph-valdb` at `030510f`, directory
+`steering/sprint-p-inputs/`. Its `README.md` and `facts/README.md` describe the files. One directory per card number: `InputCards/` is what CMS
+shipped, `mg/` what MadGraph ran with, `info.json` the version, model and σ. Models are under `models/`. All of it is
+private ([dispatch](sessions/dispatch.md), "Private inputs").
+
+- LQLQToBLTNu M2400 and M2600 are cards **98** and **99**. Wto2Q-3Jets HT-400to800 is **54**, HT-800to1500 is **53**.
+- Every MadGraph σ on record is a survey without a refine (`facts/mg_reference.tsv`).
+- **Fact 9: CMS patches `setcuts.f`.** The file is the same on all seven bbDM cards, and its one real change marks PDG 52 as
+  `is_a_nu`. The orchestrator read the diff. See [P4](decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md).
+- Cards 709 and 760 are the same card, and so are 425 and 427.
+- Not available: 3.7.1 readings of 408, 410, 195 and 787, and the kT dump (S1 regenerated that one).
+

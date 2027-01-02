@@ -137,6 +137,10 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
         "ll_to_ntntvt_toy_majorana",
         &[1, 0, 3, 2, 5, 4, 8, 7, 6, 9, 10, 11],
     ),
+    (
+        "ffx_to_xwxwxw_qed1_toy_negorder",
+        &[2, 1, 0, 3, 4, 5, 6, 7, 8],
+    ),
     ("ffx_to_hchc_toy_chiral", &[0, 1]),
     ("vb_to_fhc_toy_chiral", &[0, 1, 2]),
     ("ab_to_ab_toy_fnv", &[0, 1]),
@@ -1604,6 +1608,14 @@ fn ntnt_to_llx_toy_majorana() {
 #[test]
 fn ll_to_ntntvt_toy_majorana() {
     check("ll_to_ntntvt_toy_majorana");
+}
+
+/// The diagrams `QED==1` keeps where one vertex has `QED: -1`: nine of the twelve whose
+/// total is 1, the other three spending more than 1 before that vertex is added. Each
+/// one is compared with the MadGraph graph it is, so a different nine fails.
+#[test]
+fn ffx_to_xwxwxw_qed1_toy_negorder() {
+    check("ffx_to_xwxwxw_qed1_toy_negorder");
 }
 
 /// A scalar vertex with `P_L` and `P_R` at different couplings, twice on one line: an

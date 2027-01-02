@@ -35,7 +35,7 @@ use serde::Deserialize;
 use crate::diagrams::decay_pairing::{select_pairing, DecayPairing};
 use crate::diagrams::diagram::OnShell;
 use crate::diagrams::{
-    forbidden_onshell_ids, generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions,
+    forbidden_onshell_lists, generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions,
 };
 use crate::hadronic::compile_subprocesses;
 use crate::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
@@ -60,52 +60,61 @@ enum Today {
     Enforced,
     /// The card is refused, by an error containing this text.
     Refused(&'static str),
+    /// No run of the row backs a claim, for this reason. It is measured and printed
+    /// where its model is staged, and never passes: a measurement gives it another state.
+    Unmeasured(&'static str),
 }
 
-/// Why a chain with a Majorana fermion or a fermion-number-violating vertex is refused.
-const FLOW: &str = "orienting a line across the stitched propagator is not validated";
 /// A `$` list on a decay.
 const DECAY_VETO: &str = "the veto marks the core process's propagators only";
-/// Process lines whose `$` lists differ.
-const MIXED_VETO: &str = "a card whose process lines differ in their '$' list";
 /// A core line that could be the decay's resonance with the decay's products.
 const AMBIGUOUS: &str = "which of them is on shell is ambiguous";
 
 const ROWS: &[(&str, Today)] = &[
     // Chains that stitch only bosons.
     ("udx_to_wz_w_udx", Today::Enforced),
-    ("udx_to_wz_w_ln", Today::Refused(FLOW)),
-    ("dux_to_wz_w_ln", Today::Refused(FLOW)),
-    ("udx_to_w_w_lnz", Today::Refused(FLOW)),
-    ("uux_to_nnz_z_ll", Today::Refused(FLOW)),
-    ("ud_to_dqz_dq_ud", Today::Refused(FLOW)),
-    ("uxdx_to_dqz_dq_uxdx", Today::Refused(FLOW)),
-    ("uux_to_ww_w_ln_w_ln", Today::Refused(FLOW)),
-    ("uux_to_zz_z_nn", Today::Refused(FLOW)),
+    ("udx_to_wz_w_ln", Today::Enforced),
+    ("dux_to_wz_w_ln", Today::Enforced),
+    ("udx_to_w_w_lnz", Today::Enforced),
+    ("uux_to_nnz_z_ll", Today::Enforced),
+    ("ud_to_dqz_dq_ud", Today::Enforced),
+    ("uxdx_to_dqz_dq_uxdx", Today::Enforced),
+    ("uux_to_ww_w_ln_w_ln", Today::Enforced),
+    ("uux_to_zz_z_nn", Today::Enforced),
     // Chains that stitch a fermion.
-    ("udx_to_lm_m_lw", Today::Refused(FLOW)),
-    ("udx_to_lm_m_lxw", Today::Refused(FLOW)),
-    ("udx_to_kn_k_lz", Today::Refused(FLOW)),
-    ("ud_to_ub_b_dz", Today::Refused(FLOW)),
-    ("udx_to_lmz_m_lw", Today::Refused(FLOW)),
-    ("udx_to_lmz_m_lxw", Today::Refused(FLOW)),
+    ("udx_to_lm_m_lw", Today::Enforced),
+    ("udx_to_lm_m_lxw", Today::Enforced),
+    ("udx_to_kn_k_lz", Today::Enforced),
+    ("ud_to_ub_b_dz", Today::Enforced),
+    ("udx_to_lmz_m_lw", Today::Enforced),
+    ("udx_to_lmz_m_lxw", Today::Enforced),
+    ("udx_to_klw_k_lz", Today::Enforced),
+    ("ud_to_ub_b_uxud", Today::Enforced),
+    ("udx_to_kmz_k_lz_m_lw", Today::Enforced),
+    ("udx_to_kmz_k_lz_m_lxw", Today::Enforced),
+    ("udx_to_lm_m_lw_w_ln", Today::Enforced),
+    ("uux_to_nn_n_lw", Today::Enforced),
     // `$` lists.
     ("ee_to_zh_h_eetata", Today::Enforced),
     ("ee_to_zh_h_eemumu_vetoz", Today::Refused(DECAY_VETO)),
     ("ee_to_zh_h_eetata_vetoz", Today::Refused(DECAY_VETO)),
     ("ee_to_mumuh_h_eetata_vetoz", Today::Refused(DECAY_VETO)),
     ("ee_to_mumuh_vetoz_h_eetata", Today::Enforced),
-    ("ee_to_llz_vetoes_per_line", Today::Refused(MIXED_VETO)),
+    ("ee_to_llz_vetoes_per_line", Today::Enforced),
     ("mpvm_to_zepve_vetow_z_ee", Today::Enforced),
     ("ee_to_zmumu_vetoz_z_mumu", Today::Refused(AMBIGUOUS)),
     ("ee_to_ztata_vetoz_z_mumu", Today::Enforced),
 ];
 
+/// Why the rows of [`EXTERNAL_ROWS`] have no state of their own yet.
+const MODEL_ABSENT: &str =
+    "the model is not in the repository, and the chains are no longer refused";
+
 /// Rows on a model that carries no licence and so is not in the repository. Their
 /// tables are, and name the archive the model comes from.
 const EXTERNAL_ROWS: &[(&str, Today)] = &[
-    ("hnl_udx_to_w_w_tan", Today::Refused(FLOW)),
-    ("hnl_udx_to_wg_w_tan", Today::Refused(FLOW)),
+    ("hnl_udx_to_w_w_tan", Today::Unmeasured(MODEL_ABSENT)),
+    ("hnl_udx_to_wg_w_tan", Today::Unmeasured(MODEL_ABSENT)),
 ];
 
 #[derive(Deserialize)]
@@ -244,19 +253,24 @@ fn build(
     let card =
         parse_proc_card(&text.join("\n"), &ParsingOptions::default()).map_err(|e| e.to_string())?;
     let sets = generate_from_proc_card(&card, model).map_err(|e| e.to_string())?;
-    let forbidden = forbidden_onshell_ids(&card, model).map_err(|e| e.to_string())?;
+    let forbidden = forbidden_onshell_lists(&card, model).map_err(|e| e.to_string())?;
     let run_card = RunCard::default();
     assert_eq!(run_card.float("bwcutoff"), table.bwcutoff);
+    // One set at a time: process lines of one card may differ in their final state.
     let vetoed = |sets: &[DiagramSet]| -> Result<Vec<Vetoed>, String> {
-        let evals = compile_subprocesses(sets, model, evaluated).map_err(|e| e.to_string())?;
-        let mut vetoes = subprocess_vetoes(sets, &evals, &forbidden, evaluated, &run_card)
-            .map_err(|e| e.to_string())?;
-        vetoes.resize_with(evals.len(), || None);
-        Ok(evals
-            .into_iter()
-            .zip(vetoes)
-            .map(|(eval, veto)| Vetoed { eval, veto })
-            .collect())
+        sets.iter()
+            .map(std::slice::from_ref)
+            .map(|set| {
+                let evals =
+                    compile_subprocesses(set, model, evaluated).map_err(|e| e.to_string())?;
+                let veto = subprocess_vetoes(set, &evals, &forbidden, evaluated, &run_card)
+                    .map_err(|e| e.to_string())?
+                    .pop()
+                    .flatten();
+                let eval = evals.into_iter().next().expect("a set with diagrams");
+                Ok(Vetoed { eval, veto })
+            })
+            .collect()
     };
     let sets: Vec<DiagramSet> = select_pairing(sets, pairing)
         .into_iter()
@@ -567,8 +581,12 @@ fn check(rows: &[(&str, Today)]) {
         // A row that panics fails on its own, without hiding the rows after it.
         let found = std::panic::catch_unwind(|| measure(&table, &evaluated_of(&table)));
         let Ok(found) = found else {
-            println!("{key}: panicked");
-            failures.push(format!("{key} panicked"));
+            let why = match today {
+                Today::Unmeasured(why) => format!("{key} is unmeasured ({why}), and panicked"),
+                Today::Enforced | Today::Refused(_) => format!("{key} panicked"),
+            };
+            println!("{why}");
+            failures.push(why);
             continue;
         };
         match &found {
@@ -576,6 +594,14 @@ fn check(rows: &[(&str, Today)]) {
             Err(why) => println!("{key}: refused: {why}"),
         }
         match (today, found) {
+            (Today::Unmeasured(why), found) => {
+                let now = match found {
+                    Ok((wrong, _)) if wrong.is_empty() => "it agrees: mark it Enforced".to_owned(),
+                    Ok((wrong, _)) => format!("it disagrees: {}", wrong.join("; ")),
+                    Err(refusal) => format!("it is refused: {refusal}"),
+                };
+                failures.push(format!("{key} was unmeasured ({why}); here {now}"));
+            }
             (Today::Enforced, Ok((wrong, _))) => {
                 failures.extend(wrong.iter().map(|w| format!("{key}: {w}")));
             }

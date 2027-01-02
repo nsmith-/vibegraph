@@ -44,8 +44,8 @@ use vibegraph::cuts::{detect_unimplemented, Cuts, ForcedResonances};
 use vibegraph::diagrams::artifact::{diagram_set_digest, DiagramArtifact, ENUMERATION_VERSION};
 use vibegraph::diagrams::decay_pairing::select_pairing;
 use vibegraph::diagrams::{
-    enumerate_lines_in, forbidden_onshell_ids, generate_from_proc_card_in, parse_proc_card,
-    DiagramSet, ParsingOptions, SupportedCard,
+    enumerate_lines_in, forbidden_onshell_lists, generate_from_proc_card_in, parse_proc_card,
+    DiagramSet, OnShellLists, ParsingOptions, SupportedCard,
 };
 use vibegraph::generate::{
     default_max_rule, refuse_single_particle_et, scan_maxima, GenerateAssets, GenerateError,
@@ -63,7 +63,7 @@ use vibegraph::multiplicity::{
     refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
     MultiplicitySum,
 };
-use vibegraph::onshell::{refuse_vetoed_pairing_weights, subprocess_vetoes};
+use vibegraph::onshell::{subprocess_vetoes, with_pairing_vetoes};
 use vibegraph::pairing::subprocess_pairing_splits;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
 use vibegraph::pdf::{PdfMember, PdfSet};
@@ -673,13 +673,13 @@ pub(crate) struct IntegrateArgs {
     pub(crate) grid: GridRuleArgs,
 }
 
-/// The card's forbidden on-shell s-channels (`$`) as PDG codes, empty for a card
-/// without them.
+/// The card's forbidden on-shell s-channels (`$`) per process line, empty for a
+/// card without them.
 pub(crate) fn forbidden_onshell(
     parsed: &SupportedCard,
     model: &UFOModel,
-) -> Result<Vec<i64>, CliError> {
-    forbidden_onshell_ids(parsed, model).map_err(|e| err(ErrorKind::Card, e.to_string()))
+) -> Result<OnShellLists, CliError> {
+    forbidden_onshell_lists(parsed, model).map_err(|e| err(ErrorKind::Card, e.to_string()))
 }
 
 impl IntegrateArgs {
@@ -2297,14 +2297,9 @@ fn integrate_fixed_energy(
             format!("failed to compile subprocesses: {e}"),
         )
     })?;
-    let vetoes = subprocess_vetoes(
-        sets,
-        &evals,
-        &forbidden_onshell(parsed, model)?,
-        evaluated,
-        rc,
-    )
-    .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
+    let forbidden = forbidden_onshell(parsed, model)?;
+    let vetoes = subprocess_vetoes(sets, &evals, &forbidden, evaluated, rc)
+        .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
     refuse_polarized_frame(rc, &evals, model)
         .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
     let bounds: Vec<_> = evals
@@ -2323,8 +2318,6 @@ fn integrate_fixed_energy(
         .collect();
     let cuts = Cuts::compile_with(rc, &legs, &ForcedResonances::of(&diagrams, evaluated))
         .map_err(|e| err(ErrorKind::Card, format!("failed to compile cuts: {e}")))?;
-    refuse_vetoed_pairing_weights(sets, &vetoes, &cuts)
-        .map_err(|e| err(ErrorKind::Card, e.to_string()))?;
     let final_masses: Vec<f64> = rep.external_particles()[rep.n_in()..]
         .iter()
         .map(|&id| evaluated.mass(id))
@@ -2337,6 +2330,8 @@ fn integrate_fixed_energy(
             format!("failed to compile the pairing amplitudes: {e}"),
         )
     })?;
+    let vetoes = with_pairing_vetoes(vetoes, sets, &pairing_splits, &cuts, &forbidden, evaluated)
+        .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
     compile.size("subprocesses", evals.len());
     size_evaluators(&mut compile, evals.iter());
     compile.end();

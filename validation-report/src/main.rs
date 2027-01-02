@@ -464,7 +464,7 @@ fn resolve_cell(
         if cell.note.is_none() {
             cell.note = worst.note.clone();
         }
-        if cell.note.is_none() {
+        if mode == Mode::Info && cell.note.is_none() {
             problems.push(format!(
                 "{where_} is informational and names no discrepancy"
             ));

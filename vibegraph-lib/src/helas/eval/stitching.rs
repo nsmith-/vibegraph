@@ -131,6 +131,80 @@ const CASES: &[Case] = &[
     },
 ];
 
+/// Chains of `validation/ufo/vibegraph_toy_chain_UFO` whose fermion lines carry a
+/// Majorana fermion or a vertex pairing two particles. Which end of such a line is read
+/// conjugated is chosen from the whole diagram, so container equality, which compares
+/// each leg's charge, sees a line left as its core or its decay oriented it.
+const ARROWLESS_CASES: &[Case] = &[
+    // Identical Majorana fermions in two decays of one boson each.
+    Case {
+        card: "ut ut~ > wt+ wt-, wt+ > lt+ nt, wt- > lt- nt",
+        chain: |_| {
+            vec![
+                r(9000024, &["lt+", "nt"], vec![]),
+                r(-9000024, &["lt-", "nt"], vec![]),
+            ]
+        },
+    },
+    Case {
+        card: "ut ut~ > zt zt, zt > nt nt",
+        chain: |_| {
+            vec![
+                r(9000023, &["nt", "nt"], vec![]),
+                r(9000023, &["nt", "nt"], vec![]),
+            ]
+        },
+    },
+    // The Majorana fermion stitched, its decay lepton identical to the core's.
+    Case {
+        card: "ut dt~ > lt+ mt zt, mt > lt+ wt-",
+        chain: |_| vec![r(9000014, &["lt+", "wt-"], vec![])],
+    },
+    // A Dirac fermion stitched where a Majorana one is exchanged along the same line.
+    Case {
+        card: "ut dt~ > kt+ lt+ wt-, kt+ > lt+ zt",
+        chain: |_| vec![r(-9000013, &["lt+", "zt"], vec![])],
+    },
+    // A Dirac fermion between vertices that each pair two particles.
+    Case {
+        card: "ut dt > ut bt zt, bt > ut~ ut dt",
+        chain: |_| vec![r(9000005, &["ut~", "ut", "dt"], vec![])],
+    },
+    // Both ends of one line decay.
+    Case {
+        card: "ut dt~ > kt+ mt zt, kt+ > lt+ zt, mt > lt+ wt-",
+        chain: |_| {
+            vec![
+                r(-9000013, &["lt+", "zt"], vec![]),
+                r(9000014, &["lt+", "wt-"], vec![]),
+            ]
+        },
+    },
+    // Two identical Majorana fermions off one vertex, each decaying: exchanging whole
+    // decays swaps the lines between the vertex's two slots of `nt`, which is the same
+    // diagram.
+    Case {
+        card: "ut ut~ > nt nt, nt > lt- wt+",
+        chain: |_| {
+            vec![
+                r(9000012, &["lt-", "wt+"], vec![]),
+                r(9000012, &["lt-", "wt+"], vec![]),
+            ]
+        },
+    },
+    // A boson stitched below a stitched Majorana fermion.
+    Case {
+        card: "ut dt~ > lt+ mt, (mt > lt- wt+, wt+ > lt+ nt)",
+        chain: |_| {
+            vec![r(
+                9000014,
+                &["lt-"],
+                vec![r(9000024, &["lt+", "nt"], vec![])],
+            )]
+        },
+    },
+];
+
 /// The hierarchy-weighted coupling order of a diagram.
 fn weighted(d: &Diagram, model: &UFOModel) -> i64 {
     d.vertices
@@ -386,6 +460,69 @@ fn stitched_chains_are_the_filtered_final_state() {
         println!("  {f}");
     }
     assert!(failures.is_empty(), "{} stitching failures", failures.len());
+}
+
+/// The same with fermion lines that carry no fermion-number arrow, a boson or a fermion
+/// stitched.
+#[test]
+fn stitched_arrowless_lines_are_the_filtered_final_state() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/ufo/vibegraph_toy_chain_UFO");
+    let model = UFOModel::load(&dir, None).expect("the toy chain model loads");
+    let evaluated = EvaluatedModel::from_model(model.clone());
+    let failures: Vec<String> = ARROWLESS_CASES
+        .iter()
+        .flat_map(|case| compare(case, &model, &evaluated))
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Two identical Dirac fermions that one vertex pairs on one line (a diquark of one
+/// flavour), each decaying: exchanging the decays is the same diagram, as it is
+/// for a Majorana pair. The committed toy model pairs two flavours, so a copy of it
+/// is given a diquark of one.
+#[test]
+fn identical_dirac_fermions_on_one_line_are_stitched_once() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../validation/ufo/vibegraph_toy_chain_UFO");
+    let scratch = tempfile::tempdir().unwrap();
+    for entry in std::fs::read_dir(&src).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "py") {
+            std::fs::copy(&path, scratch.path().join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let append = |file: &str, tail: &str| {
+        let path = scratch.path().join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{text}\n{tail}\n")).unwrap();
+    };
+    append(
+        "particles.py",
+        "uu = Particle(pdg_code=9000007, name='uu', antiname='uu~', spin=1, color=1, \
+         mass=Param.MDQ, width=Param.WDQ, texname='uu', antitexname='uu~', charge=4/3, \
+         GhostNumber=0, LeptonNumber=0)",
+    );
+    append(
+        "vertices.py",
+        "V_ututuuc = Vertex(name='V_ututuuc', \
+         particles=[P.ut__tilde__, P.ut__tilde__, P.uu], color=['1'], \
+         lorentz=[L.FFS2], couplings={(0, 0): C.GC_YDQ})",
+    );
+    let model = UFOModel::load(scratch.path(), None).expect("the edited toy model loads");
+    let evaluated = EvaluatedModel::from_model(model.clone());
+    let case = Case {
+        card: "uu > ut ut, ut > dt wt+",
+        chain: |_| {
+            vec![
+                r(9000002, &["dt", "wt+"], vec![]),
+                r(9000002, &["dt", "wt+"], vec![]),
+            ]
+        },
+    };
+    assert_eq!(generate(case.card, &model)[0].diagrams.len(), 2);
+    let failures = compare(&case, &model, &evaluated);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// A decay chain passes the one check: its diagrams, windows and integration are all

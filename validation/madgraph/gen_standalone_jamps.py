@@ -602,6 +602,12 @@ ROWS = {
         Row("vb_to_fhc_toy_chiral", "vt bt > ft hc-", (9000033, 9000032),
             (9000031, -9000037), 700.0, 3, 5442, model="vibegraph_toy_chiral_UFO",
             zero_widths=True, bank_amps=True),
+        # An amplitude `==` on an order one vertex carries a negative power of: MadGraph
+        # keeps 9 of the 12 diagrams whose total is 1, dropping those whose negative
+        # vertex is added after the running sum has passed 1.
+        Row("ffx_to_xwxwxw_qed1_toy_negorder", "fw~ fw > xw xw xw QED==1",
+            (-9000111, 9000111), (9000135,) * 3, 700.0, 3, 5443,
+            model="vibegraph_toy_negorder_UFO", zero_widths=True, bank_amps=True),
         # Neutralinos in the MSSM. Two different Majoranas in the final state: the
         # s-channel Z on its chiral `n2 n1 Z` vertex, beside t- and u-channel selectrons
         # on lines joining the electron or positron to a neutralino through a chiral
@@ -949,7 +955,8 @@ def read_jamp_coefficients(pdir: str, ngraphs: int) -> list[float]:
     """
     with open(os.path.join(pdir, "matrix.f")) as f:
         src = join_continuations(f.read())
-    m = re.search(r"\n      JAMP\(1\) =(.*)", src)
+    # A split-order output indexes the JAMP by its amplitude-order class as well.
+    m = re.search(r"\n      JAMP\(1(?:,1)?\) =(.*)", src)
     assert m, f"{pdir}: no JAMP(1) assignment"
     coefs = parse_jamp_coefficients(m.group(1), ngraphs, f"{pdir}: JAMP(1)")
     assert all(c.imag == 0.0 for c in coefs), f"{pdir}: a complex JAMP(1) coefficient: {coefs}"
@@ -963,9 +970,23 @@ def build_driver(pdir: str, ngraphs: int, ncolor: int) -> str:
         return exe
     with open(os.path.join(pdir, "matrix.f")) as f:
         src = f.read()
-    head, sep, body = src.partition("REAL*8 FUNCTION MATRIX(")
-    assert sep, "no MATRIX function"
-    decl = re.search(r"\n      COMPLEX\*16 AMP\(NGRAPHS\), JAMP\(NCOLOR\)[^\n]*\n", body)
+    # An amplitude `==` makes MadGraph split the output by that order. With one class
+    # there is nothing to split, and the routine differs only in its interface.
+    split = "SUBROUTINE MATRIX(P,NHEL,IC,RES)" in src
+    driver = DRIVER.format(ngraphs=ngraphs, ncolor=ncolor)
+    if split:
+        joined = join_continuations(src)
+        for count in ("NAMPSO", "NSQAMPSO"):
+            found = {int(n) for n in re.findall(rf"\b{count} *= *(\d+)", joined)}
+            assert found == {1}, f"{pdir}: {count} {found}, one order class expected"
+        driver = driver.replace("P(0:3,NEXTERNAL), MATRIX, M2", "P(0:3,NEXTERNAL), M2")
+        driver = driver.replace("M2 = MATRIX(P, NHEL, IC)", "CALL MATRIX(P, NHEL, IC, M2)")
+    head, sep, body = src.partition(
+        "SUBROUTINE MATRIX(" if split else "REAL*8 FUNCTION MATRIX(")
+    assert sep, "no MATRIX routine"
+    decl = re.search(
+        r"\n      COMPLEX\*16 JAMP\(NCOLOR,NAMPSO\)[^\n]*\n" if split
+        else r"\n      COMPLEX\*16 AMP\(NGRAPHS\), JAMP\(NCOLOR\)[^\n]*\n", body)
     assert decl, "no AMP/JAMP declaration in MATRIX"
     body = (
         body[: decl.end()]
@@ -973,15 +994,15 @@ def build_driver(pdir: str, ngraphs: int, ncolor: int) -> str:
         + "      COMMON/VGDBG/AMPD, JAMPD\n"
         + body[decl.end() :]
     )
-    body = body.replace(
-        "\n      MATRIX = 0.D0\n",
-        "\n      AMPD = AMP\n      JAMPD = JAMP\n      MATRIX = 0.D0\n",
-        1,
-    )
+    zeroed = re.search(r"\n      (?:RES\(:\)|RES|MATRIX) = 0\.D0 *\n", body)
+    assert zeroed, "no colour contraction in MATRIX"
+    jamp = "JAMP(:,1)" if split else "JAMP"
+    body = (body[: zeroed.start()] + f"\n      AMPD = AMP\n      JAMPD = {jamp}"
+            + body[zeroed.start() :])
     with open(os.path.join(pdir, "matrix_vg.f"), "w") as f:
         f.write(head + sep + body)
     with open(os.path.join(pdir, "vgdump.f"), "w") as f:
-        f.write(DRIVER.format(ngraphs=ngraphs, ncolor=ncolor))
+        f.write(driver)
     subprocess.run(["make", "-C", os.path.join(pdir, "..", "..", "Source")], check=True,
                    stdout=subprocess.DEVNULL)
     lib = os.path.join(pdir, "..", "..", "lib")

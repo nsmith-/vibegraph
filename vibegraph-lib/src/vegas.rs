@@ -603,11 +603,14 @@ pub struct VegasResult {
     pub integral: f64,
     /// Standard deviation of the estimate.
     pub std_dev: f64,
-    /// χ²/dof across iterations.  Values near 1 indicate consistency between
+    /// χ²/dof across iterations.  For a run or a part of one, each iteration's
+    /// residual over that residual's variance, the mean's error taken at the
+    /// median iteration's; for a channel, the iterations' scatter over the mean
+    /// variance they quote.  Values near 1 indicate consistency between
     /// iterations; large values warn of poor convergence or a pathological
     /// integrand.  `None` where fewer than two iterations entered the estimate
     /// (a frozen-grid pass, or a run whose warm-up left one), since a χ² over one
-    /// value has no degree of freedom.
+    /// value has no degree of freedom, and where no iteration quotes an error.
     pub chi2_per_dof: Option<f64>,
 }
 
@@ -1835,65 +1838,116 @@ pub(crate) fn moments(sum: f64, sum2: f64, neval: usize) -> (f64, f64) {
     (mean, variance)
 }
 
-/// Combine per-iteration `(integral, variance)` pairs under `rule`.
+/// Combine per-iteration `(integral, variance)` pairs, the variances as
+/// measured, under `rule`.
 ///
-/// The χ²/dof is the same statistic either way — the surviving iterations'
-/// scatter about the combined estimate in units of their own quoted errors —
-/// since what it diagnoses is whether the iterations agree, not how they were
-/// averaged.
+/// The estimate and its error floor every variance at [`f64::MIN_POSITIVE`], so
+/// an inverse-variance weight stays finite. The χ²/dof is
+/// [`chi2_per_dof_about`] the combined estimate over the variances as given, the
+/// same statistic under either rule, since what it diagnoses is whether the
+/// iterations agree, not how they were averaged.
 pub(crate) fn combine_iterations(
     iter_results: &[(f64, f64)],
     rule: IterationCombination,
 ) -> VegasResult {
-    let niter = iter_results.len();
+    let n = iter_results.len() as f64;
+    let floored = || {
+        iter_results
+            .iter()
+            .map(|&(i, v)| (i, v.max(f64::MIN_POSITIVE)))
+    };
     let (integral, std_dev) = match rule {
         IterationCombination::Unweighted => {
-            let integral = iter_results.iter().map(|(i, _)| i).sum::<f64>() / niter as f64;
-            let var: f64 = iter_results.iter().map(|(_, v)| v).sum::<f64>();
-            (integral, var.sqrt() / niter as f64)
+            let integral = floored().map(|(i, _)| i).sum::<f64>() / n;
+            let var: f64 = floored().map(|(_, v)| v).sum::<f64>();
+            (integral, var.sqrt() / n)
         }
         IterationCombination::InverseVariance => {
-            let weight: f64 = iter_results.iter().map(|(_, v)| 1.0 / v).sum();
-            let integral: f64 = iter_results.iter().map(|(i, v)| i / v).sum::<f64>() / weight;
+            let weight: f64 = floored().map(|(_, v)| 1.0 / v).sum();
+            let integral: f64 = floored().map(|(i, v)| i / v).sum::<f64>() / weight;
             (integral, (1.0 / weight).sqrt())
         }
     };
-
-    let chi2_per_dof = (niter > 1).then(|| {
-        iter_results
-            .iter()
-            .map(|(i, v)| (i - integral).powi(2) / v)
-            .sum::<f64>()
-            / (niter - 1) as f64
-    });
-
     VegasResult {
         integral,
         std_dev,
-        chi2_per_dof,
+        chi2_per_dof: chi2_per_dof_about(iter_results, integral),
     }
 }
 
-/// The χ²/dof of `iterations`' `(integral, variance)` pairs about `center`:
-/// `Σ (Iᵢ − center)²/σᵢ²` over `n − 1`, formed over the iterations that quote a
-/// positive finite variance only.
+/// The χ²/dof of a run's `k` iterations, `(integral, variance)` pairs, about
+/// `center`, their mean: each residual over the variance it has, averaged,
 ///
-/// An iteration of zero variance — on a wide channel split, an allocation every
-/// point of which the cuts rejected — carries no error bar to measure its
-/// deviation against, so it is left out and the degrees of freedom shrink with
-/// it, rather than dividing by a floored stand-in that makes the sum
-/// arbitrarily large. `None` when fewer than two iterations remain.
+/// `(1/k) Σ (Iᵢ − center)² / [σᵢ²(1 − 2/k) + m/k]`, `m` the median `σᵢ²`.
 ///
-/// `center` is the estimate the iterations are tested against: the reported
-/// one, whatever rule combined them.
+/// A residual `Iᵢ − Ī` carries the iteration's own error and the mean's, which
+/// share `σᵢ²/k` twice over: its variance is `σᵢ²(1 − 2/k) + Σσⱼ²/k²`. Where
+/// every iteration quotes the same error this is the textbook
+/// `Σ(Iᵢ − Ī)²/σᵢ²/(k − 1)`, and where they quote similar ones it is close to
+/// it. Dividing by `σᵢ²` alone leaves the mean's error out, and an iteration
+/// quoting next to none (few points landed, all light) then sets the statistic
+/// alone, at any size. Here its term is at most `k(Iᵢ − Ī)²/m`.
+///
+/// The mean's error is taken at the median `σᵢ²` and not as the mean quotes it,
+/// because this is the statistic a heavy tail is read from. One iteration that
+/// drew a far-out point quotes an error as large as its shift, and the mean
+/// inherits both; against that error the quiet iterations agree with the mean,
+/// and the run would read as consistent. The median does not move with one
+/// iteration, so they read as many of their own errors away.
+///
+/// Only the iterations that quote a positive finite variance are counted, in
+/// `k` as in the sum. One that quotes none had no accepted point, or points all
+/// equal, and holds no measure of its own error. On a cut that passes a few
+/// points in a million most iterations are of that kind, and each would put the
+/// whole estimate over the error of a mean of hundreds of iterations. `None`
+/// where fewer than two are left.
 pub(crate) fn chi2_per_dof_about(iterations: &[(f64, f64)], center: f64) -> Option<f64> {
-    let (sum, n) = iterations
+    let mut quoting: Vec<(f64, f64)> = iterations
         .iter()
-        .filter(|&&(_, v)| v > 0.0 && v.is_finite())
-        .fold((0.0_f64, 0_usize), |(s, n), &(i, v)| {
-            (s + (i - center).powi(2) / v, n + 1)
-        });
-    (n > 1).then(|| sum / (n - 1) as f64)
+        .copied()
+        .filter(|&(_, v)| v > 0.0 && v.is_finite())
+        .collect();
+    let n = quoting.len();
+    if n < 2 {
+        return None;
+    }
+    quoting.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let median = 0.5 * (quoting[(n - 1) / 2].1 + quoting[n / 2].1);
+    let k = n as f64;
+    let sum: f64 = quoting
+        .iter()
+        .map(|&(i, v)| (i - center).powi(2) / (v * (1.0 - 2.0 / k) + median / k))
+        .sum();
+    Some(sum / k)
+}
+
+/// The χ²/dof of one channel's `k` iterations about `center`: the variance they
+/// scatter with over the mean variance they quote,
+/// `[Σ(Iᵢ − center)²/(k − 1)] / [Σσᵢ²/k]`, the ratio the convergence stop
+/// widens a channel's variance by. Equal to [`chi2_per_dof_about`] where every
+/// iteration quotes the same error.
+///
+/// A channel on the allocation's floor lands a point or two an iteration, and
+/// most of its iterations can quote next to no error: the median is then as
+/// small as the rest, and no form that divides by a typical iteration's variance
+/// is bounded. This one is large only where the iterations scatter by more than
+/// they quote between them. The cost is that one iteration quoting a large error
+/// hides any disagreement smaller than it, which the run's own statistic is
+/// there to show.
+///
+/// `None` below two iterations, and where they quote no positive finite variance
+/// between them.
+pub(crate) fn pooled_chi2_per_dof(iterations: &[(f64, f64)], center: f64) -> Option<f64> {
+    let k = iterations.len() as f64;
+    let quoted = iterations.iter().map(|&(_, v)| v).sum::<f64>() / k;
+    (iterations.len() > 1 && quoted > 0.0 && quoted.is_finite()).then(|| {
+        let scatter = iterations
+            .iter()
+            .map(|&(i, _)| (i - center).powi(2))
+            .sum::<f64>()
+            / (k - 1.0);
+        scatter / quoted
+    })
 }
 
 /// A one-grid integrator: [`VegasGrid::new`] and [`VegasGrid::adapt`] behind a
@@ -2095,7 +2149,7 @@ mod tests {
         assert_matches_golden(r.std_dev, 4564401184564159150, "std_dev");
         assert_matches_golden(
             r.chi2_per_dof.expect("four kept iterations"),
-            4605496727683902589,
+            0x3feb_17ed_b19c_6d84,
             "chi2_per_dof",
         );
     }
@@ -2701,10 +2755,7 @@ mod tests {
                         for b in 0..3 {
                             drawn[b] += nevals[b] as u64;
                             if iter_idx >= DEFAULT_WARMUP_ITERS {
-                                kept[b].push((
-                                    out[b].integral,
-                                    out[b].variance.max(f64::MIN_POSITIVE),
-                                ));
+                                kept[b].push((out[b].integral, out[b].variance));
                             }
                             if iter_idx + 1 < niter {
                                 grids[b].refine(&out[b].acc, nevals[b]);

@@ -36,3 +36,8 @@ set is pairing-weighted, so the refusal does not fire. The veto then applies to
 MadGraph's one pairing, as MadGraph does. A test pins the refusal lifting on a
 vetoed identical-particle card. Whether the two Wto2Q-3Jets HT cards integrate
 that way is untested. This item stays open for `all` mode.
+
+**Done in sprint P (V1, 2027-01-02) for `all` mode too.** Each pairing has a veto of its own, and its weight is
+`|M'_p|²/Σ_q|M'_q|²` with the vetoed amplitudes `M'`. Checked against diagram subsets chosen by hand, and through the
+limit of a vanishing window. **Open: the two private cards only.** Each needs
+`vibegraph integrate <card>_proc_card.dat --run-card <card>_run_card.dat --out out --check` to get past the old refusal.

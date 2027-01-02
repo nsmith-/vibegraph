@@ -76,6 +76,86 @@ is a diagnosis, not a tolerance. In production the generator owns its state and
 the pure-function reading is correct; only a replay of those two runs needs the
 flags.[^n28-k32]
 
+**Size where a weight would read it.** On a 10 000-event replay of
+`uux_to_ccx_emmm_qcd0`, 142 events carry flags and 86 change scale, `μR` and
+`SCALUP` together: 75 down, by a factor of three at the median, and 11 up, by at
+most two. `α_s(μR)` then moves by a factor 0.92–1.16, so
+
+| weight ∝ | factor on the 86 events | mean over them | mean over all 10 000 |
+|---|---|---|---|
+| α_s | 0.92–1.16 | 1.12 | +0.10 % |
+| α_s² | 0.84–1.34 | 1.26 | +0.22 % |
+| α_s⁴ | 0.71–1.80 | 1.60 | +0.52 % |
+
+This row has no α_s, so these are its kinematics reweighted, not a measured
+effect on any cross section. MadEvent's handling is listed in
+[madgraph-defects](../validation/madgraph-defects.md).
+
+## The printed scales of the 2 → 6 row
+
+`uux_to_ccx_emmm_qcd0`'s `SCALUP` and `AQCDUP` spectra sit off vibegraph's
+(two-sample D 0.019–0.027 on three seeds) while its kinematics agree. The
+cause is on MadEvent's side: the scale it prints on 4 % of the events is not a
+function of the event it prints.
+
+Measured on 10 000 MadEvent events of an instrumented replay, clustered with
+vibegraph's engine. Each configuration's scale and its share of
+[the draw](clustering-configuration-draw.md) (`CC_c / Σ CC`, as the card has
+`sde_strategy = 2`) are computed at the record's own momenta, so vibegraph's
+sampler takes no part:
+
+| scale on MadEvent's events | D against the draw | mean against the draw |
+|---|---|---|
+| MadEvent's channel, the record's momenta | 0.0006 | −0.24σ |
+| the same, drawn from the shares (200 trials) | median 0.0008, largest 0.0019 | |
+| printed `SCALUP` | 0.0174 | −27.0σ (−3.9 GeV) |
+
+- **The draw rule holds.** The 27 channels expecting more than 20 events have
+  count pulls of rms 1.01, the worst +3.2σ; the other 552 hold 351 events
+  against 362 expected.
+- **The unpermuted first call** moves 323 events, all in channels folded onto a
+  symmetry partner. MadEvent clusters the sampled, unpermuted momenta under the
+  folded configuration, then writes the permuted legs
+  ([grouped MadEvent's first call](../validation/madgraph-permuted-first-call.md)).
+  Alone: D 0.0107.
+- **Stale `isbw`** moves 86 of the 142 events that carry flags. Alone:
+  D 0.0070.
+- **On-shell tagging of the drawn configuration** is not a third cause. Given
+  the channel, the momenta and the flags, all 10 000 scales reproduce. The
+  tagging matters (without it the draw's spectrum moves by D 0.44), which is
+  why the other two do.
+
+**Seven channels carry it.** Configuration 115 (`Z → μ⁺μ⁻` with
+`h → (c c̄)(e⁺e⁻)`, folded onto its e ↔ μ partner 114) has 221 events and moves
+the mean by −5.5 GeV per event of the whole sample; every other channel together
+moves it by +1.6. With 115 and 440–445 put right, D falls to 0.0010.
+
+The test is `madevents_printed_scales_miss_the_draw_its_channels_follow`
+(`tests/validate_kt_cluster.rs`). vibegraph does not reproduce either defect,
+so the two columns stay informational on this row.
+
+**MadEvent corrected agrees.** The same card through MadEvent with the first
+call handed `P1` and `isbw` cleared at the top of `checkbw`, KS of
+vibegraph's three seeds against its 10 000 events:
+
+| MadEvent sample | `SCALUP` p (D) | `AQCDUP` p |
+|---|---|---|
+| banked | 2.9e-4, 1.6e-2, 2.6e-4 (0.019–0.027) | 3.0e-4, 1.3e-2, 4.2e-4 |
+| replay, as shipped | 1.4e-4, 7.7e-3, 1.6e-4 (0.021–0.027) | 1.7e-4, 1.0e-2, 1.5e-4 |
+| corrected, seed 21 | 0.77, 0.86, 0.46 (0.008–0.011) | 0.38, 0.46, 0.86 |
+| corrected, seed 22 | 0.50, 0.89, 0.17 (0.007–0.014) | 0.18, 0.67, 0.23 |
+
+At seed 21, the replay's seed, σ is the same to every printed digit
+(7.142754e-7 pb). That run keeps 4619 of the replay's events, and on all 4619 it
+prints the scale vibegraph computes for that channel and those legs. So its
+sample is not independent of the replay's; seed 22's is.
+
+**What the two-sample KS can see.** With 10 000 reference events and an
+effective 17 000 of ours, the 1e-4 floor is crossed at D ≈ 0.028 and p = 0.05 at
+D ≈ 0.017. The offset (D 0.0174 on MadEvent's own events) is below the floor's
+reach: the seeds cross it or not by sampling noise. The comparison with the
+draw on MadEvent's events has no kinematic noise, and resolves D ≈ 0.002.
+
 ## Consequence for replaying banked events
 
 Because the record carries no channel, the replay in

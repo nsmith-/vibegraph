@@ -87,9 +87,8 @@ keeps a failure attributable to one structure family.
 Every field is a scalar — two distinct colour triplets `p3` and `r3`, a triplet
 diquark `d3`, a sextet diquark `d6` and a singlet `st`. Scalars rather than
 quarks: two same-representation fermions reach a diquark only through a
-fermion-number-violating vertex, which needs charge-conjugation machinery this
-crate does not have, so a fermionic model would measure that absence instead of
-the colour atoms. Two distinct triplets rather than one repeated field because
+fermion-number-violating vertex, so a fermionic model would test that fermion
+flow together with the colour atoms; `vibegraph_toy_fnv_UFO` tests it alone. Two distinct triplets rather than one repeated field because
 `Epsilon(1,2,3)` is antisymmetric in its first two indices and would annihilate
 the vertex. Restrict cards inside the model directory: `restrict_eps`,
 `restrict_k6`, `restrict_all`.
@@ -116,7 +115,7 @@ the rule before.
 |---|---|
 | Provenance | Authored in this repository, 2026-10-20 |
 | Licence | `MIT OR Apache-2.0`, the repository's own |
-| Role | Refusal fixtures, gated by no MadGraph row: `vibegraph-cli/tests/cli_fermion_flow.rs` checks that each process reaching their unsupported fermion flow is refused with an error naming it |
+| Role | Fermion flows no Standard Model process has: a Majorana fermion on external legs and on propagators, and a vertex that pairs two particles. Six processes of the first and three of the second are compared with MadGraph's `AMP()` per diagram and helicity (`gen_standalone_jamps.py`, `vibegraph-lib/tests/standalone_jamps.rs`), and `vibegraph-cli/tests/cli_fermion_flow.rs` integrates them from the command line |
 
 `vibegraph_toy_majorana_UFO` has a Dirac lepton `lt`, a Majorana fermion `nt`
 (`name == antiname`), a neutral vector `vt` and a charged scalar `sc`. `nt`
@@ -126,8 +125,8 @@ only. `vibegraph_toy_fnv_UFO` has two Dirac fermions `at` and `bt`, a neutral
 vector `vt`, and a diquark-like scalar `dq` whose vertex `V_atbtdq` (and its
 conjugate) pairs two particles on one fermion line, with no `C` in its Lorentz
 structure; `at bt > at bt` reaches it. In both models the Dirac fermions also
-couple to `vt`, which gives each a process (`lt~ lt > lt~ lt`, `at~ at > at~ at`)
-that must still be accepted. No restrict cards: every parameter is used at its
+couple to `vt`, which gives each a process with neither flow
+(`lt~ lt > lt~ lt`, `at~ at > at~ at`). No restrict cards: every parameter is used at its
 default.
 
 ## `vibegraph_toy_names_UFO`
@@ -165,7 +164,7 @@ the couplings' values are arbitrary and distinct.
 |---|---|
 | Provenance | Authored in this repository, 2026-11-17 |
 | Licence | `MIT OR Apache-2.0`, the repository's own |
-| Role | A coupling order with a negative power, as SMEFTsim writes its vev insertions (`SMEFT_alpha_UFO`'s triple-Higgs `GC_5284`, `{'NP': 1, 'QED': -1}`): how MadGraph sums it into a diagram's orders and WEIGHTED, and spends a `<=` bound vertex by vertex while it builds a diagram |
+| Role | A coupling order with a negative power, as SMEFTsim writes its vev insertions (`SMEFT_alpha_UFO`'s triple-Higgs `GC_5284`, `{'NP': 1, 'QED': -1}`): how MadGraph sums it into a diagram's orders and WEIGHTED, and spends the value of `<=` and `==` vertex by vertex while it builds a diagram |
 
 Hierarchies QCD=1 (declared because MadGraph's search reads it by name), QED=2
 and NP=1. Three fields: a Dirac fermion `fw`, a neutral massive vector `vw` and
@@ -173,7 +172,8 @@ a real singlet scalar `xw`. Six vertices: `fw~ fw vw`, `fw~ fw xw`, `vw vw xw`
 and `xw^3` (`V_xw3`), each QED=1; `xw^3` again (`V_xw3np`) at NP=1, QED=-1,
 WEIGHTED -1; and `xw^4` at QED=2. No restrict card: the model is used whole, and
 every parameter is distinct and neither 0 nor 1, so a restriction would merge
-nothing. Diagram counts only; the couplings' values are arbitrary.
+nothing. Diagram counts, and one process's `AMP()` per diagram
+(`ffx_to_xwxwxw_qed1_toy_negorder`); the couplings' values are arbitrary.
 
 ## `vibegraph_toy_cpodd_UFO`
 

@@ -143,18 +143,21 @@ fn a_four_fermion_vertex_pairing_two_particles_is_refused() {
     );
 }
 
-/// A decay chain whose stitched diagram holds a Majorana fermion is refused: each
-/// line is oriented per core and per decay, and a line crossing the stitched
-/// propagator is not oriented as one. The core process alone generates.
+/// A decay chain through a Majorana fermion generates whether it stitches a scalar, its
+/// Majorana fermion on a line of the decay's own, or the Majorana fermion itself. Both
+/// `nt` decay alike, so their products pair up two ways over each of the three core
+/// diagrams, the scalar's t- and u-channel trading places under an exchange of whole
+/// decays and the vector's one diagram mapping to itself.
 #[test]
-fn a_decay_chain_through_a_majorana_fermion_is_refused() {
+fn a_decay_chain_through_a_majorana_fermion_generates() {
     let model = toy_majorana();
-    generate("lt~ lt > sc sc~", &model).expect("the core process generates");
-    let err = generate("lt~ lt > sc sc~, sc > lt nt", &model)
-        .expect_err("a decay chain with a Majorana fermion is refused");
-    assert!(
-        matches!(&err, DiagramError::DecayChain { reason, .. }
-            if reason.contains("a decay-chain diagram carries a Majorana fermion")),
-        "{err}"
-    );
+    let diagrams = |process: &str| -> usize {
+        generate(process, &model)
+            .unwrap_or_else(|e| panic!("{process}: {e}"))
+            .iter()
+            .map(|s| s.diagrams.len())
+            .sum()
+    };
+    assert_eq!(diagrams("lt~ lt > sc sc~, sc > lt nt"), 1);
+    assert_eq!(diagrams("lt~ lt > nt nt, nt > lt sc~"), 6);
 }

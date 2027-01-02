@@ -5688,7 +5688,7 @@ fn sigma_ttx_0j1j_mlm_vs_madevent() {
 /// strong coupling, asserted as [`run_seed`] asserts it.
 fn mlm_mixed_sigma_row(row: &str, alpha_s: &[bool], seeds: &[u64], mode: &'static str) {
     use vibegraph::budget::{BlockAllocation, Budget, StopSignal};
-    use vibegraph::diagrams::forbidden_onshell_ids;
+    use vibegraph::diagrams::forbidden_onshell_lists;
     use vibegraph::hadronic::Observable;
     use vibegraph::multiplicity::{split_by_multiplicity, union_shape, MultiplicitySum};
     use vibegraph::onshell::group_vetoes;
@@ -5717,7 +5717,7 @@ fn mlm_mixed_sigma_row(row: &str, alpha_s: &[bool], seeds: &[u64], mode: &'stati
     let sqrt_s_had = beams.sqrt_s();
 
     let sets = generate_from_proc_card(&proc_card, &model).expect("enumeration");
-    let forbidden = forbidden_onshell_ids(&proc_card, &model).expect("on-shell vetoes");
+    let forbidden = forbidden_onshell_lists(&proc_card, &model).expect("on-shell vetoes");
     let mut groups = Vec::new();
     let mut vetoes = Vec::new();
     for part in split_by_multiplicity(sets, &rc) {
