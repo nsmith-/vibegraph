@@ -29,9 +29,11 @@ diagram. MadGraph imports any UFO directory, so
 they use the same oracle machinery as the SM and
 [SMEFTsim rows](non-sm-rows.md).[^n35-t1][^toy-rs]
 
-Two more toy models are read by per-diagram rows only, not by this page's gates:
+Three more toy models are read by per-diagram rows only, not by this page's gates:
 `vibegraph_toy_chain_UFO` (Majorana fermions and particle-pairing vertices in decay
-chains, `vibegraph-lib/src/chain_jamps_tests.rs`) and `vibegraph_toy_charged_UFO`
+chains) and `vibegraph_toy_diquark_UFO` (colour-triplet fermions meeting in pairs at
+epsilon and sextet vertices; both in `vibegraph-lib/src/chain_jamps_tests.rs`), and
+`vibegraph_toy_charged_UFO`
 (charged scalar, tensor and momentum couplings with complex coefficients,
 `vibegraph-lib/tests/standalone_jamps.rs`). `validation/ufo/README.md` describes every
 toy model.

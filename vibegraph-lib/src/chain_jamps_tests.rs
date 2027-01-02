@@ -3,16 +3,17 @@
 //!
 //! Each table under `validation/madgraph/chain_jamps/` (written by
 //! `validation/madgraph/gen_chain_jamps.py`) holds the process lines of a card, and
-//! per subprocess MadGraph's `AMP()`, `JAMP(1)` and |M|² at points that put a
+//! per subprocess MadGraph's `AMP()`, `JAMP()` and |M|² at points that put a
 //! stitched line on and off its pole and a vetoed one in and out of its window, with
 //! the propagators of every `AMP()` and which of them MadGraph stitched and vetoed.
 //! This side enumerates the same card through the production path, keeps MadGraph's
 //! one pairing of identical particles ([`DecayPairing::Single`]), applies the card's
 //! `$` list as `subprocess_vetoes` builds it, and compares:
 //!
-//! * each diagram, compiled alone with its own veto, with `G · c_k · AMP_k`, one
-//!   complex constant `G` of modulus one per subprocess;
-//! * the whole vetoed amplitude with `G · JAMP(1)`, and its square with |M|²;
+//! * each diagram, compiled alone with its own veto, with `G · c_kf · AMP_k` in every
+//!   colour flow `f`, one complex constant `G` of modulus one per subprocess;
+//! * the whole vetoed amplitude with `G · JAMP(f)`, and its square, through the colour
+//!   matrix, with |M|²;
 //! * with identical particles across the decays, the amplitude over every pairing
 //!   ([`DecayPairing::All`]) with the signed sum of MadGraph's at the permuted points;
 //! * each diagram's forced lines with MadGraph's stitched ones.
@@ -20,7 +21,9 @@
 //! A diagram is paired with the graph it overlaps best, so nothing about the pairing
 //! is assumed, and one with a wrong sign or phase still finds its graph and fails.
 //!
-//! What it cannot see: the phase `G` shared by a whole subprocess; a relative sign in
+//! The two sides' colour flows are matched by the legs their colour lines connect.
+//!
+//! What it cannot see: a coloured chain with a gluon, which no row has; the phase `G` shared by a whole subprocess; a relative sign in
 //! a subprocess of one diagram; an exchange of two diagrams that are proportional
 //! with unit ratio at every point; the symmetry factors, the cuts and the phase space.
 //!
@@ -30,7 +33,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use crate::diagrams::decay_pairing::{select_pairing, DecayPairing};
 use crate::diagrams::diagram::OnShell;
@@ -94,6 +97,16 @@ const ROWS: &[(&str, Today)] = &[
     ("udx_to_kmz_k_lz_m_lxw", Today::Enforced),
     ("udx_to_lm_m_lw_w_ln", Today::Enforced),
     ("uux_to_nn_n_lw", Today::Enforced),
+    // Chains with more than one colour flow, through epsilon tensors and sextets.
+    ("uu_to_xx_x_uz_color", Today::Enforced),
+    ("uxux_to_xxxx_xx_uxz_color", Today::Enforced),
+    ("ud_to_d3z_d3_ud_color", Today::Enforced),
+    ("uxdx_to_d3z_d3_uxdx_color", Today::Enforced),
+    ("ud_to_d6z_d6_ud_color", Today::Enforced),
+    ("ud_to_ub_b_dz_color", Today::Enforced),
+    ("ud_to_ub_b_uxud_color", Today::Enforced),
+    ("uux_to_bbx_b_dz_bx_dxz_color", Today::Enforced),
+    ("uux_to_bbx_b_lld_bx_dxz_color", Today::Enforced),
     // `$` lists.
     ("ee_to_zh_h_eetata", Today::Enforced),
     ("ee_to_zh_h_eemumu_vetoz", Today::Refused(DECAY_VETO)),
@@ -147,7 +160,9 @@ struct Sub {
 
 #[derive(Deserialize)]
 struct Graph {
-    jamp_coefficient: f64,
+    /// On each `JAMP()`; a table of one flow writes the one number.
+    #[serde(alias = "jamp_coefficient", deserialize_with = "one_or_per_flow")]
+    jamp_coefficients: Vec<f64>,
     propagators: Vec<Propagator>,
 }
 
@@ -169,8 +184,35 @@ struct Exchange {
 struct Point {
     momenta: Vec<[f64; 4]>,
     m2: Vec<f64>,
-    jamp: Vec<[f64; 2]>,
+    /// Per helicity, every `JAMP()`; a table of one flow writes the one value.
+    #[serde(alias = "jamp", deserialize_with = "one_or_per_flow_each")]
+    jamps: Vec<Vec<[f64; 2]>>,
     amps: Vec<Vec<[f64; 2]>>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OneOr<T> {
+    PerFlow(Vec<T>),
+    One(T),
+}
+
+impl<T> OneOr<T> {
+    fn per_flow(self) -> Vec<T> {
+        match self {
+            OneOr::PerFlow(all) => all,
+            OneOr::One(one) => vec![one],
+        }
+    }
+}
+
+fn one_or_per_flow<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
+    OneOr::deserialize(d).map(OneOr::per_flow)
+}
+
+fn one_or_per_flow_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<[f64; 2]>>, D::Error> {
+    let each: Vec<OneOr<[f64; 2]>> = Vec::deserialize(d)?;
+    Ok(each.into_iter().map(OneOr::per_flow).collect())
 }
 
 fn repo() -> PathBuf {
@@ -210,21 +252,78 @@ struct Vetoed {
     veto: Option<OnShellVeto>,
 }
 
+/// A colour flow by what its lines join: each leg's `(colour, anticolour)` labels,
+/// renumbered in the order the legs meet them.
+type Flow = Vec<[usize; 2]>;
+
+fn flow_of(tags: impl Iterator<Item = [u32; 2]>) -> Flow {
+    let mut seen: Vec<u32> = Vec::new();
+    let mut number = |label: u32| {
+        if label == 0 {
+            return 0;
+        }
+        let at = seen.iter().position(|&s| s == label).unwrap_or(seen.len());
+        if at == seen.len() {
+            seen.push(label);
+        }
+        at + 1
+    };
+    tags.map(|[c, a]| [number(c), number(a)]).collect()
+}
+
+fn flows_of(eval: &AmplitudeEvaluator) -> Vec<Flow> {
+    let tags = eval.color_flow_tags();
+    let flows: Vec<Flow> = (0..eval.n_flows())
+        .map(|f| flow_of(tags.flow(f).iter().copied()))
+        .collect();
+    assert!(
+        flows
+            .iter()
+            .enumerate()
+            .all(|(i, f)| !flows[..i].contains(f)),
+        "two flows that join the same legs"
+    );
+    flows
+}
+
 impl Vetoed {
-    fn at(&self, evaluated: &EvaluatedModel, p: &[V], helicities: &[Vec<i32>]) -> Vec<C<f64>> {
+    /// Per helicity, the amplitude in each flow of `basis`.
+    fn at(
+        &self,
+        evaluated: &EvaluatedModel,
+        p: &[V],
+        helicities: &[Vec<i32>],
+        basis: &[Flow],
+    ) -> Vec<C<f64>> {
+        let zero = C::new(0.0, 0.0);
         let pattern = self.veto.as_ref().map_or(0, |v| v.pattern(p));
         let eval = match (&self.veto, pattern) {
             (Some(veto), 1..) => veto.amplitude(pattern).map(|(eval, _)| eval),
             _ => Some(&self.eval),
         };
         let Some(eval) = eval else {
-            return vec![C::new(0.0, 0.0); helicities.len()];
+            return vec![zero; helicities.len() * basis.len()];
         };
+        let own = flows_of(eval);
+        assert!(own.iter().all(|f| basis.contains(f)), "a flow not in basis");
+        let from: Vec<Option<usize>> = basis
+            .iter()
+            .map(|f| own.iter().position(|o| o == f))
+            .collect();
         let bound = BoundAmplitude::<f64>::bind(eval, evaluated);
         let mut scratch = bound.scratch_space();
         helicities
             .iter()
-            .map(|h| bound.eval_amplitude(p, h, &mut scratch))
+            .flat_map(|h| {
+                let flows = if own.len() == 1 {
+                    vec![bound.eval_amplitude(p, h, &mut scratch)]
+                } else {
+                    bound.run_flows(p, h, &mut scratch)
+                };
+                from.iter()
+                    .map(move |f| f.map_or(zero, |f| flows[f]))
+                    .collect::<Vec<_>>()
+            })
             .collect()
     }
 }
@@ -402,16 +501,25 @@ fn compare(
                 .collect()
         })
         .collect();
+    let basis = flows_of(&built.whole.eval);
+    let n_flows = basis.len();
+    let theirs_n = sub.points[0].jamps[0].len();
+    if n_flows != theirs_n {
+        return (
+            vec![format!("{n_flows} flows against MadGraph's {theirs_n}")],
+            String::new(),
+        );
+    }
     let over_points = |amplitude: &Vetoed| -> Vec<C<f64>> {
         points
             .iter()
-            .flat_map(|p| amplitude.at(evaluated, p, &sub.helicities))
+            .flat_map(|p| amplitude.at(evaluated, p, &sub.helicities, &basis))
             .collect()
     };
     let jamp: Vec<C<f64>> = sub
         .points
         .iter()
-        .flat_map(|p| p.jamp.iter().map(complex))
+        .flat_map(|p| p.jamps.iter().flatten().map(complex))
         .collect();
     let whole = over_points(&built.whole);
     let g = dot(&jamp, &whole) / dot(&jamp, &jamp).re;
@@ -427,17 +535,22 @@ fn compare(
         .iter()
         .flat_map(|p| p.m2.iter().map(|&x| C::new(x, 0.0)))
         .collect();
-    let colour = built.whole.eval.cf_matrix();
-    assert_eq!(
-        colour.len(),
-        1,
-        "{}: one colour flow per table",
-        sub.process
-    );
-    let colour = *colour[0].numer() as f64 / *colour[0].denom() as f64;
+    let cf = built.whole.eval.cf_matrix();
+    let weight = |i: usize, j: usize| {
+        let c = cf[i * n_flows + j];
+        *c.numer() as f64 / *c.denom() as f64
+    };
     let ours_m2: Vec<C<f64>> = whole
-        .iter()
-        .map(|a| C::new(colour * a.norm_sqr(), 0.0))
+        .chunks(n_flows)
+        .map(|flows| {
+            let mut sum = 0.0;
+            for i in 0..n_flows {
+                for j in 0..n_flows {
+                    sum += weight(i, j) * (flows[i].conj() * flows[j]).re;
+                }
+            }
+            C::new(sum, 0.0)
+        })
         .collect();
     let worst_m2 = deviation(&ours_m2, &m2, C::new(1.0, 0.0));
     if worst_m2 > REL_TOL {
@@ -453,9 +566,12 @@ fn compare(
             sub.points
                 .iter()
                 .flat_map(|p| {
-                    p.amps
-                        .iter()
-                        .map(move |a| complex(&a[k]) * graph.jamp_coefficient)
+                    p.amps.iter().flat_map(move |a| {
+                        graph
+                            .jamp_coefficients
+                            .iter()
+                            .map(move |c| complex(&a[k]) * c)
+                    })
                 })
                 .collect()
         })
@@ -492,23 +608,47 @@ fn compare(
         let n_in = sub.pdgs_in.len();
         let group = 1 + sub.exchanges.len();
         let entry = |h: &[i32]| sub.helicities.iter().position(|x| x == h).unwrap();
+        let all = flows_of(&every_pairing.whole.eval);
+        // For each flow, the twin's flow that joins the legs the same particles sit on.
+        let moved: Vec<Vec<Option<usize>>> = std::iter::once((0..sub.pdgs_out.len()).collect())
+            .chain(sub.exchanges.iter().map(|e| e.permutation.clone()))
+            .map(|permutation: Vec<usize>| {
+                let legs: Vec<usize> = (0..n_in)
+                    .chain(permutation.iter().map(|&i| n_in + i))
+                    .collect();
+                all.iter()
+                    .map(|flow| {
+                        let twin = legs.iter().map(|&l| flow[l].map(|label| label as u32));
+                        let twin = flow_of(twin);
+                        basis.iter().position(|f| *f == twin)
+                    })
+                    .collect()
+            })
+            .collect();
         let (mut full, mut expected) = (Vec::new(), Vec::new());
         for first in (0..points.len()).step_by(group) {
             full.extend(
                 every_pairing
                     .whole
-                    .at(evaluated, &points[first], &sub.helicities),
+                    .at(evaluated, &points[first], &sub.helicities, &all),
             );
             for (ih, h) in sub.helicities.iter().enumerate() {
-                let mut sum = complex(&sub.points[first].jamp[ih]);
-                for (e, exchange) in sub.exchanges.iter().enumerate() {
-                    let mut twin = h.clone();
-                    for (i, &from) in exchange.permutation.iter().enumerate() {
-                        twin[n_in + i] = h[n_in + from];
+                expected.extend((0..all.len()).map(|f| {
+                    let value = |point: usize, entry: usize, e: usize| {
+                        moved[e][f].map_or(C::new(0.0, 0.0), |f| {
+                            complex(&sub.points[point].jamps[entry][f])
+                        })
+                    };
+                    let mut sum = value(first, ih, 0);
+                    for (e, exchange) in sub.exchanges.iter().enumerate() {
+                        let mut twin = h.clone();
+                        for (i, &from) in exchange.permutation.iter().enumerate() {
+                            twin[n_in + i] = h[n_in + from];
+                        }
+                        sum += value(first + 1 + e, entry(&twin), e + 1) * exchange.sign;
                     }
-                    sum += complex(&sub.points[first + 1 + e].jamp[entry(&twin)]) * exchange.sign;
-                }
-                expected.push(sum);
+                    sum
+                }));
             }
         }
         let worst = deviation(&full, &expected, g);
@@ -526,7 +666,7 @@ fn compare(
         .filter(|p| p.vetoed)
         .count();
     let measured = format!(
-        "{}: {} graphs ({vetoed} vetoed lines), {} points: G {g:.3}, amplitude {worst_whole:.1e}, \
+        "{}: {} graphs ({vetoed} vetoed lines), {n_flows} flows, {} points: G {g:.3}, amplitude {worst_whole:.1e}, \
          |M|² {worst_m2:.1e}, worst graph {worst_graph:.1e}{pairings}",
         sub.process,
         sub.graphs.len(),
