@@ -422,3 +422,5 @@
 * **D1 checked, and its main worry is gone.** The orchestrator ran five of its cards on their own PDF set, 325500, which D1 had replaced by 325300. The suu cards go from 0.872 and 0.935 to
   **0.961(19) and 0.996(12)**, VLQ from 1.040 and 1.048 to 1.013(15) and 1.005(7), HNL from 1.017 to 1.005(9). The event scale item goes from high to medium, since only the toy shows it, and
   D2 takes the resonance lines first. The HNL amplitude rows agree with MadGraph to 1.6e-14 with the privately supplied model. Five seeds a family are running.
+* **Five seeds on the chain cards,** run by the orchestrator on their own PDF sets: HNL 84 1.008(8), LQ 100 1.000(5), VLQ 498 1.012(14), suu 555 0.998(6), suu 114 0.958(17). The last is 2.5 standard
+  errors low. Its error is the survey's (1.7%), ours is 0.3%, so only a refined MadGraph run can settle it. TypeIII 112 follows, with a stand-in for the restriction file that the inputs lack.
