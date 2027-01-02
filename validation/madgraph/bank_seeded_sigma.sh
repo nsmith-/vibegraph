@@ -333,7 +333,7 @@ run_fresh() {
   local tmpcard="$WORK/$row/card_s$seed.dat" sha have=""
   mes_install_card "$card" "$tmpcard" "${overrides:+$overrides;}hard_survey=$HARD_SURVEY;nevents=$nev" "$seed"
   sha="$(mes_sha256 "$tmpcard")"
-  [ -s "$keep/vg_seed_result.txt" ] && read -r _ _ _ have < "$keep/vg_seed_result.txt"
+  [ -s "$keep/vg_seed_result.txt" ] && read -r _ _ _ have _ < "$keep/vg_seed_result.txt"
   # A seed kept with its param card is read back only under that same card.
   if [ -n "$param" ] && [ -f "$keep/param_card.dat" ] && ! cmp -s "$param" "$keep/param_card.dat"; then
     have=""
@@ -380,7 +380,7 @@ run_pta() {
     echo "mll-371 $nev $seed hard_survey=$HARD_SURVEY"
   } > "$stampfile"
   sha="$(mes_sha256 "$stampfile")"
-  [ -s "$keep/vg_seed_result.txt" ] && read -r _ _ _ have < "$keep/vg_seed_result.txt"
+  [ -s "$keep/vg_seed_result.txt" ] && read -r _ _ _ have _ < "$keep/vg_seed_result.txt"
   if [ "${VG_FORCE:-0}" != 1 ] && [ "$have" = "$sha" ]; then
     echo ">>> [$row s$seed] kept under this card; read back" >&2
     return 0

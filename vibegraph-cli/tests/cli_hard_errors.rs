@@ -515,16 +515,16 @@ fn cli_unimplemented_cut_is_refused_before_enumeration() {
 
 #[test]
 fn cli_an_unbindable_maximum_is_let_through_and_a_bindable_one_refused() {
-    // Collider energy 91.2 GeV: a transverse momentum cannot exceed 45.6.
-    let bindable = integrate_with_cuts("e+ e- > mu+ mu-", "  30 = missetmax\n");
+    // Collider energy 91.2 GeV: no sum of transverse momenta exceeds it.
+    let bindable = integrate_with_cuts("e+ e- > mu+ mu-", "  30 = ht2max\n");
     assert!(!bindable.status.success());
     assert!(
-        stderr_of(&bindable).contains("'missetmax' (= 30"),
+        stderr_of(&bindable).contains("'ht2max' (= 30"),
         "got:\n{}",
         stderr_of(&bindable)
     );
 
-    let unbindable = integrate_with_cuts("e+ e- > mu+ mu-", "  1e5 = missetmax\n");
+    let unbindable = integrate_with_cuts("e+ e- > mu+ mu-", "  1e5 = ht2max\n");
     assert!(
         unbindable.status.success(),
         "got:\n{}",
@@ -737,4 +737,20 @@ fn cli_a_veto_on_a_pairing_weighted_card_integrates_at_fixed_beams() {
     };
     let (vetoed, whole) = (sigma("vetoed", "$ w+"), sigma("whole", ""));
     assert!(vetoed > 0.0 && vetoed < 0.05 * whole, "{vetoed} of {whole}");
+}
+
+/// A missing-momentum cut on a process without a neutrino rejects nothing, which the
+/// run says; one on a process with them does not draw the warning.
+#[test]
+fn cli_a_missing_momentum_cut_without_a_neutrino_is_warned_of() {
+    for (process, warns) in [("e+ e- > mu+ mu-", true), ("e+ e- > ve ve~ a", false)] {
+        let output = integrate_with_cuts(process, "  5 = misset\n  5 = pta\n  2.5 = etaa\n");
+        let stderr = stderr_of(&output);
+        assert!(output.status.success(), "{process}:\n{stderr}");
+        assert_eq!(
+            stderr.contains("no subprocess has an outgoing neutrino"),
+            warns,
+            "{process}:\n{stderr}"
+        );
+    }
 }

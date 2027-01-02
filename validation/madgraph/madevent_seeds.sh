@@ -5,8 +5,9 @@
 # The caching rule is the madgraph stage's: a process directory that exists is
 # never regenerated, and a seed whose run already finished under the same run
 # card is read back rather than re-run. Each finished run leaves
-# `Events/run_<tag>/vg_seed_result.txt` holding its results.dat value, error,
-# wall time and the SHA-256 of the run card it ran with; a later call with the
+# `Events/run_<tag>/vg_seed_result.txt` holding its cross section, error, wall
+# time, the SHA-256 of the run card it ran with, and results.dat's two integrals
+# by name (`sigma=`, `modulus=`, of the weight and of its modulus); a later call with the
 # same tag reuses it only when the card it would install hashes the same, so
 # editing a committed run card re-runs every seed that read it. Only a run that
 # passes the checks leaves a record. VG_FORCE=1 re-runs every seed regardless.
@@ -91,9 +92,16 @@ PY
 # (a failed link, or a parallel compile that lost the `libgammaUPC.a` race and
 # left an empty results.dat), so an exit status is not evidence of a result.
 
-# mes_check_sigma RESULTS — the first line of RESULTS starts with a positive
-# finite value and a finite error, which are printed as `<value> <err>`. RESULTS
+# mes_check_sigma RESULTS — the first line of RESULTS holds a positive finite
+# cross section and a finite error, which are printed as `<value> <err>`. RESULTS
 # is a results.dat, or a seed record, whose line starts the same way.
+#
+# A results.dat starts with the integral of the weight's modulus and its error, and
+# has the cross section itself in its tenth column (sum_html.py's
+# write_results_dat). The value printed is the tenth. A run in which the two differ by more than a
+# quarter of the error is refused: its process has negative weights, and no caller
+# here reads a signed cross section. A smaller difference is MadGraph's rounding,
+# or a parton density that dips below zero. mes_integrals prints both.
 mes_check_sigma() {
   python3 - "$1" <<'PY'
 import math, sys
@@ -101,13 +109,22 @@ results = sys.argv[1]
 try:
     with open(results) as f:
         fields = f.readline().split()
-    value, err = (float(f.replace("D", "E")) for f in fields[:2])
+    modulus, err = (float(f.replace("D", "E")) for f in fields[:2])
+    value = float(fields[9].replace("D", "E")) if len(fields) >= 10 else modulus
 except (OSError, ValueError) as e:
     sys.exit("!!! no cross section on the first line of %s: %s" % (results, e))
+if abs(modulus - value) > max(0.25 * err, 2.5e-5 * modulus):
+    sys.exit("!!! not one cross section on the first line of %s: sigma = %r, the integral of the "
+             "modulus = %r, +- %r; the process has negative weights" % (results, value, modulus, err))
 if not (math.isfinite(value) and value > 0 and math.isfinite(err)):
     sys.exit("!!! %s reports %r +- %r, not a positive finite cross section" % (results, value, err))
 print("%.10g %.10g" % (value, err))
 PY
+}
+
+# mes_integrals RESULTS — `sigma=<value> modulus=<value>` of a results.dat.
+mes_integrals() {
+  awk 'NR == 1 { gsub(/[dD]/, "E"); printf "sigma=%.10g modulus=%.10g\n", (NF >= 10 ? $10 : $1), $1 }' "$1"
 }
 
 # mes_check_events LHE NEVENTS — the gzipped event file LHE holds at least
@@ -160,7 +177,7 @@ mes_seed_kept() {
   local rundir="$1/Events/run_$2" tag="$2" card="$3" nev="${4:-}"
   local record="$rundir/vg_seed_result.txt" sha
   [ "${VG_FORCE:-0}" != 1 ] && [ -s "$record" ] || return 1
-  read -r _ _ _ sha < "$record"
+  read -r _ _ _ sha _ < "$record"
   if [ "$sha" != "$(mes_sha256 "$card")" ]; then
     echo ">>> [$tag] cached under another run card" >&2
     return 1
@@ -218,7 +235,7 @@ mes_run_seed() {
     tail -40 "$log" >&2
     return 1
   fi
-  printf '%s %s %s\n' "$result" "$wall" "$card_sha" > "$record"
+  printf '%s %s %s %s\n' "$result" "$wall" "$card_sha" "$(mes_integrals "$results")" > "$record"
   echo "$result $wall"
 }
 

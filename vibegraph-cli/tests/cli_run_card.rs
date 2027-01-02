@@ -92,7 +92,7 @@ fn the_off_sentinels_pass_the_report_and_the_check() {
         let k = key(&result, name);
         assert_eq!(k["moved_by_card"], true, "{name}");
         assert_eq!(k["refusal"], Value::Null, "{name}");
-        let status = if name.starts_with("ptj") || name.starts_with("ptl") {
+        let status = if name != "ptheavy" && !name.starts_with("ht") {
             "honoured"
         } else {
             "refused"
@@ -116,7 +116,7 @@ fn a_refused_card_reports_the_refusal_the_check_emits() {
             "cutuse",
         ),
         ("cuts", format!("{}  50 = ht2max\n", fixed()), "ht2max"),
-        ("cuts", format!("{}  30 = misset\n", fixed()), "misset"),
+        ("cuts", format!("{}  30 = ptheavy\n", fixed()), "ptheavy"),
         (
             "parse",
             format!("{}  3 = nb_proton1\n", fixed()),
@@ -253,8 +253,9 @@ fn the_table_lists_every_parameter() {
     assert_eq!(status_of("ptj"), "honoured");
     assert_eq!(status_of("ptj1min"), "honoured");
     assert_eq!(status_of("ptl4max"), "honoured");
-    assert_eq!(status_of("misset"), "refused");
-    assert!(by_name("misset")["refused_values"]
+    assert_eq!(status_of("misset"), "honoured");
+    assert_eq!(status_of("ptheavy"), "refused");
+    assert!(by_name("ptheavy")["refused_values"]
         .as_str()
         .unwrap()
         .contains("at or below 0"));

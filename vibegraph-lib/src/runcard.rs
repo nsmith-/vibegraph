@@ -855,6 +855,7 @@ impl RunCard {
             "event_norm".to_string(),
             ParamValue::Str(norm.as_str().to_string()),
         );
+        resolve_photon_isolation(&mut values, &mut warnings);
         let as_parsed = values.clone();
         matching::resolve(&mut values, &mut warnings)?;
         let beam = |name: &str| values.get(name).expect("known param").as_i64();
@@ -920,6 +921,25 @@ impl RunCard {
             values,
         };
         Ok((card, warnings))
+    }
+}
+
+/// `banner.py:4516-4522`: a positive `ptgmin` turns photon isolation on in place of
+/// `pta` and `draj`, which are zeroed on the card itself. Each is dropped with the
+/// notice MadGraph logs; `ptgmin < 0` isolates too and leaves both.
+fn resolve_photon_isolation(values: &mut BTreeMap<String, ParamValue>, warnings: &mut Vec<String>) {
+    if values["ptgmin"].as_f64() <= 0.0 {
+        return;
+    }
+    for name in ["pta", "draj"] {
+        let value = values[name].as_f64();
+        if value > 0.0 {
+            tracing::warn!("{name} = {value} discarded since photon isolation is used");
+            warnings.push(format!(
+                "{name} = {value} discarded since photon isolation is used (ptgmin > 0)"
+            ));
+            values.insert(name.to_string(), ParamValue::Float(0.0));
+        }
     }
 }
 
@@ -1135,6 +1155,9 @@ static PARAM_DEFAULTS: &[(&str, Def)] = &[
     ("cut_decays", Def::B(false)),
     // vibegraph's own: MadGraph has no such key, its single pairing being fixed.
     ("identical_decay_pairing", Def::S("all")),
+    // vibegraph's own: the PDG codes that count as missing momentum beside the
+    // neutrinos, which MadGraph fixes in setcuts.f.
+    ("pdgs_as_neutrinos", Def::O("")),
     ("dsqrt_shat", Def::F(0.0)),
     ("dsqrt_shatmax", Def::F(-1.0)),
     ("nhel", Def::I(0)),
@@ -1404,6 +1427,25 @@ pub(crate) fn card_spelling(value: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ptgmin > 0` drops `pta` and `draj` from the card, in MadGraph's record of it
+    /// too, and says so; `ptgmin ≤ 0` leaves them.
+    #[test]
+    fn a_positive_ptgmin_drops_pta_and_draj() {
+        let text = "20 = ptgmin\n15 = pta\n0.3 = draj\n0.2 = drab\n";
+        let scanned = RunCard::parse(text).unwrap();
+        for (name, kept) in [("pta", 0.0), ("draj", 0.0), ("drab", 0.2)] {
+            assert_eq!(scanned.float(name), kept, "{name}");
+            let banner = scanned.banner_values().find(|(n, _)| *n == name).unwrap().1;
+            assert_eq!(banner.as_f64(), kept, "{name}");
+        }
+        for ptgmin in ["0", "-1"] {
+            let rc = RunCard::parse(&format!("{ptgmin} = ptgmin\n15 = pta\n")).unwrap();
+            assert_eq!((rc.float("pta"), rc.float("draj")), (15.0, 0.4));
+        }
+        let report = report::describe_card(Some(text), false, None);
+        assert_eq!(report.warnings.len(), 2, "{:?}", report.warnings);
+    }
 
     /// `identical_decay_pairing` is vibegraph's own key: absent, it keeps every
     /// pairing; `single` selects MadGraph's; any other value is refused at the parse.
@@ -2036,7 +2078,7 @@ mod tests {
 
         let departures = departures();
         // vibegraph's own keys, which MadGraph's card does not have.
-        let own = ["identical_decay_pairing"];
+        let own = ["identical_decay_pairing", "pdgs_as_neutrinos"];
         for (name, def) in PARAM_DEFAULTS {
             if own.contains(name) {
                 assert!(

@@ -494,3 +494,32 @@
   trailers and scope checked. The orchestrator's gate runs on D2 and E1 together.
 * A1: grids of v0.5.1 with the contact defect are refused by the probe too (off by 3.4e-1 with both operators, 2.9e-3 for the tensor alone). Grids hold the probe since v0.2.1 (format 24), and older formats are not read, so no old grid of an
   affected process is usable. Its final gate on the contacts is running.
+* **Gate on 5b50a09e** (A1, M1, D2, E1 in), run by the orchestrator: 2886 passed, 0 failed, 33 ignored, the rest clean. D2's two chain rows print 8 flows. **E1 on private cards**, before against after: 154, 703 and one line of 894 give the
+  same files, drawings included; only the build's version differs in `parameters.json` (checked on 154). Card 703: peak 4.48 → 4.01 GB, CPU 657 → 520 s. D2 and E1 archived.
+* **I1's proposal for the automatic τ rule:** `log` in place of inverse-square from four final-state legs on, with a table of 20 processes. Two measurements asked for before a decision: growing operators at two and three legs, and one blended
+  map in place of any rule. Its claim of a σ at half its value on `u u > u u g g` was not reproduced by the orchestrator at MadGraph's default cuts (auto is 2 to 8 times noisier there, and agrees); its card is asked for.
+* **Card 199 whole** (Z to neutrinos with up to four jets, HT above 600), one seed of the orchestrator, stopped at one hour before its 3% target: 29.9 ± 1.5 pb, MadGraph's record 32.42(5). 1.7 standard errors low; its iterations scatter from
+  23 to 34 pb. Automatic chose the logarithmic map already, because the card bounds HT from above. Card 351 follows.
+* **K1 merged** (6e31a990): `misset`, `missetmax`, photon isolation, and the run-card entry `pdgs_as_neutrinos`, which the user allowed in P4. All 26 families of cut decisions agree with `cuts.f`, and five σ rows. Card 154 is 0.9989(18) of
+  MadGraph 3.7.1 over five seeds. Closed: `misset-cut-unimplemented`. Two refusals of P20 stay until rows with a capped `smin` are banked ([P23](decisions/P23-two-smin-rows-compare-with-madevent-capped.md)); K1 does that next. Filed: the
+  sampling of 425 and 427, and the modulus that `madevent_seeds.sh` records. The upstream draft on isoEM is ready for the user.
+* **`u u > u u g g` against MadGraph 3.7.1,** 13.6 TeV, default cuts: 157.5(4) nb. Here at a small budget over three seeds: automatic 162(10), `log` 159.8(30).
+* **The automatic τ rule is decided** (P24, I1 writes it with the code): `log`, with inverse-square kept for exactly two final-state legs without a whole-state resonance. I1's second table withdrew the line at four legs: a dominating
+  operator makes `log` 1.8 to 4 times better at three legs already, and no two-leg process loses on inverse-square, a contact included. Rejected: `log` everywhere, which takes about 1.5 times as long on `b b~` for no gain; and an even blend of the two maps, which
+  falls to 0.31 of the better one on card 709's operator.
+* **`u u > u u g g` is settled:** I1's card has `mmjj = 100`, and on the orchestrator's card I1 gets the orchestrator's numbers. With the pair-mass cut, inverse-square at a small budget is refused on some seeds and reads low by up to 4 to 5 of
+  its own errors on the worst. The code does not use such a cut for the floor of ŝ ([item](../../backlog/performance/pair-mass-cuts-give-no-shat-floor.md)).
+* M1's `validate.sh` on 38d055fe (with T1, I1 and D2's first part): 3379 passed, 0 failed, 120 ignored; 215 of 220 cells pass, 5 are warnings not enforced. M1 archived.
+* **K1's second part merged** (1849b9c7): the two refusals of [P23](decisions/P23-two-smin-rows-compare-with-madevent-capped.md) are gone, with references from the capped runs (pulls +0.4 and 0.0), each removal a commit of its own. The seed
+  records name σ and the modulus and refuse a run where they differ. All 602 results files of the reference bundle pass, so no committed reference is affected, and `madevent-seeds-records-the-modulus-for-signed-processes` is closed on the
+  day it was filed. `extract_sigma.py` still reads the modulus column; `build.sh` refuses a signed row before it.
+* **The pair-mass floor joins the sprint** (orchestrator, on I1's request): dijets with `mmjj ≥ 1000` are refused on today's default, so inverse-square for two legs is safe only with it. One commit, before the new rule. The rule stands on the
+  weak-boson cards: there the bound alone leaves inverse-square 20% low or refused. Seven banked rows change map, all with a lepton pair and a jet or a matched top pair.
+* **Gate on 0b5413ab** (K1's first part in), run by the orchestrator: 2898 passed, 0 failed, 33 ignored, the rest clean.
+* **Card 351 whole** (Z to neutrinos with up to four jets, MLM), one seed stopped at one hour: 23.92 ± 0.43 nb against 25.19(6) on record, 2.9 standard errors low. By jet count 10.464(36), 6.24(11), 3.72(19), 2.41(25), 1.08(27) nb. The
+  two-jet line alone gives 4.073(16) nb, so the merged run seems to undersample the high multiplicities. Under study, with MadGraph 3.7.1 on single lines.
+* Card 425 does not gain from the τ map: automatic is `log` already ([item](../../backlog/performance/two-photon-two-jet-interference-samples-badly.md)). Card 351's three-jet line alone gives 2.553(45) nb, in agreement with the merged run's
+  2.41(25).
+* **Card 351, the two-jet line alone:** 4.073(16) nb here, 4.072(15) nb in MadGraph 3.7.1 with the card's own run card and parameters. The matrix elements and cuts are right; the merged run's low two-jet part is sampling. MadGraph's three-jet
+  line follows.
+* Card 351's three-jet line in MadGraph 3.7.1: 2.439(9) nb, one seed; here 2.553(45), one seed, 2.5 standard errors high. More seeds are running, and the one-jet line on both sides.

@@ -42,8 +42,13 @@ echo run >> "$d/launches"
 mkdir -p "$d/Events/$run" "$d/SubProcesses"
 results="$d/SubProcesses/results.dat"
 events="$(awk '$3 == "nevents" { print $1 }' "$d/Cards/run_card.dat")"
+# MadGraph's columns: the modulus and its error first, the cross section tenth.
+line() { echo "$1 $2 0.0 1000 100 0 25 0.0 0.0 $3 0.0 0.0 0" > "$results"; }
 case "$STUB_RUN" in
-  good) echo '1.5D+00 2.0e-02 0.0 extra' > "$results" ;;
+  good) line 1.5D+00 2.0e-02 1.5D+00 ;;
+  rounded) line 0.35846E+01 0.5E-02 0.35845E+01 ;;
+  signed) line 0.92843E-01 0.22213E-03 0.36759E-01 ;;
+  cancelled) line 0.92843E-01 0.22213E-03 -0.1E-01 ;;
   none) ;;
   empty) : > "$results" ;;
   blank) echo > "$results" ;;
@@ -99,7 +104,7 @@ cp "$mg/mg5_pinned.sh" "$work/bin/mg5_aMC"
 chmod +x "$work/bin/mg5_aMC"
 export PATH="$work/bin:$PATH"
 
-SIGMA_DEFECTS="none empty blank nan zero negative inf"
+SIGMA_DEFECTS="none empty blank nan zero negative inf signed cancelled"
 EVENT_DEFECTS="short noevents"
 
 # ── mes_run_seed ─────────────────────────────────────────────────────────────
@@ -117,9 +122,14 @@ launches() { wc -l < "$1/launches" 2>/dev/null | tr -d ' ' || echo 0; }
 bash "$STUB_DIR" "$seed_dir"
 out="$(run_seed good a 25)" || fail "mes_run_seed refused a good run: $(cat "$work/err")"
 [[ "$out" =~ ^1\.5\ 0\.02\ [0-9]+$ ]] || fail "mes_run_seed printed '$out' for 1.5D+00 2.0e-02"
+grep -q ' sigma=1.5 modulus=1.5$' "$seed_dir/Events/run_a/vg_seed_result.txt" || fail "the record names no integrals"
 before="$(launches "$seed_dir")"
 run_seed good a 25 >/dev/null || fail "mes_run_seed did not read a good run back"
 [ "$(launches "$seed_dir")" = "$before" ] || fail "mes_run_seed re-ran a kept run"
+
+out="$(run_seed rounded r)" || fail "a difference in the last digit was refused: $(cat "$work/err")"
+[[ "$out" =~ ^3\.5845\ 0\.005\  ]] || fail "mes_run_seed printed '$out', not the cross section column"
+grep -q ' sigma=3.5845 modulus=3.5846$' "$seed_dir/Events/run_r/vg_seed_result.txt" || fail "the record does not name both integrals"
 
 for defect in $SIGMA_DEFECTS; do
   # The directory holds the good run's results.dat, which `none` must not read.
