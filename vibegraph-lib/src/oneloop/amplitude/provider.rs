@@ -9,6 +9,7 @@ use crate::nlo::insertion::LaurentCoefficients;
 use crate::nlo::virtuals::{OutsideClass, VirtualAmplitude, VirtualProvider, VirtualRefusal};
 use crate::oneloop::diagrams::LoopContent;
 use crate::ufo::loop_model::LoopModel;
+use crate::ufo::particles::ParticleId;
 use crate::ufo::EvaluatedModel;
 
 /// A value whose error is above this fraction of its largest coefficient is not returned.
@@ -203,6 +204,11 @@ impl VirtualAmplitude for RenormalisedAmplitude {
             Some((i, own)) => (born / own * i.error).abs(),
             None => f64::INFINITY,
         }
+    }
+
+    fn quarks_left_out(&self) -> Vec<ParticleId> {
+        let particles = &self.loops().omitted.particles_not_allowed;
+        particles.iter().copied().collect()
     }
 }
 

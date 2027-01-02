@@ -327,8 +327,8 @@ impl InducedAmplitude {
     }
 
     /// The loop diagrams that were left out.
-    pub fn omitted(&self) -> Omitted {
-        self.omitted
+    pub fn omitted(&self) -> &Omitted {
+        &self.omitted
     }
 
     /// The power `n` of the coupling in `Σ|A|² ∝ αs^n`: the power of `g` in the amplitude,

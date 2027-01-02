@@ -32,6 +32,7 @@ use vibegraph::nlo::integrand::process::{NloProcess, Renormalisation, VirtualPoi
 use vibegraph::nlo::integrand::proton::{ProtonNlo, ProtonNloError};
 use vibegraph::nlo::integrand::run_card::{fixed_scales, FixedScales};
 use vibegraph::nlo::integrand::{Estimate, FixedBeamError, FixedBeamNlo, NloCrossSection, Part};
+use vibegraph::nlo::virtuals::left_out::Recorded;
 use vibegraph::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
 use vibegraph::oneloop::amplitude::provider::OneLoopProvider;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
@@ -384,7 +385,7 @@ pub(super) fn run(
 ) -> Result<(), CliError> {
     let NloInputs {
         mode,
-        source,
+        mut source,
         process,
         proc_card,
         param_card,
@@ -403,12 +404,14 @@ pub(super) fn run(
         None => Box::new(QuarkLineProvider),
         Some(model) => Box::new(OneLoopProvider::new(model)),
     };
+    let amplitudes = Recorded::new(amplitudes.as_ref());
     let nlo = if sectors::takes(rc, sets, ufo) {
-        Calculation::Sectors(SectorRun::new(sets, evaluated, amplitudes.as_ref())?)
+        Calculation::Sectors(SectorRun::new(sets, evaluated, &amplitudes)?)
     } else {
-        let process = NloProcess::new(sets, evaluated, amplitudes.as_ref());
+        let process = NloProcess::new(sets, evaluated, &amplitudes);
         Calculation::Dipoles(process.map_err(process_error)?)
     };
+    source.note_left_out(amplitudes.quarks_left_out());
     if rc.beam_mode() == BeamMode::FixedEnergy {
         refuse_several_beams(sets)?;
         refuse_one_body_final_state(sets).map_err(|e| err(ErrorKind::Process, e))?;

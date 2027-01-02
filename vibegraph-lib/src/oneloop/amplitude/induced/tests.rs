@@ -328,7 +328,7 @@ fn the_two_directions_of_a_quark_line_with_four_vectors_are_equal() {
         let count = diagrams.len();
         let set = LoopDiagramSet {
             diagrams,
-            omitted: all.omitted,
+            omitted: all.omitted.clone(),
         };
         let amplitude =
             InducedAmplitude::of_diagrams(&process, 2, &COUNTERTERMS, &MODEL, &content, set)

@@ -1340,7 +1340,7 @@ fn run_next_to_leading(
             sets
         }
     };
-    let mut source = match args.virtuals {
+    let source = match args.virtuals {
         Some(option) => Source::of_option(option),
         None => match Source::closed_form(&sets, &bound.evaluated) {
             Ok(source) => source,
@@ -1369,7 +1369,6 @@ fn run_next_to_leading(
         },
     };
     source.log();
-    source.note_left_out(&sets, &bound.evaluated);
 
     let BoundParamCard {
         evaluated,
