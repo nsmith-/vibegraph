@@ -47,3 +47,8 @@ checkout has 4, on `x2- x1+ A0` and its conjugate: the sign is wrong, 6.5093e-4 
 where MadGraph 3.7.1 gives 6.816(5). That is 37% high. With A1's fix it is 6.818(4).
 The orchestrator's own runs of that card, before the fix (72caaf3c) and 5 seeds a side: 9.3609(20) fb against
 MadGraph's 6.8162(28), 37.3% high.
+
+**Boson-only vertices have it too (A1, 2027-01-02).** At the default card of `MSSM_SLHA2` the A0 graph of `b b~ > w+ h-`, and of its conjugate,
+has the wrong sign against the h, H and top graphs. `A0 W H` has a real coupling beside an imaginary `h W H`, so the error does not
+cancel. By A1's census every model of 2HDM, MSSM, NMSSM or Zp2HDM type has it. Fixed on its branch; the size in σ is
+being measured.

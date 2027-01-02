@@ -339,3 +339,5 @@
 * **L3, interim: the 4% on the vector-like-lepton cards is gone at head.** Card 787, 5 seeds a side: 8.593(10)e-4 pb against MadGraph
   3.7.1's 8.574(11)e-4. Probably fixed by #321 (v0.4.1), which is being tested by reverting its line. The readings in
   the item are from v0.2.2 and v0.3.0. L2 is told to read the current head first.
+* **A1, interim:** the charged-coupling defect also hits vertices of bosons alone (`W H+ A` in every 2HDM type model). Fixed on
+  its branch, 14 rows. Asked for: one σ before and after, no silent four-fermion contact, and a trial cherry-pick onto v0.5.1.
