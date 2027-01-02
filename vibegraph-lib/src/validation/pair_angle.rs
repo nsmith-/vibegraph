@@ -177,7 +177,12 @@ impl PairAngle {
         AngleFit {
             chi2,
             dof,
-            p: gamma_ur(dof as f64 / 2.0, chi2 / 2.0),
+            // `gamma_ur` takes no zero argument, and Q(a, 0) = 1.
+            p: if chi2 > 0.0 {
+                gamma_ur(dof as f64 / 2.0, chi2 / 2.0)
+            } else {
+                1.0
+            },
             counts,
             expected,
         }
