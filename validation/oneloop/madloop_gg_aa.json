@@ -2,7 +2,7 @@
  "_comment": "MadLoop (pinned MadGraph5_aMC@NLO 3.7.1) standalone amplitudes of processes without a Born, written by validation/madgraph/gen_madloop_induced.py.",
  "convention": {
   "squared_summed": "|M|^2, M the one-loop amplitude with all its couplings and factors of 1/(16 pi^2), summed over all colours and helicities; no average, no symmetry factor. GeV^(8 - 2n) for n legs. MadLoop's own value is this over average_and_symmetry_factor.",
-  "helicities": "One row per configuration. squared: |M|^2 summed over colour. h: one label per leg in the order of the process string, the physical helicity of a vector, twice that of a fermion, 0 for the Higgs (HELAS NHEL).",
+  "helicities": "One row per configuration. squared: |M|^2 summed over colour. h: one label per leg in the order of the process string, the physical helicity of a vector, twice that of a fermion, 0 for the Higgs (HELAS NHEL). Opposite configurations are equal with two final legs; with three they differ where the loop has an absorptive part, and are equal at mirrored momenta.",
   "flows": "[re, im] of the coefficient of each of colour_structures in M, so that squared = sum_ij flow_i colour_matrix_ij conj(flow_j). MadLoop's own phases: HELAS wave functions at these momenta and MadGraph's overall factor; only ratios of flows within a helicity are free of them.",
   "colour_structures": "Traces and strings of T^a = lambda^a / 2; the numbers are legs, counted from 1. colour_matrix is their product summed over colour.",
   "momenta": "[E, px, py, pz] in GeV, in the order of the process string, incoming first.",
@@ -23,7 +23,7 @@
   "massless_flavours": 5,
   "note": "alpha_s does not run; nothing depends on mu_R. v = (sqrt(2) G_F)^(-1/2)."
  },
- "checks": {"colour_structures": 4.963083675318166e-24, "helicity_sum": 0.0, "massless_closed_form": 1.6542323066914832e-14, "parity": 3.3306690738754696e-16, "poles": 1.9265271459464564e-14, "turned_and_boosted": 7.87148124459236e-14},
+ "checks": {"colour_structures": 4.963083675318166e-24, "helicity_sum": 0.0, "massless_closed_form": 1.6542323066914832e-14, "parity": 8.633697643522226e-24, "poles": 1.9265271459464564e-14, "turned_and_boosted": 7.87148124459236e-14},
  "processes": [
   {
    "process": "g g > a a",

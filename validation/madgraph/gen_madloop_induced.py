@@ -17,7 +17,8 @@ that the top alone runs in the loop.
 
 Each point is checked before a file is written: the helicities add up to MadLoop's own
 sum, the colour structures square to each helicity, no pole is left, opposite
-helicities agree, and the sum is the same in a turned and boosted frame. g g > h
+helicities agree at mirrored momenta, and the sum is the same in a turned and boosted
+frame. g g > h
 and g g > a a through massless quarks are compared with their closed forms.
 
 Usage (inside the madgraph environment):
@@ -294,9 +295,9 @@ def photons_massless(moms, h):
     return 8 * (4 * parameter("aS") / parameter("aEWM1") * charges)**2 * abs(a)**2
 
 
-def check_point(checks, what, process, average, moms, r, turned, matrix):
+def check_point(checks, what, average, r, turned, mirrored, matrix):
     total, size = r["SUM"]["ans"][0] * average, r["SUM"]["ans"][0]
-    for name, rows in (("sum", [r["SUM"], turned["SUM"]]), ("helicity", r["HEL"])):
+    for name, rows in (("sum", [r["SUM"], turned["SUM"]]), ("helicity", r["HEL"] + mirrored["HEL"])):
         for row in rows:
             # A helicity whose amplitude vanishes has no relative accuracy, and the
             # threshold is far below what a comparison in double precision needs.
@@ -316,8 +317,11 @@ def check_point(checks, what, process, average, moms, r, turned, matrix):
                      "madloop_accuracy": hel["accuracy"], "madloop_return_code": hel["code"]})
     by_h = {tuple(row["h"]): row["squared"] for row in rows}
     checks.close("helicity_sum", what, sum(by_h.values()) / total, 1.0, 1e-9)
-    for h, x in by_h.items():
-        checks.close("parity", what, by_h[tuple(-y for y in h)] / total, x / total, 1e-8)
+    # With three final legs and an absorptive part, opposite helicities differ at one
+    # point; parity relates them at mirrored ones.
+    for hel in mirrored["HEL"]:
+        checks.close("parity", what, hel["ans"][0] * average / SPIN_AVERAGE / total,
+                     by_h[tuple(-y for y in hel["h"])] / total, 1e-8)
     return total, rows
 
 
@@ -331,13 +335,14 @@ def run(process, forbidden, work, checks):
         m_h = kin.get("m_h", MH)
         final = (m_h,) if process == "g g > h" else masses
         turned = [rotate_and_boost(p, x) for p, x in zip(moms, (0.0, 0.0, *final))]
-        jobs.append(([(moms, True), (turned, False)], m_h))
+        mirrored = [[e, x, -y, z] for e, x, y, z in moms]
+        jobs.append(([(moms, True), (turned, False), (mirrored, True)], m_h))
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(lambda k: evaluate_one(pdir, f"point_{k}", jobs[k]), range(len(jobs))))
     points, seconds = [], []
-    for (kin, m), (r, turned) in zip(given, results):
+    for (kin, m), (r, turned, mirrored) in zip(given, results):
         what = f"{process}{forbidden} {kin}"
-        total, rows = check_point(checks, what, process, average, m, r, turned, matrix)
+        total, rows = check_point(checks, what, average, r, turned, mirrored, matrix)
         entry = {**kin, "momenta": m, "squared_summed": total,
                  "madloop_accuracy": r["SUM"]["accuracy"], "madloop_return_code": r["SUM"]["code"]}
         if process == "g g > h":
@@ -368,7 +373,8 @@ CONVENTION = {
                       "value is this over average_and_symmetry_factor.",
     "helicities": "One row per configuration. squared: |M|^2 summed over colour. h: one label per leg in the order of the "
                   "process string, the physical helicity of a vector, twice that of a fermion, 0 for the Higgs "
-                  "(HELAS NHEL).",
+                  "(HELAS NHEL). Opposite configurations are equal with two final legs; with three they "
+                  "differ where the loop has an absorptive part, and are equal at mirrored momenta.",
     "flows": "[re, im] of the coefficient of each of colour_structures in M, so that squared = sum_ij flow_i "
              "colour_matrix_ij conj(flow_j). MadLoop's own phases: HELAS wave functions at these momenta and MadGraph's "
              "overall factor; only ratios of flows within a helicity are free of them.",
