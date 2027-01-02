@@ -10,7 +10,8 @@
 #
 # Every seed is the first run of its own copy of a process directory that never ran. The
 # run card is the committed base card with the overrides below and `iseed`; the reader
-# applies the same overrides to the same file.
+# applies the same overrides to the same file. A seed finished under the same card is kept;
+# VG_FORCE=1 re-runs it.
 #
 # Usage: pixi run -e madgraph bash validation/madgraph/gen_mssm_sigma.sh
 #        SEEDS, NB_CORE (1), JOBS (seeds run at once, 4)
@@ -34,11 +35,17 @@ ROWS=(
 )
 
 run_seed() {
-  local name="$1" seed="$2" dir="$WORK/run_$1_$2"
-  rm -rf "$dir"
+  local name="$1" seed="$2" dir="$WORK/run_$1_$2" out="$WORK/results/$1.$2"
+  mes_install_card "$HERE/$BASE" "$out.new" "$OVERRIDES" "$seed"
+  if [ "${VG_FORCE:-0}" != 1 ] && cmp -s "$out.card" "$out.new"; then
+    echo ">>> [$name $seed] cached" >&2
+    return 0
+  fi
+  rm -rf "$dir" "$out.card"
   cp -a "$WORK/template_$name" "$dir"
-  mes_install_card "$HERE/$BASE" "$dir/Cards/run_card.dat" "$OVERRIDES" "$seed"
-  mes_run_seed "$dir" "$seed" "$WORK/logs/$name.$seed.log" 10000 > "$WORK/results/$name.$seed.txt"
+  cp "$out.new" "$dir/Cards/run_card.dat"
+  mes_run_seed "$dir" "$seed" "$WORK/logs/$name.$seed.log" 10000 > "$out.txt"
+  mv "$out.new" "$out.card"
   rm -rf "$dir"
 }
 
