@@ -393,3 +393,6 @@
 * **A1, interim:** its seven production commits apply to v0.5.1 without a conflict in production code, and the library compiles there; nothing was tested there.
   New and high: [some four-fermion contacts are silently wrong](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md), neutral tensor
   contacts included. A second piece for A1, after its hand-back.
+* **L3's second part merged** (703d593e): the σ row `ttx_wb_narrow`, which reads +0.014(52)% of MadEvent at head and +3.5% (pull 66, failed) with #321's line
+  reverted; five concepts corrected. Test code, references and bundle only. Authors and trailers checked; the process is the one the orchestrator ran
+  for L3's first part. The banked run in the next rehearsal covers the row. L3 archived.
