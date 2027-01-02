@@ -274,3 +274,6 @@
 * **A1, interim.** The fix is committed (7901e1ff): 137 standalone rows agree with the list of known disagreements
   empty, by its report. A vertex whose partner is split over two couplings will take the partner's own terms, which
   needs no change in `helas/eval/run.rs`. The orchestrator asked for tests with one of the couplings switched off.
+* **A1 corrects its census:** `MSSM_SLHA2` has the defect at its default card, on the pseudoscalar Higgs coupling to
+  two different charginos, where the sign is wrong. Its first message said none, and the orchestrator had passed
+  that on. It measures `b b~ > x1+ x2-` against MadGraph, before and after, on the model's own card.
