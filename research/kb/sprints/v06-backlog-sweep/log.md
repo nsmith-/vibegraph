@@ -481,3 +481,16 @@
   every printed digit before and after. Cards 155 and 870–874 have 154's process. Not tried: 894's two-jet line and its h- lines. So no CMS card in hand is known to change; the vertices that change need a pseudoscalar beside a charged Higgs boson.
 * **A1, contacts, interim:** the fix agrees with MadGraph 3.7.1 in σ where v0.5.1 is 8.4% high and 7.6% low ([numbers](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)). Told to hand back without the two rows
   on downloaded models, which wait for the user.
+* **Gate on f4c04b45** (A1 and M1 in), run by the orchestrator: 2879 passed, 0 failed, 33 ignored, the rest clean.
+* **Correction.** The orchestrator had said, here and to A1 and the user, that format 31 makes every older grid unusable. It does not: grids back to format 24 are read. What protects users is the stored |M|² of each grid. Two MSSM grids from
+  before A1's fix are refused by `generate` and `scan-maxima` with "this build computes a different matrix element"; a format 30 grid of an unaffected process is accepted.
+* **`scan-maxima` tried by the orchestrator** on `b b~ > x1+ x2-`, 20 000 events: with integrate's scan the largest weight is 2.377 times its maximum and 85 records repeat an event; after `--max-truncation 0 --scan-points share*16`, which took
+  3 s, 0.997 times and no repeat, at 19.6% acceptance instead of 45.8%.
+* **D2's colour-flow fix merged** (f5c927ab). Two pairs of diquark decays gave 20 colour flows where MadGraph has 8; the epsilon tensors of one decay are now paired with each other, and both tables agree per flow and helicity. |M|² and σ do
+  not change; events of such processes since v0.2.0 could carry colour lines between the two decays. Of 1213 processes compiled by the tests only the two in question change. `events-with-a-diquark-lose-their-resonance-lines` closed.
+  Authors, trailers, scope and the code of the rule read by the orchestrator. Two hashes in its message have a wrong last digit: the commits are 13f2eafa and e4c1b474.
+* **E1 merged** (dd02023c): `enumerate` deduplicates each side of a process line before it walks the product, writes its files as they are serialized, and its record counts diagrams where it listed them
+  ([P18](decisions/P18-enumerate-record-drops-per-diagram-rows.md)). 141 cards: 136 identical files, 5 refused alike. Closed: `ssww-enumerate-oom-in-teardown`, `four-jet-enumeration-walk-serial`. Filed: the single-thread encode. Authors,
+  trailers and scope checked. The orchestrator's gate runs on D2 and E1 together.
+* A1: grids of v0.5.1 with the contact defect are refused by the probe too (off by 3.4e-1 with both operators, 2.9e-3 for the tensor alone). Grids hold the probe since v0.2.1 (format 24), and older formats are not read, so no old grid of an
+  affected process is usable. Its final gate on the contacts is running.

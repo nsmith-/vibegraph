@@ -12,7 +12,7 @@
 //! [`ParameterRecord`] does not reshape the existing ones. A width a card sets
 //! to `Auto` is one such field ([`ParameterRecord::computed_width`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -216,28 +216,29 @@ fn reads(model: &UFOModel, sets: &[DiagramSet]) -> Reads {
         masses_widths: BTreeSet::new(),
         external_pdgs: BTreeSet::new(),
     };
-    for set in sets {
-        for d in &set.diagrams {
-            for leg in &d.legs {
-                r.external_pdgs
-                    .insert(model.particle(leg.particle).pdg_code.abs());
-            }
-            let particles = d
-                .legs
-                .iter()
-                .map(|l| l.particle)
-                .chain(d.props.iter().map(|p| p.particle));
-            for pid in particles {
-                let p = model.particle(pid);
-                r.masses_widths.insert(p.mass_param.clone());
-                r.masses_widths.insert(p.width_param.clone());
-            }
-            for vertex in &d.vertices {
-                for coupling in model.bound_coupling_ids(vertex.interaction) {
-                    r.couplings
-                        .extend(model.coupling_def(coupling).deps.iter().cloned());
-                }
-            }
+    // An enumeration meets the same few particles and interactions in millions of
+    // places, so each is looked up once.
+    let mut external = HashSet::new();
+    let mut lines = HashSet::new();
+    let mut interactions = HashSet::new();
+    for d in sets.iter().flat_map(|set| &set.diagrams) {
+        external.extend(d.legs.iter().map(|l| l.particle));
+        lines.extend(d.props.iter().map(|p| p.particle));
+        interactions.extend(d.vertices.iter().map(|v| v.interaction));
+    }
+    for &pid in external.union(&lines) {
+        let p = model.particle(pid);
+        r.masses_widths.insert(p.mass_param.clone());
+        r.masses_widths.insert(p.width_param.clone());
+    }
+    r.external_pdgs = external
+        .iter()
+        .map(|&pid| model.particle(pid).pdg_code.abs())
+        .collect();
+    for interaction in interactions {
+        for coupling in model.bound_coupling_ids(interaction) {
+            r.couplings
+                .extend(model.coupling_def(coupling).deps.iter().cloned());
         }
     }
     r
@@ -773,6 +774,48 @@ mod tests {
             .as_ref()
             .unwrap()
             .contains(&"couplings")));
+        // A leg's mass and an exchanged boson's width are read without a coupling
+        // that holds them; the W is nowhere in the process.
+        let kinematic = |n: &str| {
+            let enters = record(&report, n).enters.as_ref().unwrap();
+            enters.contains(&"masses_widths")
+        };
+        assert!(kinematic("MT") && kinematic("WZ") && !kinematic("WW"));
+    }
+
+    /// A charged vertex reads the couplings it binds, which are its partner's: in
+    /// the split toy model `V_utdtspa` is written with `GC_SA`, of `ya` alone, and
+    /// binds `GC_SC`, of `ya` and `yb`; its partner `V_dtutsm` is written with
+    /// `GC_SC` and binds `GC_SA` and `GC_SB`. Each direction is reported from the
+    /// diagrams through that one vertex, where no other vertex reads `ya` or `yb`.
+    /// Both the entering list and the polynomial degree follow the binding. A
+    /// vertex that read its own couplings would lose `yb` in the first direction;
+    /// in the second both readings give the same parameters.
+    #[test]
+    fn a_charged_vertex_reads_the_couplings_it_binds() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../validation/ufo/vibegraph_toy_split_UFO");
+        let model = UFOModel::load(&dir, None).unwrap();
+        for (process, vertex) in [
+            ("dt ut~ > st- zt QED<=2 NPS<=1", "V_utdtspa"),
+            ("ut dt~ > st+ zt QED<=2 NPS<=1", "V_dtutsm"),
+        ] {
+            let mut process_sets = sets(process, &model);
+            let through = |d: &crate::diagrams::Diagram| {
+                let names = d.vertices.iter().map(|v| v.interaction_name(&model));
+                names.filter(|n| *n == vertex).count()
+            };
+            for set in &mut process_sets {
+                set.diagrams.retain(|d| through(d) == 1);
+            }
+            let report = describe_parameters(&model, Some(&process_sets));
+            for name in ["ya", "yb", "yaI", "ybI"] {
+                let r = record(&report, name);
+                assert_eq!(r.enters.as_deref(), Some(&["couplings"][..]), "{name}");
+                assert_eq!(r.reweight.polynomial.max_degree, Some(1), "{name}");
+            }
+            assert!(!process_sets.iter().all(|s| s.diagrams.is_empty()));
+        }
     }
 
     /// The entering list against a direct evaluation: moving each non-zero

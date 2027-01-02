@@ -22,13 +22,18 @@ summed twice.
 
 `generate_sets_inner` (`vibegraph-lib/src/diagrams/mod.rs`) takes the Cartesian product of
 each leg's particle list, initial side outermost; `p p > e+ e-` yields 9 × 9 = 81
-candidates. [^code-dedup] Each candidate then passes through, in order:
+candidates. [^code-dedup] The first two steps act on each side of the line separately
+(`diagrams/candidates.rs`, `Side::expand`), and the rest on the pairs of what is left:
 
 1. **Polarization**: a polarized leg is read into helicities for the concrete particle; a
    leg left with none drops the candidate ([polarization](polarization.md)).
-2. **Deduplication** on the subprocess key (below).
-3. **Charge conservation**, an O(n) check that prunes most alias-expanded candidates before
-   the expensive assignment step (about 90% of `p p > q q~ 4l`'s).
+2. **Deduplication** on the subprocess key (below). The key is a pair of per-side contents,
+   so a candidate is the first of its key in the product's order exactly when each half is
+   the first of its content on its own side. The product itself is never walked:
+   `p p > l+ vl j j j j` keeps 66 × 9 009 pairs of its 15 944 049 candidates.
+3. **Charge conservation**, then **every other additive number the model's vertices
+   conserve** (`ufo/conserved.rs`): O(n) checks that prune most pairs before the expensive
+   assignment step.
 4. **feyngraph enumeration** with the coupling-order, forbidden-particle and `WEIGHTED`
    selectors, then the s-channel filters on the converted diagrams
    ([diagram enumeration](diagram-enumeration.md)).
@@ -39,7 +44,7 @@ diagrams.
 ## The subprocess key
 
 ```rust
-// subprocess_key: per side, the (name, polarization) legs, sorted
+// per side, the (name, polarization) legs, sorted
 (sorted(initial legs), sorted(final legs))
 ```
 
@@ -122,4 +127,4 @@ outside `p p > j j` no gate checks that the concrete subprocess set is MadGraph'
 [^n24-p2]: Note 24, the proton-events design decisions: one ordering per unordered initial state, the mirror term as an identity, grouping by measured |M|², the `llj` subprocess count (the mirror's refined, outgoing-only form is in the beam-mirror concept).
 [^n28-c1]: Note 28 §C.1–§C.2: the surplus counted against `leshouche.inc`, MadGraph's sample, the predicted and measured σ ratio.
 [^n28-c2]: Note 28, the enumeration repaired: the key that sorts the final state, the set test at zero tolerance, the negative control.
-[^code-dedup]: `vibegraph-lib/src/diagrams/mod.rs` `generate_sets_inner` and `subprocess_key`.
+[^code-dedup]: `vibegraph-lib/src/diagrams/mod.rs` `generate_sets_inner` and `walk_assignments`, `vibegraph-lib/src/diagrams/candidates.rs` `Side`.

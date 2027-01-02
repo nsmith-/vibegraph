@@ -237,6 +237,16 @@ impl ColorTensor {
         }
     }
 
+    /// Whether two epsilon tensors have an index in common.
+    pub(crate) fn shares_epsilon_index(&self, other: &ColorTensor) -> bool {
+        let indices = |t: &ColorTensor| match *t {
+            ColorTensor::Epsilon(a, b, c) | ColorTensor::EpsilonBar(a, b, c) => vec![a, b, c],
+            _ => Vec::new(),
+        };
+        let theirs = indices(other);
+        indices(self).iter().any(|index| theirs.contains(index))
+    }
+
     /// Two-object contraction rules. `self.pair_simplify(other)` is tried
     /// first, then `other.pair_simplify(self)`, so each ordered rule only
     /// needs to appear once.

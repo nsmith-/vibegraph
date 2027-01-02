@@ -26,13 +26,14 @@ use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::{enumerate_lines_in, DiagramError, DiagramSet, EnumerationPool, SupportedCard};
 use crate::artifact::UNRECORDED_MODEL_READER_VERSION;
 use crate::config::{process_facts, ProcessFactsError};
 use crate::runcard::process_defaults::ProcessFacts;
-use crate::ufo::identity::{digest_bytes, model_digest, ModelIdentity};
+use crate::ufo::identity::{model_digest, ModelIdentity};
 use crate::ufo::loaded::{LoadedModel, ModelNaming};
 use crate::ufo::reader_version::MODEL_READER_VERSION;
 use crate::ufo::{ParsedModel, UfoError};
@@ -199,7 +200,26 @@ pub enum DiagramArtifactError {
 /// the encoding, and with it the digest, is a function of the sets' contents
 /// and order.
 pub fn diagram_set_digest(sets: &[DiagramSet]) -> String {
-    digest_bytes(&bincode::serialize(sets).expect("serialize diagram sets"))
+    // Hashed as it is serialized: nothing else reads the serialized form, which
+    // is hundreds of megabytes for a large enumeration.
+    struct Hashing(Sha256);
+    impl io::Write for Hashing {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.update(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut hashing = Hashing(Sha256::new());
+    bincode::serialize_into(&mut hashing, sets).expect("serialize diagram sets");
+    hashing
+        .0
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// A proc card's enumeration, with the model it was enumerated against.
@@ -305,8 +325,17 @@ impl DiagramArtifact {
                 expected: DIAGRAM_FORMAT_VERSION,
             });
         }
-        let raw = bincode::serialize(self).map_err(DiagramArtifactError::Encode)?;
-        zstd::encode_all(raw.as_slice(), ZSTD_LEVEL).map_err(DiagramArtifactError::Zstd)
+        // Compressed as it is serialized: the serialized form of a large
+        // enumeration is hundreds of megabytes, and nothing else reads it.
+        let mut out = std::io::BufWriter::with_capacity(
+            zstd::Encoder::<Vec<u8>>::recommended_input_size(),
+            zstd::Encoder::new(Vec::new(), ZSTD_LEVEL).map_err(DiagramArtifactError::Zstd)?,
+        );
+        bincode::serialize_into(&mut out, self).map_err(DiagramArtifactError::Encode)?;
+        out.into_inner()
+            .map_err(|e| DiagramArtifactError::Zstd(e.into_error()))?
+            .finish()
+            .map_err(DiagramArtifactError::Zstd)
     }
 
     /// Write bytes [`encode`](Self::encode) produced to `path`, refusing to
@@ -421,6 +450,7 @@ mod tests {
 
     use super::*;
     use crate::diagrams::{parse_proc_card, ParsingOptions};
+    use crate::ufo::identity::digest_bytes;
     use crate::ufo::parameters::ParamNature;
     use crate::ufo::sm::SMRestrict;
 

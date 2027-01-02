@@ -125,7 +125,12 @@ different decay assignments) are matched to members in enumeration order.
 ## Under `--output-ldjson`
 
 The `result` object carries `artifact`, `summary_path`, `svg_dir` (`null` when
-nothing was drawn), `drawings`, and the whole summary under `summary`. It is
+nothing was drawn), `drawings`, the totals `subprocesses` and `diagrams`, and
+the summary under `summary`, with its rows per diagram and per configuration
+left out: a set has `configuration_count` and `contact_count` in place of
+`configurations` and `contact`, and no `diagram_list`. So the record grows with
+the card's subprocesses and not with its diagrams, and a reader that caps a line
+can hold it. The rows are in the file at `summary_path`. The summary is
 nested rather than flattened so that its `schema_version` stays apart from the
 stream's own.
 

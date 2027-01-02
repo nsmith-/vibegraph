@@ -27,6 +27,7 @@
 
 pub(crate) mod alias;
 pub mod artifact;
+mod candidates;
 mod chain;
 #[cfg(test)]
 pub(crate) use chain::generate_chain_with_merges;
@@ -64,6 +65,7 @@ use tracing::{debug, info, info_span, trace, warn};
 use crate::progress;
 use crate::ufo::UFOModel;
 
+use candidates::{Combination, Side};
 use resolve::{
     check_order_name, forbidden_propagator_names, forbidden_s_channel_ids, leg_names,
     leg_polarization_codes, model_aliases, polarizations_unambiguous, required_s_channel_ids,
@@ -668,30 +670,6 @@ pub fn forbidden_onshell_lists(
     Ok(lists)
 }
 
-/// A leg as a subprocess's identity sees it: the particle and, for a
-/// polarized leg, its helicities.
-type KeyLeg = (String, Option<Vec<i32>>);
-
-/// A subprocess's identity: the unordered content of each side. A polarized
-/// leg and an unpolarized one of the same particle are different content, as
-/// they are in MadGraph's own deduplication (`diagram_generation.py:1765`
-/// keys the final state on `(id, polarization)`).
-type SubprocessKey = (Vec<KeyLeg>, Vec<KeyLeg>);
-
-fn subprocess_key(
-    initial: &[String],
-    final_state: &[String],
-    polarizations: &[Option<Vec<i32>>],
-) -> SubprocessKey {
-    let side = |names: &[String], pols: &[Option<Vec<i32>>]| {
-        let mut legs: Vec<KeyLeg> = names.iter().cloned().zip(pols.iter().cloned()).collect();
-        legs.sort();
-        legs
-    };
-    let (pi, pf) = polarizations.split_at(initial.len());
-    (side(initial, pi), side(final_state, pf))
-}
-
 /// The unordered particle content of each side, without polarizations.
 type FlavourKey = (Vec<String>, Vec<String>);
 
@@ -793,10 +771,6 @@ fn summed_states(
     }
     Ok(out)
 }
-
-/// How many candidate assignments pass between two progress reports while the
-/// walk is only pruning them; an assignment that is enumerated reports itself.
-const PRUNED_REPORT_INTERVAL: usize = 4096;
 
 /// Where a process line's walk sits in the card, for the progress it reports.
 #[derive(Clone, Copy, Debug)]
@@ -1562,26 +1536,6 @@ fn generate_topologies(n_ext: usize, topo_model: &feyngraph::model::Model) -> Ve
         .collect()
 }
 
-/// Whether `initial` with its legs' `polarizations` (incoming first) is the
-/// initial state `set_in` with polarizations `set_pol` with the two beams
-/// exchanged, and a different state from it.
-fn is_exchanged_ordering(
-    set_in: &[String],
-    set_pol: &[Option<Vec<i32>>],
-    initial: &[String],
-    polarizations: &[Option<Vec<i32>>],
-) -> bool {
-    let [a, b] = initial else {
-        return false;
-    };
-    let [sa, sb] = set_in else {
-        return false;
-    };
-    let (pa, pb) = (&polarizations[0], &polarizations[1]);
-    let (spa, spb) = (&set_pol[0], &set_pol[1]);
-    (a, pa) == (sb, spb) && (b, pb) == (sa, spa) && (a, pa) != (b, pb)
-}
-
 /// A walk's surviving assignment, waiting for its topology assignment.
 struct Pending {
     concrete: ConcreteProcess,
@@ -1837,22 +1791,20 @@ fn walk_assignments(
         cached_topologies,
         budgets,
     };
-    // Candidate assignments seen, and the prefilters' kills: what the
-    // enumeration paid for the assignments it never handed to feyngraph.
-    let mut candidates = 0usize;
-    let mut duplicates = 0usize;
+    // What the prefilters kill: the assignments never handed to feyngraph.
     let mut charge_kills = 0usize;
     let mut flavour_kills = 0usize;
-    let mut dropped_polarizations = 0usize;
-    // Deduplicate on (sorted initial, sorted final): a concrete subprocess is
-    // identified by the *unordered* content of each side, so a card whose
-    // final-state slots draw on intersecting alias sets (`p p > j j`) yields
-    // `g u > g u` once rather than once per ordering.  `g u > u g` is the same
-    // subprocess: dPhi_n is integrated over the whole labelled region and every
-    // run-card cut is a per-class one, so a permutation of the outgoing legs
-    // relabels the integral without moving it, and enumerating both would add
-    // its term twice.  Sorting is in the key only — the surviving representative
-    // keeps the order the expansion emitted it in.
+    // A concrete subprocess is identified by the *unordered* content of each side,
+    // so a card whose final-state slots draw on intersecting alias sets
+    // (`p p > j j`) yields `g u > g u` once rather than once per ordering.
+    // `g u > u g` is the same subprocess: dPhi_n is integrated over the whole
+    // labelled region and every run-card cut is a per-class one, so a permutation
+    // of the outgoing legs relabels the integral without moving it, and
+    // enumerating both would add its term twice. The surviving representative
+    // keeps the order the expansion emitted it in. A polarized leg and an
+    // unpolarized one of the same particle are different content, as they are in
+    // MadGraph's own deduplication (`diagram_generation.py:1765` keys the final
+    // state on `(id, polarization)`).
     //
     // Distinct final-state *content* never collapses, which is what
     // deduplicating on the initial state alone would get wrong: it would
@@ -1866,30 +1818,12 @@ fn walk_assignments(
     // within one process definition (`generate_multi_amplitudes`, the
     // `collect_mirror_procs` branch), and only there: a line written in one
     // ordering generates no mirror.
-    let mut seen_processes: std::collections::HashSet<SubprocessKey> =
-        std::collections::HashSet::new();
-    // A surviving assignment's place in the walk: in `sets` once assigned, in
-    // `pending` (offset by `sets.len()`) while it waits for its batch.
-    let mut enumerated_at: HashMap<SubprocessKey, usize> = HashMap::new();
+    let (initial_pols, final_pols) = process.polarizations.split_at(process.initial.len());
+    let initial = Side::expand(&process.initial, initial_pols, model);
+    let mut final_state = Side::expand(&process.final_state, final_pols, model);
     let mut pending: Vec<Pending> = Vec::with_capacity(batch);
 
-    // Each leg independently takes each of its particles; the Cartesian product
-    // over the legs, initial side outermost, is the concrete subprocess list.
-    // For `p p > e+ e-` this yields 9 × 9 = 81 candidates.
-    let initial_combos: Vec<Vec<String>> = process
-        .initial
-        .iter()
-        .cloned()
-        .multi_cartesian_product()
-        .collect();
-    let final_combos: Vec<Vec<String>> = process
-        .final_state
-        .iter()
-        .cloned()
-        .multi_cartesian_product()
-        .collect();
-
-    let total = (initial_combos.len() * final_combos.len()) as u64;
+    let total = initial.total * final_state.total;
     // A trial enumeration (`position` is `None`) is not the line's walk, so it
     // reports no progress.
     let report = |done: usize, sets: &[DiagramSet]| {
@@ -1898,7 +1832,7 @@ fn walk_assignments(
         };
         progress::enumeration(
             done as u64,
-            total,
+            total as u64,
             (position.line as u64, position.lines as u64),
             sets.len() as u64,
             (position.diagrams_before + sets.iter().map(|s| s.diagrams.len()).sum::<usize>())
@@ -1934,103 +1868,57 @@ fn walk_assignments(
         Ok(())
     };
     report(0, &sets);
-    'assignments: for (initial, final_state) in itertools::iproduct!(initial_combos, final_combos) {
-        candidates += 1;
-        if candidates.is_multiple_of(PRUNED_REPORT_INTERVAL) {
-            report(candidates, &sets);
-        }
-        let concrete = ConcreteProcess {
-            initial,
-            final_state,
-            forbidden_particles: process.forbidden_particles.clone(),
-            orders: process.orders.clone(),
-        };
-
-        let mut polarizations = Vec::with_capacity(process.polarizations.len());
-        for (name, pol) in concrete
-            .initial
-            .iter()
-            .chain(&concrete.final_state)
-            .zip(&process.polarizations)
-        {
-            match pol {
-                None => polarizations.push(None),
-                Some(pol) => match concrete_polarization(model, name, pol)? {
-                    Some(h) => polarizations.push(Some(h)),
-                    None => {
-                        dropped_polarizations += 1;
-                        continue 'assignments;
-                    }
+    for incoming in &initial.kept {
+        report(incoming.index * final_state.total, &sets);
+        for outgoing in &final_state.kept {
+            // Charge conservation: skip subprocesses that can't conserve electric
+            // charge, before the expensive topology-assignment step.
+            if (incoming.charge - outgoing.charge).abs() > 1e-6 {
+                charge_kills += 1;
+                continue;
+            }
+            // Every additive number the model's vertices conserve: an assignment that
+            // breaks one has no diagram ([`crate::ufo::conserved`]).
+            if !flavour_balanced(model, incoming, outgoing) {
+                flavour_kills += 1;
+                continue;
+            }
+            pending.push(Pending {
+                concrete: ConcreteProcess {
+                    initial: incoming.names.clone(),
+                    final_state: outgoing.names.clone(),
+                    forbidden_particles: process.forbidden_particles.clone(),
+                    orders: process.orders.clone(),
                 },
+                polarizations: [&incoming.polarizations[..], &outgoing.polarizations].concat(),
+                mirrored: incoming.exchanged,
+            });
+            if pending.len() >= batch {
+                let walked = incoming.index * final_state.total + outgoing.index + 1;
+                flush(&mut pending, &mut sets, walked)?;
             }
         }
-
-        let key = subprocess_key(&concrete.initial, &concrete.final_state, &polarizations);
-        if !seen_processes.insert(key.clone()) {
-            if let Some(&at) = enumerated_at.get(&key) {
-                let exchanged = |set_in: &[String], set_pol: &[Option<Vec<i32>>]| {
-                    is_exchanged_ordering(set_in, set_pol, &concrete.initial, &polarizations)
-                };
-                match at.checked_sub(sets.len()) {
-                    None => {
-                        let set = &mut sets[at];
-                        if exchanged(&set.particles_in, &set.polarizations) {
-                            set.mirrored = true;
-                        }
-                    }
-                    Some(waiting) => {
-                        let p = &mut pending[waiting];
-                        if exchanged(&p.concrete.initial, &p.polarizations) {
-                            p.mirrored = true;
-                        }
-                    }
-                }
-            }
-            duplicates += 1;
-            continue;
-        }
-
-        // Charge conservation: skip subprocesses that can't conserve electric charge.
-        // This fast O(n) check prunes the majority of alias-expanded candidates before
-        // the expensive topology-assignment step (e.g. ~90% of pp→qq~4l subprocesses).
-        let particle_charge =
-            |name: &str| -> f64 { model.particles.get(name).map(|p| p.charge).unwrap_or(0.0) };
-        let q_in: f64 = concrete.initial.iter().map(|p| particle_charge(p)).sum();
-        let q_out: f64 = concrete
-            .final_state
-            .iter()
-            .map(|p| particle_charge(p))
-            .sum();
-        if (q_in - q_out).abs() > 1e-6 {
-            charge_kills += 1;
-            continue;
-        }
-        // Every additive number the model's vertices conserve: an assignment that
-        // breaks one has no diagram ([`crate::ufo::conserved`]).
-        if !flavour_balanced(model, &concrete.initial, &concrete.final_state) {
-            flavour_kills += 1;
-            continue;
-        }
-
-        enumerated_at.insert(key, sets.len() + pending.len());
-        pending.push(Pending {
-            concrete,
-            polarizations,
-            mirrored: false,
-        });
-        if pending.len() >= batch {
-            flush(&mut pending, &mut sets, candidates)?;
+        if let Some(refusal) = final_state.refused.take() {
+            flush(&mut pending, &mut sets, incoming.index * final_state.total)?;
+            return Err(refusal.into());
         }
     }
-    flush(&mut pending, &mut sets, candidates)?;
-    report(candidates, &sets);
+    flush(&mut pending, &mut sets, total)?;
+    if let Some(refusal) = initial.refused {
+        return Err(refusal.into());
+    }
+    report(total, &sets);
 
     // Reported only for the pass that found something: under the automatic
     // WEIGHTED search the same expansion is walked once per candidate order, and
     // the prefilter counts are identical every time.
     if sets.iter().any(|s| !s.diagrams.is_empty()) {
+        let polarized =
+            (initial.total - initial.dropped) * (final_state.total - final_state.dropped);
+        let dropped_polarizations = total - polarized;
+        let duplicates = polarized - initial.kept.len() * final_state.kept.len();
         debug!(
-            "{candidates} alias-expanded assignments: {duplicates} duplicate, {charge_kills} \
+            "{total} alias-expanded assignments: {duplicates} duplicate, {charge_kills} \
              charge-violating, {flavour_kills} violating another conserved number, \
              {dropped_polarizations} with no helicity left, {} enumerated",
             sets.len()
@@ -2040,19 +1928,13 @@ fn walk_assignments(
     Ok(sets)
 }
 
-/// Whether the incoming `initial` and outgoing `final_state` balance in every
-/// additive number the model conserves. A name the model does not know
-/// balances, for feyngraph to refuse.
-fn flavour_balanced(model: &UFOModel, initial: &[String], final_state: &[String]) -> bool {
+/// Whether `incoming` and `outgoing` balance in every additive number the model
+/// conserves. A name the model does not know balances, for feyngraph to refuse.
+fn flavour_balanced(model: &UFOModel, incoming: &Combination, outgoing: &Combination) -> bool {
     let conserved = model.conserved_numbers();
-    if conserved.is_empty() {
-        return true;
-    }
-    let ids = |names: &[String]| -> Option<Vec<crate::ufo::particles::ParticleId>> {
-        names.iter().map(|n| model.particle_id(n)).collect()
-    };
-    match (ids(initial), ids(final_state)) {
-        (Some(i), Some(f)) => conserved.balanced(&i, &f),
+    match (&incoming.ids, &outgoing.ids) {
+        _ if conserved.is_empty() => true,
+        (Some(i), Some(f)) => conserved.balanced(i, f),
         _ => true,
     }
 }
@@ -2311,22 +2193,18 @@ generate p p > e+ e- j j";
         assert!(!balanced.is_empty() && balanced.len() < all.len());
         let kept = sets_in(gluon_card, &gluon_number, EnumerationPool::Serial);
         assert!(rendered(&kept) == rendered(&balanced));
-        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(!flavour_balanced(
-            &diagonal,
-            &names(&["u", "c~"]),
-            &names(&["e+", "ve", "g"])
-        ));
-        assert!(!flavour_balanced(
-            &diagonal,
-            &names(&["u", "d~"]),
-            &names(&["mu+", "ve", "g"])
-        ));
-        assert!(flavour_balanced(
-            &sm_model(SMRestrict::Ckm),
-            &names(&["u", "s~"]),
-            &names(&["e+", "ve", "g"])
-        ));
+        let balanced = |model: &UFOModel, initial: &[&str], final_state: &[&str]| {
+            let side = |names: &[&str]| {
+                let slots: Vec<_> = names.iter().map(|n| vec![n.to_string()]).collect();
+                let unpolarized: Vec<_> = names.iter().map(|_| None).collect();
+                Side::expand(&slots, &unpolarized, model).kept.remove(0)
+            };
+            flavour_balanced(model, &side(initial), &side(final_state))
+        };
+        assert!(!balanced(&diagonal, &["u", "c~"], &["e+", "ve", "g"]));
+        assert!(!balanced(&diagonal, &["u", "d~"], &["mu+", "ve", "g"]));
+        let ckm = sm_model(SMRestrict::Ckm);
+        assert!(balanced(&ckm, &["u", "s~"], &["e+", "ve", "g"]));
     }
 
     /// The pool is a scheduling choice and nothing else: enumeration order and
