@@ -427,3 +427,5 @@
 * **D2: the event scale of the sextet shape is not our error.** It replayed 10 000 MadEvent events in each of two setups. With `first-call-unpermuted-momenta.patch` applied to MadEvent, all 10 000 agree
   in merge sequence and scale. Against stock MadEvent the rest is the registered deviation on permuted first calls (H1) and stale on-shell flags (P13). So `coupling/` stays as it is, and D2 adds a per-event
   test and the size of the effect. D1's own pair of mean scales (0.550, 0.523) is not reproduced, because its setup is not on record.
+* **T1 merged** (a85809c6). Authors and trailers checked; its report's claim about MadEvent's `smin` read in the source by the orchestrator, and true for proton beams. [P19](decisions/P19-integrate-a-card-without-an-energy-floor.md),
+  [P20](decisions/P20-drop-three-refusals-that-rest-on-madevents-smin.md) recorded. Its two items stay open until cards 58, 199 and 351 have run at their full multiplicity. K1 dispatched.
