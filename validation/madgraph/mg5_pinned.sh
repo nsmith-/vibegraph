@@ -26,7 +26,7 @@
 #     below turn them off for this invocation. `--no_save` keeps them out of the
 #     submodule — and out of the generated `Cards/me5_configuration.txt` too, so
 #     a caller that goes on to run `generate_events` must silence that file
-#     separately (`silence_madgraph_ui` in `gen_hadronic_sigma.sh`).
+#     separately (`mes_silence_ui` in `madevent_seeds.sh`).
 #
 # Usage: bash validation/madgraph/mg5_pinned.sh <script.mg5>
 #        (paths inside the script must be absolute — the cwd is temporary)

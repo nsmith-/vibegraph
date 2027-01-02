@@ -109,20 +109,6 @@ fi
 TSV="$OUT/pta_windows_$STAGE.tsv"
 mkdir -p "$OUT"
 
-# A generated process directory carries its own copy of MadGraph's settings and
-# `bin/generate_events` reads that copy, so a batch of runs would otherwise open
-# a browser page and post a desktop notification per run.
-silence_madgraph_ui() {
-  local cfg="$1"
-  [ -f "$cfg" ] || return 0
-  grep -vE '^\s*#?\s*(automatic_html_opening|notification_center)\s*=' "$cfg" > "$cfg.tmp"
-  {
-    printf 'automatic_html_opening = False\n'
-    printf 'notification_center = False\n'
-  } >> "$cfg.tmp"
-  mv "$cfg.tmp" "$cfg"
-}
-
 # Generate one template process directory per MadGraph line, and assert that it
 # is the process the banked run integrates.
 #
@@ -198,7 +184,7 @@ EOF
   echo ">>> [$version] auto-selected sde_strategy: $(grep 'sde_strategy' "$dir/Cards/run_card.dat" || true)" >&2
   echo ">>> [$version] proc_characteristics: $(grep -E 'single_color|gauge' "$dir/SubProcesses/proc_characteristics" | tr '\n' ' ')" >&2
 
-  silence_madgraph_ui "$dir/Cards/me5_configuration.txt"
+  mes_silence_ui "$dir/Cards/me5_configuration.txt"
 }
 
 # Clone a compiled template into a fresh run directory. The Fortran is cloned
@@ -210,7 +196,7 @@ clone_run_dir() {
   rm -rf "$dest"
   cp -Rc "$template" "$dest" 2>/dev/null || cp -R "$template" "$dest"
   rm -rf "$dest"/SubProcesses/P*/G* "$dest"/SubProcesses/results.dat "$dest"/Events/*
-  silence_madgraph_ui "$dest/Cards/me5_configuration.txt"
+  mes_silence_ui "$dest/Cards/me5_configuration.txt"
 }
 
 # Install the banked cards verbatim, changing only nevents, iseed, hard_survey

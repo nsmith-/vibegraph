@@ -37,23 +37,6 @@ if command -v lhapdf-config >/dev/null 2>&1; then
 fi
 export LHAPDF_DATA_PATH
 
-# A generated process directory carries its own copy of MadGraph's settings, and
-# `bin/generate_events` reads that copy rather than anything the caller exports.
-# Both of these default to on and both reach the desktop — one opens a browser at
-# the run's HTML summary, the other posts a notification — so a batch of runs
-# takes over the machine it runs on. Rewrite rather than uncomment, so the value
-# is what this says whatever the file arrived holding.
-silence_madgraph_ui() {
-  local cfg="$1"
-  [ -f "$cfg" ] || return 0
-  grep -vE '^\s*#?\s*(automatic_html_opening|notification_center)\s*=' "$cfg" > "$cfg.tmp"
-  {
-    printf 'automatic_html_opening = False\n'
-    printf 'notification_center = False\n'
-  } >> "$cfg.tmp"
-  mv "$cfg.tmp" "$cfg"
-}
-
 # Run one card through madevent and print "<sigma> <err>" (pb) on stdout.
 run_one() {
   local name="$1" card="$2" procdir="$OUT/dy13_$1"
@@ -84,7 +67,7 @@ EOF
     mes_check_sigma "$results" >/dev/null && mes_check_events "$lhe" "$nev" >/dev/null; then
     echo ">>> [$name] already run — reading its banked result" >&2
   else
-    silence_madgraph_ui "$procdir/Cards/me5_configuration.txt"
+    mes_silence_ui "$procdir/Cards/me5_configuration.txt"
 
     echo ">>> [$name] installing shared run card $card ..." >&2
     cp "$HERE/$card" "$procdir/Cards/run_card.dat"

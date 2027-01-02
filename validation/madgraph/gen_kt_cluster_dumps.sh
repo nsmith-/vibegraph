@@ -87,21 +87,6 @@ export LHAPDF_DATA_PATH
 say() { printf '%s\n' ">>> $*" >&2; }
 die() { printf '%s\n' "!!! $*" >&2; exit 1; }
 
-# A generated process directory carries its own MadGraph settings and
-# `bin/generate_events` reads that copy, not the caller's environment. Both of
-# these default to on and both reach the desktop, so a batch of replays would
-# take over the machine.
-silence_madgraph_ui() {
-  local cfg="$1"
-  [ -f "$cfg" ] || return 0
-  grep -vE '^\s*#?\s*(automatic_html_opening|notification_center)\s*=' "$cfg" > "$cfg.tmp"
-  {
-    printf 'automatic_html_opening = False\n'
-    printf 'notification_center = False\n'
-  } >> "$cfg.tmp"
-  mv "$cfg.tmp" "$cfg"
-}
-
 # banked_seed DIR — the seed MadGraph assigned the banked run. The run card on
 # disk still says 0 ("assign automatically"); the banner records what that
 # resolved to, and handing it back explicitly is what makes the replay the same
@@ -157,7 +142,7 @@ prepare() {
   perl -pi -e "s/^(\s*)\S+(\s*= iseed)/\${1}$seed\${2}/" "$pdir/Cards/run_card.dat"
   grep -qE "^\s*$seed\s*= iseed" "$pdir/Cards/run_card.dat" ||
     die "$name: failed to pin iseed = $seed in the replay run card"
-  silence_madgraph_ui "$pdir/Cards/me5_configuration.txt"
+  mes_silence_ui "$pdir/Cards/me5_configuration.txt"
   if [ -n "${VG_NB_CORE:-}" ]; then
     mes_configure_dir "$pdir" "$VG_NB_CORE"
   fi

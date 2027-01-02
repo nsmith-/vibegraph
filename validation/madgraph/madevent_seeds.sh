@@ -35,14 +35,27 @@ mes_ldflags() {
   esac
 }
 
-# A generated process directory carries its own copy of MadGraph's settings, and
-# `bin/generate_events` reads that copy: no browser, no desktop notification,
+# mes_silence_ui CFG — no browser page and no desktop notification from the runs of
+# the process directory whose Cards/me5_configuration.txt CFG is. A generated
+# directory carries its own copy of MadGraph's settings and `bin/generate_events`
+# reads that copy, not the caller's environment; both default to on. The lines are
+# rewritten, not uncommented, so the values hold whatever the file arrived with.
+mes_silence_ui() {
+  local cfg="$1"
+  [ -f "$cfg" ] || return 0
+  grep -vE '^\s*#?\s*(automatic_html_opening|notification_center)\s*=' "$cfg" > "$cfg.tmp" || true
+  printf 'automatic_html_opening = False\nnotification_center = False\n' >> "$cfg.tmp"
+  mv "$cfg.tmp" "$cfg"
+}
+
+# The run settings of a process directory: no desktop side effects (mes_silence_ui),
 # multicore on NB_CORE cores.
 mes_configure_dir() {
   local procdir="$1" nb_core="${2:-2}"
   local cfg="$procdir/Cards/me5_configuration.txt"
-  grep -vE '^\s*#?\s*(automatic_html_opening|notification_center|run_mode|nb_core)\s*=' "$cfg" > "$cfg.tmp" || true
-  printf 'automatic_html_opening = False\nnotification_center = False\nrun_mode = 2\nnb_core = %s\n' "$nb_core" >> "$cfg.tmp"
+  mes_silence_ui "$cfg"
+  grep -vE '^\s*#?\s*(run_mode|nb_core)\s*=' "$cfg" > "$cfg.tmp" || true
+  printf 'run_mode = 2\nnb_core = %s\n' "$nb_core" >> "$cfg.tmp"
   mv "$cfg.tmp" "$cfg"
 }
 
