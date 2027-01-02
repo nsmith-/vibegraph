@@ -200,3 +200,6 @@
   changes no source file. Re-run by the orchestrator: `cut_decisions`. Not re-run: the MadEvent cross
   sections and R2's own σ readers. For T1: the comments on `refuse_misset_floor` call MadEvent's τ minimum a
   limit, and it is only a scale of the map. V1's brief is written.
+* **A1 found that neutral vertices are wrong too,** at real coefficients. Filed and added to A1:
+  `vertex-momentum-signs-wrong-on-neutral-fermion-vertices` (high). Not re-run by the orchestrator yet.
+  V1 is running (`session_01Cw9Vet6AaWVCSvWZWZdXek`), and the briefs of T1, K1 and M1 are written.
