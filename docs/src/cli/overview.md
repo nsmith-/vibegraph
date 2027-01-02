@@ -328,8 +328,8 @@ central value. A
 these artifacts, as it does every selection whose |M|² can be negative.
 
 Such a run is refused instead when one of its iterations holds most of the
-variance: more than five times the mean of the others, or more than half of the
-whole past six iterations. A few heavy draws then set the value and the error, as
+variance: half of the whole, or three times the mean of the others where it
+averages two or three. A few heavy draws then set the value and the error, as
 where the sampler reaches a region only by chance, and the interval would bound
 nothing. A longer run does not cure that by itself.
 

@@ -64,18 +64,23 @@ const BOUND_ERRORS: f64 = 2.0;
 pub const MIN_EFFECTIVE_POINTS: f64 = 20.0;
 
 /// How many times the mean variance of the other kept iterations the heaviest may
-/// have in a run accepted as [`CancelledSigma`]; past six kept iterations the limit
-/// is instead half of the whole (see [`max_variance_share`]).
+/// have in a run accepted as [`CancelledSigma`]; from four kept iterations on the
+/// limit is instead half of the whole (see [`max_variance_share`]).
 ///
 /// Cancellation leaves the iterations' errors alike. Where the sampler misses a
 /// region, the rare point that lands in it makes one iteration, its value and its
-/// error both, and the rest agree on a number without the region. Measured on six
-/// signed cards, 20 seeds and two budgets each: 2 to 4% of the runs that cancel
-/// are over the limit, at each of 2 to 6 kept iterations. Four vector-boson
-/// scattering cards with anomalous quartic couplings, 48 to 213 kept iterations
-/// each, hold 85% to 93% of the variance in one, and without their heaviest
-/// iterations three of them are 4 to 12 errors from MadGraph.
-const MAX_VARIANCE_RATIO: f64 = 5.0;
+/// error both, and the rest agree on a number without the region.
+///
+/// The ratio and the half are set to refuse under 5% of honest runs at any count.
+/// Runs of six kept iterations, 20 seeds and two budgets each, were cut into groups
+/// of two to six. On five cards whose interference cancels, the limit is passed by
+/// 2.7%, 3.5%, 4.5%, 4.5% and 3.0% of the groups of 2, 3, 4, 5 and 6; on three signed
+/// cards that spike, by 18%, 23%, 20%, 17% and 13%. A half at every count would
+/// refuse 6.8% of the honest groups of three and every group of two, which is what a
+/// convergence target can report. Four vector-boson scattering cards with anomalous
+/// quartic couplings, 48 to 213 kept iterations each, hold 85% to 93% of the variance
+/// in one.
+const MAX_VARIANCE_RATIO: f64 = 3.0;
 
 /// The share of `kept` iterations' summed variance
 /// ([`ConvergenceReport::largest_variance_share`]) at which one iteration sets the
@@ -490,17 +495,11 @@ mod tests {
         }
     }
 
-    /// Five times the others' mean variance up to six iterations, half of the
+    /// Three times the others' mean variance up to four iterations, half of the
     /// whole beyond, and no single iteration under its limit.
     #[test]
     fn the_variance_share_limit_follows_the_iteration_count() {
-        for (kept, limit) in [
-            (1, 1.0),
-            (2, 5.0 / 6.0),
-            (3, 5.0 / 7.0),
-            (6, 0.5),
-            (48, 0.5),
-        ] {
+        for (kept, limit) in [(1, 1.0), (2, 0.75), (3, 0.6), (4, 0.5), (6, 0.5), (48, 0.5)] {
             assert_eq!(max_variance_share(kept), limit, "{kept} iterations");
         }
     }
