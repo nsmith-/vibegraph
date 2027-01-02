@@ -797,7 +797,7 @@ fn generate(
     let prepare = |point: &AcceptedPoint, u| {
         let mut momenta = Vec::new();
         integ.event_in_channel(point.channel, &point.u, &mut momenta);
-        let selection = integ.select_event(&momenta, point.channel, u)?;
+        let selection = integ.select_event(&momenta, point.channel, &point.u, u)?;
         let scales = integ
             .record_scales(&momenta, point.channel, &point.u, run_card)
             .ok();
@@ -2715,7 +2715,8 @@ fn probe_wpwm_sampler_census() {
                 };
                 integ.event_in_channel(point.channel, &point.u, &mut momenta);
                 let u = [rng.random(), rng.random(), rng.random(), rng.random()];
-                let Some(selection) = integ.select_event(&momenta, point.channel, u) else {
+                let Some(selection) = integ.select_event(&momenta, point.channel, &point.u, u)
+                else {
                     continue;
                 };
                 let beams = integ.incoming();

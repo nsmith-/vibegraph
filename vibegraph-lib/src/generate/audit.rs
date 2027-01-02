@@ -33,6 +33,12 @@ const CARD_POINT_TOLERANCE: f64 = 1e-9;
 /// reweighter the event's momenta, its beam mirror and the model's parameters, and
 /// are blind to an error in any of them.
 ///
+/// An event reweighted in another subprocess than the record's is refused as
+/// that; an `|M|²` that differs on events whose flavours all match the record's is
+/// refused as an `|M|²` difference, which a coupling, leg order, beam ordering or
+/// pairing share taken differently by the two sides makes, and the message does not
+/// choose between them.
+///
 /// Under [`HelicityRatio::Event`] it also counts the events the reweighter
 /// refused ([`HelicityRefusal`]), and the events whose record lists two
 /// identical outgoing particles under different mothers: MadGraph 3 reads such
@@ -48,6 +54,7 @@ pub(super) struct ReweightAudit {
     largest: f64,
     m2_mismatches: usize,
     flavour_mismatches: usize,
+    first_flavour_mismatch: Option<String>,
     /// Events with a hypothesis ratio that is not finite.
     non_finite: usize,
     /// Events weighted in their own helicity, and of those the ones refused or
@@ -143,9 +150,9 @@ impl ReweightAudit {
             self.m2_mismatches += 1;
             self.first.get_or_insert_with(|| {
                 format!(
-                    "part {} {:?}: |M|^2 {m0:e} with pairing share {share} against the \
-                     integrand's {m2:e} with {pairing_weight}",
-                    term.0, term.1
+                    "part {} {:?}: |M|^2 {m0:e} with pairing share {share} at the record's \
+                     alpha_s {:e}, against the integrand's {m2:e} with {pairing_weight}",
+                    term.0, term.1, record.alpha_qcd
                 )
             });
         }
@@ -171,7 +178,7 @@ impl ReweightAudit {
         own_out.sort_unstable();
         if own_in != incoming || own_out != outgoing {
             self.flavour_mismatches += 1;
-            self.first.get_or_insert_with(|| {
+            self.first_flavour_mismatch.get_or_insert_with(|| {
                 format!(
                     "part {} {:?}: reweighted {pdgs:?} for an event recorded as \
                      {incoming:?} > {outgoing:?}",
@@ -182,7 +189,8 @@ impl ReweightAudit {
     }
 
     /// Report what was checked, and refuse a file whose weights were taken against
-    /// another subprocess than the one each event was drawn in, or are not finite;
+    /// another subprocess than the one each event was drawn in, or against another
+    /// `|M|²` than the integrand's, or are not finite;
     /// under [`HelicityRatio::Event`] also one with an event the reweighter
     /// refused, an event with identical outgoing particles under different
     /// mothers, or an event weighted in another helicity than it was drawn in.
@@ -221,6 +229,7 @@ impl ReweightAudit {
                 self.ambiguous
             );
         }
+        let mut first = self.first.as_ref();
         let why = if self.helicity_refused > 0 {
             format!(
                 "{} of {} events cannot be weighted in their own helicity (MadGraph's default \
@@ -237,17 +246,26 @@ impl ReweightAudit {
                  {SUMMED_REMEDY}",
                 self.ambiguous, self.in_helicity
             )
+        } else if self.flavour_mismatches > 0 {
+            first = self.first_flavour_mismatch.as_ref();
+            format!(
+                "reweighting evaluated {} of {events} events in another subprocess than the \
+                 integrand drew them in",
+                self.flavour_mismatches
+            )
+        } else if self.m2_mismatches > 0 {
+            format!(
+                "the reweighter's card-point |M|^2 differs from the integrand's on {} of \
+                 {events} events, by up to {:.1e} relative, in the flavours the events record \
+                 (a coupling, leg order, beam ordering or pairing share the two take \
+                 differently)",
+                self.m2_mismatches, self.largest
+            )
         } else if self.helicity_mismatches > 0 {
             format!(
                 "reweighting evaluated {} of {} events in another helicity than the integrand \
                  drew them in; {SUMMED_REMEDY}",
                 self.helicity_mismatches, self.in_helicity
-            )
-        } else if self.m2_mismatches + self.flavour_mismatches > 0 {
-            format!(
-                "reweighting evaluated {} of {events} events in another subprocess than the \
-                 integrand drew them in",
-                self.m2_mismatches.max(self.flavour_mismatches)
             )
         } else if self.non_finite > 0 {
             format!(
@@ -264,7 +282,7 @@ impl ReweightAudit {
         Err(err(format!(
             "{why}, so the weights in {} are wrong and {removed}; first: {}",
             out.display(),
-            self.first.as_deref().unwrap_or("")
+            first.map_or("", String::as_str)
         )))
     }
 }
@@ -289,4 +307,173 @@ fn identical_under_different_mothers(record: &LheEvent) -> Option<i32> {
             .any(|b| b.pdg == a.pdg && b.mothers != a.mothers)
             .then_some(a.pdg)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagrams::{generate_from_proc_card, parse_proc_card, DiagramSet, ParsingOptions};
+    use crate::helas::repr::lorentz::LorentzVector;
+    use crate::lhef::record::LheParticle;
+    use crate::reweight::engine::{ReweightOptions, ReweightPlan, Reweighter};
+    use crate::ufo::EvaluatedModel;
+
+    type V = LorentzVector<f64>;
+
+    fn momenta() -> Vec<V> {
+        let e = 250.0;
+        vec![
+            V::new(e, 0.0, 0.0, e),
+            V::new(e, 0.0, 0.0, -e),
+            V::new(e, e * 0.48, e * 0.36, e * 0.8),
+            V::new(e, -e * 0.48, -e * 0.36, -e * 0.8),
+        ]
+    }
+
+    /// The record of a `2 → n` event in `pdgs`, with no intermediates.
+    fn record(pdgs: &[i32], alpha_qcd: f64) -> LheEvent {
+        LheEvent {
+            process_id: 1,
+            weight: 1.0,
+            scale: 91.188,
+            alpha_qed: 0.0075,
+            alpha_qcd,
+            particles: pdgs
+                .iter()
+                .enumerate()
+                .map(|(i, &pdg)| LheParticle {
+                    pdg,
+                    status: if i < 2 {
+                        STATUS_INCOMING
+                    } else {
+                        STATUS_OUTGOING
+                    },
+                    mothers: if i < 2 { [0, 0] } else { [1, 2] },
+                    color: [0, 0],
+                    momentum: [1.0, 0.0, 0.0, 1.0],
+                    mass: 0.0,
+                    lifetime: 0.0,
+                    spin: 1.0,
+                })
+                .collect(),
+            trailer: Vec::new(),
+            source: None,
+        }
+    }
+
+    /// The reweighter of `card`'s subprocesses, under one no-op launch, handed to
+    /// `f`.
+    fn with_reweighter<T>(
+        card: &str,
+        ratio: HelicityRatio,
+        f: impl FnOnce(&mut Reweighter<'_>) -> T,
+    ) -> T {
+        let model = crate::ufo::sm::sm_model(crate::ufo::sm::SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(model.clone());
+        let parsed = parse_proc_card(card, &ParsingOptions::default()).unwrap();
+        let sets = generate_from_proc_card(&parsed, &model).unwrap();
+        let sets: Vec<&DiagramSet> = sets.iter().filter(|s| !s.diagrams.is_empty()).collect();
+        let launches = vec![Launch {
+            id: "nominal".to_string(),
+            info: String::new(),
+            values: Vec::new(),
+        }];
+        let options = ReweightOptions {
+            helicity: ratio,
+            ..ReweightOptions::default()
+        };
+        let plan = ReweightPlan::new(&sets, &[], &model, &evaluated, launches, options).unwrap();
+        f(&mut plan.bind())
+    }
+
+    /// The audit's verdict on one event drawn in subprocess `drawn` with its
+    /// `|M|²` at `drawn_alpha_s`, and reweighted in `reweighted` at the record's
+    /// `alpha_s`.
+    fn verdict(
+        rw: &mut Reweighter<'_>,
+        (drawn, drawn_alpha_s): (usize, f64),
+        (reweighted, alpha_s): (usize, f64),
+        helicity: &[i32],
+    ) -> Result<(), String> {
+        let (p, mut out) = (momenta(), Vec::new());
+        let truth = rw
+            .ratios(
+                drawn,
+                &p,
+                Some(drawn_alpha_s),
+                Some(helicity),
+                None,
+                &mut out,
+            )
+            .unwrap();
+        let record = record(rw.pdgs(drawn), alpha_s);
+        let m0 = rw.ratios(
+            reweighted,
+            &p,
+            Some(alpha_s),
+            Some(helicity),
+            None,
+            &mut out,
+        );
+        let mut audit = ReweightAudit::default();
+        audit.check(
+            (0, BeamOrdering::Direct),
+            m0,
+            (truth.m2, truth.helicity_m2.unwrap_or(truth.m2), 1.0),
+            rw.pdgs(reweighted),
+            &record,
+            (&out, rw.launches(), rw.helicity(), false),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("events.lhe");
+        std::fs::write(&file, "<LesHouchesEvents>").unwrap();
+        let verdict = audit.finish(&file).map_err(|e| e.to_string());
+        assert_eq!(file.exists(), verdict.is_ok(), "{verdict:?}");
+        verdict
+    }
+
+    /// An event reweighted in another subprocess is refused as that, where the
+    /// `|M|²` differs (`d d~` for `u u~`) and where it does not (`c c~`, which
+    /// only the flavours tell apart).
+    #[test]
+    fn another_subprocess_is_refused_by_name() {
+        let card = "generate u u~ > e+ e-\nadd process d d~ > e+ e-\nadd process c c~ > e+ e-";
+        with_reweighter(card, HelicityRatio::Summed, |rw| {
+            let sub = |rw: &Reweighter<'_>, q| (0..3).find(|&s| rw.pdgs(s)[0] == q).unwrap();
+            let (u, d, c) = (sub(rw, 2), sub(rw, 1), sub(rw, 4));
+            let hel = [1, -1, 1, -1];
+            verdict(rw, (u, 0.118), (u, 0.118), &hel).unwrap();
+            for wrong in [d, c] {
+                let why = verdict(rw, (u, 0.118), (wrong, 0.118), &hel).unwrap_err();
+                assert!(
+                    why.contains("1 of 1 events in another subprocess")
+                        && why.contains("for an event recorded as [2, -2]"),
+                    "{why}"
+                );
+            }
+        });
+    }
+
+    /// An `|M|²` the integrand took at another coupling than the record's is
+    /// refused as an `|M|²` difference, and not as a wrong subprocess or a wrong
+    /// helicity, neither of which happened.
+    #[test]
+    fn another_coupling_is_not_called_another_subprocess() {
+        for ratio in [HelicityRatio::Summed, HelicityRatio::Event] {
+            with_reweighter("generate g g > u u~", ratio, |rw| {
+                let hel = [1, -1, 1, -1];
+                verdict(rw, (0, 0.118), (0, 0.118), &hel).unwrap();
+                let why = verdict(rw, (0, 0.108), (0, 0.118), &hel).unwrap_err();
+                assert!(
+                    why.contains("|M|^2 differs from the integrand's on 1 of 1 events")
+                        && why.contains("coupling"),
+                    "{why}"
+                );
+                assert!(
+                    !why.contains("another subprocess") && !why.contains("another helicity"),
+                    "{why}"
+                );
+            });
+        }
+    }
 }
