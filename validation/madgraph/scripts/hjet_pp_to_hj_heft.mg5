@@ -1,0 +1,10 @@
+# MadGraph5_aMC@NLO batch script: p p > h j at tree level with the effective g g h vertex.
+# built-by: validation/madgraph/gen_loop_induced.sh
+#
+# The vertex is hgg_plugin's, added to the Standard Model. Its coupling carries an
+# expansion in (MH/MT)^2; a large MT in the parameter card gives the heavy-top limit.
+import model sm-no_b_mass
+add model hgg_plugin --output=sm_hgg
+import model sm_hgg-no_b_mass
+generate p p > h j HIG=1 QED=0 HIW=0
+output hjet_pp_to_hj_heft -nojpeg

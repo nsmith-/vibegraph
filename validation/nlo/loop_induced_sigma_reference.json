@@ -1,0 +1,55 @@
+{
+ "_comment": "Cross sections of MadEvent (pb), signed, one run per seed; written by validation/madgraph/gen_loop_induced.sh extract. sigma_pb is the unweighted mean of the seeds, error_pb its quoted error, seed_spread_error_pb the error from their spread; use the larger. by_group: initial and final state of the subprocesses, q any light quark or antiquark.",
+ "generator": "MadGraph5_aMC@NLO 3.7.1 (research/refs/mg5amcnlo with validation/madgraph/patches/loop-induced-survey.patch), CutTools and IREGI only",
+ "generator_commit": "b7687064b9a013317ca164aa1395bc9c0e39ae1e",
+ "rows": [
+  {
+   "name": "aa",
+   "process": "g g > a a / t [noborn=QCD]",
+   "mg5_script": "validation/madgraph/scripts/li_gg_to_aa_not.mg5",
+   "run_card": "validation/nlo/loop_induced/aa_run_card.dat",
+   "param_card": "validation/nlo/loop_induced/aa_param_card.dat",
+   "pdf_set": "NNPDF30_nlo_as_0118_nf_4",
+   "wall_seconds_four_cores": 2402,
+   "sigma_pb": 2.79438654,
+   "error_pb": 0.0056876944362368835,
+   "seed_spread_error_pb": 0.00411025086857239,
+   "chi2_per_dof": 0.5197669810229567,
+   "by_group": {
+    "gg_aa": {
+     "sigma_pb": 2.79438654,
+     "error_pb": 0.0056876944362368835,
+     "seed_spread_error_pb": 0.00411025086857239,
+     "chi2_per_dof": 0.5197669810229567
+    }
+   },
+   "seeds": [
+    {
+     "seed": 101,
+     "sigma_pb": 2.7887299,
+     "error_pb": 0.01269
+    },
+    {
+     "seed": 102,
+     "sigma_pb": 2.8000472,
+     "error_pb": 0.01271
+    },
+    {
+     "seed": 103,
+     "sigma_pb": 2.7856994,
+     "error_pb": 0.01268
+    },
+    {
+     "seed": 104,
+     "sigma_pb": 2.8076913,
+     "error_pb": 0.0128
+    },
+    {
+     "seed": 105,
+     "sigma_pb": 2.7897649,
+     "error_pb": 0.01271
+    }
+   ]
+  }
+ ]
+}

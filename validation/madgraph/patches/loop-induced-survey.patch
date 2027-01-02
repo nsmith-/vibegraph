@@ -1,0 +1,55 @@
+Make MadEvent's loop-induced matrix elements compile, and record every iteration of
+their survey.
+
+1. MadGraph 3.7.1 added the event's index in the batch as the last argument of
+select_color. The two loop-induced templates pass `ivec`, which they never
+declare, so no loop-induced directory compiles ("Symbol 'ivec' has no IMPLICIT
+type"). The callers hand that index over as SMATRIX's fifth argument, which these
+templates still call proc_id; pass that.
+
+The index is read only under MLM merging (ickkw > 0), to choose the colour flow
+written with an event. No cross section depends on it.
+
+2. MadGraph combines the iterations with weights (value/error)^2 and takes the error
+of the result from the scatter of those few values. P*/G<channel>.iterations now
+holds each iteration on its own, one line each: number, points evaluated, integral
+of |weight|, integral of the signed weight, error of the first, and the number of
+split jobs MadGraph discarded for one very large weight.
+
+Applied to a copy of the pinned MadGraph 3.7.1 tree, never to the tree itself.
+
+--- a/madgraph/iolibs/template_files/matrix_loop_induced_madevent.inc
++++ b/madgraph/iolibs/template_files/matrix_loop_induced_madevent.inc
+@@ -297,7 +297,7 @@
+        ENDIF
+     ENDIF
+ 
+-   call select_color(rcol, jamp2, iconfig,%(proc_id)s,  icol, ivec)
++   call select_color(rcol, jamp2, iconfig,%(proc_id)s,  icol, proc_id)
+ 
+    IF (MULTI_CHANNEL) THEN
+         XTOT=0D0
+--- a/madgraph/iolibs/template_files/matrix_loop_induced_madevent_group.inc
++++ b/madgraph/iolibs/template_files/matrix_loop_induced_madevent_group.inc
+@@ -307,7 +307,7 @@
+       ENDIF
+     ENDIF
+ 
+-    call select_color(rcol, jamp2, iconfig,%(proc_id)s,  icol, ivec)
++    call select_color(rcol, jamp2, iconfig,%(proc_id)s,  icol, proc_id)
+ 
+     IF (MULTI_CHANNEL) THEN
+         XTOT=0D0
+--- a/madgraph/madevent/gen_ximprove.py
++++ b/madgraph/madevent/gen_ximprove.py
+@@ -783,6 +783,10 @@
+                 return self.combine_grid(Pdir, G, step, exclude_sub_jobs)
+ 
+         
++        with open(pjoin(Pdir, 'G%s.iterations' % G), 'w' if step == 1 else 'a') as record:
++            record.write('%d %d %.10e %.10e %.10e %d\n' % (step, sum(r.nevents for r in grid_calculator.results),
++                                    cross, across, sigma, len(exclude_sub_jobs)))
++
+         if across !=0:
+             if sigma != 0:
+                 self.cross[(Pdir,G)] += cross**3/sigma**2
