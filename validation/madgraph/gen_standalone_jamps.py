@@ -1117,15 +1117,24 @@ def read_masses(card_path: str) -> dict[int, float]:
     return masses
 
 
+# The largest component of the momentum a point may fail to conserve, over sqrt(s). RAMBO's
+# boost loses digits where its massless draw has a small invariant mass. MadGraph and this
+# crate build a propagator's momentum from different legs, so the imbalance appears as a
+# difference of their amplitudes.
+MAX_IMBALANCE = 2e-13
+
+
 def points(row: Row, masses: dict[int, float]) -> list[list[list[float]]]:
     rng = np.random.default_rng(row.seed)
     m_in = [masses.get(abs(p), 0.0) for p in row.pdgs_in]
     m_out = [masses.get(abs(p), 0.0) for p in row.pdgs_out]
     p1, p2 = beam_momenta(row.sqrt_s, *m_in)
     out = []
-    for _ in range(row.npoints):
+    while len(out) < row.npoints:
         fs = rambo(len(m_out), row.sqrt_s, m_out, rng)
-        out.append([list(p1), list(p2)] + [list(map(float, k)) for k in fs])
+        imbalance = np.abs(np.array(p1) + np.array(p2) - fs.sum(axis=0)).max()
+        if imbalance <= MAX_IMBALANCE * row.sqrt_s:
+            out.append([list(p1), list(p2)] + [list(map(float, k)) for k in fs])
     return out
 
 
