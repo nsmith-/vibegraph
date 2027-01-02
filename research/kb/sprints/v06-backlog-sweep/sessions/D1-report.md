@@ -1,13 +1,13 @@
 ---
 type: Session Report
 title: "D1 report: decay chains with Majorana fermions and fermion-number-violating vertices"
-description: "The refusal is lifted for boson and fermion stitches: a glued diagram's fermion lines are oriented from the whole graph, checked per diagram and helicity against MadGraph, and one proton cross section per stitch kind agrees with MadEvent over five seeds and is gated. Chains through epsilon and sextet vertices agree per colour flow. The HNL model and the 38 CMS cards were not run."
+description: "The refusal is lifted for boson and fermion stitches: a glued diagram's fermion lines are oriented from the whole graph, checked per diagram and helicity against MadGraph, and one proton cross section per stitch kind agrees with MadEvent over five seeds and is gated. Chains through epsilon and sextet vertices agree per colour flow. The 38 CMS cards enumerate; none has a like-for-like MadGraph cross section, and the HNL amplitude rows were not run."
 status: draft
 tags: [decay-chain, majorana, fnv, madgraph-oracle, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 ---
-Branch `sprint-p/D1` off 8dbd601, integration branch 322e047, 8b87ceb, fd0bc32
-and 94380a9 merged. The sections down to "Found" are the first part, merged at cbbf99f;
+Branch `sprint-p/D1` off 8dbd601, integration branch 322e047, 8b87ceb, fd0bc32,
+94380a9 and 44b2c02 merged. The sections down to "Found" are the first part, merged at cbbf99f;
 where the last part changed what they say, they point to
 "Last part: colour, and a committed σ gate".
 
@@ -126,7 +126,7 @@ refused before (8 boson, 6 fermion).
 | a chain that stitches bosons enumerates with a Majorana in core or decays | met |
 | checked per diagram and helicity against MadGraph on one **HNL** chain card | **open**: met on toy rows of the same shape (`udx_to_wz_w_ln`); the HNL rows need the model |
 | chains that stitch a fermion stay refused unless validated | validated, so lifted |
-| the 38 cards run through gpdb, with a 5-seed σ on one card per family | **open**: private cards, for the validator |
+| the 38 cards run through gpdb, with a 5-seed σ on one card per family | **open**: all 38 pass `--check`; no MadGraph comparison (last part) |
 
 For the HNL clause, with `SM_HeavyN_Gen3Mass_NLO` staged as `HNL_SOURCE` in
 `gen_chain_jamps.py` describes (without the archive's `.pkl` files):
@@ -199,7 +199,7 @@ at least one.
 still meet is an older refusal by name: an octet Majorana in a chain, an external sextet,
 an epsilon or sextet tensor surviving in the colour basis, a sextet generator with
 adjoint indices. No row has a gluon beside an epsilon or a sextet, because the toy has
-none. I have not matched these against the 38 cards, which are private.
+none. None of the 38 cards meets one of these (below).
 
 ### The committed σ gate
 
@@ -244,12 +244,45 @@ reason is the wide window (45 GeV either side of 350 GeV), which I did not test.
   `lhef/resonance.rs` finds that the daughters' lines do not fit, writes the event with
   **no** intermediate at all, and warns with the count. On the toy that is all 2000 `d3`
   and `d6` events, and 243 of 2000 suu events, in which the two `xt` lines are lost with
-  the sextet's (MadEvent writes a sextet in 1303 of 10 000). On a CMS suu card the
-  diquark is the resonance under study, so most events would reach the shower without
-  their decay chain. The cross section and the final state are not affected.
+  the sextet's (MadEvent writes a sextet in 1303 of 10 000). On CMS suu card 555, 1237 of
+  2000 events have no intermediate line, so both `W`s are lost with the diquark. The cross section and the final state are not affected.
 - With identical particles across the decays the default differs from MadGraph by 0.45 %
   on the suu shape (above). A comparison of the CMS suu cards at the default would read
   that as a disagreement.
+
+### The 38 CMS cards
+
+Inputs from `nsmith-/vibegraph-valdb`, `steering/sprint-p-inputs` at 030510f, read
+only; nothing of them is committed. Binary built from 0f94167, before V1's item 3 was
+merged. Run with `lhaid = 247000`, since the cards' own sets are not among the fetches
+allowed here.
+
+| family | cards | `integrate --check` | cross section here, 5 seeds at 5e-3 |
+|---|---|---|---|
+| HNL | 84, 85, 438–442 | 7 of 7 pass | 84 integrates |
+| TypeIII | 112, 113, 539–543 | 1 of 7 as supplied, 7 of 7 with the inputs below | 112 does not finish one seed in 900 s |
+| LQ S3 | 100, 101, 478–482 | 7 of 7 pass | 478 integrates |
+| suu | 114, 115, 551–555 | 7 of 7 pass | 555 integrates |
+| VLQ | 498–507 | 10 of 10 pass | 503 integrates |
+
+**No like-for-like comparison was made.** Running MadGraph 3.7.1 on these models was
+refused by the session's permission check and not attempted another way. Against the
+2.9.18 surveys on record, which use another PDF set, the ratios are 0.99 (84),
+1.03 (478), 0.93 (555) and 1.42 (503). They say that the scale is right and nothing
+finer: 1.42 is not explained, only compatible in direction with the larger coupling of
+the LO set.
+
+The TypeIII refusals are about the parameter card, not the chain:
+
+- 113, 539 and 542 name a muon restriction that the inputs do not hold. The stand-in, a copy
+  of `restrict_default.dat`, keeps `Ve` and drops `Vm`. With the two exchanged in the
+  copy, that refusal goes.
+- All six set `mtr`, which the restriction merges with `mtrm`. MadGraph writes only the
+  first of a merged pair into its `param_card.dat`. Here the missing `mtrm` keeps the
+  restriction's 300 GeV and the card is refused as splitting the pair
+  (`CardError::SplitsMerged`), with a message that says the card sets `mtrm`. With the
+  `mtrm` line added the card passes. A card MadGraph wrote should be read as MadGraph
+  reads it: **found, in `ufo/bind.rs`, not changed.**
 
 ## Gate of the first part
 
