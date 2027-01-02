@@ -536,7 +536,7 @@ def bank(row: Row, args) -> None:
         "key": row.key,
         "lines": row.lines,
         "ufo": None if row.model in (None, HNL) else f"validation/ufo/{row.model}",
-        "external_ufo": {"name": HNL, **HNL_SOURCE} if row.model == HNL else None,
+        **({"external_ufo": {"name": HNL, **HNL_SOURCE}} if row.model == HNL else {}),
         "bwcutoff": 15.0,
         "param_card": card_lines,
         "subprocesses": subs,
