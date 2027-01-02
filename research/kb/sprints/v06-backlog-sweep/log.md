@@ -492,3 +492,11 @@
 * **E1 merged** (dd02023c): `enumerate` deduplicates each side of a process line before it walks the product, writes its files as they are serialized, and its record counts diagrams where it listed them
   ([P18](decisions/P18-enumerate-record-drops-per-diagram-rows.md)). 141 cards: 136 identical files, 5 refused alike. Closed: `ssww-enumerate-oom-in-teardown`, `four-jet-enumeration-walk-serial`. Filed: the single-thread encode. Authors,
   trailers and scope checked. The orchestrator's gate runs on D2 and E1 together.
+* A1: grids of v0.5.1 with the contact defect are refused by the probe too (off by 3.4e-1 with both operators, 2.9e-3 for the tensor alone). Grids hold the probe since v0.2.1 (format 24), and older formats are not read, so no old grid of an
+  affected process is usable. Its final gate on the contacts is running.
+* **Gate on 5b50a09e** (A1, M1, D2, E1 in), run by the orchestrator: 2886 passed, 0 failed, 33 ignored, the rest clean. D2's two chain rows print 8 flows. **E1 on private cards**, before against after: 154, 703 and one line of 894 give the
+  same files, drawings included; only the build's version differs in `parameters.json` (checked on 154). Card 703: peak 4.48 → 4.01 GB, CPU 657 → 520 s. D2 and E1 archived.
+* **I1's proposal for the automatic τ rule:** `log` in place of inverse-square from four final-state legs on, with a table of 20 processes. Two measurements asked for before a decision: growing operators at two and three legs, and one blended
+  map in place of any rule. Its claim of a σ at half its value on `u u > u u g g` was not reproduced by the orchestrator at MadGraph's default cuts (auto is 2 to 8 times noisier there, and agrees); its card is asked for.
+* **Card 199 whole** (Z to neutrinos with up to four jets, HT above 600), one seed of the orchestrator, stopped at one hour before its 3% target: 29.9 ± 1.5 pb, MadGraph's record 32.42(5). 1.7 standard errors low; its iterations scatter from
+  23 to 34 pb. Automatic chose the logarithmic map already, because the card bounds HT from above. Card 351 follows.
