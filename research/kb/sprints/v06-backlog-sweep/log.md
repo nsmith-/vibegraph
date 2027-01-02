@@ -429,3 +429,5 @@
   test and the size of the effect. D1's own pair of mean scales (0.550, 0.523) is not reproduced, because its setup is not on record.
 * **T1 merged** (a85809c6). Authors and trailers checked; its report's claim about MadEvent's `smin` read in the source by the orchestrator, and true for proton beams. [P19](decisions/P19-integrate-a-card-without-an-energy-floor.md),
   [P20](decisions/P20-drop-three-refusals-that-rest-on-madevents-smin.md) recorded. Its two items stay open until cards 58, 199 and 351 have run at their full multiplicity. K1 dispatched.
+* **E1 handed back** (ba523e5f): card 703 enumerates in 1.3 GiB instead of 3.5, byte for byte the same files; the W + 4 jets walk does a twelfth of the work. **Not merged yet:** P18 is missing (the record is
+  streamed, not smaller), and A1 merges first. Both asked for.
