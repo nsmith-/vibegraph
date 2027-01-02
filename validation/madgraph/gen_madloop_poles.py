@@ -28,6 +28,7 @@ The process directories under the work area are a cache; delete one to
 regenerate it.
 """
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -66,6 +67,7 @@ VARIANTS = {
     "massive_b_t": ("loop_sm", "", 4, True),
     "nf4": ("loop_sm", " / b t", 4, False),
     "nf5": ("loop_sm-no_b_mass", " / t", 5, False),
+    "massive_t": ("loop_sm-no_b_mass", "", 5, True),
 }
 
 # process: (parton class of each leg, None if colourless; masses of the final
@@ -92,7 +94,12 @@ PROCESSES = {
     "u u~ > e+ e- d d~": (["q", "q", None, None, "q", "q"], (0.0,) * 4, 2, 36, 1),
     "u u~ > e+ e- u u~": (["q", "q", None, None, "q", "q"], (0.0,) * 4, 2, 36, 1),
     "u d > e+ e- u d": (["q", "q", None, None, "q", "q"], (0.0,) * 4, 2, 36, 1),
+    "g u > z u": (["g", "q", None, "q"], (MZ, 0.0), 1, 96, 1),
+    "d d~ > z g": (["q", "q", None, "g"], (MZ, 0.0), 1, 36, 1),
+    "g u > e+ e- u": (["g", "q", None, None, "q"], (0.0,) * 3, 1, 96, 1),
 }
+# Evaluated by gen_madloop_heavy_loops.py alone.
+ELSEWHERE = ("g u > z u", "d d~ > z g", "g u > e+ e- u")
 SPIN_AVERAGE = 4
 
 
@@ -127,7 +134,7 @@ IN_POLES = ("e+ e- > u u~", "u u~ > e+ e-", "d u~ > e- ve~", "u u~ > z g", "u u~
             "u g > u g", "g g > g g")
 RUNS = {
     "poles": [(p, "massive_b_t") for p in IN_POLES],
-    "reference": [(p, "nf4") for p in PROCESSES if p not in ("u u~ > e+ e-", "d u~ > e- ve~")]
+    "reference": [(p, "nf4") for p in PROCESSES if p not in ("u u~ > e+ e-", "d u~ > e- ve~", *ELSEWHERE)]
     + [(p, "nf5") for p in ("u u~ > g g", "g g > g g", "u u~ > d d~", "u u~ > u u~")],
 }
 
@@ -278,16 +285,22 @@ def build_driver(pdir):
         subprocess.run(["make", "check"], cwd=pdir, stdout=f, stderr=subprocess.STDOUT, check=True)
 
 
-def evaluate(pdir, points, sum_only=False):
+def evaluate(pdir, points, sum_only=False, run_dir=None):
     """Run the driver at every (momenta, muR); its output, line by line, as
-    madloop_driver.f describes it. `sum_only`: no helicities and no counterterms."""
-    (pdir / "points.dat").write_text(f"{-len(points) if sum_only else len(points)}\n" + "".join(
+    madloop_driver.f describes it. `sum_only`: no helicities and no counterterms.
+    `run_dir`: where to run, for several runs at once; the subprocess itself if not given."""
+    cwd = run_dir or pdir
+    if run_dir:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        shutil.copytree(pdir / "MadLoop5_resources", run_dir / "MadLoop5_resources")
+        shutil.copy(pdir.parent.parent / "Cards" / "param_card.dat", run_dir)
+    (cwd / "points.dat").write_text(f"{-len(points) if sum_only else len(points)}\n" + "".join(
         f"{mu_r!r}\n" + "".join(" ".join(f"{x:.17e}" for x in p) + "\n" for p in moms)
         for moms, mu_r in points))
-    (pdir / "points.out").unlink(missing_ok=True)
-    with open(pdir / "run.log", "w") as f:
-        subprocess.run(["./check"], cwd=pdir, stdout=f, stderr=subprocess.STDOUT, check=True)
-    lines = (pdir / "points.out").read_text().splitlines()
+    (cwd / "points.out").unlink(missing_ok=True)
+    with open(cwd / "run.log", "w") as f:
+        subprocess.run([str(pdir / "check")], cwd=cwd, stdout=f, stderr=subprocess.STDOUT, check=True)
+    lines = (cwd / "points.out").read_text().splitlines()
     assert lines[-1] == "END"
     out = []
     for line in lines[:-1]:
@@ -317,9 +330,20 @@ class Checks:
 
     def __init__(self):
         self.worst = {}
+        self.slack = 1.0
+
+    @contextlib.contextmanager
+    def of_share(self, share):
+        """For ratios to a Born that is this share of the sum over helicities. Its diagrams
+        cancel, for a longitudinal Z the more the higher the energy, and the rounding of
+        the counterterm amplitudes, in double precision, grows with that: the bounds are
+        up to 100 times wider."""
+        self.slack = min(100.0, max(1.0, 1e-2 / share))
+        yield
+        self.slack = 1.0
 
     def close(self, name, what, got, want, tol=1e-9, scale=None):
-        err = abs(got - want) / (max(1.0, abs(want)) if scale is None else scale)
+        err = abs(got - want) / (max(1.0, abs(want)) * self.slack if scale is None else scale)
         # Written so that a NaN fails.
         if not err <= tol:
             sys.exit(f"!!! {name}: {what}: {got!r} against {want!r} (off by {err:.1e}, bound {tol:.0e})")
@@ -409,7 +433,8 @@ def helicity_rows(checks, what, r, factor, c_sum, born_sum, uv_pole):
             continue
         stable(label, hel)
         c = coefficients(hel["ans"], r["ao2pi"])
-        split(checks, label, c, ct, born, r["ao2pi"], uv_pole)
+        with checks.of_share(born / born_sum):
+            split(checks, label, c, ct, born, r["ao2pi"], uv_pole)
         for k in totals:
             totals[k].append(born * (1.0 if k == "born" else c[k]))
         rows.append({"h": hel["h"], "born": born, **c,
