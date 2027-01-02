@@ -12,6 +12,9 @@ measured:
   - commit: c96ac91d
     host: "the same container"
     command: "the same; peak RSS with /usr/bin/time -v on the plain glibc release build (section 3)"
+  - commit: 8e3059bd
+    host: "the same container"
+    command: "the same profiles again, against the parent 8d895a91; the artifacts, the 5j peak RSS and the gate (sections 3 and 6)"
 ---
 Brief: [P1](P1.md). Item:
 [`channels-phase-dominates-five-jet-setup`](../../../backlog/performance/channels-phase-dominates-five-jet-setup.md).
@@ -68,17 +71,18 @@ Instructions, inclusive, `-j 1`:
 
 ¹ `integrate_proton`, which also holds the PDF load and the flavour grouping, plus the packs' `span_terms`.
 The serial part is the draw, the clustering and the densities. It bounds what threads give.
+The table is from db7f7e6 and c96ac91d; on 8d895a91 and 8e3059bd every total of the program and the phase is within 1% of it.
 
 **5j, perf with the machine quiet:** 519 → 303 CPU s, 1.7×. `span_terms` is 99.7% of what remains and the serial part 0.3%.
-The instruction count was not taken on 5j. Its CPU gain is well below 4j's instruction gain. The likely cause is the size of the lane
-arena against the cache, shared by four threads; that was not tested. Wall time, not evidence: 520 → 84 s at `-j 4`; 4j 5.5 → 1.1 s
+Repeated on 8e3059bd against its parent: 510 → 283 CPU s, 1.8×. The instruction count was not taken on 5j. Its CPU gain is well below 4j's instruction gain. The likely cause is the size of the lane
+arena against the cache, shared by four threads; that was not tested. Wall time, not evidence: 520 → 84 s at `-j 4`, and 510 → 77 s on 8e3059bd; 4j 5.5 → 1.1 s
 at `-j 4`, 6.3 → 3.0 s at `-j 1`.
 
 **Peak RSS**, release build, `-j 4`, H1's cards (`sm-no_b_mass`):
 
 | | H1 | parent here | after |
 |---|---|---|---|
-| `p p > 5j --parallel-diagrams` | 3 851 428 kB | not run | 3 823 300, 3 845 336 kB |
+| `p p > 5j --parallel-diagrams` | 3 851 428 kB | not run | 3 823 300, 3 845 336, and 3 833 140 on 8e3059bd, kB |
 | `g g > 5g` | 1 037 736, 1 052 212 kB | 1 012 328 to 1 087 532 kB, 7 runs | 1 034 300 to 1 088 804 kB, 8 runs |
 
 On `g g > 5g` single runs reach 4.9% above H1's first figure, past the 3% limit. The parent does the same here (4.8%), and the changed
@@ -86,7 +90,8 @@ code does not run on that card.
 
 **Artifacts.** `integrate --fixed-budget --neval 4000 --niter 2 --seed 11`, sha256 of `grid.bin.zst`, `-j 1` and `-j 4`, for
 `u u~ > g g g` (fixed beam), `p p > j j j`, `p p > l+ l- j` with `pp_to_llj_mlm_run_card.dat`, and `p p > l+ l-` + 0, 1, 2 j with
-`pp_to_ll_0j2j_mlm_run_card.dat`: pending, to be filled from the final run.
+`pp_to_ll_0j2j_mlm_run_card.dat`: all eight on
+8e3059bd equal the parent 8d895a91's, and db7f7e6's.
 
 ## 4. The test
 
@@ -124,7 +129,26 @@ It also cannot see an error both paths share.
 
 ## 6. Gate
 
-Pending on f3d1c817.
+All on 8e3059bd, which contains the integration branch at 8d895a91.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | ok |
+| `cargo clippy --workspace --all-targets -- -D warnings` | ok |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | ok |
+| `cargo test --workspace --no-fail-fast` | 2740 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, in a worktree without the `mg5amcnlo` submodule, first run | 2739 passed, **1 failed**, 32 ignored |
+| the same, second run | still running |
+| `cargo test -p vibegraph-lib --profile release-debug --features extended-validation --test validate_sigma --test validate_hadronic` | 30 passed, 0 failed, 59 ignored |
+| `python3 scripts/kb.py lint` | ok |
+
+**The failure is not from this change.** It is `a_second_signal_takes_the_default_action` (`cli_batch_stop.rs:342`, exit code 1 instead of
+death by signal 15), the flake already filed as
+[`second-signal-test-races-under-load`](../../../backlog/hygiene/second-signal-test-races-under-load.md), with three suites running at once.
+Alone it then passed 15 of 15. See Found 5 for a reproduction on the parent commit.
+
+**Against the later integration head** 72ab3947 the branch merges without conflict, and `cargo test -p vibegraph-lib --lib calibration` on that
+merge gives 10 passed, 0 failed. Nothing else was run on it.
 
 Not run: the rest of the banked layer (`validate`), `validate-mlm-sigma` and the oracle layer, since artifacts are byte-identical. `pixi` is
 not installed here, so the σ gates ran as their cargo lines. Card 986 was not measured.
@@ -145,3 +169,7 @@ not installed here, so the σ gates ran as their cargo lines. Card 986 was not m
    making that function visible to `proton` and calling it.
 4. **No test has a channel whose carried jet memo changes a scale** in the calibration. Closed by a matched card on which restarting
    the memos in `calibration_pairs` changes a term.
+5. **The second-signal test has a second way to fail** beside the merged signals its item describes. The run prints its progress event just before it
+   checks for a stop (`budget.rs`, `if stop.requested()`), and the test sends its first signal on that event. If the signal arrives before the
+   check, the run ends with a refusal, exit code 1, and the second signal comes too late. On the parent 8d895a91, a 60 ms sleep before the check fails the test 3
+   times of 3 with the same message. Waiting for the first signal to be seen does not close this: the test must send it inside an iteration.
