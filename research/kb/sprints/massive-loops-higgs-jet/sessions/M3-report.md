@@ -209,7 +209,30 @@ The table of rows has no mutation; its control is the card without `/ b t`.
 
 ## Gate
 
-The full gate on `bfa1f640` (`feat-nlo` at `636cb7c3` merged) is running; its results are added when it ends.
+All on `bfa1f640`, pushed, `feat-nlo` at `636cb7c3` merged. Only this report was committed after it
+(it was being edited while the gate ran). `CARGO_INCREMENTAL=0` and no debug information.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | clean |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | clean |
+| `cargo test --workspace --no-fail-fast` | 3262 passed, 0 failed, 68 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 3262 passed, 0 failed, 68 ignored |
+| `cargo test --features … -p vibegraph-lib -p vibegraph --test sm_interned_blob --test sm_ckm_no_b_mass` | 13 passed, 0 failed |
+| the five-flavour row (step 5), on the tree of `3b9a23bf` | 1 passed |
+| `python3 scripts/kb.py lint` (`pixi` is absent) | 0 errors, 12 warnings, none on this report |
+
+Not run: every other gate that reads a density set or the reference bundle, among them
+`validate_fxfx_sigma`, which was changed here and is compiled by the clippy line only, and the
+four-flavour rows of `validate_nlo_amcatnlo`.
+
+Failures on the way: `cache::pinned::tests::the_validation_manifest_pins_the_same_archives` at
+`d3bd9e06`, as I had RB's pin without its line in the manifest (`5c79d95b`). And
+`cli_batch_stop::a_second_signal_takes_the_default_action` once at `18f20581`, with other builds
+running beside it: the
+[known test that depends on timing](../../../backlog/hygiene/cli-batch-stop-second-signal-test-depends-on-timing.md).
+It passed in both runs above.
 
 ## For downstream sessions
 
