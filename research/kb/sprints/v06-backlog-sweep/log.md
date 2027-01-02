@@ -449,3 +449,8 @@
   tighter seeds, a TypeIII card as supplied, and the gluon pair nested on both sides, where 13 of 100 events still fail in Pythia.
 * **D2 corrects itself** (590b5ed7, merged): a pair of heavy quarks with nested diquark decays on both sides fails in Pythia on the public toy too, 173 of 300 events, and listing neither inner diquark makes it worse. What decides it is
   whether the two outer particles share a colour line. Decided: where they do not, the event leaves out all four of these lines, as the starting commit did, and is counted in the warning. D2 builds it.
+* **`shat-floor-ignores-mmnl` closed.** The orchestrator ran CMS card 58 whole, with all its multiplicities (W and up to four jets, MLM): **472.4 ± 6.1 pb against 472.7 on record.** Cards 57, 328 and 329 are the same process list
+  in other `mmnl` slices, and T1 showed that they set up. Cards 199 and 351 follow; the job that held them ran into its two-hour limit.
+* **D2 finds the cause one level up: our colour flows.** With two epsilon pairs, the colour reduction (`helas/color/factor.rs`) can pair an epsilon of one decay with an anti-epsilon of the other, so events carry colour lines that
+  MadGraph's never have. |M|² does not see it. With the order corrected, Pythia reads 300 of 300 where 173 failed, with all intermediate lines but P21's. So the orchestrator's decision to leave out four lines is **withdrawn**, and D2
+  makes the fix, with MadGraph's own flow set as the oracle.
