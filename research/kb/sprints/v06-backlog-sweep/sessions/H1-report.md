@@ -1,7 +1,7 @@
 ---
 type: Session Report
 title: "H1 report: all three memory limits already hold; a CI test keeps the first from returning"
-description: "On f543d96, g g > 5g peaks at 1.04 GB, p p > 5j with every set held at 3.67 GiB, and card 986 at 8.40 GiB through VEGAS and bank. No production code changed; a six-gluon heap test fails at 6.3x when the filters go back to the full expansion."
+description: "On f543d96, g g > 5g peaks at 1.06 GB, p p > 5j with every set held at 3.67 GiB, and card 986 at 9.0 GB through VEGAS and bank (9.5 GB in the campaign's musl build). No production code changed; a six-gluon heap test fails at 6.3x when the filters go back to the full expansion."
 status: draft
 tags: [memory, helicity, evaluator, multijet, sprint-p, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
@@ -29,6 +29,12 @@ fall between samples.
 | `g g > 5g`, `--check` | 2 GB | **1 037 736 kB** (1 052 212 on a repeat) | 0.04 | 0.87 | 0.87 | 0.79 | | | |
 | `p p > 5j`, `--check` | none | **3 851 428 kB** | 0.45 | 3.51 | 3.51 | 3.34 | | | |
 | card 986, to the end | 12 GB | **8 803 460 kB** | 1.68 | 6.62 | 7.18 | 7.35 | 7.42 | 7.57 | 8.40 |
+| `g g > 5g`, musl | 2 GB | **1 164 764 kB** | 0.03 | 1.11 | 0.83 | 0.83 | | | |
+| card 986, musl | 12 GB | **9 264 056 kB** | 1.44 | 7.93 | 8.51 | 7.02 | 6.90 | 6.76 | 8.70 |
+
+The musl rows are the build the campaign runs (`x86_64-unknown-linux-musl`,
+`target-cpu=x86-64-v3`, which links mimalloc), at 1a963d64: f543d96 plus the test
+and bundle files. The others are the plain glibc release build of f543d96.
 
 - **`g g > g g g g g`**: `integrate gg5g.dat --check` (`sm-no_b_mass`, default run
   card). 2485 diagrams, 112 of 128 helicities kept, 945 channels. RSS is flat at
@@ -45,7 +51,7 @@ fall between samples.
   `bank` with the maxima scan. 2235 subprocesses, 4274 channels. The run
   completed with rc=0 under a 13 GB watchdog.
 
-Card 986's RSS rises by 0.05 GiB over the whole VEGAS phase, where v0.3.0
+With glibc, card 986's RSS rises by 0.05 GiB over the whole VEGAS phase, where v0.3.0
 reached 24 GB and sprint O's fd414a11 reached 17.05 GiB. The last iteration is
 close to the largest size the run allows (8.76 M evaluations of at most 8.92 M), so a longer run draws more
 iterations and not larger ones. Growth beyond six iterations was not measured.
@@ -53,7 +59,8 @@ iterations and not larger ones. Growth beyond six iterations was not measured.
 **Not comparable with sprint O's table.** The M3 run of #324 read 4.21 GiB in
 `amplitude_probe` and 10.99 GiB in `bank`; this host reads 6.62 and 8.40. The
 host, OS and allocator all differ and commits lie between. The cause of the
-higher probe reading was not attributed. The peak is in `bank` on both.
+higher probe reading was not attributed. The peak is in `bank` on both. In the musl run the probe and compile phases come
+within 0.2 GiB of it.
 
 ## 2. The test
 
@@ -76,11 +83,11 @@ records the peak of the live bytes, and runs `prune_zero_helicities` on
 
 | clause | verdict | evidence |
 |---|---|---|
-| `integrate --check` on `g g > 5g` below 2 GB | met | 1.04 GB, section 1 |
+| `integrate --check` on `g g > 5g` below 2 GB | met | 1.06 GB with glibc, 1.19 GB with musl, section 1 |
 | \|M\|² bit for bit or within 1e-12 on the amplitude oracle | met | `amplitude_oracle` passes in both suites below; #306 records bitwise equality |
 | σ unchanged on the banked layer | met by #306's record, not re-run here | its PR: 0 differing per-cell values in the full `validate` report and byte-identical grids. This session changes no evaluation |
 | compile phase of `p p > 5j` measured | met | 3.51 GiB sampled in the phase, 3.67 GiB peak of the run |
-| card 986 through the probe and into VEGAS under 12 GB | met | 8.40 GiB (9.01 GB), section 1 |
+| card 986 through the probe and into VEGAS under 12 GB | met | 9.01 GB with glibc, 9.49 GB with the campaign's musl build, section 1 |
 
 `bank-phase-sets-card-986-memory-peak` is not closed: `bank` still sets the peak.
 
