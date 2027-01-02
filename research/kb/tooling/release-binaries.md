@@ -25,12 +25,13 @@ self-contained `vibegraph` binaries for a user with no Rust toolchain.
   tag push (`github.event_name == 'push'` and a tag ref), so a dispatch builds
   and smoke-tests without releasing, on a branch ref and on a tag ref alike.
 - **`release-check`** (`contents: read`): runs `scripts/release-check.sh` on
-  the tag, then `scripts/test-release-check.sh`. On a tag push a refusal fails
+  the tag, after `scripts/test-release-check.sh` and
+  `scripts/test-release-latest.sh`. On a tag push a refusal fails
   the run and `publish` (which needs it) is skipped; on a dispatch the real
   check is only reported, and the self-test exercises acceptance of
   `v0.2.0`/`v0.2.0-rc1` against a fixture notes file and refusal of a missing
   file, an empty file, a `TODO` stub, notes for another version and a
-  non-version tag. `cargo test -p vibegraph` runs the same self-test.
+  non-version tag. `cargo test -p vibegraph` runs both self-tests.
 - **`build`** (matrix, `fail-fast: false`, `contents: read`):
 
 | asset | target | runner | note |
@@ -51,7 +52,8 @@ self-contained `vibegraph` binaries for a user with no Rust toolchain.
   the binary to `dist/<asset>`.
 - **`publish`** (`contents: write`, `actions: write`): downloads all assets,
   writes `SHA256SUMS`, and runs `gh release create <tag> --notes-file <notes>`
-  (plus `--prerelease` when the tag contains a hyphen) with the binaries, `SHA256SUMS`, `LICENSE-MIT`, `LICENSE-APACHE` and
+  (plus `--prerelease` when the tag contains a hyphen, and always
+  [`--latest=true` or `--latest=false`](#which-release-is-latest)) with the binaries, `SHA256SUMS`, `LICENSE-MIT`, `LICENSE-APACHE` and
   `THIRD-PARTY-NOTICES`. It uses the preinstalled `gh` CLI, no third-party
   release action. It then dispatches `acceptance.yml` with `-f tag=<tag>`,
   because a release created with the workflow's own `GITHUB_TOKEN` raises no
@@ -74,6 +76,34 @@ release" is the newest non-prerelease, non-draft release, so a candidate never
 becomes what `releases/latest` (the weekly acceptance run's default) returns;
 it can still be tested through the `-f tag=` dispatch, which `publish` issues
 for every tag.
+
+## Which release is "Latest"
+
+`publish` always passes `--latest`, because without it GitHub chooses by date
+and version, and two release lines can publish in either order.
+`scripts/release-latest.sh` reads the repository's tags and answers `true` only
+for the highest final version, compared as numbers:
+
+| tag | other tags | `--latest` |
+|---|---|---|
+| `v0.2.5` | `v0.2.4`, `v0.3.0` | `false` |
+| `v0.10.0` | `v0.9.0` | `true` |
+| `v0.4.0-rc1` | `v0.3.0` | `false` |
+| `v0.3.1` | `v0.3.0`, `v0.4.0-rc1` | `true` |
+
+- **A prerelease is never the latest, and never holds the flag back.** In the
+  last row the highest tag by semver is the candidate, but GitHub cannot mark it
+  "Latest", and v0.3.1 is the newest release a user should get.
+- **The rule reads tags, not releases.** A version tag whose release was never
+  published still counts, so delete the tag of an abandoned version.
+- **An empty tag list is refused**, since any tag would be its highest.
+  `publish` therefore checks out with `fetch-depth: 0`.
+- **A tag runs the `release.yml` of its own commit.** A maintenance line cut
+  before this rule does not have it until the change is backported
+  ([release branches](release-branches.md)).
+
+`scripts/test-release-latest.sh` pins these cases, and
+`tests/release_tooling.rs` pins that `publish` uses the script.
 
 ## The v3 asset: speed and output
 

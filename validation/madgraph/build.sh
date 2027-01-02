@@ -11,6 +11,12 @@
 # directory, so each script's relative `output <name>` is rewritten to the
 # absolute work-area path before it is handed over.
 #
+# A row whose script launches MadEvent counts as built only when the run holds a
+# positive finite cross section and as many events as its run card asked for
+# (madevent_seeds.sh): mg5_aMC exits 0 after a launch that failed to compile. A
+# row that fails is moved to output/failed/, so that the next build runs it
+# again instead of finding its directory and skipping it.
+#
 # Sourced rather than run, it defines its functions and runs nothing:
 # bank_seeded_sigma.sh generates its process directories through
 # `script_driver` and stages models with `stage_models`.
@@ -23,6 +29,9 @@ SCRIPTS_DIR="$SCRIPT_DIR/scripts"
 OUTPUT_BASE="$SCRIPT_DIR/output"
 MODELS_DIR="$OUTPUT_BASE/models"
 SUMMARY_FILE="$OUTPUT_BASE/build_summary.txt"
+
+# shellcheck source=madevent_seeds.sh
+. "$SCRIPT_DIR/madevent_seeds.sh"
 
 # Stage the vendored UFO models into the work area.
 #
@@ -143,6 +152,48 @@ script_driver() {
   echo "$driver"
 }
 
+# Rows whose launch is not expected to leave a run: 2 -> 1 at fixed beams, where
+# the phase space is one point and MadEvent has no volume to integrate. It stops
+# after writing the matrix element, which is what their gates read; their
+# integrals and samples cells are `uncovered` in validation/manifest.toml.
+NO_RUN_ROWS=(bbx_to_h_identity gg_to_h_cpeven gg_to_h_cpodd)
+
+# check_launch SCRIPT OUTPUT_PATH — what SCRIPT's launch left in OUTPUT_PATH is a
+# usable run. A script without a launch only writes a process directory.
+check_launch() {
+  local script_path="$1" output_path="$2" nev row
+  grep -qE '^[[:space:]]*launch([[:space:]]|$)' "$script_path" || return 0
+  for row in "${NO_RUN_ROWS[@]}"; do
+    if [ "$(basename "$script_path")" = "$row.mg5" ]; then
+      compgen -G "$output_path/SubProcesses/P*/matrix1_orig.f" > /dev/null && return 0
+      echo "!!! no matrix element under $output_path/SubProcesses" >&2
+      return 1
+    fi
+  done
+  mes_check_sigma "$output_path/SubProcesses/results.dat" > /dev/null || return 1
+  nev="$(mes_card_nevents "$output_path/Cards/run_card.dat")" || return 1
+  mes_check_events "$output_path/Events/run_01/unweighted_events.lhe.gz" "$nev" > /dev/null
+}
+
+# reject_row SCRIPT OUTPUT_PATH LOG WHY — report a failed row, set its directory
+# and log aside under output/failed/ and stop the build.
+reject_row() {
+  local script="$1" output_path="$2" log="$3" why="$4"
+  local aside
+  aside="$OUTPUT_BASE/failed/$(basename "$output_path")"
+  echo "!!! $script $why; last 40 lines of its log:" >&2
+  tail -40 "$log" >&2
+  rm -rf "$aside"
+  mkdir -p "$aside"
+  if [ -d "$output_path" ]; then
+    rmdir "$aside"
+    mv "$output_path" "$aside"
+  fi
+  mv "$log" "$aside/build.log"
+  echo "!!! set aside in $aside" >&2
+  exit 1
+}
+
 build_main() {
   mkdir -p "$OUTPUT_BASE"
 
@@ -205,10 +256,10 @@ build_main() {
       *) build_ldflags="${LDFLAGS:-}" ;;
     esac
     if ! LDFLAGS="$build_ldflags" bash "$SCRIPT_DIR/mg5_pinned.sh" "$driver" > "$log" 2>&1; then
-      echo "!!! $script failed; last 40 lines of its log:" >&2
-      tail -40 "$log" >&2
-      if [ -d "$output_path" ]; then mv "$log" "$output_path/build.log"; fi
-      exit 1
+      reject_row "$script" "$output_path" "$log" "failed"
+    fi
+    if ! check_launch "$script_path" "$output_path"; then
+      reject_row "$script" "$output_path" "$log" "exited 0 without a usable run"
     fi
     rm -f "$driver"
     mv "$log" "$output_path/build.log"
