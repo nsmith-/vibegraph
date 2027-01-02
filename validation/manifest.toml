@@ -1798,6 +1798,14 @@ rationale = "The poles of -I x B and the one-loop provider against MadLoop, at t
 note = "No conversion: MadLoop's coefficients have the prefactor (alpha_s/2pi) (4pi)^eps/Gamma(1-eps), mu_R inside and CDR, and are ratios to the Born; UV-renormalised with four massless flavours, which is what -I x B's poles are. Largest measured difference 3e-13 of the terms' size, bound 1e-10; MadLoop's own accuracy estimate is 3e-11 at its worst point. It writes no row file, so the report lists it without its numbers."
 
 [[standalone]]
+key = "nlo-madloop-massive-loops"
+layer = "hermetic"
+mode = "gate"
+targets = ["vibegraph-lib/src/oneloop/amplitude/tests/renormalised/massive.rs"]
+inputs = ["validation/nlo/madloop_poles.json", "validation/oneloop/madloop_heavy_loops.json", "validation/oneloop/madloop_top_loops.json"]
+rationale = "The one-loop engine with every quark in the closed loops against MadLoop, per helicity: a massive b and t, and a massive t beside five massless flavours, at 20 points up to 5 TeV of seven processes with a Z or a lepton pair; and with five flavours at two mu_R the scattering of two quarks and of two gluons, where the top's counterterms do not cancel, and a b outside. Blind to an imaginary part and to the configurations without a Born."
+
+[[standalone]]
 key = "cli-nlo-proton"
 layer = "banked"
 targets = ["vibegraph-cli/tests/cli_nlo_proton.rs"]

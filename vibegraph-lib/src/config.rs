@@ -674,6 +674,11 @@ mod tests {
             (import("sm", Some("no_b_mass")), "loop_sm-no_b_mass", 5),
             (import("loop_sm", Some("no_b_mass")), "loop_sm-no_b_mass", 5),
             (import("sm", Some("full")), "loop_sm-full", 3),
+            (
+                import("loop_sm", Some("ckm_no_b_mass")),
+                "loop_sm-ckm_no_b_mass",
+                5,
+            ),
         ] {
             let (loaded, loops) = cfg.load_loop_model(&spec).unwrap();
             assert_eq!(loaded.identity.label(), label);
@@ -699,9 +704,9 @@ mod tests {
             let error = cfg.load_loop_model(&spec).err().unwrap();
             error.to_string()
         };
-        let text = refusal(&config(), import("sm", Some("ckm_no_b_mass")));
+        let text = refusal(&config(), import("sm", Some("no_t_mass")));
         assert!(
-            text.contains("ckm_no_b_mass") && text.contains("zeromass_ckm"),
+            text.contains("no_t_mass") && text.contains("zeromass_ckm"),
             "{text}"
         );
         let toys = GlobalConfig {
