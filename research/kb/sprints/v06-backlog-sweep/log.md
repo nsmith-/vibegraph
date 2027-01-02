@@ -404,3 +404,10 @@
   submodule. σ: the public card with a dropped decay 526.53(27) fb against MadEvent's 526.24(14). Closed: `decay-chain-without-nested-parentheses-refused`.
   Its last clause, a run of an LQLQ card as shipped, is replaced by the user's decision that such a card is refused. L4's own find: a dropped decay's `$` list still
   counted among the card's lists; fixed.
+* **Z0's first rehearsal is green,** on 48f38d29 (all of wave 1). Every `ci.yml` and `docs.yml` command that a cloud machine can run passes: fmt, kb-lint, the scripts
+  job, both clippy forms, `cargo test --locked` without the submodule (2732 passed, 0 failed), the `banked` job (3305 passed, 0 failed, 120 ignored; 215
+  of 220 measured cells pass and 5 are informational), and the docs build. The PR will trigger `banked`, which took about 100 minutes here. Not run: `release.yml`, which the
+  sprint changed (G1), apart from its self-test.
+* **From Z0's audit of the diff:** authors right on all 228 commits; three merge commits without the trailer, as known; no file of valdb. **For the user before the
+  PR opens:** the bundle describes what the private inputs say (card numbers, σ values, the one line that CMS adds to `setcuts.f`, the branch and its layout). `main`
+  already names cards, σ values and the repository, but not the patch.
