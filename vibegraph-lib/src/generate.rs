@@ -431,9 +431,10 @@ pub fn generate(
 /// artifact, the same budget and rule, on `seed` itself.
 ///
 /// What `integrate` and `scan-maxima` store
-/// ([`IntegrateArtifact::stored_maxima`]). A generation whose scan seed is `seed`, under the same budget and rule,
-/// reproduces these maxima bit for bit, whatever its thread count: each
-/// channel's scan is a function of its own streams alone.
+/// ([`IntegrateArtifact::stored_maxima`]). A generation whose scan seed is
+/// `seed`, under the same budget and rule, reproduces these maxima bit for bit,
+/// whatever its thread count: each channel's scan is a function of its own
+/// streams alone.
 ///
 /// A raised `stop` abandons the scan ([`GenerateError::ScanStopped`]); one that
 /// is never raised changes nothing the scan draws.

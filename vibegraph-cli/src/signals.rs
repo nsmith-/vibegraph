@@ -25,8 +25,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static SAMPLING: AtomicBool = AtomicBool::new(false);
 
-/// Mark the integration's iteration loop, or the scan, as about to start, from which point
-/// the first SIGTERM or SIGINT asks for a stop instead of ending the process.
+/// Mark the integration's iteration loop, or `scan-maxima`'s scan, as about to
+/// start, from which point the first SIGTERM or SIGINT asks for a stop instead
+/// of ending the process.
 pub(crate) fn sampling_started() {
     SAMPLING.store(true, Ordering::SeqCst);
 }

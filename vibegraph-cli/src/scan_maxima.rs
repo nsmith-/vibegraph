@@ -88,8 +88,9 @@ struct ScanMaximaResult {
     draws: usize,
 }
 
-/// Refuse an output that exists, unless `force`, and one whose directory does
-/// not. Both are known before a scan whose artifact could not be written.
+/// Refuse an output that exists, unless `force`, one that is a directory, and
+/// one whose directory does not exist: all are known before a scan whose
+/// artifact could not be written.
 fn check_output(output: &Path, force: bool) -> Result<(), CliError> {
     if !force && output.exists() {
         return Err(err(
@@ -98,6 +99,12 @@ fn check_output(output: &Path, force: bool) -> Result<(), CliError> {
                 "{} already exists (pass --force to overwrite)",
                 output.display()
             ),
+        ));
+    }
+    if output.is_dir() {
+        return Err(err(
+            ErrorKind::Io,
+            format!("cannot write {}: it is a directory", output.display()),
         ));
     }
     match output.parent() {

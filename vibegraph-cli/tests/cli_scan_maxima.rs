@@ -334,20 +334,30 @@ fn a_flag_against_a_chosen_scan_warns_and_keeps_the_other_setting() {
 }
 
 /// On one seed a larger multiple of the budget extends the same scan: at
-/// truncation 0 no channel's maximum falls, and some rise.
+/// truncation 0 no channel's maximum falls at any step from `share` to
+/// `share*4`, and some rise. Scans on streams of their own would pass by chance
+/// about three times in ten thousand.
 #[test]
 fn a_larger_budget_never_lowers_a_maximum() {
     let session = one_part();
-    session.result(&format!(
-        "scan-maxima {GRID} -o share.bin.zst --scan-points share"
-    ));
-    let maxima = |name| {
-        let stored = session.artifact(name).stored_maxima.expect("maxima");
-        stored.channels.iter().map(|c| c.w_max).collect::<Vec<_>>()
-    };
-    let (small, large) = (maxima("share.bin.zst"), maxima("chosen.bin.zst"));
-    assert!(small.iter().zip(&large).all(|(s, l)| s <= l));
-    assert!(small.iter().zip(&large).any(|(s, l)| s < l));
+    let ladder: Vec<Vec<f64>> = ["share", "share*2", "share*3", "share*4"]
+        .iter()
+        .map(|budget| {
+            session.result(&format!(
+                "scan-maxima {GRID} -o ladder.bin.zst --scan-points {budget} --force"
+            ));
+            let stored = session.artifact("ladder.bin.zst").stored_maxima;
+            let channels = stored.expect("maxima").channels;
+            channels.iter().map(|c| c.w_max).collect()
+        })
+        .collect();
+    for step in ladder.windows(2) {
+        assert!(
+            step[0].iter().zip(&step[1]).all(|(s, l)| s <= l),
+            "a maximum fell: {ladder:?}"
+        );
+    }
+    assert_ne!(ladder[0], ladder[3], "no maximum rose");
 }
 
 /// An artifact as a build of format 30 wrote it, which has neither the record of
@@ -436,7 +446,7 @@ fn only_the_maxima_and_their_record_change() {
 }
 
 /// An output that exists is refused without `--force`, before the artifact is
-/// even read, and keeps its bytes; so is one in a directory that is not there.
+/// even read, and keeps its bytes; so is one in a directory that is not there, and a directory.
 /// With `--force` an artifact is replaced in place.
 #[test]
 fn an_existing_output_needs_force() {
@@ -455,8 +465,10 @@ fn an_existing_output_needs_force() {
             "{why}"
         );
     }
-    let why = session.refusal("scan-maxima no-such-file -o nowhere/out.bin.zst");
-    assert_eq!(why["error_kind"], "io", "{why}");
+    for output in ["nowhere/out.bin.zst", "run --force"] {
+        let why = session.refusal(&format!("scan-maxima no-such-file -o {output}"));
+        assert_eq!(why["error_kind"], "io", "{why}");
+    }
     assert!(std::fs::read(&copy).unwrap() == before);
 
     session.result("scan-maxima in-place.bin.zst -o in-place.bin.zst --scan-points share --force");
