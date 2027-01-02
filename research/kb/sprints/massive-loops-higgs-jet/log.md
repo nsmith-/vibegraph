@@ -135,3 +135,45 @@
   Two items filed (no value at small `pT`; MadGraph's cards need an
   edit). For H1: the command hard-wires massless loops; the Higgs
   scale goes through `with_scales`; two outgoing particles only.
+* **M2 merged** (`claude/mlh-M2` at `91794c06`): closed loops of b and t
+  in the engine; `OneLoopProvider::new` stays the decoupled theory and
+  `with_quark_loops(model, QuarkLoops::Every)` is the full content.
+  *Agent-run* on `c9f41e3e`: fmt, both clippy lines, workspace and
+  hermetic 3244 passed, 0 failed, 67 ignored; poles 1.7e-13 against
+  MadLoop; finite parts on RA's bank per helicity, seven processes, 20
+  points, three variants, worst 1e-10 of the point's Born. **A
+  tolerance was loosened after a reading**: per row from 5e-9 to 1e-7,
+  for one row at 2e-8 of its own small Born; to read in the report.
+  Size in `p p > e+ e- j` up to 1.8% of the Born, opposite in sign for
+  up- and down-type quarks; no hadronic cross section yet. *Manager-
+  run* on the merged tip `15c6d03`: fmt, clippy; hermetic running.
+  The item on missing massive loops deleted; one filed (anomaly check
+  and flavour-changing vertices).
+* **H1 and M3 dispatched** (02:50 UTC, Opus):
+  `session_01Cw9Vevx4jbmAB1j35P38B8` on `claude/mlh-H1`,
+  `session_01Cw9Veuz2n11e1B7BiPMagD` on `claude/mlh-M3`.
+* **Hermetic on `15c6d03`** (M1, C1, I1, M2, RA together,
+  *manager-run*): 3244 passed, 0 failed, 67 ignored.
+* **`g g > a a` cross section against MadGraph** (*manager-run*, tip
+  binary, RB's cards with `nhel` set to 0, `--target-rel 0.003`, 13
+  TeV, both photons above 40 GeV within 2.5, `NNPDF30_nlo_as_0118_nf_4`):
+  seeds 1 to 5 give 2.7905, 2.7859, 2.7895, 2.7928, 2.8007 pb, each ±
+  0.0038; unweighted mean **2.7919 ± 0.0025**, χ²/dof 2.11, against
+  MadGraph's **2.7944 ± 0.0057** (−0.4σ) and the closed form's 2.7912.
+  Exit criterion 5 is met for massless loops: per point against MadLoop
+  and the closed form, and in the cross section. Two false starts of
+  mine before it (a missing path to the sets; a job that died with its
+  shell).
+* **H1, interim** (*agent-run*, `0b4b3bb4`): amplitudes with the top
+  loop against RA's bank per helicity and colour, 30 points each:
+  `g g > h` 3.5e-13, `g g > h g` 4.4e-11, `g u > h u` 4.7e-15,
+  `u u~ > h g` 1.0e-12; `g g > h g g` 8e-10; `g g > h h` 3.2e-6 in the
+  sum with one point refused and **a tolerance set after the reading**.
+  First cross section, one seed: 11.89 ± 0.08 fb above 400 GeV.
+* **M3, interim** (*agent-run*, `b0dded02`): virtuals with the top in
+  the loops against a new MadLoop bank at two scales, 1.3e-12 to
+  2.9e-10; five running flavours pinned by the scale dependence; the
+  axial triangle is +0.77% and −0.60% of the Born for `u u~` and
+  `d d~ > z g` at one point. `/ t` with a massless b is refused as
+  anomalous where aMC@NLO computes it: the refusal stays, and RB's
+  `/ t` row has no counterpart.
