@@ -19,6 +19,7 @@ use vibegraph::nlo::mcatnlo::integrand::MatchedIntegrand;
 use vibegraph::nlo::mcatnlo::run_card::{
     matched_processes, matched_scales, merged_sample, MatchedRunError,
 };
+use vibegraph::nlo::virtuals::left_out::Recorded;
 use vibegraph::nlo::virtuals::VirtualProvider;
 use vibegraph::oneloop::amplitude::provider::QuarkLoops;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
@@ -213,7 +214,7 @@ pub(super) fn run(
 ) -> Result<(), CliError> {
     let Setup {
         mode,
-        source,
+        mut source,
         process: name,
         proc_card,
         param_card,
@@ -240,7 +241,9 @@ pub(super) fn run(
         .provider(&loaded.model)
         .map_err(|e| err(ErrorKind::Model, format!("failed to load model: {e}")))?;
     matched_scales(&run_card).map_err(refused)?;
-    let processes = processes(sets, evaluated, provider.as_ref(), &run_card)?;
+    let provider = Recorded::new(provider.as_ref());
+    let processes = processes(sets, evaluated, &provider, &run_card)?;
+    source.note_left_out(provider.quarks_left_out());
     let borns = processes.iter().map(|process| process.borns().len());
     compile.size("subprocesses", borns.sum());
     compile.end();

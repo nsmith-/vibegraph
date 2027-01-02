@@ -9,9 +9,7 @@
 use serde::Serialize;
 use tracing::{info, warn};
 use vibegraph::diagrams::DiagramSet;
-use vibegraph::nlo::virtuals::left_out::quarks_left_out;
 use vibegraph::nlo::virtuals::{QuarkLineProvider, VirtualRefusal};
-use vibegraph::oneloop::amplitude::provider::QuarkLoops;
 use vibegraph::runcard::amcatnlo::NloRunCard;
 use vibegraph::runcard::BeamMode;
 use vibegraph::ufo::EvaluatedModel;
@@ -154,18 +152,10 @@ impl Source {
         }
     }
 
-    /// Record what the loops leave out of the amplitudes of `borns`, and warn of it. The
-    /// closed form has no closed loop to leave out.
-    pub(super) fn note_left_out(
-        &mut self,
-        borns: &[DiagramSet],
-        model: &EvaluatedModel,
-        quarks: QuarkLoops,
-    ) {
-        if self.provider != "loops" {
-            return;
-        }
-        self.quarks_left_out = quarks_left_out(borns, model, quarks);
+    /// Record the massive quarks whose closed loops the amplitudes leave out, and warn of
+    /// them.
+    pub(super) fn note_left_out(&mut self, quarks: Vec<String>) {
+        self.quarks_left_out = quarks;
         if !self.quarks_left_out.is_empty() {
             warn!(
                 "the one-loop amplitudes leave out the closed loops of the massive quarks {}, as \

@@ -426,7 +426,9 @@ MadGraph. A warning then names them and the result lists them
 (`quarks_left_out`). An exclusion takes out all of the model's massive quarks,
 the same on every line of the card, and any other one is refused. So is `/ t`
 with a massless `b` where a closed quark loop couples to a `Z`: without the `t`
-the result would have an axial anomaly. aMC@NLO computes that case.
+the result would have an axial anomaly and be no prediction of a five-flavour
+theory. aMC@NLO computes that case, so a cross section it gives for
+`p p > e+ e- j / t [QCD]` under `loop_sm-no_b_mass` has no counterpart here.
 
 ### The run card of a `[QCD]` process
 

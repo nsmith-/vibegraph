@@ -67,8 +67,8 @@ impl LoopAmplitude {
     }
 
     /// The loop diagrams that were left out.
-    fn omitted(&self) -> Omitted {
-        self.omitted
+    fn omitted(&self) -> &Omitted {
+        &self.omitted
     }
 }
 
