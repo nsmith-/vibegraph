@@ -509,3 +509,4 @@
   falls to 0.31 of the better one on card 709's operator.
 * **`u u > u u g g` is settled:** I1's card has `mmjj = 100`, and on the orchestrator's card I1 gets the orchestrator's numbers. With the pair-mass cut, inverse-square at a small budget is refused on some seeds and reads low by up to 4 to 5 of
   its own errors on the worst. The code does not use such a cut for the floor of ŝ ([item](../../backlog/performance/pair-mass-cuts-give-no-shat-floor.md)).
+* M1's `validate.sh` on 38d055fe (with T1, I1 and D2's first part): 3379 passed, 0 failed, 120 ignored; 215 of 220 cells pass, 5 are warnings not enforced. M1 archived.
