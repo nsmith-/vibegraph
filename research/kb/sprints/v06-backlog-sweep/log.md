@@ -200,3 +200,42 @@
   changes no source file. Re-run by the orchestrator: `cut_decisions`. Not re-run: the MadEvent cross
   sections and R2's own σ readers. For T1: the comments on `refuse_misset_floor` call MadEvent's τ minimum a
   limit, and it is only a scale of the map. V1's brief is written.
+* **A1 found that neutral vertices are wrong too,** at real coefficients. Filed and added to A1:
+  `vertex-momentum-signs-wrong-on-neutral-fermion-vertices` (high). Not re-run by the orchestrator yet.
+  V1 is running (`session_01Cw9Vet6AaWVCSvWZWZdXek`), and the briefs of T1, K1 and M1 are written.
+* **Hermetic gate on 13f33c92** (G1, C1, U1, M0 and R1 merged), run by the orchestrator without the
+  submodule: `cargo fmt` and both `clippy` forms clean, 2648 passed, 0 failed, 32 ignored, and the four
+  script self-tests pass.
+* **R2 is complete.** Its gate on b13f1859 passes in both checkouts, 2637 passed and 0 failed, and the three
+  proton σ readers pass. Only its report changed since the merge.
+* **H1 merged** (72caaf3c): the memory limits already held on the starting commit, and the session adds one
+  heap test and no production change. The item is closed after the orchestrator's own run of
+  `g g > g g g g g`. Not re-run here: card 986 (9.0 GB) and the mutation. For P1: the channels phase took 616 of
+  805 s on `p p > 5j --check`, and adds no memory.
+* **Hermetic gate on 4ff66068** (G2, X1, S2 and R2 added), run by the orchestrator without the submodule:
+  `cargo fmt` and both `clippy` forms clean, 2690 passed, 0 failed, 32 ignored, script self-tests pass.
+* **S1 merged** (08bf1e6c): the scale offset of `uux_to_ccx_emmm_qcd0` is MadEvent's, and
+  `two-to-six-scale-spectrum-offset-vs-madevent` closes by its second branch. Checked by the orchestrator, in
+  MadGraph's source: `super_auto_dsig_group_v4.inc:805` builds `P1` and line 842 passes `PP`; and `checkbw`
+  clears only the flags of the current configuration, so those of another one survive. Not re-run: the
+  numbers, which need a dump that takes 35 minutes, and the corrected MadEvent. Filed:
+  `validation/event-record-scale-census-first-call`. S1 goes on with the defect register, its dump writer and a
+  comment.
+* **D1, interim.** Fermion stitches are in (85e2255) and being gated. The heavy-neutral-lepton model could not
+  be downloaded there: the session's permission check refused it, and nobody worked around that. Its two rows
+  become "unmeasured" and go on the close-out's list for the owner.
+* **A1, interim, before its fix** (8bf79330). Re-run by the orchestrator: all 26 rows of the bilinear toy model disagree
+  with MadGraph, the worst graph of each by 0.3 to 2.1 in relative terms, and `u d~ > s+ z`'s |M|² by 35%. The toy
+  turns on many structures at random couplings, so this is the size of the error class and not of a
+  published result. The fix, uncommitted there, is reported to bring all of them into agreement.
+* **P1, interim.** The channels phase is the group draw's calibration: |M|² of every flavour group at 2000 fixed
+  points, one at a time on one thread. Nothing is computed twice. It may evaluate them in lanes and on all
+  threads, in `calibrate_group_draw_in_scope` only, with artifacts byte-identical. Fewer points would cut more
+  but move every fixed-seed number, so that is not done.
+* **H1's item closed.** The orchestrator's own run of `integrate --check` on `g g > g g g g g`, release build of
+  72caaf3c at `-j 4`, ends with rc 0 after the channels phase at a peak RSS of 1 070 224 kB, against 1 037 736 kB in
+  H1's report and the limit of 2 GB. The heap test reads 21.7 MB over 18.3 MB, as reported.
+* **V1, interim.** Item 1 is pushed (528f71a2) and not merged: each process line vetoes its own `$` list, where
+  such cards were refused. Its numbers, not re-run yet: `dy_two_lists` 481.93(24) against MadEvent's 481.89(34)
+  pb over 5 seeds a side; 96 other cards enumerate to identical artifacts. Read by the orchestrator: the flat
+  list that the reweighting still takes only feeds its refusal of every `$` card.

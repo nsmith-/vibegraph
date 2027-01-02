@@ -197,16 +197,16 @@ Mutations, each run and reverted:
 
 ## Gate
 
-The results below are from the earlier merge `8df6c12c`. The gate is being run again on
-`b13f185`, which merges a later integration branch; its results are not in yet.
+On `b13f185`, which has the integration branch merged in. The commits after it change
+only this report.
 
 | command | result |
 |---|---|
 | `cargo fmt --all --check` | ok |
 | `cargo clippy --workspace --all-targets -- -D warnings` | ok |
 | the same with both `extended-validation` features | ok |
-| `cargo test --workspace --no-fail-fast` | 2624 passed, 0 failed, 30 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2624 passed, 0 failed, 30 ignored |
+| `cargo test --workspace --no-fail-fast` | 2637 passed, 0 failed, 31 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2637 passed, 0 failed, 31 ignored |
 | `cargo test -p vibegraph --features extended-validation --test cli_refused_card_sigma_proton` | 3 passed |
 | `scripts/check-tracked-files.sh` | ok |
 | `python3 scripts/kb.py lint` | 0 errors |
@@ -245,7 +245,8 @@ neutrinos and refuses other invisible candidates
   minimum a limit that can remove phase space. By the reading above it only makes
   that region unsampled. Not changed: not this session's file.
 - **A fixed-energy card whose process lines have different external particles is
-  refused** (`b b~ > ta+ ta-` with `b b~ > mu+ mu-`). No backlog item names it by that message.
+  refused** (`b b~ > ta+ ta-` with `b b~ > mu+ mu-`). Already filed:
+  `fixed-energy-path-refuses-multi-flavour-card`.
 - `generate_events` lost one seed to the known `libgammaUPC.a` compile race; the
   seed helper caught it and a rerun passed.
 
