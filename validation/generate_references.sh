@@ -168,12 +168,15 @@ stage_refs() {
   vg_say ">>> decay_chain_amplitudes.json — standalone |M|^2 of MadGraph's single pairing"
   python "$MG/gen_decay_chain_amplitudes.py"
 
-  # A SMEFTsim row imports the model build.sh stages under output/models.
+  # The SMEFTsim and toy rows import the models build.sh stages under output/models.
   if [ -d "$MG/output/models" ]; then
     vg_say ">>> standalone/*.json — standalone per-helicity, per-flow JAMPs (cached per key)"
     python "$MG/gen_standalone_jamps.py" all
+
+    vg_say ">>> chain_jamps/*.json — standalone amplitudes of decay chains and \$ lists"
+    python "$MG/gen_chain_jamps.py" all
   else
-    vg_die "standalone/*.json needs the models the madgraph stage stages under output/models"
+    vg_die "standalone/*.json and chain_jamps/*.json need the models the madgraph stage stages under output/models"
   fi
 
   vg_say ">>> alphas/reference.csv — MadGraph's alfas_functions.f on a grid"

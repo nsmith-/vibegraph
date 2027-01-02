@@ -56,7 +56,7 @@ offset is there on all three, with the same sign and size.
 ## The data
 
 `steering/sprint-p-inputs` was not in valdb (checked once), so I regenerated the dump.
-- σ equals the bank's, 7.142754e-7 ± 2.167e-9 pb. The event sample does not: about 6800
+- σ equals the bank's, 7.142754e-7 ± 2.167e-9 pb. The event sample does not: 4481
   of 10 000 events are shared. The row is on the script's off-host exclusion list,
   and its dump's hash differs from the manifest's for that reason.
 - **The harness reproduces MadEvent first.** The existing engine test passes on this
@@ -188,3 +188,42 @@ After this branch only sprint records link to the item.
    they make this row's record agree. `isbw` is not in
    `validation/madgraph-defects.md`, and whether to report it upstream is the owner's
    choice. Closes when it is listed there.
+
+## After the merge
+
+Four follow-ups the orchestrator asked for, after S1 was merged as `08bf1e6c`.
+
+- **`SCALE_INFO_ROWS`** (`validate_samples.rs`): the comment gives the cause and the
+  current numbers. Comment only.
+- **`wrappers/ktdump.f`**: a record keeps its reals raw and formats them when it is
+  written. Byte comparison, old file against new:
+
+  | input | lines | result |
+  |---|---|---|
+  | every writer routine, on zeros, denormals, infinities, NaN, reals whose bytes are blanks or the markers, extreme integers, and 80 000 random bit patterns | 228 678 | identical, sha256 `5e03e808…38acc5` |
+  | channel G17 of this row, after the `SHARD` line, which holds a path and a pid | 88 419 | identical, sha256 `361a3afd…45a76a` |
+
+  G17 went from 78.9 s to 4.7 s. **Nothing depends on the file's hash:** the dump
+  manifests hash the dumps, whose bytes do not change, no gate reads those hashes, and
+  the dumps are outside the reference bundle. One limit moved: a record over the
+  buffer's length is dropped and counted, and raw reals are shorter, so a record that
+  was dropped before can now fit. No matched (`ickkw = 1`) replay was run.
+- **The stale flags** are in `madgraph-defects.md`, and the first-call entry covers the
+  event record. The draft is `research/upstream/madgraph-checkbw-stale-on-shell-flags/`,
+  with a MadGraph-only reproducer that was run on 3.7.1: same σ, and `SCALUP` differs on
+  27 of 4563 shared events, against 0 in three comparisons of stock runs. The latest
+  LTS and release are not checked. Filing is the owner's.
+- **The policy row** proposes a registered deviation. α_s(μR)² on the 86 events moves by
+  0.84–1.34, +26 % on average and +0.22 % over the sample. That is this row's kinematics
+  reweighted; no cross section that reads the scale was measured.
+
+| gate | result |
+|---|---|
+| `cargo fmt --all --check`; clippy plain; clippy with both features | rc 0 each |
+| `validate_samples`, its five quick tests | 5 passed, 0 failed |
+| `madevents_printed_scales_miss_the_draw_its_channels_follow` | passed, −0.24σ and −26.99σ |
+| `scripts/test-madevent-checks.sh`; `pixi run test-kt-replay-check` | all cases passed; OK |
+| `pixi run kb-lint` | 0 errors |
+
+The three banked and long samples tests were not rerun: only a comment changed in
+their file.

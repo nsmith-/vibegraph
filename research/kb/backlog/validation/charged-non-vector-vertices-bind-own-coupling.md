@@ -36,3 +36,8 @@ vertices, as known-wrong comparisons. The chiral scalars are wrong at complex co
 charged `Sigma` dipole with a projector, and a charged vertex that reads a fermion's momentum, are
 wrong at **real** coefficients too, by 14% and 48% on their rows. Without a fix, such a vertex should be
 refused.
+
+**Wrong at default parameters in public models (A1's census, 2027-01-02).** It compares the bound values of 296
+models. `2HDM_UFO` and `2HDM_NLO` have 108 such terms each, flavour-changing neutral Yukawas among them;
+the 331 model has 108, `TopFCNC_model_ATLAS` 24, `ALP_chiral_UFO` 16, five NMSSM models 8 each, and the Zp2HDM,
+SeesawTypeIII and RPVMSSM archives 3 to 6 each. The MSSM of the MadGraph checkout has none at its default card.

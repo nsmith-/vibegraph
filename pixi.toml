@@ -271,6 +271,9 @@ bank-seeded-sigma = { cmd = "bash validation/madgraph/bank_seeded_sigma.sh", dep
 # MadGraph standalone per-helicity, per-flow JAMPs for every standalone table;
 # the SMEFTsim row reads the models build.sh stages
 generate-standalone-jamps = { cmd = "python validation/madgraph/gen_standalone_jamps.py all", depends-on = ["build-diagrams"] }
+# MadGraph standalone per-diagram, per-helicity amplitudes for decay chains and `$`
+# lists; the toy rows read the model build.sh stages
+generate-chain-jamps = { cmd = "python validation/madgraph/gen_chain_jamps.py all", depends-on = ["build-diagrams"] }
 # The SM UFO's analytic two-body widths (decays.py) as MadGraph's model_reader
 # evaluates them on restrict_default — the hermetic 1 -> 2 width oracle
 dump-sm-decay-widths = "python validation/madgraph/dump_sm_decay_widths.py"
