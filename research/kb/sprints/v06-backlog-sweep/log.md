@@ -167,3 +167,12 @@
   or keep refusing it by name; add `gen_chain_jamps.py` to `pixi.toml` and
   `validation/generate_references.sh`. For Y1: `toy-ufo-models.md` still calls the Majorana and FNV toys
   refusal fixtures without a MadGraph row, and `standalone_jamps.rs` has rows for both.
+* **G2 merged** (05a6c7e4); the README conflict was resolved by keeping all three toy sections. Re-run by
+  the orchestrator in MadGraph 3.7.1 itself, on the negative-order toy: `fw~ fw > xw xw xw` has 9 diagrams
+  at `QED==1`, 12 at `QED<=1` and 16 at `QED>-1`, and `xw xw > xw xw QED==0` has 3. So G2's Found 1 is real:
+  `==` gives a **wrong cross section without a message** on a model with negative orders. Not re-run: the
+  mutations, and the amplitude gates. Closed: its five items. Filed:
+  `order-equality-keeps-diagrams-madgraph-drops` (high), `order-above-negative-value-keeps-too-many`,
+  `helicity-filter-keeps-vanishing-interferences`.
+* **Added to the sprint:** the first two of those, given to G2, which already has the fix measured. D1 and
+  V1 start from its branch, since they share `diagrams/`.
