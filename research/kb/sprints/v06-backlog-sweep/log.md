@@ -126,3 +126,7 @@
     `madevent-seed-drivers-drop-failed-compiles`. `gen_pta_windows.sh` on the bundle was
     already filed (`pta-windows-need-full-mg-work-area`). The three copies of
     `silence_madgraph_ui` go to Y1.
+* **Decision [P5](decisions/P5-chi2-per-dof-over-the-residuals-own-variance.md)**: the pooled χ²/dof fails
+  the condition set for it (it drops the warning on all 13 flagged runs of a heavy-tailed
+  card), so it is used for channels only. Runs and parts get a form with the residual's own
+  variance. M2 writes the sentence into schema 4's notes.
