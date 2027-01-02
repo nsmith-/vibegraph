@@ -5,14 +5,15 @@ description: "g g > a a and p p > a a [noborn=QCD] run; every helicity agrees wi
 status: draft
 tags: [loop-induced, one-loop, cli, photons, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-01}
-sources: [d009253f, 7e6dee1a, f7eac41c, cf59b393, f032203d]
+sources: [d009253f, 7e6dee1a, f7eac41c, cf59b393, f032203d, 5685d705]
 ---
 Branch `claude/mlh-I1`. `d009253f` is the amplitude, `7e6dee1a` the card, the integrand and
 the command, `f032203d` the comparison with MadLoop. `f7eac41c` merges RA's points
-(`8c1d8391` of `claude/fxfx-S3`) and `cf59b393` merges `feat-nlo`. The gate runs on `f032203d`.
+(`8c1d8391` of `claude/fxfx-S3`) and `cf59b393` merges `feat-nlo`. `5685d705` is
+the rounding bound's derivation and a note in the docs; the gate runs on it.
 
 Parts 1 to 3 of [the brief](I1.md) are done. **Open: oracle 3.** There is no MadGraph cross
-section to compare with. RB had pushed nothing for this sprint when I last fetched, and its
+section to compare with. RB had not pushed it when I last fetched `claude/fxfx-R6`, and its
 PDF set is not on this machine, where I had no consent to fetch it. What stands in for it is a
 quadrature of the closed form, which shares the PDF and the run card with the code under test.
 
@@ -75,9 +76,14 @@ one: on the low side, but five seeds cannot calibrate it. No point was lost.
 
 **A tolerance was changed after it was read.** I fixed 1e-9 for the closed forms beforehand, and
 `g a > g a` exceeded it once, at 1.2e-9 at its most forward point. The bound is now
-`1e-10 + 10 ε (p_T²/ŝ)^-4`. The exponent is the four divisions by a Gram determinant that a box
-of rank four takes; the prefactor is a choice. RA's points arrived after that and were not used
-to set it: they go 50 times further in energy and nearer the beam, and reach 0.07 of it.
+`1e-10 + 10 ε x^-4` with `x = p_T²/ŝ`. The derivation is in the test's doc comment: relative to
+the size of its terms the Gram determinant of a massless box is `2x`, and the reduction divides by
+it once per rank, so four times. The factor 10 is a choice, for the number of terms.
+
+It is not fitted to that point. RA's bank arrived after the bound was written and was not used to
+set it. Over its 29 points with a value, `x` runs from 0.0044 to 0.24 and the worst deviation from
+1.4e-7 to 1.5e-14. A straight line through the logarithms has slope −3.95, where the derivation
+says −4. The largest deviation is 0.73 of `ε x^-4`, and 0.07 of the bound.
 
 **One MadLoop point has no value here**: √s = 5 TeV, `p_T` = 100 GeV, `p_T²/ŝ` = 4·10⁻⁴. Its error
 estimate is 2.7%, the cut is 1%, so the amplitude reports `Inaccurate`. Below 10⁻³ that is the
@@ -100,12 +106,15 @@ Made in a copy of the tree, one at a time, never committed. All were caught.
 | lower end of the luminosity range 1.5 times higher | coverage of the map, the integral of σ |
 | range of the scattering angle 0.9 of itself | coverage of the map, the integral of σ |
 
-The MadLoop tests were added after this run and were not mutated. They compare the same quantity
-as the closed forms with the same bound.
+The MadLoop tests were added later and mutated in a second run. With one direction of the quark
+line dropped, every `g g > a a` value is a quarter of MadLoop's: the two directions are equal, and
+together they double the amplitude. Without R2, `g g > a a` is off by 0.55 and `g g > a g` by 0.51.
+Without one topology both are `Divergent`. In `g g > a g` dropping a direction was not tested: the
+mutation's own code, which picks the direction, does not handle that process.
 
 ## Gate
 
-On `f032203d`. **The two test runs have not finished; their results are not in yet.**
+On `5685d705`. **The two test runs have not finished; their results are not in yet.**
 
 - `cargo fmt --all --check`: passed.
 - `cargo clippy --workspace --all-targets -- -D warnings`, and with both `extended-validation`
@@ -142,7 +151,7 @@ InducedAmplitude::compile(&DiagramSet, &BTreeMap<String, i64>, &LoopModel, &Eval
   the content as an argument. `√(m_H² + p_T²)` is no run-card scale: give it to `with_scales`.
   `g g > h g` has a soft and a collinear limit, so it needs the `p_T` floor.
 - **H1**: RA's bank also has `g g > a a` with the top loop, at the same 30 points.
-- **Merging**, tried against `f032203d`: M1 (`8f72ea38`) merges cleanly. M2 (`69472d6b`) conflicts
+- **Merging**, tried against `f032203d`: M1 (`8f72ea38`) merges cleanly. M2 (`69472d6b`; it has moved since) conflicts
   in `oneloop/diagrams/mod.rs`, where my `LoopContent::allows` stands beside the function it
   renamed: keep both. C1 (`7879825e`) conflicts in `vibegraph-cli/src/integrate.rs` (module list,
   the type of `args.virtuals`, the model loading, the output path) and in
@@ -158,8 +167,9 @@ InducedAmplitude::compile(&DiagramSet, &BTreeMap<String, i64>, &LoopModel, &Eval
 - RA's and RB's files are on `claude/fxfx-S3` and `claude/fxfx-R6`, not on `claude/mlh-RA` and
   `-RB`.
 - `p p > a a [noborn=QCD]` contains `q q~ > a a`, which has a tree. Its squared loop is infrared
-  divergent, so it is left out with a warning, and the cross section is `g g > a a` alone.
-  Whether MadGraph does the same is RB's to measure; the comparison needs the answer.
+  divergent, so it is left out with a warning and the cross section is `g g > a a` alone. RB found by
+  a run that MadGraph keeps those subprocesses, and banks `g g > a a / t [noborn=QCD]` instead. That
+  is the line to compare; the docs say where the two differ.
 - I edited one file outside its list: a table row in `README.md`.
 - `g g > a g` has no reference in RA's bank. I generated my two points with the pinned MadGraph
   (a copy of the submodule, `gfortran` from the distribution, `[sqrvirt=QCD]`); the command is in
