@@ -84,7 +84,7 @@ fn met_and_isolation_rows() {
 ///
 /// On the other two cards MadEvent does not: its seeds average 0.6% and 1.2% below the
 /// same runs with `smin` held under the cuts' bound. The table's rows are those runs,
-/// and it keeps the stock ones beside them. A card marked `Refuses` is not run here.
+/// and it keeps the stock ones beside them.
 #[test]
 fn smin_above_cuts_rows() {
     let table = Table::load("smin_above_cuts_sigma_reference.json");
@@ -95,7 +95,12 @@ fn smin_above_cuts_rows() {
             "dsqrt_shat=40",
             Today::Deviates { target_rel: 2e-3 },
         ),
-        ("wj_rank_mixed", "", Today::Refuses("ptj1min")),
+        ("wj_rank_mixed", "", Today::Agrees { target_rel: 2e-3 }),
+        (
+            "wj_rank_mixed",
+            "dsqrt_shat=300",
+            Today::Deviates { target_rel: 2e-3 },
+        ),
         ("hbb_pdg_three", "", Today::Agrees { target_rel: 2e-3 }),
     ]);
 }

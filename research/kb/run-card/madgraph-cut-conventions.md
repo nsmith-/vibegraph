@@ -161,10 +161,10 @@ read low. The `smin_above_cuts` rows of `gen_refused_card_sigma.sh` are one card
 each kind, at beam energies low enough for MadEvent to reach the interval:
 
 - a negative `misset` runs here, and MadEvent agrees;
-- three per-PDG codes run here. Stock MadEvent reads 1.2 % low, with an error that does not
-  show it, and agrees once its `smin` is held below what the cuts allow; the row compares
-  with those runs;
-- the mixed ranked class is refused. MadEvent reads 0.6 % low in the same way.
+- the mixed ranked class and the three per-PDG codes run here. Stock MadEvent reads 0.6 %
+  and 1.2 % low, with errors that do not show it, and agrees once its `smin` is held below
+  what the cuts allow; the two rows compare with those runs
+  ([registered](../validation/madgraph-defect-policy.md)).
 
 `cutuse = 1` with a jet bound on is refused, since
 its "all fail" rule is not implemented.

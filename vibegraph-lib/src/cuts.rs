@@ -121,10 +121,8 @@
 //!   lepton between its bounds, `do_cuts` not read, with `cutuse = 0` ([`RankCut`]).
 //!   MadEvent folds the minima into the scale of its `τ` map (`setcuts.f:534-566`,
 //!   `:639-670`); the floor here derives its own bound from them
-//!   ([`Cuts::shat_min`]). Two cases are refused: `cutuse = 1` with a jet bound
-//!   on, a rule not applied here, and a ranked class that mixes cut and uncut
-//!   members under a single-leg minimum, where MadEvent's scale can exceed what
-//!   the cuts imply.
+//!   ([`Cuts::shat_min`]). `cutuse = 1` with a jet bound on, a rule not applied
+//!   here, is refused.
 //!
 //! - **Missing transverse momentum** (`misset`, `missetmax`, `cuts.f:346-383`): the
 //!   vector sum of the neutrinos' transverse momenta, and of the particles the
@@ -1243,61 +1241,6 @@ fn rank_min_name(c: char, n: usize) -> &'static str {
     }
 }
 
-/// Refuse the card on which the scale of MadEvent's `τ` map from a ranked class
-/// can rise above the cuts.
-///
-/// `setcuts.f:534-566` (jets) and `:639-670` (leptons) add one term per member,
-/// in leg order, to the class's transverse sum: a cut member (`do_cuts`) takes
-/// `max(e{c}, pt{c}, …, pt{k}min, …)` and an uncut one only the rank minima.
-/// With every member cut, or none, that sum is a lower bound on the members'
-/// summed transverse momentum, which `√ŝ` bounds.
-/// Where a class mixes the two (decay products under `cut_decays = F`, or a jet
-/// above 20 GeV, beside cut members) with a positive rank minimum and a
-/// positive single-leg minimum, the rank minimum can land on an uncut member's
-/// term while the hardest member is a cut one, counting the hardest member's
-/// bound twice: MadEvent then draws almost no point between what the cuts allow
-/// and that scale, though its cross section includes the interval (module notes,
-/// "MadEvent's `smin`"). Its runs of `p p > w+ j, w+ > u d~` at 1 TeV with 100 GeV
-/// minima read 0.6% low.
-fn refuse_rank_smin_overcount(
-    rc: &RunCard,
-    infos: &[LegInfo],
-    r: &RankCut,
-) -> Result<(), CutError> {
-    if !r.has_min() {
-        return Ok(());
-    }
-    let members: Vec<&LegInfo> = infos
-        .iter()
-        .filter(|i| r.members.contains(&i.idx))
-        .collect();
-    let Some(letter) = members.first().and_then(|i| i.letter) else {
-        return Ok(());
-    };
-    let cut = members.iter().filter(|i| i.do_cuts).count();
-    if cut == 0 || cut == members.len() {
-        return Ok(());
-    }
-    let c = letter_char(letter);
-    let single = rc.float(&format!("pt{c}")).max(rc.float(&format!("e{c}")));
-    if single <= 0.0 {
-        return Ok(());
-    }
-    let n = (1..=4).find(|&n| r.min[n - 1] > 0.0).unwrap_or(1);
-    Err(CutError::ValueRefused {
-        field: rank_min_name(c, n),
-        value: r.min[n - 1].to_string(),
-        reason: format!(
-            "this subprocess ranks {cut} cut and {} uncut {} (decay products under \
-             cut_decays = F, or legs above 20 GeV) together, and with pt{c} or e{c} positive \
-             the scale of MadGraph's tau map (setcuts.f smin) can count the hardest one's bound \
-             twice and leave points that pass every cut almost unsampled, which is not reproduced",
-            members.len() - cut,
-            if c == 'j' { "jets" } else { "charged leptons" }
-        ),
-    })
-}
-
 /// The rank cuts on one point ([`RankCut`]).
 fn rank_ok<F: Real>(r: &RankCut, momenta: &[LorentzVector<F>]) -> F::Mask {
     let n = r.members.len();
@@ -1970,9 +1913,6 @@ impl Cuts {
         let jet_rank = rank_cut(rc, &infos, Letter::Jet);
         let lepton_rank = rank_cut(rc, &infos, Letter::Lepton);
         let ranks: Vec<&RankCut> = jet_rank.iter().chain(lepton_rank.iter()).collect();
-        for r in &ranks {
-            refuse_rank_smin_overcount(rc, &infos, r)?;
-        }
         let isolation = Isolation::compile(rc, &incoming, &infos);
         if guard {
             let by = Regulators {
@@ -5822,29 +5762,23 @@ mod tests {
         assert!(!cut.pass(&ranked_point(&[5.0, 31.0])));
     }
 
-    /// A rank minimum on a class whose members the exemption splits, with a
-    /// single-leg minimum on the cut ones, is refused: the scale of
-    /// MadEvent's τ map can exceed the cuts there. Without the single-leg minimum
-    /// it is a bound and the card compiles.
+    /// A ranked class of cut and uncut members under a single-leg minimum. MadEvent's
+    /// `smin` adds the rank minimum of the first member to the single-leg one of the
+    /// second, `(50 + 20)²` with the first uncut, and is no cut; the floor here is
+    /// what a point needs: the hardest member above 50, the other free.
     #[test]
-    fn a_rank_minimum_over_a_split_exemption_is_refused() {
+    fn a_rank_minimum_over_a_split_exemption_bounds_the_hardest_member() {
         let set = legs([21, 21], &[21, 21]);
         let forced = ForcedResonances::none();
         let rc = rank_base("20 = ptj\n50 = ptj1min\n");
-        match Cuts::compile_exempting(&rc, &set, &forced, 0b01, false) {
-            Err(CutError::ValueRefused { field, .. }) => assert_eq!(field, "ptj1min"),
-            other => panic!("{other:?}"),
-        }
-        for mask in [0b00, 0b11] {
-            assert!(Cuts::compile_exempting(&rc, &set, &forced, mask, false).is_ok());
-        }
-        let no_ptj = rank_base("50 = ptj1min\n");
-        assert!(Cuts::compile_exempting(&no_ptj, &set, &forced, 0b01, false).is_ok());
-        let lepton = rank_base("20 = ptl\n50 = ptl2min\n");
-        match Cuts::compile_exempting(&lepton, &legs([2, -2], &[11, -11]), &forced, 0b10, false) {
-            Err(CutError::ValueRefused { field, .. }) => assert_eq!(field, "ptl2min"),
-            other => panic!("{other:?}"),
-        }
+        let floor = |mask| {
+            let cuts = Cuts::compile_exempting(&rc, &set, &forced, mask, false).unwrap();
+            assert!(!cuts.pass(&ranked_point(&[49.0, 49.0])));
+            assert!(cuts.pass(&ranked_point(&[51.0, 51.0])));
+            cuts.shat_min()
+        };
+        assert_eq!(floor(0b01), 50.0f64.powi(2));
+        assert_eq!(floor(0b00), 70.0f64.powi(2));
     }
 
     /// `cutuse = 1` is inert with every jet bound off, and refused by name with
