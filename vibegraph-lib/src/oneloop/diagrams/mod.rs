@@ -347,19 +347,15 @@ pub struct Omitted {
     pub electroweak: usize,
     /// Closed fermion loops with a particle that [`LoopContent`] does not allow.
     pub not_allowed: usize,
-    /// The particles of those loops, each by the one of it and its antiparticle that has the
-    /// positive PDG code.
+    /// The particles of those loops, never an antiparticle: a closed fermion loop is walked
+    /// along the particle.
     pub particles_not_allowed: BTreeSet<ParticleId>,
 }
 
 impl Omitted {
-    fn count_not_allowed(&mut self, particle: ParticleId, model: &UFOModel) {
+    fn count_not_allowed(&mut self, particle: ParticleId) {
         self.not_allowed += 1;
-        let quark = match model.particle(particle).pdg_code {
-            ..0 => antiparticle(model, particle),
-            _ => particle,
-        };
-        self.particles_not_allowed.insert(quark);
+        self.particles_not_allowed.insert(particle);
     }
 }
 
@@ -455,7 +451,7 @@ pub fn enumerate_loops(
             Verdict::ExternalSelfEnergy => set.omitted.external_self_energies += 1,
             Verdict::ColourForbidden => set.omitted.colour_forbidden += 1,
             Verdict::Electroweak => set.omitted.electroweak += 1,
-            Verdict::NotAllowed(p) => set.omitted.count_not_allowed(p, ufo),
+            Verdict::NotAllowed(p) => set.omitted.count_not_allowed(p),
             Verdict::OpenLineNotAllowed(p) if model.mass(p) == 0.0 => {
                 return Err(LoopRefusal::OpenLineNotAllowed {
                     subprocess,
