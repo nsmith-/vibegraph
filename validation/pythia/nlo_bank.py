@@ -386,13 +386,22 @@ def same_value(a: str | None, b: str | None) -> bool:
         return a == b
 
 
+def setup_of(record: dict, key: str):
+    """What two runs of one bank must share under `key`. A run card's `nevents` is the
+    size of that run's sample, not a setting: runs of different sizes are one bank."""
+    value = record["generator"][key]
+    if key == "run_card":
+        return {k: v for k, v in value.items() if k != "nevents"}
+    return value
+
+
 def load_bank(path: Path, shower: str) -> Banked:
     """Every run of the bank that has this shower choice, in file order."""
     records = [json.loads(p.read_text()) for p in sorted(path.glob("s*.json"))]
     chosen = Banked([r for r in records if shower in r["showers"]], shower)
     for r in chosen.records:
         for key in ("run_card", "pdf_member_0_sha256", "program"):
-            if r["generator"][key] != chosen.records[0]["generator"][key]:
+            if setup_of(r, key) != setup_of(chosen.records[0], key):
                 raise ValueError(f"{path}: the runs differ in {key}")
     seeds = [r["generator"]["seed"] for r in chosen.records]
     if len(set(seeds)) != len(seeds):

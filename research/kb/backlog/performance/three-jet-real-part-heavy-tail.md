@@ -15,3 +15,12 @@ sources:
 ---
 [V1](../../sprints/fxfx-drell-yan/sessions/V1-report.md) (Found 8), through the dipole integrand with the loop engine as the
 virtual.
+
+The same kind of tail is in the sector run with jets at proton beams
+([K4](../../sprints/fxfx-drell-yan/sessions/K4-report.md)): in `p p > e+ e- j j` one
+point of `g d > g d` whose event passes the jet cuts while its Born fails them weighs
+2.3e5 pb and moved one seed of five from 121 to 146 pb (toy densities); points where
+only the counter-events pass reach −1.8e6 pb; some of the 544 channels get little
+more than the 512-point floor per iteration. aMC@NLO's `q g` directories have a heavy
+tail as well ([R6](../../sprints/fxfx-drell-yan/sessions/R6-report.md)).
+

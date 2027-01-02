@@ -1,11 +1,11 @@
 ---
 type: Backlog Item
-title: "Folded samples are gated after the shower at one setting and for no merged sample"
-description: "Folding passes the showered gate at 4,4,1 for matched Drell-Yan against aMC@NLO's bank of the same folding; 2,2,1 and every merged folded sample are not compared after the shower."
+title: "Matched Drell-Yan folded 2,2,1 and merged 0+1+2 folded are not gated after the shower"
+description: "Folding passes the showered gate at 4,4,1 for matched Drell-Yan and at 2,2,1 for merged 0+1; matched Drell-Yan at 2,2,1 and any folded sample with two jets are not compared after the shower."
 area: validation
 state: open
 priority: low
-closes_when: "Five matched runs at 2,2,1 pass against dy4f_0j_fold221, and five merged 0+1 runs at one folding pass against an aMC@NLO merged bank of the same folding."
+closes_when: "Five matched runs at 2,2,1 pass against dy4f_0j_fold221; a folded merged sample with up to two jets is gated or recorded as not worth its reference."
 blocked_by: []
 opened: 2027-01-01
 tags: [nlo, matching, folding, negative-weights]
@@ -22,3 +22,9 @@ one fold's scale, and both programs' folded samples fail against the unfolded ba
 in `pT(ee)` and the leading jet. The same report saw the written negative fraction
 above the integration's in two merged classes (1.8 and 2.4σ of fourteen
 comparisons); one larger sample would settle it.
+
+Done since: merged 0+1 at `2, 2, 1` passes at qCut 20 and 30 against
+`dy4f_fxfx01_fold221` ([R7](../../sprints/fxfx-drell-yan/sessions/R7-report.md), five
+runs in its session). R7's caution stands: the same runs also pass against the
+unfolded bank at qCut 20, so that cell does not tell a folded starting scale from an
+unfolded one.

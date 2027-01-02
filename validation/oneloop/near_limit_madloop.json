@@ -1,0 +1,64 @@
+{
+ "_comment": "MadLoop (pinned MadGraph5_aMC@NLO 3.7.1) at the points of near_limit_points.json, in its order, written by validation/madgraph/gen_madloop_near_limit.py.",
+ "convention": {
+  "coefficients": "double_pole, single_pole and finite as in near_limit_points.json and madloop_reference.json.",
+  "born_averaged": "MadLoop's own Born with its averages and symmetry factor.",
+  "finite_turned": "finite at the same point turned and boosted; its distance from finite is the error that the rounding of the momenta makes.",
+  "madloop_accuracy": "MadLoop's relative estimate; 0: beyond double precision after the rescue in quadruple precision.",
+  "madloop_return_code": "Hundreds: 2 stable, 3 unstable and rescued. Tens: 1 double, 2 quadruple precision. Units: 1 and 9 CutTools in double and quadruple precision, 3 IREGI."
+ },
+ "processes": [
+  {
+   "process": "u g > e+ e- g u",
+   "points": [
+    {"mu_r": 35.72907172007427, "least_invariant": 1.729984776321324e-05, "born_averaged": 2.2776665130328086, "double_pole": -8.666666666713049, "single_pole": 20.04608499334641, "finite": 96.39219999579747, "finite_turned": 96.39219999894596, "madloop_accuracy": 8.2756e-11, "madloop_return_code": 211},
+    {"mu_r": 56.89660365521023, "least_invariant": 8.204443097348207e-05, "born_averaged": 0.04646468219330525, "double_pole": -8.666666666730158, "single_pole": 9.83146563800581, "finite": 76.99467479819772, "finite_turned": 76.99467479854218, "madloop_accuracy": 7.5087e-11, "madloop_return_code": 211},
+    {"mu_r": 59.83138487244424, "least_invariant": 0.00011766469502289678, "born_averaged": 0.00783056992375312, "double_pole": -8.666666666695194, "single_pole": 12.387118036938729, "finite": 71.17909423565287, "finite_turned": 71.17909423606292, "madloop_accuracy": 2.2085e-11, "madloop_return_code": 211},
+    {"mu_r": 30.39263976107272, "least_invariant": 0.00034687436271782425, "born_averaged": 0.11621016530969645, "double_pole": -8.666666666679477, "single_pole": 2.877771068982039, "finite": 54.386453196969306, "finite_turned": 54.386453197238254, "madloop_accuracy": 6.8593e-12, "madloop_return_code": 211},
+    {"mu_r": 50.09933698102415, "least_invariant": 0.0005358542089563969, "born_averaged": 0.002051923314962342, "double_pole": -8.666666666667627, "single_pole": 12.366100635643921, "finite": 55.08500088173684, "finite_turned": 55.0850008817066, "madloop_accuracy": 2.0558e-12, "madloop_return_code": 211},
+    {"mu_r": 174.14316990258286, "least_invariant": 0.000940298464102039, "born_averaged": 0.0006271573556806252, "double_pole": -8.66666666666254, "single_pole": -5.1542464308597875, "finite": 30.165470630923696, "finite_turned": 30.165470630518968, "madloop_accuracy": 3.4513e-11, "madloop_return_code": 211}
+   ]
+  },
+  {
+   "process": "g u > e+ e- g u",
+   "points": [
+    {"mu_r": 128.80735837466364, "least_invariant": 2.7865380010961478e-05, "born_averaged": 6.366702716360171e-06, "double_pole": -8.666666666665817, "single_pole": -4.816530914700746, "finite": 7.544651462947127, "finite_turned": 7.544651462431867, "madloop_accuracy": 0.0, "madloop_return_code": 329},
+    {"mu_r": 57.59309518162908, "least_invariant": 0.00033820707013601585, "born_averaged": 0.0006262816847687546, "double_pole": -8.66666666666586, "single_pole": -14.93080004298, "finite": 24.58165259532451, "finite_turned": 24.581652595384487, "madloop_accuracy": 0.0, "madloop_return_code": 329},
+    {"mu_r": 60.20347215925857, "least_invariant": 0.0009657872867526419, "born_averaged": 0.0003194582273784997, "double_pole": -8.666666666667215, "single_pole": -14.912677871682712, "finite": 26.345197671204826, "finite_turned": 26.345197671198463, "madloop_accuracy": 0.0, "madloop_return_code": 329}
+   ]
+  },
+  {
+   "process": "d g > e+ e- g d",
+   "points": [
+    {"mu_r": 30.50132370128621, "least_invariant": 1.4674342086512602e-05, "born_averaged": 195.63761892678042, "double_pole": -8.666666666651897, "single_pole": 25.31453470801037, "finite": 84.89500843383622, "finite_turned": 84.89500843482374, "madloop_accuracy": 0.0, "madloop_return_code": 329},
+    {"mu_r": 97.45569967504524, "least_invariant": 0.0002604731817939288, "born_averaged": 0.3487932864338077, "double_pole": -8.666666666672873, "single_pole": 16.64522848079869, "finite": 56.73536787169545, "finite_turned": 56.73536787146673, "madloop_accuracy": 2.3664e-11, "madloop_return_code": 211},
+    {"mu_r": 144.88606151055677, "least_invariant": 0.0009639146910079481, "born_averaged": 0.035508240667591624, "double_pole": -8.666666666666718, "single_pole": 9.006104198929611, "finite": 75.40998158604238, "finite_turned": 75.40998158607282, "madloop_accuracy": 1.4059e-11, "madloop_return_code": 211}
+   ]
+  },
+  {
+   "process": "g g > e+ e- u u~",
+   "points": [
+    {"mu_r": 42.41196077075276, "least_invariant": 0.0002718240818300384, "born_averaged": 7.972149258961828e-06, "double_pole": -8.666666666666423, "single_pole": -9.107241800213329, "finite": 20.631252162160997, "finite_turned": 20.631252162038145, "madloop_accuracy": 0.0, "madloop_return_code": 329},
+    {"mu_r": 87.07319127858693, "least_invariant": 0.0003099705204263113, "born_averaged": 9.292715046600244e-05, "double_pole": -8.666666666668695, "single_pole": -6.508248101811506, "finite": 18.55579868867686, "finite_turned": 18.555798686871995, "madloop_accuracy": 7.0403e-11, "madloop_return_code": 211},
+    {"mu_r": 76.4392348519787, "least_invariant": 0.0003782063422055271, "born_averaged": 2.9784527138332583e-06, "double_pole": -8.666666666662392, "single_pole": -11.67656260183358, "finite": 11.903878200308254, "finite_turned": 11.903878200417847, "madloop_accuracy": 1.3675e-11, "madloop_return_code": 211},
+    {"mu_r": 72.34962254859872, "least_invariant": 0.0005811885018011793, "born_averaged": 4.205222491683009e-05, "double_pole": -8.666666666666615, "single_pole": -10.717410969924263, "finite": 20.85196152422878, "finite_turned": 20.851961524225658, "madloop_accuracy": 0.0, "madloop_return_code": 329},
+    {"mu_r": 53.43496100275463, "least_invariant": 0.0008227553666302938, "born_averaged": 2.104963551342324e-06, "double_pole": -8.666666666666028, "single_pole": -5.070218776185404, "finite": 20.23926990484313, "finite_turned": 20.239269904836586, "madloop_accuracy": 0.0, "madloop_return_code": 329}
+   ]
+  },
+  {
+   "process": "u u~ > e+ e- g g",
+   "points": [
+    {"mu_r": 91.18460471040365, "least_invariant": 0.00010779696213190677, "born_averaged": 0.0022174211227989067, "double_pole": -8.666666666665726, "single_pole": -7.551243180093051, "finite": 29.343115693060764, "finite_turned": 29.343115693049686, "madloop_accuracy": 0.0, "madloop_return_code": 329},
+    {"mu_r": 73.29170027400791, "least_invariant": 0.00031662241909989673, "born_averaged": 0.00041481843227414585, "double_pole": -8.66666666666524, "single_pole": -10.12326687188492, "finite": 27.042884458834962, "finite_turned": 27.04288445882457, "madloop_accuracy": 0.0, "madloop_return_code": 329},
+    {"mu_r": 49.05286930029964, "least_invariant": 0.0005962676658841757, "born_averaged": 0.004157080851854887, "double_pole": -8.666666666665403, "single_pole": -10.847269192476768, "finite": 17.06745581793834, "finite_turned": 17.06745581794904, "madloop_accuracy": 0.0, "madloop_return_code": 329}
+   ]
+  },
+  {
+   "process": "u u > e+ e- u u",
+   "points": [
+    {"mu_r": 51.072711285912064, "least_invariant": 1.8439367747694124e-05, "born_averaged": 2.595035583450693, "double_pole": -5.333333333268393, "single_pole": 24.54156962725297, "finite": 145.08177574825896, "finite_turned": 145.08177574482036, "madloop_accuracy": 6.9607e-11, "madloop_return_code": 211},
+    {"mu_r": 31.547509129776238, "least_invariant": 0.0007693016212670942, "born_averaged": 0.0008214438369957977, "double_pole": -5.3333333333320265, "single_pole": 9.183374459572436, "finite": 66.52495147877178, "finite_turned": 66.52495147868518, "madloop_accuracy": 2.3342e-12, "madloop_return_code": 211}
+   ]
+  }
+ ]
+}

@@ -400,3 +400,46 @@ exit 0
 $ python3 scripts/kb.py lint
 1741 concepts, 634 backlog items; 0 errors, 11 warnings
 ```
+
+# Follow-up: MadLoop close to the limits
+
+Asked for by the manager: X3's 22 two-parton points near a soft or collinear limit
+(`validation/oneloop/near_limit_points.json`), which the engine accepts by poles and
+rotation, had no outside reference. `validation/madgraph/gen_madloop_near_limit.py`
+evaluates MadLoop there and writes `validation/oneloop/near_limit_madloop.json`.
+
+**The engine is right at all 22.** Differences of the finite part, engine minus MadLoop;
+the last column is in units of the Born, at the card's `α_s` = 0.118:
+
+| Process | Points | Largest, of the finite part | Largest, in Borns |
+|---|---|---|---|
+| `u g > g u` | 6 | 3.8e-6 | 6.9e-6 |
+| `g u > g u` | 3 | 1.8e-5 | 3.8e-6 |
+| `d g > g d` | 3 | 6.2e-5 | 9.8e-5 |
+| `g g > u ū` | 5 | 2.0e-9 | 7.8e-10 |
+| `u ū > g g` | 3 | 7.2e-8 | 3.9e-8 |
+| `u u > u u` | 2 | 2.1e-6 | 2.6e-6 |
+
+The worst point is the closest one, `s_kl/ŝ` = 1.5e-5. The engine's own measured error
+covers the difference everywhere, by a factor of 6 or more.
+
+- MadLoop was asked for 1e-10. Ten points needed quadruple precision (code 329), the
+  others are stable in double precision (211), with an accuracy of 8e-11 or better.
+- Its poles agree with the dipole formula to 5e-10 absolute. The engine's differ from
+  MadLoop's by up to 3e-5 (double) and 3e-4 (single), at the same kind of point.
+- MadLoop's estimate is made at fixed momenta, so it cannot show what their rounding
+  does. Each point was therefore evaluated again turned and boosted: the finite part
+  moves by at most 3e-9.
+- Cannot see: an error common to both, such as the scheme or the flavour number, which
+  `madloop_reference.json` covers at ordinary points; and limits closer than 1.5e-5.
+- `madloop_driver.f` can now leave out the single helicities. The reference bank's
+  `--check` still passes for `u ū > e+ e- g` and `u g > e+ e- u`; I did not rerun the others.
+- MadGraphs must not generate loop output in parallel from one tree: they compile CutTools
+  in it at the same time and fail.
+
+```
+$ python3 -B validation/madgraph/gen_madloop_near_limit.py --check
+validation/oneloop/near_limit_madloop.json: worst difference 0.00 of its bound   (exit 0)
+```
+
+2m11s from an empty work area.

@@ -209,10 +209,13 @@ class Summary(unittest.TestCase):
                     r = toy_record(f, runs, change.get("seed", i))
                     r["generator"].update(pdf_member_0_sha256="0", program="toy")
                     r["generator"]["run_card"]["folding"] = change.get("folding", "4,4,1")
+                    r["generator"]["run_card"]["nevents"] = change.get("nevents", "300")
                     (Path(d) / f"s{i}.json").write_text(json.dumps(r))
                 return k.load_bank(Path(d), "x")
 
         self.assertEqual(len(bank({}, {}).records), 2)
+        # The size of a run's sample is not a setting.
+        self.assertEqual(len(bank({}, {"nevents": "600"}).records), 2)
         with self.assertRaisesRegex(ValueError, "run_card"):
             bank({}, {"folding": "2,2,1"})
         with self.assertRaisesRegex(ValueError, "twice"):

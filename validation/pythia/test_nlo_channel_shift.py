@@ -4,6 +4,7 @@ import unittest
 import numpy as np
 
 import fxfx_channel_shift as shift
+import fxfx_born  # noqa: E402  (fxfx_channel_shift adds its directory to the path)
 
 INTEGRAL = np.array([5.0, 20.0, 40.0, 8.0])
 NEGATIVE = (0.1, 0.25, 0.3, 0.4)
@@ -57,6 +58,24 @@ class ShiftError(unittest.TestCase):
     def test_quoted_integrals(self):
         self.assertAlmostEqual(self.spread_over_error("full", 0.04), 0.95, delta=0.15)
         self.assertGreater(self.spread_over_error("fixed", 0.04), 1.5)
+
+
+class BornClass(unittest.TestCase):
+    """The class of a Born process is read off MadGraph's directory name."""
+
+    def test_directory_names(self):
+        for name, want in {
+            "P0_uux_emep_no_bt": ("0", ""),
+            "P1_gux_emepux_no_bt": ("1", "qg"),
+            "P1_dxd_emepg_no_bt": ("1", "qqbar"),
+            "P2_dxg_dxemepg_no_bt": ("2", "qg"),
+            "P2_gg_emddxep_no_bt": ("2", "gg"),
+            "P2_uxu_emepgg_no_bt": ("2", "qqbar > gg"),
+            "P2_ddx_ddxemep_no_bt": ("2", "4 quarks, same"),
+            "P2_ddx_emssxep_no_bt": ("2", "4 quarks, different"),
+            "P2_uxdx_uxdxemep_no_bt": ("2", "4 quarks, different"),
+        }.items():
+            self.assertEqual(fxfx_born.born_class(name), want, name)
 
 
 if __name__ == "__main__":

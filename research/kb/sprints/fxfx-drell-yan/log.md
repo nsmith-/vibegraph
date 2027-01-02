@@ -1713,3 +1713,255 @@
   seeds kept apart from the banked reference, to 0.12 pb or 2.5 hours:
   either the reference moves up, or a 3 to 4σ difference is localised to
   one class at fixed order.
+* **The virtual near a limit agrees with MadLoop** (*agent-run*, R3's
+  session; X3's 22 two-parton points accepted by poles and rotation,
+  least s_kl/ŝ from 1.5e-5 to 9.7e-4): worst difference 6.2e-5 of the
+  finite part, 1e-4 of a Born; MadLoop stable in double precision at 12
+  points and rescued in quadruple at 10; the engine's measured error
+  covers the true difference everywhere by a factor of 6 or more. With
+  this the virtual has an outside reference in every region it is used
+  in; what is left is the stand-in at lost points
+  ([item](../../backlog/validation/one-loop-stand-in-biased-low-at-lost-points.md)).
+* **The measure of the emission in S is pinned** (*agent-run*, X3; tests
+  on the tip): the per-call comparison fitted one number per sector, the
+  probability of the drawn leg, and never looked at it; it is 1/(legs
+  that can emit) to 1e-9 at all 207 sectors whose rapidity the dump
+  fixes, two-parton calls included (55 beam-emission sectors leave it
+  open), and is now asserted. S + H equals the fixed-order weight at
+  every point of the hypercube for six two-parton Borns (1.4e-16), and
+  summed over the draw of the emitting leg with unequal shares within 1%.
+* **The Born entry of S** (the leading-order weight with its Sudakov
+  factor and merging scales; no subtraction, no virtual): ours from six
+  integrations (*manager-run*, the artifacts' own record) 1589.0 ± 0.6,
+  691.7 ± 0.5 and 420.4 ± 1.0 pb with zero, one and two jets; aMC@NLO's
+  from its first step's logs (*agent-run*, R8, divided by the virtual's
+  fraction, iterations by points) 1584.6 ± 14.1, 674.8 ± 14.6 and 420.4 ±
+  10.9. No difference, at 2.6% with two jets: not enough to decide a
+  2.4% question. R8 reruns aMC@NLO's envelope step on the banked grids
+  with the Born entry recorded at every point (a patch to a copy),
+  expecting under 1%.
+* **The merged two-jet part by the Born's partons, S and H together**
+  (*manager-run*: the six artifacts' channels read with X3's reader on
+  the gate build; aMC@NLO's column is R8's per-directory event-step
+  integrals; pb):
+
+  | Born | S | H | S + H | aMC@NLO | difference |
+  |---|---|---|---|---|---|
+  | `q g` | 370.7 ± 3.2 | −39.9 ± 6.3 | 330.7 ± 7.1 | 308.6 ± 4.4 | +22.1 (2.5σ) |
+  | `g g` | 33.8 ± 1.1 | −1.6 ± 1.0 | 32.2 ± 1.5 | 31.8 ± 0.8 | +0.4 |
+  | `q q~`, one flavour | 60.8 ± 1.3 | −2.0 ± 1.1 | 58.8 ± 1.7 | 60.6 ± 1.3 | −1.8 |
+  | `q q~`, two flavours | 13.7 ± 0.7 | −8.2 ± 3.5 | 5.5 ± 3.6 | 7.5 ± 0.6 | −2.0 |
+  | `q q`, `q~ q~` | 23.6 ± 1.2 | −12.6 ± 1.2 | 11.1 ± 1.7 | 9.0 ± 1.1 | +2.1 |
+  | all | 502.6 ± 3.9 | −64.4 ± 7.5 | 438.2 ± 8.4 | 417.5 ± 4.8 | +20.7 |
+
+  **The whole excess is in Borns with a quark and a gluon coming in**;
+  the other four classes sum to −1.3. Fixed order says the same (`q g`
+  +0.85 ± 0.40 pb, the rest −0.29 ± 0.17). Two independent pairs of runs,
+  each about 2σ in the same class, is no longer a reading to leave to
+  the gate's tolerance. What is cleared for that class: every weight row
+  per call, the virtual everywhere it is used, the census, the emission's
+  measure per call. What is open: the integral itself on both sides
+  (K4: single points of `g d > g d` near the jet cut at 2.3e5 pb where
+  the event passes and the Born fails, and down to −1.8e6 pb where only
+  the counter-events pass, in channels at the 512-point floor; R6: a
+  heavy tail in aMC@NLO's `q g` too). Running: R6 sharpens aMC@NLO's
+  fixed-order `q g`; R8 the Born entry; K4 the independence of the sum
+  without the virtual from the subtraction parameters for
+  `u g > e+ e- u g`, with the tails counted.
+* **The banked validation layer on `fc42461`** (*manager-run*: `pixi run
+  --skip-deps bash validation/validate.sh` in a worktree with the
+  submodule and the density sets, 15:53 to 19:57 UTC beside other jobs):
+  3789 tests passed, 148 ignored, 2 failed, both in
+  `validate_matched_amcatnlo` for the missing density set in my worktree;
+  rerun with the set in place: 2 passed (integrated 1802.60 ± 0.96
+  against 1802.41 ± 1.17, S −0.03, H +0.20; folded `2, 2, 1` and `4, 4,
+  1`: +0.40 and +0.52). The report: 87 rows, 226 cells measured, 219
+  passed, 7 measured and not enforced (rows of earlier sprints), "every
+  gate cell passed". Among them `validate_fxfx_sigma`: no jet 1793.56 ±
+  0.62 against 1793.37 ± 1.70 (+0.11), one jet 914.39 ± 1.29 against
+  911.55 ± 4.36 (+0.62), negative 19.68% against 20.0%. Since `fc42461`
+  the tip has only tests and one additive field of the fixed-order
+  record (`by_born[i].parts`); the hermetic job is rerun on the tip.
+* **Seventh integration** (seed 7): no jet 1792.4, one jet 911.4, two
+  jets S 499.2 ± 12.6 and H −64.5 ± 10.4, total 3138.4 ± 17.1, 27.01%
+  negative. With R8's seeds 8 and 9 (439.2, 412.0) the nine two-jet
+  values average 435.0 ± 4.9 (spread) against 417.5 ± 4.8: +2.5σ.
+* **The Born entry with two jets is cleared at 0.4%** (*agent-run*, R8:
+  aMC@NLO's own `born` mode of the envelope step on the finished `s502`
+  grids, unmodified program, iterations by points): 421.0 ± 1.6 pb
+  against ours 420.4 ± 1.0; with one jet 689.1 ± 1.5 (`s501`: 693.8 ±
+  1.6; together 691.4 ± 1.1) against 691.7 ± 0.5; with none 1581.8 ± 4.5
+  against 1589.0 ± 0.6 (1.6σ). By class with two jets, aMC@NLO: `q g`
+  308.7 ± 1.5, `g g` 25.80 ± 0.24, `q q~ > g g` 39.21 ± 0.23, four quarks
+  of one flavour 14.69 ± 0.06, of two 32.60 ± 0.13. So the leading-order
+  weight with its Sudakov factor, merging scales and densities,
+  integrated over the two-parton phase space at `ptj = 10`, is the same
+  in both programs; what is left of the S excess is in the virtual,
+  integrated, remnant and shower rows, all equal per call, or in the
+  tails.
+* **R8's seeds 8 to 10 merged** (`df03783`): banked summaries under
+  `runs/fxfx012/`. Seed 10: two jets 410.0 ± 14.8 (S 480.1, H −70.1).
+  **Ten integrations**: 437.4, 436.2, 449.4, 452.6, 410.2, 443.4, 434.7,
+  439.2, 412.0, 410.0; mean 432.5 ± 5.1 (spread) against 417.5 ± 4.8:
+  **+2.1σ, from +2.9σ at seven**. Three runs sit at 410 and seven
+  between 434 and 453: a skewed estimator, whose typical run reads above
+  its mean. The repository's rule for such a row is twenty seeds before
+  its spread is believed; asked R8 for five more integrations (seeds 11
+  to 15, no events).
+* **THE MERGED GATE WITH UP TO TWO JETS, READ AT SEVEN RUNS AND AT TEN**
+  (*manager-run*; runs 1 to 7 on this host, 8 to 10 in R8's session, all
+  of build `a6ef691`, which gives the tip's numbers seed for seed; the
+  ten summaries are `runs/fxfx012/`, the twelve readings with their text
+  `runs/fxfx012-gate/`). Restored bank, as decided beforehand; the gate's
+  reading is the one against the integration it was sized on.
+
+  | runs | against | qCut 20 | qCut 30 | largest pull | least shape p |
+  |---|---|---|---|---|---|
+  | 7 | `s501` | **PASS** | **PASS** | +1.80 (two jets before the shower) | 0.062, 0.054 |
+  | 7 | `s502` | PASS | PASS | +2.25 (the same) | 0.18, 0.41 |
+  | 7 | both | too coarse: 3 scalars | too coarse: 4 | +2.35 | 0.060, 0.16 |
+  | 10 | `s501` | **PASS** | **PASS** | +1.50 | 0.065, 0.077 |
+  | 10 | `s502` | PASS | PASS | +2.01 | 0.145, 0.24 |
+  | 10 | both | PASS | too coarse: three or more jets | +2.13 | 0.053, 0.12 |
+
+  No pull fails and no shape fails in any of the twelve. At ten runs
+  against `s501`, pb: merged 1896.8 ± 5.2 against 1890.7 ± 6.6 (qCut 20)
+  and 1889.5 ± 3.8 against 1892.4 ± 5.0 (qCut 30); with qCut 20, zero to
+  three-or-more jets 1406.9 ± 2.2, 337.6 ± 3.0, 108.7 ± 2.5, 43.7 ± 1.3
+  against 1407.4 ± 3.3, 333.4 ± 3.0, 105.3 ± 2.6, 44.5 ± 1.3; with qCut
+  30, 1416.0 ± 1.9, 330.1 ± 2.0, 102.4 ± 1.7, 41.1 ± 1.3 against 1416.7 ±
+  3.2, 332.3 ± 2.2, 102.6 ± 1.7, 40.8 ± 1.1. Before the shower: no jet
+  1794 ± 0.9 against 1796 ± 3.8 (−0.48), one jet 911.8 ± 1.6 against 909
+  ± 7.2 (+0.38), two jets 432.5 ± 6.1 against 417.4 ± 8.0 (+1.50). The
+  one-sided two-jet reading is the largest pull of every reading and
+  inside the rule in all; after the veto it is not seen in any rate.
+  The tool refused the ten runs as one bank because the first has twice
+  the events: `nevents` was compared as a setting. Fixed with a test
+  (`9d2d799`); the seven-run readings used the event files and were not
+  affected.
+* **The events' signs against their integration**, the seven files: pulls
+  −0.89, +0.86, −0.46, +0.16, +0.64, +2.06, +2.81. Each is the command's
+  own check; together +2.0σ high. The same direction as a typical run
+  reading above the mean, and not a gate.
+* **Lint**: the tip failed `clippy` on a binding never read in a test
+  taken by cherry-pick (K4 saw it); removed (`c8b2aa4`), both lint lines
+  and `fmt` clean on the tip (*manager-run*). My omission: I ran `fmt`
+  after that cherry-pick and not the lint.
+* **The hermetic job on the tip FAILED one test, and the test was wrong,
+  not the code** (*manager-run*, `71ff913`, no submodule, own build
+  directory: check rc 0; 3176 passed, **1 failed**, 59 ignored).
+  `the_two_kinds_of_event_add_up_to_the_fixed_order_integrand`: "2 jets,
+  point 37: 1.2276e-10 against 8.9127e-11". Printed at every failing
+  point: 268 of 1500, all `u u > e+ e- u u`, the one Born of the test
+  with two identical partons in the final state. There only one of the
+  two emits, the integrand has three groups of sectors and weighs each by
+  three (its S and H per group say so), and the test walked `2 + jets` =
+  four and counted one twice (ratios 0.75 to 1.5). X3's commit replaced
+  that line by the count of emitting legs; the cherry-pick kept both
+  lines, the lint complained about the first being unused, and I removed
+  the right one and kept the wrong one (`c8b2aa4`). X3 confirms its
+  "17 passed" was of a tree with two local commits and not of what I
+  picked. Fixed (`559a5fe`): all ten tests of the module pass, S + H is
+  the fixed-order weight at 1500 two-parton points to 1.4e-16, lints
+  clean. No production code was wrong or touched; the gate runs were of
+  `a6ef691`, where the test is not. **What this was worth**: the check
+  that S and H add up to the fixed-order weight with two partons was not
+  in force on the sprint branch between `a62e672` and `559a5fe`, and is
+  now, including the identical-parton Born. Hermetic job restarted on the
+  corrected tip.
+* **aMC@NLO's `q g` directories with two jets at NLO, 95.6 million new
+  points: the reference moves up, towards us** (*agent-run*, R6, merged;
+  *manager-checked*: the class total recomputed by points from the 81
+  jobs of `sessions/R6-qg-nlo-iterations.json`, 62.790 ± 0.299). Banked
+  62.20 ± 0.35; new seeds alone **62.79 ± 0.30**; ours 63.05 ± 0.19:
+  **+0.7σ against the new runs**, +1.7σ against old and new together
+  (62.55 ± 0.23). With the new `q g` the two-jet reference would be 84.32
+  ± 0.26 and the gate's 84.53 ± 0.22 is +0.6σ. The banked reference file
+  is unchanged. R6's reading of why the banked value is low: iterations
+  with a large error are mostly above their channel's median (14 above, 3
+  below), so a run that misses the rare large weights reads about 0.4 pb
+  low and quotes a small error; weighted by 1/error the same iterations
+  give 62.36, by points 62.79. It does not exclude a difference of 1%:
+  that needs about 40 more CPU-hours on their side and more seeds on
+  ours.
+* **aMC@NLO's Born entry on both grid sets** (*agent-run*, R8, merged with
+  its script `validation/madgraph/fxfx_born.py`), by points, pb: no jet
+  1588.6 ± 0.6 against our 1589.0 ± 0.6; one jet 691.4 ± 1.1 against
+  691.7 ± 0.5; **two jets 421.5 ± 1.0 against 420.4 ± 1.0**. R8 says
+  plainly that the no-jet row was rerun with more points after a first
+  pass 2.3σ from ours, knowing our number; one and two jets are first
+  passes. MINT's own 1/error average of the two-jet iterations reads
+  418.6 and 416.8, 1% low.
+* **An eleventh integration** (R8, seed 11): two jets S 513.1 ± 7.6, H
+  −78.8 ± 8.5, 434.3 ± 11.4; total 3146.2 ± 13.1. Eleven: 432.7 ± 4.6.
+  Seeds 12 to 15 follow.
+* **Where the two-jet reading stands.** Fixed order: the excess was in
+  `q g` at +2.1σ against a reference that its own further points moved
+  up by 0.9%; now +0.7σ. Merged: +2.1σ at eleven integrations against
+  event-step integrals of two aMC@NLO integrations, which R8 and R6 both
+  find to lose rare large weights in the same class. Everything that can
+  be compared point by point agrees: virtual (24 + 54 + 22 points),
+  census (46 Borns, 944 sectors), Born entry (0.3%), S + H against the
+  fixed-order weight, three-jet events against the tree. No gate fails.
+  Not closed: a 1% difference is excluded by neither side; filed as a
+  precision matter with the seeds it needs.
+* **The hermetic job on the corrected tip passes** (*manager-run*,
+  `559a5fe`, no submodule, own build directory): check rc 0; **3177
+  passed, 0 failed, 59 ignored**.
+* **Pythia's reading of the leading-order samples on the tip**
+  (*manager-run*; the gate's two scripts run directly, as the pixi task
+  would first fetch): three samples, 2000 of 2000 consumed and showered
+  in each, the negative control rejected. My first try read 0 of 2000
+  everywhere: I had not set Pythia's data path, which the pixi
+  environment sets. Not run: the three gates that read MadEvent's dumps
+  and matched runs, which are not in the bundle or on this host.
+* **The record is written**: [closeout.md](closeout.md). The sprint is
+  closed on it; sessions still running (K4's runs on the measure, R8's
+  seeds 12 to 15) add to the two-jet precision item, not to a criterion.
+* **Can the binary read a CMS NLO gridpack's cards? No** (*manager-run*,
+  the tip's binary, on the user's question; the card set was written
+  from memory of CMS's FxFx Drell–Yan cards, not taken from their
+  repository). In order met: (1) an aMC@NLO run card is not read: 30 of
+  its names are unknown parameters (`req_acc`, `npoints_fo`,
+  `parton_shower`, `mur_ref_fixed`, `reweight_scale`, `reweight_PDF`,
+  `mll`, `mll_sf`, ...), the first stops the run, and a card without
+  `drjj`, `draj`, `drjl` gets the leading-order defaults of 0.4, which
+  the NLO run then refuses; `ptgmin = 20` is refused as an unimplemented
+  cut. (2) Without `--matched pythia8 --virtual loops` a merged card is
+  refused (fixed order takes one multiplicity) and a jet process has no
+  virtual (the default is the closed form). (3) With the card rewritten
+  by hand and both options: five massless flavours are refused, as the
+  top's loops are missing; `/ b t` on a `[QCD]` line is refused. (4)
+  `loop_sm` with four flavours, `e+ e-` or three lepton flavours, `ickkw
+  = 3`, kT jets, `dynamical_scale_choice = -1`: runs and writes its
+  artifact, with the heavy loops left out and no word of it in the
+  output. Filed: the last point; the rest have items (run cards, massive
+  loops, dynamical scales at fixed order, selections).
+* **How the gridpack survey runs a build that is not a release**, as the
+  survey's own session (`vg-validator`) answered; the user carried the
+  question and the answer, as that session runs on the user's machine
+  and this one was not given access to it. *Asserted by that session,
+  not checked here.* (1) Whole surveys use release binaries; other code
+  gets targeted reruns, from a local build or from
+  `.github/workflows/dev-build.yml` run by hand on a full sha (static
+  x86-64-v3 musl, artifact `vibegraph-dev-<sha>`), fixed budgets only.
+  (2) One command line for every gridpack: `integrate` with the three
+  cards, `--neval --niter --fixed-budget --seed -j 4 --parallel-diagrams
+  --output-ldjson --out --log-file --no-network`; options differ by
+  gridpack id at most, never by class of card, and no extra flag can be
+  passed today. (3) The cards are those MadGraph ran with; for an
+  aMC@NLO gridpack the aMC-format run card. A changed card or command is
+  a patched run and not a pass. (4) The reference is the gridpack's own
+  printed σ: at NLO the last final σ after event collection (139 of 170
+  have one). Five seeds, every pull within 3. (5) **170 of 1010
+  gridpacks are NLO: 104 FxFx, 9 MLM, 57 unmatched. All are refused at
+  the process line today, and no NLO σ has ever been compared.**
+  What it asks of the binary: the mode from the cards, the aMC run card
+  read, nothing left out silently, σ of the same definition.
+* **Checked here against that** (*manager-run*, the tip's binary, the
+  survey's command line): both NLO modes accept `-j 4
+  --parallel-diagrams --output-ldjson --log-file --no-network` and write
+  one `result` record with σ, its error, the order and the virtual's
+  source; the two NLO options are what the command line lacks. Filed:
+  the mode from the cards; which σ a gridpack prints and its bias; the
+  run-card item raised to medium.
