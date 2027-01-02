@@ -555,3 +555,5 @@
 * **The hygiene review starts** while I1's gate runs, in two halves because the diff has 54 000 lines: [Y1](sessions/Y1.md) and [Y2](sessions/Y2.md).
 * **Y1's first commit merged** (5f5352f): the second-signal test waits for the run's own messages and has no sleep. Y1 shows 20 of 20 under load and the old failure reproduced; the orchestrator repeated 6 of 6 at load 7. Item closed.
 * **Y2's findings are in,** 30 rows on its branch. Seven needed an answer, and all are accepted. The two that matter: a model whose structure names a missing leg panics since A1's work where it was refused before, and a full rebuild of the reference diagrams would stop at a signed process. Y2 fixes both.
+* **Card 351 whole, second seed:** 24.59(26) nb, target met, against 25.19(6). Every part agrees with its line run alone except the four-jet one, 1.03(12) against 1.546(93): [the known weakness of parts with a thousand channels](../../backlog/performance/sampler-under-trains-thousand-channel-multiplicities.md),
+  not the change that lets the card run. Card 199 cut to three jets is next, both programs.
