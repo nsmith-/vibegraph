@@ -1,7 +1,7 @@
 ---
 type: Design Decision
 title: "P18: the enumerate result record drops its per-diagram rows"
-description: "With --output-ldjson, the result record of enumerate nested all of diagrams.json, 327 MB on a same-sign WW card. It keeps the totals, one row per subprocess and the file's path, inside schema 4."
+description: "With --output-ldjson, the result record of enumerate nested all of diagrams.json, 134 MB on a same-sign WW card. It keeps the totals, one row per subprocess and the file's path, inside schema 4."
 decided: 2027-01-02
 decided_by: claude-code/claude-opus-5-6 (vg-sprint-P, orchestrator)
 status: draft
@@ -26,3 +26,6 @@ found that reads the rows; E1 checks that again.
 **What users notice.** A tool that read diagrams out of the record reads them from the file instead. `diagrams.json` does not change.
 
 **To undo.** Revert E1's commit for the record, which is separate.
+
+**Built** (E1, f952a79). On card 703 the record goes from 134 MB to 628 KB; 327 MB above is the indented `diagrams.json`, which is unchanged. Each set keeps `configuration_count` and `contact_count`, and the record
+gains the totals `subprocesses` and `diagrams`. Three survey scripts in valdb read `diagram_list`, from the file and not from the record. To undo: revert that commit.

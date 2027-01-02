@@ -76,7 +76,9 @@ use vibegraph::progress;
 use vibegraph::proton::{FlavorGroups, ProtonBeams, ProtonIntegrand, SampledPointFault};
 use vibegraph::runcard::process_defaults::ProcessFacts;
 use vibegraph::runcard::{BeamMode, RunCard};
-use vibegraph::support::{check_support, zero_coupling_subprocesses, PointCensus, SupportError};
+use vibegraph::support::{
+    check_support, tau_map_suggestion, zero_coupling_subprocesses, PointCensus, SupportError,
+};
 use vibegraph::systematics::request::VariationRequest;
 use vibegraph::ufo::bind::{bind_card_under, IgnoredBecause};
 use vibegraph::ufo::loaded::LoadedModel;
@@ -1395,9 +1397,16 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             output.census.degenerate, output.census.evaluated,
         );
     }
+    // Only a proton-beam run draws τ.
+    let suggestion = output
+        .densities
+        .as_ref()
+        .and_then(|_| tau_map_suggestion(output.maps, &sets, &model))
+        .map(|s| format!("; {s}"))
+        .unwrap_or_default();
     // A cross section no point carries, or only a handful do, is not a result:
     // refused before it is printed or banked, so nothing downstream reads it.
-    check_support(conv, output.census).map_err(|e| {
+    let cancelled = check_support(conv, output.census).map_err(|e| {
         let zero = zero_coupling_subprocesses(&sets, &model, &evaluated);
         let cause = if matches!(e, SupportError::MatrixElementZero { .. }) && !zero.is_empty() {
             format!(" ({})", zero.join("; "))
@@ -1406,7 +1415,15 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         };
         err(
             ErrorKind::Support,
-            format!("{e}{cause}; no artifact was written"),
+            format!(
+                "{e}{cause}{}; no artifact was written",
+                match e {
+                    SupportError::TooFewEffective { .. } | SupportError::OneIteration { .. } => {
+                        suggestion.as_str()
+                    }
+                    _ => "",
+                }
+            ),
         )
     })?;
 
@@ -1526,6 +1543,18 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         observable.symbol(),
         measurement(observable, sigma_pb, sigma_err_pb)
     ));
+
+    if let Some(cancelled) = cancelled {
+        let (low, high) = cancelled.bounds();
+        let scale = conv.sigma_abs * observable.per_natural_unit();
+        warn!(
+            "{} lies between {:+.3e} and {:+.3e} {}: {cancelled}{suggestion}",
+            observable.symbol(),
+            low * scale,
+            high * scale,
+            observable.unit(),
+        );
+    }
 
     report_configurations(&output.configurations, sigma_pb, observable);
 
@@ -1655,6 +1684,8 @@ pub(crate) fn result_object(
         sigma: artifact.sigma_pb,
         sigma_err: artifact.sigma_err_pb,
         sigma_abs: artifact.sigma_abs_pb,
+        effective_points: run.map(|r| r.effective_points),
+        support_points: run.map(|r| r.support_points),
         chi2_per_dof: artifact.chi2_per_dof,
         mu_f: FactorizationScale::recorded_in(artifact)?.object(),
         seed: artifact.seed,

@@ -429,3 +429,14 @@
   test and the size of the effect. D1's own pair of mean scales (0.550, 0.523) is not reproduced, because its setup is not on record.
 * **T1 merged** (a85809c6). Authors and trailers checked; its report's claim about MadEvent's `smin` read in the source by the orchestrator, and true for proton beams. [P19](decisions/P19-integrate-a-card-without-an-energy-floor.md),
   [P20](decisions/P20-drop-three-refusals-that-rest-on-madevents-smin.md) recorded. Its two items stay open until cards 58, 199 and 351 have run at their full multiplicity. K1 dispatched.
+* **E1 handed back** (ba523e5f): card 703 enumerates in 1.3 GiB instead of 3.5, byte for byte the same files; the W + 4 jets walk does a twelfth of the work. **Not merged yet:** P18 is missing (the record is
+  streamed, not smaller), and A1 merges first. Both asked for.
+* **I1 merged** (66380af8), [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) with it. 709 and 764 are a missed region at high ŝ, which `--map-tau log` cures. **Open: MadGraph reads 709's subprocess 4% below
+  `log`** (−182.6 ± 0.5 against −189.74 ± 0.24 ab); a folding of σ̂ with the PDFs gives −188.0 ± 0.7. I1 thinks MadGraph's own 1/τ² draw is low. The orchestrator asked for the same comparison in slices of ŝ, where the
+  draw cannot miss the top, and for the same test on card 195 (L2). Five items filed; the automatic rule is I1's next piece.
+* **Card 114, allowed by the user.** MadGraph 3.7.1 run by the orchestrator, stock and with the first-call patch. First seeds: 17.06(2) and 16.88(3) zb, against 16.78(4) here and 17.52(30) on record.
+  So the record was high, and 1% is the registered deviation.
+* **E1 built P18** (81fc84bb, not merged): card 703's record is 628 KB instead of 134 MB, its peak 1.3 GiB instead of 3.6. The merge with A1 is rehearsed, with a test. It waits for A1.
+* **D2, interim:** 180 MadEvent events replay with the same intermediate lines, mothers and colours, and the joint distributions agree over five seeds. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md):
+  one line is left out where Pythia 8 rejects MadEvent's own file.
+* **TypeIII 112, five seeds:** 489.9 ± 1.2 fb against 492.6 ± 0.2 on record, 0.994(2). Every chain family now has five seeds. What is left of `majorana-in-decay-chain-refused` is the campaign run.
