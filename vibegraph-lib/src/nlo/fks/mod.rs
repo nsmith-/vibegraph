@@ -51,6 +51,8 @@ pub(super) mod jet_tests;
 #[cfg(test)]
 pub(in crate::nlo) mod point_tests;
 #[cfg(test)]
+mod radiation_tests;
+#[cfg(test)]
 mod reference_tests;
 #[cfg(test)]
 mod term_reference_tests;
