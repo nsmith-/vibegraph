@@ -58,7 +58,9 @@ iterations and not larger ones. Growth beyond six iterations was not measured.
 
 **Not comparable with sprint O's table.** The M3 run of #324 read 4.21 GiB in
 `amplitude_probe` and 10.99 GiB in `bank`; this host reads 6.62 and 8.40. The
-host, OS and allocator all differ and commits lie between. The cause of the
+host, OS and allocator all differ and commits lie between. A comparison would need
+the same commit, target, allocator and `-j`, and the same definition of RSS (macOS
+leaves compressed pages out of it). The cause of the
 higher probe reading was not attributed. The peak is in `bank` on both. In the musl run the probe and compile phases come
 within 0.2 GiB of it.
 
@@ -115,9 +117,7 @@ Its guess was right. Instruction counts were not taken: nothing was redesigned.
    `p p > 5j`, for 945 channels, and 313 s on card 986 for 4274. It adds no
    memory on 5j (3.34 GiB throughout) and 0.2 GiB on 986. Wall times on a shared
    host.
-2. **`research/kb/performance/helicity-expansion.md` is stale since #306.** It says
-   `prune_zero_helicities` probes the full expansion, and names
-   `prune_zero_scalar_operands`, which no longer exists. Left alone, since this
-   session's change did not make it false. Closed by a correction to "Combination
-   filter" and "Zero-operand pruning" that names `combination_weights`,
-   `zero_operand_filter` and `expand_helicities_filtered`.
+2. **`research/kb/performance/helicity-expansion.md` was stale since #306**; corrected
+   on the orchestrator's request. `research/kb/amplitudes/helicity-sum-and-pruning.md`
+   still says, in step 1 of its filter, "Probe the full expansion". The probe runs
+   the unexpanded program once per combination.
