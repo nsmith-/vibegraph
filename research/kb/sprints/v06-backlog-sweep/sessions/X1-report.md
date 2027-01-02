@@ -131,7 +131,7 @@ After the fix no known card reaches the second message.
 ## 5. Signatures
 
 `FixedBeamIntegrand::select_event(&self, momenta, channel, point: &[f64], u)`:
-`point` is the accepted point's own `u`. The four callers outside `hadronic.rs` and
+`point` is the accepted point's own `u`. The five calls outside `hadronic.rs` and
 `source.rs` (`validate_lhef`, `validate_samples`, `validate_sigma`) had the same
 defect.
 
@@ -144,11 +144,49 @@ defect.
 | `audit::tests::another_subprocess_is_refused_by_name` | real amplitudes: `u u~` reweighted as `d d~` (other `\|M\|²`) and as `c c~` (same `\|M\|²`) | an index error in the event source itself | M2 |
 | `audit::tests::another_coupling_is_not_called_another_subprocess` | both ratios, αs 0.108 against 0.118 | which of the causes listed in the message it was | M3, M4 |
 
-Mutation outputs: pending, the runs are in progress.
+Mutations, each applied alone to a1c52605:
+- **M1**, `select_event` applies the sampling channel's scale: the library test fails
+  ("the selection's |M|^2: 4.0365e-3 against 4.5545e-3"), and the three CLI tests fail
+  with 73 of 200, 98 of 198 and 95 of 199 events beyond 1e-9.
+- **M2**, the flavour comparison dropped: `another_subprocess_is_refused_by_name` fails.
+- **M3**, an `|M|²` difference called another subprocess:
+  `another_coupling_is_not_called_another_subprocess` fails.
+- **M4**, the `|M|²` comparison dropped: the same test fails, as nothing is refused.
 
 ## 7. Gate
 
-Pending: the gate is running on 431b5c2d.
+On 14b9af80, with the integration branch at 73993bf0 merged:
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets -- -D warnings` | clean |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | clean |
+| `cargo test --workspace --no-fail-fast` | 2626 passed, 0 failed, 30 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 2626 passed, 0 failed, 30 ignored |
+
+Banked targets, `--profile release-debug --features extended-validation`, on
+57769ea6. The later merge changed no library, binary or validation test source:
+
+| target | result |
+|---|---|
+| `reweight_mg_oracle`, `cli_reweight_proton` (what `validate-reweight` runs) | 1 and 3 passed; the proton audits checked 4972 and 2976 events, 0 mismatches |
+| `validate_lhef` | 3 passed |
+| `validate_samples` | 7 passed, 4 ignored |
+| `validate_unweighting` | 1 passed |
+| `cli_generate_proton` | 13 passed, 2 ignored |
+| `cli_reweight_fixed_beams` | 3 passed |
+
+The targets were run with `cargo test` directly, because `pixi run validate-lhef`
+and its like start MadGraph regenerations. The whole banked layer
+(`pixi run validate`) was **not** run: no σ path changed, and the sprint's CI
+rehearsal runs it. `validate_sigma`, whose two probes changed by one argument, was
+compiled and linted only.
+
+**The no-op card after the fix** (up to 2000 events a card): 0 beyond 1e-9 and a largest
+deviation of exactly 0 on `g g > z u u~, z > e+ e-` (1992 events, and 1994 under
+`sde_strategy = 2`), `g g > z u u~, z > u u~` (1985), `g g > z u u~` (1996),
+`u u~ > d d~ g` (1991) and `u u~ > u u~ g` (1984), the last two at mixed orders.
 
 ## 8. The item's `closes_when`
 
