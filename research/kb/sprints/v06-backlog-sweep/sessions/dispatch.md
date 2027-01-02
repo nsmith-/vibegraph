@@ -64,7 +64,8 @@ harness instructs otherwise. Never open a pull request, and never post to GitHub
   reported with its output on the starting commit.
 
 - `VIBEGRAPH_FETCH_CONSENT=1` is allowed, set per command, on `pixi run fetch-refdata`,
-  `fetch-pdf` and `fetch-pdf-multigrid`: the three fetches CI makes. Ask for any other.
+  `fetch-pdf` and `fetch-pdf-multigrid`: the three fetches CI makes. A session that runs the
+  private cards may also fetch LHAPDF set 325300 (`NNPDF31_nnlo_as_0118_mc_hessian_pdfas`), which they all use. Ask for any other.
 
 ## Decisions
 
