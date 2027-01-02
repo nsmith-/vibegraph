@@ -127,18 +127,37 @@ made before the one-iteration rule. `log`: −189.74 ± 0.24 ab, χ²/dof 0.55.
 |---|---|---|
 | `log`, five seeds | −189.74 ± 0.24 | 299.6 |
 | σ̂(ŝ) at 16 fixed energies folded with `u(x₁)u(x₂)`, no τ map | −188.0 ± 0.7 | 298.0 |
-| MadGraph, five seeds, 2000 events asked for | -182.6 ± 0.5 | 288.3 ± 0.7 |
+| MadGraph 3.5.7, five seeds, 2000 events asked for | −182.6 ± 0.5 | 288.3 ± 0.7 |
+| MadGraph 3.7.1, the same | −183.6 ± 0.6 | 292.1 ± 0.7 |
 
-**MadGraph is 4% low, and I did not close this with a MadGraph run.** What I checked:
+**MadGraph is 4% low through its own estimator.** An earlier version of this report blamed its
+`1/τ²` draw for missing the top of the range. Slices in `√ŝ` showed that to be a minor part. σ in ab, `log` and
+MadGraph with five seeds a slice:
 
-- At a fixed 4 TeV, without densities or a τ draw, the two agree: vibegraph −716.8 ± 2.4 and MadGraph
-  −711.3 ± 1.1 ab (three seeds, by their spread; each quotes about 1%), `Σ|w|` 1136 and 1134. The amplitude is not
-  the cause.
-- MadGraph's `u(x)` equals vibegraph's grid at 28 knots from x = 0.013 to 0.98, to 5 digits.
-- That leaves the sampling in `ŝ`, which MadGraph also draws as `1/τ²` on this process, with more training
-  per channel. So its shortfall is likely the same defect, milder. A run asking for 40000
-  events would show it; I stopped one that was heading for several hours.
-- The folding has one seed an energy and a spline between them, so 1% is what it can say.
+| `√ŝ` (GeV) | `log` | MadGraph as reported | the same runs, weighted by points | survey only, weighted by points |
+|---|---|---|---|---|
+| below 1400 | −7.61 ± 0.04 | −7.39 ± 0.03 | −7.49 ± 0.04 | −7.65 ± 0.05 |
+| 1400 to 2800 | −50.77 ± 0.11 | −49.53 ± 0.24 | −50.00 ± 0.22 | −50.78 ± 0.18 |
+| 2800 to 4400 | −73.48 ± 0.32 | −71.49 ± 0.25 | −72.44 ± 0.35 | −72.99 ± 0.05 |
+| above 4400 | −57.85 ± 0.18 | −56.32 ± 0.26 | −56.75 ± 0.29 | −58.03 ± 0.28 |
+| sum | −189.70 ± 0.39 | −184.7 ± 0.4 | −186.7 ± 0.5 | −189.45 ± 0.35 |
+| sum of `Σ|w|` | 298.7 ± 0.4 | 292.4 ± 0.4 | 295.0 ± 0.5 | 299.2 ± 0.3 |
+
+- `dsample.f:181` weights an iteration by `(mean/error)²`, and an iteration that misses the heavy points has
+  the small error. Recombining `results.dat` that way gives MadGraph's reported numbers to 4 or 5 digits.
+- Point weights recover about 40% of the gap. The rest goes when the refinement is left out. I take that to
+  be selection, refinement keeping the channels whose survey read low, and did not isolate it.
+- At 20000 events, one seed a slice, `Σ|w|` is 78.76 ± 0.17 (1400 to 2800) and 91.23 ± 0.20 (above 4400),
+  still 0.8% low.
+- The last column asks for a fixed number of points and no accuracy, so nothing in it depends on the
+  weights seen. Five seeds a slice, 2000 points to start and 126000 a
+  channel; errors from the spread. One more seed at three times the points gives −189.2 ± 0.3 and 299.2 ± 0.3.
+- Every MadGraph number of this section is **3.5.7**, the version the pixi `madgraph` environment pins, except this
+  one. **3.7.1**, full range, five seeds, 2000 events: −183.6 ± 0.6 reported, `Σ|w|` 292.1 ± 0.7, so 3% low as
+  well; the same runs weighted by points −188.5 ± 2.9 and 297.5 ± 2.6. Its `dsample.f:303` has the same
+  weights. 3.5.7 has no `dsqrt_shatmax`, so the upper edges were put in `dummy_cuts`.
+- Excluded: the two density interpolations fold to within 0.03%; the jet `η` cut moves σ by 0.1%.
+- At a fixed 4 TeV: `log` −716.8 ± 2.4, MadGraph −711.3 ± 1.1 ab (three seeds), `Σ|w|` 1136 and 1134.
 
 - On the automatic map, 1032 of 1.04M points of iteration 1 pass the cuts; on `log`, 227931
   of 1.03M.
@@ -268,6 +287,8 @@ left as it is, for a separate item.
 ## Concepts corrected
 
 [Release scope](../../../pipeline/release-scope.md), the guard's row;
+[MadEvent's iteration weighting](../../../validation/madevent-iteration-weighting-bias.md), extended with the
+spiking case and how to read such a reference;
 [convergence stop rule](../../../phase-space/convergence-stop-rule.md), which gave the target's
 denominator as `Σⱼ Iⱼ` where the code uses `Σ|w|`, and a note on signed runs. Also the user page
 `docs/src/cli/overview.md`.
@@ -276,9 +297,10 @@ denominator as `Σⱼ Iⱼ` where the code uses `Σ|w|`, and a note on signed ru
 
 1. **The automatic τ map is wrong for a growing interference.** Section 3. It takes inverse-square wherever no
    resonance spans the state. Changing it moves the default numbers of every such card. What a rule should read is open:
-   `==` alone also catches Standard Model interference, which need not grow; a model's operators of
+   The same subprocess in the plain Standard Model is refused on that map as well, so the operator is not
+   the whole cause. `==` alone also catches Standard Model interference, which need not grow; a model's operators of
    dimension 6 or 8 are closer to the cause, and a positive `^2==2` term grows faster still, so it is at the
-   same risk. Neither that term nor the Standard Model card was run.
+   same risk; `T1^2==2` is refused for its scale clustering and was not integrated.
 2. **136 and 726 are undiagnosed.** They already draw `log`.
 3. **The share rule does not serve `quoted-error-too-small-when-a-spike-is-missed`.** On seeds 1 to 20 of M3's card it
    flags 0 of the 7 runs more than 3 errors low at `--neval` 2000, 0 of 8 at 20000, and 11 of the 25
@@ -289,5 +311,6 @@ denominator as `Σⱼ Iⱼ` where the code uses `Σ|w|`, and a note on signed ru
 5. **`cli_batch_stop` leaves its child running when it fails.** Two endless `integrate` runs held two
    cores for 26 minutes. `Run` needs a `Drop` that kills the child.
 6. **The `S` of an older signed run** is `(sigma_abs/sigma_err)²` near enough, from its result record.
-7. **MadGraph's own reference may be low on such cards** (section 3), by 4% here. The campaign's comparisons with it
-   inherit that.
+7. **A low-statistics MadGraph reference reads low on a card with spiking weights**, by more than its quoted
+   error: 4% at 2000 events, where it quotes 0.6% (section 3). The campaign's signed references are open to it,
+   and so perhaps are the two rows of section 2 where MadGraph is the smaller.

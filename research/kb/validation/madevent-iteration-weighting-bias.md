@@ -1,7 +1,7 @@
 ---
 type: Measurement
 title: "MadEvent's iteration combination reads low"
-description: "MadEvent weights VEGAS iterations by mean²/variance, so an iteration that under-samples a peak counts extra and σ reads 0.1–0.25 % low on fixed-beam 2 → 4 and 2 → 3 rows; adaptation-free estimators land on its equal-weight recombination."
+description: "MadEvent weights VEGAS iterations by mean²/variance, so an iteration that under-samples a peak counts extra and σ reads 0.1–0.25 % low on fixed-beam 2 → 4 and 2 → 3 rows and 3.5 % low on a spiking VBS interference; estimators with fixed points and weights agree with vibegraph."
 status: draft
 tags: [madevent-reference, sigma, vegas, iteration-combination, 2to4, 2to3]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-10-15}
@@ -12,6 +12,7 @@ measured:
 sources:
   - {id: v1, resource: "../sprints/sigma-2to4-offset/sessions/V1-report.md", title: "sigma-2to4-offset V1 report"}
   - {id: v2-2to3, resource: "../sprints/sigma-pulls-lean-high/sessions/V2-report.md", title: "sigma-pulls-lean-high V2 report: the 2 → 3 fixed-density estimate"}
+  - {id: i1-vbs, resource: "../sprints/v06-backlog-sweep/sessions/I1-report.md", title: "I1 report: the spiking VBS interference"}
   - {id: mg-dsample, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/Source/dsample.f#L1995-L1997", title: "MadEvent dsample.f: iterations accumulated with weight mean²/variance"}
 ---
 # MadEvent's iteration combination reads low
@@ -74,6 +75,30 @@ refinement, and reports the plain mean of f/p over 20 seeds × 3M points
 - **Verification:** the manager read the pulls above from the run log
   (`sigma-pulls-lean-high` V2, the 20 × 3M run). The density's design and
   its calibration runs are the session's.
+
+## Spiking weights: percents, not tenths (2027-01-02)
+
+On weights that spike, the same bias is far larger than the quoted error. One subprocess of same-sign
+`WW` scattering, `u u > d d e+ mu+ ve vm` with one dimension-8 operator's interference, 13.6 TeV, MadGraph 3.5.7
+unless said, `Σ|w|` in ab, five seeds a row:
+
+| reading | `Σ\|w\|` | against vibegraph |
+|---|---|---|
+| reported, 2000 events, full range | 288.3 ± 0.6 | −3.5% |
+| reported, 2000 events, full range, 3.7.1 | 292.1 ± 0.7 | −2.2% |
+| reported, 2000 events, four slices in `√ŝ` added | 292.4 ± 0.4 | −2.1% |
+| the sliced runs, iterations weighted by their points | 295.0 ± 0.5 | −1.2% |
+| survey only, sliced, fixed points, weighted by points | 299.2 ± 0.3 | +0.2% |
+| vibegraph, `log` τ map, sliced | 298.7 ± 0.4 | |
+
+One run quotes 0.5 to 0.7%. At 20000 events two of the slices, one seed each, still read 0.8% low. Re-weighting
+the iterations does not recover all of it. What remains goes when refinement is left out; that
+refinement selects on a low survey is inferred, not isolated.
+
+**To read such a reference**: run `survey run_01 --points=N --iterations=4 --accuracy=0.00001`, no refinement,
+and combine each channel's rows of `results.dat` by points (they double every iteration, so the last three
+weigh 1 : 2 : 4). Nothing in that estimate depends on the weights drawn. Seeds do not show the bias: the five
+runs agree with one another and are 3.5% low together.
 
 ## Consequences
 
