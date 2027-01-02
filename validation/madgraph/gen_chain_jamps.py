@@ -309,6 +309,24 @@ ROWS = {
                 [{(0, 1): c, (2, 3, 4, 5): 125.05, (2, 3): a, (4, 5): b}
                  for c, a, b in ((91.0, 91.0, 20.0), (91.0, 30.0, 40.0), (150.0, 40.0, 60.0))])],
             stitched=((2, 3, 4, 5),), model=None),
+        # `$ wt+` on the decay of a stitched Majorana fermion, one of whose leptons is
+        # identical to the core's: each point's twin gives the other pairing's vetoed
+        # amplitude, and the decay's `wt-` line to the other lepton is left alone.
+        Row("udx_to_lm_m_lln_vetow", ["ut dt~ > lt+ mt, mt > lt- lt+ nt $ wt+"],
+            700.0, 33, [
+            Sub((UT, -DT), (-LT, LT, -LT, NT), (0, (1, (2, 3))),
+                [{(1, 2, 3): m, (2, 3): w}
+                 for m, w in ((350.3, 200.6), (347.9, 280.0), (420.0, 300.0), (340.0, 105.0))],
+                exchanges=(((0, 2),),))],
+            stitched=((1, 2, 3),)),
+        # The same list one decay deeper, below a stitched line of the vetoed particle.
+        Row("udx_to_w_w_lm_m_lln_vetow",
+            ["ut dt~ > wt+, (wt+ > lt+ mt, mt > lt- lt+ nt $ wt+)"], 700.0, 34, [
+            Sub((UT, -DT), (-LT, LT, -LT, NT), (0, (1, (2, 3))),
+                [{(1, 2, 3): m, (2, 3): w}
+                 for m, w in ((350.3, 200.6), (347.9, 280.0), (420.0, 300.0), (340.0, 105.0))],
+                exchanges=(((0, 2),),))],
+            stitched=((0, 1, 2, 3), (1, 2, 3))),
         # Its mirror, `$ z` on the core alone.
         Row("ee_to_mumuh_vetoz_h_eetata", ["e+ e- > mu+ mu- h $ z, h > e+ e- ta+ ta-"],
             400.0, 25, [
@@ -449,7 +467,7 @@ def read_graphs(pdir: str, ngraphs: int, n_ext: int, stitched: tuple) -> list[di
     everything = frozenset(range(n_ext))
 
     def slot(arg):
-        m = re.fullmatch(r"W\(1,\s*(\d+)\)", arg)
+        m = re.fullmatch(r"W\(1\s*,\s*(\d+)\)", arg)
         return int(m.group(1)) if m else None
 
     for line in body.splitlines():

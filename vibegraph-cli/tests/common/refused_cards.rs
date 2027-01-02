@@ -42,6 +42,7 @@ pub enum Today {
     #[allow(dead_code)]
     Deviates { target_rel: f64 },
     /// Refused, with this phrase in the message.
+    #[allow(dead_code)]
     Refuses(&'static str),
     /// Refused, and MadEvent's number is no cross section.
     #[allow(dead_code)]
