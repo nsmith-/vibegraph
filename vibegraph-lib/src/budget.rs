@@ -1757,7 +1757,7 @@ where
         {
             warn!(
                 "giving up after iteration {shown}: none of the {points} points drawn has \
-                 weight, and a run this budget could integrate would have shown one"
+                 weight, so the rest of the budget is not drawn"
             );
             break budget.spent_reason(iteration_points);
         }
