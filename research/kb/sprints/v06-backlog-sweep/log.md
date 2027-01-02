@@ -324,10 +324,23 @@
 
 * **L4, interim.** MadGraph's rule for a decay without nested parentheses, from its source and 23 cards. Decisions
   [P16](decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md) (drop with a warning) and
-  [P17](decisions/P17-sum-two-lines-that-give-one-process.md) (sum equal lines with a warning). L4 commits after D1 and V1.
+  P17 (sum equal lines with a warning; reversed below). L4 commits after D1 and V1.
 * **I1: the four CMS cards missed a region.** Their refusals were right. P15 is amended so that it does not accept such a run.
   The orchestrator unfolded the four tables itself and found the same single iterations.
 
 * **L1, interim:** MadGraph 3.7.1 repeats 0.3748(20) pb on card 408, as vibegraph reads; 3.5.7 reads low like the 2.9.18
   reference. Suspected: a false Z pole in the older `get_channel_cut` (`genps.f`). One seed each so far. Allowed: the
   upstream tag v2.9.18, in scratch.
+* **The user reversed P17 (2027-01-02):** [two lines that give one process stay an error](decisions/P17-refuse-two-lines-that-give-one-process.md),
+  which says that MadGraph counts the process twice. L4 was told before it built anything. The LQLQ cards stay refused, with this reason.
+* **Hermetic gate on 081e2a93** (all of wave 1, D1's first part, V1's first two), run by the orchestrator: fmt and both clippy
+  forms clean, 2732 passed, 0 failed, 32 ignored, script self-tests pass. **M2 checked** by hand: on `p p > z j` with `p p > z j j`
+  and `ptj2min = 30` the record gives line 1 as zero, "ptj2min = 30 needs 2 jets and the final state has 1". Z0 rehearses CI.
+* **L3, interim: the 4% on the vector-like-lepton cards is gone at head.** Card 787, 5 seeds a side: 8.593(10)e-4 pb against MadGraph
+  3.7.1's 8.574(11)e-4. Probably fixed by #321 (v0.4.1), which is being tested by reverting its line. The readings in
+  the item are from v0.2.2 and v0.3.0. L2 is told to read the current head first.
+* **A1, interim:** the charged-coupling defect also hits vertices of bosons alone (`W H+ A` in every 2HDM type model). Fixed on
+  its branch, 14 rows. Asked for: one σ before and after, no silent four-fermion contact, and a trial cherry-pick onto v0.5.1.
+* **M2's banked layer is green** on 86b77650 (`validation/validate.sh`): 3283 passed, 0 failed, 120 ignored. Of 220 measured cells 215 pass
+  and 5 are warnings that the manifest does not enforce. The samples row of `ee_to_mumua` (KS p = 0.004) is a standing one: the
+  manifest's own diagnosis puts the error in the banked sample. M2 archived.

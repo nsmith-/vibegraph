@@ -18,3 +18,8 @@ refusal is wrong. Read the gridpack's subprocess list to tell which.
 
 Refused in `main-202a540-200-pc` (2): LQLQToBLTNu_madgraph-M2400_13p6TeV,
 LQLQToBLTNu_madgraph-M2600_13p6TeV. Census: [refusals at 202a540](../../validation/cms-gridpack-refusals-202a540.md).
+
+**MadGraph drops the W decay** (sprint P's L4, 2027-01-02; the gridpacks' process lists show it too). vibegraph will drop it with a
+warning. The LQLQ cards then hold two pairs of equal lines, which MadGraph counts twice. By the user's decision such a card stays
+refused, with a message that says so ([P17](../../sprints/v06-backlog-sweep/decisions/P17-refuse-two-lines-that-give-one-process.md)). So the last clause
+of `closes_when` is met by that refusal, and not by a run.

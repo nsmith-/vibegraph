@@ -40,7 +40,8 @@ one card, and the safe rule catches 5 of 36 refused ones. The cost is accepted.
 136, 726) show something else than cancellation. One iteration holds most of the variance (I1: 85 to 93%; the orchestrator's
 cruder count: 67 to 86%), and its value equals its error, which is what a single point gives. So a region was missed and
 then hit once. The first form of this decision would have accepted 709. A cancelling run is therefore
-accepted only if it kept at least 3 iterations and none carries more than half of the variance. **The four cards stay
+accepted only if no kept iteration carries too much of the variance: half of it from 6 kept iterations up, and more for a run that
+met its target on fewer, where one of two always holds half. There the target itself bounds what one point can add. **The four cards stay
 refused,** with a message that gives this reason.
 
 **Precedent.** None on signed weights. The guard's own reason is a number "set by those few draws"
