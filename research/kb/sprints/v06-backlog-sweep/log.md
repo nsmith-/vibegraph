@@ -221,3 +221,6 @@
   numbers, which need a dump that takes 35 minutes, and the corrected MadEvent. Filed:
   `validation/event-record-scale-census-first-call`. S1 goes on with the defect register, its dump writer and a
   comment.
+* **D1, interim.** Fermion stitches are in (85e2255) and being gated. The heavy-neutral-lepton model could not
+  be downloaded there: the session's permission check refused it, and nobody worked around that. Its two rows
+  become "unmeasured" and go on the close-out's list for the owner.
