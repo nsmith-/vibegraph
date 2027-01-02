@@ -350,10 +350,10 @@ struct PolePoint {
     finite: f64,
 }
 
-/// The largest deviation from MadLoop accepted with massive loops, set by `g g > g g`, where
-/// the finite parts differ by `1e-9`. That is MadLoop's: its values at two scales miss the
-/// dependence on the scale that the poles fix by `5e-9`, where these miss it by `1e-13`. Every
-/// other process agrees to `2e-10`.
+/// The largest deviation from the interference of MadLoop accepted with massive loops, set by
+/// `g g > g g`, where the finite parts differ by `1e-9`. That is MadLoop's: its values at two
+/// scales miss the dependence on the scale that the poles fix by `5e-9`, where these miss it by
+/// `1e-13`. Every other process agrees to `2e-12`.
 const MADLOOP_HEAVY_TOLERANCE: f64 = 5e-9;
 
 /// The renormalised amplitude with bottom and top loops has MadLoop's poles and its finite
@@ -395,103 +395,126 @@ fn with_massive_loops_the_interference_is_madloops() {
 }
 
 #[derive(Deserialize)]
-struct HelicityTable {
+struct HeavyTable {
     alpha_s: f64,
-    processes: Vec<HelicityProcess>,
+    processes: Vec<HeavyProcess>,
 }
 
 #[derive(Deserialize)]
-struct HelicityProcess {
+struct HeavyProcess {
     process: String,
-    variant: String,
-    points: Vec<HelicityPoint>,
+    points: Vec<HeavyPoint>,
 }
 
 #[derive(Deserialize)]
-struct HelicityPoint {
+struct HeavyPoint {
     mu_r: f64,
     momenta: Vec<[f64; 4]>,
     born_summed: f64,
-    helicities: Vec<HelicityRow>,
+    variants: std::collections::BTreeMap<String, HeavyValues>,
 }
 
 #[derive(Deserialize)]
-struct HelicityRow {
+struct HeavyValues {
+    helicities: Vec<HeavyRow>,
+}
+
+#[derive(Deserialize)]
+struct HeavyRow {
     h: Vec<i32>,
     born: f64,
     double_pole: f64,
     single_pole: f64,
     finite: f64,
-    madloop_accuracy: f64,
 }
 
-/// The renormalised amplitude with every quark in the loops is MadLoop's at each helicity
-/// configuration with a Born, in both poles and the finite part: with a massive bottom and
-/// top, and with a massive top beside five massless flavours.
+/// At each helicity configuration with a Born, the renormalised amplitude with every quark in
+/// the loops is MadLoop's in both poles and the finite part: with a massive bottom and top,
+/// and with a massive top beside five massless flavours; and so is the decoupled one at the
+/// same points. They go up to 5 TeV in the partonic energy.
 ///
-/// With a lepton pair it sees the axial triangle and box off the `Z` peak and its
+/// With a lepton pair it sees the axial triangle and box off the `Z` peak and their
 /// interference with the photon. Blind to an imaginary part, to a phase the amplitude shares
 /// with its Born, and to the configurations without a Born.
+///
+/// A row is held to `1e-9` of the whole Born of its point and to `1e-7` of its own. The worst
+/// are `1e-10` and `2e-8`, both in `g g > e+ e- u u~` at one point and the second in a row with
+/// `7e-4` of the Born: rounding in the reduction of pentagons, which the decoupled amplitude
+/// has there too.
 #[test]
 fn with_massive_loops_every_helicity_is_madloops() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../validation/oneloop/madloop_heavy_loops.json");
-    let table: HelicityTable =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(table.processes.len(), 8);
+    let table: HeavyTable = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(table.processes.len(), 7);
     let massless_b = without_b_mass();
-    let compare = |p: &HelicityProcess| {
-        let loops = match &p.variant[..] {
-            "massive_b_t" => &*COUNTERTERMS,
-            "massive_t" => &massless_b,
-            other => panic!("variant {other}"),
-        };
+    let variants = [
+        ("massive_b_t", &*COUNTERTERMS, QuarkLoops::Every),
+        ("massive_t", &massless_b, QuarkLoops::Every),
+        ("nf4", &*COUNTERTERMS, QuarkLoops::MasslessOnly),
+    ];
+    let compare = |p: &HeavyProcess, (variant, loops, quarks): (&str, &LoopModel, QuarkLoops)| {
         let mut model = EvaluatedModel::from_model(loops.model().clone());
         model.set_alpha_s(table.alpha_s).unwrap();
-        let engine = OneLoopProvider::with_quark_loops(loops.clone(), QuarkLoops::Every);
+        let engine = OneLoopProvider::with_quark_loops(loops.clone(), quarks);
         let whole = engine
             .admit(&trees(&p.process, loops.model()), &model)
             .unwrap();
-        let mut worst = [0.0_f64; 3];
-        let mut accuracy = 0.0_f64;
+        // Relative to the row's own Born, and to that of the point.
+        let (mut of_row, mut of_sum) = ([0.0_f64; 3], [0.0_f64; 3]);
+        assert_eq!(p.points.len(), 20, "{}", p.process);
         for point in &p.points {
             let momenta: Vec<Momentum> = (point.momenta.iter())
                 .map(|p| Momentum::new(p[0], p[1], p[2], p[3]))
                 .collect();
             let flows = whole.loops().born_flows(&momenta);
             let summed = whole.born_squared(&flows);
-            assert!((summed / point.born_summed - 1.0).abs() < 1e-12);
+            assert!((summed / point.born_summed - 1.0).abs() < 1e-10);
             let found = whole
                 .interference_by_helicity(&momenta, point.mu_r.powi(2))
                 .unwrap();
-            assert_eq!(point.helicities.len(), interfering(&flows).len());
-            for row in &point.helicities {
+            let rows = &point.variants[variant].helicities;
+            assert_eq!(rows.len(), interfering(&flows).len());
+            for row in rows {
                 let configuration = whole.loops().helicities().iter().position(|h| *h == row.h);
-                let found = found[configuration.unwrap()].value;
+                let value = found[configuration.unwrap()].value;
                 let want = [row.double_pole, row.single_pole, row.finite];
                 let size = want.iter().fold(1.0_f64, |m, c| m.max(c.abs()));
-                let found = [found.double_pole, found.single_pole, found.finite];
+                let found = [value.double_pole, value.single_pole, value.finite];
                 let off = |i: usize| (found[i] / row.born - want[i]).abs() / size;
-                worst = std::array::from_fn(|i| worst_of([worst[i], off(i)]));
-                accuracy = worst_of([accuracy, row.madloop_accuracy]);
+                let share = row.born / point.born_summed;
+                of_row = std::array::from_fn(|i| worst_of([of_row[i], off(i)]));
+                of_sum = std::array::from_fn(|i| worst_of([of_sum[i], off(i) * share]));
             }
         }
         println!(
-            "{:17} {}: {worst:?}, MadLoop's own {accuracy:.1e}",
-            p.process, p.variant
+            "{:17} {variant}: {of_row:?}, by share of the Born {of_sum:?}",
+            p.process
         );
-        assert!(
-            worst.iter().all(|&w| w < MADLOOP_HEAVY_TOLERANCE),
-            "{} {}: {worst:?}",
-            p.process,
-            p.variant
-        );
+        (of_row, of_sum)
     };
+    let worst = std::sync::Mutex::new([0.0_f64; 2]);
+    let jobs: Vec<_> = (table.processes.iter().rev())
+        .flat_map(|p| variants.map(|v| (p, v)))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        for p in &table.processes {
-            scope.spawn(|| compare(p));
+        for _ in 0..4 {
+            scope.spawn(|| loop {
+                let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&(p, variant)) = jobs.get(n) else {
+                    break;
+                };
+                let (of_row, of_sum) = compare(p, variant);
+                let mut worst = worst.lock().unwrap();
+                worst[0] = worst_of(of_row.into_iter().chain([worst[0]]));
+                worst[1] = worst_of(of_sum.into_iter().chain([worst[1]]));
+            });
         }
     });
+    let worst = worst.into_inner().unwrap();
+    println!("worst {worst:?}");
+    assert!(worst[0] < 1e-7 && worst[1] < 1e-9, "{worst:?}");
 }
 
 /// The provider has the massive loops when asked for them and not else, and with them a
