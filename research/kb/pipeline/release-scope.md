@@ -167,8 +167,9 @@ MadEvent evaluates the propagator at the floored width and corrects the
 Breit–Wigner map's Jacobian by `fk_W/Γ`, so its σ is the narrow-width σ at the
 true width and its lineshape the floored one's. vibegraph keeps the model's
 width throughout ([the small-width treatment](../process/madevent-small-width-treatment.md)).
-A decay chain's σ then differs by the window's share of each line, 1.4% on
-CMS card 048, and a process without a window by under 1e-3.
+A decay chain's σ agrees all the same, because each side measures the `bwcutoff`
+window in the width it propagates; a process without a window differs by about
+1e-3 at most.
 
 ## Where the scope came from
 
