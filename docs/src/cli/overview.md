@@ -339,10 +339,11 @@ averages two or three. A few heavy draws then set the value and the error, as
 where the sampler reaches a region only by chance, and the interval would bound
 nothing. A longer run does not cure that by itself.
 
-At proton beams, `--map-tau log` is worth a try on such a run: an operator's
-interference can grow with energy, and the default map of a process with no
-resonance across its final state seldom reaches high ŝ. The warning and the
-refusal say so where the run drew on that map.
+At proton beams, `--map-tau log` is worth a try on such a run with two
+final-state particles: an operator's interference can grow with energy, and the
+default map of such a process, where no resonance spans the two, seldom reaches
+high ŝ. With three or more, `log` is the default. The warning and the refusal
+say so where the run drew on the other map.
 
 A point the run cannot evaluate as MadGraph would (a scale prescription that
 does not apply to it, a matched reweighting that refuses its flavours) ends the

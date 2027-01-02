@@ -202,14 +202,14 @@ pub(crate) enum SplitAngleArg {
     SoftAll,
 }
 
-/// How a hadronic run draws `τ = ŝ/s` ([`TauMap`]); `auto` is MadEvent's rule
-/// plus the log map on HT-bounded multi-jet cards.
+/// How a hadronic run draws `τ = ŝ/s` ([`TauMap`]); `auto` is the log map but on
+/// two-leg processes, and where a narrow resonance needs its own.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum TauMapArg {
-    /// `inverse-square`; `log` where a resonance spans the whole final state, or
-    /// where the run card bounds the jets' HT from above below the collider
-    /// energy (`0 < htjmax < √s`) on a part with two or more jets; and
-    /// `breit-wigner` where the resonance is too narrow for the log map.
+    /// `log`; `inverse-square` on two final-state particles that no resonance
+    /// spans, unless the run card bounds the jets' HT from above below the
+    /// collider energy (`0 < htjmax < √s`); and `breit-wigner` where a resonance
+    /// spans the final state and is too narrow for the log map.
     Auto,
     /// Density `∝ 1/τ` above the cut-implied `τ_min`.
     Log,
@@ -262,20 +262,24 @@ pub(crate) struct MapArgs {
 
     /// How a proton-beam run draws `τ = ŝ/s` above the cut-implied minimum.
     ///
-    /// `auto` is MadEvent's rule: `inverse-square` unless a finite-width resonance
-    /// spans the whole final state, and `log` where one does. `inverse-square`
-    /// measures better where it applies (0.77× the evaluations on `p p > j j`,
-    /// 0.65× on `p p > b b~`) and worse on Drell–Yan (1.06×), where the
-    /// resonance's peak sits in the `τ` draw. Where that peak is narrower than
-    /// one draw in a thousand of the log map, `auto` is `breit-wigner`: each
-    /// channel with a whole-state pole in range draws `τ` on that pole's
-    /// Breit–Wigner, as MadEvent does, and the others on the log map. `auto` also
-    /// takes `log` where the run card bounds the jets' HT from above below the
-    /// collider energy (`0 < htjmax < √s`) on a part with two or more jets: such
-    /// a bound forces high-`ŝ` events into forward jets, a tail `inverse-square`
-    /// reaches only through rare heavy weights. It takes `log` too where the cuts
-    /// give `ŝ` no minimum and the diagrams show the cross section finite without
-    /// one.
+    /// `auto` is `log`, with two exceptions. A process with two final-state
+    /// particles takes MadEvent's `inverse-square`, which measures better there
+    /// (0.77× the evaluations on `p p > j j`, 0.65× on `p p > b b~`), unless a
+    /// resonance spans them, as in Drell–Yan, the run card bounds the jets' HT
+    /// from above below the collider energy (`0 < htjmax < √s`), or the cuts give
+    /// `ŝ` no minimum. A particle that a decay chain decays counts as one, and a
+    /// card of several multiplicities goes by its highest. Where a resonance spans
+    /// the final state and is narrower than one draw in a thousand of the log map,
+    /// `auto` is `breit-wigner`: each channel with a whole-state pole in range draws
+    /// `τ` on that pole's Breit–Wigner, as MadEvent does, and the others on the log
+    /// map.
+    ///
+    /// MadEvent takes `inverse-square` at any number of particles. With three or
+    /// more it seldom reaches high `ŝ`, where electroweak boson scattering and an
+    /// operator that grows with energy have their cross section, and can read it
+    /// low. It is worth a try on a multi-particle QCD process whose matrix element is
+    /// slow: on `g g > t t~ g g` it reaches the same error in about two thirds of
+    /// the time.
     #[arg(long = "map-tau", value_enum, default_value_t = TauMapArg::Auto)]
     pub(crate) tau: TauMapArg,
 
