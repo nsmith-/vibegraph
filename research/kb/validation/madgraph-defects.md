@@ -427,6 +427,10 @@ gridpacks carry. The measurements are in the
   `pdfwgt = T`, by 1.04–1.40 per multiplicity on card 986. This is a registered
   deviation: vibegraph follows the fix. See
   [madgraph-24-mlm-pdfwgt-dropped](madgraph-24-mlm-pdfwgt-dropped.md).
+- **MadGraph 2.6.5's survey reads low on operators that grow with energy.** On a dimension-8 card the record, a survey without a refine, is 0.72 of
+  this crate's σ, and 0.60–0.62 on the two subprocesses tried. The integrand is equal at 3e-11, and 3.7.1 with a fixed number of points agrees
+  with this crate within 0.3%. See [the measurement](../sprints/v06-backlog-sweep/sessions/L2-report.md). Compare such a record with a 3.7.1 run before calling it
+  a defect.
 
 ## Also bounding how MadGraph numbers are read
 

@@ -567,6 +567,12 @@ fn table_model(key: &str, table: &serde_json::Value) -> Arc<UFOModel> {
         "ufo" => {
             let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
             let ufo = &table["ufo"];
+            if let Some(dir) = ufo["downloaded_dir"].as_str() {
+                let models = std::env::var("VG_DOWNLOADED_MODELS")
+                    .expect("VG_DOWNLOADED_MODELS: where the downloaded models are unpacked");
+                return UFOModel::load(&PathBuf::from(models).join(dir), None)
+                    .unwrap_or_else(|e| panic!("{key}: load {dir}: {e}"));
+            }
             let dir = repo.join(ufo["dir"].as_str().unwrap());
             let card = ufo["restrict_card"].as_str().map(|c| repo.join(c));
             UFOModel::load(&dir, card.as_deref())
@@ -2621,4 +2627,36 @@ fn ud_to_wmzuu() {
 #[test]
 fn dux_to_wm0z0ddx() {
     check("dux_to_wm0z0ddx");
+}
+
+/// Every table `validation/madgraph/gen_downloaded_model_jamps.py` has written, or those
+/// of the directory `VG_JAMP_TABLES` names. Their models are not in this repository:
+/// `VG_DOWNLOADED_MODELS` is the directory that script unpacked them in.
+#[test]
+#[ignore = "needs the downloaded models, unpacked at VG_DOWNLOADED_MODELS"]
+fn tables_on_downloaded_models() {
+    let dir = std::env::var("VG_JAMP_TABLES").map_or_else(
+        |_| {
+            let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            crate_dir.join("../validation/madgraph/downloaded_model_jamps")
+        },
+        PathBuf::from,
+    );
+    let entries = std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    let mut keys: Vec<PathBuf> = entries
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|x| x == "json"))
+        .map(|path| path.canonicalize().unwrap().with_extension(""))
+        .collect();
+    keys.sort();
+    assert!(!keys.is_empty(), "no table in {}", dir.display());
+    let mut failed = Vec::new();
+    for key in keys {
+        // An absolute path names the table itself.
+        let key = key.to_str().unwrap().to_owned();
+        if std::panic::catch_unwind(|| check(&key)).is_err() {
+            failed.push(key);
+        }
+    }
+    assert!(failed.is_empty(), "disagree with MadGraph: {failed:#?}");
 }
