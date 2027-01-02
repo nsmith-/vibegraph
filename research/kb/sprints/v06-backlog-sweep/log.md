@@ -312,3 +312,8 @@
   `cli_onshell_veto` agrees with MadEvent, as do the four rows of `onshell_veto_list_rows` (`dy_two_lists` 481.93(24) against
   481.89(34) pb). Not re-run: `zev_veto`. The orchestrator's first try failed on a full disk, and then on a PDF set
   missing from its checkout.
+* **The validator has answered,** through `vg-planner`: 79 cards, 11 models and the facts
+  ([summary](validator-inputs.md#the-answer)). The orchestrator read the `setcuts.f` diff, the per-subprocess σ and three cards. One line of
+  the message was wrong: stock MadGraph does not reject every bbDM event, it skips the cut. **P4's flag will be built:** CMS does
+  patch MadGraph. Wave 3 starts: L1–L4 dispatched.
+

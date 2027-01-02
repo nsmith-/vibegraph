@@ -67,4 +67,7 @@ result only. Whether CMS's bbDM gridpacks do this is fact 9 of the validator req
 - The precedent is `identical_decay_pairing`: a run-card entry of our own, whose default is MadGraph's behaviour.
 - The reference is MadGraph with that one line patched in, run here on a public model.
 
-**If they do not,** there is no flag, and the 2.7–454 needs another explanation.
+**They do** (2027-01-02). All seven gridpacks, on MadGraph 2.9.18, ship one `setcuts.f` whose only real change is a line that
+marks PDG 52, the dark-matter particle, as `is_a_nu`. The orchestrator read the diff. So the user's condition is met, and **K1 builds
+the entry.** It also explains the 2.7–454: stock MadGraph, like vibegraph with the cut off, cuts nothing on
+these final states, because `cuts.f` skips the cut when the summed energy is zero. The gridpacks do cut.
