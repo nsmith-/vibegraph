@@ -28,6 +28,7 @@ use crate::diagrams::schannel::oriented_s_channel_id;
 use crate::helas::eval::AmplitudeEvaluator;
 use crate::ufo::{EvaluatedModel, UFOModel};
 
+pub(crate) use super::resonance_color::Unwritten;
 use super::resonance_color::{color_pieces, line_colors, ColorLine, ColorPiece};
 use super::LhefError;
 
@@ -167,15 +168,14 @@ impl SubprocessResonances {
     /// flavours where they differ from the table's, and `listed` the lines the
     /// event writes.
     ///
-    /// `None` for a line whose daughters' lines cannot make its representation.
-    /// The rules are [`resonance_color`](super::resonance_color)'s.
+    /// An error for a line the event cannot list, saying why. The rules are [`resonance_color`](super::resonance_color)'s.
     pub(crate) fn line_colors(
         &self,
         config: usize,
         codes: Option<&[LineCode]>,
         listed: &[usize],
         legs: &[[i32; 2]],
-    ) -> Vec<Option<[i32; 2]>> {
+    ) -> Vec<Result<[i32; 2], Unwritten>> {
         let pieces = self.pieces.get(config).map_or(&[][..], Vec::as_slice);
         let lines: Vec<ColorLine> = self
             .lines(config)

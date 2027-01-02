@@ -28,6 +28,12 @@
 //! closed. Such a label has an end too many, and Pythia 8.3 rejects or crashes on
 //! about half to three quarters of those events; it reads the pair's own line.
 //!
+//! A new line whose diquark comes out of an `ε` vertex together with a quark that
+//! ends one of the diquark's own daughters' lines is not written at all
+//! ([`Unwritten::ShowerRejects`]): the event's legs run that line straight from the
+//! quark to the daughter, past both junctions the record would draw, and Pythia 8.3
+//! hangs on the event or rejects it. MadEvent writes it.
+//!
 //! `ε` vertices are found by counting: of the couplings of SU(3) particles only
 //! they join a different number of colour and anticolour indices, a triplet
 //! counting one, a sextet two and an octet one of each.
@@ -59,6 +65,16 @@ pub(super) struct ColorLine {
     pub piece: ColorPiece,
     /// Whether the event lists it.
     pub listed: bool,
+}
+
+/// Why a line has no colours to be written with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unwritten {
+    /// The lines its daughters leave open do not make its representation.
+    DoesNotFit,
+    /// It is a diquark between two `ε` vertices beside a quark that shares a line
+    /// with one of its daughters.
+    ShowerRejects,
 }
 
 /// The `(colour, anticolour)` lines a representation carries.
@@ -199,14 +215,13 @@ enum Daughter {
     Line(usize),
 }
 
-/// The `ICOLUP` pair of every line, `None` for one its daughters' lines cannot
-/// make. `lines` are all the timelike lines of the configuration, each after every
+/// The `ICOLUP` pair of every line, or why it has none. `lines` are all the timelike lines of the configuration, each after every
 /// line below it.
 pub(super) fn line_colors(
     lines: &[ColorLine],
     legs: &[[i32; 2]],
     n_in: usize,
-) -> Vec<Option<[i32; 2]>> {
+) -> Vec<Result<[i32; 2], Unwritten>> {
     let highest = legs.iter().flatten().map(|label| label.abs()).max();
     let mut resolver = Resolver {
         lines,
@@ -220,7 +235,21 @@ pub(super) fn line_colors(
         resolver.colors[i] = resolver.resolve(i);
     }
     resolver.join_made_lines();
-    resolver.colors
+    let rejected: Vec<usize> = resolver
+        .made
+        .iter()
+        .map(|&(_, i, _)| i)
+        .filter(|&i| resolver.shares_a_line_with_a_quark_beside(i))
+        .collect();
+    let mut out: Vec<Result<[i32; 2], Unwritten>> = resolver
+        .colors
+        .iter()
+        .map(|color| color.ok_or(Unwritten::DoesNotFit))
+        .collect();
+    for i in rejected {
+        out[i] = Err(Unwritten::ShowerRejects);
+    }
+    out
 }
 
 impl Resolver<'_> {
@@ -367,6 +396,34 @@ impl Resolver<'_> {
         piece
     }
 
+    /// Whether a leg that comes out beside line `i`, in the step of the event that
+    /// makes it, is a quark or antiquark at the other end of a line of one of `i`'s
+    /// legs. A leg in the decay of another listed diquark is not beside it, and a
+    /// gluon carries the line on.
+    fn shares_a_line_with_a_quark_beside(&self, i: usize) -> bool {
+        let slots = self.lines[i].slots;
+        let mut beside = self
+            .listed_above(i)
+            .map_or(u64::MAX, |up| self.lines[up].slots);
+        beside &= !slots;
+        for &(_, made, _) in &self.made {
+            if self.lines[made].listed && slots & !self.lines[made].slots != 0 {
+                beside &= !self.lines[made].slots;
+            }
+        }
+        let outgoing = || self.legs[self.n_in..].iter().enumerate();
+        let quark = |[color, anti]: [i32; 2]| (color == NO_COLOR_LINE) != (anti == NO_COLOR_LINE);
+        outgoing()
+            .filter(|&(slot, &leg)| beside & (1 << slot) != 0 && quark(leg))
+            .any(|(_, &[color, anti])| {
+                outgoing()
+                    .filter(|&(slot, _)| slots & (1 << slot) != 0)
+                    .any(|(_, &[c, a])| {
+                        (c != NO_COLOR_LINE && c == anti) || (a != NO_COLOR_LINE && a == color)
+                    })
+            })
+    }
+
     /// Give each made line the label of the line it goes on as: the opposite made
     /// line of its piece and step, or else a line the legs there leave open.
     fn join_made_lines(&mut self) {
@@ -453,17 +510,23 @@ mod tests {
         ];
         assert_eq!(
             line_colors(&lines, &legs, 2),
-            [Some([0, 0]), Some([501, 0]), Some([0, 501]), Some([0, 0])]
+            [Ok([0, 0]), Ok([501, 0]), Ok([0, 501]), Ok([0, 0])]
         );
         let odd = [alone(0b000011, 1, 0), alone(0b111000, -3, 1)];
-        assert_eq!(line_colors(&odd, &legs, 2), [None, Some([0, 501])]);
+        assert_eq!(
+            line_colors(&odd, &legs, 2),
+            [Err(Unwritten::DoesNotFit), Ok([0, 501])]
+        );
         // An octet over the `b` and the `b~` of another line each.
         let legs = [[501, 502], [0, 0], [501, 0], [0, 502]];
         assert_eq!(
             line_colors(&[alone(0b11, 8, 0)], &legs, 2),
-            [Some([501, 502])]
+            [Ok([501, 502])]
         );
-        assert_eq!(line_colors(&[alone(0b11, 1, 0)], &legs, 2), [None]);
+        assert_eq!(
+            line_colors(&[alone(0b11, 1, 0)], &legs, 2),
+            [Err(Unwritten::DoesNotFit)]
+        );
     }
 
     /// A sextet carries two colours, the second negated, and an antisextet two
@@ -477,22 +540,22 @@ mod tests {
         let two = |a, b| [beams[0], beams[1], a, b];
         assert_eq!(
             line_colors(&[alone(0b11, 6, 0)], &two([501, 0], [502, 0]), 2),
-            [Some([502, -501])]
+            [Ok([502, -501])]
         );
         assert_eq!(
             line_colors(&[alone(0b11, -6, 0)], &two([0, 501], [0, 502]), 2),
-            [Some([-501, 502])]
+            [Ok([-501, 502])]
         );
         let legs = [beams[0], beams[1], [501, 0], [502, 0], [503, 501]];
         let lines = [alone(0b101, 3, 0), alone(0b111, 6, 1)];
         assert_eq!(
             line_colors(&lines, &legs, 2),
-            [Some([503, 0]), Some([502, -503])]
+            [Ok([503, 0]), Ok([502, -503])]
         );
         // One quark is not a sextet.
         assert_eq!(
             line_colors(&[alone(0b01, 6, 0)], &two([501, 0], [502, 0]), 2),
-            [None]
+            [Err(Unwritten::DoesNotFit)]
         );
     }
 
@@ -506,22 +569,49 @@ mod tests {
         // the `d3~`.
         let legs = [[502, 0], [501, 0], [501, 0], [502, 0], [0, 0]];
         let lines = [within(0b011, -3, 0, 0), within(0b111, -3, 0, 0)];
-        assert_eq!(
-            line_colors(&lines, &legs, 2),
-            [Some([0, 503]), Some([0, 503])]
-        );
+        assert_eq!(line_colors(&lines, &legs, 2), [Ok([0, 503]), Ok([0, 503])]);
         let conjugate = legs.map(|[c, a]| [a, c]);
         assert_eq!(
             line_colors(&[alone(0b011, 3, 0)], &conjugate, 2),
-            [Some([503, 0])]
+            [Ok([503, 0])]
         );
-        // `bt > ut~ d3~, d3~ > ut dt`.
+    }
+
+    /// `bt > ut~ d3~, d3~ > ut dt`, listed whole and with the `bt` off shell: the
+    /// `ut~` ends a line of one of the `d3~`'s daughters, so the `d3~` is left out
+    /// and the `bt` is not. Where the quark beside it ends a line of its own (`g ut >
+    /// d3~ dt~` with the `dt~` on the gluon's line), or the line is in the decay of
+    /// another listed diquark, the `d3~` is written.
+    #[test]
+    fn a_diquark_sharing_a_line_with_a_quark_beside_it_is_left_out() {
         let legs = [[502, 0], [0, 501], [0, 503], [502, 0], [503, 0], [0, 501]];
-        let lines = [alone(0b0110, -3, 0), alone(0b0111, 3, 1)];
-        assert_eq!(
-            line_colors(&lines, &legs, 2),
-            [Some([0, 504]), Some([502, 0])]
-        );
+        let (d3, bt) = (alone(0b0110, -3, 0), alone(0b0111, 3, 1));
+        let left_out = Err(Unwritten::ShowerRejects);
+        assert_eq!(line_colors(&[d3, bt], &legs, 2), [left_out, Ok([502, 0])]);
+        let off_shell = ColorLine {
+            listed: false,
+            ..bt
+        };
+        assert_eq!(line_colors(&[d3, off_shell], &legs, 2)[0], left_out);
+
+        let d3 = alone(0b011, -3, 0);
+        let gluon = |beside| [[502, 503], [501, 0], [501, 0], [502, 0], [0, beside]];
+        assert_eq!(line_colors(&[d3], &gluon(503), 2), [Ok([0, 504])]);
+        let quark = [[502, 503], [503, 0], [501, 0], [502, 0], [0, 501]];
+        assert_eq!(line_colors(&[d3], &quark, 2), [left_out]);
+
+        // `ut ut~ > d3 d3~`, and the same with the `d3` off shell.
+        let legs = [[503, 0], [0, 501], [0, 501], [0, 502], [502, 0], [503, 0]];
+        let pair = [alone(0b0011, 3, 0), alone(0b1100, -3, 1)];
+        assert_eq!(line_colors(&pair, &legs, 2), [Ok([504, 0]), Ok([0, 505])]);
+        let single = [
+            ColorLine {
+                listed: false,
+                ..pair[0]
+            },
+            pair[1],
+        ];
+        assert_eq!(line_colors(&single, &legs, 2)[1], left_out);
     }
 
     /// `g g > d3 d3~` with both decaying at `ε` vertices. The two gluons and the
@@ -542,13 +632,10 @@ mod tests {
             daughters[2],
             daughters[3],
         ];
-        assert_eq!(
-            line_colors(&pair, &legs, 2),
-            [Some([505, 0]), Some([0, 505])]
-        );
+        assert_eq!(line_colors(&pair, &legs, 2), [Ok([505, 0]), Ok([0, 505])]);
         // The gluon they came from is over the legs, which colour it.
         let with_gluon = [pair[0], pair[1], within(0b1111, 8, 0, 0b000011)];
-        assert_eq!(line_colors(&with_gluon, &legs, 2)[2], Some([501, 504]));
+        assert_eq!(line_colors(&with_gluon, &legs, 2)[2], Ok([501, 504]));
 
         let closed = [
             [504, 503],
@@ -558,17 +645,11 @@ mod tests {
             [501, 0],
             [502, 0],
         ];
-        assert_eq!(
-            line_colors(&pair, &closed, 2),
-            [Some([505, 0]), Some([0, 505])]
-        );
+        assert_eq!(line_colors(&pair, &closed, 2), [Ok([505, 0]), Ok([0, 505])]);
         // In pieces of their own (a pair made through an exchanged quark with an
         // `ε` vertex at each end) the two lines have nothing to go on as.
         let apart = [alone(0b0011, 3, 0), alone(0b1100, -3, 1)];
-        assert_eq!(
-            line_colors(&apart, &legs, 2),
-            [Some([505, 0]), Some([0, 506])]
-        );
+        assert_eq!(line_colors(&apart, &legs, 2), [Ok([505, 0]), Ok([0, 506])]);
     }
 
     /// `ut dt > d3~*, d3~* > d3~ g, d3~ > ut dt`. Listed on its own, the inner
@@ -587,10 +668,10 @@ mod tests {
                 ..outer
             },
         ];
-        assert_eq!(line_colors(&alone, &legs, 2)[0], Some([0, 504]));
+        assert_eq!(line_colors(&alone, &legs, 2)[0], Ok([0, 504]));
         assert_eq!(
             line_colors(&[inner, outer], &legs, 2),
-            [Some([0, 503]), Some([0, 502])]
+            [Ok([0, 503]), Ok([0, 502])]
         );
     }
 
@@ -601,10 +682,7 @@ mod tests {
         let legs = [[0, 0], [0, 0], [501, 0], [502, 0], [503, 0]];
         let piece = 0b10000;
         let lines = [within(0b011, -3, 0, piece), alone(0b111, 1, 1)];
-        assert_eq!(
-            line_colors(&lines, &legs, 2),
-            [Some([0, 503]), Some([0, 0])]
-        );
-        assert_eq!(line_colors(&[alone(0b111, 1, 0)], &legs, 2), [Some([0, 0])]);
+        assert_eq!(line_colors(&lines, &legs, 2), [Ok([0, 503]), Ok([0, 0])]);
+        assert_eq!(line_colors(&[alone(0b111, 1, 0)], &legs, 2), [Ok([0, 0])]);
     }
 }

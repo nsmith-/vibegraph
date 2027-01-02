@@ -14,7 +14,7 @@ use crate::helas::repr::lorentz::LorentzVector;
 use crate::lhef::build::{pt_clust_scales, scalup, EventHeader, Intermediate, SubprocessRecord};
 use crate::lhef::emit::{EventSource, WeightedEvent};
 use crate::lhef::record::LheEvent;
-use crate::lhef::resonance::{LineCode, SubprocessResonances};
+use crate::lhef::resonance::{LineCode, SubprocessResonances, Unwritten};
 use crate::multiplicity::MultiplicitySum;
 use crate::pdf::PdfMember;
 use crate::phasespace::GEV2_TO_PB;
@@ -225,6 +225,9 @@ pub(super) struct ResonanceTally {
     /// Events with an intermediate that could not be given a colour its daughters
     /// fit, written without it rather than with a wrong one.
     refused: u64,
+    /// Events with a diquark MadEvent lists and Pythia rejects
+    /// ([`Unwritten::ShowerRejects`]), written without it.
+    unshowerable: u64,
     /// Events whose subprocess holds no code for an intermediate it would
     /// write, written without it rather than with the representative's.
     unresolved: u64,
@@ -280,9 +283,9 @@ pub(super) fn event_record(
 
 /// The status-2 records of `config`'s `flagged` lines in an event whose legs carry
 /// `legs`' colours, each line under its code in `codes` where that is given. A
-/// line with no code there, one whose daughters' lines do not fit it, and two on
-/// the same legs, neither of which is the other's mother, are left out and the
-/// event counted; the others are written.
+/// line with no code there, one whose daughters' lines do not fit it or whose own
+/// line a shower rejects, and two on the same legs, neither of which is the other's
+/// mother, are left out and the event counted; the others are written.
 fn intermediates(
     table: &SubprocessResonances,
     config: usize,
@@ -297,7 +300,7 @@ fn intermediates(
     let lines = table.lines(config);
     let own = codes.and_then(|codes| codes.get(config)).map(Vec::as_slice);
     let colors = table.line_colors(config, own, flagged, legs);
-    let (mut unresolved, mut refused) = (false, false);
+    let (mut unresolved, mut refused, mut unshowerable) = (false, false, false);
     let mut out = Vec::with_capacity(flagged.len());
     for &i in flagged {
         let code = match codes {
@@ -306,10 +309,12 @@ fn intermediates(
         };
         let slots = lines[i].slots;
         let alone = !flagged.iter().any(|&j| j != i && lines[j].slots == slots);
-        match (code, colors[i].filter(|_| alone)) {
+        let color = colors[i].and_then(|color| alone.then_some(color).ok_or(Unwritten::DoesNotFit));
+        match (code, color) {
             (None, _) => unresolved = true,
-            (Some(_), None) => refused = true,
-            (Some(code), Some(color)) => out.push(Intermediate {
+            (Some(_), Err(Unwritten::DoesNotFit)) => refused = true,
+            (Some(_), Err(Unwritten::ShowerRejects)) => unshowerable = true,
+            (Some(code), Ok(color)) => out.push(Intermediate {
                 pdg: code.pdg,
                 color,
                 slots,
@@ -318,6 +323,7 @@ fn intermediates(
     }
     tally.unresolved += u64::from(unresolved);
     tally.refused += u64::from(refused);
+    tally.unshowerable += u64::from(unshowerable);
     out
 }
 
@@ -389,6 +395,13 @@ pub(super) fn resonance_warnings(tally: ResonanceTally, written: usize) -> Vec<S
             "resonances: {} of {written} events leave out the intermediate record of a \
              resonance whose daughters leave colour lines that do not fit it",
             tally.refused
+        ));
+    }
+    if tally.unshowerable > 0 {
+        out.push(format!(
+            "resonances: {} of {written} events leave out the intermediate record of a \
+             diquark between two epsilon vertices, whose colour lines Pythia 8 rejects",
+            tally.unshowerable
         ));
     }
     if tally.unresolved > 0 {

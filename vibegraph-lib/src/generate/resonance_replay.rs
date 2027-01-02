@@ -17,7 +17,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::source::{event_record, ResonanceTally};
+use super::source::{event_record, resonance_warnings, ResonanceTally};
 use crate::diagrams::diagram::Diagram;
 use crate::diagrams::schannel::oriented_s_channel_id;
 use crate::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
@@ -238,8 +238,18 @@ fn written(
     out
 }
 
-fn madevents(pattern: &Pattern) -> BTreeSet<Written> {
-    let listed: Vec<&Line> = pattern.lines.iter().filter(|l| l.written).collect();
+/// The one line MadEvent writes that is left out here, by row and PDG code: a `d3~`
+/// that comes out of an `ε` vertex beside a `ut~` and decays at another, which
+/// Pythia rejects in MadEvent's own file.
+const LEFT_OUT: (&str, i32) = ("nested", -9000061);
+
+/// The lines MadEvent wrote, without [`LEFT_OUT`].
+fn madevents(row: &str, pattern: &Pattern) -> BTreeSet<Written> {
+    let listed: Vec<&Line> = pattern
+        .lines
+        .iter()
+        .filter(|l| l.written && (row, l.pdg) != LEFT_OUT)
+        .collect();
     listed
         .iter()
         .map(|line| {
@@ -254,7 +264,9 @@ fn madevents(pattern: &Pattern) -> BTreeSet<Written> {
 }
 
 /// Every pattern of resonance lines MadEvent wrote on the toy is written here the
-/// same: which propagators, under which mothers, with which colour lines.
+/// same: which propagators, under which mothers, with which colour lines. The one
+/// exception is [`LEFT_OUT`]: everything else of those events agrees too, and every
+/// other diquark, single, paired or a sextet, is written as MadEvent writes it.
 #[test]
 fn diquark_events_carry_the_resonance_lines_madevent_writes() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -271,7 +283,7 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
     let mut failures = Vec::new();
     // Diquark lines compared, by what MadEvent wrote: a triplet's one line, a
     // sextet's two.
-    let (mut events, mut triplets, mut sextets) = (0, 0, 0);
+    let (mut events, mut triplets, mut sextets, mut left_out) = (0, 0, 0, 0);
     for row in &reference.rows {
         let process = Process::new(row);
         for pattern in &row.patterns {
@@ -282,9 +294,11 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
             assert_eq!(process.record.pdg(), pattern.pdg, "{}", row.name);
             let config = process.config(pattern);
             let (flow, names) = process.flow(pattern);
-            let want = madevents(pattern);
+            let want = madevents(&row.name, pattern);
             for line in pattern.lines.iter().filter(|l| l.written) {
-                triplets += usize::from(line.pdg.abs() == 9000061);
+                let out = (row.name.as_str(), line.pdg) == LEFT_OUT;
+                left_out += usize::from(out);
+                triplets += usize::from(line.pdg.abs() == 9000061 && !out);
                 sextets += usize::from(matches!(line.pdg.abs(), 9000062 | 9000063));
             }
             for momenta in &pattern.momenta {
@@ -301,6 +315,13 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
                 )
                 .expect("the event is written");
                 events += 1;
+                let warnings = resonance_warnings(tally, 1);
+                let expected = pattern
+                    .lines
+                    .iter()
+                    .any(|l| l.written && (row.name.as_str(), l.pdg) == LEFT_OUT);
+                assert_eq!(warnings.len(), usize::from(expected), "{warnings:?}");
+                assert!(warnings.iter().all(|w| w.contains("Pythia 8 rejects")));
                 let got = written(&event, &names, &want);
                 if got != want {
                     failures.push(format!(
@@ -311,7 +332,10 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
             }
         }
     }
-    println!("{events} events, {triplets} triplet and {sextets} sextet diquark patterns");
+    println!(
+        "{events} events, {triplets} triplet and {sextets} sextet diquark patterns, \
+         {left_out} with the line left out"
+    );
     assert!(
         failures.is_empty(),
         "{} of {events} events differ:\n{}",
@@ -319,4 +343,5 @@ fn diquark_events_carry_the_resonance_lines_madevent_writes() {
         failures.join("\n")
     );
     assert!(triplets >= 20 && sextets >= 20, "{triplets} {sextets}");
+    assert!(left_out > 0, "the left-out line is in the reference");
 }
