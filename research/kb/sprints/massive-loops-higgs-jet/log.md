@@ -257,3 +257,22 @@
   hermetic 3262 passed, 0 failed, 68 ignored; `validate_nlo_amcatnlo`
   with real densities, 7 passed in 1775 s (six rows of pulls in the
   record). **Sprint closed**; record in `closeout.md`.
+* **The planner's answer** (its session, to a note the owner carried;
+  not checked here): mainline's sprint P, integration branch
+  `claude/practical-hawking-wehmjg` at `d81bce4a`, trial-merged with
+  `feat-nlo` at `f6348d88`, conflicts in 16 files by text: `lhef/emit.rs`
+  (10 hunks), the CLI's `generate.rs` (5) and `integrate.rs` (4), the
+  library's `generate.rs` (4), `tests/common/mod.rs` (4),
+  `runcard/classes.rs` (2), one each in `runcard.rs`,
+  `diagrams/check.rs`, `helas/eval/root_diagram.rs`, `phase.rs`; two
+  docs pages, two kb pages, two backlog items. Its advice: merge main
+  into `feat-nlo` right after sprint P's pull request lands, not
+  before. **Numbers not to take**: grid artifact 31 and ldjson schema 4
+  are sprint P's; the branch is at 30 and 3 and takes the next free
+  ones after the merge. `shat-floor-ignores-mmnl` is closed there
+  (resolve to deleted, and check that a `[QCD]` run's floor from `mmnl`
+  agrees with mainline's); `feature-gated-test-code-not-compiled-in-ci`
+  is claimed there. To read before merging, on that branch:
+  `research/kb/sprints/v06-backlog-sweep/log.md` and `decisions/`
+  (maxima scan, effective-sample guard on signed weights, coupling
+  fixes for charged vertices and four-fermion contacts).
