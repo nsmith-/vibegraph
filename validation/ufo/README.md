@@ -210,6 +210,22 @@ so the rows that could exchange one forbid it with `/`. No restrict card.
 `validation/madgraph/gen_chain_jamps.py` writes the rows and
 `vibegraph-lib/src/chain_jamps_tests.rs` reads them.
 
+## `vibegraph_toy_diquark_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Decay chains with several colour flows whose fermion lines change direction at an epsilon or a sextet vertex, in the shapes of the diquark and vector-like-quark cards |
+
+Ten fields and no gluon: Dirac colour triplets `ut`, `dt`, `xt` and `bt`, a Dirac
+lepton `lt`, a stable neutral vector `zt`, the scalar diquarks `d3` (triplet, through
+`Epsilon`), `d6` and `s6` (sextets, through `K6`), and a scalar leptoquark `q4`. `s6`
+pairs two identical fermions. A model without a gluon writes its colour deltas `T(2,1)`,
+which MadGraph reads as the fundamental delta. No restrict card.
+`validation/madgraph/gen_chain_jamps.py` writes the rows and
+`vibegraph-lib/src/chain_jamps_tests.rs` reads them.
+
 ## `vibegraph_toy_bilinear_UFO`
 
 | | |

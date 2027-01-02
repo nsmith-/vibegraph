@@ -570,6 +570,7 @@ fn a_vetoed_pairing_weighted_value_is_a_share_of_the_unweighted_one() {
 /// pairings the integrand is given first.
 #[test]
 fn a_vetoed_pairing_weighted_share_is_the_vetoed_pairing_amplitudes() {
+    use crate::diagrams::LineLists;
     use crate::onshell::{BwWindow, OnShellVeto};
     use crate::pairing::pairing_sets;
     let exempt = case(
@@ -591,7 +592,8 @@ fn a_vetoed_pairing_weighted_share_is_the_vetoed_pairing_amplitudes() {
         .map(|(&bit, set)| {
             let eval = compile_class(set, &c.m, &c.evaluated).unwrap();
             let window = BwWindow::from_run_card(&c.card);
-            let veto = OnShellVeto::new(set, &eval, &[24], &c.evaluated, window).unwrap();
+            let veto = OnShellVeto::new(set, &eval, &LineLists::core(&[24]), &c.evaluated, window)
+                .unwrap();
             (bit, eval, veto.expect("a W+ line"))
         })
         .collect();
