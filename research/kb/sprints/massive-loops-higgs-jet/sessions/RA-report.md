@@ -116,7 +116,7 @@ $ python3 scripts/kb.py lint
 1763 concepts, 641 backlog items; 0 errors, 12 warnings
 ```
 
-The last of these covers both loop-induced banks and exits 0 only if both are reproduced; the
+`gen_madloop_induced.py` covers both loop-induced banks and exits 0 only if both are reproduced; the
 line of `madloop_gg_aa.json` is above the excerpt. None of the lint warnings is about this report.
 
 # Oracles
