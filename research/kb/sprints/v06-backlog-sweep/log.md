@@ -370,3 +370,6 @@
   default is refused on all three, with 0.0, 9.5 and 6.4 effective points. Seeds agreeing do not show that the value is right: I1's MadGraph number does.
 * **V1 item 3, checked on the merge:** the two new toy rows with a veto inside a decay agree with MadGraph per graph and helicity to 5e-14, in every
   pairing, and 4 tests pass.
+* **E1, interim:** card 703 now enumerates in 95 s (65 minutes when the item was filed). What follows is slow and large: the reweight verdicts per
+  parameter, and a result record that repeats the 327 MB summary. Decided:
+  [P18, the record drops the rows per diagram](decisions/P18-enumerate-record-drops-per-diagram-rows.md). E1 may edit `reweight/poly.rs` after A1.
