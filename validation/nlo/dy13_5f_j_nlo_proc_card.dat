@@ -1,0 +1,8 @@
+#*********************************************************************
+#  p p > e+ e- j at next-to-leading order in QCD with five massless
+#  flavours, the b of the protons among them, for the run card
+#  dy13_5f_jets_ptj30_run_card.dat. Every quark runs in the closed loops,
+#  the top with its mass.
+#*********************************************************************
+import model loop_sm-no_b_mass
+generate p p > e+ e- j [QCD]

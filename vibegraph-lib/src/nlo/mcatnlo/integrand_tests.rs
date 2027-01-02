@@ -45,6 +45,7 @@ use crate::nlo::integrand::tests::Sweep;
 use crate::nlo::integrand::Estimate;
 use crate::nlo::subtraction::{Legs, Subprocesses};
 use crate::nlo::virtuals::{QuarkLineProvider, VirtualProvider};
+use crate::oneloop::amplitude::provider::QuarkLoops;
 use crate::pdf::PdfMember;
 use crate::phasespace::GEV2_TO_PB;
 use crate::proton::ProtonBeams;
@@ -1089,7 +1090,8 @@ fn cross_sections_by_born() {
 /// one-loop amplitudes of its loop diagrams, and tells it from one with another virtual.
 ///
 /// Catches counterterms that change on the way to the file and back or are read over
-/// another model than the embedded one, and stored points that the virtual does not reach.
+/// another model than the embedded one, closed loops of other quarks than the run had, and
+/// stored points that the virtual does not reach.
 /// Blind to an error in the amplitudes, which both sides have.
 #[test]
 fn an_artifact_gives_back_an_integrand_with_loops() {
@@ -1108,7 +1110,14 @@ fn an_artifact_gives_back_an_integrand_with_loops() {
 
     let loaded = LoadedModel::interned_loop_sm(SMRestrict::Default, ParticleNaming::default());
     let loaded = loaded.unwrap();
-    let virtuals = Virtuals::Loops(loop_sm::parsed_content().clone());
+    let virtuals = |quarks| Virtuals::Loops {
+        content: loop_sm::parsed_content().clone(),
+        quarks,
+    };
+    let (virtuals, light) = (
+        virtuals(QuarkLoops::Every),
+        virtuals(QuarkLoops::MasslessOnly),
+    );
     let process = of(&loaded, virtuals.provider(&loaded.model).unwrap().as_ref());
     let (run_card, generate) = card(20.0).split().unwrap();
     let setup = MatchedSetup {
@@ -1140,6 +1149,9 @@ fn an_artifact_gives_back_an_integrand_with_loops() {
     let again = of(&model, provider.as_ref());
     read.check_integrand(&matched(&again)).unwrap();
     let without = of(&model, &Left);
-    let said = read.check_integrand(&matched(&without)).unwrap_err();
-    assert!(said.to_string().contains("integrand"), "{said}");
+    let fewer = of(&model, light.provider(&model.model).unwrap().as_ref());
+    for other in [&without, &fewer] {
+        let said = read.check_integrand(&matched(other)).unwrap_err();
+        assert!(said.to_string().contains("integrand"), "{said}");
+    }
 }

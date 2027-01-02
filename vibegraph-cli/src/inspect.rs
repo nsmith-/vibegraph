@@ -11,6 +11,7 @@ use vibegraph::artifact::{ConfigShare, IntegrateArtifact};
 use vibegraph::hadronic::Observable;
 use vibegraph::nlo::events::artifact::{MatchedArtifact, Virtuals};
 use vibegraph::nlo::events::integrate::summary;
+use vibegraph::oneloop::amplitude::provider::QuarkLoops;
 use vibegraph::vegas::Chi2PerDof;
 
 use crate::error::{err, CliError, ErrorKind};
@@ -79,7 +80,14 @@ fn inspect_matched(args: &InspectArgs) -> Result<(), CliError> {
     ));
     let virtuals = match artifact.setup.virtuals {
         Virtuals::Analytic => "analytic",
-        Virtuals::Loops(_) => "loops",
+        Virtuals::Loops {
+            quarks: QuarkLoops::Every,
+            ..
+        } => "loops",
+        Virtuals::Loops {
+            quarks: QuarkLoops::MasslessOnly,
+            ..
+        } => "loops, none of a massive quark",
     };
     output::text_line(format_args!("virtual:  {virtuals}"));
     for line in summary(&artifact) {

@@ -69,6 +69,7 @@ use vibegraph::multiplicity::{
     refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
     MultiplicitySum,
 };
+use vibegraph::nlo::virtuals::quark_loops::quark_loops;
 use vibegraph::onshell::{refuse_vetoed_pairing_weights, subprocess_vetoes};
 use vibegraph::pairing::subprocess_pairing_splits;
 use vibegraph::pdf::select::{load_for_run_card, LoadedPdf};
@@ -724,7 +725,8 @@ pub(crate) enum VirtualArg {
     Analytic,
     /// The loop diagrams, generated and reduced numerically, over a model with one-loop
     /// counterterms. `sm` stands for `loop_sm`, as in MadGraph, and `loop_sm` is built in.
-    /// Slower. Massive quarks are left out of the loops.
+    /// Slower. Every quark of the model runs in the closed loops, a massive one with its
+    /// mass, unless the process line excludes the massive ones (`/ b t`).
     Loops,
 }
 
@@ -1369,6 +1371,8 @@ fn run_next_to_leading(
         },
     };
     source.log();
+    let quarks = quark_loops(&parsed, &sets, &bound.evaluated)
+        .map_err(|e| err(ErrorKind::Process, e.to_string()))?;
 
     let BoundParamCard {
         evaluated,
@@ -1389,6 +1393,7 @@ fn run_next_to_leading(
             param_card,
             loaded: &loaded,
             loops,
+            quarks,
             sets: &sets,
             evaluated: &evaluated,
             moved,
@@ -1412,6 +1417,7 @@ fn run_next_to_leading(
         sets: &sets,
         evaluated: &evaluated,
         loops,
+        quarks,
         rc: &rc,
         seed,
     };

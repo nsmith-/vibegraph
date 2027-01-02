@@ -59,6 +59,7 @@ fetch-pdf-multigrid = "bash validation/pdf/fetch.sh NNPDF31_lo_as_0130"
 # The four-flavour set of the dy13_4f_* rows of gen_nlo_sigma.sh. The gates that
 # read it are in the long tier (validate-nlo-jets), so `validate` does not fetch it.
 fetch-pdf-4f = "bash validation/pdf/fetch.sh NNPDF30_nlo_as_0118_nf_4"
+fetch-pdf-5f = "bash validation/pdf/fetch.sh PDF4LHC15_nnlo_mc"
 # The 880 members of CMS's runcmsgrid.sh systematics request (43 sets), from the
 # list and archive checksums of the banked `Events/run_01_cms/pdfsets.json`, into
 # $SYSTEMATICS_CMS_PDFS (default validation/pdf/cms). Not a banked input: only the

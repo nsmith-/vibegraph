@@ -39,7 +39,8 @@ use vibegraph::nlo::events::integrate::integrate;
 use vibegraph::nlo::fxfx::sample::Multiplicities;
 use vibegraph::nlo::integrand::process::VirtualPoints;
 use vibegraph::nlo::mcatnlo::run_card::{matched_processes, merged_sample};
-use vibegraph::oneloop::amplitude::provider::OneLoopProvider;
+use vibegraph::nlo::virtuals::quark_loops::quark_loops;
+use vibegraph::oneloop::amplitude::provider::{OneLoopProvider, QuarkLoops};
 use vibegraph::pdf::PdfSet;
 use vibegraph::runcard::RunCard;
 use vibegraph::ufo::loaded::LoadedModel;
@@ -111,7 +112,9 @@ fn each_multiplicity_is_that_of_amcatnlo() {
     let proc_card = read("nlo/dy13_fxfx01_proc_card.dat");
     let parsed = parse_proc_card(&proc_card, &ParsingOptions::default()).unwrap();
     let sets = generate_from_proc_card(&parsed, &model).unwrap();
-    let provider = OneLoopProvider::new(loops);
+    let quarks = quark_loops(&parsed, &sets, &evaluated).unwrap();
+    assert_eq!(quarks, QuarkLoops::MasslessOnly);
+    let provider = OneLoopProvider::with_quark_loops(loops, quarks);
     let processes = matched_processes(&sets, &evaluated, &provider, &run_card).unwrap();
     let info = Some(&set.info.alpha_s);
     let alpha_s =

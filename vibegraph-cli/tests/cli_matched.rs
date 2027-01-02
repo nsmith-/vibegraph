@@ -7,7 +7,9 @@ use std::path::Path;
 
 use ::vibegraph::lhef::parse::LheFile;
 use ::vibegraph::lhef::record::LheEvent;
-use common::{stderr_of, stdout_of, synthetic_pdf_set, vibegraph, PdfDataPath};
+use common::{
+    stderr_of, stdout_of, synthetic_pdf_set, synthetic_pdf_set_named, vibegraph, PdfDataPath,
+};
 use serde_json::Value;
 
 const RUN_CARD: &str = "\
@@ -514,7 +516,7 @@ fn a_merged_run_of_two_multiplicities_is_one_file() {
 /// The four-flavour FxFx card set of aMC@NLO's reference sample, under the command line of a
 /// survey over many processes: no option names the shower, the merging or the source of the
 /// one-loop amplitudes. The run is the merged one, with the loops, and its result and its log
-/// say why and which quarks the loops lack.
+/// say why and which quarks the process card takes out of the loops.
 ///
 /// The cards are the committed ones but for what needs a file this test does not have, the
 /// densities and the upper edge of the mass window, and for the beams and the cut, at which
@@ -523,8 +525,8 @@ fn a_merged_run_of_two_multiplicities_is_one_file() {
 /// Blind to the numbers, which are those of other tests here.
 #[test]
 fn a_surveys_command_line_runs_a_merged_card_set() {
-    let process = "define p = g u u~\ndefine j = g u u~\ngenerate p p > e+ e- [QCD] @0\n\
-                   add process p p > e+ e- j [QCD] @1";
+    let process = "define p = g u u~\ndefine j = g u u~\ngenerate p p > e+ e- / b t [QCD] @0\n\
+                   add process p p > e+ e- j / b t [QCD] @1";
     let work = Work::new(process, "");
     let cards = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo");
     let mut card = std::fs::read_to_string(cards.join("fxfx/dy4f_fxfx_run_card.dat")).unwrap();
@@ -578,6 +580,62 @@ fn a_surveys_command_line_runs_a_merged_card_set() {
         notices[0].contains("WARN") && notices[0].contains("b, t"),
         "{notices:?}"
     );
+}
+
+/// A five-flavour FxFx card set of the kind CMS's gridpacks have is taken as it is, with no
+/// option beside the two cards: `loop_sm-no_b_mass`, the five flavours and the three leptons
+/// as multiparticles, and aMC@NLO's run card; and under `loop_sm-ckm_no_b_mass`, CMS's other
+/// restriction. Every quark is in the loops, which the result says with an empty list and the
+/// log with no warning. What is integrated is the part with a `b` in the protons and one
+/// lepton, as the whole has 312 channels.
+///
+/// The cards are written to the format, not taken from a gridpack, and the densities are made
+/// up, under the name and the id of the set the run card names. Blind to the numbers.
+#[test]
+fn a_five_flavour_card_set_runs_as_it_is() {
+    let work = Work::new("generate p p > e+ e-", "");
+    synthetic_pdf_set_named(&work.path().join("pdf"), "PDF4LHC15_nnlo_mc", 91_500);
+    let cards = Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/nlo");
+    let card = std::fs::read_to_string(cards.join("dy13_5f_fxfx01_proc_card.dat")).unwrap();
+    std::fs::copy(
+        cards.join("dy13_5f_fxfx01_run_card.dat"),
+        work.path().join("run_card.dat"),
+    )
+    .unwrap();
+    let run = |changes: &[(&str, &str)], more: &[&str]| {
+        let mut card = card.clone();
+        for (from, to) in changes {
+            assert!(card.contains(from), "{from}");
+            card = card.replace(from, to);
+        }
+        std::fs::write(work.path().join("proc_card.dat"), card).unwrap();
+        let base = ["integrate", "proc_card.dat", "--run-card", "run_card.dat"];
+        let output = work.run(&[&base, more].concat());
+        let log = stderr_of(&output);
+        assert!(output.status.success(), "{log}");
+        assert!(!log.contains("massive quarks"), "{log}");
+        output
+    };
+    run(&[], &["--check"]);
+    run(&[("-no_b_mass", "-ckm_no_b_mass")], &["--check"]);
+
+    let part = [
+        (
+            "define p = 21 2 4 1 3 5 -2 -4 -1 -3 -5",
+            "define p = 21 5 -5",
+        ),
+        ("e+ mu+ ta+", "e+"),
+        ("e- mu- ta-", "e-"),
+    ];
+    let small = ["--fixed-budget", "--neval", "1000", "--niter", "1"];
+    let result = result_of(&run(&part, &[&small[..], &["--output-ldjson"]].concat()));
+    println!("{result:#}");
+    let mode = &result["mode"];
+    assert_eq!(mode["run"], "matched");
+    assert_eq!(mode["merging"], "fxfx");
+    assert_eq!(result["virtual"]["provider"], "loops");
+    assert_eq!(result["virtual"]["quarks_left_out"], serde_json::json!([]));
+    assert!(result["virtual"]["points"].as_u64().unwrap() > 0);
 }
 
 /// A run card decides what the run is where no option does, and the option wins where there

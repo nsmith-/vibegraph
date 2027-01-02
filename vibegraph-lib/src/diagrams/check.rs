@@ -24,7 +24,7 @@
 //! | [`LoopSpec`](Unsupported::LoopSpec) | `[QED]`, `[QCD QED]` | electroweak one-loop amplitudes and subtraction |
 //! | | `[real=QCD]`, `[virt=QCD]`, `[LOonly=QCD]`, `[sqrvirt=QCD]`, `[tree=QCD]`, `[only=QCD]` | a run that integrates part of a correction |
 //! | | `t > w+ b [QCD]` | a next-to-leading-order width |
-//! | [`NloSelection`](Unsupported::NloSelection) | `e+ e- > z > j j [QCD]`, `/ a`, `$ z`, `$$ z` | the same selection applied to the loop and real-emission diagrams |
+//! | [`NloSelection`](Unsupported::NloSelection) | `e+ e- > z > j j [QCD]`, `$ z`, `$$ z` | the same selection applied to the loop and real-emission diagrams |
 //! | [`MixedPerturbativeOrders`](Unsupported::MixedPerturbativeOrders) | a `[QCD]` line beside one without | a run that adds the two |
 //! | [`InducedSelection`](Unsupported::InducedSelection) | `g g > z > a a [noborn=QCD]`, `$ z`, `g{+} g > a a [noborn=QCD]`, `QCD==2`, `QCD^2<=4` | the same selection applied to loop diagrams |
 //! | [`MixedLoopInduced`](Unsupported::MixedLoopInduced) | a `[noborn=QCD]` line beside one of another kind | a run that adds the two |
@@ -42,7 +42,10 @@
 //!
 //! `[QCD]`, and `[all=QCD]`, its long spelling, are supported: they give the process
 //! [`PerturbativeOrder::NloQcd`]. So is `[noborn=QCD]`, the loop-induced process, with
-//! `/ X` applied to the lines of its loops too: [`PerturbativeOrder::LoopInduced`].
+//! `/ X` applied to the lines of its loops too: [`PerturbativeOrder::LoopInduced`]. On a
+//! `[QCD]` line `/ X` passes this check as well, and the only `X` that
+//! [`quark_loops`](crate::nlo::virtuals::quark_loops::quark_loops) then accepts are the
+//! massive quarks, which it takes out of the closed loops.
 //!
 //! Squared-order constraints (`NP^2==1`, `QCD^2<=4`, `aEW=2`, `aS=2`) are supported:
 //! the amplitude is split by coupling order and only the interference terms the
@@ -239,7 +242,7 @@ impl Display for SupportedProcess {
     /// perturbative order and the decays, spelled the way MadGraph's own generate
     /// line spells them. Carrying everything that selects diagrams is what keeps
     /// two processes that differ only in a constraint from printing identically.
-    /// The forbidden particles are printed on a loop-induced line only, and the process
+    /// The forbidden particles are printed on a line with loops only, and the process
     /// number only before a decay chain's overall orders, so this is not a round trip.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let side = |legs: &[SupportedLeg]| {
@@ -270,10 +273,8 @@ impl Display for SupportedProcess {
         for order in &self.squared_orders {
             write!(f, " {order}")?;
         }
-        // Every diagram of a loop-induced process is a loop, whose lines `/ X` removes:
-        // two lines that differ in it are two processes.
-        if self.perturbative_order == PerturbativeOrder::LoopInduced
-            && !self.forbidden_particles.is_empty()
+        // Two lines that differ in the particles of their loops are two processes.
+        if self.perturbative_order != PerturbativeOrder::Lo && !self.forbidden_particles.is_empty()
         {
             write!(f, " / {}", self.forbidden_particles.join(" "))?;
         }
@@ -385,7 +386,7 @@ pub enum Unsupported {
         process: String,
         reason: LoopSpecRefusal,
     },
-    /// An s-channel or excluded-particle selection on a `[QCD]` line. The selection
+    /// An s-channel selection on a `[QCD]` line. The selection
     /// would act on the Born diagrams alone, and the poles of a correction cancel only
     /// between whole amplitudes.
     #[error(
@@ -837,7 +838,8 @@ fn check_definition(
                 }
             }));
         } else if supported {
-            refused.extend(diagram_selections(def).into_iter().map(|selection| {
+            let selections = diagram_selections(def).into_iter();
+            refused.extend(selections.filter(|s| !is_exclusion(s)).map(|selection| {
                 Unsupported::NloSelection {
                     process: process(),
                     selection,
@@ -955,12 +957,17 @@ fn diagram_selections(def: &ProcessDefinition) -> Vec<String> {
     found
 }
 
+/// Whether an entry of [`diagram_selections`] is the line's `/ X`.
+fn is_exclusion(selection: &str) -> bool {
+    selection.starts_with("/ ")
+}
+
 /// The parts of a loop-induced line that are not read for loops, as written: every
 /// selection but `/ X`, polarizations, and bounds on coupling orders other than from
 /// above.
 fn induced_selections(def: &ProcessDefinition) -> Vec<String> {
     let mut found = diagram_selections(def);
-    found.retain(|selection| !selection.starts_with("/ "));
+    found.retain(|selection| !is_exclusion(selection));
     let polarized = def.legs.iter().filter_map(|l| {
         let pol = l.polarization.as_ref()?;
         Some(format!("{}{{{pol}}}", l.token))
@@ -1283,15 +1290,13 @@ mod tests {
     /// card has one order for all its lines.
     ///
     /// Catches `$ z`, which leaves every diagram in place and would otherwise go
-    /// unread, and `/ g`, which removes no Born diagram but is meant for the real
-    /// emission's too.
+    /// unread. An exclusion passes and is printed: what it may name depends on the model.
     #[test]
     fn selections_and_mixed_orders_are_refused_beside_a_qcd_correction() {
         for (line, written) in [
             ("e+ e- > z > j j [QCD]", "> z >"),
             ("e+ e- > j j $ z [QCD]", "$ z"),
             ("e+ e- > j j $$ z [QCD]", "$$ z"),
-            ("e+ e- > j j / g [QCD]", "/ g"),
         ] {
             let all = refused(&format!("generate {line}"));
             assert!(
@@ -1299,6 +1304,8 @@ mod tests {
                 "{line}: {all:?}"
             );
         }
+        let card = check("generate e+ e- > j j j / b t [QCD]").unwrap();
+        assert_eq!(card.process_string().unwrap(), "e+ e- > j j j / b t [QCD]");
         for card in [
             "generate e+ e- > j j [QCD]\nadd process e+ e- > mu+ mu-",
             "generate e+ e- > mu+ mu-\nadd process e+ e- > j j [QCD]",

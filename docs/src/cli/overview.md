@@ -417,14 +417,18 @@ of jets are printed apart (`S 0j`, `H 1j`). Their sum is no physical cross
 section before the shower's veto: the events carry `npNLO` and a scale per
 outgoing leg for Pythia 8's FxFx matching, which rejects a part of them.
 
-Massive quarks are left out of the loops. Where a process has closed loops of
-them, a warning names the quarks and the result lists them
-(`quarks_left_out`). With no restriction named the `b` and
-the `t` are massive, so four flavours run in the loops: MadGraph's
-`import model loop_sm` with `/ b t` on the process line. Here the `/ b t` is
-left off, and a `[QCD]` line with one is refused. With a massless `b`
-(`sm-no_b_mass`) a process whose closed quark loops couple to a `Z` is refused,
-because without the `t` its result would have an axial anomaly.
+Every quark of the model runs in the closed loops, a massive one with its mass
+and decoupled from the coupling: with no restriction named the `b` and the `t`
+are massive and `αs` runs with four flavours, under `loop_sm-no_b_mass` the `t`
+alone is and it runs with five. `/ b t` on the process lines, or `/ t` where the
+`b` is massless, takes the massive quarks out of the loops, as it does in
+MadGraph. A warning then names them and the result lists them
+(`quarks_left_out`). An exclusion takes out all of the model's massive quarks,
+the same on every line of the card, and any other one is refused. So is `/ t`
+with a massless `b` where a closed quark loop couples to a `Z`: without the `t`
+the result would have an axial anomaly and be no prediction of a five-flavour
+theory. aMC@NLO computes that case, so a cross section it gives for
+`p p > e+ e- j / t [QCD]` under `loop_sm-no_b_mass` has no counterpart here.
 
 ### The run card of a `[QCD]` process
 
@@ -806,7 +810,7 @@ kinds, bumps the version.
   decided it),
   `virtual` (`provider`, `analytic` or `loops`; `because`, the option or what of
   the process decided it; `quarks_left_out`, the massive quarks whose closed
-  loops the amplitudes lack, by name; `points`, those a one-loop
+  loops the process card excludes, by name; `points`, those a one-loop
   amplitude was asked for at; `points_without_value`, how many of them had none;
   `fraction_without_value`, what those are of all the points asked by dipoles, and
   of `σ_LO` over sectors),
