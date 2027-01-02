@@ -44,3 +44,23 @@ fn shat_floor_rows() {
         ("ee_photon_nocut", Today::NoCrossSection(NO_FLOOR)),
     ]);
 }
+
+/// One card with a missing-ET minimum and one with photon isolation. The
+/// decisions themselves are pinned point by point in
+/// `vibegraph-lib/tests/cut_decisions.rs`; these see whether a point the cut
+/// rejects also leaves the integral.
+#[test]
+fn met_and_isolation_rows() {
+    let table = Table::load("met_isolation_sigma_reference.json");
+    // A cut read from the card and never applied integrates to the control. The
+    // isolated card differs from its own by 1.4%.
+    for (on, off) in [("wj_met40", "wj_met0"), ("ajj_iso", "ajj_draj")] {
+        assert!(pull(table.madevent(on), table.madevent(off)).abs() > 5.0);
+    }
+    table.check(&[
+        ("wj_met40", Today::Refuses("activates cut 'misset'")),
+        ("wj_met0", Today::Agrees { target_rel: 2e-3 }),
+        ("ajj_iso", Today::Refuses("activates cut 'ptgmin'")),
+        ("ajj_draj", Today::Agrees { target_rel: 4e-3 }),
+    ]);
+}

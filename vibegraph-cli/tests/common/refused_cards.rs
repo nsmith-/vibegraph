@@ -90,23 +90,32 @@ impl Table {
         assert_eq!(named, banked, "rows read against rows banked");
         let tmp = tempfile::tempdir().unwrap();
         for (name, state) in today {
-            self.check_row(tmp.path(), name, state);
+            self.check_row(tmp.path(), name, "", state);
         }
     }
 
-    fn check_row(&self, dir: &Path, name: &str, today: &Today) {
+    /// Check one row with `extra` (`key=value;...`) added to this side's card only.
+    #[allow(dead_code)]
+    pub fn check_with(&self, name: &str, extra: &str, today: &Today) {
+        let tmp = tempfile::tempdir().unwrap();
+        self.check_row(tmp.path(), name, extra, today);
+    }
+
+    fn check_row(&self, dir: &Path, name: &str, extra: &str, today: &Today) {
         let row = &self.rows[name];
         let mg = self.madevent(name);
         match today {
             Today::Agrees { target_rel } => {
                 let ours: Vec<(f64, f64)> = SEEDS
                     .iter()
-                    .map(|&seed| integrated(name, &row.integrate(dir, name, seed, *target_rel)))
+                    .map(|&seed| {
+                        integrated(name, &row.integrate(dir, name, extra, seed, *target_rel))
+                    })
                     .collect();
                 let read = seeds::combine(&ours);
                 let pull = pull((read.mean, read.err), mg);
                 eprintln!(
-                    "[{name}] here {:.6e} ± {:.1e} pb, MadEvent {:.6e} ± {:.1e}, rel {:+.3e}, \
+                    "[{name} {extra}] here {:.6e} ± {:.1e} pb, MadEvent {:.6e} ± {:.1e}, rel {:+.3e}, \
                      pull {pull:+.2}, χ²/dof {:.2}",
                     read.mean,
                     read.err,
@@ -127,7 +136,7 @@ impl Table {
                 }
             }
             Today::Refuses(phrase) | Today::NoCrossSection(phrase) => {
-                let output = row.integrate(dir, name, SEEDS[0], 1e-2);
+                let output = row.integrate(dir, name, extra, SEEDS[0], 1e-2);
                 assert!(
                     !output.status.success(),
                     "[{name}] integrates now, to {:?} pb against MadEvent's {mg:?}: \
@@ -140,7 +149,7 @@ impl Table {
                     "[{name}] refused without {phrase:?}:\n{stderr}"
                 );
                 eprintln!(
-                    "[{name}] refused here ({phrase}); MadEvent {:.6e} ± {:.1e} pb",
+                    "[{name} {extra}] refused here ({phrase}); MadEvent {:.6e} ± {:.1e} pb",
                     mg.0, mg.1
                 );
             }
@@ -177,12 +186,12 @@ fn integrated(name: &str, output: &Output) -> (f64, f64) {
 }
 
 impl Row {
-    fn integrate(&self, dir: &Path, name: &str, seed: u64, target_rel: f64) -> Output {
+    fn integrate(&self, dir: &Path, name: &str, extra: &str, seed: u64, target_rel: f64) -> Output {
         let proc_card = dir.join(format!("{name}_proc_card.dat"));
         let text = format!("import model sm\n{}\n", self.proc_lines.join("\n"));
         std::fs::write(&proc_card, text).unwrap();
         let run_card = dir.join(format!("{name}_run_card.dat"));
-        std::fs::write(&run_card, self.run_card_text()).unwrap();
+        std::fs::write(&run_card, self.run_card_text(extra)).unwrap();
         common::vibegraph(dir, dir)
             .pdf_data_path(pdf_dir())
             .args(["integrate", "--no-network", "--no-maxima-scan", "--force"])
@@ -200,7 +209,7 @@ impl Row {
     /// The card MadEvent read: the base with the overrides applied. `use_syst` is
     /// turned off at fixed beams, where this crate refuses it for want of a
     /// density to vary and MadEvent's cross section does not read it.
-    fn run_card_text(&self) -> String {
+    fn run_card_text(&self, extra: &str) -> String {
         let base = std::fs::read_to_string(common::validation_dir().join(&self.run_card)).unwrap();
         let mut lines: Vec<String> = base.lines().map(str::to_owned).collect();
         let key_of = |line: &str| {
@@ -215,6 +224,7 @@ impl Row {
         let mut pairs: Vec<(&str, &str)> = self
             .overrides
             .split(';')
+            .chain(extra.split(';').filter(|kv| !kv.is_empty()))
             .map(|kv| kv.split_once('=').unwrap())
             .collect();
         if fixed {
