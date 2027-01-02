@@ -202,7 +202,7 @@ impl Run {
     }
 
     fn signal(&self, name: &str) {
-        signal(&self.child, name);
+        common::send_signal(&self.child, name);
     }
 
     /// Everything the child wrote, up to the end of its stdout, and its status.
@@ -219,15 +219,6 @@ impl Drop for Run {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn signal(child: &Child, name: &str) {
-    let status = Command::new("kill")
-        .arg(format!("-{name}"))
-        .arg(child.id().to_string())
-        .status()
-        .expect("kill");
-    assert!(status.success());
 }
 
 /// A run that would take far longer than the test, by iterations.
@@ -328,7 +319,7 @@ fn the_first_term_stops_a_plain_text_run_too() {
             break;
         }
     }
-    signal(&child, "TERM");
+    common::send_signal(&child, "TERM");
     let mut rest = String::new();
     std::io::Read::read_to_string(&mut stderr, &mut rest).unwrap();
     let output = child.wait_with_output().expect("wait");

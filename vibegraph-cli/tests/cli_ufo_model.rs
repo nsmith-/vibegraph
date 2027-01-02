@@ -128,14 +128,7 @@ fn a_smeft_model_integrates_through_ufo_dir_and_records_its_identity() {
 fn generate_replays_the_embedded_model_whatever_happens_to_the_directory() {
     let tmp = tempfile::tempdir().unwrap();
     let models = tmp.path().join("models");
-    let model_dir = models.join(MODEL);
-    std::fs::create_dir_all(&model_dir).unwrap();
-    for entry in std::fs::read_dir(ufo_dir().join(MODEL)).unwrap() {
-        let entry = entry.unwrap();
-        if entry.file_type().unwrap().is_file() {
-            std::fs::copy(entry.path(), model_dir.join(entry.file_name())).unwrap();
-        }
-    }
+    let model_dir = common::copy_ufo_model(&ufo_dir().join(MODEL), &models);
     let (proc_path, run_path) = write_cards(tmp.path(), "massless");
     let out = tmp.path().join("out");
     let status = common::vibegraph(tmp.path(), tmp.path())

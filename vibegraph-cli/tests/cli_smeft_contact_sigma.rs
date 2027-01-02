@@ -62,14 +62,8 @@ fn the_charged_scalar_and_tensor_contacts_interfere_as_madgraphs() {
 
     // The committed model beside its restriction card, in a directory of their own.
     let models = tempfile::tempdir().unwrap();
-    let model = models.path().join(&table.model);
-    std::fs::create_dir(&model).unwrap();
-    for entry in std::fs::read_dir(validation.join("../ufo").join(&table.model)).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            std::fs::copy(&path, model.join(path.file_name().unwrap())).unwrap();
-        }
-    }
+    let model =
+        common::copy_ufo_model(&validation.join("../ufo").join(&table.model), models.path());
     let restrict = format!("restrict_{}.dat", table.restrict);
     let restriction =
         std::fs::read_to_string(validation.join("cards/smeft").join(&restrict)).unwrap();

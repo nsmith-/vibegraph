@@ -10,7 +10,6 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
 
 use serde_json::{json, Value};
 use vibegraph::artifact::{IntegrateArtifact, FORMAT_VERSION};
@@ -26,12 +25,6 @@ struct Fixture {
     artifact_path: PathBuf,
     artifact: IntegrateArtifact,
     integrate: Value,
-}
-
-fn last_object(output: &Output) -> Value {
-    let stdout = common::stdout_of(output);
-    let line = stdout.lines().last().expect("a final line");
-    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"))
 }
 
 fn fixture() -> Fixture {
@@ -56,7 +49,7 @@ fn fixture() -> Fixture {
     let artifact_path = out.join("grid.bin.zst");
     let artifact = IntegrateArtifact::read_from_path(&artifact_path).unwrap();
     Fixture {
-        integrate: last_object(&output),
+        integrate: common::last_ldjson_object(&output),
         _tmp: tmp,
         dir,
         artifact_path,
@@ -71,7 +64,7 @@ fn inspect(f: &Fixture, path: &Path) -> Value {
         .arg("--output-ldjson")
         .output()
         .expect("spawn vibegraph");
-    last_object(&output)
+    common::last_ldjson_object(&output)
 }
 
 fn generate(f: &Fixture, path: &Path) -> Value {
@@ -83,7 +76,7 @@ fn generate(f: &Fixture, path: &Path) -> Value {
         .arg("--force")
         .output()
         .expect("spawn vibegraph");
-    last_object(&output)
+    common::last_ldjson_object(&output)
 }
 
 /// A copy of the fixture's artifact whose decompressed bytes `edit` has changed.
@@ -341,7 +334,7 @@ fn other_refusals_name_unreadable_or_carry_no_reason() {
         .arg("--output-ldjson")
         .output()
         .unwrap();
-    let usage = last_object(&usage);
+    let usage = common::last_ldjson_object(&usage);
     assert_eq!(usage["error_kind"], "usage");
     assert!(usage.get("reason").is_none(), "{usage}");
 }
@@ -386,7 +379,7 @@ fn a_diagram_artifact_refusal_carries_its_reason() {
             ])
             .output()
             .expect("spawn vibegraph");
-        reason_of(&last_object(&refused)).clone()
+        reason_of(&common::last_ldjson_object(&refused)).clone()
     };
     assert_eq!(
         refusal(&|raw| raw[4..8].copy_from_slice(&2u32.to_le_bytes())),

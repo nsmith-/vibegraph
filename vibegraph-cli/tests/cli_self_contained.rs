@@ -239,14 +239,7 @@ fn ufo_dir_with_a_diagram_artifact_is_refused_and_stdin_is_a_proc_card() {
 fn a_toy_ufo_artifact_generates_with_no_ufo_directory() {
     let tmp = tempfile::tempdir().unwrap();
     let models = tmp.path().join("models");
-    let model_dir = models.join(TOY_MODEL);
-    std::fs::create_dir_all(&model_dir).unwrap();
-    for entry in std::fs::read_dir(toy_ufo_dir().join(TOY_MODEL)).unwrap() {
-        let entry = entry.unwrap();
-        if entry.file_type().unwrap().is_file() {
-            std::fs::copy(entry.path(), model_dir.join(entry.file_name())).unwrap();
-        }
-    }
+    common::copy_ufo_model(&toy_ufo_dir().join(TOY_MODEL), &models);
     let card = write(&tmp.path().join("proc_card.dat"), TOY_CARD);
     let run_card = write(&tmp.path().join("run_card.dat"), &fixed_beams(500.0, 500.0));
     let param_text = "Block TOYCOUP\n    1 0.5 # gl\n";

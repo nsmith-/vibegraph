@@ -26,14 +26,7 @@ const MODEL: &str = "SMEFTsim_topU3l_MwScheme_UFO";
 /// alone: the committed `vg_cW` card with its CP-even partner zeroed.
 fn stage_model(dir: &Path) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../validation");
-    let to = dir.join(MODEL);
-    std::fs::create_dir(&to).unwrap();
-    for entry in std::fs::read_dir(root.join("ufo").join(MODEL)).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            std::fs::copy(&path, to.join(path.file_name().unwrap())).unwrap();
-        }
-    }
+    let to = common::copy_ufo_model(&root.join("ufo").join(MODEL), dir);
     let card = std::fs::read_to_string(root.join("madgraph/cards/smeft/restrict_vg_cW.dat"))
         .expect("the committed vg_cW restrict card");
     let (from, zeroed) = ("    2 3.0000000e-01  # cW ", "    2 0.0  # cW ");
@@ -104,10 +97,7 @@ fn the_result_record_carries_both_sizes_and_the_log_the_interval() {
     );
     let stdout = common::stdout_of(&run);
     assert!(run.status.success(), "{stdout}");
-    let objects: Vec<serde_json::Value> = stdout
-        .lines()
-        .map(|l| serde_json::from_str(l).expect("a JSON line"))
-        .collect();
+    let objects = common::ldjson_objects(&stdout);
     let result = objects.last().unwrap();
     assert_eq!(result["kind"], "result", "{result}");
     let number = |field: &str| result[field].as_f64().unwrap_or_else(|| panic!("{field}"));

@@ -83,7 +83,7 @@ impl Session {
             "{line}: {}",
             common::stdout_of(&output)
         );
-        objects(&output)
+        common::ldjson_objects(&common::stdout_of(&output))
     }
 
     /// The result of a command that succeeds.
@@ -95,7 +95,7 @@ impl Session {
     fn refusal(&self, line: &str) -> Value {
         let output = self.run(line);
         assert!(!output.status.success(), "{line} succeeded");
-        let last = objects(&output).pop().expect("a final object");
+        let last = common::last_ldjson_object(&output);
         assert_eq!(last["kind"], "refusal", "{line}: {last}");
         last
     }
@@ -111,13 +111,6 @@ impl Session {
 
 /// Where `Session::new` leaves the artifact.
 const GRID: &str = "run/grid.bin.zst";
-
-fn objects(output: &Output) -> Vec<Value> {
-    common::stdout_of(output)
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
-        .collect()
-}
 
 fn result(stream: &[Value]) -> Value {
     let last = stream.last().expect("a final object").clone();
@@ -620,7 +613,7 @@ fn a_signed_card_is_refused_as_generate_refuses_it() {
 #[test]
 fn a_stopped_scan_writes_nothing() {
     use std::io::{BufRead, BufReader, Read};
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     let session = one_part();
     let mut child = session
@@ -637,12 +630,7 @@ fn a_stopped_scan_writes_nothing() {
         line.clear();
         assert!(stdout.read_line(&mut line).unwrap() > 0, "no scan started");
     }
-    let killed = Command::new("kill")
-        .arg("-TERM")
-        .arg(child.id().to_string())
-        .status()
-        .expect("kill");
-    assert!(killed.success());
+    common::send_signal(&child, "TERM");
     let mut rest = String::new();
     stdout.read_to_string(&mut rest).unwrap();
     assert!(!child.wait().unwrap().success(), "{rest}");

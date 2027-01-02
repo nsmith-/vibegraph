@@ -15,13 +15,6 @@ use serde_json::Value;
 
 const PROC: &str = "import model sm\ngenerate e+ e- > mu+ mu-\n";
 
-fn objects(output: &Output) -> Vec<Value> {
-    common::stdout_of(output)
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
-        .collect()
-}
-
 fn run_card(dir: &Path, card: &str, extra: &[&str]) -> Output {
     std::fs::write(dir.join("run_card.dat"), card).unwrap();
     std::fs::write(dir.join("proc_card.dat"), PROC).unwrap();
@@ -37,7 +30,7 @@ fn run_card(dir: &Path, card: &str, extra: &[&str]) -> Output {
 
 fn result_of(output: &Output) -> Value {
     assert!(output.status.success(), "{}", common::stderr_of(output));
-    let last = objects(output).pop().expect("an object on stdout");
+    let last = common::last_ldjson_object(output);
     assert_eq!(last["kind"], "result", "{last}");
     last
 }
@@ -56,7 +49,7 @@ fn integrate_check(dir: &Path, card: &str) -> Value {
         .args(["--neval", "1000", "-j", "1", "--check", "--output-ldjson"])
         .output()
         .expect("spawn vibegraph");
-    objects(&output).pop().expect("an object on stdout")
+    common::last_ldjson_object(&output)
 }
 
 fn key<'a>(result: &'a Value, name: &str) -> &'a Value {

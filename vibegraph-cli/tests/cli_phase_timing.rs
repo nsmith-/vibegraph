@@ -62,14 +62,6 @@ fn fixed_beam_integrate(dir: &Path, extra: &[&str]) -> Command {
     cmd
 }
 
-/// Every line of `stdout`, parsed.
-fn parse_stream(stdout: &str) -> Vec<Value> {
-    stdout
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
-        .collect()
-}
-
 fn phases(objects: &[Value]) -> Vec<&Value> {
     objects.iter().filter(|o| o["kind"] == "phase").collect()
 }
@@ -128,7 +120,7 @@ fn a_fixed_beam_integration_streams_its_phases_in_order() {
         "{stdout}{}",
         common::stderr_of(&output)
     );
-    let objects = parse_stream(&stdout);
+    let objects = common::ldjson_objects(&stdout);
     assert_paired_in_order(&objects, &FIXED_BEAM_PHASES);
     // e+ e- > mu+ mu-: one subprocess, the photon and the Z.
     assert_eq!(size(&objects, "enumerate", "subprocesses"), 1);
@@ -163,7 +155,7 @@ fn a_fixed_beam_integration_streams_its_phases_in_order() {
         "{stdout}{}",
         common::stderr_of(&output)
     );
-    let objects = parse_stream(&stdout);
+    let objects = common::ldjson_objects(&stdout);
     assert_paired_in_order(&objects, &["input", "pdf", "generate"]);
     assert_eq!(size(&objects, "generate", "events_written"), 50);
 }
@@ -208,7 +200,7 @@ fn a_proton_integration_streams_its_phases_in_order() {
         "{stdout}{}",
         common::stderr_of(&output)
     );
-    let objects = parse_stream(&stdout);
+    let objects = common::ldjson_objects(&stdout);
     assert_paired_in_order(&objects, &PROTON_PHASES);
     assert!(size(&objects, "compile", "flavour_groups") >= 1);
     assert!(
@@ -226,7 +218,7 @@ fn a_check_run_stops_after_the_channels() {
         .expect("spawn vibegraph");
     let stdout = common::stdout_of(&output);
     assert!(output.status.success(), "{stdout}");
-    let objects = parse_stream(&stdout);
+    let objects = common::ldjson_objects(&stdout);
     assert_paired_in_order(&objects, &FIXED_BEAM_PHASES[..5]);
 }
 
@@ -248,7 +240,7 @@ fn a_refusal_ends_its_phase_as_failed() {
         .expect("spawn vibegraph");
     let stdout = common::stdout_of(&output);
     assert!(!output.status.success(), "{stdout}");
-    let objects = parse_stream(&stdout);
+    let objects = common::ldjson_objects(&stdout);
     let records = phases(&objects);
     let last = records.last().expect("phase records");
     assert_eq!(last["event"], "end", "{last}");

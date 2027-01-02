@@ -121,10 +121,7 @@ impl Session {
 fn objects(output: &Output) -> Vec<Value> {
     let stdout = common::stdout_of(output);
     assert!(output.status.success(), "{stdout}");
-    stdout
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect()
+    common::ldjson_objects(&stdout)
 }
 
 fn result(stream: &[Value]) -> &Value {

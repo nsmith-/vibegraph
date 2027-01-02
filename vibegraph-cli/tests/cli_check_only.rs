@@ -14,8 +14,6 @@ mod common;
 use std::path::Path;
 use std::process::Output;
 
-use serde_json::Value;
-
 const FIXED_BEAMS: (f64, f64) = (45.6, 45.6);
 
 struct Case<'a> {
@@ -51,19 +49,6 @@ fn run(dir: &Path, case: &Case<'_>, check: bool) -> Output {
         cmd.arg("--check");
     }
     cmd.output().expect("spawn vibegraph")
-}
-
-fn last_object(output: &Output) -> Value {
-    let stdout = common::stdout_of(output);
-    let line = stdout.lines().last().expect("an object on stdout");
-    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"))
-}
-
-fn objects(output: &Output) -> Vec<Value> {
-    common::stdout_of(output)
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect()
 }
 
 /// The cards the parity test runs, each refused by a different rule.
@@ -115,7 +100,10 @@ fn a_refusal_is_the_same_object_with_and_without_the_flag() {
             "{}: --check passed a card the run refuses",
             case.name
         );
-        let (full, checked) = (last_object(&full), last_object(&checked));
+        let (full, checked) = (
+            common::last_ldjson_object(&full),
+            common::last_ldjson_object(&checked),
+        );
         assert_eq!(full["kind"], "refusal", "{}: {full}", case.name);
         assert_eq!(checked["kind"], "refusal", "{}: {checked}", case.name);
         assert_eq!(full, checked, "{}", case.name);
@@ -130,7 +118,7 @@ fn the_parity_cases_span_distinct_refusal_kinds() {
     let mut kinds: Vec<String> = refused_cases()
         .iter()
         .map(|case| {
-            last_object(&run(tmp.path(), case, true))["error_kind"]
+            common::last_ldjson_object(&run(tmp.path(), case, true))["error_kind"]
                 .as_str()
                 .unwrap()
                 .to_string()
@@ -153,7 +141,7 @@ fn a_clean_card_reports_ok_without_sampling_or_an_artifact() {
     };
     let output = run(tmp.path(), &case, true);
     assert!(output.status.success(), "{}", common::stderr_of(&output));
-    let all = objects(&output);
+    let all = common::ldjson_objects(&common::stdout_of(&output));
     let result = all.last().unwrap();
     assert_eq!(result["kind"], "result");
     assert_eq!(result["check"], "ok");
@@ -229,7 +217,7 @@ fn a_hadronic_card_reports_ok_without_sampling_or_an_artifact() {
         .output()
         .expect("spawn vibegraph");
     assert!(output.status.success(), "{}", common::stderr_of(&output));
-    let all = objects(&output);
+    let all = common::ldjson_objects(&common::stdout_of(&output));
     let result = all.last().unwrap();
     assert_eq!(result["check"], "ok", "{result}");
     assert_eq!(result["process"], "p p > e+ e-");
@@ -274,7 +262,7 @@ fn an_interference_card_without_a_run_card_reports_ok_at_proton_beams() {
         .args(["--neval", "1000", "-j", "1", "--check", "--output-ldjson"])
         .output()
         .expect("spawn vibegraph");
-    let all = objects(&output);
+    let all = common::ldjson_objects(&common::stdout_of(&output));
     let result = all.last().unwrap();
     assert!(output.status.success(), "{result}");
     assert_eq!(result["check"], "ok", "{result}");

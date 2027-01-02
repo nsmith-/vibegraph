@@ -135,10 +135,7 @@ impl Session {
 /// The stream of a run refused for the injected fault.
 fn refused(output: &Output) -> Vec<Value> {
     assert!(!output.status.success(), "the run was not refused");
-    let objects: Vec<Value> = common::stdout_of(output)
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect();
+    let objects = common::ldjson_objects(&common::stdout_of(output));
     let last = objects.last().expect("a stream");
     assert_eq!(last["kind"], "refusal", "{last}");
     let message = last["message"].as_str().unwrap();

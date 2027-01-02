@@ -6,6 +6,8 @@
 //!
 //! Hermetic: a committed toy model, edited in a scratch directory.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
 const MODEL: &str = "vibegraph_toy_boson_UFO";
@@ -16,19 +18,9 @@ fn ufo_dir(vertices: &str) -> tempfile::TempDir {
         .join("../validation/ufo")
         .join(MODEL);
     let scratch = tempfile::tempdir().unwrap();
-    let model = scratch.path().join(MODEL);
-    std::fs::create_dir(&model).unwrap();
-    for entry in std::fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            let name = path.file_name().unwrap();
-            let mut text = std::fs::read_to_string(&path).unwrap();
-            if name == "vertices.py" {
-                text += vertices;
-            }
-            std::fs::write(model.join(name), text).unwrap();
-        }
-    }
+    let file = common::copy_ufo_model(&src, scratch.path()).join("vertices.py");
+    let text = std::fs::read_to_string(&file).unwrap() + vertices;
+    std::fs::write(&file, text).unwrap();
     scratch
 }
 
@@ -37,9 +29,7 @@ fn enumerate(ufo: &Path, process: &str) -> String {
     let tmp = tempfile::tempdir().unwrap();
     let card = tmp.path().join("proc_card.dat");
     std::fs::write(&card, format!("import model {MODEL}\ngenerate {process}\n")).unwrap();
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_vibegraph"))
-        .env("VIBEGRAPH_HOME", tmp.path().join("home"))
-        .env_remove("VIBEGRAPH_UFO_DIR")
+    let output = common::vibegraph(tmp.path(), &tmp.path().join("home"))
         .arg("--no-network")
         .arg("enumerate")
         .arg(&card)
@@ -48,7 +38,7 @@ fn enumerate(ufo: &Path, process: &str) -> String {
         .arg(tmp.path().join("out"))
         .output()
         .expect("spawn vibegraph");
-    String::from_utf8_lossy(&output.stderr).into_owned()
+    common::stderr_of(&output)
 }
 
 const ONE_WAY: &str = "

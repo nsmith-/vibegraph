@@ -19,13 +19,6 @@ use common::PdfDataPath;
 
 const EBEAM: f64 = 45.6;
 
-fn parse_stream(stdout: &str) -> Vec<Value> {
-    stdout
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
-        .collect()
-}
-
 fn run(mut cmd: std::process::Command) -> Vec<Value> {
     let output = cmd.output().expect("spawn vibegraph");
     let stdout = common::stdout_of(&output);
@@ -34,7 +27,7 @@ fn run(mut cmd: std::process::Command) -> Vec<Value> {
         "{stdout}{}",
         common::stderr_of(&output)
     );
-    parse_stream(&stdout)
+    common::ldjson_objects(&stdout)
 }
 
 fn progress<'a>(objects: &'a [Value], stage: &str) -> Vec<&'a Value> {

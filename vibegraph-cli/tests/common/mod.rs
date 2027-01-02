@@ -1,7 +1,7 @@
 //! What the CLI integration tests share: the binary with no route to data a test
 //! did not set up (or, for tests that read the ambient configuration, the bare
-//! binary), its stderr and stdout, the fixed-energy run cards and the MadGraph
-//! validation inputs.
+//! binary), its stderr and stdout, the ldjson stream, signals, the fixed-energy
+//! run cards, copies of a UFO model and the MadGraph validation inputs.
 //!
 //! Each test binary compiles this module whole and calls part of it, so every
 //! helper that some binary leaves unused carries its own `allow(dead_code)`; an
@@ -10,8 +10,9 @@
 use std::ffi::OsStr;
 use std::fmt::{Display, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output};
 
+use serde_json::Value;
 use vibegraph::cache::pinned::DEFAULT_PDF_SET;
 
 /// The binary in `cwd`, with `VIBEGRAPH_HOME` pointed at `home` so `cache_root()`
@@ -80,6 +81,51 @@ pub fn stderr_of(output: &Output) -> String {
 #[allow(dead_code)]
 pub fn stdout_of(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// Every line of an `--output-ldjson` stream, parsed. Panics on a line that is not
+/// JSON, naming it.
+#[allow(dead_code)]
+pub fn ldjson_objects(stdout: &str) -> Vec<Value> {
+    stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
+        .collect()
+}
+
+/// The object an `--output-ldjson` stream ends on, its `result` or `refusal`.
+#[allow(dead_code)]
+pub fn last_ldjson_object(output: &Output) -> Value {
+    ldjson_objects(&stdout_of(output))
+        .pop()
+        .expect("an object on stdout")
+}
+
+/// Sends `child` the signal of this name (`TERM`, `INT`).
+#[allow(dead_code)]
+pub fn send_signal(child: &Child, name: &str) {
+    let status = Command::new("kill")
+        .arg(format!("-{name}"))
+        .arg(child.id().to_string())
+        .status()
+        .expect("kill");
+    assert!(status.success());
+}
+
+/// A copy of the UFO model directory `model`, under its own name in `into`, for a
+/// test that adds to it or edits it. Its files only: a compiled-Python directory
+/// beside them stays behind.
+#[allow(dead_code)]
+pub fn copy_ufo_model(model: &Path, into: &Path) -> PathBuf {
+    let copy = into.join(model.file_name().expect("a model directory"));
+    std::fs::create_dir_all(&copy).unwrap();
+    for entry in std::fs::read_dir(model).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            std::fs::copy(&path, copy.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    copy
 }
 
 /// The run-card lines for fixed-energy (`lpp = 0`) beams of the given energies;

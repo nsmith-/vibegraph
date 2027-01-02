@@ -21,10 +21,7 @@ fn enumerate_ldjson(card: &str) -> Vec<Value> {
         .output()
         .expect("spawn vibegraph");
     assert!(output.status.success(), "{}", common::stderr_of(&output));
-    common::stdout_of(&output)
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect()
+    common::ldjson_objects(&common::stdout_of(&output))
 }
 
 #[test]
