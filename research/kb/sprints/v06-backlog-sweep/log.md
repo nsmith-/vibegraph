@@ -464,3 +464,20 @@
   them the four binaries pass. The rehearsal repeats that layer.
 * **The contacts are larger than thought:** SMEFTsim's scalar and tensor operators together are off by 10% in σ since v0.2.3 ([item](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)).
 * E1 is told to merge and hand back.
+* **Gate on 861ebadd** (D2 in), run by the orchestrator: 2784 passed, 0 failed, 32 ignored, the rest clean. **`param-card-without-the-merged-parameter-refused` closed:** TypeIII cards 540, 541 and 543 pass `integrate --check` with
+  their param cards as supplied, where the build before D2 refuses 541 for `mtrm`. Their restriction files are stand-ins, since the inputs lack them. The gate on A1's merge is running, then both MSSM cross sections.
+* **I1, the gap on card 709's operator is explained:** MadGraph reads low, because it weights iterations by (mean/error)². With fixed points and the survey combined by points it gives 299.2 ± 0.3 ab where we have 298.7 ± 0.4
+  (Σ|w|, one seed a slice on its side, five running). The orchestrator confirmed the weighting in 3.7.1's `dsample.f`. I1's runs used 3.5.7, the version of the pixi environment; one run with 3.7.1 is asked for. Its part on refinement is an
+  inference. Next for I1: a proposal for the automatic τ rule.
+* All six TypeIII cards (112's siblings 113, 539–543) pass `integrate --check` as supplied, with stand-ins for their restriction files.
+* **Gate on 2b602d25** (A1 in), run by the orchestrator: 2858 passed, 0 failed, 33 ignored, the rest clean. Private cards 154 and 870 (`Pseudoscalar_2HDM`): 12 vertices between bosons change, no Yukawa one. Card 894 (`g2HDM`): 18 between
+  bosons and 6 Yukawa.
+* **M1 merged** (499accf3): `scan-maxima`, one stored scan, grid format 31 ([design](../../events/production-maxima-scan.md)). Authors, trailers and scope checked. Closed: `stored-maxima-scan-chosen-once`,
+  `new-subcommand-reorders-global-options`. Its `validate.sh` still runs on 38d055fe (green before on c1cb130e). Grid files hold nothing in the order of colour flows, so D2's coming fix needs no format change. For a revert of
+  P10 (59169c4) two checks in later tests go with it.
+* **A1's cross sections repeated** by the orchestrator, release build of 2b602d25, MSSM default card, 1500 GeV, three seeds: `b b~ > x1+ x2-` 6.813, 6.810, 6.812 (±0.004) fb against MadGraph's 6.816 ± 0.005; `b b~ > w+ h-` 17.427, 17.428,
+  17.428 (±0.011) fb against 17.42 ± 0.02.
+* **The private two-Higgs-doublet cards do not move with A1's fix**, on the processes tried: card 154 (one seed, its missing-energy cut left out because K1's work is not in) and the zero- and one-jet lines of 894 for h+ give the same σ to
+  every printed digit before and after. Cards 155 and 870–874 have 154's process. Not tried: 894's two-jet line and its h- lines. So no CMS card in hand is known to change; the vertices that change need a pseudoscalar beside a charged Higgs boson.
+* **A1, contacts, interim:** the fix agrees with MadGraph 3.7.1 in σ where v0.5.1 is 8.4% high and 7.6% low ([numbers](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)). Told to hand back without the two rows
+  on downloaded models, which wait for the user.

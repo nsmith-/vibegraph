@@ -210,6 +210,10 @@ impl EventSource for SampleSource<'_, '_> {
         self.audit = ReweightAudit::default();
     }
 
+    fn largest_ratio(&self) -> f64 {
+        self.stats().ratio_max
+    }
+
     fn sigma_pb(&self) -> f64 {
         self.pass.sigma_from_events() * self.unit
     }
@@ -733,6 +737,13 @@ impl EventSource for ProtonSampleSource<'_, '_> {
         }
         self.tally = ResonanceTally::default();
         self.audit = ReweightAudit::default();
+    }
+
+    fn largest_ratio(&self) -> f64 {
+        self.passes
+            .iter()
+            .map(|p| p.stats().ratio_max)
+            .fold(0.0, f64::max)
     }
 
     fn sigma_pb(&self) -> f64 {

@@ -14,7 +14,7 @@ use std::process::Output;
 use std::sync::OnceLock;
 
 use serde_json::Value;
-use vibegraph::artifact::{IntegrateArtifact, FORMAT_VERSION};
+use vibegraph::artifact::{IntegrateArtifact, StoredChannelMaximum, FORMAT_VERSION};
 
 const SCHEMA_VERSION: u64 = 4;
 const PROCESS: &str = "e+ e- > mu+ mu-";
@@ -95,7 +95,6 @@ fn without_run_outcome(result: &Value) -> Value {
         "projected_wall_s",
         "projected_cap_hit",
         "pilot",
-        "process_lines",
     ] {
         result[field] = Value::Null;
     }
@@ -396,7 +395,18 @@ fn the_result_does_not_grow_with_the_artifacts_rows() {
     while many.channels.len() < 5_000 {
         many.channels.extend(rows.iter().cloned());
     }
-    many.stored_maxima = None;
+    many.channels.truncate(5_000);
+    // The further channels' maxima are zero, so the scan's sum is as banked.
+    let maxima = many.stored_maxima.as_mut().expect("stored maxima");
+    maxima.channels.resize(
+        5_000,
+        StoredChannelMaximum {
+            w_max: 0.0,
+            w_peak: 0.0,
+            nonzero: 0,
+            tail_index: None,
+        },
+    );
     let path = run.dir.join("many.bin.zst");
     many.write_to_path(&path, true).unwrap();
 

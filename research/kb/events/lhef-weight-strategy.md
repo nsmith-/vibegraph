@@ -111,12 +111,14 @@ error, where `Buffer` pins each part to its integration. `XSECUP` per process is
 A copy carries no independent kinematics: it is a record a downstream chain
 processes without gaining a statistic. `EmitSummary::duplicates` counts the
 copies, and `generate` reports them as `duplicate_share` in its result and its
-log. The two levers that lower that share are `integrate`'s scan budget
-(`--scan-points share*K` scans at K times the integration's per-channel budget,
-always rescanning, since integrate stores the K = 1 maxima) and a safety factor
-on every channel's maximum (`--max-scale S`, which divides the acceptance by
-about S). The copy share follows the truncation and the safety factor, not the
-scan budget. Measured over ten scan seeds on a 16-channel `e+ e- > u u~ g g`
+log, with `most_copies`, the most records one event was written as, and
+`largest_weight_over_maximum`. The levers that lower that share are the
+truncation, a safety factor on every channel's maximum (`--max-scale S`, which
+divides the acceptance by about S), and, the more the less is truncated, the scan
+budget (`--scan-points share*K`, K times the integration's per-channel budget):
+`vibegraph scan-maxima` stores a scan at such a recipe for every job
+([production maxima scan](production-maxima-scan.md)). At 0.01 the budget barely
+moves the copy share, since the maximum converges to a quantile. Measured over ten scan seeds on a 16-channel `e+ e- > u u~ g g`
 grid and a two-part `p p > e+ e- (j)` sum, a truncation of 0.01 leaves 1.29% and
 1.02% of the records as copies, and 0.003 leaves 0.68% and 0.36%, at 0.72 and
 0.63 of the acceptance. `K = 64` steadies the summed maximum from seed to seed,
@@ -124,8 +126,17 @@ but moves the copy share only from 1.29% to 0.95%. A copy costs a full detector
 simulation downstream, which dwarfs the generation, so `unit` truncates at
 0.003 unless `--max-truncation` is named (user decision, 2026-12-01), as `quota`
 does. `integrate` stores its maxima at 0.003 (user decision, 2026-12-03), so a
-default run reads them, and a `buffer` run, at MadGraph's 0.01, rescans unless
-`--max-truncation 0.003` is named.
+default run reads them, and a `buffer` run, at MadGraph's 0.01, scans again unless
+`--max-truncation 0.003` is named. Maxima `scan-maxima` stored are read under
+every strategy.
+
+The file's header names the scan (`maxima share*16 truncation 0 scan seed N`),
+whether the run read or ran it, and the closing `vibegraph sample record` carries
+`most_copies` and `largest_weight` beside the copies, so they survive a merge of
+shards as files. `sample_records_in` reads both by name, and a record without
+them reads as before. No run is refused over its largest weight: that number
+grows with the events drawn, and dropping the jobs that met a rare large weight
+empties the tail of the merged sample.
 
 ## `Quota`: each part at its integrated share, one weight (`--strategy quota`, the default)
 

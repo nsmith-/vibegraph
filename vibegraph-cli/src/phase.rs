@@ -30,7 +30,7 @@ use tracing::{debug, info};
 
 use crate::output::{self, Mode};
 
-/// The phases of `integrate` and `generate`, in the order a run enters them.
+/// The phases of `integrate`, `generate` and `scan-maxima`, in the order a run enters them.
 ///
 /// A run enters each at most once, and a run that ends early (a refusal,
 /// `--check`) stops at the phase it ended in.
@@ -66,6 +66,9 @@ pub(crate) enum PhaseName {
     /// weight scan and the unweighted draw, whose own `progress` stages
     /// resolve it further.
     Generate,
+    /// `scan-maxima`'s scan: the amplitude-probe replay, compilation and the
+    /// weight scan.
+    MaximaScan,
 }
 
 impl PhaseName {
@@ -82,6 +85,7 @@ impl PhaseName {
             PhaseName::Configurations => "configurations",
             PhaseName::Bank => "bank",
             PhaseName::Generate => "generate",
+            PhaseName::MaximaScan => "maxima_scan",
         }
     }
 }
@@ -147,6 +151,17 @@ pub(crate) fn integrate_phases(enumerates: bool, proton: bool, check: bool) -> V
 /// whether or not the artifact reads any.
 pub(crate) fn generate_phases() -> Vec<PhaseName> {
     vec![PhaseName::Input, PhaseName::Pdf, PhaseName::Generate]
+}
+
+/// The phases `scan-maxima` executes, in order, the density phase as in
+/// [`generate_phases`].
+pub(crate) fn scan_maxima_phases() -> Vec<PhaseName> {
+    vec![
+        PhaseName::Input,
+        PhaseName::Pdf,
+        PhaseName::MaximaScan,
+        PhaseName::Bank,
+    ]
 }
 
 /// Fix the number of phases the run executes. Called once, as soon as the
