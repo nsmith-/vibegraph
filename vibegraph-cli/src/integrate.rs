@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::Args;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use vibegraph::amplitude_probe;
 use vibegraph::artifact::{
     channel_map_digest, ChannelGrid, ChannelKey, ChannelMember, ChannelSampler, ConfigShare,
@@ -93,8 +93,8 @@ use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
 use crate::output::{
-    self, ChannelKeyObject, ChannelResult, CheckResult, IntegrateResult, IterationResult, ModelRef,
-    MuF, MultiplicityResult, PilotResult, StopDenominator, SurveyResult,
+    self, ChannelKeyObject, CheckResult, IntegrateResult, IterationResult, ModelRef, MuF,
+    MultiplicityResult, PilotResult, StopDenominator, SurveyResult,
 };
 use crate::parallel::ParallelArgs;
 use crate::phase::{self, Phase, PhaseName};
@@ -1345,6 +1345,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         ));
     }
     let conv = &output.convergence;
+    log_channel_points(conv);
     info!(
         "support:  {} of {} kept points carry weight (effective sample size {:.0}); {} of {} \
          integration points passed the cuts",
@@ -1683,18 +1684,7 @@ pub(crate) fn result_object(
                 chi2_per_dof: m.chi2_per_dof,
             })
             .collect(),
-        channels: artifact
-            .channels
-            .iter()
-            .map(|c| ChannelResult {
-                key: channel_key_object(c.key),
-                alpha: c.alpha,
-                neval: c.neval,
-                sigma: c.sigma_pb,
-                sigma_err: c.sigma_err_pb,
-                chi2_per_dof: c.chi2_per_dof,
-            })
-            .collect(),
+        channel_count: artifact.channels.len(),
         artifact: path.display().to_string(),
         format_version: artifact.format_version,
         enumeration_version: artifact.enumeration_version,
@@ -2138,6 +2128,23 @@ fn end_vegas(mut phase: Phase, convergence: &ConvergenceReport) {
     phase.size("iterations", convergence.iterations);
     phase.size("points", convergence.points as usize);
     phase.end();
+}
+
+/// Log where each iteration's points went, one debug event per iteration: per
+/// channel, in the artifact's channel order, the points drawn, the points the
+/// cuts passed and the floor (in drawn points) the allocation held it to, the
+/// last empty for a single-channel run. Each list is the text of a JSON array.
+fn log_channel_points(convergence: &ConvergenceReport) {
+    for (i, record) in convergence.per_iteration.iter().enumerate() {
+        debug!(
+            iteration = i + 1,
+            kept = record.kept,
+            channel_points = ?record.channel_points,
+            channel_accepted = ?record.channel_accepted,
+            channel_floors = ?record.channel_floors,
+            "points per channel"
+        );
+    }
 }
 
 /// The refusal a sampled point of an integrand ran into, if any: the points it

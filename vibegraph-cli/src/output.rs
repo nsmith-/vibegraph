@@ -65,8 +65,11 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 ///
 /// Version 4 bounds the `integrate` and `inspect` result by the card's
 /// process lines, phase spaces and iterations, whatever the number of
-/// configurations: `configurations` gives way to `configuration_count`, whose
-/// rows are in the artifact and which `inspect --ranking` writes as JSON.
+/// configurations and channels: `configurations` and `channels` give way to
+/// `configuration_count` and `channel_count`, whose rows are in the artifact
+/// and which `inspect --ranking` writes as JSON, and an iteration record loses
+/// its `channel_points`, `channel_accepted` and `channel_floors`, which
+/// `integrate` logs at the debug level, one event per iteration.
 ///
 /// Version 3 adds the stop reason `target_forecast` and narrows `target_met`:
 /// a convergence target runs in two stages, and a run whose pilot met the
@@ -282,20 +285,6 @@ pub(crate) enum ChannelKeyObject {
     },
 }
 
-/// One phase-space channel's share of the integral.
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub(crate) struct ChannelResult {
-    pub(crate) key: ChannelKeyObject,
-    /// The channel selection weight its term carries.
-    pub(crate) alpha: f64,
-    /// Points the channel drew in the run's last iteration: drawn, not
-    /// accepted.
-    pub(crate) neval: usize,
-    pub(crate) sigma: f64,
-    pub(crate) sigma_err: f64,
-    pub(crate) chi2_per_dof: Option<f64>,
-}
-
 /// One final-state phase space's total, at proton beams.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct MultiplicityResult {
@@ -326,12 +315,6 @@ pub(crate) struct IterationResult {
     /// Points drawn, and of those the ones the cuts passed, over all channels.
     pub(crate) points: u64,
     pub(crate) accepted: u64,
-    /// Per channel, in the result's channel order: points drawn, points the
-    /// cuts passed, and the floor (in drawn points) the allocation held it to.
-    /// `channel_floors` is empty for a single-channel run.
-    pub(crate) channel_points: Vec<usize>,
-    pub(crate) channel_accepted: Vec<usize>,
-    pub(crate) channel_floors: Vec<usize>,
     /// Channels whose α share was at or under their floor, and channels whose
     /// floor was held at its cap.
     pub(crate) floor_bound_channels: usize,
@@ -349,9 +332,6 @@ impl IterationResult {
             sigma_err: record.std_dev * unit,
             points: record.points,
             accepted: record.accepted,
-            channel_points: record.channel_points.clone(),
-            channel_accepted: record.channel_accepted.clone(),
-            channel_floors: record.channel_floors.clone(),
             floor_bound_channels: record.floor_bound_channels,
             floor_capped_channels: record.floor_capped_channels,
             ns_per_eval: record.ns_per_eval,
@@ -494,8 +474,9 @@ pub(crate) struct IntegrateResult {
     /// Each final-state phase space's total at proton beams, in part order;
     /// empty for fixed-energy beams and decays.
     pub(crate) multiplicities: Vec<MultiplicityResult>,
-    /// Every channel, in the artifact's channel order.
-    pub(crate) channels: Vec<ChannelResult>,
+    /// How many phase-space channels the artifact banks. `inspect --ranking`
+    /// writes each one's σ, error, points and selection weight.
+    pub(crate) channel_count: usize,
     /// The artifact's path, as the command was given it.
     pub(crate) artifact: String,
     /// The artifact's format version.

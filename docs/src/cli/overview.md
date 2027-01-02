@@ -584,10 +584,15 @@ kinds, bumps the version.
   (`sigma_abs`, what that relative error is relative to; `null` under
   `--fixed-budget`), `multiplicities` (each final-state phase space of a proton run:
   `final_state`, `process_ids`, `final_masses`, `channels` and its σ),
-  `channels` (each channel's `key`, `alpha`, `neval` and σ),
-  `configuration_count` (how many configuration shares the artifact holds;
-  the shares themselves are not in the object, whose size does not depend on
-  their number: `vibegraph inspect --ranking` writes them as JSON), the `artifact`
+  `iterations` (every iteration's own σ, `points` and `accepted`; the same
+  counts per channel are not in the object but in the log, under
+  `--log-level debug`: one `points per channel` event per iteration, whose
+  `channel_points`, `channel_accepted` and `channel_floors` fields each hold
+  the text of a JSON array in channel order), `channel_count` and
+  `configuration_count` (how many channels and configuration shares the
+  artifact holds; the rows are not in the object, whose size does not depend on
+  their number: `vibegraph inspect --ranking` writes each channel's `key`,
+  `alpha`, `neval`, σ and χ²/dof, and each configuration's σ, as JSON), the `artifact`
   path and its `format_version`, its `enumeration_version` (the enumeration
   that produced the diagrams it banks, which a build must share to read it),
   its `model_reader_version` (how the UFO reader read the model it embeds,
