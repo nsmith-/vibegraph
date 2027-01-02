@@ -59,6 +59,7 @@ ROWS_ALL=(
 )
 SELECTED="${ROWS:-t_wb t_bev h_4l z_ee h_4l_cuts t_bev_cuts}"
 
+first_seed="${SEEDS%% *}"
 RESULTS="$OUT/rows_$$.txt"
 : > "$RESULTS"
 for row in "${ROWS_ALL[@]}"; do
@@ -73,13 +74,17 @@ for row in "${ROWS_ALL[@]}"; do
   fi
   for seed in $SEEDS; do
     mes_install_card "$card_path" "$procdir/Cards/run_card.dat" "" "$seed"
-    result="$(mes_run_seed "$procdir" "${name}_$seed" "$OUT/decay_${name}_$seed.log")"
+    # Only the first t_bev seed's events are read.
+    nev=""
+    if [ "$name" = t_bev ] && [ "$seed" = "$first_seed" ]; then
+      nev="$(mes_card_nevents "$procdir/Cards/run_card.dat")"
+    fi
+    result="$(mes_run_seed "$procdir" "${name}_$seed" "$OUT/decay_${name}_$seed.log" "$nev")"
     read -r width err _ <<< "$result"
     printf '%s|%s|%s|%s|%s|%s\n' "$name" "$process" "$card" "$seed" "$width" "$err" >> "$RESULTS"
   done
 done
 
-first_seed="${SEEDS%% *}"
 EVENTS="$OUT/decay_t_bev/Events/run_t_bev_$first_seed/unweighted_events.lhe.gz"
 case " $SELECTED " in *" t_bev "*) ;; *) EVENTS="" ;; esac
 

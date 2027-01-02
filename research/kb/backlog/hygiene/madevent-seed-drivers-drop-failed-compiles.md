@@ -5,7 +5,7 @@ description: A make race in MadEvent (libgammaUPC.a has no index) failed 2 of 20
 area: hygiene
 state: open
 priority: low
-closes_when: The banking drivers that source madevent_seeds.sh retry a failed compile once before giving up on a seed, and run generate_events from a scratch working directory.
+closes_when: The banking drivers that source madevent_seeds.sh retry a failed compile once, in a fresh process directory, before giving up on a seed, and run generate_events from a scratch working directory.
 blocked_by: []
 opened: 2026-10-15
 tags: [madgraph, banking, tooling]
@@ -24,3 +24,8 @@ The race also hit the README performance re-measure at v0.4.0 (2026-12-09,
 to link, each on a different row. The bench copy relaunches the affected rows.
 The MG-reference regeneration scripts need the same retry, or a `ranlib` on
 the archive before the link.
+
+Sprint P's G1 found that a lost race is permanent in its process directory: the
+archive stayed at 146 bytes and the next run there failed the same way. So a retry
+in the same directory cannot recover. `bank_seeded_sigma.sh` and `gen_config_share.sh`
+already retry in a fresh one; the other callers of `mes_generate_dir` do not.

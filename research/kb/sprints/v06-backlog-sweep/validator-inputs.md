@@ -72,6 +72,11 @@ Card 986's inputs are already there (`steering/card-986-inputs`).
    in `validation/madgraph/kt_cluster_dump_manifest.json`): if it is on the
    host, this row's files on the same branch when they fit. S1 is regenerating
    it meanwhile.
+9. Cards 154, 155 and 870–874: the PDG codes of the final state, and the difference
+   between the gridpack's `SubProcesses/cuts.f` and `setcuts.f` and the same
+   files of its MadGraph version. Stock MadGraph counts only neutrinos as missing
+   ET, which does not explain these cards
+   ([P4](decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md)).
 
 If an entry is not on the host or takes more than a lookup, it is skipped and
 the answer says so.

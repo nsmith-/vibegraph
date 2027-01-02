@@ -182,6 +182,9 @@ replay() {
     "$pdir/bin/generate_events" -f run_01 > "$log" 2>&1 ||
     { tail -40 "$log" >&2; die "$name: madevent failed (log: $log)"; }
 
+  mes_check_sigma "$pdir/SubProcesses/results.dat" >/dev/null ||
+    die "$name: replay has no usable cross section (log: $log)"
+  # Its event count is checked against the banked run's by `reproduce` below.
   [ -s "$lhe" ] || die "$name: replay produced no events"
 
   say "[$name] checking the replay reproduces the banked event file"
