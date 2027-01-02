@@ -20,8 +20,7 @@ For a BSM model that probably depends on the PDG code. A non-positive
 `misset` is the "off" value and compiles to the default cuts; this item covers
 real values.
 
-**What 3.7.1 does (2027-01-02, sprint P's
-[R2](../../sprints/v06-backlog-sweep/sessions/R2-report.md)).** It counts PDG 12, 14 and 16 and nothing
+**What 3.7.1 does (2027-01-02, sprint P's session R2).** It counts PDG 12, 14 and 16 and nothing
 else, in every version read from 2.6.0 to 3.7.1. Stock MadGraph therefore cuts nothing on a bbDM event
 without a neutrino, so this cut does not explain the 2.7–454×, unless CMS patches `setcuts.f`. That is
 a question to the validator ([P4](../../sprints/v06-backlog-sweep/decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md)). Decisions and a
