@@ -36,12 +36,12 @@ fn shat_floor_rows() {
     assert!(pull(sum, line).abs() < 3.0);
 
     table.check(&[
-        ("w_mmnl_ptl0", Today::Refuses(NO_FLOOR)),
-        ("w_mmnl_ptl1", Today::Agrees { target_rel: 1e-3 }),
-        ("znunu_nocut", Today::Refuses(NO_FLOOR)),
-        ("znunu_0j1j_mlm", Today::Refuses(NO_FLOOR)),
-        ("znunu_1j_mlm", Today::Agrees { target_rel: 2e-3 }),
-        ("ee_photon_nocut", Today::NoCrossSection(NO_FLOOR)),
+        ("w_mmnl_ptl0", "", Today::Refuses(NO_FLOOR)),
+        ("w_mmnl_ptl1", "", Today::Agrees { target_rel: 1e-3 }),
+        ("znunu_nocut", "", Today::Refuses(NO_FLOOR)),
+        ("znunu_0j1j_mlm", "", Today::Refuses(NO_FLOOR)),
+        ("znunu_1j_mlm", "", Today::Agrees { target_rel: 2e-3 }),
+        ("ee_photon_nocut", "", Today::NoCrossSection(NO_FLOOR)),
     ]);
 }
 
@@ -58,9 +58,36 @@ fn met_and_isolation_rows() {
         assert!(pull(table.madevent(on), table.madevent(off)).abs() > 5.0);
     }
     table.check(&[
-        ("wj_met40", Today::Refuses("activates cut 'misset'")),
-        ("wj_met0", Today::Agrees { target_rel: 2e-3 }),
-        ("ajj_iso", Today::Refuses("activates cut 'ptgmin'")),
-        ("ajj_draj", Today::Agrees { target_rel: 4e-3 }),
+        ("wj_met40", "", Today::Refuses("activates cut 'misset'")),
+        ("wj_met0", "", Today::Agrees { target_rel: 2e-3 }),
+        ("ajj_iso", "", Today::Refuses("activates cut 'ptgmin'")),
+        ("ajj_draj", "", Today::Agrees { target_rel: 4e-3 }),
+    ]);
+}
+
+/// Two process lines with a `$` list each. The second line has no diagram its own
+/// list marks, so it keeps the Z the first one loses: the first list applied to
+/// both lines lowers σ by more than a hundred standard errors.
+#[test]
+fn onshell_veto_list_rows() {
+    let table = Table::load("onshell_veto_lists_sigma_reference.json");
+    let both = table.madevent("dy_two_lists");
+    let (uu, dd, dd_noz) = (
+        table.madevent("dy_uu_noz"),
+        table.madevent("dy_dd_noh"),
+        table.madevent("dy_dd_noz"),
+    );
+    let sum = |a: (f64, f64), b: (f64, f64)| (a.0 + b.0, a.1.hypot(b.1));
+    assert!(pull(both, sum(uu, dd)).abs() < 3.0);
+    assert!(pull(both, sum(uu, dd_noz)).abs() > 100.0);
+    table.check(&[
+        (
+            "dy_two_lists",
+            "",
+            Today::Refuses("forbid different on-shell s-channels"),
+        ),
+        ("dy_uu_noz", "", Today::Agrees { target_rel: 1e-3 }),
+        ("dy_dd_noh", "", Today::Agrees { target_rel: 1e-3 }),
+        ("dy_dd_noz", "", Today::Agrees { target_rel: 1e-3 }),
     ]);
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # MadEvent cross sections for cards this crate refuses, each group with a card it
 # accepts and agrees on today. The reader
-# (vibegraph-cli/tests/cli_refused_card_sigma.rs) says which rows gate.
+# (vibegraph-cli/tests/cli_refused_card_sigma.rs and, for the proton
+# rows, cli_refused_card_sigma_proton.rs) says which rows gate.
 #
 # Groups (one committed table each; GROUPS_TO_RUN picks):
 #
@@ -22,10 +23,15 @@
 #                    epsgamma = 1, isoEM = T, and draj = 0.4 left on the card:
 #                    banner.py drops draj (and pta) when ptgmin > 0
 #     ajj_draj       the same with ptgmin = 0: pta = 20 and draj = 0.4 cut
-#   onshell_veto_chain  `$` beyond one list on a core process
+#   onshell_veto_chain  `$` in a decay, and on a core that shares a particle with one
 #                  (onshell_veto_chain_sigma_reference.json)
 #     zh_h4l_veto    e+ e- > z h, h > e+ e- mu+ mu- $ z at 500 GeV
 #     zh_h4l         the same without the veto
+#     zev_veto       u d~ > z e+ ve $ w+, z > e+ e- at 500 GeV, cut_decays = F: one e+
+#                    from the decay, uncut, and one from the core
+#     zev            the same without the veto
+#   onshell_veto_lists  one `$` list per process line
+#                  (onshell_veto_lists_sigma_reference.json)
 #     dy_two_lists   uu uu > e+ e- $ z and dd dd > e+ e- $ h in one card, with
 #                    uu = u u~ and dd = d d~: no diagram holds an h, so the second
 #                    line keeps the Z the first one loses. The lists swapped, or
@@ -33,9 +39,6 @@
 #     dy_uu_noz      its first line alone
 #     dy_dd_noh      its second line alone
 #     dy_dd_noz      dd dd > e+ e- $ z: the second line under the first one's list
-#     htt_veto       e+ e- > h ta+ ta- $ z, h > ta+ ta- at 500 GeV, cut_decays = F:
-#                    two ta+ and two ta-, one pair from the decay and uncut
-#     htt            the same without the veto
 #
 # Every seed is the first run of its own copy of a process directory that never
 # ran, so seeds do not inherit each other's grids. A row's `lines` holds the cross
@@ -44,8 +47,8 @@
 #
 # The run card is a committed base card with the row's overrides, `iseed` and
 # `hard_survey` applied; the reader applies the same overrides to the same file.
-# The cards MadEvent writes from them are checked below where the row is about a
-# parameter MadGraph changes on its own.
+# A row's `compiled` holds the parameters as MadGraph wrote them for its Fortran,
+# where banner.py has changed some on its own.
 #
 # Usage: pixi run -e madgraph bash validation/madgraph/gen_refused_card_sigma.sh
 #        ROWS, SEEDS, NB_CORE (2), JOBS (seeds run at once, 2); rows not run keep
@@ -67,7 +70,7 @@ PP="dy13_default_run_card.dat"
 EE="onshell_ee_run_card.dat"
 MLM="fixed_ren_scale=False;fixed_fac_scale=False;ickkw=1;xqcut=20;ptj=20;drjj=0;drjl=0;htjmin=100;nevents=10000"
 DY="ptl=10;etal=2.5;drll=0.4;nevents=20000"
-HTT="ebeam1=250;ebeam2=250;ptl=10;etal=2.5;drll=0.4;cut_decays=False;nevents=10000"
+ZEV="ebeam1=250;ebeam2=250;ptl=10;etal=2.5;drll=0.4;cut_decays=False;nevents=20000"
 AJJ="ptj=20;etaj=5;pta=20;etaa=2.5;drjj=0.4;draj=0.4;nevents=10000"
 ISO="ptgmin=20;R0gamma=0.4;xn=1.0;epsgamma=1.0;isoEM=True"
 ZH="ebeam1=250;ebeam2=250;ptl=0;etal=-1;drll=0;nevents=10000"
@@ -86,14 +89,14 @@ ALL_ROWS=(
   "ajj_draj|met_isolation|generate p p > a j j|$PP|$AJJ"
   "zh_h4l_veto|onshell_veto_chain|generate e+ e- > z h, h > e+ e- mu+ mu- \$ z|$EE|$ZH"
   "zh_h4l|onshell_veto_chain|generate e+ e- > z h, h > e+ e- mu+ mu-|$EE|$ZH"
-  "dy_two_lists|onshell_veto_chain|define uu = u u~;define dd = d d~;generate uu uu > e+ e- \$ z;add process dd dd > e+ e- \$ h|$PP|$DY"
-  "dy_uu_noz|onshell_veto_chain|define uu = u u~;generate uu uu > e+ e- \$ z|$PP|$DY"
-  "dy_dd_noh|onshell_veto_chain|define dd = d d~;generate dd dd > e+ e- \$ h|$PP|$DY"
-  "dy_dd_noz|onshell_veto_chain|define dd = d d~;generate dd dd > e+ e- \$ z|$PP|$DY"
-  "htt_veto|onshell_veto_chain|generate e+ e- > h ta+ ta- \$ z, h > ta+ ta-|$EE|$HTT"
-  "htt|onshell_veto_chain|generate e+ e- > h ta+ ta-, h > ta+ ta-|$EE|$HTT"
+  "dy_two_lists|onshell_veto_lists|define uu = u u~;define dd = d d~;generate uu uu > e+ e- \$ z;add process dd dd > e+ e- \$ h|$PP|$DY"
+  "dy_uu_noz|onshell_veto_lists|define uu = u u~;generate uu uu > e+ e- \$ z|$PP|$DY"
+  "dy_dd_noh|onshell_veto_lists|define dd = d d~;generate dd dd > e+ e- \$ h|$PP|$DY"
+  "dy_dd_noz|onshell_veto_lists|define dd = d d~;generate dd dd > e+ e- \$ z|$PP|$DY"
+  "zev_veto|onshell_veto_chain|generate u d~ > z e+ ve \$ w+, z > e+ e-|$EE|$ZEV"
+  "zev|onshell_veto_chain|generate u d~ > z e+ ve, z > e+ e-|$EE|$ZEV"
 )
-GROUPS_TO_RUN="${GROUPS_TO_RUN:-shat_floor met_isolation onshell_veto_chain}"
+GROUPS_TO_RUN="${GROUPS_TO_RUN:-shat_floor met_isolation onshell_veto_chain onshell_veto_lists}"
 ROWS="${ROWS:-$(printf '%s\n' "${ALL_ROWS[@]}" | cut -d'|' -f1 | tr '\n' ' ')}"
 
 # run_seed NAME BASE OVERRIDES TEMPLATE SEED — leaves WORK/results/NAME.SEED.json.

@@ -8,6 +8,8 @@
 //! * [`Today::Refuses`] holds the card to the refusal it gets, by a phrase of it.
 //!   MadEvent's cross section is printed and compared with nothing. Once the card
 //!   integrates the check fails, naming the row, and the row becomes `Agrees`.
+//! * [`Today::Deviates`] is a registered difference from MadEvent: the two seed
+//!   means must be apart, by more than [`MEAN_PULL_LIMIT`].
 //! * [`Today::NoCrossSection`] is the refusal of a card whose MadEvent number is
 //!   no reference, so the row never becomes `Agrees`.
 //!
@@ -36,6 +38,9 @@ const SEED_CHI2_RANGE: (f64, f64) = (0.02, 4.6);
 pub enum Today {
     /// Integrates to MadEvent's number, at this relative target.
     Agrees { target_rel: f64 },
+    /// Integrates to another number, at this relative target.
+    #[allow(dead_code)]
+    Deviates { target_rel: f64 },
     /// Refused, with this phrase in the message.
     Refuses(&'static str),
     /// Refused, and MadEvent's number is no cross section.
@@ -66,11 +71,13 @@ pub struct Run {
     pub value: f64,
     pub err: f64,
     /// The cross section of each `P` directory.
+    #[allow(dead_code)]
     pub lines: BTreeMap<String, Line>,
 }
 
 #[derive(Deserialize)]
 pub struct Line {
+    #[allow(dead_code)]
     pub value: f64,
 }
 
@@ -82,30 +89,24 @@ impl Table {
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{file}: {e}"))
     }
 
-    /// Check every row of the table, each as `today` says: the two name the same
-    /// rows, so a row cannot be banked and left unread.
-    pub fn check(&self, today: &[(&str, Today)]) {
-        let named: BTreeSet<&str> = today.iter().map(|(name, _)| *name).collect();
+    /// Check the rows as `today` says, each entry with its second field
+    /// (`key=value;...`) added to this side's card only. Together they name every
+    /// row of the table, so a row cannot be banked and left unread.
+    pub fn check(&self, today: &[(&str, &str, Today)]) {
+        let named: BTreeSet<&str> = today.iter().map(|(name, _, _)| *name).collect();
         let banked: BTreeSet<&str> = self.rows.keys().map(String::as_str).collect();
         assert_eq!(named, banked, "rows read against rows banked");
         let tmp = tempfile::tempdir().unwrap();
-        for (name, state) in today {
-            self.check_row(tmp.path(), name, "", state);
+        for (name, extra, state) in today {
+            self.check_row(tmp.path(), name, extra, state);
         }
-    }
-
-    /// Check one row with `extra` (`key=value;...`) added to this side's card only.
-    #[allow(dead_code)]
-    pub fn check_with(&self, name: &str, extra: &str, today: &Today) {
-        let tmp = tempfile::tempdir().unwrap();
-        self.check_row(tmp.path(), name, extra, today);
     }
 
     fn check_row(&self, dir: &Path, name: &str, extra: &str, today: &Today) {
         let row = &self.rows[name];
         let mg = self.madevent(name);
         match today {
-            Today::Agrees { target_rel } => {
+            Today::Agrees { target_rel } | Today::Deviates { target_rel } => {
                 let ours: Vec<(f64, f64)> = SEEDS
                     .iter()
                     .map(|&seed| {
@@ -124,13 +125,18 @@ impl Table {
                     read.mean / mg.0 - 1.0,
                     read.chi2_per_dof
                 );
-                assert!(pull.abs() < MEAN_PULL_LIMIT, "[{name}] pull {pull:.2}");
+                let deviates = matches!(today, Today::Deviates { .. });
+                assert_eq!(
+                    pull.abs() > MEAN_PULL_LIMIT,
+                    deviates,
+                    "[{name} {extra}] pull {pull:.2}"
+                );
                 assert!(
                     (SEED_CHI2_RANGE.0..SEED_CHI2_RANGE.1).contains(&read.chi2_per_dof),
                     "[{name}] χ²/dof {:.2} of this side's seeds",
                     read.chi2_per_dof
                 );
-                for &seed in &ours {
+                for &seed in ours.iter().filter(|_| !deviates) {
                     let p = self::pull(seed, mg);
                     assert!(p.abs() < SEED_PULL_LIMIT, "[{name}] seed {seed:?}: {p:.2}");
                 }
