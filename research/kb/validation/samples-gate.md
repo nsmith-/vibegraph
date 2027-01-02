@@ -120,12 +120,39 @@ spurious failure per run; at `1e-4` about 0.1.[^vs-rs]
   evaluator re-association that is checked but not bit-identical
   (`ee_to_mumua` read `1.29e-4`, then `3.605e-4`; an earlier doc comment had
 quoted `2.74e-4` until a re-measurement corrected it[^n29-addenda]), so the `P_FLOOR` doc comment
-  is re-recorded whenever checked rather than trusted. Its current account
-  names `ee_to_wpwm` `pt(w+)` at `1.573e-4` (1.6× the floor) as the row to
-  watch, unchanged over five seeds (`probe_samples_p_floor_headroom`). See
+  is re-recorded whenever checked rather than trusted. See
   [2026-09 seed headroom census](seed-headroom-census-2026-09.md) (the only page that
   measures `P_FLOOR`; the [2026-10 census](seed-headroom-census-2026-10.md) does not re-measure samples) and
   [gate thresholds](gate-thresholds.md).[^vs-rs]
+
+## When the reference is one draw
+
+A banked sample of `m` events has a fluctuation of its own, and every generation
+seed of `n` events compared with it carries that fluctuation. The seeds'
+p-values are then correlated: `n/(n + m)` of the variance of each CDF gap is
+the reference's, two thirds at the gate's 20 000 against 10 000. So "most of
+twenty seeds fall below 0.05" can be one unlucky reference, and a seed sweep on
+this side cannot tell. Compare the reference with something else: an exact
+distribution, or fresh reference samples.
+
+`ee_to_wpwm` and `ee_to_wpwm_cw` are the measured case. Both banked samples
+are MadEvent's at `iseed` 21, and both depart from the quadrature of MadGraph's
+own |M|² by the same fluctuation (KS p 3.0e-3 and 5.0e-3). Twenty samples drawn
+from the exact distribution would read below 0.05 against the first on 15.4
+seeds on average; this side's seeds read 15. Their kinematic columns are therefore compared with the exact
+angular distribution (`vibegraph::validation::pair_angle`, table
+`validation/madgraph/w_pair_angle_reference.json`), with a binned χ² on
+2 000 000 events per seed beside them that rejects a 2 % tilt in `cos θ`. The
+measurement is the
+[S2 report](../sprints/v06-backlog-sweep/sessions/S2-report.md).
+
+MadEvent's scatter on this process is also wider than its event count. Of 40
+seeds at the card's 10 000 events and the default survey, three missed part of
+the forward peak (σ 0.4 to 7 % low, each quoting under 0.2 %) and one delivered
+774 events. At 100 000 events, one seed of eight missed it again (σ 1.6 % low)
+and the other seven pooled hold 1.2 ± 0.4 % too few events in the most backward
+decile; one run of 1 000 000 follows the exact distribution (KS p 0.66)
+([default-survey bias](madevent-default-survey-bias.md)).
 
 ## Gate or info: decided before measuring
 
