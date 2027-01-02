@@ -36,7 +36,7 @@ fn shat_floor_rows() {
     assert!(pull(sum, line).abs() < 3.0);
 
     table.check(&[
-        ("w_mmnl_ptl0", "", Today::Refuses(NO_FLOOR)),
+        ("w_mmnl_ptl0", "", Today::Agrees { target_rel: 1e-3 }),
         ("w_mmnl_ptl1", "", Today::Agrees { target_rel: 1e-3 }),
         ("znunu_nocut", "", Today::Refuses(NO_FLOOR)),
         ("znunu_0j1j_mlm", "", Today::Refuses(NO_FLOOR)),

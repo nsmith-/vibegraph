@@ -1986,6 +1986,7 @@ impl Cuts {
         let two_incoming = incoming.len() == 2;
         let shat_min_hint = shat_min_hint(rc, legs, &infos, &single, &ranks)
             .max(ht_shat_floor(ht.as_ref()))
+            .max(mmnl_shat_floor(mmnl_cut.as_ref()))
             .max(forced_shat_floor(legs, forced, bwcutoff));
         let shat_max_hint = forced_shat_ceiling(finals.len(), forced, bwcutoff);
 
@@ -2625,6 +2626,14 @@ fn ht_shat_floor(ht: Option<&HtCut>) -> f64 {
     floor * floor
 }
 
+/// A lower bound on ŝ from the `mmnl` minimum: the cut holds the invariant mass
+/// of every charged lepton and neutrino of the final state together above it,
+/// decay products under `cut_decays = F` included, and adding the other outgoing
+/// legs cannot lower that mass ([`Cuts::timelike_floor`]). Zero without one.
+fn mmnl_shat_floor(mmnl: Option<&MmnlCut>) -> f64 {
+    mmnl.map_or(0.0, |m| m.min.max(0.0).powi(2))
+}
+
 /// Whether every forced line of one set sits inside its window,
 /// `|√(p²) − M| < bwcutoff·Γ` (`myamp.f:179`).
 fn inside_windows<F: Real>(windows: &[WindowCut], momenta: &[LorentzVector<F>]) -> F::Mask {
@@ -3034,6 +3043,10 @@ fn pair_ptll(rc: &RunCard, li: LegInfo, lj: LegInfo) -> (f64, f64) {
 ///
 /// A run whose final state is massless and uncut still gets `0` here, which is
 /// what `dsqrt_shat` is for: no cut implies no threshold.
+///
+/// The cuts compiled on their own, `HT` ([`ht_shat_floor`]) and `mmnl`
+/// ([`mmnl_shat_floor`]), and the forced lines ([`forced_shat_floor`]) bound ŝ
+/// separately; the caller takes the largest.
 fn shat_min_hint(
     rc: &RunCard,
     legs: &[ExternalLeg],
@@ -4393,6 +4406,81 @@ mod tests {
                 cuts.timelike_floor(0b011).sqrt(),
             );
         }
+    }
+
+    /// `mmnl` floors ŝ at its square, and no accepted configuration lies below: on
+    /// one lepton–neutrino pair, where the floor is the cut's own edge; on two
+    /// pairs, whose four legs the cut sums as one system, so the floor is `mmnl²`
+    /// and not one `mmnl²` a pair; beside a jet, which the cut does not sum; on
+    /// decay products exempt under `cut_decays = F`, which it still reads; and
+    /// beside a `pT` floor above and below it. RAMBO at energies on both sides of
+    /// the floor draws the configurations.
+    #[test]
+    fn no_accepted_configuration_sits_below_the_mmnl_shat_floor() {
+        use crate::phasespace::channel::PhaseSpaceMap;
+        use crate::phasespace::rng::SubStream;
+        use crate::phasespace::RamboChannel;
+
+        let w = |slots| ForcedLine {
+            slots,
+            mass: 80.4,
+            width: 2.1,
+        };
+        let free = || forced(vec![vec![]]);
+        let off = "-1 = etal\n0 = drll\n-1 = etaj\n0 = drjl\n500 = bwcutoff\n120 = mmnl\n";
+        let cases: [(&str, &[i32], ForcedResonances, f64); 6] = [
+            ("0 = ptl\n", &[-11, 12], free(), 120.0),
+            (
+                "0 = ptl\n200 = mmnlmax\n",
+                &[-11, 12, 13, -14],
+                free(),
+                120.0,
+            ),
+            ("0 = ptl\n20 = ptj\n", &[-11, 12, 21], free(), 120.0),
+            (
+                "10 = ptl\nF = cut_decays\n",
+                &[-11, 12, 13, -14],
+                forced(vec![vec![w(0b0011), w(0b1100)]]),
+                120.0,
+            ),
+            ("30 = ptl\n", &[-11, 12], free(), 120.0),
+            ("0 = ptl\n150 = ptj\n", &[-11, 12, 21], free(), 150.0),
+        ];
+        let mut stream = SubStream::from_stream(0x7F_1006, 3);
+        for (text, out, forced, root) in cases {
+            // A 150 GeV jet recoiling from a 120 GeV pair needs 342 GeV.
+            let span = if root > 120.0 { 6.0 } else { 2.0 };
+            let text = format!("{off}{text}");
+            let set = legs([2, -1], out);
+            let cuts = Cuts::compile_with(&card(&text), &set, &forced).unwrap();
+            assert_eq!(cuts.shat_min(), root * root, "[{text}] on {out:?}");
+            let (mut accepted, mut lowest) = (0usize, f64::INFINITY);
+            for k in 0..20_000 {
+                let sqrt_s = root * (0.5 + span * f64::from(k) / 20_000.0);
+                let rambo = RamboChannel::<f64>::new(sqrt_s, vec![0.0; out.len()]);
+                let u = stream.uniforms::<f64>(rambo.ndim());
+                let (b1, b2) = beams(0.5 * sqrt_s);
+                let mut momenta = vec![b1, b2];
+                momenta.extend(rambo.sample(&u).momenta.iter().cloned());
+                if cuts.pass(&momenta) {
+                    accepted += 1;
+                    lowest = lowest.min(sqrt_s);
+                }
+            }
+            assert!(accepted > 500, "[{text}] only {accepted} accepted points");
+            assert!(
+                lowest >= root * (1.0 - 1e-12),
+                "[{text}] accepted at {lowest} GeV"
+            );
+            // Where the cut reads the whole final state the floor is its edge.
+            if out.len() == 2 {
+                assert!(lowest < 1.01 * root, "[{text}] the lowest is {lowest} GeV");
+            }
+        }
+
+        // No lepton and no neutrino: the cut reads nothing, and neither does the floor.
+        let jets = Cuts::compile(&card("20 = ptj\n120 = mmnl\n"), &legs([21, 21], &[21, 21]));
+        assert_eq!(jets.unwrap().shat_min(), 1600.0);
     }
 
     // ── decay-chain windows and cut_decays ────────────────────────────────
