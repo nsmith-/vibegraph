@@ -1,19 +1,19 @@
 ---
 type: Session Report
 title: "M3 report: every quark loop by default, and five flavours with the top"
-description: "A [QCD] run has all quark loops of its model; / b t or / t gives the decoupled theory; a five-flavour card set runs as shipped; the five-flavour cross section waits for its reference."
+description: "A [QCD] run has all quark loops of its model; / b t or / t gives the decoupled theory; a five-flavour card set runs as shipped; the five-flavour cross section agrees with aMC@NLO, both errors together 0.2 %."
 status: draft
 tags: [nlo, one-loop, massive-quarks, massive-loops, five-flavour, madloop, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
-sources: [b0dded02, 594b776b, 18f20581, d3bd9e06, 5c79d95b, 65c0c780]
+sources: [b0dded02, 594b776b, 18f20581, d3bd9e06, 5c79d95b, 65c0c780, 3b9a23bf, bfa1f640]
 ---
 Answers the brief [M3](M3.md). Branch `claude/mlh-M3`, started at `15c6d036`, `feat-nlo`
 merged at `18252427`. `b0dded02` is the comparison with MadLoop and the restriction,
 `594b776b` the default. [M2](M2-report.md)'s later commits (`64794ed9`) are merged in `d3bd9e06`.
 
-**Steps 1 to 4 are done. Step 5 is open**: RB's five-flavour cross section was not on
-`origin/claude/fxfx-R6` (tip `c2e7ba0d`) at the end, and the density set was not downloaded
-(see [Step 5](#step-5-the-cross-section-is-open)).
+**All five steps are done.** Five-flavour `p p > e+ e- j` at next-to-leading order is
+338.54 ± 0.27 pb against aMC@NLO's 338.52 ± 0.49 pb. The comparison without the top has no
+counterpart ([Step 5](#step-5-the-cross-section)).
 
 ## Public signatures
 
@@ -131,24 +131,44 @@ Two limits, neither new: the run card has to say `5 = maxjetflavor` (aMC@NLO's d
 without the line is 4 too), and weights for other scales and densities, which CMS's cards ask for,
 are warned about and not written. **Jets up to one**; the line with two was not run.
 
-## Step 5: the cross section is open
+## Step 5: the cross section
 
-Not done: there was no reference to compare with, and no density set. The brief and the
-assignment pass on the owner's consent to download `PDF4LHC15_nnlo_mc`. I did not set
-`VIBEGRAPH_FETCH_CONSENT` on a relayed statement; the owner can confirm it in my session.
+`p p > e+ e- j [QCD]`, `loop_sm-no_b_mass`, `PDF4LHC15_nnlo_mc`, `μR = μF = M_Z`, seeds 11 to 15
+at 2000000 x 8 points, the budget and the limits of the four-flavour row. Unweighted mean; the
+error is the larger of the quoted one and the spread. The reference is RB's row, read by points.
 
-Ready for it: `dy13_5f_j_nlo_proc_card.dat`, RB's run card `dy13_5f_jets_ptj30_run_card.dat` and
-RB's pin of the set, both taken from `fcfb48a0` unchanged. The pair runs: 48 channels, five
-massless flavours reported, loops at 168 points, 9 s for 61710 points with made-up densities.
+| | here [pb] | quoted / spread | χ²/dof | aMC@NLO [pb] | χ²/dof | pull | rel |
+|---|---|---|---|---|---|---|---|
+| LO | 245.243 ± 0.064 | 0.064 / 0.060 | 0.89 | 245.234 ± 0.077 | 1.81 | +0.09 | +4e-5 |
+| NLO | 338.54 ± 0.27 | 0.27 / 0.22 | 0.64 | 338.52 ± 0.49 | 0.69 | +0.04 | +6e-5 |
+| K | 1.3804 ± 0.0011 | 0.0011 / 0.0010 | 0.93 | 1.3804 ± 0.0020 | | +0.02 | +3e-5 |
 
-- **RB's `/ t` row has no counterpart here.** The manager agrees that the refusal stays, and
-  `docs/src/cli/overview.md` says why. The brief asks for the cross section without the
-  top, and also that dropping the top reproduces the refusal. Both cannot hold: aMC@NLO computes
-  the anomalous amplitude, this library refuses it.
-- **What the comparison will resolve.** The gate of the four-flavour row accepts an error of
-  0.15 %. By the table above the triangle is a few per mille of the Born at the jets that
-  dominate, with opposite signs for up- and down-type quarks, so agreement of the totals will
-  not test it. It will test the five-flavour subtraction (`b` in the protons, `g > b b~`).
+Per seed, NLO: 338.30, 338.04, 339.26, 338.26, 338.84, each ± 0.5 to 0.7. `quarks_left_out` is
+empty, and no point lacked a loop amplitude (about 46000 a seed). Agreement this close is luck:
+the two errors together are 0.56 pb, or 0.17 %. One budget was run, so there is no ladder.
+
+Command: `cargo test -p vibegraph --features extended-validation --test validate_nlo_amcatnlo --
+--ignored --nocapture --test-threads 1 a_lepton_pair_with_a_jet_and_five_flavours`, 731 s on
+four cores, on the working tree later committed as `3b9a23bf`. It is a row of `validate-nlo-jets`
+(long tier), which now depends on `fetch-pdf-5f` too.
+
+The owner allowed the download of the set in my session, when I asked; only that set was fetched.
+
+- **Known-wrong variants**, one seed (11) each at the same budget, against 338.30 ± 0.54 there:
+
+  | variant | LO | NLO |
+  |---|---|---|
+  | four flavours instead of five in the integrated subtraction (scratch build) | 245.20 ± 0.14 | 340.58 ± 0.69, +0.7 %: beyond the gate's 0.3 % |
+  | `b` in `p` but not in `j` (card) | 231.7 ± 1.3 | 1180 ± 220 |
+
+  The second is also [a finding](#found).
+- **It does not test the top.** From the table of step 1 the triangle adds about +0.2 % to
+  up-type and -0.2 % to down-type quarks at the jets that dominate, which nearly cancels in the
+  sum. That is an estimate; I did not run the sum without it. The evidence for the top is step 1.
+- **Without the top there is nothing to compare.** RB only generated `/ t`. Besides, the brief
+  asks for that cross section and also that dropping the top reproduces the refusal: aMC@NLO
+  computes the anomalous amplitude, this library refuses it. The manager agrees that the refusal
+  stays, and `docs/src/cli/overview.md` says why.
 
 ## Oracles
 
@@ -162,9 +182,7 @@ massless flavours reported, loops at 168 points, 9 s for 61710 points with made-
 | `cli_matched::a_surveys_command_line…` | `/ b t`: the list, one warning | the numbers |
 | `cli_matched::a_five_flavour_card_set_runs_as_it_is` | runs, empty list, no warning | the numbers |
 | the table of rows | the previous binary, to 12 digits | agreement with aMC@NLO |
-
-None sees the real emission and the subtraction with a `b` against another program: that is
-step 5.
+| `a_lepton_pair_with_a_jet_and_five_flavours` | aMC@NLO's LO, NLO and K, five seeds a side | the top's loops; anything below 0.17 % |
 
 ### Mutations
 
@@ -187,39 +205,15 @@ The table of rows has no mutation; its control is the card without `/ b t`.
   sum and none with a `b` outside. `gfortran` was installed in the container for it.
 - `loop_induced.rs` was not touched, as agreed. `[noborn=QCD]` keeps its own reading of `/ t`.
 - The artifact's format version goes up, so matched artifacts made before must be made again.
-- RB's pin of the density set and its run card came over without the rest of RB's branch.
+- RB's run card had the header of the four-flavour rows; I corrected its comments.
 
 ## Gate
 
-All on `65c0c780`, pushed, `feat-nlo` at `8d82cb75` merged. Only this report was committed after it.
-`CARGO_INCREMENTAL=0` and no debug information.
-
-| command | result |
-|---|---|
-| `cargo fmt --all --check` | clean |
-| `cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | clean |
-| `cargo test --workspace --no-fail-fast` | 3251 passed, 0 failed, 67 ignored |
-| `cargo test --locked --workspace --no-fail-fast`, second checkout without the submodule | 3251 passed, 0 failed, 67 ignored |
-| `cargo test -p vibegraph-lib --features vibegraph-lib/extended-validation --test sm_interned_blob --test sm_ckm_no_b_mass` | 13 passed, 0 failed |
-| `python3 scripts/kb.py lint` (`pixi` is absent) | 0 errors, 12 warnings, none on this report |
-
-Not run: every gate that reads the NNPDF sets or the reference bundle, among them
-`validate_nlo_amcatnlo` and `validate_fxfx_sigma`. The second was changed here and is compiled by
-the clippy line only.
-
-Failures on the way: `cache::pinned::tests::the_validation_manifest_pins_the_same_archives` at
-`d3bd9e06`, as I had RB's pin without its line in the manifest (`5c79d95b`). And
-`cli_batch_stop::a_second_signal_takes_the_default_action` once at `18f20581`, with other builds
-running beside it: the
-[known test that depends on timing](../../../backlog/hygiene/cli-batch-stop-second-signal-test-depends-on-timing.md).
-It passed in both runs above.
+The full gate on `bfa1f640` (`feat-nlo` at `636cb7c3` merged) is running; its results are added when it ends.
 
 ## For downstream sessions
 
-- **Step 5 / I1.** Fetch the set, take RB's row into `amcatnlo_sigma_reference.json`, and add
-  `gate_with("dy13_5f_j_ptj30", "dy13_5f_j_nlo_proc_card.dat", ONE_JET)` to
-  `validate_nlo_amcatnlo.rs`, whose `judge` reads five seeds as the other rows.
+- **I1**: the five-flavour row is in `validate-nlo-jets` and in the manifest as `nlo_dy13_5f_j_ptj30`.
 - **A card for the decoupled theory says so.** `OneLoopProvider::new` in library tests is still
   decoupled; a comparison with `/ b t` made through the command needs it on the card.
 - The manifest's rows `dy13_4f_j_ptj30` and `dy13_4f_jj_ptj30` now say `/ b t` too.
@@ -233,8 +227,10 @@ It passed in both runs above.
 
 ## Found
 
-- **The header of RB's `dy13_5f_jets_ptj30_run_card.dat` describes the four-flavour rows** and its
-  density comment names the four-flavour set. I left it as it is, to merge without a conflict.
+- **A massless quark in the protons that is not a jet gives a wrong number without a word.** With
+  `b` in `p` and not in `j`, `p p > e+ e- j [QCD]` runs to the end and prints 1180 ± 220 pb, all
+  of it from `R - C`. Such a line is not infrared safe; I take the uncancelled `g > b b~` to be the
+  cause and did not trace it, nor look at what aMC@NLO does. A refusal or a warning is missing.
 - **The anomaly check with a CKM matrix.** With `loop_sm-ckm_no_b_mass` now there, `/ t` on a
   process with two `W` on a closed loop is the case of
   [anomaly-check-ignores-flavour-changing-vertices](../../../backlog/validation/anomaly-check-ignores-flavour-changing-vertices.md):
