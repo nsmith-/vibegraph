@@ -119,6 +119,12 @@ validate-sigma-2to6 = "cargo test -p vibegraph-lib --profile release-debug --fea
 # Writes the rows' `integrals` cells, so run it between `validate` and
 # `validation-report` for a report that carries them.
 validate-nlo-jets = { cmd = "cargo test -p vibegraph --profile release-debug --features extended-validation --test validate_nlo_amcatnlo -- --ignored --nocapture --test-threads 1", depends-on = ["fetch-pdf-4f"] }
+# A Higgs with a jet through a quark loop: p p > h j [noborn=QCD] in slices of the
+# transverse momentum from 400 GeV, five seeds a slice, against the published table and
+# MadGraph's five seeds; the top loop, and a loop heavy enough for the effective vertex.
+# In the long tier for its cost (an hour and a half on four cores) and for the density set.
+# Writes the rows' `integrals` cells, as validate-nlo-jets does.
+validate-loop-induced = { cmd = "cargo test -p vibegraph --profile release-debug --features extended-validation --test validate_loop_induced -- --ignored --nocapture --test-threads 1", depends-on = ["fetch-pdf-5f"] }
 # Lane-batched against scalar evaluation: integrate --lanes 4 and --lanes 1 over
 # the same five seeds on six collider rows (Drell-Yan, Z+j, dijets, l+l-j on a
 # clustered scale, MLM, a top decay chain), each side read under the seed
