@@ -1,7 +1,7 @@
 ---
 type: Design
 title: ~/.vibegraph asset resolution and pinned fetch
-description: "PDF sets resolve flag → LHAPDF_DATA_PATH (or LHAPATH) → ~/.vibegraph, UFO models flag → env → ~/.vibegraph → cwd; only a pinned PDF set can be fetched, SHA-256-verified before an atomic publish. UFO models are never downloaded."
+description: "PDF sets resolve LHAPDF_DATA_PATH (or LHAPATH) → CVMFS → ~/.vibegraph, UFO models flag → env → ~/.vibegraph → cwd; only a pinned PDF set can be fetched, SHA-256-verified before an atomic publish. UFO models are never downloaded."
 status: draft
 verified: [{by: claude-code/claude-opus-5-5, at: 2026-10-10}]
 tags: [cli, cache, pdf, ufo, distribution]
