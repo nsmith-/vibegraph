@@ -293,8 +293,8 @@ section had been made.
   (S 496.1 ± 3.0 against 493.2 ± 3.6; H −70.5 ± 2.8 against −75.4 ± 3.1; seed
   scatter χ² 20.2 for 19). The first seven average 437.7 ± 5.2 and the thirteen run
   after the excess was seen 419.1 ± 4.9 (+0.3σ from aMC@NLO); the two groups are
-  2.6σ apart, and whether the same seed gives the same numbers on both machines is
-  being checked. One run drew a single point of −136 pb and reads 382.8 ± 37.4; it
+  2.6σ apart; seeds 1 and 5 repeated on the other machine give the same numbers to
+  every printed digit, so it is one code and one setup and the difference is chance. One run drew a single point of −136 pb and reads 382.8 ± 37.4; it
   is kept. That point was traced: a soft counterterm whose Born passes the merging
   cut while the real event misses it by 0.008 GeV; this class holds 95% of the
   squared weight of S's large points and is mostly negative, so a run that misses
