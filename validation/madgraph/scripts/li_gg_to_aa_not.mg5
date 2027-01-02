@@ -1,0 +1,9 @@
+# MadGraph5_aMC@NLO batch script: g g > a a through boxes of five massless quarks
+# (loop-induced leading order).
+# built-by: validation/madgraph/gen_loop_induced.sh
+#
+# Only g g: q q~ > a a has a tree, so what `p p > a a [noborn=QCD]` adds for it is
+# the square of a one-loop amplitude with infrared poles, not a cross section.
+import model loop_sm-no_b_mass
+generate g g > a a / t [noborn=QCD]
+output li_gg_to_aa_not -nojpeg

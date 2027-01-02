@@ -4,7 +4,7 @@
 # validation/nlo/amcatnlo/.
 #
 # A row is a process script (scripts/nlo_*.mg5), a committed aMC@NLO run card and
-# the committed parameter card; the card's `iseed` is the first seed and the only
+# the committed parameter card (or the row's own); the card's `iseed` is the first seed and the only
 # line a seed replaces, but for the accuracy of some LO runs (row_lo_accuracy).
 # Where the row cuts on the lepton-pair mass in a way the
 # aMC@NLO card has no field for, it also has a Fortran cut function, which the
@@ -20,7 +20,8 @@
 # would install is read back. VG_FORCE=1 re-runs. `extract` replaces the banked
 # rows the work area holds and keeps the others as they are committed.
 #
-# The dy13_4f_* rows need the four-flavour set (pixi run fetch-pdf-4f), the
+# The dy13_4f_* rows need the four-flavour set (pixi run fetch-pdf-4f), dy13_5f_*
+# PDF4LHC15_nnlo_mc (pixi run fetch-pdf-5f), the
 # other proton rows the leading-order one (pixi run fetch-pdf), the lepton ones
 # neither.
 #
@@ -49,7 +50,7 @@ CARDS="$NLO/amcatnlo"
 WORK="$HERE/work/nlo"
 CORES="${VG_NLO_CORES:-2}"
 
-ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj ee500_jj_ptj100_etaj15 dy13_m200_400_mu_mz wp13_mlnu50 dy13_4f_j_ptj30 dy13_4f_jj_ptj30"
+ALL_ROWS="ee91_jj dy13_m60_120_mu_mz ee500_jj ee500_jj_ptj100_etaj15 dy13_m200_400_mu_mz wp13_mlnu50 dy13_4f_j_ptj30 dy13_4f_jj_ptj30 dy13_5f_j_ptj30"
 
 row_script() {
   case "$1" in
@@ -58,8 +59,15 @@ row_script() {
     wp13_mlnu50) echo nlo_pp_to_wp_enu ;;
     dy13_4f_j_ptj30) echo nlo_pp_to_llj_nobt ;;
     dy13_4f_jj_ptj30) echo nlo_pp_to_lljj_nobt ;;
+    dy13_5f_j_ptj30) echo nlo_pp_to_llj_5f ;;
     *) echo "!!! unknown row $1" >&2; return 1 ;;
   esac
+}
+
+# The parameter card of a row: its own where the model restriction asks for one (a
+# massless b has no mass or Yukawa entry), the common one otherwise.
+row_param_card() {
+  if [ -f "$CARDS/${1}_param_card.dat" ]; then echo "$CARDS/${1}_param_card.dat"; else echo "$CARDS/param_card.dat"; fi
 }
 
 # The PDF set a row reads, empty for lepton beams.
@@ -67,6 +75,7 @@ row_pdf() {
   case "$1" in
     ee*) echo "" ;;
     dy13_4f_*) echo NNPDF30_nlo_as_0118_nf_4 ;;
+    dy13_5f_*) echo PDF4LHC15_nnlo_mc ;;
     *) echo NNPDF23_lo_as_0130_qed ;;
   esac
 }
@@ -89,7 +98,7 @@ row_timeout() {
 # 78.01 +- 0.04. An LO run is cheap enough to ask for more.
 row_lo_accuracy() {
   case "$1" in
-    dy13_4f_j_*) echo 0.0007 ;;
+    dy13_4f_j_* | dy13_5f_j_*) echo 0.0007 ;;
     dy13_4f_jj_*) echo 0.001 ;;
     *) echo "" ;;
   esac
@@ -123,7 +132,7 @@ run_seed() {
     grep -qE "^ $lo_acc *= *req_acc_FO" "$card" || { echo "!!! no req_acc_FO line in the $row card" >&2; return 1; }
   fi
   hash="$({
-    cat "$card" "$CARDS/param_card.dat"
+    cat "$card" "$(row_param_card "$row")"
     if [ -f "$CARDS/${row}_cuts.f" ]; then cat "$CARDS/${row}_cuts.f"; fi
   } | sha256sum | cut -d' ' -f1)"
   local done_file="$dir/Events/$tag/vg_done.txt"
@@ -133,7 +142,7 @@ run_seed() {
   fi
   rm -rf "$dir/Events/$tag"
   cp "$card" "$dir/Cards/run_card.dat"
-  cp "$CARDS/param_card.dat" "$dir/Cards/param_card.dat"
+  cp "$(row_param_card "$row")" "$dir/Cards/param_card.dat"
   if [ -f "$CARDS/${row}_cuts.f" ]; then cp "$CARDS/${row}_cuts.f" "$dir/Cards/custom_cuts.f"; fi
   echo ">>> [$row] $tag"
   t0=$(date +%s)
@@ -193,7 +202,7 @@ case "${1:-}" in
     python3 "$HERE/gen_madloop_poles.py" --work "$WORK"
     ;;
   *)
-    sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,35p' >&2
+    sed -n 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}" | sed -n '2,36p' >&2
     exit 2
     ;;
 esac
