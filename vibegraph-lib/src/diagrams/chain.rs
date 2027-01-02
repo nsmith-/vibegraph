@@ -587,7 +587,7 @@ fn assignments<'a>(
                     return Err(format!(
                         "two decays of {fs_id} to the same particles have different '$' lists \
                          and no leg of their own; MadGraph takes them for one decay and drops \
-                         one of the lists"
+                         one of the lists. Give both the same '$' list"
                     ));
                 }
                 continue;
@@ -720,7 +720,7 @@ fn stitch_set(
                                 "in {} > {}, two decays of one particle give the same \
                                  products under different '$' lists; exchanging those \
                                  identical particles leaves one diagram with two sets of \
-                                 vetoed lines",
+                                 vetoed lines. Give both decays the same '$' list",
                                 core.particles_in.join(" "),
                                 particles_out.join(" ")
                             ));

@@ -82,7 +82,10 @@ pub enum OnShellVetoError {
     GroupMarkingDiffers { a: String, b: String },
     /// A subprocess whose process number no line of the card has, so its `$`
     /// list is unknown.
-    #[error("no process line of the card has the process number of '{process}'")]
+    #[error(
+        "no process line of the card has the process number of '{process}'; enumerate the \
+         diagrams again from this card"
+    )]
     UnknownLine { process: String },
 }
 
