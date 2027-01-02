@@ -324,10 +324,12 @@
 
 * **L4, interim.** MadGraph's rule for a decay without nested parentheses, from its source and 23 cards. Decisions
   [P16](decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md) (drop with a warning) and
-  [P17](decisions/P17-sum-two-lines-that-give-one-process.md) (sum equal lines with a warning). L4 commits after D1 and V1.
+  P17 (sum equal lines with a warning; reversed below). L4 commits after D1 and V1.
 * **I1: the four CMS cards missed a region.** Their refusals were right. P15 is amended so that it does not accept such a run.
   The orchestrator unfolded the four tables itself and found the same single iterations.
 
 * **L1, interim:** MadGraph 3.7.1 repeats 0.3748(20) pb on card 408, as vibegraph reads; 3.5.7 reads low like the 2.9.18
   reference. Suspected: a false Z pole in the older `get_channel_cut` (`genps.f`). One seed each so far. Allowed: the
   upstream tag v2.9.18, in scratch.
+* **The user reversed P17 (2027-01-02):** [two lines that give one process stay an error](decisions/P17-refuse-two-lines-that-give-one-process.md),
+  which says that MadGraph counts the process twice. L4 was told before it built anything. The LQLQ cards stay refused, with this reason.
