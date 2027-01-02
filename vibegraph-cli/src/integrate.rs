@@ -49,7 +49,7 @@ use vibegraph::diagrams::{
 };
 use vibegraph::generate::{
     default_max_rule, refuse_single_particle_et, scan_maxima, GenerateAssets, GenerateError,
-    Strategy as SampleStrategy,
+    ScanSummary, Strategy as SampleStrategy,
 };
 use vibegraph::hadronic::{
     compile_classes, compile_subprocesses_with, initial_spin_color_average, process_external_legs,
@@ -1705,6 +1705,9 @@ pub(crate) fn result_object(
             })
             .collect(),
         process_lines: record.as_ref().map(|r| r.process_lines.to_vec()),
+        maxima_scan: ScanSummary::stored(artifact, observable)
+            .as_ref()
+            .map(Into::into),
         channel_count: artifact.channels.len(),
         artifact: path.display().to_string(),
         format_version: artifact.format_version,

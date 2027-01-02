@@ -475,6 +475,11 @@ pub fn scan_maxima(
 pub struct GenerateSummary {
     pub sample: EmitSummary,
     pub maxima: MaximaSource,
+    /// The scan the maxima are, before [`GenerateOptions::max_scale`].
+    pub scan: ScanSummary,
+    /// Accepted events per trial, over every part's trials, against the maxima
+    /// as the run used them: [`GenerateOptions::max_scale`] is in it.
+    pub acceptance: f64,
     /// The share of the accept/reject cross section carried by overweight
     /// events ([`UnweightStats::overweight_weight_share`]).
     pub overweight_share: f64,
@@ -500,6 +505,61 @@ pub enum MaximaSource {
     Stored,
     /// Scanned on the frozen grids by this run.
     Scanned,
+}
+
+/// Which command's scan a set of maxima is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanSource {
+    /// `integrate`'s own, under its default recipe.
+    Integrate,
+    /// The generation's own.
+    Generate,
+}
+
+/// A maxima scan: the recipe it ran under and what it predicts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScanSummary {
+    pub budget: ScanBudget,
+    /// The share of each channel's scanned cross section left above its
+    /// maximum; `0` where the maximum is the largest weight seen.
+    pub excess_share: f64,
+    /// The seed the scan ran on.
+    pub seed: u64,
+    pub source: ScanSource,
+    /// The channels' maxima summed, in the artifact's unit.
+    pub summed_maximum: f64,
+    /// Accepted events per trial the maxima predict: the integral of the
+    /// weight's modulus over the summed maximum. A safety factor `S` on the
+    /// maxima divides what a run then accepts by `S`, and a run's own
+    /// acceptance is lower by the share of the cross section above the maxima,
+    /// since a trial accepts at most one event.
+    pub expected_acceptance: f64,
+}
+
+impl ScanSummary {
+    /// The scan `artifact` stores, whose cross section is in `observable`'s
+    /// unit, or `None` where it stores none.
+    pub fn stored(artifact: &IntegrateArtifact, observable: Observable) -> Option<Self> {
+        let stored = artifact.stored_maxima.as_ref()?;
+        let summed: f64 = stored.channels.iter().map(|c| c.w_max).sum();
+        let summed_maximum = summed * observable.per_natural_unit();
+        Some(ScanSummary {
+            budget: stored.budget.into(),
+            excess_share: stored.excess_share,
+            seed: stored.seed,
+            source: ScanSource::Integrate,
+            summed_maximum,
+            expected_acceptance: expected_acceptance(artifact, summed_maximum),
+        })
+    }
+}
+
+/// Accepted events per trial that maxima summing to `summed_maximum`, in
+/// `artifact`'s unit, predict: `Σ|w|` over them. An artifact that records no
+/// `Σ|w|` has σ stand for it, which is the same number wherever no weight is
+/// negative.
+pub fn expected_acceptance(artifact: &IntegrateArtifact, summed_maximum: f64) -> f64 {
+    artifact.sigma_abs_pb.unwrap_or(artifact.sigma_pb) / summed_maximum
 }
 
 /// How far a run goes.
@@ -764,9 +824,12 @@ fn generate_sample(
     let scanned = maxima_for(&integ, artifact, options, &stop, stage, observable);
     // A fault stops the scan, whose own error would only say that it stopped.
     refuse_sampled_fault(integ.fault())?;
-    let (scan, maxima) = scanned?;
+    let maxima = scanned?;
     if stage == Stage::ScanOnly {
-        return Ok(Generated::Maxima(stored_maxima(&scan, options)));
+        return Ok(Generated::Maxima(stored_maxima(
+            &maxima.unweighter,
+            options,
+        )));
     }
 
     let alpha_qed = evaluated
@@ -778,7 +841,7 @@ fn generate_sample(
     let mut source = SampleSource::new(
         &integ,
         &records,
-        scan,
+        maxima.unweighter,
         options.seed ^ GEN_SEED_OFFSET,
         rc,
         alpha_qed,
@@ -837,8 +900,10 @@ fn generate_sample(
     );
     Ok(Generated::Sample(GenerateSummary {
         overweight_share: source.stats().overweight_weight_share(),
+        acceptance: source.stats().efficiency(),
         sample: summary,
-        maxima,
+        maxima: maxima.source,
+        scan: maxima.scan,
     }))
 }
 
@@ -919,11 +984,6 @@ fn declared_reweights(plan: Option<&ReweightPlan>) -> Vec<(String, String)> {
     .unwrap_or_default()
 }
 
-/// What the frozen scan cost and what it found, then the channels it never
-/// reached.
-///
-/// The draw count and the rule are both printed because between them they set the
-/// maxima every overweight number the run goes on to print is measured against.
 /// `budget` as an artifact records it, or `None` for a budget no artifact
 /// stores (a scaled share: `integrate` scans on the share itself).
 fn stored_budget(budget: ScanBudget) -> Option<StoredScanBudget> {
@@ -946,7 +1006,6 @@ fn stored_maxima(scan: &Unweighter, options: &GenerateOptions<'_>) -> StoredMaxi
     }
 }
 
-/// How a budget reads in the log.
 /// How a scan budget reads in the log.
 fn describe_scan_budget(budget: ScanBudget) -> String {
     match budget {
@@ -956,15 +1015,6 @@ fn describe_scan_budget(budget: ScanBudget) -> String {
         }
         ScanBudget::ScaledShare(k) => {
             format!("{k} times each channel's share of the integration budget")
-        }
-    }
-}
-
-fn describe_budget(budget: StoredScanBudget) -> String {
-    match budget {
-        StoredScanBudget::PerChannel(n) => format!("{n} scan points per channel"),
-        StoredScanBudget::IntegrationShare => {
-            "each channel's share of the integration budget".to_string()
         }
     }
 }
@@ -982,7 +1032,7 @@ fn stored_maxima_mismatch(
         return Some(format!(
             "--scan-points asks for {}, the stored maxima were scanned on {}",
             describe_scan_budget(options.scan_points),
-            describe_budget(stored.budget)
+            describe_scan_budget(stored.budget.into())
         ));
     }
     let share = options.max_rule.excess_share();
@@ -1011,6 +1061,13 @@ fn stored_maxima_mismatch(
     None
 }
 
+/// The unweighter of a run, and the scan its maxima are.
+struct RunMaxima {
+    unweighter: Unweighter,
+    source: MaximaSource,
+    scan: ScanSummary,
+}
+
 /// The run's unweighter: the artifact's stored maxima where they were scanned
 /// under the budget and rule this run asks for and no rescan is asked for,
 /// a scan of the frozen grids otherwise. Either way the log says which, and
@@ -1026,7 +1083,7 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
     stop: &StopSignal,
     stage: Stage,
     observable: Observable,
-) -> Result<(Unweighter, MaximaSource), GenerateError> {
+) -> Result<RunMaxima, GenerateError> {
     let rule = options.max_rule;
     let seed = match stage {
         Stage::ScanOnly => options.seed,
@@ -1051,13 +1108,18 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
                 )?;
                 info!(
                     "maxima:   stored by integrate: {}, {}, scan seed {}; not scanned",
-                    describe_budget(stored.budget),
+                    describe_scan_budget(stored.budget.into()),
                     describe_rule(rule),
                     stored.seed
                 );
                 let scan = scaled(scan, options.max_scale);
                 report_efficiency(&scan, artifact, rule, observable, options.on_scan);
-                return Ok((scan, MaximaSource::Stored));
+                return Ok(RunMaxima {
+                    unweighter: scan,
+                    source: MaximaSource::Stored,
+                    scan: ScanSummary::stored(artifact, observable)
+                        .expect("the maxima just read are stored"),
+                });
             }
             (_, Some(why)) => info!("scan:     not reading stored maxima: {why}"),
             (None, None) => unreachable!("no stored maxima always gives a reason"),
@@ -1074,6 +1136,15 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
         Some(stop),
     )?
     .ok_or(GenerateError::ScanStopped)?;
+    let summed_maximum = scan.total_w_max() * observable.per_natural_unit();
+    let summary = ScanSummary {
+        budget: options.scan_points,
+        excess_share: rule.excess_share(),
+        seed,
+        source: ScanSource::Generate,
+        summed_maximum,
+        expected_acceptance: expected_acceptance(artifact, summed_maximum),
+    };
     let scan = scaled(scan, options.max_scale);
     report_scan(
         &scan,
@@ -1083,7 +1154,11 @@ fn maxima_for<I: ChannelIntegrand + Sync>(
         observable,
         options.on_scan,
     );
-    Ok((scan, MaximaSource::Scanned))
+    Ok(RunMaxima {
+        unweighter: scan,
+        source: MaximaSource::Scanned,
+        scan: summary,
+    })
 }
 
 /// `scan` with its maxima multiplied by `factor`, logged when it is not one.
@@ -1127,6 +1202,11 @@ fn report_efficiency(
     warn_on_empty_channels(scan, artifact);
 }
 
+/// What the frozen scan cost and what it found, then the channels it never
+/// reached.
+///
+/// The draw count and the rule are both printed because between them they set the
+/// maxima every overweight number the run goes on to print is measured against.
 fn report_scan(
     scan: &Unweighter,
     artifact: &IntegrateArtifact,
@@ -1570,9 +1650,12 @@ fn generate_proton_sample(
     );
     // A fault stops the scan, whose own error would only say that it stopped.
     refuse_sampled_fault(integ.fault())?;
-    let (scan, maxima) = scanned?;
+    let maxima = scanned?;
     if stage == Stage::ScanOnly {
-        return Ok(Generated::Maxima(stored_maxima(&scan, options)));
+        return Ok(Generated::Maxima(stored_maxima(
+            &maxima.unweighter,
+            options,
+        )));
     }
 
     let alpha_qed = evaluated
@@ -1583,7 +1666,7 @@ fn generate_proton_sample(
     let mut source = ProtonSampleSource::new(
         &integ,
         &parts_records,
-        scan,
+        maxima.unweighter,
         options.seed ^ GEN_SEED_OFFSET,
         alpha_qed,
         reweight_plan.as_ref().map(ReweightPlan::bind),
@@ -1653,8 +1736,10 @@ fn generate_proton_sample(
     report_heaviest(artifact, &integ, &stats);
     Ok(Generated::Sample(GenerateSummary {
         overweight_share: stats.overweight_weight_share(),
+        acceptance: stats.efficiency(),
         sample: summary,
-        maxima,
+        maxima: maxima.source,
+        scan: maxima.scan,
     }))
 }
 
@@ -2067,6 +2152,16 @@ fn report(
             summary.duplicates as f64 / summary.written as f64
         );
     }
+    info!(
+        "maxima:   largest weight {:.3} times its maximum; at most {} {} of one event",
+        summary.largest_ratio,
+        summary.most_copies,
+        if summary.most_copies == 1 {
+            "copy"
+        } else {
+            "copies"
+        }
+    );
     info!(
         "{symbol}:        {sample_sigma:.6} ± {:.6} {unit} from the sample vs {:.6} ± {:.6} \
          {unit} from the integration ({:+.3}%, pull {:+.2})",

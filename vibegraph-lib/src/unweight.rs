@@ -46,7 +46,7 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
-use crate::artifact::StoredChannelMaximum;
+use crate::artifact::{StoredChannelMaximum, StoredScanBudget};
 use crate::budget::StopSignal;
 use crate::coupling::scales::with_tile_memos;
 use crate::helas::eval::{Lanes, SupportedLanes};
@@ -123,6 +123,26 @@ impl ScanBudget {
     /// per-iteration integration budgets are `channel_nevals`.
     pub fn total_draws(self, channel_nevals: impl IntoIterator<Item = usize>) -> usize {
         channel_nevals.into_iter().map(|n| self.draws_for(n)).sum()
+    }
+}
+
+/// As `--scan-points` spells it: `N`, `share` or `share*K`.
+impl std::fmt::Display for ScanBudget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ScanBudget::PerChannel(n) => write!(f, "{n}"),
+            ScanBudget::IntegrationShare => f.write_str("share"),
+            ScanBudget::ScaledShare(k) => write!(f, "share*{k}"),
+        }
+    }
+}
+
+impl From<StoredScanBudget> for ScanBudget {
+    fn from(budget: StoredScanBudget) -> Self {
+        match budget {
+            StoredScanBudget::PerChannel(n) => ScanBudget::PerChannel(n as usize),
+            StoredScanBudget::IntegrationShare => ScanBudget::IntegrationShare,
+        }
     }
 }
 
