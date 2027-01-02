@@ -500,3 +500,7 @@
   map in place of any rule. Its claim of a σ at half its value on `u u > u u g g` was not reproduced by the orchestrator at MadGraph's default cuts (auto is 2 to 8 times noisier there, and agrees); its card is asked for.
 * **Card 199 whole** (Z to neutrinos with up to four jets, HT above 600), one seed of the orchestrator, stopped at one hour before its 3% target: 29.9 ± 1.5 pb, MadGraph's record 32.42(5). 1.7 standard errors low; its iterations scatter from
   23 to 34 pb. Automatic chose the logarithmic map already, because the card bounds HT from above. Card 351 follows.
+* **K1 merged** (6e31a990): `misset`, `missetmax`, photon isolation, and the run-card entry `pdgs_as_neutrinos`, which the user allowed in P4. All 26 families of cut decisions agree with `cuts.f`, and five σ rows. Card 154 is 0.9989(18) of
+  MadGraph 3.7.1 over five seeds. Closed: `misset-cut-unimplemented`. Two refusals of P20 stay until rows with a capped `smin` are banked ([P23](decisions/P23-two-smin-rows-compare-with-madevent-capped.md)); K1 does that next. Filed: the
+  sampling of 425 and 427, and the modulus that `madevent_seeds.sh` records. The upstream draft on isoEM is ready for the user.
+* **`u u > u u g g` against MadGraph 3.7.1,** 13.6 TeV, default cuts: 157.5(4) nb. Here at a small budget over three seeds: automatic 162(10), `log` 159.8(30).
