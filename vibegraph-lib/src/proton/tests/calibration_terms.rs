@@ -13,6 +13,7 @@
 //! order, on cards where every event of a channel has one jet count.
 
 use super::*;
+use crate::diagrams::forbidden_onshell_lists;
 use crate::onshell::group_vetoes;
 
 type Pairs = Vec<Vec<(f64, f64)>>;
@@ -77,7 +78,6 @@ struct Row {
     name: &'static str,
     process: &'static str,
     card: RunCard,
-    forbidden: &'static [i64],
     path: Path,
     /// Whether some group's term is vetoed after its matrix element: zero
     /// where its prior is not.
@@ -99,13 +99,17 @@ fn check(row: Row) {
     let m = model();
     let evaluated = EvaluatedModel::from_model(m.clone());
     let proc_card = parse_proc_card(
-        &format!("define q = d d~\ngenerate {}", row.process),
+        &format!(
+            "define q = d d~\ndefine ud = u d~\ngenerate {}",
+            row.process
+        ),
         &ParsingOptions::default(),
     )
     .expect(name);
     let sets = generate_from_proc_card(&proc_card, &m).expect(name);
+    let lists = forbidden_onshell_lists(&proc_card, &m).expect(name);
     let groups = derive_flavor_groups(sets, &m, &evaluated, &row.card).expect(name);
-    let vetoes = group_vetoes(&groups, row.forbidden, &evaluated, &row.card).expect(name);
+    let vetoes = group_vetoes(&groups, &lists, &evaluated, &row.card).expect(name);
     let amps = bind_all(&groups, &evaluated);
     let pdf = probe_pdf();
     let info = probe_alpha_s();
@@ -161,7 +165,6 @@ fn clustered_dijets_on_the_lane_path() {
         name: "dijets",
         process: JJ,
         card: llj_with(""),
-        forbidden: &[],
         path: Path::Lanes,
         vetoed_terms: false,
     });
@@ -174,7 +177,6 @@ fn a_matched_card() {
         name: "matched",
         process: LLJ,
         card: matched_llj_card(),
-        forbidden: &[],
         path: Path::Lanes,
         vetoed_terms: false,
     });
@@ -188,7 +190,6 @@ fn a_matched_card_whose_clustering_vetoes_terms() {
         name: "matched trijets",
         process: "p p > j j j",
         card: llj_with("  1 = ickkw\n  20.0 = xqcut\n"),
-        forbidden: &[],
         path: Path::Lanes,
         vetoed_terms: true,
     });
@@ -201,7 +202,6 @@ fn a_card_whose_scales_veto_terms() {
         name: "floor",
         process: LLJ,
         card: llj_with("  3e-2 = scalefact\n"),
-        forbidden: &[],
         path: Path::Lanes,
         vetoed_terms: true,
     });
@@ -211,9 +211,8 @@ fn a_card_whose_scales_veto_terms() {
 fn groups_with_marked_lines() {
     check(Row {
         name: "marked Z",
-        process: LLJ,
+        process: "p p > l+ l- j $ z QCD=2 QED=2",
         card: llj_with(""),
-        forbidden: &[23],
         path: Path::Scalar,
         vetoed_terms: false,
     });
@@ -225,7 +224,6 @@ fn channel_cut_configuration_weights() {
         name: "sde_strategy 2",
         process: LLJ,
         card: llj_with("  2 = sde_strategy\n"),
-        forbidden: &[],
         path: Path::Scalar,
         vetoed_terms: false,
     });
@@ -237,7 +235,17 @@ fn groups_with_pairing_weights() {
         name: "pairing weights",
         process: "q q > z u u~, z > u u~",
         card: llj_with("  F = cut_decays\n  0.4 = drjj\n"),
-        forbidden: &[],
+        path: Path::Scalar,
+        vetoed_terms: false,
+    });
+}
+
+#[test]
+fn a_group_with_marked_lines_and_pairing_weights() {
+    check(Row {
+        name: "marked W, pairing weights",
+        process: "ud ud > z e+ ve $ w+, z > e+ e-",
+        card: llj_with("  F = cut_decays\n"),
         path: Path::Scalar,
         vetoed_terms: false,
     });
