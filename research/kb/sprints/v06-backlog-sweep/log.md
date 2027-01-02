@@ -297,3 +297,7 @@
   release notes, and for the owner to judge whether it needs a patch release before v0.6.
 * **Hermetic gate on 9ad76251** (H1, S1, G2's second part, D1 and M3 added), run by the orchestrator without the submodule:
   `cargo fmt` and both `clippy` forms clean, 2710 passed, 0 failed, 32 ignored, script self-tests pass.
+* **V1's first two parts merged** (7e0a80eb as 2a57b2a8): each process line vetoes its own `$` list, and a vetoed card's
+  pairings are weighted by their vetoed amplitudes. Its gate: 2698 passed, 0 failed. Closed:
+  `onshell-veto-lists-differing-per-line-refused`. `onshell-veto-with-pairing-weighted-cut-refused` waits only for two private
+  cards. Filed: `feature/same-process-number-with-different-veto-lists-refused`. Part 3, a veto on a decay, is running.
