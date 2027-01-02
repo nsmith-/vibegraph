@@ -397,3 +397,6 @@
   reverted; five concepts corrected. Test code, references and bundle only. Authors and trailers checked; the process is the one the orchestrator ran
   for L3's first part. The banked run in the next rehearsal covers the row. L3 archived.
 * **Hermetic gate on 1fc82623** (P1 and L1 in), run by the orchestrator: fmt and both clippy forms clean, 2743 passed, 0 failed, 32 ignored.
+* **L2, interim: on card 195 the 2.6.5 reference looks low, not vibegraph high.** MadGraph 3.7.1 on the full card, one survey seed: 6.05(12) pb; vibegraph at head, one
+  cheap seed: 6.37(16); the gridpack's 2.6.5: 4.454(82). Diagrams agree for all 255 subprocesses, and |M|² of 2.6.5, 3.7.1 and vibegraph agree on `uu` and `ud`.
+  Not closed: seeds on both sides, and the reason in 2.6.5.
