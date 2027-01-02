@@ -29,3 +29,10 @@ coefficient, a complex charged-Higgs Yukawa) `|M|²` would be the CP conjugate.
 
 The SM's charged scalars carry real couplings at every banked restriction, so
 nothing banked moves today.
+
+**Wider than the title (2027-01-02, sprint P's
+[R1](../../sprints/v06-backlog-sweep/sessions/R1-report.md)).** Twelve MadGraph rows now hold these
+vertices, as known-wrong comparisons. The chiral scalars are wrong at complex coefficients only. A
+charged `Sigma` dipole with a projector, and a charged vertex that reads a fermion's momentum, are
+wrong at **real** coefficients too, by 14% and 48% on their rows. Without a fix, such a vertex should be
+refused.

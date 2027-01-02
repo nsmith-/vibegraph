@@ -160,3 +160,10 @@
   The item's premise, that merged jobs under-count rare large weights, does not hold: M0 measured it on
   three grids, and a toy by the orchestrator agrees. To ask through the user: what `vg-simshop` saw, and
   whether something downstream drops repeated events.
+* **R1 merged** (13f33c92). Re-run by the orchestrator: the chain oracle as pushed and the 12 charged
+  rows pass. With the chain refusal lifted in scratch, 11 refused rows agree and the 3 that R1 names
+  (`udx_to_lm_m_lxw`, `ud_to_ub_b_dz`, `udx_to_lmz_m_lxw`) panic at `helas/eval/layout.rs:767`.
+  Not re-run: the HNL row, whose model is not committed. For D1: orient the glued fermion line as a whole,
+  or keep refusing it by name; add `gen_chain_jamps.py` to `pixi.toml` and
+  `validation/generate_references.sh`. For Y1: `toy-ufo-models.md` still calls the Majorana and FNV toys
+  refusal fixtures without a MadGraph row, and `standalone_jamps.rs` has rows for both.
