@@ -60,6 +60,9 @@ enum Today {
     Enforced,
     /// The card is refused, by an error containing this text.
     Refused(&'static str),
+    /// No run of the row backs a claim, for this reason. It is measured and printed
+    /// where its model is staged, and never passes: a measurement gives it another state.
+    Unmeasured(&'static str),
 }
 
 /// A `$` list on a decay.
@@ -105,11 +108,15 @@ const ROWS: &[(&str, Today)] = &[
     ("ee_to_ztata_vetoz_z_mumu", Today::Enforced),
 ];
 
+/// Why the rows of [`EXTERNAL_ROWS`] have no state of their own yet.
+const MODEL_ABSENT: &str =
+    "the model is not in the repository, and the chains are no longer refused";
+
 /// Rows on a model that carries no licence and so is not in the repository. Their
 /// tables are, and name the archive the model comes from.
 const EXTERNAL_ROWS: &[(&str, Today)] = &[
-    ("hnl_udx_to_w_w_tan", Today::Enforced),
-    ("hnl_udx_to_wg_w_tan", Today::Enforced),
+    ("hnl_udx_to_w_w_tan", Today::Unmeasured(MODEL_ABSENT)),
+    ("hnl_udx_to_wg_w_tan", Today::Unmeasured(MODEL_ABSENT)),
 ];
 
 #[derive(Deserialize)]
@@ -571,8 +578,12 @@ fn check(rows: &[(&str, Today)]) {
         // A row that panics fails on its own, without hiding the rows after it.
         let found = std::panic::catch_unwind(|| measure(&table, &evaluated_of(&table)));
         let Ok(found) = found else {
-            println!("{key}: panicked");
-            failures.push(format!("{key} panicked"));
+            let why = match today {
+                Today::Unmeasured(why) => format!("{key} is unmeasured ({why}), and panicked"),
+                Today::Enforced | Today::Refused(_) => format!("{key} panicked"),
+            };
+            println!("{why}");
+            failures.push(why);
             continue;
         };
         match &found {
@@ -580,6 +591,14 @@ fn check(rows: &[(&str, Today)]) {
             Err(why) => println!("{key}: refused: {why}"),
         }
         match (today, found) {
+            (Today::Unmeasured(why), found) => {
+                let now = match found {
+                    Ok((wrong, _)) if wrong.is_empty() => "it agrees: mark it Enforced".to_owned(),
+                    Ok((wrong, _)) => format!("it disagrees: {}", wrong.join("; ")),
+                    Err(refusal) => format!("it is refused: {refusal}"),
+                };
+                failures.push(format!("{key} was unmeasured ({why}); here {now}"));
+            }
             (Today::Enforced, Ok((wrong, _))) => {
                 failures.extend(wrong.iter().map(|w| format!("{key}: {w}")));
             }
