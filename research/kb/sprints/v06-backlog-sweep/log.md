@@ -522,3 +522,4 @@
   2.41(25).
 * **Card 351, the two-jet line alone:** 4.073(16) nb here, 4.072(15) nb in MadGraph 3.7.1 with the card's own run card and parameters. The matrix elements and cuts are right; the merged run's low two-jet part is sampling. MadGraph's three-jet
   line follows.
+* Card 351's three-jet line in MadGraph 3.7.1: 2.439(9) nb, one seed; here 2.553(45), one seed, 2.5 standard errors high. More seeds are running, and the one-jet line on both sides.
