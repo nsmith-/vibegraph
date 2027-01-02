@@ -468,7 +468,15 @@ impl VertexInfo {
                 reading,
             )
         };
-        let terms = match model.vertex_binding(id) {
+        let binding = model.vertex_binding(id).map_err(|why| {
+            let names = vertex.particles.iter().map(|&p| &*model.particle(p).name);
+            let names = names.collect::<Vec<_>>().join(" ");
+            RootLorentzError::UnsupportedVertex(format!(
+                "vertex '{}' ({names}) is not supported: {why}",
+                vertex.name
+            ))
+        })?;
+        let terms = match binding {
             VertexBinding::Own(couplings) => couplings
                 .iter()
                 .filter(|(&(c, l), _)| c == color_idx && group.lorentz.contains(&l))

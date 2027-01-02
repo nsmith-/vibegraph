@@ -804,37 +804,103 @@ impl UFOModel {
     /// as its two orders with a coupling each, the vertex evaluates the partners' terms
     /// themselves ([`partner_terms`](Self::partner_terms)).
     ///
-    /// A vertex of more than two fermions keeps its own, as does one whose interaction
-    /// the model does not write on the antiparticles; that is the partner's only if the
-    /// coupling is purely imaginary and the model Hermitian.
-    pub(crate) fn vertex_binding(&self, vertex: VertexId) -> VertexBinding {
+    /// A vertex of more than two fermions keeps its own couplings, which are its partner's
+    /// only if they are purely imaginary and the model Hermitian.
+    ///
+    /// The error says why a vertex has no value here: the model writes no interaction on its
+    /// antiparticles, or one that cannot be matched with it, or the vertex joins two
+    /// particles or two antiparticles through a `γ` or `σ`. Such a chain read from its other
+    /// end is another structure, the file does not say which end is meant, and MadGraph's
+    /// own amplitude changes chirality with the order the process names the two in.
+    pub(crate) fn vertex_binding(&self, vertex: VertexId) -> Result<VertexBinding, String> {
+        let v = self.vertex_def(vertex);
+        if !self.has_normal_form(v) {
+            return Ok(VertexBinding::Own(
+                v.couplings
+                    .iter()
+                    .map(|(&key, &id)| (key, BoundCoupling { id, sign: 1 }))
+                    .collect(),
+            ));
+        }
+        if self.joins_particles_by_a_gamma(v) {
+            return Err(
+                "it joins two particles, or two antiparticles, through a gamma matrix, and the \
+                 model does not fix which of them the chain starts from"
+                    .into(),
+            );
+        }
         #[cfg(test)]
         if PREFER_PARTNER_TERMS.get() {
-            let v = self.vertex_def(vertex);
             let charged = self.antiparticle_slots(v, v).is_none();
             if let Some(terms) = charged.then(|| self.partner_terms(vertex)).flatten() {
-                return VertexBinding::Partners(terms);
+                return Ok(VertexBinding::Partners(terms));
             }
         }
         if let Some(couplings) = self.conjugate_couplings(vertex) {
-            return VertexBinding::Own(couplings);
+            return Ok(VertexBinding::Own(couplings));
         }
         if let Some(terms) = self.partner_terms(vertex) {
-            return VertexBinding::Partners(terms);
+            return Ok(VertexBinding::Partners(terms));
         }
-        let own = &self.vertex_def(vertex).couplings;
-        VertexBinding::Own(
-            own.iter()
-                .map(|(&key, &id)| (key, BoundCoupling { id, sign: 1 }))
-                .collect(),
-        )
+        let anti = self.antiparticles(v);
+        let names = anti.iter().map(|&p| self.particle(p).name.as_str());
+        let names = names.collect::<Vec<_>>().join(" ");
+        let partners = self.vertices_of(&anti);
+        Err(if partners.is_empty() {
+            format!("the model has no vertex for its Hermitian conjugate ({names})")
+        } else {
+            let partners: Vec<&str> = partners.iter().map(|(name, _)| name.as_str()).collect();
+            format!(
+                "its Hermitian conjugate ({names}: {}) has other colour structures or coupling \
+                 orders, or a structure that cannot be compared with it",
+                partners.join(", ")
+            )
+        })
     }
 
-    /// Every coupling a diagram vertex bound to `vertex` reads ([`vertex_binding`](Self::vertex_binding)).
+    /// Whether `v` joins two particles or two antiparticles (by the signs of their PDG
+    /// codes, as its particles are written) through a structure with a `γ` or `σ`.
+    fn joins_particles_by_a_gamma(&self, v: &Vertex) -> bool {
+        let fermions = v.particles.iter().map(|&p| self.particle(p));
+        let fermions: Vec<_> = fermions.filter(|p| p.spin == 2).collect();
+        let &[a, b] = fermions.as_slice() else {
+            return false;
+        };
+        !a.is_self_conjugate
+            && !b.is_self_conjugate
+            && (a.pdg_code > 0) == (b.pdg_code > 0)
+            && v.couplings.keys().any(|&(_, l)| {
+                let structure = self.lorentz_struct(v.lorentz[l]);
+                structure.expr.iter().flat_map(|t| &t.ops).any(|op| {
+                    use lorentz::LorentzOp as Op;
+                    matches!(op, Op::Gamma { .. } | Op::Sigma { .. })
+                })
+            })
+    }
+
+    /// The antiparticle of each of `v`'s particles, in its order.
+    fn antiparticles(&self, v: &Vertex) -> Vec<ParticleId> {
+        v.particles
+            .iter()
+            .map(|&p| {
+                self.particle_id(&self.particle(p).antiname)
+                    .expect("a model particle's antiparticle is in the model")
+            })
+            .collect()
+    }
+
+    /// Every coupling a diagram vertex bound to `vertex` reads
+    /// ([`vertex_binding`](Self::vertex_binding)); of one that has no binding, its own.
     pub(crate) fn bound_coupling_ids(&self, vertex: VertexId) -> Vec<CouplingId> {
         match self.vertex_binding(vertex) {
-            VertexBinding::Own(couplings) => couplings.values().map(|c| c.id).collect(),
-            VertexBinding::Partners(terms) => terms.iter().map(|t| t.coupling).collect(),
+            Ok(VertexBinding::Own(couplings)) => couplings.values().map(|c| c.id).collect(),
+            Ok(VertexBinding::Partners(terms)) => terms.iter().map(|t| t.coupling).collect(),
+            Err(_) => self
+                .vertex_def(vertex)
+                .couplings
+                .values()
+                .copied()
+                .collect(),
         }
     }
 
@@ -842,8 +908,8 @@ impl UFOModel {
     #[cfg(test)]
     pub(crate) fn bound_coupling(&self, vertex: VertexId, key: (usize, usize)) -> BoundCoupling {
         match self.vertex_binding(vertex) {
-            VertexBinding::Own(couplings) => couplings[&key],
-            VertexBinding::Partners(_) => panic!("vertex {vertex:?} evaluates its partners' terms"),
+            Ok(VertexBinding::Own(couplings)) => couplings[&key],
+            other => panic!("vertex {vertex:?} does not keep its own terms: {other:?}"),
         }
     }
 
@@ -894,12 +960,7 @@ impl UFOModel {
             ids
         };
         let own = sorted(v.particles.clone());
-        let anti = sorted(
-            v.particles
-                .iter()
-                .map(|&p| self.particle_id(&self.particle(p).antiname))
-                .collect::<Option<Vec<_>>>()?,
-        );
+        let anti = sorted(self.antiparticles(v));
         if own == anti {
             return Some(
                 v.couplings
@@ -992,11 +1053,7 @@ impl UFOModel {
         if !self.has_normal_form(v) {
             return None;
         }
-        let anti: Vec<ParticleId> = v
-            .particles
-            .iter()
-            .map(|&p| self.particle_id(&self.particle(p).antiname))
-            .collect::<Option<_>>()?;
+        let anti = self.antiparticles(v);
         let partners = self.vertices_of(&anti);
         let (_, reference) = partners.first()?;
 
@@ -2138,7 +2195,7 @@ mod tests {
         let dir =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/ufo/vibegraph_toy_split_UFO");
         let shares = |model: &UFOModel, name: &str| -> Vec<(String, f64)> {
-            let VertexBinding::Partners(terms) =
+            let Ok(VertexBinding::Partners(terms)) =
                 model.vertex_binding(model.vertex_id(name).unwrap())
             else {
                 panic!("{name} keeps its own terms");
@@ -2164,7 +2221,7 @@ mod tests {
             let model = UFOModel::load(&dir, Some(&dir.join(card))).unwrap();
             assert!(model.vertex_id(pruned).is_none(), "{card} keeps {pruned}");
             let binding = model.vertex_binding(model.vertex_id(left).unwrap());
-            let VertexBinding::Own(couplings) = binding else {
+            let Ok(VertexBinding::Own(couplings)) = binding else {
                 panic!("{left} and its partner are written alike under {card}");
             };
             assert_eq!(
