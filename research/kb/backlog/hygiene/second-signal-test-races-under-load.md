@@ -20,3 +20,6 @@ hermetic run of P1's, and passed twice when run alone.
 
 **M1 (sprint P) reproduced it:** with the process paused while both signals arrive, main's code at 27a56008 and M1's branch both fail 7 of 8; on an idle machine both pass 10 of 10. Two signals merge when the process is not
 scheduled between them, so the test must wait until the first was handled before it sends the second.
+
+**It failed the orchestrator's gate on 6934c8a2** (2027-01-02, load average 12), and passes alone. Because the sprint's pull request should pass its first CI run, the sprint's hygiene review fixes it: wait for the run's own message about the first signal
+in place of the 100 ms sleep.

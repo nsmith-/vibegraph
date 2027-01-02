@@ -510,7 +510,7 @@
 * **`u u > u u g g` is settled:** I1's card has `mmjj = 100`, and on the orchestrator's card I1 gets the orchestrator's numbers. With the pair-mass cut, inverse-square at a small budget is refused on some seeds and reads low by up to 4 to 5 of
   its own errors on the worst. The code does not use such a cut for the floor of ŝ ([item](../../backlog/performance/pair-mass-cuts-give-no-shat-floor.md)).
 * M1's `validate.sh` on 38d055fe (with T1, I1 and D2's first part): 3379 passed, 0 failed, 120 ignored; 215 of 220 cells pass, 5 are warnings not enforced. M1 archived.
-* **K1's second part merged** (1849b9c7): the two refusals of [P23](decisions/P23-two-smin-rows-compare-with-madevent-capped.md) are gone, with references from the capped runs (pulls +0.4 and 0.0), each removal a commit of its own. The seed
+* **K1's second part merged** (1849b9ca): the two refusals of [P23](decisions/P23-two-smin-rows-compare-with-madevent-capped.md) are gone, with references from the capped runs (pulls +0.4 and 0.0), each removal a commit of its own. The seed
   records name σ and the modulus and refuse a run where they differ. All 602 results files of the reference bundle pass, so no committed reference is affected, and `madevent-seeds-records-the-modulus-for-signed-processes` is closed on the
   day it was filed. `extract_sigma.py` still reads the modulus column; `build.sh` refuses a signed row before it.
 * **The pair-mass floor joins the sprint** (orchestrator, on I1's request): dijets with `mmjj ≥ 1000` are refused on today's default, so inverse-square for two legs is safe only with it. One commit, before the new rule. The rule stands on the
@@ -523,3 +523,5 @@
 * **Card 351, the two-jet line alone:** 4.073(16) nb here, 4.072(15) nb in MadGraph 3.7.1 with the card's own run card and parameters. The matrix elements and cuts are right; the merged run's low two-jet part is sampling. MadGraph's three-jet
   line follows.
 * Card 351's three-jet line in MadGraph 3.7.1: 2.439(9) nb, one seed; here 2.553(45), one seed, 2.5 standard errors high. More seeds are running, and the one-jet line on both sides.
+* **Gate on 6934c8a2** (K1's second part in), run by the orchestrator under load: 2897 passed, **1 failed**, 33 ignored, the rest clean. The failure is `a_second_signal_takes_the_default_action`, a known race between two signals
+  ([item](../../backlog/hygiene/second-signal-test-races-under-load.md)); alone it passes 2 of 2. To be fixed in this sprint by Y1. K1 archived.
