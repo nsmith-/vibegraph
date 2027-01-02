@@ -479,3 +479,5 @@
   17.428 (±0.011) fb against 17.42 ± 0.02.
 * **The private two-Higgs-doublet cards do not move with A1's fix**, on the processes tried: card 154 (one seed, its missing-energy cut left out because K1's work is not in) and the zero- and one-jet lines of 894 for h+ give the same σ to
   every printed digit before and after. Cards 155 and 870–874 have 154's process. Not tried: 894's two-jet line and its h- lines. So no CMS card in hand is known to change; the vertices that change need a pseudoscalar beside a charged Higgs boson.
+* **A1, contacts, interim:** the fix agrees with MadGraph 3.7.1 in σ where v0.5.1 is 8.4% high and 7.6% low ([numbers](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md)). Told to hand back without the two rows
+  on downloaded models, which wait for the user.

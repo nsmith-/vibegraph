@@ -28,3 +28,13 @@ gamma matrices, and the operator has none.
 `cQbquT` families in dim6top. An imaginary coefficient of a scalar or vector operator has the wrong sign.
 
 **Required for v0.6**, as A1's second piece. Evidence still wanted: a MadGraph σ for the scalar-with-tensor case, and one row for each class of change.
+
+**Against MadGraph 3.7.1 (A1, 2027-01-02, interim),** `b vt > t ta-` at 1 TeV without cuts, each operator at 1 TeV⁻², on the committed `topU3l` with coefficients divided by the tau's Yukawa coupling, five seeds a side, pb:
+
+| scalar, tensor | v0.5.1 | fixed | MadGraph |
+|---|---|---|---|
+| 0, 1 | 120.67 | 120.91(4) | 120.96(3) |
+| 1, 1 | 121.26 | 111.86(3) | 111.90(3) |
+| −1, 1 | 121.31 | 131.20(4) | 131.22(4) |
+
+The numbers above this table had the default lepton cuts. Rows for a CKM phase (U35 or MFV) and for dim6top need MadGraph to import a downloaded model, which waits for the user.
