@@ -23,5 +23,5 @@ inclusive Ir over `hadronic_from_pairs`):
 
 The configurations phase is about 2 s on 5j and 9 s on card 204 after #320
 (both measured on a cloud host, so not timing evidence). The channels phase
-([channels-phase-dominates-five-jet-setup](channels-phase-dominates-five-jet-setup.md))
+(`channels-phase-dominates-five-jet-setup`, closed in sprint P)
 costs far more, so take that item first.

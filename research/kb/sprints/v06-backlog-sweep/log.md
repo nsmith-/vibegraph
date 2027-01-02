@@ -354,3 +354,53 @@
   close-out: cards with a very narrow forced line, last read before v0.4.1, are worth reading again.
 * **L2, interim:** on card 195 the diagrams (21456) and |M|² (four classes, 1e-12) equal MadGraph 3.7.1's. The current code still reads about 6.19 pb
   (one short seed). 3.7.1 on the whole card is running. Allowed: MadGraph 2.6.5 and Python 2.7, in scratch.
+* **I1, interim: the spike of the refused VBS card 709 comes from the automatic τ map.** `--map-tau log` gives 10⁵ effective points where the
+  default gives about 12. The limit in [P15](decisions/P15-accept-cancelling-cross-sections-with-a-warning.md) is now max(1/2, 3/(k+2)). A change of the automatic rule is a
+  separate piece after I1's hand-back. The orchestrator repeats the comparison with another PDF set.
+* **The orchestrator repeated I1's comparison** on the reduced 709, with PDF 247000 and 300k × 8: seed 1 reads −169.9(1.0) ab with
+  `--map-tau log`, and 0.0 effective points (refused) with the default. Seeds 2 and 3: see the entry below.
+* **V1 item 3 merged** (c0123e5c): a `$` on a decay vetoes that decay's own lines. Authors, trailers and scope checked; no private
+  content. Its gate: 2735 passed, 0 failed. Closed: `onshell-veto-on-decay-refused`, and `onshell-veto-with-pairing-weighted-cut-refused`,
+  since cards 54 and 53 integrate with their own PDF at −1.1% (error 2.4%) and +0.3% (2.7%) of MadGraph's σ. `zh_h4l_veto` stays in plain `cargo test`
+  although its test takes 210 s: it is the item's oracle. Its five seeds sit at +2.4 and twenty others at +0.7.
+* **D1's last part merged** (75737434): test rows, references and a toy model only, no library code. Its own gate is still running, so the
+  orchestrator gates the merge. D1's MadGraph runs on the private chain cards were refused by its permission check and left. L4 and L3 may now finish.
+* **V1 checked and archived.** E1 dispatched: enumeration of the large cards.
+* **The reduced 709, three seeds by the orchestrator** (PDF 247000, 300k × 8): −169.9(1.0), −169.6(0.9) and −171.3(1.1) ab with `--map-tau log`. The
+  default is refused on all three, with 0.0, 9.5 and 6.4 effective points. Seeds agreeing do not show that the value is right: I1's MadGraph number does.
+* **V1 item 3, checked on the merge:** the two new toy rows with a veto inside a decay agree with MadGraph per graph and helicity to 5e-14, in every
+  pairing, and 4 tests pass.
+* **E1, interim:** card 703 now enumerates in 95 s (65 minutes when the item was filed). What follows is slow and large: the reweight verdicts per
+  parameter, and a result record that repeats the 327 MB summary. Decided:
+  [P18, the record drops the rows per diagram](decisions/P18-enumerate-record-drops-per-diagram-rows.md). E1 may edit `reweight/poly.rs` after A1.
+* **Hermetic gate on 219c146f** (V1's item 3 and D1's last part in), run by the orchestrator: fmt and both clippy forms clean, 2735 passed,
+  0 failed, 32 ignored, script self-tests pass.
+* **A1, interim: `b b~ > w+ h-` in the MSSM is 41 times too high in every release up to v0.5.1**, and right on A1's branch
+  ([item](../../backlog/validation/charged-non-vector-vertices-bind-own-coupling.md)). The orchestrator repeats it. The user is asked about a patch release.
+* **The orchestrator repeated A1's `b b~ > w+ h-`:** 713.3, 714.3 and 713.6(4) fb on three seeds of the sprint's code without A1's fix; MadGraph 3.7.1
+  gives 17.43, 17.41 and 17.43(2) fb. The user was asked about a v0.5.2.
+* **L1 merged** (48343a93, the report only). The 9% and 7% on cards 408 and 410 come from MadGraph 2.9.18, whose channel weight at
+  `sde_strategy = 2` has a false Z pole at 9.55 GeV. vibegraph over a refined 3.7.1: 1.0020(9) and 1.0010(14). The three lines exchanged between the
+  releases move the loss with them. Closed: `dy1j-low-mass-reads-high`. For the validator: 27 of the sprint's cards have a reference from a release
+  with that weight, 25 of them with an unmeasured loss.
+* **L1's register entry merged** (38d557d2), with a caution on `sde_strategy = 1` as a cross-check. Left unexplained there: card 411's gridpack
+  σ is 1.4% above 3.7.1's. The orchestrator ran card 408 once: 377.21(36) fb, L1's number for that seed. L1 archived.
+* **P1 merged** (2b2c5ddb): the channels phase takes 3.2 times fewer instructions on `p p > 4j`, and 1.7 to 1.8 times less CPU on 5j; artifacts unchanged on its
+  four cards. Authors, trailers and scope checked. Its gate: 2740 passed; its run without the submodule had 1 failure, the known race of the
+  second-signal test, to whose item a second cause was added. Closed: `channels-phase-dominates-five-jet-setup`.
+* **P1 checked on the merge:** `p p > j j j` with the per-event scale, built before and after: the same `grid.bin.zst` digest (538105fe…) at `-j 1` and
+  `-j 4`, and the channels phase goes from 0.27 s to 0.15 and 0.10 s. With fixed scales the phase does not run, so a check there shows nothing.
+* **A1, interim:** its seven production commits apply to v0.5.1 without a conflict in production code, and the library compiles there; nothing was tested there.
+  New and high: [some four-fermion contacts are silently wrong](../../backlog/validation/four-fermion-contacts-bind-own-or-wrong-structure.md), neutral tensor
+  contacts included. A second piece for A1, after its hand-back.
+* **L3's second part merged** (703d593e): the σ row `ttx_wb_narrow`, which reads +0.014(52)% of MadEvent at head and +3.5% (pull 66, failed) with #321's line
+  reverted; five concepts corrected. Test code, references and bundle only. Authors and trailers checked; the process is the one the orchestrator ran
+  for L3's first part. The banked run in the next rehearsal covers the row. L3 archived.
+* **Hermetic gate on 1fc82623** (P1 and L1 in), run by the orchestrator: fmt and both clippy forms clean, 2743 passed, 0 failed, 32 ignored.
+* **L2, interim: on card 195 the 2.6.5 reference looks low, not vibegraph high.** MadGraph 3.7.1 on the full card, one survey seed: 6.05(12) pb; vibegraph at head, one
+  cheap seed: 6.37(16); the gridpack's 2.6.5: 4.454(82). Diagrams agree for all 255 subprocesses, and |M|² of 2.6.5, 3.7.1 and vibegraph agree on `uu` and `ud`.
+  Not closed: seeds on both sides, and the reason in 2.6.5.
+* **L4 merged** (d66de91c): P16 and P17 as decided. Authors, trailers and scope checked; nothing private. Its gate: 2739 passed, 0 failed, with and without the
+  submodule. σ: the public card with a dropped decay 526.53(27) fb against MadEvent's 526.24(14). Closed: `decay-chain-without-nested-parentheses-refused`.
+  Its last clause, a run of an LQLQ card as shipped, is replaced by the user's decision that such a card is refused. L4's own find: a dropped decay's `$` list still
+  counted among the card's lists; fixed.

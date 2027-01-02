@@ -57,6 +57,11 @@ the run card MadGraph actually ran is part of the reference:
   `ickkw = 1`, `xqcut = 30` (`banner.py:4924-4966`). None of these was in the
   script. Read the card from `output/<row>/Cards/run_card.dat`, not from the
   script.
+- **`sde_strategy` is physics under the clustering scale.** At
+  `dynamical_scale_choice = -1` it decides which configuration sets the event's
+  scale, so strategy 1 is not a cross-check of a strategy-2 run: it moves σ by −4 %
+  on CMS cards 408 and 410, in both programs
+  ([L1](../sprints/v06-backlog-sweep/sessions/L1-report.md)). Compare runs at one strategy.
 - **A hand-written card gets system defaults.** A parameter absent from the card
   takes `sys_default`, not the full card's value. `event_norm`'s `sys_default` is
   `sum` (`banner.py:4298`), so a minimal card writes `IDWTUP = -3`, where σ is

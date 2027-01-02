@@ -23,3 +23,7 @@ are fixed; [χ² against each sample's own σ](chi2-per-own-sigma-misreads-heavy
 statistic; [the unwidened error](fixed-budget-sigma-err-is-unwidened.md) is a 15% effect.
 
 First step: whether the widened error covers the 18 runs, and which channel's weight the spike is in.
+
+**The share of the variance in one iteration does not show it** (sprint P's I1, 2027-01-02). On seeds 1 to 20 of this card, the rule that one iteration
+carries at least half of the variance flags 0 of the 7 low runs at `--neval` 2000, 0 of 8 at 20000, and 11 of the 25 good ones. It
+sees runs that hit the spike.

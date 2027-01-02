@@ -53,7 +53,7 @@ card at once rather than the first.
 | Integrate artifact | `generate`'s artifact read | An artifact recording `σ = 0`. |
 
 `SupportedCard` is a **narrower type**: it has no field for a refused feature,
-so code downstream cannot read a `$` on a decay or a squared-order constraint,
+so code downstream cannot read a polarization on a decayed leg or a loop specifier,
 because the type has nowhere to hold one.[^check-rs] The run card follows the same
 pattern through its classification table
 ([run-card field classification](../run-card/field-classification.md)): each
@@ -75,7 +75,7 @@ Each variant of `Unsupported` carries the MadGraph feature and the work that
 would lift it. Its doc table in `check.rs` replaces scattered "descoped" lists.
 Variants today include `SquaredOrder`, `WeightedOrder` (`==`/`>`), `LoopSpec`
 and `PhotonTag` (NLO), `DecayedPolarization`, `PropagatorPolarization`,
-`DecayOnShellVeto`, `ChainOrders`, `ProcessOption`, `SetOption`,
+`ChainOrders`, `ProcessOption`, `SetOption`,
 `LaunchDialogue`, `ModelOption` and `Command`. Two more, `MixedInitialStates` and
 `InitialState`, report MadGraph errors rather than missing features.
 
@@ -167,8 +167,9 @@ MadEvent evaluates the propagator at the floored width and corrects the
 Breit–Wigner map's Jacobian by `fk_W/Γ`, so its σ is the narrow-width σ at the
 true width and its lineshape the floored one's. vibegraph keeps the model's
 width throughout ([the small-width treatment](../process/madevent-small-width-treatment.md)).
-A decay chain's σ then differs by the window's share of each line, 1.4% on
-CMS card 048, and a process without a window by under 1e-3.
+A decay chain's σ agrees all the same, because each side measures the `bwcutoff`
+window in the width it propagates; a process without a window differs by about
+1e-3 at most.
 
 ## Where the scope came from
 

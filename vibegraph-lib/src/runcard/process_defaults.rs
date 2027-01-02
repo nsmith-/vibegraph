@@ -102,8 +102,9 @@ pub struct ProcessFacts {
     /// constraint does not count as 0: MadGraph tests the key in the line's
     /// own orders.
     pub qcd_free_single_color: bool,
-    /// Some process line forbids an on-shell s-channel (`$`), which forces
-    /// `sde_strategy = 1`.
+    /// Some process line forbids an on-shell s-channel (`$`) on its core, which forces
+    /// `sde_strategy = 1`. A list on a decay does not: MadGraph reads the line's own
+    /// process (`banner.py:5058`).
     pub onshell_veto: bool,
     /// Some process line carries a squared-order constraint on an order other
     /// than `WEIGHTED`, other than one its amplitude `==` or `>` implies, which

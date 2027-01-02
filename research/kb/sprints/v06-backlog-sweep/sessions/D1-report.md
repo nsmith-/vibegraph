@@ -1,12 +1,15 @@
 ---
 type: Session Report
 title: "D1 report: decay chains with Majorana fermions and fermion-number-violating vertices"
-description: "The refusal is lifted for boson and fermion stitches: a glued diagram's fermion lines are oriented from the whole graph, checked per diagram and helicity against MadGraph, and one proton cross section per stitch kind agrees with MadEvent over five seeds. The HNL model and the 38 CMS cards were not run."
+description: "The refusal is lifted for boson and fermion stitches: a glued diagram's fermion lines are oriented from the whole graph, checked per diagram and helicity against MadGraph, and one proton cross section per stitch kind agrees with MadEvent over five seeds and is gated. Chains through epsilon and sextet vertices agree per colour flow. The HNL model and the 38 CMS cards were not run."
 status: draft
 tags: [decay-chain, majorana, fnv, madgraph-oracle, report]
 generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 ---
-Branch `sprint-p/D1` off 8dbd601, integration branch 322e047 and 8b87ceb merged.
+Branch `sprint-p/D1` off 8dbd601, integration branch 322e047, 8b87ceb, fd0bc32
+and 94380a9 merged. The sections down to "Found" are the first part, merged at cbbf99f;
+where the last part changed what they say, they point to
+"Last part: colour, and a committed σ gate".
 
 ## What changed
 
@@ -77,7 +80,7 @@ submodule, five seeds a side, unweighted means:
 
 With `identical_decay_pairing = single` the first gives 493.41 fb (sd 0.49, 0.60),
 +0.088 ± 0.084 %. Budget convergence, AGENTS.md's second axis, was not tested: one
-target precision (1e-3) was used. These runs are a measurement, not a committed gate.
+target precision (1e-3) was used. The last part gates both and adds a second target.
 
 ## Consumers of a glued diagram
 
@@ -87,7 +90,7 @@ target precision (1e-3) was used. These runs are a measurement, not a committed 
 | symmetry factor | the two σ; the amplitude rows cannot see it | on an FNV chain |
 | `<mothup>`, status 2 | 50k events a side: the same resonance tree as MadEvent, mothers' momenta sum; two toy tests in `cli_fermion_flow.rs` | |
 | written spins | the same events, joint outgoing helicities χ²/dof 16.1/11, and for the squark chain 0.3/2 (`single`: 2.0/2); the toy tests compare shares to the amplitude's | |
-| colour flow | the squark chain's two flows, by σ and by closure of the colour lines | **epsilon and sextet flows with an FNV chain (suu, VLQ), and octet Majoranas** (a diagram with a `g go go` vertex stays refused by name) |
+| colour flow | the squark chain's two flows, by σ and by closure of the colour lines | epsilon and sextet flows: the last part. **Octet Majoranas** (a diagram with a `g go go` vertex stays refused by name) |
 
 ## Tests: what each guards
 
@@ -141,8 +144,8 @@ vibegraph integrate <card>/proc_card.dat --ufo-dir <models> \
   --out <out>/<seed> --target-rel 1e-3     # iseed = <seed> in the run card
 ```
 
-The suu and VLQ cards should be read first: their colour is the part no check here
-covers.
+For the suu cards (and any chain with identical particles across its decays) compare
+with `single = identical_decay_pairing` in the run card: the last part says why.
 
 ## Concepts corrected
 
@@ -151,21 +154,104 @@ arrow, and which slots are interchangeable.
 
 ## Decisions wanted
 
-- Who runs the HNL test. It needs a session, or a person, permitted to download the
-  model.
+- The HNL rows wait for the owner's answer on running downloaded models.
+- Whether a generated card whose diquark resonance cannot be written keeps going with a
+  warning, as today, or is refused until the record is right (last part, "Found").
 
 ## Found
 
-- No committed gate holds a cross section of a chain with a Majorana. The two cards
-  above would serve, and their model comes with the pinned submodule.
-- No row covers per-flow colour of a chain through an epsilon or sextet vertex. A toy
-  with a diquark decaying to a coloured FNV pair, compared per JAMP, would.
 - A vertex joining two identical **Dirac** fermions through a C-odd structure, whose
   rule should vanish, is not rejected by the model check. Seen while writing the
   diquark test; not pursued.
-- `toy-ufo-models.md` still calls the Majorana and FNV toys refusal fixtures (R1 too).
 
-## Gate
+## Last part: colour, and a committed σ gate
+
+### Colour: validated, so nothing new is refused
+
+Nine rows on a new toy, `vibegraph_toy_diquark_UFO` (colour triplets meeting in pairs at
+`Epsilon` and `K6` vertices), in the same test and at the same tolerance. MadGraph's
+`JAMP`s are matched to this side's flows by the legs the colour lines connect, every
+`AMP` is compared in every flow, and |M|² goes through the colour matrix.
+
+| row | shape | graphs, flows | worst graph | over every pairing |
+|---|---|---|---|---|
+| `uu_to_xx_x_uz_color`, and its conjugate | suu: two identical fermions through a sextet, both decaying | 3, 2 | 9.5e-16 | 9.4e-16 |
+| `ud_to_d3z_d3_ud_color`, and its conjugate | triplet diquark stitched at an epsilon vertex | 2, 2 | 3.6e-16 | |
+| `ud_to_d6z_d6_ud_color` | sextet diquark stitched | 2, 2 | 2.7e-15 | |
+| `ud_to_ub_b_dz_color` | fermion stitched next to an epsilon or a sextet | 3, 2 | 7.3e-15 | |
+| `ud_to_ub_b_uxud_color` | the decay itself through an epsilon or a sextet | 9, 4 | 2.7e-15 | 2.3e-16 |
+| `uux_to_bbx_b_dz_bx_dxz_color` | VLQ: a pair made by t-channel diquarks, both decaying | 3, 2 | 5.0e-16 | 3.1e-16 |
+| `uux_to_bbx_b_lld_bx_dxz_color` | VLQ: one decay through a leptoquark, `bp > ta+ ta- b` | 3, 2 | 3.4e-16 | |
+
+Mutations, each in a scratch checkout, and how many of the nine rows fail:
+
+| mutation | coloured rows that fail | that do not |
+|---|---|---|
+| sign of `Epsilon` exchanged, `EpsilonBar` kept (`colorize.rs`) | 4: both `ud_to_ub_*`, both `uux_to_bbx_*` | the sextet rows have no epsilon; in the two `d3` rows every graph carries it, so it is the free phase |
+| colour flows returned in reverse order (`run_flows`) | 6 | the two `d3` and the `d6` row, whose two flows differ by a sign at most: the exchange is the free phase |
+| lines not re-oriented (`relabelled`) | 6 panic | the three rows that stitch a boson |
+| sign not rebuilt (`relabelled`) | 4 | the rows where it is uniform |
+
+So the two `d3` rows and the `d6` row see neither requested mutation; the other six see
+at least one.
+
+**CMS cards stopped: none by this.** The suu and VLQ shapes are covered. What a card can
+still meet is an older refusal by name: an octet Majorana in a chain, an external sextet,
+an epsilon or sextet tensor surviving in the colour basis, a sextet generator with
+adjoint indices. No row has a gluon beside an epsilon or a sextet, because the toy has
+none. I have not matched these against the 38 cards, which are private.
+
+### The committed σ gate
+
+`majorana_decay_chain_cross_sections_match_madevent_over_seeds` in `cli_decay_chain.rs`
+(banked layer), five seeds a side, MadEvent's in `decay_chain_sigma_reference.json`:
+
+| row | target | vibegraph | MadEvent | difference |
+|---|---|---|---|---|
+| `squarks_mssm` | 1e-3 | 493.01 ± 0.28 fb, χ²/dof 0.87 | 492.98 ± 0.31, 1.07 | +0.007 ± 0.085 %, pull +0.08 |
+| the same, `single` | 1e-3 | 493.41 ± 0.28, 0.60 | | +0.088 ± 0.084 %, +1.04 |
+| the same | 3e-4 | 493.06 ± 0.06, 0.76 | | +0.016 ± 0.064 %, +0.25 |
+| `x1pn2_mssm` | 1e-3 | 18.436 ± 0.009, 1.02 | 18.423 ± 0.011, 1.23 | +0.068 ± 0.076 %, +0.91 |
+
+Budget convergence: 3e-4 against 1e-3 is +0.009 %, pull +0.15, and is gated. Five seeds
+detect a missed region; they do not calibrate the difference between the two targets.
+
+Mutations, one seed each: the sign not rebuilt gives 445.9 fb (−9.5 %) and 34.97 fb
+(+90 %); lines not re-oriented leaves the squark row alone and makes the chargino row
+panic.
+
+### Measured on the way, not gated
+
+The toy's suu shape at a fixed 1 TeV, `ut ut > xt xt, xt > ut zt`:
+
+| | σ (fb) | against MadEvent |
+|---|---|---|
+| MadEvent, 25 seeds | 888.43 ± 0.34, χ²/dof 0.90 | |
+| vibegraph, `single` pairing, 10 seeds | 889.17 ± 0.38, 0.85 | +0.08 %, pull +1.45 |
+| vibegraph, default (both pairings), 8 seeds | 892.40 ± 0.33, 1.91 | **+0.45 %, pull +8.3** |
+
+MadGraph's own pairing removes the difference, so it belongs to keeping both pairings
+and not to the colour. It is larger than the 0.25 % known for `z z > 4 e`; the likely
+reason is the wide window (45 GeV either side of 350 GeV), which I did not test. The two stitched diquarks, one seed a side: `d3`
+3.9517 ± 0.0038 pb against 3.9534 ± 0.0041, `d6` 1.2119 ± 0.0012 against
+1.2124 ± 0.0011.
+
+### Found in the last part
+
+- **Events lose their resonance lines where a diquark is on shell.** MadEvent writes a
+  status-2 line for it: a triplet at an epsilon vertex gets a new colour line
+  (`0 503` over daughters `501 0` and `502 0`), a sextet two (`502 -501`).
+  `lhef/resonance.rs` finds that the daughters' lines do not fit, writes the event with
+  **no** intermediate at all, and warns with the count. On the toy that is all 2000 `d3`
+  and `d6` events, and 243 of 2000 suu events, in which the two `xt` lines are lost with
+  the sextet's (MadEvent writes a sextet in 1303 of 10 000). On a CMS suu card the
+  diquark is the resonance under study, so most events would reach the shower without
+  their decay chain. The cross section and the final state are not affected.
+- With identical particles across the decays the default differs from MadGraph by 0.45 %
+  on the suu shape (above). A comparison of the CMS suu cards at the default would read
+  that as a disagreement.
+
+## Gate of the first part
 
 All on 020a86b, which has the integration branch at 8b87ceb merged; later commits touch
 only this report.

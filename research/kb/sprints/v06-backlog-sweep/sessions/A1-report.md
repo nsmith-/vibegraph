@@ -1,0 +1,352 @@
+---
+type: Session Report
+title: "A1 report: couplings and chirality of charged scalar, dipole, momentum and boson vertices"
+description: "Every vertex of two fermions or none now evaluates the structure and coupling MadGraph evaluates, or is refused by name; b b~ > w+ h- in the MSSM was 41 times too high in every release; contacts of four fermions are still wrong and are a second piece."
+status: draft
+tags: [couplings, chirality, charged-vertex, mssm, 2hdm, report]
+generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
+---
+Branch `sprint-p/A1`. Everything here was measured against MadGraph 3.7.1 of the
+pinned checkout.
+
+**Still wrong, silently:** charged contacts of four fermions, and some neutral tensor
+contacts. See [Found](#found), first entry.
+
+## The rule
+
+MadGraph binds a vertex by its legs read outgoing, this crate by the same legs read
+incoming. So where this crate has matched a vertex `V`, MadGraph evaluates
+
+- `V` with each leg in its antiparticle's slot, if `V`'s particles are their own
+  conjugate set;
+- otherwise `V`'s Hermitian partner with the partner's coupling. Its structure is
+  `γ⁰L†γ⁰` of `V`'s with every momentum reversed.
+
+Line direction and choice of root change only how that one structure is written. No
+sign is fitted per structure. The full statement is in
+[convention-sign-inventory](../../../amplitudes/convention-sign-inventory.md#which-structure-a-vertex-evaluates).
+
+There were four separate errors:
+
+| error | symptom |
+|---|---|
+| a charged scalar, literal-`Sigma` or boson-only vertex kept its own coupling (and, for `Sigma`, its own chirality) | wrong unless the coupling is imaginary |
+| exchanging a chain's two spinor slots relabelled its momenta too | a structure reading one fermion's momentum took the other's |
+| the momentum stored with a **ket** is the outgoing one | opposite signs in the two graphs that put one fermion or the other off shell. The bra was right |
+| no term carried the sign of a momentum beside a single gamma on a neutral vertex | `pslash gamma5` on a neutral scalar had the opposite sign in every graph |
+
+## How wrong, and since when
+
+`MSSM_SLHA2` default card, 1500 GeV, no PDF, unweighted mean of 5 seeds a side, fb:
+
+| process | before (8bf79330) | after | MadGraph |
+|---|---|---|---|
+| `b b~ > w+ h-` | 713.64(10) | 17.422(5) | 17.434(5) |
+| `b b~ > w- h+` | 713.57(13) | 17.421(5) | 17.409(17) |
+| `b b~ > x1+ x2-` | 9.363(3) | 6.817(2) | 6.814(2) |
+
+The published Linux binaries, **one seed each**, so the release boundary is measured
+and the size is not a precise number:
+
+| vertex | process | wrong in | right in | value → correct |
+|---|---|---|---|---|
+| charged bosons | `b b~ > w+ h-` (MSSM) | v0.1.0–v0.5.1 | none | 530 fb up to v0.2.2, 714 from v0.2.3 → 17.4 |
+| charged Yukawa | `b b~ > x1+ x2-` (MSSM) | v0.2.3–v0.5.1 | none; v0.2.0–v0.2.2 refuse, v0.1.0 gave no result | 9.36 → 6.81 fb |
+| charged `Sigma` | toy, real coefficients | v0.2.0–v0.5.1 | none | 57.2 → 56.63 pb |
+| charged, fermion momentum | toy, real | v0.2.0–v0.5.1 | none | 9.96 → 18.48 nb |
+| neutral, fermion momentum | toy | v0.2.0–v0.5.1 | none | 7.56 → 21.30 nb |
+| `pslash gamma5` on a neutral scalar | toy `ut dt~ > ht wt+` | v0.2.3–v0.5.1 | v0.2.0–v0.2.2 | 300.5 → 233.5 pb |
+
+v0.1.0 cannot load or compile the toys. The last row was not bisected; #169 (631cdbca)
+is the likely commit, from reading.
+
+## Which public models
+
+The vertices of 407 of 423 public model directories, versions of one model among them (the CMS model store and the
+MadGraph checkout; 16 did not load; 42 archives above 12 MB were not downloaded), at
+each model's default parameters. A model is counted if at least one such vertex is non-zero and not its
+own coupling's value. Goldstone-only models are left out, graviton vertices too: the
+evaluator refuses spin 2 on such a vertex, before and after.
+
+| vertex | models | best known, with the number of vertices |
+|---|---|---|
+| charged bosons | 27 | `MSSM_SLHA2` 12, `2HDM_UFO`, `2HDM_NLO`, `g2HDM_UFO` 18 each, `Pseudoscalar_2HDM` 12, `2HDMtypeII` 6, Zp2HDM 20–22, `NMSSM` 24, `NMSSMHET` 68, TypeII seesaw 10, `HVT_UFO` and Vector_Triplet 4, `331_-1_Model_UFO` 114 |
+| charged Yukawa (flavour-changing neutral ones included) | 23 | `2HDM_UFO`, `2HDM_NLO`, `g2HDM_UFO` 54 each, `MSSM_SLHA2` 2, `NMSSM` 4, Zp2HDM 4, `TopFCNC_model_ATLAS` 12, `ALP_chiral_UFO` 8, `tqAandG_UFO` 8, `331_-1_Model_UFO` 60 |
+| charged `Sigma` with a projector | 1 | `Bprime_no_b_mass` 2 |
+| charged, fermion momentum | 0 | only our toys |
+| neutral, fermion momentum | 3 | `Branon_UFO` 6, `SM_Composite_Top_Ops_UFO` 2, `VBFDM_D6a` 1 |
+| `pslash` beside a neutral scalar | 2 | `Branon_UFO` 18, `Higgs_xgxFhDh_UFO` 8. The second has photons and Z beside the scalar; whether its structure was wrong before was not measured |
+
+The common linear ALP models do not write their coupling as `pslash gamma5`, so none of
+them is in the last row.
+
+"Not its own coupling's value" says that the vertex was wrong. Whether a cross section
+moves also needs a graph that interferes with it: at an overall sign common to every
+graph σ stays.
+
+**Public CMS cards**: none validated so far uses a literal `Sigma` or a fermion
+momentum on a charged vertex. The private cards on `Pseudoscalar_2HDM` and `g2HDM` use
+models of the first row; the brief does not name the private store, so they were not
+read. The command for them:
+
+```
+VG_MODEL_DIRS=<model dir>[:<model dir>...] VG_PARAM_CARD=<param_card.dat> \
+  [VG_RESTRICT_CARD=<restrict card>] [VG_SUMMARY=1] \
+  cargo test -p vibegraph-lib --lib list_vertices_read_through_their_partners -- --ignored --nocapture
+```
+
+`DIFFERS` is a non-zero vertex that evaluated to something else before, `zero` one whose couplings
+vanish at the card, `REFUSED` one a process cannot use now.
+
+## Whether an unchanged card's σ moves
+
+| structure | σ of an unchanged card |
+|---|---|
+| vector currents, CKM, neutral Yukawas, neutral `Sigma` and `[gamma^mu, pslash]` dipoles as SMEFTsim and the SM write them | no; every banked number is unchanged (below) |
+| charged bosons | **yes**, for the models above, where a pseudoscalar and a scalar graph interfere |
+| charged Yukawas | **yes** at a real coupling beside imaginary ones (`x2- x1+ A0`) and at complex couplings |
+| charged `Sigma` with a projector | **yes**, real coefficients too |
+| a fermion's momentum, charged or neutral | **yes**, real coefficients too |
+| `pslash gamma5`, neutral scalar | only through interference with a graph that has a different number of such vertices |
+| charged vertices that join two particles through a gamma; vertices with no partner | refused now, where they gave a number |
+| contacts of four fermions | no change in this piece |
+
+A grid written by v0.5.1 or earlier for an affected card keeps the old numbers. Nothing
+refuses to reuse it: its identity is the card's and the model's, which did not change.
+No artifact's format or schema moved (grid 30, ldjson 3), and for unaffected cards no
+byte of a grid hash depends on this change. `ufo/report.rs` lists the parameters of the
+couplings a vertex binds, so for an affected charged vertex the list can name the
+partner's.
+
+## What changed
+
+| commit | change |
+|---|---|
+| 8bf79330, 62addf57, 031eb583, 2af137c2 | MadGraph rows |
+| 6057ae74 | `swap_legs` keeps a momentum on its leg |
+| 91754c66 | `ufo/bilinear.rs`, `ufo/partner.rs`: the rule for two fermions |
+| 16d23720 | the chromo-dipole contact's sign comes from its gamma chain |
+| 7901e1ff | a contact of more than two fermions that reads a momentum is refused |
+| e35f221b | vertices whose partner is written differently evaluate the partners' terms |
+| db02882d | charged boson vertices |
+| 75652a73 | refusals by name, when a process is compiled |
+| 1d0286b9 | warning for a model that writes a vertex in one direction only |
+| 9922ef8c, dced4683 | three MSSM cross sections gated |
+| 5961692a | the listing above |
+| a9b9034a | reweighting reads the partner's coupling: a test that sees it |
+
+**Signatures.** No `pub` item changed. Changed `pub(crate)` or private:
+
+- `VertexTerm::from_ufo_read`: takes the structure in place of model and id, and a
+  `TermReading`;
+- `structure_constant_vertex_sign` → `check_fermion_structure_constants`, which returns
+  `Result<(), _>`; `fermion_structure_constant_sign` is gone;
+- `UFOModel::bound_coupling` is test-only. Production reads `vertex_binding` and
+  `bound_coupling_ids`;
+- removed: `self_conjugate_set`, `even_chain_chirality_flipped`, `form_sign`,
+  `chain_normal_form`;
+- new in `ufo/mod.rs`: `vertex_binding`, `bound_coupling_ids`, `partner_terms`,
+  `antiparticle_slots`, `vertices_without_conjugate`, `VertexBinding`, `PartnerTerm`;
+- `conjugate_couplings` keeps its signature.
+
+`helas/eval/{mod,run,compile}.rs` are untouched. `helas/eval/stitching.rs` changed in
+one test fixture: its one-flavour diquark lacked the conjugate vertex.
+
+**Shared partners.** Where a model splits an interaction differently on its two sides,
+`n` vertices share each partner term with weight `1/n`. They have the same particles and orders, so
+the sum over graphs is right, per flow and helicity. A single graph there is this
+crate's own split. What reads single graphs: the AMP2 channel weights, the draw of the
+configuration written to an event, the colour-flow pick, and a comparison per graph. So
+for those vertices the channel weights are not MadGraph's graph by graph; the cross
+section does not depend on them.
+
+## New tests
+
+Each row compares with MadGraph per flow and helicity, most also per graph, at three points.
+None can see a phase common to every graph and helicity: it is fitted.
+
+| test | what it cannot see | a mutation it fails on |
+|---|---|---|
+| `*_toy_bilinear` (27) | the couplings' values: each is one structure alone beside a vector graph | momentum sign of an input ket off: 20 fail; neutral slots not exchanged: 11 |
+| `*_toy_charged*` (R1's 12, enforced) | a structure written in two ways | chirality not exchanged: 84 over all families |
+| `*_toy_split*` (14) | which single graph carries what share | weight 1 in place of 1/n: 4; partner terms never used: 13 |
+| `*_toy_fnchiral` (11) | vectors between two particles, which are refused | chirality not exchanged |
+| `*_toy_boson` (10) | models with Hermitian couplings, by choice | boson vertices keep their own: 11 |
+| `bbx_to_{wphm,wmhp,x1px2m,x1mx2p}_mssm`, `udx_to_hph3a_mssm` | anything beyond the default card | the starting commit |
+| `cli_mssm_sigma` | an error below 0.1% | the starting commit: 714 against 17.4 fb |
+| `hermitian_partners.rs` | what MadGraph makes of such a model | unmatched vertices keep their own: 3; same-sign gamma accepted: 1 |
+| `cli_one_direction_vertex` | whether the named vertex matters to the process | the warning dropped: `left: 0, right: 1` |
+| `a_charged_vertex_moves_with_its_partners_coupling` | the exact path, which does not use the polynomials | `poly.rs` reads the vertex's own couplings: `rwgt_1: 1 vs 1.10497` |
+
+The counts are from one run each of the library tests, `standalone_jamps`,
+`hermitian_partners` and `majorana_flow` at 2af137c2. Nineteen mutations were run. One,
+in `poly.rs`, **passed every test**; the last row of the table was written for it and
+fails. Flipping the chromo-dipole contact's sign alone fails exactly `ttx_to_gg_ctg`,
+`gg_to_ttx_ctg` and `gg_to_ttxh_ctg`. Applying it twice and not at all are that same
+flip. Dropping it for every chain of an even number of gammas, the dipole vertex
+included, fails 48 tests, of these three only `ttx_to_gg_ctg`.
+
+`udx_to_hwp_toy_bilinear` shows the `pslash gamma5` sign on a summed observable:
+MadGraph's `|M|²` at its first point is 10.283, and 19.654 with the sign reversed. The
+row before it, with a vector current, could not: that helicity sum drops the
+interference. I had claimed otherwise in 031eb583; 2af137c2 corrects it.
+
+**No banked number moved.** 8bf79330 against 2af137c2: `amplitude_oracle` 51 of 51 and
+`toy_models` 19 of 19 on both, every printed deviation identical. Of the
+`standalone_jamps` rows that passed before, 93 print identical deviations and three
+`*_cpodd` rows move at 1e-16. 72 rows that were wrong agree, the worst at 3.4e-13.
+
+**Compile time.** `enumerate` on `p p > t t~ j` (SMEFTsim) and `p p > x1+ x1- j j`
+(MSSM) takes 1.5–2.3 s before and 1.6–1.7 s after, three runs each: no visible cost.
+
+## Gate
+
+On the code of 1ddf7a79 (the integration branch at 04a70365 merged). Results are read from
+the logs.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | no output |
+| `cargo clippy --workspace --all-targets -- -D warnings` | finished, no warning |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | finished, no warning |
+| `cargo test --workspace --no-fail-fast` | 2821 passed, 0 failed, 33 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, clean worktree without the submodule | 2821 passed, 0 failed, 33 ignored, in `/home/user/hermetic`. A first run in a directory private to root had 2 failures: two `cli_pdf_cache` tests could not read it |
+| `pixi run -e helas-validation validate-helas` | 1 passed; the regenerated reference differs from the committed one by at most 1.7e-15 and was not committed |
+| `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed, 0 failed. Without `--skip-deps` the f2py probe does not build in this container (`'nexternal' undeclared`) |
+| `pixi run validate-reweight` | 1 and 3 passed |
+| `pixi run --skip-deps validate` | **still running** |
+| `python3 scripts/kb.py lint` | 0 errors, 12 warnings, none on a file of this session |
+
+## Items
+
+`charged-non-vector-vertices-bind-own-coupling`: **met** for its text, fermion–fermion–boson
+vertices: each structure maps to its image and takes the partner's coupling, at complex
+coefficients. Charged contacts have an item of their own.
+
+`vertex-momentum-signs-wrong-on-neutral-fermion-vertices`:
+
+- the toy agrees per graph and helicity on neutral and charged vertices in every
+  rooting: **met**;
+- a public model with such a vertex has one agreeing row: **not met**. The three models
+  that have one are downloads, and importing a downloaded model into MadGraph (it runs
+  the model's Python) was refused to this session. The orchestrator can bank a row on `SM_Composite_Top_Ops_UFO`, or
+  drop the clause.
+
+`conjugate-vector-current-fallback-silent`: looks **met** by 75652a73 (such a vertex is
+refused by name). I did not claim it, so the orchestrator decides.
+
+`fermion-vertex-momentum-parity-compensation-unexplained`: explained. The outgoing
+momentum gives `−1`, and a two-gamma chain read along its arrow another `−1`. With one
+gamma they do not cancel, which is the counterexample its `closes_when` asks for, and
+it is fixed. The committed test over every momentum-bearing vertex of SMEFTsim is not
+written as such.
+
+R1's two `ctWIm` rows are green.
+
+## Errors in the brief
+
+- It names charged fermion vertices. Boson-only vertices had the same error, and the
+  largest effect.
+- "derivative current: right" holds for the charged scalar only; on a neutral scalar
+  `pslash gamma5` was wrong.
+- The neutral question is answered: no, it was not right.
+- The instruction to compare models at their own parameters needed the private store,
+  which the brief does not name.
+
+## Concepts corrected
+
+`amplitudes/convention-sign-inventory.md` (the rule; the row of the fermion
+structure-constant sign, which no longer exists; the dipole entry) and
+`validation/toy-ufo-models.md` (the newer toys).
+
+## The v0.5.1 commits
+
+The fix applies to v0.5.1 as 6057ae74, 91754c66, 16d23720, 7901e1ff, e35f221b, db02882d,
+75652a73; the library compiles there, and nothing was tested.
+
+## For the v0.6 release notes
+
+> **Wrong cross sections in some models beyond the Standard Model, in every release up
+> to v0.5.1.** A charged vertex (one whose particles are not their own set of
+> antiparticles, such as `W- A0 H+`) was evaluated with its own coupling in place of
+> that of its Hermitian conjugate. The two agree for the purely imaginary couplings of
+> most vertices, but not for real or complex ones. Such couplings are common for a
+> pseudoscalar: models of the 2HDM, MSSM, NMSSM and 331 type are affected at their
+> default parameters, in processes where a pseudoscalar graph interferes with others.
+> The largest error we measured is `b b~ > w+ h-` in `MSSM_SLHA2` at 1500 GeV: 714 fb
+> instead of 17.4 (530 fb up to v0.2.2). `b b~ > x1+ x2-` was 37% high from v0.2.3.
+> Three rarer forms were wrong too: a charged dipole written with a literal `Sigma` and
+> a chiral projector; a vertex that reads the momentum of a fermion, as in the Branon
+> models; and, from v0.2.3, the sign of a derivative pseudoscalar coupling
+> (`pslash gamma5`) on a neutral scalar. Results in the Standard Model do not change,
+> nor does any SMEFTsim result we compare with MadGraph. **You may be affected** if your process has a
+> charged Higgs boson, charginos, a flavour-changing scalar or squarks beside a
+> pseudoscalar, or another vertex above. Run the card again with this release
+> and compare. Integrate again from the start: a saved grid or event sample from an older release keeps
+> the old numbers, and nothing refuses it. Some vertices that gave a number are now
+> refused by name.
+
+If the contacts of four fermions do not land in v0.6, the notes need a known-issue line
+on them as well (Found 1).
+
+## Found
+
+1. **Contacts of four fermions are silently wrong (high; the second piece).** Measured
+   on a new toy, 8 MadGraph rows, 10 structures.
+   - A charged contact uses its own coupling in place of its partner's: each graph is off by exactly that
+     ratio. SMEFTsim's charged contacts with real coefficients may be unaffected; not
+     measured.
+   - `1 ⊗ gamma5` has an extra `−1`.
+   - A charged tensor contact with a projector has the wrong structure, at real
+     coefficients too.
+   - On a neutral vertex, `q q~ > l+ l-`, the product of a two-gamma chain with another
+     evaluates minus the product with one chain's gammas in the other order. `q l > q l` in the same model is
+     right. **A tensor operator written as commutators is not touched by this**: it
+     changes sign under that exchange, which cancels the minus. SMEFTsim writes
+     `O_lequ3` that way (`GC_1047` on `FFFF5` and `FFFF6`, `-2 GC_1047` on `FFFF8`),
+     and its rows `tata_to_ttx_tensor4f` and `tata_to_ttxa_tensor4f` agree. What is
+     wrong is the symmetric part, which a Fierz-transformed or hand-written contact can
+     have.
+   - SMEFTsim's **charged** `O_lequ3` (`vt~ ta- b~ t`, coefficient `cleQt3Re`) **is
+     wrong at a real coefficient**: it fills the helicities of the opposite chirality.
+     Two MadGraph rows, `b vt > t ta-` and `t ta- > b vt` with `vg_cleQt3` at 1 TeV: amplitudes
+     where MadGraph has zero, of 2.9% and 6.8% of the largest. |M|² of one helicity is
+     off by 0.35% and 1.4% there. The size grows with the coefficient, and no σ was
+     measured.
+
+   A binding with which the 8 toy rows and these two agree exists, on top of this
+   branch. Its library tests pass; its mutations, census and the full gate are not done. `closes_when`: every structure of the contact toy agrees per
+   graph, flow and helicity, or is refused by name; the rows of
+   SMEFTsim's charged `O_lequ3` are enforced; the public models it refuses are counted.
+2. **MadGraph's own amplitude depends on the order of the process line** for a vector
+   that joins two particles (X53 and MonoTops models: `u u > x53`-type, `d d vc`). One toy,
+   one phase-space point, `at` of helicity −1 and `bt` of +1, longitudinal `yq`: |M|² is
+   1.1611 for `at bt > yq vt` and 0.99948 for `bt at > yq vt`; the two values trade
+   places for the opposite helicities. The helicity sum is 5.18781 in both. So only
+   polarised beams, or a chiral graph beside it, can see it. We refuse such a vertex.
+   For the defect register.
+3. **A model that writes a vertex in one direction only** has graphs in MadGraph in that
+   direction, and here in the other. Enumeration now warns. To fix it, give feyngraph each
+   vertex with its antiparticles in place of its particles. Its incoming reading would
+   then match what MadGraph's outgoing reading matches, and a diagram vertex would be
+   the vertex MadGraph evaluates, coupling included. That should give MadGraph's graphs
+   for every model and make the matching of partners unnecessary, with `1/n` shares and
+   two refusals. It would also change every vertex's slot order and so the evaluator's reading
+   of each chain: a change of convention in one place with every row as its test. This
+   is an argument, not a measurement.
+4. `conjugate_rerooted_chain` negates a `gamma5` in a branch nothing reaches now.
+5. Vertices that mix a gamma term with a gamma-free one are refused for mixed parities
+   (`D5c_UFO`, `VLQ_Chromomagnetic`), as before.
+6. The σ of the `charged_yukawa_cplx` toy is 27.285 pb before and after, though its
+   graphs and flows were wrong: that σ cannot see the coupling's phase.
+7. Refused now among public models: `X53` (two), `MonoTops_UFO`, `RPVMSSM_UFO`,
+   `Vector_Triplet_free_Width` (three archives), each by name, when a process uses the
+   vertex.
+
+## Not done
+
+- The contacts (Found 1).
+- A row on a public model with a fermion-momentum vertex (above).
+- The private cards (the command is above).
+- A bisection of the v0.2.3 change.
+- The 42 archives above 12 MB.

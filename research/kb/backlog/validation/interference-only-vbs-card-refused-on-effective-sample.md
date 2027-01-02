@@ -78,3 +78,9 @@ MadGraph gives -1.284e-3 pb for both). "709's run card" above is wrong: one was 
 **Diagnosed from the iteration tables (sprint P's I1, 2027-01-02): a missed region, not cancellation.** On 709, 764, 136 and 726
 one iteration holds most of the variance, with a value equal to its error: one point. On three of the
 four the other iterations lie below MadGraph in size. Which channel it is, is being looked for on a reduced 709.
+
+**The cause on a reduced 709 is the τ map** (I1, 2027-01-02): `u u > d d e+ mu+ ve vm` with `T1^2==1`, 1M points × 10. The automatic
+inverse-square draw passes 0.1% of its first points through the cuts, 121 of 124 channels never collect the 64 accepted points they need to train, and
+the heaviest iteration is set by one point at √ŝ of 1.3 to 6.5 TeV. It reads −125(37), refused, −162(44) and −161(23) ab. With `--map-tau log` two seeds
+read −189.64(60) and −189.65(43), with 10⁵ effective points. No MadGraph number for it yet, and no full card was run. 764 is the same process.
+136 and 726 are WZ, where the rule may already choose `log`: being checked.

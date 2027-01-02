@@ -16,6 +16,8 @@ pub mod names;
 pub mod parameters;
 pub mod particles;
 pub(crate) mod partner;
+#[cfg(test)]
+mod partner_census;
 pub(crate) mod propagators;
 pub mod reader_version;
 pub mod report;

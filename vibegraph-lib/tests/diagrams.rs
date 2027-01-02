@@ -213,20 +213,57 @@ fn enumerate(card: &str) -> Result<Vec<vibegraph::diagrams::DiagramSet>, String>
 /// Two process lines that reach the same subprocess would both be summed into
 /// the cross section. MadGraph lets this through whenever the two lines' process
 /// numbers differ (and `p p > e+ e-` with `u u~ > e+ e-` even under the same
-/// number); here it is refused, `--no_warning=duplicate` or not.
+/// number); here it is refused, `--no_warning=duplicate` or not. The message names
+/// the two lines by their place in the card, what they share, and what MadGraph does.
 #[test]
 fn a_subprocess_reached_from_two_lines_is_refused() {
-    for card in [
-        "generate p p > e+ e-\nadd process u u~ > e+ e-\n",
-        "generate e+ e- > mu+ mu- @1\nadd process e+ e- > mu+ mu- @2\n",
-        "generate e+ e- > mu+ mu-\nadd process e+ e- > mu- mu+ --no_warning=duplicate\n",
-        "generate p p > e+ e-\nadd process u~ u > e+ e-\n",
-        "generate u u~ > e+ e-\nadd process u~ u > e+ e-\nadd process u u~ > e+ e-\n",
+    const ADDS: &str = "MadGraph generates both and adds them without saying so";
+    const REFUSES_EQUAL: &str = "MadGraph refuses two lines of one process number (@1)";
+    for (card, both_give, madgraph) in [
+        (
+            "generate p p > e+ e-\nadd process u u~ > e+ e-\n",
+            "process lines 1 ('p p > e+ e-') and 2 ('u u~ > e+ e-') both give u u~ > e+ e-, \
+             so the cross section would count it twice",
+            ADDS,
+        ),
+        (
+            "generate p p > e+ e- @1\nadd process u u~ > e+ e- @1\n",
+            "both give u u~ > e+ e-, so",
+            REFUSES_EQUAL,
+        ),
+        (
+            "generate e+ e- > mu+ mu- @1\nadd process e+ e- > mu+ mu- @2\n",
+            "both give e+ e- > mu+ mu-, so",
+            ADDS,
+        ),
+        (
+            "generate e+ e- > mu+ mu-\nadd process e+ e- > mu- mu+ --no_warning=duplicate\n",
+            "both give e+ e- > mu- mu+, so",
+            ADDS,
+        ),
+        (
+            "generate p p > e+ e-\nadd process u~ u > e+ e-\n",
+            "both give u~ u > e+ e-, so",
+            ADDS,
+        ),
+        (
+            "generate u u~ > e+ e-\nadd process u~ u > e+ e-\nadd process u u~ > e+ e-\n",
+            "process lines 1 ('u u~ > e+ e-') and 3 ('u u~ > e+ e-') both give",
+            ADDS,
+        ),
+        (
+            "generate p p > e+ e-\nadd process p p > e+ e-\n",
+            " and 3 more subprocesses, so the cross section would count them twice",
+            ADDS,
+        ),
     ] {
         let Err(err) = enumerate(card) else {
             panic!("{card} enumerated");
         };
-        assert!(err.contains("two process lines"), "{card}: {err}");
+        for phrase in [both_give, madgraph, "Remove one of the lines"] {
+            assert!(err.contains(phrase), "{card}: {phrase}: {err}");
+        }
+        assert!(!err.contains("dropped"), "{card}: {err}");
     }
     let sets = enumerate("generate p p > e+ e-\nadd process p p > mu+ mu-\n").unwrap();
     assert_eq!(
@@ -234,6 +271,40 @@ fn a_subprocess_reached_from_two_lines_is_refused() {
         8,
         "disjoint lines enumerate side by side"
     );
+}
+
+/// Two lines that read differently and give one process, because the decays that tell
+/// them apart are dropped: the message names those decays and their lines.
+#[test]
+fn lines_equal_only_after_a_drop_are_refused_with_the_dropped_decays() {
+    for (card, phrase) in [
+        (
+            "generate e+ e- > t t~, t > w+ b, w+ > e+ ve\n\
+             add process e+ e- > t t~, t > w+ b, w+ > mu+ vm\n",
+            "'w+ > e+ ve' from line 1; 'w+ > mu+ vm' from line 2",
+        ),
+        // Inside parentheses, beside a decay that is kept, with decays of its own.
+        (
+            "generate e+ e- > t t~, t~ > w- b~, (t > w+ b, w+ > ta+ vt, (ta+ > vt~ w+, w+ > e+ ve))\n\
+             add process e+ e- > t t~, t~ > w- b~, (t > w+ b, w+ > ta+ vt)\n",
+            "'ta+ > vt~ w+, w+ > e+ ve' from line 1. Nest",
+        ),
+    ] {
+        let Err(err) = enumerate(card) else {
+            panic!("{card} enumerated");
+        };
+        for phrase in [
+            "The lines read differently, but these decays are dropped",
+            phrase,
+            "or remove one of the lines",
+        ] {
+            assert!(err.contains(phrase), "{card}: {phrase}: {err}");
+        }
+    }
+    // A line written twice is equal to itself with or without the drop.
+    let twice = "e+ e- > t t~, t > w+ b, w+ > e+ ve";
+    let err = enumerate(&format!("generate {twice}\nadd process {twice}\n")).unwrap_err();
+    assert!(!err.contains("read differently"), "{err}");
 }
 
 /// The particles a stitched set's forced lines decay into, per diagram: the names on the
@@ -393,7 +464,7 @@ fn one_assignment_on_two_lines_is_refused() {
             panic!("{card} enumerated");
         };
         assert!(
-            err.contains("e+ e- > ") && err.contains("two process lines"),
+            err.contains("e+ e- > ") && err.contains("both give"),
             "{card}: {err}"
         );
     }

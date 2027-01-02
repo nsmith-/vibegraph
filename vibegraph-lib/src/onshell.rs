@@ -39,9 +39,9 @@
 use thiserror::Error;
 
 use crate::cuts::Cuts;
-use crate::diagrams::diagram::{Diagram, OnShell, Prop};
+use crate::diagrams::diagram::{ChainNode, Diagram, OnShell, Prop};
 use crate::diagrams::schannel::oriented_s_channel_id;
-use crate::diagrams::{DiagramSet, OnShellLists};
+use crate::diagrams::{DiagramSet, LineLists, OnShellLists};
 use crate::hadronic::{compile_class, HadronicError};
 use crate::helas::eval::AmplitudeEvaluator;
 use crate::helas::repr::lorentz::LorentzVector;
@@ -136,46 +136,51 @@ struct MarkedLine {
 /// side of the line away from the initial state are the one form independent of
 /// that choice and of the sign convention of the coefficients: the legs with a
 /// nonzero coefficient where no incoming leg has one, and the others otherwise.
-fn final_side_legs(momentum: &[i8], n_in: usize) -> Vec<usize> {
+pub(crate) fn final_side_legs(momentum: &[i8], n_in: usize) -> Vec<usize> {
     let carries_initial = momentum[..n_in].iter().any(|&c| c != 0);
     (n_in..momentum.len())
         .filter(|&i| (momentum[i] != 0) != carries_initial)
         .collect()
 }
 
-/// The marked s-channel lines of `diagram`: those of the process line's own
-/// core whose oriented id is in `forbidden`.
+/// The marked s-channel lines of `diagram`: those whose oriented id is in the list of
+/// the part of the process line they belong to, the core or one of its decays.
 ///
-/// On a decay chain the `$` list is the core process's, and MadGraph marks the
-/// core amplitude's propagators before any decay is attached
-/// (`diagram_generation.py:781` runs per amplitude of the `DecayChainAmplitude`).
-/// The line a decay forces on shell is the core's external leg there, not one of
-/// its propagators, and every line inside a decay belongs to the decay's own
-/// amplitude, so neither is marked: a forced `Z` read as a `$ z` line would be
-/// zeroed exactly on the window the chain requires it to be in.
-fn marked_lines<'d>(
+/// MadGraph marks each amplitude's propagators with its own process's list before any
+/// decay is attached (`diagram_generation.py:781` runs per amplitude of the
+/// `DecayChainAmplitude`), so a list reaches neither another part's lines nor the lines
+/// the decays force on shell, which are external legs of both amplitudes they join: a
+/// forced `Z` read as a `$ z` line would be zeroed exactly on the window the chain
+/// requires it to be in. A line belongs to the innermost decay whose products include
+/// all of the line's, whichever identical particles those are in this diagram.
+pub(crate) fn marked_lines<'d>(
     diagram: &'d Diagram,
-    forbidden: &'d [i64],
+    lists: &'d LineLists,
     model: &'d UFOModel,
 ) -> impl Iterator<Item = &'d Prop> + 'd {
-    let forced: Vec<Vec<usize>> = diagram
-        .props
+    let decays: Vec<(Vec<usize>, ChainNode)> = diagram
+        .provenance
+        .decays
         .iter()
-        .filter(|p| p.onshell == OnShell::Forced)
-        .map(|p| final_side_legs(&p.momentum, diagram.n_in))
+        .map(|o| {
+            let forced = &diagram.props[o.prop.0];
+            debug_assert_eq!(forced.onshell, OnShell::Forced);
+            (final_side_legs(&forced.momentum, diagram.n_in), o.node)
+        })
         .collect();
     diagram.props.iter().filter(move |prop| {
         if prop.onshell == OnShell::Forced {
             return false;
         }
         let legs = final_side_legs(&prop.momentum, diagram.n_in);
-        if forced
+        let node = decays
             .iter()
-            .any(|decay| legs.iter().all(|l| decay.contains(l)))
-        {
-            return false;
-        }
-        oriented_s_channel_id(prop, diagram, model).is_some_and(|id| forbidden.contains(&id))
+            .filter(|(products, _)| legs.iter().all(|l| products.contains(l)))
+            .min_by_key(|(products, _)| products.len())
+            .map_or(ChainNode(0), |&(_, node)| node);
+        let list = lists.node(node);
+        !list.is_empty()
+            && oriented_s_channel_id(prop, diagram, model).is_some_and(|id| list.contains(&id))
     })
 }
 
@@ -208,16 +213,16 @@ impl std::fmt::Debug for OnShellVeto {
 }
 
 impl OnShellVeto {
-    /// The veto `forbidden` puts on `eval`, compiled from `set`, or `None` when
+    /// The veto `lists` puts on `eval`, compiled from `set`, or `None` when
     /// no diagram carries a marked line.
     pub(crate) fn new(
         set: &DiagramSet,
         eval: &AmplitudeEvaluator,
-        forbidden: &[i64],
+        lists: &LineLists,
         evaluated: &EvaluatedModel,
         window: BwWindow,
     ) -> Result<Option<Self>, OnShellVetoError> {
-        if forbidden.is_empty() {
+        if lists.is_empty() {
             return Ok(None);
         }
         let model = evaluated.model();
@@ -225,7 +230,7 @@ impl OnShellVeto {
         let mut diagram_lines = Vec::with_capacity(set.diagrams.len());
         for d in &set.diagrams {
             let mut bits = 0u64;
-            for prop in marked_lines(d, forbidden, model) {
+            for prop in marked_lines(d, lists, model) {
                 let line = MarkedLine {
                     legs: final_side_legs(&prop.momentum, d.n_in),
                     mass: evaluated.mass(prop.particle),
@@ -324,7 +329,7 @@ impl OnShellVeto {
         set: &DiagramSet,
         split: &PairingSplit,
         cuts: &Cuts,
-        forbidden: &[i64],
+        lists: &LineLists,
         evaluated: &EvaluatedModel,
     ) -> Result<Self, OnShellVetoError> {
         let subsets = pairing_sets(set, cuts, evaluated)
@@ -335,7 +340,7 @@ impl OnShellVeto {
         self.pairings = subsets
             .iter()
             .zip(split.amplitudes())
-            .map(|(subset, eval)| OnShellVeto::new(subset, eval, forbidden, evaluated, self.window))
+            .map(|(subset, eval)| OnShellVeto::new(subset, eval, lists, evaluated, self.window))
             .collect::<Result<_, _>>()?;
         Ok(self)
     }
@@ -412,7 +417,10 @@ impl OnShellVeto {
 }
 
 /// The `$` list of `set`'s own process line.
-fn list_of<'l>(set: &DiagramSet, lists: &'l OnShellLists) -> Result<&'l [i64], OnShellVetoError> {
+fn list_of<'l>(
+    set: &DiagramSet,
+    lists: &'l OnShellLists,
+) -> Result<&'l LineLists, OnShellVetoError> {
     lists
         .of(&set.diagrams)
         .ok_or_else(|| OnShellVetoError::UnknownLine {
@@ -461,11 +469,11 @@ pub(crate) fn set_marking(
     Ok(Some(marking(&set.diagrams, list_of(set, lists)?, model)))
 }
 
-fn marking(diagrams: &[Diagram], forbidden: &[i64], model: &UFOModel) -> Marking {
+fn marking(diagrams: &[Diagram], lists: &LineLists, model: &UFOModel) -> Marking {
     let mut out: Marking = diagrams
         .iter()
         .map(|d| {
-            let mut lines: Vec<_> = marked_lines(d, forbidden, model)
+            let mut lines: Vec<_> = marked_lines(d, lists, model)
                 .map(|prop| {
                     let particle = model.particle(prop.particle);
                     (
@@ -617,6 +625,8 @@ mod tests {
     use crate::ufo::particles::{Particle, ParticleId};
     use crate::ufo::slha::ParamCard;
     use crate::ufo::sm::{sm_model, SMRestrict};
+    use itertools::Itertools;
+    use std::collections::BTreeSet;
     use std::sync::Arc;
 
     const WINDOW: BwWindow = BwWindow {
@@ -658,7 +668,7 @@ mod tests {
             .iter()
             .map(|n| particle(evaluated.model(), n).pdg_code)
             .collect();
-        OnShellVeto::new(&set, &eval, &ids, evaluated, window).unwrap()
+        OnShellVeto::new(&set, &eval, &LineLists::core(&ids), evaluated, window).unwrap()
     }
 
     fn m2(eval: &AmplitudeEvaluator, evaluated: &EvaluatedModel, p: &[V]) -> f64 {
@@ -829,7 +839,7 @@ mod tests {
     fn a_chain_cores_veto_leaves_the_forced_line_alone() {
         let evaluated = EvaluatedModel::from_model(sm_model(SMRestrict::Default));
         let model = evaluated.model();
-        let z = [particle(model, "z").pdg_code];
+        let z = LineLists::core(&[particle(model, "z").pdg_code]);
         let chain = sets("e+ e- > mu+ mu- z, z > e+ e-", model).remove(0);
         let (mu, e) = {
             let at = |name: &str| {
@@ -880,6 +890,178 @@ mod tests {
         assert_eq!(veto.pattern(&two_to_two(91.188 + 190.0, 0.2)), 0);
     }
 
+    /// Each decay's list marks that decay's own lines, in every diagram of a set closed
+    /// under exchanges of identical particles: never the core's, another decay's, a
+    /// nested decay's, nor a line a decay forces. Every card has one `ta+`, which sits in
+    /// the decay with a list or below it, so a marked line's own decay is known from its
+    /// products and not from the record under test.
+    #[test]
+    fn a_decays_list_marks_its_own_lines() {
+        let model = sm_model(SMRestrict::Default);
+        for (line, want) in [
+            (
+                "e+ e- > z h, h > e+ e- ta+ ta- $ z",
+                &["e+ e-", "ta+ ta-"][..],
+            ),
+            // A muon pair in the core beside the decay's, its Z unmarked.
+            (
+                "e+ e- > mu+ mu- h, h > mu+ mu- ta+ ta- $ z",
+                &["mu+ mu-", "ta+ ta-"],
+            ),
+            // Two decays of one particle that share electrons, a list on either.
+            (
+                "e+ e- > z z, z > e+ e- ta+ ta- $ z, z > e+ e- mu+ mu-",
+                &["e+ e-", "ta+ ta-"],
+            ),
+            (
+                "e+ e- > z z, z > e+ e- mu+ mu-, z > e+ e- ta+ ta- $ z",
+                &["e+ e-", "ta+ ta-"],
+            ),
+            // Nested decays, each with its own list, and a decay written after one.
+            (
+                "e+ e- > z h, (h > z mu+ mu- $ z, z > e+ e- ta+ ta- $ h)",
+                &["mu+ mu-", "ta+ ta-"],
+            ),
+            (
+                "e+ e- > z h, (h > z mu+ mu-, z > e+ e- ta+ ta- $ z)",
+                &["e+ e-", "ta+ ta-"],
+            ),
+            (
+                "e+ e- > h z, (h > z mu+ mu-, z > e+ e-), z > e+ e- ta+ ta- $ z",
+                &["e+ e-", "ta+ ta-"],
+            ),
+        ] {
+            let lists = lists(&format!("generate {line}"), &model);
+            let sets = sets(line, &model);
+            assert_eq!(sets.len(), 1, "{line}");
+            let set = &sets[0];
+            let own = lists.of(&set.diagrams).unwrap();
+            let name = |l: &usize| set.particles_out[l - 2].as_str();
+            let mut names = BTreeSet::new();
+            let mut marked = BTreeSet::new();
+            for d in &set.diagrams {
+                let forced: Vec<Vec<usize>> = d
+                    .props
+                    .iter()
+                    .filter(|p| p.onshell == OnShell::Forced)
+                    .map(|p| final_side_legs(&p.momentum, d.n_in))
+                    .collect();
+                for p in marked_lines(d, own, &model) {
+                    assert_ne!(p.onshell, OnShell::Forced, "{line}");
+                    let mut legs = final_side_legs(&p.momentum, d.n_in);
+                    legs.sort_unstable();
+                    let decay = forced
+                        .iter()
+                        .filter(|f| legs.iter().all(|l| f.contains(l)))
+                        .min_by_key(|f| f.len())
+                        .unwrap_or_else(|| panic!("{line}: {legs:?} is a core line"));
+                    assert!(decay.iter().any(|l| name(l) == "ta+"), "{line}: {legs:?}");
+                    names.insert(legs.iter().map(name).sorted().join(" "));
+                    marked.insert(legs);
+                }
+            }
+            assert_eq!(
+                names,
+                want.iter().map(|w| w.to_string()).collect(),
+                "{line}"
+            );
+            // Exchanging two identical particles maps the marked lines onto themselves.
+            let n = set.particles_out.len();
+            for (i, j) in (2..n + 2).flat_map(|i| (i + 1..n + 2).map(move |j| (i, j))) {
+                if name(&i) != name(&j) {
+                    continue;
+                }
+                let swapped: BTreeSet<Vec<usize>> = marked
+                    .iter()
+                    .map(|legs| {
+                        let mut legs: Vec<usize> = legs
+                            .iter()
+                            .map(|&l| {
+                                if l == i {
+                                    j
+                                } else if l == j {
+                                    i
+                                } else {
+                                    l
+                                }
+                            })
+                            .collect();
+                        legs.sort_unstable();
+                        legs
+                    })
+                    .collect();
+                assert_eq!(swapped, marked, "{line}: {i} <-> {j}");
+            }
+        }
+    }
+
+    /// Two decays of one particle to the same products with different lists: refused
+    /// where an exchange of all products gives one diagram two markings, and where the
+    /// decays are combined over more legs than were written, which MadGraph does with
+    /// one of the two lists. Accepted where the lists are equal or mark nothing.
+    #[test]
+    fn decays_vetoed_in_two_ways_are_refused() {
+        let model = sm_model(SMRestrict::Default);
+        let generate = |line: &str| {
+            let card = parse_proc_card(&format!("generate {line}"), &ParsingOptions::default());
+            generate_from_proc_card(&card.unwrap(), &model)
+        };
+        for (line, why) in [
+            (
+                "e+ e- > z z, z > e+ e- mu+ mu- $ z, z > e+ e- mu+ mu-",
+                "two sets of vetoed lines",
+            ),
+            (
+                "e+ e- > z z, z > e+ e- mu+ mu-, z > e+ e- mu+ mu- $ z",
+                "two sets of vetoed lines",
+            ),
+            (
+                "e+ e- > z h, (h > z z, z > e+ e- mu+ mu- $ z, z > e+ e- mu+ mu-)",
+                "two sets of vetoed lines",
+            ),
+            (
+                "e+ e- > z z z, z > e+ e- $ z, z > e+ e-",
+                "MadGraph takes them for one decay",
+            ),
+        ] {
+            let err = generate(line).expect_err(line).to_string();
+            assert!(err.contains(why), "{line}: {err}");
+        }
+        for line in [
+            "e+ e- > z z, z > e+ e- mu+ mu- $ z, z > e+ e- mu+ mu- $ z",
+            "e+ e- > z z, z > e+ e- $ z, z > e+ e-",
+            "e+ e- > z z z, z > e+ e- $ z, z > mu+ mu-",
+        ] {
+            assert!(generate(line).is_ok(), "{line}");
+        }
+    }
+
+    /// Under pairing-weighted cuts a decay's list marks, in each pairing, the lines of
+    /// the taus that are the decay's there.
+    #[test]
+    fn a_decays_list_has_a_veto_per_pairing() {
+        let model = sm_model(SMRestrict::Default);
+        let evaluated = EvaluatedModel::from_model(Arc::clone(&model));
+        let text = "u u~ > ta+ ta- h, h > ta+ ta- ve ve~ $ z";
+        let lists = lists(&format!("generate {text}"), &model);
+        let card = RunCard::parse("  F = cut_decays\n").unwrap();
+        let groups = derive_flavor_groups(sets(text, &model), &model, &evaluated, &card).unwrap();
+        assert!(groups.groups()[0].cuts().is_pairing_weighted());
+        let veto = group_vetoes(&groups, &lists, &evaluated, &card)
+            .unwrap()
+            .remove(0)
+            .unwrap();
+        // The neutrino pair in every pairing, and the one tau pair of its own.
+        let own: Vec<_> = veto
+            .pairings()
+            .iter()
+            .map(|v| v.as_ref().unwrap())
+            .collect();
+        assert!(own.len() > 1);
+        assert!(own.iter().all(|v| v.n_lines() == 2), "{own:?}");
+        assert_eq!(veto.n_lines(), 1 + own.len());
+    }
+
     /// `e+ e- > mu+ mu- ta+ ta- $ z`: diagrams carry up to two marked `Z` lines.
     /// Each line is zeroed on its own window, a configuration with two marked
     /// lines leaves the draws when either is zeroed, and every compiled pattern
@@ -891,7 +1073,7 @@ mod tests {
         let mz = pole(&evaluated, "z");
         let m_tau = pole(&evaluated, "ta-");
         let (set, eval) = compiled("e+ e- > mu+ mu- ta+ ta-", &evaluated);
-        let z = [particle(model, "z").pdg_code];
+        let z = LineLists::core(&[particle(model, "z").pdg_code]);
         let veto = OnShellVeto::new(&set, &eval, &z, &evaluated, WINDOW)
             .unwrap()
             .unwrap();
@@ -1145,6 +1327,40 @@ mod tests {
             Err(DiagramError::MixedOnShellVeto { .. })
         ));
         assert_eq!(read("$ z h @1", "$ h z @1").unwrap().ids(), [23, 25]);
+        // The same list on the core and on a decay are two restrictions.
+        let chains = |core: &str, decay: &str| {
+            let card = format!(
+                "generate e+ e- > z h, h > e+ e- mu+ mu- $ z @1\n\
+                 add process e+ e- > z h {core}, h > e+ e- ta+ ta- {decay} @1\n"
+            );
+            let card = parse_proc_card(&card, &ParsingOptions::default()).unwrap();
+            forbidden_onshell_lists(&card, &model)
+        };
+        assert_eq!(chains("", "$ z").unwrap().ids(), [23]);
+        for (core, decay) in [("", ""), ("$ z", ""), ("$ z", "$ z")] {
+            assert!(matches!(
+                chains(core, decay),
+                Err(DiagramError::MixedOnShellVeto { .. })
+            ));
+        }
         assert_eq!(read("$ z @1", "$ h @2").unwrap().ids(), [23, 25]);
+        // A dropped decay takes its list with it, and its own decays'; the decay written
+        // after it keeps the number it has on the card.
+        let tops = |decays: &str| {
+            let card = format!(
+                "generate e+ e- > t t~, t > w+ b, {decays}, t~ > w- b~ $ h @1\n\
+                 add process e+ e- > t t~ z, t > w+ b, w+ > e+ ve, t~ > w- b~ $ h @1\n"
+            );
+            let card = parse_proc_card(&card, &ParsingOptions::default()).unwrap();
+            forbidden_onshell_lists(&card, &model)
+        };
+        assert_eq!(tops("w+ > e+ ve $ z").unwrap().ids(), [25]);
+        assert!(matches!(
+            tops("(w+ > ta+ vt, ta+ > vt~ e+ ve $ w+)"),
+            Err(DiagramError::MixedOnShellVeto { .. })
+        ));
+        let nested = "generate e+ e- > t t~, t > w+ b, (w+ > ta+ vt, ta+ > vt~ e+ ve $ w+)";
+        let card = parse_proc_card(nested, &ParsingOptions::default()).unwrap();
+        assert!(forbidden_onshell_lists(&card, &model).unwrap().is_empty());
     }
 }

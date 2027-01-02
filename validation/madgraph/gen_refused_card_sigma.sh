@@ -39,6 +39,11 @@
 #     dy_uu_noz      its first line alone
 #     dy_dd_noh      its second line alone
 #     dy_dd_noz      dd dd > e+ e- $ z: the second line under the first one's list
+#   dropped_decay  a decay of a particle its process does not have
+#                  (dropped_decay_sigma_reference.json)
+#     ttx_dropped_w  e+ e- > t t~, t > w+ b, w+ > e+ ve, t~ > w- b~ at 500 GeV: the W+
+#                    decay is not nested in the top's, so MadGraph drops it. Applied to
+#                    the top's W+ it would take the cross section down by BR(W > e ve)
 #
 # Every seed is the first run of its own copy of a process directory that never
 # ran, so seeds do not inherit each other's grids. A row's `lines` holds the cross
@@ -93,10 +98,11 @@ ALL_ROWS=(
   "dy_uu_noz|onshell_veto_lists|define uu = u u~;generate uu uu > e+ e- \$ z|$PP|$DY"
   "dy_dd_noh|onshell_veto_lists|define dd = d d~;generate dd dd > e+ e- \$ h|$PP|$DY"
   "dy_dd_noz|onshell_veto_lists|define dd = d d~;generate dd dd > e+ e- \$ z|$PP|$DY"
+  "ttx_dropped_w|dropped_decay|generate e+ e- > t t~, t > w+ b, w+ > e+ ve, t~ > w- b~|$EE|$ZH"
   "zev_veto|onshell_veto_chain|generate u d~ > z e+ ve \$ w+, z > e+ e-|$EE|$ZEV"
   "zev|onshell_veto_chain|generate u d~ > z e+ ve, z > e+ e-|$EE|$ZEV"
 )
-GROUPS_TO_RUN="${GROUPS_TO_RUN:-shat_floor met_isolation onshell_veto_chain onshell_veto_lists}"
+GROUPS_TO_RUN="${GROUPS_TO_RUN:-shat_floor met_isolation onshell_veto_chain onshell_veto_lists dropped_decay}"
 ROWS="${ROWS:-$(printf '%s\n' "${ALL_ROWS[@]}" | cut -d'|' -f1 | tr '\n' ' ')}"
 
 # run_seed NAME BASE OVERRIDES TEMPLATE SEED — leaves WORK/results/NAME.SEED.json.
