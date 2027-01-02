@@ -440,3 +440,4 @@
 * **D2, interim:** 180 MadEvent events replay with the same intermediate lines, mothers and colours, and the joint distributions agree over five seeds. [P21](decisions/P21-leave-out-a-nested-diquark-line-that-showers-reject.md):
   one line is left out where Pythia 8 rejects MadEvent's own file.
 * **TypeIII 112, five seeds:** 489.9 ± 1.2 fb against 492.6 ± 0.2 on record, 0.994(2). Every chain family now has five seeds. What is left of `majorana-in-decay-chain-refused` is the campaign run.
+* **A1, interim: the four-fermion contacts matter for a real model.** SMEFTsim's charged `O_lequ3` fills helicities that should be zero. So the fix is required for v0.6. A1's first piece waits for one gate line.

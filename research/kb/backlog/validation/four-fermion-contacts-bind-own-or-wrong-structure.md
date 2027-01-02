@@ -16,3 +16,7 @@ sources:
 Measured by sprint P's A1 with a new toy model: 8 MadGraph rows over 10 structures, charged and neutral. A1 has a binding with which all 8 agree; it is not
 yet tested further or pushed. Not known: whether SMEFTsim's tensor operators (`lequ3` and its kind) are among the wrong ones, which would
 reach the CMS cards that use them. SMEFTsim contacts that already have rows agree, `tata_to_ttx_tensor4f` among them.
+
+**SMEFTsim's charged `O_lequ3` is affected** (A1, 2027-01-02, two new MadGraph rows `b vt > t ta-` and `t ta- > b vt` with `cleQt3` alone, 1 TeV): helicities that are zero in MadGraph are filled,
+at 2.9% and 6.8% of the largest amplitude, and single helicities of |M|² are off by 0.35% and 1.4%. The neutral `O_lequ3` is right, because its error touches only the symmetric part of a product of two
+gamma matrices, and the operator has none. No σ has been measured. **Required for v0.6**, as A1's second piece.
