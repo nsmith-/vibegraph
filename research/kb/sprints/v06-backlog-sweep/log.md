@@ -295,3 +295,5 @@
 * **The 37% is confirmed** by the orchestrator, from its own MadGraph directory and cards: `b b~ > x1+ x2-`, 1500 GeV, 5 seeds
   a side, 9.3609(20) fb here before the fix and 6.8162(28) in MadGraph 3.7.1. Which releases have the error is for A1 to say. For the
   release notes, and for the owner to judge whether it needs a patch release before v0.6.
+* **Hermetic gate on 9ad76251** (H1, S1, G2's second part, D1 and M3 added), run by the orchestrator without the submodule:
+  `cargo fmt` and both `clippy` forms clean, 2710 passed, 0 failed, 32 ignored, script self-tests pass.
