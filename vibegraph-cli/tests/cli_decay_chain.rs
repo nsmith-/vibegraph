@@ -36,6 +36,14 @@
 //! MadGraph's, so σ must match with no attributed residual. Every other row has no
 //! identical particle across its decays, so `single` leaves its diagrams alone:
 //! one seed checks that its sets digest the same in both modes.
+//!
+//! The rows on `MSSM_SLHA2` are chains with a Majorana fermion, read by a test of
+//! their own over [`MSSM_SEEDS`]: `squarks_mssm` stitches two bosons, each decaying to
+//! a neutralino, and `x1pn2_mssm` a chargino and a neutralino. The first is also
+//! integrated at a finer target, which a region the coarser budget misses would move.
+//! Neither has an epsilon or a sextet vertex, so the cross section of a chain with one is
+//! not seen here; its amplitude is compared per colour flow in the library's
+//! `chain_jamps_tests`.
 
 #[path = "../../vibegraph-lib/tests/common/seeds.rs"]
 mod seeds;
@@ -72,9 +80,19 @@ struct Reference {
     rows: BTreeMap<String, Row>,
 }
 
+/// Seeds of a row on `MSSM_SLHA2`.
+const MSSM_SEEDS: [u64; 5] = [1, 2, 3, 4, 5];
+/// Their target, and the finer one the budget is checked at.
+const MSSM_TARGET_REL: &str = "1e-3";
+const MSSM_FINE_TARGET_REL: &str = "3e-4";
+/// [`SEED_CHI2_RANGE`]'s points at four degrees of freedom.
+const MSSM_SEED_CHI2_RANGE: (f64, f64) = (0.0227, 4.62);
+
 #[derive(Deserialize)]
 struct Row {
     process: String,
+    /// A directory of the pinned MadGraph's `models/`; the Standard Model without one.
+    model: Option<String>,
     run_card: String,
     runs: Vec<MgRun>,
 }
@@ -87,6 +105,10 @@ struct MgRun {
 
 fn madgraph_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../validation/madgraph")
+}
+
+fn mg_models_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models")
 }
 
 fn pdf_dir() -> PathBuf {
@@ -104,11 +126,18 @@ fn reference() -> Reference {
 /// line, whose fixed six decimals do not resolve a femtobarn row, and its diagram
 /// sets' digest.
 fn integrate(dir: &Path, card: &Path, run_card: &Path, seed: u64) -> (f64, f64) {
-    let (sigma, err, _) = integrate_artifact(dir, card, run_card, seed);
+    let (sigma, err, _) = integrate_artifact(dir, card, run_card, seed, TARGET_REL, None);
     (sigma, err)
 }
 
-fn integrate_artifact(dir: &Path, card: &Path, run_card: &Path, seed: u64) -> (f64, f64, String) {
+fn integrate_artifact(
+    dir: &Path,
+    card: &Path,
+    run_card: &Path,
+    seed: u64,
+    target_rel: &str,
+    ufo_dir: Option<&Path>,
+) -> (f64, f64, String) {
     let tag = run_card.file_stem().unwrap().to_string_lossy();
     let out = dir.join(format!("run_{tag}_{seed}"));
     let output = common::vibegraph_ambient()
@@ -116,11 +145,12 @@ fn integrate_artifact(dir: &Path, card: &Path, run_card: &Path, seed: u64) -> (f
         .arg(card)
         .arg("--run-card")
         .arg(run_card)
+        .args(ufo_dir.iter().flat_map(|d| [Path::new("--ufo-dir"), *d]))
         .pdf_data_path(pdf_dir())
         .arg("--out")
         .arg(&out)
         .arg("--force")
-        .args(["--target-rel", TARGET_REL, "--seed", &seed.to_string()])
+        .args(["--target-rel", target_rel, "--seed", &seed.to_string()])
         .current_dir(dir)
         .output()
         .expect("spawn vibegraph");
@@ -156,6 +186,17 @@ fn single_pairing_card(dir: &Path, run_card: &Path) -> PathBuf {
 /// The seed sweep's reading of one mode of one row against MadEvent, printed; `true`
 /// when it is inside the gate.
 fn read_row(name: &str, mode: &str, row: &Row, ours: &[(f64, f64)], gated: bool) -> bool {
+    read_row_in(name, mode, row, ours, gated, SEED_CHI2_RANGE)
+}
+
+fn read_row_in(
+    name: &str,
+    mode: &str,
+    row: &Row,
+    ours: &[(f64, f64)],
+    gated: bool,
+    chi2_range: (f64, f64),
+) -> bool {
     let mg: Vec<(f64, f64)> = row.runs.iter().map(|r| (r.sigma_pb, r.err_pb)).collect();
     let (mg_mean, mg_err) = seed_mean(&mg);
     let (our_mean, our_err) = seed_mean(ours);
@@ -182,7 +223,7 @@ fn read_row(name: &str, mode: &str, row: &Row, ours: &[(f64, f64)], gated: bool)
     !gated
         || (pull.abs() <= MEAN_PULL_LIMIT
             && worst_seed <= SEED_PULL_LIMIT
-            && (SEED_CHI2_RANGE.0..SEED_CHI2_RANGE.1).contains(&chi2))
+            && (chi2_range.0..chi2_range.1).contains(&chi2))
 }
 
 /// The seed policy's reading of equal-budget seeds ([`seeds::combine`]): the
@@ -206,7 +247,7 @@ fn decay_chain_cross_sections_match_madevent_over_seeds() {
         reference.mg_version,
         SEEDS.len()
     );
-    for (name, row) in &reference.rows {
+    for (name, row) in reference.rows.iter().filter(|(_, r)| r.model.is_none()) {
         let tmp = tempfile::tempdir().unwrap();
         let card = tmp.path().join("proc_card.dat");
         std::fs::write(
@@ -234,8 +275,10 @@ fn decay_chain_cross_sections_match_madevent_over_seeds() {
             }
         } else {
             let seed = SEEDS[0];
-            let (_, _, all) = integrate_artifact(tmp.path(), &card, &run_card, seed);
-            let (_, _, one) = integrate_artifact(tmp.path(), &card, &single, seed);
+            let (_, _, all) =
+                integrate_artifact(tmp.path(), &card, &run_card, seed, TARGET_REL, None);
+            let (_, _, one) =
+                integrate_artifact(tmp.path(), &card, &single, seed, TARGET_REL, None);
             println!(
                 "{name:<11} single: diagram sets digest {} the default's",
                 if all == one { "as" } else { "UNLIKE" }
@@ -245,5 +288,76 @@ fn decay_chain_cross_sections_match_madevent_over_seeds() {
             }
         }
     }
+    assert!(failures.is_empty(), "rows outside the gate: {failures:?}");
+}
+
+#[test]
+fn majorana_decay_chain_cross_sections_match_madevent_over_seeds() {
+    let reference = reference();
+    let models = mg_models_dir();
+    let mut failures = Vec::new();
+    let mut seen = Vec::new();
+    for (name, row) in &reference.rows {
+        let Some(model) = &row.model else { continue };
+        seen.push(name.as_str());
+        if !models.join(model).is_dir() {
+            vibegraph::validation::require(
+                "majorana_decay_chain_cross_sections_match_madevent_over_seeds",
+                "the mg5amcnlo submodule",
+                models.join(model).display(),
+            );
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let card = tmp.path().join("proc_card.dat");
+        std::fs::write(
+            &card,
+            format!("import model {model}\ngenerate {}\n", row.process),
+        )
+        .unwrap();
+        let run_card = madgraph_dir().join(&row.run_card);
+        let sweep = |run_card: &Path, target: &str| -> Vec<(f64, f64)> {
+            MSSM_SEEDS
+                .iter()
+                .map(|&seed| {
+                    let (sigma, err, _) = integrate_artifact(
+                        tmp.path(),
+                        &card,
+                        run_card,
+                        seed,
+                        target,
+                        Some(&models),
+                    );
+                    (sigma, err)
+                })
+                .collect()
+        };
+        let mut gate = |mode: &str, ours: &[(f64, f64)]| {
+            if !read_row_in(name, mode, row, ours, true, MSSM_SEED_CHI2_RANGE) {
+                failures.push(format!("{name} ({mode})"));
+            }
+        };
+        let coarse = sweep(&run_card, MSSM_TARGET_REL);
+        gate("all", &coarse);
+        if name == "squarks_mssm" {
+            let single = single_pairing_card(tmp.path(), &run_card);
+            gate("single", &sweep(&single, MSSM_TARGET_REL));
+            let fine = sweep(&run_card, MSSM_FINE_TARGET_REL);
+            gate("fine", &fine);
+            let ((a, ea), (b, eb)) = (seed_mean(&coarse), seed_mean(&fine));
+            let pull = (b - a) / ea.hypot(eb);
+            println!(
+                "{name:<11} {MSSM_FINE_TARGET_REL} against {MSSM_TARGET_REL}: {:+.3e}, pull {pull:+.2}",
+                b / a - 1.0
+            );
+            if pull.abs() > MEAN_PULL_LIMIT {
+                failures.push(format!("{name} (budget)"));
+            }
+        }
+    }
+    assert_eq!(
+        seen,
+        ["squarks_mssm", "x1pn2_mssm"],
+        "the rows with a model"
+    );
     assert!(failures.is_empty(), "rows outside the gate: {failures:?}");
 }

@@ -118,7 +118,7 @@ Transitions:
   - Wto2Q-3Jets HT-400to800 and HT-800to1500, by #131's refusal of a `$` veto
     on a card whose `cut_decays = F` exemption varies (`u u > u d~ u d`).
     Filed as
-    [onshell-veto-with-pairing-weighted-cut-refused](../../backlog/feature/onshell-veto-with-pairing-weighted-cut-refused.md).
+    `onshell-veto-with-pairing-weighted-cut-refused` (closed in sprint P).
 - **timeout → ok (1):** aQGC_WPJJWPJJjj_EWK_LO_NPle1, σ/MG 1.007.
 - **refused → ok (1):** QCD-4Jets_HT-100to200, 0.975.
 - **timeout → cap kill (2):** QCD-5Jets_HT-40 and QCD-5Jets_Bin-HT-40, each at
@@ -158,7 +158,7 @@ the benchmarks have not been run, so the item stays open.
 
 Filed by this record:
 - `pin-rust-toolchain` (high; folded into `monthly-toolchain-bumps` and closed by the [toolchain pins](../../tooling/toolchain-pins.md) PR): Rust 1.100 reached CI through the unpinned `@stable` toolchain during the release, and its `needless_range_loop` reddened `main` and #129; three sites were rewritten in #129. The user chose to fix the lints without a pin in this PR.
-- [onshell-veto-with-pairing-weighted-cut-refused](../../backlog/feature/onshell-veto-with-pairing-weighted-cut-refused.md) (the campaign).
+- `onshell-veto-with-pairing-weighted-cut-refused` (closed in sprint P) (the campaign).
 - [zz-ee-sigma-excess-not-attributed](../../backlog/validation/zz-ee-sigma-excess-not-attributed.md) (above).
 - [fixed-beam-pairing-union-sigma-unmeasured](../../backlog/validation/fixed-beam-pairing-union-sigma-unmeasured.md) (J-W1 Found 3).
 - `fixed-beam-reweight-audit-names-wrong-cause` (J-W1 Found 6).
