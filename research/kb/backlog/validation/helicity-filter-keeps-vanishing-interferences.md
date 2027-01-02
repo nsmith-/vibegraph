@@ -1,7 +1,7 @@
 ---
 type: Backlog Item
 title: "The helicity filter keeps combinations whose interference is only rounding"
-description: "In u u~ > u u~ QCD^2==2 six helicity combinations survive against MadGraph's two, which moves a colour flow's share of JAMP2 from 0.637 to 0.682. Cross sections do not move and no event is affected today."
+description: "u u~ > u u~ QCD^2==2 keeps six helicity combinations against MadGraph's two, which moves a colour flow's share of JAMP2 from 0.637 to 0.682. Cross sections and events are not affected today."
 area: validation
 state: open
 priority: low

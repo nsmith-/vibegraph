@@ -176,3 +176,27 @@
   `helicity-filter-keeps-vanishing-interferences`.
 * **Added to the sprint:** the first two of those, given to G2, which already has the fix measured. D1 and
   V1 start from its branch, since they share `diagrams/`.
+* **X1 merged.** Re-run by the orchestrator: `cli_reweight_fixed_beams` passes 3 of 3, and with
+  `select_event` back on the sampling channel's scale all 3 fail, on 73 of 200, 98 of 198 and 95 of 199
+  events, as reported. Not re-run: the label comparison behind
+  [P11](decisions/P11-fixed-beam-labels-at-the-weights-scale.md). Four commit hashes in the report were
+  off in the last digit and are corrected. Closed: `fixed-beam-reweight-audit-names-wrong-cause`.
+* **M0's numbers re-run** with a release binary built here: of 10 000 events a job, 66, 59 and 100 are
+  copies at today's recipe and 12, 11 and 11 at truncation 0 and `share*16`, as its report says.
+* **Wave 2 started early for two sessions** whose inputs are merged: D1
+  (`session_01Cw9VetUwnRo6PVumKAgsjL`) and A1 (`session_01Cw9Ves3ssgCTf6o6yp9FsY`).
+  The `cut_decisions` re-run on R2's head 3f1556c6 passes, with 0 of 240 decisions different on both
+  controls. R2 is merged when its own gate result is in.
+* **S2 merged.** vibegraph is right, and the banked MadGraph sample is an unlucky draw
+  ([P12](decisions/P12-exact-angle-reference-for-two-samples-rows.md)). Checked by the orchestrator with an
+  amplitude of its own and the events of refdata-15: σ 7.196023 against 7.196024 pb, the bank at p 3.0e-3,
+  and exact samples failing against it on 15.8 of 20 seeds. Not re-run: the census of vibegraph's own
+  seeds. Conflict with X1 in `validate_samples.rs`: the deleted census stays deleted. Closed:
+  `ee-to-wpwm-angular-shape-disagrees-with-madgraph-sample`. Filed: `banked-samples-share-one-random-stream`,
+  `exact-references-for-two-body-rows`; the MadEvent reproducer is in `madevent-default-survey-bias.md`.
+* **`smeftsim-charged-cp-odd-contacts-have-no-row` closed** by R1's two rows. Re-run by the orchestrator:
+  `bg_to_twma_ctwim` and `bxg_to_txwpa_ctwim` agree with MadGraph, 2016 graph entries each, worst 6.9e-16.
+* **R2 merged** at 3f1556c6, before its last gate result was in: it adds tests, tables and generators and
+  changes no source file. Re-run by the orchestrator: `cut_decisions`. Not re-run: the MadEvent cross
+  sections and R2's own σ readers. For T1: the comments on `refuse_misset_floor` call MadEvent's τ minimum a
+  limit, and it is only a scale of the map. V1's brief is written.
