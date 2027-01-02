@@ -325,3 +325,6 @@
 * **L4, interim.** MadGraph's rule for a decay without nested parentheses, from its source and 23 cards. Decisions
   [P16](decisions/P16-drop-a-decay-without-a-parent-with-a-warning.md) (drop with a warning) and
   [P17](decisions/P17-sum-two-lines-that-give-one-process.md) (sum equal lines with a warning). L4 commits after D1 and V1.
+* **I1: the four CMS cards missed a region.** Their refusals were right. P15 is amended so that it does not accept such a run.
+  The orchestrator unfolded the four tables itself and found the same single iterations.
+
