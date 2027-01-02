@@ -195,14 +195,21 @@ when one is moved alone: it refuses two values).
 
 ## Found
 
-- **A nested cascade on both sides of a gluon-made pair is still not always read.**
-  `g g > bt bt~`, `bt > ut~ d3~`, `bt~ > ut d3`, both diquarks decaying through `ε` (scratch
-  model, 8 legs, 1.5 TeV a beam): Pythia rejects 100 of 100 of MadEvent's events, fails on 13
-  of 100 of ours (6 rejected, 7 crash), and reads 100 of 100 with no resonance line, which is
-  what the starting commit writes. Every failing event has different lines on `bt` and `bt~` and exactly
-  one of the two inner diquarks listed; other events of that shape are read, so the criterion
-  is not known. Not fixed: for this topology the new record is worse for a shower than the
-  old one.
+- **A nested cascade on both sides of a `bt bt~` pair is not read, on the public toy too.**
+  `bt > ut~ d3~`, `bt~ > ut d3`, both diquarks decaying through `ε`, 8 legs, 1.5 TeV a beam. What
+  decides it is whether `bt` and `bt~` carry the same new line:
+
+  | record written here | `dt dt~ > bt bt~` (toy) | `g g > bt bt~` (scratch gluon model) |
+  |---|---|---|
+  | `bt` and `bt~` share a line | 51 of 51 read | 230 of 230 read |
+  | different lines, both inner diquarks listed | 42 of 130 read | none in the sample |
+  | different lines, one inner diquark listed | 34 of 119 read | 13 of 100 events of a separate sample fail, all of this kind |
+  | different lines, both inner diquarks left out (tried, not kept) | 0 of 119 read | 0 of 70 read |
+  | no resonance line at all | 300 of 300 read | 300 of 300 read |
+
+  So 173 of 300 toy events fail as the code stands, where the starting commit's file, which lists
+  no resonance, is read. Extending the rule to leave out the second inner diquark makes it worse
+  (207 of 300), so it was not made. MadEvent's own file was run for the gluon process only: 100 of 100 rejected.
 - **What an upstream report on the nested record would need.** The failing line is made in
   `addmothers.f` by `fix_s_color_indices`/`fix_tchannel_color`. A public reproducer needs a
   model with a diquark coupled twice through `ε` in a cascade; the committed toy does, and an
