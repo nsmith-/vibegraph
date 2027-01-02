@@ -75,6 +75,14 @@ and `logging::init` builds the layers for it (`logging::Sink`):
   (`FactorizationScale::recorded_in`). `generate` emits `output::GenerateResult`:
   events written and drawn, the file, the sample's σ and the pull against the
   integration (`vibegraph::generate::sample_pull`, the function its log line uses).
+- **The result's size** is set by the card: its process lines, its final-state
+  phase spaces and the iterations drawn. Rows per configuration and per channel
+  are in the artifact, which the object names, and `inspect --ranking` writes
+  them as JSON ([the ranking's schema](../pipeline/ranking-json.md)); the object
+  holds their counts. Each iteration's points per channel are a debug log
+  event. `enumerate`'s is set by the card's subprocesses, its rows per diagram and
+  per configuration being in `diagrams.json`. A card of thousands of subprocesses otherwise ends its stream in a line
+  of tens of megabytes.
 - **The refusal** carries `error_kind` and `message`. `main` emits it in place
   of the `error!` line the text modes print.
 - **Schema rule.** Adding a field keeps `SCHEMA_VERSION`; removing, renaming or

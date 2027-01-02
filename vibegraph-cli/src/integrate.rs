@@ -30,38 +30,38 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::Args;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use vibegraph::amplitude_probe;
 use vibegraph::artifact::{
     channel_map_digest, ChannelGrid, ChannelKey, ChannelMember, ChannelSampler, ConfigShare,
-    EmbeddedModel, IntegrateArtifact, MovedParam, MultiplicityTotal, PdfInput, RunInputs,
-    StoredMaxima, FORMAT_VERSION,
+    EmbeddedModel, IntegrateArtifact, LineZero, MaximaScanRecord, MovedParam, MultiplicityTotal,
+    PdfInput, ProcessLineTotal, RunInputs, ScanOrigin, StoredMaxima, FORMAT_VERSION,
 };
 use vibegraph::config::{process_facts, GlobalConfig, LoadRunCardError};
 use vibegraph::config_share;
 use vibegraph::coupling::scales::{ClosedForms, ScaleChoice};
-use vibegraph::cuts::{detect_unimplemented, Cuts, ForcedResonances};
+use vibegraph::cuts::{detect_unimplemented, missing_et_has_no_leg, Cuts, ForcedResonances};
 use vibegraph::diagrams::artifact::{diagram_set_digest, DiagramArtifact, ENUMERATION_VERSION};
 use vibegraph::diagrams::decay_pairing::select_pairing;
 use vibegraph::diagrams::{
-    enumerate_lines_in, forbidden_onshell_lists, generate_from_proc_card_in, parse_proc_card,
-    DiagramSet, OnShellLists, ParsingOptions, SupportedCard,
+    enumerate_lines_in, forbidden_onshell_lists, parse_proc_card, DiagramSet, OnShellLists,
+    ParsingOptions, SupportedCard,
 };
 use vibegraph::generate::{
     default_max_rule, refuse_single_particle_et, scan_maxima, GenerateAssets, GenerateError,
-    Strategy as SampleStrategy,
+    ScanSummary, Strategy as SampleStrategy,
 };
 use vibegraph::hadronic::{
     compile_classes, compile_subprocesses_with, initial_spin_color_average, process_external_legs,
     refuse_polarized_frame, subprocess_diagrams, ChannelIntegration, FixedBeamIntegrand,
-    InitialState, Observable,
+    InitialState, Observable, ShareResult,
 };
 use vibegraph::helas::eval::{AmplitudeEvaluator, BoundAmplitude};
 use vibegraph::lhef::write::InputsRead;
 use vibegraph::multiplicity::{
-    multiplicity_groups_of_with, multiplicity_maps, refuse_exchanged_beam_orderings,
-    refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, MultiplicityGroups,
-    MultiplicitySum,
+    multiplicity_groups_of_with, multiplicity_maps, part_name, refuse_exchanged_beam_orderings,
+    refuse_mixed_multiplicity, refuse_one_body_final_state, sole_group, DecompositionError,
+    MultiplicityGroups, MultiplicitySum,
 };
 use vibegraph::onshell::{subprocess_vetoes, with_pairing_vetoes};
 use vibegraph::pairing::subprocess_pairing_splits;
@@ -71,11 +71,14 @@ use vibegraph::phasespace::maps::{
     MapChoices, MapOptions, PairOrder, RungOrder, SplitAngle, TauMap,
 };
 use vibegraph::phasespace::{parse_alpha_floor, DEFAULT_ALPHA_FLOOR};
+use vibegraph::process_lines::{self, CutCause, SetLines, SlotTotal, ZeroCause};
 use vibegraph::progress;
 use vibegraph::proton::{FlavorGroups, ProtonBeams, ProtonIntegrand, SampledPointFault};
 use vibegraph::runcard::process_defaults::ProcessFacts;
 use vibegraph::runcard::{BeamMode, RunCard};
-use vibegraph::support::{check_support, zero_coupling_subprocesses, PointCensus, SupportError};
+use vibegraph::support::{
+    check_support, tau_map_suggestion, zero_coupling_subprocesses, PointCensus, SupportError,
+};
 use vibegraph::systematics::request::VariationRequest;
 use vibegraph::ufo::bind::{bind_card_under, IgnoredBecause};
 use vibegraph::ufo::loaded::LoadedModel;
@@ -93,8 +96,9 @@ use crate::assets;
 use crate::error::{err, pdf_error_kind, CliError, ErrorKind};
 use crate::network::NetworkPolicy;
 use crate::output::{
-    self, ChannelKeyObject, ChannelResult, CheckResult, ConfigurationResult, IntegrateResult,
-    IterationResult, ModelRef, MuF, MultiplicityResult, PilotResult, StopDenominator, SurveyResult,
+    self, ChannelKeyObject, CheckResult, IntegrateResult, IterationResult, ModelRef, MuF,
+    MultiplicityResult, PilotResult, ProcessLineResult, SigmaMissing, StopDenominator,
+    SurveyResult,
 };
 use crate::parallel::ParallelArgs;
 use crate::phase::{self, Phase, PhaseName};
@@ -269,7 +273,9 @@ pub(crate) struct MapArgs {
     /// takes `log` where the run card bounds the jets' HT from above below the
     /// collider energy (`0 < htjmax < √s`) on a part with two or more jets: such
     /// a bound forces high-`ŝ` events into forward jets, a tail `inverse-square`
-    /// reaches only through rare heavy weights.
+    /// reaches only through rare heavy weights. It takes `log` too where the cuts
+    /// give `ŝ` no minimum and the diagrams show the cross section finite without
+    /// one.
     #[arg(long = "map-tau", value_enum, default_value_t = TauMapArg::Auto)]
     pub(crate) tau: TauMapArg,
 
@@ -974,21 +980,33 @@ impl std::fmt::Display for FactorizationScale {
     }
 }
 
+/// The factor from `observable`'s unit to the base unit an SI prefix is written
+/// against, and that unit's symbol.
+pub(crate) fn base_unit(observable: Observable) -> (f64, &'static str) {
+    match observable {
+        Observable::CrossSection => (PICOBARN, "b"),
+        Observable::PartialWidth => (GEV, "eV"),
+    }
+}
+
 /// `value ± error` of `observable` in its reported unit (pb, or GeV for a
 /// width), printed by [`fmt_si_measured`] under one SI-prefixed barn or
 /// electronvolt unit: a 9e-6 pb cross section is `8.6812 ± 0.0023 ab`, a
 /// 2e-7 GeV width `200.1 ± 1.2 eV`.
 pub(crate) fn measurement(observable: Observable, value: f64, error: f64) -> String {
-    let (base, unit) = match observable {
-        Observable::CrossSection => (PICOBARN, "b"),
-        Observable::PartialWidth => (GEV, "eV"),
-    };
+    let (base, unit) = base_unit(observable);
     fmt_si_measured(value * base, error * base, unit)
 }
 
 /// What the stored unweighting maxima's scan seed is derived from the
 /// integration seed by.
 const MAXIMA_SCAN_SEED_OFFSET: u64 = 0x5CA7_1A7E;
+
+/// The seed the maxima of an integration at `seed` are scanned on, unless
+/// `scan-maxima` is given one.
+pub(crate) fn maxima_scan_seed(seed: u64) -> u64 {
+    seed ^ MAXIMA_SCAN_SEED_OFFSET
+}
 
 /// The scan budget the stored maxima are scanned under: `generate`'s default
 /// `--scan-points`, so a default generation reads them.
@@ -1040,7 +1058,7 @@ fn scan_stored_maxima(
         &artifact.generate,
         STORED_SCAN_BUDGET,
         default_max_rule(SampleStrategy::Quota),
-        seed ^ MAXIMA_SCAN_SEED_OFFSET,
+        maxima_scan_seed(seed),
         Some(stop),
     ) {
         Ok(maxima) => maxima,
@@ -1104,6 +1122,8 @@ struct RunOutput {
     /// Each final-state phase space's α-survey estimate, in part order; empty
     /// for fixed-energy beams and decays.
     surveys: Vec<Option<SurveyEstimate>>,
+    /// Every process line's own cross section, in card order.
+    process_lines: Vec<ProcessLineTotal>,
     /// Every integrated evaluator's configuration shares.
     configurations: Vec<ConfigShare>,
     /// The parton densities' set and member, at proton beams: the unweighting
@@ -1219,7 +1239,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         let facts = process_facts(&parsed, &model, &lines, pool).map_err(default_card_error)?;
         size_sets(&mut enumeration, &lines.sets);
         enumeration.end();
-        enumerated = Some(lines.sets);
+        enumerated = Some(lines);
         Ok(facts)
     })?;
     let split = if parsed.is_decay() {
@@ -1249,21 +1269,43 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         text: param_card,
         ..
     } = bind_param_card(args.param_card.as_deref(), &model, &model_id.restrict)?;
-    let sets = match sets.or(enumerated) {
-        Some(sets) => sets,
+    let (sets, lines) = match sets {
+        Some(sets) => {
+            let lines = SetLines::of_recorded(&parsed, &sets);
+            (sets, lines)
+        }
         None => {
-            let mut enumeration = phase::start(PhaseName::Enumerate);
-            let sets =
-                generate_from_proc_card_in(&parsed, &model, pool).map_err(enumeration_error)?;
-            size_sets(&mut enumeration, &sets);
-            enumeration.end();
-            sets
+            let enumerated = match enumerated {
+                Some(enumerated) => enumerated,
+                None => {
+                    let mut enumeration = phase::start(PhaseName::Enumerate);
+                    let enumerated =
+                        enumerate_lines_in(&parsed, &model, pool).map_err(enumeration_error)?;
+                    size_sets(&mut enumeration, &enumerated.sets);
+                    enumeration.end();
+                    enumerated
+                }
+            };
+            let lines = SetLines::of_enumeration(&parsed, &enumerated.per_line);
+            (enumerated.sets, lines)
         }
     };
     // `identical_decay_pairing = single` reduces each decay-chain set to MadGraph's
     // one pairing before anything reads it, so the cuts, windows, integrand and
     // artifact all see the same diagrams.
     let sets = select_pairing(sets, rc.identical_decay_pairing());
+    let finals = sets
+        .iter()
+        .flat_map(|s| &s.particles_out)
+        .filter_map(|name| model.particle_id(name))
+        .map(|id| model.particle(id).pdg_code as i32);
+    if missing_et_has_no_leg(&rc, finals).map_err(|e| err(ErrorKind::Card, e.to_string()))? {
+        warn!(
+            "the run card sets misset or missetmax and no subprocess has an outgoing neutrino: \
+             the cut rejects nothing, as in MadGraph, which counts neutrinos alone as missing \
+             momentum (pdgs_as_neutrinos lists further PDG codes to count)"
+        );
+    }
     // Each set is compiled once, across the pool, for the probe and the integrand
     // alike, so the probe's phase holds the run's compiles.
     let mut probe_phase = phase::start(PhaseName::AmplitudeProbe);
@@ -1281,6 +1323,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             args,
             &parsed,
             &sets,
+            &lines,
             precompiled,
             &model,
             &evaluated,
@@ -1292,6 +1335,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             args,
             &parsed,
             &sets,
+            &lines,
             precompiled,
             &model,
             &evaluated,
@@ -1309,6 +1353,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             args,
             &parsed,
             &sets,
+            &lines,
             precompiled,
             &model,
             &evaluated,
@@ -1345,6 +1390,7 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         ));
     }
     let conv = &output.convergence;
+    log_channel_points(conv);
     info!(
         "support:  {} of {} kept points carry weight (effective sample size {:.0}); {} of {} \
          integration points passed the cuts",
@@ -1363,9 +1409,16 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             output.census.degenerate, output.census.evaluated,
         );
     }
+    // Only a proton-beam run draws τ.
+    let suggestion = output
+        .densities
+        .as_ref()
+        .and_then(|_| tau_map_suggestion(output.maps, &sets, &model))
+        .map(|s| format!("; {s}"))
+        .unwrap_or_default();
     // A cross section no point carries, or only a handful do, is not a result:
     // refused before it is printed or banked, so nothing downstream reads it.
-    check_support(conv, output.census).map_err(|e| {
+    let cancelled = check_support(conv, output.census).map_err(|e| {
         let zero = zero_coupling_subprocesses(&sets, &model, &evaluated);
         let cause = if matches!(e, SupportError::MatrixElementZero { .. }) && !zero.is_empty() {
             format!(" ({})", zero.join("; "))
@@ -1374,7 +1427,15 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         };
         err(
             ErrorKind::Support,
-            format!("{e}{cause}; no artifact was written"),
+            format!(
+                "{e}{cause}{}; no artifact was written",
+                match e {
+                    SupportError::TooFewEffective { .. } | SupportError::OneIteration { .. } => {
+                        suggestion.as_str()
+                    }
+                    _ => "",
+                }
+            ),
         )
     })?;
 
@@ -1495,6 +1556,18 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         measurement(observable, sigma_pb, sigma_err_pb)
     ));
 
+    if let Some(cancelled) = cancelled {
+        let (low, high) = cancelled.bounds();
+        let scale = conv.sigma_abs * observable.per_natural_unit();
+        warn!(
+            "{} lies between {:+.3e} and {:+.3e} {}: {cancelled}{suggestion}",
+            observable.symbol(),
+            low * scale,
+            high * scale,
+            observable.unit(),
+        );
+    }
+
     report_configurations(&output.configurations, sigma_pb, observable);
 
     let bank = phase::start(PhaseName::Bank);
@@ -1528,6 +1601,8 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
         sigma_pb,
         sigma_err_pb,
         sigma_abs_pb: Some(conv.sigma_abs * observable.per_natural_unit()),
+        maxima_scan: None,
+        process_lines: Some(output.process_lines),
         chi2_per_dof: output.result.chi2_per_dof,
         multiplicities: output.multiplicities,
         maps: output.maps,
@@ -1561,6 +1636,10 @@ pub(crate) fn run(args: &IntegrateArgs, network: NetworkPolicy) -> Result<(), Cl
             &stop,
         )?
     };
+    artifact.maxima_scan = artifact
+        .stored_maxima
+        .as_ref()
+        .map(|maxima| MaximaScanRecord::of(&artifact, maxima, observable, ScanOrigin::Integration));
 
     std::fs::create_dir_all(&args.out).map_err(|e| {
         err(
@@ -1620,6 +1699,8 @@ pub(crate) fn result_object(
         sigma: artifact.sigma_pb,
         sigma_err: artifact.sigma_err_pb,
         sigma_abs: artifact.sigma_abs_pb,
+        effective_points: run.map(|r| r.effective_points),
+        support_points: run.map(|r| r.support_points),
         chi2_per_dof: artifact.chi2_per_dof,
         mu_f: FactorizationScale::recorded_in(artifact)?.object(),
         seed: artifact.seed,
@@ -1683,18 +1764,15 @@ pub(crate) fn result_object(
                 chi2_per_dof: m.chi2_per_dof,
             })
             .collect(),
-        channels: artifact
-            .channels
-            .iter()
-            .map(|c| ChannelResult {
-                key: channel_key_object(c.key),
-                alpha: c.alpha,
-                neval: c.neval,
-                sigma: c.sigma_pb,
-                sigma_err: c.sigma_err_pb,
-                chi2_per_dof: c.chi2_per_dof,
-            })
-            .collect(),
+        process_lines: artifact
+            .process_lines
+            .as_ref()
+            .map(|lines| recorded_card(artifact).map(|card| line_results(&card, lines)))
+            .transpose()?,
+        maxima_scan: ScanSummary::stored(artifact, observable)
+            .as_ref()
+            .map(Into::into),
+        channel_count: artifact.channels.len(),
         artifact: path.display().to_string(),
         format_version: artifact.format_version,
         enumeration_version: artifact.enumeration_version,
@@ -1703,29 +1781,7 @@ pub(crate) fn result_object(
         vibegraph_version: run.is_some().then_some(env!("VIBEGRAPH_VERSION")),
         diagram_set_digest: artifact.diagram_set_digest.clone(),
         param_card: artifact.param_card.is_some(),
-        configurations: artifact
-            .configurations
-            .iter()
-            .map(|c| ConfigurationResult {
-                set: c.set,
-                label: artifact
-                    .sets
-                    .get(c.set)
-                    .map(DiagramSet::label)
-                    .unwrap_or_default(),
-                configuration: c.configuration,
-                diagrams: c.diagrams.clone(),
-                contact_diagrams: c.contact_diagrams.clone(),
-                members: c.members.iter().map(|m| m.set).collect(),
-                sigma: c.sigma,
-                sigma_err: c.sigma_err,
-                share: if artifact.sigma_pb != 0.0 {
-                    c.sigma / artifact.sigma_pb
-                } else {
-                    0.0
-                },
-            })
-            .collect(),
+        configuration_count: artifact.configurations.len(),
     })
 }
 
@@ -1739,15 +1795,19 @@ pub(crate) fn observable_of(parsed: &SupportedCard) -> Observable {
     }
 }
 
-/// What a saved run's integral measures, as the proc card it records says.
-pub(crate) fn recorded_observable(artifact: &IntegrateArtifact) -> Result<Observable, CliError> {
-    let parsed = parse_proc_card(&artifact.proc_card, &ParsingOptions::default()).map_err(|e| {
+/// The proc card a saved run records.
+fn recorded_card(artifact: &IntegrateArtifact) -> Result<SupportedCard, CliError> {
+    parse_proc_card(&artifact.proc_card, &ParsingOptions::default()).map_err(|e| {
         err(
             ErrorKind::Artifact,
             format!("cannot parse the proc card the artifact records: {e}"),
         )
-    })?;
-    Ok(observable_of(&parsed))
+    })
+}
+
+/// What a saved run's integral measures, as the proc card it records says.
+pub(crate) fn recorded_observable(artifact: &IntegrateArtifact) -> Result<Observable, CliError> {
+    Ok(observable_of(&recorded_card(artifact)?))
 }
 
 pub(crate) fn channel_key_object(key: ChannelKey) -> ChannelKeyObject {
@@ -1895,6 +1955,7 @@ fn integrate_proton(
     args: &IntegrateArgs,
     parsed: &SupportedCard,
     sets: &[DiagramSet],
+    lines: &SetLines,
     precompiled: Vec<Option<AmplitudeEvaluator>>,
     model: &UFOModel,
     evaluated: &EvaluatedModel,
@@ -1923,6 +1984,7 @@ fn integrate_proton(
         args,
         parsed,
         sets,
+        lines,
         precompiled,
         model,
         evaluated,
@@ -1958,6 +2020,7 @@ fn integrate_hadronic(
     args: &IntegrateArgs,
     parsed: &SupportedCard,
     sets: &[DiagramSet],
+    lines: &SetLines,
     precompiled: Vec<Option<AmplitudeEvaluator>>,
     model: &UFOModel,
     evaluated: &EvaluatedModel,
@@ -1973,7 +2036,11 @@ fn integrate_hadronic(
     let sqrt_s_had = beams.sqrt_s();
 
     let mut compile = phase::start(PhaseName::Compile);
-    let MultiplicityGroups { groups, vetoes } = multiplicity_groups_of_with(
+    let MultiplicityGroups {
+        groups,
+        vetoes,
+        left_out,
+    } = multiplicity_groups_of_with(
         sets.to_vec(),
         precompiled,
         &forbidden_onshell(parsed, model)?,
@@ -1981,7 +2048,7 @@ fn integrate_hadronic(
         evaluated,
         rc,
     )
-    .map_err(|e| err(ErrorKind::Process, e))?;
+    .map_err(|e| err(decomposition_kind(&e), e.to_string()))?;
     if let Some(request) = systematics {
         refuse_single_particle_et(request, &groups).map_err(|e| {
             err(
@@ -2049,6 +2116,12 @@ fn integrate_hadronic(
             .map_err(|e| err(ErrorKind::Card, format!("run card scale prescription: {e}")))?;
         parts.push(integ);
     }
+    let part_lines = groups
+        .iter()
+        .zip(&mut parts)
+        .map(|(part, integ)| lines.split_part(part, integ, sets, model))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| err(ErrorKind::Process, e))?;
     let mut integ = MultiplicitySum::new(parts);
     integ.set_grid_rule(args.grid.rule()?);
     integ.set_min_refine_accepted(args.grid.min_refine_accepted);
@@ -2067,6 +2140,7 @@ fn integrate_hadronic(
     let mut survey = phase::start(PhaseName::AlphaSurvey);
     survey.size("points_per_iteration", n_survey);
     survey.size("iterations", ADAPT_ITERS);
+    integ.stop_at_fault(&tui::stop_signal());
     integ.adapt_alphas(seed, n_survey, ADAPT_ITERS, ADAPT_DAMPING);
     refuse_sampled_fault(integ.fault())?;
     survey.end();
@@ -2085,6 +2159,40 @@ fn integrate_hadronic(
         report_multiplicities(&multiplicities);
     }
     let surveys = compare_surveys(&integ, &multiplicities);
+    let passed = integ.groups_passed_cuts();
+    let slots = process_lines::hadronic_totals(
+        lines,
+        &part_lines,
+        &groups,
+        &left_out,
+        &integ,
+        &per_channel,
+        &convergence.shares,
+        &passed,
+        (sets, model, evaluated),
+    );
+    warn_zeroed_lines(parsed, &slots);
+    let causes = process_lines::part_causes(&groups, &integ, &per_channel, &passed);
+    for ((part, cause), held) in multiplicities.iter().zip(&causes).zip(&part_lines) {
+        // A part whose lines are all zero was reported with them.
+        let told = held.slots().iter().all(|&s| slots[s].zero.is_some());
+        if let (Some(cause @ ZeroCause::Cuts(_)), false) = (cause, told) {
+            warn!("{} have no cross section: {cause}", part_label(part));
+        }
+    }
+    for part in &left_out {
+        let held = lines
+            .slots_of(part, sets, model)
+            .map_err(|e| err(ErrorKind::Process, e))?;
+        let told = held.iter().all(|&s| slots[s].zero.is_some());
+        if let (Some(unmet), false) = (process_lines::part_unmet_minimum(part), told) {
+            warn!(
+                "{} left out of the sum: {}",
+                part_name(part),
+                ZeroCause::Cuts(CutCause::Minimum(unmet))
+            );
+        }
+    }
     let (configurations, members) = config_share::hadronic(
         sets,
         &groups,
@@ -2125,6 +2233,7 @@ fn integrate_hadronic(
         census,
         multiplicities,
         surveys,
+        process_lines: line_totals(&slots, Observable::CrossSection.per_natural_unit()),
         configurations,
     }))
 }
@@ -2162,6 +2271,23 @@ fn end_vegas(mut phase: Phase, convergence: &ConvergenceReport) {
     phase.end();
 }
 
+/// Log where each iteration's points went, one debug event per iteration: per
+/// channel, in the artifact's channel order, the points drawn, the points the
+/// cuts passed and the floor (in drawn points) the allocation held it to, the
+/// last empty for a single-channel run. Each list is the text of a JSON array.
+fn log_channel_points(convergence: &ConvergenceReport) {
+    for (i, record) in convergence.per_iteration.iter().enumerate() {
+        debug!(
+            iteration = i + 1,
+            kept = record.kept,
+            channel_points = ?record.channel_points,
+            channel_accepted = ?record.channel_accepted,
+            channel_floors = ?record.channel_floors,
+            "points per channel"
+        );
+    }
+}
+
 /// The refusal a sampled point of an integrand ran into, if any: the points it
 /// weighted zero were ones MadEvent stops on, so the run holds no estimate.
 fn refuse_sampled_fault(fault: Option<&SampledPointFault>) -> Result<(), CliError> {
@@ -2197,15 +2323,24 @@ fn multiplicity_totals(
         .collect()
 }
 
-/// The line `integrate` reports a part's total on, and `inspect` repeats.
-pub(crate) fn multiplicity_line(part: &MultiplicityTotal) -> String {
+/// A part by its outgoing legs, the process numbers it integrates and its
+/// outgoing masses.
+fn part_label(part: &MultiplicityTotal) -> String {
     let ids: Vec<String> = part.process_ids.iter().map(|id| format!("@{id}")).collect();
     let masses: Vec<String> = part.final_masses.iter().map(|m| format!("{m}")).collect();
     format!(
-        "{} outgoing legs ({}; masses {} GeV): σ = {} over {} channels",
+        "{} outgoing legs ({}; masses {} GeV)",
         part.final_state,
         ids.join(" "),
         masses.join(", "),
+    )
+}
+
+/// The line `integrate` reports a part's total on, and `inspect` repeats.
+pub(crate) fn multiplicity_line(part: &MultiplicityTotal) -> String {
+    format!(
+        "{}: σ = {} over {} channels",
+        part_label(part),
         measurement(Observable::CrossSection, part.sigma_pb, part.sigma_err_pb),
         part.channels,
     )
@@ -2214,6 +2349,92 @@ pub(crate) fn multiplicity_line(part: &MultiplicityTotal) -> String {
 fn report_multiplicities(parts: &[MultiplicityTotal]) {
     for part in parts {
         info!("{}", multiplicity_line(part));
+    }
+}
+
+/// The run's line slots as the artifact records them, scaled by `unit`, in card
+/// order.
+fn line_totals(slots: &[SlotTotal], unit: f64) -> Vec<ProcessLineTotal> {
+    let mut out: Vec<ProcessLineTotal> = slots
+        .iter()
+        .map(|slot| ProcessLineTotal {
+            lines: slot.lines.clone(),
+            sigma: slot.integral * unit,
+            sigma_err: slot.std_dev * unit,
+            zeroed_by: slot.zero.as_ref().map(|cause| match cause {
+                ZeroCause::Cuts(cuts) => LineZero::Cuts {
+                    cut: match cuts {
+                        CutCause::Minimum(unmet) => Some(unmet.cut.to_string()),
+                        CutCause::OneBody | CutCause::Unnamed => None,
+                    },
+                    why: cause.to_string(),
+                },
+                ZeroCause::VanishingMatrixElement => LineZero::VanishingMatrixElement,
+                ZeroCause::NoWeight => LineZero::NoWeight,
+            }),
+        })
+        .collect();
+    out.sort_by_key(|total| total.lines.first().copied());
+    out
+}
+
+/// The result's entry for every process line of `card`, from the artifact's
+/// `totals`.
+///
+/// Lines totalled together have no cross section of their own, unless the total
+/// is zero, which makes each of theirs zero.
+fn line_results(card: &SupportedCard, totals: &[ProcessLineTotal]) -> Vec<ProcessLineResult> {
+    let mut out: Vec<ProcessLineResult> = totals
+        .iter()
+        .flat_map(|total| {
+            let (sigma, sigma_err) = (total.sigma, total.sigma_err);
+            let known = total.lines.len() == 1 || total.zeroed_by.is_some();
+            total.lines.iter().map(move |&line| ProcessLineResult {
+                line: line + 1,
+                process: card.processes[line].to_string(),
+                process_id: card.processes[line].id,
+                sigma: known.then_some(sigma),
+                sigma_err: known.then_some(sigma_err),
+                sigma_missing: (!known).then(|| SigmaMissing::LinesShareProcessNumber {
+                    lines: total.lines.iter().map(|l| l + 1).collect(),
+                    sigma,
+                    sigma_err,
+                }),
+                zeroed_by: total.zeroed_by.as_ref().map(Into::into),
+            })
+        })
+        .collect();
+    out.sort_by_key(|entry| entry.line);
+    out
+}
+
+/// The kind of a card that has no decomposition to integrate: cuts that remove
+/// every phase space leave a run without support, as they do when the sampling
+/// finds it.
+pub(crate) fn decomposition_kind(error: &DecompositionError) -> ErrorKind {
+    match error {
+        DecompositionError::CutsRejectAll(_) => ErrorKind::Support,
+        DecompositionError::Refused(_) => ErrorKind::Process,
+    }
+}
+
+/// Warn of every process line that contributes nothing to the run, with why.
+/// A line whose single-particle phase space was left out of the sum was warned
+/// of when it was.
+fn warn_zeroed_lines(parsed: &SupportedCard, slots: &[SlotTotal]) {
+    for slot in slots {
+        let Some(cause) = &slot.zero else { continue };
+        if *cause == ZeroCause::Cuts(CutCause::OneBody) {
+            continue;
+        }
+        for &line in &slot.lines {
+            let process = &parsed.processes[line];
+            warn!(
+                "`{process}` (process line {}, @{}) has no cross section: {cause}",
+                line + 1,
+                process.id,
+            );
+        }
     }
 }
 
@@ -2276,6 +2497,7 @@ fn integrate_fixed_energy(
     args: &IntegrateArgs,
     parsed: &SupportedCard,
     sets: &[DiagramSet],
+    lines: &SetLines,
     precompiled: Vec<Option<AmplitudeEvaluator>>,
     model: &UFOModel,
     evaluated: &EvaluatedModel,
@@ -2340,6 +2562,16 @@ fn integrate_fixed_energy(
     let mut integ = FixedBeamIntegrand::new(amps, &cuts, initial, final_masses, spin_color_avg);
     integ.use_onshell_veto(&vetoes, evaluated);
     integ.use_pairing_weights(&pairing_splits, evaluated);
+    if lines.slots().len() > 1 {
+        // One subprocess per set that has diagrams, in order.
+        let line_of = sets
+            .iter()
+            .zip(lines.slot_of())
+            .filter(|(set, _)| !set.diagrams.is_empty())
+            .map(|(_, &slot)| slot)
+            .collect();
+        integ.use_process_lines(line_of, lines.slots().len());
+    }
     integ.set_map_options(args.maps.options());
     integ.set_grid_rule(args.grid.rule()?);
     integ.set_min_refine_accepted(args.grid.min_refine_accepted);
@@ -2362,10 +2594,12 @@ fn integrate_fixed_energy(
     let mut survey = phase::start(PhaseName::AlphaSurvey);
     survey.size("points_per_iteration", n_survey);
     survey.size("iterations", ADAPT_ITERS);
+    integ.stop_at_fault(tui::stop_signal());
     {
         let _group = progress::enter_group(sole_group(sets, Some(diagrams.len())));
         integ.use_multichannel(&diagrams, evaluated, n_survey, ADAPT_ITERS, seed);
     }
+    refuse_sampled_fault(integ.fault())?;
     survey.end();
     // A process with no diagram to map keeps flat RAMBO, which draws its angles
     // isotropically and has no chain: the legacy choices describe it exactly.
@@ -2380,6 +2614,21 @@ fn integrate_fixed_energy(
     end_vegas(vegas, &convergence);
     let configurations_phase = phase::start(PhaseName::Configurations);
     let census = integ.census();
+    let slots = process_lines::fixed_energy_totals(
+        lines,
+        ShareResult {
+            integral: result.integral,
+            std_dev: result.std_dev,
+        },
+        convergence
+            .shares
+            .get(integ.configuration_share_count()..)
+            .unwrap_or_default(),
+        (sets, model, evaluated),
+    );
+    if census.passed_cuts > 0 {
+        warn_zeroed_lines(parsed, &slots);
+    }
     let (configurations, members) = config_share::fixed_energy(
         sets,
         &evals,
@@ -2423,6 +2672,7 @@ fn integrate_fixed_energy(
         census,
         multiplicities: Vec::new(),
         surveys: Vec::new(),
+        process_lines: line_totals(&slots, initial.observable().per_natural_unit()),
         configurations,
     }))
 }

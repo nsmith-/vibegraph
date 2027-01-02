@@ -82,8 +82,9 @@ fn refused_cases() -> [Case<'static>; 4] {
             extra_args: &[],
         },
         Case {
-            name: "a forbidden propagator on a decay",
-            proc_card: "import model sm\ngenerate e+ e- > z h, h > e+ e- mu+ mu- $ z\n",
+            name: "two decays that differ only in what they forbid",
+            proc_card:
+                "import model sm\ngenerate e+ e- > z z, z > e+ e- mu+ mu- $ z, z > e+ e- mu+ mu-\n",
             run_card_extra: "",
             extra_args: &[],
         },

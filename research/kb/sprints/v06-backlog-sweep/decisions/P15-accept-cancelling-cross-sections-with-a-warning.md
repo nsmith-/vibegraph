@@ -14,7 +14,7 @@ Changes an outcome users see: an exit code 2 without an artifact becomes a resul
 by the user.** Being built by I1.
 
 **Question.** A run is refused when `(Σw)²/Σw²` is below 20. With signed weights that number also falls when the
-weights cancel. Four CMS cards were refused this way after 10 to 71 hours each.
+weights cancel. Four CMS cards were refused by this rule after 10 to 71 hours each, for another reason (below).
 
 **Options.** Count the sample on |w|, and accept with a warning (chosen). Keep the refusal and name
 cancellation in its message. Lower the floor.
@@ -36,7 +36,19 @@ that the target was on Σ|w|, and how large the error is relative to σ.
 **Also decided: no early end.** A linear projection of today's number would wrongly stop 36 of 60 acceptable runs of
 one card, and the safe rule catches 5 of 36 refused ones. The cost is accepted.
 
+**Amended the same day: not when one iteration sets the error.** The validator's tables of the four refused CMS cards (709, 764,
+136, 726) show something else than cancellation. One iteration holds most of the variance (I1: 85 to 93%; the orchestrator's
+cruder count: 67 to 86%), and its value equals its error, which is what a single point gives. So a region was missed and
+then hit once. The first form of this decision would have accepted 709. A cancelling run is therefore
+accepted only if no kept iteration carries more than max(1/2, 3/(k+2)) of the variance, where k is the number of kept
+iterations: 3/4 for two, 3/5 for three, half from four up. On I1's groups that refuses 3 to 5% of honest runs at any k from 2 to 6, and 13 to
+23% of the spiking ones, so most short spiking runs still pass with the warning. **The four cards stay
+refused,** with a message that gives this reason.
+
+**The cause on 709** (I1, on one subprocess of the card): the automatic draw of ŝ puts nearly all points at low ŝ, and the operator's
+interference lies at high ŝ. With `--map-tau log` the effective sample goes from about 12 to 10⁵. The message suggests that flag.
+
 **Precedent.** None on signed weights. The guard's own reason is a number "set by those few draws"
 (`support.rs`), which is not the case here.
 
-**To undo.** Revert I1's commit for the guard. The two keys of the result record can stay.
+**To undo.** Revert I1's two commits for the guard together. The two keys of the result record can stay.

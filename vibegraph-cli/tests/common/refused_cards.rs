@@ -42,6 +42,7 @@ pub enum Today {
     #[allow(dead_code)]
     Deviates { target_rel: f64 },
     /// Refused, with this phrase in the message.
+    #[allow(dead_code)]
     Refuses(&'static str),
     /// Refused, and MadEvent's number is no cross section.
     #[allow(dead_code)]
@@ -55,11 +56,14 @@ pub struct Table {
 
 #[derive(Deserialize)]
 pub struct Row {
-    /// The proc card's lines after `import model sm`.
+    /// The proc card's lines, after `import model sm` where they import no other.
     pub proc_lines: Vec<String>,
     /// The committed base card, and the `key=value;...` set on it.
     pub run_card: String,
     pub overrides: String,
+    /// `block code value` entries set on the model's default parameter card.
+    #[serde(default)]
+    pub params: Vec<String>,
     /// Each parameter as MadGraph wrote it for its Fortran.
     #[allow(dead_code)]
     pub compiled: BTreeMap<String, String>,
@@ -194,16 +198,34 @@ fn integrated(name: &str, output: &Output) -> (f64, f64) {
 impl Row {
     fn integrate(&self, dir: &Path, name: &str, extra: &str, seed: u64, target_rel: f64) -> Output {
         let proc_card = dir.join(format!("{name}_proc_card.dat"));
-        let text = format!("import model sm\n{}\n", self.proc_lines.join("\n"));
+        let imports = self
+            .proc_lines
+            .iter()
+            .any(|l| l.starts_with("import model"));
+        let model = if imports { "" } else { "import model sm\n" };
+        let text = format!("{model}{}\n", self.proc_lines.join("\n"));
         std::fs::write(&proc_card, text).unwrap();
         let run_card = dir.join(format!("{name}_run_card.dat"));
         std::fs::write(&run_card, self.run_card_text(extra)).unwrap();
+        let param_card = dir.join(format!("{name}_param_card.dat"));
+        let entries = self.params.iter().map(|entry| {
+            let (block, value) = entry.split_once(' ').unwrap();
+            format!("Block {block}\n  {value}\n")
+        });
+        std::fs::write(&param_card, entries.collect::<String>()).unwrap();
+        let params: &[&std::ffi::OsStr] = if self.params.is_empty() {
+            &[]
+        } else {
+            &["--param-card".as_ref(), param_card.as_ref()]
+        };
         common::vibegraph(dir, dir)
             .pdf_data_path(pdf_dir())
             .args(["integrate", "--no-network", "--no-maxima-scan", "--force"])
             .arg(&proc_card)
             .arg("--run-card")
             .arg(&run_card)
+            .args(params)
+            .args(["--ufo-dir".as_ref(), ufo_dir().as_os_str()])
             .arg("--out")
             .arg(dir.join(format!("{name}_{seed}")))
             .args(["--seed", &seed.to_string()])
@@ -249,6 +271,11 @@ impl Row {
         }
         lines.join("\n") + "\n"
     }
+}
+
+/// MadGraph's own models, for a row that imports one.
+fn ufo_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/refs/mg5amcnlo/models")
 }
 
 /// The fetched PDF sets. A fixed-energy row reads none.

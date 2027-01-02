@@ -74,3 +74,17 @@ refusals cost 9.8–71 h each.
 **709 and 760 are the same card** (validator, 2027-01-02: run, proc and param cards equal by value, one model;
 MadGraph gives -1.284e-3 pb for both). "709's run card" above is wrong: one was refused and the other accepted because of the run
 (fixed budget against a target of 0.01), not the card.
+
+**Diagnosed from the iteration tables (sprint P's I1, 2027-01-02): a missed region, not cancellation.** On 709, 764, 136 and 726
+one iteration holds most of the variance, with a value equal to its error: one point. On three of the
+four the other iterations lie below MadGraph in size. Which channel it is, is being looked for on a reduced 709.
+
+**The cause on a reduced 709 is the τ map** (I1, 2027-01-02): `u u > d d e+ mu+ ve vm` with `T1^2==1`, 1M points × 10. The automatic
+inverse-square draw passes 0.1% of its first points through the cuts, 121 of 124 channels never collect the 64 accepted points they need to train, and
+the heaviest iteration is set by one point at √ŝ of 1.3 to 6.5 TeV. It reads −125(37), refused, −162(44) and −161(23) ab. With `--map-tau log` two seeds
+read −189.64(60) and −189.65(43), with 10⁵ effective points. No MadGraph number for it yet, and no full card was run. 764 is the same process.
+136 and 726 are WZ, where the rule may already choose `log`: being checked.
+
+**The gap to MadGraph is MadGraph's estimator (sprint P, I1, 2027-01-02).** One subprocess with 709's operator, slices in √ŝ summed, Σ|w| in ab: ours with the logarithmic map 298.7 ± 0.4 (five seeds); MadGraph 3.5.7 as reported
+292.4 ± 0.4; its survey alone with fixed points, combined by points, 299.2 ± 0.3 (one seed a slice; more are running). MadGraph weights each iteration by (mean/error)², in 3.7.1 too (`dsample.f:303`), which favours iterations that
+missed a spike. Unsliced, it reads 4% low in σ at 2000 events with a quoted error of 0.6%. So the references of the signed cards at low statistics may be low by more than their errors.

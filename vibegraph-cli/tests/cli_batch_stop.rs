@@ -77,6 +77,8 @@ fn a_fixed_budget_run_says_so() {
     assert!(r["rel_err_scaled"].as_f64().unwrap() >= quoted * (1.0 - 1e-12));
     // No weight of `e+ e- > mu+ mu-` is negative, so Σ|w| is σ to the bit.
     assert_eq!(r["sigma_abs"].as_f64(), r["sigma"].as_f64());
+    assert!(r["support_points"].as_f64().unwrap() > 20.0, "{r}");
+    assert_eq!(r["effective_points"], r["support_points"]);
     assert_eq!(r["stop_denominator"], Value::Null);
 }
 

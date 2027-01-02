@@ -94,4 +94,3 @@ private ([dispatch](sessions/dispatch.md), "Private inputs").
   `is_a_nu`. The orchestrator read the diff. See [P4](decisions/P4-misset-counts-neutrinos-and-refuses-other-invisibles.md).
 - Cards 709 and 760 are the same card, and so are 425 and 427.
 - Not available: 3.7.1 readings of 408, 410, 195 and 787, and the kT dump (S1 regenerated that one).
-

@@ -27,3 +27,7 @@ MadGraph accepts this card, so this is a parity gap. Detail:
 Kept as low-priority parity work (user, 2026-10-09). Only a non-default card
 reaches it, and the behaviour it would reproduce is a cut that depends on the
 integration channel, an artefact of MadEvent's sampling rather than physics.
+
+**Sprint P's T1 (2027-01-02):** the refusal may rest on a misreading. MadEvent's `xqcut` τ minimum is the scale of a sampling map on proton beams and removes no phase space
+([P20](../../sprints/v06-backlog-sweep/decisions/P20-drop-three-refusals-that-rest-on-madevents-smin.md)). Not checked on this card. K1 found the same by reading, and expects stock MadEvent to read low where that scale lies far above the cuts, so a
+reference would need a run with it capped ([P23](../../sprints/v06-backlog-sweep/decisions/P23-two-smin-rows-compare-with-madevent-capped.md)). If so, `closes_when` asks for the wrong thing: there is no per-channel floor to reproduce.

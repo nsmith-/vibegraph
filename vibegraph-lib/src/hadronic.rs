@@ -1005,12 +1005,14 @@ pub fn process_external_legs(
         .iter()
         .enumerate()
         .map(|(i, &id)| {
-            let pdg = model.particle(id).pdg_code as i32;
+            let particle = model.particle(id);
+            let pdg = particle.pdg_code as i32;
             let mass = evaluated.mass(id);
             if i < eval.n_in() {
                 ExternalLeg::incoming(pdg, mass)
             } else {
-                ExternalLeg::outgoing(pdg, mass)
+                let neutral = particle.charge == 0.0 && particle.color.abs() == 1;
+                ExternalLeg::outgoing(pdg, mass).with_neutral_colourless(neutral)
             }
         })
         .collect()
@@ -1888,23 +1890,32 @@ pub(crate) fn enhancement_weights(
 /// Inactive until [`begin`](Self::begin), so a point evaluated for anything but
 /// an integration's shares pays nothing for it.
 ///
+/// After the configurations' parts an integrand may lay out one part per process
+/// line its terms come from ([`add_to_line`](Self::add_to_line)): a second
+/// partition of the same terms, scaled with the first and not counted in the
+/// sum the scale is read off.
+///
 /// The parts are zero between points: [`finish`](Self::finish) clears what
 /// [`split`](Self::split) wrote, so a point that records no term (a rejected
 /// one) touches no part.
 pub(crate) struct ShareSplit {
     on: Cell<bool>,
     written: Cell<bool>,
+    /// How many leading parts partition the value over the configurations.
+    configurations: usize,
     parts: RefCell<Vec<f64>>,
     weights: RefCell<Vec<f64>>,
 }
 
 impl ShareSplit {
-    /// `len` parts in all, and room for `widest` configuration weights.
-    pub(crate) fn new(len: usize, widest: usize) -> Self {
+    /// `configurations` parts over the configurations and `lines` over the
+    /// process lines, and room for `widest` configuration weights.
+    pub(crate) fn new(configurations: usize, lines: usize, widest: usize) -> Self {
         ShareSplit {
             on: Cell::new(false),
             written: Cell::new(false),
-            parts: RefCell::new(vec![0.0; len]),
+            configurations,
+            parts: RefCell::new(vec![0.0; configurations + lines]),
             weights: RefCell::new(vec![0.0; widest]),
         }
     }
@@ -1952,6 +1963,12 @@ impl ShareSplit {
         }
     }
 
+    /// Count `amount` of the terms [`split`](Self::split) records as process
+    /// line slot `slot`'s.
+    pub(crate) fn add_to_line(&self, slot: usize, amount: f64) {
+        self.parts.borrow_mut()[self.configurations + slot] += amount;
+    }
+
     /// End a point whose value was `value`: add each part's share of it into
     /// `out`, the parts scaled by `value` over their own sum, so the shares sum
     /// to `value` whatever constant factors stand between the terms and it.
@@ -1962,7 +1979,9 @@ impl ShareSplit {
             return;
         }
         let mut parts = self.parts.borrow_mut();
-        add_shares(&parts, value, |s, share| out[s] += share);
+        add_shares(&parts, self.configurations, value, |s, share| {
+            out[s] += share
+        });
         parts.fill(0.0);
     }
 
@@ -1986,6 +2005,7 @@ impl ShareSplit {
     /// `saved`, `written` being what that returned: each part's share of
     /// `value` handed to `add` with its index.
     pub(crate) fn finish_saved(
+        &self,
         written: bool,
         saved: &[f64],
         value: f64,
@@ -1995,17 +2015,17 @@ impl ShareSplit {
             debug_assert!(value == 0.0, "a point of value {value} recorded no term");
             return;
         }
-        add_shares(saved, value, add);
+        add_shares(saved, self.configurations, value, add);
     }
 }
 
-/// Each of `parts`' share of `value`, the parts scaled by `value` over their
-/// own sum, handed to `add` with its index.
-fn add_shares(parts: &[f64], value: f64, mut add: impl FnMut(usize, f64)) {
+/// Each of `parts`' share of `value`, the parts scaled by `value` over the sum
+/// of the first `configurations` of them, handed to `add` with its index.
+fn add_shares(parts: &[f64], configurations: usize, value: f64, mut add: impl FnMut(usize, f64)) {
     if value == 0.0 {
         return;
     }
-    let total: f64 = parts.iter().sum();
+    let total: f64 = parts[..configurations].iter().sum();
     debug_assert!(total != 0.0, "a point of value {value} recorded no term");
     if total != 0.0 {
         let scale = value / total;
@@ -2366,6 +2386,9 @@ pub struct FixedBeamIntegrand<'a> {
     alpha_s_dependent: bool,
     /// The first refusal a sampled point ran into ([`FixedBeamIntegrand::fault`]).
     fault: OnceLock<SampledPointFault>,
+    /// Raised with the first fault ([`stop_at_fault`](Self::stop_at_fault)); a
+    /// signal nobody reads until a caller installs its own.
+    fault_stop: StopSignal,
     /// Whether no leg of any subprocess is polarized, so the matrix element is
     /// summed over every helicity of every external state.
     unpolarized: bool,
@@ -2399,6 +2422,11 @@ pub struct FixedBeamIntegrand<'a> {
     /// The multichannel map at the lane width, under the scalar one's selection
     /// weights; none at one lane or under the flat map.
     lane_combiner: LaneCombiner,
+    /// Per subprocess, the process line its term belongs to, below
+    /// `line_count`; empty where values are not split over lines
+    /// ([`use_process_lines`](Self::use_process_lines)).
+    line_of: Vec<usize>,
+    line_count: usize,
     /// Per subprocess, its first part of a point's split over configurations
     /// ([`ShareSplit`]), and the total last.
     share_offsets: Vec<usize>,
@@ -2725,6 +2753,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             config_weights: None,
             alpha_s_dependent: false,
             fault: OnceLock::new(),
+            fault_stop: StopSignal::new(),
             unpolarized,
             map_options: MapOptions::default(),
             maps: None,
@@ -2736,6 +2765,8 @@ impl<'a> FixedBeamIntegrand<'a> {
             lane_width: LaneWidth::One,
             lane_combiner: LaneCombiner::none(),
             share_offsets,
+            line_of: Vec::new(),
+            line_count: 0,
         }
     }
 
@@ -2976,7 +3007,8 @@ impl<'a> FixedBeamIntegrand<'a> {
                 .collect(),
             census: CensusCell::default(),
             shares: ShareSplit::new(
-                self.share_count(),
+                self.configuration_share_count(),
+                self.line_count,
                 self.subs
                     .iter()
                     .map(|s| s.evaluator().n_configs())
@@ -2990,9 +3022,30 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// The parts [`value_in_channel_shared`](Self::value_in_channel_shared)
     /// splits a value into: per subprocess, in subprocess order, one per
     /// integration configuration of its evaluator (the order `AMP2` takes) and
-    /// one for the weight no configuration carried.
+    /// one for the weight no configuration carried; then, under
+    /// [`use_process_lines`](Self::use_process_lines), one per process line.
     pub fn share_count(&self) -> usize {
+        self.configuration_share_count() + self.line_count
+    }
+
+    /// The leading parts of [`share_count`](Self::share_count) that partition a
+    /// value over the configurations.
+    pub fn configuration_share_count(&self) -> usize {
         self.share_offsets.last().copied().unwrap_or(0)
+    }
+
+    /// Split every value over the process lines as well: `line_of[i]` is the
+    /// line, in `0..lines`, subprocess `i`'s term belongs to.
+    ///
+    /// # Panics
+    ///
+    /// Unless `line_of` holds one line below `lines` per subprocess.
+    pub fn use_process_lines(&mut self, line_of: Vec<usize>, lines: usize) {
+        assert_eq!(line_of.len(), self.subs.len(), "one line per subprocess");
+        assert!(line_of.iter().all(|&l| l < lines), "a line below {lines}");
+        self.line_of = line_of;
+        self.line_count = lines;
+        self.reset_scratch();
     }
 
     /// Subprocess `i`'s first part in [`share_count`](Self::share_count)'s
@@ -3315,6 +3368,22 @@ impl<'a> FixedBeamIntegrand<'a> {
     /// Keep `fault` unless an earlier one is kept already.
     fn record_fault(&self, fault: SampledPointFault) {
         let _ = self.fault.set(fault);
+        self.fault_stop.request();
+    }
+
+    /// Keep the refusal a debug build injects at the point just evaluated, if
+    /// any ([`crate::fault_point`]).
+    fn inject_fault(&self) {
+        if let Some(fault) = crate::fault_point::at_point() {
+            self.record_fault(fault);
+        }
+    }
+
+    /// Raise `stop` at the first sampled-point [`fault`](Self::fault), so a
+    /// loop that reads it ends at its next check instead of spending its
+    /// budget on a run that will be refused.
+    pub fn stop_at_fault(&mut self, stop: StopSignal) {
+        self.fault_stop = stop;
     }
 
     /// The uniforms the active phase-space map consumes as one mixture: `4n` for
@@ -3412,6 +3481,16 @@ impl<'a> FixedBeamIntegrand<'a> {
                 enhancement_weights(vetoed_of(&sc.vetoed, i), sub, ext, None, w)
             }),
         }
+        self.count_in_line(sc, i, term);
+    }
+
+    /// Count subprocess `i`'s `term`, already split over its configurations, as
+    /// its process line's, where the integrand keeps lines
+    /// ([`use_process_lines`](Self::use_process_lines)).
+    fn count_in_line(&self, sc: &FixedBeamScratch<'a>, i: usize, term: f64) {
+        if let Some(&line) = self.line_of.get(i) {
+            sc.shares.add_to_line(line, term);
+        }
     }
 
     /// The integrand value at a VEGAS point `u ∈ [0,1]^ndim`, in natural units
@@ -3444,6 +3523,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             self.prefactor() * weight * m2
         };
         sc.census.passed(value);
+        self.inject_fault();
         value
     }
 
@@ -3517,7 +3597,16 @@ impl<'a> FixedBeamIntegrand<'a> {
                 let scale_u: Vec<f64> = (0..scale_ndim)
                     .map(|_| scale_draw.borrow_mut().next_uniform::<f64>())
                     .collect();
-                self.matrix_element(self.scratch(), momenta, channel, &scale_u)
+                // Past a fault the run is refused, whatever the survey finds: a
+                // survey of zeros ends at its next iteration.
+                if self.fault().is_some() {
+                    return 0.0;
+                }
+                let m2 = self.matrix_element(self.scratch(), momenta, channel, &scale_u);
+                if m2 != 0.0 {
+                    self.inject_fault();
+                }
+                m2
             },
             seed,
             MULTICHANNEL_ADAPT_STREAM,
@@ -3754,6 +3843,7 @@ impl<'a> FixedBeamIntegrand<'a> {
             self.prefactor() * weight * m2
         };
         sc.census.passed(value);
+        self.inject_fault();
         value
     }
 
@@ -4464,6 +4554,24 @@ mod tests {
         );
         assert!(!integ.has_constant_integrand());
         assert!(!ChannelIntegrand::is_constant(&integ));
+    }
+
+    /// Only an outgoing leg the model gives neither charge nor colour is marked so.
+    #[test]
+    fn the_legs_carry_which_are_neutral_and_colourless() {
+        let m = model();
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        for (process, marked) in [
+            ("u d~ > e+ ve g", [false, true, false]),
+            ("u u~ > z h g", [true, true, false]),
+        ] {
+            let eval = build_evaluator(process, &m, &evaluated);
+            let legs = process_external_legs(&eval, &m, &evaluated);
+            for (leg, &neutral) in legs[2..].iter().zip(&marked) {
+                let bare = ExternalLeg::outgoing(leg.pdg, leg.mass);
+                assert_eq!(*leg, bare.with_neutral_colourless(neutral), "{process}");
+            }
+        }
     }
 
     /// `Z → e+ e-` under a card with every threshold off satisfies every condition

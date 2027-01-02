@@ -22,7 +22,7 @@ that v0.2.2 timed out on (v0.2.4 refuses inclusive `p p > ve ve~` the same way):
 - ZJetsToNuNu HT bins, cards 199, 200 and 1006–1010: `htjmin` = 100–2500
   removes the 0-jet line outright, so that line contributes nothing, but it is
   still refused. That case overlaps
-  [process-zeroed-by-cuts-not-flagged](process-zeroed-by-cuts-not-flagged.md).
+  `process-zeroed-by-cuts-not-flagged` (closed by sprint P's M2: the record has σ per process line).
 
 Two things to settle:
 - A τ map, or a finite floor, for a final state whose |M|² stays bounded at
@@ -31,4 +31,4 @@ Two things to settle:
 - A line that the cuts zero should drop out of the sum, not refuse the card.
 
 The W → ℓν cards that showed the same message have their own cause:
-[shat-floor-ignores-mmnl](shat-floor-ignores-mmnl.md).
+shat-floor-ignores-mmnl.

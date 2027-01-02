@@ -108,6 +108,29 @@ make a per-structure sign on a multi-structure vertex (the four-gluon contact's
 three `AMP()` from one graph) visible. `color_flow_tags_oracle` compares
 colour-line labels and never normalises by a phase.
 
+## Two or more epsilon pairs
+
+`ε_abc ε̄^ijk` expands into products of deltas. With two or more pairs of `ε` and `ε̄` the
+result depends on which are paired: products of deltas over four or more colour lines are
+linearly dependent at `Nc = 3`, so each choice gives the same `|M|²` and another basis. The
+flows are not equivalent for an event record. In `dt dt~ > bt bt~` with
+`bt > ut~ d3~, d3~ > ut dt` and its conjugate, pairing the first `ε` with the first `ε̄` met
+gives 20 flows, some with a line from a product of `bt` to a product of `bt~`; MadGraph has 8.
+
+`ColorString::next_epsilon_pair` (`helas/color/factor.rs`) pairs an `ε` with an `ε̄` that shares
+an index, starting from a tensor with the fewest such partners. The `ε` vertices of a tree
+joined by triplet lines form a tree, which has at most one pairing of each vertex with a
+neighbour, so starting from the ends finds it. A pair without a common index is expanded last.
+"Any pair with a common index" is not enough: on `ut ut~ > bt bt~` with an exchanged
+diquark, whose chain of `ε` vertices is longer, it gives 24 flows against 8.
+
+Five rows of `chain_jamps_tests.rs` compare the flow sets with MadGraph's, by connected legs, and
+each graph per flow and helicity: one nested side, one nested side on a pair, both sides
+by gluon-like and by diquark exchange, and `ut ut~ > d3 d3~`. Only the two rows nested on both
+sides see the order; the other three have the same basis either way. Without a decay chain
+MadGraph was not compared: there the basis of the same six-body final state changes from 24 to
+20 flows.
+
 ## Still refused, on purpose
 
 - A `T6` carrying adjoint indices: the sextet generator's expansion into

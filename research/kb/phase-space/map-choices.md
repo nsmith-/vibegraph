@@ -29,7 +29,7 @@ weight, i.e. the evaluations a run needs to reach an accuracy. The types are in
 | Choice | Enum | Values | `auto` |
 |---|---|---|---|
 | 2-body split angle | `SplitAngle` | `Isotropic`, `Windowed`, `SoftEmission`, `SoftAll` | `SoftAll` |
-| `τ = ŝ/s` draw (proton beams) | `TauMap` (`:47`) | `Log` (∝ 1/τ), `InverseSquare` (∝ 1/τ²) | `InverseSquare`; `Log` when a finite-width resonance spans the whole final state |
+| `τ = ŝ/s` draw (proton beams) | `TauMap` (`:47`) | `Log` (∝ 1/τ), `InverseSquare` (∝ 1/τ²) | `InverseSquare`; `Log` when a finite-width resonance spans the whole final state, or the cuts give no floor on ŝ |
 | peripheral chain rung order | `RungOrder` | `Derived`, `Reversed` | `Derived` |
 
 - `Windowed`: the isotropic angle confined to the angles at which both

@@ -11,7 +11,7 @@ opened: 2026-12-11
 tags: [memory, vbs, campaign, maxima-scan, bank, cms]
 generated: {by: claude-code/claude-opus-5-5, at: 2026-12-11}
 sources:
-  - {id: ssww, resource: "ssww-enumerate-oom-in-teardown.md", title: "The ssWW enumerate teardown OOM"}
+  - {id: ssww, resource: "../../sprints/v06-backlog-sweep/sessions/E1-report.md", title: "The ssWW enumerate teardown OOM"}
   - {id: bank, resource: "bank-phase-sets-card-986-memory-peak.md", title: "Card 986's bank-phase peak"}
 ---
 Reported by `vg-validator` from campaign `v040-1009-s1t` (v0.4.0, testmatch,

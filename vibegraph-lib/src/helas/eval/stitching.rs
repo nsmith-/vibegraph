@@ -501,13 +501,16 @@ fn identical_dirac_fermions_on_one_line_are_stitched_once() {
         "particles.py",
         "uu = Particle(pdg_code=9000007, name='uu', antiname='uu~', spin=1, color=1, \
          mass=Param.MDQ, width=Param.WDQ, texname='uu', antitexname='uu~', charge=4/3, \
-         GhostNumber=0, LeptonNumber=0)",
+         GhostNumber=0, LeptonNumber=0)\nuu__tilde__ = uu.anti()",
     );
     append(
         "vertices.py",
         "V_ututuuc = Vertex(name='V_ututuuc', \
          particles=[P.ut__tilde__, P.ut__tilde__, P.uu], color=['1'], \
-         lorentz=[L.FFS2], couplings={(0, 0): C.GC_YDQ})",
+         lorentz=[L.FFS2], couplings={(0, 0): C.GC_YDQ})\n\
+         V_ututuu = Vertex(name='V_ututuu', \
+         particles=[P.ut, P.ut, P.uu__tilde__], color=['1'], \
+         lorentz=[L.FFS1], couplings={(0, 0): C.GC_YDQ})",
     );
     let model = UFOModel::load(scratch.path(), None).expect("the edited toy model loads");
     let evaluated = EvaluatedModel::from_model(model.clone());

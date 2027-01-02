@@ -42,18 +42,18 @@ card at once rather than the first.
 | Proc card | `diagrams::check::check_supported` | The card is parsed in full into `ProcCardAst` (MadGraph's `ProcessDefinition`, nothing dropped). One pass returns `Result<SupportedCard, Vec<Unsupported>>`. |
 | Proc card, model-dependent | Enumeration | Names that resolve to no particle, order names the model does not define, and one subprocess reached from two process lines. |
 | Run card | `RunCard::from_values` | Only `(lpp1, lpp2)` = `(1, 1)` or `(0, 0)` pass (`UnsupportedLpp`). Then every recognised field is classified, and an `IgnoredPhysics` field moved off its MadGraph default is `UnsupportedField`. |
-| Run-card cuts | `cuts::detect_unimplemented`, called by the CLI's run-card load before enumeration and again by cut compilation | A cut parsed but not applied is refused when it deviates from the default (`Consumed(R_UNIMPL)`, e.g. `ktdurham`, `ptlund`), except a single-object pT maximum (`missetmax`, `ptj1max`…`ptj4max`, `ptl1max`…`ptl4max`) at or above half the beam-energy sum, which cannot bind and reads as its default. |
+| Run-card cuts | `cuts::detect_unimplemented`, called by the CLI's run-card load before enumeration and again by cut compilation | A cut parsed but not applied is refused when it deviates from the default (`Consumed(R_UNIMPL)`, e.g. `ktdurham`, `ptlund`), except a jet or lepton pT maximum (`ptj1max`…`ptj4max`, `ptl1max`…`ptl4max`) at or above half the beam-energy sum, which cannot bind and reads as its default. `misset`/`missetmax` are refused on a final state with a neutral colourless particle from outside the Standard Model that `pdgs_as_neutrinos` does not list (`CutError::UncountedInvisible`). |
 | Run-card matching block | `runcard::matching::resolve` | `ickkw` outside {0, 1} (`UnsupportedIckkw`); matched top jets, `maxjetflavor = 6` (`MatchedTopJets`); a resolved `ptj` below `xqcut` (`XqcutAboveJetThreshold`). |
 | Scale and matching settings | `coupling::scales` | `ickkw` outside {0, 1} (`UnsupportedMatching`); matching or `xqcut` on fixed beams, which includes every 1→n decay (`FixedBeamMatching`). |
 | UFO model | Diagram conversion | A custom `propagators.py` form (`ConvertError::CustomPropagator`). |
 | Param card | `ufo::slha::ParamCard` and `ufo::bind::bind_card` | Every construct MadGraph's SLHA reader accepts is classified ([param-card classification](../model/param-card-classification.md)); a refused one is named, every problem at once (`SlhaError::Several`, `CardError::Several`). |
 | Restrict card | `ParsedModel::apply_restriction`, `UFOModel::load` | The same reader, classified for the restriction ([restrict-card classification](../model/restrict-card-classification.md)); `UfoError::Several` lists every problem. |
 | Reweight card | `reweight::card` and `reweight::resolve` | Every command and `change` option of MadGraph's reweight module is classified ([reweight-card classification](../events/reweight-card-classification.md)); the parser reports every refused line at once. |
-| Integration result | `support::check_support`, called by `integrate` after the integration and before σ is printed or the artifact written | No point of nonzero weight: `CutsRejectAll` when none passed the cuts (the run card's, or a decay chain's `bwcutoff` window), `MatrixElementZero` when some did. An effective sample size `(Σw)²/Σw²` of the kept points below `MIN_EFFECTIVE_POINTS` (20): `TooFewEffective`, with the nonzero and cut-pass counts. |
+| Integration result | `support::check_support`, called by `integrate` after the integration and before σ is printed or the artifact written | No point of nonzero weight: `CutsRejectAll` when none passed the cuts (the run card's, or a decay chain's `bwcutoff` window), `MatrixElementZero` when some did. An effective sample size `(Σ\|w\|)²/Σw²` of the kept points below `MIN_EFFECTIVE_POINTS` (20): `TooFewEffective`, with the nonzero and cut-pass counts. **Not refused:** enough points carry `Σ\|w\|` but weights of both signs cancel until `(Σw)²/Σw²` is below 20. The run is accepted with a warning that σ is bounded and not measured, and its interval, unless one kept iteration holds most of the variance (`support::max_variance_share`), which is `OneIteration` and refused ([P15](../sprints/v06-backlog-sweep/decisions/P15-accept-cancelling-cross-sections-with-a-warning.md)). |
 | Integrate artifact | `generate`'s artifact read | An artifact recording `σ = 0`. |
 
 `SupportedCard` is a **narrower type**: it has no field for a refused feature,
-so code downstream cannot read a `$` on a decay or a squared-order constraint,
+so code downstream cannot read a polarization on a decayed leg or a loop specifier,
 because the type has nowhere to hold one.[^check-rs] The run card follows the same
 pattern through its classification table
 ([run-card field classification](../run-card/field-classification.md)): each
@@ -75,7 +75,7 @@ Each variant of `Unsupported` carries the MadGraph feature and the work that
 would lift it. Its doc table in `check.rs` replaces scattered "descoped" lists.
 Variants today include `SquaredOrder`, `WeightedOrder` (`==`/`>`), `LoopSpec`
 and `PhotonTag` (NLO), `DecayedPolarization`, `PropagatorPolarization`,
-`DecayOnShellVeto`, `ChainOrders`, `ProcessOption`, `SetOption`,
+`ChainOrders`, `ProcessOption`, `SetOption`,
 `LaunchDialogue`, `ModelOption` and `Command`. Two more, `MixedInitialStates` and
 `InitialState`, report MadGraph errors rather than missing features.
 
@@ -167,8 +167,9 @@ MadEvent evaluates the propagator at the floored width and corrects the
 Breit–Wigner map's Jacobian by `fk_W/Γ`, so its σ is the narrow-width σ at the
 true width and its lineshape the floored one's. vibegraph keeps the model's
 width throughout ([the small-width treatment](../process/madevent-small-width-treatment.md)).
-A decay chain's σ then differs by the window's share of each line, 1.4% on
-CMS card 048, and a process without a window by under 1e-3.
+A decay chain's σ agrees all the same, because each side measures the `bwcutoff`
+window in the width it propagates; a process without a window differs by about
+1e-3 at most.
 
 ## Where the scope came from
 

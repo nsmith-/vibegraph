@@ -14,9 +14,9 @@ use std::process::Output;
 use std::sync::OnceLock;
 
 use serde_json::Value;
-use vibegraph::artifact::{ChannelKey, IntegrateArtifact, FORMAT_VERSION};
+use vibegraph::artifact::{IntegrateArtifact, StoredChannelMaximum, FORMAT_VERSION};
 
-const SCHEMA_VERSION: u64 = 3;
+const SCHEMA_VERSION: u64 = 4;
 const PROCESS: &str = "e+ e- > mu+ mu-";
 const EBEAM: f64 = 45.6;
 
@@ -53,7 +53,13 @@ fn objects(output: &Output) -> Vec<Value> {
 /// emptied likewise: the run's must record every iteration it drew.
 fn without_run_outcome(result: &Value) -> Value {
     let mut result = result.clone();
-    for field in ["stop_reason", "rel_err_quoted", "rel_err_scaled"] {
+    for field in [
+        "effective_points",
+        "support_points",
+        "stop_reason",
+        "rel_err_quoted",
+        "rel_err_scaled",
+    ] {
         assert!(!result[field].is_null(), "{field}: {result}");
     }
     let iterations = result["iterations"]
@@ -65,6 +71,9 @@ fn without_run_outcome(result: &Value) -> Value {
         "no kept iteration: {result}"
     );
     result["iterations"] = Value::Array(Vec::new());
+    let lines = result["process_lines"].as_array().expect("process lines");
+    assert_eq!(lines.len(), 1, "{result}");
+    assert_eq!(lines[0]["sigma"], result["sigma"], "{result}");
     assert!(result["surveys"].is_array(), "{result}");
     result["surveys"] = Value::Array(Vec::new());
     assert_eq!(
@@ -73,6 +82,8 @@ fn without_run_outcome(result: &Value) -> Value {
         "{result}"
     );
     for field in [
+        "effective_points",
+        "support_points",
         "stop_reason",
         "target_rel",
         "rel_err_quoted",
@@ -271,25 +282,44 @@ fn the_integrate_result_carries_the_recorded_values() {
         Some(u64::from(FORMAT_VERSION))
     );
 
-    let channels = result["channels"].as_array().unwrap();
-    assert_eq!(channels.len(), a.channels.len());
-    assert!(channels.len() > 1, "a multichannel run");
-    for (c, banked) in channels.iter().zip(&a.channels) {
-        let ChannelKey::Channel { channel } = banked.key else {
-            panic!(
-                "a fixed-energy channel is keyed by its index: {:?}",
-                banked.key
-            );
+    assert!(a.channels.len() > 1, "a multichannel run");
+    assert_eq!(
+        result["channel_count"].as_u64(),
+        Some(a.channels.len() as u64)
+    );
+}
+
+/// Every iteration's points per channel are in the debug log, one event per
+/// iteration: each list is as long as the channel list, and sums to the
+/// iteration's own count in the result's `iterations`.
+#[test]
+fn the_debug_log_carries_each_iterations_points_per_channel() {
+    let run = integrate_ldjson(&["--log-level", "debug"]);
+    let objects = objects(&run.output);
+    let result = final_object(&objects, "result");
+    let logged: Vec<&Value> = of_kind(&objects, "log")
+        .into_iter()
+        .filter(|l| l["fields"]["message"] == "points per channel")
+        .collect();
+    let iterations = result["iterations"].as_array().unwrap();
+    assert!(iterations.len() > 1);
+    assert_eq!(logged.len(), iterations.len());
+    for (i, (event, record)) in logged.iter().zip(iterations).enumerate() {
+        let list = |key: &str| -> Vec<u64> {
+            serde_json::from_str(event["fields"][key].as_str().unwrap()).unwrap()
         };
-        assert_eq!(
-            c["key"],
-            serde_json::json!({"type": "channel", "channel": channel})
-        );
-        assert_eq!(c["alpha"].as_f64(), Some(banked.alpha));
-        assert_eq!(c["neval"].as_u64(), Some(banked.neval as u64));
-        assert_eq!(c["sigma"].as_f64(), Some(banked.sigma_pb));
-        assert_eq!(c["sigma_err"].as_f64(), Some(banked.sigma_err_pb));
-        assert_eq!(c["chi2_per_dof"].as_f64(), banked.chi2_per_dof);
+        assert_eq!(event["level"], "DEBUG");
+        assert_eq!(event["fields"]["iteration"].as_u64(), Some(i as u64 + 1));
+        for (key, total) in [
+            ("channel_points", "points"),
+            ("channel_accepted", "accepted"),
+        ] {
+            let list = list(key);
+            assert_eq!(list.len(), run.artifact.channels.len(), "{key}");
+            assert_eq!(Some(list.iter().sum()), record[total].as_u64(), "{key}");
+        }
+        assert_eq!(list("channel_floors").len(), run.artifact.channels.len());
+        assert!(record.get("channel_points").is_none(), "{record}");
     }
 }
 
@@ -319,6 +349,137 @@ fn inspect_emits_the_object_integrate_emitted() {
     let announced = format!("generate {PROCESS} @1");
     assert_eq!(logged(&objects(&run.output), &announced), 1);
     assert_eq!(logged(&streamed, &announced), 0, "{streamed:?}");
+}
+
+/// The most bytes the `result` line of a one-line, one-phase-space card may
+/// take, whatever it integrates.
+const RESULT_BYTES: usize = 8 * 1024;
+
+/// The bytes of the `result` line in `output`'s stream, and the object.
+fn result_line_of(output: &Output) -> (usize, Value) {
+    let stdout = common::stdout_of(output);
+    let line = stdout.lines().last().expect("a stream");
+    let object: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(object["kind"], "result", "{line}");
+    (line.len(), object)
+}
+
+/// The result object's size is set by the card's lines, phase spaces and
+/// iterations and not by how many configurations and channels the artifact
+/// banks: the shared run's artifact with its configuration rows repeated to
+/// 50,000 and its channels to 5,000 is reported in a line under the fixed
+/// limit, with the cross section and its error as banked. The line of the
+/// artifact as written differs from it in the counts alone.
+///
+/// It cannot see what `integrate` adds to its own object, which the next test
+/// reads.
+#[test]
+fn the_result_does_not_grow_with_the_artifacts_rows() {
+    let run = integrated();
+    let inspect = |path: &Path| {
+        let output = common::vibegraph(&run.dir, &run.dir)
+            .arg("inspect")
+            .arg(path)
+            .arg("--output-ldjson")
+            .output()
+            .expect("spawn vibegraph");
+        assert!(output.status.success(), "{}", common::stdout_of(&output));
+        result_line_of(&output)
+    };
+    let mut many = run.artifact.clone();
+    let rows = many.configurations.clone();
+    while many.configurations.len() < 50_000 {
+        many.configurations.extend(rows.iter().cloned());
+    }
+    let rows = many.channels.clone();
+    while many.channels.len() < 5_000 {
+        many.channels.extend(rows.iter().cloned());
+    }
+    many.channels.truncate(5_000);
+    // The further channels' maxima are zero, so the scan's sum is as banked.
+    let maxima = many.stored_maxima.as_mut().expect("stored maxima");
+    maxima.channels.resize(
+        5_000,
+        StoredChannelMaximum {
+            w_max: 0.0,
+            w_peak: 0.0,
+            nonzero: 0,
+            tail_index: None,
+        },
+    );
+    let path = run.dir.join("many.bin.zst");
+    many.write_to_path(&path, true).unwrap();
+
+    let (bytes, mut result) = inspect(&path);
+    assert!(bytes < RESULT_BYTES, "{bytes} bytes");
+    assert_eq!(
+        result["configuration_count"].as_u64(),
+        Some(many.configurations.len() as u64)
+    );
+    assert_eq!(
+        result["channel_count"].as_u64(),
+        Some(many.channels.len() as u64)
+    );
+    assert_eq!(result["sigma"].as_f64(), Some(run.artifact.sigma_pb));
+    assert_eq!(
+        result["sigma_err"].as_f64(),
+        Some(run.artifact.sigma_err_pb)
+    );
+    let (_, small) = inspect(&run.artifact_path);
+    for field in ["configuration_count", "channel_count", "artifact"] {
+        result[field] = small[field].clone();
+    }
+    assert_eq!(result, small);
+}
+
+/// `integrate`'s own result, which also holds what the run did, is as bounded:
+/// a card of ten times the channels and configurations of the two-diagram one,
+/// drawn over as many iterations, ends in a line under the same limit and
+/// longer by no more than its numbers' digits.
+#[test]
+fn the_run_record_does_not_grow_with_the_channels() {
+    /// What the two lines may differ by: digits of their numbers.
+    const DIGITS: usize = 512;
+    let (small_bytes, small) = result_line_of(&integrate_ldjson(&["--fixed-budget"]).output);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let proc_card = tmp.path().join("proc_card.dat");
+    let run_card = tmp.path().join("run_card.dat");
+    std::fs::write(
+        &proc_card,
+        "import model sm\ngenerate e+ e- > mu+ mu- a a\n",
+    )
+    .unwrap();
+    std::fs::write(&run_card, common::fixed_beams(EBEAM, EBEAM)).unwrap();
+    let output = common::vibegraph(tmp.path(), tmp.path())
+        .arg("integrate")
+        .arg(&proc_card)
+        .arg("--run-card")
+        .arg(&run_card)
+        .arg("--out")
+        .arg(tmp.path().join("out"))
+        .args(["--neval", "4000", "--niter", "4"])
+        .args(["--fixed-budget", "--output-ldjson"])
+        .output()
+        .expect("spawn vibegraph");
+    assert!(output.status.success(), "{}", common::stdout_of(&output));
+    let (bytes, large) = result_line_of(&output);
+
+    for count in ["channel_count", "configuration_count"] {
+        let (few, many) = (small[count].as_u64(), large[count].as_u64());
+        assert!(many >= few.map(|n| 10 * n), "{count}: {few:?} and {many:?}");
+    }
+    assert_eq!(
+        small["iterations"].as_array().unwrap().len(),
+        large["iterations"].as_array().unwrap().len()
+    );
+    assert!(large["sigma"].as_f64().unwrap() > 0.0);
+    assert!(large["sigma_err"].as_f64().unwrap() > 0.0);
+    assert!(bytes < RESULT_BYTES, "{bytes} bytes");
+    assert!(
+        bytes.abs_diff(small_bytes) < DIGITS,
+        "{small_bytes} bytes and {bytes}"
+    );
 }
 
 /// Without the flag, `inspect` prints the recorded results as text: the result

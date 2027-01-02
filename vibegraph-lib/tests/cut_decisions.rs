@@ -4,10 +4,11 @@
 //! run card.
 //!
 //! Families: `control` (cards with neither cut below), `met` (`misset`,
-//! `missetmax` on Standard Model final states) and `iso` (`ptgmin` and the
-//! parameters it reads). A family in [`ENFORCED`] must reproduce every decision. A
-//! case of any other must be refused, so the first build that compiles one fails
-//! here until the family is added to the list.
+//! `missetmax` on Standard Model final states), `met_listed` (a neutral fermion
+//! listed in `pdgs_as_neutrinos`, `setcuts.f` counting its code beside the
+//! neutrinos'; the cases cut on `misset`, `missetmax`, `mmnl`, `ptllmin` and
+//! `ptllmax`) and `iso` (`ptgmin` and the parameters it reads). A family in [`ENFORCED`]
+//! must reproduce every decision.
 //!
 //! [`RECORD_ONLY`] is the exception: what MadGraph does with a neutral particle
 //! that is no neutrino, which it leaves out of the missing momentum. Those cases
@@ -16,19 +17,20 @@
 //! What the tables cannot see: a threshold moved by less than the distance of the
 //! nearest point (about 5e-6 relative), and whatever a card outside the cases
 //! would switch on. Every case is at fixed beams in the partonic frame, so a cut
-//! taken in the wrong one of the laboratory and partonic frames passes: both cuts
-//! read only transverse momenta and rapidity differences.
+//! taken in the wrong one of the laboratory and partonic frames passes here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Deserialize;
 use vibegraph::cuts::{CutError, Cuts, ExternalLeg};
+use vibegraph::helas::eval::LaneField;
+use vibegraph::helas::repr::lanewise::{Lanewise, Mask};
 use vibegraph::helas::repr::lorentz::LorentzVector;
 use vibegraph::runcard::RunCard;
 
 /// The families whose every decision this crate reproduces.
-const ENFORCED: &[&str] = &["control"];
+const ENFORCED: &[&str] = &["control", "iso", "met", "met_listed"];
 /// The family banked as a record of MadGraph's behaviour, not as a target.
 const RECORD_ONLY: &str = "met_dark_matter";
 
@@ -123,7 +125,7 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
     let families: BTreeSet<&str> = table.cases.values().map(|c| c.family.as_str()).collect();
     assert_eq!(
         families,
-        BTreeSet::from(["control", "iso", "met", RECORD_ONLY])
+        BTreeSet::from(["control", "iso", "met", "met_listed", RECORD_ONLY])
     );
     let mut failures = Vec::new();
     for (name, case) in &table.cases {
@@ -135,16 +137,8 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
                 eprintln!("[{name}] {}: {e}", case.process);
                 continue;
             }
-            (Err(CutError::UnimplementedCutActive { name: cut, .. }), false) => {
-                assert!(["misset", "missetmax", "ptgmin"].contains(&cut.as_str()));
-                eprintln!("[{name}] {}: refused for {cut}", case.process);
-                continue;
-            }
             (Err(e), _) => panic!("[{name}] {e}"),
-            (Ok(_), _) => panic!(
-                "[{name}] compiles now: add its family \"{}\" to ENFORCED",
-                case.family
-            ),
+            (Ok(_), _) => panic!("[{name}] add its family \"{}\" to ENFORCED", case.family),
         };
         let wrong: Vec<usize> = (0..case.points.len())
             .filter(|&i| {
@@ -163,6 +157,44 @@ fn decisions_match_cuts_f_in_every_enforced_family() {
         }
     }
     assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// A pack of four points decides as its points do one by one, in every enforced
+/// family, and packs of both verdicts are among them.
+#[test]
+fn a_lane_pack_decides_as_its_points_do() {
+    type Pack = LaneField<4>;
+    let table = table();
+    for (name, case) in &table.cases {
+        if !ENFORCED.contains(&case.family.as_str()) {
+            continue;
+        }
+        let cuts = case.compile().unwrap();
+        let momenta: Vec<Vec<LorentzVector<f64>>> =
+            case.points.iter().map(|p| case.point(p).1).collect();
+        let mut mixed = 0;
+        for four in momenta.as_chunks::<4>().0 {
+            let packed: Vec<LorentzVector<Pack>> = (0..four[0].len())
+                .map(|i| {
+                    let of = |f: fn(LorentzVector<f64>) -> f64| {
+                        Pack::from_array(std::array::from_fn(|k| f(four[k][i])))
+                    };
+                    LorentzVector::new(
+                        of(|p| p.e()),
+                        of(|p| p.px()),
+                        of(|p| p.py()),
+                        of(|p| p.pz()),
+                    )
+                })
+                .collect();
+            let verdict = cuts.pass(&packed);
+            let each: Vec<bool> = four.iter().map(|p| cuts.pass(p)).collect();
+            let lanes: Vec<bool> = (0..Pack::LANES).map(|k| verdict.lane(k)).collect();
+            assert_eq!(lanes, each, "[{name}]");
+            mixed += usize::from(each.contains(&true) && each.contains(&false));
+        }
+        assert!(mixed > 0, "[{name}]");
+    }
 }
 
 /// A case is evidence only with both answers in it.
@@ -199,19 +231,55 @@ fn the_table_separates_the_two_readings_of_isoem() {
     }
 }
 
-/// MadGraph zeroes `draj` and `pta` in what it compiles when `ptgmin > 0`, and
-/// only then: every isolation card carries `draj = 0.4`.
+/// The `draj` and `pta` of the parsed card are the ones MadGraph compiles: zero at
+/// `ptgmin > 0`, and the card's own, `draj = 0.4`, at a negative one.
 #[test]
 fn photon_isolation_replaces_draj_and_pta() {
-    for (name, case) in table().cases.iter().filter(|(_, c)| c.family == "iso") {
+    let table = table();
+    let mut kept = BTreeSet::new();
+    for (name, case) in table.cases.iter().filter(|(_, c)| c.family == "iso") {
         let card = RunCard::parse(&case.run_card.join("\n")).unwrap();
-        assert_eq!(card.float("draj"), 0.4, "[{name}]");
-        let kept = if case.compiled("PTGMIN") > 0.0 {
-            0.0
-        } else {
-            0.4
-        };
-        assert_eq!(case.compiled("DRAJ"), kept, "[{name}]");
-        assert_eq!(case.compiled("PTA"), 0.0, "[{name}]");
+        assert!(case.run_card.iter().any(|l| l.trim() == "0.4 = draj"));
+        for (key, compiled) in [("draj", "DRAJ"), ("pta", "PTA")] {
+            assert_eq!(card.float(key), case.compiled(compiled), "[{name}] {key}");
+        }
+        kept.insert(card.float("draj").to_string());
+    }
+    assert_eq!(kept, BTreeSet::from(["0".to_string(), "0.4".to_string()]));
+}
+
+/// A boost along the beams changes no isolation decision. The pseudorapidity
+/// distance of a photon and a massive b is not boost invariant, so reading it
+/// from the momenta as given would. The one case with a rapidity maximum is left
+/// out: that cut is in the laboratory frame.
+#[test]
+fn isolation_is_decided_in_the_partonic_frame() {
+    let table = table();
+    for (name, case) in table.cases.iter().filter(|(_, c)| c.family == "iso") {
+        if name == "iso_a_jj_default_cuts" {
+            continue;
+        }
+        let cuts = case.compile().unwrap();
+        for y in [-2.0f64, 1.5] {
+            for (i, point) in case.points.iter().enumerate() {
+                let (_, momenta) = case.point(point);
+                let boosted: Vec<LorentzVector<f64>> = momenta
+                    .iter()
+                    .map(|p| {
+                        LorentzVector::new(
+                            p.e() * y.cosh() + p.pz() * y.sinh(),
+                            p.px(),
+                            p.py(),
+                            p.pz() * y.cosh() + p.e() * y.sinh(),
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    cuts.pass(&boosted),
+                    cuts.pass(&momenta),
+                    "[{name}] {i} y={y}"
+                );
+            }
+        }
     }
 }

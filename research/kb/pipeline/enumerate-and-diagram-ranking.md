@@ -136,8 +136,9 @@ integrate does:
   per set (default 500) and the summary records which diagrams were drawn.
   Drawing all 6,400 costs 4.3 s and 31 MB over `--svg none`.
 
-Under `--output-ldjson`, the result object nests the summary under `summary`
-beside the output paths, so the summary's own `schema_version` is not
+Under `--output-ldjson`, the result object nests the summary under `summary`,
+its rows per diagram and per configuration replaced by counts
+([diagrams.json](diagrams-json.md)), beside the output paths, so the summary's own `schema_version` is not
 overwritten by the stream's.
 
 **`diagrams.json`** carries `schema_version`, `process`, `model`

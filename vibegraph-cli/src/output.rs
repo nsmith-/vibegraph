@@ -30,7 +30,8 @@
 //! - **`result`**: the command's final object, once, after its output is
 //!   written: [`IntegrateResult`] for `integrate` and `inspect`,
 //!   [`GenerateResult`] for `generate`, and for `enumerate` the paths it wrote
-//!   with the `diagrams.json` summary nested under `summary`.
+//!   and its totals, with the `diagrams.json` summary nested under `summary`, its
+//!   lists of diagrams and configurations counted rather than given.
 //! - **`refusal`**: in place of a result, once: [`Refusal`]. A refused run
 //!   writes no artifact, so this is the only record of why.
 //! - **`phase`**: a start and an end record for each phase of `integrate` and
@@ -52,7 +53,9 @@ use std::sync::OnceLock;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use vibegraph::artifact::LineZero;
 use vibegraph::budget::StopReason;
+use vibegraph::generate::{ScanSource, ScanSummary};
 use vibegraph::hadronic::Observable;
 
 use crate::error::{ArtifactReason, CliError, ErrorKind};
@@ -62,6 +65,23 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// Adding a field to any object keeps it, so a reader ignores fields it does
 /// not know; removing, renaming or re-meaning a field, or adding or removing an
 /// [`ErrorKind`], bumps it.
+///
+/// Version 4 bounds the `integrate` and `inspect` result by the card's
+/// process lines, phase spaces and iterations, whatever the number of
+/// configurations and channels: `configurations` and `channels` give way to
+/// `configuration_count` and `channel_count`, whose rows are in the artifact
+/// and which `inspect --ranking` writes as JSON, and an iteration record loses
+/// its `channel_points`, `channel_accepted` and `channel_floors`, which
+/// `integrate` logs at the debug level, one event per iteration. The `enumerate`
+/// result is bounded likewise by the card's subprocesses: a set's
+/// `configurations` and `contact` give way to `configuration_count` and
+/// `contact_count`, and its `diagram_list` is in `diagrams.json` alone. It
+/// re-means `chi2_per_dof`. That of a run or a part averages each iteration's squared
+/// residual over that residual's variance: the iteration's own, plus the
+/// mean's taken at the median iteration. It leaves out iterations that quote
+/// no variance, as version 3 did. A channel's is its iterations' scatter over
+/// their mean quoted variance, over all of them; version 3 left out those that
+/// quote none.
 ///
 /// Version 3 adds the stop reason `target_forecast` and narrows `target_met`:
 /// a convergence target runs in two stages, and a run whose pilot met the
@@ -76,7 +96,7 @@ use crate::error::{ArtifactReason, CliError, ErrorKind};
 /// no variance. In version 1 the run's value was the mean of the channels'
 /// values, each formed over variances floored at the smallest positive
 /// double, and it overflowed on wide channel splits.
-pub(crate) const SCHEMA_VERSION: u32 = 3;
+pub(crate) const SCHEMA_VERSION: u32 = 4;
 
 /// How one run formats its logs, progress and result.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -277,43 +297,6 @@ pub(crate) enum ChannelKeyObject {
     },
 }
 
-/// One phase-space channel's share of the integral.
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub(crate) struct ChannelResult {
-    pub(crate) key: ChannelKeyObject,
-    /// The channel selection weight its term carries.
-    pub(crate) alpha: f64,
-    /// Points the channel drew in the run's last iteration: drawn, not
-    /// accepted.
-    pub(crate) neval: usize,
-    pub(crate) sigma: f64,
-    pub(crate) sigma_err: f64,
-    pub(crate) chi2_per_dof: Option<f64>,
-}
-
-/// One integration configuration's share of the integral
-/// ([`vibegraph::artifact::ConfigShare`]).
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub(crate) struct ConfigurationResult {
-    /// The diagram set whose evaluator was integrated (a fixed-energy
-    /// subprocess, a flavour group's representative), by index and label.
-    pub(crate) set: usize,
-    pub(crate) label: String,
-    /// The configuration's index among the evaluator's, `null` for the weight
-    /// no configuration carried.
-    pub(crate) configuration: Option<usize>,
-    /// Its diagrams, and the set's diagrams no configuration carries, as
-    /// indices into the set.
-    pub(crate) diagrams: Vec<usize>,
-    pub(crate) contact_diagrams: Vec<usize>,
-    /// Every set the share includes, by index into the run's sets.
-    pub(crate) members: Vec<usize>,
-    pub(crate) sigma: f64,
-    pub(crate) sigma_err: f64,
-    /// `sigma` over the run's.
-    pub(crate) share: f64,
-}
-
 /// One final-state phase space's total, at proton beams.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct MultiplicityResult {
@@ -330,6 +313,66 @@ pub(crate) struct MultiplicityResult {
     pub(crate) chi2_per_dof: Option<f64>,
 }
 
+/// One process line of the card: what it contributes to the run's `sigma`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct ProcessLineResult {
+    /// The line's place among the card's `generate` and `add process` lines,
+    /// from 1.
+    pub(crate) line: usize,
+    /// The line as `process` spells it.
+    pub(crate) process: String,
+    /// The process number (`@N`) it carries.
+    pub(crate) process_id: u32,
+    /// The line's own cross section and its error; the lines' cross sections
+    /// add up to the run's. `null` where `sigma_missing` says why.
+    pub(crate) sigma: Option<f64>,
+    pub(crate) sigma_err: Option<f64>,
+    /// Why `sigma` is `null`; `null` where it is not.
+    pub(crate) sigma_missing: Option<SigmaMissing>,
+    /// Why `sigma` is zero; `null` where it is not.
+    pub(crate) zeroed_by: Option<ZeroedBy>,
+}
+
+/// Why a process line's cross section is not known.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum SigmaMissing {
+    /// The run started from a diagram artifact, which records the process
+    /// number of each diagram set and not its line, and `lines` are neighbours
+    /// that carry one number. `sigma` is theirs together.
+    LinesShareProcessNumber {
+        lines: Vec<usize>,
+        sigma: f64,
+        sigma_err: f64,
+    },
+}
+
+/// Why a process line's cross section is zero.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum ZeroedBy {
+    /// The cuts rejected every point. `cut` is the run-card parameter that
+    /// alone does so, `null` where none was found to.
+    Cuts { cut: Option<String>, why: String },
+    /// Every subprocess passes through a coupling that is zero at the card.
+    VanishingMatrixElement,
+    /// Points passed the cuts and none carried weight.
+    NoWeight,
+}
+
+impl From<&LineZero> for ZeroedBy {
+    fn from(zero: &LineZero) -> Self {
+        match zero {
+            LineZero::Cuts { cut, why } => ZeroedBy::Cuts {
+                cut: cut.clone(),
+                why: why.clone(),
+            },
+            LineZero::VanishingMatrixElement => ZeroedBy::VanishingMatrixElement,
+            LineZero::NoWeight => ZeroedBy::NoWeight,
+        }
+    }
+}
+
 /// One iteration of a run ([`vibegraph::budget::IterationRecord`]), its
 /// total in the result's unit.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -344,12 +387,6 @@ pub(crate) struct IterationResult {
     /// Points drawn, and of those the ones the cuts passed, over all channels.
     pub(crate) points: u64,
     pub(crate) accepted: u64,
-    /// Per channel, in the result's channel order: points drawn, points the
-    /// cuts passed, and the floor (in drawn points) the allocation held it to.
-    /// `channel_floors` is empty for a single-channel run.
-    pub(crate) channel_points: Vec<usize>,
-    pub(crate) channel_accepted: Vec<usize>,
-    pub(crate) channel_floors: Vec<usize>,
     /// Channels whose α share was at or under their floor, and channels whose
     /// floor was held at its cap.
     pub(crate) floor_bound_channels: usize,
@@ -367,9 +404,6 @@ impl IterationResult {
             sigma_err: record.std_dev * unit,
             points: record.points,
             accepted: record.accepted,
-            channel_points: record.channel_points.clone(),
-            channel_accepted: record.channel_accepted.clone(),
-            channel_floors: record.channel_floors.clone(),
             floor_bound_channels: record.floor_bound_channels,
             floor_capped_channels: record.floor_capped_channels,
             ns_per_eval: record.ns_per_eval,
@@ -422,13 +456,6 @@ impl SurveyResult {
     }
 }
 
-/// `integrate`'s final object, and `inspect`'s for the artifact it reads.
-///
-/// Every field but `observable` and `unit` is read from the artifact. Those two
-/// are the run's integrand's for `integrate`, and for `inspect` the recorded
-/// proc card's (`integrate::recorded_observable`), which name the same
-/// observable; so `inspect` of a run's artifact emits the object the run
-/// emitted.
 /// A two-stage run's pilot: why it stopped, what it spent, and its own
 /// estimate in the result's `unit`.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -442,6 +469,48 @@ pub(crate) struct PilotResult {
     pub(crate) rel_err_scaled: f64,
 }
 
+/// A scan of the unweighting maxima: how it was run, and what it predicts.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct MaximaScan {
+    /// The budget, as `--scan-points` spells it.
+    pub(crate) scan_points: String,
+    /// The share of each channel's scanned cross section left above its
+    /// maximum; `0` where the maximum is the largest weight seen.
+    pub(crate) max_truncation: f64,
+    /// The seed the scan ran on.
+    pub(crate) seed: u64,
+    /// The command whose scan it is.
+    pub(crate) origin: &'static str,
+    /// The channels' maxima summed, in the result's `unit`.
+    pub(crate) summed_maximum: f64,
+    /// Accepted events per trial the maxima predict, before any `--max-scale`.
+    pub(crate) expected_acceptance: f64,
+}
+
+impl From<&ScanSummary> for MaximaScan {
+    fn from(scan: &ScanSummary) -> Self {
+        MaximaScan {
+            scan_points: scan.budget.to_string(),
+            max_truncation: scan.excess_share,
+            seed: scan.seed,
+            origin: match scan.source {
+                ScanSource::Integrate => "integrate",
+                ScanSource::ScanMaxima => "scan-maxima",
+                ScanSource::Generate => "generate",
+            },
+            summed_maximum: scan.summed_maximum,
+            expected_acceptance: scan.expected_acceptance,
+        }
+    }
+}
+
+/// `integrate`'s final object, and `inspect`'s for the artifact it reads.
+///
+/// Every field but `observable` and `unit` is read from the artifact. Those two
+/// are the run's integrand's for `integrate`, and for `inspect` the recorded
+/// proc card's (`integrate::recorded_observable`), which name the same
+/// observable; so `inspect` of a run's artifact emits the object the run
+/// emitted.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct IntegrateResult {
     /// The process string the run integrated.
@@ -457,6 +526,15 @@ pub(crate) struct IntegrateResult {
     /// no weight was negative, larger where an interference term cancels.
     /// `null` from `inspect` on an artifact of format 29 or older.
     pub(crate) sigma_abs: Option<f64>,
+    /// How many points of even weight would quote this `sigma_err` on `sigma`:
+    /// about `(sigma/sigma_err)²`, and small where weights of the two signs
+    /// cancel. Below 20 the run bounds `sigma` and does not measure it. `null`
+    /// from `inspect`: the artifact does not record it.
+    pub(crate) effective_points: Option<f64>,
+    /// The same for `sigma_abs`, the count of points that carry the weight
+    /// whatever its sign: `effective_points` where no weight was negative.
+    /// `null` from `inspect`.
+    pub(crate) support_points: Option<f64>,
     /// The iteration χ²/dof; `null` where fewer than two iterations entered.
     pub(crate) chi2_per_dof: Option<f64>,
     pub(crate) mu_f: MuF,
@@ -512,8 +590,16 @@ pub(crate) struct IntegrateResult {
     /// Each final-state phase space's total at proton beams, in part order;
     /// empty for fixed-energy beams and decays.
     pub(crate) multiplicities: Vec<MultiplicityResult>,
-    /// Every channel, in the artifact's channel order.
-    pub(crate) channels: Vec<ChannelResult>,
+    /// Each process line's own cross section, in card order, whatever process
+    /// number the lines carry. `null` from `inspect` on an artifact of format 30
+    /// or older, which does not record it.
+    pub(crate) process_lines: Option<Vec<ProcessLineResult>>,
+    /// The scan of the unweighting maxima the artifact stores, `null` where it
+    /// stores none.
+    pub(crate) maxima_scan: Option<MaximaScan>,
+    /// How many phase-space channels the artifact banks. `inspect --ranking`
+    /// writes each one's σ, error, points and selection weight.
+    pub(crate) channel_count: usize,
     /// The artifact's path, as the command was given it.
     pub(crate) artifact: String,
     /// The artifact's format version.
@@ -536,8 +622,10 @@ pub(crate) struct IntegrateResult {
     pub(crate) diagram_set_digest: String,
     /// Whether the run read a param card, whose text the artifact banks.
     pub(crate) param_card: bool,
-    /// Every configuration's share, in the artifact's order.
-    pub(crate) configurations: Vec<ConfigurationResult>,
+    /// How many configuration shares the artifact holds, one of each
+    /// evaluator's being the weight no configuration carried. `inspect
+    /// --ranking` writes the shares themselves.
+    pub(crate) configuration_count: usize,
 }
 
 /// What `integrate --check` emits as its `result` in place of an
@@ -580,6 +668,21 @@ pub(crate) struct GenerateResult {
     /// Where the unweighting maxima came from: `stored` when read from the
     /// artifact, `scanned` when this run scanned the frozen grids.
     pub(crate) maxima: &'static str,
+    /// The scan the maxima came from, whether read or run here.
+    pub(crate) maxima_scan: MaximaScan,
+    /// The `--max-scale` every maximum of that scan was multiplied by.
+    pub(crate) max_scale: f64,
+    /// Accepted events per trial, over every part. To compare it with the
+    /// scan's `expected_acceptance`, divide that by `max_scale`; it is lower
+    /// still by the share of the cross section above the maxima.
+    pub(crate) acceptance: f64,
+    /// The largest trial weight over its channel's maximum, `max_scale`
+    /// included; below 1 where nothing was overweight. It grows with the number
+    /// of events drawn.
+    pub(crate) largest_weight_over_maximum: f64,
+    /// The most records any one event was written as; 1 where nothing was
+    /// repeated, and under `buffer`.
+    pub(crate) most_copies: u64,
     /// The share of the sample's cross section carried by events above their
     /// channel's maximum.
     pub(crate) overweight_share: f64,

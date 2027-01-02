@@ -66,7 +66,8 @@ A member whose two beams carry the same parton contributes to `direct` only.
 ## The outer map: `(τ, y)`
 
 The two outer coordinates are `τ = ŝ/s = x₁x₂` and `y = ½ ln(x₁/x₂)`, with
-`τ_min = Cuts::shat_min()/s`. Since the grids return `x·f` and `x₁x₂ = τ`, the `1/x₁x₂`
+`τ_min = Cuts::shat_min()/s` (where the cuts give no floor, and σ is finite
+without one, a floor set by the lightest propagator). Since the grids return `x·f` and `x₁x₂ = τ`, the `1/x₁x₂`
 of `f = (x·f)/x` cancels against `dτ`, and the luminosity is built straight from `x·f`
 products. The direct map `x_i = x_min^(1−u_i)` came out **6% low (5.8σ)** on a dilepton
 mass window, because the window is a thin diagonal band in `(x₁, x₂)` that VEGAS cannot

@@ -1,6 +1,6 @@
 # Command line
 
-The `vibegraph` binary has six commands. Two of them are the generator, and
+The `vibegraph` binary has seven commands. Two of them are the generator, and
 the split between them mirrors MadEvent's survey-and-refine phase followed
 by its event-generation phase:
 
@@ -35,6 +35,11 @@ The sixth, **`vibegraph run-card`**, reads a run card and reports what
 `integrate` would make of it, without enumerating or sampling anything: every
 parameter resolved, classified and, where `integrate` would refuse it, the
 refusal ([below](#inspecting-a-run-card)).
+
+The seventh, **`vibegraph scan-maxima`**, chooses how a production trades
+trials for repeated events: it scans a saved grid's unweighting maxima once,
+at a recipe you name, and stores them for every `generate` job to read
+([below](#one-scan-for-a-production)).
 
 The [command reference](reference.md) lists every option of each command;
 this page is about how they fit together. The physics behind each
@@ -295,7 +300,8 @@ below the `Auto` line that lists a mode no tree-level vertex gives.
 `integrate` refuses a card it cannot honour: a
 non-zero value for a parameter the restriction zeroes, a value other than one
 for a parameter the restriction fixes to one, and a value that splits two
-parameters the restriction merged. A value for a mass or width the model
+parameters the restriction merged (a card that sets the first of them and
+leaves the other out gives both the first's value, as MadGraph does). A value for a mass or width the model
 computes, such as the W mass in the Standard Model, is ignored, as MadGraph
 ignores it, with a warning when it disagrees with the computed one. An entry
 the model has no parameter for is ignored with a warning naming its block,
@@ -311,11 +317,64 @@ reaches (the run card's, or the `bwcutoff` window a decay chain holds its
 resonances in); some means the matrix element is zero wherever they passed, so
 a coupling or width is zero at the parameters in force, or the restriction
 removes the process. If some points have weight but fewer than an effective 20
-carry it, measured as `(Σw)²/Σw²` over the points the cross section averages,
+carry it, measured as `(Σ|w|)²/Σw²` over the points the cross section averages,
 the estimate and its error are set by those few draws, and the error gives the
 counts. A process whose phase space the sampler reaches only by chance, such as
 a resonance far narrower than the window a decay chain holds it in, ends this
 way.
+
+A cross section whose weights change sign, such as an interference term selected
+with `NP^2==1`, can cancel to far less than `Σ|w|`. When enough points carry the
+weight but the error is more than about 22% of what is left, `integrate` still
+writes the result and warns that the run bounds σ and does not measure it. The
+warning gives the interval of two quoted errors on each side, in the result's
+unit and as a fraction of `Σ|w|` (`sigma_abs` in the result): quote that, not the
+central value. A
+`--target-rel` such a run met was met relative to `Σ|w|`. `generate` refuses
+these artifacts, as it does every selection whose |M|² can be negative.
+
+Such a run is refused instead when one of its iterations holds most of the
+variance: half of the whole, or three times the mean of the others where it
+averages two or three. A few heavy draws then set the value and the error, as
+where the sampler reaches a region only by chance, and the interval would bound
+nothing. A longer run does not cure that by itself.
+
+At proton beams, `--map-tau log` is worth a try on such a run: an operator's
+interference can grow with energy, and the default map of a process with no
+resonance across its final state seldom reaches high ŝ. The warning and the
+refusal say so where the run drew on that map.
+
+A point the run cannot evaluate as MadGraph would (a scale prescription that
+does not apply to it, a matched reweighting that refuses its flavours) ends the
+run too: `integrate` stops at the iteration it is in, or in the survey, and
+writes no artifact; `generate` stops scanning or drawing and leaves no event
+file.
+
+### The cross section of each process line
+
+A card's lines are integrated together, and the ldjson result's `process_lines`
+says what each contributes: `line` (its place in the card, from 1), `process`,
+`process_id` (its `@N`), `sigma` and `sigma_err`. The lines' `sigma` add up to
+the run's.
+
+A line that contributes nothing says why in `zeroed_by`, tagged by `type`:
+
+- `cuts`: the cuts rejected every point. `cut` names the run-card parameter
+  where one alone can be shown to do it, as `ptj2min` does to `p p > z j`, which
+  has one jet; otherwise it is `null`. `why` is the sentence the log gives.
+- `vanishing_matrix_element`: every subprocess of the line passes through a
+  coupling that is zero at the parameter card.
+- `no_weight`: points passed the cuts and none carried weight.
+
+`integrate` also warns, naming the process and the cut, of a line that
+contributes nothing, and of a final-state phase space the cuts reject whole
+beside others of the same line that pass.
+
+A diagram artifact records each diagram set's `@N` and not its line, so a run
+started from one cannot separate neighbouring lines that carry the same number.
+Their `sigma` is then `null`, and `sigma_missing` says so: `type`
+`lines_share_process_number`, the `lines`, and their joint `sigma` and
+`sigma_err`. Integrating the process card itself separates them.
 
 ## The artifact
 
@@ -459,10 +518,12 @@ Two levers move the copy share further:
 
 `integrate` stores its maxima at 0.003, so a `quota` or `unit` run reads them,
 and a `buffer` run scans for its own unless it names `--max-truncation 0.003`.
-The scan costs seconds, and the log says why it ran. `integrate
+The log says why a scan ran. `integrate
 --no-maxima-scan` banks an artifact without them, for a run that will not
 generate: its scan costs about one more iteration. A stopped run (below)
-stores none either. `generate` scans an artifact that stores no maxima.
+stores none either. `generate` scans an artifact that stores no maxima. An
+artifact `scan-maxima` wrote is read by every strategy
+([below](#one-scan-for-a-production)).
 
 Measured over ten scan seeds each, as copy share and acceptance (σ unbiased
 throughout):
@@ -476,7 +537,10 @@ throughout):
 
 The two levers trade about equally at equal acceptance.
 `--scan-points share*K` (K times the integration's per-channel scan) steadies
-the summed maximum from seed to seed, but barely moves the copy share.
+the summed maximum from seed to seed. At a truncation of 0.01 it barely moves the
+copy share, since the maximum converges to a quantile of the weights. The less is
+truncated, the more it gains: at `--max-truncation 0` the maximum keeps growing
+with the scan, and the copies keep falling.
 
 The result's `duplicates` counts the records that are copies, and
 `duplicate_share` is their share of the file; `parts` gives, per part, its
@@ -485,7 +549,51 @@ section. The file carries the same numbers in a closing comment,
 `vibegraph sample record`, after the last event, and every copy after an
 event's first record carries a `#vibegraph copy k of m` line after its
 particles, so an analysis can find them. A file concatenated from shards keeps
-each shard's record, each describing its own shard.
+each shard's record, each describing its own shard. `most_copies` is the
+largest number of records of one event, and `largest_weight_over_maximum` the
+largest weight the run met over its channel's maximum; the closing comment
+holds both as `most_copies` and `largest_weight`. The latter grows with the
+number of events, since a longer run meets rarer weights, and no run is refused
+over it: leaving out the jobs that met a rare large weight would take that
+weight out of the merged sample. To ask for fewer copies, compare
+`duplicate_share`, which does not grow, and scan more strictly for every job.
+
+### One scan for a production
+
+```sh
+vibegraph scan-maxima grid.bin.zst -o grid-strict.bin.zst
+```
+
+scans the grid's maxima again and writes the same artifact with them in place
+of the ones it held. It integrates nothing: σ and the grids are copied. By
+default it spends 16 times the integration's per-channel points and truncates
+nothing, which on the three cards it was measured on left 8 to 20 times fewer
+copies than the maxima `integrate` stores, for about four times the trials.
+`--max-truncation` and `--scan-points` choose another recipe. The command
+prints what the maxima will cost before any event is drawn:
+
+```text
+maxima:   16 times each channel's share of the integration budget, the largest weight seen, scan seed 1554455157
+          summed maximum 20.22 nb, expected acceptance 3.44% (29.1 trials per event; 3.58 times the trials of the maxima it replaces)
+saved:    grid-strict.bin.zst
+```
+
+A `generate` on the new file reads those maxima under any strategy, so the
+jobs of a production need no flag and cannot differ. It takes each of
+`--scan-points` and `--max-truncation` from the command line if it is named
+there, else from a scan `scan-maxima` stored, else from the strategy's default.
+Where that is not the recipe the stored maxima were scanned at, or with
+`--rescan`, it scans for itself; against a scan somebody chose, a flag that
+asks for another recipe does so with a warning.
+
+What this buys is fewer repeated events, one scan instead of one per job, and a
+known cost. It does not correct a bias: jobs that each scan for themselves
+merge into the same distribution. Some copies remain under any finite scan of a
+heavy-tailed weight. `--max-scale` is a property of a run, multiplies whatever
+maxima it reads, and is not stored.
+
+The output may be the input itself, with `--force`; it is written under a
+temporary name and renamed, so a job reading the old file is not disturbed.
 
 ## Watching a run
 
@@ -518,7 +626,8 @@ stopped run skips the unweighting-maxima scan, and a request during the scan
 abandons it, so the result follows the last iteration at once. That is
 the signal a batch system sends before it kills a job. A signal before the
 first iteration (during enumeration, compilation or the channel survey) takes
-the default action at once, and so does any signal to `generate`; a stop
+the default action at once, and so does any signal to `generate`; the first
+signal to a `scan-maxima` that is scanning ends it without writing; a stop
 before an iteration is kept ends in a `support` refusal, since nothing was
 measured. `generate` writes its event file under a hidden temporary name
 beside it and renames it once complete, so a killed run leaves nothing under
@@ -546,7 +655,7 @@ its result or refusal together:
 carries one JSON object per line and nothing else, in the order the run
 produced them; the status pane is never drawn, and `--tui` with it is a
 usage error. Every object has a `kind` and a `schema_version` (currently
-`3`); a reader refuses a version it does not know. A new field can appear in
+`4`); a reader refuses a version it does not know. A new field can appear in
 any object without a version bump, so a reader ignores fields it does not
 know; removing, renaming or re-meaning a field, or changing the list of error
 kinds, bumps the version.
@@ -573,7 +682,10 @@ kinds, bumps the version.
   decay's width), `sigma`, `sigma_err`, `sigma_abs` (`Σ|w|`, the integral of
   the weight's modulus: `sigma` where no weight is negative, larger where an
   interference term cancels; `null` from `inspect` on an artifact older than
-  format 30), `chi2_per_dof` (`null` over fewer than
+  format 30), `effective_points` (how many points of even weight would quote this
+  error on `sigma`; below 20 the run bounds `sigma` and does not measure it) and
+  `support_points` (the same for `sigma_abs`; the two are equal where no weight
+  is negative), `chi2_per_dof` (`null` over fewer than
   two iterations), `mu_f` (tagged by `type`: `no_densities`, `constant` with
   `gev`, `per_beam` with two, `per_event` with the `dynamical_scale_choice`),
   `seed`, `stop_reason` (`fixed_budget`, `target_met`, `target_forecast`,
@@ -588,7 +700,19 @@ kinds, bumps the version.
   (`sigma_abs`, what that relative error is relative to; `null` under
   `--fixed-budget`), `multiplicities` (each final-state phase space of a proton run:
   `final_state`, `process_ids`, `final_masses`, `channels` and its σ),
-  `channels` (each channel's `key`, `alpha`, `neval` and σ), the `artifact`
+  `process_lines` (one entry per `generate` and `add process` line, in card
+  order, whatever `@N` the lines carry; see [below](#the-cross-section-of-each-process-line)),
+  `maxima_scan` (the scan of the unweighting maxima the artifact stores, as
+  below, or `null` where it stores none),
+  `iterations` (every iteration's own σ, `points` and `accepted`; the same
+  counts per channel are not in the object but in the log, under
+  `--log-level debug`: one `points per channel` event per iteration, whose
+  `channel_points`, `channel_accepted` and `channel_floors` fields each hold
+  the text of a JSON array in channel order), `channel_count` and
+  `configuration_count` (how many channels and configuration shares the
+  artifact holds; the rows are not in the object, whose size does not depend on
+  their number: `vibegraph inspect --ranking` writes each channel's `key`,
+  `alpha`, `neval`, σ and χ²/dof, and each configuration's σ, as JSON), the `artifact`
   path and its `format_version`, its `enumeration_version` (the enumeration
   that produced the diagrams it banks, which a build must share to read it),
   its `model_reader_version` (how the UFO reader read the model it embeds,
@@ -601,26 +725,42 @@ kinds, bumps the version.
   the `diagram_set_digest` of the diagrams it integrated, and
   `param_card` (whether a param card's text is banked).
   `inspect --output-ldjson` prints the same
-  object for a saved artifact, with `stop_reason`, `target_rel`,
-  `rel_err_quoted`, `rel_err_scaled` and `stop_denominator` `null`, since the artifact does not
-  record how its run ended; with `--ranking <file>` its result carries
+  object for a saved artifact, with `effective_points`, `support_points`, `stop_reason`, `target_rel`,
+  `rel_err_quoted`, `rel_err_scaled` and `stop_denominator` `null`, since the
+  artifact does not record how its run ended, and `process_lines` `null` for an
+  artifact older than format 31; with `--ranking <file>` its result carries
   `ranking_path` and the document under `ranking` instead. `generate`'s carries `events_written`,
   `events_drawn`, the `output` file, the `artifact` it read, the sample's own
   `sample_sigma` ± `sample_sigma_err`, the integration's `integration_sigma` ±
   `integration_sigma_err`, the `pull` between them, `maxima` (`stored` when
-  the unweighting maxima `integrate` stored were read, `scanned` when this
+  the unweighting maxima the artifact stores were read, `scanned` when this
   run scanned the frozen grids: a different `--scan-points` or
-  `--max-truncation`, `--rescan`, or an artifact older than format 27) and
+  `--max-truncation`, `--rescan`, or an artifact older than format 27),
+  `maxima_scan` (the scan the maxima came from: `scan_points` as the flag spells
+  it, `max_truncation`, `seed`, `origin`, the command whose scan it is,
+  `integrate`, `scan-maxima` or `generate`, the `summed_maximum` in `unit` and the
+  `expected_acceptance`, accepted events per trial before any `--max-scale`),
+  `max_scale`, `acceptance` (accepted events over trials with `max_scale` in it,
+  to compare with `expected_acceptance / max_scale`; it is lower by up to the
+  share of the cross section above the maxima), `largest_weight_over_maximum`,
+  `most_copies` and
   `overweight_share` (the share of the sample's cross section carried by
   events above their channel's maximum), the `strategy` the file was written
   with, and `duplicate_share` (the share of the written records that repeat an
-  event already written: the overweight tail under `stochastic-rounding` and
-  `unit`, `0` under `buffer`). `enumerate`'s carries
+  event already written: the overweight tail under `quota` and
+  `unit`, `0` under `buffer`). `scan-maxima`'s carries the `artifact` it read and
+  the `output` it wrote, `unit`, the new `maxima_scan` and the `replaced` one
+  (`null` where the artifact stored none), and the counts `channels`,
+  `empty_channels` (those the scan found no point carrying weight in) and
+  `draws`. `enumerate`'s carries
   the `artifact` and `summary_path` it wrote, with the `parameters_path` and
   `param_card_path` of the files described under
   [reporting a model's parameters](#reporting-a-models-parameters), the `svg_dir` (`null` when
-  nothing was drawn) and the number of `drawings`, and the whole of
-  `diagrams.json` under `summary`. `generate -o` writes `.gz` and `.zst`
+  nothing was drawn) and the number of `drawings`, the totals `subprocesses`
+  and `diagrams`, and under `summary` what `diagrams.json` holds without its
+  rows per diagram and per configuration: each entry of `sets` has the counts
+  `diagrams`, `configuration_count` and `contact_count` in place of the lists,
+  which are in the file at `summary_path`. `generate -o` writes `.gz` and `.zst`
   names compressed and any other name as plain text, and refuses another
   compression extension (`.xz`, `.bz2`, ...) by name.
 - `refusal`: in place of a result, `error_kind` and `message`. A refused
@@ -652,12 +792,12 @@ refuses `--output-ldjson`.
 
 ### Phase timing
 
-Under `--output-ldjson`, `integrate` and `generate` also write a `phase`
+Under `--output-ldjson`, `integrate`, `generate` and `scan-maxima` also write a `phase`
 object when each phase of the run starts and another when it ends, at any
 verbosity. Each is written and flushed as it happens, so a run killed from
 outside (a batch system's `SIGKILL` at its time limit) still names the phase
 it was in: the last `phase` record without its `end`. A `phase` is a new
-`kind` under `schema_version` 1; a reader skips kinds it does not know.
+`kind` and not a change of `schema_version`; a reader skips kinds it does not know.
 
 | field | on | meaning |
 |---|---|---|
@@ -684,7 +824,8 @@ shares and channel records) and `bank` (the artifact written). The VEGAS
 iterations inside `vegas` are the `progress` objects of the `vegas` stage.
 `--check` ends after `channels`. `generate` enters `input`, `pdf` and
 `generate` (`channels`, `events_written`), the last resolved further by its
-`compile`, `weight_scan` and `unweight` progress stages.
+`compile`, `weight_scan` and `unweight` progress stages. `scan-maxima` enters
+`input`, `pdf`, `maxima_scan` (`channels`, `draws`) and `bank`.
 
 Without `--output-ldjson` the same records are log events: the start at
 `debug`, the end at `info` as `phase vegas: 12.345 s (iterations 3, points
@@ -693,8 +834,7 @@ Without `--output-ldjson` the same records are log events: the start at
 ### Where a run is
 
 Two sets of extra fields in a `progress` object's `fields` say where in the run
-the record is. They are new fields under `schema_version` 1: no existing field
-changes meaning, and the order of the records is unchanged.
+the record is.
 
 **The phase.** Every `progress` object carries `phase`, the 1-based count of
 phases the run has entered so far, in the order of the `phase` records above
@@ -709,8 +849,9 @@ phases it executes, each object also carries `phases`, that count:
 | `integrate` from a diagram artifact | one fewer: no `enumerate` |
 | `integrate --check` | the phases up to and including `channels` |
 | `generate` | 3: `input`, `pdf`, `generate` |
+| `scan-maxima` | 4: `input`, `pdf`, `maxima_scan`, `bank` |
 
-`generate` knows its count before it starts. `integrate` knows whether it
+`generate` and `scan-maxima` know their counts before they start. `integrate` knows whether it
 reads the density set only once its run card is resolved, and a default run
 card is read off the card's own enumeration, so objects written before that
 (the `ufo_load` and `enumerate` stages) carry `phase` and no `phases`. Every

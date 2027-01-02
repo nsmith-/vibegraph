@@ -163,7 +163,7 @@ use crate::pdf::{flavor_slot, FlavorRow, PdfMember, FLAVOR_SLOTS};
 use crate::phasespace::beams;
 use crate::phasespace::diagram_channel::{DiagramChannel, MapIdentity};
 use crate::phasespace::maps::{
-    pole_in_tau, ChannelBounds, MapChoices, MapOptions, ProcessShape, TauMap, UnionBounds,
+    pole_in_tau, MapChoices, MapOptions, ProcessShape, ShatDraw, TauMap, UnionBounds,
 };
 use crate::phasespace::rng::{SubStream, SCALE_DRAW_STREAM_BASE};
 use crate::phasespace::{
@@ -931,19 +931,21 @@ pub enum ProtonError {
          the luminosity of one group would weight another's matrix element"
     )]
     AmplitudeMismatch { index: usize },
-    /// No cut bounds `ŝ` from below: every outgoing leg is massless and no cut
-    /// keeps the partonic energy away from zero, so `τ_min = 0`. The `τ` map
-    /// divides by `ln(1/τ_min)` and the cross section is collinear-divergent
-    /// there; the card is refused before any point is drawn.
+    /// No cut bounds `ŝ` from below — every outgoing leg is massless and no cut
+    /// keeps the partonic energy away from zero — and the diagrams do not show
+    /// the cross section to be finite down to `ŝ = 0` ([`low_shat`]). Refused
+    /// before any point is drawn: the `τ` map needs a positive lower end, and a
+    /// divergent cross section has no value at any.
     #[error(
         "subprocess {process} has no lower bound on ŝ: the outgoing {legs} massless and \
-         uncut (no pT minimum, and no ŝ, invariant-mass or HT cut bounds the final state), so \
-         τ reaches 0 and the cross section diverges; give {them} a pT cut"
+         uncut (no pT minimum, and no ŝ, invariant-mass or HT cut bounds the final state), and \
+         {why}; {remedy}"
     )]
     ZeroTauFloor {
         process: String,
         legs: String,
-        them: &'static str,
+        why: String,
+        remedy: String,
     },
 }
 
@@ -1161,15 +1163,18 @@ fn s_channel_resonance(model: &UFOModel, evaluated: &EvaluatedModel) -> Option<f
 /// at every phase-space point. This is read off the couplings, not off sampled
 /// values: a matrix element that is zero only through a cancellation between
 /// diagrams is not counted.
-fn vanishes_at_card(set: &DiagramSet, model: &UFOModel, evaluated: &EvaluatedModel) -> bool {
+pub(crate) fn vanishes_at_card(
+    set: &DiagramSet,
+    model: &UFOModel,
+    evaluated: &EvaluatedModel,
+) -> bool {
     !set.diagrams.is_empty()
         && set.diagrams.iter().all(|diagram| {
             diagram.vertices.iter().any(|vertex| {
-                let couplings = &model.vertex_def(vertex.interaction).couplings;
+                let couplings = model.bound_coupling_ids(vertex.interaction);
                 !couplings.is_empty()
-                    && couplings.keys().all(|&key| {
-                        let value =
-                            evaluated.coupling(model.bound_coupling(vertex.interaction, key).id);
+                    && couplings.into_iter().all(|coupling| {
+                        let value = evaluated.coupling(coupling);
                         value.re == 0.0 && value.im == 0.0
                     })
             })
@@ -1185,39 +1190,6 @@ fn worst_rel(a: &[f64], b: &[f64]) -> f64 {
 }
 
 /// `u u~ > e+ e- g`-style label for an enumerated subprocess.
-/// The refusal for a decomposition whose `τ` floor is zero, naming a group cut
-/// by a filter with no `ŝ` floor and that group's outgoing legs with no `pT`
-/// minimum.
-fn zero_tau_floor(groups: &FlavorGroups, filters: &[&Cuts], group_filter: &[usize]) -> ProtonError {
-    let all = groups.groups();
-    let g = all
-        .iter()
-        .zip(group_filter)
-        .position(|(_, &k)| !(filters[k].shat_min() > 0.0))
-        .unwrap_or(0);
-    let group = &all[g];
-    let cuts = filters[group_filter[g]];
-    let n_in = group.n_in();
-    let outgoing = &group.members()[0].outgoing;
-    let name = |k: usize| format!("leg {} (PDG {})", n_in + k + 1, outgoing[k]);
-    let mut uncut: Vec<String> = (0..outgoing.len())
-        .filter(|&k| !cuts.has_pt_floor(n_in + k))
-        .map(name)
-        .collect();
-    if uncut.is_empty() {
-        uncut = (0..outgoing.len()).map(name).collect();
-    }
-    let (legs, them) = match uncut.len() {
-        1 => (format!("{} is", uncut[0]), "it"),
-        _ => (format!("{} are", uncut.join(", ")), "them"),
-    };
-    ProtonError::ZeroTauFloor {
-        process: label(group.diagram_set()),
-        legs,
-        them,
-    }
-}
-
 fn label(set: &DiagramSet) -> String {
     set.label()
 }
@@ -1253,16 +1225,59 @@ pub fn process_shape(
     model: &EvaluatedModel,
     sqrt_s_had: f64,
 ) -> ProcessShape {
-    let (filters, _) = distinct_filters(groups);
-    ProcessShape::of(
+    let (filters, group_filter) = distinct_filters(groups);
+    let bounds = UnionBounds(&filters);
+    // A refused decomposition is refused where its integrand is built.
+    let range = shat_draw(groups, &filters, &group_filter, model, sqrt_s_had)
+        .unwrap_or_else(|_| ShatDraw::of_cuts(&bounds, sqrt_s_had * sqrt_s_had));
+    ProcessShape::over(
         groups
             .groups()
             .iter()
             .flat_map(|g| channel_diagrams(g.diagrams(), model)),
         model,
         sqrt_s_had,
-        &UnionBounds(&filters),
+        &bounds,
+        range,
     )
+}
+
+/// Whether `ŝ` runs down to zero in `groups` where no cut stops it: two outgoing
+/// particles or more, which a `τ` is drawn for, on massless incoming partons. Massive
+/// outgoing particles are a floor of the filter's own.
+fn reaches_zero_shat(groups: &FlavorGroups) -> bool {
+    groups.groups()[0].final_masses().len() > 1 && groups.initial_masses() == [0.0; 2]
+}
+
+/// Whether some flavour group of `groups` has no lower bound on `ŝ`, neither
+/// from its cuts nor from its particles' masses.
+pub(crate) fn lacks_shat_floor(groups: &FlavorGroups) -> bool {
+    reaches_zero_shat(groups) && groups.groups().iter().any(|g| !(g.cuts().shat_min() > 0.0))
+}
+
+/// The `τ` range of `groups`, before the incoming partons' masses raise its
+/// floor: what the cuts bound, and where they leave `τ` reaching zero on a
+/// massless initial state, the floor the diagrams allow
+/// ([`low_shat::shat_floor`]).
+fn shat_draw(
+    groups: &FlavorGroups,
+    filters: &[&Cuts],
+    group_filter: &[usize],
+    model: &EvaluatedModel,
+    sqrt_s_had: f64,
+) -> Result<ShatDraw, ProtonError> {
+    let s = sqrt_s_had * sqrt_s_had;
+    let cut = ShatDraw::of_cuts(&UnionBounds(filters), s);
+    if cut.tau_min > 0.0 || !reaches_zero_shat(groups) {
+        return Ok(cut);
+    }
+    let (floor, open) = low_shat::shat_floor(groups, filters, group_filter, model, sqrt_s_had)?;
+    let tau_min = floor / s;
+    Ok(ShatDraw {
+        tau_min,
+        tau_max: cut.tau_max.max(tau_min),
+        open,
+    })
 }
 
 /// The distinct cut filters of `groups`, in order of first appearance, and per
@@ -2564,6 +2579,9 @@ pub struct ProtonIntegrand<'a> {
     scale_draw_fallbacks: AtomicU64,
     /// The first refusal a sampled point ran into.
     fault: OnceLock<SampledPointFault>,
+    /// Raised with the first fault ([`stop_at_fault`](Self::stop_at_fault)); a
+    /// signal nobody reads until a caller installs its own.
+    fault_stop: StopSignal,
     /// The mean of the mixture estimator `f/g` over the last α-survey — that
     /// survey's estimate of the cross section — and zero before any survey.
     survey_mean: f64,
@@ -2621,6 +2639,9 @@ pub struct ProtonIntegrand<'a> {
     /// Per flavour group, its first part of a point's split over
     /// configurations ([`ShareSplit`]), and the total last.
     share_offsets: Vec<usize>,
+    /// The process lines a value is split over as well
+    /// ([`use_process_lines`](Self::use_process_lines)).
+    lines: Option<ProcessLines>,
     /// Whether the peripheral channels' transfer bound is held, as `build`
     /// was asked: a lane combiner rebuilds the same channels.
     bound_transfer: bool,
@@ -2697,6 +2718,12 @@ struct ProtonScratch<'a> {
     pairing_masks: RefCell<Vec<[u64; 2]>>,
     /// This thread's split of a point's value over configurations.
     shares: ShareSplit,
+    /// Per process line slot, the luminosity its members bring to the last
+    /// group term of several lines ([`ProtonIntegrand::record_line_luminosity`]).
+    line_luminosity: RefCell<Vec<f64>>,
+    /// Per cut filter, whether it accepted any point this thread evaluated;
+    /// kept only where the integrand keeps process lines.
+    filter_seen: RefCell<Vec<bool>>,
     /// This thread's state for evaluating a lane group, built on its first.
     lanes: lanes::LaneScratches<'a>,
 }
@@ -2987,12 +3014,18 @@ impl<'a> ProtonIntegrand<'a> {
         let (tau_min, tau_max) = match one_body_tau {
             Some(tau) => (tau, tau),
             None => {
-                let (cut_tau_min, cut_tau_max) = bounds.tau_range(s_had);
-                let tau_min = cut_tau_min.max(threshold * threshold / s_had);
-                if !(tau_min > 0.0) {
-                    return Err(zero_tau_floor(groups, &filters, &group_filter));
+                let draw = shat_draw(groups, &filters, &group_filter, model, sqrt_s_had)?;
+                if draw.open {
+                    tracing::info!(
+                        "{} has no lower bound on ŝ from the cuts and a cross section that is \
+                         finite without one: √ŝ is drawn from {:.3e} GeV, and the part below \
+                         is left out (under 1e-4 of the whole)",
+                        label(groups.groups()[0].diagram_set()),
+                        (draw.tau_min * s_had).sqrt()
+                    );
                 }
-                (tau_min, cut_tau_max.max(tau_min))
+                let tau_min = draw.tau_min.max(threshold * threshold / s_had);
+                (tau_min, draw.tau_max.max(tau_min))
             }
         };
         let tau_mixture = match (maps.tau, one_body_tau) {
@@ -3030,6 +3063,7 @@ impl<'a> ProtonIntegrand<'a> {
             amp2_alpha_s: None,
             scale_draw_fallbacks: AtomicU64::new(0),
             fault: OnceLock::new(),
+            fault_stop: StopSignal::new(),
             survey_mean: 0.0,
             group_calibration: Vec::new(),
             group_alpha_s_power: Vec::new(),
@@ -3055,6 +3089,7 @@ impl<'a> ProtonIntegrand<'a> {
             #[cfg(any(test, feature = "extended-validation"))]
             madevent_mirrored_cut: false,
             share_offsets: share_offsets(groups.groups().iter().map(|g| g.evaluator().n_configs())),
+            lines: None,
             bound_transfer,
             lane_width: LaneWidth::One,
             lane_combiner: LaneCombiner::none(),
@@ -3111,7 +3146,8 @@ impl<'a> ProtonIntegrand<'a> {
                 pairing_weights: RefCell::new(vec![[1.0, 1.0]; self.groups.groups().len()]),
                 pairing_masks: RefCell::new(vec![[0, 0]; self.groups.groups().len()]),
                 shares: ShareSplit::new(
-                    self.share_count(),
+                    self.configuration_share_count(),
+                    self.line_slot_count(),
                     self.groups
                         .groups()
                         .iter()
@@ -3119,6 +3155,8 @@ impl<'a> ProtonIntegrand<'a> {
                         .max()
                         .unwrap_or(0),
                 ),
+                line_luminosity: RefCell::new(vec![0.0; self.line_slot_count()]),
+                filter_seen: RefCell::new(vec![false; self.filters.len()]),
                 lanes: lanes::LaneScratches::default(),
             }
         })
@@ -3127,8 +3165,15 @@ impl<'a> ProtonIntegrand<'a> {
     /// The parts [`value_in_channel_shared`](Self::value_in_channel_shared)
     /// splits a value into: per flavour group, in group order, one per
     /// integration configuration of the group's evaluator (the order `AMP2`
-    /// takes) and one for the weight no configuration carried.
+    /// takes) and one for the weight no configuration carried; then, under
+    /// [`use_process_lines`](Self::use_process_lines), one per line slot.
     pub fn share_count(&self) -> usize {
+        self.configuration_share_count() + self.line_slot_count()
+    }
+
+    /// The leading parts of [`share_count`](Self::share_count) that partition a
+    /// value over the configurations.
+    pub fn configuration_share_count(&self) -> usize {
         self.share_offsets.last().copied().unwrap_or(0)
     }
 
@@ -3184,6 +3229,7 @@ impl<'a> ProtonIntegrand<'a> {
                 }
                 None => enhancement_weights(vetoed_of(&sc.vetoed, gi), sub, cm, cuts, w),
             });
+        self.count_in_lines(sc, gi, term, &sc.line_luminosity.borrow());
     }
 
     /// The points evaluated since the integrand was built or the census last
@@ -3424,6 +3470,7 @@ impl<'a> ProtonIntegrand<'a> {
     /// the weakest of the groups' own cuts imply.
     #[cfg(test)]
     pub(crate) fn spacelike_floor(&self) -> f64 {
+        use crate::phasespace::maps::ChannelBounds;
         UnionBounds(&self.filters).spacelike_floor()
     }
 
@@ -3742,6 +3789,7 @@ impl<'a> ProtonIntegrand<'a> {
             m.jac * flux * self.lips_2pi * acc
         };
         sc.census.passed(value);
+        self.inject_fault();
         value
     }
 
@@ -3796,6 +3844,7 @@ impl<'a> ProtonIntegrand<'a> {
             *p = [direct, mirrored];
             any |= direct != 0 || mirrored != 0;
         }
+        self.note_filters(sc, &passes);
         any
     }
 
@@ -4123,6 +4172,7 @@ impl<'a> ProtonIntegrand<'a> {
             },
         ];
         let mut term = 0.0;
+        let mut pairing = [1.0; 2];
         if lumi != [0.0, 0.0] {
             term = match bound_m2 {
                 // No pairing weights and no marked lines on this path.
@@ -4135,13 +4185,29 @@ impl<'a> ProtonIntegrand<'a> {
                 }
                 None => {
                     self.apply_scale_to(sc, sub, scales.mu_r);
-                    let luminosity = match self.pairing_weights(sc, gi, sub, cm) {
+                    let weights = self.pairing_weights(sc, gi, sub, cm);
+                    if let Some(w) = weights {
+                        pairing = w;
+                    }
+                    let luminosity = match weights {
                         Some([w_direct, w_mirrored]) => lumi[0] * w_direct + lumi[1] * w_mirrored,
                         None => lumi[0] + lumi[1],
                     };
                     luminosity * vetoed_m2(vetoed_of(&sc.vetoed, gi), sub, cm)
                 }
             };
+        }
+        if self.mixes_lines(gi) {
+            let orderings = [
+                (cut_direct, pairing[0], direct_rewgt.as_deref()),
+                (mirrored, pairing[1], mirrored_rewgt.as_deref()),
+            ]
+            .map(|(open, weight, rewgt)| OrderingLuminosity {
+                open,
+                weight,
+                rewgt,
+            });
+            self.record_line_luminosity(sc, gi, g, [&f[0], &f[1]], orderings);
         }
         sc.group_scales.borrow_mut()[gi] = [
             cut_direct.then_some(scales),
@@ -4345,58 +4411,12 @@ impl<'a> ProtonIntegrand<'a> {
     }
 
     fn calibrate_group_draw_in_scope(&self) -> Vec<f64> {
-        use rand::Rng;
-        let n = self.groups.groups().len();
-        let ndim = self.channel_grid_ndim();
-        let n_channels = self.channel_ids.len();
-        if n < 2 || n_channels == 0 {
+        if self.groups.groups().len() < 2 || self.channel_ids.is_empty() {
             return Vec::new();
         }
         let fallbacks = self.scale_draw_fallbacks.load(Ordering::Relaxed);
-        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(GROUP_CALIBRATION_SEED);
-        // Per calibration point, every group's (term, prior), kept to form each
-        // factor's sampling error.
-        let mut pairs: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
-        let mut prior = Vec::with_capacity(n);
-        let mut accepted = 0_usize;
-        for draw in 0..GROUP_CALIBRATION_DRAWS {
-            if accepted == GROUP_CALIBRATION_POINTS {
-                break;
-            }
-            let channel = draw % n_channels;
-            let u: Vec<f64> = (0..ndim).map(|_| rng.random::<f64>()).collect();
-            let v: f64 = rng.random();
-            let m = self.map_point(&u);
-            if self.inverse_flux(m.sqrt_shat).is_none() {
-                continue;
-            }
-            let pt = self
-                .combiner
-                .draw_in_channel_at(channel, m.sqrt_shat, &u[OUTER_NDIM..]);
-            if !pt.momenta.iter().all(physical_outgoing) {
-                continue;
-            }
-            let sc = self.scratch();
-            self.build_frames(sc, &m, &pt.momenta);
-            let cm = sc.cm_buf.borrow().clone();
-            if !self.cut_point(sc, &m, &cm) {
-                continue;
-            }
-            if self.group_prior(sc, &m, &cm, &mut prior) == 0 {
-                continue;
-            }
-            reset_slots(&mut sc.group_scales.borrow_mut(), n);
-            reset_slots(&mut sc.group_records.borrow_mut(), n);
-            reset_slots(&mut sc.group_histories.borrow_mut(), n);
-            reset_slots(&mut sc.group_rewgt.borrow_mut(), n);
-            for (gi, pair) in pairs.iter_mut().enumerate() {
-                pair.push((
-                    self.drawn_group_term(sc, &m, &cm, channel, gi, v, None),
-                    prior[gi],
-                ));
-            }
-            accepted += 1;
-        }
+        let pairs = self.calibration_pairs();
+        let accepted = pairs[0].len();
         self.scale_draw_fallbacks
             .store(fallbacks, Ordering::Relaxed);
         if accepted == 0 {
@@ -4569,7 +4589,21 @@ impl<'a> ProtonIntegrand<'a> {
             let mut term = 0.0;
             if lumi != [0.0, 0.0] {
                 self.apply_scale_to(sc, sub, scales.mu_r);
-                let luminosity = match self.pairing_weights(sc, gi, sub, cm) {
+                let weights = self.pairing_weights(sc, gi, sub, cm);
+                if self.mixes_lines(gi) {
+                    let w = weights.unwrap_or([1.0; 2]);
+                    let orderings = [
+                        (cut_direct, w[0], direct_rewgt.as_deref()),
+                        (mirrored, w[1], mirrored_rewgt.as_deref()),
+                    ]
+                    .map(|(open, weight, rewgt)| OrderingLuminosity {
+                        open,
+                        weight,
+                        rewgt,
+                    });
+                    self.record_line_luminosity(sc, gi, g, [&f[0], &f[1]], orderings);
+                }
+                let luminosity = match weights {
                     Some([w_direct, w_mirrored]) => lumi[0] * w_direct + lumi[1] * w_mirrored,
                     None => lumi[0] + lumi[1],
                 };
@@ -4742,6 +4776,15 @@ impl<'a> ProtonIntegrand<'a> {
         let lumi = g.symmetry_weighted_luminosity_rows(f1, f2);
         let cut = self.cut_luminosities(sc, gi, lumi);
         let weights = self.pairing_weights(sc, gi, sub, cm);
+        if self.mixes_lines(gi) {
+            let (open, w) = (self.group_cut(sc, gi), weights.unwrap_or([1.0; 2]));
+            let orderings = [0, 1].map(|o| OrderingLuminosity {
+                open: open[o],
+                weight: w[o],
+                rewgt: None,
+            });
+            self.record_line_luminosity(sc, gi, g, [f1, f2], orderings);
+        }
         group_term_value(g.spin_color_average(), cut, weights, || {
             vetoed_m2(vetoed_of(&sc.vetoed, gi), sub, cm)
         })
@@ -4837,6 +4880,22 @@ impl<'a> ProtonIntegrand<'a> {
     /// Keep `fault` unless an earlier one is kept already.
     fn record_fault(&self, fault: SampledPointFault) {
         let _ = self.fault.set(fault);
+        self.fault_stop.request();
+    }
+
+    /// Keep the refusal a debug build injects at the point just evaluated, if
+    /// any ([`crate::fault_point`]).
+    fn inject_fault(&self) {
+        if let Some(fault) = crate::fault_point::at_point() {
+            self.record_fault(fault);
+        }
+    }
+
+    /// Raise `stop` at the first sampled-point [`fault`](Self::fault), so a
+    /// loop that reads it ends at its next check instead of spending its
+    /// budget on a run that will be refused.
+    pub fn stop_at_fault(&mut self, stop: StopSignal) {
+        self.fault_stop = stop;
     }
 
     /// The scales at the lab-frame point currently in the frame buffers, in the
@@ -5471,6 +5530,9 @@ impl<'a> ProtonIntegrand<'a> {
     /// set) where any lies below it, and the floored set is installed as the
     /// trajectory's last entry: the entry before it stays the weights the final
     /// survey drew with.
+    ///
+    /// A survey iteration that ran into a [`fault`](Self::fault) is the last,
+    /// and its estimate is dropped.
     pub fn adapt_alphas(
         &mut self,
         seed: u64,
@@ -5488,6 +5550,9 @@ impl<'a> ProtonIntegrand<'a> {
         self.survey_iterations.clear();
         for it in 0..n_iter {
             let (w, mean) = self.survey_variance(seed, ADAPT_STREAM + it as u64, n_survey);
+            if self.fault().is_some() {
+                break;
+            }
             self.survey_mean = mean;
             self.survey_iterations.push(survey_iteration(
                 self.combiner.alphas(),
@@ -5768,12 +5833,16 @@ impl ChannelIntegrand for ProtonIntegrand<'_> {
     }
 }
 
+mod calibration;
 #[cfg(test)]
 mod edge_probe;
 mod lanes;
+mod low_shat;
+mod process_lines;
 
 use lanes::ProtonChannels;
 pub(crate) use lanes::WindowLayout;
+use process_lines::{OrderingLuminosity, ProcessLines};
 
 /// One α-survey iteration's estimate from what [`ProtonIntegrand::survey_variance`]
 /// returns: `mean` the mean of `f/g` over `points` draws, `shares` the variance
@@ -7210,7 +7279,7 @@ mod tests {
     #[test]
     fn each_ordering_s_pairing_weight_is_the_vetoed_amplitudes() {
         use crate::cuts::{diagram_forced_lines, ForcedResonances};
-        use crate::diagrams::forbidden_onshell_lists;
+        use crate::diagrams::{forbidden_onshell_lists, LineLists};
         use crate::onshell::{group_vetoes, BwWindow};
         let m = model();
         let evaluated = EvaluatedModel::from_model(m.clone());
@@ -7255,9 +7324,15 @@ mod tests {
                     };
                     let eval = compile_class(&subset, &m, &evaluated).expect("pairing compiles");
                     let window = BwWindow::from_run_card(&card);
-                    let veto = OnShellVeto::new(&subset, &eval, &[24], &evaluated, window)
-                        .expect("a veto")
-                        .expect("a W+ line");
+                    let veto = OnShellVeto::new(
+                        &subset,
+                        &eval,
+                        &LineLists::core(&[24]),
+                        &evaluated,
+                        window,
+                    )
+                    .expect("a veto")
+                    .expect("a W+ line");
                     Part {
                         bit: g.cuts().pairing_bit(p.products()).unwrap(),
                         eval,
@@ -8282,6 +8357,212 @@ mod tests {
          \x20 1 = ickkw\n  20.0 = xqcut\n",
         )
         .expect("matched run card")
+    }
+
+    /// [`probe_pdf`] with a `Q²` slope that differs per flavour too, so
+    /// that the density ratios a matched card reweights by do.
+    fn flavour_evolving_pdf() -> PdfMember {
+        let flavors = vec![-4, -3, -2, -1, 1, 2, 3, 4, 21];
+        let x = vec![1e-7, 1e-4, 1e-2, 1.0];
+        let q2 = vec![1.0, 1e8];
+        let mut xf = Vec::new();
+        for ix in 0..x.len() {
+            for iq in 0..q2.len() {
+                for ifl in 0..flavors.len() {
+                    let shape = 1.0 + 0.1 * (ix * (ifl + 1)) as f64;
+                    let evolution = 1.0 + 0.3 * (iq * (ifl + 1)) as f64;
+                    xf.push(0.01 * (ifl + 1) as f64 * shape * evolution);
+                }
+            }
+        }
+        PdfMember::from_subgrids(vec![SubGrid { x, q2, flavors, xf }])
+    }
+
+    /// Two process lines whose subprocesses share every flavour group, and the
+    /// run card they are integrated under.
+    struct MixedLines {
+        name: &'static str,
+        lines: [&'static str; 2],
+        card: RunCard,
+    }
+
+    /// The lines `qa qa > … u` and `qb qb > … c`, and two lines whose decays put a
+    /// pairing-weighted filter on the group: each pair differs in which
+    /// generation's quarks the beams bring. Two pairs also give their first line
+    /// one beam ordering and their second both: an exchanged ordering carries the
+    /// luminosity of the direct one, so only there does an ordering's cut or
+    /// pairing weight move the lines' proportion.
+    fn mixed_lines() -> Vec<MixedLines> {
+        let llj = [
+            "define qa = g u\ngenerate qa qa > e+ e- u",
+            "define qb = g c\ngenerate qb qb > e+ e- c",
+        ];
+        let cuts = "  1 = lpp1\n  1 = lpp2\n  6500.0 = ebeam1\n  4000.0 = ebeam2\n\
+             \x20 lhapdf = pdlabel\n  247000 = lhaid\n  20.0 = ptj\n  10.0 = ptl\n\
+             \x20 1.5 = etaj\n  50.0 = mmll\n  4 = maxjetflavor\n";
+        let card = |more: &str| RunCard::parse(&format!("{cuts}{more}")).expect("run card");
+        vec![
+            MixedLines {
+                name: "constant scales",
+                lines: llj,
+                card: card(
+                    "  True = fixed_ren_scale\n  True = fixed_fac_scale1\n  \
+                     True = fixed_fac_scale2\n",
+                ),
+            },
+            MixedLines {
+                name: "one beam ordering against two",
+                lines: ["generate g u > e+ e- u", llj[1]],
+                card: card(
+                    "  True = fixed_ren_scale\n  True = fixed_fac_scale1\n  \
+                     True = fixed_fac_scale2\n",
+                ),
+            },
+            MixedLines {
+                name: "clustered scales",
+                lines: llj,
+                card: card("  -1 = dynamical_scale_choice\n"),
+            },
+            MixedLines {
+                name: "matched",
+                lines: llj,
+                card: card("  -1 = dynamical_scale_choice\n  1 = ickkw\n  20.0 = xqcut\n"),
+            },
+            MixedLines {
+                name: "pairing weights",
+                lines: [
+                    "generate d d~ > z u u~, z > u u~",
+                    "define qb = s s~\ngenerate qb qb > z u u~, z > u u~",
+                ],
+                card: card(
+                    "  True = fixed_ren_scale\n  True = fixed_fac_scale1\n  \
+                     True = fixed_fac_scale2\n  F = cut_decays\n  0.4 = drjj\n",
+                ),
+            },
+        ]
+    }
+
+    /// A flavour group holding members of two process lines gives each line
+    /// what an integrand built from that line alone gives at the same point of
+    /// the same channel, whatever weighs the members: constant scales, scales
+    /// clustered per point, a matched card's per-member reweighting, and the
+    /// pairing weights of a decay's cuts. The beams differ in energy under a
+    /// tight rapidity cut, so the two orderings are often cut apart. The lines
+    /// add up to the value, and an integration at four lanes reports the shares
+    /// one lane does.
+    ///
+    /// What it cannot see: a fault the one-line integrand shares, and a group's
+    /// probability in the draw among several, which both lines carry alike.
+    #[test]
+    fn a_line_s_share_of_a_mixed_group_is_the_value_of_the_line_alone() {
+        let m = model();
+        let evaluated = EvaluatedModel::from_model(m.clone());
+        let pdf = flavour_evolving_pdf();
+        let info = probe_alpha_s();
+        for MixedLines { name, lines, card } in mixed_lines() {
+            let derive = |text: &str| {
+                let parsed = parse_proc_card(text, &ParsingOptions::default()).expect("proc card");
+                let sets = generate_from_proc_card(&parsed, &m).expect("enumeration");
+                derive_flavor_groups(sets, &m, &evaluated, &card).expect("flavour groups")
+            };
+            let both = derive(&format!(
+                "{}\n{}",
+                lines[0],
+                lines[1].replace("generate", "add process")
+            ));
+            let all = [both, derive(lines[0]), derive(lines[1])];
+            let amps: Vec<Vec<BoundAmplitude<f64>>> =
+                all.iter().map(|g| bind_all(g, &evaluated)).collect();
+            let build = |k: usize, width: LaneWidth| {
+                let mut integ = ProtonIntegrand::new(
+                    &all[k],
+                    &amps[k],
+                    &evaluated,
+                    &pdf,
+                    ProtonBeams::from_run_card(&card),
+                    MU_F,
+                )
+                .expect("integrand");
+                integ
+                    .use_run_card_scales(&m, &evaluated, &card, Some(&info))
+                    .expect("the scale prescription compiles");
+                integ.set_lane_width(width, &evaluated);
+                if k == 0 {
+                    let slots: Vec<Vec<usize>> = all[0]
+                        .groups()
+                        .iter()
+                        .map(|g| g.members().iter().map(|m| m.process as usize - 1).collect())
+                        .collect();
+                    assert!(
+                        slots.iter().all(|s| s.contains(&0) && s.contains(&1)),
+                        "{name}: every group mixes the lines: {slots:?}"
+                    );
+                    integ.use_process_lines(&slots, 2);
+                }
+                integ
+            };
+            let joint = build(0, LaneWidth::One);
+            let alone = [1, 2].map(|k| build(k, LaneWidth::One));
+            let (n, configs) = (joint.share_count(), joint.configuration_share_count());
+            assert_eq!(n, configs + 2);
+
+            let mut s = SubStream::from_stream(0x11E5, 4);
+            let (mut checked, mut uneven) = (0, 0);
+            for i in 0..4000 {
+                let u = s.uniforms::<f64>(joint.point_ndim());
+                let channel = i % joint.channel_count();
+                let mut shares = vec![0.0; n];
+                let value = joint.value_in_channel_shared(channel, &u, &mut shares);
+                if value == 0.0 {
+                    continue;
+                }
+                let split = &shares[configs..];
+                assert!(
+                    (split[0] + split[1] - value).abs() <= 1e-12 * value.abs(),
+                    "{name}: {split:?} of {value:e}"
+                );
+                for (line, integ) in alone.iter().enumerate() {
+                    let want = integ.value_in_channel(channel, &u);
+                    assert!(
+                        (split[line] - want).abs() <= 1e-9 * value.abs(),
+                        "{name}: line {line} carries {:e}, alone {want:e}, of {value:e}",
+                        split[line]
+                    );
+                }
+                checked += 1;
+                uneven += usize::from((split[0] - split[1]).abs() > 1e-2 * value.abs());
+            }
+            assert!(checked > 100, "{name}: {checked} points carried weight");
+            assert!(uneven > 50, "{name}: the lines differ at {uneven} points");
+
+            let [one, four] = [LaneWidth::One, LaneWidth::Four].map(|width| {
+                let integ = build(0, width);
+                let (_, total, report) = integ.adapt_grids_budget(
+                    Budget::Fixed {
+                        neval: 2000,
+                        niter: 2,
+                    },
+                    BlockAllocation::ByAlpha,
+                    0x11E6,
+                    &StopSignal::default(),
+                );
+                let lines = report.shares[configs..].to_vec();
+                let sum: f64 = lines.iter().map(|r| r.integral).sum();
+                assert!(
+                    (sum - total.integral).abs() <= 1e-12 * total.integral,
+                    "{name}: the lines sum to {sum:e} of {:e}",
+                    total.integral
+                );
+                lines
+            });
+            for (a, b) in one.iter().zip(&four) {
+                assert!(
+                    (a.integral - b.integral).abs() <= 1e-9 * a.integral
+                        && (a.std_dev - b.std_dev).abs() <= 1e-7 * a.std_dev,
+                    "{name}: {a:?} at one lane, {b:?} at four"
+                );
+            }
+        }
     }
 
     /// Each pair's production channel, rebuilt as [`ProtonIntegrand::build`]
@@ -13025,6 +13306,7 @@ mod tests {
         );
     }
 
+    mod calibration_terms;
     mod lane_values;
 }
 

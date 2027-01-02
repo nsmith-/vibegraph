@@ -110,9 +110,22 @@ impl LorentzOp {
         }
     }
 
+    /// [`spinor_pair`](Self::spinor_pair), to rename.
+    pub(crate) fn spinor_pair_mut(&mut self) -> Option<(&mut isize, &mut isize)> {
+        match self {
+            LorentzOp::Gamma { i, j, .. }
+            | LorentzOp::Sigma { i, j, .. }
+            | LorentzOp::Identity { i, j }
+            | LorentzOp::ProjM { i, j }
+            | LorentzOp::ProjP { i, j }
+            | LorentzOp::Gamma5 { i, j } => Some((i, j)),
+            _ => None,
+        }
+    }
+
     /// Whether the operator acts in spinor space: one with a [`spinor_pair`](Self::spinor_pair),
     /// or `C`.
-    fn on_spinor_chain(&self) -> bool {
+    pub(crate) fn on_spinor_chain(&self) -> bool {
         self.spinor_pair().is_some() || matches!(self, LorentzOp::C { .. })
     }
 
@@ -245,6 +258,14 @@ pub struct LorentzTerm {
 }
 
 impl LorentzTerm {
+    /// How many momenta the term carries.
+    pub(crate) fn momenta(&self) -> usize {
+        self.ops
+            .iter()
+            .filter(|op| matches!(op, LorentzOp::P { .. }))
+            .count()
+    }
+
     /// The term's spinor operators in order from the `bra` slot (row) to the `ket` slot
     /// (column), legs 0-indexed; `None` when no chain runs from one to the other or when
     /// it leaves a spinor operator of the term off it (a `C`, a second chain).

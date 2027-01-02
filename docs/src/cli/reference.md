@@ -15,6 +15,7 @@ Usage: vibegraph [OPTIONS] <COMMAND>
 Commands:
   integrate     Integrate the cross section of a process, saving the adapted VEGAS grids
   generate      Generate an unweighted event sample from a saved grid, as a Les Houches file
+  scan-maxima   Scan a saved grid's unweighting maxima once and store them in the artifact
   check-events  Read a Les Houches file back and check that it is internally consistent
   inspect       Print the results a saved integration artifact records, or write its configuration ranking as JSON
   enumerate     Enumerate a process's Feynman diagrams: the diagram artifact, a summary JSON and one SVG drawing per diagram
@@ -98,11 +99,11 @@ Options:
   -j, --parallel <N>
           Worker threads (default: the smallest of the CPUs the process may run on, its cgroup CPU quota and `$OMP_NUM_THREADS`). Results do not depend on it: any thread count produces byte-identical output
 
-      --no-network
-          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
-
       --parallel-diagrams
           Enumerate every process line's diagrams across the worker pool. Without it, a line large enough to gain is enumerated across the pool and a smaller one on one thread, where the fan-out is a slowdown. Timing only: the artifact is identical either way
+
+      --no-network
+          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
 
   -y, --yes
           Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
@@ -309,16 +310,10 @@ Options:
           
           [default: 120000]
 
-      --no-network
-          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
-
       --niter <NITER>
           VEGAS adaptation iterations under `--fixed-budget`. The default convergence mode decides its own iteration count, capped by `--max-iters`
           
           [default: 12]
-
-  -y, --yes
-          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
 
       --target-rel <REL>
           Integrate until σ's relative uncertainty reaches this.
@@ -329,31 +324,15 @@ Options:
           
           [default: 0.001]
 
-  -v, --verbose...
-          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
-
       --fixed-budget
           Spend a fixed `--neval × --niter` and stop, instead of converging to `--target-rel`.
           
           The mode a banked run is reproducible under: a fixed budget draws the same points from the same seed every time, where a convergence run's length depends on the variance it measures.
 
-  -q, --quiet
-          Report only warnings and errors
-
-      --log-level <LEVEL>
-          Report at this level, instead of counting `-v`s
-          
-          [possible values: off, error, warn, info, debug, trace]
-
       --min-iters <MIN_ITERS>
           Iterations that must run before the convergence target may stop a run
           
           [default: 6]
-
-      --log-file <PATH>
-          Also record every event, at `trace`, to this file.
-          
-          The file is written whatever the terminal is showing, which is what makes a run reviewable afterwards at a level nobody chose to watch it at.
 
       --max-iters <MAX_ITERS>
           Iteration cap for `--target-rel`, for each of its two stages.
@@ -369,9 +348,6 @@ Options:
           
           [default: 400000000]
 
-      --tui
-          Draw the live status pane even where one would not be drawn by default
-
       --allocate <ALLOCATE>
           How the per-iteration budget is split across channels.
           
@@ -381,18 +357,12 @@ Options:
           - by-alpha: `Nⱼ ∝ αⱼ`, the split the channel weights imply
           - neyman:   Neyman: `Nⱼ ∝ αⱼ σⱼ`, driven by the variance each channel measures
 
-      --no-tui
-          Never draw the live status pane; report in plain lines
-
       --alpha-floor <FLOOR>
           Raise every channel's selection weight to at least this after the α-survey, and renormalise; `off` installs the survey's weights as they came out.
           
           A channel whose peak the survey's draws never reach measures no variance, and its weight falls geometrically over the survey to `1e-11` and below; the integration's rare points in that peak then carry a mixture density set by channels that do not follow it. A survey that leaves every weight above the floor installs its weights unchanged. The floor a run used is recorded in its artifact.
           
           [default: 1e-4]
-
-      --output-ldjson
-          Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
 
       --lanes <N>
           Evaluate the integration's points N at a time: 1 or 4.
@@ -427,7 +397,7 @@ Options:
       --map-tau <TAU>
           How a proton-beam run draws `τ = ŝ/s` above the cut-implied minimum.
           
-          `auto` is MadEvent's rule: `inverse-square` unless a finite-width resonance spans the whole final state, and `log` where one does. `inverse-square` measures better where it applies (0.77× the evaluations on `p p > j j`, 0.65× on `p p > b b~`) and worse on Drell–Yan (1.06×), where the resonance's peak sits in the `τ` draw. Where that peak is narrower than one draw in a thousand of the log map, `auto` is `breit-wigner`: each channel with a whole-state pole in range draws `τ` on that pole's Breit–Wigner, as MadEvent does, and the others on the log map. `auto` also takes `log` where the run card bounds the jets' HT from above below the collider energy (`0 < htjmax < √s`) on a part with two or more jets: such a bound forces high-`ŝ` events into forward jets, a tail `inverse-square` reaches only through rare heavy weights.
+          `auto` is MadEvent's rule: `inverse-square` unless a finite-width resonance spans the whole final state, and `log` where one does. `inverse-square` measures better where it applies (0.77× the evaluations on `p p > j j`, 0.65× on `p p > b b~`) and worse on Drell–Yan (1.06×), where the resonance's peak sits in the `τ` draw. Where that peak is narrower than one draw in a thousand of the log map, `auto` is `breit-wigner`: each channel with a whole-state pole in range draws `τ` on that pole's Breit–Wigner, as MadEvent does, and the others on the log map. `auto` also takes `log` where the run card bounds the jets' HT from above below the collider energy (`0 < htjmax < √s`) on a part with two or more jets: such a bound forces high-`ŝ` events into forward jets, a tail `inverse-square` reaches only through rare heavy weights. It takes `log` too where the cuts give `ŝ` no minimum and the diagrams show the cross section finite without one.
 
           Possible values:
           - auto:           `inverse-square`; `log` where a resonance spans the whole final state, or where the run card bounds the jets' HT from above below the collider energy (`0 < htjmax < √s`) on a part with two or more jets; and `breit-wigner` where the resonance is too narrow for the log map
@@ -483,6 +453,37 @@ Options:
           
           [default: 64]
 
+      --no-network
+          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
+
+  -y, --yes
+          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
+
+  -v, --verbose...
+          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
+
+  -q, --quiet
+          Report only warnings and errors
+
+      --log-level <LEVEL>
+          Report at this level, instead of counting `-v`s
+          
+          [possible values: off, error, warn, info, debug, trace]
+
+      --log-file <PATH>
+          Also record every event, at `trace`, to this file.
+          
+          The file is written whatever the terminal is showing, which is what makes a run reviewable afterwards at a level nobody chose to watch it at.
+
+      --tui
+          Draw the live status pane even where one would not be drawn by default
+
+      --no-tui
+          Never draw the live status pane; report in plain lines
+
+      --output-ldjson
+          Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
+
   -h, --help
           Print help (see a summary with '-h')
 ```
@@ -531,30 +532,50 @@ Options:
           - sum:     The weights' sum is the cross section (`IDWTUP = -3`)
           - unity:   Every weight is one (`IDWTUP = -3`)
 
-      --no-network
-          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
-
       --scan-points <N|share|share*K>
-          Points the frozen `w_max` scan spends on *each* channel, or `share` to give every channel the integration's own per-channel budget instead, or `share*K` for `K` times that budget (never stored by `integrate`, so it always scans). What the budget buys depends on `--max-truncation`: at zero a larger budget raises the maxima, trading acceptance for fewer events above them; under a truncation it sharpens the quantile the maxima converge to
-          
-          [default: share]
+          Points the frozen `w_max` scan spends on *each* channel, or `share` to give every channel the integration's own per-channel budget instead, or `share*K` for `K` times that budget. What the budget buys depends on `--max-truncation`: at zero a larger budget raises the maxima, trading acceptance for fewer events above them; under a truncation it sharpens the quantile the maxima converge to. Defaults to `share`, or to what `scan-maxima` stored
 
       --max-truncation <SHARE>
-          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw instead; a larger share lowers the maxima, accepting more trials and giving more of the accepted events a weight above one. Defaults to 0.003 under `--strategy quota` and `unit`, which write those events as copies, and to MadGraph's 0.01 under `buffer`; `integrate` stores maxima at 0.003, so a `buffer` run rescans unless this names 0.003
-
-  -y, --yes
-          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
+          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw instead; a larger share lowers the maxima, accepting more trials and giving more of the accepted events a weight above one. Defaults to what `scan-maxima` stored; on an artifact it was not run on, to 0.003 under `--strategy quota` and `unit`, which write those events as copies, and to MadGraph's 0.01 under `buffer`. `integrate` stores maxima at 0.003, so a `buffer` run on its artifact scans again unless this names 0.003
 
       --rescan
-          Scan for the maxima even where the artifact stores some `integrate` scanned under the same `--scan-points` and `--max-truncation`. Without it those stored maxima are read and no scan runs; a different budget or truncation scans anyway, and the log says which
-
-  -v, --verbose...
-          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
+          Scan for the maxima even where the artifact stores some scanned under the same `--scan-points` and `--max-truncation`. Without it those stored maxima are read and no scan runs; a different budget or truncation scans anyway, and the log says which
 
       --max-scale <S>
           Multiply every channel's maximum, stored or scanned, by this safety factor. A factor `s` divides the acceptance by `s` and leaves fewer events above the maxima, the alternative to writing them as copies
           
           [default: 1]
+
+      --reweight-card <REWEIGHT_CARD>
+          MadGraph reweight card: every event also carries its weight under each `launch` block's parameters, as an LHEF `<rwgt>` block
+
+      --reweight-exact
+          Evaluate every reweighting hypothesis directly, never through a polynomial in the couplings. Slower; for cross-checking
+
+      --reweight-couplings <NAME,...>
+          Track the amplitude as a polynomial jointly in these external parameters (comma-separated names), so every hypothesis costs a quadratic form rather than an amplitude evaluation: an event costs one evaluation per monomial of the amplitude — `1 + n` for `n` couplings entering at most once per diagram — whatever the number of hypotheses. The card may then move only these, and each must enter every subprocess polynomially
+
+      --reweight-helicity <RATIO>
+          The ratio each reweighting weight carries: `event`, the ratio in the helicities the event records (MadGraph's `change helicity True`), or `summed`, the helicity-summed one (`change helicity False`). Without the flag the card's `change helicity` line decides, and without that line MadGraph's default, `event`. A flag the card's line contradicts is refused
+
+          Possible values:
+          - summed: `|M_hyp|² / |M_card|²` summed over helicities (`change helicity False`)
+          - event:  `|M_hyp(λ)|² / |M_card(λ)|²` in the helicities the event records (`change helicity True`, MadGraph's default)
+
+      --systematics <ARGUMENTS>
+          MadGraph systematics arguments, as one string, replacing the request the artifact recorded (`--mur=0.5,1,2 --pdf=errorset`, or CMS's `--start_id=1001 --pdf=... --together=muf,mur,dyn`): every event carries a weight per scale, PDF and αs variation, as MadGraph's systematics module writes them. Needs an artifact integrated with `use_syst = T`
+
+  -j, --parallel <N>
+          Worker threads (default: the smallest of the CPUs the process may run on, its cgroup CPU quota and `$OMP_NUM_THREADS`). Results do not depend on it: any thread count produces byte-identical output
+
+      --no-network
+          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
+
+  -y, --yes
+          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
+
+  -v, --verbose...
+          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
 
   -q, --quiet
           Report only warnings and errors
@@ -564,19 +585,10 @@ Options:
           
           [possible values: off, error, warn, info, debug, trace]
 
-      --reweight-card <REWEIGHT_CARD>
-          MadGraph reweight card: every event also carries its weight under each `launch` block's parameters, as an LHEF `<rwgt>` block
-
       --log-file <PATH>
           Also record every event, at `trace`, to this file.
           
           The file is written whatever the terminal is showing, which is what makes a run reviewable afterwards at a level nobody chose to watch it at.
-
-      --reweight-exact
-          Evaluate every reweighting hypothesis directly, never through a polynomial in the couplings. Slower; for cross-checking
-
-      --reweight-couplings <NAME,...>
-          Track the amplitude as a polynomial jointly in these external parameters (comma-separated names), so every hypothesis costs a quadratic form rather than an amplitude evaluation: an event costs one evaluation per monomial of the amplitude — `1 + n` for `n` couplings entering at most once per diagram — whatever the number of hypotheses. The card may then move only these, and each must enter every subprocess polynomially
 
       --tui
           Draw the live status pane even where one would not be drawn by default
@@ -584,21 +596,79 @@ Options:
       --no-tui
           Never draw the live status pane; report in plain lines
 
-      --reweight-helicity <RATIO>
-          The ratio each reweighting weight carries: `event`, the ratio in the helicities the event records (MadGraph's `change helicity True`), or `summed`, the helicity-summed one (`change helicity False`). Without the flag the card's `change helicity` line decides, and without that line MadGraph's default, `event`. A flag the card's line contradicts is refused
-
-          Possible values:
-          - summed: `|M_hyp|² / |M_card|²` summed over helicities (`change helicity False`)
-          - event:  `|M_hyp(λ)|² / |M_card(λ)|²` in the helicities the event records (`change helicity True`, MadGraph's default)
-
       --output-ldjson
           Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
 
-      --systematics <ARGUMENTS>
-          MadGraph systematics arguments, as one string, replacing the request the artifact recorded (`--mur=0.5,1,2 --pdf=errorset`, or CMS's `--start_id=1001 --pdf=... --together=muf,mur,dyn`): every event carries a weight per scale, PDF and αs variation, as MadGraph's systematics module writes them. Needs an artifact integrated with `use_syst = T`
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## `vibegraph scan-maxima`
+
+```text
+Scan a saved grid's unweighting maxima once and store them in the artifact.
+
+Every `generate` job then reads the same maxima instead of scanning. Integrates nothing: the cross section and the grids are copied unchanged.
+
+Usage: vibegraph scan-maxima [OPTIONS] --output <FILE> <ARTIFACT>
+
+Arguments:
+  <ARTIFACT>
+          The artifact `vibegraph integrate` wrote
+
+Options:
+  -o, --output <FILE>
+          The artifact to write: ARTIFACT with its stored maxima replaced. May be ARTIFACT itself, with `--force`
+
+      --max-truncation <SHARE>
+          Share of each channel's scanned cross section its maximum may leave above itself. `0` takes the largest weight the scan saw
+          
+          [default: 0]
+
+      --scan-points <N|share|share*K>
+          Points the scan spends on each channel: `N` on every one, `share` for the integration's own per-channel budget, `share*K` for `K` times that
+          
+          [default: share*16]
+
+      --seed <SEED>
+          Seed of the scan; defaults to the one `integrate` scans on
+
+      --force
+          Overwrite FILE if it exists
 
   -j, --parallel <N>
           Worker threads (default: the smallest of the CPUs the process may run on, its cgroup CPU quota and `$OMP_NUM_THREADS`). Results do not depend on it: any thread count produces byte-identical output
+
+      --no-network
+          Never download anything; a missing asset becomes a refusal stating the URL, size and checksum it would have fetched. `$VIBEGRAPH_NO_NETWORK`, set to any value, does the same for a whole environment, and either one outranks `--yes`
+
+  -y, --yes
+          Answer yes to any "may I download this?" question instead of asking. Needed to fetch an asset from a script, a CI job, or anything else with no terminal, where the default is to refuse
+
+  -v, --verbose...
+          Raise the level: `-v` run notices, `-vv` pipeline internals, `-vvv` all
+
+  -q, --quiet
+          Report only warnings and errors
+
+      --log-level <LEVEL>
+          Report at this level, instead of counting `-v`s
+          
+          [possible values: off, error, warn, info, debug, trace]
+
+      --log-file <PATH>
+          Also record every event, at `trace`, to this file.
+          
+          The file is written whatever the terminal is showing, which is what makes a run reviewable afterwards at a level nobody chose to watch it at.
+
+      --tui
+          Draw the live status pane even where one would not be drawn by default
+
+      --no-tui
+          Never draw the live status pane; report in plain lines
+
+      --output-ldjson
+          Report on `stdout` as line-delimited JSON: one object per log event and progress event, then the result or refusal. The live status pane is never drawn
 
   -h, --help
           Print help (see a summary with '-h')

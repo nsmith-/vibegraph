@@ -10,7 +10,7 @@ generated: {by: claude-code/claude-opus-5-6, at: 2027-01-02}
 sources:
   - {id: setcuts, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/setcuts.f#L234-L237", title: "MadGraph setcuts.f: is_a_nu"}
   - {id: cuts, resource: "https://github.com/mg5amcnlo/mg5amcnlo/blob/b7687064b9a013317ca164aa1395bc9c0e39ae1e/Template/LO/SubProcesses/cuts.f#L370", title: "MadGraph cuts.f: the cut is skipped without a neutrino"}
-  - {id: item, resource: "../../../backlog/feature/misset-cut-unimplemented.md", title: "The item"}
+  - {id: item, resource: "../../../sprints/v06-backlog-sweep/sessions/K1-report.md", title: "The item"}
 ---
 Turns part of a refusal into a computed cut. **The user's answer, 2027-01-02:** if CMS patches
 MadGraph to count dark-matter particles, a run-card flag may allow it. See "The flag" below.
