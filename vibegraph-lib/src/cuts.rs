@@ -111,9 +111,10 @@
 //!   single-leg cut, whatever its class, mass or flavour; only `cut_decays = F`
 //!   exempts a decay product. Its `smin` term (`setcuts.f:678-690`) is not
 //!   reproduced: the ŝ floor here is derived from the thresholds, see
-//!   [`Cuts::shat_min`]. That term reads the list index for the leg index and can
-//!   raise the scale of MadEvent's `τ` map past the cuts, depending on the order of a
-//!   Python set; it is no cut. The codes `mxx_only_part_antipart` lists join the same list at `pT ≥ 0`
+//!   [`Cuts::shat_min`]. That term reads the wrong loop index and can raise
+//!   the scale of MadEvent's `τ` map past the cuts on some cards, which are
+//!   refused. The
+//!   codes `mxx_only_part_antipart` lists join the same list at `pT ≥ 0`
 //!   (`banner.py:4711`), so they too replace a listed leg's class cuts.
 //!
 //! - **pT-ranked cuts** (`ptj1min`–`ptj4max`, `ptl1min`–`ptl4max`,
@@ -1564,6 +1565,47 @@ impl PdgPtMin {
         Ok(Self { entries })
     }
 
+    /// Refuse the cards on which MadEvent's `smin` from the per-PDG cuts can
+    /// exceed what the cuts allow, and so leave phase space almost unsampled.
+    ///
+    /// `setcuts.f:678-690` counts the legs of the `i`-th listed code with
+    /// `abs(idup(i,1,iproc)).eq.pdg_cut(i)` and `do_cuts(i)`, the list index
+    /// where the leg index `j` is meant. The test then does not depend on `j`:
+    /// it fails on every iteration, adding nothing, or passes on all
+    /// `nexternal − nincoming + 1` of them, adding that many times
+    /// `pmass(nexternal)² + ptmin²` to `smin`, the scale of its
+    /// `τ` map. Legs 1 and 2 are incoming partons, whose
+    /// codes are refused here, so the overcount needs at least three listed
+    /// codes and a listed outgoing leg with `do_cuts` set: at most 20 GeV, not
+    /// a neutrino, not an uncut decay product. Which code is `i`-th is the
+    /// iteration order of a Python set of strings (`banner.py:4726`), so
+    /// whether a given run overcounts depends on its hash seed and cannot be
+    /// reproduced; such a card is refused, whatever leg position it lists.
+    fn refuse_smin_overcount(&self, infos: &[LegInfo]) -> Result<(), CutError> {
+        if self.entries.len() < 3 {
+            return Ok(());
+        }
+        let Some(leg) = infos
+            .iter()
+            .find(|i| i.do_cuts && self.threshold(i.pdg).is_some())
+        else {
+            return Ok(());
+        };
+        Err(CutError::PdgCutRefused {
+            field: "pt_min_pdg and mxx_only_part_antipart",
+            value: format!("{:?}", self.entries),
+            reason: format!(
+                "it lists {} codes and the outgoing PDG {} at or below 20 GeV, which \
+                 setcuts.f:681 counts once per leg of the process when the code's place in \
+                 MadGraph's hash-ordered pdg_cut list matches the leg's: its smin then \
+                 exceeds what the cut allows and leaves phase space almost unsampled, in a \
+                 run-dependent way",
+                self.entries.len(),
+                leg.pdg
+            ),
+        })
+    }
+
     /// The threshold for an outgoing leg of code `pdg`, if its `|PDG|` is listed.
     fn threshold(&self, pdg: i32) -> Option<f64> {
         let a = pdg.unsigned_abs();
@@ -1961,6 +2003,7 @@ impl Cuts {
                 info
             })
             .collect();
+        pdg_pt_min.refuse_smin_overcount(&infos)?;
         let finals: Vec<usize> = infos.iter().map(|i| i.idx).collect();
         let bwcutoff = rc.float("bwcutoff");
         let windows = decay_windows(forced, &finals, bwcutoff);
@@ -6209,26 +6252,36 @@ mod tests {
         assert!(cuts.spacelike_floor() == 100.0 * 100.0);
     }
 
-    /// Listed codes no leg carries change nothing, from either field, though from three codes on
-    /// `setcuts.f:681` can add one leg's bound to MadEvent's `smin` once per leg.
+    /// The `setcuts.f:681` overcount needs three listed codes and a listed
+    /// outgoing leg with `do_cuts`; anything short of both compiles.
     #[test]
-    fn a_listed_code_without_a_leg_changes_no_cut() {
-        let set = vec![
-            ExternalLeg::incoming(21, 0.0),
-            ExternalLeg::incoming(21, 0.0),
-            ExternalLeg::outgoing(1023, 1.0),
-            ExternalLeg::outgoing(21, 0.0),
-            ExternalLeg::outgoing(21, 0.0),
-        ];
-        let compile = |text: &str| Cuts::compile(&lhc(text), &set).unwrap();
-        let one = compile("{1023: 100} = pt_min_pdg\n");
-        for three in [
-            "{1023: 100, 23: 0, 24: 0} = pt_min_pdg\n",
-            "{1023: 100} = pt_min_pdg\n\
-             {'default': False, 23: True, 24: True} = mxx_only_part_antipart\n",
-        ] {
-            assert_eq!(compile(three), one, "{three}");
-        }
+    fn pt_min_pdg_refuses_the_cards_madevent_overcounts_smin_on() {
+        let light = |mass: f64| {
+            vec![
+                ExternalLeg::incoming(21, 0.0),
+                ExternalLeg::incoming(21, 0.0),
+                ExternalLeg::outgoing(1023, mass),
+                ExternalLeg::outgoing(21, 0.0),
+                ExternalLeg::outgoing(21, 0.0),
+            ]
+        };
+        let three = lhc("{1023: 100, 23: 0, 24: 0} = pt_min_pdg\n");
+        let two = lhc("{1023: 100, 23: 0} = pt_min_pdg\n");
+        assert!(matches!(
+            Cuts::compile(&three, &light(1.0)),
+            Err(CutError::PdgCutRefused { .. })
+        ));
+        assert!(Cuts::compile(&two, &light(1.0)).is_ok());
+        assert!(Cuts::compile(&three, &light(30.0)).is_ok());
+        assert!(Cuts::compile(&three, &zj_legs()).is_ok());
+        assert!(detect_unimplemented(&three).is_ok());
+        let decayed = forced(vec![vec![ForcedLine {
+            slots: 0b001,
+            mass: 1.0,
+            width: 0.0,
+        }]]);
+        let uncut = lhc("{1023: 100, 23: 0, 24: 0} = pt_min_pdg\nF = cut_decays\n");
+        assert!(Cuts::compile_with(&uncut, &light(1.0), &decayed).is_ok());
     }
 
     #[test]
@@ -6363,7 +6416,8 @@ mod tests {
     }
 
     /// The other refusals `pdg_cut` carries: a negative code, a non-boolean
-    /// value, more than 25 codes across both fields, and `banner.py:4749`'s missing
+    /// value, more than 25 codes across both fields, the `setcuts.f:681`
+    /// overcount counted over both fields, and `banner.py:4749`'s missing
     /// `default`.
     #[test]
     fn mxx_only_part_antipart_shares_pdg_cuts_refusals() {
@@ -6388,6 +6442,21 @@ mod tests {
         ));
         assert!(matches!(
             detect_unimplemented(&over),
+            Err(CutError::PdgCutRefused { .. })
+        ));
+
+        let light = vec![
+            ExternalLeg::incoming(21, 0.0),
+            ExternalLeg::incoming(21, 0.0),
+            ExternalLeg::outgoing(1023, 1.0),
+            ExternalLeg::outgoing(21, 0.0),
+            ExternalLeg::outgoing(21, 0.0),
+        ];
+        let three = lhc(
+            "{1023: 100} = pt_min_pdg\n{'default': False, 23: True, 24: True} = mxx_only_part_antipart\n",
+        );
+        assert!(matches!(
+            Cuts::compile(&three, &light),
             Err(CutError::PdgCutRefused { .. })
         ));
 

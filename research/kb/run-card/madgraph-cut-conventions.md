@@ -160,9 +160,10 @@ MadEvent then draws the interval between the two with a probability of about
 read low. The `smin_above_cuts` rows of `gen_refused_card_sigma.sh` are one card of
 each kind, at beam energies low enough for MadEvent to reach the interval:
 
-- a negative `misset` and three per-PDG codes run here, and MadEvent agrees;
-- the mixed ranked class is refused: MadEvent reads 0.6 % below this crate, and
-  agrees with it once its `smin` is held below what the cuts allow.
+- a negative `misset` runs here, and MadEvent agrees;
+- the mixed ranked class and the three per-PDG codes are refused. MadEvent reads
+  0.6 % and 1.2 % below this crate there, and agrees with it once its `smin` is held
+  below what the cuts allow.
 
 `cutuse = 1` with a jet bound on is refused, since
 its "all fail" rule is not implemented.
