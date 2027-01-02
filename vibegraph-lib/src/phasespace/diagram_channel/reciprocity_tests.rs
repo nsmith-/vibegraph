@@ -137,6 +137,8 @@ struct Reading {
     /// points exceed [`GAP`].
     worst: f64,
     over: usize,
+    /// Points, scalar or lane, whose own channel's density is zero or not a number.
+    lost: usize,
     /// Over the points past [`GAP`], the largest ratio of the gap to what a step of
     /// one rounding does to the density ([`density_step`]): of order the rounding
     /// operations behind a momentum where the gap is rounding, unbounded where the
@@ -169,6 +171,7 @@ impl Reading {
             empty: 0,
             worst: 0.0,
             over: 0,
+            lost: 0,
             excess: 0.0,
             flat: 0,
             margin: f64::INFINITY,
@@ -189,6 +192,7 @@ impl Reading {
             empty: self.empty + o.empty,
             worst: self.worst.max(o.worst),
             over: self.over + o.over,
+            lost: self.lost + o.lost,
             excess: self.excess.max(o.excess),
             flat: self.flat + o.flat,
             margin: self.margin.min(o.margin),
@@ -206,8 +210,12 @@ impl Reading {
 /// The relative gap a point is counted over.
 const GAP: f64 = 1e-6;
 
+/// The relative difference, infinite where either side is not finite: a zero
+/// density must read as the largest gap there is, not as a NaN a maximum drops.
 fn rel(a: f64, b: f64) -> f64 {
-    if a == b {
+    if !a.is_finite() || !b.is_finite() {
+        f64::INFINITY
+    } else if a == b {
         0.0
     } else {
         (a - b).abs() / a.abs().max(b.abs())
@@ -268,7 +276,12 @@ fn density_step(ch: &DiagramChannel<f64>, sqrt_s: f64, momenta: &[LorentzVector<
                 let mut x = [p.e(), p.px(), p.py(), p.pz()];
                 x[c] += step;
                 stepped[leg] = LorentzVector::new(x[0], x[1], x[2], x[3]);
-                worst = worst.max(rel(recip, 1.0 / ch.density_at(sqrt_s, &stepped)));
+                // A step over the edge of a narrowed window reads density zero,
+                // which says nothing about the size of the move inside it.
+                let moved = 1.0 / ch.density_at(sqrt_s, &stepped);
+                if moved.is_finite() {
+                    worst = worst.max(rel(recip, moved));
+                }
             }
         }
         stepped[leg] = p;
@@ -311,11 +324,18 @@ fn read(
             let recip = 1.0 / ch.density_at(roots[k], &pt.momenta);
             let gap = rel(w, recip);
             r.worst = r.worst.max(gap);
+            let lane_recip = 1.0 / lane_g[k];
+            r.lost += usize::from(!recip.is_finite() || !lane_recip.is_finite());
             if !(gap <= GAP) {
                 r.over += 1;
-                r.excess = r.excess.max(gap / density_step(ch, roots[k], &pt.momenta));
+                let excess = gap / density_step(ch, roots[k], &pt.momenta);
+                r.excess = r.excess.max(if excess.is_nan() {
+                    f64::INFINITY
+                } else {
+                    excess
+                });
             }
-            let lane_gap = rel(lane_w[k], 1.0 / lane_g[k]);
+            let lane_gap = rel(lane_w[k], lane_recip);
             r.lane_worst = r.lane_worst.max(lane_gap);
             r.lane_over += usize::from(!(lane_gap <= GAP));
             r.lane_scalar = r.lane_scalar.max(rel(w, lane_w[k]));
@@ -364,7 +384,7 @@ fn census(case: &Case, packs: usize, verbose: bool) -> Reading {
         .collect();
     let line = |label: String, r: &Reading| {
         eprintln!(
-            "{label}: rungs {} points {} empty {} | gap {:.1e} over {} excess {:.1} | lanes {:.1e} over {} \
+            "{label}: rungs {} points {} empty {} | gap {:.1e} over {} excess {:.1} lost {} | lanes {:.1e} over {} \
              vs scalar {:.1e} | flat {} margin {:.1e} ulp | nudge {:.1e} over {}/{} | \
              density step {:.1e}",
             r.rungs,
@@ -373,6 +393,7 @@ fn census(case: &Case, packs: usize, verbose: bool) -> Reading {
             r.worst,
             r.over,
             r.excess,
+            r.lost,
             r.lane_worst,
             r.lane_over,
             r.lane_scalar,
@@ -506,6 +527,7 @@ fn production_ladders_never_draw_on_a_rounding_residue() {
         let r = census(&case, 250, false);
         let what = case.process;
         assert_eq!(r.flat, 0, "{what}: a rung drew flat");
+        assert_eq!(r.lost, 0, "{what}: a point its own channel cannot price");
         assert!(r.margin > 1e6, "{what}: margin {:.1e} ulp", r.margin);
         assert!(
             r.excess < 30.0,
