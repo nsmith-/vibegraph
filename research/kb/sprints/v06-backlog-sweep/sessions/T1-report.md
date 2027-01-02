@@ -88,6 +88,12 @@ Five seeds a side (here 11, 22, 33, 44, 55), unweighted mean; the rms is the spr
 
 `integrate --check` on the 12 cards: **running; no result yet.**
 
+Their PDF, set 325300 (`NNPDF31_nnlo_as_0118_mc_hessian_pdfas`), was downloaded once with
+`validation/pdf/fetch.sh` and read by both programs, from outside the checkout. `NumMembers: 103`, and 103 member
+files are there. **The archive's sha256 and size were asked for and are not known:** the script deletes the archive
+after unpacking, and I did not download it again. The unpacked files are 128 769 877 bytes by `du -sb`, and
+`sha256sum * | sha256sum` in the set's folder gives `e649d12ffea67d81877ffd1d973c4eaa24367f06fe0cca0b8c7e1b41b0e1e766`.
+
 ## Evidence
 
 ### An unchanged card keeps its numbers
