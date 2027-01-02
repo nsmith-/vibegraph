@@ -258,6 +258,16 @@ impl SubprocessResonances {
             .collect()
     }
 
+    /// These tables with line `i` of `config` listed twice, as a diagram with a
+    /// two-point vertex would have it.
+    #[cfg(test)]
+    pub(crate) fn with_line_twice(mut self, config: usize, i: usize) -> Self {
+        let (line, piece) = (self.configs[config][i], self.pieces[config][i]);
+        self.configs[config].insert(i, line);
+        self.pieces[config].insert(i, piece);
+        self
+    }
+
     /// The outgoing legs' PDG codes, in the subprocess's own order.
     pub fn outgoing(&self) -> &[i32] {
         &self.outgoing

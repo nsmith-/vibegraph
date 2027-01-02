@@ -2730,6 +2730,22 @@ mod tests {
         );
     }
 
+    /// Two lines over the same legs, neither of which is the other's mother, are
+    /// both left out, and the event keeps the others.
+    #[test]
+    fn two_resonances_on_the_same_legs_do_not_remove_the_others() {
+        let (model, record, table, own, externals) = top_pair_chain();
+        let outgoing = table.outgoing().to_vec();
+        let label = "e+ e- > b e+ ve b~ mu- vm~";
+        let mut codes = member_line_codes(&own, &table, 0, &outgoing, &model, label).unwrap();
+        let w = codes.iter().position(|c| c.pdg == 24).expect("a W+ line");
+        codes.insert(w, codes[w]);
+        let table = table.with_line_twice(0, w);
+        let (event, warnings) = top_pair_record(&record, &table, &[codes], &externals);
+        assert_eq!(intermediates(&event), [-24, -6, 6]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+    }
+
     /// A member whose diagrams carry a line with a width under several codes,
     /// none of which its legs name, refuses the run by name; where the legs name
     /// one of them, that one is taken; and a line without a width in the same
