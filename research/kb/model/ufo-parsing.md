@@ -69,7 +69,8 @@ reads as the standard denominator), and a missing
 `expansion_order`, which MadGraph's import tolerates by leaving the model
 uncapped when any order lacks one.
 
-**What is read in `particles.py` and `parameters.py`.** An antiparticle named only by its particle's `antiname`, with no `.anti()` line, gets
+**What is read in `particles.py` and `parameters.py`.** An antiparticle
+named only by its particle's `antiname`, with no `.anti()` line, gets
 an entry at parse, since MadGraph finds a particle by either name
 (`ParticleList.find_name`); an `antiname` that is the name of an unrelated particle is
 refused. A `Parameter(...)` anywhere but the value of an assignment, at module level or
