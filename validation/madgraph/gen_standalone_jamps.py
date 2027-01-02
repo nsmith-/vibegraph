@@ -139,6 +139,54 @@ class Row:
         return os.path.join(MODELS_DIR, self.model) + f"-{self.restrict}"
 
 
+def bilinear_rows() -> list:
+    """The rows of `vibegraph_toy_bilinear_UFO`: one graph per fermion bilinear, on a
+    neutral and on a charged vertex, beside a vertex with the plain vector coupling.
+
+    Every vertex is reached with both fermions incoming, both outgoing, and with the
+    line running from the initial to the final state as a fermion and as an
+    antifermion; the charged ones in both charge states. The two four-fermion rows put
+    the same vertices at the ends of an exchanged boson, off shell.
+    """
+    ut, dt, wp, hp, zt, xt, ht = (9000002, 9000001, 9000024, 9000037, 9000023, 9000022,
+                                  9000025)
+    vector = "QED<=2 " + " ".join(f"NP{a}<=1" for a in "ABCDEFGMNOQ")
+    scalar = "QED<=2 " + " ".join(f"NP{a}<=1" for a in "HJKL")
+    pdg = {"ut": ut, "ut~": -ut, "dt": dt, "dt~": -dt, "wt+": wp, "wt-": -wp, "hp+": hp,
+           "hp-": -hp, "zt": zt, "xt": xt, "ht": ht}
+    rows = []
+    for tag, boson, orders in [("x", "xt", vector), ("h", "ht", scalar)]:
+        rows += [
+            (f"uux_to_{tag}z", f"ut ut~ > {boson} zt", orders),
+            (f"zu_to_{tag}u", f"zt ut > {boson} ut", orders),
+            (f"zux_to_{tag}ux", f"zt ut~ > {boson} ut~", orders),
+            (f"z{tag}_to_uux", f"zt {boson} > ut ut~", orders),
+        ]
+    for tag, boson, orders in [("w", "wt", vector), ("s", "hp", scalar)]:
+        rows += [
+            (f"udx_to_{tag}pz", f"ut dt~ > {boson}+ zt", orders),
+            (f"dux_to_{tag}mz", f"dt ut~ > {boson}- zt", orders),
+            (f"zu_to_{tag}pd", f"zt ut > {boson}+ dt", orders),
+            (f"zd_to_{tag}mu", f"zt dt > {boson}- ut", orders),
+            (f"zux_to_{tag}mdx", f"zt ut~ > {boson}- dt~", orders),
+            (f"zdx_to_{tag}pux", f"zt dt~ > {boson}+ ut~", orders),
+            (f"z{tag}p_to_udx", f"zt {boson}+ > ut dt~", orders),
+            (f"z{tag}m_to_dux", f"zt {boson}- > dt ut~", orders),
+        ]
+    four = "QED<=2 " + " ".join(f"NP{a}<=2" for a in "ABCDEFGHJKLMNOQ")
+    rows += [
+        ("uux_to_ddx", "ut ut~ > dt dt~", four),
+        ("ud_to_ud", "ut dt > ut dt", four),
+    ]
+    out = []
+    for k, (name, process, orders) in enumerate(rows):
+        initial, final = (tuple(pdg[p] for p in side.split()) for side in process.split(" > "))
+        out.append(Row(f"{name}_toy_bilinear", f"{process} {orders}", initial, final, 600.0, 2,
+                       5460 + k, model="vibegraph_toy_bilinear_UFO", bank_amps=True,
+                       amp_points=1))
+    return out
+
+
 ROWS = {
     r.key: r
     for r in [
@@ -712,6 +760,7 @@ ROWS = {
         Row("bxg_to_txwpa_ctwim", "b~ g > t~ w+ a NP<=1 SMHLOOP=0", (-5, 21), (-6, 24, 22),
             800.0, 2, 5452, model=SMEFT, restrict="vg_ctWIm", zero_widths=True,
             bank_amps=True),
+        *bilinear_rows(),
     ]
 }
 

@@ -210,6 +210,21 @@ so the rows that could exchange one forbid it with `/`. No restrict card.
 `validation/madgraph/gen_chain_jamps.py` writes the rows and
 `vibegraph-lib/src/chain_jamps_tests.rs` reads them.
 
+## `vibegraph_toy_bilinear_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | One fermion bilinear per Lorentz structure, each with a complex coefficient and a coupling order of its own, on a neutral and on a charged vertex side by side: scalar, `Sigma`, and one-, two- and three-gamma chains, with a projector or `Gamma5`, reading the momentum of the boson or of a fermion |
+
+Dirac fermions `ut` and `dt`, charged `wt+` and `hp+`, neutral vectors `zt` (plain
+couplings only) and `xt`, a neutral scalar `ht`. The charged vertices `V_utdtwp` and
+`V_utdthp` are listed beside their Hermitian partners. A coupling order per structure
+makes MadGraph bank one `AMP()` per structure, so each is compared alone, and every
+process also has a graph of plain vector couplings that fixes the row's phase. No
+restrict card.
+
 ## `vibegraph_toy_charged_UFO`
 
 | | |

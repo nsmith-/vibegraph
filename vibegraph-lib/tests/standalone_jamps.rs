@@ -205,6 +205,32 @@ const MG_GRAPH_DIAGRAMS: &[(&str, &[usize])] = &[
     ("dux_to_wmz_toy_chargedderiv", &[0, 1, 2, 3]),
     ("zu_to_wpd_toy_chargedderiv", &[0, 1, 2, 3]),
     ("udx_to_wpz_toy_chargedderiv_real", &[0, 1, 2, 3]),
+    ("uux_to_xz_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zu_to_xu_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zux_to_xux_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zx_to_uux_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("uux_to_hz_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zu_to_hu_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zux_to_hux_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zh_to_uux_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("udx_to_wpz_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("dux_to_wmz_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zu_to_wpd_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zd_to_wmu_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zux_to_wmdx_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zdx_to_wpux_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zwp_to_udx_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("zwm_to_dux_toy_bilinear", BILINEAR_VECTOR_GRAPHS),
+    ("udx_to_spz_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("dux_to_smz_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zu_to_spd_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zd_to_smu_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zux_to_smdx_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zdx_to_spux_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zsp_to_udx_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("zsm_to_dux_toy_bilinear", BILINEAR_SCALAR_GRAPHS),
+    ("uux_to_ddx_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
+    ("ud_to_ud_toy_bilinear", BILINEAR_EXCHANGE_GRAPHS),
     (
         "bg_to_twma_ctwim",
         &[
@@ -293,6 +319,21 @@ const HH_TO_HH_GRAPHS: &[usize] = &[
     0, 2, 1, 3, 4, 5, 11, 10, 12, 13, 7, 6, 8, 9, 14, 20, 19, 21, 22, 16, 15, 17, 18, 23, 29, 28,
     30, 31, 25, 24, 26, 27,
 ];
+
+const fn identity<const N: usize>() -> [usize; N] {
+    let mut out = [0; N];
+    let mut k = 0;
+    while k < N {
+        out[k] = k;
+        k += 1;
+    }
+    out
+}
+
+/// The `*_toy_bilinear` rows: both sides enumerate the structures in one order.
+const BILINEAR_VECTOR_GRAPHS: &[usize] = &identity::<24>();
+const BILINEAR_SCALAR_GRAPHS: &[usize] = &identity::<10>();
+const BILINEAR_EXCHANGE_GRAPHS: &[usize] = &identity::<187>();
 
 /// The per-graph level of a row that banks `AMP()`.
 struct GraphLevel {
@@ -802,6 +843,32 @@ const KNOWN_DISAGREEMENT: &[(&str, &str)] = &[
     ("dux_to_wmz_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
     ("zu_to_wpd_toy_chargedderiv", CHARGED_FERMION_MOMENTUM),
     ("udx_to_wpz_toy_chargedderiv_real", CHARGED_FERMION_MOMENTUM),
+    ("uux_to_xz_toy_bilinear", BILINEARS),
+    ("zu_to_xu_toy_bilinear", BILINEARS),
+    ("zux_to_xux_toy_bilinear", BILINEARS),
+    ("zx_to_uux_toy_bilinear", BILINEARS),
+    ("uux_to_hz_toy_bilinear", BILINEARS),
+    ("zu_to_hu_toy_bilinear", BILINEARS),
+    ("zux_to_hux_toy_bilinear", BILINEARS),
+    ("zh_to_uux_toy_bilinear", BILINEARS),
+    ("udx_to_wpz_toy_bilinear", BILINEARS),
+    ("dux_to_wmz_toy_bilinear", BILINEARS),
+    ("zu_to_wpd_toy_bilinear", BILINEARS),
+    ("zd_to_wmu_toy_bilinear", BILINEARS),
+    ("zux_to_wmdx_toy_bilinear", BILINEARS),
+    ("zdx_to_wpux_toy_bilinear", BILINEARS),
+    ("zwp_to_udx_toy_bilinear", BILINEARS),
+    ("zwm_to_dux_toy_bilinear", BILINEARS),
+    ("udx_to_spz_toy_bilinear", BILINEARS),
+    ("dux_to_smz_toy_bilinear", BILINEARS),
+    ("zu_to_spd_toy_bilinear", BILINEARS),
+    ("zd_to_smu_toy_bilinear", BILINEARS),
+    ("zux_to_smdx_toy_bilinear", BILINEARS),
+    ("zdx_to_spux_toy_bilinear", BILINEARS),
+    ("zsp_to_udx_toy_bilinear", BILINEARS),
+    ("zsm_to_dux_toy_bilinear", BILINEARS),
+    ("uux_to_ddx_toy_bilinear", BILINEARS),
+    ("ud_to_ud_toy_bilinear", BILINEARS),
 ];
 
 /// The chiral Yukawas of a charged scalar carry their own vertex's coupling where
@@ -816,6 +883,11 @@ const CHARGED_SIGMA: &str = "a charged literal-Sigma dipole is evaluated at the 
 /// other, at real coefficients too, and binds the conjugate coupling.
 const CHARGED_FERMION_MOMENTUM: &str =
     "a fermion's momentum in a charged vertex has the wrong sign in one of two graphs";
+
+/// Structures of the bilinear toy enter some graphs with the wrong sign or the wrong
+/// matrix: those reading a fermion's momentum, `p̸γ⁵`, and a one-chirality chain of two
+/// gammas in one fixed order.
+const BILINEARS: &str = "momentum signs and chain readings differ graph by graph";
 
 fn check(key: &str) {
     let known = KNOWN_DISAGREEMENT.iter().find(|(k, _)| *k == key);
@@ -1755,6 +1827,145 @@ fn udx_to_wpz_toy_chargedderiv_real() {
     check("udx_to_wpz_toy_chargedderiv_real");
 }
 
+// The `*_toy_bilinear` rows: one graph per fermion bilinear (chirality, `σ` and gamma
+// chains, momenta of the boson and of either fermion), each at its own complex
+// coefficient, beside a graph of plain vector couplings that fixes the row's phase. The
+// first eight are on vertices whose particles are their own conjugate set, the rest on
+// charged ones, in both charge states; each vertex is met with both fermions incoming,
+// both outgoing, and on a line running from the initial to the final state as a fermion
+// and as an antifermion. In the last two the structures sit at both ends of an exchanged
+// boson, so each is rooted at the boson leg too.
+
+#[test]
+fn uux_to_xz_toy_bilinear() {
+    check("uux_to_xz_toy_bilinear");
+}
+
+#[test]
+fn zu_to_xu_toy_bilinear() {
+    check("zu_to_xu_toy_bilinear");
+}
+
+#[test]
+fn zux_to_xux_toy_bilinear() {
+    check("zux_to_xux_toy_bilinear");
+}
+
+#[test]
+fn zx_to_uux_toy_bilinear() {
+    check("zx_to_uux_toy_bilinear");
+}
+
+#[test]
+fn uux_to_hz_toy_bilinear() {
+    check("uux_to_hz_toy_bilinear");
+}
+
+#[test]
+fn zu_to_hu_toy_bilinear() {
+    check("zu_to_hu_toy_bilinear");
+}
+
+#[test]
+fn zux_to_hux_toy_bilinear() {
+    check("zux_to_hux_toy_bilinear");
+}
+
+#[test]
+fn zh_to_uux_toy_bilinear() {
+    check("zh_to_uux_toy_bilinear");
+}
+
+#[test]
+fn udx_to_wpz_toy_bilinear() {
+    check("udx_to_wpz_toy_bilinear");
+}
+
+#[test]
+fn dux_to_wmz_toy_bilinear() {
+    check("dux_to_wmz_toy_bilinear");
+}
+
+#[test]
+fn zu_to_wpd_toy_bilinear() {
+    check("zu_to_wpd_toy_bilinear");
+}
+
+#[test]
+fn zd_to_wmu_toy_bilinear() {
+    check("zd_to_wmu_toy_bilinear");
+}
+
+#[test]
+fn zux_to_wmdx_toy_bilinear() {
+    check("zux_to_wmdx_toy_bilinear");
+}
+
+#[test]
+fn zdx_to_wpux_toy_bilinear() {
+    check("zdx_to_wpux_toy_bilinear");
+}
+
+#[test]
+fn zwp_to_udx_toy_bilinear() {
+    check("zwp_to_udx_toy_bilinear");
+}
+
+#[test]
+fn zwm_to_dux_toy_bilinear() {
+    check("zwm_to_dux_toy_bilinear");
+}
+
+#[test]
+fn udx_to_spz_toy_bilinear() {
+    check("udx_to_spz_toy_bilinear");
+}
+
+#[test]
+fn dux_to_smz_toy_bilinear() {
+    check("dux_to_smz_toy_bilinear");
+}
+
+#[test]
+fn zu_to_spd_toy_bilinear() {
+    check("zu_to_spd_toy_bilinear");
+}
+
+#[test]
+fn zd_to_smu_toy_bilinear() {
+    check("zd_to_smu_toy_bilinear");
+}
+
+#[test]
+fn zux_to_smdx_toy_bilinear() {
+    check("zux_to_smdx_toy_bilinear");
+}
+
+#[test]
+fn zdx_to_spux_toy_bilinear() {
+    check("zdx_to_spux_toy_bilinear");
+}
+
+#[test]
+fn zsp_to_udx_toy_bilinear() {
+    check("zsp_to_udx_toy_bilinear");
+}
+
+#[test]
+fn zsm_to_dux_toy_bilinear() {
+    check("zsm_to_dux_toy_bilinear");
+}
+
+#[test]
+fn uux_to_ddx_toy_bilinear() {
+    check("uux_to_ddx_toy_bilinear");
+}
+
+#[test]
+fn ud_to_ud_toy_bilinear() {
+    check("ud_to_ud_toy_bilinear");
+}
+
 /// SMEFTsim's CP-odd W dipole alone in `t W a` production: the charged contact `t b W a`
 /// beside the dipole on the W vertex, 21 graphs.
 #[test]
@@ -2005,13 +2216,29 @@ fn probe_one(key: &str) {
         set.diagrams.len(),
         coefs.len()
     );
+    // The declared graph of a diagram, or its own index, unless another graph overlaps it
+    // better: two structures that agree between on-shell spinors tie at the last ulp.
+    let declared = MG_GRAPH_DIAGRAMS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, graphs)| *graphs);
     for (d, diagram) in set.diagrams.iter().enumerate() {
-        let (best, overlap) = (0..coefs.len())
-            .map(|k| {
-                let o = dot(&theirs[k], &ours[d]).norm() / (norm(&theirs[k]) * norm(&ours[d]));
-                (k, o)
-            })
-            .fold((0, -1.0), |acc, x| if x.1 > acc.1 { x } else { acc });
+        let overlap =
+            |k: usize| dot(&theirs[k], &ours[d]).norm() / (norm(&theirs[k]) * norm(&ours[d]));
+        let first = declared
+            .map_or(Some(d), |graphs| graphs.iter().position(|&g| g == d))
+            .filter(|&k| k < coefs.len())
+            .unwrap_or(0);
+        let (best, overlap) =
+            (0..coefs.len())
+                .map(|k| (k, overlap(k)))
+                .fold((first, overlap(first)), |acc, x| {
+                    if x.1 > acc.1 + 1e-9 {
+                        x
+                    } else {
+                        acc
+                    }
+                });
         let ratio = dot(&theirs[best], &ours[d]) / dot(&theirs[best], &theirs[best]).re;
         println!(
             "  diagram {d:3} -> AMP({:3})  overlap {overlap:.12}  ratio ({:+.12}, {:+.12})  |ours| {:.3e}  {}",
