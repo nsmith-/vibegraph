@@ -7325,7 +7325,7 @@ mod tests {
     #[test]
     fn each_ordering_s_pairing_weight_is_the_vetoed_amplitudes() {
         use crate::cuts::{diagram_forced_lines, ForcedResonances};
-        use crate::diagrams::forbidden_onshell_lists;
+        use crate::diagrams::{forbidden_onshell_lists, LineLists};
         use crate::onshell::{group_vetoes, BwWindow};
         let m = model();
         let evaluated = EvaluatedModel::from_model(m.clone());
@@ -7370,9 +7370,15 @@ mod tests {
                     };
                     let eval = compile_class(&subset, &m, &evaluated).expect("pairing compiles");
                     let window = BwWindow::from_run_card(&card);
-                    let veto = OnShellVeto::new(&subset, &eval, &[24], &evaluated, window)
-                        .expect("a veto")
-                        .expect("a W+ line");
+                    let veto = OnShellVeto::new(
+                        &subset,
+                        &eval,
+                        &LineLists::core(&[24]),
+                        &evaluated,
+                        window,
+                    )
+                    .expect("a veto")
+                    .expect("a W+ line");
                     Part {
                         bit: g.cuts().pairing_bit(p.products()).unwrap(),
                         eval,

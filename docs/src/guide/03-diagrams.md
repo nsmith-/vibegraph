@@ -54,7 +54,6 @@ language:
 | Feature | Status |
 |---|---|
 | decay chains `A > B C, B > D E` | supported (see below), events with their resonances as status-2 records |
-| `$ A` on a decay of a chain (`h > e+ e- mu+ mu- $ z`) | refused: the veto marks the core's propagators only; a `$` on the core is supported |
 | overall orders on a decay chain (`@1 QED=2` after the process number) | supported, except beside a part's own `==` or `>` bound on the same order |
 | propagator projections `{A}` `{G}` `{H}` `{Q}` `{W}` `{S}`, and a polarization on a particle a decay chain decays | refused |
 | squared-order constraints `NP^2==1`, `QCD^2<=4`, `aEW=2`, `aS=2` | supported (see below); refused on a decay chain, as MadGraph refuses them |
@@ -115,11 +114,12 @@ and `@1 QED=2` removes them again after stitching.
 A decay chain integrates with each forced line held within `bwcutoff` widths
 of its mass, as MadEvent does ([Phase space](07-phase-space.md#decay-chains)),
 and its events list the resonances as status-2 records
-([Event files](11-unweighting-events.md#decay-chains)). A `$` on the chain's
-core marks the core's own s-channel lines only, as MadGraph marks the core
-amplitude before attaching the decays: the forced line is the core's external
-leg there, and read as a `$` line it would be zeroed on exactly the window the
-chain holds it in.
+([Event files](11-unweighting-events.md#decay-chains)). The core and
+each decay have a `$` list of their own, which marks that part's own s-channel
+lines only, as MadGraph marks each amplitude before attaching the decays: a
+forced line is an external leg there, and read as a `$` line it would be zeroed
+on exactly the window the chain holds it in. Two decays of one particle to the
+same products cannot have different lists.
 
 `add process` lines are summed where their final states agree by content: each
 subprocess's outgoing legs are put in the first one's order of mass and cut
@@ -255,7 +255,7 @@ a diagram is an error, as it is in MadGraph. The single `$` (`p p > e+ e- $ z`) 
 diagram filter: every diagram is kept, and a marked propagator is zeroed where
 it is inside its Breit–Wigner window (see
 [multichannel integration](09-multichannel.md#forbidden-on-shell-s-channels)).
-Every process line of a card has to name the same `$` list.
+Each process line has its own `$` list, and so does each decay of a chain.
 
 ## Enumeration
 

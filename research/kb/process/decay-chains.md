@@ -114,6 +114,7 @@ the 6 of the undecayed final state.
 - `Diagram::provenance: Provenance { process (the @N), decays: Vec<DecayOrigin { node,
   prop }> }`, not part of the key. `ChainNode` is the preorder index of a decay on the
   card: the core is 0, and `(t > w+ b, w+ > e+ ve), t~ > w- b~` numbers its decays 1, 2, 3.
+  The `$` veto finds a propagator's list by it.
   Event records find a forced line's mother through `Diagram::final_state_side`
   ([resonance records](../events/resonance-records.md)).
 - `Prop::particle` is the particle of the slot at `endpoints[1]`; renumbering a diagram
@@ -131,10 +132,11 @@ the 6 of the undecayed final state.
 - decays that give final states of different multiplicities;
 - an **ambiguous forced line**: in `e+ e- > z e+ e-, z > e+ e-` the core holds its own
   s-channel `Z → e+ e-`, so after permutation one graph is stitched twice with a different
-  line forced (64 stitched against 60 filtered).
+  line forced (64 stitched against 60 filtered);
+- two decays of one particle to the same products with **different `$` lists**
+  ([s-channel restrictions](s-channel-restrictions.md)).
 
-Card-level refusals: a polarization on a decayed leg (`DecayedPolarization`), a `$` inside
-a decay (`DecayOnShellVeto`), and an overall order that a part bounds with `==` or `>`
+Card-level refusals: a polarization on a decayed leg (`DecayedPolarization`), and an overall order that a part bounds with `==` or `>`
 (`ChainOrders`).
 
 **Overall orders** (`@1 QED=4`) are supported: each part's upper bound becomes the lesser
