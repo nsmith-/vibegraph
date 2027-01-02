@@ -1566,13 +1566,14 @@ fn walk_assignments(
     batch: usize,
 ) -> Result<Vec<DiagramSet>, DiagramError> {
     let mut sets = Vec::new();
-    // The `<=` bounds MadGraph spends vertex by vertex while it builds a diagram
-    // (`reduce_orders`); the leftmost constraint on an order wins. They drop
-    // diagrams the total-sum selection keeps only where a vertex carries a
-    // negative power ([`reduction`]).
+    // The bounds MadGraph spends vertex by vertex while it builds a diagram
+    // (`reduce_orders`): `<=`, `=`, and `==`, whose value `extract_process`
+    // records in `orders` as well as in `constrained_orders`. The leftmost
+    // constraint on an order wins. They drop diagrams the total-sum selection
+    // keeps only where a vertex carries a negative power ([`reduction`]).
     let mut budgets: std::collections::BTreeMap<String, i64> = Default::default();
     for o in &process.orders {
-        if matches!(o.op, CouplingOp::Le | CouplingOp::Eq) {
+        if matches!(o.op, CouplingOp::Le | CouplingOp::Eq | CouplingOp::ExactEq) {
             budgets.entry(o.name.clone()).or_insert(o.value);
         }
     }
