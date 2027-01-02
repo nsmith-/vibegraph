@@ -1,5 +1,5 @@
-//! Reading a `validation/madgraph/<group>_sigma_reference.json` table: cards this
-//! crate refuses or integrates to another number, beside controls that agree.
+//! Reading a `validation/madgraph/<group>_sigma_reference.json` table: cards on
+//! which this crate agrees with MadEvent, differs from it by design, or refuses.
 //!
 //! Each row of a table is checked as one [`Today`]:
 //!

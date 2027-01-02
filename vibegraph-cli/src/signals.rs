@@ -9,13 +9,15 @@
 //! The second takes the default action, so a run that will not stop in time can
 //! still be ended. `q`, `^C` and the signals share one request, so one of each
 //! counts as two. `scan-maxima` has nothing to keep of a scan cut short: its
-//! first signal ends it with a refusal that says no artifact was written.
+//! first signal ends it with a refusal that says no artifact was written. Once
+//! the scan is complete nothing reads the request: a first signal while the
+//! artifact is being written is logged, and the artifact is written all the same.
 //!
 //! The request is only honoured once sampling has started, because the
 //! integration reads it at its iteration boundaries, and a scan between its
-//! draws, and nowhere earlier: a
-//! signal during enumeration, compilation or the channel survey takes the
-//! default action at once rather than waiting on a read that is not coming.
+//! draws, and nowhere earlier: a signal during enumeration, the compilation of an
+//! integration or the channel survey takes the default action at once rather than
+//! waiting on a read that is not coming.
 //!
 //! The signals are taken on a thread of their own rather than in a handler.
 //! The default action is re-raised with the default disposition, so the exit

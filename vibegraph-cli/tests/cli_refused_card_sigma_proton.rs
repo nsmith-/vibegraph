@@ -1,5 +1,5 @@
-//! MadEvent's cross sections on proton cards this crate refuses, and on controls
-//! it agrees on, through the shipped binary. The tables are written by
+//! MadEvent's cross sections on proton cards, most of which this crate agrees on
+//! and a few of which it refuses, through the shipped binary. The tables are written by
 //! `validation/madgraph/gen_refused_card_sigma.sh`, whose header says what each
 //! row is; [`refused_cards`] says how a row is checked and what flips it.
 

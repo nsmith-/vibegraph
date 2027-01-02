@@ -31,11 +31,12 @@
 //!   written: [`IntegrateResult`] for `integrate` and `inspect`,
 //!   [`GenerateResult`] for `generate`, and for `enumerate` the paths it wrote
 //!   and its totals, with the `diagrams.json` summary nested under `summary`, its
-//!   lists of diagrams and configurations counted rather than given.
+//!   lists of diagrams and configurations counted rather than given. Each other
+//!   command's object is defined beside it.
 //! - **`refusal`**: in place of a result, once: [`Refusal`]. A refused run
 //!   writes no artifact, so this is the only record of why.
-//! - **`phase`**: a start and an end record for each phase of `integrate` and
-//!   `generate`, whatever the visible level, written and flushed as the phase
+//! - **`phase`**: a start and an end record for each phase of `integrate`,
+//!   `scan-maxima` and `generate`, whatever the visible level, written and flushed as the phase
 //!   is entered and left ([`crate::phase`]): `event` (`start` or `end`),
 //!   `phase`, `elapsed_s` since the process started; an end adds `wall_s`,
 //!   `outcome` (`ok`, or `failed` when the phase ended in a refusal) and

@@ -1,6 +1,6 @@
-//! MadEvent's cross sections on fixed-energy cards this crate refuses, and on
-//! controls it agrees on, through the shipped binary; the proton rows are in
-//! `cli_refused_card_sigma_proton.rs`. The tables are written by
+//! MadEvent's cross sections on fixed-energy cards of on-shell vetoes and dropped
+//! decays, and on their controls, through the shipped binary; the proton rows are
+//! in `cli_refused_card_sigma_proton.rs`. The tables are written by
 //! `validation/madgraph/gen_refused_card_sigma.sh`, whose header says what each
 //! row is; [`refused_cards`] says how a row is checked and what flips it.
 
