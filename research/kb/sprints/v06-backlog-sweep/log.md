@@ -385,3 +385,6 @@
   with that weight, 25 of them with an unmeasured loss.
 * **L1's register entry merged** (38d557d2), with a caution on `sde_strategy = 1` as a cross-check. Left unexplained there: card 411's gridpack
   σ is 1.4% above 3.7.1's. The orchestrator ran card 408 once: 377.21(36) fb, L1's number for that seed. L1 archived.
+* **P1 merged** (2b2c5ddb): the channels phase takes 3.2 times fewer instructions on `p p > 4j`, and 1.7 to 1.8 times less CPU on 5j; artifacts unchanged on its
+  four cards. Authors, trailers and scope checked. Its gate: 2740 passed; its run without the submodule had 1 failure, the known race of the
+  second-signal test, to whose item a second cause was added. Closed: `channels-phase-dominates-five-jet-setup`.

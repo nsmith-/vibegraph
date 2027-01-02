@@ -17,7 +17,7 @@ measured:
     command: "the same profiles again, against the parent 8d895a91; the artifacts, the 5j peak RSS and the gate (sections 3 and 6)"
 ---
 Brief: [P1](P1.md). Item:
-[`channels-phase-dominates-five-jet-setup`](../../../backlog/performance/channels-phase-dominates-five-jet-setup.md).
+`channels-phase-dominates-five-jet-setup`.
 
 **Outcome.** The phase is `ProtonIntegrand::calibrate_group_draw`, called from
 `use_run_card_scales`: every flavour group's term at 2000 fixed cut-passing points, one evaluation at
