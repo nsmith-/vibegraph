@@ -209,3 +209,16 @@ t-channel line, where MadGraph's standalone output keeps the width MadEvent drop
 so the rows that could exchange one forbid it with `/`. No restrict card.
 `validation/madgraph/gen_chain_jamps.py` writes the rows and
 `vibegraph-lib/src/chain_jamps_tests.rs` reads them.
+
+## `vibegraph_toy_charged_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Charged vertices that are not vector currents, each term with a complex coefficient and a coupling order of its own: a charged scalar's two chiral Yukawas and derivative current, a charged vector's tensor dipole written with a literal `Sigma`, and its coupling to the difference of the fermion momenta |
+
+Dirac fermions `ut` and `dt`, a charged vector `wt+`, a charged scalar `hp+` and a
+neutral vector `zt`, every particle stable. Each charged vertex sits beside its
+Hermitian partner, and every process also has a graph with real couplings only, which
+a coefficient's phase is seen against. No restrict card.
