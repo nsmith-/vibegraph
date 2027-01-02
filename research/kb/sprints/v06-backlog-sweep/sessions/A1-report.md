@@ -207,10 +207,16 @@ errors of 0.2%. In `topU3l` at C/Lambda^2 = 1 TeV^-2 the Yukawa coupling suppres
 | `U35`, `MFV` | the vertices whose CKM elements are real | `clequ3` everywhere; every other charged operator but `cll1` on the vertices with a complex CKM element |
 | `general` | 458 coefficients | 1222, real and imaginary parts together |
 
-An imaginary coefficient of a scalar or vector operator has the wrong sign. The two
-dim6top versions change for `ctlT`, `cQtqd1T`, `cQtqd8T`, `cQbqu1T`, `cQbqu8T` and their
-flavour-changing forms. No public model is refused for a contact (423
-directories; 28 have charged ones).
+An imaginary coefficient of a scalar or vector operator has the wrong sign.
+
+**dim6top's tensor operators were never wrong, they are refused.** The census compares how
+a vertex binds and does not compile it. Compiled, `b vt > t ta-` with `ctlT3`, and
+`u d~ > t b~` with `cQtqd1T` or `cQbqu8T`, each alone in a restrict card, stop in v0.5.1 and
+now: dim6top writes part of them as `gamma^mu gamma_mu` on one chain, a "cyclic Lorentz
+structure". v0.2.3 to v0.5.0 refuse the unrestricted process the same way, v0.2.0 to v0.2.2
+do not load the model. `ctlS3` and `ctlSI3` work and their σ did not change. For the same
+reason the census' count of models refused for a contact, none in 423 directories, holds
+for the binding only.
 
 ### Tests of this piece
 
@@ -356,6 +362,38 @@ written as such.
 
 R1's two `ctWIm` rows are green.
 
+## Downloaded models
+
+The owner allows MadGraph on models of the CMS store. This session's permission check
+refused the import, so the orchestrator runs MadGraph. This side only parses the models.
+
+```
+pixi run -e madgraph python validation/madgraph/gen_downloaded_model_jamps.py \
+  --archives <dir of archives> --models <new dir> --work <new dir>
+VG_DOWNLOADED_MODELS=<the --models dir> cargo test -p vibegraph-lib \
+  --test standalone_jamps tables_on_downloaded_models -- --ignored --nocapture
+```
+
+The script holds the URLs' hashes and every process, order and parameter. Expected from this
+side, σ of one seed (the W, top and scalar widths are not zeroed here, as they are in the tables):
+
+| rows | v0.5.1 | now |
+|---|---|---|
+| `dvt_to_tta_u35_clq3` | 3.522(2) fb | 3.315(3) fb |
+| `dvt_to_tta_u35` | 8.460(6) fb | 7.576(5) fb |
+| `tta_to_dvt_u35` | 8.746(6) fb | 7.811(5) fb |
+| `uux_to_ttx_composite` | 3.200(2) pb | 4.356(3) pb |
+| `gg_to_ttx_composite` | 7.239(5) pb | 7.282(5) pb |
+| `tg_to_tg_composite` | 53.73(4) nb | 53.80(4) nb |
+| `ga_to_ttx_composite` | 2.2405(14) pb | 2.2375(14) pb |
+| `bbx_to_wphm_2hdm`, `bbx_to_wmhp_2hdm` | 40.84(3) pb | 1.359(1) pb |
+
+The composite-top values have an oracle besides MadGraph. By the gluon's equation of motion
+the operator vanishes with external gluons only, and multiplies `u u~ > t t~` by
+`(1 + s Rt²/6)²`, 1.3611 at `Rt` = 1/TeV. Now `g g`, `t g` and `g a` give the σ of QCD alone to
+every printed digit at the same seed, and the ratio for `u u~` is 1.3611. v0.5.1 gives 1.0000
+for it and misses the cancellation.
+
 ## Errors in the brief
 
 - It names charged fermion vertices. Boson-only vertices had the same error, and the
@@ -408,8 +446,7 @@ For the contacts of four fermions:
 > 1/TeV², `b vt > t ta-` at 1 TeV came out at 121.3 pb instead of 111.9, and with the sign of
 > one reversed at 121.3 instead of 131.2. The
 > affected operators at real coefficients are `cleQt3` and `cleju3` in SMEFTsim's `top`
-> and `topU3l` models, `clequ3` in `U35` and `MFV`, and `ctlT`, `cQtqd1T`, `cQtqd8T`,
-> `cQbqu1T` and `cQbqu8T` in dim6top. An **imaginary** coefficient of any charged scalar or
+> and `topU3l` models, and `clequ3` in `U35` and `MFV` (dim6top's tensor operators are refused, before and now). An **imaginary** coefficient of any charged scalar or
 > vector contact entered with the wrong sign, and so did the complex phase of the CKM
 > matrix in such a contact (the `U35`, `MFV` and `general` models). In SMEFTsim 3's `top`
 > and `topU3l` models, scalar and vector operators with real coefficients were right.
@@ -420,16 +457,15 @@ What each statement rests on:
 |---|---|
 | `cleQt3`, `cleQt1` with `cleQt3`, real and complex, in `topU3l` | MadGraph, amplitudes and (real) σ |
 | charged contacts of every structure with complex coefficients | MadGraph, on the toy |
-| `cleju3`, and the same operators in `top`, `U35`, `MFV`, `general` and dim6top | the census of the models' vertices |
+| `cleju3`, and the same operators in `top`, `U35`, `MFV` and `general` | the census of the models' vertices |
 | the phase of the CKM matrix | the census; a complex coupling on the toy |
 | the releases | the published binaries, on one process, one seed |
 
 ## Found
 
-1. **Two rows for contacts on models other than SMEFTsim `topU3l` are missing**: the
-   complex phase of the CKM matrix (`U35`, `MFV`) and `ctlT` of dim6top. Both models are
-   downloads, which this session may not import into MadGraph. The orchestrator files
-   this as an item that waits on the owner.
+1. **dim6top's tensor operators cannot be evaluated** (above). A chain `gamma^mu gamma_mu`
+   is 4, so reducing it before rooting would admit them. Until then a MadGraph row for
+   `ctlT` has nothing to compare with.
 2. **MadGraph's own amplitude depends on the order of the process line** for a vector
    that joins two particles (X53 and MonoTops models: `u u > x53`-type, `d d vc`). One toy,
    one phase-space point, `at` of helicity −1 and `bt` of +1, longitudinal `yq`: |M|² is
@@ -457,7 +493,7 @@ What each statement rests on:
 
 ## Not done
 
-- The two contact rows of Found 1.
+- The MadGraph side of [the downloaded models](#downloaded-models).
 - Contact structures other than SMEFTsim's tensor and scalar on old releases; the releases
   were tried on one process with one seed.
 - A row on a public model with a fermion-momentum vertex (above).
