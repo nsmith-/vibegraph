@@ -556,7 +556,7 @@ fn the_clustering_engine_reproduces_madgraphs_own() {
             "manifest names a missing dump {}",
             path.display()
         );
-        let tally = compare_run(name, &path, &model);
+        let tally = compare_run(&path, &model);
         assert_eq!(
             tally.events,
             entry["n_events"].as_u64().expect("n_events") as usize,
@@ -693,7 +693,7 @@ fn read_directories(directory: &Value) -> BTreeMap<usize, DirectoryForests> {
     directories
 }
 
-fn compare_run(_name: &str, path: &Path, model: &Model) -> Tally {
+fn compare_run(path: &Path, model: &Model) -> Tally {
     let (header, events) = read_dump(path);
     let directory = &header["directory"];
     let constants = read_constants(directory);

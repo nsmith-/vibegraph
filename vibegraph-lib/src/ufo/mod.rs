@@ -2329,10 +2329,9 @@ mod tests {
             }
             for (key, &g) in &v.couplings {
                 let name = model.lorentz_struct(v.lorentz[key.1]).python_name.clone();
-                let sign = 1;
                 assert_eq!(
                     model.bound_coupling(VertexId(i), *key),
-                    BoundCoupling { id: g, sign },
+                    BoundCoupling { id: g, sign: 1 },
                     "{} {name}",
                     v.name
                 );
@@ -2350,10 +2349,9 @@ mod tests {
                 }
                 for (key, &g) in &v.couplings {
                     let name = model.lorentz_struct(v.lorentz[key.1]).python_name.as_str();
-                    let sign = 1;
                     assert_eq!(
                         model.bound_coupling(VertexId(i), *key),
-                        BoundCoupling { id: g, sign },
+                        BoundCoupling { id: g, sign: 1 },
                         "{} {name}",
                         v.name
                     );
