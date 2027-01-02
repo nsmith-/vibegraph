@@ -36,6 +36,9 @@ jobs:
       - name: release-check self-test
         run: bash scripts/test-release-check.sh
 
+      - name: release-latest self-test
+        run: bash scripts/test-release-latest.sh
+
       - name: check tag and notes
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
@@ -241,8 +244,12 @@ jobs:
       contents: write
       actions: write
     steps:
-      # Checkout only to attach the license notice files next to the binaries.
+      # Checkout for the license notice files attached next to the binaries, and
+      # with full history because that brings every tag: whether this release is
+      # the "Latest" one depends on the others.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v8
         with:
@@ -265,6 +272,10 @@ jobs:
           if [ "$(sed -n 's/^prerelease=//p' <<<"$meta")" = true ]; then
             flags+=(--prerelease)
           fi
+          # Always explicit: without the flag GitHub chooses, and a patch on an
+          # older line published after a newer version could take "Latest".
+          latest="$(git tag --list | bash scripts/release-latest.sh "$TAG")"
+          flags+=("--latest=$latest")
           gh release create "$TAG" \
             --repo "${{ github.repository }}" \
             --title "$TAG" \

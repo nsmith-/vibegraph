@@ -63,7 +63,7 @@ for row in "${ALL_ROWS[@]}"; do
   mes_generate_dir "$procdir" "$lines"
   for seed in $SEEDS; do
     mes_install_card "$HERE/$card" "$procdir/Cards/run_card.dat" "nevents=10000" "$seed"
-    result="$(mes_run_seed "$procdir" "${name}_$seed" "$OUT/events_${name}_$seed.log")"
+    result="$(mes_run_seed "$procdir" "${name}_$seed" "$OUT/events_${name}_$seed.log" 10000)"
     read -r sigma err wall <<< "$result"
     lhe="$procdir/Events/run_${name}_$seed/unweighted_events.lhe.gz"
     printf '%s|%s|%s|%s|%s|%s|%s|%s\n' "$name" "$lines" "$card" "$seed" "$sigma" "$err" "$wall" "$lhe" \

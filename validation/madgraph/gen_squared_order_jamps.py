@@ -15,14 +15,21 @@ This script generates such a process with `output standalone`, patches its
 against a small driver, and writes per point and per helicity in MadGraph's own
 NHEL table:
 
-  * `res`: RES(1..NSQSO), the per-squared-order contributions, and
-  * `jamps`: JAMP(1..NCOLOR, 1..NAMPSO), the per-class, per-flow amplitudes,
+  * `res`: RES(1..NSQSO), the per-squared-order contributions,
+  * `jamps`: JAMP(1..NCOLOR, 1..NAMPSO), the per-class, per-flow amplitudes, and
+  * `jamp2`: JAMP2(1..NCOLOR), the weights `SELECT_COLOR` draws the flow from,
 
 with the split-order tables (`amp_orders`, `sq_orders`, `chosen`) and the
 param card the numbers were computed with.
 
 Usage:
   python validation/madgraph/gen_squared_order_jamps.py KEY --work DIR
+
+Standalone output has no `JAMP2`. It comes from `output madevent` of the same
+process: the generated `MATRIX1` of `matrix1_orig.f`, unmodified, called on one
+helicity at a time with `JAMP2` zeroed before each call, against MadGraph's own
+model library reading the same card. `MATRIX1`'s return value must reproduce the
+sum of the chosen `RES(I)`, which ties the two outputs together.
 
 `KEY` is one of the rows below. The generated process directory is a build
 product under `--work`; the committed table lands in
@@ -49,6 +56,7 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 
 from gen_amplitude import beam_momenta, rambo  # noqa: E402
+from gen_standalone_jamps import edit_card  # noqa: E402
 
 TABLE_DIR = os.path.join(HERE, "squared_orders")
 SMEFT = "SMEFTsim_topU3l_MwScheme_UFO"
@@ -66,13 +74,23 @@ class Row:
     npoints: int
     seed: int
     # `None` for MadGraph's own `sm`; otherwise the vendored model directory and
-    # restrict card (`import model <copy>-<restrict>`).
+    # restrict card (`import model <copy>-<restrict>`), the card authored under
+    # `cards/smeft/` where there is one and the model's own otherwise.
     model: str | None = None
     restrict: str | None = None
     # MadEvent zeroes t-channel widths and this crate does too; standalone output
     # does not, so a row with a spacelike massive line sets every width to zero
     # in the card both sides read.
     zero_widths: bool = False
+    # `(block, code, value)` entries set in the param card both sides evaluate.
+    card_edits: tuple = ()
+
+    def restrict_card(self) -> str:
+        """The restrict card, repository-relative."""
+        authored = f"validation/madgraph/cards/smeft/restrict_{self.restrict}.dat"
+        if os.path.isfile(os.path.join(REPO, authored)):
+            return authored
+        return f"validation/ufo/{self.model}/restrict_{self.restrict}.dat"
 
 
 ROWS = [
@@ -82,6 +100,12 @@ ROWS = [
         SMEFT, "massless"),
     Row("uux_to_uux_qcd2", "u u~ > u u~ QCD^2==2", (2, -2), (2, -2), 500.0, 4, 2603,
         zero_widths=True),
+    # Vector four-lepton contacts against the photon and Z exchange. Every helicity
+    # amplitude is the same spinor structure times a function of s, so the sign of
+    # each helicity's interference is the same at every angle; with the left-right
+    # coefficient set opposite to the other two, the helicities have both signs.
+    Row("ee_to_mumu_np1", "e+ e- > mu+ mu- NP^2==1", (-11, 11), (-13, 13), 500.0, 4, 2604,
+        SMEFT, "vg_c4l", card_edits=(("SMEFT", 123, -0.93),)),
 ]
 
 DRIVER = """      PROGRAM SQSO_DRIVER
@@ -126,6 +150,50 @@ DRIVER = """      PROGRAM SQSO_DRIVER
       END
 """
 
+JAMP2_DRIVER = """      PROGRAM JAMP2_DRIVER
+      IMPLICIT NONE
+      INCLUDE 'genps.inc'
+      INCLUDE 'nexternal.inc'
+      INCLUDE 'maxamps.inc'
+      DOUBLE PRECISION AMP2(MAXAMPS), JAMP2(0:MAXFLOW)
+      COMMON/TO_AMPS/  AMP2,       JAMP2
+      LOGICAL INIT_MODE
+      COMMON/TO_DETERMINE_ZERO_HEL/INIT_MODE
+      DOUBLE PRECISION TMIN_FOR_CHANNEL
+      INTEGER SDE_STRAT
+      COMMON/TO_CHANNEL_STRAT/TMIN_FOR_CHANNEL, SDE_STRAT
+      DOUBLE PRECISION SMALL_WIDTH_TREATMENT
+      COMMON/NARROW_WIDTH/SMALL_WIDTH_TREATMENT
+      REAL*8 P(0:3,NEXTERNAL), M2, MATRIX1
+      EXTERNAL MATRIX1
+      INTEGER IC(NEXTERNAL), I, J, NPT, NCOMBS, IP, IH
+      INTEGER HELS(NEXTERNAL, 4096)
+      INIT_MODE = .FALSE.
+      SDE_STRAT = 1
+      SMALL_WIDTH_TREATMENT = 0D0
+      CALL SETPARA('param_card.dat')
+      READ(*,*) NPT, NCOMBS
+      DO IH = 1, NCOMBS
+        READ(*,*) (HELS(I,IH), I=1,NEXTERNAL)
+      ENDDO
+      DO I = 1, NEXTERNAL
+        IC(I) = 1
+      ENDDO
+      DO IP = 1, NPT
+        DO I = 1, NEXTERNAL
+          READ(*,*) (P(J,I), J=0,3)
+        ENDDO
+        DO IH = 1, NCOMBS
+          DO I = 0, MAXFLOW
+            JAMP2(I) = 0D0
+          ENDDO
+          M2 = MATRIX1(P, HELS(1,IH), IC, IH)
+          WRITE(*,'(A,2I6,99ES26.17)') 'K', IP, IH, M2, (JAMP2(I), I=1,%(ncolor)d)
+        ENDDO
+      ENDDO
+      END
+"""
+
 
 def run(cmd, cwd=None, stdin=None):
     out = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True)
@@ -134,9 +202,10 @@ def run(cmd, cwd=None, stdin=None):
     return out.stdout
 
 
-def generate(row: Row, work: str) -> str:
-    """The standalone process directory for `row`, generated under `work`."""
-    out = os.path.join(work, row.key)
+def generate(row: Row, work: str, output: str = "standalone") -> str:
+    """The `output <output>` process directory for `row`, generated under `work`."""
+    name = row.key if output == "standalone" else f"{row.key}_{output}"
+    out = os.path.join(work, name)
     if os.path.isdir(out):
         return out
     lines = ["set automatic_html_opening False", "set notification_center False"]
@@ -145,11 +214,12 @@ def generate(row: Row, work: str) -> str:
         copy = os.path.join(work, "models", row.model)
         if not os.path.isdir(copy):
             shutil.copytree(os.path.join(REPO, "validation", "ufo", row.model), copy)
+        shutil.copy(os.path.join(REPO, row.restrict_card()), copy)
         lines.append(f"import model {copy}-{row.restrict}")
     else:
         lines.append("import model sm")
-    lines += [f"generate {row.process}", f"output standalone {out} -nojpeg"]
-    script = os.path.join(work, f"{row.key}.mg5")
+    lines += [f"generate {row.process}", f"output {output} {out} -nojpeg"]
+    script = os.path.join(work, f"{name}.mg5")
     with open(script, "w") as f:
         f.write("\n".join(lines) + "\n")
     run(["mg5_aMC", script], cwd=work)
@@ -237,6 +307,40 @@ def build(pdir: str) -> dict:
     return info
 
 
+def jamp2(row: Row, work: str, card_path: str, ncolor: int, kinematics: list[str]) -> list:
+    """Per `(point, helicity)` in the order of `kinematics`, MadEvent's |M|^2 and
+    JAMP2(1..NCOLOR), at the parameters of `card_path`."""
+    out = generate(row, work, "madevent")
+    [pdir] = glob.glob(os.path.join(out, "SubProcesses", "P1_*"))
+    source = os.path.join(out, "Source")
+    # MadEvent compiles its parameters in, from `Cards/param_card.dat`.
+    shutil.copy(card_path, os.path.join(out, "Cards", "param_card.dat"))
+    for stale in [os.path.join(source, "param_card.inc"),
+                  os.path.join(source, "MODEL", "rw_para.o"),
+                  os.path.join(out, "lib", "libmodel.a")]:
+        if os.path.exists(stale):
+            os.remove(stale)
+    run(["make", "-C", source, "../lib/libdhelas.a", "../lib/libmodel.a"])
+    with open(os.path.join(pdir, "matrix1_orig.f")) as f:
+        src = f.read()
+    # `SMATRIX1`, which needs the integrator, comes first; `MATRIX1` and the
+    # split-order index functions follow.
+    start = src.index("      REAL*8 FUNCTION MATRIX1(")
+    with open(os.path.join(pdir, "jamp2_matrix.f"), "w") as f:
+        f.write(src[start:])
+    with open(os.path.join(pdir, "jamp2_driver.f"), "w") as f:
+        f.write(JAMP2_DRIVER % {"ncolor": ncolor})
+    run(
+        ["gfortran", "-O", "-w", "-fno-automatic", "-ffixed-line-length-132", "-I.",
+         "-o", "jamp2_driver", "jamp2_driver.f", "jamp2_matrix.f",
+         f"-L{os.path.join(out, 'lib')}", "-ldhelas", "-lmodel"],
+        cwd=pdir,
+    )
+    text = run(["./jamp2_driver"], cwd=pdir, stdin="\n".join(kinematics) + "\n")
+    return [(float(w[3]), [float(x) for x in w[4:]])
+            for w in map(str.split, text.splitlines()) if w and w[0] == "K"]
+
+
 def mass_block(card_text: str) -> dict:
     masses, inside = {}, False
     for line in card_text.splitlines():
@@ -263,6 +367,10 @@ def bank(row: Row, work: str) -> dict:
         card_path = os.path.join(out, "Cards", "param_card_zero_widths.dat")
         with open(card_path, "w") as f:
             f.write(card_text)
+    if row.card_edits:
+        card_path = edit_card(card_path, row.card_edits)
+        with open(card_path) as f:
+            card_text = f.read()
     masses = mass_block(card_text)
     m_in = [abs(masses.get(abs(p), 0.0)) for p in row.pdgs_in]
     m_out = [abs(masses.get(abs(p), 0.0)) for p in row.pdgs_out]
@@ -293,6 +401,15 @@ def bank(row: Row, work: str) -> dict:
             i, m = int(w[1]) - 1, int(w[2]) - 1
             ip, ih = current
             entries[ip][ih]["jamps"][m][i] = [float(w[3]), float(w[4])]
+    weights = jamp2(row, work, card_path, nc, lines[1:])
+    assert len(weights) == len(points) * nh, f"{row.key}: {len(weights)} JAMP2 entries"
+    scale = max(abs(m2) for m2, _ in weights)
+    for k, (m2, flows) in enumerate(weights):
+        entry = entries[k // nh][k % nh]
+        kept = sum(r for r, c in zip(entry["res"], info["chosen"]) if c)
+        assert abs(m2 - kept) < 1e-13 * scale, f"{row.key}: MATRIX1 {m2} against RES {kept}"
+        assert len(flows) == nc
+        entry["jamp2"] = flows
     version = mg_version()
     return {
         "key": row.key,
@@ -300,7 +417,7 @@ def bank(row: Row, work: str) -> dict:
         "model": "sm" if row.model is None else "ufo",
         "ufo": None if row.model is None else {
             "dir": f"validation/ufo/{row.model}",
-            "restrict_card": f"validation/ufo/{row.model}/restrict_{row.restrict}.dat",
+            "restrict_card": row.restrict_card(),
         },
         "madgraph": version,
         "sqrt_s": row.sqrt_s,

@@ -191,3 +191,51 @@ is what the committed rows read instead. Four fields: Dirac fermions `ut` and
 `dt`, a charged vector `wt+` and a neutral vector `zt`, every particle stable.
 No restrict card: every parameter is live at its default.
 
+## `vibegraph_toy_chain_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Decay chains whose core or decays carry a Majorana fermion or a vertex that pairs two particles, stitched on a boson or on a fermion, in the shapes of the heavy-neutral-lepton, type-III seesaw, diquark and vector-like-quark cards |
+
+Eleven colourless fields under one coupling order: Dirac fermions `ut`, `dt`, `bt`,
+`lt`, `kt`, Majorana fermions `nt` and `mt`, a charged vector `wt`, a neutral
+vector `zt`, a complex scalar `sq` and a diquark-like scalar `dq` are spread over
+twenty-three vertices. `wt > lt nt` is a chiral charged current with one Majorana
+end, `zt nt nt` the axial current of two, and `dq > ut dt` pairs two particles.
+`bt` and `zt` decay and can be a
+t-channel line, where MadGraph's standalone output keeps the width MadEvent drops,
+so the rows that could exchange one forbid it with `/`. No restrict card.
+`validation/madgraph/gen_chain_jamps.py` writes the rows and
+`vibegraph-lib/src/chain_jamps_tests.rs` reads them.
+
+## `vibegraph_toy_charged_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Charged vertices that are not vector currents, each term with a complex coefficient and a coupling order of its own: a charged scalar's two chiral Yukawas and derivative current, a charged vector's tensor dipole written with a literal `Sigma`, and its coupling to the difference of the fermion momenta |
+
+Dirac fermions `ut` and `dt`, a charged vector `wt+`, a charged scalar `hp+` and a
+neutral vector `zt`, every particle stable. Each charged vertex sits beside its
+Hermitian partner, and every process also has a graph with real couplings only, which
+a coefficient's phase is seen against. No restrict card.
+
+## `vibegraph_toy_chiral_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | A charged scalar vertex carrying `P_L` and `P_R` at different couplings (`H+ t~ b` of a two-Higgs-doublet model), whose Hermitian partner exchanges the two. An evaluator that binds a chirality the wrong way round where the line runs against the vertex's arrow exchanges the couplings, which a vertex with equal ones, or one chirality beside its own conjugate, can hide |
+
+Four fields: Dirac fermions `ft` and `bt` of different masses, a charged scalar
+`hc+` and a neutral vector `vt` coupled to all three with different strengths.
+Five vertices: `V_ftbthc` and `V_btfthc`, the chiral pair, and the three vector
+ones. Two processes are banked per diagram and helicity
+(`standalone_jamps.rs`, rows of `gen_standalone_jamps.py`), neither needing
+anything outside the repository: `ft ft~ > hc+ hc-`, with the vertex at each end
+of an internal `bt`, and `vt bt > ft hc-`, the shape of `b g > t H-`. No restrict
+card: every parameter is distinct, live at its default, and neither 0 nor 1.

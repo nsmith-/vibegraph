@@ -7,6 +7,7 @@
 
 use num_complex::Complex64;
 use std::collections::HashMap;
+use vibegraph::diagrams::{generate_from_proc_card, parse_proc_card, ParsingOptions};
 use vibegraph::ufo::{EvaluatedModel, ParsedModel, UFOModel, UfoError};
 
 const PARTICLES: &str = "\
@@ -576,4 +577,261 @@ if configuration.flag:
         conditional_values("flag = False\n", &extra).unwrap()["P"].re,
         1.0
     );
+}
+
+/// A complex scalar `T` coupled to two `S`, with `antiname` `anti` and no
+/// `.anti()` line.
+fn complex_scalar(anti: &str) -> [(&'static str, String); 2] {
+    [
+        (
+            "particles.py",
+            format!(
+                "
+T = Particle(pdg_code = 9000002, name = 'T', antiname = '{anti}', spin = 1, color = 1,
+             mass = Param.MS, width = Param.WS, texname = 'T', antitexname = 'Tbar',
+             charge = 0, GhostNumber = 0)
+"
+            ),
+        ),
+        (
+            "vertices.py",
+            "
+V_3 = Vertex(name = 'V_3', particles = [ P.T, P.S, P.S ], color = [ '1' ],
+             lorentz = [ L.SSS1 ], couplings = {(0,0):C.GC_1})
+"
+            .to_owned(),
+        ),
+    ]
+}
+
+/// MadGraph's `find_name` matches a particle's `name` or its `antiname`, so a UFO
+/// need not build the antiparticle with `.anti()` for a process to name it. The
+/// loaded particles are those of the same model with the line, up to the Python
+/// variable, which the entry made here does not have; the process naming the
+/// antiparticle enumerates the same diagrams.
+///
+/// Blind to an error both spellings share: `make_anti` has its own tests.
+#[test]
+fn an_antiparticle_named_only_by_antiname_is_the_declared_one() {
+    let load = |declared: bool| {
+        let [(particles, mut text), (vertices, vertex)] = complex_scalar("T~");
+        if declared {
+            text.push_str("\nT__tilde__ = T.anti()\n");
+        }
+        let dir = model_appending(&[(particles, &text), (vertices, &vertex)]);
+        UFOModel::load(dir.path(), None).unwrap()
+    };
+    let (implied, declared) = (load(false), load(true));
+    let fields = |model: &UFOModel| -> Vec<String> {
+        model
+            .particles
+            .values()
+            .map(|p| format!("{p:?}").replace("T__tilde__", "T.anti()"))
+            .collect()
+    };
+    assert_eq!(fields(&implied), fields(&declared));
+    assert_eq!(implied.particles["T~"].pdg_code, -9000002);
+
+    let card = parse_proc_card("generate S S > T~ S", &ParsingOptions::default()).unwrap();
+    let diagrams = |model: &UFOModel| -> usize {
+        generate_from_proc_card(&card, model)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .iter()
+            .map(|set| set.diagrams.len())
+            .sum()
+    };
+    assert!(diagrams(&declared) > 0);
+    assert_eq!(diagrams(&implied), diagrams(&declared));
+}
+
+/// A self-conjugate particle gains no entry. An `antiname` that is another
+/// particle's name, whether that particle is its own antiparticle or shares the
+/// `antiname`, is refused naming both: an entry per name would otherwise read one
+/// particle as the other's antiparticle.
+#[test]
+fn an_antiname_that_is_another_particles_name_is_refused() {
+    let dir = model_with(&[], &[]);
+    let model = ParsedModel::parse(dir.path()).unwrap();
+    assert_eq!(model.particles.len(), 1);
+
+    let refused = |append: &str| {
+        let message = refusal(&[], &[("particles.py", append)]);
+        assert!(
+            message.contains("that is not its antiparticle"),
+            "{message}"
+        );
+        message
+    };
+    let [(_, self_conjugate), _] = complex_scalar("S");
+    let message = refused(&self_conjugate);
+    assert!(
+        message.contains("'T' (PDG 9000002)")
+            && message.contains("'S'")
+            && message.contains("PDG 9000001)"),
+        "{message}"
+    );
+    let [(_, t), _] = complex_scalar("X~");
+    let u = t
+        .replace("T = ", "U = ")
+        .replace("name = 'T'", "name = 'U'")
+        .replace("9000002", "9000003");
+    let message = refused(&(t + &u));
+    assert!(
+        message.contains("'U' (PDG 9000003)") && message.contains("PDG -9000002)"),
+        "{message}"
+    );
+}
+
+/// MadGraph reads a dict `propagator` as its entry 0 and raises without one. An
+/// empty dict is Python-false, which it reads as no propagator.
+#[test]
+fn a_dict_propagator_without_key_0_is_refused_by_name() {
+    let with = |form: &str| {
+        build(
+            &[],
+            &[(
+                "particles.py",
+                "GhostNumber = 0)",
+                &format!("GhostNumber = 0, propagator = {form})"),
+            )],
+            &[(
+                "propagators.py",
+                "U = Propagator(name = 'U', numerator = '1')\n",
+            )],
+        )
+    };
+    for form in ["{1: Prop.U}", "{'0': Prop.U}", "{1: Prop.U, 2: Prop.U}"] {
+        let message = match ParsedModel::parse(with(form).path()) {
+            Ok(_) => panic!("{form} loads"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            message.contains("particle 'S': `propagator` must be") && message.contains("key 0"),
+            "{form}: {message}"
+        );
+    }
+    for (form, want) in [("{1: Prop.V, 0: Prop.U}", Some("U")), ("{}", None)] {
+        let model = ParsedModel::parse(with(form).path()).unwrap();
+        assert_eq!(model.particles["S"].propagator.as_deref(), want, "{form}");
+    }
+}
+
+/// A `Parameter(...)` anywhere but a module-level assignment or an evaluated `if`
+/// is refused naming it and its line, in every statement and expression Python
+/// runs it from. The line is the one the call starts on, counted by hand here.
+#[test]
+fn a_parameter_outside_the_read_statements_is_refused_by_name_and_line() {
+    const GS: &str = "Parameter(name = 'GS', nature = 'internal', type = 'real', value = '1.', \
+                      texname = 'G')";
+    // The appended text starts on the line after the fixture's last.
+    let first = PARAMETERS.lines().count() + 1;
+    for (template, line) in [
+        ("for i in range(1):\n    GS = @\n", 1),
+        ("while True:\n    GS = @\n    break\n", 1),
+        ("with open('x') as f:\n    GS = @\n", 1),
+        ("with @ as f:\n    pass\n", 0),
+        ("try:\n    GS = @\nexcept NameError:\n    pass\n", 1),
+        ("try:\n    pass\nexcept NameError:\n    GS = @\n", 3),
+        ("try:\n    pass\nfinally:\n    GS = @\n", 3),
+        ("def make():\n    return @\nmake()\n", 1),
+        ("def make(p = @):\n    pass\n", 0),
+        ("class C:\n    GS = @\n", 1),
+        ("match 1:\n    case 1:\n        GS = @\n", 2),
+        (
+            "if configuration.a > 1:\n    for i in range(1):\n        GS = @\n",
+            2,
+        ),
+        (
+            "if configuration.a:\n    for i in range(1):\n        GS = @\n",
+            2,
+        ),
+        ("x.GS = @\n", 0),
+        ("GS: object = @\n", 0),
+        ("all = [@]\n", 0),
+        ("all = [1 for i in (@,)]\n", 0),
+        ("f(p = @)\n", 0),
+        ("@\n", 0),
+    ] {
+        let message =
+            conditional_values("a = 1\n", &template.replace('@', GS)).expect_err(template);
+        // `conditional_values` inserts one line, `import configuration`.
+        let want = format!("'GS' (line {})", first + 1 + line);
+        assert!(
+            message.contains(&want),
+            "{template}: no {want} in {message}"
+        );
+    }
+    // A name Python computes is reported by its variable, or by line alone.
+    let computed = GS.replace("'GS'", "'G%d' % i");
+    for (text, want) in [
+        (
+            format!("for i in range(1):\n    gi = {computed}\n"),
+            "'gi' (line",
+        ),
+        (
+            format!("for i in range(1):\n    {computed}\n"),
+            "a parameter whose name is not a literal (line",
+        ),
+    ] {
+        let message = conditional_values("a = 1\n", &text).unwrap_err();
+        assert!(message.contains(want), "{message}");
+    }
+}
+
+/// A branch the configuration switches off is not run, so what it holds is not
+/// refused; nor is a compound statement with no `Parameter` in it.
+#[test]
+fn a_parameter_python_does_not_run_or_a_loop_without_one_loads() {
+    let extra = "
+if configuration.a:
+    for i in range(1):
+        GS = Parameter(name = 'GS', nature = 'internal', type = 'real', value = '1.', texname = 'G')
+for p in all_parameters:
+    p.seen = True
+def half(x):
+    return x / 2
+";
+    let values = conditional_values("a = False\n", extra).unwrap();
+    assert_eq!(values, conditional_values("a = False\n", "").unwrap());
+}
+
+/// A directory in an optional file's place is present and unreadable, whatever
+/// the user's permissions: it is refused naming the file, not read as absent.
+#[test]
+fn a_directory_in_place_of_an_optional_file_is_refused_naming_it() {
+    for file in [
+        "function_library.py",
+        "configuration.py",
+        "coupling_orders.py",
+        "propagators.py",
+    ] {
+        let dir = model_with(&["coupling_orders.py"], &[]);
+        std::fs::create_dir(dir.path().join(file)).unwrap();
+        match ParsedModel::parse(dir.path()) {
+            Err(UfoError::Io { file: path, .. }) => assert!(path.ends_with(file), "{path}"),
+            other => panic!("{file}: {:?}", other.map(|_| ())),
+        }
+    }
+}
+
+/// MadGraph runs the parameters `running.py` lists to each event's scale and
+/// nothing here does, so a model shipping the file is refused naming it, readable
+/// or not.
+#[test]
+fn a_model_shipping_running_py_is_refused_naming_it() {
+    let dir = model_appending(&[(
+        "running.py",
+        "RGE = Running(name = 'RGE', run_objects = [[P.c1, P.aS]], value = '1')\n",
+    )]);
+    let directory = model_with(&[], &[]);
+    std::fs::create_dir(directory.path().join("running.py")).unwrap();
+    for dir in [dir, directory] {
+        match ParsedModel::parse(dir.path()) {
+            Err(e @ UfoError::RunningParameters { .. }) => {
+                let path = dir.path().join("running.py");
+                assert!(e.to_string().contains(&path.display().to_string()), "{e}");
+            }
+            other => panic!("{:?}", other.map(|_| ())),
+        }
+    }
 }
