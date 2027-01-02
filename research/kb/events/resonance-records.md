@@ -104,12 +104,13 @@ Each count below is of events in a Pythia of their own, at hadron level
 
 | case | MadEvent's record | written here |
 |---|---|---|
-| two diquarks of one part, `g g > d3 d3~` | each takes a gluon's line: 116 of 150 rejected or crashed where the line is open, 65 of 150 where it is closed | one new line for the pair: 150 of 150 read |
+| two diquarks of one part, `g g > d3 d3~` | each takes a gluon's line: 116 of 150 rejected or crashed where the line is open, 65 of 150 where it is closed | one new line for the pair: 300 of 300 read, 108 of them closed |
 | a diquark between two `ε` vertices, beside a quark that ends a line of one of its daughters: `b > u~ d3~, d3~ > u d` | the `d3~` line written: 0 of 300 read, `b` listed; with the `b` off shell Pythia hangs on every event | the `d3~` left out, the rest kept, the event counted in a warning: 300 of 300 read |
 
 Pythia reads the sextet and the single-triplet records through the hadron level. A
 `d3 d3~` pair made by exchange is read too, with about one colour repair and half a retry an
-event, in MadEvent's file as in ours, so it is left as MadEvent writes it.
+event, in MadEvent's file as in ours, so it is left as MadEvent writes it. Nothing in the
+test suite checks what Pythia accepts here.
 
 ## When vibegraph writes them
 
