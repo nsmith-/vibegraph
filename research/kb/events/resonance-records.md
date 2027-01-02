@@ -112,6 +112,10 @@ Pythia reads the sextet and the single-triplet records through the hadron level.
 event, in MadEvent's file as in ours, so it is left as MadEvent writes it. Nothing in the
 test suite checks what Pythia accepts here.
 
+One case is open: `g g > b b~` with both sides decaying as in the second row. Pythia rejects
+100 of 100 of MadEvent's events and still fails on 13 of 100 of ours, all with one of the two
+inner diquarks listed and the other left out.
+
 ## When vibegraph writes them
 
 | card | records |

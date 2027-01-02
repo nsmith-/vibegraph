@@ -195,6 +195,14 @@ when one is moved alone: it refuses two values).
 
 ## Found
 
+- **A nested cascade on both sides of a gluon-made pair is still not always read.**
+  `g g > bt bt~`, `bt > ut~ d3~`, `bt~ > ut d3`, both diquarks decaying through `ε` (scratch
+  model, 8 legs, 1.5 TeV a beam): Pythia rejects 100 of 100 of MadEvent's events, fails on 13
+  of 100 of ours (6 rejected, 7 crash), and reads 100 of 100 with no resonance line, which is
+  what the starting commit writes. Every failing event has different lines on `bt` and `bt~` and exactly
+  one of the two inner diquarks listed; other events of that shape are read, so the criterion
+  is not known. Not fixed: for this topology the new record is worse for a shower than the
+  old one.
 - **What an upstream report on the nested record would need.** The failing line is made in
   `addmothers.f` by `fix_s_color_indices`/`fix_tchannel_color`. A public reproducer needs a
   model with a diquark coupled twice through `ε` in a cascade; the committed toy does, and an
