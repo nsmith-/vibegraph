@@ -486,3 +486,6 @@
   before A1's fix are refused by `generate` and `scan-maxima` with "this build computes a different matrix element"; a format 30 grid of an unaffected process is accepted.
 * **`scan-maxima` tried by the orchestrator** on `b b~ > x1+ x2-`, 20 000 events: with integrate's scan the largest weight is 2.377 times its maximum and 85 records repeat an event; after `--max-truncation 0 --scan-points share*16`, which took
   3 s, 0.997 times and no repeat, at 19.6% acceptance instead of 45.8%.
+* **D2's colour-flow fix merged** (f5c927ab). Two pairs of diquark decays gave 20 colour flows where MadGraph has 8; the epsilon tensors of one decay are now paired with each other, and both tables agree per flow and helicity. |M|² and σ do
+  not change; events of such processes since v0.2.0 could carry colour lines between the two decays. Of 1213 processes compiled by the tests only the two in question change. `events-with-a-diquark-lose-their-resonance-lines` closed.
+  Authors, trailers, scope and the code of the rule read by the orchestrator. Two hashes in its message have a wrong last digit: the commits are 13f2eafa and e4c1b474.
