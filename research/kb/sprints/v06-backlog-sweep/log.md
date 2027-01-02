@@ -363,3 +363,5 @@
   content. Its gate: 2735 passed, 0 failed. Closed: `onshell-veto-on-decay-refused`, and `onshell-veto-with-pairing-weighted-cut-refused`,
   since cards 54 and 53 integrate with their own PDF at −1.1% (error 2.4%) and +0.3% (2.7%) of MadGraph's σ. `zh_h4l_veto` stays in plain `cargo test`
   although its test takes 210 s: it is the item's oracle. Its five seeds sit at +2.4 and twenty others at +0.7.
+* **D1's last part merged** (75737434): test rows, references and a toy model only, no library code. Its own gate is still running, so the
+  orchestrator gates the merge. D1's MadGraph runs on the private chain cards were refused by its permission check and left. L4 and L3 may now finish.
