@@ -57,3 +57,8 @@ that stitch a boson, a Dirac fermion or a Majorana run, and agree with MadGraph 
 toy rows and with MadEvent's cross section on two MSSM chains. Two clauses are open. The heavy-neutral-lepton rows
 need a session or a person allowed to run that model in MadGraph. The 38 cards are private. Commands for both
 are in the report.
+
+**Sprint P's D1 (2027-01-02):** the refusal is lifted for boson and fermion stitches, validated per graph, flow and helicity on toy models, with two MSSM chains gated in
+σ. All 38 cards pass `integrate --check`, six of them after changes to their inputs ([item](param-card-without-the-merged-parameter-refused.md)). One seed a card, against MadGraph 2.9.18
+surveys and partly on another PDF set: HNL 1.017(9), TypeIII 0.992(7), LQ 1.000(6) and 0.987(7), VLQ 1.040(14) and 1.048(7), **suu 0.872(17) and 0.935(11)**
+([item](../validation/sextet-to-four-body-event-scale-differs.md)). Open: the amplitude rows on the HNL model, and five seeds a family on the cards' own PDF sets.

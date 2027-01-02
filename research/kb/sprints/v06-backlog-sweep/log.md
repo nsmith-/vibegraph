@@ -411,3 +411,6 @@
 * **From Z0's audit of the diff:** authors right on all 228 commits; three merge commits without the trailer, as known; no file of valdb. **For the user before the
   PR opens:** the bundle describes what the private inputs say (card numbers, σ values, the one line that CMS adds to `setcuts.f`, the branch and its layout). `main`
   already names cards, σ values and the repository, but not the patch.
+* **D1 finished** (370c67cb, the report only). All 38 private chain cards set up, and ten readings are on record. **The suu cards read 13% and 6.5% low.** Filed, and given to a new session **D2**:
+  the event scale of that shape (high), lost resonance lines with a diquark (high), and the merged parameter (medium). Decided meanwhile: such events are still written, with today's warning,
+  since σ and the final state are right. `majorana-in-decay-chain-refused` stays open. The HNL amplitude rows and the readings with PDF 325500 are done by the orchestrator, from the private inputs.
