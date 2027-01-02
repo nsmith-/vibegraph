@@ -430,6 +430,17 @@ fn a_lepton_pair_with_a_jet() {
     gate_with("dy13_4f_j_ptj30", "dy13_4f_j_nlo_proc_card.dat", ONE_JET);
 }
 
+/// The same with five massless flavours, a `b` in the protons and the jets among them, and
+/// the top in the closed loops.
+///
+/// Blind to the top: what its loops add to up-type and down-type quarks has opposite signs,
+/// and the sum is below the errors here.
+#[test]
+#[ignore = "long tier: minutes of sampling, and the five-flavour density set"]
+fn a_lepton_pair_with_a_jet_and_five_flavours() {
+    gate_with("dy13_5f_j_ptj30", "dy13_5f_j_nlo_proc_card.dat", ONE_JET);
+}
+
 /// A lepton pair with two jets: Borns with two outgoing partons, whose own singular
 /// limits the cuts keep away and the emission's sectors have to tell from theirs, all
 /// splittings of an outgoing parton, and one-loop amplitudes with four coloured legs.

@@ -1565,6 +1565,20 @@ integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's val
 samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
 
 [[process]]
+key = "nlo_dy13_5f_j_ptj30"
+process = "p p > e+ e- j [QCD]"
+script = "validation/madgraph/scripts/nlo_pp_to_llj_5f.mg5"
+class = "multi-channel"
+n_final = 3
+rationale = "The one-jet row with five massless flavours and every quark in the closed loops: a b in the protons and among the jets, g > b b~ in the real emission, and the top in the loops beside a massless b."
+artifacts = ["validation/nlo/amcatnlo_sigma_reference.json#dy13_5f_j_ptj30", "validation/nlo/dy13_5f_jets_ptj30_run_card.dat", "validation/nlo/amcatnlo/dy13_5f_j_ptj30_run_card.dat"]
+[process.categories]
+diagrams = { tier = "uncovered", note = "the Born diagrams are not banked for this process line" }
+amplitudes = { tier = "covered-by", rows = ["uux_to_epemg"], note = "the Born; the one-loop amplitudes of b b~ > e+ e- g and g b > e+ e- b are compared with MadLoop's per helicity by the library's oneloop::amplitude tests" }
+integrals = { tier = "long", mode = "gate", note = "Gated by vibegraph-cli's validate_nlo_amcatnlo under pixi run validate-nlo-jets: sigma_LO, sigma_NLO and K off five seeds (11-15) of the shipped binary at 2000000 x 8 points with --virtual loops, |pull| < 3, |rel| < 0.003, an error below 0.0015 of the reading and seeds' chi2/dof < 5, each side with max(quoted, spread). Both sides: PDF4LHC15_nnlo_mc with its alpha_s (0.118002222), mu_R = mu_F = M_Z, loop_sm-no_b_mass. Measured 2027-01-02 on five seeds, the reference read by points: LO 245.243 +- 0.064 against 245.234 +- 0.077 (pull +0.09, chi2/dof 0.89); NLO 338.54 +- 0.27 against 338.52 +- 0.49 (pull +0.04, chi2/dof 0.64); K 1.3804 +- 0.0011 against 1.3804 +- 0.0020 (pull +0.02). Blind to the top's loops, which move the total by less than the errors." }
+samples = { tier = "uncovered", note = "a fixed-order cross section has no events" }
+
+[[process]]
 key = "nlo_dy13_4f_jj_ptj30"
 process = "p p > e+ e- j j / b t [QCD]"
 script = "validation/madgraph/scripts/nlo_pp_to_lljj_nobt.mg5"
