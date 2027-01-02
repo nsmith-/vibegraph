@@ -203,3 +203,35 @@
   within the table's rounding, the other 9 higher by 0.1 to 0.9% past
   the rounding edge; suspected, not proven, the top mass or the
   table's own integration error. Sent to H1: gate on these.
+* **RB merged** (`claude/fxfx-R6` at `7c6fb798`, *agent-run*): four rows,
+  five seeds each: `hj_top` (above); the effective vertex 32.461 ± 0.005
+  fb above 400 GeV, agreeing with a closed form at 18 thresholds;
+  `g g > a a` 2.794 ± 0.006 pb; five flavours, `p p > e+ e- j`, LO
+  245.23 ± 0.08, NLO 338.52 ± 0.49 pb, K 1.3804 ± 0.0020. MadGraph keeps
+  `q q~ > a a` under `[noborn=QCD]` though its squared loop has poles
+  and says nothing; `p p > h j` has 16 subprocesses and no tree. RB's
+  mutation (t and u exchanged in `q g`) survives both cross-section
+  rows.
+* **H1 merged** (`claude/mlh-H1` at `65c1673a`): `p p > h j` through
+  the top loop. *Agent-run* on `659e9afe`: fmt, both clippy lines,
+  workspace and hermetic 3262 passed, 0 failed; amplitudes against
+  RA's bank 4e-11 or better for the four processes of `h j`; 18 slices
+  against MadGraph, mean pull +0.28 ± 0.24, χ² 27; above 400 GeV
+  11.929 ± 0.014 against 11.939 ± 0.011 fb; the table's heavy-top
+  column at all 18 thresholds; its top-loop column low at nine by up
+  to 0.6% past rounding, and a top mass of 172.76 GeV reproduces all
+  18 (evidence, not proof). New: scale `first_transverse_mass`;
+  `[noborn=QCD]` runs include every massive quark; a one-point test of
+  which beam the gluon came from (no cross section sees it).
+  *Manager-run* on the merged tip `4398f48`, with `PDF4LHC15_nnlo_mc`
+  fetched here under the owner's consent: fmt, both clippy lines,
+  hermetic **3262 passed, 0 failed, 68 ignored**;
+  `validate_loop_induced_quadrature` 2 passed (`hj_top` χ² 12.9 for 18
+  slices, `hj_eft` 14.6); `validate_loop_induced` 2 passed (3029 s).
+* **Not clean, and open**: the binary's cumulative values between 700
+  and 900 GeV are above the noise-free quadrature by 0.2 to 0.4% at
+  +3.1, +2.3, +2.3, +2.5, +1.9σ, and 1.6σ below it at 1250; the gate
+  passes because each pull against MadGraph is under its bound. Five
+  in a row of one sign is not chance: the sampler's error, a bias at
+  the threshold, or the references. H1 asked for 20 seeds above 700
+  against the quadrature; the gate is not to be loosened.
