@@ -94,7 +94,9 @@ be left out of the card.
 |---|---|
 | `ExactEq` out of the budgets | `signed_order_comparisons_keep_madgraphs_counts` (8 rows), `an_equality_that_leaves_no_diagram_is_refused`, `ffx_to_xwxwxw_qed1_toy_negorder` |
 | vertices spent in the reverse order | the same three, and `a_bound_is_spent_vertex_by_vertex_in_madgraph_order` |
-| (refusal and wrong-graph mutations: running) | |
+| two of the nine graphs exchanged in the pairing | `ffx_to_xwxwxw_qed1_toy_negorder` |
+| amplitude refusal removed | `a_negative_amplitude_order_is_supported_under_le_only`, `a_negative_value_under_a_strict_comparison_is_refused` |
+| the collator's second problem restored | `a_failed_gate_without_a_note_is_reported_once` |
 
 ## Found
 
@@ -109,4 +111,20 @@ be left out of the card.
 
 ## Gate
 
-Running on b4ac1d7d; results follow in the next commit.
+On b4ac1d7d, pushed, with the integration branch merged at 14b73259. Only this report
+changed afterwards.
+
+| command | result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| the same with `--features vibegraph/extended-validation,vibegraph-lib/extended-validation` | exit 0 |
+| `cargo test --workspace --no-fail-fast` | 2694 passed, 0 failed, 32 ignored |
+| `cargo test --locked --workspace --no-fail-fast`, checkout without the submodule | 2694 passed, 0 failed, 32 ignored |
+| `pixi run --skip-deps -e helas-validation validate-helas` | 1 passed |
+| `pixi run --skip-deps -e madgraph validate-amplitudes` | 51 passed |
+| `pixi run --skip-deps -e madgraph validate-diagrams` | 63 passed |
+| `pixi run kb-lint` | 0 errors, 11 warnings, none on this report |
+
+Not run: the full `pixi run --skip-deps validate` (cross sections and samples). No model it
+reads has a negative order, so the budgets change nothing there.
