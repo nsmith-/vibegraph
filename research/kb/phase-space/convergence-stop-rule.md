@@ -244,9 +244,8 @@ projection and the log line ("consistency-scaled") changed.
     array, with each iteration's per-channel points, accepted points and floors.
 - **The run-level statistic is calibrated on light-tailed cards.** Calibration
   sweeps (sprint M S1, 2026-11-30, release build at 2ded31f) ran
-  `--fixed-budget --neval 20000`:
-  The values are of the form then in force, residuals over `σₖ²` alone; the
-  present one differs by a few percent on such cards.
+  `--fixed-budget --neval 20000`, and read the form then in force, residuals over
+  `σₖ²` alone, from which the present one differs by a few percent on such cards:
   - e+e- → uūg (4 channels), 100 seeds at K = 4 and 100 at K = 10, read mean
     0.974 and 1.007, medians 0.716 and 0.921 against χ²_{K−1}/(K−1)'s 0.786
     and 0.928;
