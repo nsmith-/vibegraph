@@ -191,3 +191,21 @@ is what the committed rows read instead. Four fields: Dirac fermions `ut` and
 `dt`, a charged vector `wt+` and a neutral vector `zt`, every particle stable.
 No restrict card: every parameter is live at its default.
 
+## `vibegraph_toy_chain_UFO`
+
+| | |
+|---|---|
+| Provenance | Authored in this repository, 2027-01-02 |
+| Licence | `MIT OR Apache-2.0`, the repository's own |
+| Role | Decay chains whose core or decays carry a Majorana fermion or a vertex that pairs two particles, stitched on a boson or on a fermion, in the shapes of the heavy-neutral-lepton, type-III seesaw, diquark and vector-like-quark cards |
+
+Eleven colourless fields under one coupling order: Dirac fermions `ut`, `dt`, `bt`,
+`lt`, `kt`, Majorana fermions `nt` and `mt`, a charged vector `wt`, a neutral
+vector `zt`, a complex scalar `sq` and a diquark-like scalar `dq` are spread over
+twenty-three vertices. `wt > lt nt` is a chiral charged current with one Majorana
+end, `zt nt nt` the axial current of two, and `dq > ut dt` pairs two particles.
+`bt` and `zt` decay and can be a
+t-channel line, where MadGraph's standalone output keeps the width MadEvent drops,
+so the rows that could exchange one forbid it with `/`. No restrict card.
+`validation/madgraph/gen_chain_jamps.py` writes the rows and
+`vibegraph-lib/src/chain_jamps_tests.rs` reads them.
